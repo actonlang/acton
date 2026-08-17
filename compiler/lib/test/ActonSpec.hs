@@ -3320,6 +3320,12 @@ main = do
                 other -> expectationFailure $ "Expected right int literal, got " ++ show other
             Right other -> expectationFailure $ "Expected power expression, got " ++ show other
 
+      describe "Assignment" $ do
+        -- "=" must not match the first character of "==", or "e = a == b" turns into
+        -- the chained assignment "e = a = () = b" (the middle pattern being empty)
+        testParseOutput "e = a == b" "e = a == b"
+        testParseOutput "e = a = b" "e = a = b"
+
       describe "Optional chaining" $ do
         it "parses optional chaining expression statements without crashing" $ do
           case parseStmtAst "l?.append(1)" of
