@@ -48,6 +48,20 @@ def test_bytes_split_sep():
             and b"a::b::".split(b"::", 5) == [b"a", b"b", b""]
             and len(parts) == 20001 and parts[0] == b"ab" and parts[20000] == b"")
 
+def test_bytes_search_many_matches():
+    # count, replace and split find every occurrence of a pattern of one
+    # byte or more, whatever the byte values, each search starting at the
+    # end of the previous match
+    b = b"ab" * 100000
+    h = b"\x00\x80\xff" * 1000
+    print("bytes searches with many matches: {b.count(b"ab")} {b.count(b"ba")} {h.count(b"\x80")}")
+    return (b.count(b"ab") == 100000 and b.count(b"b") == 100000 and b.count(b"ba") == 99999
+            and b.replace(b"ab", b"c") == b"c" * 100000 and len(b.split(b"ba")) == 100000
+            and h.count(b"\x80") == 1000 and h.count(b"\x00") == 1000 and h.count(b"\xff\x00") == 999
+            and h.replace(b"\xff", b"") == b"\x00\x80" * 1000
+            and len(h.split(b"\x80\xff")) == 1001 and h.split(b"\x80\xff")[999] == b"\x00"
+            and b"aaaa".count(b"aa") == 2 and b"aaaaa".replace(b"aa", b"b") == b"bba")
+
 def test_bytes_contains_range():
     # No byte equals an int outside 0..255
     b = bytes([255, 0, 65])
@@ -453,6 +467,7 @@ tests = {
     "test_bytes_find": test_bytes_find,
     "test_bytes_str_quotes": test_bytes_str_quotes,
     "test_bytes_split_sep": test_bytes_split_sep,
+    "test_bytes_search_many_matches": test_bytes_search_many_matches,
     "test_bytes_contains_range": test_bytes_contains_range,
     "test_bytes_values_out_of_range": test_bytes_values_out_of_range,
     "test_bytes_istitle": test_bytes_istitle,

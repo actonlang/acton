@@ -78,6 +78,21 @@ def test_str_split_sep():
             and [len(x) for x in "é€,𝄞a,".split(",")] == [2, 2, 0]
             and len(parts) == 20001 and parts[0] == "ab" and parts[20000] == "")
 
+def test_str_search_many_matches():
+    # count, replace and split find every occurrence of a pattern of one
+    # byte or more, each search starting at the end of the previous match
+    s = "ab" * 100000
+    print("str searches with many matches: {s.count("ab")} {s.count("b")} {s.count("ba")}")
+    return (s.count("ab") == 100000 and s.count("b") == 100000 and s.count("ba") == 99999
+            and s.count("ab", 1) == 99999 and s.count("b", 0, -1) == 99999
+            and s.replace("ab", "c") == "c" * 100000 and s.replace("b", "") == "a" * 100000
+            and s.replace("ba", "-", 2) == "a--b" + "ab" * 99997
+            and len(s.split("b")) == 100001 and len(s.split("ba")) == 100000
+            and s.split("ba", 2) == ["a", "", "b" + "ab" * 99997]
+            and "aaaa".count("aa") == 2 and "aaaaa".replace("aa", "b") == "bba"
+            and "é€é€é".count("€é") == 2 and "é€é€é".split("€") == ["é", "é", "é"]
+            and "𝄞a𝄞".replace("𝄞", "b") == "bab")
+
 def test_str_empty_substring():
     # The empty string occurs before every character and at the end
     print("str count and replace of the empty string: {"é€".count("")} {"é€".replace("", "-")}")
@@ -476,6 +491,7 @@ tests = {
     "test_str_slice_steps": test_str_slice_steps,
     "test_str_slice_large": test_str_slice_large,
     "test_str_split_sep": test_str_split_sep,
+    "test_str_search_many_matches": test_str_search_many_matches,
     "test_str_empty_substring": test_str_empty_substring,
     "test_ascii_quotes_and_length": test_ascii_quotes_and_length,
     "test_chr_surrogates": test_chr_surrogates,

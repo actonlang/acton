@@ -230,6 +230,14 @@ def test_string_with_both_triple_quotes():
     print(exp)
     return repr(s) == exp
 
+def test_string_with_several_triple_quotes():
+    # Every """ is escaped, also one right after another
+    s = 'a """ b """""" c \' d'
+    exp = '''"""a \\"\\"\\" b \\"\\"\\"\\"\\"\\" c ' d"""'''
+    print(repr(s))
+    print(exp)
+    return repr(s) == exp
+
 tests = {
     "test_basic_repr": test_basic_repr,
     "test_single_quotes": test_single_quotes,
@@ -261,6 +269,7 @@ tests = {
     "test_string_with_three_double_quotes": test_string_with_three_double_quotes,
     "test_string_with_three_single_quotes": test_string_with_three_single_quotes,
     "test_string_with_both_triple_quotes": test_string_with_both_triple_quotes,
+    "test_string_with_several_triple_quotes": test_string_with_several_triple_quotes,
 }
 
 actor main(env):
