@@ -4938,6 +4938,17 @@ rtsTests =
                          ("bootstrap failure" `isInfixOf` err)
   ,   testCase "stdio stdin methods take keyword arguments" $ do
           testBuildThing "" ExitSuccess False "../../test/rts/stdio_stdin_keywords.act"
+  ,   testCase "stdin from a pipe, a file and /dev/null" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/stdin_bytes.act"
+          runStdinBytes "exec ./stdin_bytes 10 --rts-log-stderr" stdinInput
+              >>= assertStdinBytes "stdin from a pipe" stdinInput
+          withSystemTempDirectory "acton-stdin" $ \tmp -> do
+              let inPath = tmp </> "stdin"
+              writeFile inPath stdinInput
+              runStdinBytes ("exec ./stdin_bytes 10 --rts-log-stderr < '" ++ inPath ++ "'") ""
+                  >>= assertStdinBytes "stdin from a file" stdinInput
+          runStdinBytes "exec ./stdin_bytes 0.5 --rts-log-stderr < /dev/null" ""
+              >>= assertStdinBytes "stdin from /dev/null" ""
   ]
 
 stdlibTests =
@@ -5314,6 +5325,28 @@ monWorkers out = do
     number v = case Ae.fromJSON v of
         Ae.Success n -> Just n
         Ae.Error _   -> Nothing
+
+-- Lines that take more than one 64 KiB read, then the line END that
+-- test/rts/stdin_bytes stops at
+stdinInput :: String
+stdinInput = concatMap (\i -> "line " ++ show i ++ "\n") [1 .. 20000 :: Int] ++ "END\n"
+
+-- Run a shell command in test/rts with the given input on its stdin
+runStdinBytes :: String -> String -> IO (ExitCode, String, String)
+runStdinBytes cmd input =
+    readCreateProcessWithExitCode (shell cmd){ cwd = Just "../../test/rts" } input
+
+-- A run of test/rts/stdin_bytes exits 0, writes exactly the bytes it read
+-- from stdin and logs no error. A failure shows the lengths of the input and
+-- the output, not the bytes.
+assertStdinBytes :: String -> String -> (ExitCode, String, String) -> Assertion
+assertStdinBytes what input (returnCode, cmdOut, cmdErr) = do
+    assertEqual (what ++ ": " ++ cmdErr) ExitSuccess returnCode
+    assertBool (what ++ ": " ++ show (length input) ++ " bytes in, "
+                ++ show (length cmdOut) ++ " bytes out")
+               (cmdOut == input)
+    assertBool (what ++ ": logged an error:\n" ++ cmdErr)
+               (not (" ERROR " `isInfixOf` cmdErr))
 
 -- when in a project, expect the binary to be named the same as the project
 -- without our ending, like __bf. For example, if the project is
