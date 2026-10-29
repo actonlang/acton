@@ -1,21 +1,21 @@
-# Write the bytes that arrive on stdin to stdout. Exit once they end with a
-# line END, or when the number of seconds given as the first argument has
-# passed.
+# Write the bytes that arrive on stdin to stdout and exit when stdin ends. With
+# the second argument again, install the handler again when stdin ends and
+# exit when that handler gets the end of stdin. Exit with 1 if stdin has not
+# ended when the number of seconds given as the first argument has passed.
 actor main(env):
     var received = b""
-    var done = False
+    var again = len(env.argv) > 2 and env.argv[2] == "again"
 
-    def finish():
-        if not done:
-            done = True
+    def on_stdin(b: ?bytes):
+        if b is not None:
+            received += b
+        elif again:
+            again = False
+            env.stdio.stdin_install(on_stdin_bytes=on_stdin)
+        else:
             await async env.stdio.outb(received)
             env.exit(0)
 
-    def on_stdin(b: bytes):
-        received += b
-        if received.endswith(b"END\n"):
-            finish()
-
     proc def __startup__():
         env.stdio.stdin_install(on_stdin_bytes=on_stdin)
-        after float(env.argv[1]): finish()
+        after float(env.argv[1]): env.exit(1)

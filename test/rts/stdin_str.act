@@ -1,0 +1,20 @@
+# Write the text that arrives on stdin to stdout and exit when stdin ends.
+# Input that is not valid UTF-8 is written as the error and the number of
+# bytes. Exit with 1 if stdin has not ended when the number of seconds given
+# as the first argument has passed.
+actor main(env):
+    var received = ""
+
+    def on_stdin(s: ?str):
+        if s is not None:
+            received += s
+        else:
+            await async env.stdio.out(received)
+            env.exit(0)
+
+    def on_error(err: str, b: bytes):
+        received += f"[{err}: {len(b)} bytes]"
+
+    proc def __startup__():
+        env.stdio.stdin_install(on_stdin=on_stdin, encoding="utf-8", on_error=on_error)
+        after float(env.argv[1]): env.exit(1)

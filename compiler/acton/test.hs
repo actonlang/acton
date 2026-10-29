@@ -4940,15 +4940,23 @@ rtsTests =
           testBuildThing "" ExitSuccess False "../../test/rts/stdio_stdin_keywords.act"
   ,   testCase "stdin from a pipe, a file and /dev/null" $ do
           testBuildThing "" ExitSuccess False "../../test/rts/stdin_bytes.act"
-          runStdinBytes "exec ./stdin_bytes 10 --rts-log-stderr" stdinInput
-              >>= assertStdinBytes "stdin from a pipe" stdinInput
+          runWithStdin "exec ./stdin_bytes 10 --rts-log-stderr" stdinInput
+              >>= assertStdinCopied "stdin from a pipe" stdinInput
           withSystemTempDirectory "acton-stdin" $ \tmp -> do
               let inPath = tmp </> "stdin"
               writeFile inPath stdinInput
-              runStdinBytes ("exec ./stdin_bytes 10 --rts-log-stderr < '" ++ inPath ++ "'") ""
-                  >>= assertStdinBytes "stdin from a file" stdinInput
-          runStdinBytes "exec ./stdin_bytes 0.5 --rts-log-stderr < /dev/null" ""
-              >>= assertStdinBytes "stdin from /dev/null" ""
+              runWithStdin ("exec ./stdin_bytes 10 --rts-log-stderr < '" ++ inPath ++ "'") ""
+                  >>= assertStdinCopied "stdin from a file" stdinInput
+          runWithStdin "exec ./stdin_bytes 10 --rts-log-stderr < /dev/null" ""
+              >>= assertStdinCopied "stdin from /dev/null" ""
+          runWithStdin "exec ./stdin_bytes 10 again --rts-log-stderr < /dev/null" ""
+              >>= assertStdinCopied "installing again after stdin ended" ""
+  ,   testCase "stdin text ends after the last string" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/stdin_str.act"
+          runWithStdin "exec ./stdin_str 10 --rts-log-stderr" stdinInput
+              >>= assertStdinCopied "text from a pipe" stdinInput
+          runWithStdin "printf 'abc\\303' | exec ./stdin_str 10 --rts-log-stderr" ""
+              >>= assertStdinCopied "text that ends inside a character" "abc[Invalid UTF-8: 1 bytes]"
   ]
 
 stdlibTests =
@@ -5326,25 +5334,24 @@ monWorkers out = do
         Ae.Success n -> Just n
         Ae.Error _   -> Nothing
 
--- Lines that take more than one 64 KiB read, then the line END that
--- test/rts/stdin_bytes stops at
+-- Lines that take more than one 64 KiB read
 stdinInput :: String
-stdinInput = concatMap (\i -> "line " ++ show i ++ "\n") [1 .. 20000 :: Int] ++ "END\n"
+stdinInput = concatMap (\i -> "line " ++ show i ++ "\n") [1 .. 20000 :: Int]
 
 -- Run a shell command in test/rts with the given input on its stdin
-runStdinBytes :: String -> String -> IO (ExitCode, String, String)
-runStdinBytes cmd input =
+runWithStdin :: String -> String -> IO (ExitCode, String, String)
+runWithStdin cmd input =
     readCreateProcessWithExitCode (shell cmd){ cwd = Just "../../test/rts" } input
 
--- A run of test/rts/stdin_bytes exits 0, writes exactly the bytes it read
--- from stdin and logs no error. A failure shows the lengths of the input and
--- the output, not the bytes.
-assertStdinBytes :: String -> String -> (ExitCode, String, String) -> Assertion
-assertStdinBytes what input (returnCode, cmdOut, cmdErr) = do
+-- A run of test/rts/stdin_bytes or test/rts/stdin_str exits 0 when stdin
+-- ends, writes exactly the expected output and logs no error. A failure shows
+-- the lengths of the expected and the actual output, not the bytes.
+assertStdinCopied :: String -> String -> (ExitCode, String, String) -> Assertion
+assertStdinCopied what expected (returnCode, cmdOut, cmdErr) = do
     assertEqual (what ++ ": " ++ cmdErr) ExitSuccess returnCode
-    assertBool (what ++ ": " ++ show (length input) ++ " bytes in, "
+    assertBool (what ++ ": " ++ show (length expected) ++ " bytes expected, "
                 ++ show (length cmdOut) ++ " bytes out")
-               (cmdOut == input)
+               (cmdOut == expected)
     assertBool (what ++ ": logged an error:\n" ++ cmdErr)
                (not (" ERROR " `isInfixOf` cmdErr))
 
