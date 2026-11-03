@@ -5,8 +5,8 @@
   - [Acton REPL](repl.md)
   - [Installation](install.md)
     - [Tip / Nightly](install_tip.md)
-  - [Acton scripts](hello/shebang.md)
-    <!-- - [Program Arguments](hello/args.md) -->
+  - [Standalone programs](hello/shebang.md)
+    - [Program Arguments](hello/args.md)
   - [Acton Projects](projects.md)
     <!-- - [Directory structure](projects/directory_structure.md) -->
   - [Running Tests](hello/running_tests.md)

@@ -1071,7 +1071,7 @@ prepareCompileContext :: C.CompileOptions -> [FilePath] -> IO CompileContext
 prepareCompileContext _ []              = throwProjectError "No source files found"
 prepareCompileContext opts (first : _)  = do
     cwd         <- getCurrentDirectory
-    base        <- fromMaybe cwd <$> findProjectDir (takeDirectory first)
+    base        <- if C.standalone opts then return cwd else fromMaybe cwd <$> findProjectDir (takeDirectory first)
     overrides   <- normalizeDepOverrides base (C.dep_overrides opts)
     let opts'   = opts { C.dep_overrides = overrides }
     (paths, mn) <- findPaths first opts'
@@ -1440,7 +1440,14 @@ buildGlobalTasks sp gopts opts facts projects pathsByProject seedFiles = do
                      keys -> keys
     visit index Data.Set.empty (Seq.fromList start) []
   where
-    projectModules ctx = map (\(file, mn) -> (TaskKey (projRoot ctx) mn, file)) <$> enumerateProjectModules ctx
+    projectModules ctx = do
+      modules <- enumerateProjectModules ctx
+      let source = M.lookup (projRoot ctx) pathsByProject >>= runSource
+          sources = case source of
+            Nothing -> modules
+            Just file -> let mn = A.modName [takeBaseName file]
+                         in (file, mn) : filter ((/= mn) . snd) modules
+      return [ (TaskKey (projRoot ctx) mn, file) | (file, mn) <- sources ]
 
     -- Every queued module is a declared one: seeds come from the index and
     -- resolveProviders yields declared modules only.

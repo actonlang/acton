@@ -1117,7 +1117,7 @@ perfIntegrationTests =
           assertEqual "the baseline worktree is removed after comparison" worktreesBefore =<< git ["worktree", "list", "--porcelain"]
 
 parseOptions :: [String] -> O.ParserResult C.CmdLineOptions
-parseOptions = O.execParserPure C.cmdLinePrefs (O.info (C.cmdLineParser O.<**> O.helper) mempty)
+parseOptions args = O.execParserPure (C.cmdLinePrefs args) (O.info (C.cmdLineParser O.<**> O.helper) mempty) args
 
 testCommandOptions :: C.TestCommand -> Maybe C.TestOptions
 testCommandOptions cmd = case cmd of

@@ -96,7 +96,7 @@ import System.FileLock
 import System.FilePath ((</>), addTrailingPathSeparator)
 import System.FilePath.Posix
 import System.IO hiding (readFile, writeFile)
-import System.IO.Temp (writeSystemTempFile)
+import System.IO.Temp (writeSystemTempFile, withSystemTempDirectory)
 import Text.PrettyPrint (renderStyle, style, Style(..), Mode(PageMode))
 import Text.Show.Pretty (ppDoc)
 import System.IO.Unsafe (unsafePerformIO)
@@ -104,8 +104,9 @@ import System.Info
 import System.Posix.Files
 import System.Posix.IO (createPipe, setFdOption, closeFd, FdOption(..))
 import System.Posix.Resource
-import System.Posix.Signals (installHandler, sigTERM, Handler(CatchOnce))
+import System.Posix.Signals (installHandler, signalProcess, sigTERM, sigKILL, Handler(CatchOnce))
 import System.Process hiding (createPipe)
+import System.Timeout (timeout)
 import qualified System.FSNotify as FS
 import qualified System.Environment
 import qualified System.Exit
@@ -164,6 +165,7 @@ main = do
                    (step : _, file : _) ->
                      printErrorAndExit ("acton build takes the names of steps of Build.act or source files, not both: "
                                         ++ step ++ " is the name of a step and " ++ file ++ " is a file.")
+          C.CmdOpt gopts (C.Run opts)         -> runProgram gopts opts
           C.CmdOpt gopts (C.Install opts)      -> PkgCommands.installCommand gopts opts
           C.CmdOpt gopts (C.Uninstall opts)    -> PkgCommands.uninstallCommand gopts opts
           C.CmdOpt gopts (C.Sig opts)          -> sigCommand gopts opts
@@ -204,6 +206,32 @@ runFile gopts opts fname =
       ".act" -> buildFile gopts (applyGlobalOpts gopts opts) fname
       ".tydb" -> printDocs gopts (C.DocOptions fname (Just C.AsciiFormat) Nothing)
       _ -> printErrorAndExit ("Unknown filetype: " ++ fname)
+
+-- | Keep program build products private until the child has exited, then remove them.
+runProgram :: C.GlobalOptions -> C.RunOptions -> IO ()
+runProgram gopts ropts = do
+    owner <- myThreadId
+    status <- bracket (installHandler sigTERM (CatchOnce (throwTo owner (ExitFailure 143))) Nothing)
+                      (\previous -> void (installHandler sigTERM previous Nothing)) $ \_ ->
+      withSystemTempDirectory "acton-run" $ \tmp -> do
+        let opts = (C.runCompile ropts) { C.tempdir = tmp }
+            gopts' = gopts { C.quiet = C.quiet gopts || not (C.verbose gopts) }
+        file <- canonicalizePath (C.runFile ropts)
+        exists <- doesFileExist file
+        unless exists $ throwProjectError ("Source file does not exist: " ++ C.runFile ropts)
+        compileFiles Source.diskSourceProvider gopts' opts [file] SelectedFiles
+        (paths, mn) <- findPaths file opts
+        let (test, rootModule) = binTaskModule (rootBinTask paths mn (C.root opts))
+            binary = projectBinDir tmp </> rootBinaryName paths test rootModule
+        withCreateProcess (proc binary (C.runArgs ropts)) { delegate_ctlc = True } $ \_ _ _ process ->
+          waitForProcess process `onException` do
+            terminateProcess process
+            stopped <- timeout 1000000 (waitForProcess process)
+            when (isNothing stopped) $ do
+              pid <- getPid process
+              forM_ pid (signalProcess sigKILL)
+              void (waitForProcess process)
+    exitWith status
 
 -- Ensure enough capabilities: honor --jobs if set, otherwise at least 2 or #procs.
 ensureCapabilities :: C.GlobalOptions -> IO ()
@@ -2224,9 +2252,7 @@ runCliPostCompile reporter gopts plan env = do
     rootSpec <- case M.lookup rootProj projMap of
                   Just ctx -> return (projBuildSpec ctx)
                   Nothing -> throwProjectError ("Missing root project context for " ++ rootProj)
-    let rootParts = splitOn "." (C.root opts')
-        guessMod  = if length rootParts == 1 then ccRootModule cctx else addProjPrefix pathsRoot (A.modName (init rootParts))
-        binTask   = BinTask (A.GName guessMod (A.name $ last rootParts)) False
+    let binTask   = rootBinTask pathsRoot (ccRootModule cctx) (C.root opts')
         preBinTasks
           | null (C.root opts') = map (\mn -> BinTask (A.GName mn (A.name "main")) False) rootModules
           | otherwise        = [binTask]
@@ -2414,6 +2440,11 @@ removeUndeclaredRoots paths modules bins = do
                | otherwise = f
 
 data BinTask = BinTask { rootActor :: A.QName, isTest :: Bool } deriving (Show)
+
+rootBinTask :: Paths -> A.ModName -> String -> BinTask
+rootBinTask paths mn root = BinTask (A.GName rootModule (A.name (last parts))) False
+  where parts = splitOn "." root
+        rootModule = if length parts == 1 then mn else addProjPrefix paths (A.modName (init parts))
 
 -- | An explicit library of a project. 'buildLibImportInits' holds the C names
 -- of the init functions of the modules that a dynamic library imports from
@@ -3003,8 +3034,8 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
 
     logTiming gopts opts (maybe putStrLn progressLogLine mProgressUI) "root and build file preparation" prepStart
     success <- runZig gopts opts zigExe zigArgs plan (Just (projPath paths)) mProgressUI
-    -- if we are in a temp acton project, copy the outputted binary next to the source file
-    if (success && isTmp paths && not (null realBinTasks))
+    -- Copy retained scratch executables beside their sources; acton run keeps them private.
+    if (success && isTmp paths && binDir paths /= projectBinDir (projPath paths) && not (null realBinTasks))
       then do
         let baseName   = uncurry (rootBinaryName paths) (binTaskModule (head binTasks))
             exeName    = if isWindowsOS (C.target opts) then baseName ++ ".exe" else baseName

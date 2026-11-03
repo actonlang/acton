@@ -1,6 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 import Control.Monad
+import Data.Bits ((.&.))
 import Data.Char (isAlphaNum, isSpace, toLower)
 import Data.List
 import Data.List.Split
@@ -96,6 +97,7 @@ main = do
       , compilerTests
       , actonProjTests
       , actonRootArgTests
+      , actonRunTests
       , exampleTests
       , benchgameTests
       , regressionTests
@@ -1859,61 +1861,159 @@ compilerTests =
             assertEqual "acton should fail without Build.act" (ExitFailure 1) returnCode
             assertBool "error should mention Build.act" ("Build.act" `isInfixOf` cmdErr)
 
-#if !defined(mingw32_HOST_OS)
-  , testCase "runacton shebang runs standalone script" $ do
-        withSystemTempDirectory "acton-runacton" $ \proj -> do
-            let script = proj </> "hello.act"
-            writeFile script $ unlines
-              [ "#!/usr/bin/env runacton"
-              , "actor main(env):"
-              , "    proc def __startup__():"
-              , "        print(\"Hello from runacton\")"
-              , "        env.exit(0)"
-              ]
-            perms <- getPermissions script
-            setPermissions script perms{ executable = True }
-            (returnCode, cmdOut, cmdErr) <- runRunacton script [] proj
-            assertEqual "runacton should succeed" ExitSuccess returnCode
-            assertEqual "runacton output" "Hello from runacton\n" cmdOut
-            assertEqual "runacton stderr" "" cmdErr
-
-  , testCase "runacton ignores project Build.act" $ do
-        withSystemTempDirectory "acton-runacton-proj" $ \proj -> do
-            let name = "demo"
-                fp = Fingerprint.formatFingerprint
-                       (Fingerprint.updateFingerprintPrefix
-                         (Fingerprint.fingerprintPrefixForName name) 1)
-                srcDir = proj </> "src"
-                mainFile = srcDir </> "main.act"
-                script = proj </> "script.act"
-            createDirectoryIfMissing True srcDir
-            writeFile (proj </> "Build.act") $ unlines
-              [ "name = \"" ++ name ++ "\""
-              , "fingerprint = " ++ fp
-              , ""
-              ]
-            writeFile mainFile $ unlines
-              [ "actor main(env):"
-              , "    proc def __startup__():"
-              , "        print(\"Project main\")"
-              , "        env.exit(0)"
-              ]
-            writeFile script $ unlines
-              [ "#!/usr/bin/env runacton"
-              , "actor main(env):"
-              , "    proc def __startup__():"
-              , "        print(\"Script main\")"
-              , "        env.exit(0)"
-              ]
-            perms <- getPermissions script
-            setPermissions script perms{ executable = True }
-            (returnCode, cmdOut, cmdErr) <- runRunacton script [] proj
-            assertEqual "runacton should succeed" ExitSuccess returnCode
-            assertEqual "runacton output" "Script main\n" cmdOut
-            assertEqual "runacton stderr" "" cmdErr
-#endif
 -}
   ]
+
+actonRunTests = testGroup "acton run" $
+  [ testCase (mode ++ " " ++ name) $ withFixture $ \proj tmp acton environment -> do
+      let sourceFile = proj </> "source files with spaces" </> name
+          source = unlines
+            [ "#!/usr/bin/env runacton"
+            , "import helper"
+            , "import file"
+            , "actor main(env: Env):"
+            , "    proc def __startup__():"
+            , "        fs = file.FS(file.FileCap(env.cap))"
+            , "        print(env.argv[0])"
+            , "        print(fs.cwd())"
+            , "        print(helper.message())"
+            , "        for arg in env.argv[1:]:"
+            , "            print(\"arg:\" + arg)"
+            , "        env.stdio.err(\"program stderr\\n\")"
+            , "        env.exit(23)"
+            ]
+          args = ["space arg", "--quiet", "--help", "--", "", "a'b"]
+      createDirectory (takeDirectory sourceFile)
+      writeFile sourceFile source
+      writeFile (takeDirectory sourceFile </> "helper.act") "def message() -> str:\n    return \"local import\"\n"
+      -- A same-named .act must not shadow an extensionless source file.
+      when (null (takeExtension name)) $
+        writeFile (sourceFile <.> "act") "this is not the source file\n"
+      permissions <- getPermissions sourceFile
+      setPermissions sourceFile permissions { executable = True }
+      before <- sort <$> listDirectory (takeDirectory sourceFile)
+      let command = if mode == "shebang" then proc sourceFile args else proc acton ("run" : sourceFile : args)
+      (code, out, err) <- readCreateProcessWithExitCode command { cwd = Just proj, env = Just environment } ""
+      assertEqual (out ++ err) (ExitFailure 23) code
+      case lines out of
+        binary : rest -> do
+          assertBool "binary should be inside the private temporary tree" (addTrailingPathSeparator tmp `isPrefixOf` binary)
+          assertEqual "cwd, imports and arguments" (proj : "local import" : map ("arg:" ++) args) rest
+          assertBool "binary should be removed" . not =<< doesFileExist binary
+        _ -> assertFailure ("missing program output: " ++ out)
+      assertEqual "program stderr" "program stderr\n" err
+      assertEqual "source must survive" source =<< readFile sourceFile
+      assertEqual "no neighboring build products" before . sort =<< listDirectory (takeDirectory sourceFile)
+      assertEqual "temporary build tree should be removed" [] =<< listDirectory tmp
+      assertEqual "surrounding project must survive" "invalid Build.act, ignored by acton run\n" =<< readFile (proj </> "Build.act")
+    | mode <- ["direct", "shebang"], name <- ["hello.act", "hello"]
+  ] ++
+  [ testCase "private directory lives until child exits and is cleaned on SIGTERM" $ forM_ [False, True] $ \busy ->
+      withFixture $ \proj tmp acton environment -> do
+        let sourceFile = proj </> "wait.act"
+        writeFile sourceFile $ unlines $
+          [ "actor main(env: Env):"
+          , "    proc def __startup__():"
+          , "        print(env.argv[0])"
+          ] ++ if busy then ["        while True:", "            pass"] else ["        after 60: env.exit(1)"]
+        withCreateProcess (proc acton ["run", sourceFile])
+          { cwd = Just proj, env = Just environment, std_out = CreatePipe } $ \_ (Just output) _ process -> do
+            binaryLine <- System.Timeout.timeout 120000000 (IO.hGetLine output)
+            binary <- maybe (assertFailure "program did not start") return binaryLine
+            assertBool "private binary should exist while running" =<< doesFileExist binary
+            let privateDir = takeDirectory (takeDirectory (takeDirectory binary))
+            assertEqual "build directory parent" tmp (takeDirectory privateDir)
+            status <- PF.getFileStatus privateDir
+            assertEqual "private directory permissions" 0o700 (PF.fileMode status .&. 0o777)
+            Just pid <- getPid process
+            processes <- lines <$> readProcess "ps" ["-axo", "pid=,ppid="] ""
+            let children = [child | line <- processes, [child, parent] <- [words line], parent == show pid]
+            assertEqual "one running child" 1 (length children)
+            PS.signalProcess PS.sigTERM pid
+            stopped <- System.Timeout.timeout 10000000 (waitForProcess process)
+            assertEqual "SIGTERM status" (Just (ExitFailure 143)) stopped
+            forM_ children $ \child -> do
+              (code, _, _) <- readProcessWithExitCode "ps" ["-o", "pid=", "-p", child] ""
+              assertBool "child should be reaped before directory removal" (code /= ExitSuccess)
+            assertEqual "temporary tree removed after child stops" [] =<< listDirectory tmp
+  , testCase "failed compilation cleans up and preserves source" $
+      withFixture $ \proj tmp acton environment -> do
+        let sourceFile = proj </> "broken"
+            source = "this is not an Acton program\n"
+        writeFile sourceFile source
+        (code, _, _) <- readCreateProcessWithExitCode
+          (proc acton ["run", sourceFile]) { cwd = Just proj, env = Just environment } ""
+        assertBool "compilation should fail" (code /= ExitSuccess)
+        assertEqual "source must survive" source =<< readFile sourceFile
+        assertEqual "failed build should be removed" [] =<< listDirectory tmp
+  , testCase "qualified root receives stdin" $
+      withFixture $ \proj tmp acton environment -> do
+        let sourceFile = proj </> "program.act"
+        writeFile sourceFile "import helper\n"
+        writeFile (proj </> "helper.act") $ unlines
+          [ "actor start(env: Env):"
+          , "    def interact(input: ?str):"
+          , "        if input is not None:"
+          , "            print(\"stdin:\" + input)"
+          , "            env.exit(0)"
+          , "    proc def __startup__():"
+          , "        env.stdio.stdin_install(interact)"
+          ]
+        (code, out, err) <- readCreateProcessWithExitCode
+          (proc acton ["run", "--root", "helper.start", sourceFile])
+          { cwd = Just proj, env = Just environment } "from stdin"
+        assertEqual (out ++ err) ExitSuccess code
+        assertEqual "stdin should reach the program" "stdin:from stdin\n" out
+        assertEqual "stderr" "" err
+        assertEqual "temporary build tree should be removed" [] =<< listDirectory tmp
+  , testCase "missing main reports root error" $
+      withFixture $ \proj tmp acton environment -> do
+        let sourceFile = proj </> "library.act"
+        writeFile sourceFile "def value() -> int:\n    return 1\n"
+        (code, out, err) <- readCreateProcessWithExitCode
+          (proc acton ["run", sourceFile]) { cwd = Just proj, env = Just environment } ""
+        assertEqual "run needs a root actor" (ExitFailure 1) code
+        assertBool "missing root diagnostic" ("does not define main" `isInfixOf` (out ++ err))
+        assertEqual "temporary build tree should be removed" [] =<< listDirectory tmp
+  , testCase "run help ignores surrounding Build.act" $
+      withFixture $ \proj _ acton environment -> do
+        removeFile (proj </> "Build.act")
+        -- Reading this file would block before the command could parse its arguments.
+        PF.createNamedPipe (proj </> "Build.act") 0o600
+        forM_ [(["run", "--help"], ExitSuccess),
+               (["run", "missing.act", "--help"], ExitFailure 1)] $ \(args, expected) -> do
+          result <- System.Timeout.timeout 5000000 $
+            readCreateProcessWithExitCode (proc acton args) { cwd = Just proj, env = Just environment } ""
+          (code, out, err) <- maybe (assertFailure "acton run read Build.act") return result
+          assertEqual (out ++ err) expected code
+          if expected == ExitSuccess
+            then assertBool "run help should describe FILE" ("FILE" `isInfixOf` out)
+            else assertBool "--help after the file belongs to the program"
+                   ("Source file does not exist: missing.act" `isInfixOf` err)
+  , testCase "parser keeps program options after file" $ do
+      let parser = OA.info (C.cmdLineParser OA.<**> OA.helper) C.descr
+      forM_ [["run", "--fast", "hello", "--help", "--quiet", "--", ""],
+             ["run", "--fast", "--", "hello", "--help", "--quiet", "--", ""]] $ \args ->
+        case OA.execParserPure (C.cmdLinePrefs args) parser args of
+          OA.Success (C.CmdOpt _ (C.Run opts)) -> do
+            assertEqual "source file" "hello" (C.runFile opts)
+            assertEqual "program arguments" ["--help", "--quiet", "--", ""] (C.runArgs opts)
+            assertEqual "optimization before file" C.ReleaseFast (C.optimize (C.runCompile opts))
+          result -> assertFailure (show result)
+  ]
+  where
+    withFixture action = withSystemTempDirectory "acton-run-test" $ \root -> do
+      proj <- canonicalizePath root
+      let tmp = proj </> "temporary builds"
+      createDirectory tmp
+      -- Both the caller and source sit under an intentionally invalid project.
+      createDirectory (proj </> "src")
+      writeFile (proj </> "Build.act") "invalid Build.act, ignored by acton run\n"
+      acton <- canonicalizePath "../../dist/bin/acton"
+      environment <- getEnvironment
+      let path = takeDirectory acton ++ ":" ++ maybe "" id (lookup "PATH" environment)
+          environment' = [("PATH", path), ("TMPDIR", tmp)] ++ filter ((`notElem` ["PATH", "TMPDIR"]) . fst) environment
+      action proj tmp acton environment'
 
 parseFlagTests =
   testGroup "acton compiler flags"
@@ -1972,7 +2072,7 @@ parseFlagTests =
   , testCase "native mode flags are mutually exclusive" $
       forM_ [[first, second] | first <- ["--debug", "--safe", "--fast", "--small"],
                               second <- ["--debug", "--safe", "--fast", "--small"], first /= second] $ \modes ->
-        case OA.execParserPure C.cmdLinePrefs parserInfo ("build" : modes) of
+        case OA.execParserPure (C.cmdLinePrefs ("build" : modes)) parserInfo ("build" : modes) of
           OA.Failure _ -> return ()
           _ -> assertFailure ("parser should reject conflicting modes: " ++ unwords modes)
   , testCase "build parser accepts --parse-serial" $ do
@@ -3060,7 +3160,7 @@ parseFlagTests =
     parserInfo = OA.info (C.cmdLineParser OA.<**> OA.helper) C.descr
 
     parseArgs args =
-      case OA.execParserPure C.cmdLinePrefs parserInfo args of
+      case OA.execParserPure (C.cmdLinePrefs args) parserInfo args of
         OA.Success result -> return result
         OA.Failure failure -> do
           let (msg, _) = OA.renderFailure failure "acton"
@@ -3086,7 +3186,7 @@ parseFlagTests =
           assertFailure ("expected build command for " ++ unwords args)
 
     renderParserHelp args =
-      case OA.execParserPure C.cmdLinePrefs parserInfo args of
+      case OA.execParserPure (C.cmdLinePrefs args) parserInfo args of
         OA.Failure failure -> pure (fst (OA.renderFailure failure "acton"))
         OA.Success _ -> assertFailure ("expected parser help for " ++ unwords args)
         OA.CompletionInvoked _ ->
@@ -5565,16 +5665,6 @@ buildThing opts thing = do
     (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just wd } ""
     return (returnCode, cmdOut, cmdErr)
 
-
-runRunacton :: FilePath -> [String] -> FilePath -> IO (ExitCode, String, String)
-runRunacton script args cwd = do
-    actonBin <- canonicalizePath "../../dist/bin"
-    env0 <- getEnvironment
-    let pathVal = case lookup "PATH" env0 of
-          Just p -> p
-          Nothing -> ""
-        env1 = ("PATH", actonBin ++ ":" ++ pathVal) : filter ((/= "PATH") . fst) env0
-    readCreateProcessWithExitCode (proc script args){ cwd = Just cwd, env = Just env1 } ""
 
 runActon opts expRet expFail proj = do
     actonExe <- canonicalizePath "../../dist/bin/acton"
