@@ -154,13 +154,15 @@ $R B_StdioD_term_sizeG_local (B_Stdio self, $Cont c$cont) {
 
 // The one stdin reader of the process: a libuv handle, or for a file a chain
 // of read requests, chosen by what file descriptor 0 refers to. It passes each
-// read to stdin_cb, the callback of the last stdin_install. Installing a
-// callback again replaces stdin_cb, and reading goes on where it was. A second
-// reader on a terminal would race the first for its bytes, since libuv opens
-// the terminal anew for each handle. When stdin ends the reader stops, so a
-// later stdin_install starts a new one. libuv does not close file descriptors
-// 0, 1 and 2 when it closes a handle, so the new reader reads stdin from
-// where the old one ended. In a terminal that is the input after Ctrl-D.
+// read to stdin_cb, the callback of the last stdin_install, and then None once
+// stdin has ended, at the end of the input or because reading failed.
+// Installing a callback again replaces stdin_cb, and reading goes on where it
+// was. A second reader on a terminal would race the first for its bytes,
+// since libuv opens the terminal anew for each handle. When stdin ends the
+// reader stops, so a later stdin_install starts a new one. libuv does not
+// close file descriptors 0, 1 and 2 when it closes a handle, so the new reader
+// reads stdin from where the old one ended. A file or a pipe that has ended
+// ends again at once, and a terminal gives the input after Ctrl-D.
 //
 // The reader runs on the loop of the worker that the Stdio actor is pinned
 // to, so only that worker's thread reads and writes these. Static storage is a
@@ -194,6 +196,11 @@ static void deliver_stdin(const char *data, ssize_t nread) {
     stdin_cb->$class->__asyn__(stdin_cb, actBytesFromCStringLengthCopy(data, nread));
 }
 
+static void end_stdin(void) {
+    stdin_reading = false;
+    stdin_cb->$class->__asyn__(stdin_cb, B_None);
+}
+
 void read_stdin(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf) {
     if (nread > 0) {
         deliver_stdin(buf->base, nread);
@@ -201,7 +208,7 @@ void read_stdin(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf) {
         if (nread != UV_EOF)
             log_error("Error reading stdin: %s", uv_strerror(nread));
         uv_close((uv_handle_t *)stream, NULL);
-        stdin_reading = false;
+        end_stdin();
     }
 }
 
@@ -226,7 +233,7 @@ static void read_stdin_file(uv_fs_t *req) {
     }
     free(stdin_file_buf);
     stdin_file_buf = NULL;
-    stdin_reading = false;
+    end_stdin();
 }
 
 static int start_stdin_file(uv_loop_t *loop) {
@@ -269,6 +276,7 @@ static int start_stdin(uv_loop_t *loop) {
         break;
     default:
         log_error("Unable to read stdin: it is not a terminal, pipe, TCP socket or file");
+        end_stdin();
         return 0;
     }
     if (r == 0)
@@ -289,8 +297,10 @@ $R B_StdioD__on_stdin_bytesG_local (B_Stdio self, $Cont c$cont, $action cb) {
     // safe to pin affinity here (and not earlier).
     pin_actor_affinity();
     int r = start_stdin(get_uv_loop());
-    if (r < 0)
+    if (r < 0) {
         log_error("Unable to read stdin: %s", uv_strerror(r));
+        end_stdin();
+    }
     return $R_CONT(c$cont, B_None);
 }
 

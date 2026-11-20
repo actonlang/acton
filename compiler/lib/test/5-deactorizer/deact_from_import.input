@@ -9,7 +9,7 @@ actor Manager () < __builtin__.Actor(), __builtin__.value:
     proc def create_apa () -> deact.Apa:
         apa: deact.Apa = Apa()
         return apa
-    proc def decode_callback (s : __builtin__.str) -> None:
+    proc def decode_callback (s : ?__builtin__.str) -> None:
         pass
         return None
 actor main (env : __builtin__.Env) < __builtin__.Actor(), __builtin__.value:

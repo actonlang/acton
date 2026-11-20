@@ -3,10 +3,10 @@
 # since the calls change the terminal settings when stdin is a terminal.
 actor main(env: Env):
     proc def __startup__():
-        def on_stdin(s: str):
+        def on_stdin(s: ?str):
             pass
 
-        def on_stdin_bytes(b: bytes):
+        def on_stdin_bytes(b: ?bytes):
             pass
 
         env.stdio.set_stdin(canonical=False)

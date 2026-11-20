@@ -4649,6 +4649,22 @@ stdioTerminalTests = testGroup "stdio terminal" $
         code <- waitWithin ph
         assertEqual "exit code" ExitSuccess code
         assertCookedMode slave
+  , testCase "a handler installed after Ctrl-D reads what is typed after it" $ do
+      testBuildThing "" ExitSuccess False "../../test/rts/stdin_tty_end.act"
+      env0 <- getEnvironment
+      withPtyProgram "stdin_tty_end" env0 $ \master _ hOut ph -> do
+        expectReady hOut
+        let typeAndRead keys expected = do
+              _ <- PIOB.fdWrite master (BS.pack keys)
+              line <- readLineWithin hOut
+              assertEqual ("after typing " ++ show keys) expected line
+        -- Ctrl-D, the byte 4, on an empty line ends the input in cooked mode
+        typeAndRead (map (fromIntegral . fromEnum) "abc\n") "got abc"
+        typeAndRead [4] "end 1"
+        typeAndRead (map (fromIntegral . fromEnum) "def\n") "got def"
+        typeAndRead [4] "end 2"
+        code <- waitWithin ph
+        assertEqual "exit code" ExitSuccess code
   , testCase "the terminal is restored when a signal ends the program" $ do
       testBuildThing "" ExitSuccess False "../../test/rts/stdio_raw_wait.act"
       env0 <- getEnvironment

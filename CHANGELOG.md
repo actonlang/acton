@@ -7,6 +7,17 @@
   `./prog < file` and `./prog < /dev/null`, which delivered nothing before.
   The reader follows what stdin is: a terminal, a pipe or Unix socket, a TCP
   socket, or a file. A failure to read stdin is logged.
+- Pass `None` to the handler of `env.stdio.stdin_install()` once stdin has
+  ended: at the end of a file or a pipe, on Ctrl-D in a terminal, or when
+  reading fails. A program that reads all of its input can finish there.
+  Installing a handler after the end starts reading again, so in a terminal
+  it gets the input typed after Ctrl-D.
+
+### Compatibility Notes
+- Stdin handlers take `?str` or `?bytes` and get `None` at the end of stdin.
+  A handler of `env.stdio.stdin_install()` that takes `str` or `bytes` no
+  longer type-checks. Earlier versions accept a handler that takes `?str` or
+  `?bytes` too, so code can change its handlers first.
 
 ## [0.32.0] - 2026-11-26
 

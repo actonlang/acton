@@ -11,7 +11,7 @@ actor main(env: Env):
     var count = 0
 
     def interact(input):
-        if input == "q":
+        if input is None or input == "q":
             print("Quitting!")
             env.exit(0)
         elif input == "i":

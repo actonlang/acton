@@ -1622,12 +1622,13 @@ def type(a: ?value) -> str:
 def actorid() -> str:
     NotImplemented
 
-actor StringDecoder(cb_out: action(str) -> None, encoding: ?str="utf-8", on_error: ?action(str, bytes) -> None=None):
+actor StringDecoder(cb_out: action(?str) -> None, encoding: ?str="utf-8", on_error: ?action(str, bytes) -> None=None):
     """Bytes to string decoder
 
     Decodes bytes to string using the provided encoding. If no encoding is given
     UTF-8 is used. The decoder is stateful in order to buffer incomplete multi-
-    byte characters.
+    byte characters. None marks the end of the input and is passed on to cb_out
+    after the last string.
     """
     MAX_UNICODE_CHAR_SIZE: int = 4
     var buf: bytes = (
@@ -1635,23 +1636,34 @@ actor StringDecoder(cb_out: action(str) -> None, encoding: ?str="utf-8", on_erro
         if encoding is not None else b""
     )
 
-    def decode(input: bytes) -> None:
-        buf += input
-        # Attempt to decode all of buf. If it fails we are likely in the middle
-        # of a multi-byte character so we try again by removing the last bytes
-        # iteratively until we succeed. UTF-8 has up to 4 bytes per character.
-        for i in range(len(buf), len(buf)-MAX_UNICODE_CHAR_SIZE, -1):
-            try:
-                s = buf[:i].decode()
-                buf = buf[i:]
-                cb_out(s)
-                return
-            except ValueError:
-                pass
-        if on_error is not None:
-            on_error("Invalid UTF-8", buf)
+    def decode(input: ?bytes) -> None:
+        if input is not None:
+            buf += input
+            # Attempt to decode all of buf. If it fails we are likely in the
+            # middle of a multi-byte character so we try again by removing the
+            # last bytes iteratively until we succeed. UTF-8 has up to 4 bytes
+            # per character.
+            for i in range(len(buf), len(buf)-MAX_UNICODE_CHAR_SIZE, -1):
+                try:
+                    s = buf[:i].decode()
+                    buf = buf[i:]
+                    cb_out(s)
+                    return
+                except ValueError:
+                    pass
+            if on_error is not None:
+                on_error("Invalid UTF-8", buf)
+            else:
+                raise ValueError(f"Invalid UTF-8: {str(buf)}")
         else:
-            raise ValueError(f"Invalid UTF-8: {str(buf)}")
+            # Bytes left in buf are the start of a character that never ended
+            rest = buf
+            buf = b""
+            if len(rest) > 0 and on_error is not None:
+                on_error("Invalid UTF-8", rest)
+            cb_out(None)
+            if len(rest) > 0 and on_error is None:
+                raise ValueError(f"Invalid UTF-8: {str(rest)}")
 
 ## Environment ################################################
 
@@ -2072,12 +2084,17 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
         """Write b to stderr"""
         NotImplemented
 
-    action def stdin_install(on_stdin: ?action(str) -> None=None, encoding: ?str=None, on_error: ?action(str, bytes) -> None=None, on_stdin_bytes: ?action(bytes) -> None=None) -> None:
+    action def stdin_install(on_stdin: ?action(?str) -> None=None, encoding: ?str=None, on_error: ?action(str, bytes) -> None=None, on_stdin_bytes: ?action(?bytes) -> None=None) -> None:
         """Install a handler for stdin
+
+        The handler gets None after the last input, when stdin has ended or
+        reading it has failed.
 
         The process has one reader of stdin. Installing a handler again
         replaces the handler before it, and the data that arrives after that
-        goes to the new handler only.
+        goes to the new handler only. Installing a handler after stdin has
+        ended starts reading again: a file or a pipe that has ended gives
+        None at once, and a terminal gives the input after Ctrl-D.
         """
         if on_stdin is None and on_stdin_bytes is None:
             raise _missing_stdin_callback_error
@@ -2146,7 +2163,7 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
         """
         NotImplemented
 
-    action def _on_stdin_bytes(cb: action(bytes) -> None) -> None:
+    action def _on_stdin_bytes(cb: action(?bytes) -> None) -> None:
         NotImplemented
 
 actor Process(envcap: _EnvCap,

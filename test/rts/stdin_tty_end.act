@@ -1,0 +1,24 @@
+# The RTS tests in compiler/acton/test.hs run this program with stdin on a
+# pseudo terminal in cooked mode and type lines and Ctrl-D into it.
+#
+# It prints "ready", then each line that arrives. When its handler gets None,
+# at Ctrl-D on an empty line, it prints "end" and the number of ends so far.
+# After the first end it installs the handler again, which reads what is typed
+# after Ctrl-D, and after the second end it exits.
+actor main(env: Env):
+    var ends = 0
+
+    def on_stdin(s: ?str):
+        if s is not None:
+            print("got", s.strip())
+        else:
+            ends += 1
+            print("end", ends)
+            if ends == 1:
+                env.stdio.stdin_install(on_stdin)
+            else:
+                env.exit(0)
+
+    proc def __startup__():
+        env.stdio.stdin_install(on_stdin)
+        print("ready")
