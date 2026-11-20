@@ -26,6 +26,7 @@
 #include <sys/ioctl.h>
 #include <termios.h>
 #endif
+#include <stdlib.h>
 #include <unistd.h>
 #include <uv.h>
 
@@ -151,41 +152,145 @@ $R B_StdioD_term_sizeG_local (B_Stdio self, $Cont c$cont) {
     return $R_CONT(c$cont, $NEWTUPLE(2, to$int(columns), to$int(rows)));
 }
 
-// The one stdin reader of the process, with the callback of the last
-// stdin_install in its data. A second reader on the terminal would race the
-// first for its bytes, since libuv opens the terminal anew for each handle.
+// The one stdin reader of the process: a libuv handle, or for a file a chain
+// of read requests, chosen by what file descriptor 0 refers to. It passes each
+// read to stdin_cb, the callback of the last stdin_install. Installing a
+// callback again replaces stdin_cb, and reading goes on where it was. A second
+// reader on a terminal would race the first for its bytes, since libuv opens
+// the terminal anew for each handle. When stdin ends the reader stops, so a
+// later stdin_install starts a new one. libuv does not close file descriptors
+// 0, 1 and 2 when it closes a handle, so the new reader reads stdin from
+// where the old one ended. In a terminal that is the input after Ctrl-D.
+//
 // The reader runs on the loop of the worker that the Stdio actor is pinned
-// to, so only that worker's thread reads and writes it.
-static uv_tty_t *stdin_tty = NULL;
+// to, so only that worker's thread reads and writes these. Static storage is a
+// root for the collector, which keeps the callback alive.
+static $action stdin_cb = NULL;
+static bool stdin_reading = false;
+
+// The handle of a terminal, pipe or TCP socket. libuv links it into the loop
+// and writes pointers into it, so it is rescanned memory. The loop refers to
+// a closed handle until libuv has closed it, which keeps it alive until then.
+typedef union {
+    uv_handle_t handle;
+    uv_stream_t stream;
+    uv_tty_t tty;
+    uv_pipe_t pipe;
+    uv_tcp_t tcp;
+} stdin_handle_t;
+
+// A regular file or a character device such as /dev/null is always readable,
+// so libuv cannot poll it. uv_fs_read runs each read() on the libuv thread
+// pool and then calls read_stdin_file on the loop. libuv joins the thread pool
+// at exit, so this is only for files where read() does not wait for input.
+// The request is static: while read() runs, only the stack of a pool thread
+// refers to it, and the collector does not scan those stacks.
+#define STDIN_FILE_BUF_SIZE 65536
+static uv_fs_t stdin_file_req;
+// libc memory, since the kernel writes into it (see alloc_buffer)
+static char *stdin_file_buf = NULL;
+
+static void deliver_stdin(const char *data, ssize_t nread) {
+    stdin_cb->$class->__asyn__(stdin_cb, actBytesFromCStringLengthCopy(data, nread));
+}
 
 void read_stdin(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf) {
-    if (nread < 0){
-        if (nread == UV_EOF) {
-            uv_close((uv_handle_t *)stream, NULL);
-            stdin_tty = NULL;
-        }
-    } else if (nread > 0) {
-        if (stream->data) {
-            $action cb = stream->data;
-            cb->$class->__asyn__(cb, actBytesFromCStringLengthCopy(buf->base, nread));
-        }
+    if (nread > 0) {
+        deliver_stdin(buf->base, nread);
+    } else if (nread < 0) {
+        if (nread != UV_EOF)
+            log_error("Error reading stdin: %s", uv_strerror(nread));
+        uv_close((uv_handle_t *)stream, NULL);
+        stdin_reading = false;
     }
 }
 
-$R B_StdioD__on_stdin_bytesG_local (B_Stdio self, $Cont c$cont, $action cb) {
-    if (stdin_tty != NULL) {
-        stdin_tty->data = cb;
-        return $R_CONT(c$cont, B_None);
+static void read_stdin_file(uv_fs_t *req);
+
+static int read_stdin_file_next(uv_loop_t *loop) {
+    uv_buf_t buf = uv_buf_init(stdin_file_buf, STDIN_FILE_BUF_SIZE);
+    return uv_fs_read(loop, &stdin_file_req, STDIN_FILENO, &buf, 1, -1, read_stdin_file);
+}
+
+static void read_stdin_file(uv_fs_t *req) {
+    ssize_t nread = req->result;
+    uv_fs_req_cleanup(req);
+    if (nread > 0) {
+        deliver_stdin(stdin_file_buf, nread);
+        int r = read_stdin_file_next(req->loop);
+        if (r == 0)
+            return;
+        log_error("Error reading stdin: %s", uv_strerror(r));
+    } else if (nread < 0) {
+        log_error("Error reading stdin: %s", uv_strerror(nread));
     }
+    free(stdin_file_buf);
+    stdin_file_buf = NULL;
+    stdin_reading = false;
+}
+
+static int start_stdin_file(uv_loop_t *loop) {
+    stdin_file_buf = malloc(STDIN_FILE_BUF_SIZE);
+    if (stdin_file_buf == NULL)
+        return UV_ENOMEM;
+    int r = read_stdin_file_next(loop);
+    if (r < 0) {
+        free(stdin_file_buf);
+        stdin_file_buf = NULL;
+        return r;
+    }
+    stdin_reading = true;
+    return 0;
+}
+
+static int start_stdin(uv_loop_t *loop) {
+    uv_handle_type type = uv_guess_handle(STDIN_FILENO);
+    if (type == UV_FILE)
+        return start_stdin_file(loop);
+    stdin_handle_t *h = acton_malloc_rescanned(sizeof(stdin_handle_t));
+    int r;
+    switch (type) {
+    case UV_TTY:
+        r = uv_tty_init(loop, &h->tty, STDIN_FILENO, 1);
+        if (r < 0)
+            return r;
+        break;
+    case UV_NAMED_PIPE:
+        r = uv_pipe_init(loop, &h->pipe, 0);
+        if (r < 0)
+            return r;
+        r = uv_pipe_open(&h->pipe, STDIN_FILENO);
+        break;
+    case UV_TCP:
+        r = uv_tcp_init(loop, &h->tcp);
+        if (r < 0)
+            return r;
+        r = uv_tcp_open(&h->tcp, STDIN_FILENO);
+        break;
+    default:
+        log_error("Unable to read stdin: it is not a terminal, pipe, TCP socket or file");
+        return 0;
+    }
+    if (r == 0)
+        r = uv_read_start(&h->stream, alloc_buffer, read_stdin);
+    if (r < 0) {
+        uv_close(&h->handle, NULL);
+        return r;
+    }
+    stdin_reading = true;
+    return 0;
+}
+
+$R B_StdioD__on_stdin_bytesG_local (B_Stdio self, $Cont c$cont, $action cb) {
+    stdin_cb = cb;
+    if (stdin_reading)
+        return $R_CONT(c$cont, B_None);
     // This should be the only call in Stdio that uses the libuv loop, so it is
     // safe to pin affinity here (and not earlier).
     pin_actor_affinity();
-    uv_tty_t *tty = acton_malloc_rescanned(sizeof(uv_tty_t));
-    if (uv_tty_init(get_uv_loop(), tty, STDIN_FILENO, 1) != 0)
-        return $R_CONT(c$cont, B_None);
-    tty->data = cb;
-    uv_read_start((uv_stream_t*)tty, alloc_buffer, read_stdin);
-    stdin_tty = tty;
+    int r = start_stdin(get_uv_loop());
+    if (r < 0)
+        log_error("Unable to read stdin: %s", uv_strerror(r));
     return $R_CONT(c$cont, B_None);
 }
 

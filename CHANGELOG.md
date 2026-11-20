@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Runtime
+- Read stdin when it is a regular file or a character device, as in
+  `./prog < file` and `./prog < /dev/null`, which delivered nothing before.
+  The reader follows what stdin is: a terminal, a pipe or Unix socket, a TCP
+  socket, or a file. A failure to read stdin is logged.
+
 ## [0.32.0] - 2026-11-26
 
 This release makes Acton programs and builds faster. Actor scheduling uses a

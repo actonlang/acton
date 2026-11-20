@@ -12,6 +12,10 @@ actor main(env):
     env.stdio.stdin_install(interact)
 ```
 
+stdin can be a terminal, a pipe, a socket or a file, as in
+`./prog < input.txt`. Installing a handler again replaces the previous
+one, and reading goes on where it was.
+
 You can make the text decoding explicit by providing `on_stdin`,
 `encoding`, and `on_error`.
 
