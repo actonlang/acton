@@ -664,7 +664,11 @@ decl env (Class _ n q a b ddoc)
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
         props                       = [ (i,sctype sc) | (i, NSig sc Property _) <- fullAttrEnv env tc ]
-        (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout
+        (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout property
+        property i t
+          | i == name "_exception_show", isExceptionClass env tc
+                                    = text "_Atomic(B_value)" <+> gen env i
+          | otherwise               = varsig env i t
         inst_struct | initNotImpl   = empty
                     | otherwise     = (text "struct" <+> genTopName env n <+> char '{') $+$
                                       nest 4 (classlink env n $+$ vcat properties) $+$
@@ -2004,8 +2008,8 @@ optionalFieldName env q op field    = gen env (unalias env q) <> text ("G_option
 
 optionalInitName env q             = gen env (unalias env q) <> text "G_optional_init"
 
-optionalFieldDecls env n parents props native
-  | isClosureName n                 = (empty, [varsig env i t <> semi | (i,t) <- props])
+optionalFieldDecls env n parents props native property
+  | isClosureName n                 = (empty, [property i t <> semi | (i,t) <- props])
   | otherwise                       = (vcat [definitions i t | (i,t) <- candidates] $+$ initDef,
                                        [declaration i t | (i,t) <- props])
   where q                           = NoQ n
@@ -2035,7 +2039,7 @@ optionalFieldDecls env n parents props native
           | optionalFieldCandidate t, Just _ <- parent i
                                     = field "layout" i
           | Just p <- position i    = vcat (packedDecl i p)
-          | otherwise               = varsig env i t <> semi
+          | otherwise               = property i t <> semi
         definitions i t
           | Just c <- parent i      = text "#ifdef" <+> parentField c "layout" i $+$
                                       macro (field "layout" i) empty (parentField c "layout" i) $+$
@@ -2057,7 +2061,7 @@ optionalFieldDecls env n parents props native
                                       macro (field "init" i) (text "($receiver)")
                                         (if p `mod` 64 == 0 then parens (parens (genTopName env n) <> text "($receiver)") <>
                                           text "->" <> mask p <+> text "= 0" else text "((void)0)")
-          | otherwise               = boxed i (varsig env i t <> semi)
+          | otherwise               = boxed i (property i t <> semi)
         inheritedDecl c i           = text "__typeof__" <> parens (parens (parens (gen env (tCon c)) <> text "0") <>
                                       text "->" <> gen env i) <+> gen env i <> semi
         delegate c op i withValue   = parentField c op i <> parens
@@ -2731,9 +2735,10 @@ containsGeneratedMethodCallComp _ NoComp
 
 genGeneratedMethodCall env n ts (PosArg w p)
   | Just (tc, _) <- generatedMethodClass env n ts
-                                    = gen env (generatedMethodQName n) <> parens (witness <> comma' (gen env p))
+                                    = gen env (generatedMethodQName n) <> parens (witness <> comma' (genCallPosArgs env row p))
   where witness                     = parens (gen env (tCon tc')) <> staticWitnessValue env w
         Just (tc', _)               = generatedMethodClass env n ts
+        Just (TFun _ _ row _ _)     = generatedMethodType env n ts
 genGeneratedMethodCall env n _ p    = gen env (generatedMethodQName n) <> parens (gen env p)
 
 staticWitnessValue env e            = case staticWitnessName e of
@@ -3007,6 +3012,7 @@ declCon env n q b
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
                                               optionalMaskInit env n tc (gen env tmpV) $+$
+                                              exceptionInit $+$
                                               altcall $+$
                                               initcall) $+$
                                       char '}' $+$ optionalCon
@@ -3015,6 +3021,9 @@ declCon env n q b
         tc                          = TC (NoQ n) (map tVar $ qbound q)
         tObj                        = tCon tc
         tRes                        = if t == tR then tR else tObj
+        exceptionInit
+          | isExceptionClass env tc = gen env tmpV <> text "->_exception_show = NULL;"
+          | otherwise               = empty
         pars                        = pPar paramNames r
         args                        = pArg pars
         altcall
@@ -3051,6 +3060,8 @@ declCon env n q b
                                           | (pn,ty) <- take (arity $ posrow $ sctype sc) (zip paramNames (rowTypes r)),
                                             let v = gen env pn ])) <> semi
           | otherwise               = empty
+
+isExceptionClass env tc            = any ((== qnBaseException) . unalias env . tcname . snd) (findAncestry env tc)
 
 acton_malloc env n                  = text "acton_malloc" <> parens (structSize env n)
 
@@ -3320,6 +3331,9 @@ instance Gen Expr where
     gen env c@Call{}
       | Just args <- rawRangeArgs env c
                                     = genRawRangeNew env args
+    gen env (Call _ (TApp _ (Var _ n) _) (PosArg w (PosArg e PosNil)) KwdNil)
+      | n == primExceptionShow      = text "$exceptionShow" <> parens
+                                        (parens (text "B_Show") <> gen env w <> comma <+> parens (text "B_BaseException") <> gen env e)
     gen env c@(Call _ f p KwdNil)
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
