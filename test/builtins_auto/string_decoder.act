@@ -1,0 +1,90 @@
+# StringDecoder gets bytes in chunks. It passes text to cb_out, bytes that are
+# not valid UTF-8 to on_error, and None at the end of the input.
+actor Events():
+    var events: list[str] = []
+
+    def on_text(text: ?str):
+        if text is not None:
+            events.append("text:" + text)
+        else:
+            events.append("end")
+
+    def on_error(error: str, data: bytes):
+        events.append("error:" + data.hex())
+
+    def take() -> list[str]:
+        res = events
+        events = []
+        return res
+
+actor main(env):
+    events = Events()
+    var failures = 0
+
+    def expect(ok: bool, what: str):
+        if not ok:
+            print("FAIL:", what)
+            failures += 1
+
+    proc def __startup__():
+        def check(chunks: list[bytes], expected: list[str]):
+            decoder = StringDecoder(events.on_text, on_error=events.on_error)
+            for chunk in chunks:
+                await async decoder.decode(chunk)
+            await async decoder.decode(None)
+            got = events.take()
+            expect(got == expected, str(chunks) + " gave " + str(got))
+
+        # A character split over chunks arrives whole, and no chunk gives an
+        # empty string
+        check([b"\xc3", b"\xa9"], ["text:é", "end"])
+        check([b"a\xe2", b"\x82", b"\xacb"], ["text:a", "text:€b", "end"])
+        check([b"\xf0", b"\x9f", b"\x8c", b"\x8d"], ["text:🌍", "end"])
+        check([b"", b"a", b""], ["text:a", "end"])
+        # Every split of the bytes gives the text back, in strings that are
+        # not empty
+        for text in ["é", "€", "🌍", "a¢€🌍z"]:
+            data = text.encode()
+            for i in range(len(data) + 1):
+                decoder = StringDecoder(events.on_text, on_error=events.on_error)
+                await async decoder.decode(data[:i])
+                await async decoder.decode(data[i:])
+                await async decoder.decode(None)
+                got = events.take()
+                parts = [e[5:] for e in got[:-1] if e.startswith("text:") and len(e) > 5]
+                expect(got[-1] == "end" and len(parts) == len(got) - 1 and "".join(parts) == text, str(data[:i]) + " and " + str(data[i:]) + " gave " + str(got))
+
+        # Invalid bytes go to on_error and the text around them to cb_out, and
+        # the bytes after them decode
+        check([b"\xffabc", b"def"], ["error:ff", "text:abc", "text:def", "end"])
+        check([b"ab\xff", b"cd"], ["text:ab", "error:ff", "text:cd", "end"])
+        check([b"a\xff\xfeb"], ["text:a", "error:fffe", "text:b", "end"])
+        check([b"\xe2(", b"ok"], ["error:e2", "text:(", "text:ok", "end"])
+        # Overlong forms, surrogates and code points above U+10FFFF
+        check([b"\xc0\x80"], ["error:c080", "end"])
+        check([b"\xed\xa0\x80"], ["error:eda080", "end"])
+        check([b"\xf4\x90\x80\x80"], ["error:f4908080", "end"])
+
+        # A character that the input ends inside goes to on_error before the
+        # end
+        check([b"abc\xc3"], ["text:abc", "error:c3", "end"])
+        check([b"\xe2", b"\x82"], ["error:e282", "end"])
+
+        # Without on_error, decode raises ValueError after it has passed on
+        # the text of its input, and the next input decodes
+        decoder = StringDecoder(events.on_text)
+        raised = False
+        try:
+            await async decoder.decode(b"ab\xffcd")
+        except ValueError:
+            raised = True
+        expect(raised, "no ValueError without on_error")
+        try:
+            await async decoder.decode(b"ef")
+            await async decoder.decode(None)
+        except ValueError:
+            expect(False, "ValueError for the valid input after invalid input")
+        got = events.take()
+        expect(got == ["text:ab", "text:cd", "text:ef", "end"], "without on_error gave " + str(got))
+
+        env.exit(1 if failures > 0 else 0)
