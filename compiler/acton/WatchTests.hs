@@ -459,18 +459,19 @@ watchProcessTests = testGroup "watch subprocesses"
           appendFile (proj </> "Build.act") "\n"
           awaitZigRuns run 2
           assertRunning run "watch should remain running"
-  , testCase "build watch reports a Zig that cannot start and builds again after a save" $
+  , testCase "build watch reports a root actor that the module does not define and builds again after a save" $
       withProcessProject $ \acton proj system -> do
-        let zig = system </> "zig/zig"
-        writeExecutable zig ["echo run >> zig-runs"]
-        -- With no execute bit at all, not even root can run it.
-        setFileMode zig 0o644
-        withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
-          awaitOutput run "the report that Zig cannot start" ("zig/zig: createProcess: " `isInfixOf`)
+        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        withActon acton proj ["build", "--watch", "--root", "main.app", "--syspath", system] $ \run -> do
+          awaitOutput run "the report of the missing root actor"
+            ("acton: Cannot use main.app as the root actor: module main does not define app" `isInfixOf`)
           awaitGeneration run
-          assertRunning run "watch should survive a Zig that cannot start"
-          setFileMode zig 0o755
-          appendFile (proj </> "src/main.act") "\n# Build again\n"
+          assertRunning run "watch should survive a missing root actor"
+          appendFile (proj </> "src/main.act") $ unlines
+            [ "actor app(env):"
+            , "    proc def __startup__():"
+            , "        env.exit(0)"
+            ]
           awaitZigRuns run 1
           assertRunning run "watch should remain running"
   , testCase "build watch reports the import of a removed module" $
