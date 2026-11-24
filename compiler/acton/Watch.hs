@@ -16,6 +16,11 @@ the files that editors and tools leave next to the files they save and the
 --tydb copies that a build writes next to the sources, so that a build cannot
 set itself off.
 
+A project watch also looks at its Build.act and at the Build.act of each
+local dependency.  An event for one of them asks for a full build when the
+file's stamp changed, and the watch records the stamp when it starts to
+watch the file.
+
 A single-file watch looks at the file and its .ext.c.  Its directory may hold
 anything, including the binary that the build copies there.
 

@@ -1042,9 +1042,11 @@ runWatchProject gopts projDir srcRoot localPaths watchCtx runOnce = do
           other                    -> other
         isBuildSpec ev = takeFileName (FS.eventPath ev) == "Build.act"
     (lookAtEmbedded, watchInputs) <- embeddedWatch embeddedStamps (onSource embeddedStamps) (schedule Nothing) (progressLogLine (cwProgressUI watchCtx))
-    let onBuildSpec mgr _ = do
-          watchLocal mgr
-          schedule Nothing
+    let onBuildSpec mgr ev = do
+          changed <- shouldTriggerFile stampsRef (FS.eventPath ev)
+          when changed $ do
+            watchLocal mgr
+            schedule Nothing
         -- Each local dependency is watched once, and no longer once no
         -- Build.act names it.  The watch of the embedded files gets the
         -- input paths that the Build.act files name.  The paths are asked
@@ -1058,6 +1060,7 @@ runWatchProject gopts projDir srcRoot localPaths watchCtx runOnce = do
           added <- forM (M.toList (M.difference dirs watches)) $ \(root, src) -> do
             hasSrc   <- doesDirectoryExist src
             when hasSrc (recordStamps stampsRef src)
+            recordStamps stampsRef (projectBuildAct root)
             stopSrc  <- if hasSrc then FS.watchTree mgr src (isJust . dependencyTrigger) (onSource stampsRef dependencyTrigger)
                                   else return (return ())
             stopSpec <- FS.watchDir mgr root isBuildSpec (onBuildSpec mgr)
@@ -1065,6 +1068,7 @@ runWatchProject gopts projDir srcRoot localPaths watchCtx runOnce = do
           return (M.union (M.intersection watches dirs) (M.fromList added))
     FS.withManager $ \mgr -> do
       recordStamps stampsRef srcRoot
+      recordStamps stampsRef (projectBuildAct projDir)
       mapM_ (recordStamps embeddedStamps) . snd =<< localPaths
       _ <- FS.watchTree mgr srcRoot (isJust . srcWatchTrigger) (onSource stampsRef srcWatchTrigger)
       _ <- FS.watchDir mgr projDir isBuildSpec (onBuildSpec mgr)
