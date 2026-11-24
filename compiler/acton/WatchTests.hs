@@ -406,8 +406,9 @@ watchProcessTests = testGroup "watch subprocesses"
           awaitZigRuns run 2
           awaitGeneration run
           logText <- runOutput run
-          -- The first build reports it too.
-          assertBool logText (count "Stale native: source changed" logText >= 2)
+          -- The first build finds no .tydb.
+          assertBool logText (count "Stale native: no .tydb" logText >= 1)
+          assertBool logText (count "Stale native: source changed" logText >= 1)
           appendFile (proj </> "src/native_value.h") "\n// Second edit\n"
           awaitZigRuns run 3
           assertRunning run "watch should remain running"
