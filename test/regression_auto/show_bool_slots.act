@@ -47,6 +47,18 @@ extension Detail[A(Show)](Show):
     def __repr__(self) -> str:
         return "Detail(" + repr(self.payload) + ")"
 
+# Optional scalar constructors must retain the exception evidence header.
+class OptionalDetail(Exception):
+    def __init__(self, payload: ?int):
+        self.error_message = "optional fallback"
+        self.payload = payload
+
+extension OptionalDetail(Show):
+    def __str__(self) -> str:
+        return "optional " + str(self.payload)
+    def __repr__(self) -> str:
+        return "OptionalDetail(" + repr(self.payload) + ")"
+
 def methods[A(Show,Bool)](item: A) -> (str,str,bool):
     render = item.__str__
     representation = item.__repr__
@@ -81,6 +93,18 @@ actor main(env):
         try:
             assert layouts()
             assert control_roundtrip()
+            for optional in [OptionalDetail(None), OptionalDetail(7)]:
+                expected = "optional " + str(optional.payload)
+                try:
+                    raise optional
+                except Exception as optional_error:
+                    assert diagnostic(optional_error) == expected
+                    restored_optional = deserialize(serialize(optional_error))
+                    if isinstance(restored_optional, OptionalDetail):
+                        assert restored_optional.payload == optional.payload
+                        assert diagnostic(restored_optional) == expected
+                    else:
+                        assert False
             assert not default_truth(None)
             conditional_raise(Item(7), False)
             assert repr(Echo(Item(7))) == "item 7"

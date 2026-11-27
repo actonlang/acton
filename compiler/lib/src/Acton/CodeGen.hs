@@ -3044,6 +3044,7 @@ declCon env n q b
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->$class = &" <> methodtable env n <> semi $+$
                                               optionalMaskInit env n tc (gen env tmpV) $+$
+                                              exceptionInit $+$
                                               optionalAlt $+$
                                               genTopName env (methodname n initKW) <> text "_optional" <>
                                                 parens (gen env tmpV <> comma' (commaSep (gen env) (bound pars))) <> semi $+$
