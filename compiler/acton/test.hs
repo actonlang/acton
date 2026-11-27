@@ -417,6 +417,14 @@ compilerTests =
           assertBool "removing overrides should restore the inherited implementation"
             ("B_ShowD_valueG_witness" `isInfixOf` final &&
              not ("providerQ_ShowD_ExampleG_new" `isInfixOf` final))
+  , testCase "isinstance on scalars without a class walk" $ do
+        withSystemTempDirectory "acton-scalar-isinstance" $ \tmp -> do
+          let src = tmp </> "scalar_isinstance.act"
+          copyFile "../../test/regression_auto/scalar_isinstance.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ err) ExitSuccess code
+          let walks = filter ("$ISINSTANCE" `isInfixOf`) (lines generated)
+          assertEqual "class walks in the generated C" [] walks
   , testCase "builtin len and append eliminate concrete witness arguments" $ do
         withSystemTempDirectory "acton-builtin-len-append" $ \tmp -> do
           let src = tmp </> "builtin_len_append.act"
