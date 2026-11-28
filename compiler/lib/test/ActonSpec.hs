@@ -1622,6 +1622,7 @@ main = do
           (InterfaceFiles.storedSourceHash stored, InterfaceFiles.storedPubHash stored, InterfaceFiles.storedImplHash stored)
             `shouldBe` ("src", "pub", "impl")
           InterfaceFiles.storedImports stored `shouldBe` []
+          InterfaceFiles.storedSourceImports stored `shouldBe` []
           InterfaceFiles.storedDepModules stored `shouldBe` []
           InterfaceFiles.storedNames stored `shouldBe` nameHashes
           InterfaceFiles.storedRoots stored `shouldBe` roots
@@ -1634,6 +1635,7 @@ main = do
           InterfaceFiles.summarySourceMeta header `shouldBe` Nothing
           moduleHashes header `shouldBe` ("src", "pub", "impl")
           InterfaceFiles.summaryImports header `shouldBe` []
+          InterfaceFiles.summarySourceImports header `shouldBe` []
           InterfaceFiles.summaryDepModules header `shouldBe` []
           InterfaceFiles.summaryRoots header `shouldBe` roots
           InterfaceFiles.summaryTests header `shouldBe` tests
@@ -1884,7 +1886,7 @@ main = do
               tyPath = dir </> "iface_version.tydb"
               nmod = I.NModule [] [] Nothing
               tmod = S.Module mn [] Nothing []
-          InterfaceFiles.writeFileWithVersion (map (+ 1) S.version) "" tyPath "" "" "" Nothing [] [] [] [] [] [] [] Nothing nmod tmod
+          InterfaceFiles.writeFileWithVersion (map (+ 1) S.version) "" tyPath "" "" "" Nothing [] [] [] [] [] [] [] [] Nothing nmod tmod
           InterfaceFiles.readNameHashesMaybe tyPath `shouldReturn` Nothing
           InterfaceFiles.readFileMaybe tyPath `shouldReturn` Nothing
 
@@ -2663,6 +2665,7 @@ main = do
             (InterfaceFiles.storedSourceMeta stored)
             (InterfaceFiles.storedEmbeds stored)
             (InterfaceFiles.storedImports stored)
+            (InterfaceFiles.storedSourceImports stored)
             (InterfaceFiles.storedDepModules stored)
             (InterfaceFiles.storedNames stored)
             []

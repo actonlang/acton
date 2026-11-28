@@ -4104,6 +4104,89 @@ dependencyDeclarationTests =
           ]
       ]
 
+  -- A project can have a module with the name of a package that it declares
+  -- under another key.  Then the import of that package's lib module is
+  -- written with its full name, since the bare name is the local module.
+  , testGroup "full lib import next to a local module of the package name stays cached"
+      [ testCase label $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" [("acton_yang", pathDep "../shared/yang")]
+          forM_ modules (uncurry (writeModule app))
+          expectSuccess "initial build" =<< runBuildWith ["--verbose"] acton app
+          result@(_, out, err) <- runBuildWith ["--verbose"] acton app
+          expectSuccess "build with no change" result
+          assertBool ("a build with no change should find no module stale\n" ++ out ++ err)
+            (not ("  Stale " `isInfixOf` (out ++ err)))
+      | (label, modules) <-
+          [ ("in the local module", [("yang", libImport)])
+          , ("in another module", [("yang", answerSource), ("main", libImport)])
+          ]
+      ]
+
+  -- What an import names can change while the source that has it stays the
+  -- same.  The answer of the dependency returns int and a local one returns
+  -- str, so the type that the importer expects tells which one its import
+  -- names.
+  , testGroup "an unchanged import follows what it names"
+      [ testCase "a local module appears next to a full lib import" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" [("acton_yang", pathDep "../shared/yang")]
+          writeModule app "main" libImport
+          expectSuccess "import of the dependency" =<< runBuild acton app
+          writeModule app "yang" localAnswer
+          result@(_, out, err) <- runBuildWith ["--verbose"] acton app
+          expectSuccess "import of the dependency next to the local module" result
+          assertBool ("the importer should stay cached\n" ++ out ++ err) (not ("  Stale main" `isInfixOf` (out ++ err)))
+
+      , testCase "a dependency takes the name of a removed local module" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" []
+          writeModule app "yang" answerSource
+          writeModule app "main" (answerUser "from yang import answer" "int")
+          expectSuccess "import of the local module" =<< runBuild acton app
+          removePathForcibly (app </> "src" </> "yang.act")
+          writeProject app "app" [("yang", pathDep "../shared/yang")]
+          expectSuccess "import of the dependency" =<< runBuild acton app
+
+      , testCase "a dependency of another type takes the name of a removed local module" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" []
+          writeModule app "yang" localAnswer
+          writeModule app "main" (answerUser "from yang import answer" "str")
+          expectSuccess "import of the local module" =<< runBuild acton app
+          removePathForcibly (app </> "src" </> "yang.act")
+          writeProject app "app" [("yang", pathDep "../shared/yang")]
+          expectFailure "import of the dependency" "return answer()" =<< runBuild acton app
+
+      , testCase "a local module takes the name of a module of a dependency" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" [("yang", pathDep "../shared/yang")]
+          writeModule app "main" (answerUser "from yang.api import answer" "int")
+          expectSuccess "import of the dependency" =<< runBuild acton app
+          writeProject app "app" []
+          createDirectoryIfMissing True (app </> "src" </> "yang")
+          writeModule app "yang/api" localAnswer
+          expectFailure "import of the local module" "return answer()" =<< runBuild acton app
+
+      , testCase "a local module takes the name of a base module" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" []
+          writeModule app "main" (timeUser "int")
+          expectSuccess "import of the base module" =<< runBuild acton app
+          writeModule app "time" localTime
+          expectFailure "import of the local module" "return time.monotonic_ns()" =<< runBuild acton app
+
+      , testCase "a base module is named again when the local module of its name goes" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" []
+          writeModule app "time" localTime
+          writeModule app "main" (timeUser "str")
+          expectSuccess "import of the local module" =<< runBuild acton app
+          removePathForcibly (app </> "src" </> "time.act")
+          expectFailure "import of the base module" "return time.monotonic_ns()" =<< runBuild acton app
+
+      , testCase "an import of a removed local module is reported at the import" $ withFixture $ \acton _ app _ _ -> do
+          writeProject app "app" []
+          writeModule app "util" answerSource
+          writeModule app "main" (answerUser "from util import answer" "int")
+          expectSuccess "import of the local module" =<< runBuild acton app
+          removePathForcibly (app </> "src" </> "util.act")
+          expectFailure "import of a module that is gone" "from util import answer" =<< runBuild acton app
+      ]
+
   , testCase "root declarations do not authorize dependency imports" $ withFixture $ \acton _ app platform _ -> do
       writeProject app "app" [platformDep, ("yang", pathDep "../shared/yang")]
       writeProject platform "platform" []
@@ -4266,6 +4349,11 @@ dependencyDeclarationTests =
     pathDep path = "path=" ++ show path
     followsDep ref = "follows=" ++ show ref
     answerSource = "def answer() -> int:\n    return 42\n"
+    localAnswer = "def answer() -> str:\n    return \"local\"\n"
+    answerUser imp ty = imp ++ "\n\ndef value() -> " ++ ty ++ ":\n    return answer()\n"
+    libImport = answerUser "from yang.lib import answer" "int"
+    localTime = "def monotonic_ns() -> str:\n    return \"local\"\n"
+    timeUser ty = "import time\n\ndef value() -> " ++ ty ++ ":\n    return time.monotonic_ns()\n"
 
     writeProject :: FilePath -> String -> [(String, String)] -> IO ()
     writeProject dir name deps = do

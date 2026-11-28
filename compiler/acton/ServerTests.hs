@@ -31,7 +31,7 @@ removedImport = withSystemTempDirectory "acton-server-removed" $ \tmp -> do
         base     = "src" </> "base.act"
         pageText = unlines ["import base", "", "title: str = base.greeting"]
         baseText = "greeting: str = \"hello\"\n"
-        missing  = any ("Type interface file not found or unreadable for shop.base" `isInfixOf`) . map (LBS.unpack . Ae.encode)
+        missing  = any ("Type interface file not found for base" `isInfixOf`) . map (LBS.unpack . Ae.encode)
     createDirectoryIfMissing True (root </> "src")
     writeFile (root </> "Build.act") (buildAct "shop" [])
     writeFile (root </> page) pageText
