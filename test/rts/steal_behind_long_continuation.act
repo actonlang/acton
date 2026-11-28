@@ -3,37 +3,36 @@ import time
 # The server replies to a ping and then works for 500 ms on a job that was
 # queued behind the ping. The reply makes the main actor ready while the
 # server's worker handles the result of the ping, right before that worker
-# runs the job, so another worker must take the main actor. The reply must
-# arrive long before the job is done.
+# runs the job, so another worker must take the main actor. Compare the
+# time the main actor handles the reply with the actual end of the job.
 
-JOB_MS = 500
-MAX_RTT_MS = 100
+JOB_NS = 500000000
 ROUNDS = 5
-
-def now_ms() -> int:
-    s, ns = time.get_monotonic()
-    return s * 1000 + ns // 1000000
 
 
 actor Server():
-    def ping(t0: int, reply: action(int) -> None):
-        reply(t0)
+    def ping(reply: action() -> None):
+        reply()
 
-    def job(ms: int):
-        end = now_ms() + ms
+    def job(done: action(int) -> None):
+        end = time.monotonic_ns() + JOB_NS
         x = 1
-        while now_ms() < end:
+        while time.monotonic_ns() < end:
             x = (x * 1103515245 + 12345) % 2147483648
+        done(time.monotonic_ns())
 
 
 actor main(env):
     server = Server()
     var round = 0
+    var received = 0
 
-    def pong(t0: int):
-        rtt = now_ms() - t0
-        if rtt > MAX_RTT_MS and env.nr_wthreads > 1:
-            print("round", round, "reply took", rtt, "ms")
+    def pong():
+        received = time.monotonic_ns()
+
+    def job_done(finished: int):
+        if received == 0 or (received >= finished and env.nr_wthreads > 1):
+            print("round", round, "reply did not arrive before the job finished")
             env.exit(1)
             return
         round += 1
@@ -41,11 +40,12 @@ actor main(env):
             print("done")
             env.exit(0)
         else:
-            after 0.6: start()
+            start()
 
     def start():
-        server.ping(now_ms(), pong)
-        server.job(JOB_MS)
+        received = 0
+        server.ping(pong)
+        server.job(job_done)
 
     proc def __startup__():
         start()

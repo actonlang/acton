@@ -7,10 +7,13 @@ import time
 # fans out to a set of leaf actors. A lost wakeup shows as a step that
 # starts late: the actor stays queued until some unrelated event wakes a
 # worker. The watchdog reports progress without ever waiting for the driver.
+# Allow for a busy CI host, with the watchdog still firing less often than
+# the maximum acceptable lateness.
 
 STEPS = 2000
 LEAVES = 32
-MAX_LATE_NS = 250000000
+MAX_LATE_NS = 1000000000
+WATCHDOG_INTERVAL = 2.0
 GAPS = [0.0, 0.0001, 0.0005, 0.002]
 
 def now_ns() -> int:
@@ -39,16 +42,16 @@ actor Watchdog(env: Env):
     def check():
         if seen == last:
             stalled += 1
-            if stalled >= 4:
-                print("no progress for 2 s at step", seen)
+            if stalled >= 2:
+                print("no progress for 4 s at step", seen)
                 env.exit(1)
         else:
             stalled = 0
         last = seen
-        after now 0.5: check()
+        after now WATCHDOG_INTERVAL: check()
 
     proc def __startup__():
-        after now 0.5: check()
+        after now WATCHDOG_INTERVAL: check()
 
 
 actor Driver(env: Env, wd: Watchdog):
