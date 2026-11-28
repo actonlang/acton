@@ -46,6 +46,9 @@
 --                                                     --   sorted by path, with the stat taken before its
 --                                                     --   content was read
 --     "imports"        :: [(A.ModName, ByteString)]   -- dependency module and pub hash used
+--     "source-imports" :: [(A.ModName, Maybe A.ModName)]
+--                                                     -- each import as the source writes it, with the
+--                                                     --   module of the build that it named, if any
 --     "deps"           :: [DepModuleInfo]              -- dependency modules with pub/impl hashes
 --     "roots"          :: [A.Name]                    -- root actors (e.g. main or test_main)
 --     "tests"          :: [String]                    -- discovered test names
@@ -304,6 +307,7 @@ data StoredModule = StoredModule
   , storedImplHash      :: BS.ByteString
   , storedEmbeds        :: [EmbeddedFile]
   , storedImports       :: [(A.ModName, BS.ByteString)]
+  , storedSourceImports :: [(A.ModName, Maybe A.ModName)] -- each import as written, with the module of the build that it named
   , storedDepModules    :: [DepModuleInfo]
   , storedNames         :: [NameHashInfo]                 -- nhPubDeps and nhImplDeps empty: those live in the deps rows
   , storedRoots         :: [A.Name]
@@ -324,6 +328,7 @@ data HeaderSummary = HeaderSummary
   , summaryImplHash   :: BS.ByteString
   , summaryEmbeds     :: [EmbeddedFile]
   , summaryImports    :: [(A.ModName, BS.ByteString)]
+  , summarySourceImports :: [(A.ModName, Maybe A.ModName)]  -- each import as written, with the module of the build that it named
   , summaryDepModules :: [DepModuleInfo]
   , summaryNameCount  :: Int
   , summaryRoots      :: [A.Name]
@@ -522,12 +527,13 @@ encodeStrict = Persist.encode
 key :: String -> BS.ByteString
 key = B.pack
 
-keyVersion, keyCompiler, keyMeta, keyEmbeds, keyImports, keyDeps, keyRoots, keyTests, keyDoc, keyNameCount, keyPublicNames, keyConstructors, keyActors, keyStmtCount, keyStmtHasNotImpl, keyEscapeSummaries, keyModuleHeader :: BS.ByteString
+keyVersion, keyCompiler, keyMeta, keyEmbeds, keyImports, keySourceImports, keyDeps, keyRoots, keyTests, keyDoc, keyNameCount, keyPublicNames, keyConstructors, keyActors, keyStmtCount, keyStmtHasNotImpl, keyEscapeSummaries, keyModuleHeader :: BS.ByteString
 keyVersion      = key "version"
 keyCompiler     = key "compiler"
 keyMeta         = key "meta"
 keyEmbeds       = key "embeds"
 keyImports      = key "imports"
+keySourceImports = key "source-imports"
 keyDeps         = key "deps"
 keyRoots        = key "roots"
 keyTests        = key "tests"
@@ -1453,8 +1459,8 @@ stmtTopNames stmt =
       A.VarAssign _ ps _   -> Data.List.nub (Names.bound ps)
       _                    -> []
 
-interfaceEntries :: (String -> Double -> IO ()) -> [Int] -> String -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO [(BS.ByteString, BS.ByteString)]
-interfaceEntries onProgress version compiler moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked = do
+interfaceEntries :: (String -> Double -> IO ()) -> [Int] -> String -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [(A.ModName, Maybe A.ModName)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO [(BS.ByteString, BS.ByteString)]
+interfaceEntries onProgress version compiler moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps sourceImps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked = do
     caps <- getNumCapabilities
     let header =
           [ (keyVersion, encodeStrict version)
@@ -1462,6 +1468,7 @@ interfaceEntries onProgress version compiler moduleSrcBytesHash modulePubHash mo
           , (keyMeta, encodeStrict (sourceMeta, moduleSrcBytesHash, modulePubHash, moduleImplHash))
           , (keyEmbeds, encodeStrict embeds)
           , (keyImports, encodeStrict imps)
+          , (keySourceImports, encodeStrict sourceImps)
           , (keyRoots, encodeStrict roots)
           , (keyTests, encodeStrict tests)
           , (keyDoc, encodeStrict mdoc)
@@ -1506,9 +1513,11 @@ interfaceEntries onProgress version compiler moduleSrcBytesHash modulePubHash mo
     stmtEntry (i, stmt) = [(keyStmt i, encodeStrict stmt)]
 
 -- | Write a .tydb of the current interface version that names no build of
--- the compiler, as tests that read it back write it.
+-- the compiler and records no imports of a source, as tests that read it
+-- back write it.
 writeFile :: FilePath -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO ()
-writeFile = writeFileWithVersion A.version ""
+writeFile f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps =
+    writeFileWithVersion A.version "" f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps []
 
 -- | Update only the cached source-file metadata in the header, leaving every
 -- other row (name hashes, dep index rows, statements) untouched. Rewriting the
@@ -1578,13 +1587,13 @@ putValueIfChanged txn dbi k v = do
 
 -- | Write a .tydb of the given interface version, recording the given build
 -- of the compiler as the one that wrote it.
-writeFileWithVersion :: [Int] -> String -> FilePath -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO ()
-writeFileWithVersion version compiler f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked =
-    writeFileWithProgress (\_ -> return ()) version compiler f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked
+writeFileWithVersion :: [Int] -> String -> FilePath -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [(A.ModName, Maybe A.ModName)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO ()
+writeFileWithVersion version compiler f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps sourceImps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked =
+    writeFileWithProgress (\_ -> return ()) version compiler f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps sourceImps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked
 
-writeFileWithProgress :: (TyDbWriteProgress -> IO ()) -> [Int] -> String -> FilePath -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO ()
-writeFileWithProgress onProgress version compiler f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked = do
-    entries <- interfaceEntries prepProgress version compiler moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked
+writeFileWithProgress :: (TyDbWriteProgress -> IO ()) -> [Int] -> String -> FilePath -> BS.ByteString -> BS.ByteString -> BS.ByteString -> Maybe SourceFileMeta -> [EmbeddedFile] -> [(A.ModName, BS.ByteString)] -> [(A.ModName, Maybe A.ModName)] -> [DepModuleInfo] -> [NameHashInfo] -> EscapeSummaries -> [A.Name] -> [String] -> Maybe String -> I.NModule -> A.Module -> IO ()
+writeFileWithProgress onProgress version compiler f moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps sourceImps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked = do
+    entries <- interfaceEntries prepProgress version compiler moduleSrcBytesHash modulePubHash moduleImplHash sourceMeta embeds imps sourceImps depModules nameHashes escapeSummaries roots tests mdoc nmod tchecked
     writeProgress 0
     writeEntriesWithProgress writeProgress f entries
   where
@@ -1602,6 +1611,7 @@ readFile f =
       compiler <- getValue "compiler" txn dbi keyCompiler
       embeds <- getValue "embeds" txn dbi keyEmbeds
       imps <- getValue "imports" txn dbi keyImports
+      writtenImps <- getValue "source-imports" txn dbi keySourceImports
       depModules <- getValue "deps" txn dbi keyDeps
       roots <- getValue "roots" txn dbi keyRoots
       tests <- getValue "tests" txn dbi keyTests
@@ -1622,6 +1632,7 @@ readFile f =
         , storedImplHash      = moduleImplHash
         , storedEmbeds        = embeds
         , storedImports       = imps
+        , storedSourceImports = writtenImps
         , storedDepModules    = depModules
         , storedNames         = nameHashes
         , storedRoots         = roots
@@ -1675,6 +1686,7 @@ readHeaderSummary f =
       depModules <- getValue "deps" txn dbi keyDeps
       roots <- getValue "roots" txn dbi keyRoots
       tests <- getValue "tests" txn dbi keyTests
+      sourceImps <- getValue "source-imports" txn dbi keySourceImports
       doc <- getValue "doc" txn dbi keyDoc
       nameCount <- getValue "name-count" txn dbi keyNameCount
       traceTydbRead "header" f "cached"
@@ -1687,6 +1699,7 @@ readHeaderSummary f =
         , summaryImplHash   = moduleImplHash
         , summaryEmbeds     = embeds
         , summaryImports    = imps
+        , summarySourceImports = sourceImps
         , summaryDepModules = depModules
         , summaryNameCount  = nameCount
         , summaryRoots      = roots

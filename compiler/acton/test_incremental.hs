@@ -577,7 +577,7 @@ rewriteTy version tyPath change = do
   let updated = change stored { InterfaceFiles.storedNames = nameHashes }
   InterfaceFiles.writeFileWithVersion version (InterfaceFiles.storedCompiler updated) tyPath
     (InterfaceFiles.storedSourceHash updated) (InterfaceFiles.storedPubHash updated) (InterfaceFiles.storedImplHash updated)
-    (InterfaceFiles.storedSourceMeta updated) (InterfaceFiles.storedEmbeds updated) (InterfaceFiles.storedImports updated) (InterfaceFiles.storedDepModules updated)
+    (InterfaceFiles.storedSourceMeta updated) (InterfaceFiles.storedEmbeds updated) (InterfaceFiles.storedImports updated) (InterfaceFiles.storedSourceImports updated) (InterfaceFiles.storedDepModules updated)
     (InterfaceFiles.storedNames updated) escapeSummaries (InterfaceFiles.storedRoots updated) (InterfaceFiles.storedTests updated)
     (InterfaceFiles.storedDoc updated) (InterfaceFiles.storedInterface updated) (InterfaceFiles.storedTyped updated)
 
@@ -2186,7 +2186,8 @@ p34_removed_import_module = testCase "34-removed imported module fails before Zi
     assertBool ("did not expect stale generated " ++ outA ++ ext) (not exists))
     [".tydb", ".c", ".h", ".closures.inc"]
   assertBool "expected missing import diagnostic"
-    (T.isInfixOf "Type interface file not found or unreadable for incremental_cases.a" out)
+    (T.isInfixOf "Type interface file not found for a" out)
+  assertBool "expected the diagnostic at the import" (T.isInfixOf "import a" out)
   assertBool "did not expect Zig build to run" (not (T.isInfixOf "zigCmd:" out))
 
 p35_changed_path_keeps_unaffected_provider :: TestTree

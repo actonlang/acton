@@ -68,16 +68,19 @@ declared dependencies, or system modules. Following declarations count as
 direct declarations. This check also applies when compilation reuses cached
 interfaces; removing a declaration must not leave its imports available.
 
-A cached interface records each import as the module it resolved to, so a
-bare dependency import `foo` is recorded as `foo.lib`. When the project later
-declares a module that such a recorded import now overlaps, for example after
-the dependency is dropped and `src/foo.act` is added, discovery reads the
-importing module's source again, so that `import foo` resolves to the local
-module (`overlapsLocal` in `Acton.Compile`). An import recorded as one of the
-project's own modules needs no such check. Other projects record those with
-their project prefix, but the base library, whose module names have none,
-records `__builtin__` and `time` as they are; the check skips them because base
-declares them, so an unchanged build of base reuses its cached modules.
+What an import names can change while the importing source stays the same. A
+module of the importing project shadows every other module of that name, so
+adding `src/foo.act` turns `import foo` from the dependency `foo` to the local
+module, and removing it turns the import back. Declaring or dropping a
+dependency does the same. A cached interface therefore records each import as
+the source writes it, together with the module of the build that it named, if
+any. A bare dependency import `foo` is recorded as `foo` naming `foo.lib`, and a
+full `foo.lib` as `foo.lib` naming `foo.lib`. Discovery resolves the written
+imports of every module the same way, whether they come from a cached interface
+or from a source (`providerOf` in `Acton.Compile`). A cached interface whose
+imports no longer name what it recorded is not used, and its module is compiled
+from its source (`importsAsRecorded`). The import policy above is checked on
+the written imports too.
 
 The compiler still needs the complete transitive interface closure to resolve
 types appearing in dependency APIs and to generate code. Internal interface
