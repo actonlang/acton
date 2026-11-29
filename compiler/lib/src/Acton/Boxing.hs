@@ -705,8 +705,12 @@ generalType env n                  = case getNI n of
 -- the general one returned by findAttrSchemas (if applicable) for the same name.
 -- matchTypes t t' tags as TUnboxed those type components in t which can be unboxed taking the uninstantiated type t'
 -- (type of the oldest corresponding method in a superclass) into account. 
-matchTypes t@TCon{} t'@TCon{}
-   | t == t'                        = if isUnboxable t then TUnboxed NoLoc t else t
+matchTypes t t'
+   | isUnboxable t, t == t'         = TUnboxed NoLoc t
+   -- A cptr and a ?cptr are the same raw void *, so an override that changes
+   -- one into the other keeps the ABI of the oldest declaration
+   | t `elem` pointerTypes,
+     t' `elem` pointerTypes         = TUnboxed NoLoc t
 matchTypes (TFun _ fx p _ r) (TFun _ fx' p' _ r')
                                     = tFun fx (matchTypes p p') kwdNil (matchTypes r r')
 matchTypes (TRow _ _ _ t _ r) (TRow _ _ _ t' _ r')
@@ -741,7 +745,11 @@ rtypeOf' env w f                     = rtypeOf env tc f
 
 integralTypes                      = [tBigint, tInt, tI32, tI16, tI8, tU64, tU32, tU16, tU8, tU1]
 numericTypes                       = integralTypes ++ [tFloat]
-unboxableTypes                     = tBool : tail numericTypes
+-- A scalar is a raw C value, and an optional scalar adds a presence bit
+scalarTypes                        = tBool : tail numericTypes
+-- A cptr and a ?cptr are a raw void *, with NULL for None
+pointerTypes                       = [tCptr, tOpt tCptr]
+unboxableTypes                     = pointerTypes ++ scalarTypes
 
 isUnboxable t                      = t `elem` unboxableTypes
 
@@ -960,12 +968,13 @@ fixreturnUnknown env e e1
   | Just t <- exprUnboxedRep env e = forceUnbox env t e1
   | otherwise                      = e1
 
+fixassign env t e
+  | Just t' <- unboxedRepType t    = forceUnbox env t' e
 fixassign env (TOpt _ t) e
   | Box{} <- e                     = e
   | isUnboxable t,
     exprUnboxedRep env e == Just t = Box t e
 fixassign env t e
-  | Just t' <- unboxedRepType t    = forceUnbox env t' e
   | Box{} <- e                     = e          -- MZ
   | Just rt <- exprUnboxedRep env e = Box rt e  -- MZ
   | otherwise                      = e
@@ -1005,6 +1014,10 @@ rtypeOfFun env f@(TApp _ (Var _ n) _)
                                     = rt
 rtypeOfFun env f@(TApp _ (Var _ n) _)
   | boxedCPrim n                    = typeOf env f
+-- A None test compares a word with None, and a raw ?cptr is one
+rtypeOfFun env f@(TApp _ (Var _ n) _)
+  | n `elem` [primISNONE, primISNOTNONE]
+                                    = matchTypes (typeOf env f) (typeOf env f)
 rtypeOfFun env (TApp _ f0 [])       = rtypeOfFun env f0
 rtypeOfFun env f@(TApp _ f0 ts)     = matchTypes (typeOf env f) (typeInstOf env (map (const tWild) ts) f0)
 rtypeOfFun env (Async _ f)          = rtypeOfFun env f
@@ -1255,6 +1268,10 @@ instance Boxing Expr where
                                          case rawBuiltinCall env attr t p1 of
                                            Just c -> return (ws1,c)
                                            Nothing -> error "Internal error: raw builtin numeric call lost during boxing"
+      -- A cast between t and ?t changes no bits when both are raw
+      | f == primCAST, [s,s'] <- ts, isUnboxable s, isUnboxable s', tOpt s == tOpt s',
+        [x] <- posargs p            = do (ws1,x1) <- boxing env x
+                                         return (ws1, Box s' (forceUnbox env s x1))
       | f `elem` prims              = do (ws1,p1) <- boxing env p
                                          return (ws1, Box tBool $ eCallP e' (fixargs env p1 r))
       | otherwise                   = do (ws1,p1) <- boxing env p

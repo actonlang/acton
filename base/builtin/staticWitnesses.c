@@ -46,6 +46,7 @@ extern struct B_CollectionD_ISequenceD_ilist B_CollectionD_ISequenceD_ilistG_ins
 extern struct B_ISequenceD_ilist B_ISequenceD_ilistG_instance;
 extern struct B_HashableD_complex B_HashableD_complexG_instance;
 extern struct B_EqD_complex B_EqD_complexG_instance;
+extern struct B_EqD_cptr B_EqD_cptrG_instance;
 extern struct B_DivD_complex B_DivD_complexG_instance;
 extern struct B_MinusD_NumberD_complex B_MinusD_NumberD_complexG_instance;
 extern struct B_NumberD_complex B_NumberD_complexG_instance;
@@ -144,6 +145,7 @@ struct B_ShowD_bool B_ShowD_boolG_instance = {&B_ShowD_boolG_methods};
 struct B_BoolD_bool B_BoolD_boolG_instance = {&B_BoolD_boolG_methods};
 struct B_ShowD_complex B_ShowD_complexG_instance = {&B_ShowD_complexG_methods};
 struct B_BoolD_complex B_BoolD_complexG_instance = {&B_BoolD_complexG_methods};
+struct B_ShowD_cptr B_ShowD_cptrG_instance = {&B_ShowD_cptrG_methods};
 struct B_ShowD_slice B_ShowD_sliceG_instance = {&B_ShowD_sliceG_methods};
 struct B_BoolD_slice B_BoolD_sliceG_instance = {&B_BoolD_sliceG_methods};
 struct B_ShowD_range B_ShowD_rangeG_instance = {&B_ShowD_rangeG_methods};
@@ -290,6 +292,7 @@ struct B_ISequenceD_ilist B_ISequenceD_ilistG_instance = {
 };
 struct B_HashableD_complex B_HashableD_complexG_instance = {&B_HashableD_complexG_methods};
 struct B_EqD_complex B_EqD_complexG_instance = {&B_EqD_complexG_methods};
+struct B_EqD_cptr B_EqD_cptrG_instance = {&B_EqD_cptrG_methods};
 struct B_DivD_complex B_DivD_complexG_instance = {&B_DivD_complexG_methods};
 
 struct B_MinusD_NumberD_complex B_MinusD_NumberD_complexG_instance = {&B_MinusD_NumberD_complexG_methods, (B_Number)&B_NumberD_complexG_instance};
@@ -529,6 +532,7 @@ B_ShowD_bool B_ShowD_boolG_witness = &B_ShowD_boolG_instance;
 B_BoolD_bool B_BoolD_boolG_witness = &B_BoolD_boolG_instance;
 B_ShowD_complex B_ShowD_complexG_witness = &B_ShowD_complexG_instance;
 B_BoolD_complex B_BoolD_complexG_witness = &B_BoolD_complexG_instance;
+B_ShowD_cptr B_ShowD_cptrG_witness = &B_ShowD_cptrG_instance;
 B_ShowD_slice B_ShowD_sliceG_witness = &B_ShowD_sliceG_instance;
 B_BoolD_slice B_BoolD_sliceG_witness = &B_BoolD_sliceG_instance;
 B_ShowD_range B_ShowD_rangeG_witness = &B_ShowD_rangeG_instance;
@@ -594,6 +598,7 @@ B_CollectionD_ISequenceD_ilist B_CollectionD_ISequenceD_ilistG_witness = &B_Coll
 B_ISequenceD_ilist B_ISequenceD_ilistG_witness = &B_ISequenceD_ilistG_instance;
 B_HashableD_complex B_HashableD_complexG_witness = &B_HashableD_complexG_instance;
 B_EqD_complex B_EqD_complexG_witness = &B_EqD_complexG_instance;
+B_EqD_cptr B_EqD_cptrG_witness = &B_EqD_cptrG_instance;
 B_DivD_complex B_DivD_complexG_witness = &B_DivD_complexG_instance;
 B_MinusD_NumberD_complex B_MinusD_NumberD_complexG_witness = &B_MinusD_NumberD_complexG_instance;
 B_NumberD_complex B_NumberD_complexG_witness = &B_NumberD_complexG_instance;

@@ -43,6 +43,7 @@ static B_str logging_repr(B_Show witness, B_value value) {
         LOG_SCALAR(FLOAT_ID, float);
         LOG_SCALAR(BOOL_ID, bool);
         LOG_SCALAR(COMPLEX_ID, complex);
+        LOG_SCALAR(CPTR_ID, cptr);
         LOG_SCALAR(STR_ID, str);
         LOG_SCALAR(BYTES_ID, bytes);
         LOG_SCALAR(BYTEARRAY_ID, bytearray);

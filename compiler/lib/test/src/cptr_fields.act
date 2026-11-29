@@ -1,60 +1,62 @@
-# A C extension keeps a pointer in a u64 today. Generated code stores it into
-# an attribute like any integer, without the write barrier, and its box comes
-# from toB_u64. A ?u64 is an optional scalar, with a presence bit.
+# A cptr and a ?cptr are a void * in C, and None is NULL. Generated code
+# stores a pointer into an attribute with the barrier, like an object
+# reference, but not None and not a store of __init__ into its fresh self.
+# Where a value is boxed, toB_cptr gives None for NULL and fromB_cptr gives
+# NULL for None.
 
 class Handle(object):
-    p: u64
-    opt: ?u64
+    p: cptr
+    opt: ?cptr
     count: ?int
 
-    def __init__(self, p: u64):
+    def __init__(self, p: cptr):
         self.p = p
         self.opt = None
         self.count = None
 
-    def set(self, p: u64, q: ?u64):
+    def set(self, p: cptr, q: ?cptr):
         self.p = p
         self.opt = q
 
     def clear(self):
         self.opt = None
 
-def _open() -> u64:
+def _open() -> cptr:
     NotImplemented
 
-def _maybe(give: bool) -> ?u64:
+def _maybe(give: bool) -> ?cptr:
     NotImplemented
 
-def _size(p: u64) -> int:
+def _size(p: cptr) -> int:
     NotImplemented
 
-def handles(p: u64, q: ?u64) -> list[?u64]:
+def handles(p: cptr, q: ?cptr) -> list[?cptr]:
     return [p, q, None]
 
 def first[T](xs: list[T]) -> T:
     return xs[0]
 
-def size_of(xs: list[?u64]) -> int:
+def size_of(xs: list[?cptr]) -> int:
     q = first(xs)
     if q is not None:
         return _size(q)
     return -1
 
-def same(p: u64, q: ?u64) -> bool:
+def same(p: cptr, q: ?cptr) -> bool:
     return q == p or q == None
 
-def describe(ps: list[u64], q: ?u64) -> str:
+def describe(ps: list[cptr], q: ?cptr) -> str:
     return str(ps) + str(q)
 
-def nones(xs: list[?u64]) -> int:
+def nones(xs: list[?cptr]) -> int:
     n = 0
     for x in xs:
         if x is None:
             n += 1
     return n
 
-def kept(p: u64) -> ?u64:
-    q: ?u64 = None
+def kept(p: cptr) -> ?cptr:
+    q: ?cptr = None
     try:
         q = p
         raise ValueError("after the store")
@@ -62,16 +64,16 @@ def kept(p: u64) -> ?u64:
         pass
     return q
 
-def truth(p: u64) -> bool:
+def truth(p: cptr) -> bool:
     return bool(p)
 
 actor Conn():
-    var _h: ?u64 = None
+    var _h: ?cptr = None
 
-    def _on_open(h: u64):
+    def _on_open(h: cptr):
         _h = h
 
-    def _on_close(h: ?u64):
+    def _on_close(h: ?cptr):
         if h == _h:
             _h = None
 

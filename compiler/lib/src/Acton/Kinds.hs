@@ -33,7 +33,7 @@ import Acton.Env
 
 check                               :: Env0 -> Module -> IO Module
 check env0 (Module m imps mdoc ss)  = do Control.Exception.evaluate $ force checked
-  where env                         = kindEnv env0
+  where env                         = kindEnv (hasNotImpl ss) env0
         ss1                         = runKindM (kchkTop env ss)
         checked                     = Module m imps mdoc ss1
 
@@ -72,9 +72,17 @@ newKUni                             = KUni <$> newUnique
 
 newXVar                             = TV KType <$> (Internal Xistvar TS.empty <$> newUnique)
 
-type KindEnv                        = EnvF ()
+-- True in a module with a C extension, a module with NotImplemented bodies
+type KindEnv                        = EnvF Bool
 
-kindEnv env0                        = env0
+kindEnv cext env0                   = setX env0 cext
+
+-- Only a module with a C extension may name the builtin cptr as a type, also
+-- in ?cptr and in isinstance. Other modules can hold a cptr or a ?cptr that
+-- they get from one.
+cptrNamed env n
+  | n == qnCptr, not (envX env)     = err (loc n) "Only a module with a C extension can name the type cptr"
+  | otherwise                       = return ()
 
 tvars                              :: KindEnv -> [TVar]
 tvars                              = typeScope
@@ -388,7 +396,8 @@ instance KCheck Expr where
     kchk env (Index l e is)         = Index l <$> kchk env e <*> kchk env is
     kchk env (Slice l e sl)         = Slice l <$> kchk env e <*> kchk env sl
     kchk env (Cond l e1 e2 e3)      = Cond l <$> kchk env e1 <*> kchk env e2 <*> kchk env e3
-    kchk env (IsInstance l e c)     = IsInstance l <$> kchk env e <*> return (unalias env c)
+    kchk env (IsInstance l e c)     = do cptrNamed env (unalias env c)
+                                         IsInstance l <$> kchk env e <*> return (unalias env c)
     kchk env (BinOp l e1 op e2)     = BinOp l <$> kchk env e1 <*> return op <*> kchk env e2
     kchk env (CompOp l e ops)       = CompOp l <$> kchk env e <*> kchk env ops
     kchk env (UnOp l op e)          = UnOp l op <$> kchk env e
@@ -532,7 +541,8 @@ instance KInfer TUni where
                                          return (uvkind uv, uv)
 
 instance KInfer TCon where
-    kinfer env (TC n [])            = return (tcKind n env, TC (unalias env n) [])
+    kinfer env (TC n [])            = do cptrNamed env (unalias env n)
+                                         return (tcKind n env, TC (unalias env n) [])
     kinfer env (TC n ts)            = do let kn = tcKind n env
                                          (ks,ts) <- fmap unzip $ mapM (kinfer env) ts
                                          k <- newKUni

@@ -1190,6 +1190,9 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
         step (i,t)
            | Just s <- optionalScalar t = genOptionalStore env (NoQ n) (gen env self) i
                                          (optionalHelper s "from_box" <> parens (gen env primStepDeserialize <> parens (gen env st)))
+           -- A pointer comes back NULL whatever its row holds
+           | t `elem` B.pointerTypes = gen env primValDeserialize <> parens (gen env st) <> semi $+$
+                                      gen env self <> text "->" <> gen env i <+> text "= NULL" <> semi
            | B.isUnboxable t        = gen env tmpV <+> text "=" <+> gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       text "memcpy" <> parens (text "&" <> gen env self <> text "->" <> gen env i <> comma <+> text "&" <> gen env tmpV <> comma <+> text "sizeof" <> parens (gen env self <> text "->" <> gen env i)) <> semi
            -- The --db restore fills objects that an earlier pass allocated
@@ -1202,8 +1205,9 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
 -- comparing UTF-8 bytes to C literals without allocating, then `return None`.
 -- Object/list/value fields are returned by a plain pointer cast to B_value
 -- (valid even when the field's class was pruned to an opaque forward
--- declaration); unboxable scalar fields are boxed with the builtin toB_*
--- helpers. Reading an un-vivified optional field yields B_None, which the
+-- declaration); unboxable fields, scalars and the pointers cptr and ?cptr,
+-- are boxed with the builtin toB_* helpers, and toB_cptr gives None for
+-- NULL. Reading an un-vivified optional field yields B_None, which the
 -- caller treats as absent.
 genGetAttr env cname                = case findQName (NoQ cname) env of
                                         NClass q _ _ _ -> body (TC (NoQ cname) (map tVar $ qbound q))
@@ -1881,7 +1885,7 @@ genMaybePayload env n               = gen env (NoQ n) <> text ".val"
 
 -- Produce the payload in the representation requested by its context.
 genMaybePayloadRaw env t n          = case maybeLocal env n of
-                                        Just (MaybeLocal _ PayloadWord) -> parens (parens (gen env (boxedRepType t)) <> payload) <> text "->val"
+                                        Just (MaybeLocal _ PayloadWord) -> genUnboxed env t payload
                                         Just (MaybeLocal _ PayloadRaw{}) -> payload
                                         Nothing -> error ("missing maybe local: " ++ prstr n)
   where payload                     = genMaybePayload env n
@@ -1987,8 +1991,9 @@ genNextMaybeLocal env n it ml@(MaybeLocal _ payloadRep)
 -- This is a storage representation, not a new protocol/function ABI. A boxed
 -- optional still crosses generic and native boundaries as a box/NULL. Locals
 -- keep tag and payload together; object fields share presence words below.
+-- A ?cptr is no optional scalar: it is a raw void *, NULL for None.
 optionalScalar t                   = case boxedRepType t of
-                                        TOpt _ s | B.isUnboxable s -> Just s
+                                        TOpt _ s | s `elem` B.scalarTypes -> Just s
                                         _ -> Nothing
 
 isOptionalScalar                   = isJust . optionalScalar
@@ -3118,12 +3123,13 @@ genTarget env e                     = gen env e
 genStoreAttr env recv attr value    = text "ACTON_STORE_ATTR" <> parens (recv <> comma <+> gen env attr <> comma <+> value) <> semi
 
 -- A store into an attribute of a heap object sets the dirty bit of the
--- object's block for generational collection, unless the attribute is
--- unboxed, the value is None, or the object is the fresh self of an __init__
--- or G_init method (see setPlainClass).
+-- object's block for generational collection, unless the attribute holds a
+-- raw scalar, the value is None, or the object is the fresh self of an
+-- __init__ or G_init method (see setPlainClass). A raw cptr or ?cptr is a
+-- pointer, which can point into the collector's heap.
 needsWriteBarrier env r t v
-  | isUnboxedRep t                  = False
-  | None{} <- v                     = False
+  | boxedRepType t `elem` B.scalarTypes = False
+  | None{} <- stripBoxing v         = False
   | isFreshSelf env r               = False
   | otherwise                       = True
 
@@ -3198,7 +3204,17 @@ genExp' env e
   | otherwise                       = gen env e'
   where (t, fx, e')                 = qType env adjust e
 
-genBoxed env t e                    = text ("toB_"++render(pretty (noq (tcname(tcon (boxedRepType t)))))) <> parens e
+genBoxed env t e                    = text ("toB_" ++ boxName (boxedRepType t)) <> parens e
+
+-- The builtin class whose box holds a raw value; both pointers box as cptr
+boxName t
+  | t `elem` B.pointerTypes         = "cptr"
+  | otherwise                       = render (pretty (noq (tcname (tcon t))))
+
+-- The raw value of a box; fromB_cptr gives NULL for None
+genUnboxed env t d                  = case boxedRepType t of
+                                        t' | t' `elem` B.pointerTypes -> text "fromB_cptr" <> parens d
+                                           | otherwise                -> parens (parens (gen env t') <> d) <> text "->val"
 
 -- Native builtin calls use typed implementations or shared storage views. Each actual
 -- expression appears once, including when comparisons reverse their operands.
@@ -3438,7 +3454,7 @@ instance Gen Expr where
                                         NVar (TCon _ (TC p [TCon _ (TC t [])]))
                                           | (p==qnOrd || p==qnEq) &&  t == qnBigint ->
                                              text "ORD_" <> tname <> text (nstr op) <> parens(parens (parens tname <> gen env x) <> comma <+> parens (parens tname <> gen env y))
-                                        _ ->  parens (parens (gen env t) <> gen env e) <> text "->val"
+                                        _ ->  genUnboxed env t (gen env e)
       where tname                   = genQName env qnBigint 
 
     gen env (UnBox _ (IsInstance _ e c))
@@ -3453,13 +3469,15 @@ instance Gen Expr where
              
     gen env (UnBox _ (Float _ x s)) = text s
     gen env (UnBox _ (Bool _ b))    = if b then text "true" else text "false"
+    -- None as a raw ?cptr
+    gen env (UnBox _ (None _))      = text "NULL"
     gen env (UnBox t (Cond _ e1 e e2))
                                     = parens (parens (gen env (B.unbox tBool e)) <+> text "?" <+> genRawExprAs env t e1 <+> text ":" <+> genRawExprAs env t e2)
     gen env (UnBox _ v@(Var _ n))
       | unboxedVar env n             = gen env v
     gen env (UnBox _ d@(Dot _ e n))
       | unboxedField env e n         = gen env d
-    gen env (UnBox t e)             = parens (parens (gen env t) <> gen env e) <> text "->val"
+    gen env (UnBox t e)             = genUnboxed env t (gen env e)
 --    gen env (UnBox t e)             = parens (gen env e) <> text "->val"
     gen env e                       = error ("CodeGen.gen for Expr: e = " ++ show e)
 
@@ -3620,6 +3638,8 @@ unboxed_c_type t
     | t == tU1  = "uint8_t"  -- ????
     | t == tFloat = "double"
     | t == tBool  = "bool"
+    -- void * as a typedef, so that a volatile local is a volatile pointer
+    | t `elem` B.pointerTypes = "$WORD"
     | otherwise = error ("Internal error: trying to find unboxed type for " ++ show t)
 
 class_id t
@@ -3634,4 +3654,5 @@ class_id t
     | t == tU1  = "U1_ID"
     | t == tFloat = "FLOAT_ID"
     | t == tBool = "BOOL_ID"
+    | t `elem` B.pointerTypes = "CPTR_ID"
     | otherwise = error ("Internal error: trying to find class id for " ++ show t)

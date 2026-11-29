@@ -1,9 +1,13 @@
 Building file test/typeerrors/cptr_arithmetic.act using temporary scratch directory
    cptr_arithmetic  Parse done                                                               0.000 s
-[error Compilation error]: Name cptr is not in scope
-     +--> cptr_arithmetic.act@2:17-2:21
+[error]: Cannot satisfy the following simultaneous constraints for the unknown types
+     +--> cptr_arithmetic.act@7:13-7:25
      |
-   2 | def native() -> cptr:
-     :                 ^--- 
-     :                 `- Name cptr is not in scope
+   7 |         p = native() + 1
+     :             ^-----------
+     :             |------------ The type of the indicated expression (which we call t0) must implement __builtin__.Plus
+     :                        |  
+     :             `------------ The type of the indicated expression (inferred to be __builtin__.cptr) must be a subtype of t0
+     :                        |- The type of the indicated expression (which we call t1) must be a subtype of t0
+     :                        `- The type of the indicated expression (which we call t1) must implement __builtin__.Number
 -----+
