@@ -1,0 +1,73 @@
+import time
+import std.re
+import std.hash.wyhash
+import std.crypto.hash.md5
+import std.crypto.hash.sha256
+
+# Run with --db by test_db_restore, which kills the process after READY and
+# starts it again with the same database. A restored re.Pattern matches, and a
+# restored Hasher goes on hashing: the second process adds b"c" to the b"ab"
+# that the first process gave each hasher.
+
+# Each process sets this when it starts, so a restored Keeper finds another
+# value in it than the one it keeps
+STARTED = time.monotonic_ns()
+
+actor Keeper(pattern: std.re.Pattern, wyhasher: std.hash.wyhash.Hasher, md5hasher: std.crypto.hash.md5.Hasher, sha256hasher: std.crypto.hash.sha256.Hasher):
+    var started = STARTED
+    var n = 0
+
+    def restored_errors() -> list[str]:
+        errors = []
+        try:
+            m = pattern.match("xaaab")
+            if m is not None:
+                if m.group[0] != "aaab":
+                    errors.append("match")
+            else:
+                errors.append("match: None")
+        except Exception as e:
+            errors.append("match: " + str(e))
+        try:
+            if pattern.count("ab aab") != 2:
+                errors.append("count")
+            if pattern.replace("xab", "-") != "x-":
+                errors.append("replace")
+        except Exception as e:
+            errors.append("count, replace: " + str(e))
+        wyhasher.update(b"c")
+        if wyhasher.finalize() != std.hash.wyhash.hash(1, b"abc"):
+            errors.append("wyhash")
+        md5hasher.update(b"c")
+        if md5hasher.finalize() != std.crypto.hash.md5.hash(b"abc"):
+            errors.append("md5")
+        sha256hasher.update(b"c")
+        if sha256hasher.finalize() != std.crypto.hash.sha256.hash(b"abc"):
+            errors.append("sha256")
+        return errors
+
+    def tick():
+        n += 1
+        if started == STARTED:
+            if n == 3:
+                print("READY")
+        else:
+            # The hashers are finalized now, so the check runs once
+            started = STARTED
+            errors = restored_errors()
+            if len(errors) == 0:
+                print("RESTORED OK")
+            else:
+                print("RESTORED FAIL: " + ", ".join(errors))
+        # The first process is idle after READY, until the driver kills it
+        after (1.0 if n == 3 else 0.2): tick()
+
+    proc def __startup__():
+        wyhasher.update(b"ab")
+        md5hasher.update(b"ab")
+        sha256hasher.update(b"ab")
+        tick()
+
+actor main(env):
+    proc def __startup__():
+        k = Keeper(std.re.compile("a+b"), std.hash.wyhash.Hasher(1), std.crypto.hash.md5.Hasher(), std.crypto.hash.sha256.Hasher())

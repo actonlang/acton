@@ -496,6 +496,31 @@ def _test_compile_recompile():
         testing.assertEqual(p.count(subject), 2)
         testing.assertEqual(p.replace(subject, "_"), "_ c_ é")
 
+def _test_compile_restored():
+    """A restored Pattern compiles again, and matches, counts and replaces as before"""
+    pattern = "(?P<n>a+)b"
+    subject = "ab caab é"
+    expected = _desc(std.re.match(pattern, subject, 3))
+    p = std.re.compile(pattern)
+    # A restore leaves the Pattern without code: _code comes back as None
+    for check in ["match", "count", "replace"]:
+        restored = deserialize(serialize(p))
+        if isinstance(restored, std.re.Pattern):
+            testing.assertNone(restored._code)
+            testing.assertEqual(restored.pattern, pattern)
+            if check == "match":
+                testing.assertEqual(_desc(restored.match(subject, 3)), expected)
+            elif check == "count":
+                testing.assertEqual(restored.count(subject), 2)
+            else:
+                testing.assertEqual(restored.replace(subject, "_"), "_ c_ é")
+            testing.assertNotNone(restored._code)
+            testing.assertNotEqual(restored._code, p._code)
+            testing.assertEqual(_desc(restored.match(subject, 3)), expected)
+        else:
+            testing.error("deserialize did not give a Pattern")
+    testing.assertEqual(_desc(p.match(subject, 3)), expected)
+
 def _test_compile_jit_fallback():
     """Interpreter fallback preserves captures and bulk operations"""
     for pattern, subject in [("(*NO_JIT)(a+)", "aaa"),
@@ -618,3 +643,31 @@ actor _test_compile_shared_between_actors(t: testing.AsyncT):
         for i in range(workers):
             u = _PatternUser(p, anchored, i * 3000, 3000, done)
             u.run()
+
+actor _test_compile_restored_shared_between_actors(t: testing.AsyncT):
+    """Actors on several threads compile the same restored Patterns again at once"""
+    workers = 8
+    var pending = workers
+    var wrong = 0
+
+    proc def __startup__():
+        # A restore leaves each Pattern without code, so the first matches
+        # of the actors compile it again
+        p = deserialize(serialize(std.re.compile(r"id (?P<num>[0-9]+) é([0-9])")))
+        anchored = deserialize(serialize(std.re.compile(r"id (?P<num>[0-9]+) é([0-9])$")))
+        def done(w: int):
+            pending -= 1
+            wrong += w
+            if pending == 0:
+                if wrong == 0:
+                    t.success()
+                else:
+                    t.failure(AssertionError(str(wrong) + " matches gave a wrong result"))
+
+        if isinstance(p, std.re.Pattern):
+            if isinstance(anchored, std.re.Pattern):
+                for i in range(workers):
+                    u = _PatternUser(p, anchored, i * 3000, 3000, done)
+                    u.run()
+                return
+        t.failure(AssertionError("deserialize did not give a Pattern"))

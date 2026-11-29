@@ -197,3 +197,16 @@ def _test_sha256_module_level_hashers(t: testing.EnvT):
         testing.assertEqual(h.finalize().hex(), _ABC)
     testing.assertEqual(len(others), 1000)
     t.success()
+
+def _test_sha256_restored_hasher():
+    """A Hasher that deserialize restores has a state of its own, and goes on hashing"""
+    h = sha256.Hasher()
+    h.update(b"ab")
+    restored = deserialize(serialize(h))
+    if isinstance(restored, sha256.Hasher):
+        restored.update(b"c")
+        h.update(b"x")
+        testing.assertEqual(restored.finalize().hex(), _ABC)
+        testing.assertEqual(h.finalize(), sha256.hash(b"abx"))
+    else:
+        testing.error("deserialize did not give a Hasher")

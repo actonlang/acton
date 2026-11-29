@@ -1,0 +1,11 @@
+# A ?cptr is tested with is None before it is used as a cptr
+def find() -> ?cptr:
+    NotImplemented
+
+def use(p: cptr) -> None:
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        use(find())
+        env.exit(0)

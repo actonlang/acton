@@ -1,0 +1,163 @@
+# Run with --db by test_db_restore, which kills the process after READY and
+# starts it again with the same database. An address means nothing in another
+# process, so --db saves a pointer and restores it as NULL: a ?cptr comes back
+# as None in an attribute, a list, a dict, a tuple and the closure of a
+# pending timer. An actor that holds a cptr gets it back NULL, against its
+# type, so it gives up in __resume__ and reports that through a callback of
+# its owner. A message that main sends with pointers in its arguments is
+# pending in the database queue of Sink at the kill, and the restore runs it
+# again with each ?cptr None and its cptr NULL. A message that C sends from
+# the event loop, which Looper runs at the kill, does not run again.
+
+def gc_object() -> cptr:
+    """A new GC object of 64 bytes"""
+    NotImplemented
+
+def c_memory() -> cptr:
+    """A new block of 64 bytes from malloc, or MemoryError"""
+    NotImplemented
+
+def process_id() -> int:
+    """The id of this process"""
+    NotImplemented
+
+def block_in(pid: int) -> None:
+    """Sleeps for as long as this process has the id pid"""
+    NotImplemented
+
+class Box(object):
+    p: ?cptr
+
+    def __init__(self, p: ?cptr):
+        self.p = p
+
+# An actor that holds a cptr, which a restore gives back NULL
+actor Plain(p: cptr, report: action(str) -> None):
+    mut def __resume__() -> None:
+        """Gives up and reports that through report, or reports that p is not NULL"""
+        NotImplemented
+
+# Blocks in hold in the first process, so that take is pending in its
+# database queue at the kill
+actor Sink(pid: int, report: action(str) -> None):
+    action def hold() -> None:
+        block_in(pid)
+
+    action def take(p: ?cptr, ps: list[?cptr], pair: (?cptr, int), d: dict[str, ?cptr], f: pure() -> ?cptr, b: Box, plain: cptr) -> None:
+        names = []
+        if p is not None:
+            names.append("p")
+        for x in ps:
+            if x is not None:
+                names.append("ps")
+        if pair.0 is not None:
+            names.append("pair")
+        for x in d.values():
+            if x is not None:
+                names.append("d")
+        if f() is not None:
+            names.append("f")
+        if b.p is not None:
+            names.append("b")
+        if pid == process_id():
+            report("take ran before the restore")
+        elif len(names) == 0 and len(ps) == 2 and pair.1 == 7 and len(d) == 2:
+            report("take: all None, plain is None " + str(plain is None))
+        else:
+            report("take: not None: " + ", ".join(names))
+
+# Gets take_plain from C on the event loop, and blocks in it in the first
+# process
+actor Looper(pid: int, report: action(str) -> None):
+    proc def _send_from_loop() -> None:
+        """Starts a timer on the event loop of this worker, whose callback
+        calls take_plain with a new GC object"""
+        NotImplemented
+
+    action def take_plain(p: cptr) -> None:
+        if pid == process_id():
+            block_in(pid)
+        else:
+            report("take_plain ran again")
+
+    proc def __startup__():
+        _send_from_loop()
+
+actor Keeper():
+    var pid = process_id()
+    var gc_ptr: ?cptr = None
+    var c_ptr: ?cptr = None
+    var ptrs: list[?cptr] = []
+    var table: dict[str, ?cptr] = {}
+    var pair: (?cptr, int) = (None, 0)
+    var plain: ?Plain = None
+    var reports: list[str] = []
+    var n = 0
+
+    def on_report(what: str):
+        reports.append(what)
+
+    # The names of the places that hold a pointer
+    def pointers(captured: ?cptr) -> list[str]:
+        names = []
+        if gc_ptr is not None:
+            names.append("gc_ptr")
+        if c_ptr is not None:
+            names.append("c_ptr")
+        for p in ptrs:
+            if p is not None:
+                names.append("ptrs")
+        for p in table.values():
+            if p is not None:
+                names.append("table")
+        if pair.0 is not None:
+            names.append("pair")
+        if captured is not None:
+            names.append("captured")
+        return names
+
+    def tick(captured: ?cptr):
+        n += 1
+        names = pointers(captured)
+        expected = ["gave up", "take: all None, plain is None True"]
+        got = sorted(reports)
+        if pid == process_id():
+            if n == 3:
+                if len(reports) > 0:
+                    print("FAIL, a report before the restore: " + ", ".join(reports))
+                elif len(names) == 8:
+                    print("READY")
+                else:
+                    print("FAIL, None before the restore, pointers in: " + ", ".join(names))
+        elif len(names) > 0:
+            print("RESTORED FAIL, not None: " + ", ".join(names))
+        elif len(ptrs) != 2 or str(ptrs) != "[None, None]" or len(table) != 2 or pair.1 != 7:
+            print("RESTORED FAIL, ptrs " + str(ptrs) + ", table " + str(table) + ", pair " + str(pair))
+        elif len(got) > len(expected) or [r for r in got if r not in expected] != []:
+            print("RESTORED FAIL, reports: " + ", ".join(got))
+        elif got == expected and n >= 8:
+            print("RESTORED OK")
+        # The restored process waits for the next tick until the reports of
+        # Plain and Sink have arrived, and for at least four ticks, in which
+        # a report of Looper would arrive too. The first process is idle
+        # after READY, but for Sink and Looper, until the driver kills it.
+        after (1.0 if n == 3 else 0.2): tick(captured)
+
+    proc def __startup__():
+        gc_ptr = gc_object()
+        c_ptr = c_memory()
+        ptrs = [gc_object(), c_memory()]
+        table = {"gc": gc_object(), "c": c_memory()}
+        pair = (gc_object(), 7)
+        plain = Plain(gc_object(), on_report)
+        tick(gc_object())
+
+actor main(env):
+    proc def __startup__():
+        k = Keeper()
+        pid = process_id()
+        s = Sink(pid, k.on_report)
+        l = Looper(pid, k.on_report)
+        s.hold()
+        q: ?cptr = gc_object()
+        s.take(gc_object(), [gc_object(), c_memory()], (gc_object(), 7), {"gc": gc_object(), "c": c_memory()}, pure lambda: q, Box(gc_object()), gc_object())

@@ -1,0 +1,8 @@
+# A cptr has no conversion to an integer
+def native() -> cptr:
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        n = int(native())
+        env.exit(0)

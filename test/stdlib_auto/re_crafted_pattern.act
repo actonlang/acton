@@ -1,0 +1,31 @@
+# deserialize makes no pointer from the row of a pointer: a module without C
+# code writes a word that is not zero into the row of the code of a
+# re.Pattern, and the code of the restored Pattern comes back None, so that
+# the Pattern compiles its pattern again
+import std.re
+
+actor main(env):
+    proc def __startup__():
+        errors = []
+        p = std.re.compile("a+b")
+        data = serialize(p)
+        code = p._code
+        if code is not None:
+            s = serialize(code)
+            row = s[len(s) - 16:]
+            if data.count(row) != 1:
+                errors.append("rows of the code in a Pattern: " + str(data.count(row)))
+            crafted = data.replace(row, row[:8] + b"\x10\x00\x00\x00\x00\x00\x00\x00")
+            r = deserialize(crafted)
+            if isinstance(r, std.re.Pattern):
+                if r._code is not None:
+                    errors.append("the crafted code is not None")
+                elif r.count("aab ab") != 2:
+                    errors.append("the restored Pattern does not match")
+            else:
+                errors.append("deserialize did not give a Pattern")
+        else:
+            errors.append("a compiled Pattern has no code")
+        for e in errors:
+            print(e)
+        env.exit(1 if len(errors) > 0 else 0)

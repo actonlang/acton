@@ -1,0 +1,236 @@
+# A cptr from C is never NULL, and a ?cptr is None for NULL: tested with is
+# None, compared by address, printed without its address, boxed as None or a
+# box, and given back by deserialize as None
+
+import logging
+
+def gc_object() -> cptr:
+    """A new GC object of 64 bytes, which start with the number 64"""
+    NotImplemented
+
+def c_memory() -> cptr:
+    """A new block of 64 bytes from malloc, or MemoryError"""
+    NotImplemented
+
+def maybe(give: bool) -> ?cptr:
+    """A new GC object as from gc_object when give is True, otherwise None"""
+    NotImplemented
+
+def size(p: cptr) -> int:
+    """The number at the start of p"""
+    NotImplemented
+
+def is_null(p: ?cptr) -> bool:
+    """Whether C code gets NULL for p"""
+    NotImplemented
+
+def is_null_default(p: ?cptr = None) -> bool:
+    """Whether C code gets NULL for p, which is None when it is left out"""
+    NotImplemented
+
+# Two optional scalars, which share a word of presence bits, and a ?cptr,
+# which has no presence bit
+class Mixed(object):
+    count: ?int
+    ptr: ?cptr
+    flag: ?bool
+
+    def __init__(self):
+        self.count = None
+        self.ptr = None
+        self.flag = None
+
+class Cell[T](object):
+    v: T
+
+    def __init__(self, v: T):
+        self.v = v
+
+# An override may give a cptr where its parent gives a ?cptr, and take a
+# ?cptr where its parent takes a cptr. A call through the parent passes the
+# same void *.
+class Source(object):
+    def __init__(self):
+        pass
+
+    def get(self) -> ?cptr:
+        return None
+
+    def put(self, p: cptr) -> bool:
+        return False
+
+class Fixed(Source):
+    p: cptr
+
+    def __init__(self, p: cptr):
+        self.p = p
+
+    def get(self) -> cptr:
+        return self.p
+
+    def put(self, p: ?cptr) -> bool:
+        return p == self.p
+
+# A protocol method whose result is a type variable gives a box or None,
+# which the caller unboxes with fromB_cptr
+class Table(object):
+    ps: list[?cptr]
+
+    def __init__(self, ps: list[?cptr]):
+        self.ps = ps
+
+extension Table (IIndexed[int, ?cptr]):
+    def __getitem__(self, i: int) -> ?cptr:
+        return self.ps[i]
+
+class Holder(object):
+    p: cptr
+    opt: ?cptr
+    ps: list[?cptr]
+    pair: (?cptr, int)
+    d: dict[str, ?cptr]
+
+    def __init__(self, p: cptr):
+        self.p = p
+        self.opt = p
+        self.ps = [p, None]
+        self.pair = (p, 7)
+        self.d = {"g": p, "n": None}
+
+def same[T(Eq)](a: T, b: T) -> bool:
+    return a == b
+
+def identity[T](x: T) -> T:
+    return x
+
+def none_of[T](x: ?T) -> bool:
+    return x is None
+
+# A plain def compiles try to a C try frame, so q is a volatile local
+def kept_in_except(p: cptr) -> ?cptr:
+    q: ?cptr = None
+    try:
+        q = p
+        raise ValueError("after the store")
+    except ValueError:
+        return q
+    return None
+
+def check(errors: list[str], ok: bool, what: str) -> None:
+    if not ok:
+        errors.append(what)
+
+actor main(env):
+    proc def __startup__():
+        errors = []
+        g = gc_object()
+        c = c_memory()
+        none = maybe(False)
+
+        # None crosses between Acton and C as NULL
+        check(errors, none is None, "maybe(False) is not None")
+        check(errors, maybe(True) is not None, "maybe(True) is None")
+        check(errors, is_null(None), "None is not NULL in C")
+        check(errors, is_null(none), "maybe(False) is not NULL in C")
+        check(errors, not is_null(g), "a cptr is NULL in C")
+        check(errors, is_null_default(), "the default None is not NULL in C")
+
+        # is not None narrows a ?cptr to a cptr
+        q = maybe(True)
+        if q is not None:
+            check(errors, size(q) == 64, "size of a narrowed ?cptr")
+        else:
+            errors.append("maybe(True) is None")
+
+        # == and != compare addresses, and None equals only None
+        check(errors, g == g and not (g != g), "g == g")
+        check(errors, g != c and not (g == c), "g != c")
+        check(errors, none == None and not (none != None), "None == None")
+        check(errors, g != None and None != g, "g != None")
+        check(errors, same(none, None) and same(g, g) and not same(g, c), "Eq through a type variable")
+
+        # str and repr never show the address, and None prints None
+        check(errors, str(g) == "cptr(...)" and repr(c) == "cptr(...)", "str: " + str(g))
+        check(errors, str(none) == "None" and repr(none) == "None", "str of None: " + str(none))
+        check(errors, str([g, None]) == "[cptr(...), None]", "str of a list: " + str([g, None]))
+        check(errors, str((g, none)) == "(cptr(...), None)", "str of a tuple: " + str((g, none)))
+        check(errors, str({"g": g, "n": none}) == r"{'g':cptr(...), 'n':None}", "str of a dict: " + str({"g": g, "n": none}))
+        data: dict[str, ?value] = {"p": g, "q": none}
+        check(errors, logging.format_data(data) == r"{'p':cptr(...), 'q':None}", "format_data: " + logging.format_data(data))
+
+        # A list holds a box or None
+        ps: list[?cptr] = [g, None, c]
+        k: ?cptr = c
+        check(errors, ps.index(k) == 2, "index in a list[?cptr]")
+        check(errors, None in ps and gc_object() not in ps, "in a list[?cptr]")
+        p0 = ps[0]
+        p1 = ps[1]
+        check(errors, p0 == g and p1 is None, "elements of a list[?cptr]")
+        nones = 0
+        for x in ps:
+            if x is None:
+                nones += 1
+        check(errors, nones == 1, "None elements of a list[?cptr]: " + str(nones))
+
+        # A dict
+        d = {"g": g, "n": maybe(False)}
+        check(errors, d["n"] is None and d["g"] == g, "values of a dict")
+
+        # Generic code
+        check(errors, identity(none) is None and identity(g) == g, "identity")
+        check(errors, none_of(none) and not none_of(g), "none_of")
+
+        # Closures that capture a ?cptr
+        some = maybe(True)
+        f = lambda: none
+        f2 = lambda: some
+        check(errors, f() is None and f2() is not None and f2() == some, "closures")
+
+        # A ?cptr local that try sets
+        check(errors, kept_in_except(g) == g, "a ?cptr set in try")
+
+        # Setting and clearing each attribute leaves the others alone
+        m = Mixed()
+        m.count = 3
+        m.ptr = g
+        m.flag = True
+        check(errors, m.count == 3 and m.ptr == g and m.flag == True, "Mixed, all set")
+        m.ptr = None
+        check(errors, m.count == 3 and m.ptr is None and m.flag == True, "Mixed, ptr cleared")
+        m.count = None
+        check(errors, m.count is None and m.ptr is None and m.flag == True, "Mixed, count cleared")
+        m.ptr = c
+        m.flag = None
+        check(errors, m.count is None and m.ptr == c and m.flag is None, "Mixed, ptr set and flag cleared")
+
+        # An attribute of a type variable
+        check(errors, Cell(none).v is None and Cell(g).v == g, "Cell[?cptr]")
+
+        # An override that changes ?cptr into cptr, called through its parent
+        s: Source = Fixed(g)
+        check(errors, s.get() == g and s.put(g), "an override that changes ?cptr into cptr")
+
+        # A ?cptr from a protocol method
+        t = Table([g, None])
+        check(errors, t[0] == g and t[1] is None, "a ?cptr from a protocol method")
+
+        # deserialize gives back every pointer as NULL: a ?cptr as None, and
+        # a cptr against its type. A class has no __resume__ that could see it.
+        h = Holder(g)
+        restored = deserialize(serialize(h))
+        if isinstance(restored, Holder):
+            check(errors, restored.opt is None, "a restored ?cptr attribute is not None")
+            for x in restored.ps:
+                if x is not None:
+                    errors.append("a restored element of a list[?cptr] is not None")
+            check(errors, str(restored.ps) == "[None, None]", "a restored list[?cptr]: " + str(restored.ps))
+            check(errors, restored.pair.0 is None and restored.pair.1 == 7, "a restored tuple")
+            check(errors, restored.d["g"] is None and restored.d["n"] is None, "a restored dict")
+            check(errors, is_null(restored.p), "a restored cptr attribute is not NULL")
+        else:
+            errors.append("deserialize did not give a Holder")
+        check(errors, h.p == g and h.opt == g and h.ps[0] == g and h.pair.0 == g and h.d["g"] == g, "serialize changed the Holder")
+
+        for e in errors:
+            print(e)
+        env.exit(1 if len(errors) > 0 else 0)

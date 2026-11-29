@@ -1,0 +1,100 @@
+# Generated code stores a cptr into a ?cptr attribute of an object with the
+# write barrier, as it stores an object reference. The program makes two lists
+# of 2000 Holder objects old with a full collection. It stores new GC objects
+# into the ?cptr attribute of 100 holders of the first list, and into 100
+# holders of the second list as a reference, then allocates until four more
+# collections have run. In generational mode a minor collection rescans an old
+# object only when a barrier marked its block, so a store without the barrier
+# loses the object it stores. The objects of tracked_new are 4096 bytes, above
+# the size limit of the thread-local free lists. Every collection marks the
+# objects on those lists, and a minor collection keeps a marked object with no
+# reference to it, so a smaller object made soon after a collection could
+# survive a store without the barrier. The lists are apart, so that the
+# barriers of one list do not mark the blocks of the other. The C code
+# registers a disappearing link for each object, which the collector clears
+# when it finds the object unreachable.
+
+class Target(object):
+    x: int
+
+    def __init__(self, x: int):
+        self.x = x
+
+class Holder(object):
+    p: ?cptr
+    ref: ?Target
+
+    def __init__(self):
+        self.p = None
+        self.ref = None
+
+def tracked_new(slot: int) -> cptr:
+    """A new GC object of 4096 bytes, which the collector scans"""
+    NotImplemented
+
+def track(slot: int, t: Target) -> None:
+    """Registers the link of slot for t"""
+    NotImplemented
+
+def tracked_alive(slot: int) -> bool:
+    """False once the collector found the object of slot unreachable"""
+    NotImplemented
+
+def collect() -> None:
+    """A full collection, with the stack below this call cleared first"""
+    NotImplemented
+
+def garbage(n: int) -> None:
+    """Allocates n objects of 64 bytes and drops them"""
+    NotImplemented
+
+def gc_count() -> u64:
+    """The number of collections so far"""
+    NotImplemented
+
+actor main(env):
+    var cptr_holders: list[Holder] = []
+    var ref_holders: list[Holder] = []
+    var c0: u64 = 0
+
+    def freed(first: int) -> int:
+        n = 0
+        for i in range(100):
+            if not tracked_alive(first + i):
+                n += 1
+        return n
+
+    def check():
+        collections = int(gc_count() - c0)
+        freed_cptr = freed(100)
+        freed_ref = freed(300)
+        if freed_cptr > 0:
+            print("%d of 100 objects freed while the ?cptr attribute of an old Holder holds their address, after %d collections" % (freed_cptr, collections))
+        if freed_ref > 0:
+            print("%d of 100 objects freed while the ?Target attribute of an old Holder holds them, after %d collections" % (freed_ref, collections))
+        env.exit(1 if freed_cptr > 0 or freed_ref > 0 else 0)
+
+    def churn(n: int):
+        garbage(20000)
+        if n < 400 and gc_count() < c0 + 4:
+            after 0: churn(n + 1)
+        else:
+            after 0.01: check()
+
+    def store():
+        for i in range(100):
+            cptr_holders[i * 20].p = tracked_new(100 + i)
+        for i in range(100):
+            target = Target(i)
+            track(300 + i, target)
+            ref_holders[i * 20].ref = target
+        c0 = gc_count()
+        after 0.01: churn(0)
+
+    proc def __startup__():
+        for i in range(2000):
+            cptr_holders.append(Holder())
+        for i in range(2000):
+            ref_holders.append(Holder())
+        collect()
+        after 0.01: store()

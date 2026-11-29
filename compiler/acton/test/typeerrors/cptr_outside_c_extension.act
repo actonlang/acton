@@ -1,0 +1,10 @@
+# Only a module with a C extension can name cptr
+class Keeper(object):
+    p: cptr
+
+    def __init__(self):
+        pass
+
+actor main(env):
+    proc def __startup__():
+        env.exit(0)

@@ -1,0 +1,8 @@
+# Acton code cannot compute with a cptr
+def native() -> cptr:
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        p = native() + 1
+        env.exit(0)

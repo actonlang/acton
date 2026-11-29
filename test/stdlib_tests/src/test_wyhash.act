@@ -17,3 +17,16 @@ def _test_null_bytes():
     testing.assertEqual(0x32dd92e4b2915153, std.hash.wyhash.hash(2, b"abc"))
     testing.assertEqual(11814336239142192361, std.hash.wyhash.hash(2, b"abc\0abc"))
     testing.assertEqual(11397175339119758699, std.hash.wyhash.hash(2, b"abc\0abd"))
+
+def _test_restored_hasher():
+    """A Hasher that deserialize restores has a state of its own, and goes on hashing"""
+    h = std.hash.wyhash.Hasher(2)
+    h.update(b"ab")
+    restored = deserialize(serialize(h))
+    if isinstance(restored, std.hash.wyhash.Hasher):
+        restored.update(b"c")
+        h.update(b"x")
+        testing.assertEqual(restored.finalize(), std.hash.wyhash.hash(2, b"abc"))
+        testing.assertEqual(h.finalize(), std.hash.wyhash.hash(2, b"abx"))
+    else:
+        testing.error("deserialize did not give a Hasher")

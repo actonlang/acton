@@ -1,0 +1,25 @@
+# A module without a C extension cannot name the type cptr, but it can use
+# cptr as the name of its own variables.
+
+def inc(cptr: int) -> int:
+    return cptr + 1
+
+def shadow() -> int:
+    cptr = 5
+    return cptr + 1
+
+def total() -> int:
+    n = 0
+    for cptr in [1, 2]:
+        n += cptr
+    return n
+
+actor main(env):
+    proc def __startup__():
+        errors = []
+        if inc(1) != 2 or shadow() != 6 or total() != 3:
+            errors.append("a variable named cptr")
+
+        for e in errors:
+            print(e)
+        env.exit(1 if len(errors) > 0 else 0)

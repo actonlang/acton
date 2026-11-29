@@ -1,0 +1,185 @@
+W_84module: __builtin__.ShowD_u64 = __builtin__.ShowD_u64()
+
+W_85module: __builtin__.ShowD_list[__builtin__.u64] = __builtin__.ShowD_list@[__builtin__.u64](cptr_fields.W_84module)
+
+W_65module: __builtin__.OrdD_u64 = __builtin__.OrdD_u64()
+
+W_66module: $EqOpt[__builtin__.u64] = $EqOpt@[__builtin__.u64](cptr_fields.W_65module)
+
+class Handle (__builtin__.object, __builtin__.value):
+    pure def __get_attr__ (self : Handle, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Handle) -> None:
+        pass
+        return None
+    @property
+    p : __builtin__.u64
+    @property
+    opt : ?__builtin__.u64
+    @property
+    count : ?__builtin__.int
+    pure def __init__ (self : Handle, p : UNBOXED __builtin__.u64) -> None:
+        self.p = (UNBOX __builtin__.u64 p)
+        self.opt = None
+        self.count = None
+        return None
+    mut def set (self : Handle, p : UNBOXED __builtin__.u64, q : ?__builtin__.u64) -> None:
+        self.p = (UNBOX __builtin__.u64 p)
+        self.opt = q
+        return None
+    mut def clear (self : Handle) -> None:
+        self.opt = None
+        return None
+
+pure def _open () -> UNBOXED __builtin__.u64:
+    NotImplemented
+
+pure def _maybe (give : UNBOXED __builtin__.bool) -> ?__builtin__.u64:
+    NotImplemented
+
+pure def _size (p : UNBOXED __builtin__.u64) -> UNBOXED __builtin__.int:
+    NotImplemented
+
+pure def handles (p : UNBOXED __builtin__.u64, q : ?__builtin__.u64) -> __builtin__.list[?__builtin__.u64]:
+    N_tmp: __builtin__.list[?__builtin__.u64] = [(BOX __builtin__.u64 p), q, None]
+    return N_tmp
+
+pure def first[T] (xs : __builtin__.list[T]) -> T:
+    N_1tmp: T = $listD_U__getitem__@[T](xs, (UNBOX __builtin__.int 0))
+    return N_1tmp
+
+pure def size_of (xs : __builtin__.list[?__builtin__.u64]) -> UNBOXED __builtin__.int:
+    q: ?__builtin__.u64 = first@[?__builtin__.u64](xs)
+    if (BOX __builtin__.bool $ISNOTNONE0@[__builtin__.u64](q)):
+        N_2tmp: UNBOXED __builtin__.int = _size((UNBOX __builtin__.u64 $CAST@[?__builtin__.u64, __builtin__.u64](q)))
+        return (UNBOX __builtin__.int N_2tmp)
+    N_3tmp: UNBOXED __builtin__.int = (UNBOX __builtin__.int -1)
+    return (UNBOX __builtin__.int N_3tmp)
+
+pure def same (p : UNBOXED __builtin__.u64, q : ?__builtin__.u64) -> UNBOXED __builtin__.bool:
+    W_same_16: __builtin__.Eq[__builtin__.u64] = __builtin__.OrdD_u64()
+    W_same_5: __builtin__.Eq[?__builtin__.u64] = cptr_fields.W_66module
+    V_same_12: UNBOXED __builtin__.bool = W_same_5.__eq__(q, (BOX __builtin__.u64 p))
+    V_same_13: UNBOXED __builtin__.bool = (UNBOX __builtin__.bool $CAST@[?__builtin__.bool, __builtin__.bool]((BOX __builtin__.bool V_same_12))) if V_same_12 else W_same_5.__eq__(q, None)
+    N_4tmp: UNBOXED __builtin__.bool = (UNBOX __builtin__.bool V_same_13)
+    return (UNBOX __builtin__.bool N_4tmp)
+
+pure def describe (ps : __builtin__.list[__builtin__.u64], q : ?__builtin__.u64) -> __builtin__.str:
+    W_describe_17: __builtin__.Show[__builtin__.u64] = __builtin__.ShowD_u64()
+    W_describe_4: __builtin__.Show[__builtin__.list[__builtin__.u64]] = cptr_fields.W_85module
+    N_5tmp: __builtin__.str = $strD_U__add__(str@[__builtin__.list[__builtin__.u64]](W_describe_4, ps), $ShowD_u64D_nativeD___str__D___init__@[?__builtin__.u64](q))
+    return N_5tmp
+
+pure def nones (xs : __builtin__.list[?__builtin__.u64]) -> UNBOXED __builtin__.int:
+    n: UNBOXED __builtin__.int = (UNBOX __builtin__.int 0)
+    N_6iter: __builtin__.Iterator[?__builtin__.u64] = $listD_U__iter__@[?__builtin__.u64](xs)
+    while True:
+        if True:
+            pass
+        else:
+            break
+        N_7maybe: __builtin__.maybe[?__builtin__.u64] = N_6iter.__next__()
+        if isinstance(N_7maybe, __builtin__.just):
+            x: ?__builtin__.u64 = $CAST@[__builtin__.maybe[?__builtin__.u64], __builtin__.just[?__builtin__.u64]](N_7maybe).val
+            if (BOX __builtin__.bool $ISNONE0@[__builtin__.u64](x)):
+                (UNBOX __builtin__.int n) += (UNBOX __builtin__.int 1)
+        else:
+            break
+    return (UNBOX __builtin__.int n)
+
+pure def kept (p : UNBOXED __builtin__.u64) -> ?__builtin__.u64:
+    q: ?__builtin__.u64 = None
+    if (BOX __builtin__.bool $PUSH()):
+        q = (BOX __builtin__.u64 p)
+        $RAISE@[None]($exceptionShow@[__builtin__.ValueError]($CAST@[__builtin__.Show[__builtin__.Exception], __builtin__.Show[__builtin__.ValueError]](__builtin__.ShowD_Exception()), ValueError("\"after the store\"")))
+        $DROP()
+    else:
+        N_10x: __builtin__.BaseException = $POP()
+        if isinstance(N_10x, ValueError):
+            pass
+        else:
+            $RAISE@[None](N_10x)
+    return q
+
+pure def truth (p : UNBOXED __builtin__.u64) -> UNBOXED __builtin__.bool:
+    N_11tmp: UNBOXED __builtin__.bool = (UNBOX __builtin__.u64 p) != (UNBOX __builtin__.u64 0)
+    return (UNBOX __builtin__.bool N_11tmp)
+
+# recursive group:
+class L_1proc ($proc[(), None], __builtin__.value):
+    @property
+    self : Conn
+    @property
+    h : __builtin__.u64
+    pure def __init__ (L_self : L_1proc, self : Conn, h : UNBOXED __builtin__.u64) -> None:
+        L_self.self = self
+        L_self.h = (UNBOX __builtin__.u64 h)
+        return None
+    proc def __call__ (L_self : L_1proc, C_cont : $Cont[None]) -> $R:
+        self: Conn = L_self.self
+        h: UNBOXED __builtin__.u64 = L_self.h
+        return self._on_openG_local(C_cont, (UNBOX __builtin__.u64 h))
+class L_2proc ($proc[(), None], __builtin__.value):
+    @property
+    self : Conn
+    @property
+    h : ?__builtin__.u64
+    pure def __init__ (L_self : L_2proc, self : Conn, h : ?__builtin__.u64) -> None:
+        L_self.self = self
+        L_self.h = h
+        return None
+    proc def __call__ (L_self : L_2proc, C_cont : $Cont[None]) -> $R:
+        self: Conn = L_self.self
+        h: ?__builtin__.u64 = L_self.h
+        return self._on_closeG_local(C_cont, h)
+class L_3proc ($proc[(), __builtin__.bool], __builtin__.value):
+    @property
+    self : Conn
+    pure def __init__ (L_self : L_3proc, self : Conn) -> None:
+        L_self.self = self
+        return None
+    proc def __call__ (L_self : L_3proc, C_cont : $Cont[__builtin__.bool]) -> $R:
+        self: Conn = L_self.self
+        return self.closedG_local(C_cont)
+class Conn (__builtin__.Actor, __builtin__.value):
+    @property
+    _h : ?__builtin__.u64
+    com def __init__ (self : Conn) -> None:
+        __builtin__.Actor.__init__($CAST@[Conn, __builtin__.Actor](self))
+        $CAST@[Conn, __builtin__.Actor](self)
+        self._h = None
+        return None
+    proc def _on_openG_local (self : Conn, C_cont : $Cont[None], h : UNBOXED __builtin__.u64) -> $R:
+        self._h = (BOX __builtin__.u64 h)
+        return $R_CONT@[None](C_cont, None)
+    proc def _on_closeG_local (self : Conn, C_cont : $Cont[None], h : ?__builtin__.u64) -> $R:
+        W_Conn_23: __builtin__.Eq[__builtin__.u64] = __builtin__.OrdD_u64()
+        W_Conn_18: __builtin__.Eq[?__builtin__.u64] = cptr_fields.W_66module
+        if (BOX __builtin__.bool W_Conn_18.__eq__(h, self._h)):
+            self._h = None
+        return $R_CONT@[None](C_cont, None)
+    proc def closedG_local (self : Conn, C_cont : $Cont[__builtin__.bool]) -> $R:
+        N_12tmp: UNBOXED __builtin__.bool = $ISNONE0@[__builtin__.u64](self._h)
+        return $R_CONT@[__builtin__.bool](C_cont, (BOX __builtin__.bool N_12tmp))
+    action def _on_open (self : Conn, h : UNBOXED __builtin__.u64) -> None:
+        return $ASYNC@[None](self, L_1proc(self, (UNBOX __builtin__.u64 h)))
+    action def _on_close (self : Conn, h : ?__builtin__.u64) -> None:
+        return $ASYNC@[None](self, L_2proc(self, h))
+    action def closed (self : Conn) -> UNBOXED __builtin__.bool:
+        return $ASYNC@[__builtin__.bool](self, L_3proc(self))
+com def ConnG_newact () -> Conn:
+    N_construction_parent: __builtin__.Actor = $ConstructionBegin()
+    if (BOX __builtin__.bool $PUSH()):
+        G_act: Conn = $NEWACTOR@[Conn]()
+        $ConstructionEnter(G_act)
+        $InstallFinalizer@[Conn](G_act)
+        G_act.__init__()
+        $ConstructionStartup(G_act)
+        $DROP()
+    else:
+        N_construction_exception: __builtin__.BaseException = $POP()
+        $ConstructionAbort(N_construction_parent, N_construction_exception)
+        $RAISE@[None](N_construction_exception)
+    $ConstructionEnd(N_construction_parent)
+    return G_act
+# (recursive group)

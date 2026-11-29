@@ -1,0 +1,122 @@
+# The C code of a module keeps the address of a GC object in a cptr. Where a
+# cptr or a ?cptr is boxed, in a list, a tuple, a dict or through a type
+# variable, the box must keep the object alive. The C code registers a
+# disappearing link for each object, which the collector clears when it finds
+# the object unreachable. A cleared link while the program holds the address
+# is a freed object.
+
+def tracked_new(slot: int) -> cptr:
+    """A new GC object of 64 bytes, which the collector scans"""
+    NotImplemented
+
+def tracked_alive(slot: int) -> bool:
+    """False once the collector found the object of slot unreachable"""
+    NotImplemented
+
+def collect() -> None:
+    """A full collection, with the stack below this call cleared first"""
+    NotImplemented
+
+def reuse_any(ps: list[cptr], n: int) -> int:
+    """The number of 64-byte allocations, up to n, until one returns an
+    address in ps, or -1"""
+    NotImplemented
+
+def hold[T](x: T) -> list[T]:
+    return [x]
+
+def list_element() -> ?str:
+    keep = [tracked_new(0)]
+    collect()
+    if not tracked_alive(0):
+        return "freed while a list[cptr] holds its address"
+    if len(keep) != 1:
+        return "lost the list"
+    return None
+
+# The collector frees all 256 objects when the boxes do not keep them, and a
+# later allocation returns the address of one of them
+def list_reuse() -> ?str:
+    keep: list[cptr] = []
+    for i in range(256):
+        keep.append(tracked_new(500 + i))
+    collect()
+    freed = 0
+    for i in range(256):
+        if not tracked_alive(500 + i):
+            freed += 1
+    if freed > 0:
+        n = reuse_any(keep, 1000000)
+        return "%d of 256 freed while a list[cptr] holds their addresses, allocation %d returned one of them" % (freed, n)
+    return None
+
+def tuple_element() -> ?str:
+    keep = (tracked_new(3), 0)
+    collect()
+    if not tracked_alive(3):
+        return "freed while a tuple holds its address"
+    if keep.1 != 0:
+        return "lost the tuple"
+    return None
+
+def type_variable() -> ?str:
+    keep = hold(tracked_new(4))
+    collect()
+    if not tracked_alive(4):
+        return "freed while a list[T] holds its address"
+    if len(keep) != 1:
+        return "lost the list"
+    return None
+
+# The None elements between the objects have no box
+def optional_list_element() -> ?str:
+    keep: list[?cptr] = [None, tracked_new(5), None, tracked_new(6), None]
+    collect()
+    if not tracked_alive(5) or not tracked_alive(6):
+        return "freed while a list[?cptr] holds its address"
+    if len(keep) != 5:
+        return "lost the list"
+    return None
+
+def dict_value() -> ?str:
+    keep = {"set": tracked_new(7), "none": None}
+    collect()
+    if not tracked_alive(7):
+        return "freed while a dict holds its address"
+    if len(keep) != 2:
+        return "lost the dict"
+    return None
+
+# An attribute of type cptr or ?cptr holds the address itself, in the actor,
+# which the collector scans
+actor Keeper(done: action(list[str]) -> None):
+    var opt: ?cptr = None
+    var raw = tracked_new(2)
+
+    def check():
+        collect()
+        errors = []
+        if not tracked_alive(1):
+            errors.append("freed while a ?cptr attribute holds its address")
+        if not tracked_alive(2):
+            errors.append("freed while a cptr attribute holds its address")
+        done(errors)
+
+    proc def __startup__():
+        opt = tracked_new(1)
+        after 0.01: check()
+
+actor main(env):
+    var errors: list[str] = []
+
+    def keeper_done(keeper_errors: list[str]):
+        errors.extend(keeper_errors)
+        for e in errors:
+            print(e)
+        env.exit(1 if len(errors) > 0 else 0)
+
+    proc def __startup__():
+        for e in [list_element(), list_reuse(), tuple_element(), type_variable(), optional_list_element(), dict_value()]:
+            if e is not None:
+                errors.append(e)
+        Keeper(keeper_done)

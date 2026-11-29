@@ -1,0 +1,9 @@
+Building file test/typeerrors/cptr_order.act using temporary scratch directory
+   cptr_order  Parse done                                                               0.000 s
+[error Compilation error]: Name cptr is not in scope
+     +--> cptr_order.act@2:17-2:21
+     |
+   2 | def native() -> cptr:
+     :                 ^--- 
+     :                 `- Name cptr is not in scope
+-----+

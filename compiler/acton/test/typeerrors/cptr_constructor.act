@@ -1,0 +1,8 @@
+# Only C code makes a cptr, the class has no constructor
+def native() -> cptr:
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        p = cptr()
+        env.exit(0)
