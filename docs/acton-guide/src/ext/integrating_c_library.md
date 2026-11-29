@@ -278,7 +278,7 @@ B_bytes zlibQ_compress(B_bytes data) {
 
 Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap, so we know we must use `acton_malloc` for any value that we return. Any other local variables within the function can use classic malloc, as long as we make sure to explicitly free it up. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Also note that in this particular case, we know that the returned bytes value itself is not going to contain any pointers, so by using `acton_malloc_atomic` we can get a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
 
-Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values. So a pointer converted to an integer and stored in a boxed `int` does not keep the object it points to alive. Keep such a pointer in a field of a struct allocated with `acton_malloc()` instead.
+Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
 
 `actBytesFromCStringLength((char *)output_buffer, output_len)` returns exactly the bytes zlib wrote, including any embedded NUL bytes.
 
@@ -395,11 +395,11 @@ that stores a pointer to GC memory into GC memory must add it itself; a missing
 barrier lets the collector free an object that is still in use. The macros are
 in `rts/wbar.h`, which `rts/common.h` includes:
 
-1. After storing a GC pointer `v` into a field of a GC object `obj`, call
-   `ACTON_WBAR(obj, &obj->field, v)`, or write the store as
-   `ACTON_STORE(obj, obj->field, v)`. `obj` is the start of the object that
-   holds the field; pass `NULL` if the code only has a pointer to a struct
-   inside it.
+1. After storing a GC pointer `v` into a field of a GC object `obj`, also a
+   `cptr` or `?cptr` field, call `ACTON_WBAR(obj, &obj->field, v)`, or write
+   the store as `ACTON_STORE(obj, obj->field, v)`. `obj` is the start of the
+   object that holds the field; pass `NULL` if the code only has a pointer to
+   a struct inside it.
 2. Before copying, moving or sorting pointers in bulk into a GC object
    (`memcpy`, `memmove`, a copy loop, reversing or sorting an array in place),
    call `ACTON_WBAR_RANGE(obj, dst, nbytes)` over the destination.
@@ -410,13 +410,11 @@ in `rts/wbar.h`, which `rts/common.h` includes:
    reached through a new object is not new itself: filling the array of a list
    returned by `B_listD_new` needs barriers. A barrier is always safe.
 4. The result of `acton_realloc` is not a new object: it may be the old one.
-5. A GC pointer stored in an `int` field (a handle kept as an integer) needs
-   `ACTON_WBAR` too, since the generated code sees only an integer.
-6. Memory that a C library writes pointers into by itself, such as libuv
+5. Memory that a C library writes pointers into by itself, such as libuv
    handles and requests, comes from `acton_malloc_rescanned()`, which every
    collection rescans. Threads that the collector does not stop, like libuv's
    thread pool, must not write GC pointers into GC memory at all.
-7. Test with `acton test --gc-check` (or `ACTON_GC_CHECK=1`), which runs the
+6. Test with `acton test --gc-check` (or `ACTON_GC_CHECK=1`), which runs the
    collector's write-barrier checker at every collection and exits with
    status 70 when it finds a store without its barrier.
 
@@ -426,6 +424,98 @@ B_NoneType fooQ_ThingD_set_name(fooQ_Thing self, B_str name) {
     return B_None;
 }
 ```
+
+## Keeping a C pointer in an Acton value
+
+C code often keeps a pointer from one call to the next: the handle of a C
+library, or state that it allocated. It keeps it in a `cptr`, the builtin type
+for a C pointer, or in a `?cptr` when there may be no pointer. A `cptr` holds
+an address. C code never gives Acton code a `cptr` that is `NULL`, but `--db`
+and `deserialize` give one back as `NULL`, as the last item below says.
+A `?cptr` holds an address or `None`, and C code sees `None` as `NULL`. Only a
+module with a C extension, which is a module with `NotImplemented` bodies, can
+name the type, also in `?cptr`. Other modules cannot name it, but they can hold
+a `cptr` or a `?cptr` that they get, as an attribute of a class or the result
+of a function, and test a `?cptr` with `is None`.
+
+```python
+class Parser(object):
+    _state: ?cptr
+
+    def __init__(self):
+        self._state = None
+        self._open()
+
+    def _open(self) -> None:
+        NotImplemented
+
+    def is_open(self) -> bool:
+        return self._state is not None
+```
+
+In C, a `cptr` and a `?cptr` are a `void *` in fields, parameters and results,
+spelled `$WORD` in the generated code, and `None` is `NULL`:
+
+```c
+B_NoneType fooQ_ParserD__open(fooQ_Parser self) {
+    struct foo_state *state = acton_malloc(sizeof(*state));
+    foo_state_init(state);
+    ACTON_STORE(self, self->_state, state);
+    return B_None;
+}
+```
+
+- Only C code makes a `cptr`, and Acton code writes `None` for no pointer. A C
+  function that can give `NULL` declares its result `?cptr`, and one that
+  accepts `NULL` declares its parameter `?cptr`. A `cptr` that C code returns
+  or passes to Acton code is never `NULL`. A `cptr` parameter of a C function
+  can still be `NULL`, when Acton code passes a `cptr` that a restore gave
+  back.
+- `p is None` and `p is not None` test a `?cptr`. Inside
+  `if p is not None:`, a local variable or a parameter `p` is a `cptr` and
+  can be passed where a `cptr` is wanted. An attribute such as `self._state`
+  stays a `?cptr` there. A state variable of an actor is a `cptr` there too,
+  but a `proc` that the branch calls can set it to `None`. So copy an
+  attribute or a state variable to a local variable first.
+- `==` and `!=` compare addresses, and `None` equals only `None`. A `cptr` has
+  no hash and no order, so it is no dict key or set element. Acton code
+  cannot turn it into an integer, or make one from an integer or a string.
+- `str(p)` is `cptr(...)`, without the address, also in a list, a tuple, a
+  dict and a log record, and a `?cptr` that is `None` prints as `None`. A
+  `cptr` seen as a `value`, as in a `list[value]`, prints as every value
+  does: `<cptr object at 0x...>`, the address of its box. `bool` of a `cptr`
+  is `True`.
+- Store into a `cptr` or `?cptr` field with `ACTON_STORE`, as rule 1 above
+  says. A pointer to C memory needs no barrier, but the barrier is never
+  wrong, and a store of `NULL` needs none. Generated code stores a pointer
+  with the barrier, like an object reference.
+- A `cptr` to GC memory keeps that memory alive wherever the value is: in an
+  attribute, a local, a list or tuple, generic code or a message. A `cptr` or
+  `?cptr` gets a box only in a container, in generic code and as the result of
+  a `proc` or an action, and the box is memory that the collector scans.
+  A `?cptr` that is `None` is `None` there, not a box. C code that takes such
+  a value out of a list unboxes it with `fromB_cptr(x)`, which gives `NULL` for
+  `None`, and C code that puts one in boxes it with `toB_cptr(p)`, which gives
+  `None` for `NULL`. The same holds for the argument of an action value that
+  C code calls through `__asyn__`, for a result that C code passes on with
+  `$R_CONT`, and for a C method whose parameter or result a parent class
+  declares as a type variable.
+- A `cptr` frees nothing. C memory is freed by C code: in a close method, in
+  `__cleanup__` or in a finalizer that the C code registers.
+- `--db` and `deserialize` give back every pointer as `NULL`, since an
+  address means nothing in another process. A `?cptr` comes back as `None`,
+  which C code takes as a closed or not yet opened resource: an actor can
+  open it again in `__resume__`, a class on its next use. A `cptr` comes back
+  `NULL`, against its type, wherever it was saved: in an attribute, in an
+  argument of a message that one actor sent to another, and in a closure,
+  which includes a timer and a local variable that lives across an await. So
+  keep a pointer that a restore may meet in a `?cptr`. A plain `cptr` suits a
+  value that C has just made and that Acton code uses before its message
+  ends or awaits, and an argument of a message that C code sends from the
+  event loop, which a restore never runs again. An actor that holds a `cptr`
+  in an attribute gets it back `NULL`. Its own `__resume__` has to notice
+  that, give up and report it through a callback of its owner, since neither
+  the compiler nor the RTS does that for it.
 
 ## Converting C buffers to Acton strings and bytes
 
