@@ -1,0 +1,296 @@
+# A field that a generic class declares with a type parameter holds a box,
+# whatever type a subclass gives the parameter: class IntHolder(Holder[int])
+# inherits Holder.set and Holder.get, which store and read a box in item. So
+# the subclass lays the field out as the declaring class does, and every
+# access through the subclass stores and reads that box, for every scalar
+# type and at every level of inheritance. A call of Holder.__init__ from a
+# subclass, the one written out in IntHolder.__init__ and the one that
+# RelayHolder gets for its missing __init__, passes the box that
+# Holder.__init__ takes. So does the call of Fault.__init__ from
+# IntFault.__init__, and the Show extension of the generic exception Fault
+# reads that box from val when str() renders a caught IntFault.
+
+class Holder[T](object):
+    item: T
+
+    def __init__(self, item: T):
+        self.item = item
+
+    def set(self, x: T):
+        self.item = x
+
+    def get(self) -> T:
+        return self.item
+
+class IntHolder(Holder[int]):
+    def __init__(self, item: int):
+        Holder.__init__(self, item)
+
+    def direct(self) -> int:
+        return self.item
+
+    def via_parent(self) -> int:
+        return self.get()
+
+    def bump(self):
+        self.item += 1
+
+class InitHolder(Holder[int]):
+    def __init__(self, item: int):
+        self.item = item
+
+class RelayHolder(Holder[int]):
+    pass
+
+class FloatHolder(Holder[float]):
+    def __init__(self, item: float):
+        self.item = item
+
+class OptHolder(Holder[?int]):
+    def __init__(self, item: ?int):
+        Holder.__init__(self, item)
+
+class Pair[A, B](object):
+    a: A
+    b: B
+
+    def __init__(self, a: A, b: B):
+        self.a = a
+        self.b = b
+
+    def first(self) -> A:
+        return self.a
+
+    def second(self) -> B:
+        return self.b
+
+    def set_second(self, b: B):
+        self.b = b
+
+class Flags(Pair[bool, bool]):
+    def __init__(self):
+        self.a = True
+        self.b = False
+
+class Narrow(Pair[i8, u16]):
+    def __init__(self, a: i8, b: u16):
+        Pair.__init__(self, a, b)
+
+class Wide(Pair[u64, i32]):
+    def __init__(self, a: u64, b: i32):
+        self.a = a
+        self.b = b
+
+class Small(Pair[i16, u32]):
+    def __init__(self, a: i16, b: u32):
+        Pair.__init__(self, a, b)
+
+class Bits(Pair[u1, u8]):
+    def __init__(self, a: u1, b: u8):
+        Pair.__init__(self, a, b)
+
+class Mid(Holder[int]):
+    extra: int
+
+    def __init__(self, item: int):
+        Holder.__init__(self, item)
+        self.extra = 2
+
+class Leaf(Mid):
+    tail: str
+
+    def __init__(self, item: int):
+        Mid.__init__(self, item)
+        self.tail = "t"
+
+    def direct(self) -> int:
+        return self.item
+
+class GMid[U](Holder[U]):
+    count: int
+
+    def __init__(self, item: U):
+        Holder.__init__(self, item)
+        self.count = 1
+
+class GLeaf(GMid[int]):
+    def __init__(self, item: int):
+        GMid.__init__(self, item)
+
+    def direct(self) -> int:
+        return self.item
+
+class Half[X](Pair[X, int]):
+    def __init__(self, a: X, b: int):
+        Pair.__init__(self, a, b)
+
+class HalfLeaf(Half[float]):
+    def __init__(self, a: float, b: int):
+        Half.__init__(self, a, b)
+
+class Fault[T](Exception):
+    val: T
+
+    def __init__(self, val: T):
+        self.error_message = "fault"
+        self.val = val
+
+extension Fault[T(Show)](Show):
+    def __str__(self) -> str:
+        return "Fault " + str(self.val)
+
+    def __repr__(self) -> str:
+        return "Fault(" + repr(self.val) + ")"
+
+class IntFault(Fault[int]):
+    def __init__(self, val: int):
+        Fault.__init__(self, val)
+
+def use_direct(b: IntHolder, v: int) -> int:
+    b.set(v)
+    return b.item
+
+def twice(x: int) -> int:
+    return 2 * x
+
+def same(what: str, got: str, want: str) -> bool:
+    if got == want:
+        return True
+    print("FAIL:", what, "is", got, "but should be", want)
+    return False
+
+def check_int() -> bool:
+    ok = same("use_direct(IntHolder(1), 8)", str(use_direct(IntHolder(1), 8)), "8")
+    ok = same("IntHolder(1).get()", str(IntHolder(1).get()), "1") and ok
+    ok = same("IntHolder(1).item", str(IntHolder(1).item), "1") and ok
+    ok = same("RelayHolder(6).get()", str(RelayHolder(6).get()), "6") and ok
+    ok = same("RelayHolder(6).item", str(RelayHolder(6).item), "6") and ok
+    b = IntHolder(1)
+    b.set(8)
+    ok = same("IntHolder.item after Holder.set", str(b.item), "8") and ok
+    ok = same("IntHolder.direct after Holder.set", str(b.direct()), "8") and ok
+    ok = same("IntHolder.via_parent after Holder.set", str(b.via_parent()), "8") and ok
+    if b.item != 8:
+        ok = same("IntHolder.item compared with 8", "different", "equal") and ok
+    ok = same("twice(IntHolder.item)", str(twice(b.item)), "16") and ok
+    b.item = 9
+    ok = same("Holder.get after a store through IntHolder", str(b.get()), "9") and ok
+    b.bump()
+    ok = same("Holder.get after IntHolder.bump", str(b.get()), "10") and ok
+    b.item += 5
+    ok = same("Holder.get after += through IntHolder", str(b.get()), "15") and ok
+    ok = same("IntHolder.item * 2 + 1", str(b.item * 2 + 1), "31") and ok
+    i = InitHolder(1000003)
+    ok = same("Holder.get after InitHolder.__init__", str(i.get()), "1000003") and ok
+    i.set(77)
+    ok = same("InitHolder.item after Holder.set", str(i.item), "77") and ok
+    return ok
+
+def check_float() -> bool:
+    f = FloatHolder(2.5)
+    ok = same("Holder.get after FloatHolder.__init__", str(f.get()), "2.5")
+    f.set(4.25)
+    ok = same("FloatHolder.item after Holder.set", str(f.item), "4.25") and ok
+    ok = same("FloatHolder.item + 0.5", str(f.item + 0.5), "4.75") and ok
+    return ok
+
+def check_optional() -> bool:
+    o = OptHolder(3)
+    ok = same("Holder.get after OptHolder(3)", str(o.get()), "3")
+    o.item = None
+    ok = same("Holder.get after a store of None", str(o.get()), "None") and ok
+    o.set(6)
+    ok = same("OptHolder.item after Holder.set", str(o.item), "6") and ok
+    return ok
+
+def check_bool() -> bool:
+    f = Flags()
+    ok = same("Flags().second()", str(f.second()), "False")
+    ok = same("Flags().first()", str(f.first()), "True") and ok
+    f.set_second(True)
+    ok = same("Flags.b after Pair.set_second", str(f.b), "True") and ok
+    if not f.b:
+        ok = same("Flags.b as a condition", "False", "True") and ok
+    return ok
+
+def check_fixed_width() -> bool:
+    n = Narrow(i8(-5), u16(65000))
+    ok = same("Narrow.first()", str(n.first()), "-5")
+    ok = same("Narrow.second()", str(n.second()), "65000") and ok
+    ok = same("Narrow.a", str(n.a), "-5") and ok
+    ok = same("Narrow.b", str(n.b), "65000") and ok
+    w = Wide(u64(18446744073709551615), i32(-7))
+    ok = same("Wide.first()", str(w.first()), "18446744073709551615") and ok
+    ok = same("Wide.second()", str(w.second()), "-7") and ok
+    s = Small(i16(-300), u32(4000000000))
+    ok = same("Small.first()", str(s.first()), "-300") and ok
+    ok = same("Small.second()", str(s.second()), "4000000000") and ok
+    b = Bits(u1(1), u8(200))
+    ok = same("Bits.first()", str(int(b.first())), "1") and ok
+    ok = same("Bits.a", str(int(b.a)), "1") and ok
+    ok = same("Bits.second()", str(int(b.second())), "200") and ok
+    ok = same("Bits.b", str(int(b.b)), "200") and ok
+    return ok
+
+def check_levels() -> bool:
+    l = Leaf(4)
+    ok = same("Holder.get after Leaf(4)", str(l.get()), "4")
+    l.set(12)
+    ok = same("Leaf.item after Holder.set", str(l.item), "12") and ok
+    ok = same("Leaf.direct after Holder.set", str(l.direct()), "12") and ok
+    l.item = 13
+    ok = same("Holder.get after a store through Leaf", str(l.get()), "13") and ok
+    ok = same("Leaf.extra", str(l.extra), "2") and ok
+    ok = same("Leaf.tail", l.tail, "t") and ok
+    g = GLeaf(5)
+    ok = same("Holder.get after GLeaf(5)", str(g.get()), "5") and ok
+    g.set(21)
+    ok = same("GLeaf.item after Holder.set", str(g.item), "21") and ok
+    ok = same("GLeaf.direct after Holder.set", str(g.direct()), "21") and ok
+    ok = same("GLeaf.count", str(g.count), "1") and ok
+    h = HalfLeaf(1.5, 33)
+    ok = same("HalfLeaf.first()", str(h.first()), "1.5") and ok
+    ok = same("HalfLeaf.second()", str(h.second()), "33") and ok
+    ok = same("HalfLeaf.a", str(h.a), "1.5") and ok
+    ok = same("HalfLeaf.b", str(h.b), "33") and ok
+    return ok
+
+def check_serialize() -> bool:
+    b = IntHolder(1)
+    b.set(41)
+    r = deserialize(serialize(b))
+    if isinstance(r, IntHolder):
+        ok = same("Holder.get of a deserialized IntHolder", str(r.get()), "41")
+        return same("item of a deserialized IntHolder", str(r.item), "41") and ok
+    return same("type of a deserialized IntHolder", "another class", "IntHolder")
+
+def check_reflect() -> bool:
+    b = IntHolder(1)
+    b.set(42)
+    v = b.__get_attr__("item")
+    if isinstance(v, int):
+        return same("IntHolder.__get_attr__(\"item\")", str(v), "42")
+    return same("type of IntHolder.__get_attr__(\"item\")", "another class", "int")
+
+def check_exception() -> bool:
+    try:
+        raise IntFault(7)
+    except Exception as e:
+        ok = same("str(IntFault(7)) caught as Exception", str(e), "Fault 7")
+        if isinstance(e, IntFault):
+            return same("val of a caught IntFault", str(e.val), "7") and ok
+        return same("type of a caught IntFault", "another class", "IntFault") and ok
+    return same("raise IntFault(7)", "no exception", "an IntFault")
+
+actor main(env):
+    proc def __startup__():
+        ok = check_int()
+        ok = check_float() and ok
+        ok = check_optional() and ok
+        ok = check_bool() and ok
+        ok = check_fixed_width() and ok
+        ok = check_levels() and ok
+        ok = check_serialize() and ok
+        ok = check_reflect() and ok
+        ok = check_exception() and ok
+        env.exit(0 if ok else 1)

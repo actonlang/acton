@@ -1,0 +1,62 @@
+# Subclasses of the generic classes of another module keep the boxes that
+# the declaring classes store in their fields (see generic_field_storage.act),
+# also below a subclass that the other module defines.
+
+import holders
+
+class Counter(holders.Holder[int]):
+    def __init__(self, item: int):
+        holders.Holder.__init__(self, item)
+
+    def bump(self):
+        self.item += 1
+
+class Relay(holders.Holder[int]):
+    pass
+
+class Flags(holders.Pair[bool, bool]):
+    def __init__(self):
+        self.a = True
+        self.b = False
+
+class Leaf(holders.IntHolder):
+    tail: str
+
+    def __init__(self, item: int):
+        holders.IntHolder.__init__(self, item)
+        self.tail = "t"
+
+    def direct(self) -> int:
+        return self.item
+
+def same(what: str, got: str, want: str) -> bool:
+    if got == want:
+        return True
+    print("FAIL:", what, "is", got, "but should be", want)
+    return False
+
+def check() -> bool:
+    ok = same("Counter(1).get()", str(Counter(1).get()), "1")
+    ok = same("Relay(6).get()", str(Relay(6).get()), "6") and ok
+    ok = same("holders.IntHolder(7).get()", str(holders.IntHolder(7).get()), "7") and ok
+    c = Counter(1)
+    c.set(8)
+    ok = same("Counter.item after Holder.set", str(c.item), "8") and ok
+    c.bump()
+    ok = same("Holder.get after Counter.bump", str(c.get()), "9") and ok
+    ok = same("Flags().second()", str(Flags().second()), "False") and ok
+    i = holders.IntHolder(1)
+    i.set(10)
+    ok = same("holders.IntHolder.item after Holder.set", str(i.item), "10") and ok
+    l = Leaf(1)
+    l.set(11)
+    ok = same("Leaf.item after Holder.set", str(l.item), "11") and ok
+    ok = same("Leaf.direct after Holder.set", str(l.direct()), "11") and ok
+    l.item = 12
+    ok = same("Holder.get after a store through Leaf", str(l.get()), "12") and ok
+    ok = same("Leaf.tail", l.tail, "t") and ok
+    return ok
+
+actor main(env):
+    proc def __startup__():
+        env.exit(0 if check() else 1)

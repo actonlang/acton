@@ -1,0 +1,70 @@
+# recursive group:
+class Holder[T] (__builtin__.object, __builtin__.value):
+    pure def __get_attr__ (self : Holder[T], name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Holder[T]) -> None:
+        pass
+        return None
+    @property
+    item : T
+    pure def __init__ (self : Holder[T], item : T) -> None:
+        self.item = item
+        return None
+    mut def set (self : Holder[T], x : T) -> None:
+        self.item = x
+        return None
+class IntHolder (Holder[__builtin__.int], __builtin__.object, __builtin__.value):
+    pure def __get_attr__ (self : IntHolder, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : IntHolder) -> None:
+        Holder.G_init@[__builtin__.int](self)
+        return None
+    pure def __init__ (self : IntHolder, item : UNBOXED __builtin__.int) -> None:
+        Holder.__init__@[__builtin__.int](self, (BOX __builtin__.int item))
+        return None
+    pure def read (self : IntHolder) -> UNBOXED __builtin__.int:
+        return (UNBOX __builtin__.int self.item)
+    mut def bump (self : IntHolder) -> None:
+        self.item = (BOX __builtin__.int ((UNBOX __builtin__.int self.item) + (UNBOX __builtin__.int 1)))
+        return None
+class OptHolder (Holder[?__builtin__.int], __builtin__.object, __builtin__.value):
+    pure def __get_attr__ (self : OptHolder, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : OptHolder) -> None:
+        Holder.G_init@[?__builtin__.int](self)
+        return None
+    pure def __init__ (self : OptHolder, item : ?__builtin__.int) -> None:
+        self.item = item
+        return None
+class Pair[A, B] (__builtin__.object, __builtin__.value):
+    pure def __get_attr__ (self : Pair[A, B], name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Pair[A, B]) -> None:
+        pass
+        return None
+    @property
+    a : A
+    @property
+    b : B
+    pure def __init__ (self : Pair[A, B], a : A, b : B) -> None:
+        self.a = a
+        self.b = b
+        return None
+    pure def second (self : Pair[A, B]) -> B:
+        return self.b
+class Flags (Pair[__builtin__.bool, __builtin__.bool], __builtin__.object, __builtin__.value):
+    pure def __get_attr__ (self : Flags, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Flags) -> None:
+        Pair.G_init@[__builtin__.bool, __builtin__.bool](self)
+        return None
+    pure def __init__ (self : Flags) -> None:
+        self.a = (BOX __builtin__.bool True)
+        self.b = (BOX __builtin__.bool False)
+        return None
+    pure def both (self : Flags) -> UNBOXED __builtin__.bool:
+        V_Holder_121: UNBOXED __builtin__.bool = (UNBOX __builtin__.bool self.a)
+        V_Holder_122: UNBOXED __builtin__.bool = (UNBOX __builtin__.bool self.b) if V_Holder_121 else (UNBOX __builtin__.bool V_Holder_121)
+        N_tmp: UNBOXED __builtin__.bool = (UNBOX __builtin__.bool V_Holder_122)
+        return (UNBOX __builtin__.bool N_tmp)
+# (recursive group)
