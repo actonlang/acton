@@ -4081,6 +4081,16 @@ int main(int argc, char **argv) {
         log_fatal("Failed to install signal handler for SIGQUIT: %s", strerror(errno));
         exit(1);
     }
+    // glibc's sigaction() copies all 128 bytes of a sigset_t from its own
+    // stack frame into sa_old.sa_mask, but the kernel fills only the first
+    // 8 of them. The other 120 hold what earlier calls left on the stack
+    // below main(), such as the address of the CPU info array freed above.
+    // The collector scans the frame of main() for as long as the program
+    // runs, so these words would keep alive any object that is later
+    // allocated where they point. Nothing reads sa_old after this, so tell
+    // the compiler that something might.
+    memset(&sa_old, 0, sizeof(sa_old));
+    __asm__ __volatile__("" : : "r"(&sa_old) : "memory");
 #endif
 
 #ifndef ACTON_THREADS
