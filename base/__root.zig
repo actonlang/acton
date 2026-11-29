@@ -112,27 +112,30 @@ export fn stdQ_compressQ_zlibQ_decompress(data: *acton.bytes) callconv(.c) *acto
     return decompressBytes(data, .zlib);
 }
 
-export fn zig_crypto_hash_md5_init() callconv(.c) *std.crypto.hash.Md5 {
-    // Md5 state is only integers and bytes, so it need not be scanned
-    const alloc = gc.atomicAllocator();
-    const hasher_ptr = alloc.create(std.crypto.hash.Md5) catch {
-        unreachable("OOM while allocating Md5 hasher");
-    };
-    hasher_ptr.* = std.crypto.hash.Md5.init(.{});
+// MD5 for std.crypto.hash.md5. The C side in that module allocates the state
+// of a hasher and the 16 bytes of a digest.
+const Md5 = std.crypto.hash.Md5;
 
-    return hasher_ptr;
+/// Size of the state of a hasher, which a Hasher keeps in a bytearray
+export fn zig_crypto_hash_md5_size() callconv(.c) usize {
+    return @sizeOf(Md5);
 }
 
-export fn zig_crypto_hash_md5_update(hasher: *std.crypto.hash.Md5, data: *acton.bytes) callconv(.c) void {
+/// Start with no data, in storage of zig_crypto_hash_md5_size() bytes. The
+/// storage must have the alignment of Md5, which acton_malloc_atomic gives.
+export fn zig_crypto_hash_md5_init(storage: *anyopaque) callconv(.c) void {
+    const hasher: *Md5 = @ptrCast(@alignCast(storage));
+    hasher.* = Md5.init(.{});
+}
+
+export fn zig_crypto_hash_md5_update(hasher: *Md5, data: *acton.bytes) callconv(.c) void {
     const len: usize = @intCast(data.nbytes); // destination type from context
     const slice = data.str[0..len];
     hasher.update(slice);
 }
 
-export fn zig_crypto_hash_md5_finalize(hasher: *std.crypto.hash.Md5, output: *acton.bytes) callconv(.c) void {
-    const digest_len = 16;
-    const out_slice: *[16]u8 = @as([*]u8, @ptrCast(@constCast(output.str)))[0..digest_len];
-    hasher.final(out_slice);
+export fn zig_crypto_hash_md5_finalize(hasher: *Md5, out: *[Md5.digest_length]u8) callconv(.c) void {
+    hasher.final(out);
 }
 
 // SHA-256 for std.crypto.hash.sha256. The C side in that module allocates the
@@ -141,11 +144,7 @@ export fn zig_crypto_hash_md5_finalize(hasher: *std.crypto.hash.Md5, output: *ac
 // through optionalSlice.
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
-/// Size of the state of a hasher. The C side allocates it with
-/// acton_malloc_atomic, so that it comes from the same allocator as the Hasher
-/// object that points to it: a Hasher made while a module is initialized is
-/// not memory of the collector, and a state on the collector's heap that only
-/// such an object refers to would be freed.
+/// Size of the state of a hasher, which a Hasher keeps in a bytearray
 export fn zig_crypto_hash_sha256_size() callconv(.c) usize {
     return @sizeOf(Sha256);
 }

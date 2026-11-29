@@ -168,10 +168,10 @@ def _test_sha256_digest_is_a_new_value():
     testing.assertEqual(first.hex(), _ABC)
     testing.assertEqual(second.hex(), _ABCDEF)
 
-# The state of a Hasher is memory that only the integer attribute _hasher
-# refers to. One hasher that lives through a collection does not show a state
-# that was freed, since nothing takes its memory, so these tests keep many
-# hashers through full collections and then allocate as many again. They need
+# The state of a Hasher is memory that only its bytearray _state refers to.
+# One hasher that lives through a collection does not show a state that was
+# freed, since nothing takes its memory, so these tests keep many hashers
+# through full collections and then allocate as many again. They need
 # env.rts.gc(), so they are env tests.
 
 def _test_sha256_hashers_live_through_collections(t: testing.EnvT):

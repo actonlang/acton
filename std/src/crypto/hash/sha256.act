@@ -28,16 +28,11 @@ DIGEST_SIZE = 32
 
 class Hasher(object):
     """Computes the SHA-256 digest of data given in pieces"""
-    _hasher: u64
+    _state: bytearray
 
     def __init__(self):
         """Start with no data"""
-        self._hasher = 0
-        self._init()
-
-    def _init(self):
-        """Allocate the hashing state, in C and Zig"""
-        NotImplemented
+        self._state = bytearray(_new_state())
 
     mut def update(self, data: bytes) -> None:
         """Add data after the data given so far"""
@@ -50,6 +45,14 @@ class Hasher(object):
         returns the digest of all of it.
         """
         NotImplemented
+
+def _new_state() -> bytes:
+    """The state of a new Hasher
+
+    The state is integers and bytes, which a Hasher keeps in a bytearray, so
+    that --db saves and restores it and a restored Hasher goes on hashing.
+    """
+    NotImplemented
 
 def hash(data: bytes) -> bytes:
     """Return the 32-byte SHA-256 digest of data"""
