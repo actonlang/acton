@@ -1,0 +1,78 @@
+# isinstance(x, T) where x has a scalar type or an optional scalar type is
+# decided from the type of x, without boxing x. The compiler test "isinstance
+# on scalars without a class walk" checks the generated C of this program.
+
+class Holder(object):
+    a: ?int
+    b: ?float
+    def __init__(self, a: ?int, b: ?float):
+        self.a = a
+        self.b = b
+
+def first_index(data: bytes, offset: int) -> ?int:
+    if len(data) > 0:
+        return offset
+    return None
+
+def first_float(data: bytes, x: float) -> ?float:
+    if len(data) > 0:
+        return x
+    return None
+
+def is_int(x: ?int) -> bool:
+    return isinstance(x, int)
+
+def check(data: bytes, v: int) -> list[str]:
+    errors = []
+    present = len(data) > 0
+    what = str(v) + (" present" if present else " None") + ": "
+    x = float(v) + 0.5
+    if not (isinstance(v, int) and isinstance(v, atom) and isinstance(x, float)):
+        errors.append(what + "int or float is not an instance of its class")
+    if isinstance(v, float) or isinstance(x, int):
+        errors.append(what + "int or float is an instance of another class")
+    i = first_index(data, v)
+    f = first_float(data, x)
+    h = Holder(i, f)
+    if isinstance(i, int):
+        if not present or i != v:
+            errors.append(what + "isinstance(i, int) narrowed i to the wrong value")
+    elif present:
+        errors.append(what + "isinstance(i, int) is False")
+    if [isinstance(i, atom), isinstance(i, value), isinstance(f, float), isinstance(h.a, int),
+        isinstance(h.b, float), isinstance(first_index(data, v), int), is_int(i)] != [present] * 7:
+        errors.append(what + "isinstance on an optional scalar does not match its presence")
+    if isinstance(i, float) or isinstance(i, str) or isinstance(f, int) or isinstance(h.a, float):
+        errors.append(what + "optional scalar is an instance of another class")
+    return errors
+
+def check_scalars(n: int) -> list[str]:
+    errors = []
+    v = abs(n)
+    b: ?bool = v % 2 == 0
+    s32: ?i32 = i32(v)
+    s16: ?i16 = i16(v % 1000)
+    s8: ?i8 = i8(v % 100)
+    w64: ?u64 = u64(v)
+    w32: ?u32 = u32(v)
+    w16: ?u16 = u16(v % 1000)
+    w8: ?u8 = u8(v % 200)
+    bit: ?u1 = u1(v % 2)
+    if not (isinstance(b, bool) and isinstance(s32, i32) and isinstance(s16, i16) and isinstance(s8, i8)
+            and isinstance(w64, u64) and isinstance(w32, u32) and isinstance(w16, u16) and isinstance(w8, u8)
+            and isinstance(bit, u1) and isinstance(i32(v), i32) and isinstance(v % 2 == 0, bool)):
+        errors.append(str(v) + ": scalar is not an instance of its class")
+    if isinstance(s32, int) or isinstance(w64, int) or isinstance(b, int) or isinstance(u8(v % 200), int):
+        errors.append(str(v) + ": scalar is an instance of another class")
+    return errors
+
+actor main(env):
+    def __startup__():
+        errors = []
+        for v in [5, 0, -6, 256, 257, 300, 100000]:
+            errors.extend(check(b"x", v))
+            errors.extend(check(b"", v))
+            errors.extend(check_scalars(v))
+        for e in errors:
+            print(e)
+        env.exit(1 if len(errors) > 0 else 0)
