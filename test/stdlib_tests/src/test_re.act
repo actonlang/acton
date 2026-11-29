@@ -480,22 +480,6 @@ def _test_compile_survives_collections(t: testing.SyncT):
             if n is not None:
                 testing.assertEqual(n.group, ["bbbc", "bbb"])
 
-def _test_compile_recompile():
-    """A recompiled Pattern has new code, which matches, counts and replaces as before"""
-    pattern = "(?P<n>a+)b"
-    subject = "ab caab é"
-    expected = _desc(std.re.match(pattern, subject, 3))
-    p = std.re.compile(pattern)
-    for _ in range(3):
-        code = p._code
-        p._recompile()
-        testing.assertNotEqual(p._code, code)
-        testing.assertNotEqual(std.re.compile(pattern)._code, p._code)
-        testing.assertEqual(p.pattern, pattern)
-        testing.assertEqual(_desc(p.match(subject, 3)), expected)
-        testing.assertEqual(p.count(subject), 2)
-        testing.assertEqual(p.replace(subject, "_"), "_ c_ é")
-
 def _test_compile_restored():
     """A restored Pattern compiles again, and matches, counts and replaces as before"""
     pattern = "(?P<n>a+)b"

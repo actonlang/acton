@@ -19,8 +19,16 @@ static struct B_ValueError stdQ_reQ_result_too_long_error =
 
 // A Pattern owns compiled code allocated with pcre2's default malloc
 // allocator, including any JIT allocations. A native finalizer registered
-// on the Pattern calls pcre2_code_free to release all of them. JIT compilation
-// finishes before the Pattern is shared with actors.
+// on the Pattern calls pcre2_code_free to release all of them. The code,
+// JIT compilation included, is complete before it is stored in _code, so no
+// actor matches with code that is still being compiled.
+//
+// A Pattern restored from the database, or made by deserialize, has no code:
+// _code, a ?cptr, comes back as None, NULL in C. The first match compiles the
+// pattern again, see stdQ_reQ_Pattern_code, while other actors may share the
+// Pattern. Actors on several threads can do that at once with one Pattern. The
+// first to publish its code with a compare-and-swap on _code registers the
+// finalizer, and the others free their code and take the published one.
 //
 // _match, behind the module function match, compiles its pattern for the one
 // call with malloc, pcre2's default allocator, which is selected by compiling
@@ -60,7 +68,7 @@ static void stdQ_reQ_raise_compile_error(int errornumber, PCRE2_SIZE erroroffset
     RAISE(B_ValueError, actStrFromCStringCopy(errmsg));
 }
 
-uint64_t stdQ_reQ__compile (B_str arg_pattern) {
+void *stdQ_reQ__compile (B_str arg_pattern) {
     int errornumber;
     PCRE2_SIZE erroroffset;
     pcre2_code *re = pcre2_compile(
@@ -82,17 +90,30 @@ uint64_t stdQ_reQ__compile (B_str arg_pattern) {
         // Unsupported patterns or unavailable executable memory retain the
         // interpreter code. pcre2_match selects JIT only when it is ready.
         (void)pcre2_jit_compile(re, PCRE2_JIT_COMPLETE);
-    return (uint64_t)(uintptr_t)re;
+    return re;
 }
 
 B_NoneType stdQ_reQ_PatternD__register_finalizer(stdQ_reQ_Pattern self) {
-    void *previous_code = NULL;
-    GC_register_finalizer_no_order(self, stdQ_reQ_Pattern_finalize,
-                                  (void *)(uintptr_t)self->_code, NULL, &previous_code);
-    // Recompiling a Pattern releases its previous compiled code.
-    pcre2_code_free(previous_code);
+    GC_register_finalizer_no_order(self, stdQ_reQ_Pattern_finalize, self->_code, NULL, NULL);
     GC_reachable_here(self);
     return B_None;
+}
+
+// The compiled code of self, compiled again if a restore left _code NULL
+static pcre2_code *stdQ_reQ_Pattern_code(stdQ_reQ_Pattern self) {
+    void *code = __atomic_load_n(&self->_code, __ATOMIC_ACQUIRE);
+    if (code != NULL)
+        return code;
+    void *fresh = stdQ_reQ__compile(self->pattern);
+    if (__atomic_compare_exchange_n(&self->_code, &code, fresh, false,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        ACTON_WBAR(self, &self->_code, fresh);
+        GC_register_finalizer_no_order(self, stdQ_reQ_Pattern_finalize, fresh, NULL, NULL);
+        return fresh;
+    }
+    // Another actor published its code first, which code now holds
+    pcre2_code_free(fresh);
+    return code;
 }
 
 // An offset where a substring of valid UTF-8 text may start or end. Matched
@@ -254,7 +275,7 @@ static stdQ_reQ_Match stdQ_reQ_match_code(pcre2_code *re, B_str arg_pattern, B_s
 
 stdQ_reQ_Match stdQ_reQ_PatternD__match (stdQ_reQ_Pattern self, B_str arg_text, int64_t arg_start_pos) {
     PCRE2_SIZE start_offset = stdQ_reQ_start_offset(arg_text, arg_start_pos);
-    stdQ_reQ_Match result = stdQ_reQ_match_code((pcre2_code *)(uintptr_t)self->_code, self->pattern, arg_text, start_offset);
+    stdQ_reQ_Match result = stdQ_reQ_match_code(stdQ_reQ_Pattern_code(self), self->pattern, arg_text, start_offset);
     GC_reachable_here(self);
     return result;
 }
@@ -287,7 +308,7 @@ static void stdQ_reQ_append(unsigned char **buffer, int64_t *length, int64_t *ca
 // throughout the scan. A NULL replacement selects counting; result is only
 // used for replacement. Mutable match data belongs to this call, not Pattern.
 static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacement, B_str *result) {
-    pcre2_code *re = (pcre2_code *)(uintptr_t)self->_code;
+    pcre2_code *re = stdQ_reQ_Pattern_code(self);
     uint32_t capture_count;
     pcre2_pattern_info(re, PCRE2_INFO_CAPTURECOUNT, &capture_count);
     pcre2_match_data *volatile match_data = NULL;
