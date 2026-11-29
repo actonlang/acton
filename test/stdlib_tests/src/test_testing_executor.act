@@ -163,7 +163,7 @@ actor _test_executor_completes(t: testing.EnvT):
             except Exception as e:
                 t.failure(e)
 
-        def progress(executor_id: int, iterations: int, drift_us: int, drift_total_us: int, est_iter_ms: float, phase_resolution_us: int, target_sweep_iters: int, calibrating: bool):
+        def progress(executor_id: int, iterations: int, drift_us: int, drift_total_us: int, est_iter_ms: float, phase_resolution_us: int, target_sweep_iters: int, calibrating: bool, slowest_run_ms: float):
             t.failure(AssertionError("Unexpected stress progress"))
 
         executor = std.testing.runner.TestExecutor(t.env.rts, cfg, definition, complete, progress, t.env, executor_id, 1, 1)

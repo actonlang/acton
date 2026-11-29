@@ -1,0 +1,7 @@
+import testing
+
+
+def _test_slow_run(t: testing.AsyncT):
+    def done():
+        t.success()
+    after now 8.0: done()

@@ -2284,6 +2284,32 @@ parseFlagTests =
           assertEqual ("stress run " ++ show n ++ " failed:\n" ++ out ++ err) ExitSuccess code
           assertBool ("stress run " ++ show n ++ " runs every iteration:\n" ++ out)
             ("\"iterations\":32000" `isInfixOf` out)
+  , testCase "stress waits for the run still going when the time budget ends" $ do
+      withSystemTempDirectory "acton-test-stress-drain" $ \proj -> do
+        acton <- canonicalizePath "../../dist/bin/acton"
+        let name = "test_stress_drain"
+            fp = Fingerprint.formatFingerprint
+              (Fingerprint.updateFingerprintPrefix
+                (Fingerprint.fingerprintPrefixForName name) 1)
+            srcDir = proj </> "src"
+        createDirectoryIfMissing True srcDir
+        writeFile (proj </> "Build.act") $ unlines
+          [ "name = " ++ show name
+          , "fingerprint = " ++ fp
+          ]
+        copyFile "test/project/test_stress_drain/src/test_stress_drain.act"
+          (srcDir </> "test_stress_drain.act")
+        -- Each run takes 8 seconds. The first ends within the 10 second
+        -- budget, so the second is still going when the budget ends. It
+        -- ends 6 seconds later, after the 5 seconds the runner allows when
+        -- it does not know how long a run takes.
+        (code, out, err) <- readCreateProcessWithExitCode
+          (proc acton ["test", "stress", "--name", "slow_run", "--json", "--no-cache",
+                       "--stress-workers", "1", "--max-time", "10000"])
+            { cwd = Just proj } ""
+        assertEqual ("stress run failed:\n" ++ out ++ err) ExitSuccess code
+        assertBool ("stress run reports both runs:\n" ++ out)
+          ("\"iterations\":2" `isInfixOf` out)
   , testCase "acton test shows and replays the seed of a failed run" $ do
       withSystemTempDirectory "acton-test-seed" $ \proj -> do
         acton <- canonicalizePath "../../dist/bin/acton"
