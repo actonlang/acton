@@ -2183,7 +2183,7 @@ actor Process(envcap: _EnvCap,
               timeout: ?float=None,
               terminate_on_exit: bool=False):
     """A child process, started through env.process"""
-    var _p: int = 0
+    var _p: ?cptr = None
     var new_env = env
 
     action def aid() -> int:
