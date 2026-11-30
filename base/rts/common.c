@@ -104,12 +104,13 @@ void acton_wbar_check(const void *obj, const void *slot) {
 // into comes from a collector kind that every read rescans
 // (GC_set_kind_always_rescanned): libuv writes into the uv loops, handles and
 // requests, inside API calls and inside uv_run. libuv's own allocations are
-// uncollectable, which the collector also rescans at every read. The kind has
-// no thread-local free lists, so every allocation from it takes the allocator
-// lock, once per uv request such as a TCP write. In ordinary mode the
-// functions below return ordinary GC memory instead, which uv requests get
-// from the thread's own free lists. GC_INIT sets the mode, before the first
-// of these allocations, and nothing changes it afterwards.
+// uncollectable, which the collector also rescans at every read. Every
+// allocation from the kind takes the allocator lock, once per uv request such
+// as a TCP write, as GC_generic_malloc allocates from the global free lists
+// of the kind. In ordinary mode the functions below return ordinary GC memory
+// instead, which uv requests get from the thread's own free lists. GC_INIT
+// sets the mode, before the first of these allocations, and nothing changes
+// it afterwards.
 static int acton_rescanned_kind = -1;
 
 static void acton_init_rescanned_kind(void) {
