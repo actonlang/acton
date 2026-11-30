@@ -15,9 +15,6 @@ struct deactQ_ApaG_class {
     B_NoneType (*__init__) (deactQ_Apa);
     void (*__serialize__) (deactQ_Apa, $Serial$state);
     deactQ_Apa (*__deserialize__) (deactQ_Apa, $Serial$state);
-    bool (*__bool__) (deactQ_Apa);
-    B_str (*__str__) (deactQ_Apa);
-    B_str (*__repr__) (deactQ_Apa);
     B_NoneType (*__resume__) (deactQ_Apa);
     B_NoneType (*__cleanup__) (deactQ_Apa);
     B_Msg (*__startup__) (deactQ_Apa);
@@ -50,9 +47,6 @@ struct deactQ_BepaG_class {
     B_NoneType (*__init__) (deactQ_Bepa);
     void (*__serialize__) (deactQ_Bepa, $Serial$state);
     deactQ_Bepa (*__deserialize__) (deactQ_Bepa, $Serial$state);
-    bool (*__bool__) (deactQ_Bepa);
-    B_str (*__str__) (deactQ_Bepa);
-    B_str (*__repr__) (deactQ_Bepa);
     B_NoneType (*__resume__) (deactQ_Bepa);
     B_NoneType (*__cleanup__) (deactQ_Bepa);
     B_Msg (*__startup__) (deactQ_Bepa);
@@ -81,9 +75,6 @@ struct deactQ_mainG_class {
     B_NoneType (*__init__) (deactQ_main, B_Env);
     void (*__serialize__) (deactQ_main, $Serial$state);
     deactQ_main (*__deserialize__) (deactQ_main, $Serial$state);
-    bool (*__bool__) (deactQ_main);
-    B_str (*__str__) (deactQ_main);
-    B_str (*__repr__) (deactQ_main);
     B_NoneType (*__resume__) (deactQ_main);
     B_NoneType (*__cleanup__) (deactQ_main);
     B_Msg (*__startup__) (deactQ_main);

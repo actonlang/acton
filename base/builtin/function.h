@@ -7,9 +7,6 @@ struct $ContG_class {
     void (*__init__)($Cont);
     void (*__serialize__)($Cont, $Serial$state);
     $Cont (*__deserialize__)($Cont, $Serial$state);
-    bool (*__bool__)($Cont);
-    B_str (*__str__)($Cont);
-    B_str (*__repr__)($Cont);
     $R (*__call__)($Cont, $WORD);
 };
 struct $Cont {
@@ -18,8 +15,6 @@ struct $Cont {
 extern struct $ContG_class $ContG_methods;
 
 void $ContD___init__($Cont);
-bool $ContD___bool__($Cont);
-B_str $ContD___str__($Cont);
 void $ContD___serialize__($Cont, $Serial$state);
 $Cont $ContD___deserialize__($Cont, $Serial$state);
 
@@ -31,9 +26,6 @@ struct $procG_class {
     void (*__init__)($proc);
     void (*__serialize__)($proc, $Serial$state);
     $proc (*__deserialize__)($proc, $Serial$state);
-    bool (*__bool__)($proc);
-    B_str (*__str__)($proc);
-    B_str (*__repr__)($proc);
     $R (*__call__)($proc, $Cont, $WORD);
 };
 struct $proc {
@@ -49,9 +41,6 @@ struct $actionG_class {
     void (*__init__)($action);
     void (*__serialize__)($action, $Serial$state);
     $action (*__deserialize__)($action, $Serial$state);
-    bool (*__bool__)($action);
-    B_str (*__str__)($action);
-    B_str (*__repr__)($action);
     B_Msg (*__asyn__)($action, $WORD);
 };
 struct $action {
@@ -67,9 +56,6 @@ struct $mutG_class {
     void (*__init__)($mut);
     void (*__serialize__)($mut, $Serial$state);
     $mut (*__deserialize__)($mut, $Serial$state);
-    bool (*__bool__)($mut);
-    B_str (*__str__)($mut);
-    B_str (*__repr__)($mut);
     $R (*__call__)($mut, $Cont, $WORD);
     $WORD (*__eval__)($mut, $WORD);
 };
@@ -86,9 +72,6 @@ struct $pureG_class {
     void (*__init__)($pure);
     void (*__serialize__)($pure, $Serial$state);
     $pure (*__deserialize__)($pure, $Serial$state);
-    bool (*__bool__)($pure);
-    B_str (*__str__)($pure);
-    B_str (*__repr__)($pure);
     $R (*__call__)($pure, $Cont, $WORD);
     $WORD (*__eval__)($pure, $WORD);
 };
@@ -108,9 +91,6 @@ struct $action2G_class {
     void (*__init__)($action2);
     void (*__serialize__)($action2, $Serial$state);
     $action2 (*__deserialize__)($action2, $Serial$state);
-    bool (*__bool__)($action2);
-    B_str (*__str__)($action2);
-    B_str (*__repr__)($action2);
     B_Msg (*__asyn__)($action2, $WORD, $WORD);
 };
 struct $action2 {
@@ -126,9 +106,6 @@ struct $action3G_class {
     void (*__init__)($action3);
     void (*__serialize__)($action3, $Serial$state);
     $action3 (*__deserialize__)($action3, $Serial$state);
-    bool (*__bool__)($action3);
-    B_str (*__str__)($action3);
-    B_str (*__repr__)($action3);
     B_Msg (*__asyn__)($action3, $WORD, $WORD, $WORD);
 };
 struct $action3 {
@@ -328,9 +305,6 @@ struct $Proc0G_class {
     void (*__init__)($proc);
     void (*__serialize__)($proc, $Serial$state);
     $proc (*__deserialize__)($proc, $Serial$state);
-    bool (*__bool__)($proc);
-    B_str (*__str__)($proc);
-    B_str (*__repr__)($proc);
     $R (*__call__)($proc, $Cont);
 };
 struct $Proc0Class {
@@ -427,9 +401,6 @@ struct $Action0G_class {
     void (*__init__)($action);
     void (*__serialize__)($action, $Serial$state);
     $action (*__deserialize__)($action, $Serial$state);
-    bool (*__bool__)($action);
-    B_str (*__str__)($action);
-    B_str (*__repr__)($action);
     B_Msg (*__asyn__)($action);
 };
 void $action0_class_init(struct $Action0G_class *methods, char *name,
@@ -443,9 +414,6 @@ struct $Action1G_class {
     void (*__init__)($action);
     void (*__serialize__)($action, $Serial$state);
     $action (*__deserialize__)($action, $Serial$state);
-    bool (*__bool__)($action);
-    B_str (*__str__)($action);
-    B_str (*__repr__)($action);
     B_Msg (*__asyn__)($action, $WORD);
 };
 void $action1_class_init(struct $Action1G_class *methods, char *name,
@@ -459,9 +427,6 @@ struct $Action2G_class {
     void (*__init__)($action);
     void (*__serialize__)($action, $Serial$state);
     $action (*__deserialize__)($action, $Serial$state);
-    bool (*__bool__)($action);
-    B_str (*__str__)($action);
-    B_str (*__repr__)($action);
     B_Msg (*__asyn__)($action, $WORD, $WORD);
 };
 void $action2_class_init(struct $Action2G_class *methods, char *name,
@@ -475,9 +440,6 @@ struct $Action3G_class {
     void (*__init__)($action);
     void (*__serialize__)($action, $Serial$state);
     $action (*__deserialize__)($action, $Serial$state);
-    bool (*__bool__)($action);
-    B_str (*__str__)($action);
-    B_str (*__repr__)($action);
     B_Msg (*__asyn__)($action, $WORD, $WORD, $WORD);
 };
 void $action3_class_init(struct $Action3G_class *methods, char *name,

@@ -666,17 +666,6 @@ B_NoneType B_ActorD___init__(B_Actor self) {
     return B_None;
 }
 
-bool B_ActorD___bool__(B_Actor self) {
-  return true;
-}
-
-B_str B_ActorD___str__(B_Actor self) {
-  return $FORMAT("<Actor %" PRId64 " %s at %p>", self->$globkey, self->$class->$GCINFO, self);
-}
-B_str B_ActorD___repr__(B_Actor self) {
-    return B_ActorD___str__(self);
-}
-
 B_NoneType B_ActorD___resume__(B_Actor self) {
   return B_None;
 }
@@ -790,10 +779,7 @@ struct B_MsgG_class B_MsgG_methods = {
     NULL,
     NULL,
     B_MsgD___serialize__,
-    B_MsgD___deserialize__,
-    B_MsgD___bool__,
-    B_MsgD___str__,
-    B_MsgD___str__
+    B_MsgD___deserialize__
 };
 */
 
@@ -808,9 +794,6 @@ struct B_ActorG_class B_ActorG_methods = {
     B_ActorD___init__,
     B_ActorD___serialize__,
     B_ActorD___deserialize__,
-    B_ActorD___bool__,
-    B_ActorD___str__,
-    B_ActorD___str__,
     B_ActorD___resume__,
     B_ActorD___cleanup__,
     B_ActorD___startup__
@@ -822,10 +805,7 @@ struct $CatcherG_class $CatcherG_methods = {
     NULL,
     $CatcherD___init__,
     $CatcherD___serialize__,
-    $CatcherD___deserialize__,
-    $CatcherD___bool__,
-    $CatcherD___str__,
-    $CatcherD___str__
+    $CatcherD___deserialize__
 };
 
 struct $ConstContG_class $ConstContG_methods = {
@@ -835,9 +815,6 @@ struct $ConstContG_class $ConstContG_methods = {
     $ConstContD___init__,
     $ConstContD___serialize__,
     $ConstContD___deserialize__,
-    $ConstContD___bool__,
-    $ConstContD___str__,
-    $ConstContD___str__,
     $ConstContD___call__
 };
 
@@ -1025,9 +1002,6 @@ struct $ContG_class $DoneG_methods = {
     $ContD___init__,
     $Done__serialize__,
     $Done__deserialize__,
-    $DoneD___bool__,
-    $DoneD___str__,
-    $DoneD___str__,
     $DoneD___call__
 };
 struct $Cont $Done$instance = {
@@ -1063,9 +1037,6 @@ struct $ContG_class $FailG_methods = {
     $ContD___init__,
     $Fail__serialize__,
     $Fail__deserialize__,
-    $FailD___bool__,
-    $FailD___str__,
-    $FailD___str__,
     $FailD___call__
 };
 struct $Cont $Fail$instance = {
@@ -1972,7 +1943,7 @@ void BOOTSTRAP(int argc, char *argv[]) {
         if (wctx->construction)
             $ConstructionAbort(NULL, exception);
         fprintf(stderr, "Unhandled exception during actor construction at startup:\n  %s\n",
-                fromB_str(exception->$class->__str__(exception)));
+                fromB_str(B_exception_str(exception)));
         exit(EXIT_FAILURE);
     }
 }
@@ -2736,7 +2707,7 @@ void wt_work_cb(uv_check_t *ev) {
                 // the waiting actor. Thus we only print Unhandled exception in
                 // the originating actor when there is no one waiting for us.
                 if (!b)
-                    fprintf(stderr, "Unhandled exception in actor: %s[%" PRId64 "]:\n  %s\n", unmangle_name(current->$class->$GCINFO), current->$globkey, fromB_str(ex->$class->__str__(ex)));
+                    fprintf(stderr, "Unhandled exception in actor: %s[%" PRId64 "]:\n  %s\n", unmangle_name(current->$class->$GCINFO), current->$globkey, fromB_str(B_exception_str(ex)));
                 while (b) {
                     B_Msg bm = b->B_Msg;
                     bm->$cont = &$Fail$instance;

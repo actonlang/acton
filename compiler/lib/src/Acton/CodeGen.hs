@@ -26,6 +26,7 @@ import Acton.Names
 import Acton.Builtin
 import Acton.Printer
 import Acton.Prim
+import Acton.BuiltinCalls
 import Acton.NameInfo
 import Acton.Env
 import Acton.QuickType
@@ -150,6 +151,10 @@ derivedHead (Derived n _)           = n
 
 staticWitnessName (Dot _ c a)       = (nm, NoQ a:as)
    where (nm,as)                    = staticWitnessName c
+-- Inherited Show/Bool evidence changes its receiver type without changing the
+-- witness object. Retain static recognition through that representation cast.
+staticWitnessName (Call _ (TApp _ (Var _ q) _) (PosArg e PosNil) KwdNil)
+    | q == primCAST                 = staticWitnessName e
 staticWitnessName (Call _ (Var _ v@(GName m n)) PosNil KwdNil)
     | m == mBuiltin, not (isInternal n)
                                     = (Just v, [])
@@ -659,7 +664,11 @@ decl env (Class _ n q a b ddoc)
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
         props                       = [ (i,sctype sc) | (i, NSig sc Property _) <- fullAttrEnv env tc ]
-        (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout
+        (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout property
+        property i t
+          | i == name "_exception_show", isExceptionClass env tc
+                                    = text "_Atomic(B_value)" <+> gen env i
+          | otherwise               = varsig env i t
         inst_struct | initNotImpl   = empty
                     | otherwise     = (text "struct" <+> genTopName env n <+> char '{') $+$
                                       nest 4 (classlink env n $+$ vcat properties) $+$
@@ -808,9 +817,6 @@ classidKW                           = primKW "class_id"
 superclassKW                        = primKW "superclass"
 componentsKW                        = name "components"
 
-primAND                             = gPrim "AND"
-primOR                              = gPrim "OR"
-primNOT                             = gPrim "NOT"
 primROOT                            = gPrim "ROOT"
 primROOTINIT                        = gPrim "ROOTINIT"
 primRegister                        = gPrim "register"
@@ -1999,8 +2005,8 @@ optionalFieldName env q op field    = gen env (unalias env q) <> text ("G_option
 
 optionalInitName env q             = gen env (unalias env q) <> text "G_optional_init"
 
-optionalFieldDecls env n parents props native
-  | isClosureName n                 = (empty, [varsig env i t <> semi | (i,t) <- props])
+optionalFieldDecls env n parents props native property
+  | isClosureName n                 = (empty, [property i t <> semi | (i,t) <- props])
   | otherwise                       = (vcat [definitions i t | (i,t) <- candidates] $+$ initDef,
                                        [declaration i t | (i,t) <- props])
   where q                           = NoQ n
@@ -2030,7 +2036,7 @@ optionalFieldDecls env n parents props native
           | optionalFieldCandidate t, Just _ <- parent i
                                     = field "layout" i
           | Just p <- position i    = vcat (packedDecl i p)
-          | otherwise               = varsig env i t <> semi
+          | otherwise               = property i t <> semi
         definitions i t
           | Just c <- parent i      = text "#ifdef" <+> parentField c "layout" i $+$
                                       macro (field "layout" i) empty (parentField c "layout" i) $+$
@@ -2052,7 +2058,7 @@ optionalFieldDecls env n parents props native
                                       macro (field "init" i) (text "($receiver)")
                                         (if p `mod` 64 == 0 then parens (parens (genTopName env n) <> text "($receiver)") <>
                                           text "->" <> mask p <+> text "= 0" else text "((void)0)")
-          | otherwise               = boxed i (varsig env i t <> semi)
+          | otherwise               = boxed i (property i t <> semi)
         inheritedDecl c i           = text "__typeof__" <> parens (parens (parens (gen env (tCon c)) <> text "0") <>
                                       text "->" <> gen env i) <+> gen env i <> semi
         delegate c op i withValue   = parentField c op i <> parens
@@ -2726,9 +2732,10 @@ containsGeneratedMethodCallComp _ NoComp
 
 genGeneratedMethodCall env n ts (PosArg w p)
   | Just (tc, _) <- generatedMethodClass env n ts
-                                    = gen env (generatedMethodQName n) <> parens (witness <> comma' (gen env p))
+                                    = gen env (generatedMethodQName n) <> parens (witness <> comma' (genCallPosArgs env row p))
   where witness                     = parens (gen env (tCon tc')) <> staticWitnessValue env w
         Just (tc', _)               = generatedMethodClass env n ts
+        Just (TFun _ _ row _ _)     = generatedMethodType env n ts
 genGeneratedMethodCall env n _ p    = gen env (generatedMethodQName n) <> parens (gen env p)
 
 staticWitnessValue env e            = case staticWitnessName e of
@@ -3002,6 +3009,7 @@ declCon env n q b
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
                                               optionalMaskInit env n tc (gen env tmpV) $+$
+                                              exceptionInit $+$
                                               altcall $+$
                                               initcall) $+$
                                       char '}' $+$ optionalCon
@@ -3010,6 +3018,9 @@ declCon env n q b
         tc                          = TC (NoQ n) (map tVar $ qbound q)
         tObj                        = tCon tc
         tRes                        = if t == tR then tR else tObj
+        exceptionInit
+          | isExceptionClass env tc = gen env tmpV <> text "->_exception_show = NULL;"
+          | otherwise               = empty
         pars                        = pPar paramNames r
         args                        = pArg pars
         altcall
@@ -3033,6 +3044,7 @@ declCon env n q b
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->$class = &" <> methodtable env n <> semi $+$
                                               optionalMaskInit env n tc (gen env tmpV) $+$
+                                              exceptionInit $+$
                                               optionalAlt $+$
                                               genTopName env (methodname n initKW) <> text "_optional" <>
                                                 parens (gen env tmpV <> comma' (commaSep (gen env) (bound pars))) <> semi $+$
@@ -3046,6 +3058,8 @@ declCon env n q b
                                           | (pn,ty) <- take (arity $ posrow $ sctype sc) (zip paramNames (rowTypes r)),
                                             let v = gen env pn ])) <> semi
           | otherwise               = empty
+
+isExceptionClass env tc            = any ((== qnBaseException) . unalias env . tcname . snd) (findAncestry env tc)
 
 acton_malloc env n                  = text "acton_malloc" <> parens (structSize env n)
 
@@ -3183,6 +3197,13 @@ genBoxed env t e                    = text ("toB_"++render(pretty (noq (tcname(t
 -- expression appears once, including when comparisons reverse their operands.
 -- Base routines perform the real work. The receiver-returning inplace
 -- adapters are header-inline, so they introduce no out-of-line call layer.
+genBuiltinCall env call w (PosArg e PosNil)
+  | OptionalShow ctype <- bwABI w =
+      let native = text (bwCName w) <> parens (parens (text ctype) <> text "$show_value")
+          -- str's own formatter returns its input, which can be a subclass.
+          result = if bwType w == qnStr then text "B_str_from_str" <> parens native else native
+      in text "({ $WORD $show_value =" <+> gen env e <> semi <+>
+         text "$show_value ?" <+> result <+> text ": B_None_str; })"
 genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <> parens (commaSep id args)
   where actuals = zip [0..] (posargs p)
         slices = [ (i,ds,d) | (i,e) <- actuals, Just i == builtinSliceArgument w,
@@ -3205,6 +3226,8 @@ genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <
             ListInplace -> cast "B_list_base" e
             NativeArgs -> gen env e
             NativeCompare _ -> gen env e
+            BoxedValue ty -> cast ty e
+            OptionalShow ty -> cast ty e
             DictBase -> cast "B_dict_base" e
             SetTable -> table e
             SetObject -> cast "B_set_base" e
@@ -3306,6 +3329,13 @@ instance Gen Expr where
     gen env c@Call{}
       | Just args <- rawRangeArgs env c
                                     = genRawRangeNew env args
+    -- The runtime raise helper returns a generic pointer in C. A typed
+    -- raise expression needs its own result type in a conditional branch.
+    gen env (Call _ (TApp _ (Var _ n) [t]) (PosArg e PosNil) KwdNil)
+      | n == primRAISE, t /= tNone  = parens (parens (gen env (boxedRepType t)) <> gen env n <> parens (gen env e))
+    gen env (Call _ (TApp _ (Var _ n) _) (PosArg w (PosArg e PosNil)) KwdNil)
+      | n == primExceptionShow      = text "$exceptionShow" <> parens
+                                        (parens (text "B_Show") <> gen env w <> comma <+> parens (text "B_BaseException") <> gen env e)
     gen env c@(Call _ f p KwdNil)
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
@@ -3337,16 +3367,10 @@ instance Gen Expr where
        | otherwise                  = gen env primNEWTUPLE <> parens (text (show n) <> comma' (gen env p))
        where n                      = nargs p
     gen env (List _ es)             = text "B_mk_list" <> parens (pretty (length es) <> hsep [comma <+> gen env e | e <- es])
-    gen env (BinOp _ e1 And e2)
-         | boxedRepType t == tBool  = parens (genRawExprAs env tBool e1 <> binPretty And <> genRawExprAs env tBool e2)
-         | otherwise                = gen env primAND <> parens (gen env t <> comma <+> gen env e1 <> comma <+> gen env e2)
-      where t                       = typeOf env e1
-    gen env (BinOp _ e1 Or e2)
-         | boxedRepType t == tBool  = parens (genRawExprAs env tBool e1 <> binPretty Or <> genRawExprAs env tBool e2)
-         | otherwise                = gen env primOR <> parens (gen env t <> comma <+> gen env e1 <> comma <+> gen env e2)
-      where t                       = typeOf env e1
---    gen env (BinOp _ e1 Or e2)      = gen env primOR <> parens (gen env t <> comma <+> gen env e1 <> comma <+> gen env e2)
---      where t                       = typeOf env e1
+    -- Types lowers operand-valued and/or to conditionals and supplies Bool
+    -- evidence for truth tests. Remaining logical operators act on bools.
+    gen env (BinOp _ e1 op e2)
+         | op `elem` [And, Or]       = parens (genRawExprAs env tBool e1 <> binPretty op <> genRawExprAs env tBool e2)
     gen env (BinOp _ e1 op e2)
             | boxedRepType t == tU1,
               Just d <- genU1RawBinOp env op e1 e2
@@ -3364,13 +3388,7 @@ instance Gen Expr where
             opstr Mod               = "MOD"
             opstr EuDiv             = "FLOORDIV"
     gen env (CompOp _ e [a])        = gen env e <+> gen env a
-    gen env (UnOp _ Not e)
-        | boxedRepType t == tBool   = parens (text "!" <> genRawExprAs env tBool e)
-        | otherwise                 = gen env primNOT <> parens (gen env t <> comma <+> gen env e)
---      | B.isUnboxable (boxedRepType t)
---                                    = genBoxed env tBool (parens (text "!" <> parens (genRawExpr env e)))
---      | otherwise                   = gen env primNOT <> parens (gen env t <> comma <+> gen env e)
-      where t                       = typeOf env e
+    gen env (UnOp _ Not e)          = parens (text "!" <> genRawExprAs env tBool e)
     gen env (UnOp _ op e)
       | t == tU1
                                     = genU1RawUnOp env op e

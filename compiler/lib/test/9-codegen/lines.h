@@ -15,9 +15,6 @@ struct linesQ_ApaG_class {
     B_NoneType (*__init__) (linesQ_Apa);
     void (*__serialize__) (linesQ_Apa, $Serial$state);
     linesQ_Apa (*__deserialize__) (linesQ_Apa, $Serial$state);
-    bool (*__bool__) (linesQ_Apa);
-    B_str (*__str__) (linesQ_Apa);
-    B_str (*__repr__) (linesQ_Apa);
     B_NoneType (*__resume__) (linesQ_Apa);
     B_NoneType (*__cleanup__) (linesQ_Apa);
     B_Msg (*__startup__) (linesQ_Apa);
@@ -53,9 +50,6 @@ struct linesQ_BepaG_class {
     B_NoneType (*__init__) (linesQ_Bepa);
     void (*__serialize__) (linesQ_Bepa, $Serial$state);
     linesQ_Bepa (*__deserialize__) (linesQ_Bepa, $Serial$state);
-    bool (*__bool__) (linesQ_Bepa);
-    B_str (*__str__) (linesQ_Bepa);
-    B_str (*__repr__) (linesQ_Bepa);
     B_NoneType (*__resume__) (linesQ_Bepa);
     B_NoneType (*__cleanup__) (linesQ_Bepa);
     B_Msg (*__startup__) (linesQ_Bepa);
@@ -84,9 +78,6 @@ struct linesQ_mainG_class {
     B_NoneType (*__init__) (linesQ_main, B_Env);
     void (*__serialize__) (linesQ_main, $Serial$state);
     linesQ_main (*__deserialize__) (linesQ_main, $Serial$state);
-    bool (*__bool__) (linesQ_main);
-    B_str (*__str__) (linesQ_main);
-    B_str (*__repr__) (linesQ_main);
     B_NoneType (*__resume__) (linesQ_main);
     B_NoneType (*__cleanup__) (linesQ_main);
     B_Msg (*__startup__) (linesQ_main);
