@@ -1571,6 +1571,9 @@ instance InfEnv Decl where
                                                  illegalRedef n
 
 
+    infEnv env d@(Actor _ _ _ Nothing _ _ _) = notYet (loc d) "Abstract actors"
+    infEnv env d@(Actor _ _ _ _ us _ _)
+      | any (\(ActorBase _ args) -> isJust args) us = notYet (loc d) "Actor base constructor arguments"
     infEnv env d@(Actor _ n q (Just (p,k)) us b ddoc)
       | nodup (p,k)                     = case findName n env of
                                              NReserved -> do

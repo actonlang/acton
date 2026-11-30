@@ -332,20 +332,14 @@ instance KCheck Decl where
                                          Def l n <$> kchkQBinds env1 q <*> kchk env1 p <*> kchk env1 k <*> kexp KType env1 t <*> kchkSuite env1 b <*> 
                                                      pure d <*> kfx env1 x <*> pure doc
       where ambig                   = qualbound q \\ closeDepVarsQ (vfree p ++ vfree k ++ vfree t ++ vfree x) q
-    kchk env d@(Actor _ _ _ Nothing _ _ _) = notYet (loc d) "Abstract actors"
-    kchk env d@(Actor _ _ _ _ us _ _)
-      | any (\(ActorBase _ args) -> isJust args) us = notYet (loc d) "Actor base constructor arguments"
-    kchk env (Actor l n q (Just (p,k)) us b doc)
+    kchk env (Actor l n q ps us b doc)
                                     = do tmp <- swapXVars []
-                                         p <- convPExist env p
-                                         k <- convPExist env k
+                                         ps <- traverse (\(p,k) -> (,) <$> convPExist env p <*> convPExist env k) ps
                                          q <- (q++) <$> swapXVars tmp
                                          env1 <- extvars (qbound q) env
-                                         p <- convTWild env1 p
-                                         k <- convTWild env1 k
-                                         Actor l n <$> kchkQBinds env1 q <*> (Just <$> kchk env1 (p,k)) <*>
-                                             (map (\u -> ActorBase u Nothing) <$> kchkBounds env1 [c | ActorBase c _ <- us]) <*>
-                                             kchkSuite env1 b <*> pure doc
+                                         ps <- traverse (\(p,k) -> (,) <$> convTWild env1 p <*> convTWild env1 k) ps
+                                         Actor l n <$> kchkQBinds env1 q <*> kchk env1 ps <*>
+                                             kchkActorBases env1 us <*> kchkSuite env1 b <*> pure doc
     kchk env (Class l n q us b doc) = do env1 <- extvars (tvSelf : qbound q) env
                                          Class l n <$> kchkQBinds env1 q <*> kchkBounds env1 us <*> kchkSuite env1 b <*> pure doc
     kchk env (Protocol l n q us b doc)
@@ -508,6 +502,10 @@ kchkBounds env (u:us)               = do (k,u) <- kinfer env u
                                             _ -> do kunify (loc u) k KType; (:) u <$> kchkPBounds env us
 
 kchkPBounds env us                  = mapM (kexp KProto env) us
+
+kchkActorBases env us               = do cs <- kchkBounds env [c | ActorBase c _ <- us]
+                                         zipWithM (\c (ActorBase _ args) -> ActorBase c <$> kchk env args) cs us
+
 
 
 ----------------------------------------------------------------------------------------------------------------------

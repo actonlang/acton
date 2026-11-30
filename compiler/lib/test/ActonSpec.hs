@@ -84,7 +84,7 @@ import System.Timeout (timeout)
 import Control.Monad (forM_, when, foldM, replicateM)
 import qualified Control.Exception as E
 import Control.DeepSeq (rnf)
-import Utils (SrcLoc(..), loc, prstr)
+import Utils (SrcLoc(..), GeneralError(..), loc, prstr)
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Char8 as B8
@@ -333,6 +333,62 @@ main = do
           _ -> expectationFailure "Expected an explicit superclass initializer call"
         ("ConstructionStartup" `isInfixOf` show initialize) `shouldBe` False
         ("ConstructionStartup" `isInfixOf` show construct) `shouldBe` True
+
+    describe "Actor ancestry kinds" $ do
+      let checkedKinds source = do
+            parsed <- P.parseModule (S.modName ["actor_ancestry_kinds"]) "<actor_ancestry_kinds>" source Nothing
+            env <- Acton.Env.mkEnv systemTypes env0 parsed
+            checked <- Acton.Kinds.check env parsed
+            return (env,checked)
+          child checked = head [d | S.Decl _ ds <- S.mbody checked, d@S.Actor{} <- ds, S.dname d == S.name "Child"]
+          kindError KindError{} = True
+          kindError _ = False
+          unsupported label (NotYet _ doc) = label `isInfixOf` show doc
+          unsupported _ _ = False
+          lambdaKinds (S.Lambda _ (S.PosPar _ (Just (S.TUni _ arg)) _ S.PosNIL) S.KwdNIL _ (S.TUni _ fx)) = do
+            S.uvkind arg `shouldBe` S.KType
+            S.uvkind fx `shouldBe` S.KFX
+          lambdaKinds e = expectationFailure (show e)
+      it "checks generic abstract actors and their actor and protocol bases" $ do
+        (_,checked) <- checkedKinds $ unlines
+          [ "protocol SomeProtocol[T]: pass"
+          , "actor Parent[T]: pass"
+          , "actor Child[T] < (Parent[T], SomeProtocol[T]):"
+          , "    def identity(value: T) -> T: return value"
+          ]
+        let d = child checked
+        S.actorParams d `shouldBe` Nothing
+        case (S.qbinds d,S.actorBases d) of
+          ([S.QBind v _],[S.ActorBase parent Nothing,S.ActorBase protocol Nothing]) -> do
+            S.tvkind v `shouldBe` S.KType
+            S.tcargs parent `shouldBe` [S.tVar v]
+            S.tcargs protocol `shouldBe` [S.tVar v]
+          _ -> expectationFailure (show d)
+      it "checks positional and keyword base arguments, including lambda kinds" $ do
+        (_,checked) <- checkedKinds $ unlines
+          [ "actor Parent[T](callback: (T) -> T, adapt: (T) -> T): pass"
+          , "actor Child[T](value: T) < Parent[T](lambda item: item, adapt=lambda item: item): pass"
+          ]
+        case S.actorBases (child checked) of
+          [S.ActorBase _ (Just (S.PosArg positional S.PosNil,S.KwdArg _ keyword S.KwdNil))] -> do
+            lambdaKinds positional
+            lambdaKinds keyword
+          _ -> expectationFailure (show checked)
+      it "preserves a parameterless base constructor invocation" $ do
+        (_,checked) <- checkedKinds "actor Parent(): pass\nactor Child() < Parent(): pass\n"
+        case S.actorBases (child checked) of
+          [S.ActorBase _ args] -> args `shouldBe` Just (S.PosNil,S.KwdNil)
+          _ -> expectationFailure (show checked)
+      forM_ [ ("base type arguments", "actor Parent[T]: pass\nactor Child < Parent[int, str]: pass\n")
+            , ("abstract actor bodies", "actor Child:\n    method: () -> list[int, str]\n")
+            , ("non-protocol trailing bases", "actor Child() < Actor, object: pass\n")
+            ] $ \(label,source) -> it ("rejects invalid kinds in " ++ label) $
+              checkedKinds source `shouldThrow` kindError
+      forM_ [ ("Abstract actors", "actor Child: pass\n")
+            , ("Actor base constructor arguments", "actor Child() < Actor(): pass\n")
+            ] $ \(label,source) -> it ("defers the unsupported check for " ++ label ++ " to Types") $ do
+              (env,checked) <- checkedKinds source
+              Acton.Types.reconstruct Nothing Nothing env checked Nothing `shouldThrow` unsupported label
 
     describe "Communication effects" $ do
       let hierarchy =
