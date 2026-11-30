@@ -78,11 +78,11 @@ class of the kind lists its members in a field list (`B_MsgG_GCFIELDS` next
 to `struct B_Msg` in `base/rts/rts.h`), from which `ACTON_GC_CHECK_FIELDS`
 checks at compile time that every word is covered and `ACTON_GC_DESCRIBE`
 makes the descriptor in `$register_rts`, before the first message is
-allocated. A member counts as a pointer if its C type is a pointer type, so
-a pointer to GC memory must never be kept in an integer field of such an
-object. A member of an array, struct or union type or of an atomic pointer
-type stops the build, and so does a word of the struct that holds only
-alignment padding. In every other class `$GCdescr` is 0.
+allocated. A member counts as a pointer if its C type is a pointer type,
+also an atomic one, so a pointer to GC memory must never be kept in an
+integer field of such an object. A member of an array, struct or union type
+stops the build, and so does a word of the struct that holds only alignment
+padding. In every other class `$GCdescr` is 0.
 
 ## Write barrier
 

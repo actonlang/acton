@@ -147,6 +147,11 @@ void *acton_malloc_class(size_t size) {
     return GC_malloc_client_kind(size);
 }
 
+GC_descr acton_gc_descriptor(const GC_word *bm, size_t nwords) {
+    GC_descr d = GC_make_descriptor(bm, nwords);
+    return d != 0 ? d : GC_DS_BITMAP;
+}
+
 // The collector reads the dirty bits only in incremental mode (generational
 // mode). There, memory that code without the write barrier writes pointers
 // into comes from a collector kind that every read rescans

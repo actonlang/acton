@@ -194,12 +194,13 @@ struct B_Msg {
 };
 // Messages are objects of the class kind, so the collector does not scan
 // $baseline, microseconds since boot, and the other scalars
-#define B_MsgG_GCFIELDS(F)                                                  \
-    F(struct B_Msg, $next) F(struct B_Msg, $to) F(struct B_Msg, $cont)      \
-    F(struct B_Msg, $waiting) F(struct B_Msg, $baseline)                    \
-    F(struct B_Msg, $wait_lock) F(struct B_Msg, $ready_us)                  \
-    F(struct B_Msg, value) F(struct B_Msg, $globkey)
-ACTON_GC_CHECK_FIELDS(struct B_Msg, B_MsgG_GCFIELDS);
+#define B_MsgG_GCFIELDS(F, X)                                               \
+    F(struct B_Msg, $next, X) F(struct B_Msg, $to, X)                       \
+    F(struct B_Msg, $cont, X) F(struct B_Msg, $waiting, X)                  \
+    F(struct B_Msg, $baseline, X) F(struct B_Msg, $wait_lock, X)            \
+    F(struct B_Msg, $ready_us, X) F(struct B_Msg, value, X)                 \
+    F(struct B_Msg, $globkey, X)
+ACTON_GC_CHECK_FIELDS(struct B_Msg, B_MsgG_GCFIELDS, 1);
 
 struct B_Actor {
     struct B_ActorG_class *$class;
@@ -217,14 +218,14 @@ struct B_Actor {
 };
 // The field list of the actor header. Actors are allocated from the normal
 // kind, which scans them whole, so no descriptor is made from it.
-#define B_ActorG_GCFIELDS(F)                                                \
-    F(struct B_Actor, $next) F(struct B_Actor, B_Msg)                       \
-    F(struct B_Actor, B_Msg_tail) F(struct B_Actor, B_Msg_lock)             \
-    F(struct B_Actor, $affinity) F(struct B_Actor, $outgoing)               \
-    F(struct B_Actor, $newborns) F(struct B_Actor, $waitsfor)               \
-    F(struct B_Actor, $consume_hd) F(struct B_Actor, $catcher)              \
-    F(struct B_Actor, $globkey)
-ACTON_GC_CHECK_FIELDS(struct B_Actor, B_ActorG_GCFIELDS);
+#define B_ActorG_GCFIELDS(F, X)                                             \
+    F(struct B_Actor, $next, X) F(struct B_Actor, B_Msg, X)                 \
+    F(struct B_Actor, B_Msg_tail, X) F(struct B_Actor, B_Msg_lock, X)       \
+    F(struct B_Actor, $affinity, X) F(struct B_Actor, $outgoing, X)         \
+    F(struct B_Actor, $newborns, X) F(struct B_Actor, $waitsfor, X)         \
+    F(struct B_Actor, $consume_hd, X) F(struct B_Actor, $catcher, X)        \
+    F(struct B_Actor, $globkey, X)
+ACTON_GC_CHECK_FIELDS(struct B_Actor, B_ActorG_GCFIELDS, 1);
 
 struct $CatcherG_class {
     char *$name;
@@ -310,14 +311,14 @@ struct ConstructionContext {
     struct ConstructionActor *actors;
     B_BaseException failed;
 };
-#define ConstructionContextG_GCFIELDS(F)                                    \
-    F(struct ConstructionContext, depth)                                    \
-    F(struct ConstructionContext, baseline)                                 \
-    F(struct ConstructionContext, messages)                                 \
-    F(struct ConstructionContext, startups)                                 \
-    F(struct ConstructionContext, actors)                                   \
-    F(struct ConstructionContext, failed)
-ACTON_GC_CHECK_FIELDS(struct ConstructionContext, ConstructionContextG_GCFIELDS);
+#define ConstructionContextG_GCFIELDS(F, X)                                 \
+    F(struct ConstructionContext, depth, X)                                 \
+    F(struct ConstructionContext, baseline, X)                              \
+    F(struct ConstructionContext, messages, X)                              \
+    F(struct ConstructionContext, startups, X)                              \
+    F(struct ConstructionContext, actors, X)                                \
+    F(struct ConstructionContext, failed, X)
+ACTON_GC_CHECK_FIELDS(struct ConstructionContext, ConstructionContextG_GCFIELDS, 1);
 extern struct $SuperG_class ConstructionContextG_methods;
 
 #ifdef ACTON_THREADS
