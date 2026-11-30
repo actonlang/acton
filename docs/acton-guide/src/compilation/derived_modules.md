@@ -420,11 +420,22 @@ module for the same files, with `embed_call` and `str_literal` of
 ## In a build
 
 `acton build`, `acton test` and a build of a single file bring the derived
-modules up to date before they compile the project. The derived modules of
-a dependency are brought up to date in the same build, before those of the
-project that depends on it. While another build holds the compiler lock of
-the dependency, the build prints `Waiting for compiler lock in` and the
-directory of the dependency, and waits.
+modules that they need up to date before they compile them. A build needs
+an entry when a module that it compiles imports a module that the entry
+names, in the project or in a dependency. `acton build` and `acton test`
+compile every module of the project, so they need every entry of the
+project, also one whose modules no module imports. A build of a single
+file needs only the entries that the file and the modules it imports reach.
+
+An entry that a build does not need is left alone: its function does not
+run and its input files are not looked at, so an input path that names
+nothing is no error in such a build. The modules that a function returns
+can import other derived modules, and the module of a function can import
+the derived modules of a dependency. A build brings these up to date too.
+
+While another build holds the compiler lock of a dependency, the build
+prints `Waiting for compiler lock in` and the directory of the dependency,
+and waits.
 
 The source of a derived module is written to `out/derived/src/`, at the
 path that the module would have under `src/`: `out/derived/src/schema.act`

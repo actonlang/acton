@@ -732,6 +732,74 @@ derivedModuleTests = testGroup "derived modules"
         assertEqual "output" "lib:by lib\napp:by app\nown:by a function of app that read by lib\nmade:by a derived module of lib\nparts:1\n"
           =<< runBinary (tmp </> "app/out/bin/app")
 
+  , testCase "a build brings up to date the derived modules that it needs and no other" $
+      withSystemTempDirectory "acton-derived-needed" $ \tmp -> do
+        acton <- canonicalizePath "../../dist/bin/acton"
+        -- An entry whose input path names nothing stops a build that needs
+        -- it: unused of lib, and own of app, which no module imports.
+        writeFiles (tmp </> "lib")
+          [ ("Build.act", buildAct "lib"
+              [ "derived_modules = {"
+              , "    table: (function=gen.table, inputs=[\"data/\"]),"
+              , "    unused: (function=gen.table, inputs=[\"missing/\"])"
+              , "}"
+              ])
+          , ("src/gen.act", deriveImport ++ unlines
+              [ "def table(inputs: dict[str, derive.InputFile]) -> str:"
+              , "    return 'size = ' + str(len(inputs)) + '\\n'"
+              ])
+          , ("data/a.txt", "a\n")
+          ]
+        writeFiles (tmp </> "app")
+          [ ("Build.act", buildAct "app"
+              [ "dependencies = {", "    \"lib\": (path=\"../lib\")", "}"
+              , "derived_modules = {", "    own: (function=lib.gen.table, inputs=[\"web/\"])", "}"
+              ])
+          , ("src/alone.act", "size = 1\n")
+          , ("src/app.act", unlines
+              [ "import lib.table"
+              , ""
+              , "actor main(env):"
+              , "    proc def __startup__():"
+              , "        print(lib.table.size)"
+              , "        env.exit(0)"
+              ])
+          ]
+        let app = tmp </> "app"
+        alone <- succeeds "a build of a file that imports no derived module" acton app ["build", "src/alone.act"]
+        assertBool ("no function runs\n" ++ alone) (not ("Derived" `isInfixOf` alone))
+        assertBool "no derived module of lib is written" . not =<< doesPathExist (tmp </> "lib/out/derived/src")
+        uses <- succeeds "a build of a file that imports a derived module of the dependency" acton app ["build", "src/app.act"]
+        assertBool ("the function of table runs\n" ++ uses) ("table  Derived by gen.table" `isInfixOf` uses)
+        assertBool ("the function of no other entry runs\n" ++ uses) (not (any (`isInfixOf` uses) ["unused  Derived", "own  Derived"]))
+        assertBool "unused is not written" . not =<< doesFileExist (tmp </> "lib/out/derived/src/unused.act")
+        assertEqual "output" "1\n" =<< runBinary (app </> "out/bin/app")
+        -- A build of the whole project compiles every module of the
+        -- project, so it needs every entry of the project.
+        whole <- fails "a build of the whole project" acton app ["build"]
+        assertBool whole ("The input path \"web/\" of the entry own of derived_modules in " `isInfixOf` whole)
+
+  , testCase "a derived module that a derived module imports" $
+      withProject "chain"
+          [ ("Build.act", buildAct "chain" ["derived_modules = {", "    outer: (function=gen.outer),", "    inner: (function=gen.inner)", "}"])
+          , ("src/gen.act", deriveImport ++ unlines
+              [ "def outer(inputs: dict[str, derive.InputFile]) -> str:"
+              , "    return 'import inner\\n\\ncount = inner.count + 1\\n'"
+              , ""
+              , "def inner(inputs: dict[str, derive.InputFile]) -> str:"
+              , "    return 'count = 41\\n'"
+              ])
+          , ("src/main.act", "import outer\n\nactor main(env):\n    proc def __startup__():\n        print(outer.count)\n        env.exit(0)\n")
+          ] $ \acton proj -> do
+        -- The build of one file finds that it needs inner when outer is
+        -- written: it plans again after a derived module was written.
+        out <- succeeds "a build of one file" acton proj ["build", "src/main.act"]
+        forM_ ["outer  Derived by gen.outer", "inner  Derived by gen.inner"] $ \line ->
+          assertBool ("expected " ++ show line ++ " in\n" ++ out) (line `isInfixOf` out)
+        assertEqual "output" "42\n" =<< runBinary (proj </> "out/bin/main")
+        again <- succeeds "a second build" acton proj ["build", "src/main.act"]
+        assertBool ("no function runs in the second build\n" ++ again) (not ("Derived" `isInfixOf` again))
+
   , testCase "a function in a project that the project of the entry does not declare as a dependency" $
       withSystemTempDirectory "acton-derived-undeclared" $ \tmp -> do
         acton <- canonicalizePath "../../dist/bin/acton"

@@ -1501,10 +1501,10 @@ compileFiles :: Source.SourceProvider -> C.GlobalOptions -> C.CompileOptions -> 
 compileFiles sp gopts opts srcFiles scope =
     void $ compileFilesChanged sp gopts opts UpdateDerived srcFiles scope Nothing Nothing
 
--- | Whether a build brings the derived modules of its projects up to date
--- before it plans.  The build of a runner uses them as they are: those it
--- needs are up to date when it starts.  It runs inside the build that
--- brings them up to date, which holds the locks of its projects.
+-- | Whether a build brings the derived modules that it needs up to date.
+-- The build of a runner uses them as they are: those it needs are up to
+-- date when it starts.  It runs inside the build that brings them up to
+-- date, which holds the locks of its projects.
 data DerivedModules = UpdateDerived | KeepDerived deriving (Eq)
 
 -- | Compile with optional change set, wiring progress UI and back jobs.
@@ -1548,34 +1548,44 @@ compileFilesChanged sp gopts opts derivedModules srcFiles scope mChangedPaths mW
             let ctx = case derivedModules of
                         UpdateDerived -> unlocked { ccLockDependencies = lockDependencies locks waitForDependency }
                         KeepDerived   -> unlocked
-            fetched <- fetchPlanDependencies gopts sched ctx
+            fetched  <- fetchPlanDependencies gopts sched ctx
+            written  <- newIORef []
+            planTime <- newIORef 0
+            -- A watch keeps each file when it is written: this generation
+            -- can fail or be canceled before every derived module that it
+            -- needs is up to date.
+            let wrote files = do modifyIORef written (++ files)
+                                 forM_ mWatch $ \(watch, _) -> keepPending watch files
+                -- A plan of the build with the derived modules as they are.
+                -- The paths of the context were found before any derived
+                -- module was brought up to date.  They get the derived
+                -- modules of the root project as they are now.
+                plan = do
+                  start   <- getTime Monotonic
+                  updated <- readIORef written
+                  names   <- if isTmp (ccPathsRoot ctx) then return Data.Set.empty else derivedModuleNames (ccRootProj ctx)
+                  let ctx'       = ctx { ccPathsRoot = (ccPathsRoot ctx) { derived = names } }
+                      -- A whole-project build compiles the derived modules of
+                      -- the root project too, whether or not a module imports
+                      -- them.
+                      ownDerived = if scope == WholeProject then map (derivedModuleFile (ccRootProj ctx)) (Data.Set.toList names) else []
+                      changed    = if fetched then Nothing else (++ updated) <$> mChangedPaths
+                  sp'     <- overlayChangedPaths sp changed
+                  planned <- planFetched sp' gopts ctx' (PlanRequest (srcFiles ++ ownDerived) scope changed)
+                  end     <- getTime Monotonic
+                  modifyIORef planTime (+ diffTimeSpec end start)
+                  return planned
             -- Under --only-build no .act file is compiled, so no function
             -- of a derived module runs.
-            updated <- if derivedModules == UpdateDerived && not (C.only_build opts)
-                         then do start   <- getTime Monotonic
-                                 written <- newIORef []
-                                 -- A watch keeps each file when it is written:
-                                 -- this generation can fail or be canceled
-                                 -- before every derived module is up to date.
-                                 let wrote files = do modifyIORef written (++ files)
-                                                      forM_ mWatch $ \(watch, _) -> keepPending watch files
-                                 updateDerivedModules sp gopts ctx (deriveDriver gopts opts (progressWithLog progressUI) wrote)
-                                 logTiming gopts opts logLine "derived modules" start
-                                 end     <- getTime Monotonic
-                                 writeIORef derivedTime (diffTimeSpec end start)
-                                 readIORef written
-                         else return []
-            -- The paths of the context were found before the derived
-            -- modules were brought up to date.  They get the derived
-            -- modules of the root project as they are now.
-            names <- if isTmp (ccPathsRoot ctx) then return Data.Set.empty else derivedModuleNames (ccRootProj ctx)
-            let ctx'       = ctx { ccPathsRoot = (ccPathsRoot ctx) { derived = names } }
-                -- A whole-project build compiles the derived modules of the
-                -- root project too, whether or not a module imports them.
-                ownDerived = if scope == WholeProject then map (derivedModuleFile (ccRootProj ctx)) (Data.Set.toList names) else []
-                changed    = if fetched then Nothing else (++ updated) <$> mChangedPaths
-            sp' <- overlayChangedPaths sp changed
-            planFetched sp' gopts ctx' (PlanRequest (srcFiles ++ ownDerived) scope changed)
+            if derivedModules == UpdateDerived && not (C.only_build opts)
+              then do start   <- getTime Monotonic
+                      planned <- planDerived sp gopts ctx (deriveDriver gopts opts (progressWithLog progressUI) wrote) scope plan
+                      end     <- getTime Monotonic
+                      derived <- (diffTimeSpec end start -) <$> readIORef planTime
+                      writeIORef derivedTime derived
+                      logTiming gopts opts logLine "derived modules" . subtract derived =<< getTime Monotonic
+                      return planned
+              else plan
           -- The time to bring the derived modules up to date has a timing
           -- line of its own, so it is left out of this one.
           logTiming gopts opts logLine "compile planning" . (planStart +) =<< readIORef derivedTime
@@ -1640,7 +1650,7 @@ derivedModuleNote projects t = do
     local = dropProjPrefix (gtPaths t) (tkMod (gtKey t))
     name  = modNameToString local
 
--- | What updateDerivedModules needs from the CLI.  Under --skip-build no
+-- | What planDerived needs from the CLI.  Under --skip-build no
 -- executable is built, so no function runs.  'withLog' runs an action that
 -- writes to stdout, as the one writer.  'wrote' is called with the source
 -- files of derived modules that were written or removed.
