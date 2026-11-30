@@ -117,8 +117,8 @@ instance Embeds Stmt where
 instance Embeds Decl where
     embeds f (Def l n q p k a b d x doc)
                                     = (\p' k' b' -> Def l n q p' k' a b' d x doc) <$> embeds f p <*> embeds f k <*> embeds f b
-    embeds f (Actor l n q p k us b doc)
-                                    = (\p' k' b' -> Actor l n q p' k' us b' doc) <$> embeds f p <*> embeds f k <*> embeds f b
+    embeds f (Actor l n q ps us b doc)
+                                    = Actor l n q <$> traverse (\(p,k) -> (,) <$> embeds f p <*> embeds f k) ps <*> embeds f us <*> embeds f b <*> pure doc
     embeds f (Class l n q as b doc) = (\b' -> Class l n q as b' doc) <$> embeds f b
     embeds f (Protocol l n q as b doc)
                                     = (\b' -> Protocol l n q as b' doc) <$> embeds f b
@@ -370,3 +370,6 @@ watchDirectories paths = tops . S.fromList <$> filterM doesDirectoryExist (S.toL
 -- that stopped it.
 cannotBeWatched :: FilePath -> IOException -> String
 cannotBeWatched dir e = dir ++ " cannot be watched: " ++ show e
+
+instance Embeds ActorBase where
+    embeds f (ActorBase c args) = ActorBase c <$> traverse (\(p,k) -> (,) <$> embeds f p <*> embeds f k) args

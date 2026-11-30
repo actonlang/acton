@@ -862,10 +862,10 @@ instance Norm Decl where
                                             env
             ret b | fallsthru b     = b ++ [sReturn eNone]
                   | otherwise       = b
-    norm env (Actor l n q p k us b doc)
+    norm env (Actor l n q (Just (p,k)) us b doc)
                                     = do p' <- joinPar <$> norm env0 p <*> norm (define (envOf p) env0) k
                                          b' <- normSuite env1 b
-                                         return $ Actor l n q p' KwdNIL us b' doc
+                                         return $ Actor l n q (Just (p',KwdNIL)) us b' doc
       where env1                    = enterActorScope (dom $ envOf p ++ envOf k) $
                                       setMarks [] $ define (envOf p ++ envOf k) env0
             env0                    = define [(selfKW, NVar t0)] $ defineTVars q env

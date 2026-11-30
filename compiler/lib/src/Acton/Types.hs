@@ -93,7 +93,7 @@ reconstruct progressCb inferredCb env0 (Module m i mdoc ss) bareMod = do --trace
         rmTests (Assign _ [PVar _ n _] _ : ss)
           | nstr n `elem` ["__unit_tests","__simple_sync_tests","__sync_tests","__async_tests","__env_tests"]
                                         = rmTests ss
-        rmTests (Decl _ [Actor _ n _ _ _ us _ _] : ss)
+        rmTests (Decl _ [Actor _ n _ _ us _ _] : ss)
           | nstr n == "test_main"       = rmTests ss
         rmTests (s : ss)                = s : rmTests ss
         rmTests []                      = []
@@ -682,7 +682,7 @@ refreshDefaults te stmt                = map refresh te
                                             = NDef (refreshSchema p k sc) dec doc
         refreshInfo Def{pos=p,kwd=k} (NSig sc dec doc)
                                             = NSig (refreshSchema p k sc) dec doc
-        refreshInfo Actor{pos=p,kwd=k,dbody=b} (NAct q pr kr us members doc)
+        refreshInfo Actor{actorParams=Just (p,k),dbody=b} (NAct q pr kr us members doc)
                                             = NAct q (refreshPosRow p k pr' kr')
                                                      kr' us
                                                      (refreshMembers members b) doc
@@ -795,7 +795,7 @@ inlineDefaultWitnesses eq               = defaultsStmt
 
         defaultsDecl d@Def{}            = d{ pos = inlineDefaultsP eq (pos d), kwd = inlineDefaultsK eq (kwd d),
                                                dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Actor{}          = d{ pos = inlineDefaultsP eq (pos d), kwd = inlineDefaultsK eq (kwd d),
+        defaultsDecl d@Actor{}          = d{ actorParams = fmap (\(p,k) -> (inlineDefaultsP eq p, inlineDefaultsK eq k)) (actorParams d),
                                                dbody = map defaultsStmt (dbody d) }
         defaultsDecl d@Class{}          = d{ dbody = map defaultsStmt (dbody d) }
         defaultsDecl d@Protocol{}       = d{ dbody = map defaultsStmt (dbody d) }
@@ -826,7 +826,7 @@ qualifyDefaultNames env                = defaultsStmt
         defaultsDecl d@Def{}            = d{ pos = qualifyP ws (pos d), kwd = qualifyK ws (kwd d),
                                                dbody = map defaultsStmt (dbody d) }
           where ws                      = [ w | (w,_) <- qualWits env (qbinds d) ]
-        defaultsDecl d@Actor{}          = d{ pos = qualifyP ws (pos d), kwd = qualifyK ws (kwd d),
+        defaultsDecl d@Actor{}          = d{ actorParams = fmap (\(p,k) -> (qualifyP ws p, qualifyK ws k)) (actorParams d),
                                                dbody = map defaultsStmt (dbody d) }
           where ws                      = [ w | (w,_) <- qualWits env (qbinds d) ]
         defaultsDecl d@Class{}          = d{ dbody = map defaultsStmt (dbody d) }
@@ -949,7 +949,8 @@ qualifyDefaultExprExcept env excluded e
         qkwdpat KwdPatNil                 = KwdPatNil
         qdecl d@Def{}                    = d{ pos = qpospar (pos d), kwd = qkwdpar (kwd d),
                                                ann = unalias env (ann d), dbody = map qstmt (dbody d) }
-        qdecl d@Actor{}                  = d{ bounds = unalias env (bounds d), pos = qpospar (pos d), kwd = qkwdpar (kwd d),
+        qdecl d@Actor{}                  = d{ actorBases = [ActorBase (unalias env c) (fmap (\(p,k) -> (qposarg p,qkwdarg k)) args) | ActorBase c args <- actorBases d],
+                                               actorParams = fmap (\(p,k) -> (qpospar p,qkwdpar k)) (actorParams d),
                                                dbody = map qstmt (dbody d) }
         qdecl d@Class{}                  = d{ bounds = unalias env (bounds d), dbody = map qstmt (dbody d) }
         qdecl d@Protocol{}               = d{ bounds = unalias env (bounds d), dbody = map qstmt (dbody d) }
@@ -1570,10 +1571,10 @@ instance InfEnv Decl where
                                                  illegalRedef n
 
 
-    infEnv env d@(Actor _ n q p k us b ddoc)
+    infEnv env d@(Actor _ n q (Just (p,k)) us b ddoc)
       | nodup (p,k)                     = case findName n env of
                                              NReserved -> do
-                                                 let as = actorAncestry env n us
+                                                 let as = actorAncestry env n [c | ActorBase c _ <- us]
                                                      b' = actorBaseSignatures env as b
                                                  te <- infActorEnv env b'
                                                  prow <- deferDefaultRow (prowOf p)
@@ -2252,7 +2253,7 @@ checkNoSelfReference self seen expr = checkExpr expr
 checkDeclNoSelfReference :: Name -> [Name] -> Decl -> Bool
 checkDeclNoSelfReference self seen decl = case decl of
     Def _ _ _ _ _ _ body _ _ _ -> checkNoSelfReferenceInSuite self [] body  -- Pass empty list to disallow ANY self reference
-    Actor _ _ _ _ _ _ body _     -> checkNoSelfReferenceInSuite self [] body  -- Pass empty list to disallow ANY self reference
+    Actor _ _ _ _ _ body _     -> checkNoSelfReferenceInSuite self [] body  -- Pass empty list to disallow ANY self reference
     Class _ _ _ _ body _       -> True  -- Nested classes don't capture self by default
     Protocol _ _ _ _ body _    -> True  -- Nested protocols don't capture self
     Typedef _ _ _ _ _          -> True  -- Type aliases don't capture self
@@ -2399,7 +2400,7 @@ instance Check Decl where
       where env1                        = reserve (bound (p,k) ++ assigned b \\ stateScope env) $ tydefineVars q env
             fx'                         = fxUnwrap env fx
 
-    checkEnv env (Actor l n q p k us b ddoc)
+    checkEnv env (Actor l n q (Just (p,k)) us b ddoc)
                                         = do --traceM ("## checkEnv actor " ++ prstr n)
                                              checkIndependentDefaults (withDefaultLocalNames (assigned b) env) p k
                                              pushFX fxCom tNone
@@ -2417,7 +2418,7 @@ instance Check Decl where
                                              let body = bindWits (eq1++eq0) ++ b'
                                                  p'' = inlineDefaultsP (eq1++eq0) p'
                                                  k'' = inlineDefaultsK (eq1++eq0) k'
-                                                 act = Actor l n (noqual env q) (qualWPar env q p'') k'' (map snd as) body ddoc
+                                                 act = Actor l n (noqual env q) (Just (qualWPar env q p'',k'')) [ActorBase c Nothing | (_,c) <- as] body ddoc
                                              return (cs1, act)
       where NAct _ _ _ as _ _ = findName n env
             env1                        = withDefaultLocalNames (bound (p,k) ++ assigned b) $
@@ -3429,7 +3430,7 @@ mkDict cl as                            = eCall (tApp (eQVar primMkDict) [tStr, 
     where w                             = eCall (eQVar (gname [name "__builtin__"] (dername "Hashable" "str"))) []
 
 testActor                               = sDecl [Actor NoLoc (name "test_main") []
-                                                 PosNIL (KwdPar (name "env")  (Just tEnv) Nothing KwdNIL) [cActor, cValue]
+                                                 (Just (PosNIL, KwdPar (name "env") (Just tEnv) Nothing KwdNIL)) [ActorBase cActor Nothing, ActorBase cValue Nothing]
                                              [sExpr (eCall (eQVar (GName mTestRunner (name "test_runner")))
                                                            (map (eVar . name) ["env","__unit_tests","__simple_sync_tests","__sync_tests","__async_tests","__env_tests"]))] Nothing]
 
@@ -3447,7 +3448,7 @@ mkAssoc d testType modName =
   where comment (Expr _ s@(Strings _ ss) : _) = s
         comment _ = Strings NoLoc [""]
 
-mkAssocActor (Actor _ n _ _ _ us body _) testType modName =
+mkAssocActor (Actor _ n _ _ us body _) testType modName =
     Assoc (Strings NoLoc [nstr n])
           (eCall (eQVar (GName mTesting testType))
                  [ eVar n
@@ -3504,7 +3505,7 @@ genTestActorWrappers ss =
             go actors (ss ++ rest)
         go actors (_ : rest) = go actors rest
 
-    isTestActor (Actor _ n _ ppar kpar us _ _) =
+    isTestActor (Actor _ n _ (Just (ppar,kpar)) us _ _) =
         checkTestActorParams ppar kpar || (isTestName n && ppar == PosNIL && kpar == KwdNIL)
     isTestActor _ = False
 
@@ -3530,7 +3531,7 @@ genTestActorWrappers ss =
 
     -- Generate a wrapper function for a test actor if needed
     genWrapper :: [Name] -> Decl -> Maybe ((Name,NameInfo), Stmt)
-    genWrapper existingFuncs (Actor _ actorName _ ppar kpar us _ _) =
+    genWrapper existingFuncs (Actor _ actorName _ (Just (ppar,kpar)) us _ _) =
         let tParam = name "t"
             paramType = getActorParamType ppar kpar
             -- actor Foo(t: testing.AsyncT)           -> _test_Foo

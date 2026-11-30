@@ -5,7 +5,7 @@ import testing
 import std.testing.runner
 W_MathTester_6: __builtin__.Plus[__builtin__.int] = __builtin__.IntegralD_int()
 
-actor MathTester ():
+actor MathTester () < __builtin__.Actor, __builtin__.value:
     proc def add (a : __builtin__.int, b : __builtin__.int) -> __builtin__.int:
         return W_MathTester_6.__add__(a, b)
 
@@ -19,7 +19,7 @@ W__test_SimpleSyncTester_258: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD
 W__test_SimpleSyncTester_259: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
 
 # recursive group:
-actor _test_SimpleSyncTester ():
+actor _test_SimpleSyncTester () < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         W__test_SimpleSyncTester_75: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -31,7 +31,7 @@ actor _test_SimpleSyncTester ():
                                                                                                                                                                                           G_2x: action(a: __builtin__.int, b: __builtin__.int) -> __builtin__.int = m.add
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
                                                                                                               in await (async G_1x)(W__test_SimpleSyncTester_291.__fromatom__(1), W__test_SimpleSyncTester_291.__fromatom__(2)), b = W__test_SimpleSyncTester_291.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
-actor _SyncTester (t : testing.SyncT):
+actor _SyncTester (t : testing.SyncT) < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         W__test_SimpleSyncTester_206: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -45,7 +45,7 @@ actor _SyncTester (t : testing.SyncT):
                                                                                                                                                                                           G_2x: action(a: __builtin__.int, b: __builtin__.int) -> __builtin__.int = m.add
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
                                                                                                               in await (async G_1x)(W__test_SimpleSyncTester_291.__fromatom__(1), W__test_SimpleSyncTester_291.__fromatom__(2)), b = W__test_SimpleSyncTester_291.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
-actor _SyncTesterCore ():
+actor _SyncTesterCore () < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         W__test_SimpleSyncTester_299: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -73,7 +73,7 @@ proc def _test_sync (t : testing.SyncT) -> __builtin__.str:
                                                         in await (async G_1x)(W__test_sync_33.__fromatom__(1), W__test_sync_33.__fromatom__(2)))
 
 # recursive group:
-actor AsyncTester (t : testing.AsyncT):
+actor AsyncTester (t : testing.AsyncT) < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         W_AsyncTester_30: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
@@ -83,7 +83,7 @@ actor AsyncTester (t : testing.AsyncT):
             log.info(msg = "AsyncTester.test()", data = $mkDict@[__builtin__.str, __builtin__.str](W_AsyncTester_30, {"data": "test"}))
             t.success(output = None)
         after W_AsyncTester_60.__fromatom__(0): test()
-actor EnvTester (t : testing.EnvT):
+actor EnvTester (t : testing.EnvT) < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         W_AsyncTester_124: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
@@ -121,5 +121,5 @@ __async_tests: __builtin__.dict[__builtin__.str, testing.AsyncTest] = $mkDict@[_
 
 __env_tests: __builtin__.dict[__builtin__.str, testing.EnvTest] = $mkDict@[__builtin__.str, testing.EnvTest](__builtin__.HashableD_str(), {"_test_EnvTester": testing.EnvTest(_test_EnvTester, "_test_EnvTester", "", "test_discovery")})
 
-actor test_main (env : __builtin__.Env):
+actor test_main (env : __builtin__.Env) < __builtin__.Actor, __builtin__.value:
     std.testing.runner.test_runner(env, __unit_tests, __simple_sync_tests, __sync_tests, __async_tests, __env_tests)

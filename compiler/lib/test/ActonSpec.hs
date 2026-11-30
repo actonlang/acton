@@ -301,7 +301,7 @@ main = do
             k `shouldBe` S.kwdRow (S.name "initial") Builtin.tInt S.kwdNil
             map snd as `shouldBe` [Builtin.cActor, Builtin.cValue]
           _ -> expectationFailure "Expected a concrete actor"
-        [ S.bounds d | S.Decl _ ds <- S.mbody typed, d@S.Actor{} <- ds ]
+        [ [c | S.ActorBase c _ <- S.actorBases d] | S.Decl _ ds <- S.mbody typed, d@S.Actor{} <- ds ]
           `shouldBe` [[Builtin.cActor, Builtin.cValue]]
       it "lowers the public root to the existing runtime actor class" $ do
         (typed, env) <- checked
@@ -7480,7 +7480,7 @@ testDocstrings env0 testname = do
 
       extractDocFromDecl (S.Def _ n _ _ _ _ _ _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Class _ n _ _ _ ddoc) = [(S.nstr n, ddoc)]
-      extractDocFromDecl (S.Actor _ n _ _ _ us _ ddoc) = [(S.nstr n, ddoc)]
+      extractDocFromDecl (S.Actor _ n _ _ us _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Protocol _ n _ _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Extension _ _ _ _ _ ddoc) = [("extension", ddoc)]
 

@@ -1107,7 +1107,7 @@ findTVAttr env tv n         = findAttr env c n
 tvarWit                     :: TVar -> PCon -> Name
 tvarWit tv p                = Internal Witness (nameText $ Derived (deriveQ $ tcname p) (tvname tv)) 0
 
--- Actor is the distinguished root. Surface inheritance syntax is deferred;
+-- Actor is the distinguished root. User-specified inheritance semantics is deferred;
 -- the representation already carries the same linearized ancestry as classes.
 actorAncestry env n []
   | inBuiltin env && n == nActor = leftpath [cValue]

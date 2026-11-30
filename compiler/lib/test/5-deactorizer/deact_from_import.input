@@ -2,7 +2,7 @@ from deact import Apa
 W_Manager_122: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 # recursive group:
-actor Manager ():
+actor Manager () < __builtin__.Actor, __builtin__.value:
     proc def create_decoder () -> __builtin__.StringDecoder:
         decoder: __builtin__.StringDecoder = StringDecoder(self.decode_callback, "\"utf-8\"", None)
         return decoder
@@ -12,7 +12,7 @@ actor Manager ():
     proc def decode_callback (s : __builtin__.str) -> None:
         pass
         return None
-actor main (env : __builtin__.Env):
+actor main (env : __builtin__.Env) < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         mgr: Manager = Manager()

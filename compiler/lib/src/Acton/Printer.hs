@@ -85,8 +85,8 @@ instance Pretty Decl where
     pretty (Def _ n q p k a b d x doc)
                                     = (prettyDecFX d x $ text "def" <+> pretty n <> nonEmpty brackets commaList q <+>
                                       parens (pretty (p,k)) <> nonEmpty (text " -> " <>) pretty a <> colon) $+$ prettyDocSuite doc b
-    pretty (Actor _ n q p k us b doc)  = text "actor" <+> pretty n <> nonEmpty brackets commaList q <+>
-                                      parens (pretty (p,k)) <> colon $+$ prettyDocSuite doc b
+    pretty (Actor _ n q ps us b doc)  = text "actor" <+> pretty n <> nonEmpty brackets commaList q <+>
+                                      maybe empty (parens . pretty) ps <> nonEmpty (text " < " <>) commaList us <> colon $+$ prettyDocSuite doc b
     pretty (Class _ n q a b doc)    = text "class" <+> pretty n <> nonEmpty brackets commaList q <+>
                                       nonEmpty parens commaList a <> colon $+$ prettyDocSuite doc b
     pretty (Protocol _ n q a b doc) = text "protocol" <+> pretty n <> nonEmpty brackets commaList q <+>
@@ -546,3 +546,6 @@ instance Pretty Kind where
     pretty (KFun ks k)              = brackets (commaSep pretty ks) <+> text "=>" <+> pretty k
     pretty (KUni i)                 = text "K_" <> pretty i
     pretty KWild                    = text "_"
+
+instance Pretty ActorBase where
+    pretty (ActorBase c args) = pretty c <> maybe empty (parens . pretty) args

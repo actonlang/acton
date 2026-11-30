@@ -864,7 +864,7 @@ instance USubst KwdPar where
 
 instance USubst Decl where
     usubstWith s (Def l n q p k a ss de fx doc)   = Def l n (usubstWith s q) (usubstWith s p) (usubstWith s k) (usubstWith s a) (usubstWith s ss) de (usubstWith s fx) doc
-    usubstWith s (Actor l n q p k us ss doc)         = Actor l n (usubstWith s q) (usubstWith s p) (usubstWith s k) (usubstWith s us) (usubstWith s ss) doc
+    usubstWith s (Actor l n q ps us ss doc)         = Actor l n (usubstWith s q) (fmap (\(p,k) -> (usubstWith s p,usubstWith s k)) ps) (usubstWith s us) (usubstWith s ss) doc
     usubstWith s (Class l n q bs ss doc)          = Class l n (usubstWith s q) (usubstWith s bs) (usubstWith s ss) doc
     usubstWith s (Protocol l n q bs ss doc)       = Protocol l n (usubstWith s q) (usubstWith s bs) (usubstWith s ss) doc
     usubstWith s (Typedef l n q t doc)            = Typedef l n (usubstWith s q) (usubstWith s t) doc
@@ -1582,3 +1582,6 @@ makeLineOnlyLoc (Loc start _) src =
       let remaining = drop pos s
           lineEnd = takeWhile (/= '\n') remaining
       in pos + length lineEnd
+
+instance USubst ActorBase where
+    usubstWith s (ActorBase c args) = ActorBase (usubstWith s c) (fmap (\(p,k) -> (usubstWith s p,usubstWith s k)) args)

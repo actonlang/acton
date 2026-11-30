@@ -457,7 +457,7 @@ instance EnvOf Decl where
     envOf (Class _ n q as ss doc)   = [(n, NClass q (leftpath as) (map dropDefSelf $ envOf ss) doc)]
     envOf (Typedef _ n q t doc)     = [(n, NType q t doc)]
 
-    envOf (Actor _ n q p k us ss doc)  = [(n, NAct q (prowOf p) (krowOf k) (leftpath us) (map wrap te) doc)]
+    envOf (Actor _ n q (Just (p,k)) us ss doc)  = [(n, NAct q (prowOf p) (krowOf k) (leftpath [c | ActorBase c _ <- us]) (map wrap te) doc)]
       where te                      = filter (not . isHidden . fst) $ envOf ss `exclude` statevars ss
             wrap (n, NDef sc dec doc) = (n, NDef (wrapFX sc) dec doc)
             wrap (n, i)             = (n, i)

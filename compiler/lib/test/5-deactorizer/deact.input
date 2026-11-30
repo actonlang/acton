@@ -9,7 +9,7 @@ W_Apa_104: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.Int
 W_Apa_319: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
 # recursive group:
-actor Apa ():
+actor Apa () < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def setup (cb : action(__builtin__.int) -> __builtin__.int) -> None:
         W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -39,7 +39,7 @@ actor Apa ():
         setup($WRAP@[(), (__builtin__.int,), __builtin__.int](self, notice))
         print@[(__builtin__.str,)](W_Apa_176, ("\"Apa\"",), "\" \"", "\"\\n\"", False, False)
         return None
-actor Bepa ():
+actor Bepa () < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def callback (i : __builtin__.int) -> __builtin__.int:
         W_Apa_259: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -52,7 +52,7 @@ actor Bepa ():
         W_Apa_263: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_285,))
         print@[(__builtin__.str,)](W_Apa_263, ("\"Bepa\"",), "\" \"", "\"\\n\"", False, False)
         return None
-actor main (env : __builtin__.Env):
+actor main (env : __builtin__.Env) < __builtin__.Actor, __builtin__.value:
     __startup__ : action() -> None
     proc def __startup__ () -> None:
         W_Apa_520: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()

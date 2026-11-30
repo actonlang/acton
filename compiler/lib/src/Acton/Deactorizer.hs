@@ -122,24 +122,25 @@ instance Deact Stmt where
             t                       = tFun fxProc posNil kwdNil t2
             prim                    = if now then primAFTER_NOWf else primAFTERf
     deact env (Decl l ds)           = do ds1 <- deact env1 ds
-                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q p _ _ _ _ <- ds, not $ abstractActor env1 (NoQ n) ]
+                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (Just (p,_)) _ _ _ <- ds, not $ abstractActor env1 (NoQ n) ]
       where env1                    = define (envOf ds) env
     deact env (Signature l ns t d)  = return $ Signature l ns t d
     deact env s                     = error ("deact unexpected stmt: " ++ prstr s)
 
 instance Deact Decl where
-    deact env (Actor l n q params KwdNIL us body ddoc)
+    deact env (Actor l n q (Just (params,KwdNIL)) us body ddoc)
       | inBuiltin env, n == nActor,
-        notImplBody body            = return $ Class l n q us (fromTEnv actorRuntimeEnv ++ [sNotImpl]) ddoc
+        notImplBody body            = return $ Class l n q bases (fromTEnv actorRuntimeEnv ++ [sNotImpl]) ddoc
       | otherwise                   = do inits1 <- deactSuite (define (envOf decls) env1) inits
                                          decls1 <- deactSuite (define (envOf inits) env1) decls
                                          let _init_ = Def l0 initKW [] (addSelfPar params) KwdNIL (Just tNone) (superInit:copies++inits1++[sReturn eNone]) NoDec fxCom Nothing
                                              decls2 = [ Decl l $ map deactMeth ds | Decl l ds <- decls1 ]
-                                         return $ Class l n q us (propsigs ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) ddoc
+                                         return $ Class l n q bases (propsigs ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) ddoc
       where env1                    = setActor wrapped stvars locals $ define (envOf params) $ define [(selfKW, NVar t0)] $ defineTVars q env
             t0                      = tCon $ TC (NoQ n) (map tVar $ qbound q)
 
-            superInit               = sExpr $ eCall (eDot (eQVar $ tcname $ head us) initKW) [eVar selfKW]
+            bases                   = [c | ActorBase c _ <- us]
+            superInit               = sExpr $ eCall (eDot (eQVar $ tcname $ head bases) initKW) [eVar selfKW]
 
             (decls,ss)              = partition isDecl body
             inits                   = filter (not . isSig) ss

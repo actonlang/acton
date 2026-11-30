@@ -4,6 +4,7 @@ import qualified Acton.Parser as P
 import qualified Acton.Syntax as S
 import qualified Acton.Env as Env
 import qualified Acton.InitializationAnalysis as Init
+import qualified Acton.Names as Names
 import qualified Data.Map.Strict as M
 import Acton.Printer ()
 import Utils (SrcLoc(..), prstr)
@@ -111,6 +112,68 @@ spec = describe "Declarative body grammars" $ do
       , "        after 0: function()"
       , "        return"
       ]
+
+  describe "Actor ancestry" $ do
+    forM_ [ "actor Child(name: str): pass"
+          , "actor Child(name: str) < (): pass"
+          , "actor Child(name: str) < Parent: pass"
+          , "actor Child(name: str) < (Parent): pass"
+          , "actor Child(name: str) < Parent(name[1:], 123): pass"
+          , "actor Child(name: str) < (Parent(name[1:], 123)): pass"
+          , "actor Child[T](value: T) < Parent[T](value), SomeProtocol[T]: pass"
+          , "actor Child[T](value: T) < (Parent[T](value), SomeProtocol[T],): pass"
+          , "actor Child() < pkg.Parent(1, *rest, mode=True, **options): pass"
+          , "actor Child() < Parent(lambda: 1 if flag else 2): pass"
+          , "actor Child() < Parent(x for x in values): pass"
+          , "actor Parent: pass"
+          , "actor Parent < (): pass"
+          , "actor Parent[T] < GrandParent[T], SomeProtocol[T]: pass"
+          , "actor Parent[T] < (GrandParent[T], SomeProtocol[T]): pass"
+          ] $ \source -> it ("accepts and roundtrips " ++ source) $ do
+            accepted source
+            d <- actorDeclaration source
+            printed <- actorDeclaration (prstr d)
+            printed `shouldBe` d
+    forM_ [ "actor Child() <: pass"
+          , "actor Child() < : pass"
+          , "actor Child <: pass"
+          , "actor Child() < (,): pass"
+          , "actor Child() < (Parent: pass"
+          , "actor Child() < Parent,,Other: pass"
+          , "actor Child() < Parent[]: pass"
+          , "actor Child() < Parent(x for x in values,): pass"
+          ] $ \source -> it ("rejects " ++ source) $ rejected source
+    it "accepts a multiline ancestry list in both parsers" $
+      accepted $ unlines
+        [ "actor Child[T](value: T) < ("
+        , "    Parent[T](value),"
+        , "    SomeProtocol[T],"
+        , "): pass"
+        ]
+    it "keeps base constructor references outside the actor member scope" $ do
+      d <- actorDeclaration "actor Child(value: int) < Parent(helper(value)): helper = 0"
+      Names.freeQ d `shouldSatisfy` elem (S.NoQ (S.name "helper"))
+      Names.freeQ d `shouldSatisfy` notElem (S.NoQ (S.name "value"))
+    it "distinguishes abstract actors from parameterless concrete actors" $ do
+      abstract <- actorDeclaration "actor Example: pass"
+      concrete <- actorDeclaration "actor Example(): pass"
+      S.actorParams abstract `shouldBe` Nothing
+      S.actorParams concrete `shouldBe` Just (S.PosNIL,S.KwdNIL)
+    it "keeps an explicitly empty ancestry equivalent to an omitted ancestry" $ do
+      plain <- actorDeclaration "actor Example(): pass"
+      empty <- actorDeclaration "actor Example() < (): pass"
+      empty `shouldBe` plain
+    it "distinguishes an abstract base from a parameterless base constructor" $ do
+      abstract <- actorDeclaration "actor Example() < Parent: pass"
+      concrete <- actorDeclaration "actor Example() < Parent(): pass"
+      S.actorBases abstract `shouldBe` [S.ActorBase (S.TC (S.NoQ (S.name "Parent")) []) Nothing]
+      S.actorBases concrete `shouldBe` [S.ActorBase (S.TC (S.NoQ (S.name "Parent")) []) (Just (S.PosNil,S.KwdNil))]
+    it "retains the expressions and keywords of a base constructor call" $ do
+      d <- actorDeclaration "actor Child(name: str) < Parent(name[1:], 123, flag=True): pass"
+      call <- initializer "Parent(name[1:], 123, flag=True)"
+      case call of
+        S.Call _ _ p k -> S.actorBases d `shouldBe` [S.ActorBase (S.TC (S.NoQ (S.name "Parent")) []) (Just (p,k))]
+        _ -> expectationFailure (show call)
 
   describe "Raise expressions" $ do
     forM_ [ "value = 1 if valid else raise ValueError()"
@@ -298,3 +361,10 @@ failures source = mapM check parsers
 
 rejected :: String -> IO ()
 rejected source = failures source >> return ()
+
+actorDeclaration :: String -> IO S.Decl
+actorDeclaration source = do
+  m <- P.parseModuleSerial (S.modName ["ancestry"]) "ancestry.act" (source ++ "\n") Nothing
+  case S.mbody m of
+    [S.Decl _ [d@S.Actor{}]] -> return d
+    _ -> expectationFailure (show m) >> fail "Expected one actor declaration"
