@@ -5,6 +5,9 @@ struct stdQ_fixedarrayQ_FixedArray {
     B_ArrayElement W_ArrayElementD_A;
     B_array storage;
 };
+#define stdQ_fixedarrayQ_FixedArrayG_GCFIELDS(F, X) \
+    F(struct stdQ_fixedarrayQ_FixedArray, W_ArrayElementD_A, X) \
+    F(struct stdQ_fixedarrayQ_FixedArray, storage, X)
 
 void stdQ_fixedarrayQ___ext_init__(void) {
 }

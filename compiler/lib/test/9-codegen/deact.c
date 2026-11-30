@@ -47,6 +47,10 @@ struct deactQ_L_9proc {
     deactQ_Apa self;
     int64_t i;
 };
+#define deactQ_L_9procG_GCFIELDS($F, $X) \
+    $F(struct deactQ_L_9proc, self, $X) \
+    $F(struct deactQ_L_9proc, i, $X)
+#define deactQ_L_9procG_GCKIND ACTON_GC_KIND(struct deactQ_L_9proc, deactQ_L_9procG_GCFIELDS)
 struct deactQ_L_11procG_class {
     char *$name;
     GC_word $GCdescr;
@@ -62,6 +66,10 @@ struct deactQ_L_11proc {
     deactQ_Bepa self;
     int64_t i;
 };
+#define deactQ_L_11procG_GCFIELDS($F, $X) \
+    $F(struct deactQ_L_11proc, self, $X) \
+    $F(struct deactQ_L_11proc, i, $X)
+#define deactQ_L_11procG_GCKIND ACTON_GC_KIND(struct deactQ_L_11proc, deactQ_L_11procG_GCFIELDS)
 $R deactQ_L_13myproc (B_Show, deactQ_main, $Cont, int64_t);
 struct deactQ_L_19procG_class {
     char *$name;
@@ -79,6 +87,11 @@ struct deactQ_L_19proc {
     B_Show W_Apa_455;
     deactQ_main self;
 };
+#define deactQ_L_19procG_GCFIELDS($F, $X) \
+    $F(struct deactQ_L_19proc, G_1, $X) \
+    $F(struct deactQ_L_19proc, W_Apa_455, $X) \
+    $F(struct deactQ_L_19proc, self, $X)
+#define deactQ_L_19procG_GCKIND ACTON_GC_KIND(struct deactQ_L_19proc, deactQ_L_19procG_GCFIELDS)
 struct deactQ_L_20actionG_class {
     char *$name;
     GC_word $GCdescr;
@@ -94,6 +107,10 @@ struct deactQ_L_20action {
     B_Show W_Apa_455;
     deactQ_main self;
 };
+#define deactQ_L_20actionG_GCFIELDS($F, $X) \
+    $F(struct deactQ_L_20action, W_Apa_455, $X) \
+    $F(struct deactQ_L_20action, self, $X)
+#define deactQ_L_20actionG_GCKIND ACTON_GC_KIND(struct deactQ_L_20action, deactQ_L_20actionG_GCFIELDS)
 $R deactQ_L_18C_6cont (B_Show, deactQ_Apa, deactQ_main, B_Show, $Cont, int64_t);
 extern struct $ContClass deactQ_L_2ContG_methods;
 $R deactQ_L_2ContD___call__($Cont $closure, $WORD $result);
@@ -145,6 +162,13 @@ extern $ShowTuple deactQ_W_349module;
 extern B_ShowD_int deactQ_W_1module;
 extern B_Show deactQ_W_Apa_550;
 extern $ShowTuple deactQ_W_445module;
+ACTON_GC_CHECK_FIELDS(struct deactQ_L_9proc, deactQ_L_9procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct deactQ_L_11proc, deactQ_L_11procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct deactQ_L_19proc, deactQ_L_19procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct deactQ_L_20action, deactQ_L_20actionG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct deactQ_Apa, deactQ_ApaG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct deactQ_Bepa, deactQ_BepaG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct deactQ_main, deactQ_mainG_GCFIELDS, 1);
 B_ShowD_str deactQ_W_348module;
 $ShowTuple deactQ_W_349module;
 B_ShowD_int deactQ_W_1module;
@@ -667,12 +691,18 @@ void deactQ___init__ () {
     if (deactQ_done$) return;
     deactQ_done$ = 1;
     $cont_class_init(&deactQ_L_2ContG_methods, "deactQ_L_2Cont", &$Cont_R2_shape, deactQ_L_2ContD___call__, deactQ_L_2ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_2ContG_methods.methods, struct $Cont_R2, $Cont_R2G_GCFIELDS);
     $cont_class_init(&deactQ_L_4ContG_methods, "deactQ_L_4Cont", &$Cont_R2_shape, deactQ_L_4ContD___call__, deactQ_L_4ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_4ContG_methods.methods, struct $Cont_R2, $Cont_R2G_GCFIELDS);
     $action1_class_init(&deactQ_L_6actionG_methods, "deactQ_L_6action", deactQ_L_6actionD___asyn__, deactQ_L_6actionD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_6actionG_methods, struct $Action_R1, $Action_R1G_GCFIELDS);
     $proc0_class_init(&deactQ_L_7procG_methods, "deactQ_L_7proc", &$Proc0_R2_shape, deactQ_L_7procD___call__, deactQ_L_7procD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_7procG_methods.methods, struct $Proc0_R2, $Proc0_R2G_GCFIELDS);
     $proc0_class_init(&deactQ_L_8procG_methods, "deactQ_L_8proc", &$Proc0_R2_shape, deactQ_L_8procD___call__, deactQ_L_8procD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_8procG_methods.methods, struct $Proc0_R2, $Proc0_R2G_GCFIELDS);
     {
         deactQ_L_9procG_methods.$name = "deactQ_L_9proc";
+        ACTON_GC_DESCRIBE(&deactQ_L_9procG_methods, struct deactQ_L_9proc, deactQ_L_9procG_GCFIELDS);
         deactQ_L_9procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         deactQ_L_9procG_methods.__init__ = NULL;
         deactQ_L_9procG_methods.__call__ = ($R (*) (deactQ_L_9proc, $Cont))deactQ_L_9procD___call__;
@@ -681,8 +711,10 @@ void deactQ___init__ () {
         $register(&deactQ_L_9procG_methods);
     }
     $proc0_class_init(&deactQ_L_10procG_methods, "deactQ_L_10proc", &$Proc0_R1_shape, deactQ_L_10procD___call__, deactQ_L_10procD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_10procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     {
         deactQ_L_11procG_methods.$name = "deactQ_L_11proc";
+        ACTON_GC_DESCRIBE(&deactQ_L_11procG_methods, struct deactQ_L_11proc, deactQ_L_11procG_GCFIELDS);
         deactQ_L_11procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         deactQ_L_11procG_methods.__init__ = NULL;
         deactQ_L_11procG_methods.__call__ = ($R (*) (deactQ_L_11proc, $Cont))deactQ_L_11procD___call__;
@@ -691,10 +723,14 @@ void deactQ___init__ () {
         $register(&deactQ_L_11procG_methods);
     }
     $proc0_class_init(&deactQ_L_12procG_methods, "deactQ_L_12proc", &$Proc0_R1_shape, deactQ_L_12procD___call__, deactQ_L_12procD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_12procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     $action1_class_init(&deactQ_L_15actionG_methods, "deactQ_L_15action", deactQ_L_15actionD___asyn__, deactQ_L_15actionD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_15actionG_methods, struct $Action_R1, $Action_R1G_GCFIELDS);
     $action1_class_init(&deactQ_L_17actionG_methods, "deactQ_L_17action", deactQ_L_17actionD___asyn__, deactQ_L_17actionD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_17actionG_methods, struct $Action_R1, $Action_R1G_GCFIELDS);
     {
         deactQ_L_19procG_methods.$name = "deactQ_L_19proc";
+        ACTON_GC_DESCRIBE(&deactQ_L_19procG_methods, struct deactQ_L_19proc, deactQ_L_19procG_GCFIELDS);
         deactQ_L_19procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         deactQ_L_19procG_methods.__init__ = NULL;
         deactQ_L_19procG_methods.__call__ = ($R (*) (deactQ_L_19proc, $Cont))deactQ_L_19procD___call__;
@@ -704,6 +740,7 @@ void deactQ___init__ () {
     }
     {
         deactQ_L_20actionG_methods.$name = "deactQ_L_20action";
+        ACTON_GC_DESCRIBE(&deactQ_L_20actionG_methods, struct deactQ_L_20action, deactQ_L_20actionG_GCFIELDS);
         deactQ_L_20actionG_methods.$superclass = ($SuperG_class)&$actionG_methods;
         deactQ_L_20actionG_methods.__init__ = NULL;
         deactQ_L_20actionG_methods.__asyn__ = (B_Msg (*) (deactQ_L_20action, B_int))deactQ_L_20actionD___asyn__;
@@ -712,9 +749,12 @@ void deactQ___init__ () {
         $register(&deactQ_L_20actionG_methods);
     }
     $cont_class_init(&deactQ_L_21ContG_methods, "deactQ_L_21Cont", &$Cont_R5_shape, deactQ_L_21ContD___call__, deactQ_L_21ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_21ContG_methods.methods, struct $Cont_R5, $Cont_R5G_GCFIELDS);
     $proc0_class_init(&deactQ_L_22procG_methods, "deactQ_L_22proc", &$Proc0_R1_shape, deactQ_L_22procD___call__, deactQ_L_22procD___deserialize__);
+    ACTON_GC_DESCRIBE(&deactQ_L_22procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     {
         deactQ_ApaG_methods.$name = "deactQ_Apa";
+        ACTON_GC_DESCRIBE(&deactQ_ApaG_methods, struct deactQ_Apa, deactQ_ApaG_GCFIELDS);
         deactQ_ApaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         deactQ_ApaG_methods.__resume__ = (B_NoneType (*) (deactQ_Apa))B_ActorG_methods.__resume__;
         deactQ_ApaG_methods.__cleanup__ = (B_NoneType (*) (deactQ_Apa))B_ActorG_methods.__cleanup__;
@@ -733,6 +773,7 @@ void deactQ___init__ () {
     }
     {
         deactQ_BepaG_methods.$name = "deactQ_Bepa";
+        ACTON_GC_DESCRIBE(&deactQ_BepaG_methods, struct deactQ_Bepa, deactQ_BepaG_GCFIELDS);
         deactQ_BepaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         deactQ_BepaG_methods.__resume__ = (B_NoneType (*) (deactQ_Bepa))B_ActorG_methods.__resume__;
         deactQ_BepaG_methods.__cleanup__ = (B_NoneType (*) (deactQ_Bepa))B_ActorG_methods.__cleanup__;
@@ -747,6 +788,7 @@ void deactQ___init__ () {
     }
     {
         deactQ_mainG_methods.$name = "deactQ_main";
+        ACTON_GC_DESCRIBE(&deactQ_mainG_methods, struct deactQ_main, deactQ_mainG_GCFIELDS);
         deactQ_mainG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         deactQ_mainG_methods.__resume__ = (B_NoneType (*) (deactQ_main))B_ActorG_methods.__resume__;
         deactQ_mainG_methods.__cleanup__ = (B_NoneType (*) (deactQ_main))B_ActorG_methods.__cleanup__;

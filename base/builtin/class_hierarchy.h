@@ -5,11 +5,16 @@
 // Every class struct starts with these members. $GCdescr is a descriptor of
 // the class's instances in the collector's format (gc/gc_mark.h), for the
 // class kind (ACTON_GC_CLASS_KIND in rts/common.h), whose objects the
-// collector scans by the descriptor that their first word leads to. Messages
-// and the construction contexts of the RTS are objects of the class kind,
-// whose descriptors the RTS makes at start-up. In every other class it is 0,
-// and their objects are allocated from the normal and the pointer-free kind,
-// which do not read it.
+// collector scans by the descriptor that their first word leads to. Every
+// class struct holds the descriptor of its instance struct, which
+// ACTON_GC_DESCRIBE makes from the field list of that struct at start-up: the
+// module initialization for the classes that the code generator initializes,
+// $register_builtin and $register_rts for the class structs of base/builtin
+// and the RTS, and the C extension of a module for a class struct that it
+// defines, as logging does for its witness. Messages and the construction
+// contexts of the RTS are objects of the class kind. The objects of every
+// other class are allocated from the normal and the pointer-free kind, which
+// do not read it.
 //
 // $GCdescr is at byte 8 because the collector also scans slots that are on
 // a free list as if they held objects. Every collection marks the slots on

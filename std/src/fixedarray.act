@@ -1,5 +1,6 @@
 """Fixed-length arrays with immutable slots."""
 
+@final
 class FixedArray[N, A(ArrayElement)](object):
     """An array of N elements. The default constructor fills it with zeros."""
 

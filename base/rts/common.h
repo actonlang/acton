@@ -182,12 +182,14 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
                                    __typeof__(((void)0, ((S *)0)->f))) ||    \
       __builtin_types_compatible_p(__typeof__(((S *)0)->f),                  \
                                    _Atomic(__typeof__(((void)0, ((S *)0)->f))))))
-// Integers, characters, enumerations, booleans, floating point numbers and
-// complex numbers
+// Integers, characters, enumerations, booleans, floating point numbers,
+// complex numbers and vectors of numbers, as the acton_vec8 of a
+// FixedArray[8, float]
 #define ACTON_GC_IS_SCALAR(S, f)                                             \
     (ACTON_GC_TYPE_CLASS(S, f) == 1 || ACTON_GC_TYPE_CLASS(S, f) == 2 ||     \
      ACTON_GC_TYPE_CLASS(S, f) == 3 || ACTON_GC_TYPE_CLASS(S, f) == 4 ||     \
-     ACTON_GC_TYPE_CLASS(S, f) == 8 || ACTON_GC_TYPE_CLASS(S, f) == 9)
+     ACTON_GC_TYPE_CLASS(S, f) == 8 || ACTON_GC_TYPE_CLASS(S, f) == 9 ||     \
+     ACTON_GC_TYPE_CLASS(S, f) == 19)
 #define ACTON_GC_WORDS(T) (sizeof(T) / sizeof(GC_word))
 #define ACTON_GC_FIRST_WORD(S, f) (offsetof(S, f) / sizeof(GC_word))
 #define ACTON_GC_LAST_WORD(S, f) \

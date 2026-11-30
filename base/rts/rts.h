@@ -216,8 +216,9 @@ struct B_Actor {
     $Catcher $catcher;
     $int64 $globkey;
 };
-// The field list of the actor header. Actors are allocated from the normal
-// kind, which scans them whole, so no descriptor is made from it.
+// The field list of the actor header, which the field list of every actor
+// starts with. Actors are allocated from the normal kind, which scans them
+// whole.
 #define B_ActorG_GCFIELDS(F, X)                                             \
     F(struct B_Actor, $next, X) F(struct B_Actor, B_Msg, X)                 \
     F(struct B_Actor, B_Msg_tail, X) F(struct B_Actor, B_Msg_lock, X)       \

@@ -75,7 +75,7 @@ generateOptimized supportInclude env srcbase srcText emitLines (Loop.Optimized m
         c                           = render cDoc
         support                     = render supportDoc
         Module _ _ _ stmts          = m
-        env0                        = shareClosureLayouts (classdefine stmts moduleEnv) stmts
+        env0                        = setCStructs stmts $ shareClosureLayouts (classdefine stmts moduleEnv) stmts
         moduleEnv                   = modX (genEnv $ setMod (modname m) env) $ \x -> x{loopPlansX = plans}
 
 -- | The first line of each generated file of a module starts with this tag:
@@ -222,7 +222,8 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       functionParamsX = HashSet.empty,
                                                       loopPlansX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
-                                                      literalConstsX = Map.empty }
+                                                      literalConstsX = Map.empty,
+                                                      cStructsX = [] }
 
 type GenEnv                         = EnvF GenX
 
@@ -271,6 +272,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , freshSelfX :: Maybe Name
                                            , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- checked subscript to storage slot
                                            , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
+                                           , cStructsX :: [Name]
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }
@@ -552,6 +554,28 @@ declaredProps env n                 = case findQName (NoQ n) env of
                                         _              -> error ("Internal error: declaredProps of " ++ prstr n ++ ", which is no class")
   where props tc                    = [ (i, B.fieldType env tc i) | (i, NSig _ Property _) <- fullAttrEnv env tc ]
 
+propSig _ (NSig sc Property _) i    = Just (i, sctype sc)
+propSig _ _ _                       = Nothing
+
+-- The instance attributes that class q declares itself, in offset order
+ownProps env q                      = [ p | p@(i,_) <- attributes' propSig env q, not (any (\(_,c) -> hasAttr env c i) us) ]
+  where (_,us,_)                    = findConName q env
+
+-- The instance attributes that the instance struct of class n holds, which
+-- the code generated over the struct reads and writes: those of
+-- declaredProps, but for a class written in C outside __builtin__ the ones
+-- that it declares itself. Such a class inherits no attribute (see
+-- gcChecks), and for one that does, this code adds no error to the message
+-- of the rule.
+structProps env n
+  | n `elem` cStructsX (envX env)   = ownProps env (NoQ n)
+  | otherwise                       = declaredProps env n
+
+-- The classes of the module outside __builtin__ whose instance struct is
+-- written in C
+setCStructs stmts env               = modX env $ \x -> x{ cStructsX = [ n | not (inBuiltin env), Decl _ ds <- stmts,
+                                                                          Class _ n _ _ b _ _ <- ds, definedInC env n b ] }
+
 closureFieldId t
   | B.isUnboxable t                 = class_id t
   | otherwise                       = "$CLOSURE_REF"
@@ -693,11 +717,11 @@ decl env (Class _ n q a b _ ddoc)
   | otherwise                       = (text "struct" <+> classname env n <+> char '{') $+$
                                       nest 4 (vcat $ stdprefix env ++ initdef : serialize env tc : deserialize env tc : meths) $+$
                                       char '}' <> semi $+$
-                                      optionalFields $+$ inst_struct
+                                      optionalFields $+$ ownAccessors env n a b $+$ inst_struct
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
         props                       = declaredProps env n
-        (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout property
+        (optionalFields,properties,gcFields) = optionalFieldDecls env n a props nativeLayout property
         property i t
           | i == name "_exception_show", isExceptionClass env tc
                                     = text "_Atomic(B_value)" <+> gen env i
@@ -706,11 +730,131 @@ decl env (Class _ n q a b _ ddoc)
                                     = empty
                     | otherwise     = (text "struct" <+> genTopName env n <+> char '{') $+$
                                       nest 4 (classlink env n $+$ vcat properties) $+$
-                                      char '}' <> semi
+                                      char '}' <> semi $+$
+                                      gcFieldMacros env n gcFields
         nativeLayout                = any hasNotImpl [ ss | Decl _ ds <- b, Def{dbody=ss} <- ds ]
 decl env (Def _ n q p _ (Just t) _ _ fx ddoc)
                                     = repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
 decl env Typedef{}                  = empty
+
+-- A generated class holds the optional attributes that it inherits from a
+-- class written in C in its own struct, and the macros that read and write
+-- them delegate to the macros of that class, over its struct, which is
+-- complete only in the .c of its module. The header of the module of the
+-- generated class redefines get, box and set of each such attribute over the
+-- struct of the generated class, where every module that uses the class sees
+-- them: for an ancestor written in C of the module (cStructsX), and for an
+-- ancestor of another module but __builtin__ and $ when its list is missing,
+-- as it is exactly where the ancestor is written in C. A class with such an
+-- ancestor breaks a rule (see gcChecks), and its accessors add no error to
+-- the message of the rule.
+ownAccessors env n a b
+  | definedInC env n b              = empty
+  | otherwise                       = vcat [ guard m q (vcat (map accessors is))
+                                           | c <- a, let q = tcname c, GName m p <- [unalias env q],
+                                             m `notElem` [mBuiltin, mPrim],
+                                             Just m /= thismod env || p `elem` cStructsX (envX env),
+                                             let is = [ i | (i,t) <- ownProps env q, optionalFieldCandidate t ], not (null is) ]
+  where guard m q d
+          | Just m == thismod env   = d
+          | otherwise               = text "#ifndef" <+> gcFieldsName env q $+$ d $+$ text "#endif"
+        accessors i                 = vcat [ text "#undef" <+> optionalFieldName env (NoQ n) op i $+$
+                                             text "#define" <+> optionalFieldName env (NoQ n) op i <> args <+> body
+                                           | (op,args,body) <- [ ("get", text "($receiver)", member),
+                                                                 ("box", text "($receiver)", text "B_optional_box_field" <> parens member),
+                                                                 ("set", text "($receiver, $input)", text "B_optional_store_field" <>
+                                                                   parens (text "($receiver)," <+> gen env i <> text ", ($input)")) ] ]
+          where member              = parens (text "($receiver)->" <> gen env i)
+
+-- The checks of the field lists of the instance structs of the module's
+-- classes, in the module's .c after its C extension, where the structs written
+-- in C and the structs of the parents are complete: the parent of the actors
+-- of __builtin__ is struct B_Actor of rts/rts.h, which its C extension
+-- includes. Outside __builtin__, a class written in C cannot be subclassed,
+-- and it can only subclass classes whose objects hold no attributes, so that
+-- its struct never has to follow the layout of another struct. The build stops
+-- with a message that states the rule if a struct written in C has no field
+-- list, if a class subclasses a class written in C or if a class written in C
+-- subclasses a class whose objects hold attributes. The list of a generated
+-- class is in the header of its module, a list written in C only in the C
+-- extension, so a guard on the list of each ancestor from another module finds
+-- the classes written in C there. Base defines the lists of the classes of
+-- __builtin__ and $ in its headers. A class gets one message at most, and its
+-- checks only without one. The code generated over a struct written in C
+-- reaches only the attributes that its class declares itself (structProps),
+-- and an attribute that the class inherits in the struct of an ancestor
+-- (genAttrReceiver), which the .c names in a macro where the lists decide it.
+-- The guards and these macros see only the lists that C code defines: the
+-- missing ones are defined as empty after all the checks, so that the module
+-- initialization, which describes the class struct from the list, adds no
+-- error of its own.
+gcChecks env stmts                  = vcat [ guards (cLists n a b) (checks n a b) $+$ holders n | (n,a,b) <- classes ] $+$
+                                      vcat [ text "#ifndef" <+> l $+$ text "#define" <+> l <> text "($F, $X)" $+$ text "#endif"
+                                           | l <- map (gcFieldsName env) (Data.List.nub [ unalias env q | (n,a,b) <- classes,
+                                                                                                         (q,_) <- cLists n a b ]) ]
+  where classes                     = [ (n,a,b) | Decl _ ds <- stmts, Class _ n _ a b _ _ <- ds,
+                                                  isNothing (sharedClosureSpec env (NoQ n)) ]
+        writtenInC                  = cStructsX (envX env)
+        -- The lists that the checks of class n need and that only C code can
+        -- define, each with the message for n if it is missing
+        cLists n a b                = [ (NoQ n, ownList n) | definedInC env n b ] ++ ancestorLists n a
+        ancestorLists n a           = [ (q, subclasses n p (text " of module" <+> pretty m)) | c <- a, let q = tcname c,
+                                        GName m p <- [unalias env q], Just m /= thismod env, m `notElem` [mBuiltin, mPrim] ]
+        checks n a b
+          | p : _ <- [ p | c <- a, GName m p <- [unalias env (tcname c)], Just m == thismod env, p `elem` writtenInC ]
+                                    = stop (subclasses n p empty)
+          | otherwise               = noAttributes n a $+$ gcFieldChecks env n (declaredProps env n)
+        -- The first missing list of gs gives its message
+        guards [] rest              = rest
+        guards ((q,msg) : gs) rest  = text "#ifndef" <+> gcFieldsName env q $+$ stop msg $+$
+                                      vcat [ text "#elif !defined" <> parens (gcFieldsName env q') $+$ stop msg' | (q',msg') <- gs ] $+$
+                                      text "#else" $+$ rest $+$ text "#endif"
+        stop msg                    = text "#error" <+> doubleQuotes (msg <+> parens (text cStructGuide))
+        -- For each attribute that a class written in C inherits, when the
+        -- nearest ancestor that can hold it is of another module and others
+        -- follow (attrHolders), a macro that names the ancestor whose struct
+        -- the Acton code of the module reads and writes it in
+        -- (genAttrReceiver): the first of these ancestors of other modules
+        -- whose list is defined here, else the ancestor after them, or the
+        -- last one
+        holders n
+          | n `elem` writtenInC     = vcat [ holderChain i hs | (i,_) <- declaredProps env n, i `notElem` own,
+                                             let hs = attrHolders env n i, (_,False) : _ : _ <- [hs] ]
+          | otherwise               = empty
+          where own                 = map fst (ownProps env (NoQ n))
+                holderChain i hs    = vcat (zipWith (\k (d,_) -> text (if k == 0 then "#if defined" else "#elif defined") <>
+                                                          parens (gcFieldsName env (tcname d)) $+$ define i d)
+                                                    [0 :: Int ..] tests) $+$
+                                      text "#else" $+$ define i final $+$ text "#endif"
+                  where (conds, rest) = span (not . snd) hs
+                        (tests, final) = case rest of
+                                           (d,_) : _ -> (conds, d)
+                                           []        -> (init conds, fst (last conds))
+                define i d          = text "#define" <+> holderName env (NoQ n) i <+> gen env (tCon d)
+        ownList n                   = text "class" <+> text (nstr n) <+>
+                                      text "has its instance struct written in C: define its field list" <+>
+                                      gcFieldsName env (NoQ n) <+> text "next to" <+> instStruct env n
+        subclasses n p from         = text "class" <+> text (nstr n) <+> text "subclasses" <+> text (nstr p) <> from <>
+                                      text ", whose instance struct is written in C: a class written in C cannot be subclassed"
+        -- The struct of each ancestor of a class written in C but object and
+        -- value, whose structs hold only $class, is as large as the struct of
+        -- object. The C compiler names the struct that is not.
+        noAttributes n a
+          | n `elem` writtenInC, c : cs <- [ c | c <- a, tcname c `notElem` [qnObject, qnValue] ]
+                                    = text "_Static_assert" <>
+                                      parens (vcat (size c : [ text "&&" <+> size c' | c' <- cs ]) <> comma $+$
+                                              doubleQuotes (text "class" <+> text (nstr n) <+>
+                                                text "has its instance struct written in C and subclasses" <+>
+                                                text (nstr (noq (tcname c))) <> colon <+>
+                                                text "a class written in C can only subclass classes whose objects hold no attributes" <+>
+                                                parens (text cStructGuide))) <> semi
+          | otherwise               = empty
+        size c                      = text "sizeof" <> parens (text "struct" <+> gen env (unalias env (tcname c))) <+> text "==" <+>
+                                      text "sizeof" <> parens (text "struct" <+> gen env (unalias env qnObject))
+
+-- The section of the Acton guide on classes written in C
+cStructGuide                        = "https://acton.guide/ext/integrating_c_library.html#classes-written-in-c"
+
 methstub env (Class _ n q a b _ ddoc)
   | Just (family,_) <- sharedClosureSpec env (NoQ n)
                                     = text "extern struct" <+> sharedClass family <+> closureDescriptor env (NoQ n) <> semi $+$
@@ -732,7 +876,9 @@ constub env t n r b
   | otherwise                       = empty
 
 -- A class is written in C when its __init__ is NotImplemented, or when its
--- body is NotImplemented and its __init__ is abstract, as Msg's is
+-- body is NotImplemented and its __init__ is abstract, as Msg's is. Its
+-- instance struct is written in C, next to its field list: in base/builtin
+-- for the classes of __builtin__, else in the C extension of its module
 definedInC env n b                  = any hasNotImpl [ b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ] ||
                                       notImplBody b && initKW `elem` abstractAttrs env (NoQ n)
 
@@ -838,6 +984,45 @@ classlink env n                     = text "struct" <+> classname env n <+> text
 
 classname env n                     = genTopName env (Derived n suffixClass)
 
+-- The field list of the instance struct of class n, the macro <n>G_GCFIELDS,
+-- and the collector kind that the list gives, <n>G_GCKIND (rts/common.h).
+-- The list of a subclass starts with the list of its parent, which names the
+-- members that the parent declares in the struct of the parent, and goes on
+-- with the members that the class declares itself. The C compiler decides
+-- from the C type of each member whether it is a pointer, which the collector
+-- scans, or a scalar. No member is called $F or $X, the parameters of the
+-- list.
+gcFieldMacros env n (inherited, own) = defineLines (gcFieldsName env (NoQ n) <> text "($F, $X)")
+                                        ([ gcFieldsName env (tcname c) <> text "($F, $X)" | Just c <- [inherited] ] ++
+                                         [ text "$F" <> parens (instStruct env n <> comma <+> m <> comma <+> text "$X") | m <- own ]) $+$
+                                      text "#define" <+> gcName env (NoQ n) "GCKIND" <+>
+                                        text "ACTON_GC_KIND" <> parens (instStruct env n <> comma <+> gcFieldsName env (NoQ n))
+  where defineLines d []            = text "#define" <+> d
+        defineLines d ls            = text "#define" <+> d <+> char '\\' $+$
+                                      nest 4 (vcat (map (<+> char '\\') (init ls) ++ [last ls]))
+
+-- Stops the C build unless the field list of the instance struct of class n
+-- covers every word of the struct. The check takes chunks of 64 words, as
+-- many as the struct can have: a word for the class, one for each attribute
+-- but eight for a FixedArray[8, float], whose vector of eight floats the
+-- struct holds, and one more for each optional scalar, which may start a
+-- presence word.
+gcFieldChecks env n props           = text "ACTON_GC_CHECK_FIELDS" <> parens (args <> comma <+> pretty chunks) <> semi $+$
+                                      vcat [ text "ACTON_GC_CHECK_WORDS" <> parens (args <> comma <+> pretty k) <> semi | k <- [1 .. chunks - 1] ]
+  where args                        = instStruct env n <> comma <+> gcFieldsName env (NoQ n)
+        chunks                      = (1 + sum (map (attrWords . snd) props) + length (filter (isOptionalScalar . snd) props) + 63) `div` 64
+        attrWords t                 = if t == tFixed8 then 8 else 1
+
+-- Stores the descriptor of the objects of the class of method table table,
+-- whose instance struct and field list are struct and fields, into the table
+gcDescribe table struct fields      = text "ACTON_GC_DESCRIBE" <> parens (table <> comma <+> struct <> comma <+> fields) <> semi
+
+gcName env q s                      = gen env (unalias env q) <> text ("G_" ++ s)
+
+gcFieldsName env q                  = gcName env q "GCFIELDS"
+
+instStruct env n                    = text "struct" <+> genTopName env n
+
 methodtable env n                   = methodtable' env (NoQ n)
 
 staticwitness env n                 = gen env (witName n)
@@ -908,6 +1093,7 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
                                       -- The names the passes made up, which the header leaves out.
                                       hDecls isInternal envDecl stmts $+$
                                       ext_include $+$
+                                      gcChecks envDecl stmts $+$
                                       embedDecls $+$
                                       (if split then empty else adapterDocs) $+$
                                       declModuleSelect (\d -> not split || not (closureDecl d)) True envWithLine stmts $+$
@@ -1034,7 +1220,7 @@ declDecl env (Class _ n q as b _ ddoc)
   where b'                          = vsubst [(tvSelf, tCon c)] b
         c                           = TC (NoQ n) (map tVar $ qbound q)
         env1                        = setInClass (defineTVars q env)
-        props                       = declaredProps env n
+        props                       = structProps env n
         sup_c                       = filter ((`elem` special_repr) . tcname) as
         special_repr                = [qnActor] -- To be extended...
         cDefinedClass               = inBuiltin env && definedInC env n b
@@ -1337,7 +1523,7 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
 genGetAttr env cname                = case findQName (NoQ cname) env of
                                         NClass{} -> body
                                         _        -> retNone
-  where body                        = vcat [ branch n t | (n,t) <- declaredProps env cname ] $+$ retNone
+  where body                        = vcat [ branch n t | (n,t) <- structProps env cname ] $+$ retNone
         retNone                     = text "return" <+> gen env eNone <> semi
         self                        = name "self"
         branch n t                  = (text "if" <+> parens (nameEq n) <+> char '{') $+$
@@ -1364,7 +1550,9 @@ initTables env (Decl _ ds : ss)     = vcat [ initOne n q as b | Class _ n q as b
                                         [ char '&' <> closureDescriptor env1 (NoQ n), doubleQuotes (genTopName env1 n)
                                           ] ++ shapeArg family spec ++
                                         [ genTopName env1 (methodname n $ sharedPrimary family),
-                                          genTopName env1 (methodname n deserializeKW) ]) <> semi
+                                          genTopName env1 (methodname n deserializeKW) ]) <> semi $+$
+                                      gcDescribe (char '&' <> methodtable' env1 (NoQ n)) (text "struct" <+> sharedPayload spec)
+                                        (sharedPayload spec <> text "G_GCFIELDS")
           | otherwise              = char '{' $+$ nest 4 (initClassBase env1 n q as hC $+$ initClass env1 n q b hC) $+$ char '}'
           where hC                 = inBuiltin env && definedInC env1 n b
         shapeArg SharedAction{} _  = [] -- R1's fixed layout needs no per-class shape pointer.
@@ -1411,6 +1599,7 @@ initGlobalDoc env s                 = genStmt1 env s $+$
                                       vcat [ genTopName env n <+> equals <+> gen env n <> semi | (n,_) <- excludeDefined env (envOf s) ]
 
 initClassBase env c q as hasCDef    = methodtable env c <> dot <> gen env classnameKW <+> equals <+> doubleQuotes (genTopName env c) <> semi $+$
+                                      gcDescribe (char '&' <> methodtable env c) (instStruct env c) (gcFieldsName env (NoQ c)) $+$
                                       methodtable env c <> dot <> gen env superclassKW <+> equals <+> super <> semi $+$
                                       vcat [ inherit c' n | (c',n) <- inheritedAttrs env (NoQ c) ]
   where tc                          = TC (NoQ c) [ tVar v | QBind v _ <- q ]
@@ -2641,14 +2830,23 @@ optionalFieldName env q op field    = gen env (unalias env q) <> text ("G_option
 
 optionalInitName env q             = gen env (unalias env q) <> text "G_optional_init"
 
+-- Also returns the field list of the class (gcFieldMacros): the parent whose
+-- list it starts with, if it inherits attributes, and the C names of the
+-- members that it declares itself, in struct order, the presence words of the
+-- optional scalars that it packs included.
 optionalFieldDecls env n parents props native property
-  | isClosureName n                 = (empty, [property i t <> semi | (i,t) <- props])
+  | isClosureName n                 = (empty, [property i t <> semi | (i,t) <- props], (Nothing, [gen env i | (i,_) <- props]))
   | otherwise                       = (vcat [definitions i t | (i,t) <- candidates] $+$ initDef,
-                                       [declaration i t | (i,t) <- props])
+                                       [declaration i t | (i,t) <- props],
+                                       (inherited, concat [own i | (i,_) <- props, isNothing (parent i)]))
   where q                           = NoQ n
         owners                      = Map.fromList [(i,c) | (i,_) <- props,
                                         Just c <- [listToMaybe [c | c <- parents, hasAttr env c i]]]
         parent i                    = Map.lookup i owners
+        inherited
+          | Map.null owners         = Nothing
+          | otherwise               = listToMaybe parents
+        own i                       = [mask p | Just p <- [position i], p `mod` 64 == 0] ++ [gen env i]
         candidates                  = filter (optionalFieldCandidate . snd) props
         payloads                    = Map.fromList [(i,s) | (i,t) <- props, Just s <- [optionalScalar t]]
         packed                      = [i | (i,t) <- props, isOptionalScalar t, not native, isNothing (parent i)]
@@ -2708,13 +2906,15 @@ optionalFieldDecls env n parents props native property
                                         (setter $ text "B_optional_store_field" <> parens
                                           (object <> comma <+> gen env i <> comma <+> value) <> semi) $+$
                                       macro (field "init" i) (text "($receiver)") (text "((void)0)")
+        -- The init macro covers the attributes that the struct holds (structProps)
+        inits                       = [ p | p@(i,_) <- candidates, i `elem` map fst (structProps env n) ]
         initDef
-          | null candidates         = empty
+          | null inits              = empty
           | otherwise               = macro (optionalInitName env q) (text "($receiver)")
-                                      (text "do {" <+> hsep [field "init" i <> text "($receiver);" | (i,_) <- candidates] <+> text "} while (0)")
+                                      (text "do {" <+> hsep [field "init" i <> text "($receiver);" | (i,_) <- inits] <+> text "} while (0)")
 
 optionalMaskInit env n receiver
-  | not (isClosureName n), any (optionalFieldCandidate . snd) (declaredProps env n)
+  | not (isClosureName n), any (optionalFieldCandidate . snd) (structProps env n)
                                     = optionalInitName env (NoQ n) <> parens receiver <> semi
   | otherwise                       = empty
 
@@ -3031,9 +3231,9 @@ instance Gen Stmt where
                                          Just q -> genOptionalStore env q (genReceiver env r) a (genOptionalRaw env s e)
                                          -- Primitive cells and closure captures retain
                                          -- boxed slots. Keep an existing box intact.
-                                         Nothing -> genStoreAttr env (genReceiver env r) a rhs, [])
+                                         Nothing -> genStoreAttr env (genAttrReceiver env r a) a rhs, [])
       | Dot _ r a <- tg,
-        needsWriteBarrier env r t e = (genStoreAttr env (genReceiver env r) a rhs, [])
+        needsWriteBarrier env r t e = (genStoreAttr env (genAttrReceiver env r a) a rhs, [])
       | otherwise                   = (genTarget env tg <+> equals <+> rhs <> semi, [])
       where t                       = targetType env tg
             -- Lifted witness initializers store super-witnesses in fields.
@@ -3755,8 +3955,11 @@ declCon env n q b
         tc                          = TC (NoQ n) (map tVar $ qbound q)
         tObj                        = tCon tc
         tRes                        = if t == tR then tR else tObj
+        -- A struct written in C holds the member only if the class declares
+        -- the attribute itself (structProps)
         exceptionInit
-          | isExceptionClass env tc = gen env tmpV <> text "->_exception_show = NULL;"
+          | isExceptionClass env tc, name "_exception_show" `elem` map fst (structProps env n)
+                                    = gen env tmpV <> text "->_exception_show = NULL;"
           | otherwise               = empty
         pars                        = pPar paramNames r
         args                        = pArg pars
@@ -3832,13 +4035,56 @@ genDot env ts e n
     Just i <- Data.List.elemIndex n (map fst props)
                                     = parens (gen env $ typeOf env (Dot NoLoc e n)) <>
                                       parens (genReceiver env e <> text "->ref" <> pretty i)
-genDot env ts e n                   = dotCast env False ts e n $ genReceiver env e <> text "->" <> gen env n
+genDot env ts e n                   = dotCast env False ts e n $ genAttrReceiver env e n <> text "->" <> gen env n
 -- NOTE: all method references are eta-expanded by the lambda-lifter at this point, so n cannot be a method (i.e., require methodtable lookup) here
 
 genReceiver env e                   = parens (parens (gen env t) <> parens (gen env e))
   where t                           = boxedRepType (typeOf env e)
 
-genTarget env (Dot _ e n)           = genReceiver env e <> text "->" <> gen env n
+-- The receiver of attribute n, cast to the class whose instance struct holds
+-- the member of n: the class of e, but for an attribute that a class written
+-- in C of the module inherits, the nearest ancestor whose struct holds it and
+-- is complete in the module (attrHolders), since the struct written in C holds
+-- only the attributes that its class declares itself (structProps). When that
+-- ancestor may be of another module, the .c names it in a macro (gcChecks).
+-- Such a class inherits no attribute (see gcChecks), and for one that does,
+-- the uses of the attribute add no error to the message of the rule, unless no
+-- struct that holds the attribute is complete in the module: when the class
+-- inherits it, directly or only through classes written in C, from a class
+-- written in C of another module.
+genAttrReceiver env e n
+  | not (null (cStructsX (envX env))),
+    TCon _ (TC q _) <- boxedRepType (typeOf env e),
+    GName m c <- unalias env q, Just m == thismod env, c `elem` cStructsX (envX env),
+    n `notElem` map fst (structProps env c),
+    hs@(_ : _) <- attrHolders env c n
+                                    = parens (parens (holder c hs) <> parens (gen env e))
+  | otherwise                       = genReceiver env e
+  where holder c ((_,False) : _ : _) = holderName env (NoQ c) n
+        holder _ ((d,_) : _)        = gen env (tCon d)
+
+-- The ancestors of class c, written in C in the module, whose structs hold its
+-- attribute n, nearest first, each with whether its struct is complete in the
+-- module: a generated class of the module and a class of __builtin__ or $,
+-- whose structs hold every attribute that their classes have, and a class
+-- written in C of the module that declares n itself. A class of another module
+-- comes with False, since its struct is complete there only if the class is
+-- generated, which the preprocessor sees: its list is defined.
+attrHolders env c n                 = [ (d,sure) | (_,d) <- us, hasAttr env d n, GName m p <- [unalias env (tcname d)],
+                                                   Just sure <- [holds m p (tcname d)] ]
+  where (_,us,_)                    = findConName (NoQ c) env
+        holds m p q
+          | m `elem` [mBuiltin, mPrim]          = Just True
+          | Just m /= thismod env               = Just False
+          | p `notElem` cStructsX (envX env)    = Just True
+          | n `elem` map fst (ownProps env q)   = Just True
+          | otherwise                           = Nothing
+
+-- The macro that names the class whose struct the Acton code of the module
+-- reads and writes attribute i of class q in (gcChecks)
+holderName env q i                  = gen env (unalias env q) <> text "G_holder_" <> gen env i
+
+genTarget env (Dot _ e n)           = genAttrReceiver env e n <> text "->" <> gen env n
 genTarget env e                     = gen env e
 
 -- recv->attr = value with the write barrier (rts/wbar.h). The macro

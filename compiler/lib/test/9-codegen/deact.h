@@ -41,6 +41,9 @@ struct deactQ_Apa {
     $Catcher $catcher;
     $int64 $globkey;
 };
+#define deactQ_ApaG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X)
+#define deactQ_ApaG_GCKIND ACTON_GC_KIND(struct deactQ_Apa, deactQ_ApaG_GCFIELDS)
 struct deactQ_BepaG_class {
     char *$name;
     GC_word $GCdescr;
@@ -70,6 +73,9 @@ struct deactQ_Bepa {
     $Catcher $catcher;
     $int64 $globkey;
 };
+#define deactQ_BepaG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X)
+#define deactQ_BepaG_GCKIND ACTON_GC_KIND(struct deactQ_Bepa, deactQ_BepaG_GCFIELDS)
 struct deactQ_mainG_class {
     char *$name;
     GC_word $GCdescr;
@@ -98,6 +104,10 @@ struct deactQ_main {
     $int64 $globkey;
     B_Env mainD_deactD_envG_capture;
 };
+#define deactQ_mainG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X) \
+    $F(struct deactQ_main, mainD_deactD_envG_capture, $X)
+#define deactQ_mainG_GCKIND ACTON_GC_KIND(struct deactQ_main, deactQ_mainG_GCFIELDS)
 deactQ_Apa deactQ_ApaG_newact ();
 deactQ_Bepa deactQ_BepaG_newact ();
 deactQ_main deactQ_mainG_newact (B_Env);

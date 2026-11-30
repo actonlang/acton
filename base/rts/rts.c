@@ -2934,9 +2934,9 @@ void *main_loop(void *idx) {
 ////////////////////////////////////////////////////////////////////////////////////////
 
 void $register_rts () {
-  // Runs before the first message or object of a class struct that the RTS
-  // defines in C is allocated from the collector
-  ACTON_GC_DESCRIBE(&B_MsgG_methods, struct B_Msg, B_MsgG_GCFIELDS);
+  // The class structs that the RTS defines in C, before the first object of
+  // one of them is allocated from the collector. The module initialization of
+  // __builtin__ describes those of messages and actors.
   ACTON_GC_DESCRIBE(&ConstructionContextG_methods, struct ConstructionContext,
                     ConstructionContextG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$CatcherG_methods, struct $Catcher, $CatcherG_GCFIELDS);

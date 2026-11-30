@@ -21,6 +21,10 @@ $R init_call_barrierQ_L_7C_7cont ($Cont, B_NoneType);
 extern struct $ContClass init_call_barrierQ_L_8ContG_methods;
 $R init_call_barrierQ_L_8ContD___call__($Cont $closure, $WORD $result);
 $Cont init_call_barrierQ_L_8ContD___deserialize__($Cont self, $Serial$state state);
+ACTON_GC_CHECK_FIELDS(struct init_call_barrierQ_Base, init_call_barrierQ_BaseG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct init_call_barrierQ_Derived, init_call_barrierQ_DerivedG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct init_call_barrierQ_Later, init_call_barrierQ_LaterG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct init_call_barrierQ_Renew, init_call_barrierQ_RenewG_GCFIELDS, 1);
 #line 8 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_step ($Cont C_cont) {
     #line 9 "test/src/init_call_barrier.act"
@@ -231,10 +235,14 @@ void init_call_barrierQ___init__ () {
     if (init_call_barrierQ_done$) return;
     init_call_barrierQ_done$ = 1;
     $cont_class_init(&init_call_barrierQ_L_2ContG_methods, "init_call_barrierQ_L_2Cont", &$Cont_R1_shape, init_call_barrierQ_L_2ContD___call__, init_call_barrierQ_L_2ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&init_call_barrierQ_L_2ContG_methods.methods, struct $Cont_R1, $Cont_R1G_GCFIELDS);
     $cont_class_init(&init_call_barrierQ_L_5ContG_methods, "init_call_barrierQ_L_5Cont", &$Cont_R1_shape, init_call_barrierQ_L_5ContD___call__, init_call_barrierQ_L_5ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&init_call_barrierQ_L_5ContG_methods.methods, struct $Cont_R1, $Cont_R1G_GCFIELDS);
     $cont_class_init(&init_call_barrierQ_L_6ContG_methods, "init_call_barrierQ_L_6Cont", &$Cont_R2_shape, init_call_barrierQ_L_6ContD___call__, init_call_barrierQ_L_6ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&init_call_barrierQ_L_6ContG_methods.methods, struct $Cont_R2, $Cont_R2G_GCFIELDS);
     {
         init_call_barrierQ_BaseG_methods.$name = "init_call_barrierQ_Base";
+        ACTON_GC_DESCRIBE(&init_call_barrierQ_BaseG_methods, struct init_call_barrierQ_Base, init_call_barrierQ_BaseG_GCFIELDS);
         init_call_barrierQ_BaseG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         init_call_barrierQ_BaseG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Base, B_str))init_call_barrierQ_BaseD___get_attr__;
         init_call_barrierQ_BaseG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Base))init_call_barrierQ_BaseG_init;
@@ -245,6 +253,7 @@ void init_call_barrierQ___init__ () {
     }
     {
         init_call_barrierQ_DerivedG_methods.$name = "init_call_barrierQ_Derived";
+        ACTON_GC_DESCRIBE(&init_call_barrierQ_DerivedG_methods, struct init_call_barrierQ_Derived, init_call_barrierQ_DerivedG_GCFIELDS);
         init_call_barrierQ_DerivedG_methods.$superclass = ($SuperG_class)&init_call_barrierQ_BaseG_methods;
         init_call_barrierQ_DerivedG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Derived, B_str))init_call_barrierQ_DerivedD___get_attr__;
         init_call_barrierQ_DerivedG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Derived))init_call_barrierQ_DerivedG_init;
@@ -255,6 +264,7 @@ void init_call_barrierQ___init__ () {
     }
     {
         init_call_barrierQ_LaterG_methods.$name = "init_call_barrierQ_Later";
+        ACTON_GC_DESCRIBE(&init_call_barrierQ_LaterG_methods, struct init_call_barrierQ_Later, init_call_barrierQ_LaterG_GCFIELDS);
         init_call_barrierQ_LaterG_methods.$superclass = ($SuperG_class)&init_call_barrierQ_BaseG_methods;
         init_call_barrierQ_LaterG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Later, B_str))init_call_barrierQ_LaterD___get_attr__;
         init_call_barrierQ_LaterG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Later))init_call_barrierQ_LaterG_init;
@@ -265,6 +275,7 @@ void init_call_barrierQ___init__ () {
     }
     {
         init_call_barrierQ_RenewG_methods.$name = "init_call_barrierQ_Renew";
+        ACTON_GC_DESCRIBE(&init_call_barrierQ_RenewG_methods, struct init_call_barrierQ_Renew, init_call_barrierQ_RenewG_GCFIELDS);
         init_call_barrierQ_RenewG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         init_call_barrierQ_RenewG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Renew, B_str))init_call_barrierQ_RenewD___get_attr__;
         init_call_barrierQ_RenewG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Renew))init_call_barrierQ_RenewG_init;
@@ -274,4 +285,5 @@ void init_call_barrierQ___init__ () {
         $register(&init_call_barrierQ_RenewG_methods);
     }
     $cont_class_init(&init_call_barrierQ_L_8ContG_methods, "init_call_barrierQ_L_8Cont", &$Cont_R1_shape, init_call_barrierQ_L_8ContD___call__, init_call_barrierQ_L_8ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&init_call_barrierQ_L_8ContG_methods.methods, struct $Cont_R1, $Cont_R1G_GCFIELDS);
 }

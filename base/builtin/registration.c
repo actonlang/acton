@@ -74,10 +74,13 @@ void $register_builtin() {
   ACTON_GC_DESCRIBE(&$EqTupleG_methods, struct $EqTuple, $EqTupleG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$OrdTupleG_methods, struct $OrdTuple, $OrdTupleG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$HashableTupleG_methods, struct $HashableTuple, $HashableTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$wEqNoneG_class, struct B_Eq, B_EqG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$ShowOptG_methods, struct $ShowOpt, $ShowOptG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$BoolOptG_methods, struct $BoolOpt, $BoolOptG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$ShowTupleG_methods, struct $ShowTuple, $ShowTupleG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$BoolTupleG_methods, struct $BoolTuple, $BoolTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$wShowNoneG_class, struct B_Show, B_ShowG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$wBoolNoneG_class, struct B_Bool, B_BoolG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$IdentityActorG_methods, struct $IdentityActor, $IdentityActorG_GCFIELDS);
   memset(G_methods->data,0,PREASSIGNED*sizeof($WORD)); // initiate PREASSIGNED first slots to NULL;
   G_methods->length = PREASSIGNED;

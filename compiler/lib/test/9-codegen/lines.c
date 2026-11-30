@@ -65,6 +65,10 @@ struct linesQ_L_9proc {
     linesQ_Apa self;
     int64_t i;
 };
+#define linesQ_L_9procG_GCFIELDS($F, $X) \
+    $F(struct linesQ_L_9proc, self, $X) \
+    $F(struct linesQ_L_9proc, i, $X)
+#define linesQ_L_9procG_GCKIND ACTON_GC_KIND(struct linesQ_L_9proc, linesQ_L_9procG_GCFIELDS)
 struct linesQ_L_11procG_class {
     char *$name;
     GC_word $GCdescr;
@@ -80,6 +84,10 @@ struct linesQ_L_11proc {
     linesQ_Bepa self;
     int64_t i;
 };
+#define linesQ_L_11procG_GCFIELDS($F, $X) \
+    $F(struct linesQ_L_11proc, self, $X) \
+    $F(struct linesQ_L_11proc, i, $X)
+#define linesQ_L_11procG_GCKIND ACTON_GC_KIND(struct linesQ_L_11proc, linesQ_L_11procG_GCFIELDS)
 $R linesQ_L_13myproc (B_Show, linesQ_main, $Cont, int64_t);
 struct linesQ_L_19procG_class {
     char *$name;
@@ -97,6 +105,11 @@ struct linesQ_L_19proc {
     B_Show W_Apa_741;
     linesQ_main self;
 };
+#define linesQ_L_19procG_GCFIELDS($F, $X) \
+    $F(struct linesQ_L_19proc, G_1, $X) \
+    $F(struct linesQ_L_19proc, W_Apa_741, $X) \
+    $F(struct linesQ_L_19proc, self, $X)
+#define linesQ_L_19procG_GCKIND ACTON_GC_KIND(struct linesQ_L_19proc, linesQ_L_19procG_GCFIELDS)
 struct linesQ_L_20actionG_class {
     char *$name;
     GC_word $GCdescr;
@@ -112,6 +125,10 @@ struct linesQ_L_20action {
     B_Show W_Apa_741;
     linesQ_main self;
 };
+#define linesQ_L_20actionG_GCFIELDS($F, $X) \
+    $F(struct linesQ_L_20action, W_Apa_741, $X) \
+    $F(struct linesQ_L_20action, self, $X)
+#define linesQ_L_20actionG_GCKIND ACTON_GC_KIND(struct linesQ_L_20action, linesQ_L_20actionG_GCFIELDS)
 $R linesQ_L_22nop ($Cont);
 $R linesQ_L_23C_8cont ($Cont, B_NoneType);
 $R linesQ_L_18C_6cont (B_Show, linesQ_Apa, linesQ_main, B_Show, B_Iterable, B_Show, B_Number, $Cont, int64_t);
@@ -172,6 +189,13 @@ extern $ShowTuple linesQ_W_731module;
 extern B_ShowD_int linesQ_W_1module;
 extern B_Show linesQ_W_Apa_1133;
 extern $ShowTuple linesQ_W_678module;
+ACTON_GC_CHECK_FIELDS(struct linesQ_L_9proc, linesQ_L_9procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct linesQ_L_11proc, linesQ_L_11procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct linesQ_L_19proc, linesQ_L_19procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct linesQ_L_20action, linesQ_L_20actionG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct linesQ_Apa, linesQ_ApaG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct linesQ_Bepa, linesQ_BepaG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct linesQ_main, linesQ_mainG_GCFIELDS, 1);
 B_ShowD_str linesQ_W_581module;
 $ShowTuple linesQ_W_582module;
 $ShowTuple linesQ_W_731module;
@@ -875,12 +899,18 @@ void linesQ___init__ () {
     if (linesQ_done$) return;
     linesQ_done$ = 1;
     $cont_class_init(&linesQ_L_2ContG_methods, "linesQ_L_2Cont", &$Cont_R2_shape, linesQ_L_2ContD___call__, linesQ_L_2ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_2ContG_methods.methods, struct $Cont_R2, $Cont_R2G_GCFIELDS);
     $cont_class_init(&linesQ_L_4ContG_methods, "linesQ_L_4Cont", &$Cont_R2_shape, linesQ_L_4ContD___call__, linesQ_L_4ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_4ContG_methods.methods, struct $Cont_R2, $Cont_R2G_GCFIELDS);
     $action1_class_init(&linesQ_L_6actionG_methods, "linesQ_L_6action", linesQ_L_6actionD___asyn__, linesQ_L_6actionD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_6actionG_methods, struct $Action_R1, $Action_R1G_GCFIELDS);
     $proc0_class_init(&linesQ_L_7procG_methods, "linesQ_L_7proc", &$Proc0_R2_shape, linesQ_L_7procD___call__, linesQ_L_7procD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_7procG_methods.methods, struct $Proc0_R2, $Proc0_R2G_GCFIELDS);
     $proc0_class_init(&linesQ_L_8procG_methods, "linesQ_L_8proc", &$Proc0_R2_shape, linesQ_L_8procD___call__, linesQ_L_8procD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_8procG_methods.methods, struct $Proc0_R2, $Proc0_R2G_GCFIELDS);
     {
         linesQ_L_9procG_methods.$name = "linesQ_L_9proc";
+        ACTON_GC_DESCRIBE(&linesQ_L_9procG_methods, struct linesQ_L_9proc, linesQ_L_9procG_GCFIELDS);
         linesQ_L_9procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         linesQ_L_9procG_methods.__init__ = NULL;
         linesQ_L_9procG_methods.__call__ = ($R (*) (linesQ_L_9proc, $Cont))linesQ_L_9procD___call__;
@@ -889,8 +919,10 @@ void linesQ___init__ () {
         $register(&linesQ_L_9procG_methods);
     }
     $proc0_class_init(&linesQ_L_10procG_methods, "linesQ_L_10proc", &$Proc0_R1_shape, linesQ_L_10procD___call__, linesQ_L_10procD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_10procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     {
         linesQ_L_11procG_methods.$name = "linesQ_L_11proc";
+        ACTON_GC_DESCRIBE(&linesQ_L_11procG_methods, struct linesQ_L_11proc, linesQ_L_11procG_GCFIELDS);
         linesQ_L_11procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         linesQ_L_11procG_methods.__init__ = NULL;
         linesQ_L_11procG_methods.__call__ = ($R (*) (linesQ_L_11proc, $Cont))linesQ_L_11procD___call__;
@@ -899,10 +931,14 @@ void linesQ___init__ () {
         $register(&linesQ_L_11procG_methods);
     }
     $proc0_class_init(&linesQ_L_12procG_methods, "linesQ_L_12proc", &$Proc0_R1_shape, linesQ_L_12procD___call__, linesQ_L_12procD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_12procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     $action1_class_init(&linesQ_L_15actionG_methods, "linesQ_L_15action", linesQ_L_15actionD___asyn__, linesQ_L_15actionD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_15actionG_methods, struct $Action_R1, $Action_R1G_GCFIELDS);
     $action1_class_init(&linesQ_L_17actionG_methods, "linesQ_L_17action", linesQ_L_17actionD___asyn__, linesQ_L_17actionD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_17actionG_methods, struct $Action_R1, $Action_R1G_GCFIELDS);
     {
         linesQ_L_19procG_methods.$name = "linesQ_L_19proc";
+        ACTON_GC_DESCRIBE(&linesQ_L_19procG_methods, struct linesQ_L_19proc, linesQ_L_19procG_GCFIELDS);
         linesQ_L_19procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         linesQ_L_19procG_methods.__init__ = NULL;
         linesQ_L_19procG_methods.__call__ = ($R (*) (linesQ_L_19proc, $Cont))linesQ_L_19procD___call__;
@@ -912,6 +948,7 @@ void linesQ___init__ () {
     }
     {
         linesQ_L_20actionG_methods.$name = "linesQ_L_20action";
+        ACTON_GC_DESCRIBE(&linesQ_L_20actionG_methods, struct linesQ_L_20action, linesQ_L_20actionG_GCFIELDS);
         linesQ_L_20actionG_methods.$superclass = ($SuperG_class)&$actionG_methods;
         linesQ_L_20actionG_methods.__init__ = NULL;
         linesQ_L_20actionG_methods.__asyn__ = (B_Msg (*) (linesQ_L_20action, B_int))linesQ_L_20actionD___asyn__;
@@ -920,11 +957,16 @@ void linesQ___init__ () {
         $register(&linesQ_L_20actionG_methods);
     }
     $proc0_class_init(&linesQ_L_21procG_methods, "linesQ_L_21proc", &$Proc0_R2_shape, linesQ_L_21procD___call__, linesQ_L_21procD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_21procG_methods.methods, struct $Proc0_R2, $Proc0_R2G_GCFIELDS);
     $cont_class_init(&linesQ_L_24ContG_methods, "linesQ_L_24Cont", &$Cont_R1_shape, linesQ_L_24ContD___call__, linesQ_L_24ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_24ContG_methods.methods, struct $Cont_R1, $Cont_R1G_GCFIELDS);
     $cont_class_init(&linesQ_L_25ContG_methods, "linesQ_L_25Cont", &$Cont_R8_shape, linesQ_L_25ContD___call__, linesQ_L_25ContD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_25ContG_methods.methods, struct $Cont_R8, $Cont_R8G_GCFIELDS);
     $proc0_class_init(&linesQ_L_26procG_methods, "linesQ_L_26proc", &$Proc0_R1_shape, linesQ_L_26procD___call__, linesQ_L_26procD___deserialize__);
+    ACTON_GC_DESCRIBE(&linesQ_L_26procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     {
         linesQ_ApaG_methods.$name = "linesQ_Apa";
+        ACTON_GC_DESCRIBE(&linesQ_ApaG_methods, struct linesQ_Apa, linesQ_ApaG_GCFIELDS);
         linesQ_ApaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         linesQ_ApaG_methods.__resume__ = (B_NoneType (*) (linesQ_Apa))B_ActorG_methods.__resume__;
         linesQ_ApaG_methods.__cleanup__ = (B_NoneType (*) (linesQ_Apa))B_ActorG_methods.__cleanup__;
@@ -943,6 +985,7 @@ void linesQ___init__ () {
     }
     {
         linesQ_BepaG_methods.$name = "linesQ_Bepa";
+        ACTON_GC_DESCRIBE(&linesQ_BepaG_methods, struct linesQ_Bepa, linesQ_BepaG_GCFIELDS);
         linesQ_BepaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         linesQ_BepaG_methods.__resume__ = (B_NoneType (*) (linesQ_Bepa))B_ActorG_methods.__resume__;
         linesQ_BepaG_methods.__cleanup__ = (B_NoneType (*) (linesQ_Bepa))B_ActorG_methods.__cleanup__;
@@ -957,6 +1000,7 @@ void linesQ___init__ () {
     }
     {
         linesQ_mainG_methods.$name = "linesQ_main";
+        ACTON_GC_DESCRIBE(&linesQ_mainG_methods, struct linesQ_main, linesQ_mainG_GCFIELDS);
         linesQ_mainG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         linesQ_mainG_methods.__resume__ = (B_NoneType (*) (linesQ_main))B_ActorG_methods.__resume__;
         linesQ_mainG_methods.__cleanup__ = (B_NoneType (*) (linesQ_main))B_ActorG_methods.__cleanup__;

@@ -22,6 +22,10 @@ struct cptr_fieldsQ_L_1proc {
     cptr_fieldsQ_Conn self;
     $WORD h;
 };
+#define cptr_fieldsQ_L_1procG_GCFIELDS($F, $X) \
+    $F(struct cptr_fieldsQ_L_1proc, self, $X) \
+    $F(struct cptr_fieldsQ_L_1proc, h, $X)
+#define cptr_fieldsQ_L_1procG_GCKIND ACTON_GC_KIND(struct cptr_fieldsQ_L_1proc, cptr_fieldsQ_L_1procG_GCFIELDS)
 struct cptr_fieldsQ_L_2procG_class {
     char *$name;
     GC_word $GCdescr;
@@ -37,6 +41,10 @@ struct cptr_fieldsQ_L_2proc {
     cptr_fieldsQ_Conn self;
     $WORD h;
 };
+#define cptr_fieldsQ_L_2procG_GCFIELDS($F, $X) \
+    $F(struct cptr_fieldsQ_L_2proc, self, $X) \
+    $F(struct cptr_fieldsQ_L_2proc, h, $X)
+#define cptr_fieldsQ_L_2procG_GCKIND ACTON_GC_KIND(struct cptr_fieldsQ_L_2proc, cptr_fieldsQ_L_2procG_GCFIELDS)
 extern struct cptr_fieldsQ_L_1procG_class cptr_fieldsQ_L_1procG_methods;
 cptr_fieldsQ_L_1proc cptr_fieldsQ_L_1procG_new(cptr_fieldsQ_Conn, $WORD);
 $R cptr_fieldsQ_L_1procD___call__(cptr_fieldsQ_L_1proc L_self, $Cont C_cont);
@@ -49,6 +57,10 @@ $proc cptr_fieldsQ_L_3procD___deserialize__($proc self, $Serial$state state);
 extern B_ShowD_cptr cptr_fieldsQ_W_88module;
 extern B_ShowD_list cptr_fieldsQ_W_89module;
 #include "test/src/cptr_fields.ext.c"
+ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_Handle, cptr_fieldsQ_HandleG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_L_1proc, cptr_fieldsQ_L_1procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_L_2proc, cptr_fieldsQ_L_2procG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_Conn, cptr_fieldsQ_ConnG_GCFIELDS, 1);
 B_ShowD_cptr cptr_fieldsQ_W_88module;
 B_ShowD_list cptr_fieldsQ_W_89module;
 B_value cptr_fieldsQ_HandleD___get_attr__ (cptr_fieldsQ_Handle self, B_str name) {
@@ -399,6 +411,7 @@ void cptr_fieldsQ___init__ () {
     cptr_fieldsQ___ext_init__ ();
     {
         cptr_fieldsQ_HandleG_methods.$name = "cptr_fieldsQ_Handle";
+        ACTON_GC_DESCRIBE(&cptr_fieldsQ_HandleG_methods, struct cptr_fieldsQ_Handle, cptr_fieldsQ_HandleG_GCFIELDS);
         cptr_fieldsQ_HandleG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         cptr_fieldsQ_HandleG_methods.__get_attr__ = (B_value (*) (cptr_fieldsQ_Handle, B_str))cptr_fieldsQ_HandleD___get_attr__;
         cptr_fieldsQ_HandleG_methods.G_init = (B_NoneType (*) (cptr_fieldsQ_Handle))cptr_fieldsQ_HandleG_init;
@@ -411,6 +424,7 @@ void cptr_fieldsQ___init__ () {
     }
     {
         cptr_fieldsQ_L_1procG_methods.$name = "cptr_fieldsQ_L_1proc";
+        ACTON_GC_DESCRIBE(&cptr_fieldsQ_L_1procG_methods, struct cptr_fieldsQ_L_1proc, cptr_fieldsQ_L_1procG_GCFIELDS);
         cptr_fieldsQ_L_1procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         cptr_fieldsQ_L_1procG_methods.__init__ = NULL;
         cptr_fieldsQ_L_1procG_methods.__call__ = ($R (*) (cptr_fieldsQ_L_1proc, $Cont))cptr_fieldsQ_L_1procD___call__;
@@ -420,6 +434,7 @@ void cptr_fieldsQ___init__ () {
     }
     {
         cptr_fieldsQ_L_2procG_methods.$name = "cptr_fieldsQ_L_2proc";
+        ACTON_GC_DESCRIBE(&cptr_fieldsQ_L_2procG_methods, struct cptr_fieldsQ_L_2proc, cptr_fieldsQ_L_2procG_GCFIELDS);
         cptr_fieldsQ_L_2procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         cptr_fieldsQ_L_2procG_methods.__init__ = NULL;
         cptr_fieldsQ_L_2procG_methods.__call__ = ($R (*) (cptr_fieldsQ_L_2proc, $Cont))cptr_fieldsQ_L_2procD___call__;
@@ -428,8 +443,10 @@ void cptr_fieldsQ___init__ () {
         $register(&cptr_fieldsQ_L_2procG_methods);
     }
     $proc0_class_init(&cptr_fieldsQ_L_3procG_methods, "cptr_fieldsQ_L_3proc", &$Proc0_R1_shape, cptr_fieldsQ_L_3procD___call__, cptr_fieldsQ_L_3procD___deserialize__);
+    ACTON_GC_DESCRIBE(&cptr_fieldsQ_L_3procG_methods.methods, struct $Proc0_R1, $Proc0_R1G_GCFIELDS);
     {
         cptr_fieldsQ_ConnG_methods.$name = "cptr_fieldsQ_Conn";
+        ACTON_GC_DESCRIBE(&cptr_fieldsQ_ConnG_methods, struct cptr_fieldsQ_Conn, cptr_fieldsQ_ConnG_GCFIELDS);
         cptr_fieldsQ_ConnG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         cptr_fieldsQ_ConnG_methods.__resume__ = (B_NoneType (*) (cptr_fieldsQ_Conn))B_ActorG_methods.__resume__;
         cptr_fieldsQ_ConnG_methods.__cleanup__ = (B_NoneType (*) (cptr_fieldsQ_Conn))B_ActorG_methods.__cleanup__;
