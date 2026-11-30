@@ -44,15 +44,16 @@ struct. Such an object is allocated with `acton_new(size, methods, kind)`
 (`base/rts/common.h`), which stores `$class` before the caller stores
 any field. The generated constructors, closures and deserializers, `$NEW`,
 `$DNEW`, `$NEWTUPLE`, the builtins and the C extensions allocate through
-it. Actors (`$NEWACTOR`), the messages that `B_MsgG_new` makes and
-`$CONSTCONT` continuations come from `acton_new_gc`, which allocates in the
-same way, but straight from the collector. The RTS and the generated code
-never run `$NEWACTOR`, `B_MsgG_new` or `$CONSTCONT` while modules
-initialize, as the comment of `acton_new_gc` explains, and a C extension
-that runs `B_MsgG_new` or `$CONSTCONT` from a def relies on that def not
-running then. The deserializers of `B_Msg` and `B_Actor` allocate with
-`acton_new`, since the builtin `deserialize()`, which the top level of
-a module can call, runs them.
+it. Actors (`$NEWACTOR`), the messages that `B_MsgG_new` makes, the RTS's
+construction contexts (`$ConstructionBegin`) and `$CONSTCONT` continuations
+come from `acton_new_gc`, which allocates in the same way, but straight from
+the collector. The RTS and the generated code never run `$NEWACTOR`,
+`B_MsgG_new`, `$ConstructionBegin` or `$CONSTCONT` while modules initialize,
+as the comment of `acton_new_gc` explains, and a C extension that runs
+`B_MsgG_new` or `$CONSTCONT` from a def relies on that def not running then.
+The deserializers of `B_Msg` and `B_Actor` allocate with `acton_new`, since
+the builtin `deserialize()`, which the top level of a module can call, runs
+them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
 stored first: `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
 in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
@@ -60,10 +61,28 @@ in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
 `GC_I_PTRFREE`.
 The kind is `GC_I_PTRFREE` where the object holds no pointer besides
 `$class` and its constructor writes every field (the boxed scalars of
-`toB_int` and its siblings, `complex`, `range`), and `GC_I_NORMAL` for
+`toB_int` and its siblings, `complex`, `range`), `ACTON_GC_CLASS_KIND` for
+messages and the RTS's construction contexts, and `GC_I_NORMAL` for
 everything else. Every class struct holds a word for a GC descriptor of its
-instances at byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`). It
-is 0 in every class, and no kind reads it.
+instances at byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
+
+The class kind is kind 4, which the RTS makes right after `GC_INIT`, and
+which has thread-local free lists (`thread_freelists_kinds` in
+`base/build.zig`). The collector scans an object of it by the descriptor
+that its first word leads to, so the integer fields of a message, such as
+`$baseline`, microseconds since boot, keep nothing alive and the checker
+does not read them. `acton_new` and `acton_new_gc` store `$class` behind a
+compiler barrier: the collector scans nothing in an object whose first
+word is still NULL. A
+class of the kind lists its members in a field list (`B_MsgG_GCFIELDS` next
+to `struct B_Msg` in `base/rts/rts.h`), from which `ACTON_GC_CHECK_FIELDS`
+checks at compile time that every word is covered and `ACTON_GC_DESCRIBE`
+makes the descriptor in `$register_rts`, before the first message is
+allocated. A member counts as a pointer if its C type is a pointer type, so
+a pointer to GC memory must never be kept in an integer field of such an
+object. A member of an array, struct or union type or of an atomic pointer
+type stops the build, and so does a word of the struct that holds only
+alignment padding. In every other class `$GCdescr` is 0.
 
 ## Write barrier
 
@@ -155,7 +174,9 @@ bits, allocates ordinary GC memory instead.
 
 **Checking.** `ACTON_GC_CHECK=1` (`acton test --gc-check`) runs the
 collector's checker at every read: it reports a marked object in a clean block
-that points to an unmarked object, and exits with status 70. It finds a
+that points to an unmarked object, and exits with status 70. It reads the
+words that the collector scans, in an object of the class kind only the
+pointer words of its descriptor. It finds a
 missing barrier only when nothing else dirtied the same block in that run, so
 it needs many collections (small budget, 1 ms steps) and many runs.
 

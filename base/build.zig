@@ -211,6 +211,7 @@ pub fn build(b: *std.Build) void {
         \\#define ACTON_GC_LOG_BLOCK {d}
         \\#define ACTON_GC_LOG_PHT {d}
         \\#define ACTON_GC_MODE_GENERATIONAL {d}
+        \\#define ACTON_GC_TL_CLIENT_KIND {d}
         \\#ifdef __cplusplus
         \\extern "C" {{
         \\#endif
@@ -226,7 +227,7 @@ pub fn build(b: *std.Build) void {
         \\#endif
         \\#endif
         \\
-    , .{ @intFromBool(gc_enable_threads), gc_log_block, gc_log_pht, @intFromBool(gc_mode_generational) }));
+    , .{ @intFromBool(gc_enable_threads), gc_log_block, gc_log_pht, @intFromBool(gc_mode_generational), gc_tl_client_kind }));
     // The effective settings depend on the collector defaults and its
     // configuration macros, so read them from the collector's private header,
     // compiled with the C flags of libgc itself.

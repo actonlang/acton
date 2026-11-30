@@ -192,6 +192,14 @@ struct B_Msg {
     $WORD value;
     $int64 $globkey;
 };
+// Messages are objects of the class kind, so the collector does not scan
+// $baseline, microseconds since boot, and the other scalars
+#define B_MsgG_GCFIELDS(F)                                                  \
+    F(struct B_Msg, $next) F(struct B_Msg, $to) F(struct B_Msg, $cont)      \
+    F(struct B_Msg, $waiting) F(struct B_Msg, $baseline)                    \
+    F(struct B_Msg, $wait_lock) F(struct B_Msg, $ready_us)                  \
+    F(struct B_Msg, value) F(struct B_Msg, $globkey)
+ACTON_GC_CHECK_FIELDS(struct B_Msg, B_MsgG_GCFIELDS);
 
 struct B_Actor {
     struct B_ActorG_class *$class;
@@ -207,6 +215,16 @@ struct B_Actor {
     $Catcher $catcher;
     $int64 $globkey;
 };
+// The field list of the actor header. Actors are allocated from the normal
+// kind, which scans them whole, so no descriptor is made from it.
+#define B_ActorG_GCFIELDS(F)                                                \
+    F(struct B_Actor, $next) F(struct B_Actor, B_Msg)                       \
+    F(struct B_Actor, B_Msg_tail) F(struct B_Actor, B_Msg_lock)             \
+    F(struct B_Actor, $affinity) F(struct B_Actor, $outgoing)               \
+    F(struct B_Actor, $newborns) F(struct B_Actor, $waitsfor)               \
+    F(struct B_Actor, $consume_hd) F(struct B_Actor, $catcher)              \
+    F(struct B_Actor, $globkey)
+ACTON_GC_CHECK_FIELDS(struct B_Actor, B_ActorG_GCFIELDS);
 
 struct $CatcherG_class {
     char *$name;

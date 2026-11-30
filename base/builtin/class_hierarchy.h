@@ -3,10 +3,13 @@
 // This is only used for typing the $superclass field in classes.
 
 // Every class struct starts with these members. $GCdescr is a descriptor of
-// the class's instances in the collector's format (gc/gc_mark.h), for a kind
-// whose objects the collector scans by the descriptor that their first word
-// leads to. Objects are allocated from the normal and the pointer-free kind,
-// which do not read it, and it is 0 in every class.
+// the class's instances in the collector's format (gc/gc_mark.h), for the
+// class kind (ACTON_GC_CLASS_KIND in rts/common.h), whose objects the
+// collector scans by the descriptor that their first word leads to. Messages
+// and the construction contexts of the RTS are objects of the class kind,
+// whose descriptors the RTS makes at start-up. In every other class it is 0,
+// and their objects are allocated from the normal and the pointer-free kind,
+// which do not read it.
 //
 // $GCdescr is at byte 8 because the collector also scans slots that are on
 // a free list as if they held objects. Every collection marks the slots on

@@ -564,7 +564,7 @@ static void restore_stdin_attr(void) {
 // Only the RTS makes a Msg. The class in __builtin__.act has no __init__, so
 // Acton code cannot make one.
 B_Msg B_MsgG_new(B_Actor to, $Cont cont, time_t baseline, $WORD value) {
-    B_Msg m = acton_new_gc(sizeof(struct B_Msg), &B_MsgG_methods, GC_I_NORMAL);
+    B_Msg m = acton_new_gc(sizeof(struct B_Msg), &B_MsgG_methods, ACTON_GC_CLASS_KIND);
     m->$next = NULL;
     m->$to = to;
     m->$cont = cont;
@@ -604,7 +604,7 @@ void B_MsgD___serialize__(B_Msg self, $Serial$state state) {
 
 B_Msg B_MsgD___deserialize__(B_Msg res, $Serial$state state) {
     if (!res) {
-        res = acton_new(sizeof(struct B_Msg), &B_MsgG_methods, GC_I_NORMAL);
+        res = acton_new(sizeof(struct B_Msg), &B_MsgG_methods, ACTON_GC_CLASS_KIND);
         if (!state)
             return res;
         B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
@@ -1066,7 +1066,11 @@ struct ConstructionActor {
     GC_finalization_proc finalizer;
     struct ConstructionActor *next;
 };
+// An object of the class kind, so that the collector does not scan
+// baseline, microseconds since boot. Its class struct holds nothing but the
+// descriptor and a name.
 struct ConstructionContext {
+    $SuperG_class $class;
     unsigned depth;
     time_t baseline;
     B_Msg messages;
@@ -1074,6 +1078,15 @@ struct ConstructionContext {
     struct ConstructionActor *actors;
     B_BaseException failed;
 };
+#define ConstructionContextG_GCFIELDS(F)                                    \
+    F(struct ConstructionContext, depth)                                    \
+    F(struct ConstructionContext, baseline)                                 \
+    F(struct ConstructionContext, messages)                                 \
+    F(struct ConstructionContext, startups)                                 \
+    F(struct ConstructionContext, actors)                                   \
+    F(struct ConstructionContext, failed)
+ACTON_GC_CHECK_FIELDS(struct ConstructionContext, ConstructionContextG_GCFIELDS);
+struct $SuperG_class ConstructionContextG_methods = {"ConstructionContext", 0, UNASSIGNED, NULL};
 
 static void publish_bootstrap(struct ConstructionContext *ctx);
 
@@ -1082,7 +1095,7 @@ B_Actor $ConstructionBegin(void) {
     B_Actor parent = GET_SELF();
     struct ConstructionContext *ctx = wctx->construction;
     if (!ctx) {
-        ctx = GC_malloc(sizeof(*ctx));
+        ctx = acton_new_gc(sizeof(*ctx), &ConstructionContextG_methods, ACTON_GC_CLASS_KIND);
         ctx->baseline = parent ? parent->B_Msg->$baseline : current_time();
         ACTON_STORE(wctx, wctx->construction, ctx);
     }
@@ -2948,6 +2961,11 @@ void *main_loop(void *idx) {
 ////////////////////////////////////////////////////////////////////////////////////////
 
 void $register_rts () {
+  // Runs before the first message or construction context is allocated from
+  // the collector
+  ACTON_GC_DESCRIBE(&B_MsgG_methods, struct B_Msg, B_MsgG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&ConstructionContextG_methods, struct ConstructionContext,
+                    ConstructionContextG_GCFIELDS);
   $register_force(MSG_ID,&B_MsgG_methods);
   $register_force(ACTOR_ID,&B_ActorG_methods);
   $register_force(CATCHER_ID,&$CatcherG_methods);
