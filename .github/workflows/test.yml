@@ -1069,7 +1069,6 @@ jobs:
             exit 1
           }
 
-  # Temporary Show/Bool integration pins. Restore the usual app refs after the migration.
   test-app-sorespo:
     strategy:
       fail-fast: false
@@ -1079,7 +1078,7 @@ jobs:
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/sorespo"
-      ref: "f4b2f3a57541fcaf12072007f8de29cbbe0a9d56"
+      ref: "main"
       arch: ${{ matrix.arch }}
 
   test-app-stratoweave:
@@ -1087,7 +1086,6 @@ jobs:
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/stratoweave"
-      ref: "3f63e277f36cbd84e3d661e941a95c8e561130c9"
 
   test-app-fleetmgr:
     needs: build-debs
@@ -1112,7 +1110,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: stratoweave/stratoweave
-          ref: "3f63e277f36cbd84e3d661e941a95c8e561130c9"
           path: app
           persist-credentials: false
       - name: "Build Fleet Manager release binaries and derived modules"
@@ -1127,112 +1124,96 @@ jobs:
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/netcli"
-      ref: "0e76dd1a8c4c984abdfaeda6e18d2b49ab4af16d"
 
   test-app-netclics:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/netclics"
-      ref: "4be0362b526eec642b0c43280b52fc72c489f340"
 
   test-app-snappy:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-snappy"
-      ref: "c7b37a472c91f65be7807511e8abd4936268a7bb"
 
   test-app-ssh:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-ssh"
-      ref: "7ae7db90f0549290791f2e329b2657fb601bf7f6"
 
   test-app-grpc:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-grpc"
-      ref: "c375556e77a35407cd189309a2b06dfb9255a947"
 
   test-app-yang:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/acton-yang"
-      ref: "56724c64543401c6422854b9e248c2e77f0a9a1e"
 
   test-app-actmf:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/actmf"
-      ref: "2812250a78861848b6a978ec2de33b3903f68fe2"
 
   test-app-gnmi:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/acton-gnmi"
-      ref: "6dbe692eeb9d0b69625adb526bbdd8a5147f9bad"
 
   test-app-actxcrypt:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/actxcrypt"
-      ref: "29a9dd51d1732bb7e8d85530fb256832055256c1"
 
   test-app-orchino:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/orchino"
-      ref: "46a16c6242a2e694005ba4b63eafa52932ef279b"
 
   test-app-lmdb:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/acton-lmdb"
-      ref: "00f98eed68f417824219f808ecdee3a7e4f4064c"
 
   test-app-zlib:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-zlib"
-      ref: "159519d79c7ade4e5d24cd36d5ebeab865cc2a0a"
 
   test-app-http2:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-http2"
-      ref: "5b98a8b3f2ac54c7e778f1551f87e2557c3a6223"
 
   test-app-http-router:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/http-router"
-      ref: "95aa49f0e93e29eb4654a946938019b77afc3a48"
 
   test-app-textfsm:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/textfsm"
-      ref: "e8a5a4ff56a801ae902ede9cf7f1e479e0aa4fb5"
 
   test-app-actsnmp:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/actsnmp"
-      ref: "ce1073692bfd44b50ab7e85b90c44bbff2184ac4"
 
   build-container-image:
     needs: [test-macos, test-linux, test-online-linux, test-online-macos, test-cross-compile, test-windows, test-proxy, build-debs]
