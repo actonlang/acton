@@ -7,6 +7,8 @@
 #include <winsock2.h>
 #endif
 #include <gc.h>
+// GC_I_NORMAL and GC_I_PTRFREE, the collector's kinds for acton_new
+#include <gc/gc_inline.h>
 #include "wbar.h"
 
 typedef void *(*acton_malloc_func)(size_t size);
@@ -80,6 +82,39 @@ void *acton_calloc(size_t count, size_t size);
 void acton_free(void* ptr);
 GC_ATTR_MALLOC char *acton_strdup(const char *s);
 GC_ATTR_MALLOC char *acton_strndup(const char *s, size_t n);
+
+// An object of a class: size bytes whose first word, $class, points to the
+// class struct methods. $class is stored before the caller writes any field.
+// kind is a constant at every call: GC_I_NORMAL gives memory that the
+// collector scans, from acton_malloc, cleared, and GC_I_PTRFREE memory that
+// it does not scan, from acton_malloc_atomic, not cleared, so the caller
+// writes every field. Always inlined: an out-of-line copy would store $class
+// after a call that is not a tail call, which costs a frame on every
+// allocation.
+//
+// Zig code cannot call it, so tuple3 in builtin/str.zig and tuple2 in
+// builtin/int.zig allocate as it does for GC_I_NORMAL: keep them in step.
+__attribute__((__always_inline__))
+static inline void *acton_new(size_t size, const void *methods, int kind) {
+    void *p = kind == GC_I_PTRFREE ? acton_malloc_atomic(size) : acton_malloc(size);
+    *(const void **)p = methods;
+    return p;
+}
+
+// Like acton_new, but straight from the collector, not through the
+// allocator table, which holds the C library's functions while modules
+// initialize. Only $NEWACTOR uses it, and $NEWACTOR never runs while
+// modules initialize. The top level of a module has effect mut at most, so
+// it calls no constructor of an actor, which has effect com and calls
+// $NEWACTOR. BOOTSTRAP calls $NEWACTOR, also through $ROOT, and main()
+// calls BOOTSTRAP only after module initialization. kind is a constant at
+// every call.
+__attribute__((__always_inline__))
+static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
+    void *p = kind == GC_I_PTRFREE ? GC_malloc_atomic(size) : GC_malloc(size);
+    *(const void **)p = methods;
+    return p;
+}
 
 int acton_sync_pause_begin(void);
 void acton_sync_pause_end(void);

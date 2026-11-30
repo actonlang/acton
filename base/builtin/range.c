@@ -16,7 +16,9 @@ static struct B_ValueError B_range_zero_step_error =
     STATIC_EXCEPTION(B_ValueError, "range() step size must not be zero");
 
 B_range B_rangeG_new(int64_t start, B_int stop, int64_t step) {
-    return $NEWATOMIC(B_range, start, stop, step);
+    B_range self = acton_new(sizeof(struct B_range), &B_rangeG_methods, GC_I_PTRFREE);
+    B_rangeD___init__(self, start, stop, step);
+    return self;
 }
 
 // A range holds no heap pointers, so it is allocated pointer-free and not

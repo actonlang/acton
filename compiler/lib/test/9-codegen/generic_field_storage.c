@@ -28,8 +28,7 @@ generic_field_storageQ_Holder generic_field_storageQ_HolderD___deserialize__ (ge
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct generic_field_storageQ_Holder));
-            self->$class = &generic_field_storageQ_HolderG_methods;
+            self = acton_new(sizeof(struct generic_field_storageQ_Holder), &generic_field_storageQ_HolderG_methods, GC_I_NORMAL);
             generic_field_storageQ_HolderG_optional_init(self);
             return self;
         }
@@ -39,8 +38,7 @@ generic_field_storageQ_Holder generic_field_storageQ_HolderD___deserialize__ (ge
     return self;
 }
 generic_field_storageQ_Holder generic_field_storageQ_HolderG_new($WORD G_1) {
-    generic_field_storageQ_Holder $tmp = acton_malloc(sizeof(struct generic_field_storageQ_Holder));
-    $tmp->$class = &generic_field_storageQ_HolderG_methods;
+    generic_field_storageQ_Holder $tmp = acton_new(sizeof(struct generic_field_storageQ_Holder), &generic_field_storageQ_HolderG_methods, GC_I_NORMAL);
     generic_field_storageQ_HolderG_optional_init($tmp);
     generic_field_storageQ_HolderG_methods.G_init($tmp);
     generic_field_storageQ_HolderG_methods.__init__($tmp, G_1);
@@ -80,8 +78,7 @@ generic_field_storageQ_IntHolder generic_field_storageQ_IntHolderD___deserialize
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct generic_field_storageQ_IntHolder));
-            self->$class = &generic_field_storageQ_IntHolderG_methods;
+            self = acton_new(sizeof(struct generic_field_storageQ_IntHolder), &generic_field_storageQ_IntHolderG_methods, GC_I_NORMAL);
             generic_field_storageQ_IntHolderG_optional_init(self);
             return self;
         }
@@ -91,8 +88,7 @@ generic_field_storageQ_IntHolder generic_field_storageQ_IntHolderD___deserialize
     return self;
 }
 generic_field_storageQ_IntHolder generic_field_storageQ_IntHolderG_new(int64_t G_1) {
-    generic_field_storageQ_IntHolder $tmp = acton_malloc(sizeof(struct generic_field_storageQ_IntHolder));
-    $tmp->$class = &generic_field_storageQ_IntHolderG_methods;
+    generic_field_storageQ_IntHolder $tmp = acton_new(sizeof(struct generic_field_storageQ_IntHolder), &generic_field_storageQ_IntHolderG_methods, GC_I_NORMAL);
     generic_field_storageQ_IntHolderG_optional_init($tmp);
     generic_field_storageQ_IntHolderG_methods.G_init($tmp);
     generic_field_storageQ_IntHolderG_methods.__init__($tmp, G_1);
@@ -125,8 +121,7 @@ generic_field_storageQ_OptHolder generic_field_storageQ_OptHolderD___deserialize
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct generic_field_storageQ_OptHolder));
-            self->$class = &generic_field_storageQ_OptHolderG_methods;
+            self = acton_new(sizeof(struct generic_field_storageQ_OptHolder), &generic_field_storageQ_OptHolderG_methods, GC_I_NORMAL);
             generic_field_storageQ_OptHolderG_optional_init(self);
             return self;
         }
@@ -136,16 +131,14 @@ generic_field_storageQ_OptHolder generic_field_storageQ_OptHolderD___deserialize
     return self;
 }
 generic_field_storageQ_OptHolder generic_field_storageQ_OptHolderG_new(B_int G_1) {
-    generic_field_storageQ_OptHolder $tmp = acton_malloc(sizeof(struct generic_field_storageQ_OptHolder));
-    $tmp->$class = &generic_field_storageQ_OptHolderG_methods;
+    generic_field_storageQ_OptHolder $tmp = acton_new(sizeof(struct generic_field_storageQ_OptHolder), &generic_field_storageQ_OptHolderG_methods, GC_I_NORMAL);
     generic_field_storageQ_OptHolderG_optional_init($tmp);
     generic_field_storageQ_OptHolderG_methods.G_init($tmp);
     generic_field_storageQ_OptHolderG_methods.__init__($tmp, G_1);
     return $tmp;
 }
 generic_field_storageQ_OptHolder generic_field_storageQ_OptHolderG_new_optional(B_OptionalInt G_1) {
-    generic_field_storageQ_OptHolder $tmp = acton_malloc(sizeof(struct generic_field_storageQ_OptHolder));
-    $tmp->$class = &generic_field_storageQ_OptHolderG_methods;
+    generic_field_storageQ_OptHolder $tmp = acton_new(sizeof(struct generic_field_storageQ_OptHolder), &generic_field_storageQ_OptHolderG_methods, GC_I_NORMAL);
     generic_field_storageQ_OptHolderG_optional_init($tmp);
     generic_field_storageQ_OptHolderG_methods.G_init($tmp);
     generic_field_storageQ_OptHolderD___init___optional($tmp, G_1);
@@ -185,8 +178,7 @@ generic_field_storageQ_Pair generic_field_storageQ_PairD___deserialize__ (generi
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct generic_field_storageQ_Pair));
-            self->$class = &generic_field_storageQ_PairG_methods;
+            self = acton_new(sizeof(struct generic_field_storageQ_Pair), &generic_field_storageQ_PairG_methods, GC_I_NORMAL);
             generic_field_storageQ_PairG_optional_init(self);
             return self;
         }
@@ -197,8 +189,7 @@ generic_field_storageQ_Pair generic_field_storageQ_PairD___deserialize__ (generi
     return self;
 }
 generic_field_storageQ_Pair generic_field_storageQ_PairG_new($WORD G_1, $WORD G_2) {
-    generic_field_storageQ_Pair $tmp = acton_malloc(sizeof(struct generic_field_storageQ_Pair));
-    $tmp->$class = &generic_field_storageQ_PairG_methods;
+    generic_field_storageQ_Pair $tmp = acton_new(sizeof(struct generic_field_storageQ_Pair), &generic_field_storageQ_PairG_methods, GC_I_NORMAL);
     generic_field_storageQ_PairG_optional_init($tmp);
     generic_field_storageQ_PairG_methods.G_init($tmp);
     generic_field_storageQ_PairG_methods.__init__($tmp, G_1, G_2);
@@ -242,8 +233,7 @@ generic_field_storageQ_Flags generic_field_storageQ_FlagsD___deserialize__ (gene
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct generic_field_storageQ_Flags));
-            self->$class = &generic_field_storageQ_FlagsG_methods;
+            self = acton_new(sizeof(struct generic_field_storageQ_Flags), &generic_field_storageQ_FlagsG_methods, GC_I_NORMAL);
             generic_field_storageQ_FlagsG_optional_init(self);
             return self;
         }
@@ -254,8 +244,7 @@ generic_field_storageQ_Flags generic_field_storageQ_FlagsD___deserialize__ (gene
     return self;
 }
 generic_field_storageQ_Flags generic_field_storageQ_FlagsG_new() {
-    generic_field_storageQ_Flags $tmp = acton_malloc(sizeof(struct generic_field_storageQ_Flags));
-    $tmp->$class = &generic_field_storageQ_FlagsG_methods;
+    generic_field_storageQ_Flags $tmp = acton_new(sizeof(struct generic_field_storageQ_Flags), &generic_field_storageQ_FlagsG_methods, GC_I_NORMAL);
     generic_field_storageQ_FlagsG_optional_init($tmp);
     generic_field_storageQ_FlagsG_methods.G_init($tmp);
     generic_field_storageQ_FlagsG_methods.__init__($tmp);

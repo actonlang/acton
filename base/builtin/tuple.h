@@ -19,13 +19,11 @@ B_tuple B_tupleG_new(int,...);
 
 // tuple3 in str.zig makes tuples of three as $NEWTUPLE does: keep the two in
 // step
-#define $NEWTUPLE(B_len, ...)  ({ B_tuple $t = acton_malloc(sizeof(struct B_tuple)+B_len*sizeof($WORD)); \
-            $t->$class = &B_tupleG_methods;                               \
+#define $NEWTUPLE(B_len, ...)  ({ B_tuple $t = acton_new(sizeof(struct B_tuple)+B_len*sizeof($WORD), &B_tupleG_methods, GC_I_NORMAL); \
             $t->$class->__init__($t, B_len, __VA_ARGS__);                \
             $t; })
 
-#define $NEWTUPLE0  ({ B_tuple $t = acton_malloc(sizeof(struct B_tuple));       \
-            $t->$class = &B_tupleG_methods;                               \
+#define $NEWTUPLE0  ({ B_tuple $t = acton_new(sizeof(struct B_tuple), &B_tupleG_methods, GC_I_NORMAL); \
             $t->$class->__init__($t,0);                                  \
             $t; })
 

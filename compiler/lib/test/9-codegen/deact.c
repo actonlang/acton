@@ -237,8 +237,7 @@ deactQ_L_9proc deactQ_L_9procD___deserialize__(deactQ_L_9proc self, $Serial$stat
     return $closure_deserialize(self, &deactQ_L_9procD_layout, state);
 }
 deactQ_L_9proc deactQ_L_9procG_new(deactQ_Apa G_1, int64_t G_2) {
-    deactQ_L_9proc $tmp = acton_malloc(sizeof(struct deactQ_L_9proc));
-    $tmp->$class = &deactQ_L_9procG_methods;
+    deactQ_L_9proc $tmp = acton_new(sizeof(struct deactQ_L_9proc), &deactQ_L_9procG_methods, GC_I_NORMAL);
     $tmp->self = G_1;
     $tmp->i = G_2;
     return $tmp;
@@ -270,8 +269,7 @@ deactQ_L_11proc deactQ_L_11procD___deserialize__(deactQ_L_11proc self, $Serial$s
     return $closure_deserialize(self, &deactQ_L_11procD_layout, state);
 }
 deactQ_L_11proc deactQ_L_11procG_new(deactQ_Bepa G_1, int64_t G_2) {
-    deactQ_L_11proc $tmp = acton_malloc(sizeof(struct deactQ_L_11proc));
-    $tmp->$class = &deactQ_L_11procG_methods;
+    deactQ_L_11proc $tmp = acton_new(sizeof(struct deactQ_L_11proc), &deactQ_L_11procG_methods, GC_I_NORMAL);
     $tmp->self = G_1;
     $tmp->i = G_2;
     return $tmp;
@@ -339,8 +337,7 @@ deactQ_L_19proc deactQ_L_19procD___deserialize__(deactQ_L_19proc self, $Serial$s
     return $closure_deserialize(self, &deactQ_L_19procD_layout, state);
 }
 deactQ_L_19proc deactQ_L_19procG_new(int64_t G_1, B_Show G_2, deactQ_main G_3) {
-    deactQ_L_19proc $tmp = acton_malloc(sizeof(struct deactQ_L_19proc));
-    $tmp->$class = &deactQ_L_19procG_methods;
+    deactQ_L_19proc $tmp = acton_new(sizeof(struct deactQ_L_19proc), &deactQ_L_19procG_methods, GC_I_NORMAL);
     $tmp->G_1 = G_1;
     $tmp->W_Apa_455 = G_2;
     $tmp->self = G_3;
@@ -366,8 +363,7 @@ deactQ_L_20action deactQ_L_20actionD___deserialize__(deactQ_L_20action self, $Se
     return $closure_deserialize(self, &deactQ_L_20actionD_layout, state);
 }
 deactQ_L_20action deactQ_L_20actionG_new(B_Show G_1, deactQ_main G_2) {
-    deactQ_L_20action $tmp = acton_malloc(sizeof(struct deactQ_L_20action));
-    $tmp->$class = &deactQ_L_20actionG_methods;
+    deactQ_L_20action $tmp = acton_new(sizeof(struct deactQ_L_20action), &deactQ_L_20actionG_methods, GC_I_NORMAL);
     $tmp->W_Apa_455 = G_1;
     $tmp->self = G_2;
     return $tmp;
@@ -466,8 +462,7 @@ deactQ_Apa deactQ_ApaD___deserialize__ (deactQ_Apa self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct deactQ_Apa));
-            self->$class = &deactQ_ApaG_methods;
+            self = acton_new(sizeof(struct deactQ_Apa), &deactQ_ApaG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(deactQ_Apa, state);
@@ -480,8 +475,7 @@ void deactQ_ApaD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 deactQ_Apa deactQ_ApaG_new() {
-    deactQ_Apa $tmp = acton_malloc(sizeof(struct deactQ_Apa));
-    $tmp->$class = &deactQ_ApaG_methods;
+    deactQ_Apa $tmp = acton_new(sizeof(struct deactQ_Apa), &deactQ_ApaG_methods, GC_I_NORMAL);
     deactQ_ApaG_methods.__init__($tmp);
     return $tmp;
 }
@@ -521,8 +515,7 @@ deactQ_Bepa deactQ_BepaD___deserialize__ (deactQ_Bepa self, $Serial$state state)
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct deactQ_Bepa));
-            self->$class = &deactQ_BepaG_methods;
+            self = acton_new(sizeof(struct deactQ_Bepa), &deactQ_BepaG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(deactQ_Bepa, state);
@@ -535,8 +528,7 @@ void deactQ_BepaD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 deactQ_Bepa deactQ_BepaG_new() {
-    deactQ_Bepa $tmp = acton_malloc(sizeof(struct deactQ_Bepa));
-    $tmp->$class = &deactQ_BepaG_methods;
+    deactQ_Bepa $tmp = acton_new(sizeof(struct deactQ_Bepa), &deactQ_BepaG_methods, GC_I_NORMAL);
     deactQ_BepaG_methods.__init__($tmp);
     return $tmp;
 }
@@ -575,8 +567,7 @@ deactQ_main deactQ_mainD___deserialize__ (deactQ_main self, $Serial$state state)
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct deactQ_main));
-            self->$class = &deactQ_mainG_methods;
+            self = acton_new(sizeof(struct deactQ_main), &deactQ_mainG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(deactQ_main, state);
@@ -590,8 +581,7 @@ void deactQ_mainD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 deactQ_main deactQ_mainG_new(B_Env G_1) {
-    deactQ_main $tmp = acton_malloc(sizeof(struct deactQ_main));
-    $tmp->$class = &deactQ_mainG_methods;
+    deactQ_main $tmp = acton_new(sizeof(struct deactQ_main), &deactQ_mainG_methods, GC_I_NORMAL);
     deactQ_mainG_methods.__init__($tmp, G_1);
     return $tmp;
 }

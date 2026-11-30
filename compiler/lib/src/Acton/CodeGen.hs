@@ -1259,8 +1259,7 @@ declClosure env n q b               = vcat [ declDecl env d{ dname = methodname 
                                              | (i,arg) <- captureArgs ]
           | otherwise               = error "Internal error CodeGen.declClosure: capture/constructor mismatch"
         constructor                 = gen env (tCon tc) <+> newcon env n <> parens (gen env conPars) <+> char '{' $+$
-                                      nest 4 (gen env (tCon tc) <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
-                                              gen env tmpV <> text "->$class = &" <> methodtable env n <> semi $+$
+                                      nest 4 (gen env (tCon tc) <+> gen env tmpV <+> equals <+> acton_new env n <> semi $+$
                                               assignments $+$
                                               text "return" <+> gen env tmpV <> semi) $+$ char '}'
 
@@ -1299,7 +1298,6 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
   where pars                        = PosPar self (Just $ tCon c) Nothing $ PosPar st (Just tSerialstate) Nothing PosNIL
         st                          = name "state"
         self                        = name "self"
-        env1                        = ldefine [(st, NVar tSerialstate)] env
         optcreate                   = (text "if" <+> parens (text "!" <> gen env self) <+> char '{') $+$
                                       nest 4 ((text "if" <+> parens (text "!" <> gen env st) <+> char '{') $+$
                                               nest 4 (alloc $+$ text "return" <+> gen env self <> semi) $+$
@@ -1307,8 +1305,7 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
                                               create) $+$
                                       char '}'
         create                      = gen env self <+> text "=" <+> gen env primDNEW <> parens (genTopName env n <> comma <+> gen env st) <> semi
-        alloc                       = gen env self <+> equals <+> acton_malloc env (gname env n) <> semi $+$
-                                      gen env self <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
+        alloc                       = gen env self <+> equals <+> acton_new env n <> semi $+$
                                       optionalMaskInit env n (gen env self)
         super_step | [c] <- sup_c   = deserializeSup env (tcname c) <> parens (parens (gen env $ tcname c) <> gen env self <> comma <+> gen env st) <> semi
                    | otherwise      = empty
@@ -3747,8 +3744,7 @@ typeName t
 
 declCon env n q b
   | hasConstructor env n b          = (gen env tRes <+> newcon env n <> parens (gen env pars) <+> char '{') $+$
-                                      nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
-                                              gen env tmpV <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
+                                      nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_new env n <> semi $+$
                                               optionalMaskInit env n (gen env tmpV) $+$
                                               exceptionInit $+$
                                               altcall $+$
@@ -3781,8 +3777,7 @@ declCon env n q b
             Just _ <- optionalInitializerDef b
                                     = gen env tRes <+> optionalConstructorName env n <>
                                       parens (optionalConstructorPars env r) <+> lbrace $+$
-                                      nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
-                                              gen env tmpV <> text "->$class = &" <> methodtable env n <> semi $+$
+                                      nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_new env n <> semi $+$
                                               optionalMaskInit env n (gen env tmpV) $+$
                                               exceptionInit $+$
                                               optionalAlt $+$
@@ -3801,7 +3796,8 @@ declCon env n q b
 
 isExceptionClass env tc            = any ((== qnBaseException) . unalias env . tcname . snd) (findAncestry env tc)
 
-acton_malloc env n                  = text "acton_malloc" <> parens (structSize env n)
+acton_new env n                     = text "acton_new" <> parens (structSize env (gname env n) <> comma <+>
+                                                                  char '&' <> methodtable env n <> comma <+> text "GC_I_NORMAL")
 
 structSize env n                    = text "sizeof" <> parens (text "struct" <+> gen env n)
 

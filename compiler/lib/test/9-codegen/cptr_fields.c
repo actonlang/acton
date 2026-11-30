@@ -96,8 +96,7 @@ cptr_fieldsQ_Handle cptr_fieldsQ_HandleD___deserialize__ (cptr_fieldsQ_Handle se
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct cptr_fieldsQ_Handle));
-            self->$class = &cptr_fieldsQ_HandleG_methods;
+            self = acton_new(sizeof(struct cptr_fieldsQ_Handle), &cptr_fieldsQ_HandleG_methods, GC_I_NORMAL);
             cptr_fieldsQ_HandleG_optional_init(self);
             return self;
         }
@@ -111,8 +110,7 @@ cptr_fieldsQ_Handle cptr_fieldsQ_HandleD___deserialize__ (cptr_fieldsQ_Handle se
     return self;
 }
 cptr_fieldsQ_Handle cptr_fieldsQ_HandleG_new($WORD G_1) {
-    cptr_fieldsQ_Handle $tmp = acton_malloc(sizeof(struct cptr_fieldsQ_Handle));
-    $tmp->$class = &cptr_fieldsQ_HandleG_methods;
+    cptr_fieldsQ_Handle $tmp = acton_new(sizeof(struct cptr_fieldsQ_Handle), &cptr_fieldsQ_HandleG_methods, GC_I_NORMAL);
     cptr_fieldsQ_HandleG_optional_init($tmp);
     cptr_fieldsQ_HandleG_methods.G_init($tmp);
     cptr_fieldsQ_HandleG_methods.__init__($tmp, G_1);
@@ -265,8 +263,7 @@ cptr_fieldsQ_L_1proc cptr_fieldsQ_L_1procD___deserialize__(cptr_fieldsQ_L_1proc 
     return $closure_deserialize(self, &cptr_fieldsQ_L_1procD_layout, state);
 }
 cptr_fieldsQ_L_1proc cptr_fieldsQ_L_1procG_new(cptr_fieldsQ_Conn G_1, $WORD G_2) {
-    cptr_fieldsQ_L_1proc $tmp = acton_malloc(sizeof(struct cptr_fieldsQ_L_1proc));
-    $tmp->$class = &cptr_fieldsQ_L_1procG_methods;
+    cptr_fieldsQ_L_1proc $tmp = acton_new(sizeof(struct cptr_fieldsQ_L_1proc), &cptr_fieldsQ_L_1procG_methods, GC_I_NORMAL);
     $tmp->self = G_1;
     $tmp->h = G_2;
     return $tmp;
@@ -288,8 +285,7 @@ cptr_fieldsQ_L_2proc cptr_fieldsQ_L_2procD___deserialize__(cptr_fieldsQ_L_2proc 
     return $closure_deserialize(self, &cptr_fieldsQ_L_2procD_layout, state);
 }
 cptr_fieldsQ_L_2proc cptr_fieldsQ_L_2procG_new(cptr_fieldsQ_Conn G_1, $WORD G_2) {
-    cptr_fieldsQ_L_2proc $tmp = acton_malloc(sizeof(struct cptr_fieldsQ_L_2proc));
-    $tmp->$class = &cptr_fieldsQ_L_2procG_methods;
+    cptr_fieldsQ_L_2proc $tmp = acton_new(sizeof(struct cptr_fieldsQ_L_2proc), &cptr_fieldsQ_L_2procG_methods, GC_I_NORMAL);
     $tmp->self = G_1;
     $tmp->h = G_2;
     return $tmp;
@@ -349,8 +345,7 @@ cptr_fieldsQ_Conn cptr_fieldsQ_ConnD___deserialize__ (cptr_fieldsQ_Conn self, $S
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct cptr_fieldsQ_Conn));
-            self->$class = &cptr_fieldsQ_ConnG_methods;
+            self = acton_new(sizeof(struct cptr_fieldsQ_Conn), &cptr_fieldsQ_ConnG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(cptr_fieldsQ_Conn, state);
@@ -365,8 +360,7 @@ void cptr_fieldsQ_ConnD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 cptr_fieldsQ_Conn cptr_fieldsQ_ConnG_new() {
-    cptr_fieldsQ_Conn $tmp = acton_malloc(sizeof(struct cptr_fieldsQ_Conn));
-    $tmp->$class = &cptr_fieldsQ_ConnG_methods;
+    cptr_fieldsQ_Conn $tmp = acton_new(sizeof(struct cptr_fieldsQ_Conn), &cptr_fieldsQ_ConnG_methods, GC_I_NORMAL);
     cptr_fieldsQ_ConnG_methods.__init__($tmp);
     return $tmp;
 }

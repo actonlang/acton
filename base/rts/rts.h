@@ -259,8 +259,7 @@ void register_actor(int64_t key);
 #define REGISTER_ACTOR(key)
 #endif
 
-#define $NEWACTOR($T)       ({ $T $t = GC_malloc(sizeof(struct $T)); \
-                               $t->$class = &$T ## G_methods; \
+#define $NEWACTOR($T)       ({ $T $t = acton_new_gc(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
                                $ActorHeaderInit((B_Actor)$t); \
                                $ConstructionRegister((B_Actor)$t); \
                                $t; })

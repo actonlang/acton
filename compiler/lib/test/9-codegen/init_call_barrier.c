@@ -88,8 +88,7 @@ init_call_barrierQ_Base init_call_barrierQ_BaseD___deserialize__ (init_call_barr
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct init_call_barrierQ_Base));
-            self->$class = &init_call_barrierQ_BaseG_methods;
+            self = acton_new(sizeof(struct init_call_barrierQ_Base), &init_call_barrierQ_BaseG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(init_call_barrierQ_Base, state);
@@ -98,8 +97,7 @@ init_call_barrierQ_Base init_call_barrierQ_BaseD___deserialize__ (init_call_barr
     return self;
 }
 $R init_call_barrierQ_BaseG_new($Cont G_1) {
-    init_call_barrierQ_Base $tmp = acton_malloc(sizeof(struct init_call_barrierQ_Base));
-    $tmp->$class = &init_call_barrierQ_BaseG_methods;
+    init_call_barrierQ_Base $tmp = acton_new(sizeof(struct init_call_barrierQ_Base), &init_call_barrierQ_BaseG_methods, GC_I_NORMAL);
     init_call_barrierQ_BaseG_methods.G_init($tmp);
     return init_call_barrierQ_BaseG_methods.__init__($tmp, $CONSTCONT($tmp, G_1));
 }
@@ -125,8 +123,7 @@ init_call_barrierQ_Derived init_call_barrierQ_DerivedD___deserialize__ (init_cal
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct init_call_barrierQ_Derived));
-            self->$class = &init_call_barrierQ_DerivedG_methods;
+            self = acton_new(sizeof(struct init_call_barrierQ_Derived), &init_call_barrierQ_DerivedG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(init_call_barrierQ_Derived, state);
@@ -135,8 +132,7 @@ init_call_barrierQ_Derived init_call_barrierQ_DerivedD___deserialize__ (init_cal
     return self;
 }
 $R init_call_barrierQ_DerivedG_new($Cont G_1) {
-    init_call_barrierQ_Derived $tmp = acton_malloc(sizeof(struct init_call_barrierQ_Derived));
-    $tmp->$class = &init_call_barrierQ_DerivedG_methods;
+    init_call_barrierQ_Derived $tmp = acton_new(sizeof(struct init_call_barrierQ_Derived), &init_call_barrierQ_DerivedG_methods, GC_I_NORMAL);
     init_call_barrierQ_DerivedG_methods.G_init($tmp);
     return init_call_barrierQ_DerivedG_methods.__init__($tmp, $CONSTCONT($tmp, G_1));
 }
@@ -162,8 +158,7 @@ init_call_barrierQ_Later init_call_barrierQ_LaterD___deserialize__ (init_call_ba
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct init_call_barrierQ_Later));
-            self->$class = &init_call_barrierQ_LaterG_methods;
+            self = acton_new(sizeof(struct init_call_barrierQ_Later), &init_call_barrierQ_LaterG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(init_call_barrierQ_Later, state);
@@ -172,8 +167,7 @@ init_call_barrierQ_Later init_call_barrierQ_LaterD___deserialize__ (init_call_ba
     return self;
 }
 $R init_call_barrierQ_LaterG_new($Cont G_1) {
-    init_call_barrierQ_Later $tmp = acton_malloc(sizeof(struct init_call_barrierQ_Later));
-    $tmp->$class = &init_call_barrierQ_LaterG_methods;
+    init_call_barrierQ_Later $tmp = acton_new(sizeof(struct init_call_barrierQ_Later), &init_call_barrierQ_LaterG_methods, GC_I_NORMAL);
     init_call_barrierQ_LaterG_methods.G_init($tmp);
     return init_call_barrierQ_LaterG_methods.__init__($tmp, $CONSTCONT($tmp, G_1));
 }
@@ -200,8 +194,7 @@ init_call_barrierQ_Renew init_call_barrierQ_RenewD___deserialize__ (init_call_ba
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct init_call_barrierQ_Renew));
-            self->$class = &init_call_barrierQ_RenewG_methods;
+            self = acton_new(sizeof(struct init_call_barrierQ_Renew), &init_call_barrierQ_RenewG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(init_call_barrierQ_Renew, state);

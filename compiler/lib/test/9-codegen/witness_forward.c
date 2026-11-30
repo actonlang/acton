@@ -10,8 +10,7 @@ witness_forwardQ_PA witness_forwardQ_PAD___deserialize__ (witness_forwardQ_PA se
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PA));
-            self->$class = &witness_forwardQ_PAG_methods;
+            self = acton_new(sizeof(struct witness_forwardQ_PA), &witness_forwardQ_PAG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(witness_forwardQ_PA, state);
@@ -29,8 +28,7 @@ witness_forwardQ_PB witness_forwardQ_PBD___deserialize__ (witness_forwardQ_PB se
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PB));
-            self->$class = &witness_forwardQ_PBG_methods;
+            self = acton_new(sizeof(struct witness_forwardQ_PB), &witness_forwardQ_PBG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(witness_forwardQ_PB, state);
@@ -48,8 +46,7 @@ witness_forwardQ_PC witness_forwardQ_PCD___deserialize__ (witness_forwardQ_PC se
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PC));
-            self->$class = &witness_forwardQ_PCG_methods;
+            self = acton_new(sizeof(struct witness_forwardQ_PC), &witness_forwardQ_PCG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(witness_forwardQ_PC, state);
@@ -79,8 +76,7 @@ witness_forwardQ_Thing witness_forwardQ_ThingD___deserialize__ (witness_forwardQ
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_Thing));
-            self->$class = &witness_forwardQ_ThingG_methods;
+            self = acton_new(sizeof(struct witness_forwardQ_Thing), &witness_forwardQ_ThingG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(witness_forwardQ_Thing, state);
@@ -90,8 +86,7 @@ witness_forwardQ_Thing witness_forwardQ_ThingD___deserialize__ (witness_forwardQ
     return self;
 }
 witness_forwardQ_Thing witness_forwardQ_ThingG_new(int64_t G_1) {
-    witness_forwardQ_Thing $tmp = acton_malloc(sizeof(struct witness_forwardQ_Thing));
-    $tmp->$class = &witness_forwardQ_ThingG_methods;
+    witness_forwardQ_Thing $tmp = acton_new(sizeof(struct witness_forwardQ_Thing), &witness_forwardQ_ThingG_methods, GC_I_NORMAL);
     witness_forwardQ_ThingG_methods.G_init($tmp);
     witness_forwardQ_ThingG_methods.__init__($tmp, G_1);
     return $tmp;
@@ -124,8 +119,7 @@ witness_forwardQ_PBD_Thing witness_forwardQ_PBD_ThingD___deserialize__ (witness_
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PBD_Thing));
-            self->$class = &witness_forwardQ_PBD_ThingG_methods;
+            self = acton_new(sizeof(struct witness_forwardQ_PBD_Thing), &witness_forwardQ_PBD_ThingG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(witness_forwardQ_PBD_Thing, state);
@@ -133,8 +127,7 @@ witness_forwardQ_PBD_Thing witness_forwardQ_PBD_ThingD___deserialize__ (witness_
     return self;
 }
 witness_forwardQ_PBD_Thing witness_forwardQ_PBD_ThingG_new() {
-    witness_forwardQ_PBD_Thing $tmp = acton_malloc(sizeof(struct witness_forwardQ_PBD_Thing));
-    $tmp->$class = &witness_forwardQ_PBD_ThingG_methods;
+    witness_forwardQ_PBD_Thing $tmp = acton_new(sizeof(struct witness_forwardQ_PBD_Thing), &witness_forwardQ_PBD_ThingG_methods, GC_I_NORMAL);
     witness_forwardQ_PBD_ThingG_methods.__init__($tmp);
     return $tmp;
 }
@@ -165,8 +158,7 @@ witness_forwardQ_PCD_Thing witness_forwardQ_PCD_ThingD___deserialize__ (witness_
     $WORD $tmp;
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PCD_Thing));
-            self->$class = &witness_forwardQ_PCD_ThingG_methods;
+            self = acton_new(sizeof(struct witness_forwardQ_PCD_Thing), &witness_forwardQ_PCD_ThingG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW(witness_forwardQ_PCD_Thing, state);
@@ -175,8 +167,7 @@ witness_forwardQ_PCD_Thing witness_forwardQ_PCD_ThingD___deserialize__ (witness_
     return self;
 }
 witness_forwardQ_PCD_Thing witness_forwardQ_PCD_ThingG_new() {
-    witness_forwardQ_PCD_Thing $tmp = acton_malloc(sizeof(struct witness_forwardQ_PCD_Thing));
-    $tmp->$class = &witness_forwardQ_PCD_ThingG_methods;
+    witness_forwardQ_PCD_Thing $tmp = acton_new(sizeof(struct witness_forwardQ_PCD_Thing), &witness_forwardQ_PCD_ThingG_methods, GC_I_NORMAL);
     witness_forwardQ_PCD_ThingG_methods.__init__($tmp);
     return $tmp;
 }

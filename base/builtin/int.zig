@@ -152,7 +152,9 @@ extern fn get_str(n: *anyopaque) [*:0]const u8;
 extern fn @"$val_serialize"(class_id: c_int, val: *const anyopaque, state: *anyopaque) void;
 extern fn @"$val_deserialize"(state: *anyopaque) usize;
 
-// $NEWTUPLE in tuple.h makes tuples the same way: keep the two in step
+// $NEWTUPLE in tuple.h makes tuples the same way, with acton_new and
+// GC_I_NORMAL: from acton_malloc, with class stored before any other field.
+// Keep the two in step
 fn tuple2(a: *anyopaque, b: *anyopaque) *Tuple {
     const t: *Tuple = @ptrCast(@alignCast(acton_malloc(@sizeOf(Tuple) + 2 * @sizeOf(*anyopaque)).?));
     t.class = &B_tupleG_methods;

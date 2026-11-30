@@ -194,8 +194,9 @@ pub fn staticStr(comptime s: []const u8) Str {
     return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .str = @constCast(s.ptr) };
 }
 
-// A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it: keep the
-// two in step
+// A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it with
+// acton_new and GC_I_NORMAL: from acton_malloc, with class stored before any
+// other field. Keep the two in step
 inline fn tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple {
     const t: *Tuple = @ptrCast(@alignCast(acton_malloc(@sizeOf(Tuple) + 3 * @sizeOf(*anyopaque)).?));
     t.class = &B_tupleG_methods;
