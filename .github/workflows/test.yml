@@ -312,9 +312,9 @@ jobs:
           # the run that actually changes stack.yaml.
           key: stack-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('compiler/stack.yaml', 'compiler/stack.yaml.lock') }}
       # Restore the Acton/zig compile cache for non-nightly runs (PRs and pushes).
-      # The nightly (schedule) run skips this so it builds cold and saves a clean,
-      # complete snapshot (after tests below) that PRs and pushes restore the next
-      # day. See test-macos for the full rationale.
+      # The nightly (schedule) run skips this so it builds cold and saves a clean
+      # snapshot of the build (after "Build a release" below) that PRs and pushes
+      # restore the next day. See test-macos for the full rationale.
       # A builtin interface change rebuilds most generated C. Start a fresh
       # cache so retaining the old build alongside it cannot fill the runner.
       - name: "Restore Acton compile cache (~/.cache/acton)"
@@ -323,7 +323,7 @@ jobs:
         with:
           path: |
             ~/.cache/acton/
-          key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('base/src/__builtin__.act') }}
+          key: acton-zig-build-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('base/src/__builtin__.act') }}
       # Disk visibility: these containers have hit ENOSPC during cache restore.
       # Print usage after restore so a future disk problem shows up as data
       # rather than a silent mid-tar runner death. Never fails the job.
@@ -369,14 +369,23 @@ jobs:
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
           "${HOME}/.local/bin/stack" --version
       - name: "Build Acton"
-        id: build_acton
         run: |
           make -j2 -C ${GITHUB_WORKSPACE} BUILD_RELEASE=${{ env.BUILD_RELEASE }} BUILD_TIME=${BUILD_TIME}
       - name: "Build a release"
-        id: build_release
         run: |
           make -C ${GITHUB_WORKSPACE} release BUILD_TIME=${BUILD_TIME}
           make -C ${GITHUB_WORKSPACE} ldd
+      # Nightly only: save the compile cache of the build as the day's
+      # snapshot, before the tests. Most test programs build in temporary
+      # directories, so a later run finds few of their objects again, while
+      # they take about 50G of the runner's disk, which the tests need.
+      - name: "Save Acton compile cache (~/.cache/acton)"
+        if: matrix.cache == true && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/acton/
+          key: acton-zig-build-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('base/src/__builtin__.act') }}
       - name: "Upload artifact"
         uses: actions/upload-artifact@v7
         with:
@@ -400,16 +409,6 @@ jobs:
       - name: "Show disk usage (after tests)"
         if: always()
         run: df -h || true
-      # Nightly only: save the freshly-built, complete compile cache as the day's
-      # canonical snapshot (runs even if tests flake, but requires the build/release
-      # steps to have succeeded so a build failure can't poison the day's key).
-      - name: "Save Acton compile cache (~/.cache/acton)"
-        if: ${{ !cancelled() && matrix.cache == true && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.build_acton.outcome == 'success' && steps.build_release.outcome == 'success' }}
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cache/acton/
-          key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('base/src/__builtin__.act') }}
       - name: "Upload whole test dir as artifact on test failure"
         if: failure()
         uses: actions/upload-artifact@v7
