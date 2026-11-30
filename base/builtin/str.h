@@ -49,6 +49,7 @@ typedef struct B_IteratorD_str *B_IteratorD_str; ;
 
 struct B_IteratorD_strG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_IteratorD_str, B_str);
@@ -88,6 +89,7 @@ typedef struct B_IteratorD_bytearray *B_IteratorD_bytearray; ;
 
 struct B_IteratorD_bytearrayG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_IteratorD_bytearray, B_bytearray);
@@ -133,6 +135,7 @@ typedef struct B_IteratorD_bytes *B_IteratorD_bytes; ;
 
 struct B_IteratorD_bytesG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_IteratorD_bytes, B_bytes);

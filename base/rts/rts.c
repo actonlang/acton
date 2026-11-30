@@ -753,6 +753,7 @@ $Cont $CONSTCONT($WORD val, $Cont cont){
 /*
 struct B_MsgG_class B_MsgG_methods = {
     MSG_HEADER,
+    0,
     UNASSIGNED,
     NULL,
     NULL,
@@ -771,6 +772,7 @@ B_Msg B_ActorD___startup__(B_Actor self) {
 
 struct B_ActorG_class B_ActorG_methods = {
     ACTOR_HEADER,
+    0,
     UNASSIGNED,
     NULL,
     B_ActorD___init__,
@@ -784,6 +786,7 @@ struct B_ActorG_class B_ActorG_methods = {
 
 struct $CatcherG_class $CatcherG_methods = {
     CATCHER_HEADER,
+    0,
     UNASSIGNED,
     NULL,
     $CatcherD___init__,
@@ -793,6 +796,7 @@ struct $CatcherG_class $CatcherG_methods = {
 
 struct $ConstContG_class $ConstContG_methods = {
     "$ConstCont",
+    0,
     UNASSIGNED,
     NULL,
     $ConstContD___init__,
@@ -980,6 +984,7 @@ $Cont $Done__deserialize__($Cont self, $Serial$state state) {
 
 struct $ContG_class $DoneG_methods = {
     "$Done",
+    0,
     UNASSIGNED,
     NULL,
     $ContD___init__,
@@ -1015,6 +1020,7 @@ $Cont $Fail__deserialize__($Cont self, $Serial$state state) {
 
 struct $ContG_class $FailG_methods = {
     "$Fail",
+    0,
     UNASSIGNED,
     NULL,
     $ContD___init__,

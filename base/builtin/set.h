@@ -87,6 +87,7 @@ typedef struct B_IteratorD_set *B_IteratorD_set; ;
 
 struct B_IteratorD_setG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_set, B_set);

@@ -330,7 +330,7 @@ B_IteratorD_bitset B_IteratorD_bitsetD_deserialize(B_IteratorD_bitset self,
 }
 
 struct B_IteratorD_bitsetG_class B_IteratorD_bitsetG_methods = {
-    "B_IteratorD_bitset", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_bitset", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_bitsetD_init, B_IteratorD_bitsetD_serialize,
     B_IteratorD_bitsetD_deserialize,
     B_IteratorD_bitsetD_next

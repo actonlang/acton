@@ -52,6 +52,7 @@ $R linesQ_L_1C_2cont ($action, $Cont, int64_t);
 $R linesQ_L_3C_4cont (B_Show, $Cont, B_NoneType);
 struct linesQ_L_9procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_9proc, linesQ_Apa, int64_t);
@@ -66,6 +67,7 @@ struct linesQ_L_9proc {
 };
 struct linesQ_L_11procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_11proc, linesQ_Bepa, int64_t);
@@ -81,6 +83,7 @@ struct linesQ_L_11proc {
 $R linesQ_L_13myproc (B_Show, linesQ_main, $Cont, int64_t);
 struct linesQ_L_19procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_19proc, int64_t, B_Show, linesQ_main);
@@ -96,6 +99,7 @@ struct linesQ_L_19proc {
 };
 struct linesQ_L_20actionG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_20action, B_Show, linesQ_main);

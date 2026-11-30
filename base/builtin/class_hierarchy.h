@@ -2,12 +2,35 @@
 
 // This is only used for typing the $superclass field in classes.
 
-
+// Every class struct starts with these members. $GCdescr is a descriptor of
+// the class's instances in the collector's format (gc/gc_mark.h), for a kind
+// whose objects the collector scans by the descriptor that their first word
+// leads to. Objects are allocated from the normal and the pointer-free kind,
+// which do not read it, and it is 0 in every class.
+//
+// $GCdescr is at byte 8 because the collector also scans slots that are on
+// a free list as if they held objects. Every collection marks the slots on
+// the free lists of the threads, so that the sweep leaves them alone, and
+// in generational mode it also makes their blocks dirty, so that the next
+// minor collection scans them. In any mode a stale pointer can lead the
+// collector to a free slot. The first word of a free slot holds the
+// address of the next free slot, and in a kind that clears its objects the
+// other words are zero. So the collector takes the next free slot for the
+// class struct and reads 0 at its byte 8, a descriptor with nothing to
+// scan. At byte 0 it would read the address of the slot after that one and
+// take it for the length of the object. The last slot on a list has 0 in
+// its first word, which the collector skips. For an offset larger than a
+// pointer bdwgc tells free slots by a bitmap instead, but that bitmap does
+// not work with the free lists of the threads.
 struct $SuperG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
 };
+
+_Static_assert(offsetof(struct $SuperG_class, $GCdescr) == 8,
+               "the GC descriptor of a class struct is at byte 8");
 
 struct $Super {
     $SuperG_class $class;
@@ -20,6 +43,7 @@ typedef struct $Initializable  *$Initializable;
 
 struct $InitializableG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;                   // = NULL
     B_NoneType (*__init__)($Initializable);
@@ -37,6 +61,7 @@ $Initializable $InitializableG_new();
 
 struct $SerializableG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;                   // = InitializableG_methods
     B_NoneType (*__init__)($Serializable);

@@ -90,6 +90,7 @@ typedef struct B_HashableD_WORD *B_HashableD_WORD;
 
 struct B_HashableD_WORDG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class superclass;
     void (*__init__)(B_HashableD_WORD);

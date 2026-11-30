@@ -74,6 +74,7 @@ B_tuple B_tupleD___deserialize__(B_tuple self, $Serial$state state) {
 
 struct B_tupleG_class B_tupleG_methods = {
     "tuple",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_valueG_methods,
     B_tupleD___init__,

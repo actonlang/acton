@@ -26,6 +26,7 @@ $Cont $ContD___deserialize__($Cont self, $Serial$state state) {
 
 struct $ContG_class $ContG_methods = {
     "$Cont",
+    0,
     UNASSIGNED,
     NULL,
     $ContD___init__,
@@ -35,6 +36,7 @@ struct $ContG_class $ContG_methods = {
 };
 struct $procG_class $procG_methods = {
     "$proc",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -44,6 +46,7 @@ struct $procG_class $procG_methods = {
 };
 struct $actionG_class $actionG_methods = {
     "$action",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -53,6 +56,7 @@ struct $actionG_class $actionG_methods = {
 };
 struct $mutG_class $mutG_methods = {
     "$mut",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -63,6 +67,7 @@ struct $mutG_class $mutG_methods = {
 };
 struct $pureG_class $pureG_methods = {
     "$pure",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */

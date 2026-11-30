@@ -9,6 +9,7 @@ typedef struct cptr_fieldsQ_L_2proc *cptr_fieldsQ_L_2proc;
 typedef struct $Proc0_R1 *cptr_fieldsQ_L_3proc;
 struct cptr_fieldsQ_L_1procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_L_1proc, cptr_fieldsQ_Conn, $WORD);
@@ -23,6 +24,7 @@ struct cptr_fieldsQ_L_1proc {
 };
 struct cptr_fieldsQ_L_2procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_L_2proc, cptr_fieldsQ_Conn, $WORD);

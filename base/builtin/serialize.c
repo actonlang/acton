@@ -80,6 +80,7 @@ B_NoneType B_HashableD_WORD_hash(B_HashableD_WORD wit, $WORD a, B_hasher h) {
 
 struct B_HashableD_WORDG_class B_HashableD_WORDG_methods = {
     "B_HashableD_WORD",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_HashableG_methods,
     (void (*)(B_HashableD_WORD))$default__init__,

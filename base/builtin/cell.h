@@ -9,6 +9,7 @@ struct $Cell {
 
 struct $CellG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($Cell, $WORD);

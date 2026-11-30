@@ -4,6 +4,7 @@ typedef struct B_hasher *B_hasher;
 /*
 struct B_hasherG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (B_hasher, u64);

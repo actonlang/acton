@@ -115,6 +115,8 @@ const ExceptionObject = extern struct {
 // B_RealG_class and struct B_IntegralG_class in __builtin__.h start
 const ProtocolClass = extern struct {
     name: ?[*:0]u8,
+    // $GCdescr, a GC_word in C
+    GCdescr: usize,
     class_id: c_int,
     superclass: ?*anyopaque,
     // __init__, __serialize__, __deserialize__, __add__, __iadd__, __zero__,

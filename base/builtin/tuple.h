@@ -1,5 +1,6 @@
 struct B_tupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_tuple,int,...);

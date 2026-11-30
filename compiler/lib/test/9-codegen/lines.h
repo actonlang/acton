@@ -10,6 +10,7 @@ typedef struct linesQ_Bepa *linesQ_Bepa;
 typedef struct linesQ_main *linesQ_main;
 struct linesQ_ApaG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_Apa);
@@ -45,6 +46,7 @@ struct linesQ_Apa {
 };
 struct linesQ_BepaG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_Bepa);
@@ -73,6 +75,7 @@ struct linesQ_Bepa {
 };
 struct linesQ_mainG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_main, B_Env);

@@ -82,4 +82,4 @@ bool B_BoolD_objectD___bool__(B_BoolD_object witness, B_object self) {
     return B_objectD___bool__(self);
 }
 
-struct $SerializableG_class $SerializableG_methods = {"$Serializable",UNASSIGNED,NULL, $SerializableD___init__,NULL,NULL};
+struct $SerializableG_class $SerializableG_methods = {"$Serializable",0,UNASSIGNED,NULL, $SerializableD___init__,NULL,NULL};

@@ -38,6 +38,6 @@ B_str B_NoneTypeD__str__(B_NoneType self) {
   return B_None_str;
 }
 
-struct B_NoneTypeG_class B_NoneTypeG_methods = {"B_NoneType",UNASSIGNED,($SuperG_class)&B_valueG_methods,(void (*)(B_NoneType))$default__init__,
+struct B_NoneTypeG_class B_NoneTypeG_methods = {"B_NoneType",0,UNASSIGNED,($SuperG_class)&B_valueG_methods,(void (*)(B_NoneType))$default__init__,
                                             B_NoneTypeD__serialize__,  B_NoneTypeD__deserialize__
 };

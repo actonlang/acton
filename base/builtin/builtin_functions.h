@@ -7,6 +7,7 @@ typedef struct $EqOpt *$EqOpt;
 
 struct $EqOptG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($EqOpt, B_Eq);
@@ -32,6 +33,7 @@ typedef struct $EqTuple *$EqTuple;
 
 struct $EqTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($EqTuple, B_tuple);
@@ -57,6 +59,7 @@ typedef struct $OrdTuple *$OrdTuple;
 
 struct $OrdTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($OrdTuple, B_tuple);
@@ -86,6 +89,7 @@ typedef struct $HashableTuple *$HashableTuple;
 
 struct $HashableTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($HashableTuple, B_tuple);
@@ -118,6 +122,7 @@ typedef struct $ShowOpt *$ShowOpt;
 
 struct $ShowOptG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($ShowOpt, B_Show);
@@ -140,6 +145,7 @@ typedef struct $BoolOpt *$BoolOpt;
 
 struct $BoolOptG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($BoolOpt, B_Bool);
@@ -161,6 +167,7 @@ typedef struct $ShowTuple *$ShowTuple;
 
 struct $ShowTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($ShowTuple, B_tuple);
@@ -184,6 +191,7 @@ typedef struct $BoolTuple *$BoolTuple;
 
 struct $BoolTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($BoolTuple);
@@ -212,6 +220,7 @@ typedef struct $IdentityActor *$IdentityActor;
 
 struct $IdentityActorG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($IdentityActor);

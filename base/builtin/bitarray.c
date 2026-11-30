@@ -294,7 +294,7 @@ B_IteratorD_bitarray B_IteratorD_bitarrayD_deserialize(B_IteratorD_bitarray self
 }
 
 struct B_IteratorD_bitarrayG_class B_IteratorD_bitarrayG_methods = {
-    "B_IteratorD_bitarray", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_bitarray", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_bitarrayD_init, B_IteratorD_bitarrayD_serialize,
     B_IteratorD_bitarrayD_deserialize,
     B_IteratorD_bitarrayD_next

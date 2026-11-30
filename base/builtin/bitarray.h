@@ -12,6 +12,7 @@ typedef struct B_IteratorD_bitarray *B_IteratorD_bitarray;
 
 struct B_IteratorD_bitarrayG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_bitarray, B_bitarray);

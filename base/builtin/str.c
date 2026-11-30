@@ -1009,7 +1009,7 @@ static bool B_IteratorD_strD_next(B_IteratorD_str self, $WORD *out) {
 }
 
 
-struct B_IteratorD_strG_class B_IteratorD_strG_methods = {"B_IteratorD_str",UNASSIGNED,($SuperG_class)&B_IteratorG_methods, B_IteratorD_strD_init,
+struct B_IteratorD_strG_class B_IteratorD_strG_methods = {"B_IteratorD_str",0,UNASSIGNED,($SuperG_class)&B_IteratorG_methods, B_IteratorD_strD_init,
                                                     B_IteratorD_strD_serialize, B_IteratorD_str$_deserialize,
                                                     B_IteratorD_strD_next
 };
@@ -1284,6 +1284,7 @@ B_IteratorD_bytearray B_IteratorD_bytearray$_deserialize(B_IteratorD_bytearray r
 
 struct B_IteratorD_bytearrayG_class B_IteratorD_bytearrayG_methods = {
     "",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_bytearrayD_init,
@@ -1814,7 +1815,7 @@ static bool B_IteratorD_bytesD_next(B_IteratorD_bytes self, $WORD *out) {
     return true;
 }
 
-struct B_IteratorD_bytesG_class B_IteratorD_bytesG_methods = {"B_IteratorD_bytes",UNASSIGNED,($SuperG_class)&B_IteratorG_methods, B_IteratorD_bytesD_init,
+struct B_IteratorD_bytesG_class B_IteratorD_bytesG_methods = {"B_IteratorD_bytes",0,UNASSIGNED,($SuperG_class)&B_IteratorG_methods, B_IteratorD_bytesD_init,
                                                         B_IteratorD_bytesD_serialize, B_IteratorD_bytes$_deserialize,
                                                         B_IteratorD_bytesD_next
 };

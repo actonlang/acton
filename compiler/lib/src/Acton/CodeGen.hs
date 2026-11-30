@@ -817,9 +817,11 @@ exposeMsg' t                        = t
 
 varsig env n t                      = storageType env t <+> gen env n
 
-stdprefix env                       = [classnamefield env, classid env, superlink env]
+stdprefix env                       = [classnamefield env, gcdescr env, classid env, superlink env]
 
 classnamefield env                  = text "char" <+> text "*" <> gen env classnameKW <> semi
+
+gcdescr env                         = text "GC_word" <+> gen env gcdescrKW <> semi
 
 classid env                         = text "int" <+> gen env classidKW <> semi
 
@@ -861,6 +863,7 @@ deserializeSup env c                = methodtable' env c <> dot <> gen env deser
 
 classKW                             = primKW "class"
 classnameKW                         = primKW "name"
+gcdescrKW                           = primKW "GCdescr"
 classidKW                           = primKW "class_id"
 superclassKW                        = primKW "superclass"
 componentsKW                        = name "components"

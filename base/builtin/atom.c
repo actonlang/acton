@@ -14,6 +14,7 @@
 
 struct B_atomG_class B_atomG_methods = {
     "B_atom",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_valueG_methods
 };

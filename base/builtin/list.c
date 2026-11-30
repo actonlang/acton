@@ -631,7 +631,7 @@ B_IteratorD_list B_IteratorD_list$_deserialize(B_IteratorD_list self, $Serial$st
 }
 
 struct B_IteratorD_listG_class B_IteratorD_listG_methods = {
-    "B_IteratorD_list", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_list", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_listD_init, B_IteratorD_listD_serialize, B_IteratorD_list$_deserialize, B_IteratorD_listD_next
 };
 
@@ -805,6 +805,7 @@ bool B_OrdD_ilistD___lt__(B_OrdD_ilist wit, B_ilist a, B_ilist b) {
 
 struct B_SequenceD_listG_class B_SequenceD_listG_methods = {
     "B_SequenceD_list",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_SequenceG_methods,
     NULL, // B_SequenceD_listD___init__

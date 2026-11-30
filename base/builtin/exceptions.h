@@ -148,6 +148,7 @@ typedef struct $RET *$RET;
 
 struct $SEQG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($SEQ);
@@ -161,6 +162,7 @@ struct $SEQ {
 };
 struct $BRKG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($BRK);
@@ -174,6 +176,7 @@ struct $BRK {
 };
 struct $CNTG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($CNT);
@@ -187,6 +190,7 @@ struct $CNT {
 };
 struct $RETG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($RET, B_value);

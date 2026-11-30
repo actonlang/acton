@@ -34,6 +34,7 @@ $R deactQ_L_1C_2cont ($action, $Cont, int64_t);
 $R deactQ_L_3C_4cont (B_Show, $Cont, B_NoneType);
 struct deactQ_L_9procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_9proc, deactQ_Apa, int64_t);
@@ -48,6 +49,7 @@ struct deactQ_L_9proc {
 };
 struct deactQ_L_11procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_11proc, deactQ_Bepa, int64_t);
@@ -63,6 +65,7 @@ struct deactQ_L_11proc {
 $R deactQ_L_13myproc (B_Show, deactQ_main, $Cont, int64_t);
 struct deactQ_L_19procG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_19proc, int64_t, B_Show, deactQ_main);
@@ -78,6 +81,7 @@ struct deactQ_L_19proc {
 };
 struct deactQ_L_20actionG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_20action, B_Show, deactQ_main);

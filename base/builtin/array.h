@@ -18,6 +18,7 @@ typedef struct B_IteratorD_array *B_IteratorD_array;
 
 struct B_IteratorD_arrayG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_array, B_array);

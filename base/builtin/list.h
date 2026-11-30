@@ -61,6 +61,7 @@ typedef struct B_IteratorD_list *B_IteratorD_list; ;
 
 struct B_IteratorD_listG_class {
   char *$name;
+  GC_word $GCdescr;
   int $class_id;
   $SuperG_class $superclass;
   void (*__init__)(B_IteratorD_list, B_list);
