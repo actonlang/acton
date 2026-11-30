@@ -2934,11 +2934,15 @@ void *main_loop(void *idx) {
 ////////////////////////////////////////////////////////////////////////////////////////
 
 void $register_rts () {
-  // Runs before the first message or construction context is allocated from
-  // the collector
+  // Runs before the first message or object of a class struct that the RTS
+  // defines in C is allocated from the collector
   ACTON_GC_DESCRIBE(&B_MsgG_methods, struct B_Msg, B_MsgG_GCFIELDS);
   ACTON_GC_DESCRIBE(&ConstructionContextG_methods, struct ConstructionContext,
                     ConstructionContextG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$CatcherG_methods, struct $Catcher, $CatcherG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$ConstContG_methods, struct $ConstCont, $ConstContG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$DoneG_methods, struct $Cont, $ContG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$FailG_methods, struct $Cont, $ContG_GCFIELDS);
   $register_force(MSG_ID,&B_MsgG_methods);
   $register_force(ACTOR_ID,&B_ActorG_methods);
   $register_force(CATCHER_ID,&$CatcherG_methods);

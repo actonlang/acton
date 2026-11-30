@@ -232,6 +232,11 @@ typedef struct {
     size_t cursor;
     enum B_flatdict_iter_kind kind;
 } B_flatdict_iter;
+#define B_flatdict_iterG_GCFIELDS(F, X) \
+    F(B_flatdict_iter, source, X)       \
+    F(B_flatdict_iter, cursor, X)       \
+    F(B_flatdict_iter, kind, X)
+ACTON_GC_CHECK_FIELDS(B_flatdict_iter, B_flatdict_iterG_GCFIELDS, 1);
 
 static B_Iterator B_flatdict_iterator(B_flatdict self, enum B_flatdict_iter_kind kind) {
     B_flatdict_iter *iter = acton_new(sizeof(*iter), &B_flatdict_iterator_methods, GC_I_NORMAL);

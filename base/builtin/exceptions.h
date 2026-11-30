@@ -160,6 +160,10 @@ struct $SEQ {
     B_str error_message;
     _Atomic(B_value) _exception_show;
 };
+#define $SEQG_GCFIELDS(F, X)         \
+    F(struct $SEQ, error_message, X) \
+    F(struct $SEQ, _exception_show, X)
+ACTON_GC_CHECK_FIELDS(struct $SEQ, $SEQG_GCFIELDS, 1);
 struct $BRKG_class {
     char *$name;
     GC_word $GCdescr;
@@ -174,6 +178,10 @@ struct $BRK {
     B_str error_message;
     _Atomic(B_value) _exception_show;
 };
+#define $BRKG_GCFIELDS(F, X)         \
+    F(struct $BRK, error_message, X) \
+    F(struct $BRK, _exception_show, X)
+ACTON_GC_CHECK_FIELDS(struct $BRK, $BRKG_GCFIELDS, 1);
 struct $CNTG_class {
     char *$name;
     GC_word $GCdescr;
@@ -188,6 +196,10 @@ struct $CNT {
     B_str error_message;
     _Atomic(B_value) _exception_show;
 };
+#define $CNTG_GCFIELDS(F, X)         \
+    F(struct $CNT, error_message, X) \
+    F(struct $CNT, _exception_show, X)
+ACTON_GC_CHECK_FIELDS(struct $CNT, $CNTG_GCFIELDS, 1);
 struct $RETG_class {
     char *$name;
     GC_word $GCdescr;
@@ -203,6 +215,11 @@ struct $RET {
     _Atomic(B_value) _exception_show;
     B_value val;
 };
+#define $RETG_GCFIELDS(F, X)           \
+    F(struct $RET, error_message, X)   \
+    F(struct $RET, _exception_show, X) \
+    F(struct $RET, val, X)
+ACTON_GC_CHECK_FIELDS(struct $RET, $RETG_GCFIELDS, 1);
 
 extern struct $SEQG_class $SEQG_methods;
 extern struct $BRKG_class $BRKG_methods;

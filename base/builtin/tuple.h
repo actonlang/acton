@@ -13,6 +13,11 @@ struct B_tuple {
     int size;
     $WORD components[];
 };
+// The components of a tuple follow its struct, as many as its size, so
+// they are not in its field list: a tuple is an object of the normal
+// kind, which the collector scans whole.
+#define B_tupleG_GCFIELDS(F, X) F(struct B_tuple, size, X)
+ACTON_GC_CHECK_FIELDS(struct B_tuple, B_tupleG_GCFIELDS, 1);
 
 extern struct B_tupleG_class B_tupleG_methods;
 B_tuple B_tupleG_new(int,...);

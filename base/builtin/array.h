@@ -12,6 +12,11 @@ struct B_array {
     int64_t length;
     void *data;
 };
+#define B_arrayG_GCFIELDS(F, X)  \
+    F(struct B_array, kind, X)   \
+    F(struct B_array, length, X) \
+    F(struct B_array, data, X)
+ACTON_GC_CHECK_FIELDS(struct B_array, B_arrayG_GCFIELDS, 1);
 
 // Iterators over arrays yield boxed elements in index order.
 typedef struct B_IteratorD_array *B_IteratorD_array;
@@ -32,6 +37,10 @@ struct B_IteratorD_array {
     B_array src;
     int64_t next;
 };
+#define B_IteratorD_arrayG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_array, src, X)   \
+    F(struct B_IteratorD_array, next, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_array, B_IteratorD_arrayG_GCFIELDS, 1);
 
 extern struct B_IteratorD_arrayG_class B_IteratorD_arrayG_methods;
 B_IteratorD_array B_IteratorD_arrayG_new(B_array src);

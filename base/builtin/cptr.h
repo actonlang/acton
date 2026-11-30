@@ -15,6 +15,8 @@ struct B_cptr {
     struct B_cptrG_class *$class;
     void *val;
 };
+#define B_cptrG_GCFIELDS(F, X) F(struct B_cptr, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_cptr, B_cptrG_GCFIELDS, 1);
 
 B_cptr toB_cptr(void *p);
 void *fromB_cptr(B_cptr p);

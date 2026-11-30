@@ -75,6 +75,8 @@ struct $SerializableG_class {
 struct $Serializable {
     struct $SerializableG_class *$class;
 };
+#define $SerializableG_GCFIELDS(F, X)
+ACTON_GC_CHECK_FIELDS(struct $Serializable, $SerializableG_GCFIELDS, 1);
 
 extern struct $SerializableG_class $SerializableG_methods;
 $Serializable $SerializableG_new();

@@ -5,6 +5,11 @@ struct B_range {
     int64_t step;
     int64_t remaining;
 };
+#define B_rangeG_GCFIELDS(F, X) \
+    F(struct B_range, nxt, X)   \
+    F(struct B_range, step, X)  \
+    F(struct B_range, remaining, X)
+ACTON_GC_CHECK_FIELDS(struct B_range, B_rangeG_GCFIELDS, 1);
 
 void $rangeD_U_init(B_range self, int64_t start, int64_t stop, int64_t step);
 B_range $rangeD_U_new(int64_t start, int64_t stop, int64_t step);

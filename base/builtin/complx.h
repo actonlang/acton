@@ -9,6 +9,8 @@ struct B_complex {
     struct B_complexG_class *$class;
     complex double val;
 };
+#define B_complexG_GCFIELDS(F, X) F(struct B_complex, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_complex, B_complexG_GCFIELDS, 1);
 
 static inline void B_complex_hash_parts(complex double value, double parts[2]) {
     parts[0] = creal(value);

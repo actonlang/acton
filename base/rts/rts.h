@@ -242,6 +242,11 @@ struct $Catcher {
     $Cont $cont;
     B_BaseException xval;
 };
+#define $CatcherG_GCFIELDS(F, X) \
+    F(struct $Catcher, $next, X) \
+    F(struct $Catcher, $cont, X) \
+    F(struct $Catcher, xval, X)
+ACTON_GC_CHECK_FIELDS(struct $Catcher, $CatcherG_GCFIELDS, 1);
 
 
 struct $ConstContG_class {
@@ -259,6 +264,10 @@ struct $ConstCont {
     $WORD val;
     $Cont cont;
 };
+#define $ConstContG_GCFIELDS(F, X) \
+    F(struct $ConstCont, val, X)   \
+    F(struct $ConstCont, cont, X)
+ACTON_GC_CHECK_FIELDS(struct $ConstCont, $ConstContG_GCFIELDS, 1);
 $Cont $CONSTCONT($WORD, $Cont);
 
 B_Msg $COMPLETED($WORD);

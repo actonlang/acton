@@ -26,6 +26,11 @@ struct B_list {
   int64_t length;
   int64_t capacity;
 };
+#define B_listG_GCFIELDS(F, X)  \
+    F(struct B_list, data, X)   \
+    F(struct B_list, length, X) \
+    F(struct B_list, capacity, X)
+ACTON_GC_CHECK_FIELDS(struct B_list, B_listG_GCFIELDS, 1);
 
 struct B_ilist {
   struct B_ilistG_class *$class;
@@ -33,6 +38,11 @@ struct B_ilist {
   int64_t length;
   int64_t capacity;
 };
+#define B_ilistG_GCFIELDS(F, X)  \
+    F(struct B_ilist, data, X)   \
+    F(struct B_ilist, length, X) \
+    F(struct B_ilist, capacity, X)
+ACTON_GC_CHECK_FIELDS(struct B_ilist, B_ilistG_GCFIELDS, 1);
 
 _Static_assert(sizeof(struct B_list_base) == sizeof(struct B_list),
                "generic list and list must have the same size");
@@ -76,6 +86,11 @@ struct B_IteratorD_list {
   B_list_base data;
   int64_t nxt;
 };
+#define B_IteratorD_listG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_list, src, X)   \
+    F(struct B_IteratorD_list, data, X)  \
+    F(struct B_IteratorD_list, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_list, B_IteratorD_listG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_listG_class  B_IteratorD_listG_methods;
 B_IteratorD_list B_IteratorD_listG_new(B_list);

@@ -7,6 +7,12 @@ struct B_bitset {
     uint64_t pop_cursor;
     uint64_t *data;
 };
+#define B_bitsetG_GCFIELDS(F, X)      \
+    F(struct B_bitset, capacity, X)   \
+    F(struct B_bitset, count, X)      \
+    F(struct B_bitset, pop_cursor, X) \
+    F(struct B_bitset, data, X)
+ACTON_GC_CHECK_FIELDS(struct B_bitset, B_bitsetG_GCFIELDS, 1);
 
 // Iterators over bitsets yield the contained integer elements in increasing order.
 typedef struct B_IteratorD_bitset *B_IteratorD_bitset;
@@ -27,6 +33,10 @@ struct B_IteratorD_bitset {
     B_bitset src;
     uint64_t next;
 };
+#define B_IteratorD_bitsetG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_bitset, src, X)   \
+    F(struct B_IteratorD_bitset, next, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_bitset, B_IteratorD_bitsetG_GCFIELDS, 1);
 
 extern struct B_IteratorD_bitsetG_class B_IteratorD_bitsetG_methods;
 B_IteratorD_bitset B_IteratorD_bitsetG_new(B_bitset src);

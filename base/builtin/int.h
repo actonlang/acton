@@ -23,6 +23,8 @@ struct B_int {
     struct B_intG_class *$class;
     int64_t val;
 };
+#define B_intG_GCFIELDS(F, X) F(struct B_int, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_int, B_intG_GCFIELDS, 1);
 
 extern const struct B_int B_int_small[262];
 
@@ -83,6 +85,8 @@ struct B_i32 {
     struct B_i32G_class *$class;
     int32_t val;
 };
+#define B_i32G_GCFIELDS(F, X) F(struct B_i32, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_i32, B_i32G_GCFIELDS, 1);
 
 static inline B_i32 toB_i32(int32_t n) {
     B_i32 res = acton_new(sizeof(struct B_i32), &B_i32G_methods, GC_I_PTRFREE);
@@ -134,6 +138,8 @@ struct B_i16 {
     struct B_i16G_class *$class;
     int16_t val;
 };
+#define B_i16G_GCFIELDS(F, X) F(struct B_i16, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_i16, B_i16G_GCFIELDS, 1);
 
 static inline B_i16 toB_i16(int16_t n) {
     B_i16 res = acton_new(sizeof(struct B_i16), &B_i16G_methods, GC_I_PTRFREE);
@@ -185,6 +191,8 @@ struct B_i8 {
     struct B_i8G_class *$class;
     int8_t val;
 };
+#define B_i8G_GCFIELDS(F, X) F(struct B_i8, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_i8, B_i8G_GCFIELDS, 1);
 
 static inline B_i8 toB_i8(int8_t n) {
     B_i8 res = acton_new(sizeof(struct B_i8), &B_i8G_methods, GC_I_PTRFREE);
@@ -236,6 +244,8 @@ struct B_u64 {
     struct B_u64G_class *$class;
     uint64_t val;
 };
+#define B_u64G_GCFIELDS(F, X) F(struct B_u64, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_u64, B_u64G_GCFIELDS, 1);
 
 static inline B_u64 toB_u64(uint64_t n) {
     B_u64 res = acton_new(sizeof(struct B_u64), &B_u64G_methods, GC_I_PTRFREE);
@@ -287,6 +297,8 @@ struct B_u32 {
     struct B_u32G_class *$class;
     uint32_t val;
 };
+#define B_u32G_GCFIELDS(F, X) F(struct B_u32, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_u32, B_u32G_GCFIELDS, 1);
 
 static inline B_u32 toB_u32(uint32_t n) {
     B_u32 res = acton_new(sizeof(struct B_u32), &B_u32G_methods, GC_I_PTRFREE);
@@ -338,6 +350,8 @@ struct B_u16 {
     struct B_u16G_class *$class;
     uint16_t val;
 };
+#define B_u16G_GCFIELDS(F, X) F(struct B_u16, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_u16, B_u16G_GCFIELDS, 1);
 
 static inline B_u16 toB_u16(uint16_t n) {
     B_u16 res = acton_new(sizeof(struct B_u16), &B_u16G_methods, GC_I_PTRFREE);
@@ -389,6 +403,8 @@ struct B_u8 {
     struct B_u8G_class *$class;
     uint8_t val;
 };
+#define B_u8G_GCFIELDS(F, X) F(struct B_u8, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_u8, B_u8G_GCFIELDS, 1);
 
 static inline B_u8 toB_u8(uint8_t n) {
     B_u8 res = acton_new(sizeof(struct B_u8), &B_u8G_methods, GC_I_PTRFREE);
@@ -440,6 +456,8 @@ struct B_u1 {
     struct B_u1G_class *$class;
     uint8_t val;
 };
+#define B_u1G_GCFIELDS(F, X) F(struct B_u1, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_u1, B_u1G_GCFIELDS, 1);
 
 static inline B_u1 toB_u1(uint8_t n) {
     B_u1 res = acton_new(sizeof(struct B_u1), &B_u1G_methods, GC_I_PTRFREE);

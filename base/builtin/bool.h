@@ -2,6 +2,8 @@ struct B_bool {
   struct B_boolG_class *$class;
   bool val;
 };
+#define B_boolG_GCFIELDS(F, X) F(struct B_bool, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_bool, B_boolG_GCFIELDS, 1);
 
 B_bool toB_bool(bool b);
 bool fromB_bool(B_bool b);

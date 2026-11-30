@@ -42,6 +42,43 @@ void $register($WORD meths) {
  */
 void $register_builtin() {
   G_methods = B_listD_new(2*PREASSIGNED); //preallocate space for PREASSIGNED user classes before doubling needed
+  // The class structs that base/builtin defines in C. The module
+  // initialization of __builtin__ describes the others.
+  ACTON_GC_DESCRIBE(&$SerializableG_methods, struct $Serializable, $SerializableG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_NoneTypeG_methods, struct B_NoneType, B_NoneTypeG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$CellG_methods, struct $Cell, $CellG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_tupleG_methods, struct B_tuple, B_tupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_strG_methods, struct B_IteratorD_str, B_IteratorD_strG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_bytearrayG_methods, struct B_IteratorD_bytearray, B_IteratorD_bytearrayG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_bytesG_methods, struct B_IteratorD_bytes, B_IteratorD_bytesG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_listG_methods, struct B_IteratorD_list, B_IteratorD_listG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_dictG_methods, struct B_IteratorD_dict, B_IteratorD_dictG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_dict_valuesG_methods, struct B_IteratorD_dict_values, B_IteratorD_dict_valuesG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_dict_itemsG_methods, struct B_IteratorD_dict_items, B_IteratorD_dict_itemsG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_flatdict_iterator_methods, B_flatdict_iter, B_flatdict_iterG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_setG_methods, struct B_IteratorD_set, B_IteratorD_setG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_arrayG_methods, struct B_IteratorD_array, B_IteratorD_arrayG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_bitarrayG_methods, struct B_IteratorD_bitarray, B_IteratorD_bitarrayG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_bitsetG_methods, struct B_IteratorD_bitset, B_IteratorD_bitsetG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$SEQG_methods, struct $SEQ, $SEQG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$BRKG_methods, struct $BRK, $BRKG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$CNTG_methods, struct $CNT, $CNTG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$RETG_methods, struct $RET, $RETG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_HashableD_WORDG_methods, struct B_HashableD_WORD, B_HashableD_WORDG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$ContG_methods, struct $Cont, $ContG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$procG_methods, struct $proc, $procG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$actionG_methods, struct $action, $actionG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$mutG_methods, struct $mut, $mutG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$pureG_methods, struct $pure, $pureG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$EqOptG_methods, struct $EqOpt, $EqOptG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$EqTupleG_methods, struct $EqTuple, $EqTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$OrdTupleG_methods, struct $OrdTuple, $OrdTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$HashableTupleG_methods, struct $HashableTuple, $HashableTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$ShowOptG_methods, struct $ShowOpt, $ShowOptG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$BoolOptG_methods, struct $BoolOpt, $BoolOptG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$ShowTupleG_methods, struct $ShowTuple, $ShowTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$BoolTupleG_methods, struct $BoolTuple, $BoolTupleG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$IdentityActorG_methods, struct $IdentityActor, $IdentityActorG_GCFIELDS);
   memset(G_methods->data,0,PREASSIGNED*sizeof($WORD)); // initiate PREASSIGNED first slots to NULL;
   G_methods->length = PREASSIGNED;
   $register_force(NONE_ID,&B_NoneTypeG_methods);
