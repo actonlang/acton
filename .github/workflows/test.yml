@@ -315,13 +315,15 @@ jobs:
       # The nightly (schedule) run skips this so it builds cold and saves a clean,
       # complete snapshot (after tests below) that PRs and pushes restore the next
       # day. See test-macos for the full rationale.
+      # A builtin interface change rebuilds most generated C. Start a fresh
+      # cache so retaining the old build alongside it cannot fill the runner.
       - name: "Restore Acton compile cache (~/.cache/acton)"
         if: matrix.cache == true && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/acton/
-          key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}
+          key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('base/src/__builtin__.act') }}
       # Disk visibility: these containers have hit ENOSPC during cache restore.
       # Print usage after restore so a future disk problem shows up as data
       # rather than a silent mid-tar runner death. Never fails the job.
@@ -407,7 +409,7 @@ jobs:
         with:
           path: |
             ~/.cache/acton/
-          key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}
+          key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('base/src/__builtin__.act') }}
       - name: "Upload whole test dir as artifact on test failure"
         if: failure()
         uses: actions/upload-artifact@v7
@@ -1087,6 +1089,40 @@ jobs:
     with:
       repo_url: "stratoweave/stratoweave"
       ref: "6b923e1047c365a63645601669b45f9a80b3c08e"
+
+  test-app-fleetmgr:
+    needs: build-debs
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: app/fleetmgr
+    steps:
+      - name: "Download .deb files"
+        uses: actions/download-artifact@v8
+        with:
+          name: acton-debs-amd64
+      - name: "Install acton from .deb"
+        working-directory: .
+        run: |
+          sudo apt install -y ./deb/acton_*.deb
+          acton version
+      - uses: extractions/setup-just@v4
+      - name: "Clone StratoWeave repo"
+        uses: actions/checkout@v7
+        with:
+          repository: stratoweave/stratoweave
+          path: app
+          persist-credentials: false
+      - name: "Regenerate Fleet Manager specifications"
+        run: |
+          just gen
+          git diff --exit-code
+      - name: "Run Fleet Manager tests"
+        run: just test
+      - name: "Build Fleet Manager release binaries"
+        run: just build
 
   test-app-netcli:
     needs: build-debs

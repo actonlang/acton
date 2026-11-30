@@ -2,16 +2,16 @@ W_Apa_33: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 W_Apa_143: __builtin__.Plus[__builtin__.int] = __builtin__.IntegralD_int()
 
-W_Apa_305: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
+W_Apa_260: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
 
 W_Apa_104: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
 
-W_Apa_409: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
+W_Apa_319: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
 # recursive group:
-class Apa ($Actor, __builtin__.value):
+class Apa (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Self) -> None:
-        $MarkStartup((async self.__startup__)())
+        __builtin__.Actor.__init__(self)
         return None
     proc def setupG_local (self : Self, C_cont : proc(None) -> $R, cb : action(__builtin__.int) -> __builtin__.int) -> $R:
         W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -52,62 +52,63 @@ class Apa ($Actor, __builtin__.value):
         return $ASYNCc@[__builtin__.int](self, proc lambda (C_cont : proc(__builtin__.int) -> $R): self.noticeG_local(C_cont, i))
     action def __startup__ (self : Self) -> None:
         return $ASYNCc@[None](self, proc lambda (C_cont : proc(None) -> $R): self.__startup__G_local(C_cont))
-class Bepa ($Actor, __builtin__.value):
+class Bepa (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Self) -> None:
-        $MarkStartup((async self.__startup__)())
+        __builtin__.Actor.__init__(self)
         return None
     proc def callbackG_local (self : Self, C_cont : proc(__builtin__.int) -> $R, i : __builtin__.int) -> $R:
-        W_Apa_304: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_273: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_304, W_Apa_305))
-        print@[(__builtin__.str, __builtin__.int)](W_Apa_273, ("\"callback\"", i), "\" \"", "\"\\n\"", False, False)
+        W_Apa_259: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_228: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_259, W_Apa_260))
+        print@[(__builtin__.str, __builtin__.int)](W_Apa_228, ("\"callback\"", i), "\" \"", "\"\\n\"", False, False)
         N_4tmp: __builtin__.int = W_Apa_143.__add__(i, W_Apa_33.__fromatom__(1))
         return $R_CONTc@[__builtin__.int](C_cont, N_4tmp)
     proc def __startup__G_local (self : Self, C_cont : proc(None) -> $R) -> $R:
-        W_Apa_330: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_308: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_330,))
-        print@[(__builtin__.str,)](W_Apa_308, ("\"Bepa\"",), "\" \"", "\"\\n\"", False, False)
+        W_Apa_285: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_263: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_285,))
+        print@[(__builtin__.str,)](W_Apa_263, ("\"Bepa\"",), "\" \"", "\"\\n\"", False, False)
         return $R_CONTc@[None](C_cont, None)
     action def callback (self : Self, i : __builtin__.int) -> __builtin__.int:
         return $ASYNCc@[__builtin__.int](self, proc lambda (C_cont : proc(__builtin__.int) -> $R): self.callbackG_local(C_cont, i))
     action def __startup__ (self : Self) -> None:
         return $ASYNCc@[None](self, proc lambda (C_cont : proc(None) -> $R): self.__startup__G_local(C_cont))
-class main ($Actor, __builtin__.value):
+class main (__builtin__.Actor, __builtin__.value):
     @property
     env : __builtin__.Env
     com def __init__ (self : Self, env : __builtin__.Env) -> None:
+        __builtin__.Actor.__init__(self)
         self.env = env
-        $MarkStartup((async self.__startup__)())
         return None
     proc def __startup__G_local (self : Self, C_cont : proc(None) -> $R) -> $R:
-        W_Apa_610: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_520: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_610, W_Apa_305))
-        W_Apa_462: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_610,))
+        W_Apa_520: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_430: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_520, W_Apa_260))
+        W_Apa_372: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_520,))
         proc def myproc (C_cont : proc(__builtin__.int) -> $R, i : __builtin__.int) -> $R:
-            print@[(__builtin__.str, __builtin__.int)](W_Apa_520, ("\"myproc\"", i), "\" \"", "\"\\n\"", False, False)
-            if W_Apa_409.__eq__(i, W_Apa_33.__fromatom__(2)):
+            print@[(__builtin__.str, __builtin__.int)](W_Apa_430, ("\"myproc\"", i), "\" \"", "\"\\n\"", False, False)
+            if W_Apa_319.__eq__(i, W_Apa_33.__fromatom__(2)):
                 (async self.env.exit)(W_Apa_33.__fromatom__(0))
             return $R_CONTc@[__builtin__.int](C_cont, i)
         a: Apa = ApaG_newact()
         b: Bepa = BepaG_newact()
-        print@[(__builtin__.str,)](W_Apa_462, ("\"-----\"",), "\" \"", "\"\\n\"", False, False)
+        print@[(__builtin__.str,)](W_Apa_372, ("\"-----\"",), "\" \"", "\"\\n\"", False, False)
         (async a.setup)(a.notice)
         x: __builtin__.Msg[__builtin__.int] = (async a.compute)(b.callback)
         proc def C_6cont (C_7res : __builtin__.int) -> $R:
             r: __builtin__.int = C_7res
-            print@[(__builtin__.str, __builtin__.int)](W_Apa_520, ("\"r =\"", r), "\" \"", "\"\\n\"", False, False)
+            print@[(__builtin__.str, __builtin__.int)](W_Apa_430, ("\"r =\"", r), "\" \"", "\"\\n\"", False, False)
             (async a.compute)(action lambda (G_1 : __builtin__.int): $ASYNCc@[__builtin__.int](self, proc lambda (C_cont : proc(__builtin__.int) -> $R): myproc(C_cont, G_1)))
-            print@[(__builtin__.str,)](W_Apa_462, ("\"main\"",), "\" \"", "\"\\n\"", False, False)
+            print@[(__builtin__.str,)](W_Apa_372, ("\"main\"",), "\" \"", "\"\\n\"", False, False)
             return $R_CONTc@[None](C_cont, None)
         return $AWAITc@[__builtin__.int](C_6cont, x)
     action def __startup__ (self : Self) -> None:
         return $ASYNCc@[None](self, proc lambda (C_cont : proc(None) -> $R): self.__startup__G_local(C_cont))
 com def ApaG_newact () -> Apa:
-    N_construction_parent: $Actor = $ConstructionBegin()
+    N_construction_parent: __builtin__.Actor = $ConstructionBegin()
     if $PUSH():
         G_act: Apa = $NEWACTOR@[Apa]()
         $ConstructionEnter(G_act)
         $InstallFinalizer@[Apa](G_act)
         G_act.__init__()
+        $ConstructionStartup(G_act)
         $DROP()
     else:
         N_construction_exception: __builtin__.BaseException = $POP()
@@ -116,12 +117,13 @@ com def ApaG_newact () -> Apa:
     $ConstructionEnd(N_construction_parent)
     return G_act
 com def BepaG_newact () -> Bepa:
-    N_construction_parent: $Actor = $ConstructionBegin()
+    N_construction_parent: __builtin__.Actor = $ConstructionBegin()
     if $PUSH():
         G_act: Bepa = $NEWACTOR@[Bepa]()
         $ConstructionEnter(G_act)
         $InstallFinalizer@[Bepa](G_act)
         G_act.__init__()
+        $ConstructionStartup(G_act)
         $DROP()
     else:
         N_construction_exception: __builtin__.BaseException = $POP()
@@ -130,12 +132,13 @@ com def BepaG_newact () -> Bepa:
     $ConstructionEnd(N_construction_parent)
     return G_act
 com def mainG_newact (env : __builtin__.Env) -> main:
-    N_construction_parent: $Actor = $ConstructionBegin()
+    N_construction_parent: __builtin__.Actor = $ConstructionBegin()
     if $PUSH():
         G_act: main = $NEWACTOR@[main]()
         $ConstructionEnter(G_act)
         $InstallFinalizer@[main](G_act)
         G_act.__init__(env)
+        $ConstructionStartup(G_act)
         $DROP()
     else:
         N_construction_exception: __builtin__.BaseException = $POP()

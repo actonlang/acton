@@ -128,7 +128,7 @@ module in the cheapest form a build can use (readModuleTask), checks its
 imports against the import policy and queues the modules that provide
 them.  A discovered module is a CompileTask:
 
-  TyTask          its .tydb header, trusted while its source is unchanged
+  TyTask          its .tydb header, trusted while its source and what its imports name are unchanged
   ParseTask       its source, with only the import header parsed
   ActonTask       its parsed source
   ParseErrorTask  the diagnostics of a source that does not parse
@@ -153,6 +153,17 @@ that stat would not show that the .ext.c was deleted.  A module whose
 header is not trusted is read from its source, and so is one with a recorded
 embedded file that embed cannot take: its front passes report the
 file at the expression.
+
+What an import names can change while the source stays the same: a module
+of the importing project shadows every other provider, so a module that
+the project gains or loses, or a dependency that it declares or drops,
+gives an import another meaning.  A .tydb therefore records each import as
+the source writes it, with the module of the build that it named, if any.
+Discovery resolves the written imports of every module the same way,
+whether a header or a source gives them (providerOf), and a header whose
+imports no longer name what it recorded is not trusted
+(importsAsRecorded).  The import policy is checked on the written imports
+too, so it holds for a cached module as for one that is compiled.
 
 The stat that a .tydb records is taken before the source is read, and one
 read gives both the text that is compiled and the bytes that are hashed.
@@ -515,10 +526,10 @@ data CompileTask
   | ActonTask      ModuleSource A.Module                     -- parsed; imports as written until the front stage adjusts them
   | ParseErrorTask [Diagnostic String]
 
--- | The modules a task imports: a cached header's imports are canonical, a
--- source's as written.
+-- | The modules a task imports, as its source writes them.  A cached header
+-- records them so.
 importsOf                               :: CompileTask -> [A.ModName]
-importsOf (TyTask h)                    = map fst (InterfaceFiles.summaryImports h)
+importsOf (TyTask h)                    = map fst (InterfaceFiles.summarySourceImports h)
 importsOf (ParseTask _ imps _)          = imps
 importsOf (ActonTask _ m)               = A.importsOf m
 importsOf (ParseErrorTask _)            = []
@@ -1298,13 +1309,6 @@ sourceSizes tasks = M.fromList <$> forM tasks (\t -> (,) (gtKey t) <$> sourceSiz
 
 -- Discovery and parsing ----------------------------------------------------------------------------
 
--- | The imports discovery checks and resolves: a source's as written, and
--- a cached header's canonical imports with the module's own project prefix
--- dropped.
-restoredImportsOf                       :: Paths -> CompileTask -> [A.ModName]
-restoredImportsOf paths (TyTask h)      = map (dropProjPrefix paths . fst) (InterfaceFiles.summaryImports h)
-restoredImportsOf _ task                = importsOf task
-
 -- | The declared modules of a plan's projects, which discovery reads and
 -- resolves imports against.
 data ModuleIndex = ModuleIndex
@@ -1321,20 +1325,6 @@ declares index project mn               = M.member (TaskKey project mn) (indexSo
 -- their projPath is a project root of the index.
 directDependencies                      :: ModuleIndex -> Paths -> [(String, FilePath)]
 directDependencies index paths          = projDeps (indexProjects index M.! projPath paths)
-
--- | Whether a cached canonical import names a namespace that the module's
--- own project now declares: the import itself, or, for a dependency's lib
--- module, the dependency's bare name.  An import of one of the project's
--- own modules does not, since it already names the local module, as
--- resolveProviders reads it.  Other projects record such an import with
--- their prefix, but base, whose module names have none, records
--- __builtin__ and time as they are.
-overlapsLocal                           :: ModuleIndex -> Paths -> A.ModName -> Bool
-overlapsLocal index paths mn            = case A.modPath mn of
-                                            n:ns | n /= projName paths, not (local mn)
-                                              -> any local (addProjPrefix paths mn : [ addProjPrefix paths (A.modName [n]) | ns == ["lib"] ])
-                                            _ -> False
-  where local                           = declares index (projPath paths)
 
 -- | Imports name the modules of their own project without the project's
 -- prefix.
@@ -1363,38 +1353,39 @@ checkImportDependencies index paths importer = mapM_ check
                            | (_, root) <- directDependencies index paths
                            , Just ctx <- [M.lookup root projects] ]
 
--- | The in-graph provider of each import, keyed by its spellings: the
--- import itself, or the dependency's name for an import of a declared
--- dependency's lib module, and, for an import that starts with the
--- module's project name, the import without that name.  Only spellings
--- that a module of the build provides are keys, so a lookup by another
--- name, such as the canonical dep.lib name of a dependency import, misses.
--- A module of the importing project shadows every other provider.
--- Otherwise the importing project and then its direct dependencies, in
--- name order, are searched for the spelling and, when it is a bare
--- declared dependency name, for that dependency's lib module; transitive
--- projects and std are never searched.  When several modules match a
--- spelling, the last one found wins.
-resolveProviders :: ModuleIndex -> Paths -> [A.ModName] -> M.Map A.ModName TaskKey
-resolveProviders index paths imports = M.fromList (concatMap provide spellings)
+-- | The module of the build that an import of a module names, if any.  A
+-- module of the importing project shadows every other provider.  Otherwise
+-- the importing project and then its direct dependencies, in name order,
+-- are searched for the import and, when it is a bare declared dependency
+-- name, for that dependency's lib module.  Transitive projects and std are
+-- never searched.  When several modules match, the last one found wins.
+providerOf :: ModuleIndex -> Paths -> A.ModName -> Maybe TaskKey
+providerOf index paths mn
+  | declares index (projPath paths) local = Just (TaskKey (projPath paths) local)
+  | otherwise                             = listToMaybe (reverse found)
   where
-    declared      = directDependencies index paths
-    dependencies  = map fst declared
-    searchOrder   = projPath paths : map snd declared
-    spellings     = [ A.modName ns | n:ns <- map A.modPath imports, n == projName paths ] ++ map dropLib imports
-    provide mn
-      | declares index (projPath paths) local
-                  = [ (mn, TaskKey (projPath paths) local) ]
-      | otherwise = [ (mn, TaskKey p name) | p <- searchOrder, name <- [mn, addLib mn], declares index p name ]
-      where local = if isSpecialProject (projName paths)     -- in a special project, the spelling itself, locations included
-                      then mn
-                      else addProjPrefix paths mn
-    addLib mn     = case A.modPath mn of
-                      [n] | n `elem` dependencies       -> A.modName [n, "lib"]
-                      _                                 -> mn
-    dropLib mn    = case A.modPath mn of
-                      [n, "lib"] | n `elem` dependencies -> A.modName [n]
-                      _                                  -> mn
+    declared    = directDependencies index paths
+    found       = [ TaskKey p name | p <- projPath paths : map snd declared, name <- [mn, lib], declares index p name ]
+    local       = if isSpecialProject (projName paths)     -- in a special project, the import itself, locations included
+                    then mn
+                    else addProjPrefix paths mn
+    lib         = case A.modPath mn of
+                    [n] | n `elem` map fst declared -> A.modName [n, "lib"]
+                    _                               -> mn
+
+-- | The in-graph provider of each import that has one (providerOf), by the
+-- import as its source writes it.
+resolveProviders :: ModuleIndex -> Paths -> [A.ModName] -> M.Map A.ModName TaskKey
+resolveProviders index paths imports = M.fromList [ (mn, k) | mn <- imports, Just k <- [providerOf index paths mn] ]
+
+-- | Whether each import of a cached module's source names what it named when
+-- the .tydb was written: the same module of the build, or none.  The .tydb
+-- records both (summarySourceImports).  A module that the project gains or
+-- loses, or a dependency that it declares or drops, can give an import of
+-- an unchanged source another meaning.
+importsAsRecorded :: ModuleIndex -> Paths -> InterfaceFiles.HeaderSummary -> Bool
+importsAsRecorded index paths header = all asRecorded (InterfaceFiles.summarySourceImports header)
+  where asRecorded (mn, named) = fmap tkMod (providerOf index paths mn) == named
 
 -- | The modules a build reaches, in the order discovery first reaches them:
 -- breadth first, first in first out, from the seeds.  The seeds are the
@@ -1437,19 +1428,20 @@ buildGlobalTasks sp gopts opts facts projects pathsByProject seedFiles = do
     discover index key = do
         createModuleDirectories paths (tkMod key)
         discovered <- readModuleTask sp gopts opts facts paths (tkMod key) file
-        -- A cached header stores canonical imports, which spell a bare
-        -- dependency import as dep.lib.  When such a namespace has become
-        -- local, the source is parsed again, so that its spelling resolves to
-        -- the local module and its interface is rebuilt.
+        -- A cached header is trusted only while the imports of its source
+        -- name the modules that they named when it was written.  Else the
+        -- module is compiled from its source.
         task       <- case discovered of
-                        TyTask _ | any (overlapsLocal index paths) (importsOf discovered)
-                          -> either ParseErrorTask (uncurry ActonTask) <$> materialize sp opts paths (tkMod key) file Nothing discovered
+                        TyTask header | not (importsAsRecorded index paths header)
+                          -> parseTask (tkMod key) file =<< readModuleSource sp paths (tkMod key) file
                         _ -> return discovered
-        let imports = restoredImportsOf paths task
+        let imports = importsOf task
         either throwProjectError return (checkImportPrefixes index paths imports >> checkImportDependencies index paths (tkMod key) imports)
-        return GlobalTask { gtKey = key, gtPaths = paths, gtTask = task, gtImportProviders = resolveProviders index paths imports }
-      where file  = indexSources index M.! key
-            paths = pathsByProject M.! tkProj key
+        return GlobalTask { gtKey = key, gtPaths = paths, gtTask = task, gtImportProviders = resolveProviders index paths (implicit ++ imports) }
+      where file     = indexSources index M.! key
+            paths    = pathsByProject M.! tkProj key
+            -- Every other module imports __builtin__ without writing it.
+            implicit = [ mBuiltin | tkMod key /= mBuiltin ]
 
 -- | A module in the cheapest form discovery can use.  Its .tydb header is
 -- reused when this build of the compiler wrote the .tydb and its binary is
@@ -1468,7 +1460,7 @@ readModuleTask :: Source.SourceProvider -> C.GlobalOptions -> C.CompileOptions -
 readModuleTask sp gopts opts facts paths mn file = do
     reusable <- reusableHeader gopts opts tydb
     case reusable of
-      Nothing     -> fromSource =<< readModuleSource sp paths mn file
+      Nothing     -> parseTask mn file =<< readModuleSource sp paths mn file
       Just header -> do
         let records = recordedEmbeds header
         extHash <- readExtSourceHash paths mn file
@@ -1484,9 +1476,6 @@ readModuleTask sp gopts opts facts paths mn file = do
               else verify header embeds =<< readSourceFile sp file extHash meta
   where
     tydb = tyDbPath paths mn
-
-    fromSource source = either ParseErrorTask (\(imps, doc) -> ParseTask source imps doc)
-                          <$> parseSourceHeader mn file (sourceText source)
 
     -- The stat refresh updates one row for the source and one for the
     -- embedded files, failures ignored.  Rewriting the
@@ -1518,7 +1507,13 @@ readModuleTask sp gopts opts facts paths mn file = do
           when (row /= InterfaceFiles.summaryEmbeds header) $
             void (trySync (InterfaceFiles.updateEmbeds tydb row))
           return (TyTask header)
-        _ -> fromSource source
+        _ -> parseTask mn file source
+
+-- | A module that is compiled from the given read of its source.  Only the
+-- header of the source is parsed.
+parseTask :: A.ModName -> FilePath -> ModuleSource -> IO CompileTask
+parseTask mn file source = either ParseErrorTask (\(imps, doc) -> ParseTask source imps doc)
+                             <$> parseSourceHeader mn file (sourceText source)
 
 -- | The .tydb header, unless the .tydb is missing, its header unreadable,
 -- another build of the compiler wrote it or the compiler binary is newer
@@ -2517,7 +2512,7 @@ compileModule env = do
     case parsed of
       Left diags        -> return (Left diags)
       Right (source, m) -> do
-        result <- runFrontPasses env source (adjustImports (gtImportProviders (moduleTask env)) m)
+        result <- runFrontPasses env source m
         forM_ result $ \fr -> do
           forM_ (previous >>= \old -> mhNames (frHashes fr) >>= nameHashSummary old) $ \summary ->
             info build ("  Hash deltas " ++ labelOf env ++ ": " ++ summary)
@@ -2828,12 +2823,15 @@ data TypeObserver = TypeObserver
   , typeReport     :: IO (Maybe TimeSpec, [TypeStmtTiming], [InferredSignature])  -- when progress first reached its total, statement timings, signatures
   }
 
--- | Check, hash and commit one parsed module, then start its doc page and
--- --tydb copy in the background, recorded in the build for awaitOutputs.
--- Progress and outputs are reported as the module's events.  The module's
--- own errors become its diagnostics, and every other exception propagates.
+-- | Check, hash and commit one module, parsed with its imports as written,
+-- then start its doc page and --tydb copy in the background, recorded in
+-- the build for awaitOutputs.  The passes see its imports renamed to their
+-- in-graph providers (adjustImports), and its .tydb records each import as
+-- written with the module of the build that it names, if any.  Progress and
+-- outputs are reported as the module's events.  The module's own errors
+-- become its diagnostics, and every other exception propagates.
 runFrontPasses :: ModuleEnv -> ModuleSource -> A.Module -> IO (Either [Diagnostic String] FrontResult)
-runFrontPasses env source parsed = do
+runFrontPasses env source written = do
     createDirectoryIfMissing True (moduleTypesDir (projTypes (pathsOf env)) mn)
     tryDiagnostics (frontFailures env (sourceText source)) passes
   where
@@ -2842,6 +2840,9 @@ runFrontPasses env source parsed = do
     mn       = nameOf env
     now      = getTime Monotonic
     astStyle = style { mode = PageMode, lineLength = 120, ribbonsPerLine = 1.0 }
+    providers     = gtImportProviders (moduleTask env)
+    parsed        = adjustImports providers written
+    sourceImports = [ (i, tkMod <$> M.lookup i providers) | i <- nub (A.importsOf written) ]
     passes = do
       start           <- now
       dumpWhen opts mn C.parse     "parse"     (Pretty.print parsed)
@@ -2874,7 +2875,7 @@ runFrontPasses env source parsed = do
       -- Once this module reports done, its rows are on disk.  Docs and the
       -- --tydb copy are never read back within this build, so they are
       -- written in the background.
-      commitTydb env (writeTydb env source checked hashed)
+      commitTydb env (writeTydb env source sourceImports checked hashed)
       startOutputs (moduleBuild env) (keyOf env) (docOutputs env embedded checked hashed ++ tydbCopy env)
       let names  = hashedNames hashed
           -- reconstruct's typeEnv is already protocol-converted.
@@ -3165,7 +3166,7 @@ rootEligible = isNothing . rootActorProblem id
 -- | Why a name cannot be a program's root, or Nothing when it can (see
 -- rootEligible). The explanation prints types through display.
 rootActorProblem :: (A.Type -> A.Type) -> I.NameInfo -> Maybe String
-rootActorProblem display (I.NAct q p k _ _)
+rootActorProblem display (I.NAct q p k us _ _)
                                     = case (p,k) of
                                         (A.TNil{}, A.TRow _ _ x t _ A.TNil{})
                                           | prstr t `notElem` envTypes ->
@@ -3179,12 +3180,13 @@ rootActorProblem display (I.NAct q p k _ _)
         oneEnv = ", but the root actor takes one parameter, of type Env"
 rootActorProblem _ _ = Just "it is not an actor"
 
--- | Write a checked and hashed module's .tydb, reporting its progress.
-writeTydb :: ModuleEnv -> ModuleSource -> Checked -> Hashed -> (InterfaceFiles.TyDbWriteProgress -> IO ()) -> IO ()
-writeTydb env source checked hashed onProgress =
+-- | Write a checked and hashed module's .tydb, with the imports of its
+-- source as written and what each names, reporting its progress.
+writeTydb :: ModuleEnv -> ModuleSource -> [(A.ModName, Maybe A.ModName)] -> Checked -> Hashed -> (InterfaceFiles.TyDbWriteProgress -> IO ()) -> IO ()
+writeTydb env source sourceImports checked hashed onProgress =
     InterfaceFiles.writeFileWithProgress onProgress A.version (C.compilerIdentity (buildOptions (moduleBuild env))) (tydbOf env)
       (hashedSource hashed) (hashedPub hashed) (hashedImpl hashed) (recordedSourceMeta source) (checkedEmbeds checked) (hashedImports hashed)
-      (hashedDependencies hashed) (hashedNames hashed) (checkedEscapes checked) (hashedRoots hashed) (checkedTests checked)
+      sourceImports (hashedDependencies hashed) (hashedNames hashed) (checkedEscapes checked) (hashedRoots hashed) (checkedTests checked)
       doc (checkedInterface checked) (checkedModule checked)
   where I.NModule _ _ doc = checkedInterface checked
 

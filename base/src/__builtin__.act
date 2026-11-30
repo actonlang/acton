@@ -23,6 +23,12 @@ protocol Bool:
 class value:
     __init__ : () -> None
 
+actor Actor():
+    """The common base of all actors."""
+    NotImplemented
+    action def __startup__() -> None:
+        NotImplemented
+
 class object (value):
     pass
 

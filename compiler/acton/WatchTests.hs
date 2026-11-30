@@ -462,7 +462,7 @@ watchProcessTests = testGroup "watch subprocesses"
       withProcessProject $ \acton proj system -> do
         let base      = proj </> "src/layers/base.act"
             writeBase = writeFile base "def answer() -> int:\n    return 42\n"
-            missing   = "Type interface file not found or unreadable for watch_process.layers.base"
+            missing   = "Type interface file not found for layers.base"
             built     = "Final compilation done"
         createDirectory (proj </> "src/layers")
         writeBase
