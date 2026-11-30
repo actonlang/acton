@@ -1,0 +1,114 @@
+# Actors with a __cleanup__, dropped at once, while full collections run
+# their finalizers. The finalizer of such an actor sends the __cleanup__
+# message, an object of the class kind, and the collector runs finalizers
+# when a thread refills one of its free lists, the list of messages among
+# them. If a refill stored its list over the one that the refill of
+# a finalizer stored meanwhile, the objects left on no list would keep their
+# free-list links, and the marker, which reads the descriptor of an object
+# of the class kind through the first word of the object, would read it
+# through such a link once the memory that the link leads to holds other
+# objects: a call of a mark procedure that no program registers, or a scan
+# of gigabytes past the heap, either of which crashes the program.
+#
+# In each of 80 waves, 2000 actors are dropped at once, and the main actor
+# makes garbage and runs two full collections every 10 ms until the
+# __cleanup__ of each actor of the wave has run, or for 50 rounds. Each
+# actor registers long links to its state at startup, which allocates
+# under the allocator lock of the collector, and its __cleanup__ checks
+# that the links and the state are intact. The program exits with status
+# 1 if one is not, or if fewer than half of the __cleanup__ calls ran.
+# A stale pointer marks such an object only now and then, here only with
+# the small allocation budget of the write barrier checker
+# (ACTON_GC_CHECK=1), so with the checker the program would crash in most
+# of its runs, not in all.
+
+# A long link to o, in memory that the collector does not scan, which the
+# collector clears only when it frees o. Returns the index of the link.
+def track_long[T](o: T) -> int:
+    NotImplemented
+
+# 0 if link i still holds o, 1 if the collector cleared it, 2 if it holds
+# another object
+def check_long[T](i: int, o: T) -> int:
+    NotImplemented
+
+# Counters 0 to 2, which any thread can bump
+def bump(i: int) -> None:
+    NotImplemented
+
+def counter(i: int) -> int:
+    NotImplemented
+
+WAVES = 80
+ACTORS = 2000
+
+def payload(n: int) -> list[int]:
+    return [n * 100 + j for j in range(8)]
+
+def intact(l: list[int], n: int) -> bool:
+    if len(l) != 8:
+        return False
+    for j in range(8):
+        if l[j] != n * 100 + j:
+            return False
+    return True
+
+def text(n: int) -> str:
+    return "t" + str(n)
+
+def big(n: int) -> int:
+    return 1000000007 + n
+
+actor Fin(n: int):
+    var k = big(n)
+    var l = payload(n)
+    var s = text(n)
+    var f = 0.75
+    var lid = -1
+    var sid = -1
+
+    action def __startup__():
+        lid = track_long(l)
+        sid = track_long(s)
+
+    def __cleanup__():
+        bump(0)
+        if check_long(lid, l) != 0 or check_long(sid, s) != 0:
+            bump(1)
+        elif not intact(l, n) or s != text(n) or k != big(n) or f != 0.75:
+            bump(2)
+
+actor main(env):
+    var wave = 0
+
+    def churn():
+        for r in range(5):
+            garbage = [payload(j) for j in range(3000)]
+
+    def drop():
+        for i in range(ACTORS):
+            Fin(i)
+        after 0: collect(0)
+
+    def collect(n: int):
+        churn()
+        env.rts.gc()
+        env.rts.gc()
+        if counter(0) < ACTORS * (wave + 1) and n < 50:
+            after 0.01: collect(n + 1)
+            return
+        wave += 1
+        if wave < WAVES:
+            drop()
+            return
+        cleanups = counter(0)
+        freed = counter(1)
+        wrong = counter(2)
+        if freed != 0 or wrong != 0 or cleanups < WAVES * ACTORS // 2:
+            print("__cleanup__ ran", cleanups, "times of", WAVES * ACTORS, "and found its state freed", freed, "times and wrong", wrong, "times")
+            env.exit(1)
+        else:
+            env.exit(0)
+
+    action def __startup__():
+        drop()

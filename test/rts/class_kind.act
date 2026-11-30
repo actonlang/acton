@@ -1,0 +1,272 @@
+# Messages and the contexts of actor constructions are objects of the class
+# kind (base/rts/common.h): the collector scans the words of such an object
+# that the descriptor in its class struct names, and no other. Here each of
+# those pointer words is the only holder of new objects at full collections
+# that run while the message or context holds them:
+#
+# - $next and $cont of a message: 2000 messages wait in the mailbox of an
+#   actor, each linked from the one before it, while the message before
+#   them runs the collections. Each holds its continuation, which holds its
+#   arguments. They are checked once before that too, for the collections
+#   that ran while main sent them, linked by $next in its outgoing list.
+# - value and $to of a message: 500 finished messages, each sent to a new
+#   actor of its own, hold their results and those actors. The continuation
+#   of a message that has not finished holds the actor too, so only a
+#   finished message, whose continuation the RTS has cleared, holds it alone.
+# - $waiting of a message: 200 new actors wait for the results of messages
+#   in the mailbox of an actor, while the message before them runs the
+#   collections.
+# - messages, startups, actors and failed of a construction context: in 8
+#   constructions of a tree of 31 actors, the root runs the collections
+#   after the nested constructions returned, while the context holds their
+#   messages, startup messages and actor entries, and in 4 of them the
+#   exception of a nested construction that raised.
+#
+# Each of these objects has a disappearing link, and the program exits with
+# status 1 if a collection reclaims one. Before the collections it zeroes
+# the stack below its frame and the caller-saved registers, as a guard
+# against copies of pointers that calls that returned leave there, which
+# the collector scans. In debug builds on an Apple M4 Pro the program finds
+# each word that a descriptor lacks without the zeroing too: one message of
+# a list of a context survives then, not the newest, which would keep the
+# older ones through $next.
+#
+# The program needs more than one worker thread, as Server.hold waits on
+# its worker for the messages that the Waiters send from other workers.
+# test.hs runs it with 4 worker threads in the ordinary mode, in the
+# generational mode and with the write barrier checker.
+
+# The collector kind of a message
+def message_kind(m: Msg[list[int]]) -> int:
+    NotImplemented
+
+# The collector kind of the context of the construction in progress, and
+# whether its class struct holds a descriptor
+def construction_kind() -> int:
+    NotImplemented
+
+def construction_described() -> bool:
+    NotImplemented
+
+# Disappearing links, in memory that the collector does not scan, to: a
+# message and its continuation; the result and the actor of a finished
+# message; the messages, startup messages, actor entries and exception that
+# the context of the construction in progress holds, whose number it returns
+def watch_message(m: Msg[None]) -> None:
+    NotImplemented
+
+def watch_result(m: Msg[list[int]]) -> None:
+    NotImplemented
+
+def watch_construction() -> int:
+    NotImplemented
+
+# Zeroes 64 KiB of stack below the frame of its caller and the caller-saved
+# registers, then runs two full collections
+def collect() -> None:
+    NotImplemented
+
+# Exits with status 1, after a line for each word that held a watched object
+# that a collection reclaimed. Else returns the number of watched objects,
+# and with drop drops their links.
+def check_kept(drop: bool) -> int:
+    NotImplemented
+
+# Waits until n messages, or with waiting n messages that an actor waits
+# for, are in the mailbox of the calling actor behind the message that it
+# runs, and returns n. Exits with status 1 if they are not there after
+# 60000 sleeps of 1 ms, which take 60 seconds or more.
+def wait_mailbox(n: int, waiting: bool) -> int:
+    NotImplemented
+
+def payload(n: int) -> list[int]:
+    return [n + j for j in range(64)]
+
+def intact(p: list[int], n: int) -> bool:
+    if len(p) != 64:
+        return False
+    for j in range(64):
+        if p[j] != n + j:
+            return False
+    return True
+
+
+actor Sink():
+    var taken = 0
+
+    def stall(n: int) -> int:
+        wait_mailbox(n, False)
+        collect()
+        return check_kept(True)
+
+    def take(p: list[int], n: int):
+        if intact(p, n):
+            taken += 1
+
+    def count() -> int:
+        return taken
+
+
+actor Maker():
+    def make(n: int) -> list[int]:
+        return payload(n)
+
+# A message to a new actor, which nothing else refers to
+def send_make(n: int) -> Msg[list[int]]:
+    maker = Maker()
+    return async maker.make(n)
+
+
+actor Server():
+    def hold(n: int) -> int:
+        wait_mailbox(n, True)
+        collect()
+        return check_kept(True)
+
+    def reply(i: int) -> int:
+        return i
+
+
+actor Waiter(server: Server, i: int):
+    var answer = -1
+
+    def run():
+        answer = await async server.reply(i)
+
+# A disappearing link to w
+def watch_waiter(w: Waiter) -> None:
+    NotImplemented
+
+
+actor Log():
+    var notes = 0
+    var starts = 0
+
+    def note(p: list[int], n: int):
+        if intact(p, n):
+            notes += 1
+
+    def started():
+        starts += 1
+
+    def counts() -> (int, int):
+        return (notes, starts)
+
+
+# Sends a message, which the context of the construction in progress keeps
+# until the construction ends
+def send_note(log: Log, n: int) -> int:
+    async log.note(payload(n), n)
+    return n
+
+def negative() -> int:
+    raise ValueError("a constructor that raises")
+
+actor Failing():
+    value = negative()
+
+# A nested construction that raises fails the construction in progress: its
+# context keeps the exception, and raises it when the construction ends
+def fail_nested() -> bool:
+    try:
+        f = Failing()
+        return False
+    except ValueError:
+        return True
+
+
+actor Node(log: Log, depth: int, index: int):
+    kind = construction_kind()
+    described = construction_described()
+    noted = send_note(log, index)
+    children = ([Node(log, depth - 1, 2 * index + 1 + i) for i in range(2)]
+                if depth > 0 else [])
+
+    def __startup__():
+        log.started()
+
+    def size() -> int:
+        if kind != 4 or not described:
+            return 0
+        n = 1
+        for c in children:
+            n += c.size()
+        return n
+
+
+# The root of a tree of 31 actors, all made in its construction
+actor Root(log: Log, fail: bool):
+    noted = send_note(log, 0)
+    children = [Node(log, 3, 1 + i) for i in range(2)]
+    failed = fail_nested() if fail else False
+    watched = watch_construction()
+    collected = collect()
+    kept = check_kept(True)
+
+    def __startup__():
+        log.started()
+
+    def size() -> int:
+        # 31 messages, 30 startup messages and 31 actor entries
+        if kept != 92:
+            return 0
+        n = 1
+        for c in children:
+            n += c.size()
+        return n
+
+
+actor main(env):
+    action def __startup__():
+        # An assertion that fails ends the program at once, not when test.hs
+        # gives up on it
+        try:
+            # $next and $cont: messages in a mailbox
+            sink = Sink()
+            stalled = async sink.stall(2000)
+            for n in range(2000):
+                watch_message(async sink.take(payload(n), n))
+            # Collections that run while main sends them find the messages
+            # in the outgoing list of main, linked by $next too. A message
+            # that one of them reclaimed ends the program here, before the
+            # RTS follows the links.
+            check_kept(False)
+            assert await stalled == 4000
+
+            # value and $to: finished messages
+            results = [send_make(n) for n in range(500)]
+            assert message_kind(results[0]) == 4
+            for n, m in enumerate(results):
+                assert intact(await m, n)
+            for m in results:
+                watch_result(m)
+            collect()
+            assert check_kept(True) == 1000
+
+            # $waiting: actors waiting for results
+            server = Server()
+            held = async server.hold(200)
+            for i in range(200):
+                w = Waiter(server, i)
+                watch_waiter(w)
+                async w.run()
+            assert await held == 200
+
+            # messages, startups, actors and failed: construction contexts
+            log = Log()
+            failures = 0
+            for t in range(8):
+                try:
+                    root = Root(log, t % 2 == 1)
+                    assert root.size() == 31
+                except ValueError:
+                    failures += 1
+            assert failures == 4
+
+            assert sink.count() == 2000
+            assert log.counts() == (124, 124)
+            print("class kind OK")
+            env.exit(0)
+        except AssertionError as e:
+            print("assertion failed:", e)
+            env.exit(1)

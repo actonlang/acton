@@ -1,0 +1,62 @@
+# The builtin deserialize() is pure, so the top level of a module can call
+# it, while modules initialize and the allocator table holds the functions
+# of the C library, whose memory the collector does not scan. Here it
+# restores 100 lists, each of a message and an actor, whose deserializers
+# are in the RTS. A list and its array come from the C library, so a
+# message or an actor of the collector that only a list refers to would be
+# reclaimed by the collections that run while main sends messages, and its
+# memory used again.
+
+# The bytes of a row of the form that serialize() writes: the class id and
+# the count of words, four bytes each, and then the words, eight bytes each,
+# all little-endian
+def row(class_id: int, words: list[int]) -> list[int]:
+    r = le(class_id, 4) + le(len(words), 4)
+    for w in words:
+        r += le(w, 8)
+    return r
+
+def le(n: int, size: int) -> list[int]:
+    return [(n >> (8 * i)) & 255 for i in range(size)]
+
+# The list in such rows. serialize() refuses to write an actor, so the rows
+# are given here.
+data = bytes(row(7, [2])              # a list of 2:
+             + row(15, [])            # a message,
+             + row(0, [])             #   $to
+             + row(0, [])             #   $cont
+             + row(14, [0])           #   $baseline
+             + row(57, [])            #   value, an int,
+             + row(2, [4242])         #     4242
+             + row(16, [])            # and an actor
+             + row(0, [])             #   $waitsfor
+             + row(14, [4243])        #   $consume_hd, 4243
+             + row(0, []))            #   $catcher
+
+# Registers a disappearing link to each message and actor of the lists that
+# is an object of the collector, and returns the lists
+def watch(lists: list[value]) -> list[value]:
+    NotImplemented
+
+restored = watch([deserialize(data) for i in range(100)])
+
+# 0 if no link has disappeared and each message and actor of the lists
+# holds what was restored, else 1
+def check(lists: list[value]) -> int:
+    NotImplemented
+
+
+actor Echo():
+    def echo(n: int) -> int:
+        return n
+
+
+actor main(env):
+    action def __startup__():
+        e = Echo()
+        for r in range(20):
+            ms = [async e.echo(i) for i in range(1000)]
+            for i, m in enumerate(ms):
+                assert await m == i
+            env.rts.gc()
+        env.exit(check(restored))

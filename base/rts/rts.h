@@ -291,6 +291,35 @@ B_NoneType $ConstructionEnd(B_Actor parent);
 B_NoneType $ConstructionAbort(B_Actor parent, B_BaseException exception);
 B_NoneType $ConstructionStartup(B_Actor actor);
 
+// One worker owns a construction context until the outermost direct
+// constructor returns. No actor in the context can run before it commits.
+struct ConstructionActor {
+    B_Actor actor;
+    GC_finalization_proc finalizer;
+    struct ConstructionActor *next;
+};
+// An object of the class kind, so that the collector does not scan
+// baseline, microseconds since boot. Its class struct holds nothing but the
+// descriptor and a name.
+struct ConstructionContext {
+    $SuperG_class $class;
+    unsigned depth;
+    time_t baseline;
+    B_Msg messages;
+    B_Msg startups;
+    struct ConstructionActor *actors;
+    B_BaseException failed;
+};
+#define ConstructionContextG_GCFIELDS(F)                                    \
+    F(struct ConstructionContext, depth)                                    \
+    F(struct ConstructionContext, baseline)                                 \
+    F(struct ConstructionContext, messages)                                 \
+    F(struct ConstructionContext, startups)                                 \
+    F(struct ConstructionContext, actors)                                   \
+    F(struct ConstructionContext, failed)
+ACTON_GC_CHECK_FIELDS(struct ConstructionContext, ConstructionContextG_GCFIELDS);
+extern struct $SuperG_class ConstructionContextG_methods;
+
 #ifdef ACTON_THREADS
 // A thread that is not a worker runs no continuation
 #define GET_SELF() (thread_wctx ? thread_wctx->actor : NULL)

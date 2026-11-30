@@ -5560,6 +5560,25 @@ rtsTests =
   ,   childProcessInheritTests
   ,   crashHandlerTests
 
+  -- Messages and construction contexts are objects of the class kind. Each
+  -- run chooses its GC mode, so the GC settings of the environment, such as
+  -- ACTON_GC_CHECK=1 of make test-gc-check, are left out.
+  ,   testCase "messages and constructions across collections in ordinary and generational mode and with the checker" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/class_kind.act"
+          exe <- canonicalizePath "../../test/rts/class_kind"
+          environment <- getEnvironment
+          let runEnv = filter (\(k, _) -> not ("GC_" `isPrefixOf` k || "ACTON_GC_" `isPrefixOf` k)) environment
+          forM_ [("ordinary mode", [("ACTON_GC_MODE", "ordinary")]),
+                 ("generational mode", [("ACTON_GC_MODE", "generational")]),
+                 ("write-barrier checker", [("ACTON_GC_CHECK", "1")])] $ \(mode, gcEnv) -> do
+              result <- System.Timeout.timeout (120*1000000) $ readCreateProcessWithExitCode
+                  (proc exe ["--rts-wthreads", "4"]) { env = Just (gcEnv ++ runEnv) } ""
+              case result of
+                  Nothing -> assertFailure (mode ++ ": timed out")
+                  Just (code, out, err) -> do
+                      assertEqual (mode ++ "\n" ++ out ++ err) ExitSuccess code
+                      assertEqual mode "class kind OK\n" out
+
   ,   testCase "arg parsing: --rts-verbose --rts-wthreads 7 foo --bar" $ do
           testBuildAndRun "" "--rts-verbose --rts-wthreads 7 foo --bar" ExitSuccess False "../../test/rts/argv2.act"
 
