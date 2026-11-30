@@ -1068,6 +1068,7 @@ jobs:
             exit 1
           }
 
+  # Temporary Show/Bool integration pins. Restore the usual app refs after the migration.
   test-app-sorespo:
     strategy:
       fail-fast: false
@@ -1077,7 +1078,7 @@ jobs:
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/sorespo"
-      ref: "main"
+      ref: "eb6ecb637ec24601967e1ee8bbc46a0f50711a9e"
       arch: ${{ matrix.arch }}
 
   test-app-stratoweave:
@@ -1085,102 +1086,119 @@ jobs:
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/stratoweave"
+      ref: "6b923e1047c365a63645601669b45f9a80b3c08e"
 
   test-app-netcli:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/netcli"
+      ref: "5ec28e7346415ca3995b89f7486f9a32623fed7e"
 
   test-app-netclics:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/netclics"
+      ref: "bfb81c4a8ffcc55a98441fe53283a43d57daf4d8"
 
   test-app-snappy:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-snappy"
+      ref: "c7b37a472c91f65be7807511e8abd4936268a7bb"
 
   test-app-ssh:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-ssh"
+      ref: "5ebd8f03b9d479c23514dbada987e27cb761b2d4"
 
   test-app-grpc:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-grpc"
+      ref: "c375556e77a35407cd189309a2b06dfb9255a947"
 
   test-app-yang:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/acton-yang"
+      ref: "0b056d7b99715f4289b7825be2777e57b16d4470"
 
   test-app-actmf:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/actmf"
+      ref: "aa8ae64161e42b576765f9c2fe1277aa0aaab0ad"
 
   test-app-gnmi:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/acton-gnmi"
+      ref: "d0767df1fdc92a43b6bd5519ea5ae02395a3ff9b"
 
   test-app-actxcrypt:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/actxcrypt"
+      ref: "29a9dd51d1732bb7e8d85530fb256832055256c1"
 
   test-app-orchino:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/orchino"
+      ref: "a892ea8032a55abd68f5c3c6844ec0e77785db34"
 
   test-app-lmdb:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/acton-lmdb"
+      ref: "00f98eed68f417824219f808ecdee3a7e4f4064c"
 
   test-app-zlib:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-zlib"
+      ref: "159519d79c7ade4e5d24cd36d5ebeab865cc2a0a"
 
   test-app-http2:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/acton-http2"
+      ref: "5b98a8b3f2ac54c7e778f1551f87e2557c3a6223"
 
   test-app-http-router:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/http-router"
+      ref: "95aa49f0e93e29eb4654a946938019b77afc3a48"
 
   test-app-textfsm:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "actonlang/textfsm"
+      ref: "e8a5a4ff56a801ae902ede9cf7f1e479e0aa4fb5"
 
   test-app-actsnmp:
     needs: build-debs
     uses: "./.github/workflows/test-app.yml"
     with:
       repo_url: "stratoweave/actsnmp"
+      ref: "ce1073692bfd44b50ab7e85b90c44bbff2184ac4"
 
   build-container-image:
     needs: [test-macos, test-linux, test-online-linux, test-online-macos, test-cross-compile, test-windows, test-proxy, build-debs]
