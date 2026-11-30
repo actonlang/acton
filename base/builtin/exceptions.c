@@ -107,8 +107,7 @@ B_NoneType $SEQD___init__ ($SEQ self) {
 $SEQ $SEQD___deserialize__ ($SEQ self, $Serial$state state) {
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct $SEQ));
-            self->$class = &$SEQG_methods;
+            self = acton_new(sizeof(struct $SEQ), &$SEQG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW($SEQ, state);
@@ -133,8 +132,7 @@ struct $SEQG_class $SEQG_methods = {
 $BRK $BRKD___deserialize__ ($BRK self, $Serial$state state) {
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct $BRK));
-            self->$class = &$BRKG_methods;
+            self = acton_new(sizeof(struct $BRK), &$BRKG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW($BRK, state);
@@ -159,8 +157,7 @@ struct $BRKG_class $BRKG_methods = {
 $CNT $CNTD___deserialize__ ($CNT self, $Serial$state state) {
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct $CNT));
-            self->$class = &$CNTG_methods;
+            self = acton_new(sizeof(struct $CNT), &$CNTG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW($CNT, state);
@@ -195,8 +192,7 @@ void $RETD___serialize__ ($RET self, $Serial$state state) {
 $RET $RETD___deserialize__ ($RET self, $Serial$state state) {
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct $RET));
-            self->$class = &$RETG_methods;
+            self = acton_new(sizeof(struct $RET), &$RETG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW($RET, state);
@@ -206,8 +202,7 @@ $RET $RETD___deserialize__ ($RET self, $Serial$state state) {
     return self;
 }
 $RET $RETG_new(B_value G_1) {
-    $RET $tmp = acton_malloc(sizeof(struct $RET));
-    $tmp->$class = &$RETG_methods;
+    $RET $tmp = acton_new(sizeof(struct $RET), &$RETG_methods, GC_I_NORMAL);
     $RETG_methods.__init__($tmp, G_1);
     return $tmp;
 }

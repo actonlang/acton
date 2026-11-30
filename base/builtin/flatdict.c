@@ -218,10 +218,7 @@ B_NoneType B_flatdictD___init__(B_flatdict self, B_Hashable hashwit, B_Iterable 
 }
 
 B_flatdict B_flatdictG_new(B_Hashable hashwit, B_Iterable wit, $WORD iterable) {
-    B_flatdict self = acton_malloc(sizeof(*self));
-    if (!self)
-        RAISE_EXC(&B_flatdict_allocation_error);
-    self->$class = &B_flatdictG_methods;
+    B_flatdict self = acton_new(sizeof(*self), &B_flatdictG_methods, GC_I_NORMAL);
     B_flatdictD___init__(self, hashwit, wit, iterable);
     return self;
 }
@@ -237,10 +234,7 @@ typedef struct {
 } B_flatdict_iter;
 
 static B_Iterator B_flatdict_iterator(B_flatdict self, enum B_flatdict_iter_kind kind) {
-    B_flatdict_iter *iter = acton_malloc(sizeof(*iter));
-    if (!iter)
-        RAISE_EXC(&B_flatdict_allocation_error);
-    iter->$class = &B_flatdict_iterator_methods;
+    B_flatdict_iter *iter = acton_new(sizeof(*iter), &B_flatdict_iterator_methods, GC_I_NORMAL);
     iter->source = self;
     iter->cursor = 0;
     iter->kind = kind;
@@ -310,10 +304,7 @@ B_flatdict B_flatdictD___deserialize__(B_flatdict self, $Serial$state state) {
         RAISE_EXC(&B_flatdict_serialization_error);
 
     if (!self) {
-        self = acton_malloc(sizeof(*self));
-        if (!self)
-            RAISE_EXC(&B_flatdict_allocation_error);
-        self->$class = &B_flatdictG_methods;
+        self = acton_new(sizeof(*self), &B_flatdictG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(index), self);
     }
     state->row = row->next;
@@ -355,10 +346,7 @@ static B_Iterator B_flatdict_iter_deserialize(B_Iterator self, $Serial$state sta
 
     B_flatdict_iter *iter = (B_flatdict_iter *)self;
     if (!iter) {
-        iter = acton_malloc(sizeof(*iter));
-        if (!iter)
-            RAISE_EXC(&B_flatdict_allocation_error);
-        iter->$class = &B_flatdict_iterator_methods;
+        iter = acton_new(sizeof(*iter), &B_flatdict_iterator_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(index), iter);
     }
     iter->cursor = (uintptr_t)row->blob[0];

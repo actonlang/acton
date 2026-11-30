@@ -4,9 +4,9 @@
 // locals, parameters, results and closures, and stores one into an attribute
 // of a heap object with the write barrier, as it stores an object reference.
 // Where a value is boxed, in a container, a type variable or generic code,
-// toB_cptr gives None for NULL and otherwise a box from acton_malloc, which
-// the collector scans, so the box keeps GC memory alive. fromB_cptr gives NULL
-// for None. A cptr frees nothing.
+// toB_cptr gives None for NULL and otherwise a box of the normal kind, which
+// the collector scans whole, so the box keeps GC memory alive. fromB_cptr gives
+// NULL for None. A cptr frees nothing.
 //
 // --db and serialize save a pointer as a zero word, and a restore gives NULL
 // whatever the row holds, in attributes, messages and closures, and None for

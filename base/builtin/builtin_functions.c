@@ -525,8 +525,7 @@ B_Show $ShowTupleJoin(B_Show prefix, B_Show tail) {
     if (b->size == 0)
         return prefix;
     int n = a->size + b->size;
-    B_tuple witnesses = acton_malloc(sizeof(struct B_tuple) + n * sizeof($WORD));
-    witnesses->$class = &B_tupleG_methods;
+    B_tuple witnesses = acton_new(sizeof(struct B_tuple) + n * sizeof($WORD), &B_tupleG_methods, GC_I_NORMAL);
     witnesses->size = n;
     for (int i = 0; i < a->size; i++)
         ACTON_STORE(witnesses, witnesses->components[i], a->components[i]);

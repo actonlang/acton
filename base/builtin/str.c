@@ -369,25 +369,23 @@ static unsigned char *alloc_data(size_t nbytes) {
 
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
 // an ordinary byte. unfilled in str.zig makes str, bytes and bytearray objects
-// as these macros do: keep the two in step.
+// and new_bytes in acton.zig bytes objects as these macros do: keep them in
+// step.
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert((nbtes) >= (nchrs));                 \
-    nm = acton_malloc(sizeof(struct B_str));    \
-    (nm)->$class = &B_strG_methods;             \
+    nm = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL); \
     (nm)->nchars = (nchrs);                     \
     (nm)->nbytes = (nbtes);                     \
     (nm)->str = alloc_data(nbtes)
 
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
-    nm = acton_malloc(sizeof(struct B_bytearray)); \
-    (nm)->$class = &B_bytearrayG_methods;       \
+    nm = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL); \
     (nm)->nbytes = (nbtes);                     \
     (nm)->capacity = (nbtes);                   \
     (nm)->str = alloc_data(nbtes)
 
 #define NEW_UNFILLED_BYTES(nm, nbtes)           \
-    nm = acton_malloc(sizeof(struct B_bytes));  \
-    (nm)->$class = &B_bytesG_methods;           \
+    nm = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_NORMAL); \
     (nm)->nbytes = (nbtes);                     \
     (nm)->str = alloc_data(nbtes)
 
@@ -482,8 +480,7 @@ static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
         NEW_UNFILLED_STR(res, nchars, nbytes);
         memcpy(res->str, str, nbytes);
     } else {
-        res = acton_malloc(sizeof(struct B_str));
-        res->$class = &B_strG_methods;
+        res = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL);
         res->nbytes = nbytes;
         res->nchars = nchars;
         res->str = (unsigned char *)str;
@@ -803,10 +800,9 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
     $ROW this = state->row;
     state->row =this->next;
     state->row_no++;
-    B_str res = acton_malloc(sizeof(struct B_str));
+    B_str res = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL);
     int64_t nbytes;
     memcpy(&nbytes,this->blob,sizeof($WORD));
-    res->$class = &B_strG_methods;
     res->nbytes = nbytes;
     int64_t nchars;
     memcpy(&nchars,this->blob+1,sizeof($WORD));
@@ -1068,8 +1064,7 @@ B_bytearray actBytearrayFromCString(char *str) {
 }
 
 B_bytearray actBytearrayFromCStringNoCopy(char *str) {
-    B_bytearray res = acton_malloc(sizeof(struct B_bytearray));
-    res->$class = &B_bytearrayG_methods;
+    B_bytearray res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
     res->nbytes = strlen(str);
     res->str = (unsigned char*)str;
     return res;
@@ -1083,8 +1078,7 @@ B_bytearray actBytearrayFromCStringLength(char *str, int64_t len) {
 }
 
 B_bytearray actBytearrayFromCStringLengthNoCopy(char *str, int64_t length) {
-    B_bytearray res = acton_malloc(sizeof(struct B_bytearray));
-    res->$class = &B_bytearrayG_methods;
+    B_bytearray res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
     res->nbytes = length;
     res->str = (unsigned char*)str;
     return res;
@@ -1182,10 +1176,11 @@ B_bytearray B_bytearrayD___deserialize__(B_bytearray res, $Serial$state state) {
     state->row =this->next;
     state->row_no++;
     if(!res)
-        res = acton_malloc(sizeof(struct B_bytearray));
+        res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
+    else
+        res->$class = &B_bytearrayG_methods;
     int64_t nbytes;
     memcpy(&nbytes,this->blob,sizeof($WORD));
-    res->$class = &B_bytearrayG_methods;
     res->nbytes = nbytes;
     res->capacity = nbytes;
     // The --db restore fills a bytearray that an earlier pass allocated
@@ -1540,8 +1535,7 @@ B_bytearray B_CollectionD_SequenceD_bytearrayD___fromiter__(B_CollectionD_Sequen
 
 B_bytearray B_bytearray_fromiter(B_Iterable wit2, $WORD iter) {
     struct bytes_buffer b = bytes_from_iter(wit2, iter);
-    B_bytearray result = acton_malloc(sizeof(struct B_bytearray));
-    result->$class = &B_bytearrayG_methods;
+    B_bytearray result = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
     result->nbytes = b.length;
     result->str = b.data;
     result->capacity = b.capacity;
@@ -1639,8 +1633,7 @@ B_bytes actBytesFromCStringCopy(const char *str) {
 }
 
 B_bytes actBytesFromCStringLength(const char *str, int64_t len) {
-    B_bytes res = acton_malloc(sizeof(struct B_bytes));
-    res->$class = &B_bytesG_methods;
+    B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_NORMAL);
     res->nbytes = len;
     res->str = (unsigned char *)str;
     return res;
@@ -1712,10 +1705,9 @@ B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
     $ROW this = state->row;
     state->row =this->next;
     state->row_no++;
-    B_bytes res = acton_malloc(sizeof(struct B_bytes));
+    B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_NORMAL);
     int64_t nbytes;
     memcpy(&nbytes,this->blob,sizeof($WORD));
-    res->$class = &B_bytesG_methods;
     res->nbytes = nbytes;
     res->str = alloc_data(nbytes);
     memcpy(res->str,this->blob+1,nbytes);

@@ -507,8 +507,7 @@ $WORD B_set_table_pop(B_set_table *set) {
 
 // Allocate a set or an iset object. The caller fills its data.
 static B_set B_set_alloc(void) {
-    B_set res = acton_malloc(sizeof(struct B_set));
-    res->$class = &B_setG_methods;
+    B_set res = acton_new(sizeof(struct B_set), &B_setG_methods, GC_I_NORMAL);
     return res;
 }
 
@@ -535,26 +534,22 @@ B_NoneType B_set_hash_table(B_set_table *set, B_hasher h) {
 
 // Shared constructors for set/iset algebra; the caller selects the result class.
 B_set_base B_set_base_union(B_set_table *set, B_set_table *other, $SuperG_class cls) {
-    B_set_base res = acton_malloc(sizeof(struct B_set_base));
-    res->$class = cls;
+    B_set_base res = acton_new(sizeof(struct B_set_base), cls, GC_I_NORMAL);
     B_set_table_or_into(&res->data, set, other);
     return res;
 }
 B_set_base B_set_base_intersection(B_set_table *set, B_set_table *other, $SuperG_class cls) {
-    B_set_base res = acton_malloc(sizeof(struct B_set_base));
-    res->$class = cls;
+    B_set_base res = acton_new(sizeof(struct B_set_base), cls, GC_I_NORMAL);
     B_set_table_and_into(&res->data, set, other);
     return res;
 }
 B_set_base B_set_base_difference(B_set_table *set, B_set_table *other, $SuperG_class cls) {
-    B_set_base res = acton_malloc(sizeof(struct B_set_base));
-    res->$class = cls;
+    B_set_base res = acton_new(sizeof(struct B_set_base), cls, GC_I_NORMAL);
     B_set_table_sub_into(&res->data, set, other);
     return res;
 }
 B_set_base B_set_base_symmetric_difference(B_set_table *set, B_set_table *other, $SuperG_class cls) {
-    B_set_base res = acton_malloc(sizeof(struct B_set_base));
-    res->$class = cls;
+    B_set_base res = acton_new(sizeof(struct B_set_base), cls, GC_I_NORMAL);
     B_set_table_xor_into(&res->data, set, other);
     return res;
 }
@@ -592,9 +587,10 @@ B_set B_setD___deserialize__(B_set res, $Serial$state state) {
         return B_dictD_get(state->done, toB_int((int64_t)(intptr_t)row->blob[0]), NULL);
 
     if (!res)
-        res = acton_malloc(sizeof(struct B_set));
+        res = acton_new(sizeof(struct B_set), &B_setG_methods, GC_I_NORMAL);
+    else
+        res->$class = &B_setG_methods;
     B_dictD_setitem(state->done, toB_int(state->row_no - 1), res);
-    res->$class = &B_setG_methods;
     B_set_table_deserialize_payload(&res->data, row, state);
     return res;
 }
@@ -630,10 +626,11 @@ void B_isetD___serialize__(B_iset self, $Serial$state state) {
 B_iset B_isetD___deserialize__(B_iset res, $Serial$state state) {
     if (!res)
         res = $DNEW(B_iset, state);
+    else
+        res->$class = &B_isetG_methods;
     $ROW row = state->row;
     state->row = row->next;
     state->row_no++;
-    res->$class = &B_isetG_methods;
     B_set_table_deserialize_payload(&res->data, row, state);
     return res;
 }
@@ -682,7 +679,7 @@ B_Iterator $isetD_U_iter_init(B_IteratorD_set iter, B_iset src) {
 }
 
 B_Iterator B_set_base_iter(B_set_base set) {
-    B_IteratorD_set iter = acton_malloc(sizeof(struct B_IteratorD_set));
+    B_IteratorD_set iter = acton_new(sizeof(struct B_IteratorD_set), &B_IteratorD_setG_methods, GC_I_NORMAL);
     return B_set_iter_table_init(iter, set, &set->data);
 }
 static bool B_IteratorD_set_next(B_IteratorD_set self, $WORD *out) {

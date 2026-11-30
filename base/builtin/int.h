@@ -30,8 +30,7 @@ static inline B_int toB_int(int64_t n) {
     uint64_t i = (uint64_t)n - (uint64_t)(-5);
     if (i < 262)
         return (B_int)&B_int_small[i];
-    B_int res = acton_malloc_atomic(sizeof(struct B_int));
-    res->$class = &B_intG_methods;
+    B_int res = acton_new(sizeof(struct B_int), &B_intG_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -86,8 +85,7 @@ struct B_i32 {
 };
 
 static inline B_i32 toB_i32(int32_t n) {
-    B_i32 res = acton_malloc_atomic(sizeof(struct B_i32));
-    res->$class = &B_i32G_methods;
+    B_i32 res = acton_new(sizeof(struct B_i32), &B_i32G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -138,8 +136,7 @@ struct B_i16 {
 };
 
 static inline B_i16 toB_i16(int16_t n) {
-    B_i16 res = acton_malloc_atomic(sizeof(struct B_i16));
-    res->$class = &B_i16G_methods;
+    B_i16 res = acton_new(sizeof(struct B_i16), &B_i16G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -190,8 +187,7 @@ struct B_i8 {
 };
 
 static inline B_i8 toB_i8(int8_t n) {
-    B_i8 res = acton_malloc_atomic(sizeof(struct B_i8));
-    res->$class = &B_i8G_methods;
+    B_i8 res = acton_new(sizeof(struct B_i8), &B_i8G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -242,8 +238,7 @@ struct B_u64 {
 };
 
 static inline B_u64 toB_u64(uint64_t n) {
-    B_u64 res = acton_malloc_atomic(sizeof(struct B_u64));
-    res->$class = &B_u64G_methods;
+    B_u64 res = acton_new(sizeof(struct B_u64), &B_u64G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -294,8 +289,7 @@ struct B_u32 {
 };
 
 static inline B_u32 toB_u32(uint32_t n) {
-    B_u32 res = acton_malloc_atomic(sizeof(struct B_u32));
-    res->$class = &B_u32G_methods;
+    B_u32 res = acton_new(sizeof(struct B_u32), &B_u32G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -346,8 +340,7 @@ struct B_u16 {
 };
 
 static inline B_u16 toB_u16(uint16_t n) {
-    B_u16 res = acton_malloc_atomic(sizeof(struct B_u16));
-    res->$class = &B_u16G_methods;
+    B_u16 res = acton_new(sizeof(struct B_u16), &B_u16G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -398,8 +391,7 @@ struct B_u8 {
 };
 
 static inline B_u8 toB_u8(uint8_t n) {
-    B_u8 res = acton_malloc_atomic(sizeof(struct B_u8));
-    res->$class = &B_u8G_methods;
+    B_u8 res = acton_new(sizeof(struct B_u8), &B_u8G_methods, GC_I_PTRFREE);
     res->val = n;
     return res;
 }
@@ -450,8 +442,7 @@ struct B_u1 {
 };
 
 static inline B_u1 toB_u1(uint8_t n) {
-    B_u1 res = acton_malloc_atomic(sizeof(struct B_u1));
-    res->$class = &B_u1G_methods;
+    B_u1 res = acton_new(sizeof(struct B_u1), &B_u1G_methods, GC_I_PTRFREE);
     res->val = n & 1;
     return res;
 }

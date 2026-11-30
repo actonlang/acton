@@ -92,8 +92,10 @@ GC_ATTR_MALLOC char *acton_strndup(const char *s, size_t n);
 // after a call that is not a tail call, which costs a frame on every
 // allocation.
 //
-// Zig code cannot call it, so tuple3 in builtin/str.zig and tuple2 in
-// builtin/int.zig allocate as it does for GC_I_NORMAL: keep them in step.
+// Zig code cannot call it, so unfilled and tuple3 in builtin/str.zig,
+// new_bytes in acton.zig and tuple2 in builtin/int.zig allocate as it does
+// for GC_I_NORMAL, and box and complex in builtin/int.zig as it does for
+// GC_I_PTRFREE: keep them in step.
 __attribute__((__always_inline__))
 static inline void *acton_new(size_t size, const void *methods, int kind) {
     void *p = kind == GC_I_PTRFREE ? acton_malloc_atomic(size) : acton_malloc(size);
@@ -103,12 +105,20 @@ static inline void *acton_new(size_t size, const void *methods, int kind) {
 
 // Like acton_new, but straight from the collector, not through the
 // allocator table, which holds the C library's functions while modules
-// initialize. Only $NEWACTOR uses it, and $NEWACTOR never runs while
-// modules initialize. The top level of a module has effect mut at most, so
-// it calls no constructor of an actor, which has effect com and calls
-// $NEWACTOR. BOOTSTRAP calls $NEWACTOR, also through $ROOT, and main()
-// calls BOOTSTRAP only after module initialization. kind is a constant at
-// every call.
+// initialize. Only $NEWACTOR, B_MsgG_new and $CONSTCONT use it. The top
+// level of a module has effect mut at most, so it calls neither the
+// constructors of actors, which have effect com and call $NEWACTOR, nor
+// code of effect proc or action. B_MsgG_new makes the messages of $ASYNC,
+// $AFTER, $AFTER_NOW and $COMPLETED. The RTS and the generated code call
+// these four and $CONSTCONT only from code of effect proc or action, such
+// as B_ActorD___startup__, the action __startup__ of Actor, and the action
+// closures that the event loops call. A C extension that calls them from
+// a def, also through the __asyn__ of an action, relies on that def not
+// running while modules initialize. BOOTSTRAP calls $NEWACTOR, also through
+// $ROOT, and main() calls BOOTSTRAP and starts the event loops only after
+// module initialization. The deserializers of B_Msg and B_Actor allocate
+// with acton_new instead: the builtin deserialize(), which the top level of
+// a module can call, runs them. kind is a constant at every call.
 __attribute__((__always_inline__))
 static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
     void *p = kind == GC_I_PTRFREE ? GC_malloc_atomic(size) : GC_malloc(size);

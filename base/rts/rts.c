@@ -564,8 +564,7 @@ static void restore_stdin_attr(void) {
 // Only the RTS makes a Msg. The class in __builtin__.act has no __init__, so
 // Acton code cannot make one.
 B_Msg B_MsgG_new(B_Actor to, $Cont cont, time_t baseline, $WORD value) {
-    B_Msg m = GC_malloc(sizeof(struct B_Msg));
-    m->$class = &B_MsgG_methods;
+    B_Msg m = acton_new_gc(sizeof(struct B_Msg), &B_MsgG_methods, GC_I_NORMAL);
     m->$next = NULL;
     m->$to = to;
     m->$cont = cont;
@@ -605,12 +604,10 @@ void B_MsgD___serialize__(B_Msg self, $Serial$state state) {
 
 B_Msg B_MsgD___deserialize__(B_Msg res, $Serial$state state) {
     if (!res) {
-        if (!state) {
-            res = GC_malloc(sizeof (struct B_Msg));
-            res->$class = &B_MsgG_methods;
+        res = acton_new(sizeof(struct B_Msg), &B_MsgG_methods, GC_I_NORMAL);
+        if (!state)
             return res;
-        }
-        res = $DNEW(B_Msg,state);
+        B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
     }
     res->$next = NULL;
     ACTON_STORE(res, res->$to, $step_deserialize(state));
@@ -660,12 +657,10 @@ void B_ActorD___serialize__(B_Actor self, $Serial$state state) {
 
 B_Actor B_ActorD___deserialize__(B_Actor res, $Serial$state state) {
     if (!res) {
-        if (!state) {
-            res = GC_malloc(sizeof(struct B_Actor));
-            res->$class = &B_ActorG_methods;
+        res = acton_new(sizeof(struct B_Actor), &B_ActorG_methods, GC_I_NORMAL);
+        if (!state)
             return res;
-        }
-        res = $DNEW(B_Actor, state);
+        B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
     }
     res->$next = NULL;
     res->B_Msg = NULL;
@@ -742,8 +737,7 @@ $R $ConstContD___call__($ConstCont $this, $WORD _ignore) {
 }
 
 $Cont $CONSTCONT($WORD val, $Cont cont){
-    $ConstCont obj = GC_malloc(sizeof(struct $ConstCont));
-    obj->$class = &$ConstContG_methods;
+    $ConstCont obj = acton_new_gc(sizeof(struct $ConstCont), &$ConstContG_methods, GC_I_NORMAL);
     $ConstContG_methods.__init__(obj, val, cont);
     return ($Cont)obj;
 }
@@ -977,8 +971,8 @@ void $Done__serialize__($Cont self, $Serial$state state) {
 }
 
 $Cont $Done__deserialize__($Cont self, $Serial$state state) {
-  $Cont res = $DNEW($Cont,state);
-  res->$class = &$DoneG_methods;
+  $Cont res = acton_new(sizeof(struct $Cont), &$DoneG_methods, GC_I_NORMAL);
+  B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
   return res;
 }
 
@@ -1013,8 +1007,8 @@ void $Fail__serialize__($Cont self, $Serial$state state) {
 }
 
 $Cont $Fail__deserialize__($Cont self, $Serial$state state) {
-  $Cont res = $DNEW($Cont,state);
-  res->$class = &$FailG_methods;
+  $Cont res = acton_new(sizeof(struct $Cont), &$FailG_methods, GC_I_NORMAL);
+  B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
   return res;
 }
 

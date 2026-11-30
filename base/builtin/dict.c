@@ -272,10 +272,7 @@ static void B_dict_insert(B_dict_base dict, uint64_t hash, $WORD key, $WORD valu
 
 static B_dict_base B_dict_base_new($SuperG_class cls, B_Hashable hashwit,
                                    B_Iterable wit, $WORD iterable) {
-    B_dict_base dict = acton_malloc(sizeof(struct B_dict_base));
-    if (dict == NULL)
-        RAISE_EXC(&B_dict_allocation_failed_error);
-    dict->$class = cls;
+    B_dict_base dict = acton_new(sizeof(struct B_dict_base), cls, GC_I_NORMAL);
     dict->hashwit = hashwit;
     dict->numelements = 0;
     dict->table = NULL;
@@ -326,8 +323,7 @@ B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values) {
             B_value value = (B_value)entry->value;
             B_str keystr = keys->$class->__repr__(keys, key);
             B_str valuestr = values->$class->__repr__(values, value);
-            B_str elem = acton_malloc(sizeof(struct B_str));
-            elem->$class = &B_strG_methods;
+            B_str elem = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL);
             elem->nbytes = keystr->nbytes + valuestr->nbytes + 1;
             elem->nchars = keystr->nchars + valuestr->nchars + 1;
             elem->str = acton_malloc_atomic(elem->nbytes);
@@ -423,9 +419,10 @@ static B_dict_base B_dict_base_deserialize(B_dict_base res, $SuperG_class cls,
         return (B_dict_base)B_dictD_get(state->done, toB_int((int64_t)row->blob[0]), NULL);
 
     if (!res)
-        res = acton_malloc(sizeof(struct B_dict_base));
+        res = acton_new(sizeof(struct B_dict_base), cls, GC_I_NORMAL);
+    else
+        res->$class = cls;
     B_dictD_setitem(state->done, toB_int(state->row_no - 1), res);
-    res->$class = cls;
     B_dict_base_deserialize_payload(res, row, state);
     return res;
 }
@@ -500,14 +497,14 @@ void B_idictD___serialize__(B_idict self, $Serial$state state) {
 
 B_idict B_idictD___deserialize__(B_idict res, $Serial$state state) {
     if (!res) {
-        res = acton_malloc(sizeof(struct B_idict));
-        res->$class = &B_idictG_methods;
+        res = acton_new(sizeof(struct B_idict), &B_idictG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(state->row_no - 1), res);
+    } else {
+        res->$class = &B_idictG_methods;
     }
     $ROW row = state->row;
     state->row = row->next;
     state->row_no++;
-    res->$class = &B_idictG_methods;
     B_dict_base_deserialize_payload((B_dict_base)res, row, state);
     return res;
 }
@@ -624,7 +621,7 @@ B_Iterator $dictD_U_keys_init(B_IteratorD_dict iter, $WORD src) {
 }
 
 B_Iterator B_dict_base_key_iterator(B_dict_base dict) {
-    B_IteratorD_dict iter = acton_malloc(sizeof(struct B_IteratorD_dict));
+    B_IteratorD_dict iter = acton_new(sizeof(struct B_IteratorD_dict), &B_IteratorD_dictG_methods, GC_I_NORMAL);
     return (B_Iterator)B_dict_base_key_iterator_init(iter, dict, dict);
 }
 
@@ -834,7 +831,7 @@ B_Iterator $dictD_U_values_init(B_IteratorD_dict_values iter, $WORD src) {
 }
 
 B_Iterator B_dict_base_values_iterator(B_dict_base dict) {
-    B_IteratorD_dict_values iter = acton_malloc(sizeof(struct B_IteratorD_dict_values));
+    B_IteratorD_dict_values iter = acton_new(sizeof(struct B_IteratorD_dict_values), &B_IteratorD_dict_valuesG_methods, GC_I_NORMAL);
     return (B_Iterator)B_dict_base_values_iterator_init(iter, dict, dict);
 }
  
@@ -907,7 +904,7 @@ B_Iterator $dictD_U_items_init(B_IteratorD_dict_items iter, $WORD src) {
 }
 
 B_Iterator B_dict_base_items_iterator(B_dict_base dict) {
-    B_IteratorD_dict_items iter = acton_malloc(sizeof(struct B_IteratorD_dict_items));
+    B_IteratorD_dict_items iter = acton_new(sizeof(struct B_IteratorD_dict_items), &B_IteratorD_dict_itemsG_methods, GC_I_NORMAL);
     return (B_Iterator)B_dict_base_items_iterator_init(iter, dict, dict);
 }
  

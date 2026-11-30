@@ -100,11 +100,8 @@ void stdQ_fixedarrayQ_FixedArrayD___serialize__(stdQ_fixedarrayQ_FixedArray self
 stdQ_fixedarrayQ_FixedArray stdQ_fixedarrayQ_FixedArrayD___deserialize__(
     stdQ_fixedarrayQ_FixedArray self, $Serial$state state) {
     if (!self) {
-        if (!state) {
-            self = acton_malloc(sizeof *self);
-            self->$class = &stdQ_fixedarrayQ_FixedArrayG_methods;
-            return self;
-        }
+        if (!state)
+            return acton_new(sizeof *self, &stdQ_fixedarrayQ_FixedArrayG_methods, GC_I_NORMAL);
         self = $DNEW(stdQ_fixedarrayQ_FixedArray, state);
     }
     ACTON_STORE_ATTR(self, W_ArrayElementD_A, $step_deserialize(state));

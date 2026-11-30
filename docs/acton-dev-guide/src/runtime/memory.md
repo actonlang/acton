@@ -39,6 +39,32 @@ re-points the table during startup (`base/rts/rts.c`):
 `free` is deliberately a no-op in the GC regime: the collector reclaims
 memory, and explicit frees of GC memory would be double-management.
 
+An object of a class starts with `$class`, a pointer to the class
+struct. Such an object is allocated with `acton_new(size, methods, kind)`
+(`base/rts/common.h`), which stores `$class` before the caller stores
+any field. The generated constructors, closures and deserializers, `$NEW`,
+`$DNEW`, `$NEWTUPLE`, the builtins and the C extensions allocate through
+it. Actors (`$NEWACTOR`), the messages that `B_MsgG_new` makes and
+`$CONSTCONT` continuations come from `acton_new_gc`, which allocates in the
+same way, but straight from the collector. The RTS and the generated code
+never run `$NEWACTOR`, `B_MsgG_new` or `$CONSTCONT` while modules
+initialize, as the comment of `acton_new_gc` explains, and a C extension
+that runs `B_MsgG_new` or `$CONSTCONT` from a def relies on that def not
+running then. The deserializers of `B_Msg` and `B_Actor` allocate with
+`acton_new`, since the builtin `deserialize()`, which the top level of
+a module can call, runs them.
+Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
+stored first: `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
+in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
+`GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
+`GC_I_PTRFREE`.
+The kind is `GC_I_PTRFREE` where the object holds no pointer besides
+`$class` and its constructor writes every field (the boxed scalars of
+`toB_int` and its siblings, `complex`, `range`), and `GC_I_NORMAL` for
+everything else. Every class struct holds a word for a GC descriptor of its
+instances at byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`). It
+is 0 in every class, and no kind reads it.
+
 ## Write barrier
 
 Every build compiles the collector with its manual dirty-bit mode only and

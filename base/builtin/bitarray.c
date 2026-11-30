@@ -53,8 +53,7 @@ static int64_t B_bitarray_checked_index(B_bitarray self, int64_t index) {
 }
 
 B_bitarray B_bitarrayG_new(int64_t length, bool initial) {
-    B_bitarray self = acton_malloc(sizeof(struct B_bitarray));
-    self->$class = &B_bitarrayG_methods;
+    B_bitarray self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods, GC_I_NORMAL);
     B_bitarray_init_storage(self, length, initial);
     return self;
 }
@@ -348,9 +347,10 @@ B_bitarray B_bitarrayD___deserialize__(B_bitarray self, $Serial$state state) {
     // The generic deserializer consumed the object header before dispatching
     // here.  Register the object before consuming its packed payload.
     if (!self) {
-        self = acton_malloc(sizeof(struct B_bitarray));
-        self->$class = &B_bitarrayG_methods;
+        self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(state->row_no - 1), self);
+    } else {
+        self->$class = &B_bitarrayG_methods;
     }
 
     $ROW row = state->row;
@@ -366,7 +366,6 @@ B_bitarray B_bitarrayD___deserialize__(B_bitarray self, $Serial$state state) {
     if (word_count > INT_MAX - 1 || row->blob_size != (int)word_count + 1)
         RAISE_EXC(&B_bitarray_invalid_serialized_error);
 
-    self->$class = &B_bitarrayG_methods;
     B_bitarray_init_storage(self, length, false);
     if (word_count > 0) {
         memcpy(self->data, &row->blob[1], (size_t)word_count * sizeof(uint64_t));

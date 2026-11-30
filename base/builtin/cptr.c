@@ -22,13 +22,12 @@ B_str B_cptr_repr(B_cptr self) {
     return &B_cptr_text;
 }
 
-// None for NULL, otherwise a box from acton_malloc, which the collector scans,
-// so that the box of a pointer to GC memory keeps that memory alive
+// None for NULL, otherwise a box of the normal kind, which the collector scans
+// whole, so that the box of a pointer to GC memory keeps that memory alive
 B_cptr toB_cptr(void *p) {
     if (p == NULL)
         return B_None;
-    B_cptr res = acton_malloc(sizeof(struct B_cptr));
-    res->$class = &B_cptrG_methods;
+    B_cptr res = acton_new(sizeof(struct B_cptr), &B_cptrG_methods, GC_I_NORMAL);
     res->val = p;
     return res;
 }

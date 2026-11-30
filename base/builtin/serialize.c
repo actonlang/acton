@@ -220,8 +220,7 @@ void $closure_serialize($WORD self, const struct $ClosureLayout *layout, $Serial
 
 $WORD $closure_deserialize($WORD self, const struct $ClosureLayout *layout, $Serial$state state) {
     if (!self) {
-        self = acton_malloc(layout->size);
-        (($Serializable)self)->$class = layout->methods;
+        self = acton_new(layout->size, layout->methods, GC_I_NORMAL);
         if (!state)
             return self; // allocation-only phase
         // Register before restoring captures: they may lead back to this object.

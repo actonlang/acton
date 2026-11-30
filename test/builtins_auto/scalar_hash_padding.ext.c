@@ -8,8 +8,8 @@ $WORD scalar_hash_paddingQ_with_padding($WORD value, uint8_t padding) {
     // Keep the class and value, but give the trailing padding known bytes.
 #define COPY_PADDED(T) \
     if ($ISINSTANCE0(value, T)) { \
-        T copy = acton_malloc(sizeof(struct T)); \
-        memcpy(copy, value, sizeof(struct T)); \
+        T copy = acton_new(sizeof(struct T), ((T)value)->$class, GC_I_NORMAL); \
+        copy->val = ((T)value)->val; \
         size_t end = offsetof(struct T, val) + sizeof(copy->val); \
         memset((char *)copy + end, padding, sizeof(struct T) - end); \
         return ($WORD)copy; \

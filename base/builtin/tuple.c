@@ -62,9 +62,8 @@ B_tuple B_tupleD___deserialize__(B_tuple self, $Serial$state state) {
         return (B_tuple)B_dictD_get(state->done, toB_int((int64_t)this->blob[0]), NULL);
     } else {
         int len = (int)(int64_t)this->blob[0];
-        B_tuple res = acton_malloc(sizeof(struct B_tuple) + len*sizeof($WORD));
+        B_tuple res = acton_new(sizeof(struct B_tuple) + len*sizeof($WORD), &B_tupleG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
-        res->$class = &B_tupleG_methods;
         res->size = len;
         for (int i = 0; i < len; i++) 
             ACTON_STORE(res, res->components[i], $step_deserialize(state));

@@ -148,8 +148,7 @@ struct $Cont_R1 {
 };
 extern const struct $ClosureShape $Cont_R1_shape;
 static inline $Cont $Cont_R1_new(struct $ContClass *cls, $WORD ref0) {
-    struct $Cont_R1 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R1 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     return ($Cont)self;
 }
@@ -161,8 +160,7 @@ struct $Cont_R2 {
 };
 extern const struct $ClosureShape $Cont_R2_shape;
 static inline $Cont $Cont_R2_new(struct $ContClass *cls, $WORD ref0, $WORD ref1) {
-    struct $Cont_R2 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R2 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     return ($Cont)self;
@@ -176,8 +174,7 @@ struct $Cont_R3 {
 };
 extern const struct $ClosureShape $Cont_R3_shape;
 static inline $Cont $Cont_R3_new(struct $ContClass *cls, $WORD ref0, $WORD ref1, $WORD ref2) {
-    struct $Cont_R3 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R3 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -193,8 +190,7 @@ struct $Cont_R4 {
 };
 extern const struct $ClosureShape $Cont_R4_shape;
 static inline $Cont $Cont_R4_new(struct $ContClass *cls, $WORD ref0, $WORD ref1, $WORD ref2, $WORD ref3) {
-    struct $Cont_R4 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R4 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -214,8 +210,7 @@ extern const struct $ClosureShape $Cont_R5_shape;
 static inline $Cont $Cont_R5_new(struct $ContClass *cls,
                                 $WORD ref0, $WORD ref1, $WORD ref2, $WORD ref3,
                                 $WORD ref4) {
-    struct $Cont_R5 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R5 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -237,8 +232,7 @@ extern const struct $ClosureShape $Cont_R6_shape;
 static inline $Cont $Cont_R6_new(struct $ContClass *cls,
                                 $WORD ref0, $WORD ref1, $WORD ref2, $WORD ref3,
                                 $WORD ref4, $WORD ref5) {
-    struct $Cont_R6 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R6 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -262,8 +256,7 @@ extern const struct $ClosureShape $Cont_R7_shape;
 static inline $Cont $Cont_R7_new(struct $ContClass *cls,
                                 $WORD ref0, $WORD ref1, $WORD ref2, $WORD ref3,
                                 $WORD ref4, $WORD ref5, $WORD ref6) {
-    struct $Cont_R7 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R7 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -289,8 +282,7 @@ extern const struct $ClosureShape $Cont_R8_shape;
 static inline $Cont $Cont_R8_new(struct $ContClass *cls,
                                 $WORD ref0, $WORD ref1, $WORD ref2, $WORD ref3,
                                 $WORD ref4, $WORD ref5, $WORD ref6, $WORD ref7) {
-    struct $Cont_R8 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Cont_R8 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -333,8 +325,7 @@ struct $Proc0_R1 {
 };
 extern const struct $ClosureShape $Proc0_R1_shape;
 static inline $proc $Proc0_R1_new(struct $Proc0Class *cls, $WORD ref0) {
-    struct $Proc0_R1 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Proc0_R1 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     return ($proc)self;
 }
@@ -346,8 +337,7 @@ struct $Proc0_R2 {
 };
 extern const struct $ClosureShape $Proc0_R2_shape;
 static inline $proc $Proc0_R2_new(struct $Proc0Class *cls, $WORD ref0, $WORD ref1) {
-    struct $Proc0_R2 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Proc0_R2 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     return ($proc)self;
@@ -361,8 +351,7 @@ struct $Proc0_R3 {
 };
 extern const struct $ClosureShape $Proc0_R3_shape;
 static inline $proc $Proc0_R3_new(struct $Proc0Class *cls, $WORD ref0, $WORD ref1, $WORD ref2) {
-    struct $Proc0_R3 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Proc0_R3 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -378,8 +367,7 @@ struct $Proc0_R4 {
 };
 extern const struct $ClosureShape $Proc0_R4_shape;
 static inline $proc $Proc0_R4_new(struct $Proc0Class *cls, $WORD ref0, $WORD ref1, $WORD ref2, $WORD ref3) {
-    struct $Proc0_R4 *self = acton_malloc(sizeof(*self));
-    self->$class = &cls->methods;
+    struct $Proc0_R4 *self = acton_new(sizeof(*self), &cls->methods, GC_I_NORMAL);
     self->ref0 = ref0;
     self->ref1 = ref1;
     self->ref2 = ref2;
@@ -394,8 +382,7 @@ struct $Action_R1 {
     $WORD ref0;
 };
 static inline $action $Action_R1_new(void *methods, $WORD ref0) {
-    struct $Action_R1 *self = acton_malloc(sizeof(*self));
-    self->$class = methods;
+    struct $Action_R1 *self = acton_new(sizeof(*self), methods, GC_I_NORMAL);
     self->ref0 = ref0;
     return ($action)self;
 }

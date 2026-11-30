@@ -153,7 +153,8 @@ inline fn allocData(nbytes: usize) [*]u8 {
 
 // A new T of nchars chars in nbytes bytes, which the caller fills in. It is
 // made as NEW_UNFILLED_STR, NEW_UNFILLED_BYTES and NEW_UNFILLED_BYTEARRAY in
-// str.c make it: keep the two in step.
+// str.c make it with acton_new and GC_I_NORMAL: from acton_malloc, with class
+// stored before any other field. Keep the two in step.
 inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
     const res: *T = @ptrCast(@alignCast(acton_malloc(@sizeOf(T)).?));
     switch (T) {

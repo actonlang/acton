@@ -75,15 +75,12 @@ B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls) {
         fprintf(stderr, "Internal error list_new: negative capacity");
         exit(-1);
     }
-    B_list_base lst = acton_malloc(sizeof(struct B_list_base));
-    if (lst == NULL)
-        RAISE_EXC(&B_list_allocation_failed_error);
+    B_list_base lst = acton_new(sizeof(struct B_list_base), cls, GC_I_NORMAL);
     lst->data = capacity > 0 ? acton_malloc(capacity * sizeof($WORD)) : NULL;
     if (capacity > 0 && lst->data == NULL)
         RAISE_EXC(&B_list_allocation_failed_error);
     lst->length = 0;
     lst->capacity = capacity;
-    lst->$class = cls;
     return lst;
 }
 
@@ -587,7 +584,7 @@ B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
 }
 
 B_Iterator B_list_base_iter(B_list_base src) {
-    B_IteratorD_list iter = acton_malloc(sizeof(struct B_IteratorD_list));
+    B_IteratorD_list iter = acton_new(sizeof(struct B_IteratorD_list), &B_IteratorD_listG_methods, GC_I_NORMAL);
     return B_list_base_iter_init(iter, src);
 }
 

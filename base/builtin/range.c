@@ -38,7 +38,7 @@ void $rangeD_U_init(B_range self, int64_t start, int64_t stop, int64_t step) {
 }
 
 B_range $rangeD_U_new(int64_t start, int64_t stop, int64_t step) {
-    B_range self = acton_malloc_atomic(sizeof(struct B_range));
+    B_range self = acton_new(sizeof(struct B_range), &B_rangeG_methods, GC_I_PTRFREE);
     $rangeD_U_init(self, start, stop, step);
     return self;
 }

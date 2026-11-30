@@ -24,8 +24,7 @@ void $CellD___serialize__ ($Cell self, $Serial$state state) {
 $Cell $CellD___deserialize__ ($Cell self, $Serial$state state) {
     if (!self) {
         if (!state) {
-            self = acton_malloc(sizeof(struct $Cell));
-            self->$class = &$CellG_methods;
+            self = acton_new(sizeof(struct $Cell), &$CellG_methods, GC_I_NORMAL);
             return self;
         }
         self = $DNEW($Cell, state);
@@ -35,8 +34,7 @@ $Cell $CellD___deserialize__ ($Cell self, $Serial$state state) {
 }
 
 $Cell $CellG_new($WORD G_1) {
-    $Cell $tmp = acton_malloc(sizeof(struct $Cell));
-    $tmp->$class = &$CellG_methods;
+    $Cell $tmp = acton_new(sizeof(struct $Cell), &$CellG_methods, GC_I_NORMAL);
     $CellG_methods.__init__($tmp, G_1);
     return $tmp;
 }

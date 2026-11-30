@@ -165,8 +165,9 @@ fn tuple2(a: *anyopaque, b: *anyopaque) *Tuple {
     return t;
 }
 
-// toB_complex in complex.c makes complex boxes the same way: keep the two in
-// step
+// toB_complex in complex.c makes complex boxes the same way, with acton_new
+// and GC_I_PTRFREE: from malloc_atomic of the allocator, with class stored
+// before any other field. Keep the two in step
 fn complex(x: f64) *Complex {
     const c: *Complex = @ptrCast(@alignCast(acton__allocator.malloc_atomic(@sizeOf(Complex)).?));
     c.class = &B_complexG_methods;
@@ -257,10 +258,12 @@ fn Fixed(comptime t: IntType) type {
             return @truncate(x.val);
         }
 
-        // toB_<name> in int.h makes boxes the same way: keep the two in
-        // step. It is static inline, which Zig cannot call, and
-        // acton_malloc_atomic would not inline here as it does into C, so
-        // this calls the allocator directly.
+        // toB_<name> in int.h makes boxes the same way, with acton_new and
+        // GC_I_PTRFREE: from malloc_atomic of the allocator, with class
+        // stored before any other field. Keep the two in step. toB_<name>
+        // is static inline, which Zig cannot call, and acton_malloc_atomic
+        // would not inline here as it does into C, so this calls the
+        // allocator directly.
         inline fn box(x: T) *B {
             if (T == i64) {
                 const i = @as(u64, @bitCast(x)) -% @as(u64, @bitCast(@as(i64, small_min)));
