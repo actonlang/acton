@@ -1,0 +1,49 @@
+# Base and Plain are written in C, Base with two attributes declared in
+# Acton, one of them optional, Plain without. Sub and SubSub subclass Base,
+# Twin, written in C too, subclasses Plain, and Thick, written in C too,
+# subclasses Base, with a struct that holds t, the attribute that it
+# declares itself, and not x and o: each gets the message of rule 1 and no
+# other error.
+class Base:
+    x: int
+    o: ?int
+
+    pure def __init__(self, x: int) -> None:
+        NotImplemented
+
+    pure def get(self) -> int:
+        NotImplemented
+
+class Plain:
+    pure def __init__(self, x: int) -> None:
+        NotImplemented
+
+    pure def get(self) -> int:
+        NotImplemented
+
+class Sub(Base):
+    y: int
+
+    def __init__(self, x: int, y: int):
+        Base.__init__(self, x)
+        self.y = y
+
+class SubSub(Sub):
+    z: int
+
+    def __init__(self, x: int, y: int, z: int):
+        Sub.__init__(self, x, y)
+        self.z = z
+
+class Twin(Plain):
+    pure def __init__(self, x: int) -> None:
+        NotImplemented
+
+    pure def get(self) -> int:
+        NotImplemented
+
+class Thick(Base):
+    t: int
+
+    pure def __init__(self, t: int) -> None:
+        NotImplemented

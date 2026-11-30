@@ -1,0 +1,287 @@
+# The field lists of the instance structs (<C>G_GCFIELDS), the kinds that
+# they give (<C>G_GCKIND), their checks in the .c and the descriptors that
+# the module initialization makes from them
+
+class Scalars:
+    i: int
+    f: float
+    b: bool
+    s: str
+
+    def __init__(self, i: int, s: str):
+        self.i = i
+        self.f = 0.5
+        self.b = True
+        self.s = s
+
+class Fixed:
+    a: i8
+    b: i16
+    c: i32
+    d: u8
+    e: u16
+    f: u32
+    g: u64
+    h: u1
+    s: str
+
+    def __init__(self, s: str):
+        self.a = i8(1)
+        self.b = i16(2)
+        self.c = i32(3)
+        self.d = u8(4)
+        self.e = u16(5)
+        self.f = u32(6)
+        self.g = u64(7)
+        self.h = u1(1)
+        self.s = s
+
+class Optionals:
+    oi: ?int
+    of: ?float
+    ob: ?bool
+    o8: ?u8
+    s: str
+    ol: ?list[int]
+
+    def __init__(self, s: str):
+        self.oi = 1
+        self.of = None
+        self.ob = True
+        self.o8 = u8(4)
+        self.s = s
+        self.ol = None
+
+class Point:
+    x: int
+    y: float
+
+    def __init__(self, x: int):
+        self.x = x
+        self.y = 1.5
+
+class Holder[T]:
+    item: T
+    count: int
+
+    def __init__(self, item: T):
+        self.item = item
+        self.count = 1
+
+class IntHolder(Holder[int]):
+    extra: int
+    name: str
+
+    def __init__(self, item: int, name: str):
+        Holder.__init__(self, item)
+        self.extra = 2
+        self.name = name
+
+class OptHolder(Holder[?int]):
+    o: ?int
+
+    def __init__(self, item: ?int):
+        Holder.__init__(self, item)
+        self.o = item
+
+class Pair[A, B]:
+    a: A
+    b: B
+
+    def __init__(self, a: A, b: B):
+        self.a = a
+        self.b = b
+
+class Flags(Pair[bool, bool]):
+    def __init__(self):
+        Pair.__init__(self, True, False)
+
+class Wide:
+    f0: int
+    f1: str
+    f2: int
+    f3: str
+    f4: int
+    f5: str
+    f6: int
+    f7: str
+    f8: int
+    f9: str
+    f10: int
+    f11: str
+    f12: int
+    f13: str
+    f14: int
+    f15: str
+    f16: int
+    f17: str
+    f18: int
+    f19: str
+    f20: int
+    f21: str
+    f22: int
+    f23: str
+    f24: int
+    f25: str
+    f26: int
+    f27: str
+    f28: int
+    f29: str
+    f30: int
+    f31: str
+    f32: int
+    f33: str
+    f34: int
+    f35: str
+    f36: int
+    f37: str
+    f38: int
+    f39: str
+    f40: int
+    f41: str
+    f42: int
+    f43: str
+    f44: int
+    f45: str
+    f46: int
+    f47: str
+    f48: int
+    f49: str
+    f50: int
+    f51: str
+    f52: int
+    f53: str
+    f54: int
+    f55: str
+    f56: int
+    f57: str
+    f58: int
+    f59: str
+    f60: int
+    f61: str
+    f62: int
+    f63: str
+    f64: int
+    f65: str
+    f66: int
+    f67: str
+    f68: int
+    f69: str
+
+    def __init__(self, n: int, s: str):
+        self.f0 = n
+        self.f1 = s
+        self.f2 = n
+        self.f3 = s
+        self.f4 = n
+        self.f5 = s
+        self.f6 = n
+        self.f7 = s
+        self.f8 = n
+        self.f9 = s
+        self.f10 = n
+        self.f11 = s
+        self.f12 = n
+        self.f13 = s
+        self.f14 = n
+        self.f15 = s
+        self.f16 = n
+        self.f17 = s
+        self.f18 = n
+        self.f19 = s
+        self.f20 = n
+        self.f21 = s
+        self.f22 = n
+        self.f23 = s
+        self.f24 = n
+        self.f25 = s
+        self.f26 = n
+        self.f27 = s
+        self.f28 = n
+        self.f29 = s
+        self.f30 = n
+        self.f31 = s
+        self.f32 = n
+        self.f33 = s
+        self.f34 = n
+        self.f35 = s
+        self.f36 = n
+        self.f37 = s
+        self.f38 = n
+        self.f39 = s
+        self.f40 = n
+        self.f41 = s
+        self.f42 = n
+        self.f43 = s
+        self.f44 = n
+        self.f45 = s
+        self.f46 = n
+        self.f47 = s
+        self.f48 = n
+        self.f49 = s
+        self.f50 = n
+        self.f51 = s
+        self.f52 = n
+        self.f53 = s
+        self.f54 = n
+        self.f55 = s
+        self.f56 = n
+        self.f57 = s
+        self.f58 = n
+        self.f59 = s
+        self.f60 = n
+        self.f61 = s
+        self.f62 = n
+        self.f63 = s
+        self.f64 = n
+        self.f65 = s
+        self.f66 = n
+        self.f67 = s
+        self.f68 = n
+        self.f69 = s
+
+class SubOptionals(Optionals):
+    oj: ?int
+    t: str
+
+    def __init__(self, s: str):
+        Optionals.__init__(self, s)
+        self.oj = 2
+        self.t = s
+
+# An exception class: its list starts with that of Exception, whose
+# _exception_show is an atomic pointer, and goes on with its own int
+class Fault(Exception):
+    code: int
+
+    def __init__(self, code: int):
+        self.error_message = "fault"
+        self.code = code
+
+# The instance struct of Native and its field list are written in C, so the
+# .c checks that the list is defined before it checks the list
+class Native:
+    count: int
+
+    def __init__(self, count: int):
+        NotImplemented
+
+def capture(k: int, s: str) -> pure () -> (int, str):
+    return lambda: (k, s)
+
+actor Worker():
+    def work(n: int) -> int:
+        return n * 2
+
+actor Counter(w: Worker):
+    var count = 0
+    var ratio = 0.5
+    var label = "c"
+
+    def run(n: int) -> int:
+        total = 0
+        for i in range(n):
+            total += await async w.work(i)
+        count += total
+        ratio = ratio / 2.0
+        return total

@@ -1,0 +1,30 @@
+# Base and Cell[T] are written in C. Sub and IntCell subclass them and get
+# the message of rule 1.
+class Base(object):
+    x: int
+    o: ?int
+    s: str
+
+    pure def __init__(self, x: int) -> None:
+        NotImplemented
+
+class Cell[T](object):
+    v: T
+    ov: ?T
+
+    pure def __init__(self, v: T) -> None:
+        NotImplemented
+
+class Sub(Base):
+    y: int
+
+    def __init__(self, x: int, y: int):
+        Base.__init__(self, x)
+        self.y = y
+
+class IntCell(Cell[int]):
+    z: int
+
+    def __init__(self, v: int):
+        Cell.__init__(self, v)
+        self.z = v
