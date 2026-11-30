@@ -334,6 +334,93 @@ main = do
         ("ConstructionStartup" `isInfixOf` show initialize) `shouldBe` False
         ("ConstructionStartup" `isInfixOf` show construct) `shouldBe` True
 
+    describe "Actor ancestry validation" $ do
+      let childName = S.name "Child"
+          v = S.TV S.KType (S.name "T")
+          q = [S.QBind v []]
+          con n t = S.TC (S.NoQ (S.name n)) [t]
+          parent = con "Parent"
+          middle = con "Middle"
+          protocol = con "SomeProtocol"
+          env = Acton.Env.define
+            [ (S.name "Parent", I.NAct q S.posNil S.kwdNil (S.leftpath [Builtin.cActor,Builtin.cValue]) [] Nothing)
+            , (S.name "Middle", I.NAct q S.posNil S.kwdNil (S.leftpath [parent (S.tVar v),Builtin.cActor,Builtin.cValue]) [] Nothing)
+            , (S.name "SomeProtocol", I.NProto q [] [] Nothing)
+            ] env0
+          ancestry = Acton.Env.actorAncestry env childName
+          types (as,ps) = (map snd as,map snd ps)
+      it "supplies Actor when no ancestry is given" $
+        types (ancestry []) `shouldBe` ([Builtin.cActor,Builtin.cValue],[])
+      it "keeps value as the implicit ancestor of the built-in Actor" $ do
+        builtinEnv <- Acton.Env.initEnv sysTypesPath True
+        types (Acton.Env.actorAncestry builtinEnv Builtin.nActor []) `shouldBe` ([Builtin.cValue],[])
+      it "linearizes a generic actor base with its instantiated ancestors" $
+        types (ancestry [middle Builtin.tInt]) `shouldBe`
+          ([middle Builtin.tInt,parent Builtin.tInt,Builtin.cActor,Builtin.cValue],[])
+      it "splits an actor base from directly inherited protocols" $
+        types (ancestry [middle Builtin.tInt,protocol Builtin.tStr]) `shouldBe`
+          ([middle Builtin.tInt,parent Builtin.tInt,Builtin.cActor,Builtin.cValue],[protocol Builtin.tStr])
+      it "supplies Actor when only protocols are listed" $
+        types (ancestry [protocol Builtin.tInt]) `shouldBe`
+          ([Builtin.cActor,Builtin.cValue],[protocol Builtin.tInt])
+      it "preserves the class and protocol split for classes" $
+        types (Acton.Env.classAncestry env childName [Builtin.cObject,protocol Builtin.tInt]) `shouldBe`
+          ([Builtin.cObject,Builtin.cValue],[protocol Builtin.tInt])
+      it "supplies value when only protocols are listed for a class" $
+        types (Acton.Env.classAncestry env childName [protocol Builtin.tInt]) `shouldBe`
+          ([Builtin.cValue],[protocol Builtin.tInt])
+      it "supplies value when no class ancestry is given" $
+        types (Acton.Env.classAncestry env childName []) `shouldBe` ([Builtin.cValue],[])
+      it "keeps the built-in value class without ancestors" $ do
+        builtinEnv <- Acton.Env.initEnv sysTypesPath True
+        types (Acton.Env.classAncestry builtinEnv Builtin.nValue []) `shouldBe` ([],[])
+      forM_ [ ("actor inheriting a class",ancestry [Builtin.cObject],"Actors cannot inherit classes")
+            , ("class inheriting an actor",Acton.Env.classAncestry env childName [middle Builtin.tInt],"Actor subclassing not allowed")
+            ] $ \(label,result,message) -> it ("rejects " ++ label) $
+              E.evaluate (rnf result) `shouldThrow` (\e -> case e of
+                OtherError _ text -> message `isInfixOf` text
+                _ -> False)
+      forM_ [ ("actor Child() < SomeProtocol: pass", "Actors with direct extensions")
+            , ("class Child(SomeProtocol): pass", "Classes with direct extensions")
+            ] $ \(declaration,message) -> it ("defers direct protocol conformance in " ++ declaration) $ do
+              parsed <- P.parseModule (S.modName ["direct_protocol"]) "<direct_protocol>"
+                ("protocol SomeProtocol: pass\n" ++ declaration ++ "\n") Nothing
+              env <- Acton.Env.mkEnv systemTypes env0 parsed
+              checked <- Acton.Kinds.check env parsed
+              Acton.Types.reconstruct Nothing Nothing env checked Nothing `shouldThrow` (\e -> case e of
+                NotYet _ doc -> message `isInfixOf` show doc
+                _ -> False)
+
+    describe "Actor type-variable bounds" $ do
+      let v = S.TV S.KType (S.name "T")
+          p = S.TC (S.NoQ (S.name "P")) []
+          q = S.TC (S.NoQ (S.name "Q")) []
+          env = TE.initTypeEnv $ Acton.Env.define
+            [ (S.name "P", I.NProto [] [] [] Nothing)
+            , (S.name "Q", I.NProto [] (S.leftpath [p]) [] Nothing)
+            ] env0
+      forM_ [ ("actor",[Builtin.cActor,q])
+            , ("class",[Builtin.cObject,q])
+            , ("protocol only",[q])
+            ] $ \(label,bounds) -> do
+              it ("accepts consistent " ++ label ++ " bounds") $
+                length (TE.wf env (S.QBind v bounds)) `shouldBe` 0
+              it ("rejects interdependent protocols following " ++ label ++ " bounds") $
+                E.evaluate (length (TE.wf env (S.QBind v (bounds ++ [p])))) `shouldThrow` (\e -> case e of
+                  OtherError _ message -> "Interdependent type variable bounds" `isInfixOf` message
+                  _ -> False)
+      forM_ ["Actor", "Actor, Eq", "object, Eq", "Eq"] $ \bounds ->
+        it ("type-checks a function with the bounds " ++ bounds) $ do
+          parsed <- P.parseModule (S.modName ["bounded_identity"]) "<bounded_identity>"
+            ("def identity[T(" ++ bounds ++ ")](value: T) -> T: return value\n") Nothing
+          env <- Acton.Env.mkEnv systemTypes env0 parsed
+          checked <- Acton.Kinds.check env parsed
+          (I.NModule _ iface _,_,_,_) <- Acton.Types.reconstruct Nothing Nothing env checked Nothing
+          case lookup (S.name "identity") iface of
+            Just (I.NDef (S.TSchema _ [S.QBind _ actual] _) _ _) ->
+              length actual `shouldBe` (if bounds == "Actor" || bounds == "Eq" then 1 else 2)
+            _ -> expectationFailure (show iface)
+
     describe "Actor ancestry kinds" $ do
       let checkedKinds source = do
             parsed <- P.parseModule (S.modName ["actor_ancestry_kinds"]) "<actor_ancestry_kinds>" source Nothing

@@ -1571,14 +1571,14 @@ instance InfEnv Decl where
                                                  illegalRedef n
 
 
-    infEnv env d@(Actor _ _ _ Nothing _ _ _) = notYet (loc d) "Abstract actors"
-    infEnv env d@(Actor _ _ _ _ us _ _)
+    infEnv env d@(Actor _ n q params us b ddoc)
+      | not $ null ps                   = notYet (loc n) "Actors with direct extensions"
+      | Nothing <- params               = notYet (loc d) "Abstract actors"
       | any (\(ActorBase _ args) -> isJust args) us = notYet (loc d) "Actor base constructor arguments"
-    infEnv env d@(Actor _ n q (Just (p,k)) us b ddoc)
-      | nodup (p,k)                     = case findName n env of
+      | Just (p,k) <- params,
+        nodup (p,k)                     = case findName n env of
                                              NReserved -> do
-                                                 let as = actorAncestry env n [c | ActorBase c _ <- us]
-                                                     b' = actorBaseSignatures env as b
+                                                 let b' = actorBaseSignatures env as b
                                                  te <- infActorEnv env b'
                                                  prow <- deferDefaultRow (prowOf p)
                                                  krow <- deferDefaultRow (krowOf k)
@@ -1586,6 +1586,7 @@ instance InfEnv Decl where
                                                  return ([], [(n, NAct q prow krow as te ddoc)], d{dbody = b'})
                                              _ ->
                                                  illegalRedef n
+      where (as,ps)                     = actorAncestry env n [c | ActorBase c _ <- us]
 
     infEnv env (Class l n q us b ddoc)
       | not $ null ps                   = notYet (loc n) "Classes with direct extensions"
@@ -1595,25 +1596,24 @@ instance InfEnv Decl where
                                                  when (not (inBuiltin env) && getAttrKW `elem` userMethods) $
                                                      err2 (filter (== getAttrKW) userMethods) "Cannot define reserved compiler-synthesized method"
                                                  pushFX fxPure tNone
-                                                 te0 <- infProperties env1 as' b
+                                                 te0 <- infProperties env1 as b
                                                  (cs,te,b1) <- infEnv env1 b0
                                                  popFX
                                                  when (not $ null cs) $ err (loc n) "Deprecated class syntax"
-                                                 checkClassAttributesInitialized n l env as' b
+                                                 checkClassAttributesInitialized n l env as b
                                                  (nterms,asigs,_,_) <- checkAttributes [] te' te
                                                  let (te2,b2) = if notImplBody b then let te1 = unSig asigs in (te++te1, addImpl te1 b1)
                                                                 else if null asigs && initKW `notElem` dom te then relayInit te b1
                                                                 else (te,b1)
-                                                 return ([], [(n, NClass q as' (te0++te2) ddoc)], Class l n q us (props te0 ++ b2) ddoc)
+                                                 return ([], [(n, NClass q as (te0++te2) ddoc)], Class l n q us (props te0 ++ b2) ddoc)
                                              _ -> illegalRedef n
       where env1                        = define (toSigs te' `exclude` [initKW]) $ reserve (assigned b0) $ tydefineVars (stripQual q') $ setInClass env
-            (as,ps)                     = mro2 env us
-            as'                         = if null as && not (inBuiltin env && n == nValue) then leftpath [cValue] else as
-            te'                         = parentTEnv env as'
+            (as,ps)                     = classAncestry env n us
+            te'                         = parentTEnv env as
             q'                          = selfQuant (NoQ n) q
             props te0                   = [ Signature l0 [n] sc Property | (n,NSig sc Property _) <- te0 ]
             tc                          = TC (NoQ n) (map tVar $ qbound q)
-            b0                          = addGetAttr (initComplement env n as' b)
+            b0                          = addGetAttr (initComplement env n as b)
             -- Synthesize an empty-bodied reflective attribute getter
             --   pure def __get_attr__(self, name: str) -> ?value: return None
             -- on every user class. The body stays empty through type checking and
@@ -1657,7 +1657,7 @@ instance InfEnv Decl where
                                                  return ([], [(n, NProto q ps te ddoc)], Protocol l n q us b' ddoc)
                                              _ -> illegalRedef n
       where env1                        = define (toSigs te') $ reserve (assigned b) $ tydefineVars (stripQual q') $ setInClass env
-            ps                          = mro1 env us
+            ps                          = protocolAncestry env us
             te'                         = parentTEnv env ps
             q'                          = selfQuant (NoQ n) q
 
@@ -1690,7 +1690,7 @@ instance InfEnv Decl where
             env1                        = define (toSigs te') $ reserve (assigned b) $ tydefineVars (stripQual q') $ setInClass env
             witsearch                   = findWitness env (tCon c) u
             u                           = head us
-            ps                          = selfSubst n q $ mro1 env us -- TODO: check that ps doesn't contradict any previous extension mro for c
+            ps                          = selfSubst n q $ protocolAncestry env us -- TODO: check that ps doesn't contradict any previous extension mro for c
             finals                      = [ (a, p) | (_,p) <- tail ps, hasWitness env (tCon c) p, a <- conAttrs env (tcname p) ]
             te'                         = parentTEnv env ps
             q'                          = selfQuant n q

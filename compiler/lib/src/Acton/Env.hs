@@ -1107,25 +1107,40 @@ findTVAttr env tv n         = findAttr env c n
 tvarWit                     :: TVar -> PCon -> Name
 tvarWit tv p                = Internal Witness (nameText $ Derived (deriveQ $ tcname p) (tvname tv)) 0
 
--- Actor is the distinguished root. User-specified inheritance semantics is deferred;
--- the representation already carries the same linearized ancestry as classes.
-actorAncestry env n []
-  | inBuiltin env && n == nActor = leftpath [cValue]
-  | otherwise                   = mro env [cActor]
-actorAncestry env n us
-  | any (not . isActor env . tcname) us = err2 us "Actors can only inherit actors"
-  | otherwise                   = err2 us "Actor inheritance is not yet supported"
+-- Ancestry analyses ------------------------------------------------------------------------------------------------------
+
+actorAncestry                           :: EnvF x -> Name -> [TCon] -> ([WTCon],[WTCon])
+actorAncestry env n us                  = (as', ps)
+  where (as,ps)                         = case us of
+                                           [] -> ([], [])
+                                           u:rest | isClass env (tcname u) -> err1 u "Actors cannot inherit classes"
+                                                  | isProto env (tcname u) -> ([], protocolAncestry env us)
+                                                  | otherwise -> (mro env [u], protocolAncestry env rest)
+        as' | not (null as)             = as
+            -- Actor is the distinguished root; only its implicit base may be a class.
+            | inBuiltin env && n == nActor = leftpath [cValue]
+            | otherwise                = mro env [cActor]
+
+classAncestry                           :: EnvF x -> Name -> [TCon] -> ([WTCon],[WTCon])
+classAncestry env n us                  = (as', ps)
+  where (as,ps)                         = case us of
+                                           [] -> ([], [])
+                                           u:rest | isActor env (tcname u) -> err1 u "Actor subclassing not allowed"
+                                                  | isProto env (tcname u) -> ([], protocolAncestry env us)
+                                                  | otherwise -> (mro env [u], protocolAncestry env rest)
+        as' | not (null as)             = as
+            | inBuiltin env && n == nValue = []
+            | otherwise                = leftpath [cValue]
+
+protocolAncestry                        :: EnvF x -> [TCon] -> [WTCon]
+protocolAncestry env us                 = mro env us
+
+tyvarAncestry                           :: EnvF x -> TVar -> [TCon] -> ([WTCon],[WTCon])
+tyvarAncestry env v us                  = case us of
+                                           u:_ | isActor env (tcname u) -> actorAncestry env (tvname v) us
+                                           _ -> classAncestry env (tvname v) us
 
 -- Method resolution order ------------------------------------------------------------------------------------------------------
-
-mro2                                    :: EnvF x -> [TCon] -> ([WTCon],[WTCon])
-mro2 env []                             = ([], [])
-mro2 env (u:us)
-  | isActor env (tcname u)              = err1 u "Actor subclassing not allowed"
-  | isProto env (tcname u)              = ([], mro env (u:us))
-  | otherwise                           = (mro env [u], mro env us)
-
-mro1 env us                             = mro env us
 
 mro                                     :: EnvF x -> [TCon] -> [WTCon]
 mro env us                              = merge [] $ map lin us' ++ [us']

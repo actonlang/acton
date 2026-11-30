@@ -1061,7 +1061,7 @@ instance WellFormed QBind where
     wf env (QBind v us)
       | not $ null ideps    = err2 (head ideps) "Interdependent type variable bounds:"
       | otherwise           = wf env us
-      where (_,ps)          = mro2 env us
+      where (_,ps)          = tyvarAncestry env v us
             ideps           = [ [tcname u, root $ head w] | u <- us, (w,p) <- ps, length w > 1, p == u ]
             root (Left n)   = n
             root (Right n)  = n
