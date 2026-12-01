@@ -11,10 +11,11 @@
 // module initialization for the classes that the code generator initializes,
 // $register_builtin and $register_rts for the class structs of base/builtin
 // and the RTS, and the C extension of a module for a class struct that it
-// defines, as logging does for its witness. Messages and the construction
-// contexts of the RTS are objects of the class kind. The objects of every
-// other class are allocated from the normal and the pointer-free kind, which
-// do not read it.
+// defines, as logging does for its witness. Messages, the construction
+// contexts of the RTS, actors and the objects of the generated classes and
+// closures whose field lists name both pointers and scalars are objects of
+// the class kind. The objects of the other classes are allocated from the
+// normal and the pointer-free kind, which do not read it.
 //
 // $GCdescr is at byte 8 because the collector also scans slots that are on
 // a free list as if they held objects. Every collection marks the slots on

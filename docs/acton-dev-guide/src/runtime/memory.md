@@ -7,8 +7,11 @@ Acton processes contain two heaps with fundamentally different rules:
   segment, and `GC_malloc_uncollectable` blocks for anything that looks like a
   pointer into the GC heap. `ALL_INTERIOR_POINTERS` is enabled, so a pointer
   into the middle of an object keeps the whole object alive. Conservatism cuts
-  both ways: an `int64_t` actor field holding a cast pointer value pins the
-  object it points to, even though the type system thinks it is an integer.
+  both ways where the collector scans every word, as in stacks, registers and
+  objects of the normal kind: an integer there that holds a cast pointer value
+  pins the object it points to, even though the type system thinks it is an
+  integer. An integer field of an object of the class kind, every actor among
+  them, or of the pointer-free kind keeps nothing alive (see below).
   Objects allocated pointer-free (`acton_malloc_atomic`) are not scanned at
   all: boxed scalars (`int`, `float`, `complex`, the fixed-width integers),
   ranges, slice bounds, bigint digits and string and byte data. A pointer
@@ -59,12 +62,19 @@ stored first: `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
 in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
 `GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
 `GC_I_PTRFREE`.
-The kind is `GC_I_PTRFREE` where the object holds no pointer besides
-`$class` and its constructor writes every field (the boxed scalars of
-`toB_int` and its siblings, `complex`, `range`), `ACTON_GC_CLASS_KIND` for
-messages and the RTS's construction contexts, and `GC_I_NORMAL` for
-everything else. Every class struct holds a word for a GC descriptor of its
-instances at byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
+An object of a class, actor or closure that the code generator declares a
+struct for is allocated in the kind that the field list of the struct gives,
+`<C>G_GCKIND` (below): by its constructor, `$NEWACTOR`, its deserializer and
+`$closure_deserialize`, which reads the kind from the layout of the closure,
+and by the C functions that make such objects, `RAISE` for an exception and
+the generated constructors, such as `stdQ_xmlQ_NodeG_new`. Of the structs
+written in C, messages, the RTS's construction contexts and `Actor` are of
+the class kind, `ACTON_GC_CLASS_KIND`, the boxed scalars of `toB_int` and
+its siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`, as
+their constructors write every field, and the other builtins, which `$NEW`
+and `$DNEW` make, and the payloads of the shared closures are of the normal
+kind, `GC_I_NORMAL`. Every class struct holds a word for a GC descriptor of
+its instances at byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
 
 The class kind is kind 4, which the RTS makes right after `GC_INIT`, and
 which has thread-local free lists (`thread_freelists_kinds` in
@@ -74,9 +84,10 @@ that its first word leads to, so the integer fields of a message, such as
 does not read them. `acton_new` and `acton_new_gc` store `$class` behind a
 compiler barrier: the collector scans nothing in an object whose first
 word is still NULL.
-Messages and construction contexts are the objects of the class kind. Every
-other object is allocated from the normal or the pointer-free kind, which do
-not read the descriptor.
+Messages, construction contexts, actors and the objects of the generated
+classes and closures whose field lists name both pointers and scalars are
+the objects of the class kind. The normal and the pointer-free kind do not
+read the descriptor.
 
 Every instance struct has a field list, a macro `<C>G_GCFIELDS` that names
 the members after `$class`, in the struct that declares each of them:
@@ -85,7 +96,11 @@ generator emits the list of every class, actor, closure and continuation
 that it declares a struct for, next to the struct, together with
 `<C>G_GCKIND`, the kind that the list gives: pointer-free without a pointer
 member, normal if every word after `$class` is a pointer member, else
-the class kind. The module's .c checks each list with
+the class kind. The objects of the class are allocated in that kind. An
+object of the pointer-free kind is not cleared: its constructor sets the
+presence words of its optional scalars and its `__init__` writes every
+attribute, and its deserializer sets the presence words before either of
+its two phases returns. The module's .c checks each list with
 `ACTON_GC_CHECK_FIELDS` at compile time: every member is a pointer or a
 scalar, and every word of the struct lies in a member, in chunks of 64
 words, so structs of any size are checked. A member counts as a pointer if
@@ -102,7 +117,12 @@ is abstract, as for `Msg` and `cptr`: C code writes the struct and its
 list, base for the classes of `__builtin__` and the module's C extension
 for any other class (the guide's chapter on integrating a C library says
 how). A class whose `__init__` is abstract has no constructor, and C code
-makes its objects with `acton_new`. The module's .c
+makes its objects with `acton_new`. The header of the module defines
+`<C>G_GCKIND` of a class written in C outside `__builtin__` from the list
+in the C extension, so that the generated constructor and deserializer of
+the class allocate its objects in that kind, and C code that makes them
+passes that kind to `acton_new`: in the pointer-free kind its C `__init__`
+or that C code writes every member. The module's .c
 checks these lists too, after the C extension, in as many chunks as the
 attributes that the class declares in Acton need, at least one. If the C
 code defines no list, an `#error` there stops the build with a message
@@ -165,11 +185,12 @@ classes written in C, from the class written in C of another module that
 declares it: no struct that holds the attribute is complete there, and the
 C compiler adds errors about the incomplete struct after the message.
 
-The descriptor names the words of pointer type only. A C extension that
-keeps a pointer to GC memory in an integer field relies on its class
-staying in a kind that scans every word. A `cptr` or `?cptr` attribute is a
-pointer member, and the C extensions of base and std keep their pointers in
-such attributes.
+The descriptor names the words of pointer type only, and the collector
+scans no other word of an object of the class kind and no word of an object
+of the pointer-free kind. An integer field keeps nothing alive, so a C
+extension keeps a pointer to GC memory in a member of pointer type, such as
+a `cptr` or `?cptr` attribute, never in an integer field. The C extensions
+of base and std keep theirs in such attributes.
 
 ## Write barrier
 

@@ -100,7 +100,8 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
 
 // An object of a class: size bytes whose first word, $class, points to the
 // class struct methods. $class is stored before the caller writes any field.
-// kind is a constant at every call: GC_I_NORMAL gives memory that the
+// kind is a constant at every call but the one in $closure_deserialize, which
+// takes it from the layout of the closure: GC_I_NORMAL gives memory that the
 // collector scans whole, from acton_malloc, cleared, ACTON_GC_CLASS_KIND
 // memory that it scans by the descriptor of the class, from
 // acton_malloc_class, cleared, and GC_I_PTRFREE memory that it does not scan,

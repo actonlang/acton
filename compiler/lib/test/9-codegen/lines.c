@@ -282,7 +282,7 @@ static const struct $ClosureField linesQ_L_9procD_fields[] = {
     {offsetof(struct linesQ_L_9proc, i), sizeof(((linesQ_L_9proc)0)->i), I64_ID},
 };
 static const struct $ClosureLayout linesQ_L_9procD_layout = {
-    sizeof(struct linesQ_L_9proc), ($SerializableG_class)&linesQ_L_9procG_methods, 2, linesQ_L_9procD_fields
+    sizeof(struct linesQ_L_9proc), ($SerializableG_class)&linesQ_L_9procG_methods, linesQ_L_9procG_GCKIND, 2, linesQ_L_9procD_fields
 };
 void linesQ_L_9procD___serialize__(linesQ_L_9proc self, $Serial$state state) {
     $closure_serialize(self, &linesQ_L_9procD_layout, state);
@@ -291,7 +291,7 @@ linesQ_L_9proc linesQ_L_9procD___deserialize__(linesQ_L_9proc self, $Serial$stat
     return $closure_deserialize(self, &linesQ_L_9procD_layout, state);
 }
 linesQ_L_9proc linesQ_L_9procG_new(linesQ_Apa G_1, int64_t G_2) {
-    linesQ_L_9proc $tmp = acton_new(sizeof(struct linesQ_L_9proc), &linesQ_L_9procG_methods, GC_I_NORMAL);
+    linesQ_L_9proc $tmp = acton_new(sizeof(struct linesQ_L_9proc), &linesQ_L_9procG_methods, linesQ_L_9procG_GCKIND);
     $tmp->self = G_1;
     $tmp->i = G_2;
     return $tmp;
@@ -314,7 +314,7 @@ $R linesQ_L_11procD___call__ (linesQ_L_11proc L_self, $Cont C_cont) {
 }
 _Static_assert($CLOSURE_FIELD_EQ(linesQ_L_11proc, self, linesQ_L_9proc, self) && $CLOSURE_FIELD_EQ(linesQ_L_11proc, i, linesQ_L_9proc, i), "Closure capture layout mismatch");
 static const struct $ClosureLayout linesQ_L_11procD_layout = {
-    sizeof(struct linesQ_L_11proc), ($SerializableG_class)&linesQ_L_11procG_methods, 2, linesQ_L_9procD_fields
+    sizeof(struct linesQ_L_11proc), ($SerializableG_class)&linesQ_L_11procG_methods, linesQ_L_11procG_GCKIND, 2, linesQ_L_9procD_fields
 };
 void linesQ_L_11procD___serialize__(linesQ_L_11proc self, $Serial$state state) {
     $closure_serialize(self, &linesQ_L_11procD_layout, state);
@@ -323,7 +323,7 @@ linesQ_L_11proc linesQ_L_11procD___deserialize__(linesQ_L_11proc self, $Serial$s
     return $closure_deserialize(self, &linesQ_L_11procD_layout, state);
 }
 linesQ_L_11proc linesQ_L_11procG_new(linesQ_Bepa G_1, int64_t G_2) {
-    linesQ_L_11proc $tmp = acton_new(sizeof(struct linesQ_L_11proc), &linesQ_L_11procG_methods, GC_I_NORMAL);
+    linesQ_L_11proc $tmp = acton_new(sizeof(struct linesQ_L_11proc), &linesQ_L_11procG_methods, linesQ_L_11procG_GCKIND);
     $tmp->self = G_1;
     $tmp->i = G_2;
     return $tmp;
@@ -382,7 +382,7 @@ static const struct $ClosureField linesQ_L_19procD_fields[] = {
     {offsetof(struct linesQ_L_19proc, self), sizeof(((linesQ_L_19proc)0)->self), $CLOSURE_REF},
 };
 static const struct $ClosureLayout linesQ_L_19procD_layout = {
-    sizeof(struct linesQ_L_19proc), ($SerializableG_class)&linesQ_L_19procG_methods, 3, linesQ_L_19procD_fields
+    sizeof(struct linesQ_L_19proc), ($SerializableG_class)&linesQ_L_19procG_methods, linesQ_L_19procG_GCKIND, 3, linesQ_L_19procD_fields
 };
 void linesQ_L_19procD___serialize__(linesQ_L_19proc self, $Serial$state state) {
     $closure_serialize(self, &linesQ_L_19procD_layout, state);
@@ -391,7 +391,7 @@ linesQ_L_19proc linesQ_L_19procD___deserialize__(linesQ_L_19proc self, $Serial$s
     return $closure_deserialize(self, &linesQ_L_19procD_layout, state);
 }
 linesQ_L_19proc linesQ_L_19procG_new(int64_t G_1, B_Show G_2, linesQ_main G_3) {
-    linesQ_L_19proc $tmp = acton_new(sizeof(struct linesQ_L_19proc), &linesQ_L_19procG_methods, GC_I_NORMAL);
+    linesQ_L_19proc $tmp = acton_new(sizeof(struct linesQ_L_19proc), &linesQ_L_19procG_methods, linesQ_L_19procG_GCKIND);
     $tmp->G_1 = G_1;
     $tmp->W_Apa_741 = G_2;
     $tmp->self = G_3;
@@ -408,7 +408,7 @@ static const struct $ClosureField linesQ_L_20actionD_fields[] = {
     {offsetof(struct linesQ_L_20action, self), sizeof(((linesQ_L_20action)0)->self), $CLOSURE_REF},
 };
 static const struct $ClosureLayout linesQ_L_20actionD_layout = {
-    sizeof(struct linesQ_L_20action), ($SerializableG_class)&linesQ_L_20actionG_methods, 2, linesQ_L_20actionD_fields
+    sizeof(struct linesQ_L_20action), ($SerializableG_class)&linesQ_L_20actionG_methods, linesQ_L_20actionG_GCKIND, 2, linesQ_L_20actionD_fields
 };
 void linesQ_L_20actionD___serialize__(linesQ_L_20action self, $Serial$state state) {
     $closure_serialize(self, &linesQ_L_20actionD_layout, state);
@@ -417,7 +417,7 @@ linesQ_L_20action linesQ_L_20actionD___deserialize__(linesQ_L_20action self, $Se
     return $closure_deserialize(self, &linesQ_L_20actionD_layout, state);
 }
 linesQ_L_20action linesQ_L_20actionG_new(B_Show G_1, linesQ_main G_2) {
-    linesQ_L_20action $tmp = acton_new(sizeof(struct linesQ_L_20action), &linesQ_L_20actionG_methods, GC_I_NORMAL);
+    linesQ_L_20action $tmp = acton_new(sizeof(struct linesQ_L_20action), &linesQ_L_20actionG_methods, linesQ_L_20actionG_GCKIND);
     $tmp->W_Apa_741 = G_1;
     $tmp->self = G_2;
     return $tmp;
@@ -683,11 +683,11 @@ void linesQ_ApaD___serialize__ (linesQ_Apa self, $Serial$state state) {
 linesQ_Apa linesQ_ApaD___deserialize__ (linesQ_Apa self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct linesQ_Apa), &linesQ_ApaG_methods, linesQ_ApaG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct linesQ_Apa), &linesQ_ApaG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(linesQ_Apa, state);
+        $DREGISTER(self, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
     $tmp = $val_deserialize(state);
@@ -703,7 +703,7 @@ void linesQ_ApaD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 linesQ_Apa linesQ_ApaG_new() {
-    linesQ_Apa $tmp = acton_new(sizeof(struct linesQ_Apa), &linesQ_ApaG_methods, GC_I_NORMAL);
+    linesQ_Apa $tmp = acton_new(sizeof(struct linesQ_Apa), &linesQ_ApaG_methods, linesQ_ApaG_GCKIND);
     linesQ_ApaG_methods.__init__($tmp);
     return $tmp;
 }
@@ -742,11 +742,11 @@ void linesQ_BepaD___serialize__ (linesQ_Bepa self, $Serial$state state) {
 linesQ_Bepa linesQ_BepaD___deserialize__ (linesQ_Bepa self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct linesQ_Bepa), &linesQ_BepaG_methods, linesQ_BepaG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct linesQ_Bepa), &linesQ_BepaG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(linesQ_Bepa, state);
+        $DREGISTER(self, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
     return self;
@@ -756,7 +756,7 @@ void linesQ_BepaD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 linesQ_Bepa linesQ_BepaG_new() {
-    linesQ_Bepa $tmp = acton_new(sizeof(struct linesQ_Bepa), &linesQ_BepaG_methods, GC_I_NORMAL);
+    linesQ_Bepa $tmp = acton_new(sizeof(struct linesQ_Bepa), &linesQ_BepaG_methods, linesQ_BepaG_GCKIND);
     linesQ_BepaG_methods.__init__($tmp);
     return $tmp;
 }
@@ -797,11 +797,11 @@ void linesQ_mainD___serialize__ (linesQ_main self, $Serial$state state) {
 linesQ_main linesQ_mainD___deserialize__ (linesQ_main self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct linesQ_main), &linesQ_mainG_methods, linesQ_mainG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct linesQ_main), &linesQ_mainG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(linesQ_main, state);
+        $DREGISTER(self, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
     ACTON_STORE_ATTR(self, mainD_linesD_envG_capture, $step_deserialize(state));
@@ -812,7 +812,7 @@ void linesQ_mainD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 linesQ_main linesQ_mainG_new(B_Env G_1) {
-    linesQ_main $tmp = acton_new(sizeof(struct linesQ_main), &linesQ_mainG_methods, GC_I_NORMAL);
+    linesQ_main $tmp = acton_new(sizeof(struct linesQ_main), &linesQ_mainG_methods, linesQ_mainG_GCKIND);
     linesQ_mainG_methods.__init__($tmp, G_1);
     return $tmp;
 }

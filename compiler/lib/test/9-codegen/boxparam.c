@@ -34,16 +34,16 @@ void boxparamQ_BaseD___serialize__ (boxparamQ_Base self, $Serial$state state) {
 boxparamQ_Base boxparamQ_BaseD___deserialize__ (boxparamQ_Base self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct boxparamQ_Base), &boxparamQ_BaseG_methods, boxparamQ_BaseG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct boxparamQ_Base), &boxparamQ_BaseG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(boxparamQ_Base, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
 boxparamQ_Base boxparamQ_BaseG_new() {
-    boxparamQ_Base $tmp = acton_new(sizeof(struct boxparamQ_Base), &boxparamQ_BaseG_methods, GC_I_NORMAL);
+    boxparamQ_Base $tmp = acton_new(sizeof(struct boxparamQ_Base), &boxparamQ_BaseG_methods, boxparamQ_BaseG_GCKIND);
     boxparamQ_BaseG_methods.G_init($tmp);
     boxparamQ_BaseG_methods.__init__($tmp);
     return $tmp;
@@ -84,16 +84,16 @@ void boxparamQ_DerivD___serialize__ (boxparamQ_Deriv self, $Serial$state state) 
 boxparamQ_Deriv boxparamQ_DerivD___deserialize__ (boxparamQ_Deriv self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct boxparamQ_Deriv), &boxparamQ_DerivG_methods, boxparamQ_DerivG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct boxparamQ_Deriv), &boxparamQ_DerivG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(boxparamQ_Deriv, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
 boxparamQ_Deriv boxparamQ_DerivG_new() {
-    boxparamQ_Deriv $tmp = acton_new(sizeof(struct boxparamQ_Deriv), &boxparamQ_DerivG_methods, GC_I_NORMAL);
+    boxparamQ_Deriv $tmp = acton_new(sizeof(struct boxparamQ_Deriv), &boxparamQ_DerivG_methods, boxparamQ_DerivG_GCKIND);
     boxparamQ_DerivG_methods.G_init($tmp);
     boxparamQ_DerivG_methods.__init__($tmp);
     return $tmp;

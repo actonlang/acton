@@ -207,7 +207,7 @@ stdQ_xmlQ_Node stdQ_xmlQ_NodePtr2Node(xmlNodePtr node, xmlChar *volatile *value)
         wit->$class->append(wit, children, child);
     }
 
-    return (stdQ_xmlQ_Node)$NEW(stdQ_xmlQ_Node, actStrFromCStringCopy((const char *)node->name), nsdefs, prefix, attributes, children, text, NULL);
+    return stdQ_xmlQ_NodeG_new(actStrFromCStringCopy((const char *)node->name), nsdefs, prefix, attributes, children, text, NULL);
 }
 
 stdQ_xmlQ_Node stdQ_xmlQ_decode(B_str data) {

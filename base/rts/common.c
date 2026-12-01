@@ -114,12 +114,12 @@ void acton_wbar_check(const void *obj, const void *slot) {
 // word at byte 8 the collector keeps cleared, and the first word of a new
 // object is NULL until acton_new or acton_new_gc stores $class: both read as
 // nothing to scan. Made before any other kind, so that it is kind 4. Every
-// message is an object of the kind, so the kind needs thread-local free
-// lists, without which each of its allocations would take the allocator
-// lock. It has them: it is the kind that GC_malloc_client_kind allocates
-// (below), and the build of the collector refuses a tl_client_kind that is
-// not below thread_freelists_kinds. Without thread-local allocation every
-// kind allocates like the normal kind.
+// message and every actor is an object of the kind, so the kind needs
+// thread-local free lists, without which each of its allocations would take
+// the allocator lock. It has them: it is the kind that GC_malloc_client_kind
+// allocates (below), and the build of the collector refuses a tl_client_kind
+// that is not below thread_freelists_kinds. Without thread-local allocation
+// every kind allocates like the normal kind.
 static void acton_init_class_kind(void) {
     GC_word descr = (GC_word)(-(GC_signed_word)8 - GC_INDIR_PER_OBJ_BIAS) | GC_DS_PER_OBJECT;
     unsigned kind = GC_new_kind(GC_new_free_list(), descr, 0, 1);

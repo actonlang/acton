@@ -91,17 +91,17 @@ void init_call_barrierQ_BaseD___serialize__ (init_call_barrierQ_Base self, $Seri
 init_call_barrierQ_Base init_call_barrierQ_BaseD___deserialize__ (init_call_barrierQ_Base self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct init_call_barrierQ_Base), &init_call_barrierQ_BaseG_methods, init_call_barrierQ_BaseG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct init_call_barrierQ_Base), &init_call_barrierQ_BaseG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(init_call_barrierQ_Base, state);
+        $DREGISTER(self, state);
     }
     ACTON_STORE_ATTR(self, items, $step_deserialize(state));
     return self;
 }
 $R init_call_barrierQ_BaseG_new($Cont G_1) {
-    init_call_barrierQ_Base $tmp = acton_new(sizeof(struct init_call_barrierQ_Base), &init_call_barrierQ_BaseG_methods, GC_I_NORMAL);
+    init_call_barrierQ_Base $tmp = acton_new(sizeof(struct init_call_barrierQ_Base), &init_call_barrierQ_BaseG_methods, init_call_barrierQ_BaseG_GCKIND);
     init_call_barrierQ_BaseG_methods.G_init($tmp);
     return init_call_barrierQ_BaseG_methods.__init__($tmp, $CONSTCONT($tmp, G_1));
 }
@@ -126,17 +126,17 @@ void init_call_barrierQ_DerivedD___serialize__ (init_call_barrierQ_Derived self,
 init_call_barrierQ_Derived init_call_barrierQ_DerivedD___deserialize__ (init_call_barrierQ_Derived self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct init_call_barrierQ_Derived), &init_call_barrierQ_DerivedG_methods, init_call_barrierQ_DerivedG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct init_call_barrierQ_Derived), &init_call_barrierQ_DerivedG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(init_call_barrierQ_Derived, state);
+        $DREGISTER(self, state);
     }
     ACTON_STORE_ATTR(self, items, $step_deserialize(state));
     return self;
 }
 $R init_call_barrierQ_DerivedG_new($Cont G_1) {
-    init_call_barrierQ_Derived $tmp = acton_new(sizeof(struct init_call_barrierQ_Derived), &init_call_barrierQ_DerivedG_methods, GC_I_NORMAL);
+    init_call_barrierQ_Derived $tmp = acton_new(sizeof(struct init_call_barrierQ_Derived), &init_call_barrierQ_DerivedG_methods, init_call_barrierQ_DerivedG_GCKIND);
     init_call_barrierQ_DerivedG_methods.G_init($tmp);
     return init_call_barrierQ_DerivedG_methods.__init__($tmp, $CONSTCONT($tmp, G_1));
 }
@@ -161,17 +161,17 @@ void init_call_barrierQ_LaterD___serialize__ (init_call_barrierQ_Later self, $Se
 init_call_barrierQ_Later init_call_barrierQ_LaterD___deserialize__ (init_call_barrierQ_Later self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct init_call_barrierQ_Later), &init_call_barrierQ_LaterG_methods, init_call_barrierQ_LaterG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct init_call_barrierQ_Later), &init_call_barrierQ_LaterG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(init_call_barrierQ_Later, state);
+        $DREGISTER(self, state);
     }
     ACTON_STORE_ATTR(self, items, $step_deserialize(state));
     return self;
 }
 $R init_call_barrierQ_LaterG_new($Cont G_1) {
-    init_call_barrierQ_Later $tmp = acton_new(sizeof(struct init_call_barrierQ_Later), &init_call_barrierQ_LaterG_methods, GC_I_NORMAL);
+    init_call_barrierQ_Later $tmp = acton_new(sizeof(struct init_call_barrierQ_Later), &init_call_barrierQ_LaterG_methods, init_call_barrierQ_LaterG_GCKIND);
     init_call_barrierQ_LaterG_methods.G_init($tmp);
     return init_call_barrierQ_LaterG_methods.__init__($tmp, $CONSTCONT($tmp, G_1));
 }
@@ -197,11 +197,11 @@ void init_call_barrierQ_RenewD___serialize__ (init_call_barrierQ_Renew self, $Se
 init_call_barrierQ_Renew init_call_barrierQ_RenewD___deserialize__ (init_call_barrierQ_Renew self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct init_call_barrierQ_Renew), &init_call_barrierQ_RenewG_methods, init_call_barrierQ_RenewG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct init_call_barrierQ_Renew), &init_call_barrierQ_RenewG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(init_call_barrierQ_Renew, state);
+        $DREGISTER(self, state);
     }
     ACTON_STORE_ATTR(self, items, $step_deserialize(state));
     return self;

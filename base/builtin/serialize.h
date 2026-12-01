@@ -56,9 +56,12 @@ struct $ClosureField {
     int class_id;
 };
 
+// The struct of a closure: its size, its class, the kind that
+// $closure_deserialize allocates it in, <C>G_GCKIND, and its captures
 struct $ClosureLayout {
     size_t size;
     $SerializableG_class methods;
+    int kind;
     size_t field_count;
     const struct $ClosureField *fields;
 };

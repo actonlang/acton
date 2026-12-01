@@ -278,7 +278,7 @@ B_bytes zlibQ_compress(B_bytes data) {
 
 Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap, so we know we must use `acton_malloc` for any value that we return. Any other local variables within the function can use classic malloc, as long as we make sure to explicitly free it up. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Also note that in this particular case, we know that the returned bytes value itself is not going to contain any pointers, so by using `acton_malloc_atomic` we can get a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
 
-Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
+Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values, and the garbage collector does not scan the integer attributes of objects either. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
 
 `actBytesFromCStringLength((char *)output_buffer, output_len)` returns exactly the bytes zlib wrote, including any embedded NUL bytes.
 
@@ -441,7 +441,9 @@ int64_t exampleQ_handleQ_HandleD_get(exampleQ_handleQ_Handle self) {
 
 When the program starts, the module makes a descriptor of the members of
 pointer type from the list and stores it in the class struct, where the
-garbage collector can read it. The struct and its list follow these rules:
+garbage collector reads it: it scans the members of pointer type of an
+object of the class and no other member. The struct and its list follow
+these rules:
 
 - Every member in the list is a pointer, also an atomic one, or a scalar: an
   integer, a floating point number, a `bool`, an enumeration, a complex
@@ -452,6 +454,17 @@ garbage collector can read it. The struct and its list follow these rules:
   allocate it on its own and keep a pointer to it.
 - An attribute that the class declares in Acton, which the methods written in
   Acton read and write, is a member of the same name and C type.
+
+The generated constructor and deserializer allocate the objects of the class
+from the memory that the list asks for. C code that makes objects of the
+class asks for the same, as where the class has no constructor or where the C
+extension writes its deserializer itself: it passes the macro with the name
+of the struct followed by `G_GCKIND`, which the generated header defines from
+the list, as the kind to `acton_new`. Without a member of pointer type the
+garbage collector does not scan that memory, and it is not cleared:
+`__init__`, or the C code that makes an object, writes every member, and
+after `deserialize` only the attributes that the class declares in Acton hold
+values. With a member of pointer type the memory starts cleared.
 
 Only the C extension declares the struct, so the objects of the class can be
 used only in its module. Another module can create them and pass them on,

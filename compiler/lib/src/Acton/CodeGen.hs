@@ -727,7 +727,7 @@ decl env (Class _ n q a b _ ddoc)
                                     = text "_Atomic(B_value)" <+> gen env i
           | otherwise               = varsig env i t
         inst_struct | definedInC env n b
-                                    = empty
+                                    = if inBuiltin env then empty else gcKindMacro env n
                     | otherwise     = (text "struct" <+> genTopName env n <+> char '{') $+$
                                       nest 4 (classlink env n $+$ vcat properties) $+$
                                       char '}' <> semi $+$
@@ -995,11 +995,16 @@ classname env n                     = genTopName env (Derived n suffixClass)
 gcFieldMacros env n (inherited, own) = defineLines (gcFieldsName env (NoQ n) <> text "($F, $X)")
                                         ([ gcFieldsName env (tcname c) <> text "($F, $X)" | Just c <- [inherited] ] ++
                                          [ text "$F" <> parens (instStruct env n <> comma <+> m <> comma <+> text "$X") | m <- own ]) $+$
-                                      text "#define" <+> gcName env (NoQ n) "GCKIND" <+>
-                                        text "ACTON_GC_KIND" <> parens (instStruct env n <> comma <+> gcFieldsName env (NoQ n))
+                                      gcKindMacro env n
   where defineLines d []            = text "#define" <+> d
         defineLines d ls            = text "#define" <+> d <+> char '\\' $+$
                                       nest 4 (vcat (map (<+> char '\\') (init ls) ++ [last ls]))
+
+-- The kind of the objects of class n, which the code generated for the class
+-- allocates them in. The header defines it also for a class written in C
+-- outside __builtin__, whose list is in the C extension of its module.
+gcKindMacro env n                   = text "#define" <+> gcName env (NoQ n) "GCKIND" <+>
+                                        text "ACTON_GC_KIND" <> parens (instStruct env n <> comma <+> gcFieldsName env (NoQ n))
 
 -- Stops the C build unless the field list of the instance struct of class n
 -- covers every word of the struct. The check takes chunks of 64 words, as
@@ -1074,7 +1079,7 @@ primStepSerialize                   = gPrim "step_serialize"
 primStepDeserialize                 = gPrim "step_deserialize"
 primValSerialize                    = gPrim "val_serialize"
 primValDeserialize                  = gPrim "val_deserialize"
-primDNEW                            = gPrim "DNEW"
+primDREGISTER                       = gPrim "DREGISTER"
 primNEWTUPLE                        = gPrim "NEWTUPLE"
 primNEWTUPLE0                       = gPrim "NEWTUPLE0"
 
@@ -1418,6 +1423,7 @@ declClosure env n q b               = vcat [ declDecl env d{ dname = methodname 
                                       nest 4 (hsep $ punctuate comma
                                         [ text "sizeof" <> parens (text "struct" <+> genTopName env n),
                                           text "($SerializableG_class)&" <> methodtable env n,
+                                          gcName env (NoQ n) "GCKIND",
                                           pretty (length props), if null props then text "NULL" else fieldsName ]) $+$ text "};"
         field i t                   = braces $ hsep $ punctuate comma
                                         [ fieldOffset n i, fieldSize n i, text (closureFieldId t) ]
@@ -1484,13 +1490,16 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
   where pars                        = PosPar self (Just $ tCon c) Nothing $ PosPar st (Just tSerialstate) Nothing PosNIL
         st                          = name "state"
         self                        = name "self"
+        -- An object of the pointer-free kind is not cleared, so the presence
+        -- words of its optional scalars are set before either phase returns
         optcreate                   = (text "if" <+> parens (text "!" <> gen env self) <+> char '{') $+$
-                                      nest 4 ((text "if" <+> parens (text "!" <> gen env st) <+> char '{') $+$
-                                              nest 4 (alloc $+$ text "return" <+> gen env self <> semi) $+$
+                                      nest 4 (alloc $+$
+                                              (text "if" <+> parens (text "!" <> gen env st) <+> char '{') $+$
+                                              nest 4 (text "return" <+> gen env self <> semi) $+$
                                               char '}' $+$
-                                              create) $+$
+                                              register) $+$
                                       char '}'
-        create                      = gen env self <+> text "=" <+> gen env primDNEW <> parens (genTopName env n <> comma <+> gen env st) <> semi
+        register                    = gen env primDREGISTER <> parens (gen env self <> comma <+> gen env st) <> semi
         alloc                       = gen env self <+> equals <+> acton_new env n <> semi $+$
                                       optionalMaskInit env n (gen env self)
         super_step | [c] <- sup_c   = deserializeSup env (tcname c) <> parens (parens (gen env $ tcname c) <> gen env self <> comma <+> gen env st) <> semi
@@ -3999,8 +4008,9 @@ declCon env n q b
 
 isExceptionClass env tc            = any ((== qnBaseException) . unalias env . tcname . snd) (findAncestry env tc)
 
+-- An object of class n of the module, in the kind that its field list gives
 acton_new env n                     = text "acton_new" <> parens (structSize env (gname env n) <> comma <+>
-                                                                  char '&' <> methodtable env n <> comma <+> text "GC_I_NORMAL")
+                                                                  char '&' <> methodtable env n <> comma <+> gcName env (NoQ n) "GCKIND")
 
 structSize env n                    = text "sizeof" <> parens (text "struct" <+> gen env n)
 

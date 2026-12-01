@@ -107,12 +107,12 @@ void cptr_fieldsQ_HandleD___serialize__ (cptr_fieldsQ_Handle self, $Serial$state
 cptr_fieldsQ_Handle cptr_fieldsQ_HandleD___deserialize__ (cptr_fieldsQ_Handle self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct cptr_fieldsQ_Handle), &cptr_fieldsQ_HandleG_methods, cptr_fieldsQ_HandleG_GCKIND);
+        cptr_fieldsQ_HandleG_optional_init(self);
         if (!state) {
-            self = acton_new(sizeof(struct cptr_fieldsQ_Handle), &cptr_fieldsQ_HandleG_methods, GC_I_NORMAL);
-            cptr_fieldsQ_HandleG_optional_init(self);
             return self;
         }
-        self = $DNEW(cptr_fieldsQ_Handle, state);
+        $DREGISTER(self, state);
     }
     $val_deserialize(state);
     self->p = NULL;
@@ -122,7 +122,7 @@ cptr_fieldsQ_Handle cptr_fieldsQ_HandleD___deserialize__ (cptr_fieldsQ_Handle se
     return self;
 }
 cptr_fieldsQ_Handle cptr_fieldsQ_HandleG_new($WORD G_1) {
-    cptr_fieldsQ_Handle $tmp = acton_new(sizeof(struct cptr_fieldsQ_Handle), &cptr_fieldsQ_HandleG_methods, GC_I_NORMAL);
+    cptr_fieldsQ_Handle $tmp = acton_new(sizeof(struct cptr_fieldsQ_Handle), &cptr_fieldsQ_HandleG_methods, cptr_fieldsQ_HandleG_GCKIND);
     cptr_fieldsQ_HandleG_optional_init($tmp);
     cptr_fieldsQ_HandleG_methods.G_init($tmp);
     cptr_fieldsQ_HandleG_methods.__init__($tmp, G_1);
@@ -266,7 +266,7 @@ static const struct $ClosureField cptr_fieldsQ_L_1procD_fields[] = {
     {offsetof(struct cptr_fieldsQ_L_1proc, h), sizeof(((cptr_fieldsQ_L_1proc)0)->h), CPTR_ID},
 };
 static const struct $ClosureLayout cptr_fieldsQ_L_1procD_layout = {
-    sizeof(struct cptr_fieldsQ_L_1proc), ($SerializableG_class)&cptr_fieldsQ_L_1procG_methods, 2, cptr_fieldsQ_L_1procD_fields
+    sizeof(struct cptr_fieldsQ_L_1proc), ($SerializableG_class)&cptr_fieldsQ_L_1procG_methods, cptr_fieldsQ_L_1procG_GCKIND, 2, cptr_fieldsQ_L_1procD_fields
 };
 void cptr_fieldsQ_L_1procD___serialize__(cptr_fieldsQ_L_1proc self, $Serial$state state) {
     $closure_serialize(self, &cptr_fieldsQ_L_1procD_layout, state);
@@ -275,7 +275,7 @@ cptr_fieldsQ_L_1proc cptr_fieldsQ_L_1procD___deserialize__(cptr_fieldsQ_L_1proc 
     return $closure_deserialize(self, &cptr_fieldsQ_L_1procD_layout, state);
 }
 cptr_fieldsQ_L_1proc cptr_fieldsQ_L_1procG_new(cptr_fieldsQ_Conn G_1, $WORD G_2) {
-    cptr_fieldsQ_L_1proc $tmp = acton_new(sizeof(struct cptr_fieldsQ_L_1proc), &cptr_fieldsQ_L_1procG_methods, GC_I_NORMAL);
+    cptr_fieldsQ_L_1proc $tmp = acton_new(sizeof(struct cptr_fieldsQ_L_1proc), &cptr_fieldsQ_L_1procG_methods, cptr_fieldsQ_L_1procG_GCKIND);
     $tmp->self = G_1;
     $tmp->h = G_2;
     return $tmp;
@@ -288,7 +288,7 @@ $R cptr_fieldsQ_L_2procD___call__ (cptr_fieldsQ_L_2proc L_self, $Cont C_cont) {
 }
 _Static_assert($CLOSURE_FIELD_EQ(cptr_fieldsQ_L_2proc, self, cptr_fieldsQ_L_1proc, self) && $CLOSURE_FIELD_EQ(cptr_fieldsQ_L_2proc, h, cptr_fieldsQ_L_1proc, h), "Closure capture layout mismatch");
 static const struct $ClosureLayout cptr_fieldsQ_L_2procD_layout = {
-    sizeof(struct cptr_fieldsQ_L_2proc), ($SerializableG_class)&cptr_fieldsQ_L_2procG_methods, 2, cptr_fieldsQ_L_1procD_fields
+    sizeof(struct cptr_fieldsQ_L_2proc), ($SerializableG_class)&cptr_fieldsQ_L_2procG_methods, cptr_fieldsQ_L_2procG_GCKIND, 2, cptr_fieldsQ_L_1procD_fields
 };
 void cptr_fieldsQ_L_2procD___serialize__(cptr_fieldsQ_L_2proc self, $Serial$state state) {
     $closure_serialize(self, &cptr_fieldsQ_L_2procD_layout, state);
@@ -297,7 +297,7 @@ cptr_fieldsQ_L_2proc cptr_fieldsQ_L_2procD___deserialize__(cptr_fieldsQ_L_2proc 
     return $closure_deserialize(self, &cptr_fieldsQ_L_2procD_layout, state);
 }
 cptr_fieldsQ_L_2proc cptr_fieldsQ_L_2procG_new(cptr_fieldsQ_Conn G_1, $WORD G_2) {
-    cptr_fieldsQ_L_2proc $tmp = acton_new(sizeof(struct cptr_fieldsQ_L_2proc), &cptr_fieldsQ_L_2procG_methods, GC_I_NORMAL);
+    cptr_fieldsQ_L_2proc $tmp = acton_new(sizeof(struct cptr_fieldsQ_L_2proc), &cptr_fieldsQ_L_2procG_methods, cptr_fieldsQ_L_2procG_GCKIND);
     $tmp->self = G_1;
     $tmp->h = G_2;
     return $tmp;
@@ -356,11 +356,11 @@ void cptr_fieldsQ_ConnD___serialize__ (cptr_fieldsQ_Conn self, $Serial$state sta
 cptr_fieldsQ_Conn cptr_fieldsQ_ConnD___deserialize__ (cptr_fieldsQ_Conn self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct cptr_fieldsQ_Conn), &cptr_fieldsQ_ConnG_methods, cptr_fieldsQ_ConnG_GCKIND);
         if (!state) {
-            self = acton_new(sizeof(struct cptr_fieldsQ_Conn), &cptr_fieldsQ_ConnG_methods, GC_I_NORMAL);
             return self;
         }
-        self = $DNEW(cptr_fieldsQ_Conn, state);
+        $DREGISTER(self, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
     $val_deserialize(state);
@@ -372,7 +372,7 @@ void cptr_fieldsQ_ConnD_GCfinalizer (void *obj, void *cdata) {
     self->$class->__cleanup__(self);
 }
 cptr_fieldsQ_Conn cptr_fieldsQ_ConnG_new() {
-    cptr_fieldsQ_Conn $tmp = acton_new(sizeof(struct cptr_fieldsQ_Conn), &cptr_fieldsQ_ConnG_methods, GC_I_NORMAL);
+    cptr_fieldsQ_Conn $tmp = acton_new(sizeof(struct cptr_fieldsQ_Conn), &cptr_fieldsQ_ConnG_methods, cptr_fieldsQ_ConnG_GCKIND);
     cptr_fieldsQ_ConnG_methods.__init__($tmp);
     return $tmp;
 }

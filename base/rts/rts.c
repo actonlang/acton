@@ -657,7 +657,7 @@ void B_ActorD___serialize__(B_Actor self, $Serial$state state) {
 
 B_Actor B_ActorD___deserialize__(B_Actor res, $Serial$state state) {
     if (!res) {
-        res = acton_new(sizeof(struct B_Actor), &B_ActorG_methods, GC_I_NORMAL);
+        res = acton_new(sizeof(struct B_Actor), &B_ActorG_methods, B_ActorG_GCKIND);
         if (!state)
             return res;
         B_dictD_setitem(state->done, toB_int(state->row_no-1), res);

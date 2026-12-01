@@ -217,8 +217,9 @@ struct B_Actor {
     $int64 $globkey;
 };
 // The field list of the actor header, which the field list of every actor
-// starts with. Actors are allocated from the normal kind, which scans them
-// whole.
+// starts with. The header holds integers next to its pointers, so every
+// actor is an object of the class kind, which the collector scans by the
+// descriptor of its class.
 #define B_ActorG_GCFIELDS(F, X)                                             \
     F(struct B_Actor, $next, X) F(struct B_Actor, B_Msg, X)                 \
     F(struct B_Actor, B_Msg_tail, X) F(struct B_Actor, B_Msg_lock, X)       \
@@ -227,6 +228,7 @@ struct B_Actor {
     F(struct B_Actor, $consume_hd, X) F(struct B_Actor, $catcher, X)        \
     F(struct B_Actor, $globkey, X)
 ACTON_GC_CHECK_FIELDS(struct B_Actor, B_ActorG_GCFIELDS, 1);
+#define B_ActorG_GCKIND ACTON_GC_KIND(struct B_Actor, B_ActorG_GCFIELDS)
 
 struct $CatcherG_class {
     char *$name;
@@ -288,7 +290,7 @@ void register_actor(int64_t key);
 #define REGISTER_ACTOR(key)
 #endif
 
-#define $NEWACTOR($T)       ({ $T $t = acton_new_gc(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
+#define $NEWACTOR($T)       ({ $T $t = acton_new_gc(sizeof(struct $T), &$T ## G_methods, $T ## G_GCKIND); \
                                $ActorHeaderInit((B_Actor)$t); \
                                $ConstructionRegister((B_Actor)$t); \
                                $t; })
