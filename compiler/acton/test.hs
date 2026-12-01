@@ -5794,6 +5794,24 @@ rtsTests =
                       assertEqual (mode ++ "\n" ++ out ++ err) ExitSuccess code
                       assertEqual mode "class kind OK\n" out
 
+  -- The objects of generated code are allocated in the kinds of their field
+  -- lists. Each run chooses its GC mode, as above.
+  ,   testCase "objects of every storage combination across collections in ordinary and generational mode and with the checker" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/gc_layout.act"
+          exe <- canonicalizePath "../../test/rts/gc_layout"
+          environment <- getEnvironment
+          let runEnv = filter (\(k, _) -> not ("GC_" `isPrefixOf` k || "ACTON_GC_" `isPrefixOf` k)) environment
+          forM_ [("ordinary mode", [("ACTON_GC_MODE", "ordinary")]),
+                 ("generational mode", [("ACTON_GC_MODE", "generational")]),
+                 ("write-barrier checker", [("ACTON_GC_CHECK", "1")])] $ \(mode, gcEnv) -> do
+              result <- System.Timeout.timeout (120*1000000) $ readCreateProcessWithExitCode
+                  (proc exe []) { env = Just (gcEnv ++ runEnv) } ""
+              case result of
+                  Nothing -> assertFailure (mode ++ ": timed out")
+                  Just (code, out, err) -> do
+                      assertEqual (mode ++ "\n" ++ out ++ err) ExitSuccess code
+                      assertEqual mode "layout OK\n" out
+
   ,   testCase "arg parsing: --rts-verbose --rts-wthreads 7 foo --bar" $ do
           testBuildAndRun "" "--rts-verbose --rts-wthreads 7 foo --bar" ExitSuccess False "../../test/rts/argv2.act"
 

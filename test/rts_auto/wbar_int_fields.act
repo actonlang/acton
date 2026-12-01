@@ -1,0 +1,82 @@
+# Integer fields of old objects that hold the addresses of young objects, in
+# checker mode (ACTON_GC_CHECK=1): det of the issue about integer fields that
+# the write barrier checker took for pointers. An actor makes 1000 objects of
+# a class with 13 int fields, collects, so that they are old, and then sets
+# one field of each to the address of a new object that it keeps. Holder has
+# no pointer field, so its objects are of the pointer-free kind, which the
+# collector does not scan: the checker reports no store, where objects of the
+# normal kind made it report 64 stores without their barrier and exit with
+# status 70.
+
+class Holder(object):
+    v: int
+    w1: int
+    w2: int
+    w3: int
+    w4: int
+    w5: int
+    w6: int
+    w7: int
+    w8: int
+    w9: int
+    w10: int
+    w11: int
+    w12: int
+
+    def __init__(self):
+        self.v = 0
+        self.w1 = 0
+        self.w2 = 0
+        self.w3 = 0
+        self.w4 = 0
+        self.w5 = 0
+        self.w6 = 0
+        self.w7 = 0
+        self.w8 = 0
+        self.w9 = 0
+        self.w10 = 0
+        self.w11 = 0
+        self.w12 = 0
+
+class Obj(object):
+    a: ?Obj
+
+    def __init__(self):
+        self.a = None
+
+def address(o: Obj) -> int:
+    # repr is "<wbar_int_fields.Obj object at 0x...>"
+    r = repr(o)
+    i = r.rfind("0x")
+    return int(r[i+2:len(r)-1], 16)
+
+actor main(env):
+    var holders: list[Holder] = []
+    var keep: list[Obj] = []
+    var rounds = 0
+
+    def garbage():
+        for i in range(20000):
+            b = [i, i + 1, i + 2]
+        rounds += 1
+        if rounds < 50:
+            after 0: garbage()
+        else:
+            env.exit(0)
+
+    def store():
+        ys = []
+        for h in holders:
+            y = Obj()
+            ys.append(y)
+            h.v = address(y)
+        keep = ys
+        after 0: garbage()
+
+    action def __startup__():
+        hs = []
+        for i in range(1000):
+            hs.append(Holder())
+        holders = hs
+        env.rts.gc()
+        after 0: store()
