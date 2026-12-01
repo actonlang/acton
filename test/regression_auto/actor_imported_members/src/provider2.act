@@ -1,0 +1,5 @@
+import provider
+
+actor Parent(label: str) < provider.Parent(label="base"):
+    pure def middle_label() -> str:
+        return label

@@ -96,7 +96,7 @@ struct linesQ_main {
     $int64 $consume_hd;
     $Catcher $catcher;
     $int64 $globkey;
-    B_Env env;
+    B_Env mainD_linesD_envG_capture;
 };
 linesQ_Apa linesQ_ApaG_newact ();
 linesQ_Bepa linesQ_BepaG_newact ();

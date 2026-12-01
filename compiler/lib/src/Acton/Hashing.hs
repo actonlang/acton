@@ -466,10 +466,10 @@ feedDecl decl sink = case decl of
     feedTag 40 sink >> feedName n sink >> feedQBinds q sink >> feedPosPar p sink >>
     feedKwdPar k sink >> feedMaybe feedType a sink >> feedSuite b sink >>
     feedDeco dec sink >> feedType fx sink >> feedMaybe feedString doc sink
-  A.Actor _ n q ps us b doc ->
+  A.Actor _ n q ps us ini b doc ->
     feedTag 41 sink >> feedName n sink >> feedQBinds q sink >>
     feedMaybe (\(p,k) out -> feedPosPar p out >> feedKwdPar k out) ps sink >>
-    feedList feedActorBase us sink >> feedSuite b sink >> feedMaybe feedString doc sink
+    feedList feedTCon us sink >> feedMaybe feedExpr ini sink >> feedSuite b sink >> feedMaybe feedString doc sink
   A.Class _ n q cs b doc ->
     feedTag 42 sink >> feedName n sink >> feedQBinds q sink >> feedList feedTCon cs sink >>
     feedSuite b sink >> feedMaybe feedString doc sink
@@ -482,10 +482,6 @@ feedDecl decl sink = case decl of
   A.Extension _ q c ps b doc ->
     feedTag 44 sink >> feedQBinds q sink >> feedTCon c sink >> feedList feedTCon ps sink >>
     feedSuite b sink >> feedMaybe feedString doc sink
-
-feedActorBase :: A.ActorBase -> HashFeed
-feedActorBase (A.ActorBase c args) sink =
-  feedTCon c sink >> feedMaybe (\(p,k) out -> feedPosArg p out >> feedKwdArg k out) args sink
 
 feedExpr :: A.Expr -> HashFeed
 feedExpr expr sink = case expr of
@@ -1069,7 +1065,7 @@ boundSuite = boundList boundStmt
 boundDecl :: A.Decl -> NameSet -> NameSet
 boundDecl decl acc = case decl of
   A.Def _ n _ _ _ _ _ _ _ _ -> Data.Set.insert n acc
-  A.Actor _ n _ _ us _ _     -> Data.Set.insert n acc
+  A.Actor _ n _ _ us _ _ _     -> Data.Set.insert n acc
   A.Class _ n _ _ _ _       -> Data.Set.insert n acc
   A.Protocol _ n _ _ _ _    -> Data.Set.insert n acc
   A.Typedef _ n _ _ _       -> Data.Set.insert n acc
@@ -1282,11 +1278,12 @@ implItemSplitDeps mn env localNames item =
               addQWitnesses q $ Data.Set.insert n
                 (assignedSuite b (boundKwdPar ks (boundPosPar ps (boundList boundQBind q bound))))
         in splitTypeDirect bound' fx (splitSuiteDirect bound' b (splitKwdParDirect bound' ks (splitPosParDirect bound' ps acc)))
-      A.Actor _ n q pars us b _ ->
+      A.Actor _ n q pars us ini b _ ->
         let (ps,ks) = maybe (A.PosNIL,A.KwdNIL) id pars
-            constructorBound = addQWitnesses q $ boundKwdPar ks (boundPosPar ps (boundList boundQBind q bound))
+            constructorBound = Data.Set.insert Names.self $ addQWitnesses q $ boundKwdPar ks (boundPosPar ps (boundList boundQBind q bound))
             bound' = Data.Set.insert n (Data.Set.insert Names.self (assignedSuite b constructorBound))
-        in splitSuiteDirect bound' b (splitListInto (splitActorBaseDirect constructorBound) us (splitKwdParDirect bound' ks (splitPosParDirect bound' ps acc)))
+        in splitSuiteDirect bound' b $ splitMaybeInto (splitExprDirect constructorBound) ini $
+             splitListInto (splitTConDirect constructorBound) us $ splitKwdParDirect bound' ks (splitPosParDirect bound' ps acc)
       A.Class _ n q cs b _ ->
         let bound' = addQWitnesses q $ Data.Set.insert n (assignedSuite b (boundList boundQBind q bound))
         in splitSuiteDirect bound' b (splitListInto (splitTConDirect bound') cs acc)
@@ -1383,9 +1380,6 @@ implItemSplitDeps mn env localNames item =
       A.KwdPar _ mt me rest -> splitKwdParDirect bound rest (splitMaybeInto (splitExprDirect bound) me (splitMaybeInto (splitTypeDirect bound) mt acc))
       A.KwdSTAR _ mt        -> splitMaybeInto (splitTypeDirect bound) mt acc
       A.KwdNIL              -> acc
-
-    splitActorBaseDirect bound (A.ActorBase c args) acc =
-      maybe id (\(p,k) -> splitKwdArgDirect bound k . splitPosArgDirect bound p) args (splitTConDirect bound c acc)
 
     splitPosArgDirect bound ps acc = case ps of
       A.PosArg e rest -> splitPosArgDirect bound rest (splitExprDirect bound e acc)

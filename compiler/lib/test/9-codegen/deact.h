@@ -93,7 +93,7 @@ struct deactQ_main {
     $int64 $consume_hd;
     $Catcher $catcher;
     $int64 $globkey;
-    B_Env env;
+    B_Env mainD_deactD_envG_capture;
 };
 deactQ_Apa deactQ_ApaG_newact ();
 deactQ_Bepa deactQ_BepaG_newact ();

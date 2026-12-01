@@ -301,7 +301,7 @@ main = do
             k `shouldBe` S.kwdRow (S.name "initial") Builtin.tInt S.kwdNil
             map snd as `shouldBe` [Builtin.cActor, Builtin.cValue]
           _ -> expectationFailure "Expected a concrete actor"
-        [ [c | S.ActorBase c _ <- S.actorBases d] | S.Decl _ ds <- S.mbody typed, d@S.Actor{} <- ds ]
+        [ S.bounds d | S.Decl _ ds <- S.mbody typed, d@S.Actor{} <- ds ]
           `shouldBe` [[Builtin.cActor, Builtin.cValue]]
       it "lowers the public root to the existing runtime actor class" $ do
         (typed, env) <- checked
@@ -324,12 +324,18 @@ main = do
                                        d@S.Def{} <- ds, S.dname d == Builtin.initKW]
             [construct] = [S.dbody d | S.Decl _ ds <- S.mbody deacted,
                                       d@S.Def{} <- ds, S.dname d == Names.newactName child]
-        case initialize of
+            receiver (S.Call _ (S.TApp _ (S.Var _ op) _) (S.PosArg e S.PosNil) S.KwdNil)
+              | op == S.GName (S.modName ["$"]) (S.name "CAST") = e
+            receiver e = e
+        let effects (S.Let _ ss _) = ss
+            effects e = [S.sExpr e]
+            initializerEffects = concat [effects e | S.Expr _ e <- initialize]
+        case initializerEffects of
           S.Expr _ (S.Call _ (S.Dot _ (S.Var _ parent) method)
-                             (S.PosArg (S.Var _ self) S.PosNil) S.KwdNil) : _ -> do
+                             (S.PosArg self S.PosNil) S.KwdNil) : _ -> do
             parent `shouldBe` Builtin.qnActor
             method `shouldBe` Builtin.initKW
-            self `shouldBe` S.NoQ Builtin.selfKW
+            receiver self `shouldBe` S.eVar Builtin.selfKW
           _ -> expectationFailure "Expected an explicit superclass initializer call"
         ("ConstructionStartup" `isInfixOf` show initialize) `shouldBe` False
         ("ConstructionStartup" `isInfixOf` show construct) `shouldBe` True
@@ -484,6 +490,57 @@ main = do
           checked (declarations ++ "actor Child() < Parent():\n    copied = " ++ member ++ "\n")
             `shouldThrow` (\e -> case e of NotYet{} -> True; _ -> False)
 
+    describe "Actor constructor inheritance" $ do
+      let checked src = typecheckSource env0 "actor_constructor_inheritance" src
+          parent = "actor Parent(secret: int):\n    pure def read() -> int: return secret\n"
+      it "checks superclass arguments in the child's parameter scope" $ do
+        typed <- checked $ parent ++ "actor Child(secret: int) < Parent(secret):\n    pure def own() -> int: return secret\n"
+        E.evaluate (rnf typed)
+      it "retains the checked parent call separately from the actor body" $ do
+        typed <- checked $ parent ++ "actor Child(secret: int) < Parent(secret): pass\n"
+        let [child] = [d | S.Decl _ ds <- S.mbody typed, d@S.Actor{} <- ds, S.dname d == S.name "Child"]
+        length (S.bounds child) `shouldBe` 3
+        isJust (S.actorInit child) `shouldBe` True
+        ("__init__" `isInfixOf` show (S.dbody child)) `shouldBe` False
+      it "keeps parent parameter names out of the child scope" $
+        checked (parent ++ "actor Child() < Parent(1):\n    pure def wrong() -> int: return secret\n")
+          `shouldThrow` (\(_ :: CompilationError) -> True)
+      forM_ [("wrong type", "actor Child() < Parent(\"wrong\"): pass\n"),
+             ("missing argument", "actor Child() < Parent(): pass\n"),
+             ("synchronous argument", "proc def obtain() -> int: return 1\nactor Child() < Parent(obtain()): pass\n")]
+        $ \(label,source) -> it ("rejects a " ++ label ++ " in the superclass call") $
+          checked (parent ++ source) `shouldThrow` (\(_ :: TypeError) -> True)
+      forM_ [("Native actor bases with captured parameters", "actor Parent(x: int):\n    def read() -> int: NotImplemented\nactor Child() < Parent(1): pass\n")]
+        $ \(label,source) -> it ("defers " ++ label) $
+          checked source `shouldThrow` (\e -> case e of NotYet _ doc -> label `isInfixOf` show doc; _ -> False)
+      let constrained = "actor Parent[T(Plus)](x: T):\n    pure def twice() -> T: return x + x\n"
+      forM_ [("a matching bound", "actor Child[T(Plus)](x: T) < Parent[T](x): pass\n"),
+             ("a stronger bound", "actor Child[T(Integral)](x: T) < Parent[T](x): pass\n"),
+             ("a concrete instance", "actor Child(x: int) < Parent[int](x): pass\n")]
+        $ \(label,source) -> it ("discharges parent constraints using " ++ label) $ do
+          typed <- checked (constrained ++ source)
+          E.evaluate (rnf typed)
+      forM_ [("a missing bound", "actor Child[T](x: T) < Parent[T](x): pass\n"),
+             ("an insufficient bound", "actor Child[T(Eq)](x: T) < Parent[T](x): pass\n"),
+             ("an absent concrete instance", "actor Child(x: None) < Parent[None](x): pass\n")]
+        $ \(label,source) -> it ("rejects parent constraints with " ++ label) $
+          checked (constrained ++ source) `shouldThrow` (\(_ :: TypeError) -> True)
+      it "preserves cycle-safe forwarding past the parent's protocol witnesses" $ do
+        typed <- checked $ unlines
+          [ "actor Parent[T(Plus)](x: T, link: Actor):"
+          , "    pure def owner() -> Actor: return link"
+          , "actor Child[T(Plus)](x: T) < Parent[T](x, self): pass"
+          ]
+        let child = S.GName (S.modName ["actor_constructor_inheritance"]) (S.name "Child")
+        M.lookup child (Init.selfSafety $ Init.analyzeModule typed) `shouldBe` Just True
+      forM_ [("stores", "    pure def owner() -> Actor: return link\n", True),
+             ("uses", "    text = str(link)\n", False)] $ \(label,body,safe) ->
+        it ("propagates superclass parameter safety when the parent " ++ label ++ " its argument") $ do
+          typed <- checked $ "actor Parent(link: Actor):\n" ++ body ++ "actor Child() < Parent(self): pass\n"
+          let report = Init.analyzeModule typed
+              child = S.GName (S.modName ["actor_constructor_inheritance"]) (S.name "Child")
+          M.lookup child (Init.selfSafety report) `shouldBe` Just safe
+
     describe "Actor ancestry kinds" $ do
       let checkedKinds source = do
             parsed <- P.parseModule (S.modName ["actor_ancestry_kinds"]) "<actor_ancestry_kinds>" source Nothing
@@ -508,8 +565,8 @@ main = do
           ]
         let d = child checked
         S.actorParams d `shouldBe` Nothing
-        case (S.qbinds d,S.actorBases d) of
-          ([S.QBind v _],[S.ActorBase parent Nothing,S.ActorBase protocol Nothing]) -> do
+        case (S.qbinds d,S.bounds d) of
+          ([S.QBind v _],[parent,protocol]) -> do
             S.tvkind v `shouldBe` S.KType
             S.tcargs parent `shouldBe` [S.tVar v]
             S.tcargs protocol `shouldBe` [S.tVar v]
@@ -519,15 +576,15 @@ main = do
           [ "actor Parent[T](callback: (T) -> T, adapt: (T) -> T): pass"
           , "actor Child[T](value: T) < Parent[T](lambda item: item, adapt=lambda item: item): pass"
           ]
-        case S.actorBases (child checked) of
-          [S.ActorBase _ (Just (S.PosArg positional S.PosNil,S.KwdArg _ keyword S.KwdNil))] -> do
+        case S.actorInit (child checked) of
+          Just (S.Call _ _ (S.PosArg positional S.PosNil) (S.KwdArg _ keyword S.KwdNil)) -> do
             lambdaKinds positional
             lambdaKinds keyword
           _ -> expectationFailure (show checked)
       it "preserves a parameterless base constructor invocation" $ do
         (_,checked) <- checkedKinds "actor Parent(): pass\nactor Child() < Parent(): pass\n"
-        case S.actorBases (child checked) of
-          [S.ActorBase _ args] -> args `shouldBe` Just (S.PosNil,S.KwdNil)
+        case S.actorInit (child checked) of
+          Just (S.Call _ _ p k) -> (p,k) `shouldBe` (S.PosNil,S.KwdNil)
           _ -> expectationFailure (show checked)
       forM_ [ ("base type arguments", "actor Parent[T]: pass\nactor Child < Parent[int, str]: pass\n")
             , ("abstract actor bodies", "actor Child:\n    method: () -> list[int, str]\n")
@@ -535,7 +592,6 @@ main = do
             ] $ \(label,source) -> it ("rejects invalid kinds in " ++ label) $
               checkedKinds source `shouldThrow` kindError
       forM_ [ ("Abstract actors", "actor Child: pass\n")
-            , ("Actor base constructor arguments", "actor Child() < Actor(1): pass\n")
             ] $ \(label,source) -> it ("defers the unsupported check for " ++ label ++ " to Types") $ do
               (env,checked) <- checkedKinds source
               Acton.Types.reconstruct Nothing Nothing env checked Nothing `shouldThrow` unsupported label
@@ -7686,7 +7742,7 @@ testDocstrings env0 testname = do
 
       extractDocFromDecl (S.Def _ n _ _ _ _ _ _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Class _ n _ _ _ ddoc) = [(S.nstr n, ddoc)]
-      extractDocFromDecl (S.Actor _ n _ _ us _ ddoc) = [(S.nstr n, ddoc)]
+      extractDocFromDecl (S.Actor _ n _ _ us _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Protocol _ n _ _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Extension _ _ _ _ _ ddoc) = [("extension", ddoc)]
 

@@ -126,7 +126,7 @@ class L_12proc ($proc[(), None], __builtin__.value):
 proc def L_13myproc (W_Apa_430 : __builtin__.Show[(__builtin__.str, __builtin__.int)], self : main, C_cont : $Cont[__builtin__.int], i : UNBOXED __builtin__.int) -> $R:
     print@[(__builtin__.str, __builtin__.int)](W_Apa_430, ("\"myproc\"", (BOX __builtin__.int i)), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
     if (BOX __builtin__.bool ((UNBOX __builtin__.int i) == (UNBOX __builtin__.int 2))):
-        (async self.env.exit)((UNBOX __builtin__.int 0))
+        (async self.mainD_deactD_envG_capture.exit)((UNBOX __builtin__.int 0))
     return $R_CONT@[__builtin__.int](C_cont, (BOX __builtin__.int i))
 class L_15action ($action[(__builtin__.int,), __builtin__.int], __builtin__.value):
     @property
@@ -218,7 +218,8 @@ class L_22proc ($proc[(), None], __builtin__.value):
         return self.__startup__G_local(C_cont)
 class Apa (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Apa) -> None:
-        __builtin__.Actor.__init__(self)
+        __builtin__.Actor.__init__($CAST@[Apa, __builtin__.Actor](self))
+        $CAST@[Apa, __builtin__.Actor](self)
         return None
     proc def setupG_local (self : Apa, C_cont : $Cont[None], cb : $action[(__builtin__.int,), __builtin__.int]) -> $R:
         W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -252,7 +253,8 @@ class Apa (__builtin__.Actor, __builtin__.value):
         return $ASYNC@[None](self, L_10proc(self))
 class Bepa (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Bepa) -> None:
-        __builtin__.Actor.__init__(self)
+        __builtin__.Actor.__init__($CAST@[Bepa, __builtin__.Actor](self))
+        $CAST@[Bepa, __builtin__.Actor](self)
         return None
     proc def callbackG_local (self : Bepa, C_cont : $Cont[__builtin__.int], i : UNBOXED __builtin__.int) -> $R:
         W_Apa_259: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -271,10 +273,11 @@ class Bepa (__builtin__.Actor, __builtin__.value):
         return $ASYNC@[None](self, L_12proc(self))
 class main (__builtin__.Actor, __builtin__.value):
     @property
-    env : __builtin__.Env
+    mainD_deactD_envG_capture : __builtin__.Env
     com def __init__ (self : main, env : __builtin__.Env) -> None:
-        __builtin__.Actor.__init__(self)
-        self.env = env
+        self.mainD_deactD_envG_capture = env
+        __builtin__.Actor.__init__($CAST@[main, __builtin__.Actor](self))
+        $CAST@[main, __builtin__.Actor](self)
         return None
     proc def __startup__G_local (self : main, C_cont : $Cont[None]) -> $R:
         W_Apa_520: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()

@@ -36,6 +36,9 @@ self                                = name "self"
 
 localName n                         = Derived n suffixLocal
 newactName n                        = Derived n suffixNewact
+captureName n                       = Derived n suffixCapture
+nativeCaptureName n                 = Derived n suffixNativeCapture
+captureField owner n                = Derived (deriveQ owner) (captureName n)
 
 selfKW'                             = Internal Witness (packText "self") 0
 thisKW'                             = Internal Witness (packText "this") 0
@@ -47,6 +50,8 @@ g_skip                              = globalName "skip"
 
 altInit                             = globalName "init"
 
+suffixNativeCapture                 = globalName "native_capture"
+suffixCapture                       = globalName "capture"
 suffixLocal                         = globalName "local"
 suffixNewact                        = globalName "newact"
 suffixClass                         = globalName "class"
@@ -240,16 +245,17 @@ assigned stmts                      = concatMap assig stmts
 instance Vars Decl where
     freeQ (Def _ n q ps ks t b d fx _)
                                     = (freeQ ps ++ freeQ ks ++ freeQ b ++ freeQ fx) `diffQ` (bound q ++ bound ps ++ bound ks ++ assigned b)
-    freeQ (Actor _ n q ps us b _)   = (freeQ bases `diffQ` (bound q ++ bound ps)) ++
+    freeQ (Actor _ n q ps us ini b _)   = (freeQ bases `diffQ` bound q) ++
+                                      (freeQ ini `diffQ` (self : bound q ++ bound ps)) ++
                                       ((freeQ ps ++ freeQ b) `diffQ` (self : bound q ++ bound ps ++ assigned b))
-      where bases = if null us then [ActorBase (if n == nActor then cValue else cActor) Nothing] else us
+      where bases = if null us then [if n == nActor then cValue else cActor] else us
     freeQ (Class _ n q cs b _)      = (freeQ cs ++ freeQ b) `diffQ` (bound q ++ assigned b)
     freeQ (Protocol _ n q ps b _)   = (freeQ ps ++ freeQ b) `diffQ` (bound q ++ assigned b)
     freeQ (Typedef _ n q t _)       = freeQ t `diffQ` bound q
     freeQ (Extension _ q c ps b _)  = (freeQ c ++ freeQ ps ++ freeQ b) `diffQ` (bound q ++ assigned b)
 
     bound (Def _ n _ _ _ _ _ _ _ _) = [n]
-    bound (Actor _ n _ _ us _ _)     = [n]
+    bound (Actor _ n _ _ us _ _ _)     = [n]
     bound (Class _ n _ _ _ _)       = [n]
     bound (Protocol _ n _ _ _ _)    = [n]
     bound (Typedef _ n _ _ _)       = [n]
@@ -486,7 +492,3 @@ instance Vars Type where
 
 instance Vars DefaultSpec where
     freeQ (DfltExpr e v _)          = freeQ e ++ freeQ v
-
-instance Vars ActorBase where
-    freeQ (ActorBase c args) = freeQ c ++ maybe [] (\(p,k) -> freeQ p ++ freeQ k) args
-    bound _ = []

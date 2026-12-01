@@ -862,14 +862,22 @@ instance Norm Decl where
                                             env
             ret b | fallsthru b     = b ++ [sReturn eNone]
                   | otherwise       = b
-    norm env (Actor l n q (Just (p,k)) us b doc)
+    norm env (Actor l n q (Just (p,k)) us ini b doc)
                                     = do p' <- joinPar <$> norm env0 p <*> norm (define (envOf p) env0) k
                                          b' <- normSuite env1 b
-                                         return $ Actor l n q (Just (p',KwdNIL)) us b' doc
+                                         (helpers,ini') <- case ini of
+                                             Nothing -> return ([],Nothing)
+                                             Just e -> do ss <- normSuite (addLambdavars p' env1) [sReturn e]
+                                                          case reverse ss of
+                                                              Return _ (Just e') : ds ->
+                                                                  let (helpers,ss) = partition isDecl (reverse ds)
+                                                                  in return (helpers,Just $ Transform.trans Transform.env0 $ eLet ss e')
+                                                              _ -> error "lost actor initializer during normalization"
+                                         return $ Actor l n q (Just (p',KwdNIL)) (map (conv env0) us) ini' (b'++helpers) doc
       where env1                    = enterActorScope (dom $ envOf p ++ envOf k) $
                                       setMarks [] $ define (envOf p ++ envOf k) $ define inherited env0
             inherited               = actorInternalEnv $ actorParentEnv env us'
-            us'                     = [([],c) | ActorBase c _ <- us]
+            us'                     = [([],c) | c <- us]
             env0                    = define [(selfKW, NVar t0)] $ defineTVars q env
             t0                      = tCon $ TC (NoQ n) (map tVar $ qbound q)
     norm env (Class l n q as b doc) = Class l n q as <$> normSuite env1 b <*> return doc

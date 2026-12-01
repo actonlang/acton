@@ -1,5 +1,5 @@
-actor Parent():
-    var count = 4
+actor Parent(x: int=4, label: str="base"):
+    var count = x
     var started = 0
     bias = 3
 
@@ -17,7 +17,11 @@ actor Parent():
         return count + extra
 
     pure def tag() -> str:
-        return "base"
+        return label
 
     pure def through_tag() -> str:
         return tag()
+
+actor NumberParent[T(Plus)](x: T):
+    pure def twice() -> T:
+        return x + x

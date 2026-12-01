@@ -2328,15 +2328,17 @@ actordef = addLoc $ do
                 nm <- name <?> "actor name"
                 q <- optbinds
                 ps <- optional params
-                bases <- option [] (opPref "<" *> actor_bases)
+                (bases,ini) <- option ([],Nothing) (opPref "<" *> actor_bases)
                 (ss, docstring) <- actor_suite s
                 checkActorBindings ss
-                return $ S.Actor NoLoc nm q ps bases ss docstring
+                return $ S.Actor NoLoc nm q ps bases ini ss docstring
 
-actor_bases :: Parser [S.ActorBase]
-actor_bases = parens (option [] bases) <|> bases
-  where bases = (:) <$> base <*> commaList base
-        base = S.ActorBase <$> tcon <*> optional callargs
+actor_bases :: Parser ([S.TCon],Maybe S.Expr)
+actor_bases = parens (option ([],Nothing) bases) <|> bases
+  where bases = do c <- tcon
+                   args <- optional callargs
+                   cs <- commaList tcon
+                   return (c:cs, fmap (\(p,k) -> S.Call NoLoc (S.eQVar $ S.tcname c) p k) args)
 
 -- classdef: 'class' NAME ['(' [arglist] ')'] ':' suite
 -- protodef: 'class' NAME ['(' [arglist] ')'] ':' suite

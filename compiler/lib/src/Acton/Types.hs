@@ -35,6 +35,7 @@ import Acton.Builtin
 import Acton.Prim
 import Acton.NameInfo
 import Acton.Env
+import Acton.QuickType (EnvOf(..))
 import Acton.Solver
 import Acton.Subst
 import Acton.Transform
@@ -93,7 +94,7 @@ reconstruct progressCb inferredCb env0 (Module m i mdoc ss) bareMod = do --trace
         rmTests (Assign _ [PVar _ n _] _ : ss)
           | nstr n `elem` ["__unit_tests","__simple_sync_tests","__sync_tests","__async_tests","__env_tests"]
                                         = rmTests ss
-        rmTests (Decl _ [Actor _ n _ _ us _ _] : ss)
+        rmTests (Decl _ [Actor _ n _ _ us _ _ _] : ss)
           | nstr n == "test_main"       = rmTests ss
         rmTests (s : ss)                = s : rmTests ss
         rmTests []                      = []
@@ -685,8 +686,13 @@ refreshDefaults te stmt                = map refresh te
         refreshInfo Actor{actorParams=Just (p,k),dbody=b} (NAct q pr kr us members doc)
                                             = NAct q (refreshPosRow p k pr' kr')
                                                      kr' us
-                                                     (refreshMembers members b) doc
-          where defs                    = parameterDefaults p k
+                                                     (captures ++ refreshMembers (filter (not . captured . fst) members) b) doc
+          where captures = [((if hasNotImpl b then nativeCaptureName else captureName) n,NVar t)
+                           | (n,NVar t) <- envOf p ++ envOf k,
+                             hasNotImpl b || n `elem` free [s | s@Decl{} <- b]]
+                captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
+                captured _ = False
+                defs                    = parameterDefaults p k
                 pr'                     = refreshRow defs pr
                 kr'                     = refreshRow defs kr
         refreshInfo Class{dbody=b} (NClass q us members doc)
@@ -952,7 +958,7 @@ qualifyDefaultExprExcept env excluded e
         qkwdpat KwdPatNil                 = KwdPatNil
         qdecl d@Def{}                    = d{ pos = qpospar (pos d), kwd = qkwdpar (kwd d),
                                                ann = unalias env (ann d), dbody = map qstmt (dbody d) }
-        qdecl d@Actor{}                  = d{ actorBases = [ActorBase (unalias env c) (fmap (\(p,k) -> (qposarg p,qkwdarg k)) args) | ActorBase c args <- actorBases d],
+        qdecl d@Actor{}                  = d{ bounds = unalias env (bounds d), actorInit = fmap qexpr (actorInit d),
                                                actorParams = fmap (\(p,k) -> (qpospar p,qkwdpar k)) (actorParams d),
                                                dbody = map qstmt (dbody d) }
         qdecl d@Class{}                  = d{ bounds = unalias env (bounds d), dbody = map qstmt (dbody d) }
@@ -1572,27 +1578,26 @@ instance InfEnv Decl where
                                                  illegalRedef n
 
 
-    infEnv env d@(Actor _ n q params us b ddoc)
+    infEnv env d@(Actor _ n q params us ini b ddoc)
       | not $ null ps                   = notYet (loc n) "Actors with direct extensions"
       | Nothing <- params               = notYet (loc d) "Abstract actors"
-      | any (\(ActorBase _ args) -> maybe False (/= (PosNil,KwdNil)) args) us = notYet (loc d) "Actor base constructor arguments"
-      | any parameterized us           = notYet (loc d) "Parameterized actor bases"
-      | not (null capturedClashes)      = notYet (loc $ head capturedClashes) "Actor parameters shadowing inherited members"
+      | any nativeBase us               = notYet (loc d) "Native actor bases with captured parameters"
       | Just (p,k) <- params,
         nodup (p,k)                     = case findName n env of
                                              NReserved -> do
                                                  te <- infActorEnv env (actorParentEnv env as) b
+                                                 let captures = [(nativeCaptureName x,NVar tWild) | hasNotImpl b, x <- bound (p,k)]
                                                  prow <- deferDefaultRow (prowOf p)
                                                  krow <- deferDefaultRow (krowOf k)
                                                  --traceM ("\n## infEnv actor " ++ prstr (n, NAct q prow krow te ddoc))
-                                                 return ([], [(n, NAct q prow krow as te ddoc)], d)
+                                                 return ([], [(n, NAct q prow krow as (captures ++ te) ddoc)], d)
                                              _ ->
                                                  illegalRedef n
-      where (as,ps)                     = actorAncestry env n [c | ActorBase c _ <- us]
-            capturedClashes             = maybe [] bound params `intersect` dom (actorParentEnv env as)
-            parameterized (ActorBase c _) = case findQName (tcname c) env of
-                                             NAct qs pr kr _ _ _ -> pr /= posNil || kr /= kwdNil || not (null (quals env qs))
-                                             _ -> False
+      where (as,ps)                     = actorAncestry env n us
+            nativeBase c = any nativeCapture (actorMembers env c)
+            nativeCapture (Derived _ suffix,_) = suffix == suffixNativeCapture
+            nativeCapture _ = False
+
 
     infEnv env (Class l n q us b ddoc)
       | not $ null ps                   = notYet (loc n) "Classes with direct extensions"
@@ -1829,6 +1834,29 @@ instance (Check a) => Check [a] where
 
 ------------------
 
+-- Keep the checked constructor application separate from the declarative body.
+-- Its cached target lets later passes replace just this construction, even when
+-- an argument adapter contains other calls to the same constructor.
+inferActorInitializer :: Env -> [WTCon] -> Maybe Expr -> TypeM (Constraints,Maybe Expr)
+inferActorInitializer env ((_,parent):_) source
+  | NAct q p k _ _ _ <- findQName (tcname parent) env = do
+    let f = eQVar $ tcname parent
+        sc = tSchema q (tFun fxCom p k (tCon $ TC (tcname parent) (map tVar $ qbound q)))
+        (ps,ks) = case source of
+            Nothing -> (PosNil,KwdNil)
+            Just (Call _ (Var _ target) ps ks)
+              | unalias env target == unalias env (tcname parent) -> (ps,ks)
+            _ -> error "actor initializer target differs from its first ancestor"
+    (cs,ts,t) <- instantiateDefaults env sc
+    unifyM env (locinfo parent 60) ts (tcargs parent)
+    target <- newTmp
+    let constructor = app t (eVar target) (protoWitsOf cs)
+        rawType = t{posrow = wit2row [(w,proto2type t p) | Proto _ _ w t p <- cs] (posrow t)}
+    (cs',_,_,result,call) <- inferKnownCall env (loc parent) f ps ks (cs,t,constructor)
+    unify env (locinfo parent 60) result (tCon parent)
+    return (cs',Just $ eLet [sAssign (pVar target rawType) (tApp f ts)] call)
+inferActorInitializer _ _ _ = return ([],Nothing)
+
 -- Inherited implementation signatures constrain overriding definitions.
 actorMethodAssumptions env tc as body =
     [(n,NSig sc dec doc) | n <- methods body, n `notElem` signed,
@@ -1919,6 +1947,8 @@ matchActorAssumption env n0 p k te      = do --traceM ("## matchActorAssumption 
         obs                             = te0 ++ te
         te1                             = nTerms $ te `restrict` ns
         check1 (n, NSig sc _ _)         = return (maybeSeal (tydefineVars (scbind sc) env) n [sctype sc], [])
+        check1 (Derived _ suffix, NVar _)
+          | suffix `elem` [suffixCapture,suffixNativeCapture] = return ([],[])
         check1 (n, NVar t0)             = do --traceM ("## matchActorAssumption for attribute " ++ prstr n)
                                              return (Cast (locinfo n 62) env t t0 : maybeSeal env n [t0], [])
           where Just (NVar t)           = lookup n te1
@@ -2278,7 +2308,7 @@ checkNoSelfReference self seen expr = checkExpr expr
 checkDeclNoSelfReference :: Name -> [Name] -> Decl -> Bool
 checkDeclNoSelfReference self seen decl = case decl of
     Def _ _ _ _ _ _ body _ _ _ -> checkNoSelfReferenceInSuite self [] body  -- Pass empty list to disallow ANY self reference
-    Actor _ _ _ _ _ body _     -> checkNoSelfReferenceInSuite self [] body  -- Pass empty list to disallow ANY self reference
+    Actor _ _ _ _ _ _ body _     -> checkNoSelfReferenceInSuite self [] body  -- Pass empty list to disallow ANY self reference
     Class _ _ _ _ body _       -> True  -- Nested classes don't capture self by default
     Protocol _ _ _ _ body _    -> True  -- Nested protocols don't capture self
     Typedef _ _ _ _ _          -> True  -- Type aliases don't capture self
@@ -2425,13 +2455,20 @@ instance Check Decl where
       where env1                        = reserve (bound (p,k) ++ assigned b \\ stateScope env) $ tydefineVars q env
             fx'                         = fxUnwrap env fx
 
-    checkEnv env (Actor l n q (Just (p,k)) us b ddoc)
+    checkEnv env (Actor l n q (Just (p,k)) us ini b ddoc)
                                         = do --traceM ("## checkEnv actor " ++ prstr n)
                                              checkIndependentDefaults (withDefaultLocalNames (assigned b) env) p k
                                              pushFX fxCom tNone
                                              wellformed env1 q
+                                             wellformed env1 us
                                              (csp,te1,p') <- infEnv env1 p
                                              (csk,te2,k') <- infEnv (define te1 env1) k
+                                             -- Initialization analysis does not yet propagate inherited aliases.
+                                             let names = free ini ++ free [s | s <- b, not (isDecl s)]
+                                                 inheritedRefs = names `intersect` (dom inherited \\ bound (p,k))
+                                             unless (null inheritedRefs) $
+                                                 notYet (loc $ head inheritedRefs) "Inherited actor members in declarative initialization"
+                                             (csSuper,super) <- inferActorInitializer (define te2 $ define te1 env1) as ini
                                              (csb,te,b') <- infSuiteEnv (define te2 $ define te1 env1) b
                                              inheritedChecks <- actorOverrideConstraints env1 inherited (nTerms te)
                                              -- At this point, each name defined in b has the type given by its annotations
@@ -2440,12 +2477,12 @@ instance Check Decl where
                                              -- direct assumptions on its methods because actor interfaces are sealed).
                                              (cs0,eq0) <- matchActorAssumption env1 n p' k' te
                                              popFX
-                                             (cs1,eq1) <- markScoped env n q te (csp++csk++csb++cs0++inheritedChecks)
+                                             (cs1,eq1) <- markScoped env n q te (csp++csk++csSuper++csb++cs0++inheritedChecks)
                                              inherited' <- usubst inherited
                                              let body = bindWits (eq1++eq0) ++ promoteActorOverrides inherited' b'
                                                  p'' = inlineDefaultsP (eq1++eq0) p'
                                                  k'' = inlineDefaultsK (eq1++eq0) k'
-                                                 act = Actor l n (noqual env q) (Just (qualWPar env q p'',k'')) [ActorBase c Nothing | (_,c) <- as] body ddoc
+                                                 act = Actor l n (noqual env q) (Just (qualWPar env q p'',k'')) (map snd as) super body ddoc
                                              return (cs1, act)
       where NAct _ _ _ as _ _ = findName n env
             inherited                   = actorParentEnv env as
@@ -2649,10 +2686,7 @@ instance InfEnv Except where
       where t                           = tCon (TC (unalias env x) [])
 
 instance Infer Expr where
-    infer env x@(Var l n)
-      | inAct env && not (inDef env), inheritedMember n
-                                        = notYet l "Inherited actor members in declarative initialization"
-      | otherwise                       = case findQName n env of
+    infer env x@(Var l n)               = case findQName n env of
                                             NVar t -> return ([], t, x)
                                             NSVar t -> do
                                                 requirement <- requireEffect env info fxProc
@@ -2684,12 +2718,6 @@ instance Infer Expr where
                                             NSig _ _ _ -> nameReserved n
                                             NReserved -> nameReserved n
                                             _ -> nameUnexpected n
-
-      -- Initialization analysis does not yet propagate aliases from base bodies.
-      where inheritedMember (NoQ n) = case lookupName selfKW env of
-                Just (NVar (TCon _ tc)) -> n `elem` dom (actorParentEnv env $ fst $ findCon env tc)
-                _ -> False
-            inheritedMember _ = False
 
     infer env e@(Int _ val s)
        | val < (-9223372036854775808)   = return ([], tBigint, e) -- below i64 range ⇒ bigint
@@ -3120,8 +3148,14 @@ inferCallEffect env operation l e ps ks = do
     (cs1,t,e') <- case operation of
                       Just op -> wrapped l op env cs1 [t] [e']
                       Nothing -> pure (cs1,t,e')
-    (cs2,prow,ps') <- infer env ps
-    (cs3,krow,ks') <- infer env ks
+    inferKnownCall env l e ps ks (cs1,t,e')
+
+inferKnownCall env l e ps ks target = do
+    positional <- infer env ps
+    keyword <- infer env ks
+    checkKnownCall env l e ps ks target positional keyword
+
+checkKnownCall env l e ps ks (cs1,t,e') (cs2,prow,ps') (cs3,krow,ks') = do
     t0 <- newUnivar env
     fx <- case t of
               TFun{effect=fx} -> return fx
@@ -3479,7 +3513,7 @@ mkDict cl as                            = eCall (tApp (eQVar primMkDict) [tStr, 
     where w                             = eCall (eQVar (gname [name "__builtin__"] (dername "Hashable" "str"))) []
 
 testActor                               = sDecl [Actor NoLoc (name "test_main") []
-                                                 (Just (PosNIL, KwdPar (name "env") (Just tEnv) Nothing KwdNIL)) [ActorBase cActor Nothing, ActorBase cValue Nothing]
+                                                 (Just (PosNIL, KwdPar (name "env") (Just tEnv) Nothing KwdNIL)) [cActor,cValue] (Just $ eCall (eQVar $ tcname cActor) [])
                                              [sExpr (eCall (eQVar (GName mTestRunner (name "test_runner")))
                                                            (map (eVar . name) ["env","__unit_tests","__simple_sync_tests","__sync_tests","__async_tests","__env_tests"]))] Nothing]
 
@@ -3497,7 +3531,7 @@ mkAssoc d testType modName =
   where comment (Expr _ s@(Strings _ ss) : _) = s
         comment _ = Strings NoLoc [""]
 
-mkAssocActor (Actor _ n _ _ us body _) testType modName =
+mkAssocActor (Actor _ n _ _ us _ body _) testType modName =
     Assoc (Strings NoLoc [nstr n])
           (eCall (eQVar (GName mTesting testType))
                  [ eVar n
@@ -3554,7 +3588,7 @@ genTestActorWrappers ss =
             go actors (ss ++ rest)
         go actors (_ : rest) = go actors rest
 
-    isTestActor (Actor _ n _ (Just (ppar,kpar)) us _ _) =
+    isTestActor (Actor _ n _ (Just (ppar,kpar)) us _ _ _) =
         checkTestActorParams ppar kpar || (isTestName n && ppar == PosNIL && kpar == KwdNIL)
     isTestActor _ = False
 
@@ -3580,7 +3614,7 @@ genTestActorWrappers ss =
 
     -- Generate a wrapper function for a test actor if needed
     genWrapper :: [Name] -> Decl -> Maybe ((Name,NameInfo), Stmt)
-    genWrapper existingFuncs (Actor _ actorName _ (Just (ppar,kpar)) us _ _) =
+    genWrapper existingFuncs (Actor _ actorName _ (Just (ppar,kpar)) us _ _ _) =
         let tParam = name "t"
             paramType = getActorParamType ppar kpar
             -- actor Foo(t: testing.AsyncT)           -> _test_Foo

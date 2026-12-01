@@ -1,0 +1,140 @@
+actor Parent(x: int, extra: int=2):
+    read: () -> int
+    pure def read() -> int:
+        return x + extra
+
+actor Child(x: int) < Parent(x + 1):
+    pure def own() -> int:
+        return x
+
+    pure def parent_read() -> int:
+        return Parent.read()
+
+    pure def echo(x: int) -> int:
+        return x
+
+    pure def local() -> int:
+        x = 8
+        return x
+
+actor FieldParent():
+    value = 17
+
+    pure def read_field() -> int:
+        return value
+
+actor FieldChild(value: int) < FieldParent():
+    pure def own() -> int:
+        return value
+
+    pure def local() -> int:
+        value = 23
+        return value
+
+actor GenericParent[T](x: T):
+    pure def read() -> T:
+        return x
+
+actor GenericChild(x: str) < GenericParent[str](x):
+    pure def parent_read() -> str:
+        return GenericParent.read()
+
+actor Spread(args: (int, int)) < Parent(*args):
+    pass
+
+actor CycleParent(link: Actor):
+    pure def owner() -> Actor:
+        return link
+
+actor CycleChild() < CycleParent(self):
+    pass
+
+actor NestedChild() < CycleParent(CycleParent(FieldParent())):
+    pass
+
+actor InitialParent(items: list[int], seed: int):
+    value = seed
+
+    pure def entries() -> list[int]:
+        return items
+
+actor InitialChild(value: int) < InitialParent([x for x in range(value)], 99):
+    copied = value
+
+actor NumberParent[T(Plus)](x: T, extra: T):
+    pure def add() -> T:
+        return x + extra
+
+actor NumberChild[T(Plus)](x: T) < NumberParent[T](x, extra=x):
+    pass
+
+actor IntegralChild[T(Integral)](x: T) < NumberChild[T](x):
+    pure def square() -> T:
+        return x * x
+
+actor ConcreteChild(x: int) < NumberParent[int](x, x):
+    pass
+
+actor EmptyParent[T(Plus)]():
+    pure def add(x: T, y: T) -> T:
+        return x + y
+
+actor EmptyChild[T(Plus)]() < EmptyParent[T]():
+    pass
+
+pure def first() -> int:
+    return 20
+
+pure def second() -> int:
+    return 30
+
+actor FunctionParent(fn: com() -> int):
+    call: com() -> int
+    com def call() -> int:
+        return fn()
+
+actor FunctionChild(fn: com() -> int) < FunctionParent(first):
+    com def own() -> int:
+        return fn()
+
+actor main(env):
+    child = Child(10)
+    field_child = FieldChild(99)
+    generic_child = GenericChild("generic")
+    spread = Spread((3, 4))
+    cycle = CycleChild()
+    nested = NestedChild()
+    initial = InitialChild(4)
+    functions = FunctionChild(second)
+    numbers = NumberChild(3)
+    integrals = IntegralChild(4)
+    concrete = ConcreteChild(5)
+    empty: EmptyChild[int] = EmptyChild()
+
+    def __startup__():
+        assert child.read() == 13
+        assert child.own() == 10
+        assert child.parent_read() == 13
+        assert child.echo(7) == 7
+        assert child.local() == 8
+        assert field_child.value == 17
+        assert field_child.read_field() == 17
+        assert field_child.own() == 99
+        assert field_child.local() == 23
+        assert field_child.read_field() == 17
+        assert generic_child.read() == "generic"
+        assert generic_child.parent_read() == "generic"
+        assert spread.read() == 7
+        assert cycle.owner() is cycle
+        assert nested.owner() is not nested
+        assert initial.value == 99
+        assert initial.copied == 4
+        assert initial.entries() == [0, 1, 2, 3]
+        assert functions.call() == 20
+        assert functions.own() == 30
+        assert numbers.add() == 6
+        assert integrals.add() == 8
+        assert integrals.square() == 16
+        assert concrete.add() == 10
+        assert empty.add(6, 7) == 13
+        env.exit(0)

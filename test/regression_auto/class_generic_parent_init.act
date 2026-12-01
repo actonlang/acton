@@ -1,0 +1,17 @@
+class Parent[T](object):
+    pure def __init__(self, x: T):
+        self.x = x
+
+    pure def read(self) -> T:
+        return self.x
+
+class Child(Parent[int]):
+    pure def __init__(self, x: int):
+        Parent.__init__(self, x)
+
+actor main(env):
+    child = Child(5)
+
+    def __startup__():
+        assert child.read() == 5
+        env.exit(0)

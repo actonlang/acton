@@ -953,9 +953,10 @@ actorInternalType t         = t
 
 -- localName entries retain implementation types independently of the sealed
 -- public signatures, including while their effects are still being inferred.
+-- Capture entries describe storage without introducing inherited bindings.
 actorInternalEnv            :: TEnv -> TEnv
 actorInternalEnv te         = [internal item | item@(n,_) <- te, not (internalName n)]
-  where internalName (Derived _ suffix) = suffix == suffixLocal
+  where internalName (Derived _ suffix) = suffix `elem` [suffixLocal,suffixCapture,suffixNativeCapture]
         internalName _      = False
         internal (n,NDef sc dec doc) = case lookup (localName n) (reverse te) of
             Just i@NDef{} -> (n,i)

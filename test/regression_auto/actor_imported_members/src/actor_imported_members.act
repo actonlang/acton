@@ -1,6 +1,7 @@
 import provider
+import provider2
 
-actor Child() < provider.Parent():
+actor Child(label: str="child") < provider.Parent():
     def __startup__():
         provider.Parent.__startup__()
 
@@ -14,7 +15,7 @@ actor Child() < provider.Parent():
         return provider.Parent.read()
 
     pure def tag() -> str:
-        return "child"
+        return label
 
     pure def parent_tag() -> str:
         return provider.Parent.tag()
@@ -26,11 +27,34 @@ actor Grandchild() < Child():
     def original_tag() -> str:
         return provider.Parent.tag()
 
+actor Leaf(label: str) < provider2.Parent("middle"):
+    pure def own_label() -> str:
+        return label
+
+    pure def base_label() -> str:
+        return provider.Parent.tag()
+
+actor NumberChild[T(Integral)](x: T) < provider.NumberParent[T](x):
+    pure def square() -> T:
+        return x * x
+
+actor ConcreteNumberChild(x: int) < provider.NumberParent[int](x):
+    pass
+
 actor main(env):
+    numbers = NumberChild(3)
+    concrete_numbers = ConcreteNumberChild(4)
+    leaf = Leaf("leaf")
     child = Child()
     grandchild = Grandchild()
 
     def __startup__():
+        assert numbers.twice() == 6
+        assert numbers.square() == 9
+        assert concrete_numbers.twice() == 8
+        assert leaf.own_label() == "leaf"
+        assert leaf.middle_label() == "middle"
+        assert leaf.base_label() == "base"
         assert child.starts() == 1
         assert grandchild.starts() == 1
         assert grandchild.original_tag() == "base"

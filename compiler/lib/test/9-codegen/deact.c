@@ -280,7 +280,7 @@ $R deactQ_L_13myproc (B_Show W_Apa_430, deactQ_main self, $Cont C_cont, int64_t 
     #line 30 "test/src/deact.act"
     if (i == 2LL) {
         #line 31 "test/src/deact.act"
-        ((B_Msg (*) ($WORD, int64_t))((B_Env)(((deactQ_main)(self))->env))->$class->exit)(((deactQ_main)(self))->env, 0LL);
+        ((B_Msg (*) ($WORD, int64_t))((B_Env)(((deactQ_main)(self))->mainD_deactD_envG_capture))->$class->exit)(((deactQ_main)(self))->mainD_deactD_envG_capture, 0LL);
     }
     return $R_CONT(C_cont, toB_int(i));
 }
@@ -396,6 +396,7 @@ $proc deactQ_L_22procD___deserialize__($proc self, $Serial$state state) {
 struct $Proc0Class deactQ_L_22procG_methods;
 B_NoneType deactQ_ApaD___init__ (deactQ_Apa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
+    ((B_Actor)self);
     return B_None;
 }
 #line 2 "test/src/deact.act"
@@ -473,6 +474,7 @@ deactQ_Apa deactQ_ApaG_new() {
 struct deactQ_ApaG_class deactQ_ApaG_methods;
 B_NoneType deactQ_BepaD___init__ (deactQ_Bepa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
+    ((B_Actor)self);
     return B_None;
 }
 #line 19 "test/src/deact.act"
@@ -526,8 +528,9 @@ deactQ_Bepa deactQ_BepaG_new() {
 }
 struct deactQ_BepaG_class deactQ_BepaG_methods;
 B_NoneType deactQ_mainD___init__ (deactQ_main self, B_Env env) {
+    ACTON_STORE_ATTR(((deactQ_main)(self)), mainD_deactD_envG_capture, env);
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
-    ACTON_STORE_ATTR(((deactQ_main)(self)), env, env);
+    ((B_Actor)self);
     return B_None;
 }
 #line 27 "test/src/deact.act"
@@ -552,7 +555,7 @@ B_Msg deactQ_mainD___startup__ (deactQ_main self) {
 }
 void deactQ_mainD___serialize__ (deactQ_main self, $Serial$state state) {
     B_ActorG_methods.__serialize__((B_Actor)self, state);
-    $step_serialize(self->env, state);
+    $step_serialize(self->mainD_deactD_envG_capture, state);
 }
 deactQ_main deactQ_mainD___deserialize__ (deactQ_main self, $Serial$state state) {
     $WORD $tmp;
@@ -565,7 +568,7 @@ deactQ_main deactQ_mainD___deserialize__ (deactQ_main self, $Serial$state state)
         self = $DNEW(deactQ_main, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
-    ACTON_STORE_ATTR(self, env, $step_deserialize(state));
+    ACTON_STORE_ATTR(self, mainD_deactD_envG_capture, $step_deserialize(state));
     return self;
 }
 void deactQ_mainD_GCfinalizer (void *obj, void *cdata) {

@@ -4,12 +4,12 @@ W_Apa_143: __builtin__.Plus[__builtin__.int] = __builtin__.IntegralD_int()
 
 W_Apa_260: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
 
-W_Apa_104: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
+W_Apa_107: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
 
 W_Apa_319: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
 # recursive group:
-actor Apa () < __builtin__.Actor, __builtin__.value:
+actor Apa () < __builtin__.Actor(), __builtin__.value:
     proc def setup (cb : action(__builtin__.int) -> __builtin__.int) -> None:
         W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
         W_Apa_7: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_45,))

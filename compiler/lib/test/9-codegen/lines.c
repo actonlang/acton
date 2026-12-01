@@ -294,7 +294,7 @@ $R linesQ_L_13myproc (B_Show W_Apa_716, linesQ_main self, $Cont C_cont, int64_t 
     #line 35 "test/src/lines.act"
     if (i == 2LL) {
         #line 36 "test/src/lines.act"
-        ((B_Msg (*) ($WORD, int64_t))((B_Env)(((linesQ_main)(self))->env))->$class->exit)(((linesQ_main)(self))->env, 0LL);
+        ((B_Msg (*) ($WORD, int64_t))((B_Env)(((linesQ_main)(self))->mainD_linesD_envG_capture))->$class->exit)(((linesQ_main)(self))->mainD_linesD_envG_capture, 0LL);
     }
     return $R_CONT(C_cont, toB_int(i));
 }
@@ -472,12 +472,12 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
     B_Iterator N_12iter = ((B_Iterator (*) ($WORD, B_list))((B_Iterable)(W_Apa_791))->$class->__iter__)(W_Apa_791, B_mk_list(3, toB_int(1LL) , toB_int(2LL) , toB_int(3LL)));
     #line 78 "test/src/lines.act"
     while (true) {
-        $MaybeWord N_13maybe;
-        B_Iterator N_13maybeG_next_iter = N_12iter;
-        N_13maybe.just = N_13maybeG_next_iter->$class->__next__(N_13maybeG_next_iter, &N_13maybe.val);
+        $MaybeWord N_15maybe;
+        B_Iterator N_15maybeG_next_iter = N_14iter;
+        N_15maybe.just = N_15maybeG_next_iter->$class->__next__(N_15maybeG_next_iter, &N_15maybe.val);
         int64_t j;
-        if (N_13maybe.just) {
-            j = ((B_int)N_13maybe.val)->val;
+        if (N_15maybe.just) {
+            j = ((B_int)N_15maybe.val)->val;
             #line 79 "test/src/lines.act"
             if (j == 2LL) {
                 #line 80 "test/src/lines.act"
@@ -490,7 +490,7 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
             break;
         }
     }
-    B_BaseException N_17xx;
+    B_BaseException N_19xx;
     {
         struct JumpBuf $frame;
         if ($PUSHF(&$frame)) {
@@ -508,15 +508,15 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
                     $DROP();
                 }
                 else {
-                    B_BaseException N_16x = $POP();
+                    B_BaseException N_18x = $POP();
                     B_ValueError e;
-                    if ($ISINSTANCE0(N_16x, B_ValueError)) {
-                        e = ((B_ValueError)N_16x);
+                    if ($ISINSTANCE0(N_18x, B_ValueError)) {
+                        e = ((B_ValueError)N_18x);
                         #line 89 "test/src/lines.act"
                         ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_830, $NEWTUPLE(2, actStrFromLiteral("caught", 6, 6), actStrFromLiteral("ValueError", 10, 10)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
                     }
                     else {
-                        $RAISE(N_16x);
+                        $RAISE(N_18x);
                         __builtin_unreachable();
                     }
                 }
@@ -525,13 +525,13 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
             __builtin_unreachable();
         }
         else {
-            N_17xx = $POP();
+            N_19xx = $POP();
             #line 91 "test/src/lines.act"
             ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_391, $NEWTUPLE(1, actStrFromLiteral("finally", 7, 7)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
             if ($ISINSTANCE0(N_17xx, $SEQ)) {
             }
             else {
-                $RAISE(N_17xx);
+                $RAISE(N_19xx);
                 __builtin_unreachable();
             }
         }
@@ -569,6 +569,7 @@ $proc linesQ_L_26procD___deserialize__($proc self, $Serial$state state) {
 struct $Proc0Class linesQ_L_26procG_methods;
 B_NoneType linesQ_ApaD___init__ (linesQ_Apa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
+    ((B_Actor)self);
     #line 2 "test/src/lines.act"
     ((linesQ_Apa)(self))->apa = 2001LL;
     #line 6 "test/src/lines.act"
@@ -661,6 +662,7 @@ linesQ_Apa linesQ_ApaG_new() {
 struct linesQ_ApaG_class linesQ_ApaG_methods;
 B_NoneType linesQ_BepaD___init__ (linesQ_Bepa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
+    ((B_Actor)self);
     return B_None;
 }
 #line 24 "test/src/lines.act"
@@ -714,8 +716,9 @@ linesQ_Bepa linesQ_BepaG_new() {
 }
 struct linesQ_BepaG_class linesQ_BepaG_methods;
 B_NoneType linesQ_mainD___init__ (linesQ_main self, B_Env env) {
+    ACTON_STORE_ATTR(((linesQ_main)(self)), mainD_linesD_envG_capture, env);
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
-    ACTON_STORE_ATTR(((linesQ_main)(self)), env, env);
+    ((B_Actor)self);
     return B_None;
 }
 #line 32 "test/src/lines.act"
@@ -743,7 +746,7 @@ B_Msg linesQ_mainD___startup__ (linesQ_main self) {
 }
 void linesQ_mainD___serialize__ (linesQ_main self, $Serial$state state) {
     B_ActorG_methods.__serialize__((B_Actor)self, state);
-    $step_serialize(self->env, state);
+    $step_serialize(self->mainD_linesD_envG_capture, state);
 }
 linesQ_main linesQ_mainD___deserialize__ (linesQ_main self, $Serial$state state) {
     $WORD $tmp;
@@ -756,7 +759,7 @@ linesQ_main linesQ_mainD___deserialize__ (linesQ_main self, $Serial$state state)
         self = $DNEW(linesQ_main, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
-    ACTON_STORE_ATTR(self, env, $step_deserialize(state));
+    ACTON_STORE_ATTR(self, mainD_linesD_envG_capture, $step_deserialize(state));
     return self;
 }
 void linesQ_mainD_GCfinalizer (void *obj, void *cdata) {

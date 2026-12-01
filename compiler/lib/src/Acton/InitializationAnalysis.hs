@@ -10,6 +10,8 @@ import Acton.Syntax hiding (body)
 import Utils (SrcLoc(..))
 import Acton.Names (assigned, bound, free, isWitness)
 import Acton.Prim (primCAST, primWRAP)
+import Acton.Builtin (cActor)
+import Acton.Transform (termsubst)
 
 data Safety = Safety
     { parameterSafety :: M.Map QName [(Name, Bool)]
@@ -22,6 +24,7 @@ data Constructor = Constructor
     { cname :: QName, actor :: Bool, parameters :: [Parameter], receiver :: Name
     , body :: Suite, methods :: S.Set Name, resolve :: QName -> QName
     , qualifiers :: S.Set ModName, unavailable :: Bool, sourceInitializer :: Bool
+    , parent :: Maybe TCon, initializer :: Maybe Expr
     }
 
 analyzeModule :: Module -> Safety
@@ -65,6 +68,8 @@ collect m r = concatMap declaration . concatMap flatten
         (S.fromList $ declared (dbody d) ++ declared b) r
         (S.fromList [fromMaybe mn alias | Import _ ms <- imps m, ModuleItem mn alias <- ms])
         (missing || any native b) source
+        (if a then case bounds d of c:_ -> Just c; _ -> Just cActor else Nothing)
+        (if a then actorInit d else Nothing)
     native (Expr _ NotImplemented{}) = True
     native (Assign _ _ NotImplemented{}) = True
     native _ = False
@@ -94,8 +99,17 @@ suites s = case s of
 constraints :: M.Map QName Constructor -> Constructor -> [Rule]
 constraints cs c = execWriter $ do
     forM_ (parameters c) $ \p -> require (S.singleton $ variable c $ pname p) self
-    if unavailable c then reject (S.singleton self) else mapM_ stmt (body c)
+    if unavailable c then reject (S.singleton self) else do
+        forM_ (parent c) $ \p ->
+            if canonical (tcname p) == tcname cActor then return () else
+                case M.lookup (canonical $ tcname p) cs of
+                    Just base -> require (S.singleton self) (Self $ cname base)
+                    Nothing -> reject (S.singleton self)
+        mapM_ (void . expr . inlineTarget) (initializer c)
+        mapM_ stmt (body c)
   where
+    inlineTarget (Let _ [Assign _ [PVar _ n _] f] e) = termsubst [(n,f)] e
+    inlineTarget e = e
     self = Self (cname c)
     names = S.fromList (map pname (parameters c) ++ assigned (body c))
     refs n | n == receiver c || actor c && S.member n (methods c) = S.singleton self
@@ -144,6 +158,7 @@ constraints cs c = execWriter $ do
       Var _ (NoQ n) -> return $ refs n
       Dot _ target n | own target -> return $ S.singleton $
           if S.member n (methods c) then self else Field (cname c) n
+      Call _ (TApp _ f _) ps ks -> expr (Call (eloc original) f ps ks)
       Call _ f ps ks
         | Var _ q <- transparent f, q `elem` [primCAST,primWRAP] -> gather (arguments ps ks)
         | Just target <- lookupCtor f -> do

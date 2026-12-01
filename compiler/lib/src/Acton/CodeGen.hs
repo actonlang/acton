@@ -2881,11 +2881,13 @@ needsPrimCallableCast (TCon _ (TC q _)) n
   | q == primPure                   = n `elem` [attr_call_, attr_eval_]
 needsPrimCallableCast _ _           = False
                                         
+-- Select the implementation's ABI before instantiating its class variables:
+-- Parent[int].__init__ still receives boxed values in its generic positions.
 classCallableType env ts x q n      = vsubst fullsubst $ addSelf (B.rtypeOf env tc n) dec
   where (ts0,ts1)                   = splitAt (length q) ts
-        tc                          = TC x ts0
+        tc                          = TC x (map tVar $ qbound q)
         (sc, dec)                   = findAttr' env tc n
-        fullsubst                   = (tvSelf,tCon tc) : (qbound (scbind sc) `zip` ts1)
+        fullsubst                   = (tvSelf,tCon $ TC x ts0) : (qbound q `zip` ts0) ++ (qbound (scbind sc) `zip` ts1)
 
 classCast env ts x q n              = parens . (parens (gen env (classCallableType env ts x q n)) <>)
 

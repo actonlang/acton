@@ -166,13 +166,18 @@ spec = describe "Declarative body grammars" $ do
     it "distinguishes an abstract base from a parameterless base constructor" $ do
       abstract <- actorDeclaration "actor Example() < Parent: pass"
       concrete <- actorDeclaration "actor Example() < Parent(): pass"
-      S.actorBases abstract `shouldBe` [S.ActorBase (S.TC (S.NoQ (S.name "Parent")) []) Nothing]
-      S.actorBases concrete `shouldBe` [S.ActorBase (S.TC (S.NoQ (S.name "Parent")) []) (Just (S.PosNil,S.KwdNil))]
+      S.bounds abstract `shouldBe` [S.TC (S.NoQ (S.name "Parent")) []]
+      S.bounds concrete `shouldBe` S.bounds abstract
+      S.actorInit abstract `shouldBe` Nothing
+      call <- initializer "Parent()"
+      S.actorInit concrete `shouldBe` Just call
     it "retains the expressions and keywords of a base constructor call" $ do
       d <- actorDeclaration "actor Child(name: str) < Parent(name[1:], 123, flag=True): pass"
       call <- initializer "Parent(name[1:], 123, flag=True)"
       case call of
-        S.Call _ _ p k -> S.actorBases d `shouldBe` [S.ActorBase (S.TC (S.NoQ (S.name "Parent")) []) (Just (p,k))]
+        S.Call{} -> do
+          S.bounds d `shouldBe` [S.TC (S.NoQ (S.name "Parent")) []]
+          S.actorInit d `shouldBe` Just call
         _ -> expectationFailure (show call)
 
   describe "Raise expressions" $ do

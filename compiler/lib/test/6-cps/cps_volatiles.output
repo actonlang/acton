@@ -30,17 +30,18 @@ proc def compute (C_cont : proc(__builtin__.int) -> $R, aa : __builtin__.int) ->
             return $R_CONTc@[None](C_3cont, None)
     return $PUSH_Cc(C_5try)
 
-W_main_72: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_main_75: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
-W_main_29: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
+W_main_32: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
 # recursive group:
 class main (__builtin__.Actor, __builtin__.value):
     @property
-    env : __builtin__.Env
+    mainD_cps_volatilesD_envG_capture : __builtin__.Env
     com def __init__ (self : Self, env : __builtin__.Env) -> None:
-        __builtin__.Actor.__init__(self)
-        self.env = env
+        self.mainD_cps_volatilesD_envG_capture = env
+        __builtin__.Actor.__init__($CAST@[main, __builtin__.Actor](self))
+        $CAST@[main, __builtin__.Actor](self)
         return None
     proc def __startup__G_local (self : Self, C_cont : proc(None) -> $R) -> $R:
         W_main_86: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
@@ -54,7 +55,7 @@ class main (__builtin__.Actor, __builtin__.value):
                 print@[(__builtin__.str, __builtin__.int)](W_main_44, ("\"Excpected 13, got\"", v), "\" \"", "\"\\n\"", False, False)
                 (async self.env.exit)(W_main_72.__fromatom__(1))
             return $R_CONTc@[None](C_cont, None)
-        return compute(C_11cont, W_main_72.__fromatom__(10))
+        return compute(C_11cont, W_main_75.__fromatom__(10))
     action def __startup__ (self : Self) -> None:
         return $ASYNCc@[None](self, proc lambda (C_cont : proc(None) -> $R): self.__startup__G_local(C_cont))
 com def mainG_newact (env : __builtin__.Env) -> main:

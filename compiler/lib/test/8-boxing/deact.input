@@ -4,7 +4,7 @@ W_Apa_143: __builtin__.Plus[__builtin__.int] = __builtin__.IntegralD_int()
 
 W_Apa_260: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
 
-W_Apa_104: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
+W_Apa_107: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
 
 W_Apa_319: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
@@ -218,7 +218,8 @@ class L_22proc ($proc[(), None], __builtin__.value):
         return self.__startup__G_local(C_cont)
 class Apa (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Self) -> None:
-        __builtin__.Actor.__init__(self)
+        __builtin__.Actor.__init__($CAST@[Apa, __builtin__.Actor](self))
+        $CAST@[Apa, __builtin__.Actor](self)
         return None
     proc def setupG_local (self : Self, C_cont : $Cont[None], cb : $action[(__builtin__.int,), __builtin__.int]) -> $R:
         W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -252,7 +253,8 @@ class Apa (__builtin__.Actor, __builtin__.value):
         return $ASYNC@[None](self, L_10proc(self))
 class Bepa (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Self) -> None:
-        __builtin__.Actor.__init__(self)
+        __builtin__.Actor.__init__($CAST@[Bepa, __builtin__.Actor](self))
+        $CAST@[Bepa, __builtin__.Actor](self)
         return None
     proc def callbackG_local (self : Self, C_cont : $Cont[__builtin__.int], i : __builtin__.int) -> $R:
         W_Apa_259: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
@@ -271,10 +273,11 @@ class Bepa (__builtin__.Actor, __builtin__.value):
         return $ASYNC@[None](self, L_12proc(self))
 class main (__builtin__.Actor, __builtin__.value):
     @property
-    env : __builtin__.Env
+    mainD_deactD_envG_capture : __builtin__.Env
     com def __init__ (self : Self, env : __builtin__.Env) -> None:
-        __builtin__.Actor.__init__(self)
-        self.env = env
+        self.mainD_deactD_envG_capture = env
+        __builtin__.Actor.__init__($CAST@[main, __builtin__.Actor](self))
+        $CAST@[main, __builtin__.Actor](self)
         return None
     proc def __startup__G_local (self : Self, C_cont : $Cont[None]) -> $R:
         W_Apa_520: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
