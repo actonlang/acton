@@ -460,6 +460,10 @@ feedStmt stmt sink = case stmt of
 feedSuite :: A.Suite -> HashFeed
 feedSuite = feedList feedStmt
 
+feedActorParams :: (p -> HashFeed) -> (k -> HashFeed) -> A.ActorParams p k -> HashFeed
+feedActorParams fp fk (A.ActorParams a p k) sink =
+  feedTag (if a == A.Abstract then 0 else 1) sink >> fp p sink >> fk k sink
+
 feedDecl :: A.Decl -> HashFeed
 feedDecl decl sink = case decl of
   A.Def _ n q p k a b dec fx doc ->
@@ -468,7 +472,7 @@ feedDecl decl sink = case decl of
     feedDeco dec sink >> feedType fx sink >> feedMaybe feedString doc sink
   A.Actor _ n q ps us ini b doc ->
     feedTag 41 sink >> feedName n sink >> feedQBinds q sink >>
-    feedMaybe (\(p,k) out -> feedPosPar p out >> feedKwdPar k out) ps sink >>
+    feedActorParams feedPosPar feedKwdPar ps sink >>
     feedList feedTCon us sink >> feedMaybe feedExpr ini sink >> feedSuite b sink >> feedMaybe feedString doc sink
   A.Class _ n q cs b doc ->
     feedTag 42 sink >> feedName n sink >> feedQBinds q sink >> feedList feedTCon cs sink >>
@@ -772,7 +776,7 @@ feedNameInfo info sink = feedTag 249 sink >> case info of
   I.NSVar t          -> feedTag 1 sink >> feedType t sink
   I.NDef sc dec _    -> feedTag 2 sink >> feedTSchema sc sink >> feedDeco dec sink
   I.NSig sc dec _    -> feedTag 3 sink >> feedTSchema sc sink >> feedDeco dec sink
-  I.NAct q p k us te _  -> feedTag 4 sink >> feedQBinds q sink >> feedType p sink >> feedType k sink >> feedList feedWTCon us sink >> feedTEnv te sink
+  I.NAct q ps us te _  -> feedTag 4 sink >> feedQBinds q sink >> feedActorParams feedType feedType ps sink >> feedList feedWTCon us sink >> feedTEnv te sink
   I.NClass q cs te _ -> feedTag 5 sink >> feedQBinds q sink >> feedList feedWTCon cs sink >> feedTEnv te sink
   I.NProto q ps te _ -> feedTag 6 sink >> feedQBinds q sink >> feedList feedWTCon ps sink >> feedTEnv te sink
   I.NType q t _      -> feedTag 10 sink >> feedQBinds q sink >> feedType t sink
@@ -954,7 +958,7 @@ foldNameInfoDeps add info acc = case info of
   I.NSVar t            -> foldDepsType add t acc
   I.NDef sc _ _        -> foldDepsTSchema add sc acc
   I.NSig sc _ _        -> foldDepsTSchema add sc acc
-  I.NAct q p k us te _    -> foldDepsTEnv add te (foldDepsList (foldDepsWTCon add) us (foldDepsType add k (foldDepsType add p (foldDepsList (foldDepsQBind add) q acc))))
+  I.NAct q (A.ActorParams _ p k) us te _ -> foldDepsTEnv add te (foldDepsList (foldDepsWTCon add) us (foldDepsType add k (foldDepsType add p (foldDepsList (foldDepsQBind add) q acc))))
   I.NClass q ws te _   -> foldDepsTEnv add te (foldDepsList (foldDepsWTCon add) ws (foldDepsList (foldDepsQBind add) q acc))
   I.NProto q ws te _   -> foldDepsTEnv add te (foldDepsList (foldDepsWTCon add) ws (foldDepsList (foldDepsQBind add) q acc))
   I.NType q t _        -> foldDepsType add t (foldDepsList (foldDepsQBind add) q acc)
@@ -1279,7 +1283,7 @@ implItemSplitDeps mn env localNames item =
                 (assignedSuite b (boundKwdPar ks (boundPosPar ps (boundList boundQBind q bound))))
         in splitTypeDirect bound' fx (splitSuiteDirect bound' b (splitKwdParDirect bound' ks (splitPosParDirect bound' ps acc)))
       A.Actor _ n q pars us ini b _ ->
-        let (ps,ks) = maybe (A.PosNIL,A.KwdNIL) id pars
+        let A.ActorParams _ ps ks = pars
             constructorBound = Data.Set.insert Names.self $ addQWitnesses q $ boundKwdPar ks (boundPosPar ps (boundList boundQBind q bound))
             bound' = Data.Set.insert n (Data.Set.insert Names.self (assignedSuite b constructorBound))
         in splitSuiteDirect bound' b $ splitMaybeInto (splitExprDirect constructorBound) ini $

@@ -3166,7 +3166,8 @@ rootEligible = isNothing . rootActorProblem id
 -- | Why a name cannot be a program's root, or Nothing when it can (see
 -- rootEligible). The explanation prints types through display.
 rootActorProblem :: (A.Type -> A.Type) -> I.NameInfo -> Maybe String
-rootActorProblem display (I.NAct q p k us _ _)
+rootActorProblem _ (I.NAct _ (A.ActorParams A.Abstract _ _) _ _ _) = Just "it is abstract"
+rootActorProblem display (I.NAct q (A.ActorParams A.Concrete p k) us _ _)
                                     = case (p,k) of
                                         (A.TNil{}, A.TRow _ _ x t _ A.TNil{})
                                           | prstr t `notElem` envTypes ->

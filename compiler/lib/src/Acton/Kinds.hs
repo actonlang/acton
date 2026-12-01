@@ -270,6 +270,9 @@ class KCheck a where
 instance KCheck a => KCheck [a] where
     kchk env                        = mapM (kchk env)
 
+instance (KCheck p, KCheck k) => KCheck (ActorParams p k) where
+    kchk env (ActorParams a p k) = ActorParams a <$> kchk env p <*> kchk env k
+
 instance KCheck a => KCheck (Maybe a) where
     kchk env                        = traverse (kchk env)
 
@@ -282,7 +285,7 @@ kchkSuite env (Decl l ds : ss)      = do ds <- instKWild (map (autoQuantD env) d
                                          ds <- kchk env1 ds
                                          ss <- kchkSuite env1 ss
                                          return (Decl l ds : ss)
-  where kinds (Actor _ n q _ us _ _ _) = [(n, NAct q posNil kwdNil [] [] Nothing)]
+  where kinds (Actor _ n q (ActorParams a _ _) us _ _ _) = [(n, NAct q (ActorParams a posNil kwdNil) [] [] Nothing)]
         kinds (Class _ n q _ _ _)   = [(n, NClass q [] [] Nothing)]
         kinds (Protocol _ n q _ _ _)= [(n, NProto q [] [] Nothing)]
         kinds (Typedef _ n q _ _)   = [(n, NType q tWild Nothing)]
@@ -334,10 +337,12 @@ instance KCheck Decl where
       where ambig                   = qualbound q \\ closeDepVarsQ (vfree p ++ vfree k ++ vfree t ++ vfree x) q
     kchk env (Actor l n q ps us ini b doc)
                                     = do tmp <- swapXVars []
-                                         ps <- traverse (\(p,k) -> (,) <$> convPExist env p <*> convPExist env k) ps
+                                         let ActorParams a p k = ps
+                                         ps <- ActorParams a <$> convPExist env p <*> convPExist env k
                                          q <- (q++) <$> swapXVars tmp
                                          env1 <- extvars (qbound q) env
-                                         ps <- traverse (\(p,k) -> (,) <$> convTWild env1 p <*> convTWild env1 k) ps
+                                         let ActorParams a p k = ps
+                                         ps <- ActorParams a <$> convTWild env1 p <*> convTWild env1 k
                                          Actor l n <$> kchkQBinds env1 q <*> kchk env1 ps <*>
                                              kchkBounds env1 us <*> kchk env1 ini <*> kchkSuite env1 b <*> pure doc
     kchk env (Class l n q us b doc) = do env1 <- extvars (tvSelf : qbound q) env
@@ -677,6 +682,9 @@ instance KSubst Stmt where
     ksubst g (After l now e e')     = After l now <$> ksubst g e <*> ksubst g e'
     ksubst g (Decl l ds)            = Decl l <$> ksubst g ds
     ksubst g (Signature l ns t d)   = Signature l ns <$> ksubst g t <*> return d
+
+instance (KSubst p, KSubst k) => KSubst (ActorParams p k) where
+    ksubst g (ActorParams a p k) = ActorParams a <$> ksubst g p <*> ksubst g k
 
 instance KSubst Decl where
     ksubst g (Def l n q p k a b d x doc)

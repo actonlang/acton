@@ -862,7 +862,7 @@ instance Norm Decl where
                                             env
             ret b | fallsthru b     = b ++ [sReturn eNone]
                   | otherwise       = b
-    norm env (Actor l n q (Just (p,k)) us ini b doc)
+    norm env (Actor l n q (ActorParams a p k) us ini b doc)
                                     = do p' <- joinPar <$> norm env0 p <*> norm (define (envOf p) env0) k
                                          b' <- normSuite env1 b
                                          (helpers,ini') <- case ini of
@@ -873,7 +873,7 @@ instance Norm Decl where
                                                                   let (helpers,ss) = partition isDecl (reverse ds)
                                                                   in return (helpers,Just $ Transform.trans Transform.env0 $ eLet ss e')
                                                               _ -> error "lost actor initializer during normalization"
-                                         return $ Actor l n q (Just (p',KwdNIL)) (map (conv env0) us) ini' (b'++helpers) doc
+                                         return $ Actor l n q (ActorParams a p' KwdNIL) (map (conv env0) us) ini' (b'++helpers) doc
       where env1                    = enterActorScope (dom $ envOf p ++ envOf k) $
                                       setMarks [] $ define (envOf p ++ envOf k) $ define inherited env0
             inherited               = actorInternalEnv $ actorParentEnv env us'
@@ -1497,7 +1497,7 @@ instance (Conv a) => Conv (Name, a) where
     conv env (n, x)                 = (n, conv env x)
 
 instance Conv NameInfo where
-    conv env (NAct q p k us te doc)    = NAct q (joinRow env p k) kwdNil (conv env us) (conv env te) doc
+    conv env (NAct q (ActorParams a p k) us te doc) = NAct q (ActorParams a (joinRow env p k) kwdNil) (conv env us) (conv env te) doc
     conv env (NClass q ps te doc)   = NClass q (conv env ps) (conv env te) doc
     conv env (NType q t doc)        = NType q (conv env t) doc
     conv env (NSig sc dec doc)      = NSig (conv env sc) dec doc

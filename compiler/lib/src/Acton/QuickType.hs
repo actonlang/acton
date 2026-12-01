@@ -123,11 +123,11 @@ qSchema env f e@(Var _ n)           = case findQName n env of
                                                 (TSchema _ q' t, _) = findAttr' env tc initKW
                                                 t' = if restype t == tR then t else t{ restype = tSelf }
                                             in (tSchema (q++q') $ vsubst [(tvSelf,tCon tc)] t', fxPure, Just NoDec, e)
-                                        NAct q p k us _ _ ->
+                                        NAct q (ActorParams _ p k) us _ _ ->
                                             (tSchema q (tFun fxCom p k (tCon0 n q)), fxPure, Just NoDec, e)
                                         i -> error ("### qSchema Var unexpected " ++ prstr (noq n,i))
 qSchema env f e@(Dot _ (Var _ x) n)
-  | NAct q p k _ _ _ <- info, n == initKW =
+  | NAct q (ActorParams _ p k) _ _ _ <- info, n == initKW =
       (tSchema q (tFun fxCom (posRow (tCon $ TC x $ map tVar $ qbound q) p) k tNone),fxPure,Just NoDec,e)
   | NAct{} <- info,
     Just (_,sc,dec) <- qualifiedActorMethod env x n = (sc,fxPure,Just dec,e)
@@ -462,18 +462,20 @@ instance EnvOf Decl where
     envOf (Class _ n q as ss doc)   = [(n, NClass q (leftpath as) (map dropDefSelf $ envOf ss) doc)]
     envOf (Typedef _ n q t doc)     = [(n, NType q t doc)]
 
-    envOf (Actor _ n q (Just (p,k)) us ini ss doc) =
-        [(n,NAct q (prowOf p) (krowOf k) (leftpath us) (captures ++ map wrap te ++ internals) doc)]
+    envOf (Actor _ n q (ActorParams a p k) us ini ss doc) =
+        [(n,NAct q (ActorParams a (prowOf p) (krowOf k)) (leftpath us) (captures ++ map wrap te ++ internals) doc)]
       where captures = [((if hasNotImpl ss then nativeCaptureName else captureName) n,NVar t) | (n,NVar t) <- envOf p ++ envOf k,
                                                hasNotImpl ss || n `elem` free [s | s@Decl{} <- ss]]
             terms = nTerms (envOf ss)
-            te = [(n, state n i) | (n,i) <- terms] ++ (nSigs (envOf ss) `exclude` dom terms)
+            te = [(n, state n i) | (n,i) <- terms] ++ [(n,i) | (n,i@NSig{}) <- envOf ss, n `notElem` dom terms]
             state n (NVar t) | n `elem` statevars ss = NSVar t
             state _ i = i
             internals = [(localName n,NDef sc dec doc) | (n,NDef sc dec doc) <- terms]
             wrap (n,NDef sc dec doc) = (n,NDef (wrapFX sc) dec doc)
+            wrap (n,NSig sc dec doc) = (n,NSig (wrapFX sc) dec doc)
             wrap item = item
-            wrapFX (TSchema l q t) = TSchema l q (if effect t == fxProc then t{effect=fxAction} else t)
+            wrapFX (TSchema l q t@TFun{effect=TFX _ FXProc}) = TSchema l q t{effect=fxAction}
+            wrapFX sc = sc
 
 dropDefSelf (n, NDef (TSchema l q t) dec doc)
                                     = (n, NDef (TSchema l q (dropSelf t dec)) dec doc)

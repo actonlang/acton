@@ -198,6 +198,11 @@ instance Vars a => Vars (Maybe a) where
     bound                           = maybe [] bound
     nmap f                          = fmap (nmap f)
 
+instance (Vars p, Vars k) => Vars (ActorParams p k) where
+    freeQ (ActorParams _ p k) = freeQ p ++ freeQ k
+    bound (ActorParams _ p k) = bound p ++ bound k
+    nmap f = mapActorParams (nmap f) (nmap f)
+
 instance Vars Stmt where
     freeQ (Expr _ e)                = freeQ e
     freeQ (Assign _ ps e)           = freeQ ps ++ freeQ e

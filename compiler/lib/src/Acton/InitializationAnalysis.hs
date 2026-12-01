@@ -56,8 +56,7 @@ collect m r = concatMap declaration . concatMap flatten
   where
     flatten (Decl _ ds) = ds
     flatten s = concat [concatMap flatten b | b <- suites s]
-    declaration d@Actor{actorParams=Just (p,k)} = [make True d (params p k) (name "self") (dbody d) False True]
-    declaration Actor{} = []
+    declaration d@Actor{actorParams=ActorParams _ p k} = [make True d (params p k) (name "self") (dbody d) False True]
     declaration d@Class{} = case [f | Decl _ ds <- dbody d, f@Def{} <- ds, nstr (dname f) == "__init__"] of
       [f] -> let ps = params (pos f) (kwd f)
                  self = case filter (not . isWitness . pname) ps of p:_ -> pname p; _ -> name "self"

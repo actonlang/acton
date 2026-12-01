@@ -143,8 +143,8 @@ instance Transform Decl where
     trans env (Def l n q p k t b d fx doc)
                                         = Def l n q (trans env1 p) (trans env1 k) t (wtrans env1 b) d fx doc
       where env1                        = bindscope (bound p ++ bound k) (typescope q env)
-    trans env (Actor l n q (Just (p,k)) us ini b doc)
-                                        = Actor l n q (Just (trans env1 p,trans env1 k)) us ini' b' doc
+    trans env (Actor l n q (ActorParams a p k) us ini b doc)
+                                        = Actor l n q (ActorParams a (trans env1 p) (trans env1 k)) us ini' b' doc
       where env1                        = bindscope (bound p ++ bound k) (typescope q env)
             (b',ini')                   = case ini of
                 Nothing -> (wtrans env1 b,Nothing)

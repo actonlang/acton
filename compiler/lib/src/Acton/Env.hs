@@ -218,12 +218,12 @@ mkModuleInfo m ms te mdoc   = ModuleInfo {
         qkeyed mp qn        = concat [ Map.findWithDefault [] qn' mp | qn' <- moduleQNameKeys m qn ]
         indexMap xs         = Map.fromListWith (++) [ (k, [v]) | (k,v) <- reverse xs ]
         ancestry (NClass _ us _ _) = us
-        ancestry (NAct _ _ _ us _ _) = us
+        ancestry (NAct _ _ us _ _) = us
         ancestry (NProto _ us _ _) = us
         ancestry _          = []
         conTE (NClass _ _ te' _) = te'
         conTE (NProto _ _ te' _) = te'
-        conTE (NAct _ _ _ _ te' _) = te'
+        conTE (NAct _ _ _ te' _) = te'
         conTE _             = []
         isCons NClass{}     = True
         isCons NProto{}     = True
@@ -426,12 +426,15 @@ instance Unalias Type where
 instance Unalias DefaultSpec where
     unalias env (DfltExpr e v r)    = DfltExpr e v (unalias env r)
 
+instance (Unalias p, Unalias k) => Unalias (ActorParams p k) where
+    unalias env = mapActorParams (unalias env) (unalias env)
+
 instance Unalias NameInfo where
     unalias env (NVar t)            = NVar (unalias env t)
     unalias env (NSVar t)           = NSVar (unalias env t)
     unalias env (NDef t d doc)      = NDef (unalias env t) d doc
     unalias env (NSig t d doc)      = NSig (unalias env t) d doc
-    unalias env (NAct q p k us te doc) = NAct (unalias env q) (unalias env p) (unalias env k) (unalias env us) (unalias env te) doc
+    unalias env (NAct q ps us te doc) = NAct (unalias env q) (unalias env ps) (unalias env us) (unalias env te) doc
     unalias env (NClass q us te doc)= NClass (unalias env q) (unalias env us) (unalias env te) doc
     unalias env (NProto q us te doc)= NProto (unalias env q) (unalias env us) (unalias env te) doc
     unalias env (NType q t doc)     = NType (unalias env q) (unalias env t) doc
@@ -800,7 +803,7 @@ kindOf env TFX{}            = KFX
 
 tconKind                    :: QName -> EnvF x -> Kind
 tconKind n env              = case findQName n env of
-                                NAct q _ _ _ _ _ -> kind KType q
+                                NAct q _ _ _ _ -> kind KType q
                                 NClass q _ _ _ -> kind KType q
                                 NProto q _ _ _ -> kind KProto q
                                 NType q _ _    -> kind KType q
@@ -912,7 +915,7 @@ findCon env (TC n ts)
         s                   = tvs `zip` ts
 
 findConName n env           = case findQName n env of
-                                NAct q p k us te _  -> (q, us, notHidden te)
+                                NAct q ps us te _  -> (q, us, notHidden te)
                                 NClass q us te _ -> (q, us, te)
                                 NProto q us te _ -> (q, us, te)
                                 NType q t _      -> (q, [], [])
@@ -940,7 +943,7 @@ parentTEnv env us           = [ (n,i) | (_,c) <- reverse us, let (_,te) = findCo
 -- the original member descriptions, with action methods viewed as procs.
 actorMembers                :: EnvF x -> TCon -> TEnv
 actorMembers env (TC n ts)   = case findQName n env of
-                                NAct q _ _ _ te _ -> vsubst (qbound q `zip` ts) te
+                                NAct q _ _ te _ -> vsubst (qbound q `zip` ts) te
                                 _ -> []
 
 actorParentEnv              :: EnvF x -> [WTCon] -> TEnv
@@ -1065,8 +1068,6 @@ isClosed _                          = False
 
 
 abstractClass env n         = not $ null (abstractAttrs env n)
-
-abstractActor env n         = not $ null (abstractAttrs env n \\ [initKW])
 
 abstractAttr                :: EnvF x -> TCon -> Name -> Bool
 abstractAttr env tc n       = maybe False isAbstract (findAttrInfo' env (tcname tc) n)
@@ -1819,9 +1820,12 @@ instance Simp (Name, NameInfo) where
                                     = (n, NExt q' (vsubst s $ simp env' c) (vsubst s $ simp env' us) (vsubst s $ simp env' te) opts doc)
       where (q', s)                 = simpQuant env (simp env' q) (vfree c ++ vfree us ++ vfree te)
             env'                    = defineTVars (stripQual q) env
-    simp env (n, NAct q p k us te doc) = (n, NAct (simp env' q) (simp env' p) (simp env' k) (simp env' us) (simp env' $ notHidden te) doc)
+    simp env (n, NAct q ps us te doc) = (n, NAct (simp env' q) (simp env' ps) (simp env' us) (simp env' $ notHidden te) doc)
       where env'                    = defineTVars (stripQual q) env
     simp env (n, i)                 = (n, i)
+
+instance (Simp p, Simp k) => Simp (ActorParams p k) where
+    simp env = mapActorParams (simp env) (simp env)
 
 instance Simp Type where
     simp env (TCon l c)             = TCon l (simp env c)

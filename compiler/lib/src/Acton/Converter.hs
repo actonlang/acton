@@ -259,7 +259,7 @@ convEnvProtos env                       = convertModules convSources conv env
 
     conv m (n, NDef sc d doc)           = [(n, NDef (convS sc) d doc)]
     conv m (n, NSig sc d doc)           = [(n, NSig (convS sc) d doc)]
-    conv m (n, NAct q p k us te doc)       = [(n, NAct (noqual env q) (qualWRow env q p) k us (concat $ map (conv m) te) doc)]
+    conv m (n, NAct q ps us te doc)       = [(n, NAct (noqual env q) (mapActorParams (qualWRow env q) id ps) us (concat $ map (conv m) te) doc)]
     conv m ni@(n, NProto q us te doc)
                                         = map (fromClass env) $ convProtocol (define [ni] env) n q us [] [] (fromTEnv te)
     conv m ni@(n, NExt q c us te opts doc)

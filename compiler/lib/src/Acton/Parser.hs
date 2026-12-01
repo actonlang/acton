@@ -2331,7 +2331,10 @@ actordef = addLoc $ do
                 (bases,ini) <- option ([],Nothing) (opPref "<" *> actor_bases)
                 (ss, docstring) <- actor_suite s
                 checkActorBindings ss
-                return $ S.Actor NoLoc nm q ps bases ini ss docstring
+                let pars = case ps of
+                        Nothing -> S.ActorParams S.Abstract S.PosNIL S.KwdNIL
+                        Just (p,k) -> S.ActorParams S.Concrete p k
+                return $ S.Actor NoLoc nm q pars bases ini ss docstring
 
 actor_bases :: Parser ([S.TCon],Maybe S.Expr)
 actor_bases = parens (option ([],Nothing) bases) <|> bases

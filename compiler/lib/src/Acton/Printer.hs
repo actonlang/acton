@@ -85,8 +85,8 @@ instance Pretty Decl where
     pretty (Def _ n q p k a b d x doc)
                                     = (prettyDecFX d x $ text "def" <+> pretty n <> nonEmpty brackets commaList q <+>
                                       parens (pretty (p,k)) <> nonEmpty (text " -> " <>) pretty a <> colon) $+$ prettyDocSuite doc b
-    pretty (Actor _ n q ps us ini b doc)  = text "actor" <+> pretty n <> nonEmpty brackets commaList q <+>
-                                      maybe empty (parens . pretty) ps <> nonEmpty (text " < " <>) (commaSep id) ancestry <> colon $+$ prettyDocSuite doc b
+    pretty (Actor _ n q (ActorParams a p k) us ini b doc)  = text "actor" <+> pretty n <> nonEmpty brackets commaList q <+>
+                                      (if a == Abstract then empty else parens $ pretty (p,k)) <> nonEmpty (text " < " <>) (commaSep id) ancestry <> colon $+$ prettyDocSuite doc b
       where ancestry = case (us,ini) of
               (c:cs,Just (Call _ (Var _ _) p k)) -> (pretty c <> parens (pretty (p,k))) : map pretty cs
               (_:cs,Just e) -> pretty e : map pretty cs

@@ -108,7 +108,7 @@ extractTopLevelWithTypes _ _ = []
 extractNameDocstring :: NameInfo -> Maybe String
 extractNameDocstring (NDef _ _ mdoc) = mdoc
 extractNameDocstring (NSig _ _ mdoc) = mdoc
-extractNameDocstring (NAct _ _ _ _ _ mdoc) = mdoc
+extractNameDocstring (NAct _ _ _ _ mdoc) = mdoc
 extractNameDocstring (NClass _ _ _ mdoc) = mdoc
 extractNameDocstring (NProto _ _ _ mdoc) = mdoc
 extractNameDocstring (NType _ _ mdoc) = mdoc
@@ -216,7 +216,7 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
     advanceRow (TRow _ _ _ _ _ rest) = rest
     advanceRow t = t
 
-docDeclWithTypes tenv (Actor _ n q (Just (p,k)) us ini b ddoc) =
+docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b ddoc) =
     let mdocstring = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -224,7 +224,7 @@ docDeclWithTypes tenv (Actor _ n q (Just (p,k)) us ini b ddoc) =
         docstr = case mdocstring of
             Just ds -> Just ds
             Nothing -> ddoc
-        header = text "##" <+> text "*actor*" <+> text "`" <> pretty n <> text "`" <> docGenerics q <> docParamsWithTypes p k
+        header = text "##" <+> text "*actor*" <+> text "`" <> pretty n <> text "`" <> docGenerics q <> (if a == Abstract then empty else docParamsWithTypes p k)
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
@@ -751,9 +751,9 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
                      then param
                      else param <> comma <+> nextParams
 
-docDeclUnified useStyle tenv (Actor _ n q (Just (p,k)) us ini b ddoc) =
+docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b ddoc) =
     let (paramsWithTypes, docstringFromTEnv) = case lookup n tenv of
-            Just info@(NAct _ posRow kwdRow us _ mdoc) ->
+            Just info@(NAct _ (ActorParams _ posRow kwdRow) us _ mdoc) ->
                 (enrichParamsStyledAsciiActr useStyle posRow kwdRow p k, mdoc)
             _ -> (docParamsStyledAscii useStyle useStyle p k, Nothing)
         -- Use docstring from AST declaration
@@ -762,7 +762,7 @@ docDeclUnified useStyle tenv (Actor _ n q (Just (p,k)) us ini b ddoc) =
             Nothing -> ddoc
         header = text (cyan useStyle ++ "actor" ++ reset useStyle) <+>
                  text (bold useStyle) <> pretty n <> text (reset useStyle) <>
-                 docGenerics q <> paramsWithTypes
+                 docGenerics q <> (if a == Abstract then empty else paramsWithTypes)
         docstrDoc = case docstr of
             Just ds -> nest 2 (text ds)
             Nothing -> empty
@@ -2512,7 +2512,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
     -- Update all type rendering to use the module-aware version
     case decl of
         Def _ n q p k a b d x ddoc -> docDefHtmlWithModule tenv currentModule classNames n q p k a b d ddoc
-        Actor _ n q (Just (p,k)) us ini b ddoc -> docActorHtmlWithModule tenv currentModule classNames n q p k b ddoc
+        Actor _ n q (ActorParams a p k) us ini b ddoc -> docActorHtmlWithModule tenv currentModule classNames n q a p k b ddoc
         Class _ n q a b ddoc ->
             let wtcons = map (\tc -> ([], tc)) a  -- PCon is just a type alias for TCon
             in docClassHtmlWithModule tenv currentModule classNames n q wtcons b ddoc
@@ -2590,11 +2590,11 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                 Nothing -> empty
         in header $+$ docstr
 
-    docActorHtmlWithModule tenv curMod classNames n q p k b ddoc =
+    docActorHtmlWithModule tenv curMod classNames n q a p k b ddoc =
         let explicitGenerics = extractGenerics q
             -- Look up inferred type information for actors
             (paramsWithTypes, allGenerics, constraints) = case Map.lookup n tenv of
-                Just (NAct qConstraints posRow kwdRow us _ _) ->
+                Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _) ->
                     let inferredGenerics = extractGenerics qConstraints
                         combinedGenerics = Set.union explicitGenerics inferredGenerics
                     in (enrichParamsWithTypesHtmlAndClassesModule curMod combinedGenerics qConstraints classNames posRow kwdRow p k, combinedGenerics, qConstraints)
@@ -2607,7 +2607,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                               then docConstraintsHtml allGenerics q
                               else docConstraintsHtml allGenerics constraints
             header = text "<h2 class=\"type-context\"><span class=\"keyword\">actor</span> <code>" <> pretty n <> text "</code>" <>
-                     genericsDoc <> paramsWithTypes <> text "</h2>"
+                     genericsDoc <> (if a == Abstract then empty else paramsWithTypes) <> text "</h2>"
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
                 Nothing -> empty
@@ -2727,18 +2727,18 @@ docDeclHtmlWithTypesAndClasses tenv classNames (Def _ n q p k a b d x ddoc) =
   where
     nl2br = intercalate "<br>" . lines
 
-docDeclHtmlWithTypesAndClasses tenv classNames (Actor _ n q (Just (p,k)) us ini b ddoc) =
+docDeclHtmlWithTypesAndClasses tenv classNames (Actor _ n q (ActorParams a p k) us ini b ddoc) =
     let explicitGenerics = extractGenerics q
         -- Look up inferred type information for actors
         (paramsWithTypes, allGenerics, constraints) = case lookup n tenv of
-            Just (NAct qConstraints posRow kwdRow us _ _) ->
+            Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _) ->
                 let inferredGenerics = extractGenerics qConstraints
                     combinedGenerics = Set.union explicitGenerics inferredGenerics
                 in (enrichParamsWithTypesHtmlAndClasses combinedGenerics qConstraints classNames posRow kwdRow p k, combinedGenerics, qConstraints)
             _ -> (docParamsHtmlWithGenericsAndClasses explicitGenerics classNames p k, explicitGenerics, [])
 
         header = text "<h2 class=\"type-context\"><span class=\"keyword\">actor</span> <code>" <> pretty n <> text "</code>" <>
-                 docGenericsHtmlWithHighlight allGenerics q <> paramsWithTypes <> text "</h2>"
+                 docGenericsHtmlWithHighlight allGenerics q <> (if a == Abstract then empty else paramsWithTypes) <> text "</h2>"
         mdocstring = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing

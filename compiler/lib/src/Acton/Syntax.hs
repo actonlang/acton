@@ -34,7 +34,7 @@ import Control.DeepSeq
 import Prelude hiding((<>))
 
 version :: [Int]
-version = [0,51]
+version = [0,52]
 
 data Module     = Module        { modname::ModName, imps::[Import], mdoc::Maybe String, mbody::Suite } deriving (Eq,Show,Generic,NFData)
 
@@ -67,8 +67,16 @@ data Stmt       = Expr          { sloc::SrcLoc, expr::Expr }
                 | Decl          { sloc::SrcLoc, decls::[Decl] }
                 deriving (Show,Read,NFData,Generic)
 
+data ActorKind = Abstract | Concrete deriving (Eq,Show,Read,NFData,Generic)
+
+-- Hidden initializer parameters may be added without making an actor concrete.
+data ActorParams p k = ActorParams ActorKind p k deriving (Eq,Show,Read,NFData,Generic)
+
+mapActorParams :: (p -> p') -> (k -> k') -> ActorParams p k -> ActorParams p' k'
+mapActorParams f g (ActorParams a p k) = ActorParams a (f p) (g k)
+
 data Decl       = Def           { dloc::SrcLoc, dname:: Name, qbinds::QBinds, pos::PosPar, kwd::KwdPar, ann::Maybe Type, dbody::Suite, deco::Deco, dfx::TFX, ddoc::Maybe String }
-                | Actor         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, actorParams::Maybe (PosPar,KwdPar), bounds::[TCon], actorInit::Maybe Expr, dbody::Suite, ddoc::Maybe String }
+                | Actor         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, actorParams::ActorParams PosPar KwdPar, bounds::[TCon], actorInit::Maybe Expr, dbody::Suite, ddoc::Maybe String }
                 | Class         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[TCon], dbody::Suite, ddoc::Maybe String }
                 | Protocol      { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[PCon], dbody::Suite, ddoc::Maybe String }
                 | Typedef       { dloc::SrcLoc, dname:: Name, qbinds::QBinds, texp::Type, ddoc::Maybe String }
@@ -613,6 +621,10 @@ instance Data.Binary.Binary Expr
 instance Persist Expr
 instance Data.Binary.Binary Stmt
 instance Persist Stmt
+instance Data.Binary.Binary ActorKind
+instance Persist ActorKind
+instance (Data.Binary.Binary p, Data.Binary.Binary k) => Data.Binary.Binary (ActorParams p k)
+instance (Persist p, Persist k) => Persist (ActorParams p k)
 instance Data.Binary.Binary Decl
 instance Persist Decl
 instance Data.Binary.Binary Branch

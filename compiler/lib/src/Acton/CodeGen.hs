@@ -663,7 +663,7 @@ decl env (Class _ n q a b ddoc)
                                       optionalFields $+$ inst_struct
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
-        props                       = [ (i,sctype sc) | (i, NSig sc Property _) <- fullAttrEnv env tc ]
+        props                       = [ (i,B.fieldType env tc i) | (i, NSig sc Property _) <- fullAttrEnv env tc ]
         (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout property
         property i t
           | i == name "_exception_show", isExceptionClass env tc
@@ -972,7 +972,7 @@ declDecl env (Class _ n q as b ddoc)
   where b'                          = vsubst [(tvSelf, tCon c)] b
         c                           = TC (NoQ n) (map tVar $ qbound q)
         env1                        = setInClass (defineTVars q env)
-        props                       = [ (n,sctype sc) | (n, NSig sc Property _) <- fullAttrEnv env c ]
+        props                       = [ (n,B.fieldType env c n) | (n, NSig sc Property _) <- fullAttrEnv env c ]
         sup_c                       = filter ((`elem` special_repr) . tcname) as
         special_repr                = [qnActor] -- To be extended...
         cDefinedClass               = inBuiltin env && any hasNotImpl [b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ]
@@ -1199,7 +1199,7 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
 genGetAttr env cname                = case findQName (NoQ cname) env of
                                         NClass q _ _ _ -> body (TC (NoQ cname) (map tVar $ qbound q))
                                         _              -> retNone
-  where body c                      = vcat [ branch n t | (n, NSig sc Property _) <- fullAttrEnv env c, let t = sctype sc ] $+$ retNone
+  where body c                      = vcat [ branch n t | (n, NSig sc Property _) <- fullAttrEnv env c, let t = B.fieldType env c n ] $+$ retNone
         retNone                     = text "return" <+> gen env eNone <> semi
         self                        = name "self"
         branch n t                  = (text "if" <+> parens (nameEq n) <+> char '{') $+$
@@ -2081,7 +2081,7 @@ optionalMaskInit env n tc receiver
   | not (isClosureName n), any (optionalFieldCandidate . snd) props
                                     = optionalInitName env (NoQ n) <> parens receiver <> semi
   | otherwise                       = empty
-  where props                       = [(i,sctype sc) | (i,NSig sc Property _) <- fullAttrEnv env tc]
+  where props                       = [(i,B.fieldType env tc i) | (i,NSig sc Property _) <- fullAttrEnv env tc]
 
 optionalReceiverClass env e
   | TCon _ (TC q _) <- typeOf env e,
@@ -2807,12 +2807,10 @@ instCast env ts e@(Var _ x)
 instCast env ts e                   = parens . (parens (gen env t) <>)
   where t                           = B.matchTypes (typeInstOf env ts e) (typeInstOf env (map (\_ -> tWild) ts) e)  -- to cast to the general type
 
-targetType env (Dot _ e n)          = sctype sc
-  where t0                          = typeOf env e
-        (_,c0)                      = case t0 of
-                                         TCon _ tc -> splitTC env tc
-                                         TVar _ tv -> splitTC env (findTVBound env tv)
-        (sc, dec)                   = findAttr' env c0 n
+targetType env (Dot _ e n)          = B.fieldType env tc n
+  where tc                          = case typeOf env e of
+                                         TCon _ tc -> tc
+                                         TVar _ tv -> findTVBound env tv
 targetType env e                    = typeOf env e                  -- Must be a Var with a monomorphic type since it is assignable
 
 isUnboxedRep :: Type -> Bool
@@ -2842,8 +2840,8 @@ unboxedVar env n                    = case findQName n env of
 
 fieldAttr :: GenEnv -> Expr -> Name -> Maybe (TSchema, Maybe Deco)
 fieldAttr env e n                   = case typeOf env e of
-                                        TCon _ tc -> Just $ findAttr' env (snd $ splitTC env tc) n
-                                        TVar _ tv -> Just $ findAttr' env (snd $ splitTC env (findTVBound env tv)) n
+                                        TCon _ tc -> Just (monotype $ B.fieldType env tc n, Just Property)
+                                        TVar _ tv -> Just (monotype $ B.fieldType env (findTVBound env tv) n, Just Property)
                                         _         -> Nothing
 
 dotCast env ent ts (Var _ x) n

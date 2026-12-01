@@ -283,7 +283,7 @@ main = do
       it "exposes Actor as an actor rooted in value with a startup action" $ do
         (_, env) <- checked
         case Acton.Env.findQName Builtin.qnActor env of
-          I.NAct [] p k as members _ -> do
+          I.NAct [] (S.ActorParams _ p k) as members _ -> do
             p `shouldBe` S.posNil
             k `shouldBe` S.kwdNil
             map snd as `shouldBe` [Builtin.cValue]
@@ -296,7 +296,7 @@ main = do
         (typed, env) <- checked
         let child = S.name "Child"
         case Acton.Env.findQName (S.GName (S.modName ["actor_ancestry"]) child) env of
-          I.NAct [] p k as _ _ -> do
+          I.NAct [] (S.ActorParams _ p k) as _ _ -> do
             p `shouldBe` S.posNil
             k `shouldBe` S.kwdRow (S.name "initial") Builtin.tInt S.kwdNil
             map snd as `shouldBe` [Builtin.cActor, Builtin.cValue]
@@ -349,8 +349,8 @@ main = do
           middle = con "Middle"
           protocol = con "SomeProtocol"
           env = Acton.Env.define
-            [ (S.name "Parent", I.NAct q S.posNil S.kwdNil (S.leftpath [Builtin.cActor,Builtin.cValue]) [] Nothing)
-            , (S.name "Middle", I.NAct q S.posNil S.kwdNil (S.leftpath [parent (S.tVar v),Builtin.cActor,Builtin.cValue]) [] Nothing)
+            [ (S.name "Parent", I.NAct q (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [Builtin.cActor,Builtin.cValue]) [] Nothing)
+            , (S.name "Middle", I.NAct q (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [parent (S.tVar v),Builtin.cActor,Builtin.cValue]) [] Nothing)
             , (S.name "SomeProtocol", I.NProto q [] [] Nothing)
             ] env0
           ancestry = Acton.Env.actorAncestry env childName
@@ -541,6 +541,67 @@ main = do
               child = S.GName (S.modName ["actor_constructor_inheritance"]) (S.name "Child")
           M.lookup child (Init.selfSafety report) `shouldBe` Just safe
 
+    describe "Abstract actors" $ do
+      let checked source = do
+            parsed <- P.parseModule (S.modName ["abstract_actors"]) "<abstract_actors>" source Nothing
+            env <- Acton.Env.mkEnv systemTypes env0 parsed
+            kinds <- Acton.Kinds.check env parsed
+            (I.NModule imports iface doc,typed,typedEnv,_) <- Acton.Types.reconstruct Nothing Nothing env kinds Nothing
+            return (typed, Acton.Env.addModuleInfo (S.modname typed)
+                (Acton.Env.mkModuleInfo (S.modname typed) imports iface doc) typedEnv)
+          declarations = unlines
+            [ "actor Base:"
+            , "    read: () -> int"
+            , "    pure def twice() -> int: return read() + read()"
+            , "actor Middle < Base: pass"
+            , "actor Child() < Middle:"
+            , "    pure def read() -> int: return 7"
+            ]
+      it "preserves abstractness through normalization and generates initializers without constructors" $ do
+        (typed,env) <- checked declarations
+        (normalized,normEnv) <- Acton.Normalizer.normalize env typed
+        [a | S.Decl _ ds <- S.mbody normalized, S.Actor{S.actorParams=S.ActorParams a _ _} <- ds]
+          `shouldBe` [S.Abstract,S.Abstract,S.Concrete]
+        (deacted,_) <- Acton.Deactorizer.deactorize normEnv normalized
+        let names = [S.dname d | S.Decl _ ds <- S.mbody deacted, d <- ds]
+        Names.newactName (S.name "Child") `shouldSatisfy` (`elem` names)
+        forM_ ["Base","Middle"] $ \n -> Names.newactName (S.name n) `shouldSatisfy` (`notElem` names)
+        [S.dname d | S.Decl _ ds <- S.mbody deacted, d@S.Class{} <- ds,
+                    S.Decl _ methods <- S.dbody d, S.Def{S.dname=n} <- methods, n == Builtin.initKW]
+          `shouldBe` map S.name ["Base","Middle","Child"]
+      it "does not generate a constructor for an abstract actor with only default implementations" $ do
+        (typed,env) <- checked "actor Base:\n    pure def read() -> int: return 7\n"
+        (normalized,normEnv) <- Acton.Normalizer.normalize env typed
+        (deacted,_) <- Acton.Deactorizer.deactorize normEnv normalized
+        [S.dname d | S.Decl _ ds <- S.mbody deacted, d <- ds]
+          `shouldSatisfy` notElem (Names.newactName $ S.name "Base")
+      it "keeps the native startup default on the abstract built-in Actor" $ do
+        (_,env) <- checked "actor Child(): pass\n"
+        case Acton.Env.findQName Builtin.qnActor env of
+          I.NAct _ (S.ActorParams S.Abstract _ _) _ members _ ->
+            lookup (S.name "__startup__") members `shouldSatisfy` (\i -> case i of Just I.NDef{} -> True; _ -> False)
+          _ -> expectationFailure "Expected an abstract Actor with a startup implementation"
+      forM_ [ ("instantiation", "actor Base: pass\nactor Child():\n    instance = Base()\n")
+            , ("abstract attribute initializers", "actor Base:\n    value = 1\n")
+            , ("abstract state initializers", "actor Base:\n    var value = 1\n")
+            , ("concrete parents of abstract actors", "actor Parent(): pass\nactor Base < Parent(): pass\n")
+            , ("arguments to abstract parents", "actor Base: pass\nactor Child() < Base(): pass\n")
+            , ("missing methods", "actor Base:\n    read: () -> int\nactor Child() < Base: pass\n")
+            , ("a field replacing an abstract method", "actor Base:\n    read: () -> int\nactor Child() < Base:\n    read = lambda: 7\n")
+            , ("mutable implementations of immutable attributes", "actor Base:\n    value: int\nactor Child() < Base:\n    var value = 7\n")
+            , ("missing attributes", "actor Base:\n    value: int\nactor Child() < Base: pass\n")
+            ] $ \(label,source) -> it ("rejects " ++ label) $
+              checked source `shouldThrow` (\e -> case e of OtherError{} -> True; _ -> False)
+      it "allows a shared signature to describe a default method and an abstract requirement" $ do
+        (typed,_) <- checked "actor Base:\n    first, second: () -> int\n    pure def first() -> int: return second()\nactor Child() < Base:\n    pure def second() -> int: return 7\n"
+        E.evaluate (rnf typed)
+      it "checks explicit signatures implementing abstract methods" $
+        checked "actor Base:\n    read: () -> int\nactor Child() < Base:\n    read: (int) -> int\n    pure def read(x: int) -> int: return x\n"
+          `shouldThrow` (\(_ :: TypeError) -> True)
+      it "checks the types of attributes implementing abstract requirements" $
+        checked "actor Base:\n    value: int\nactor Child() < Base:\n    value = 'wrong'\n"
+          `shouldThrow` (\(_ :: TypeError) -> True)
+
     describe "Actor ancestry kinds" $ do
       let checkedKinds source = do
             parsed <- P.parseModule (S.modName ["actor_ancestry_kinds"]) "<actor_ancestry_kinds>" source Nothing
@@ -564,7 +625,7 @@ main = do
           , "    def identity(value: T) -> T: return value"
           ]
         let d = child checked
-        S.actorParams d `shouldBe` Nothing
+        S.actorParams d `shouldBe` S.ActorParams S.Abstract S.PosNIL S.KwdNIL
         case (S.qbinds d,S.bounds d) of
           ([S.QBind v _],[parent,protocol]) -> do
             S.tvkind v `shouldBe` S.KType
@@ -591,10 +652,6 @@ main = do
             , ("non-protocol trailing bases", "actor Child() < Actor, object: pass\n")
             ] $ \(label,source) -> it ("rejects invalid kinds in " ++ label) $
               checkedKinds source `shouldThrow` kindError
-      forM_ [ ("Abstract actors", "actor Child: pass\n")
-            ] $ \(label,source) -> it ("defers the unsupported check for " ++ label ++ " to Types") $ do
-              (env,checked) <- checkedKinds source
-              Acton.Types.reconstruct Nothing Nothing env checked Nothing `shouldThrow` unsupported label
 
     describe "Communication effects" $ do
       let hierarchy =
@@ -1944,7 +2001,7 @@ main = do
                 [ (clsName, I.NClass [] [] [(classAttr, I.NVar S.tWild)] Nothing)
                 , (parentName, I.NClass [] [] [] Nothing)
                 , (childName, I.NClass [] [([], parentTC)] [] Nothing)
-                , (actorName, I.NAct [] S.posNil S.kwdNil (S.leftpath [Builtin.cActor]) [(actorAttr, I.NVar S.tWild)] Nothing)
+                , (actorName, I.NAct [] (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [Builtin.cActor]) [(actorAttr, I.NVar S.tWild)] Nothing)
                 , (protoName, I.NProto [] [] [(protoAttr, I.NVar S.tWild)] Nothing)
                 , (subProtoName, I.NProto [] [([], protoTC)] [] Nothing)
                 , (extName, I.NExt [] clsTC [([], protoTC)] [] [] Nothing)

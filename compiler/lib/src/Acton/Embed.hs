@@ -114,11 +114,14 @@ instance Embeds Stmt where
     embeds f (Decl l ds)            = Decl l <$> embeds f ds
     embeds f s                      = pure s
 
+instance (Embeds p, Embeds k) => Embeds (ActorParams p k) where
+    embeds f (ActorParams a p k) = ActorParams a <$> embeds f p <*> embeds f k
+
 instance Embeds Decl where
     embeds f (Def l n q p k a b d x doc)
                                     = (\p' k' b' -> Def l n q p' k' a b' d x doc) <$> embeds f p <*> embeds f k <*> embeds f b
     embeds f (Actor l n q ps us ini b doc)
-                                    = Actor l n q <$> traverse (\(p,k) -> (,) <$> embeds f p <*> embeds f k) ps <*> pure us <*> embeds f ini <*> embeds f b <*> pure doc
+                                    = Actor l n q <$> embeds f ps <*> pure us <*> embeds f ini <*> embeds f b <*> pure doc
     embeds f (Class l n q as b doc) = (\b' -> Class l n q as b' doc) <$> embeds f b
     embeds f (Protocol l n q as b doc)
                                     = (\b' -> Protocol l n q as b' doc) <$> embeds f b

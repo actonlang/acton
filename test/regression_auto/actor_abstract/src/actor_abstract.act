@@ -1,0 +1,40 @@
+from provider import Middle, DefaultOnly, Field
+
+actor Concrete(x: int) < Middle[int]:
+    value = x
+    var counter = 0
+
+    pure def read() -> int:
+        return value
+
+    def bumped() -> int:
+        counter += 1
+        return counter
+
+actor DefaultChild() < DefaultOnly:
+    pass
+
+actor Flag() < Field[bool]:
+    value = True
+    marker = 37
+
+    pure def own() -> bool:
+        return value
+
+actor main(env):
+    instance = Concrete(7)
+    default_child = DefaultChild()
+    flag = Flag()
+
+    def __startup__():
+        assert instance.value == 7
+        assert instance.twice() == 14
+        assert instance.default_value() == 7
+        assert instance.add(3, 5) == 8
+        assert instance.twice_bumped() == 3
+        assert default_child.answer() == 42
+        assert flag.value
+        assert flag.get()
+        assert flag.own()
+        assert flag.marker == 37
+        env.exit(0)

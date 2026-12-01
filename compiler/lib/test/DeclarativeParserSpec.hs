@@ -157,8 +157,8 @@ spec = describe "Declarative body grammars" $ do
     it "distinguishes abstract actors from parameterless concrete actors" $ do
       abstract <- actorDeclaration "actor Example: pass"
       concrete <- actorDeclaration "actor Example(): pass"
-      S.actorParams abstract `shouldBe` Nothing
-      S.actorParams concrete `shouldBe` Just (S.PosNIL,S.KwdNIL)
+      S.actorParams abstract `shouldBe` S.ActorParams S.Abstract S.PosNIL S.KwdNIL
+      S.actorParams concrete `shouldBe` S.ActorParams S.Concrete S.PosNIL S.KwdNIL
     it "keeps an explicitly empty ancestry equivalent to an omitted ancestry" $ do
       plain <- actorDeclaration "actor Example(): pass"
       empty <- actorDeclaration "actor Example() < (): pass"

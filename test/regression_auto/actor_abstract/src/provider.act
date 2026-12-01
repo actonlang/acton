@@ -1,0 +1,27 @@
+actor Required[T(Plus)]:
+    value: T
+    read: () -> T
+    bumped: action() -> int
+
+    pure def twice() -> T:
+        return read() + read()
+
+    def twice_bumped() -> int:
+        return bumped() + bumped()
+
+actor Middle[T(Plus)] < Required[T]:
+    pure def default_value() -> T:
+        return value
+
+    pure def add(x: T, y: T) -> T:
+        return x + y
+
+actor DefaultOnly:
+    pure def answer() -> int:
+        return 42
+
+actor Field[T]:
+    value: T
+
+    pure def get() -> T:
+        return value
