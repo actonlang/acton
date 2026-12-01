@@ -444,6 +444,21 @@ watchProcessTests = testGroup "watch subprocesses"
           runs <- zigRuns proj
           assertEqual "no build should follow the first" 1 runs
           assertRunning run "watch should remain running"
+  , testCase "build watch rebuilds only when Build.act changes" $
+      withProcessProject $ \acton proj system -> do
+        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
+          awaitZigRuns run 1
+          awaitGeneration run
+          -- Renaming a copy of Build.act with the same modification time over
+          -- it makes an event for Build.act that leaves its stamp as it was.
+          copyFileWithMetadata (proj </> "Build.act") (proj </> "Build.act.copy")
+          renameFile (proj </> "Build.act.copy") (proj </> "Build.act")
+          threadDelay 2000000
+          assertEqual "an unchanged Build.act should start no build" 1 =<< zigRuns proj
+          appendFile (proj </> "Build.act") "\n"
+          awaitZigRuns run 2
+          assertRunning run "watch should remain running"
   , testCase "build watch reports a Zig that cannot start and builds again after a save" $
       withProcessProject $ \acton proj system -> do
         let zig = system </> "zig/zig"
