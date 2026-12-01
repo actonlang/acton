@@ -64,18 +64,18 @@ def _requests_from(chunks: list[bytes]) -> (list[std.http.Request], ?str):
     reqs = []
     for c in chunks:
         for m in p.feed(c):
-            reqs.append(std.http.request_from_message(m))
+            reqs.append(std.http.request_from_message(m, "127.0.0.1", 40000))
     return reqs, p.error
 
 def _test_http_parser(st: testing.SyncT):
     """Requests parse to the same Request whether fed whole or byte by byte"""
     tests = [
         (query = b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8000\r\nUser-Agent: curl/7.85.0\r\nAccept: */*\r\n\r\n",
-         expected = std.http.Request("GET", "/", b"1.1", {"host": "127.0.0.1:8000", "user-agent": "curl/7.85.0", "accept": "*/*"}, b"")),
+         expected = std.http.Request("GET", "/", b"1.1", {"host": "127.0.0.1:8000", "user-agent": "curl/7.85.0", "accept": "*/*"}, b"", "127.0.0.1", 40000)),
         (query = b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8000\r\nUser-Agent: curl/7.85.0\r\nAccept: */*\r\nContent-Length: 5\r\n\r\nhello",
-         expected = std.http.Request("GET", "/", b"1.1", {"host": "127.0.0.1:8000", "user-agent": "curl/7.85.0", "accept": "*/*", "content-length": "5"}, b"hello")),
+         expected = std.http.Request("GET", "/", b"1.1", {"host": "127.0.0.1:8000", "user-agent": "curl/7.85.0", "accept": "*/*", "content-length": "5"}, b"hello", "127.0.0.1", 40000)),
         (query = b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8000\r\nUser-Agent: curl/7.85.0\r\nAccept: */*\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n5\r\npedia\r\nE\r\n in\r\n\r\nchunks.\r\n0\r\n\r\n",
-         expected = std.http.Request("GET", "/", b"1.1", {"host": "127.0.0.1:8000", "user-agent": "curl/7.85.0", "accept": "*/*", "transfer-encoding": "chunked"}, b"Wikipedia in\r\n\r\nchunks.")),
+         expected = std.http.Request("GET", "/", b"1.1", {"host": "127.0.0.1:8000", "user-agent": "curl/7.85.0", "accept": "*/*", "transfer-encoding": "chunked"}, b"Wikipedia in\r\n\r\nchunks.", "127.0.0.1", 40000)),
         (query = b"GET / HTTP/1.1\r\nHost: loca\xe8\x03o-Length\r\n\r\n",
          expected = None),
     ]
@@ -425,7 +425,8 @@ actor _test_HttpClientServer(t: testing.EnvT):
 
     The body is not valid UTF-8 and holds a zero byte, so it reaches the
     client as the server sent it only when no part of the path treats it
-    as text.
+    as text. The request that the server gets has the client's address and
+    port.
     """
     var done = False
     var port = 0
@@ -452,6 +453,9 @@ actor _test_HttpClientServer(t: testing.EnvT):
             server.cb_install(_on_http_server_request, _on_http_server_error)
 
         def _on_http_server_request(server, request, respond):
+            if request.remote_address != "127.0.0.1" or request.remote_port <= 0 or request.remote_port == port:
+                _finish_failure("Request from " + request.remote_address + " port " + str(request.remote_port) + ", server on port " + str(port))
+                return
             respond(200, {"Content-Type": "application/octet-stream"}, body)
 
         def _on_http_server_error(server, error):
@@ -2211,7 +2215,7 @@ actor _test_HttpClientReconnect(t: testing.EnvT):
                     conn.close()
             else:
                 for m in msgs:
-                    req = std.http.request_from_message(m)
+                    req = std.http.request_from_message(m, "", 0)
                     second_paths.append(req.path)
                     head = b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(req.path)).encode() + b"\r\n\r\n"
                     conn.write(head if req.method == "HEAD" else head + req.path.encode())
@@ -2355,7 +2359,10 @@ actor _test_HttpClientHeadRequest(t: testing.EnvT):
 
 
 actor _test_HttpsClientServer(t: testing.EnvT):
-    """HTTPS client/server roundtrip over TLS"""
+    """HTTPS client/server roundtrip over TLS
+
+    The request that the server gets has the client's address and port.
+    """
     var done = False
     var port = 0
 
@@ -2386,6 +2393,9 @@ actor _test_HttpsClientServer(t: testing.EnvT):
             server.cb_install(_on_https_request, _on_https_error)
 
         def _on_https_request(server, request, respond):
+            if request.remote_address != "127.0.0.1" or request.remote_port <= 0 or request.remote_port == port:
+                _finish_failure("Request from " + request.remote_address + " port " + str(request.remote_port) + ", server on port " + str(port))
+                return
             respond(200, {"content-type": "text/plain"}, b"Hello, TLS!")
 
         def _on_https_error(server, error):

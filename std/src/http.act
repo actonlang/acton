@@ -163,13 +163,19 @@ class Request(object):
     headers: dict[str, str]
     @property
     body: bytes
+    @property
+    remote_address: str
+    @property
+    remote_port: int
 
-    def __init__(self, method: str, path: str, version: bytes, headers: dict[str, str], body: bytes):
+    def __init__(self, method: str, path: str, version: bytes, headers: dict[str, str], body: bytes, remote_address: str, remote_port: int):
         self.method = method
         self.path = path
         self.version = version
         self.headers = headers
         self.body = body
+        self.remote_address = remote_address
+        self.remote_port = remote_port
 
 extension Request(Show):
     def __str__(self):
@@ -181,7 +187,7 @@ extension Request(Show):
 
 extension Request(Eq):
     def __eq__(self, other):
-        return self.method == other.method and self.path == other.path and self.version == other.version and self.headers == other.headers and self.body == other.body
+        return self.method == other.method and self.path == other.path and self.version == other.version and self.headers == other.headers and self.body == other.body and self.remote_address == other.remote_address and self.remote_port == other.remote_port
 
 
 class Response(object):
@@ -536,7 +542,7 @@ def parse_status_code(start_line: bytes) -> int:
     return int(parts[1].decode())
 
 
-def request_from_message(msg: Message) -> Request:
+def request_from_message(msg: Message, remote_address: str, remote_port: int) -> Request:
     """The request a parsed message carries
 
     Raises ValueError when the start line is not a valid HTTP/1.0 or HTTP/1.1
@@ -560,7 +566,7 @@ def request_from_message(msg: Message) -> Request:
     version = verparts[1]
     if version != b"1.1" and version != b"1.0":
         raise _http_version_error
-    return Request(method, path, version, msg.headers, msg.body)
+    return Request(method, path, version, msg.headers, msg.body, remote_address, remote_port)
 
 
 def response_from_message(msg: Message) -> Response:
@@ -758,6 +764,9 @@ actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, l
     var _bad_input: bool = False
     # Requests received but not yet handed to the request handler
     var _requests: list[Request] = []
+    # Address and port of the client, read from conn at startup
+    var _remote_address = ""
+    var _remote_port = 0
 
     def cb_install(new_on_request: action(Server, Request, action(int, dict[str, str], bytes) -> None) -> None, new_on_error: action(Server, str) -> None):
         on_request_cb = new_on_request
@@ -773,7 +782,7 @@ actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, l
         failure = _parser.error
         for msg in msgs:
             try:
-                _requests.append(request_from_message(msg))
+                _requests.append(request_from_message(msg, _remote_address, _remote_port))
             except ValueError as e:
                 failure = e.error_message
                 break
@@ -854,6 +863,11 @@ actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, l
         if version is not None:
             res = build_response(version, status_code, headers, data)
             conn.write(res)
+
+    def __startup__():
+        endpoints = conn.endpoints()
+        _remote_address = endpoints.remote_address
+        _remote_port = endpoints.remote_port
 
 
 actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> None, log_handler: ?logging.Handler=None, compress: bool=False):
@@ -883,6 +897,9 @@ actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> N
     var _bad_input: bool = False
     # Requests received but not yet handed to the request handler
     var _requests: list[Request] = []
+    # Address and port of the client, read from conn at startup
+    var _remote_address = ""
+    var _remote_port = 0
 
     def cb_install(new_on_request: action(TLSServer, Request, action(int, dict[str, str], bytes) -> None) -> None, new_on_error: action(TLSServer, str) -> None):
         on_request_cb = new_on_request
@@ -898,7 +915,7 @@ actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> N
         failure = _parser.error
         for msg in msgs:
             try:
-                _requests.append(request_from_message(msg))
+                _requests.append(request_from_message(msg, _remote_address, _remote_port))
             except ValueError as e:
                 failure = e.error_message
                 break
@@ -979,6 +996,11 @@ actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> N
         if version is not None:
             res = build_response(version, status_code, headers, data)
             conn.write(res)
+
+    def __startup__():
+        endpoints = conn.endpoints()
+        _remote_address = endpoints.remote_address
+        _remote_port = endpoints.remote_port
 
 
 # TODO: change port to u16, when u16 has a sub-type relationship to int
