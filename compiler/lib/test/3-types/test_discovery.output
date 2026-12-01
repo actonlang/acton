@@ -20,7 +20,6 @@ W__test_SimpleSyncTester_259: __builtin__.Show[__builtin__.int] = __builtin__.Sh
 
 # recursive group:
 actor _test_SimpleSyncTester () < __builtin__.Actor, __builtin__.value:
-    __startup__ : action() -> None
     proc def __startup__ () -> None:
         W__test_SimpleSyncTester_75: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
         W__test_SimpleSyncTester_15: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_75,))
@@ -32,7 +31,6 @@ actor _test_SimpleSyncTester () < __builtin__.Actor, __builtin__.value:
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
                                                                                                               in await (async G_1x)(W__test_SimpleSyncTester_291.__fromatom__(1), W__test_SimpleSyncTester_291.__fromatom__(2)), b = W__test_SimpleSyncTester_291.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
 actor _SyncTester (t : testing.SyncT) < __builtin__.Actor, __builtin__.value:
-    __startup__ : action() -> None
     proc def __startup__ () -> None:
         W__test_SimpleSyncTester_206: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
         W__test_SimpleSyncTester_134: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_206,))
@@ -46,7 +44,6 @@ actor _SyncTester (t : testing.SyncT) < __builtin__.Actor, __builtin__.value:
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
                                                                                                               in await (async G_1x)(W__test_SimpleSyncTester_291.__fromatom__(1), W__test_SimpleSyncTester_291.__fromatom__(2)), b = W__test_SimpleSyncTester_291.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
 actor _SyncTesterCore () < __builtin__.Actor, __builtin__.value:
-    __startup__ : action() -> None
     proc def __startup__ () -> None:
         W__test_SimpleSyncTester_299: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
         W__test_SimpleSyncTester_239: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_299,))
@@ -74,17 +71,15 @@ proc def _test_sync (t : testing.SyncT) -> __builtin__.str:
 
 # recursive group:
 actor AsyncTester (t : testing.AsyncT) < __builtin__.Actor, __builtin__.value:
-    __startup__ : action() -> None
     proc def __startup__ () -> None:
-        W_AsyncTester_30: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
-        W_AsyncTester_60: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()
+        W_AsyncTester_32: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
+        W_AsyncTester_62: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()
         log: logging.Logger = logging.Logger(handler = t.log_handler)
         com def test () -> None:
-            log.info(msg = "AsyncTester.test()", data = $mkDict@[__builtin__.str, __builtin__.str](W_AsyncTester_30, {"data": "test"}))
+            log.info(msg = "AsyncTester.test()", data = $mkDict@[__builtin__.str, __builtin__.str](W_AsyncTester_32, {"data": "test"}))
             t.success(output = None)
-        after W_AsyncTester_60.__fromatom__(0): test()
+        after W_AsyncTester_62.__fromatom__(0): test()
 actor EnvTester (t : testing.EnvT) < __builtin__.Actor, __builtin__.value:
-    __startup__ : action() -> None
     proc def __startup__ () -> None:
         W_AsyncTester_124: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
         W_AsyncTester_189: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()

@@ -699,9 +699,12 @@ refreshDefaults te stmt                = map refresh te
 
         refreshMembers members body     = map (refreshMember ms) members
           where ms                      = concatMap topDecls body
-        refreshMember ms entry@(n,i)    = case [ d | d <- ms, dname' d == n ] of
+        refreshMember ms entry@(n,i)    = case [ d | d <- ms, dname' d == original n ] of
                                              d:_ -> (n, refreshInfo d i)
                                              []  -> entry
+
+        original (Derived n suffix) | suffix == suffixLocal = n
+        original n = n
 
         refreshSchema p k (TSchema l q (TFun lt fx pr kr result))
                                             = TSchema l q (TFun lt fx
@@ -1236,10 +1239,9 @@ requireEffect env info required         = do fx <- currFX
 
 fxUnwrapSc env sc                       = sc{ sctype = fxUnwrap env $ sctype sc }
 
-fxUnwrap env (TFun l fx p k t)          = TFun l (fxUnwrap env fx) p k t
-fxUnwrap env (TFX l FXAction)
-  | inAct env                           = TFX l FXProc
-fxUnwrap env t                          = t
+fxUnwrap env t
+  | inAct env                           = actorInternalType t
+  | otherwise                           = t
 
 wrap env t@TFun{}                       = do tvx <- newUnivarOfKind KFX env
                                              w <- newWitness
@@ -1265,10 +1267,9 @@ wrapped l kw env cs ts args             = do tvx <- newUnivarOfKind KFX env
 instance (InfEnv a) => InfEnv [a] where
     infEnv env []                       = return ([], [], [])
     infEnv env (s : ss)                 = do (cs1,te1,s1) <- infEnv env s
-                                             -- While a declaration group is scanned, its defs and actors are hidden
-                                             -- from the later members of the group.  The methods of a class, protocol
-                                             -- or extension body stay visible, so a repeated method name is caught as
-                                             -- a redefinition.
+                                             -- Function definitions are hidden while scanning a declaration group.
+                                             -- Actor and class names stay visible for ancestry checks; methods in
+                                             -- class/protocol/extension bodies stay visible to catch redefinitions.
                                              let te1' = if inDecl env && not (inClass env) then noDefs te1 else te1      -- TODO: also stop class instantiation!
                                                  env' = tydefine te1' env
                                              (cs2,te2,ss2) <- infEnv env' ss
@@ -1574,19 +1575,24 @@ instance InfEnv Decl where
     infEnv env d@(Actor _ n q params us b ddoc)
       | not $ null ps                   = notYet (loc n) "Actors with direct extensions"
       | Nothing <- params               = notYet (loc d) "Abstract actors"
-      | any (\(ActorBase _ args) -> isJust args) us = notYet (loc d) "Actor base constructor arguments"
+      | any (\(ActorBase _ args) -> maybe False (/= (PosNil,KwdNil)) args) us = notYet (loc d) "Actor base constructor arguments"
+      | any parameterized us           = notYet (loc d) "Parameterized actor bases"
+      | not (null capturedClashes)      = notYet (loc $ head capturedClashes) "Actor parameters shadowing inherited members"
       | Just (p,k) <- params,
         nodup (p,k)                     = case findName n env of
                                              NReserved -> do
-                                                 let b' = actorBaseSignatures env as b
-                                                 te <- infActorEnv env b'
+                                                 te <- infActorEnv env (actorParentEnv env as) b
                                                  prow <- deferDefaultRow (prowOf p)
                                                  krow <- deferDefaultRow (krowOf k)
                                                  --traceM ("\n## infEnv actor " ++ prstr (n, NAct q prow krow te ddoc))
-                                                 return ([], [(n, NAct q prow krow as te ddoc)], d{dbody = b'})
+                                                 return ([], [(n, NAct q prow krow as te ddoc)], d)
                                              _ ->
                                                  illegalRedef n
       where (as,ps)                     = actorAncestry env n [c | ActorBase c _ <- us]
+            capturedClashes             = maybe [] bound params `intersect` dom (actorParentEnv env as)
+            parameterized (ActorBase c _) = case findQName (tcname c) env of
+                                             NAct qs pr kr _ _ _ -> pr /= posNil || kr /= kwdNil || not (null (quals env qs))
+                                             _ -> False
 
     infEnv env (Class l n q us b ddoc)
       | not $ null ps                   = notYet (loc n) "Classes with direct extensions"
@@ -1823,54 +1829,63 @@ instance (Check a) => Check [a] where
 
 ------------------
 
--- Inherited startup supplies its overriding contract, just as a class base does.
-actorBaseSignatures env as ss =
-    [Signature (loc n) [n] sc dec
-    | cActor `elem` map snd as,
-      n <- methods ss, n == name "__startup__",
-      Just (_,sc,Just dec) <- [findAttr env cActor n]] ++ ss
+-- Inherited implementation signatures constrain overriding definitions.
+actorMethodAssumptions env tc as body =
+    [(n,NSig sc dec doc) | n <- methods body, n `notElem` signed,
+                          Just (NDef sc dec doc) <- [lookup n expected]]
+  where signed = [n | Signature _ ns _ _ <- body, n <- ns]
+        expected = reverse (actorInternalEnv $ actorParentEnv env as) ++
+                   actorInternalEnv (actorMembers env tc)
 
-infActorEnv env ss                      = do dsigs <- mapM mkNDef ddefs                                 -- exposed defs without sigs
-                                             bsigs <- mapM mkNVar pvars                                 -- exposed assigns without sigs
-                                             return (abssigs ++ unSig concsigs ++ dsigs ++ bsigs)       -- abstract sigs ++ exposed sigs + the above
+promoteActorOverrides inherited = map promote
+  where promote (Decl l ds) = Decl l (map promoteDef ds)
+        promote s = s
+        promoteDef d@Def{dname=n} = case lookup n (reverse inherited) of
+            Just (NDef (TSchema _ _ TFun{effect=TFX _ FXAction}) _ _) -> d{dfx=fxProc}
+            _ -> d
+        promoteDef d = d
+
+actorOverrideConstraints env inherited local = fmap concat $ forM local $ \(n,i) ->
+    case lookup n (reverse inherited) of
+        Nothing -> return []
+        Just NDef{} | NDef{} <- i -> return []
+        Just (NVar t0) | NVar t <- i -> invariant n t t0
+        Just (NSVar t0) | NSVar t <- i -> invariant n t t0
+        Just NSig{} -> return []
+        _ -> err1 n "Actor override changes the kind or mutability of a member:"
+  where invariant n t t0 = return [Cast (locinfo n 62) env t t0, Cast (locinfo n 62) env t0 t]
+
+infActorEnv env inherited ss            = do pairs <- mapM mkNDef ddefs
+                                             bsigs <- mapM mkNVar pvars
+                                             let (public,internal) = unzip pairs
+                                                 explicit = unSig concsigs
+                                                 explicitInternal = [(localName n,fromMaybe i (lookup n $ reverse $ actorInternalEnv inherited))
+                                                                    | (n,i) <- actorInternalEnv explicit, isDefInfo i]
+                                             let concrete = explicit ++ public ++ bsigs
+                                                 ordered = [(n,i) | n <- methods ss ++ pvarsF ss, Just i <- [lookup n concrete]]
+                                             return (abssigs ++ ordered ++ explicitInternal ++ internal)
   where sigs                            = nubBy (\a b -> fst a == fst b)
                                              [ (n, NSig sc dec Nothing) | Signature _ ns sc dec <- ss, n <- ns ]
-        (concsigs, abssigs)             = partition ((`elem`(dvars++pvars)) . fst) sigs
+        (concsigs, abssigs)             = partition ((`elem`(methods ss ++ pvarsF ss)) . fst) sigs
         dvars                           = methods ss \\ dom sigs
         ddefs                           = [ d | Decl _ ds <- ss, d@Def{dname=n} <- ds, n `elem` dvars ]
-        -- Calls through an actor interface can occur while the actor's
-        -- recursive declaration group is still being checked.  Methods with
-        -- defaults need their known callable shape at scan time; a single
-        -- unconstrained type variable loses the default markers when an early
-        -- call first fixes its row.  Explicitly generic methods likewise need
-        -- their quantified scope here.  Keep the old monomorphic assumption
-        -- for all other methods, since it deliberately lets recursive actor
-        -- inference determine the entire function type as one unit.
         mkNDef (Def _ n q p k a _ dec fx doc)
-          | not (null q) || hasDefaultsP p || hasDefaultsK k
-                                        = do result <- maybe (newUnivar env) return a
-                                             effect <- newUnivarOfKind KFX env
-                                             pr <- freshRow PRow (prowOf p)
-                                             kr <- freshRow KRow (krowOf k)
-                                             t <- deferDefaultExpansions $ tFun effect pr kr result
-                                             -- prowOf/krowOf represent missing annotations
-                                             -- with wildcards.  The old monomorphic recursion
-                                             -- assumption supplied inference variables for those
-                                             -- positions, so uses of an unannotated actor method
-                                             -- could still determine its parameter types.  Keep
-                                             -- that property while retaining the row shape and its
-                                             -- default markers.  Freshen only those wildcards: the
-                                             -- general instwild operation also expands named types,
-                                             -- including the actor currently reserved by the scan.
-                                             return (n, NDef (tSchema q t) dec doc)
-          | otherwise                   = do t <- newUnivar env
-                                             return (n, NDef (monotype t) dec doc)
-        hasDefaultsP (PosPar _ _ d p)   = isJust d || hasDefaultsP p
-        hasDefaultsP PosSTAR{}          = False
-        hasDefaultsP PosNIL             = False
-        hasDefaultsK (KwdPar _ _ d k)   = isJust d || hasDefaultsK k
-        hasDefaultsK KwdSTAR{}          = False
-        hasDefaultsK KwdNIL             = False
+          | Just (NDef sc inheritedDec _) <- lookup n (reverse $ actorInternalEnv inherited) = do
+            publicFX <- newUnivarOfKind KFX env
+            return ((n,NDef (sc{sctype=(sctype sc){effect=publicFX}}) inheritedDec doc),
+                    (localName n,NDef sc inheritedDec doc))
+          | otherwise = do
+            result <- maybe (newUnivar env) return a
+            internalFX <- if fx == tWild then newUnivarOfKind KFX env else return (actorInternalType fx)
+            publicFX <- newUnivarOfKind KFX env
+            pr <- freshRow PRow (prowOf p)
+            kr <- freshRow KRow (krowOf k)
+            internalType <- deferDefaultExpansions $ tFun internalFX pr kr result
+            let publicType = internalType{effect=publicFX}
+            return ((n,NDef (tSchema q publicType) dec doc),
+                    (localName n,NDef (tSchema q internalType) dec doc))
+        isDefInfo NDef{} = True
+        isDefInfo _ = False
         freshRow k (TWild _)            = newUnivarOfKind k env
         freshRow k (TRow l rk n t d r)  = do t' <- freshEntry t
                                              r' <- freshRow rk r
@@ -1910,6 +1925,13 @@ matchActorAssumption env n0 p k te      = do --traceM ("## matchActorAssumption 
         check1 (n, NSVar t0)            = do --traceM ("## matchActorAssumption for state var " ++ prstr n)
                                              return ([Cast (locinfo n 62) env t t0], [])
           where Just (NSVar t)          = lookup n te1
+        check1 (Derived original suffix, NDef internal _ _)
+          | suffix == suffixLocal,
+            Just (NDef actual _ _) <- lookup original te1 = do
+                let scope = tydefineVars (scbind internal) env
+                    t = vsubst (qbound (scbind actual) `zip` map tVar (qbound (scbind internal))) (sctype actual)
+                    expected = sctype internal
+                return ([Cast (locinfo original 63) scope t expected, Cast (locinfo original 63) scope expected t], [])
         check1 (n, NDef sc0 _ _)
           | TUni{} <- sctype sc0        = do (cs0,_,t0) <- instantiateDefaults env sc
                                              (c0,t') <- wrap env t0
@@ -2411,21 +2433,25 @@ instance Check Decl where
                                              (csp,te1,p') <- infEnv env1 p
                                              (csk,te2,k') <- infEnv (define te1 env1) k
                                              (csb,te,b') <- infSuiteEnv (define te2 $ define te1 env1) b
+                                             inheritedChecks <- actorOverrideConstraints env1 inherited (nTerms te)
                                              -- At this point, each name defined in b has the type given by its annotations
                                              -- and possible type signatures. Now check that these types are no less general
                                              -- than the recursion assumption on actor n itself (which is distinct from any
                                              -- direct assumptions on its methods because actor interfaces are sealed).
                                              (cs0,eq0) <- matchActorAssumption env1 n p' k' te
                                              popFX
-                                             (cs1,eq1) <- markScoped env n q te (csp++csk++csb++cs0)
-                                             let body = bindWits (eq1++eq0) ++ b'
+                                             (cs1,eq1) <- markScoped env n q te (csp++csk++csb++cs0++inheritedChecks)
+                                             inherited' <- usubst inherited
+                                             let body = bindWits (eq1++eq0) ++ promoteActorOverrides inherited' b'
                                                  p'' = inlineDefaultsP (eq1++eq0) p'
                                                  k'' = inlineDefaultsK (eq1++eq0) k'
                                                  act = Actor l n (noqual env q) (Just (qualWPar env q p'',k'')) [ActorBase c Nothing | (_,c) <- as] body ddoc
                                              return (cs1, act)
       where NAct _ _ _ as _ _ = findName n env
-            env1                        = withDefaultLocalNames (bound (p,k) ++ assigned b) $
-                                          reserve (bound (p,k) ++ assigned b) $ setInAct $
+            inherited                   = actorParentEnv env as
+            methodAssumptions           = actorMethodAssumptions env tc as b
+            env1                        = withDefaultLocalNames (bound (p,k) ++ assigned b ++ dom inherited) $
+                                          define methodAssumptions $ reserve (bound (p,k) ++ assigned b) $ define (actorInternalEnv inherited) $ setInAct $
                                           define [(selfKW, NVar (tCon tc))] $ tydefineVars q env
             tc                          = TC (NoQ n) (map tVar $ qbound q)
 
@@ -2623,7 +2649,10 @@ instance InfEnv Except where
       where t                           = tCon (TC (unalias env x) [])
 
 instance Infer Expr where
-    infer env x@(Var l n)               = case findQName n env of
+    infer env x@(Var l n)
+      | inAct env && not (inDef env), inheritedMember n
+                                        = notYet l "Inherited actor members in declarative initialization"
+      | otherwise                       = case findQName n env of
                                             NVar t -> return ([], t, x)
                                             NSVar t -> do
                                                 requirement <- requireEffect env info fxProc
@@ -2655,6 +2684,12 @@ instance Infer Expr where
                                             NSig _ _ _ -> nameReserved n
                                             NReserved -> nameReserved n
                                             _ -> nameUnexpected n
+
+      -- Initialization analysis does not yet propagate aliases from base bodies.
+      where inheritedMember (NoQ n) = case lookupName selfKW env of
+                Just (NVar (TCon _ tc)) -> n `elem` dom (actorParentEnv env $ fst $ findCon env tc)
+                _ -> False
+            inheritedMember _ = False
 
     infer env e@(Int _ val s)
        | val < (-9223372036854775808)   = return ([], tBigint, e) -- below i64 range ⇒ bigint
@@ -2858,6 +2893,17 @@ instance Infer Expr where
     infer env (CompOp l e1 ops)         = notYet l "Comparison chaining"
 
     infer env (Dot l x@(Var _ c) n)
+      | NAct{} <- cinfo                = do
+                                             unless (inAct env && actorSelf env) $
+                                                 err l "Actor-qualified methods require an enclosing descendant actor"
+                                             unless (inDef env) $
+                                                 notYet l "Inherited actor members in declarative initialization"
+                                             case qualifiedActorMethod env c n of
+                                                 Just (_,sc,_) -> do
+                                                     (cs,tvs,t) <- instantiateDefaults env sc
+                                                     let e = app t (tApp (Dot l x n) tvs) (protoWitsOf cs)
+                                                     wrapped l attrWrap env cs [tActor,t] [eVar selfKW,e]
+                                                 Nothing -> err l "Actor qualification requires a concrete method of an ancestor"
       | NClass q us te _ <- cinfo       = do (cs0,ts) <- instQBinds env q
                                              let tc = TC c' ts
                                              case findAttr env tc n of

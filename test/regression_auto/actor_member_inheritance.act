@@ -1,0 +1,74 @@
+# Parent-qualified calls use the current actor's internal implementation.
+actor Parent():
+    value = 4
+    var state = 5
+
+    def _original(x: int) -> int:
+        return state + x
+
+    def meth(x: int) -> int:
+        return _original(x)
+
+    def dispatch(x: int) -> int:
+        return meth(x)
+
+    pure def constant() -> int:
+        return value
+
+    pure def identity[T](x: T) -> T:
+        return x
+
+    pure def through_constant() -> int:
+        return constant()
+
+actor Child() < Parent():
+    def meth(x: int) -> int:
+        return Parent.meth(x) + 10
+
+    def check() -> int:
+        return value + Parent._original(1) + dispatch(2)
+
+    def parent_callback() -> action(int) -> int:
+        return Parent.meth
+
+    pure def constant() -> int:
+        return 9
+
+    pure def original_constants() -> list[int]:
+        return [Parent.constant() for _ in range(3)]
+
+    pure def original_reader() -> () -> int:
+        return Parent.constant
+
+    pure def original_identity(x: int) -> int:
+        return Parent.identity(x)
+
+actor PureChild() < Parent():
+    pure def meth(x: int) -> int:
+        return x
+
+actor GenericParent[T]():
+    pure def echo(value: T) -> T:
+        return value
+
+actor GenericChild[T]() < GenericParent[T]():
+    pure def original(value: T) -> T:
+        return GenericParent.echo(value)
+
+actor main(env):
+    child = Child()
+    pure_child = PureChild()
+    generic_child: GenericChild[int] = GenericChild()
+
+    def __startup__():
+        assert child.check() == 27
+        callback = child.parent_callback()
+        assert callback(2) == 7
+        assert pure_child.dispatch(2) == 2
+        assert child.through_constant() == 9
+        assert child.original_constants() == [4, 4, 4]
+        reader = child.original_reader()
+        assert reader() == 4
+        assert child.original_identity(42) == 42
+        assert generic_child.original(42) == 42
+        env.exit(0)

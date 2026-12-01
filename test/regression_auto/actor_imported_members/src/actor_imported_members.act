@@ -1,0 +1,45 @@
+import provider
+
+actor Child() < provider.Parent():
+    def __startup__():
+        provider.Parent.__startup__()
+
+    def read(extra: int=2) -> int:
+        return provider.Parent.read(extra) + bias
+
+    def change() -> int:
+        return provider.Parent._increment(1)
+
+    def original() -> int:
+        return provider.Parent.read()
+
+    pure def tag() -> str:
+        return "child"
+
+    pure def parent_tag() -> str:
+        return provider.Parent.tag()
+
+    def parent_callback() -> action(int) -> int:
+        return provider.Parent._increment
+
+actor Grandchild() < Child():
+    def original_tag() -> str:
+        return provider.Parent.tag()
+
+actor main(env):
+    child = Child()
+    grandchild = Grandchild()
+
+    def __startup__():
+        assert child.starts() == 1
+        assert grandchild.starts() == 1
+        assert grandchild.original_tag() == "base"
+        assert child.read() == 9
+        assert child.change() == 5
+        assert child.original() == 7
+        assert child.read() == 10
+        assert child.through_tag() == "child"
+        assert child.parent_tag() == "base"
+        callback = child.parent_callback()
+        assert callback(1) == 6
+        env.exit(0)

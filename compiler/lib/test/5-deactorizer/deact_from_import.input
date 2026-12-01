@@ -1,5 +1,5 @@
 from deact import Apa
-W_Manager_122: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_Manager_110: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 # recursive group:
 actor Manager () < __builtin__.Actor, __builtin__.value:
@@ -13,15 +13,14 @@ actor Manager () < __builtin__.Actor, __builtin__.value:
         pass
         return None
 actor main (env : __builtin__.Env) < __builtin__.Actor, __builtin__.value:
-    __startup__ : action() -> None
     proc def __startup__ () -> None:
         mgr: Manager = Manager()
         decoder: __builtin__.StringDecoder = let:
-                                                 N_function: action() -> __builtin__.StringDecoder = mgr.create_decoder
-                                             in await (async N_function)()
+                                                 N_1function: action() -> __builtin__.StringDecoder = mgr.create_decoder
+                                             in await (async N_1function)()
         apa: deact.Apa = let:
-                             N_1function: action() -> deact.Apa = mgr.create_apa
-                         in await (async N_1function)()
-        (async env.exit)(W_Manager_122.__fromatom__(0))
+                             N_2function: action() -> deact.Apa = mgr.create_apa
+                         in await (async N_2function)()
+        (async env.exit)(W_Manager_110.__fromatom__(0))
         return None
 # (recursive group)

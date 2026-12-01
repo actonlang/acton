@@ -18,10 +18,10 @@ struct linesQ_ApaG_class {
     B_NoneType (*__resume__) (linesQ_Apa);
     B_NoneType (*__cleanup__) (linesQ_Apa);
     B_Msg (*__startup__) (linesQ_Apa);
+    $R (*__startup__G_local) (linesQ_Apa, $Cont);
     $R (*setupG_local) (linesQ_Apa, $Cont, $action);
     $R (*computeG_local) (linesQ_Apa, $Cont, $action);
     $R (*noticeG_local) (linesQ_Apa, $Cont, int64_t);
-    $R (*__startup__G_local) (linesQ_Apa, $Cont);
     B_Msg (*setup) (linesQ_Apa, $action);
     B_Msg (*compute) (linesQ_Apa, $action);
     B_Msg (*notice) (linesQ_Apa, int64_t);
@@ -53,8 +53,8 @@ struct linesQ_BepaG_class {
     B_NoneType (*__resume__) (linesQ_Bepa);
     B_NoneType (*__cleanup__) (linesQ_Bepa);
     B_Msg (*__startup__) (linesQ_Bepa);
-    $R (*callbackG_local) (linesQ_Bepa, $Cont, int64_t);
     $R (*__startup__G_local) (linesQ_Bepa, $Cont);
+    $R (*callbackG_local) (linesQ_Bepa, $Cont, int64_t);
     B_Msg (*callback) (linesQ_Bepa, int64_t);
 };
 struct linesQ_Bepa {

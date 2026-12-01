@@ -337,7 +337,6 @@ sigTerms te                 = (nSigs te, nTerms te)
 noDefs                      :: TEnv -> TEnv
 noDefs te                   = [ (n,i) | (n,i) <- te, keep i ]
   where keep NDef{}         = False
-        keep NAct{}         = False
         keep _              = True
 
 unSig                       :: TEnv -> TEnv

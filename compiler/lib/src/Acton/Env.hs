@@ -936,6 +936,45 @@ fullAttrEnv                 = attributes f
 parentTEnv                  :: EnvF x -> [WTCon] -> TEnv
 parentTEnv env us           = [ (n,i) | (_,c) <- reverse us, let (_,te) = findCon env c, (n,i) <- te ]                                  -- in program order
 
+-- Actor interfaces hide private members and state. Descendant scopes use
+-- the original member descriptions, with action methods viewed as procs.
+actorMembers                :: EnvF x -> TCon -> TEnv
+actorMembers env (TC n ts)   = case findQName n env of
+                                NAct q _ _ _ te _ -> vsubst (qbound q `zip` ts) te
+                                _ -> []
+
+actorParentEnv              :: EnvF x -> [WTCon] -> TEnv
+actorParentEnv env us       = concat [actorMembers env c | (_,c) <- reverse us]
+
+actorInternalType           :: Type -> Type
+actorInternalType (TFun l fx p k t) = TFun l (actorInternalType fx) p k t
+actorInternalType (TFX l FXAction) = TFX l FXProc
+actorInternalType t         = t
+
+-- localName entries retain implementation types independently of the sealed
+-- public signatures, including while their effects are still being inferred.
+actorInternalEnv            :: TEnv -> TEnv
+actorInternalEnv te         = [internal item | item@(n,_) <- te, not (internalName n)]
+  where internalName (Derived _ suffix) = suffix == suffixLocal
+        internalName _      = False
+        internal (n,NDef sc dec doc) = case lookup (localName n) (reverse te) of
+            Just i@NDef{} -> (n,i)
+            _ -> (n,NDef (sc{ sctype = actorInternalType (sctype sc) }) dec doc)
+        internal (n,NSig sc dec doc) = (n,NSig (sc{ sctype = actorInternalType (sctype sc) }) dec doc)
+        internal item       = item
+
+findActorMember             :: EnvF x -> TCon -> Name -> Maybe (TCon,NameInfo)
+findActorMember env tc n    = listToMaybe [(c,i) | (_,c) <- findAncestry env tc,
+                                                  Just i <- [findAttrInfoIn n (actorMembers env c)]]
+
+qualifiedActorMethod        :: EnvF x -> QName -> Name -> Maybe (TCon,TSchema,Deco)
+qualifiedActorMethod env c n = do
+    NVar (TCon _ self) <- lookupName selfKW env
+    parent <- listToMaybe [u | (_,u) <- fst (findCon env self), tcname u == unalias env c]
+    (owner,_) <- findActorMember env parent n
+    NDef sc dec _ <- lookup n (actorInternalEnv $ actorMembers env owner)
+    return (owner,sc,dec)
+
 findAttr                    :: EnvF x -> TCon -> Name -> Maybe (Expr->Expr, TSchema, Maybe Deco)
 findAttr env tc n           = go (findAncestry env tc)
   where go []               = Nothing

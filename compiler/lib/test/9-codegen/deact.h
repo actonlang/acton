@@ -18,10 +18,10 @@ struct deactQ_ApaG_class {
     B_NoneType (*__resume__) (deactQ_Apa);
     B_NoneType (*__cleanup__) (deactQ_Apa);
     B_Msg (*__startup__) (deactQ_Apa);
+    $R (*__startup__G_local) (deactQ_Apa, $Cont);
     $R (*setupG_local) (deactQ_Apa, $Cont, $action);
     $R (*computeG_local) (deactQ_Apa, $Cont, $action);
     $R (*noticeG_local) (deactQ_Apa, $Cont, int64_t);
-    $R (*__startup__G_local) (deactQ_Apa, $Cont);
     B_Msg (*setup) (deactQ_Apa, $action);
     B_Msg (*compute) (deactQ_Apa, $action);
     B_Msg (*notice) (deactQ_Apa, int64_t);
@@ -50,8 +50,8 @@ struct deactQ_BepaG_class {
     B_NoneType (*__resume__) (deactQ_Bepa);
     B_NoneType (*__cleanup__) (deactQ_Bepa);
     B_Msg (*__startup__) (deactQ_Bepa);
-    $R (*callbackG_local) (deactQ_Bepa, $Cont, int64_t);
     $R (*__startup__G_local) (deactQ_Bepa, $Cont);
+    $R (*callbackG_local) (deactQ_Bepa, $Cont, int64_t);
     B_Msg (*callback) (deactQ_Bepa, int64_t);
 };
 struct deactQ_Bepa {

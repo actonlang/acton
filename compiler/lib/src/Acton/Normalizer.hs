@@ -867,7 +867,9 @@ instance Norm Decl where
                                          b' <- normSuite env1 b
                                          return $ Actor l n q (Just (p',KwdNIL)) us b' doc
       where env1                    = enterActorScope (dom $ envOf p ++ envOf k) $
-                                      setMarks [] $ define (envOf p ++ envOf k) env0
+                                      setMarks [] $ define (envOf p ++ envOf k) $ define inherited env0
+            inherited               = actorInternalEnv $ actorParentEnv env us'
+            us'                     = [([],c) | ActorBase c _ <- us]
             env0                    = define [(selfKW, NVar t0)] $ defineTVars q env
             t0                      = tCon $ TC (NoQ n) (map tVar $ qbound q)
     norm env (Class l n q as b doc) = Class l n q as <$> normSuite env1 b <*> return doc
@@ -956,7 +958,9 @@ instance Norm Expr where
     norm env (Let l ss e)          = Let l <$> norm env ss <*> norm env1 e
       where env1                    = define (envOf ss) env
     norm env (Dot l (Var l' x) n)
-      | NClass{} <- findQName x env = pure $ Dot l (Var l' x) n
+      | NClass{} <- info            = pure $ Dot l (Var l' x) n
+      | NAct{} <- info              = pure $ Dot l (Var l' x) n
+      where info                   = findQName x env
     norm env (Dot l e n)
       | TTuple _ p k <- t,
         n `notElem` valueKWs        = DotI l <$> norm env e <*> pure (nargs p + narg n k)

@@ -287,7 +287,7 @@ main = do
             p `shouldBe` S.posNil
             k `shouldBe` S.kwdNil
             map snd as `shouldBe` [Builtin.cValue]
-            map fst members `shouldBe` [S.name "__startup__"]
+            map fst (I.notHidden members) `shouldBe` [S.name "__startup__"]
           _ -> expectationFailure "Expected the built-in root actor"
         case Acton.Env.findAttr env Builtin.cActor (S.name "__startup__") of
           Just (_, sc, _) -> S.sctype sc `shouldBe` S.tFun S.fxAction S.posNil S.kwdNil S.tNone
@@ -421,6 +421,69 @@ main = do
               length actual `shouldBe` (if bounds == "Actor" || bounds == "Eq" then 1 else 2)
             _ -> expectationFailure (show iface)
 
+    describe "Actor member inheritance" $ do
+      let declarations = unlines
+            [ "actor Parent():"
+            , "    value = 4"
+            , "    var state = 5"
+            , "    def _original(x: int) -> int: return state + x"
+            , "    def meth(x: int) -> int: return _original(x)"
+            , "    def dispatch(x: int) -> int: return meth(x)"
+            ]
+          checked source = do
+            parsed <- P.parseModule (S.modName ["inherited_members"]) "<inherited_members>" source Nothing
+            env <- Acton.Env.mkEnv systemTypes env0 parsed
+            kinds <- Acton.Kinds.check env parsed
+            (I.NModule imports iface doc,typed,typedEnv,_) <- Acton.Types.reconstruct Nothing Nothing env kinds Nothing
+            return (typed, Acton.Env.addModuleInfo (S.modname typed)
+                (Acton.Env.mkModuleInfo (S.modname typed) imports iface doc) typedEnv)
+          child = S.TC (S.GName (S.modName ["inherited_members"]) (S.name "Child")) []
+      it "inherits state, constants and private methods into the child scope" $ do
+        (_,env) <- checked $ declarations ++ unlines
+          [ "actor Child() < Parent():"
+          , "    def check() -> int: return value + state + _original(1)"
+          ]
+        case Acton.Env.findAttr env child (S.name "check") of
+          Just (_,sc,_) -> S.effect (S.sctype sc) `shouldBe` S.fxAction
+          _ -> expectationFailure "Expected an inherited-state-reading action"
+        isJust (Acton.Env.findAttr env child (S.name "_original")) `shouldBe` False
+        isJust (Acton.Env.findAttr env child (S.name "state")) `shouldBe` False
+      it "checks overrides and binds ancestor qualification to implicit self" $ do
+        (typed,env) <- checked $ declarations ++ unlines
+          [ "actor Child() < Parent():"
+          , "    def meth(x: int) -> int: return Parent.meth(x) + 10"
+          , "    def check() -> int: return Parent._original(1) + dispatch(2)"
+          ]
+        (normalized,normEnv) <- Acton.Normalizer.normalize env typed
+        (_,deactEnv) <- Acton.Deactorizer.deactorize normEnv normalized
+        case Acton.Env.findAttr deactEnv child (Names.localName (S.name "meth")) of
+          Just (_,sc,_) -> S.effect (S.sctype sc) `shouldBe` S.fxProc
+          _ -> expectationFailure "Expected an internal proc implementation"
+      it "retains an action contract when its override has a pure body" $ do
+        (_,env) <- checked $ declarations ++ unlines
+          [ "actor Child() < Parent():"
+          , "    pure def meth(x: int) -> int: return x"
+          ]
+        case Acton.Env.findAttr env child (S.name "meth") of
+          Just (_,sc,_) -> S.effect (S.sctype sc) `shouldBe` S.fxAction
+          _ -> expectationFailure "Expected the inherited action contract"
+      forM_ [ ("outside an actor", "def wrong() -> int: return Parent.meth(1)\n")
+            , ("in an unrelated actor", "actor Other():\n    def wrong() -> int: return Parent.meth(1)\n")
+            ] $ \(label,source) -> it ("rejects actor qualification " ++ label) $
+              checked (declarations ++ source) `shouldThrow` (\e -> case e of OtherError{} -> True; _ -> False)
+      it "rejects an override that changes member mutability" $
+        checked (declarations ++ "actor Child() < Parent():\n    state = 9\n")
+          `shouldThrow` (\e -> case e of OtherError{} -> True; _ -> False)
+      forM_ [("argument", "def meth(x: str) -> int: return 1"),
+             ("result", "def meth(x: int) -> str: return \"wrong\"")] $ \(label,method) ->
+        it ("rejects an incompatible overriding " ++ label ++ " type") $
+          checked (declarations ++ "actor Child() < Parent():\n    " ++ method ++ "\n")
+            `shouldThrow` (\(_ :: TypeError) -> True)
+      forM_ ["meth", "value", "Parent.meth"] $ \member ->
+        it ("defers inherited " ++ member ++ " references during declarative initialization") $
+          checked (declarations ++ "actor Child() < Parent():\n    copied = " ++ member ++ "\n")
+            `shouldThrow` (\e -> case e of NotYet{} -> True; _ -> False)
+
     describe "Actor ancestry kinds" $ do
       let checkedKinds source = do
             parsed <- P.parseModule (S.modName ["actor_ancestry_kinds"]) "<actor_ancestry_kinds>" source Nothing
@@ -472,7 +535,7 @@ main = do
             ] $ \(label,source) -> it ("rejects invalid kinds in " ++ label) $
               checkedKinds source `shouldThrow` kindError
       forM_ [ ("Abstract actors", "actor Child: pass\n")
-            , ("Actor base constructor arguments", "actor Child() < Actor(): pass\n")
+            , ("Actor base constructor arguments", "actor Child() < Actor(1): pass\n")
             ] $ \(label,source) -> it ("defers the unsupported check for " ++ label ++ " to Types") $ do
               (env,checked) <- checkedKinds source
               Acton.Types.reconstruct Nothing Nothing env checked Nothing `shouldThrow` unsupported label
