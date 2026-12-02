@@ -1,0 +1,37 @@
+import instances
+from provider import Counter, CounterOps, Cell, Readable
+
+pure def title[T(CounterOps)](target: T) -> str:
+    return target.title()
+
+proc def add[T(CounterOps)](target: T, amount: int) -> int:
+    return target.add(amount)
+
+com def enqueue[T(CounterOps)](target: T, amount: int) -> None:
+    target.enqueue(amount)
+
+proc def twice[T(CounterOps)](target: T, amount: int) -> int:
+    return target.twice(amount)
+
+pure def operation[T(CounterOps)](target: T) -> action(int) -> int:
+    return target.operation()
+
+pure def read[T, C(Readable[T])](target: C) -> T:
+    return target.read()
+
+actor main(env: Env):
+    counter = Counter("counter", 10)
+    cell = Cell(37)
+
+    def __startup__():
+        assert title(counter) == "counter"
+        assert add(counter, 2) == 12
+        enqueue(counter, 3)
+        assert counter.read() == 15
+        assert twice(counter, 4) == 23
+        callback = operation(counter)
+        assert callback(1) == 24
+        callback(1)
+        assert counter.read() == 25
+        assert read(cell) == 37
+        env.exit(0)

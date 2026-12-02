@@ -2538,7 +2538,6 @@ instance Check Decl where
             n'                          = NoQ n
 
     checkEnv' env (Extension l q c us b ddoc)
-      | isActor env n                   = notYet (loc n) "Extension of an actor"
       | isProto env n                   = notYet (loc n) "Extension of a protocol"
       | otherwise                       = do --traceM ("## checkEnv extension " ++ prstr n' ++ "(" ++ prstrs us ++ ")")
                                              pushFX fxPure tNone

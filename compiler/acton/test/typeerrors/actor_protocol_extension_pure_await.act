@@ -1,0 +1,12 @@
+protocol Reading:
+    read: () -> int
+
+actor Vault():
+    var secret = 7
+
+    def fetch() -> int:
+        return secret
+
+extension Vault(Reading):
+    pure def read(self) -> int:
+        return self.fetch()

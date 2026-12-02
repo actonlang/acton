@@ -1,0 +1,18 @@
+from provider import Counter, CounterOps, Cell, Readable
+
+extension Counter(CounterOps):
+    pure def title(self) -> str:
+        return self.name
+
+    proc def add(self, amount: int) -> int:
+        return self.increment(amount)
+
+    com def enqueue(self, amount: int) -> None:
+        self.increment(amount)
+
+    pure def operation(self) -> action(int) -> int:
+        return self.increment
+
+extension Cell[T](Readable[T]):
+    pure def read(self) -> T:
+        return self.contents()
