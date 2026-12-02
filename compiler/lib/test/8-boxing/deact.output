@@ -1,12 +1,12 @@
-W_344module: __builtin__.ShowD_str = __builtin__.ShowD_str()
+W_348module: __builtin__.ShowD_str = __builtin__.ShowD_str()
 
-W_345module: $ShowTuple[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((deact.W_344module,))
+W_349module: $ShowTuple[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((deact.W_348module,))
 
 W_1module: __builtin__.ShowD_int = __builtin__.ShowD_int()
 
-W_Apa_260: __builtin__.Show[__builtin__.int] = deact.W_1module
+W_Apa_521: __builtin__.Show[__builtin__.int] = deact.W_1module
 
-W_437module: $ShowTuple[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((deact.W_344module, deact.W_1module))
+W_445module: $ShowTuple[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((deact.W_348module, deact.W_1module))
 
 # recursive group:
 proc def L_1C_2cont (cb : $action[(__builtin__.int,), __builtin__.int], C_cont : $Cont[__builtin__.int], C_3res : UNBOXED __builtin__.int) -> $R:
@@ -28,22 +28,22 @@ class L_2Cont ($Cont[__builtin__.int], __builtin__.value):
         cb: $action[(__builtin__.int,), __builtin__.int] = L_self.cb
         C_cont: $Cont[__builtin__.int] = L_self.C_cont
         return L_1C_2cont(cb, C_cont, (UNBOX __builtin__.int G_1))
-proc def L_3C_4cont (W_Apa_176 : __builtin__.Show[(__builtin__.str,)], C_cont : $Cont[None], C_5res : None) -> $R:
-    print@[(__builtin__.str,)](W_Apa_176, ("\"Apa\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
+proc def L_3C_4cont (W_Apa_182 : __builtin__.Show[(__builtin__.str,)], C_cont : $Cont[None], C_5res : None) -> $R:
+    print@[(__builtin__.str,)](W_Apa_182, ("\"Apa\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
     return $R_CONT@[None](C_cont, None)
 class L_4Cont ($Cont[None], __builtin__.value):
     @property
-    W_Apa_176 : __builtin__.Show[(__builtin__.str,)]
+    W_Apa_182 : __builtin__.Show[(__builtin__.str,)]
     @property
     C_cont : $Cont[None]
-    pure def __init__ (L_self : L_4Cont, W_Apa_176 : __builtin__.Show[(__builtin__.str,)], C_cont : $Cont[None]) -> None:
-        L_self.W_Apa_176 = W_Apa_176
+    pure def __init__ (L_self : L_4Cont, W_Apa_182 : __builtin__.Show[(__builtin__.str,)], C_cont : $Cont[None]) -> None:
+        L_self.W_Apa_182 = W_Apa_182
         L_self.C_cont = C_cont
         return None
     proc def __call__ (L_self : L_4Cont, G_1 : None) -> $R:
-        W_Apa_176: __builtin__.Show[(__builtin__.str,)] = L_self.W_Apa_176
+        W_Apa_182: __builtin__.Show[(__builtin__.str,)] = L_self.W_Apa_182
         C_cont: $Cont[None] = L_self.C_cont
-        return L_3C_4cont(W_Apa_176, C_cont, G_1)
+        return L_3C_4cont(W_Apa_182, C_cont, G_1)
 class L_6action ($action[(__builtin__.int,), __builtin__.int], __builtin__.value):
     @property
     L_5obj : Apa
@@ -222,27 +222,27 @@ class Apa (__builtin__.Actor, __builtin__.value):
         $CAST@[Apa, __builtin__.Actor](self)
         return None
     proc def setupG_local (self : Apa, C_cont : $Cont[None], cb : $action[(__builtin__.int,), __builtin__.int]) -> $R:
-        W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_7: __builtin__.Show[(__builtin__.str,)] = deact.W_345module
-        print@[(__builtin__.str,)](W_Apa_7, ("\"setup\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
+        W_Apa_51: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_13: __builtin__.Show[(__builtin__.str,)] = deact.W_349module
+        print@[(__builtin__.str,)](W_Apa_13, ("\"setup\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
         cb.__asyn__((BOX __builtin__.int (UNBOX __builtin__.int 0)))
         return $R_CONT@[None](C_cont, None)
     proc def computeG_local (self : Apa, C_cont : $Cont[__builtin__.int], cb : $action[(__builtin__.int,), __builtin__.int]) -> $R:
-        W_Apa_117: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_48: __builtin__.Show[(__builtin__.str,)] = deact.W_345module
-        print@[(__builtin__.str,)](W_Apa_48, ("\"compute\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
+        W_Apa_123: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_54: __builtin__.Show[(__builtin__.str,)] = deact.W_349module
+        print@[(__builtin__.str,)](W_Apa_54, ("\"compute\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
         N_function: $action[(__builtin__.int,), __builtin__.int] = cb
         return $AWAIT@[__builtin__.int](L_2Cont(cb, C_cont), N_function.__asyn__((BOX __builtin__.int (UNBOX __builtin__.int 1))))
     proc def noticeG_local (self : Apa, C_cont : $Cont[__builtin__.int], i : UNBOXED __builtin__.int) -> $R:
-        W_Apa_149: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_120: __builtin__.Show[(__builtin__.str,)] = deact.W_345module
-        print@[(__builtin__.str,)](W_Apa_120, ("\"notice\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
+        W_Apa_155: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_126: __builtin__.Show[(__builtin__.str,)] = deact.W_349module
+        print@[(__builtin__.str,)](W_Apa_126, ("\"notice\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
         N_2tmp: UNBOXED __builtin__.int = ((UNBOX __builtin__.int i) + (UNBOX __builtin__.int 1))
         return $R_CONT@[__builtin__.int](C_cont, (BOX __builtin__.int N_2tmp))
     proc def __startup__G_local (self : Apa, C_cont : $Cont[None]) -> $R:
-        W_Apa_204: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_176: __builtin__.Show[(__builtin__.str,)] = deact.W_345module
-        return self.setupG_local($SKIPRES@[None](L_4Cont(W_Apa_176, C_cont)), L_6action(self))
+        W_Apa_210: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_182: __builtin__.Show[(__builtin__.str,)] = deact.W_349module
+        return self.setupG_local($SKIPRES@[None](L_4Cont(W_Apa_182, C_cont)), L_6action(self))
     action def setup (self : Apa, cb : $action[(__builtin__.int,), __builtin__.int]) -> None:
         return $ASYNC@[None](self, L_7proc(self, cb))
     action def compute (self : Apa, cb : $action[(__builtin__.int,), __builtin__.int]) -> UNBOXED __builtin__.int:
@@ -257,15 +257,15 @@ class Bepa (__builtin__.Actor, __builtin__.value):
         $CAST@[Bepa, __builtin__.Actor](self)
         return None
     proc def callbackG_local (self : Bepa, C_cont : $Cont[__builtin__.int], i : UNBOXED __builtin__.int) -> $R:
-        W_Apa_259: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_228: __builtin__.Show[(__builtin__.str, __builtin__.int)] = deact.W_437module
-        print@[(__builtin__.str, __builtin__.int)](W_Apa_228, ("\"callback\"", (BOX __builtin__.int i)), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
-        N_4tmp: UNBOXED __builtin__.int = ((UNBOX __builtin__.int i) + (UNBOX __builtin__.int 1))
-        return $R_CONT@[__builtin__.int](C_cont, (BOX __builtin__.int N_4tmp))
+        W_Apa_257: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_226: __builtin__.Show[(__builtin__.str, __builtin__.int)] = deact.W_445module
+        print@[(__builtin__.str, __builtin__.int)](W_Apa_226, ("\"callback\"", (BOX __builtin__.int i)), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
+        N_5tmp: UNBOXED __builtin__.int = ((UNBOX __builtin__.int i) + (UNBOX __builtin__.int 1))
+        return $R_CONT@[__builtin__.int](C_cont, (BOX __builtin__.int N_5tmp))
     proc def __startup__G_local (self : Bepa, C_cont : $Cont[None]) -> $R:
-        W_Apa_285: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_263: __builtin__.Show[(__builtin__.str,)] = deact.W_345module
-        print@[(__builtin__.str,)](W_Apa_263, ("\"Bepa\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
+        W_Apa_283: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_261: __builtin__.Show[(__builtin__.str,)] = deact.W_349module
+        print@[(__builtin__.str,)](W_Apa_261, ("\"Bepa\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))
         return $R_CONT@[None](C_cont, None)
     action def callback (self : Bepa, i : UNBOXED __builtin__.int) -> UNBOXED __builtin__.int:
         return $ASYNC@[__builtin__.int](self, L_11proc(self, (UNBOX __builtin__.int i)))
@@ -281,8 +281,8 @@ class main (__builtin__.Actor, __builtin__.value):
         return None
     proc def __startup__G_local (self : main, C_cont : $Cont[None]) -> $R:
         W_Apa_520: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_430: __builtin__.Show[(__builtin__.str, __builtin__.int)] = deact.W_437module
-        W_Apa_372: __builtin__.Show[(__builtin__.str,)] = deact.W_345module
+        W_Apa_430: __builtin__.Show[(__builtin__.str, __builtin__.int)] = deact.W_445module
+        W_Apa_372: __builtin__.Show[(__builtin__.str,)] = deact.W_349module
         a: Apa = ApaG_newact()
         b: Bepa = BepaG_newact()
         print@[(__builtin__.str,)](W_Apa_372, ("\"-----\"",), "\" \"", "\"\\n\"", (UNBOX __builtin__.bool False), (UNBOX __builtin__.bool False))

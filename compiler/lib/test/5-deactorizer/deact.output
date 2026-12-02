@@ -1,10 +1,10 @@
-W_Apa_33: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_Apa_108: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
-W_Apa_143: __builtin__.Plus[__builtin__.int] = __builtin__.IntegralD_int()
+W_Apa_521: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
 
-W_Apa_260: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
+W_Apa_110: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
 
-W_Apa_107: __builtin__.Times[__builtin__.int, __builtin__.int] = __builtin__.IntegralD_int()
+W_Apa_249: __builtin__.Plus[__builtin__.int] = __builtin__.IntegralD_int()
 
 W_Apa_319: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
@@ -16,32 +16,32 @@ class Apa (__builtin__.Actor, __builtin__.value):
         in $CAST@[Apa, __builtin__.Actor](self)
         return None
     proc def setupG_local (self : Self, cb : action(__builtin__.int) -> __builtin__.int) -> None:
-        W_Apa_45: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_7: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_45,))
-        print@[(__builtin__.str,)](W_Apa_7, ("\"setup\"",), "\" \"", "\"\\n\"", False, False)
-        (async cb)(W_Apa_33.__fromatom__(0))
+        W_Apa_51: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_13: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_51,))
+        print@[(__builtin__.str,)](W_Apa_13, ("\"setup\"",), "\" \"", "\"\\n\"", False, False)
+        (async cb)(W_Apa_108.__fromatom__(0))
         return None
     proc def computeG_local (self : Self, cb : action(__builtin__.int) -> __builtin__.int) -> __builtin__.int:
-        W_Apa_117: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_48: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_117,))
-        print@[(__builtin__.str,)](W_Apa_48, ("\"compute\"",), "\" \"", "\"\\n\"", False, False)
+        W_Apa_123: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_54: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_123,))
+        print@[(__builtin__.str,)](W_Apa_54, ("\"compute\"",), "\" \"", "\"\\n\"", False, False)
         v: __builtin__.int = let:
                                  N_function: action(__builtin__.int) -> __builtin__.int = cb
-                             in $AWAITf@[__builtin__.int]((async N_function)(W_Apa_33.__fromatom__(1)))
-        m: __builtin__.Msg[__builtin__.int] = (async cb)(W_Apa_33.__fromatom__(2))
-        N_1tmp: __builtin__.int = W_Apa_104.__mul__(v, W_Apa_33.__fromatom__(10))
+                             in $AWAITf@[__builtin__.int]((async N_function)(W_Apa_108.__fromatom__(1)))
+        m: __builtin__.Msg[__builtin__.int] = (async cb)(W_Apa_108.__fromatom__(2))
+        N_1tmp: __builtin__.int = W_Apa_110.__mul__(v, W_Apa_108.__fromatom__(10))
         return N_1tmp
     proc def noticeG_local (self : Self, i : __builtin__.int) -> __builtin__.int:
-        W_Apa_149: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_120: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_149,))
-        print@[(__builtin__.str,)](W_Apa_120, ("\"notice\"",), "\" \"", "\"\\n\"", False, False)
-        N_2tmp: __builtin__.int = W_Apa_143.__add__(i, W_Apa_33.__fromatom__(1))
+        W_Apa_155: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_126: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_155,))
+        print@[(__builtin__.str,)](W_Apa_126, ("\"notice\"",), "\" \"", "\"\\n\"", False, False)
+        N_2tmp: __builtin__.int = W_Apa_249.__add__(i, W_Apa_108.__fromatom__(1))
         return N_2tmp
     proc def __startup__G_local (self : Self) -> None:
-        W_Apa_204: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_176: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_204,))
+        W_Apa_210: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_182: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_210,))
         self.setupG_local(self.notice)
-        print@[(__builtin__.str,)](W_Apa_176, ("\"Apa\"",), "\" \"", "\"\\n\"", False, False)
+        print@[(__builtin__.str,)](W_Apa_182, ("\"Apa\"",), "\" \"", "\"\\n\"", False, False)
         return None
     action def setup (self : Self, cb : action(__builtin__.int) -> __builtin__.int) -> None:
         return $ASYNCf@[None](self, proc lambda: self.setupG_local(cb))
@@ -58,15 +58,15 @@ class Bepa (__builtin__.Actor, __builtin__.value):
         in $CAST@[Bepa, __builtin__.Actor](self)
         return None
     proc def callbackG_local (self : Self, i : __builtin__.int) -> __builtin__.int:
-        W_Apa_259: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_228: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_259, W_Apa_260))
-        print@[(__builtin__.str, __builtin__.int)](W_Apa_228, ("\"callback\"", i), "\" \"", "\"\\n\"", False, False)
-        N_4tmp: __builtin__.int = W_Apa_143.__add__(i, W_Apa_33.__fromatom__(1))
-        return N_4tmp
+        W_Apa_257: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_226: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_257, W_Apa_521))
+        print@[(__builtin__.str, __builtin__.int)](W_Apa_226, ("\"callback\"", i), "\" \"", "\"\\n\"", False, False)
+        N_5tmp: __builtin__.int = W_Apa_249.__add__(i, W_Apa_108.__fromatom__(1))
+        return N_5tmp
     proc def __startup__G_local (self : Self) -> None:
-        W_Apa_285: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_263: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_285,))
-        print@[(__builtin__.str,)](W_Apa_263, ("\"Bepa\"",), "\" \"", "\"\\n\"", False, False)
+        W_Apa_283: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_Apa_261: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_283,))
+        print@[(__builtin__.str,)](W_Apa_261, ("\"Bepa\"",), "\" \"", "\"\\n\"", False, False)
         return None
     action def callback (self : Self, i : __builtin__.int) -> __builtin__.int:
         return $ASYNCf@[__builtin__.int](self, proc lambda: self.callbackG_local(i))
@@ -83,12 +83,12 @@ class main (__builtin__.Actor, __builtin__.value):
         return None
     proc def __startup__G_local (self : Self) -> None:
         W_Apa_520: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_Apa_430: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_520, W_Apa_260))
+        W_Apa_430: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_Apa_520, W_Apa_521))
         W_Apa_372: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_Apa_520,))
         proc def myproc (i : __builtin__.int) -> __builtin__.int:
             print@[(__builtin__.str, __builtin__.int)](W_Apa_430, ("\"myproc\"", i), "\" \"", "\"\\n\"", False, False)
-            if W_Apa_319.__eq__(i, W_Apa_33.__fromatom__(2)):
-                (async self.env.exit)(W_Apa_33.__fromatom__(0))
+            if W_Apa_319.__eq__(i, W_Apa_108.__fromatom__(2)):
+                (async self.mainD_deactD_envG_capture.exit)(W_Apa_108.__fromatom__(0))
             return i
         a: Apa = ApaG_newact()
         b: Bepa = BepaG_newact()
