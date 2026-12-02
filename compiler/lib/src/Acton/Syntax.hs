@@ -34,7 +34,7 @@ import Control.DeepSeq
 import Prelude hiding((<>))
 
 version :: [Int]
-version = [0,46]
+version = [0,52]
 
 data Module     = Module        { modname::ModName, imps::[Import], mdoc::Maybe String, mbody::Suite } deriving (Eq,Show,Generic,NFData)
 
@@ -67,8 +67,16 @@ data Stmt       = Expr          { sloc::SrcLoc, expr::Expr }
                 | Decl          { sloc::SrcLoc, decls::[Decl] }
                 deriving (Show,Read,NFData,Generic)
 
+data ActorKind = Abstract | Concrete deriving (Eq,Show,Read,NFData,Generic)
+
+-- Hidden initializer parameters may be added without making an actor concrete.
+data ActorParams p k = ActorParams ActorKind p k deriving (Eq,Show,Read,NFData,Generic)
+
+mapActorParams :: (p -> p') -> (k -> k') -> ActorParams p k -> ActorParams p' k'
+mapActorParams f g (ActorParams a p k) = ActorParams a (f p) (g k)
+
 data Decl       = Def           { dloc::SrcLoc, dname:: Name, qbinds::QBinds, pos::PosPar, kwd::KwdPar, ann::Maybe Type, dbody::Suite, deco::Deco, dfx::TFX, ddoc::Maybe String }
-                | Actor         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, pos::PosPar, kwd::KwdPar, bounds::[TCon], dbody::Suite, ddoc::Maybe String }
+                | Actor         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, actorParams::ActorParams PosPar KwdPar, bounds::[TCon], actorInit::Maybe Expr, dbody::Suite, ddoc::Maybe String }
                 | Class         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[TCon], dbody::Suite, ddoc::Maybe String }
                 | Protocol      { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[PCon], dbody::Suite, ddoc::Maybe String }
                 | Typedef       { dloc::SrcLoc, dname:: Name, qbinds::QBinds, texp::Type, ddoc::Maybe String }
@@ -386,13 +394,34 @@ pospars' (PosPar n _ _ p)
                 = n : pospars' p
 pospars' PosNIL = []
 
+parameterDefaults :: PosPar -> KwdPar -> [(Name,Expr)]
+parameterDefaults p k = posDefaults p ++ kwdDefaults k
+  where posDefaults (PosPar n _ (Just e) rest) = (n,e) : posDefaults rest
+        posDefaults (PosPar _ _ Nothing rest) = posDefaults rest
+        posDefaults _ = []
+        kwdDefaults (KwdPar n _ (Just e) rest) = (n,e) : kwdDefaults rest
+        kwdDefaults (KwdPar _ _ Nothing rest) = kwdDefaults rest
+        kwdDefaults _ = []
+
 posarg es       = foldr PosArg PosNil es
 
-posargs (PosArg e p)
-                = e : posargs p
-posargs (PosStar e)
-                = [e]
-posargs PosNil  = []
+-- Separate explicit arguments from their optional expansion tails.
+splitPosArgs :: PosArg -> ([Expr], Maybe Expr)
+splitPosArgs (PosArg e p) = let (es,star) = splitPosArgs p in (e:es,star)
+splitPosArgs (PosStar e) = ([],Just e)
+splitPosArgs PosNil = ([],Nothing)
+
+splitKwdArgs :: KwdArg -> ([(Name,Expr)], Maybe Expr)
+splitKwdArgs (KwdArg n e k) = let (es,star) = splitKwdArgs k in ((n,e):es,star)
+splitKwdArgs (KwdStar e) = ([],Just e)
+splitKwdArgs KwdNil = ([],Nothing)
+
+posargs :: PosArg -> [Expr]
+posargs p = let (es,star) = splitPosArgs p in es ++ maybe [] (:[]) star
+
+-- Named arguments only; splitKwdArgs also returns any **kwargs expansion.
+kwdargs :: KwdArg -> [(Name,Expr)]
+kwdargs = fst . splitKwdArgs
 
 selfPar Def{pos=PosPar x _ _ _} = Just x
 selfPar Def{kwd=KwdPar x _ _ _} = Just x
@@ -613,6 +642,10 @@ instance Data.Binary.Binary Expr
 instance Persist Expr
 instance Data.Binary.Binary Stmt
 instance Persist Stmt
+instance Data.Binary.Binary ActorKind
+instance Persist ActorKind
+instance (Data.Binary.Binary p, Data.Binary.Binary k) => Data.Binary.Binary (ActorParams p k)
+instance (Persist p, Persist k) => Persist (ActorParams p k)
 instance Data.Binary.Binary Decl
 instance Persist Decl
 instance Data.Binary.Binary Branch
@@ -773,7 +806,7 @@ instance Eq Stmt where
 instance Eq Decl where
     Def _ n1 q1 p1 k1 a1 b1 m1 d1 doc1   ==  Def _ n2 q2 p2 k2 a2 b2 m2 d2 doc2
                                                                     = n1==n2 && q1==q2 && p1==p2 && k1==k2 && a1==a2 && b1==b2 && d1==d2 && m1==m2 && doc1==doc2
-    Actor _ n1 q1 p1 k1 us1 b1 doc1          ==  Actor _ n2 q2 p2 k2 us2 b2 doc2      = n1 == n2 && q1 == q2 && p1 == p2 && k1 == k2 && us1 == us2 && b1 == b2 && doc1 == doc2
+    Actor _ n1 q1 ps1 us1 ini1 b1 doc1     ==  Actor _ n2 q2 ps2 us2 ini2 b2 doc2      = n1 == n2 && q1 == q2 && ps1 == ps2 && us1 == us2 && ini1 == ini2 && b1 == b2 && doc1 == doc2
     Class _ n1 q1 a1 b1 doc1             ==  Class _ n2 q2 a2 b2 doc2         = n1 == n2 && q1 == q2 && a1 == a2 && b1 == b2 && doc1 == doc2
     Protocol _ n1 q1 a1 b1 doc1          ==  Protocol _ n2 q2 a2 b2 doc2      = n1 == n2 && q1 == q2 && a1 == a2 && b1 == b2 && doc1 == doc2
     Typedef _ n1 q1 t1 doc1              ==  Typedef _ n2 q2 t2 doc2          = n1 == n2 && q1 == q2 && t1 == t2 && doc1 == doc2
@@ -1024,6 +1057,14 @@ isSig _                             = False
 
 isDecl Decl{}                       = True
 isDecl _                            = False
+
+-- Names in a dotted selection, in source order. Qualification is checked
+-- separately by callers that have a name environment.
+dotChain :: Expr -> Maybe [Name]
+dotChain = fmap reverse . chain
+  where chain (Var _ (NoQ n)) = Just [n]
+        chain (Dot _ e n) = (n:) <$> chain e
+        chain _ = Nothing
 
 isQVar (Var _ n)                    = Just n
 isQVar (TApp _ e _)                 = isQVar e

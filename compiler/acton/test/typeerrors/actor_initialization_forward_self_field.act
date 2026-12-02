@@ -1,0 +1,6 @@
+actor Holder(value: int):
+    saved = value
+
+actor Child():
+    holder = Holder(self.value)
+    value = 17

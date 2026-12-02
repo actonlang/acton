@@ -136,18 +136,18 @@ $Cont linesQ_L_25ContD___deserialize__($Cont self, $Serial$state state);
 extern struct $Proc0Class linesQ_L_26procG_methods;
 $R linesQ_L_26procD___call__($proc $closure, $Cont $continuation);
 $proc linesQ_L_26procD___deserialize__($proc self, $Serial$state state);
-extern B_ShowD_str linesQ_W_577module;
-extern $ShowTuple linesQ_W_578module;
-extern $ShowTuple linesQ_W_719module;
+extern B_ShowD_str linesQ_W_581module;
+extern $ShowTuple linesQ_W_582module;
+extern $ShowTuple linesQ_W_731module;
 extern B_ShowD_int linesQ_W_1module;
-extern B_Show linesQ_W_Apa_279;
-extern $ShowTuple linesQ_W_670module;
-B_ShowD_str linesQ_W_577module;
-$ShowTuple linesQ_W_578module;
-$ShowTuple linesQ_W_719module;
+extern B_Show linesQ_W_Apa_1040;
+extern $ShowTuple linesQ_W_678module;
+B_ShowD_str linesQ_W_581module;
+$ShowTuple linesQ_W_582module;
+$ShowTuple linesQ_W_731module;
 B_ShowD_int linesQ_W_1module;
-B_Show linesQ_W_Apa_279;
-$ShowTuple linesQ_W_670module;
+B_Show linesQ_W_Apa_1040;
+$ShowTuple linesQ_W_678module;
 $R linesQ_L_1C_2cont ($action cb, $Cont C_cont, int64_t C_3res) {
     int64_t C_1pre = C_3res;
     #line 9 "test/src/lines.act"
@@ -168,19 +168,19 @@ $Cont linesQ_L_2ContD___deserialize__($Cont self, $Serial$state state) {
     return $cont_restore(&linesQ_L_2ContG_methods, self, state);
 }
 struct $ContClass linesQ_L_2ContG_methods;
-$R linesQ_L_3C_4cont (B_Show W_Apa_195, $Cont C_cont, B_NoneType C_5res) {
+$R linesQ_L_3C_4cont (B_Show W_Apa_201, $Cont C_cont, B_NoneType C_5res) {
     #line 20 "test/src/lines.act"
     int64_t z = 1LL;
     #line 21 "test/src/lines.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_195, $NEWTUPLE(1, actStrFromLiteral("Apa", 3, 3)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_201, $NEWTUPLE(1, actStrFromLiteral("Apa", 3, 3)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
     return $R_CONT(C_cont, B_None);
 }
 $R linesQ_L_4ContD___call__($Cont $closure, $WORD $result) {
     linesQ_L_4Cont L_self = (linesQ_L_4Cont)$closure;
     B_NoneType G_1 = (B_NoneType)$result;
-    B_Show W_Apa_195 = (B_Show)(((linesQ_L_4Cont)(L_self))->ref0);
+    B_Show W_Apa_201 = (B_Show)(((linesQ_L_4Cont)(L_self))->ref0);
     $Cont C_cont = ($Cont)(((linesQ_L_4Cont)(L_self))->ref1);
-    return linesQ_L_3C_4cont(W_Apa_195, C_cont, G_1);
+    return linesQ_L_3C_4cont(W_Apa_201, C_cont, G_1);
 }
 $Cont linesQ_L_4ContD___deserialize__($Cont self, $Serial$state state) {
     return $cont_restore(&linesQ_L_4ContG_methods, self, state);
@@ -294,7 +294,7 @@ $R linesQ_L_13myproc (B_Show W_Apa_716, linesQ_main self, $Cont C_cont, int64_t 
     #line 35 "test/src/lines.act"
     if (i == 2LL) {
         #line 36 "test/src/lines.act"
-        ((B_Msg (*) ($WORD, int64_t))((B_Env)(((linesQ_main)(self))->env))->$class->exit)(((linesQ_main)(self))->env, 0LL);
+        ((B_Msg (*) ($WORD, int64_t))((B_Env)(((linesQ_main)(self))->mainD_linesD_envG_capture))->$class->exit)(((linesQ_main)(self))->mainD_linesD_envG_capture, 0LL);
     }
     return $R_CONT(C_cont, toB_int(i));
 }
@@ -469,15 +469,15 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
         #line 73 "test/src/lines.act"
         ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_716, $NEWTUPLE(2, actStrFromLiteral("loop body", 9, 9), toB_int(i)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
     }
-    B_Iterator N_12iter = ((B_Iterator (*) ($WORD, B_list))((B_Iterable)(W_Apa_791))->$class->__iter__)(W_Apa_791, B_mk_list(3, toB_int(1LL) , toB_int(2LL) , toB_int(3LL)));
+    B_Iterator N_14iter = ((B_Iterator (*) ($WORD, B_list))((B_Iterable)(W_Apa_791))->$class->__iter__)(W_Apa_791, B_mk_list(3, toB_int(1LL) , toB_int(2LL) , toB_int(3LL)));
     #line 78 "test/src/lines.act"
     while (true) {
-        $MaybeWord N_13maybe;
-        B_Iterator N_13maybeG_next_iter = N_12iter;
-        N_13maybe.just = N_13maybeG_next_iter->$class->__next__(N_13maybeG_next_iter, &N_13maybe.val);
+        $MaybeWord N_15maybe;
+        B_Iterator N_15maybeG_next_iter = N_14iter;
+        N_15maybe.just = N_15maybeG_next_iter->$class->__next__(N_15maybeG_next_iter, &N_15maybe.val);
         int64_t j;
-        if (N_13maybe.just) {
-            j = ((B_int)N_13maybe.val)->val;
+        if (N_15maybe.just) {
+            j = ((B_int)N_15maybe.val)->val;
             #line 79 "test/src/lines.act"
             if (j == 2LL) {
                 #line 80 "test/src/lines.act"
@@ -490,7 +490,7 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
             break;
         }
     }
-    B_BaseException N_17xx;
+    B_BaseException N_19xx;
     {
         struct JumpBuf $frame;
         if ($PUSHF(&$frame)) {
@@ -508,15 +508,15 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
                     $DROP();
                 }
                 else {
-                    B_BaseException N_16x = $POP();
+                    B_BaseException N_18x = $POP();
                     B_ValueError e;
-                    if ($ISINSTANCE0(N_16x, B_ValueError)) {
-                        e = ((B_ValueError)N_16x);
+                    if ($ISINSTANCE0(N_18x, B_ValueError)) {
+                        e = ((B_ValueError)N_18x);
                         #line 89 "test/src/lines.act"
                         ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_830, $NEWTUPLE(2, actStrFromLiteral("caught", 6, 6), actStrFromLiteral("ValueError", 10, 10)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
                     }
                     else {
-                        $RAISE(N_16x);
+                        $RAISE(N_18x);
                         __builtin_unreachable();
                     }
                 }
@@ -525,13 +525,13 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_716, linesQ_Apa a, linesQ_main self, B_Show 
             __builtin_unreachable();
         }
         else {
-            N_17xx = $POP();
+            N_19xx = $POP();
             #line 91 "test/src/lines.act"
             ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_391, $NEWTUPLE(1, actStrFromLiteral("finally", 7, 7)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
-            if ($ISINSTANCE0(N_17xx, $SEQ)) {
+            if ($ISINSTANCE0(N_19xx, $SEQ)) {
             }
             else {
-                $RAISE(N_17xx);
+                $RAISE(N_19xx);
                 __builtin_unreachable();
             }
         }
@@ -569,6 +569,7 @@ $proc linesQ_L_26procD___deserialize__($proc self, $Serial$state state) {
 struct $Proc0Class linesQ_L_26procG_methods;
 B_NoneType linesQ_ApaD___init__ (linesQ_Apa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
+    ((B_Actor)self);
     #line 2 "test/src/lines.act"
     ((linesQ_Apa)(self))->apa = 2001LL;
     #line 6 "test/src/lines.act"
@@ -579,37 +580,37 @@ B_NoneType linesQ_ApaD___init__ (linesQ_Apa self) {
 }
 #line 3 "test/src/lines.act"
 $R linesQ_ApaD_setupG_local (linesQ_Apa self, $Cont C_cont, $action cb) {
-    B_Show W_Apa_52 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_14 = ((B_Show)linesQ_W_578module);
+    B_Show W_Apa_58 = (B_Show)B_ShowD_strG_witness;
+    B_Show W_Apa_20 = ((B_Show)linesQ_W_582module);
     #line 4 "test/src/lines.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_14, $NEWTUPLE(1, actStrFromLiteral("setup", 5, 5)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_20, $NEWTUPLE(1, actStrFromLiteral("setup", 5, 5)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
     #line 5 "test/src/lines.act"
     ((B_Msg (*) ($WORD, B_int))(($action)(cb))->$class->__asyn__)(cb, toB_int(0LL));
     return $R_CONT(C_cont, B_None);
 }
 #line 7 "test/src/lines.act"
 $R linesQ_ApaD_computeG_local (linesQ_Apa self, $Cont C_cont, $action cb) {
-    B_Show W_Apa_128 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_59 = ((B_Show)linesQ_W_578module);
+    B_Show W_Apa_134 = (B_Show)B_ShowD_strG_witness;
+    B_Show W_Apa_65 = ((B_Show)linesQ_W_582module);
     #line 8 "test/src/lines.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_59, $NEWTUPLE(1, actStrFromLiteral("compute", 7, 7)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_65, $NEWTUPLE(1, actStrFromLiteral("compute", 7, 7)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
     $action N_function = cb;
     return $AWAIT((($Cont)((linesQ_L_2Cont)$Cont_R2_new(&linesQ_L_2ContG_methods, cb, C_cont))), ((B_Msg)((B_Msg (*) ($WORD, B_int))(($action)(N_function))->$class->__asyn__)(N_function, toB_int(1LL))));
 }
 #line 12 "test/src/lines.act"
 $R linesQ_ApaD_noticeG_local (linesQ_Apa self, $Cont C_cont, int64_t i) {
-    B_Show W_Apa_160 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_131 = ((B_Show)linesQ_W_578module);
+    B_Show W_Apa_166 = (B_Show)B_ShowD_strG_witness;
+    B_Show W_Apa_137 = ((B_Show)linesQ_W_582module);
     #line 13 "test/src/lines.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_131, $NEWTUPLE(1, actStrFromLiteral("notice", 6, 6)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_137, $NEWTUPLE(1, actStrFromLiteral("notice", 6, 6)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
     int64_t N_2tmp = (((int64_t)(i + 1LL)));
     return $R_CONT(C_cont, toB_int(N_2tmp));
 }
 #line 18 "test/src/lines.act"
 $R linesQ_ApaD___startup__G_local (linesQ_Apa self, $Cont C_cont) {
-    B_Show W_Apa_223 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_195 = ((B_Show)linesQ_W_578module);
-    return (($R (*) ($WORD, $Cont, $action))((linesQ_Apa)(self))->$class->setupG_local)(self, $SKIPRES((($Cont)((linesQ_L_4Cont)$Cont_R2_new(&linesQ_L_4ContG_methods, W_Apa_195, C_cont)))), (($action)((linesQ_L_6action)$Action_R1_new(&linesQ_L_6actionG_methods, self))));
+    B_Show W_Apa_229 = (B_Show)B_ShowD_strG_witness;
+    B_Show W_Apa_201 = ((B_Show)linesQ_W_582module);
+    return (($R (*) ($WORD, $Cont, $action))((linesQ_Apa)(self))->$class->setupG_local)(self, $SKIPRES((($Cont)((linesQ_L_4Cont)$Cont_R2_new(&linesQ_L_4ContG_methods, W_Apa_201, C_cont)))), (($action)((linesQ_L_6action)$Action_R1_new(&linesQ_L_6actionG_methods, self))));
 }
 B_Msg linesQ_ApaD_setup (linesQ_Apa self, $action cb) {
     return $ASYNC(((B_Actor)self), (($Cont)((linesQ_L_7proc)$Proc0_R2_new(&linesQ_L_7procG_methods, self, cb))));
@@ -661,23 +662,24 @@ linesQ_Apa linesQ_ApaG_new() {
 struct linesQ_ApaG_class linesQ_ApaG_methods;
 B_NoneType linesQ_BepaD___init__ (linesQ_Bepa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
+    ((B_Actor)self);
     return B_None;
 }
 #line 24 "test/src/lines.act"
 $R linesQ_BepaD_callbackG_local (linesQ_Bepa self, $Cont C_cont, int64_t i) {
-    B_Show W_Apa_278 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_247 = ((B_Show)linesQ_W_670module);
+    B_Show W_Apa_276 = (B_Show)B_ShowD_strG_witness;
+    B_Show W_Apa_245 = ((B_Show)linesQ_W_678module);
     #line 25 "test/src/lines.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_247, $NEWTUPLE(2, actStrFromLiteral("callback", 8, 8), toB_int(i)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
-    int64_t N_4tmp = (((int64_t)(i + 1LL)));
-    return $R_CONT(C_cont, toB_int(N_4tmp));
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_245, $NEWTUPLE(2, actStrFromLiteral("callback", 8, 8), toB_int(i)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    int64_t N_5tmp = (((int64_t)(i + 1LL)));
+    return $R_CONT(C_cont, toB_int(N_5tmp));
 }
 #line 28 "test/src/lines.act"
 $R linesQ_BepaD___startup__G_local (linesQ_Bepa self, $Cont C_cont) {
-    B_Show W_Apa_304 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_282 = ((B_Show)linesQ_W_578module);
+    B_Show W_Apa_302 = (B_Show)B_ShowD_strG_witness;
+    B_Show W_Apa_280 = ((B_Show)linesQ_W_582module);
     #line 29 "test/src/lines.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_282, $NEWTUPLE(1, actStrFromLiteral("Bepa", 4, 4)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_280, $NEWTUPLE(1, actStrFromLiteral("Bepa", 4, 4)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
     return $R_CONT(C_cont, B_None);
 }
 B_Msg linesQ_BepaD_callback (linesQ_Bepa self, int64_t i) {
@@ -714,17 +716,18 @@ linesQ_Bepa linesQ_BepaG_new() {
 }
 struct linesQ_BepaG_class linesQ_BepaG_methods;
 B_NoneType linesQ_mainD___init__ (linesQ_main self, B_Env env) {
+    ACTON_STORE_ATTR(((linesQ_main)(self)), mainD_linesD_envG_capture, env);
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
-    ACTON_STORE_ATTR(((linesQ_main)(self)), env, env);
+    ((B_Actor)self);
     return B_None;
 }
 #line 32 "test/src/lines.act"
 $R linesQ_mainD___startup__G_local (linesQ_main self, $Cont C_cont) {
     B_Show W_Apa_913 = (B_Show)B_ShowD_strG_witness;
-    B_Show W_Apa_391 = ((B_Show)linesQ_W_578module);
-    B_Show W_Apa_716 = ((B_Show)linesQ_W_670module);
+    B_Show W_Apa_391 = ((B_Show)linesQ_W_582module);
+    B_Show W_Apa_716 = ((B_Show)linesQ_W_678module);
     B_Iterable W_Apa_791 = (B_Iterable)B_SequenceD_listG_witness->W_Collection;
-    B_Show W_Apa_830 = ((B_Show)linesQ_W_719module);
+    B_Show W_Apa_830 = ((B_Show)linesQ_W_731module);
     B_Number W_Apa_868 = (B_Number)B_RealFloatD_floatG_witness;
     #line 38 "test/src/lines.act"
     linesQ_Apa a = linesQ_ApaG_newact();
@@ -743,7 +746,7 @@ B_Msg linesQ_mainD___startup__ (linesQ_main self) {
 }
 void linesQ_mainD___serialize__ (linesQ_main self, $Serial$state state) {
     B_ActorG_methods.__serialize__((B_Actor)self, state);
-    $step_serialize(self->env, state);
+    $step_serialize(self->mainD_linesD_envG_capture, state);
 }
 linesQ_main linesQ_mainD___deserialize__ (linesQ_main self, $Serial$state state) {
     $WORD $tmp;
@@ -756,7 +759,7 @@ linesQ_main linesQ_mainD___deserialize__ (linesQ_main self, $Serial$state state)
         self = $DNEW(linesQ_main, state);
     }
     B_ActorG_methods.__deserialize__((B_Actor)self, state);
-    ACTON_STORE_ATTR(self, env, $step_deserialize(state));
+    ACTON_STORE_ATTR(self, mainD_linesD_envG_capture, $step_deserialize(state));
     return self;
 }
 void linesQ_mainD_GCfinalizer (void *obj, void *cdata) {
@@ -840,12 +843,12 @@ linesQ_main linesQ_mainG_newact (B_Env env) {
     return G_act;
 }
 static void linesQ___init__$g0 () {
-    linesQ_W_577module = (B_ShowD_str)B_ShowD_strG_witness;
-    linesQ_W_578module = $ShowTupleG_new(((B_tuple)((B_tuple)$NEWTUPLE(1, linesQ_W_577module))));
-    linesQ_W_719module = $ShowTupleG_new(((B_tuple)((B_tuple)$NEWTUPLE(2, linesQ_W_577module, linesQ_W_577module))));
+    linesQ_W_581module = (B_ShowD_str)B_ShowD_strG_witness;
+    linesQ_W_582module = $ShowTupleG_new(((B_tuple)((B_tuple)$NEWTUPLE(1, linesQ_W_581module))));
+    linesQ_W_731module = $ShowTupleG_new(((B_tuple)((B_tuple)$NEWTUPLE(2, linesQ_W_581module, linesQ_W_581module))));
     linesQ_W_1module = (B_ShowD_int)B_ShowD_intG_witness;
-    linesQ_W_Apa_279 = ((B_Show)linesQ_W_1module);
-    linesQ_W_670module = $ShowTupleG_new(((B_tuple)((B_tuple)$NEWTUPLE(2, linesQ_W_577module, linesQ_W_1module))));
+    linesQ_W_Apa_1040 = ((B_Show)linesQ_W_1module);
+    linesQ_W_678module = $ShowTupleG_new(((B_tuple)((B_tuple)$NEWTUPLE(2, linesQ_W_581module, linesQ_W_1module))));
 }
 int linesQ_done$ = 0;
 void linesQ___init__ () {

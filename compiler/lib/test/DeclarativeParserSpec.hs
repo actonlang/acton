@@ -4,6 +4,7 @@ import qualified Acton.Parser as P
 import qualified Acton.Syntax as S
 import qualified Acton.Env as Env
 import qualified Acton.InitializationAnalysis as Init
+import qualified Acton.Names as Names
 import qualified Data.Map.Strict as M
 import Acton.Printer ()
 import Utils (SrcLoc(..), prstr)
@@ -112,6 +113,73 @@ spec = describe "Declarative body grammars" $ do
       , "        return"
       ]
 
+  describe "Actor ancestry" $ do
+    forM_ [ "actor Child(name: str): pass"
+          , "actor Child(name: str) < (): pass"
+          , "actor Child(name: str) < Parent: pass"
+          , "actor Child(name: str) < (Parent): pass"
+          , "actor Child(name: str) < Parent(name[1:], 123): pass"
+          , "actor Child(name: str) < (Parent(name[1:], 123)): pass"
+          , "actor Child[T](value: T) < Parent[T](value), SomeProtocol[T]: pass"
+          , "actor Child[T](value: T) < (Parent[T](value), SomeProtocol[T],): pass"
+          , "actor Child() < pkg.Parent(1, *rest, mode=True, **options): pass"
+          , "actor Child() < Parent(lambda: 1 if flag else 2): pass"
+          , "actor Child() < Parent(x for x in values): pass"
+          , "actor Parent: pass"
+          , "actor Parent < (): pass"
+          , "actor Parent[T] < GrandParent[T], SomeProtocol[T]: pass"
+          , "actor Parent[T] < (GrandParent[T], SomeProtocol[T]): pass"
+          ] $ \source -> it ("accepts and roundtrips " ++ source) $ do
+            accepted source
+            d <- actorDeclaration source
+            printed <- actorDeclaration (prstr d)
+            printed `shouldBe` d
+    forM_ [ "actor Child() <: pass"
+          , "actor Child() < : pass"
+          , "actor Child <: pass"
+          , "actor Child() < (,): pass"
+          , "actor Child() < (Parent: pass"
+          , "actor Child() < Parent,,Other: pass"
+          , "actor Child() < Parent[]: pass"
+          , "actor Child() < Parent(x for x in values,): pass"
+          ] $ \source -> it ("rejects " ++ source) $ rejected source
+    it "accepts a multiline ancestry list in both parsers" $
+      accepted $ unlines
+        [ "actor Child[T](value: T) < ("
+        , "    Parent[T](value),"
+        , "    SomeProtocol[T],"
+        , "): pass"
+        ]
+    it "keeps base constructor references outside the actor member scope" $ do
+      d <- actorDeclaration "actor Child(value: int) < Parent(helper(value)): helper = 0"
+      Names.freeQ d `shouldSatisfy` elem (S.NoQ (S.name "helper"))
+      Names.freeQ d `shouldSatisfy` notElem (S.NoQ (S.name "value"))
+    it "distinguishes abstract actors from parameterless concrete actors" $ do
+      abstract <- actorDeclaration "actor Example: pass"
+      concrete <- actorDeclaration "actor Example(): pass"
+      S.actorParams abstract `shouldBe` S.ActorParams S.Abstract S.PosNIL S.KwdNIL
+      S.actorParams concrete `shouldBe` S.ActorParams S.Concrete S.PosNIL S.KwdNIL
+    it "keeps an explicitly empty ancestry equivalent to an omitted ancestry" $ do
+      plain <- actorDeclaration "actor Example(): pass"
+      empty <- actorDeclaration "actor Example() < (): pass"
+      empty `shouldBe` plain
+    it "distinguishes an abstract base from a parameterless base constructor" $ do
+      abstract <- actorDeclaration "actor Example() < Parent: pass"
+      concrete <- actorDeclaration "actor Example() < Parent(): pass"
+      S.bounds abstract `shouldBe` [S.TC (S.NoQ (S.name "Parent")) []]
+      S.bounds concrete `shouldBe` S.bounds abstract
+      S.actorInit abstract `shouldBe` Nothing
+      call <- initializer "Parent()"
+      S.actorInit concrete `shouldBe` Just call
+    it "retains the expressions and keywords of a base constructor call" $ do
+      d <- actorDeclaration "actor Child(name: str) < Parent(name[1:], 123, flag=True): pass"
+      call <- initializer "Parent(name[1:], 123, flag=True)"
+      case call of
+        S.Call{} -> do
+          S.bounds d `shouldBe` [S.TC (S.NoQ (S.name "Parent")) []]
+          S.actorInit d `shouldBe` Just call
+        _ -> expectationFailure (show call)
+
   describe "Raise expressions" $ do
     forM_ [ "value = 1 if valid else raise ValueError()"
           , "actor Example(): value = 1 if valid else raise ValueError()"
@@ -200,6 +268,35 @@ spec = describe "Declarative body grammars" $ do
                 q = S.GName (S.modName ["self_safety"]) (S.name "Example")
             M.lookup q (Init.selfSafety report) `shouldBe` Just expected
             M.lookup q (Init.parameterSafety report) `shouldBe` Just []
+    let temp = case S.name "x" of S.Name _ s -> S.Internal S.Tempvar s 2
+        other = case S.name "x" of S.Name _ s -> S.Internal S.Tempvar s 3
+        assign n e = S.Assign NoLoc [S.pVar' n] e
+        scoped n value statements result = S.eLet (assign n value : statements) result
+        inspect e = S.eCall (S.eVar $ S.name "unknown") [e]
+        store e = assign (S.name "sink") (S.eCall (S.eVar $ S.name "Sink") [e])
+        value = S.eVar temp
+        self = S.eVar $ S.name "self"
+    forM_ [ ("independent let bindings", True,
+              [S.Expr NoLoc (inspect $ scoped temp S.eNone [] value), store $ scoped temp self [] value])
+          , ("inspection of the same binding", False,
+              [store $ scoped temp self [S.Expr NoLoc $ inspect value] value])
+          , ("nested shadowing", True,
+              [store $ scoped temp self [S.Expr NoLoc $ inspect $ scoped temp S.eNone [] value] value])
+          , ("outer references in nested scopes", False,
+              [store $ scoped temp self [S.Expr NoLoc $ inspect $ scoped other S.eNone [] value] value])
+          , ("outer references in shadowing initializers", False,
+              [S.Expr NoLoc $ inspect $ scoped temp self [] (scoped temp value [] value)])
+          , ("escaping closures", False,
+              [S.Expr NoLoc $ inspect $ scoped temp self [] (S.eLambda [] value)])
+          ] $ \(label,expected,statements) -> it ("distinguishes temporary scopes: " ++ label) $ do
+            ast <- P.parseModuleSerial (S.modName ["temporary_scopes"]) "temporary_scopes.act"
+                     "actor Sink(callback): pass\nactor Example(): pass\n" Nothing
+            let replace (S.Decl l ds) = S.Decl l
+                  [if S.dname d == S.name "Example" then d { S.dbody = statements } else d | d <- ds]
+                replace s = s
+                report = Init.analyzeModule ast { S.mbody = map replace $ S.mbody ast }
+                q = S.GName (S.modName ["temporary_scopes"]) (S.name "Example")
+            M.lookup q (Init.selfSafety report) `shouldBe` Just expected
     it "uses imported constructor contracts to certify self forwarding" $ do
       provider <- P.parseModuleSerial (S.modName ["provider"]) "provider.act"
         "class Box:\n    def __init__(self, owner): self.owner = owner\n" Nothing
@@ -298,3 +395,10 @@ failures source = mapM check parsers
 
 rejected :: String -> IO ()
 rejected source = failures source >> return ()
+
+actorDeclaration :: String -> IO S.Decl
+actorDeclaration source = do
+  m <- P.parseModuleSerial (S.modName ["ancestry"]) "ancestry.act" (source ++ "\n") Nothing
+  case S.mbody m of
+    [S.Decl _ [d@S.Actor{}]] -> return d
+    _ -> expectationFailure (show m) >> fail "Expected one actor declaration"

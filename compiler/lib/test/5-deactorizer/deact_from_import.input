@@ -1,8 +1,8 @@
 from deact import Apa
-W_Manager_122: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_Manager_118: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 # recursive group:
-actor Manager ():
+actor Manager () < __builtin__.Actor(), __builtin__.value:
     proc def create_decoder () -> __builtin__.StringDecoder:
         decoder: __builtin__.StringDecoder = StringDecoder(self.decode_callback, "\"utf-8\"", None)
         return decoder
@@ -12,16 +12,15 @@ actor Manager ():
     proc def decode_callback (s : __builtin__.str) -> None:
         pass
         return None
-actor main (env : __builtin__.Env):
-    __startup__ : action() -> None
+actor main (env : __builtin__.Env) < __builtin__.Actor(), __builtin__.value:
     proc def __startup__ () -> None:
         mgr: Manager = Manager()
         decoder: __builtin__.StringDecoder = let:
-                                                 N_function: action() -> __builtin__.StringDecoder = mgr.create_decoder
-                                             in await (async N_function)()
+                                                 N_2function: action() -> __builtin__.StringDecoder = mgr.create_decoder
+                                             in await (async N_2function)()
         apa: deact.Apa = let:
-                             N_1function: action() -> deact.Apa = mgr.create_apa
-                         in await (async N_1function)()
-        (async env.exit)(W_Manager_122.__fromatom__(0))
+                             N_3function: action() -> deact.Apa = mgr.create_apa
+                         in await (async N_3function)()
+        (async env.exit)(W_Manager_118.__fromatom__(0))
         return None
 # (recursive group)

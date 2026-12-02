@@ -218,12 +218,12 @@ mkModuleInfo m ms te mdoc   = ModuleInfo {
         qkeyed mp qn        = concat [ Map.findWithDefault [] qn' mp | qn' <- moduleQNameKeys m qn ]
         indexMap xs         = Map.fromListWith (++) [ (k, [v]) | (k,v) <- reverse xs ]
         ancestry (NClass _ us _ _) = us
-        ancestry (NAct _ _ _ us _ _) = us
+        ancestry (NAct _ _ us _ _) = us
         ancestry (NProto _ us _ _) = us
         ancestry _          = []
         conTE (NClass _ _ te' _) = te'
         conTE (NProto _ _ te' _) = te'
-        conTE (NAct _ _ _ _ te' _) = te'
+        conTE (NAct _ _ _ te' _) = te'
         conTE _             = []
         isCons NClass{}     = True
         isCons NProto{}     = True
@@ -426,12 +426,15 @@ instance Unalias Type where
 instance Unalias DefaultSpec where
     unalias env (DfltExpr e v r)    = DfltExpr e v (unalias env r)
 
+instance (Unalias p, Unalias k) => Unalias (ActorParams p k) where
+    unalias env = mapActorParams (unalias env) (unalias env)
+
 instance Unalias NameInfo where
     unalias env (NVar t)            = NVar (unalias env t)
     unalias env (NSVar t)           = NSVar (unalias env t)
     unalias env (NDef t d doc)      = NDef (unalias env t) d doc
     unalias env (NSig t d doc)      = NSig (unalias env t) d doc
-    unalias env (NAct q p k us te doc) = NAct (unalias env q) (unalias env p) (unalias env k) (unalias env us) (unalias env te) doc
+    unalias env (NAct q ps us te doc) = NAct (unalias env q) (unalias env ps) (unalias env us) (unalias env te) doc
     unalias env (NClass q us te doc)= NClass (unalias env q) (unalias env us) (unalias env te) doc
     unalias env (NProto q us te doc)= NProto (unalias env q) (unalias env us) (unalias env te) doc
     unalias env (NType q t doc)     = NType (unalias env q) (unalias env t) doc
@@ -771,13 +774,10 @@ builtinModuleInfo           :: EnvF x -> ModuleInfo
 builtinModuleInfo env       = (mkModuleInfo mBuiltin [] (activeNames env ++ closedNames env) Nothing){ moduleLookupName = \n -> lookupName n env }
 
 isModName                   :: EnvF x -> Expr -> Maybe ModName
-isModName env e             = do ns@(n:_) <- fmap reverse (dotChain e)
+isModName env e             = do ns@(n:_) <- dotChain e
                                  let m = ModName ns
                                  guard (lookupName n env == Nothing && isQualifier env m)
                                  return m
-  where dotChain (Var _ (NoQ n)) = Just [n]
-        dotChain (Dot _ e n)     = fmap (n:) (dotChain e)
-        dotChain _               = Nothing
 
 isAlias                     :: Name -> EnvF x -> Bool
 isAlias n env               = case lookupName n env of
@@ -800,7 +800,7 @@ kindOf env TFX{}            = KFX
 
 tconKind                    :: QName -> EnvF x -> Kind
 tconKind n env              = case findQName n env of
-                                NAct q _ _ _ _ _ -> kind KType q
+                                NAct q _ _ _ _ -> kind KType q
                                 NClass q _ _ _ -> kind KType q
                                 NProto q _ _ _ -> kind KProto q
                                 NType q _ _    -> kind KType q
@@ -912,7 +912,7 @@ findCon env (TC n ts)
         s                   = tvs `zip` ts
 
 findConName n env           = case findQName n env of
-                                NAct q p k us te _  -> (q, us, notHidden te)
+                                NAct q ps us te _  -> (q, us, notHidden te)
                                 NClass q us te _ -> (q, us, te)
                                 NProto q us te _ -> (q, us, te)
                                 NType q t _      -> (q, [], [])
@@ -935,6 +935,46 @@ fullAttrEnv                 = attributes f
 
 parentTEnv                  :: EnvF x -> [WTCon] -> TEnv
 parentTEnv env us           = [ (n,i) | (_,c) <- reverse us, let (_,te) = findCon env c, (n,i) <- te ]                                  -- in program order
+
+-- Actor interfaces hide private members and state. Descendant scopes use
+-- the original member descriptions, with action methods viewed as procs.
+actorMembers                :: EnvF x -> TCon -> TEnv
+actorMembers env (TC n ts)   = case findQName n env of
+                                NAct q _ _ te _ -> vsubst (qbound q `zip` ts) te
+                                _ -> []
+
+actorParentEnv              :: EnvF x -> [WTCon] -> TEnv
+actorParentEnv env us       = concat [actorMembers env c | (_,c) <- reverse us]
+
+actorInternalType           :: Type -> Type
+actorInternalType (TFun l fx p k t) = TFun l (actorInternalType fx) p k t
+actorInternalType (TFX l FXAction) = TFX l FXProc
+actorInternalType t         = t
+
+-- localName entries retain implementation types independently of the sealed
+-- public signatures, including while their effects are still being inferred.
+-- Capture entries describe storage without introducing inherited bindings.
+actorInternalEnv            :: TEnv -> TEnv
+actorInternalEnv te         = [internal item | item@(n,_) <- te, not (internalName n)]
+  where internalName (Derived _ suffix) = suffix `elem` [suffixLocal,suffixCapture,suffixNativeCapture]
+        internalName _      = False
+        internal (n,NDef sc dec doc) = case lookup (localName n) (reverse te) of
+            Just i@NDef{} -> (n,i)
+            _ -> (n,NDef (sc{ sctype = actorInternalType (sctype sc) }) dec doc)
+        internal (n,NSig sc dec doc) = (n,NSig (sc{ sctype = actorInternalType (sctype sc) }) dec doc)
+        internal item       = item
+
+findActorMember             :: EnvF x -> TCon -> Name -> Maybe (TCon,NameInfo)
+findActorMember env tc n    = listToMaybe [(c,i) | (_,c) <- findAncestry env tc,
+                                                  Just i <- [findAttrInfoIn n (actorMembers env c)]]
+
+qualifiedActorMethod        :: EnvF x -> QName -> Name -> Maybe (TCon,TSchema,Deco)
+qualifiedActorMethod env c n = do
+    NVar (TCon _ self) <- lookupName selfKW env
+    parent <- listToMaybe [u | (_,u) <- fst (findCon env self), tcname u == unalias env c]
+    (owner,_) <- findActorMember env parent n
+    NDef sc dec _ <- lookup n (actorInternalEnv $ actorMembers env owner)
+    return (owner,sc,dec)
 
 findAttr                    :: EnvF x -> TCon -> Name -> Maybe (Expr->Expr, TSchema, Maybe Deco)
 findAttr env tc n           = go (findAncestry env tc)
@@ -1026,8 +1066,6 @@ isClosed _                          = False
 
 abstractClass env n         = not $ null (abstractAttrs env n)
 
-abstractActor env n         = not $ null (abstractAttrs env n \\ [initKW])
-
 abstractAttr                :: EnvF x -> TCon -> Name -> Bool
 abstractAttr env tc n       = maybe False isAbstract (findAttrInfo' env (tcname tc) n)
   where isAbstract (NSig _ dec _) = dec /= Property
@@ -1107,25 +1145,40 @@ findTVAttr env tv n         = findAttr env c n
 tvarWit                     :: TVar -> PCon -> Name
 tvarWit tv p                = Internal Witness (nameText $ Derived (deriveQ $ tcname p) (tvname tv)) 0
 
--- Actor is the distinguished root. Surface inheritance syntax is deferred;
--- the representation already carries the same linearized ancestry as classes.
-actorAncestry env n []
-  | inBuiltin env && n == nActor = leftpath [cValue]
-  | otherwise                   = mro env [cActor]
-actorAncestry env n us
-  | any (not . isActor env . tcname) us = err2 us "Actors can only inherit actors"
-  | otherwise                   = err2 us "Actor inheritance is not yet supported"
+-- Ancestry analyses ------------------------------------------------------------------------------------------------------
+
+actorAncestry                           :: EnvF x -> Name -> [TCon] -> ([WTCon],[WTCon])
+actorAncestry env n us                  = (as', ps)
+  where (as,ps)                         = case us of
+                                           [] -> ([], [])
+                                           u:rest | isClass env (tcname u) -> err1 u "Actors cannot inherit classes"
+                                                  | isProto env (tcname u) -> ([], protocolAncestry env us)
+                                                  | otherwise -> (mro env [u], protocolAncestry env rest)
+        as' | not (null as)             = as
+            -- Actor is the distinguished root; only its implicit base may be a class.
+            | inBuiltin env && n == nActor = leftpath [cValue]
+            | otherwise                = mro env [cActor]
+
+classAncestry                           :: EnvF x -> Name -> [TCon] -> ([WTCon],[WTCon])
+classAncestry env n us                  = (as', ps)
+  where (as,ps)                         = case us of
+                                           [] -> ([], [])
+                                           u:rest | isActor env (tcname u) -> err1 u "Actor subclassing not allowed"
+                                                  | isProto env (tcname u) -> ([], protocolAncestry env us)
+                                                  | otherwise -> (mro env [u], protocolAncestry env rest)
+        as' | not (null as)             = as
+            | inBuiltin env && n == nValue = []
+            | otherwise                = leftpath [cValue]
+
+protocolAncestry                        :: EnvF x -> [TCon] -> [WTCon]
+protocolAncestry env us                 = mro env us
+
+tyvarAncestry                           :: EnvF x -> TVar -> [TCon] -> ([WTCon],[WTCon])
+tyvarAncestry env v us                  = case us of
+                                           u:_ | isActor env (tcname u) -> actorAncestry env (tvname v) us
+                                           _ -> classAncestry env (tvname v) us
 
 -- Method resolution order ------------------------------------------------------------------------------------------------------
-
-mro2                                    :: EnvF x -> [TCon] -> ([WTCon],[WTCon])
-mro2 env []                             = ([], [])
-mro2 env (u:us)
-  | isActor env (tcname u)              = err1 u "Actor subclassing not allowed"
-  | isProto env (tcname u)              = ([], mro env (u:us))
-  | otherwise                           = (mro env [u], mro env us)
-
-mro1 env us                             = mro env us
 
 mro                                     :: EnvF x -> [TCon] -> [WTCon]
 mro env us                              = merge [] $ map lin us' ++ [us']
@@ -1764,9 +1817,12 @@ instance Simp (Name, NameInfo) where
                                     = (n, NExt q' (vsubst s $ simp env' c) (vsubst s $ simp env' us) (vsubst s $ simp env' te) opts doc)
       where (q', s)                 = simpQuant env (simp env' q) (vfree c ++ vfree us ++ vfree te)
             env'                    = defineTVars (stripQual q) env
-    simp env (n, NAct q p k us te doc) = (n, NAct (simp env' q) (simp env' p) (simp env' k) (simp env' us) (simp env' $ notHidden te) doc)
+    simp env (n, NAct q ps us te doc) = (n, NAct (simp env' q) (simp env' ps) (simp env' us) (simp env' $ notHidden te) doc)
       where env'                    = defineTVars (stripQual q) env
     simp env (n, i)                 = (n, i)
+
+instance (Simp p, Simp k) => Simp (ActorParams p k) where
+    simp env = mapActorParams (simp env) (simp env)
 
 instance Simp Type where
     simp env (TCon l c)             = TCon l (simp env c)

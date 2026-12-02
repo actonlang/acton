@@ -31,7 +31,7 @@ import Control.Monad.State.Strict
 deactorize                          :: Env0 -> Module -> IO (Module, Env0)
 deactorize env0 (Module m imps mdoc b)
                                     = return (Module m imps mdoc (runDeactM $ deactSuite env b), convertModules deactSources conv env0)
-  where env                         = deactEnv env0
+  where env                         = deactEnv m env0
         deactSources (Derived n s)
           | s == suffixNewact       = [n]
         deactSources _              = []
@@ -47,13 +47,13 @@ runDeactM m                         = evalState m [1..]
 
 type DeactEnv                       = EnvF DeactX
 
-data DeactX                         = DeactX { wrappedX :: [Name], stvarsX :: [Name], localsX :: [Name], sampledX :: [Name] }
+data DeactX                         = DeactX { captureModuleX :: ModName, wrappedX :: [Name], stvarsX :: [Name], localsX :: [Name], capturesX :: [(Name,Name)], sampledX :: [Name] }
 
-deactEnv                            :: Env0 -> DeactEnv
-deactEnv env0                       = setX env0 DeactX{ wrappedX = [], stvarsX = [], localsX = [], sampledX = [] }
+deactEnv                            :: ModName -> Env0 -> DeactEnv
+deactEnv m env0                     = setX env0 DeactX{ captureModuleX = m, wrappedX = [], stvarsX = [], localsX = [], capturesX = [], sampledX = [] }
 
 defineAndShadow                     :: TEnv -> DeactEnv -> DeactEnv
-defineAndShadow te env              = modX (define te env) $ \x -> x{ wrappedX = wrapped env \\ ns, localsX = locals env \\ ns }
+defineAndShadow te env              = modX (define te env) $ \x -> x{ wrappedX = wrapped env \\ ns, localsX = locals env \\ ns, capturesX = capturesX x `exclude` ns }
   where ns                          = dom te
 
 
@@ -65,7 +65,7 @@ locals env                          = localsX $ envX env
 
 sampled env                         = sampledX $ envX env
 
-setActor wrapped stvars locals env  = modX env $ \x -> x{ wrappedX = wrapped, stvarsX = stvars, localsX = locals, sampledX = [] }
+setActor wrapped stvars locals captures env = modX env $ \x -> x{ wrappedX = wrapped, stvarsX = stvars, localsX = locals, capturesX = captures, sampledX = [] }
 
 setSampled ns env                   = modX env $ \x -> x{ sampledX = ns ++ sampled env }
 
@@ -122,57 +122,78 @@ instance Deact Stmt where
             t                       = tFun fxProc posNil kwdNil t2
             prim                    = if now then primAFTER_NOWf else primAFTERf
     deact env (Decl l ds)           = do ds1 <- deact env1 ds
-                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q p _ _ _ _ <- ds, not $ abstractActor env1 (NoQ n) ]
+                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams Concrete p _) _ _ _ _ <- ds ]
       where env1                    = define (envOf ds) env
     deact env (Signature l ns t d)  = return $ Signature l ns t d
     deact env s                     = error ("deact unexpected stmt: " ++ prstr s)
 
 instance Deact Decl where
-    deact env (Actor l n q params KwdNIL us body ddoc)
+    deact env (Actor l n q (ActorParams _ params KwdNIL) us ini body ddoc)
       | inBuiltin env, n == nActor,
-        notImplBody body            = return $ Class l n q us (fromTEnv actorRuntimeEnv ++ [sNotImpl]) ddoc
-      | otherwise                   = do inits1 <- deactSuite (define (envOf decls) env1) inits
+        notImplBody body            = return $ Class l n q bases (fromTEnv actorRuntimeEnv ++ [sNotImpl]) ddoc
+      | otherwise                   = do prelude1 <- deactSuite (define (envOf decls) constructorEnv) prelude
+                                         super <- traverse (deactActorInitializer initializerEnv (head us)) ini
+                                         inits1 <- deactSuite initializerEnv initializers
                                          decls1 <- deactSuite (define (envOf inits) env1) decls
-                                         let _init_ = Def l0 initKW [] (addSelfPar params) KwdNIL (Just tNone) (superInit:copies++inits1++[sReturn eNone]) NoDec fxCom Nothing
+                                         let _init_ = Def l0 initKW [] (addSelfPar params) KwdNIL (Just tNone) (copies++prelude1++map sExpr (maybe [] (:[]) super)++inits1++[sReturn eNone]) NoDec fxCom Nothing
                                              decls2 = [ Decl l $ map deactMeth ds | Decl l ds <- decls1 ]
-                                         return $ Class l n q us (propsigs ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) ddoc
-      where env1                    = setActor wrapped stvars locals $ define (envOf params) $ define [(selfKW, NVar t0)] $ defineTVars q env
+                                         return $ Class l n q bases (propsigs ++ requirements ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) ddoc
+      where env1                    = setActor wrapped stvars locals captures $ define (envOf params ++ abstractScope) $ define (unSig inherited) $ define [(selfKW, NVar t0)] $ defineTVars q env
+            constructorEnv          = defineAndShadow (envOf params) env1
+            initializerEnv          = define (envOf prelude ++ envOf decls) constructorEnv
             t0                      = tCon $ TC (NoQ n) (map tVar $ qbound q)
 
-            superInit               = sExpr $ eCall (eDot (eQVar $ tcname $ head us) initKW) [eVar selfKW]
+            bases                   = us
 
             (decls,ss)              = partition isDecl body
             inits                   = filter (not . isSig) ss
-            stvars                  = statevars body
+            -- Shared witnesses must be available to the parent initializer too.
+            (prelude,initializers)   = span witnessBinding inits
+            witnessBinding (Assign _ [PVar _ n _] _) = isWitness n
+            witnessBinding _        = False
+            inherited               = actorInternalEnv $ actorParentEnv env [([],c) | c <- us]
+            signatures              = [(x,i) | (x,i@NSig{}) <- envOf body, x `notElem` dom (nTerms $ envOf body)]
+            abstractScope           = unSig $ actorInternalEnv signatures
+            stvars                  = statevars body ++ [n | (n,NSVar _) <- inherited]
+            -- Native methods may access any parameter under its existing C field name.
+            captures                = [(x,if hasNotImpl body then x else captureField (GName (captureModuleX $ envX env) n) x)
+                                      | x <- bound params, hasNotImpl body || x `elem` free decls]
             fvs                     = free decls
             live_vars
-              | hasNotImpl body     = bound params ++ dom (envOf inits)
-              | otherwise           = bound params `intersect` fvs ++ [ n | n <- dom $ envOf inits, not (isHidden n) || n `elem` (stvars++fvs) ]
-            locals                  = nub $ live_vars ++ bound decls
-            wrapped                 = bound wrapdefs
+              | hasNotImpl body     = dom (envOf inits)
+              | otherwise           = [ n | n <- dom $ envOf inits, not (isHidden n) || n `elem` (stvars++fvs) ]
+            locals                  = nub $ live_vars ++ bound decls ++ dom inherited ++ dom abstractScope
+            wrapped                 = nub $ bound wrapdefs ++ [n | (n,NDef (TSchema _ _ TFun{effect=TFX _ FXProc}) _ _) <- unSig inherited ++ abstractScope]
             wrapdefs                = [ d | Decl _ ds <- decls, d@Def{dname=n, dfx=fx} <- ds, fx == fxProc || fx == fxAction ]
 
-            propsigs                = [ Signature l0 [n] (monotype t) Property | (n,t) <- concat $ props' params : map props inits ]
+            requirements            = [Signature l0 [x] sc Property | (x,NSig sc _ _) <- signatures, not (isFun $ sctype sc)] ++
+                                      fromTEnv internalRequirements
+            -- Keep the same slot order as convActorMembers for imported actors.
+            (internalRequirements,externalRequirements) = partition internalRequirement $
+                                      convActorMembers [(x,public i) | (x,i) <- signatures]
+            internalRequirement (_,NSig sc _ _) = effect (sctype sc) /= fxAction
+
+            public (NSig sc dec doc) = NSig (sc{sctype=external $ sctype sc}) dec doc
+            external t@TFun{effect=TFX _ FXProc} = t{effect=fxAction}
+            external t = t
+            isFun TFun{} = True
+            isFun _ = False
+
+            propsigs                = [Signature l0 [field] (monotype t) Property | (x,field) <- captures, Just (NVar t) <- [lookup x (envOf params)]] ++
+                                      [ Signature l0 [n] (monotype t) Property | (n,t) <- concatMap props inits ]
 
             props (VarAssign _ p _) = [ (n, t) | PVar _ n (Just t) <- p ]
             props (Assign _ p _)    = [ (n, t) | PVar _ n (Just t) <- p, n `elem` locals ]
             props (If _ bs els)     = restrict (concat $ map props els) (foldr1 intersect [ assigned b | Branch _ b <- bs ])
             props _                 = []
 
-            props' (PosPar n a _ p)
-              | n `elem` locals     = (n, fromJust a) : props' p
-              | otherwise           = props' p
-            props' (PosSTAR n a)
-              | n `elem` locals     = [(n, fromJust a)]
-            props' _                = []
-
-            copies                  = [ MutAssign l0 (selfRef n) (Var l0 (NoQ n)) | n <- bound params, n `elem` locals ]
+            copies                  = [MutAssign l0 (selfRef field) (eVar x) | (x,field) <- captures]
 
             deactMeth (Def l n q p KwdNIL t b d fx ddoc)
                                     = Def l n' q (addSelfPar p) KwdNIL t b d fx ddoc
               where n'              = if n `elem` wrapped then localName n else n
 
-            wraps                   = [ wrap n q p t | Def _ n q p KwdNIL (Just t) _ _ _ _ <- wrapdefs ]
+            wraps                   = fromTEnv externalRequirements ++ [ wrap n q p t | Def _ n q p KwdNIL (Just t) _ _ _ _ <- wrapdefs ]
 
             wrap n q p t            = Decl l0 [Def l0 n q (addSelfPar p) KwdNIL (Just t) [ret] NoDec fxAction Nothing]
               where ret             = sReturn $ eCall (tApp (eQVar primASYNCf) [t]) [self,lam]
@@ -182,7 +203,7 @@ instance Deact Decl where
     deact env (Def l n q p KwdNIL (Just t) b d fx ddoc)
                                     = do b <- deactSuite env1 b
                                          return $ Def l n q p KwdNIL (Just t) b d fx ddoc
-      where env1                    = defineAndShadow (envOf p) $ defineTVars q env
+      where env1                    = defineAndShadow (envOf p ++ (envOf b `exclude` stvars env)) $ defineTVars q env
 
     deact env (Class l n q u b ddoc)
                                     = Class l n q u <$> deactSuite env1 b <*> pure ddoc
@@ -191,6 +212,28 @@ instance Deact Decl where
     deact env d@Typedef{}           = return d
 
     deact env d                     = error ("deact unexpected decl: " ++ prstr d)
+
+-- Bind the selected superclass constructor to the existing receiver. Keeping
+-- the constructor's result type allows its checked argument adapter to survive
+-- unchanged; other constructor calls in the arguments still allocate normally.
+deactActorInitializer :: DeactEnv -> TCon -> Expr -> DeactM Expr
+deactActorInitializer env parent = lower . trans Acton.Transform.env0
+  where
+    target e = case e of
+        Var _ q -> unalias env q == unalias env (tcname parent)
+        TApp _ f _ -> target f
+        _ -> False
+    TFun _ fx pr kr _ = typeInstOf env (tcargs parent) (eQVar $ tcname parent)
+    ps = pPar paramNames pr
+    ks = kPar attrKW kr
+    receiver = eCAST (typeOf env $ eVar selfKW) (tCon parent) (eVar selfKW)
+    initialize = Call NoLoc (tApp (eDot (eQVar $ tcname parent) initKW) (tcargs parent))
+                     (PosArg receiver $ pArg ps) (kArg ks)
+    bound = Lambda NoLoc ps ks (eLet [sExpr initialize] receiver) fx
+    lower (Call l f p k) | target f = deact env $ Call l bound p k
+    lower (Let l [Assign _ [PVar _ n _] f] e) | target f =
+        deact env $ termsubst [(n,bound)] e
+    lower _ = error "actor initializer no longer targets its first ancestor"
 
 -- Every constructor is a direct call. The outermost call owns the shared
 -- construction context; a nested failure invalidates that entire context.
@@ -251,6 +294,7 @@ sealedMeth env _                    = Nothing
 instance Deact Expr where
     deact env (Var l (NoQ n))
       | n `elem` sampled env        = return $ Var l (NoQ n)
+      | Just field <- lookup n (capturesX $ envX env) = return $ selfRef field
       | n `elem` locals env         = return $ Dot l (Var l (NoQ selfKW)) n'
       where n'                      = if n `elem` wrapped env then localName n else n
     deact env (Var l n)
@@ -272,6 +316,10 @@ instance Deact Expr where
     deact env (BStrings l s)        = return $ BStrings l s
     deact env e@Embed{}             = return e
     deact env (Call l e as KwdNil)  = deactCall env l e as
+    deact env (TApp l (Dot _ (Var _ c) n) ts)
+      | NAct{} <- findQName c env,
+        Just (owner,_,_) <- qualifiedActorMethod env c n
+                                    = deactActorMethod env l owner n ts
     deact env (TApp l e ts)         = TApp l <$> deact env e <*> pure ts
     deact env (Let l ss e)          = Let l <$> deact env1 ss <*> deact env1 e
        where env1                   = define (envOf ss) env
@@ -280,6 +328,12 @@ instance Deact Expr where
     deact env (BinOp l e1 Or e2)    = BinOp l <$> deact env e1 <*> pure Or <*> deact env e2
     deact env (BinOp l e1 And e2)   = BinOp l <$> deact env e1 <*> pure And <*> deact env e2
     deact env (UnOp l Not e)        = UnOp l Not <$> deact env e
+    deact env e@(Dot _ (Var _ c) n)
+      | n == initKW, NAct{} <- findQName c env = return e
+    deact env (Dot l (Var _ c) n)
+      | NAct{} <- findQName c env,
+        Just (owner,_,_) <- qualifiedActorMethod env c n
+                                    = deactActorMethod env l owner n []
     deact env (Dot l e nm)          = Dot l <$> deact env e <*> return nm
     deact env (DotI l e i)          = DotI l <$> deact env e <*> return i
     deact env (RestI l e i)         = RestI l <$> deact env e <*> return i
@@ -293,6 +347,16 @@ instance Deact Expr where
     deact env (Dict l as)           = Dict l <$> deact env as
     deact env (Set l es)            = Set l <$> deact env es
     deact env e                     = error ("deact unexpected expr: " ++ prstr e)
+
+-- Bind the receiver now, but select the named ancestor's implementation.
+deactActorMethod :: DeactEnv -> SrcLoc -> TCon -> Name -> [Type] -> DeactM Expr
+deactActorMethod env l owner n ts = do
+    let Just (NDef sc _ _) = lookup n (actorInternalEnv $ actorMembers env owner)
+        TFun _ fx p _ _ = vsubst (qbound (scbind sc) `zip` ts) (sctype sc)
+        ps = pPar paramNames p
+        implementation = if fx == fxProc then localName n else n
+        f = tApp (eDot (eQVar $ tcname owner) implementation) (tcargs owner ++ ts)
+    return $ Lambda l ps KwdNIL (Call l f (PosArg (eVar selfKW) (pArg ps)) KwdNil) fx
 
 deactCall env l (TApp _ (Var _ n) ts) (PosArg self (PosArg e PosNil))
   | n == primWRAP,
@@ -393,18 +457,38 @@ actorRuntimeEnv                    = [ (initKW,              NDef (monotype $ tF
                                       (primKW "globkey",    NSig (monotype $ tCon $ TC (gPrim "int64") []) Property Nothing),
                                       (resumeKW,            NDef (monotype $ tFun fxMut posNil kwdNil tNone) NoDec Nothing),
                                       (cleanupKW,           NDef (monotype $ tFun fxMut posNil kwdNil tNone) NoDec Nothing),
-                                      (name "__startup__",   NDef (monotype $ tFun fxAction posNil kwdNil tNone) NoDec Nothing)
+                                      (name "__startup__",   NDef (monotype $ tFun fxAction posNil kwdNil tNone) NoDec Nothing),
+                                      (localName (name "__startup__"), NDef (monotype $ tFun fxProc posNil kwdNil tNone) NoDec Nothing)
                                       ]
 
 -- Convert types and environments -----------------------------------------------------------------------
 
-conv m (n, NAct q p k us te' doc)      = (n, representation) :
-                                      (newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) :
-                                      []
+conv m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
+                                      [(newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) | a == Concrete]
   where representation
           | m == mBuiltin && n == nActor = actorClass
-          | otherwise = NClass q us (convActorEnv q p k te') doc
-        convActorEnv q0 p k te'      = (initKW, NDef t0 NoDec Nothing) : te'
-          where t0                  = tSchema q0 (tFun fxCom p k tNone)
+          | otherwise = NClass q us (convActorEnv p k te') doc
+        convActorEnv p k te'         = (initKW,NDef t0 NoDec Nothing) : fields ++ convActorMembers te'
+          where t0                  = monotype (tFun fxCom p k tNone)
+                fields              = [(storage n,NSig (monotype t) Property Nothing) | (n,i) <- te',
+                                         t <- case i of NVar t -> [t]; NSVar t -> [t]; NSig sc _ _ | not (isFun $ sctype sc) -> [sctype sc]; _ -> []]
+                isFun TFun{} = True
+                isFun _ = False
+                storage (Derived p suffix) | suffix == suffixCapture = captureField (GName m n) p
+                storage (Derived p suffix) | suffix == suffixNativeCapture = p
+                storage p = p
         t                           = tCon $ TC (GName m n) (map tVar $ qbound q)
 conv m ni                           = [ni]
+
+convActorMembers :: TEnv -> TEnv
+convActorMembers te = implementations ++ wrappers
+  where implementations = [(if effect (sctype sc) == fxProc then localName n else n, entry i (actorInternalType $ sctype sc))
+                          | (n,i) <- actorInternalEnv te, sc <- schema i]
+        wrappers = [(n,i) | (n,i) <- te, not (internal n), sc <- schema i, effect (sctype sc) == fxAction]
+        schema (NDef sc _ _) = [sc]
+        schema (NSig sc _ _) | TFun{} <- sctype sc = [sc]
+        schema _ = []
+        entry (NDef sc dec doc) t = NDef (sc{sctype=t}) dec doc
+        entry (NSig sc dec doc) t = NSig (sc{sctype=t}) dec doc
+        internal (Derived _ suffix) = suffix == suffixLocal
+        internal _ = False

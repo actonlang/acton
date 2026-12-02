@@ -53,7 +53,7 @@ extension Depa(Cepa):
     def extension(self): return ""
     def actor(self): return ""
 
-actor Eepa():
+actor Eepa:
     from: str
     import: str
     type: str

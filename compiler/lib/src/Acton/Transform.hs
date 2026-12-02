@@ -143,8 +143,14 @@ instance Transform Decl where
     trans env (Def l n q p k t b d fx doc)
                                         = Def l n q (trans env1 p) (trans env1 k) t (wtrans env1 b) d fx doc
       where env1                        = bindscope (bound p ++ bound k) (typescope q env)
-    trans env (Actor l n q p k us b doc)   = Actor l n q (trans env1 p) (trans env1 k) us (wtrans env1 b) doc
+    trans env (Actor l n q (ActorParams a p k) us ini b doc)
+                                        = Actor l n q (ActorParams a (trans env1 p) (trans env1 k)) us ini' b' doc
       where env1                        = bindscope (bound p ++ bound k) (typescope q env)
+            (b',ini')                   = case ini of
+                Nothing -> (wtrans env1 b,Nothing)
+                Just e -> case reverse $ wtrans env1 (b ++ [sReturn e]) of
+                    Return _ (Just e') : ss -> (reverse ss,Just e')
+                    _ -> error "lost actor initializer during witness substitution"
     trans env (Class l n q us b doc)    = Class l n q us (wtrans (checkscope [nSelf] (typescope q env)) b) doc
     trans env (Protocol l n q us b doc) = Protocol l n q us (wtrans (checkscope [nSelf] (typescope q env)) b) doc
     trans env (Typedef l n q t doc)     = Typedef l n q t doc

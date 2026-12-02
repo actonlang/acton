@@ -1,0 +1,46 @@
+from provider import Parent, Middle, Deferred, ShadowParent
+
+actor Child() < Middle(self):
+    link = alias
+    original = parent_self
+    copied = value
+    selected = self.value
+    child = Parent(me)
+
+actor Shadow(link: int) < Parent(self):
+    own = link
+    inherited = peer
+
+actor DeferredChild() < Deferred(lambda: self.value):
+    pass
+
+actor ArithmeticShadow(value: int) < ShadowParent():
+    computed = value + 1
+
+pure def answer() -> int:
+    return 31
+
+actor MethodShadow(read: () -> int) < Parent(self):
+    computed = read()
+
+actor main(env):
+    child = Child()
+    shadow = Shadow(23)
+    deferred = DeferredChild()
+    arithmetic = ArithmeticShadow(29)
+    method = MethodShadow(answer)
+
+    def __startup__():
+        assert child.link is child
+        assert child.original is child
+        assert child.copied == 17
+        assert child.selected == 17
+        assert child.sink.call() == 17
+        assert child.child.peer is child
+        assert shadow.own == 23
+        assert shadow.inherited is shadow
+        assert deferred.run() == 19
+        assert arithmetic.computed == 30
+        assert arithmetic.value is arithmetic
+        assert method.computed == 31
+        env.exit(0)

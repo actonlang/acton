@@ -1,0 +1,27 @@
+actor Parent(x: int=4, label: str="base"):
+    var count = x
+    var started = 0
+    bias = 3
+
+    def __startup__():
+        started += 1
+
+    def starts() -> int:
+        return started
+
+    def _increment(delta: int) -> int:
+        count += delta
+        return count
+
+    def read(extra: int=2) -> int:
+        return count + extra
+
+    pure def tag() -> str:
+        return label
+
+    pure def through_tag() -> str:
+        return tag()
+
+actor NumberParent[T(Plus)](x: T):
+    pure def twice() -> T:
+        return x + x

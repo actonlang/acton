@@ -20,7 +20,9 @@ proc def maybe_log (c : ?Cls) -> None:
 # recursive group:
 class Logger (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Self) -> None:
-        __builtin__.Actor.__init__(self)
+        let:
+            __builtin__.Actor.__init__($CAST@[Logger, __builtin__.Actor](self))
+        in $CAST@[Logger, __builtin__.Actor](self)
         return None
     proc def logG_local (self : Self, msg : __builtin__.str) -> None:
         pass

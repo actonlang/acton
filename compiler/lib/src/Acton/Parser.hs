@@ -2327,10 +2327,21 @@ actordef = addLoc $ do
                 assertTop l "actor"
                 nm <- name <?> "actor name"
                 q <- optbinds
-                (ppar,kpar) <- params
+                ps <- optional params
+                (bases,ini) <- option ([],Nothing) (opPref "<" *> actor_bases)
                 (ss, docstring) <- actor_suite s
                 checkActorBindings ss
-                return $ S.Actor NoLoc nm q ppar kpar [] ss docstring
+                let pars = case ps of
+                        Nothing -> S.ActorParams S.Abstract S.PosNIL S.KwdNIL
+                        Just (p,k) -> S.ActorParams S.Concrete p k
+                return $ S.Actor NoLoc nm q pars bases ini ss docstring
+
+actor_bases :: Parser ([S.TCon],Maybe S.Expr)
+actor_bases = parens (option ([],Nothing) bases) <|> bases
+  where bases = do c <- tcon
+                   args <- optional callargs
+                   cs <- commaList tcon
+                   return (c:cs, fmap (\(p,k) -> S.Call NoLoc (S.eQVar $ S.tcname c) p k) args)
 
 -- classdef: 'class' NAME ['(' [arglist] ')'] ':' suite
 -- protodef: 'class' NAME ['(' [arglist] ')'] ':' suite
@@ -2796,14 +2807,6 @@ atom_expr = do
         genexpmaker :: Parser S.Expr
         genexpmaker = S.GeneratorExpr NoLoc <$> (S.Elem <$> expr) <*> comp_for
 
-        -- A generator expression may omit its own parentheses when it is the
-        -- sole argument of a call.  Keeping this as a separate alternative to
-        -- funargs makes a following comma an error, just as in Python.
-        soleGeneratorArg :: Parser (S.PosArg, S.KwdArg)
-        soleGeneratorArg = do
-            e <- addLoc genexpmaker
-            return (S.PosArg e S.PosNil, S.KwdNil)
-
         var = do nm <- name
                  return (S.Var (S.nloc nm) (S.NoQ nm))
 
@@ -2823,7 +2826,7 @@ atom_expr = do
                            return (COther,f))
                        <|>
                          (do
-                            (ps,ks) <- parens (try soleGeneratorArg <|> funargs)
+                            (ps,ks) <- callargs
                             return (CCall,\a -> S.Call (loc a `upto` loc ks) a ps ks))
                         <|>
                          (do
@@ -2941,6 +2944,14 @@ posarg = posItems S.PosArg S.PosStar S.PosNil expr expr
 
 kwdarg :: Parser S.KwdArg
 kwdarg = kwdItems (uncurry S.KwdArg) S.KwdStar S.KwdNil kwdbind expr
+
+-- A generator expression may omit its own parentheses when it is the
+-- sole argument of a call. A following comma remains an error.
+callargs :: Parser (S.PosArg, S.KwdArg)
+callargs = parens (try soleGeneratorArg <|> funargs)
+  where soleGeneratorArg = do
+            e <- addLoc (S.GeneratorExpr NoLoc <$> (S.Elem <$> expr) <*> comp_for)
+            return (S.PosArg e S.PosNil, S.KwdNil)
 
 funargs :: Parser (S.PosArg, S.KwdArg)
 funargs = do r <- funItems S.PosArg S.PosStar S.PosNil expr expr kwdarg S.KwdNil

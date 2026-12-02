@@ -1,12 +1,12 @@
 Building file test/syntaxerrors/err35.act using temporary scratch directory
-[error Parse error]: unexpected ':'
-                     expecting '(' or '['
+[error Parse error]: unexpected newline
+                     expecting identifier
 
-     +--> test/syntaxerrors/err35.act@2:14-2:15
+     +--> test/syntaxerrors/err35.act@3:8-3:9
      |
-   2 | actor MyActor:
-     :              ^
-     :              `- unexpected ':'
-     :                 expecting '(' or '['
-     :                 
+   3 |     def
+     :        ^
+     :        `- unexpected newline
+     :           expecting identifier
+     :           
 -----+

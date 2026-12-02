@@ -1,0 +1,26 @@
+actor Sink(callback: () -> int):
+    pure def call() -> int:
+        return callback()
+
+actor Parent(link: Actor):
+    peer = link
+    me = self
+    value = 17
+
+    pure def read() -> int:
+        return value
+
+actor Middle(link: Actor) < Parent(link):
+    alias = peer
+    parent_self = me
+    callback = Parent.read
+    sink = Sink(callback)
+
+actor Deferred(callback: () -> int):
+    value = 19
+
+    pure def run() -> int:
+        return callback()
+
+actor ShadowParent():
+    value = self

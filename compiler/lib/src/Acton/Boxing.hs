@@ -726,6 +726,12 @@ rtypeOf env tc f
                                            Nothing -> matchTypes (sctype sc) (sctype sc)
     where (sc,_)                     = findAttr' env tc f
 
+-- A field keeps the representation selected by its original declaration,
+-- even when an overriding initialization specializes a generic attribute.
+fieldType :: EnvF x -> TCon -> Name -> Type
+fieldType env tc n = fromMaybe (sctype $ fst $ findAttr' env (snd $ splitTC env tc) n)
+                              (generalTypeC env (tcname tc) n)
+
 rtypeOf' env w f                     = rtypeOf env tc f
     where NVar (TCon _ tc)           = findQName w env
 
@@ -833,8 +839,8 @@ generatedExprType env (Dot _ e n)     = do t <- generatedExprType env e
                                            generatedDotType env t n
 generatedExprType _ _                 = Nothing
 
-generatedDotType env (TCon _ tc) n     = Just $ sctype $ fst $ findAttr' env (snd $ splitTC env tc) n
-generatedDotType env (TVar _ tv) n     = Just $ sctype $ fst $ findAttr' env (snd $ splitTC env (findTVBound env tv)) n
+generatedDotType env (TCon _ tc) n     = Just $ fieldType env tc n
+generatedDotType env (TVar _ tv) n     = Just $ fieldType env (findTVBound env tv) n
 generatedDotType _ _ _                 = Nothing
 
 unboxedFieldType env e@(Var _ n) attr
@@ -843,11 +849,10 @@ unboxedFieldType env e@(Var _ n) attr
 unboxedFieldType env e n            = unboxedFieldType' env e n
 
 unboxedFieldType' env e n           = case typeOf env e of
-                                        TCon _ tc -> fieldType tc
-                                        TVar _ tv -> fieldType (findTVBound env tv)
+                                        TCon _ tc -> fieldRep tc
+                                        TVar _ tv -> fieldRep (findTVBound env tv)
                                         _         -> Nothing
-  where fieldType tc                = let (_, tc') = splitTC env tc
-                                          t        = sctype $ fst $ findAttr' env tc' n
+  where fieldRep tc                 = let t = fieldType env tc n
                                       in if isUnboxedRep t then Just (boxedType t) else Nothing
         boxedType (TUnboxed _ t)     = t
         boxedType t                  = t
@@ -886,12 +891,10 @@ envVarType n te                     = case lookup n te of
 
 assignTargetType env s n e          = maybe (maybe (typeOf env e) id (qvarType env (NoQ n))) id (envVarType n (envOf s))
 
-targetType env (Dot _ e n)          = sctype sc
-  where t0                          = typeOf env e
-        (_,c0)                      = case t0 of
-                                         TCon _ tc -> splitTC env tc
-                                         TVar _ tv -> splitTC env (findTVBound env tv)
-        (sc, _)                     = findAttr' env c0 n
+targetType env (Dot _ e n)          = fieldType env tc n
+  where tc                          = case typeOf env e of
+                                         TCon _ tc -> tc
+                                         TVar _ tv -> findTVBound env tv
 targetType env (Var _ n)
   | Just t <- qvarType env n
                                     = t

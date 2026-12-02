@@ -451,7 +451,7 @@ decl env d = do
     inner <- newScope env{placementContext = dname d : placementContext env}
     case d of
       Def{pos=p,kwd=k} -> bindParameters inner (bound p ++ bound k) >>= body
-      Actor{pos=p,kwd=k} -> bindParameters inner (bound p ++ bound k) >>= body
+      Actor{actorParams=ActorParams _ p k} -> bindParameters inner (bound p ++ bound k) >>= body
       _ -> body inner
   where body a = suite a (dbody d) >> return ()
 

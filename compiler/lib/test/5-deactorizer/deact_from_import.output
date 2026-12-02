@@ -1,10 +1,12 @@
 from deact import Apa
-W_Manager_122: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_Manager_118: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 # recursive group:
 class Manager (__builtin__.Actor, __builtin__.value):
     com def __init__ (self : Self) -> None:
-        __builtin__.Actor.__init__(self)
+        let:
+            __builtin__.Actor.__init__($CAST@[Manager, __builtin__.Actor](self))
+        in $CAST@[Manager, __builtin__.Actor](self)
         return None
     proc def create_decoderG_local (self : Self) -> __builtin__.StringDecoder:
         decoder: __builtin__.StringDecoder = __builtin__.StringDecoderG_newact(self.decode_callback, "\"utf-8\"", None)
@@ -23,20 +25,22 @@ class Manager (__builtin__.Actor, __builtin__.value):
         return $ASYNCf@[None](self, proc lambda: self.decode_callbackG_local(s))
 class main (__builtin__.Actor, __builtin__.value):
     @property
-    env : __builtin__.Env
+    mainD_deact_from_importD_envG_capture : __builtin__.Env
     com def __init__ (self : Self, env : __builtin__.Env) -> None:
-        __builtin__.Actor.__init__(self)
-        self.env = env
+        self.mainD_deact_from_importD_envG_capture = env
+        let:
+            __builtin__.Actor.__init__($CAST@[main, __builtin__.Actor](self))
+        in $CAST@[main, __builtin__.Actor](self)
         return None
     proc def __startup__G_local (self : Self) -> None:
         mgr: Manager = ManagerG_newact()
         decoder: __builtin__.StringDecoder = let:
-                                                 N_function: action() -> __builtin__.StringDecoder = mgr.create_decoder
-                                             in $AWAITf@[__builtin__.StringDecoder]((async N_function)())
+                                                 N_2function: action() -> __builtin__.StringDecoder = mgr.create_decoder
+                                             in $AWAITf@[__builtin__.StringDecoder]((async N_2function)())
         apa: deact.Apa = let:
-                             N_1function: action() -> deact.Apa = mgr.create_apa
-                         in $AWAITf@[deact.Apa]((async N_1function)())
-        (async self.env.exit)(W_Manager_122.__fromatom__(0))
+                             N_3function: action() -> deact.Apa = mgr.create_apa
+                         in $AWAITf@[deact.Apa]((async N_3function)())
+        (async self.mainD_deact_from_importD_envG_capture.exit)(W_Manager_118.__fromatom__(0))
         return None
     action def __startup__ (self : Self) -> None:
         return $ASYNCf@[None](self, proc lambda: self.__startup__G_local())

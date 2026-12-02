@@ -55,6 +55,9 @@ instance VFree a => VFree (Maybe a) where
 instance VFree a => VFree (Name,a) where
     vfree (n, t)                    = vfree t
 
+instance (VFree p, VFree k) => VFree (ActorParams p k) where
+    vfree (ActorParams _ p k) = vfree p ++ vfree k
+
 instance VFree Type where
     vfree (TVar _ v)                = [v]
     vfree (TCon _ c)                = vfree c
@@ -94,7 +97,7 @@ instance VFree KwdPar where
 
 instance VFree Decl where
     vfree (Def _ n q p k a ss de fx doc) = vfree q ++ vfree p ++ vfree k ++ vfree a ++ vfree ss ++ vfree fx
-    vfree (Actor _ n q p k us ss doc)       = vfree q ++ vfree p ++ vfree k ++ vfree us ++ vfree ss
+    vfree (Actor _ n q ps us ini ss doc)       = vfree q ++ vfree ps ++ vfree us ++ vfree ini ++ vfree ss
     vfree (Class _ n q bs ss doc)        = vfree q ++ vfree bs ++ vfree ss
     vfree (Protocol _ n q bs ss doc)     = vfree q ++ vfree bs ++ vfree ss
     vfree (Typedef _ n q t doc)          = vfree q ++ vfree t
@@ -221,6 +224,9 @@ instance VSubst a => VSubst (Maybe a) where
 instance VSubst a => VSubst (Name,a) where
     vsubst s (n, t)                 = (n, vsubst s t)
 
+instance (VSubst p, VSubst k) => VSubst (ActorParams p k) where
+    vsubst s = mapActorParams (vsubst s) (vsubst s)
+
 instance VSubst Type where
     vsubst s (TVar l v)             = case lookup v s of
                                         Just t ->  t
@@ -278,8 +284,8 @@ instance VSubst KwdPar where
 instance VSubst Decl where
     vsubst s (Def l n q p k a ss de fx doc) = Def l n (vsubst r q) (vsubst r p) (vsubst r k) (vsubst r a) (vsubst r ss) de (vsubst r fx) doc
       where r                               = quantsubst s q (vfree p ++ vfree k ++ vfree a ++ vfree ss ++ vfree fx)
-    vsubst s (Actor l n q p k us ss doc)       = Actor l n (vsubst r q) (vsubst r p) (vsubst r k) (vsubst r us) (vsubst r ss) doc
-      where r                               = quantsubst s q (vfree p ++ vfree k ++ vfree us ++ vfree ss)
+    vsubst s (Actor l n q ps us ini ss doc)       = Actor l n (vsubst r q) (vsubst r ps) (vsubst r us) (vsubst r ini) (vsubst r ss) doc
+      where r                               = quantsubst s q (vfree ps ++ vfree us ++ vfree ini ++ vfree ss)
     vsubst s (Class l n q bs ss doc)        = Class l n (vsubst s q) (vsubst s bs) (vsubst s ss) doc
       where r                               = quantsubst s q (vfree bs ++ vfree ss)
     vsubst s (Protocol l n q bs ss doc)     = Protocol l n (vsubst s q) (vsubst s bs) (vsubst s ss) doc
@@ -425,6 +431,9 @@ instance UFree TCon where
 instance UFree QBind where
     ufree (QBind v cs)              = ufree cs
 
+instance (UFree p, UFree k) => UFree (ActorParams p k) where
+    ufree (ActorParams _ p k) = ufree p ++ ufree k
+
 instance UFree Type where
     ufree (TUni _ u)                = [u]
     ufree (TVar _ v)                = []
@@ -457,7 +466,7 @@ instance UFree KwdPar where
 
 instance UFree Decl where
     ufree (Def _ n q p k a ss de fx _)  = ufree q ++ ufree p ++ ufree k ++ ufree a ++ ufree ss ++ ufree fx
-    ufree (Actor _ n q p k us ss _)        = ufree q ++ ufree p ++ ufree k ++ ufree us ++ ufree ss
+    ufree (Actor _ n q ps us ini ss _)        = ufree q ++ ufree ps ++ ufree us ++ ufree ini ++ ufree ss
     ufree (Class _ n q bs ss _)         = ufree q ++ ufree bs ++ ufree ss
     ufree (Protocol _ n q bs ss _)      = ufree q ++ ufree bs ++ ufree ss
     ufree (Typedef _ n q t _)           = ufree q ++ ufree t
@@ -612,6 +621,9 @@ instance Polarity TCon where
 
 instance Polarity QBind where
     polvars (QBind v cs)            = (vs,vs) where vs = ufree cs
+
+instance (Polarity p, Polarity k) => Polarity (ActorParams p k) where
+    polvars (ActorParams _ p k) = polvars p `polcat` polvars k
 
 instance Polarity TSchema where
     polvars (TSchema _ q t)         = polvars q `polcat` polvars t

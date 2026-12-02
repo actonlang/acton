@@ -57,6 +57,7 @@ schemaOf env e                      = (sc, dec)
 closedType                          :: EnvF x -> Expr -> Bool
 closedType env (Var _ n)            = isClosed $ findQName n env
 closedType env (Dot _ (Var _ x) n)
+  | NAct{} <- findQName x env       = False
   | NClass q _ _ _ <- findQName x env = closedAttr env (TC x (map tVar $ qbound q)) n
 closedType env (Dot _ e n)          = case expTypeOf env e of
                                         TCon _ c -> closedAttr env c n
@@ -122,10 +123,14 @@ qSchema env f e@(Var _ n)           = case findQName n env of
                                                 (TSchema _ q' t, _) = findAttr' env tc initKW
                                                 t' = if restype t == tR then t else t{ restype = tSelf }
                                             in (tSchema (q++q') $ vsubst [(tvSelf,tCon tc)] t', fxPure, Just NoDec, e)
-                                        NAct q p k us _ _ ->
+                                        NAct q (ActorParams _ p k) us _ _ ->
                                             (tSchema q (tFun fxCom p k (tCon0 n q)), fxPure, Just NoDec, e)
                                         i -> error ("### qSchema Var unexpected " ++ prstr (noq n,i))
 qSchema env f e@(Dot _ (Var _ x) n)
+  | NAct q (ActorParams _ p k) _ _ _ <- info, n == initKW =
+      (tSchema q (tFun fxCom (posRow (tCon $ TC x $ map tVar $ qbound q) p) k tNone),fxPure,Just NoDec,e)
+  | NAct{} <- info,
+    Just (_,sc,dec) <- qualifiedActorMethod env x n = (sc,fxPure,Just dec,e)
   | NClass q _ _ _ <- info          = let tc = TC x (map tVar $ qbound q)
                                           (TSchema _ q' t, mbdec) = findAttr' env tc n
                                       in (tSchema (q++q') $ vsubst [(tvSelf,tCon tc)] (addSelf t mbdec), fxPure, mbdec, e)
@@ -457,11 +462,20 @@ instance EnvOf Decl where
     envOf (Class _ n q as ss doc)   = [(n, NClass q (leftpath as) (map dropDefSelf $ envOf ss) doc)]
     envOf (Typedef _ n q t doc)     = [(n, NType q t doc)]
 
-    envOf (Actor _ n q p k us ss doc)  = [(n, NAct q (prowOf p) (krowOf k) (leftpath us) (map wrap te) doc)]
-      where te                      = filter (not . isHidden . fst) $ envOf ss `exclude` statevars ss
-            wrap (n, NDef sc dec doc) = (n, NDef (wrapFX sc) dec doc)
-            wrap (n, i)             = (n, i)
-            wrapFX (TSchema l q t)  = TSchema l q (if effect t == fxProc then t{ effect = fxAction } else t)
+    envOf (Actor _ n q (ActorParams a p k) us ini ss doc) =
+        [(n,NAct q (ActorParams a (prowOf p) (krowOf k)) (leftpath us) (captures ++ map wrap te ++ internals) doc)]
+      where captures = [((if hasNotImpl ss then nativeCaptureName else captureName) n,NVar t) | (n,NVar t) <- envOf p ++ envOf k,
+                                               hasNotImpl ss || n `elem` free [s | s@Decl{} <- ss]]
+            terms = nTerms (envOf ss)
+            te = [(n, state n i) | (n,i) <- terms] ++ [(n,i) | (n,i@NSig{}) <- envOf ss, n `notElem` dom terms]
+            state n (NVar t) | n `elem` statevars ss = NSVar t
+            state _ i = i
+            internals = [(localName n,NDef sc dec doc) | (n,NDef sc dec doc) <- terms]
+            wrap (n,NDef sc dec doc) = (n,NDef (wrapFX sc) dec doc)
+            wrap (n,NSig sc dec doc) = (n,NSig (wrapFX sc) dec doc)
+            wrap item = item
+            wrapFX (TSchema l q t@TFun{effect=TFX _ FXProc}) = TSchema l q t{effect=fxAction}
+            wrapFX sc = sc
 
 dropDefSelf (n, NDef (TSchema l q t) dec doc)
                                     = (n, NDef (TSchema l q (dropSelf t dec)) dec doc)

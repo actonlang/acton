@@ -10,9 +10,12 @@ actor Child(initial: int):
     def read() -> int:
         return count
 
+actor Default():
+    pass
+
 actor main(env):
     def __startup__():
-        root = Actor()
+        root = Default()
         assert await async root.__startup__() is None
         child = Child(40)
         assert child.read() == 41

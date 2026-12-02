@@ -350,7 +350,9 @@ collectFunctions trustedBuiltin path parents = concatMap stmt
           | otherwise = S.empty
 
     actorFunction d = FunctionInfo 0 (FunctionId (path ++ [dname d])) (dname d)
-                                     (parameters (pos d) (kwd d)) (dbody d) S.empty S.empty
+                                     (parameters p k) (dbody d) S.empty S.empty
+
+      where ActorParams _ p k = actorParams d
 
     extensionSegment (p:_) = name ("extension_" ++ nstr (qnameName $ tcname p))
     extensionSegment [] = name "extension"

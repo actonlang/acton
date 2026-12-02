@@ -18,28 +18,30 @@ proc def compute (aa : __builtin__.int) -> __builtin__.int:
     N_1tmp: __builtin__.int = W_compute_35.__add__(xx, aa)
     return N_1tmp
 
-W_main_72: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_main_76: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
-W_main_28: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
+W_main_32: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
 # recursive group:
 class main (__builtin__.Actor, __builtin__.value):
     @property
-    env : __builtin__.Env
+    mainD_cps_volatilesD_envG_capture : __builtin__.Env
     com def __init__ (self : Self, env : __builtin__.Env) -> None:
-        __builtin__.Actor.__init__(self)
-        self.env = env
+        self.mainD_cps_volatilesD_envG_capture = env
+        let:
+            __builtin__.Actor.__init__($CAST@[main, __builtin__.Actor](self))
+        in $CAST@[main, __builtin__.Actor](self)
         return None
     proc def __startup__G_local (self : Self) -> None:
-        W_main_86: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
-        W_main_85: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_main_44: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_main_85, W_main_86))
-        v: __builtin__.int = compute(W_main_72.__fromatom__(10))
-        if W_main_28.__eq__(v, W_main_72.__fromatom__(13)):
-            (async self.env.exit)(W_main_72.__fromatom__(0))
+        W_main_90: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
+        W_main_89: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_main_48: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_main_89, W_main_90))
+        v: __builtin__.int = compute(W_main_76.__fromatom__(10))
+        if W_main_32.__eq__(v, W_main_76.__fromatom__(13)):
+            (async self.mainD_cps_volatilesD_envG_capture.exit)(W_main_76.__fromatom__(0))
         else:
-            print@[(__builtin__.str, __builtin__.int)](W_main_44, ("\"Excpected 13, got\"", v), "\" \"", "\"\\n\"", False, False)
-            (async self.env.exit)(W_main_72.__fromatom__(1))
+            print@[(__builtin__.str, __builtin__.int)](W_main_48, ("\"Excpected 13, got\"", v), "\" \"", "\"\\n\"", False, False)
+            (async self.mainD_cps_volatilesD_envG_capture.exit)(W_main_76.__fromatom__(1))
         return None
     action def __startup__ (self : Self) -> None:
         return $ASYNCf@[None](self, proc lambda: self.__startup__G_local())

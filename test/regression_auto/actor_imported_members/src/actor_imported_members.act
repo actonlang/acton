@@ -1,0 +1,80 @@
+import provider
+import provider2
+
+# Explicit method signatures avoid exponential sealed-effect search.
+actor Child(label: str="child") < provider.Parent():
+    parent_tag: () -> str
+    parent_callback: () -> action(int) -> int
+
+    def __startup__():
+        provider.Parent.__startup__()
+
+    def read(extra: int=2) -> int:
+        return provider.Parent.read(extra) + bias
+
+    def change() -> int:
+        return provider.Parent._increment(1)
+
+    def original() -> int:
+        return provider.Parent.read()
+
+    pure def tag() -> str:
+        return label
+
+    pure def parent_tag() -> str:
+        return provider.Parent.tag()
+
+    def parent_callback() -> action(int) -> int:
+        return provider.Parent._increment
+
+actor Grandchild() < Child():
+    original_tag: () -> str
+
+    def original_tag() -> str:
+        return provider.Parent.tag()
+
+actor Leaf(label: str) < provider2.Parent("middle"):
+    own_label: () -> str
+    base_label: () -> str
+
+    pure def own_label() -> str:
+        return label
+
+    pure def base_label() -> str:
+        return provider.Parent.tag()
+
+actor NumberChild[T(Integral)](x: T) < provider.NumberParent[T](x):
+    square: () -> T
+
+    pure def square() -> T:
+        return x * x
+
+actor ConcreteNumberChild(x: int) < provider.NumberParent[int](x):
+    pass
+
+actor main(env):
+    numbers = NumberChild(3)
+    concrete_numbers = ConcreteNumberChild(4)
+    leaf = Leaf("leaf")
+    child = Child()
+    grandchild = Grandchild()
+
+    def __startup__():
+        assert numbers.twice() == 6
+        assert numbers.square() == 9
+        assert concrete_numbers.twice() == 8
+        assert leaf.own_label() == "leaf"
+        assert leaf.middle_label() == "middle"
+        assert leaf.base_label() == "base"
+        assert child.starts() == 1
+        assert grandchild.starts() == 1
+        assert grandchild.original_tag() == "base"
+        assert child.read() == 9
+        assert child.change() == 5
+        assert child.original() == 7
+        assert child.read() == 10
+        assert child.through_tag() == "child"
+        assert child.parent_tag() == "base"
+        callback = child.parent_callback()
+        assert callback(1) == 6
+        env.exit(0)

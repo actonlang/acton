@@ -783,6 +783,10 @@ struct B_MsgG_class B_MsgG_methods = {
 };
 */
 
+$R B_ActorD___startup__G_local(B_Actor self, $Cont cont) {
+    return $R_CONT(cont, B_None);
+}
+
 B_Msg B_ActorD___startup__(B_Actor self) {
     return $COMPLETED(B_None);
 }
@@ -796,7 +800,8 @@ struct B_ActorG_class B_ActorG_methods = {
     B_ActorD___deserialize__,
     B_ActorD___resume__,
     B_ActorD___cleanup__,
-    B_ActorD___startup__
+    B_ActorD___startup__,
+    B_ActorD___startup__G_local
 };
 
 struct $CatcherG_class $CatcherG_methods = {

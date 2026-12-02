@@ -1,0 +1,12 @@
+actor Parent():
+    me = self
+
+    pure def read() -> int:
+        return 1
+
+actor Child() < Parent():
+    value = me.read()
+    later = 17
+
+    pure def read() -> int:
+        return later

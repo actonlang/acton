@@ -1,0 +1,43 @@
+class Parent[T](object):
+    x: T
+
+    pure def __init__(self, x: T):
+        self.x = x
+
+    pure def read(self) -> T:
+        return self.x
+
+class Child(Parent[int]):
+    pure def __init__(self, x: int):
+        Parent.__init__(self, x)
+
+    pure def own(self) -> int:
+        return self.x
+
+    mut def replace(self, x: int):
+        self.x = x
+
+class BooleanChild(Parent[bool]):
+    pure def __init__(self):
+        Parent.__init__(self, True)
+        self.marker = 37
+
+    pure def own(self) -> bool:
+        return self.x
+
+actor main(env):
+    child = Child(5)
+    flag = BooleanChild()
+
+    def __startup__():
+        assert child.read() == 5
+        assert child.x == 5
+        assert child.own() == 5
+        child.replace(9)
+        assert child.read() == 9
+        assert child.x == 9
+        assert flag.read()
+        assert flag.own()
+        assert flag.x
+        assert flag.marker == 37
+        env.exit(0)
