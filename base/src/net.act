@@ -618,6 +618,8 @@ actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: int, worker_
     var on_error: ?action(TCPListenConnection, str) -> None = None
     var on_remote_close: ?action(TCPListenConnection) -> None = None
     var _initialized = False
+    # Restored before cb_install(), which then reports "resume"
+    var _resume_pending = False
     var _local_address = ""
     var _local_port = 0
     var _remote_address = ""
@@ -635,6 +637,9 @@ actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: int, worker_
         if not _initialized:
             _read_start()
             _initialized = True
+        if _resume_pending:
+            _resume_pending = False
+            new_on_error(self, "resume")
 
     action def close() -> None:
         """Close connection
@@ -753,6 +758,8 @@ actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: int, tls_own
     var on_error: ?action(TLSListenConnection, str) -> None = None
     var on_remote_close: ?action(TLSListenConnection) -> None = None
     var _initialized = False
+    # Restored before cb_install(), which then reports "resume"
+    var _resume_pending = False
     var _local_address = ""
     var _local_port = 0
     var _remote_address = ""
@@ -774,6 +781,9 @@ actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: int, tls_own
         if not _initialized:
             _read_start()
             _initialized = True
+        if _resume_pending:
+            _resume_pending = False
+            new_on_error(self, "resume")
 
     action def close() -> None:
         """Close connection"""
@@ -1058,6 +1068,9 @@ actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
         return (local_address=_local_address, local_port=_local_port, remote_address=_remote_address, remote_port=_remote_port)
 
     action def __cleanup__() -> None:
+        NotImplemented
+
+    mut def __resume__() -> None:
         NotImplemented
 
     def reconnect():

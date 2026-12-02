@@ -1,0 +1,232 @@
+import net
+
+# The certificate and key of the TLS tests. The clients do not verify them.
+CERT_PEM = """-----BEGIN CERTIFICATE-----
+MIIDNzCCAh+gAwIBAgIBAjANBgkqhkiG9w0BAQsFADA7MQswCQYDVQQGEwJOTDER
+MA8GA1UECgwIUG9sYXJTU0wxGTAXBgNVBAMMEFBvbGFyU1NMIFRlc3QgQ0EwHhcN
+MTkwMjEwMTQ0NDA2WhcNMjkwMjEwMTQ0NDA2WjA0MQswCQYDVQQGEwJOTDERMA8G
+A1UECgwIUG9sYXJTU0wxEjAQBgNVBAMMCWxvY2FsaG9zdDCCASIwDQYJKoZIhvcN
+AQEBBQADggEPADCCAQoCggEBAMFNo93nzR3RBNdJcriZrA545Do8Ss86ExbQWuTN
+owCIp+4ea5anUrSQ7y1yej4kmvy2NKwk9XfgJmSMnLAofaHa6ozmyRyWvP7BBFKz
+NtSj+uGxdtiQwWG0ZlI2oiZTqqt0Xgd9GYLbKtgfoNkNHC1JZvdbJXNG6AuKT2kM
+tQCQ4dqCEGZ9rlQri2V5kaHiYcPNQEkI7mgM8YuG0ka/0LiqEQMef1aoGh5EGA8P
+hYvai0Re4hjGYi/HZo36Xdh98yeJKQHFkA4/J/EwyEoO79bex8cna8cFPXrEAjya
+HT4P6DSYW8tzS1KW2BGiLICIaTla0w+w3lkvEcf36hIBMJcCAwEAAaNNMEswCQYD
+VR0TBAIwADAdBgNVHQ4EFgQUpQXoZLjc32APUBJNYKhkr02LQ5MwHwYDVR0jBBgw
+FoAUtFrkpbPe0lL2udWmlQ/rPrzH/f8wDQYJKoZIhvcNAQELBQADggEBAC465FJh
+Pqel7zJngHIHJrqj/wVAxGAFOTF396XKATGAp+HRCqJ81Ry60CNK1jDzk8dv6M6U
+HoS7RIFiM/9rXQCbJfiPD5xMTejZp5n5UYHAmxsxDaazfA5FuBhkfokKK6jD4Eq9
+1C94xGKb6X4/VkaPF7cqoBBw/bHxawXc0UEPjqayiBpCYU/rJoVZgLqFVP7Px3sv
+a1nOrNx8rPPI1hJ+ZOg8maiPTxHZnBVLakSSLQy/sWeWyazO1RnrbxjrbgQtYKz0
+e3nwGpu1w13vfckFmUSBhHXH7AAS/HpKC4IH7G2GAk3+n8iSSN71sZzpxonQwVbo
+pMZqLmbBm/7WPLc=
+-----END CERTIFICATE-----
+"""
+
+KEY_PEM = """-----BEGIN RSA PRIVATE KEY-----
+MIIEpAIBAAKCAQEAwU2j3efNHdEE10lyuJmsDnjkOjxKzzoTFtBa5M2jAIin7h5r
+lqdStJDvLXJ6PiSa/LY0rCT1d+AmZIycsCh9odrqjObJHJa8/sEEUrM21KP64bF2
+2JDBYbRmUjaiJlOqq3ReB30Zgtsq2B+g2Q0cLUlm91slc0boC4pPaQy1AJDh2oIQ
+Zn2uVCuLZXmRoeJhw81ASQjuaAzxi4bSRr/QuKoRAx5/VqgaHkQYDw+Fi9qLRF7i
+GMZiL8dmjfpd2H3zJ4kpAcWQDj8n8TDISg7v1t7HxydrxwU9esQCPJodPg/oNJhb
+y3NLUpbYEaIsgIhpOVrTD7DeWS8Rx/fqEgEwlwIDAQABAoIBAQCXR0S8EIHFGORZ
+++AtOg6eENxD+xVs0f1IeGz57Tjo3QnXX7VBZNdj+p1ECvhCE/G7XnkgU5hLZX+G
+Z0jkz/tqJOI0vRSdLBbipHnWouyBQ4e/A1yIJdlBtqXxJ1KE/ituHRbNc4j4kL8Z
+/r6pvwnTI0PSx2Eqs048YdS92LT6qAv4flbNDxMn2uY7s4ycS4Q8w1JXnCeaAnYm
+WYI5wxO+bvRELR2Mcz5DmVnL8jRyml6l6582bSv5oufReFIbyPZbQWlXgYnpu6He
+GTc7E1zKYQGG/9+DQUl/1vQuCPqQwny0tQoX2w5tdYpdMdVm+zkLtbajzdTviJJa
+TWzL6lt5AoGBAN86+SVeJDcmQJcv4Eq6UhtRr4QGMiQMz0Sod6ettYxYzMgxtw28
+CIrgpozCc+UaZJLo7UxvC6an85r1b2nKPCLQFaggJ0H4Q0J/sZOhBIXaoBzWxveK
+nupceKdVxGsFi8CDy86DBfiyFivfBj+47BbaQzPBj7C4rK7UlLjab2rDAoGBAN2u
+AM2gchoFiu4v1HFL8D7lweEpi6ZnMJjnEu/dEgGQJFjwdpLnPbsj4c75odQ4Gz8g
+sw9lao9VVzbusoRE/JGI4aTdO0pATXyG7eG1Qu+5Yc1YGXcCrliA2xM9xx+d7f+s
+mPzN+WIEg5GJDYZDjAzHG5BNvi/FfM1C9dOtjv2dAoGAF0t5KmwbjWHBhcVqO4Ic
+BVvN3BIlc1ue2YRXEDlxY5b0r8N4XceMgKmW18OHApZxfl8uPDauWZLXOgl4uepv
+whZC3EuWrSyyICNhLY21Ah7hbIEBPF3L3ZsOwC+UErL+dXWLdB56Jgy3gZaBeW7b
+vDrEnocJbqCm7IukhXHOBK8CgYEAwqdHB0hqyNSzIOGY7v9abzB6pUdA3BZiQvEs
+3LjHVd4HPJ2x0N8CgrBIWOE0q8+0hSMmeE96WW/7jD3fPWwCR5zlXknxBQsfv0gP
+3BC5PR0Qdypz+d+9zfMf625kyit4T/hzwhDveZUzHnk1Cf+IG7Q+TOEnLnWAWBED
+ISOWmrUCgYAFEmRxgwAc/u+D6t0syCwAYh6POtscq9Y0i9GyWk89NzgC4NdwwbBH
+4AgahOxIxXx2gxJnq3yfkJfIjwf0s2DyP0kY2y6Ua1OeomPeY9mrIS4tCuDQ6LrE
+TB6l9VGoxJL4fyHnZb8L5gGvnB1bbD8cL6YPaDiOhcRseC9vBiEuVg==
+-----END RSA PRIVATE KEY-----
+"""
+
+
+# A net actor that holds a C pointer is dead after a restore from the
+# database. It reports "resume" through its owner's callback, and a write or
+# close does nothing after that.
+#
+# The first run accepts two TCP and two TLS connections, the first of each
+# with callbacks and the second without, and prints READY once their state
+# and that of the two TLS client connections is in the database. The test
+# then stops the app and starts it again. Restored, the app installs the
+# missing callbacks, writes to and closes each connection that reports
+# "resume", and prints RESTORED OK once all have, or RESTORED FAIL and what
+# is wrong.
+actor main(env: Env):
+    var tcp_listener: ?net.TCPListener = None
+    var tls_listener: ?net.TLSListener = None
+    var tcp_clients: list[net.TCPConnection] = []
+    var tls_clients: list[net.TLSConnection] = []
+    var tls_clients_connected = 0
+    var tcp_installed: ?net.TCPListenConnection = None
+    var tcp_parked: ?net.TCPListenConnection = None
+    var tls_installed: ?net.TLSListenConnection = None
+    var tls_parked: ?net.TLSListenConnection = None
+    var ready = False
+    # The reports of "resume" still to come after the restore
+    var waiting = [
+        "TCPListenConnection with callbacks",
+        "TCPListenConnection without callbacks",
+        "TLSListenConnection with callbacks",
+        "TLSListenConnection without callbacks",
+        "TLSConnection",
+        "TLSConnection",
+    ]
+
+    def _fail(msg: str):
+        print("RESTORED FAIL " + msg)
+
+    def _check_ready():
+        if ready or tls_clients_connected < 2:
+            return
+        if tcp_installed is None or tcp_parked is None or tls_installed is None or tls_parked is None:
+            return
+        ready = True
+        # Runs once this message is committed to the database
+        after 0: _ready()
+
+    def _ready():
+        print("READY")
+
+    def _resumed(name: str):
+        print("RESUMED " + name)
+        if name not in waiting:
+            _fail("one report too many from " + name)
+            return
+        waiting.pop(waiting.index(name))
+        if len(waiting) == 0:
+            print("RESTORED OK")
+
+    action def _on_tcp_listen(l: net.TCPListener, error: ?str):
+        if error is not None:
+            if error == "resume":
+                print("RESUMED TCPListener")
+                c = tcp_parked
+                if c is not None:
+                    c.cb_install(_on_tcp_receive, _on_tcp_parked_error)
+            else:
+                _fail("TCPListener: " + error)
+            return
+        connect_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(env.cap)))
+        port = l.endpoint().port
+        for i in range(2):
+            tcp_clients.append(net.TCPConnection(connect_cap, "127.0.0.1", port, _on_tcp_client_connect, _on_tcp_client_receive, _on_tcp_client_error))
+
+    action def _on_tcp_accept(c: net.TCPListenConnection):
+        if tcp_installed is None:
+            c.cb_install(_on_tcp_receive, _on_tcp_installed_error)
+            tcp_installed = c
+        else:
+            tcp_parked = c
+        # The connection has started, and installed the callbacks, once it
+        # answers
+        await async c.endpoints()
+        _check_ready()
+
+    action def _on_tcp_receive(c: net.TCPListenConnection, data: bytes):
+        pass
+
+    action def _on_tcp_installed_error(c: net.TCPListenConnection, error: str):
+        _check_tcp(c, error, "TCPListenConnection with callbacks")
+
+    action def _on_tcp_parked_error(c: net.TCPListenConnection, error: str):
+        _check_tcp(c, error, "TCPListenConnection without callbacks")
+
+    def _check_tcp(c: net.TCPListenConnection, error: str, name: str):
+        if error != "resume":
+            _fail(name + ": " + error)
+            return
+        c.write(b"after resume")
+        c.close()
+        # Done with the write and the close once it answers
+        await async c.endpoints()
+        _resumed(name)
+
+    action def _on_tcp_client_connect(c: net.TCPConnection):
+        pass
+
+    action def _on_tcp_client_receive(c: net.TCPConnection, data: bytes):
+        pass
+
+    action def _on_tcp_client_error(c: net.TCPConnection, error: str):
+        if error == "resume":
+            print("RESUMED TCPConnection")
+        else:
+            _fail("TCPConnection: " + error)
+
+    action def _on_tls_listen(l: net.TLSListener, error: ?str):
+        if error is not None:
+            if error == "resume":
+                print("RESUMED TLSListener")
+                c = tls_parked
+                if c is not None:
+                    c.cb_install(_on_tls_receive, _on_tls_parked_error)
+            else:
+                _fail("TLSListener: " + error)
+            return
+        connect_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(env.cap)))
+        port = l.endpoint().port
+        for i in range(2):
+            tls_clients.append(net.TLSConnection(connect_cap, "127.0.0.1", port, _on_tls_client_connect, _on_tls_client_receive, _on_tls_client_error, verify_tls=False))
+
+    action def _on_tls_accept(c: net.TLSListenConnection):
+        if tls_installed is None:
+            c.cb_install(_on_tls_receive, _on_tls_installed_error)
+            tls_installed = c
+        else:
+            tls_parked = c
+        await async c.endpoints()
+        _check_ready()
+
+    action def _on_tls_receive(c: net.TLSListenConnection, data: bytes):
+        pass
+
+    action def _on_tls_installed_error(c: net.TLSListenConnection, error: str):
+        _check_tls(c, error, "TLSListenConnection with callbacks")
+
+    action def _on_tls_parked_error(c: net.TLSListenConnection, error: str):
+        _check_tls(c, error, "TLSListenConnection without callbacks")
+
+    def _check_tls(c: net.TLSListenConnection, error: str, name: str):
+        if error != "resume":
+            _fail(name + ": " + error)
+            return
+        c.write(b"after resume")
+        c.close()
+        await async c.endpoints()
+        _resumed(name)
+
+    action def _on_tls_client_connect(c: net.TLSConnection):
+        tls_clients_connected += 1
+        _check_ready()
+
+    action def _on_tls_client_receive(c: net.TLSConnection, data: bytes):
+        pass
+
+    action def _on_tls_client_error(c: net.TLSConnection, error: str):
+        if error != "resume":
+            _fail("TLSConnection: " + error)
+            return
+        c.write(b"after resume")
+        # Calls on_close at once, as there is no stream to close
+        c.close(_on_tls_client_close)
+
+    action def _on_tls_client_close(c: net.TLSConnection):
+        _resumed("TLSConnection")
+
+    proc def __startup__():
+        listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(env.cap)))
+        tcp_listener = net.TCPListener(listen_cap, "127.0.0.1", 0, _on_tcp_listen, _on_tcp_accept)
+        tls_listener = net.TLSListener(listen_cap, "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), _on_tls_listen, _on_tls_accept)
