@@ -3,8 +3,8 @@
 module Acton.InitializationAnalysis (Safety(..), analyzeModule, analyzeModules) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (forM_, unless, void, when)
-import Control.Monad.State.Strict (StateT, evalStateT, get, modify')
+import Control.Monad (foldM, forM_, unless, void, when)
+import Control.Monad.State.Strict (StateT, evalStateT, gets, modify')
 import Control.Monad.Writer.Strict (Writer, execWriter, tell)
 import Data.Maybe (catMaybes, fromMaybe, listToMaybe, mapMaybe)
 import qualified Data.Map.Strict as M
@@ -27,12 +27,14 @@ data Safety = Safety
 
 -- The first QName identifies the constructor being checked. Local also records
 -- the declaring constructor, keeping inherited parameters private. Fields share
--- the receiver across all its ancestor initializers.
-data Variable = Local QName QName Name | Field QName Name | Self QName deriving (Eq, Ord)
+-- the receiver across all its ancestor initializers. Temporary identifies a
+-- lexical let binding, whose generated name may be reused elsewhere.
+data Variable = Local QName QName Name | Temporary QName Int Name | Field QName Name | Self QName deriving (Eq, Ord)
 
 -- State tracks initialized fields and parameter shadowing in statement order;
 -- the writer accumulates dependencies for the separate fixpoint calculation.
-type Analysis = StateT (S.Set Variable) (Writer [Rule])
+data AnalysisState = AnalysisState { initialized :: S.Set Variable, nextScope :: Int }
+type Analysis = StateT AnalysisState (Writer [Rule])
 
 -- Needs v w means v is safe only if w is safe. Bad v makes v unsafe directly.
 data Rule = Bad Variable | Needs Variable Variable
@@ -131,17 +133,17 @@ lineage cs = go S.empty
           | otherwise = c : maybe [] (go $ S.insert (cname c) seen) (base cs c)
 
 constraints :: M.Map QName Constructor -> Constructor -> [Rule]
-constraints cs c = execWriter $ evalStateT (analyze (analysisEnv cs (cname c) S.empty c) c) S.empty
+constraints cs c = execWriter $ evalStateT (analyze (analysisEnv cs (cname c) S.empty c) c) (AnalysisState S.empty 0)
 
 -- context stays fixed for the whole construction; current changes as we enter
 -- ancestors. This separates a child's safety results from its parent's results.
 data Env = Env
     { constructors :: M.Map QName Constructor, context :: QName, seen :: S.Set QName, current :: Constructor
     , methodNames :: S.Set Name, fieldNames :: S.Set Name, parameterNames :: S.Set Name, localNames :: S.Set Name
-    , superTarget :: Maybe Name
+    , temporaries :: M.Map Name Variable, superTarget :: Maybe Name
     }
 
-analysisEnv cs context seen c = Env cs context seen c methodNames fieldNames parameterNames localNames target
+analysisEnv cs context seen c = Env cs context seen c methodNames fieldNames parameterNames localNames M.empty target
   where
     family = lineage cs c
     methodNames = S.unions (map methods family)
@@ -192,7 +194,7 @@ instance Analyze Stmt where
       MutAssign _ (Dot _ target n) e | own env target -> do
         vs <- analyze env e
         require vs (Field (context env) n)
-        modify' (S.insert $ Field (context env) n)
+        initialize (S.singleton $ Field (context env) n)
       MutAssign _ t e -> inspect env [t,e]
       AugAssign _ t _ e -> inspect env [t,e]
       Expr _ e -> void $ analyze env e
@@ -224,7 +226,7 @@ instance Analyze Expr where
     type Result Expr = S.Set Variable
     analyze env original = case transparent original of
       Var _ (NoQ n) -> do
-        initialized <- get
+        initialized <- gets initialized
         let vs = refs env initialized n
         when (S.member (Field (context env) n) vs) (available env n)
         return vs
@@ -252,10 +254,10 @@ instance Analyze Expr where
             inspect env (expanded ps ks)
             return $ S.unions vs
       Lambda _ ps ks e _ -> do
-        initialized <- get
+        initialized <- gets initialized
         let ns = S.fromList (free e) `S.difference` S.fromList (bound (ps,ks))
             captured = S.unions [refs env initialized n | n <- S.toList ns]
-            capturesSelf = actor (current env) && not (S.null $ ns `S.intersection` S.unions [localNames env,fieldNames env,methodNames env])
+            capturesSelf = actor (current env) && not (S.null $ ns `S.intersection` (S.unions [localNames env,fieldNames env,methodNames env] `S.difference` M.keysSet (temporaries env)))
         defaults <- gather env (map snd $ parameterDefaults ps ks)
         return $ S.union defaults (if capturesSelf then S.insert (self env) captured else captured)
       Tuple _ ps ks -> inspect env (expanded ps ks) >> gather env (arguments ps ks)
@@ -263,7 +265,23 @@ instance Analyze Expr where
         inspect env [test]
         vs <- mapM (\e -> do v <- analyze env e; if alias env e then reject v else return (); return v) [x,y]
         return $ S.unions vs
-      Let _ ss e -> analyze env ss >> analyze env e
+      Let _ ss e -> do
+        -- Type inference reuses temporary names in separate let expressions.
+        -- Keep their binding identities distinct, including in deferred rules.
+        scope <- gets nextScope
+        modify' (\s -> s { nextScope = scope + 1 })
+        let statement env s = do
+                let bindings = M.fromList [(n, Temporary (context env) scope n) | n <- bound s]
+                    scoped = env { temporaries = M.union bindings (temporaries env) }
+                    assign ps rhs = analyze env rhs >>= \vs -> mapM_ (bind scoped vs) ps
+                -- An initializer still sees any outer binding of its name.
+                case s of
+                    Assign _ ps rhs -> assign ps rhs
+                    VarAssign _ ps rhs -> assign ps rhs
+                    _ -> analyze scoped s
+                return scoped
+        scoped <- foldM statement env ss
+        analyze scoped e
       e -> do vs <- gather env (children e); reject vs; return vs
 
 local env = Local (context env) (cname $ current env)
@@ -271,6 +289,7 @@ local env = Local (context env) (cname $ current env)
 self env = Self (context env)
 
 refs env initialized n
+  | Just v <- M.lookup n (temporaries env) = S.singleton v
   | n == receiver (current env) = S.singleton (self env)
   | isInternal n = S.singleton (local env n)
   | not (actor $ current env) = if S.member n (localNames env) then S.singleton (local env n) else S.empty
@@ -280,17 +299,18 @@ refs env initialized n
   | otherwise = S.empty
 
 available env n = when (actor (current env) && not (isInternal n)) $ do
-    initialized <- get
+    initialized <- gets initialized
     unless (S.member (Field (context env) n) initialized) (reject $ S.singleton $ self env)
 
 own env e = isVar (transparent e) == Just (receiver $ current env)
 
 lookupCtor env e = case transparent e of
+    Var _ (NoQ n) | M.member n (temporaries env) -> Nothing
     Var _ (NoQ n) | Just n == superTarget env -> (\a -> (a,True)) <$> base cs c
     Var _ (NoQ n) | n == receiver c || S.member n (S.unions [localNames env,fieldNames env,methodNames env]) -> Nothing
     Var _ q -> (\a -> (a,False)) <$> M.lookup (canonical c q) cs
     Dot _ base n | Just ns@(first:_) <- dotChain base, S.member (ModName ns) (qualifiers c),
-                   S.notMember first (localNames env) ->
+                   S.notMember first (localNames env), M.notMember first (temporaries env) ->
                      (\a -> (a,False)) <$> M.lookup (canonical c $ QName (ModName ns) n) cs
     _ -> Nothing
   where cs = constructors env
@@ -300,11 +320,16 @@ inspect env es = gather env es >>= reject
 
 gather env es = S.unions <$> mapM (analyze env) es
 
-binding env n = if actor (current env) && not (isInternal n) then Field (context env) n else local env n
+binding env n = fromMaybe fallback (M.lookup n $ temporaries env)
+  where fallback = if actor (current env) && not (isInternal n) then Field (context env) n else local env n
 -- A binding also shadows any same-named parameter in the current constructor.
 
 declare :: Env -> Name -> Analysis ()
-declare env n = modify' (S.insert (binding env n) . S.insert (local env n))
+declare env n = initialize $ S.fromList $
+    binding env n : [local env n | M.notMember n (temporaries env)]
+
+initialize :: S.Set Variable -> Analysis ()
+initialize vs = modify' (\s -> s { initialized = S.union vs (initialized s) })
 
 bind env vs (PVar _ n _) = require vs (binding env n) >> declare env n
 bind env vs (PParen _ p) = bind env vs p
