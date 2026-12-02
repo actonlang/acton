@@ -1,0 +1,9 @@
+Building file test/typeerrors/actor_initialization_forward_self_field.act using temporary scratch directory
+   actor_initialization_forward_self_field  Parse done                                                               0.000 s
+[error Compilation error]: Actor Child uses self unsafely during declarative initialization
+     +--> actor_initialization_forward_self_field.act@4:1-4:1
+     |
+   4 | actor Child():
+     :  
+     : `- Actor Child uses self unsafely during declarative initialization
+-----+

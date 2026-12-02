@@ -486,9 +486,9 @@ main = do
           checked (declarations ++ "actor Child() < Parent():\n    " ++ method ++ "\n")
             `shouldThrow` (\(_ :: TypeError) -> True)
       forM_ ["meth", "value", "Parent.meth"] $ \member ->
-        it ("defers inherited " ++ member ++ " references during declarative initialization") $
-          checked (declarations ++ "actor Child() < Parent():\n    copied = " ++ member ++ "\n")
-            `shouldThrow` (\e -> case e of NotYet{} -> True; _ -> False)
+        it ("allows safe inherited " ++ member ++ " aliases during declarative initialization") $ do
+          (typed,_) <- checked (declarations ++ "actor Child() < Parent():\n    copied = " ++ member ++ "\n")
+          M.lookup (S.tcname child) (Init.selfSafety $ Init.analyzeModule typed) `shouldBe` Just True
 
     describe "Actor constructor inheritance" $ do
       let checked src = typecheckSource env0 "actor_constructor_inheritance" src
@@ -4923,8 +4923,10 @@ main = do
       it "rejects unmatched expanded arguments and existing-object publication" $ do
         report <- analyze $ box ++
           [ "actor Spread(probe):", "    args = (self,)", "    child = Box(*args)"
+          , "actor KwSpread(probe):", "    child = Box(p=None, **probe)"
           , "class Publish:", "    def __init__(self, dst):", "        dst.saved = self" ]
         selfSafe report ["Spread"] `shouldBe` Just False
+        expect report ["KwSpread"] "probe" False
         expect report ["Publish"] "dst" False
       it "does not certify opaque native or inherited initializers" $ do
         report <- analyze
@@ -4984,6 +4986,106 @@ main = do
         let report = Init.analyzeModule typed
         expect report ["Box"] "parent" True
         selfSafe report ["Parent"] `shouldBe` Just True
+      it "keeps parent and child parameter contracts independent" $ do
+        report <- analyze
+          [ "actor Base(p):", "    saved = p"
+          , "actor Alias(p) < Base(p):", "    copied = saved"
+          , "actor Inspect(p) < Base(p):", "    value = saved.item" ]
+        expect report ["Base"] "p" True
+        expect report ["Alias"] "p" True
+        expect report ["Inspect"] "p" False
+      it "follows inherited self aliases without invalidating the parent" $ do
+        report <- analyze $ box ++
+          [ "actor Base():", "    me = self"
+          , "actor Good() < Base():", "    alias = me", "    holder = Box(alias)"
+          , "actor Bad() < Good():", "    value = alias.item" ]
+        selfSafe report ["Base"] `shouldBe` Just True
+        selfSafe report ["Good"] `shouldBe` Just True
+        selfSafe report ["Bad"] `shouldBe` Just False
+      it "does not expose parent constructor parameter bindings in children" $ do
+        report <- analyze $ box ++
+          [ "actor Base(Box):", "    def get(): return Box"
+          , "actor Child() < Base(None):", "    holder = Box(self)" ]
+        expect report ["Base"] "Box" True
+        selfSafe report ["Child"] `shouldBe` Just True
+      it "lets constructor parameters shadow inherited aliases of self" $ do
+        report <- analyze
+          [ "actor Base():", "    value = self"
+          , "actor Child(value) < Base():", "    computed = value + 1" ]
+        selfSafe report ["Base"] `shouldBe` Just True
+        selfSafe report ["Child"] `shouldBe` Just True
+        expect report ["Child"] "value" False
+      it "lets callable constructor parameters shadow inherited methods" $ do
+        report <- analyze
+          [ "actor Base():", "    pure def read(): return 1"
+          , "actor Child(read) < Base():", "    value = read()" ]
+        selfSafe report ["Child"] `shouldBe` Just True
+        expect report ["Child"] "read" False
+      it "recognizes initialized fields from destructuring assignments" $ do
+        report <- analyze ["actor Child():", "    x, y = (1, 2)", "    copied = self.x"]
+        selfSafe report ["Child"] `shouldBe` Just True
+      it "tracks implicit self in inherited and ancestor-qualified callbacks" $ do
+        report <- analyze $ box ++
+          [ "actor Base():", "    pure def read(): return 1"
+          , "actor Good() < Base():", "    holder = Box(read)"
+          , "actor Qualified() < Base():", "    holder = Box(Base.read)"
+          , "actor Bad() < Base():", "    value = read()"
+          , "actor BadQualified() < Base():", "    value = Base.read()" ]
+        forM_ ["Base","Good","Qualified"] $ \n -> selfSafe report [n] `shouldBe` Just True
+        forM_ ["Bad","BadQualified"] $ \n -> selfSafe report [n] `shouldBe` Just False
+      it "includes abstract method signatures in the implicit-self scope" $ do
+        report <- analyze
+          [ "actor Base:", "    read: () -> int"
+          , "actor Child() < Base:", "    callback = read", "    value = callback()"
+          , "    pure def read() -> int: return 1" ]
+        selfSafe report ["Base"] `shouldBe` Just True
+        selfSafe report ["Child"] `shouldBe` Just False
+      it "requires self-selected fields to have been initialized" $ do
+        report <- analyze
+          [ "actor Good():", "    value = 1", "    copied = self.value"
+          , "actor Bad():", "    copied = self.value", "    value = 1" ]
+        selfSafe report ["Good"] `shouldBe` Just True
+        selfSafe report ["Bad"] `shouldBe` Just False
+      it "evaluates superclass arguments before inherited initializers" $ do
+        report <- analyze
+          [ "actor Base(p):", "    saved = p", "    value = 1"
+          , "actor Bare() < Base(value): pass"
+          , "actor Explicit() < Base(self.value): pass"
+          , "actor Shadow(value) < Base(value): pass" ]
+        selfSafe report ["Base"] `shouldBe` Just True
+        selfSafe report ["Bare"] `shouldBe` Just False
+        selfSafe report ["Explicit"] `shouldBe` Just False
+        selfSafe report ["Shadow"] `shouldBe` Just True
+        expect report ["Shadow"] "value" True
+      it "allows deferred superclass callbacks to capture not-yet-initialized fields" $ do
+        report <- analyze
+          [ "actor Base(callback):", "    value = 17", "    def run(): return callback()"
+          , "actor Child() < Base(lambda: self.value): pass" ]
+        expect report ["Base"] "callback" True
+        selfSafe report ["Child"] `shouldBe` Just True
+      it "does not treat abstract attribute requirements as initializations" $ do
+        report <- analyze $ box ++
+          [ "actor Base:", "    value: int"
+          , "actor Child() < Base:", "    box = Box(self.value)", "    value = 1" ]
+        selfSafe report ["Child"] `shouldBe` Just False
+      it "distinguishes nested allocations from the selected superclass call" $ do
+        report <- analyze
+          [ "actor Base(p):", "    saved = p"
+          , "actor Child(p) < Base(Base(p)):", "    value = saved.item" ]
+        expect report ["Base"] "p" True
+        expect report ["Child"] "p" False
+      it "composes imported superclass bodies and constructor contracts" $ do
+        provider <- liftIO $ P.parseModuleSerial (S.modName ["provider"]) "provider.act"
+          "actor Base(p):\n    saved = p\n    me = self\n" Nothing
+        consumer <- liftIO $ P.parseModuleSerial (S.modName ["consumer"]) "consumer.act"
+          "from provider import Base\nactor Child(p) < Base(p):\n    value = saved.item\n    bad = me.item\n" Nothing
+        let resolve (S.NoQ n) | S.nstr n == "Base" = S.QName (S.modName ["provider"]) n
+            resolve q = q
+            report = Init.analyzeModules [(provider,id),(consumer,resolve)]
+        expect report ["Base"] "p" True
+        expect report ["Child"] "p" False
+        selfSafe report ["Base"] `shouldBe` Just True
+        selfSafe report ["Child"] `shouldBe` Just False
       it "solves long constructor dependency chains without executing their bodies" $ do
         let actor i = ["actor Chain" ++ show i ++ "(p):", "    next = Chain" ++ show (i+1) ++ "(p)"]
         report <- analyze $ concatMap actor [0..199 :: Int] ++ ["actor Chain200(p):", "    value = p.item"]

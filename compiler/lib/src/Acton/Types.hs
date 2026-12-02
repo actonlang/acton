@@ -771,18 +771,6 @@ refreshDefaults te stmt                = map refresh te
         topDecls (With _ _ body)        = concatMap topDecls body
         topDecls _                      = []
 
-parameterDefaults p k                  = posDefaults p ++ kwdDefaults k
-  where posDefaults (PosPar n _ (Just e) rest)
-                                            = (n,e) : posDefaults rest
-        posDefaults (PosPar _ _ Nothing rest)
-                                            = posDefaults rest
-        posDefaults _                    = []
-        kwdDefaults (KwdPar n _ (Just e) rest)
-                                            = (n,e) : kwdDefaults rest
-        kwdDefaults (KwdPar _ _ Nothing rest)
-                                            = kwdDefaults rest
-        kwdDefaults _                    = []
-
 -- A checked default can contain coercion/protocol witnesses introduced while
 -- checking the declaration. Since the expression is copied to another call
 -- site, inline its witness equations instead of leaving definition-local
@@ -2477,11 +2465,6 @@ instance Check Decl where
                                              wellformed env1 us
                                              (csp,te1,p') <- infEnv env1 p
                                              (csk,te2,k') <- infEnv (define te1 env1) k
-                                             -- Initialization analysis does not yet propagate inherited aliases.
-                                             let names = free ini ++ free [s | s <- b, not (isDecl s)]
-                                                 inheritedRefs = names `intersect` (dom inherited \\ bound (p,k))
-                                             unless (null inheritedRefs) $
-                                                 notYet (loc $ head inheritedRefs) "Inherited actor members in declarative initialization"
                                              (csSuper,super) <- inferActorInitializer (define te2 $ define te1 env1) as ini
                                              (csr,requirements') <- checkEnv env1 requirements
                                              (csb,te,b') <- infSuiteEnv (define te2 $ define te1 env1) implementations
@@ -2949,8 +2932,6 @@ instance Infer Expr where
       | NAct{} <- cinfo                = do
                                              unless (inAct env && actorSelf env) $
                                                  err l "Actor-qualified methods require an enclosing descendant actor"
-                                             unless (inDef env) $
-                                                 notYet l "Inherited actor members in declarative initialization"
                                              case qualifiedActorMethod env c n of
                                                  Just (_,sc,_) -> do
                                                      (cs,tvs,t) <- instantiateDefaults env sc

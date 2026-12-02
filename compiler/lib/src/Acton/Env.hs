@@ -774,13 +774,10 @@ builtinModuleInfo           :: EnvF x -> ModuleInfo
 builtinModuleInfo env       = (mkModuleInfo mBuiltin [] (activeNames env ++ closedNames env) Nothing){ moduleLookupName = \n -> lookupName n env }
 
 isModName                   :: EnvF x -> Expr -> Maybe ModName
-isModName env e             = do ns@(n:_) <- fmap reverse (dotChain e)
+isModName env e             = do ns@(n:_) <- dotChain e
                                  let m = ModName ns
                                  guard (lookupName n env == Nothing && isQualifier env m)
                                  return m
-  where dotChain (Var _ (NoQ n)) = Just [n]
-        dotChain (Dot _ e n)     = fmap (n:) (dotChain e)
-        dotChain _               = Nothing
 
 isAlias                     :: Name -> EnvF x -> Bool
 isAlias n env               = case lookupName n env of

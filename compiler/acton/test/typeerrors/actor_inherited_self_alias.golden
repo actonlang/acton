@@ -1,0 +1,9 @@
+Building file test/typeerrors/actor_inherited_self_alias.act using temporary scratch directory
+   actor_inherited_self_alias  Parse done                                                               0.000 s
+[error Compilation error]: Actor Child uses self unsafely during declarative initialization
+     +--> actor_inherited_self_alias.act@7:1-7:1
+     |
+   7 | actor Child() < Parent():
+     :  
+     : `- Actor Child uses self unsafely during declarative initialization
+-----+

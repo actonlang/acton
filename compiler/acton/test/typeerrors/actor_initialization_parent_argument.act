@@ -1,0 +1,5 @@
+actor Parent(initial: int):
+    value = initial
+
+actor Child() < Parent(value):
+    pass

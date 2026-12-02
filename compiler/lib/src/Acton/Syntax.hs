@@ -394,13 +394,34 @@ pospars' (PosPar n _ _ p)
                 = n : pospars' p
 pospars' PosNIL = []
 
+parameterDefaults :: PosPar -> KwdPar -> [(Name,Expr)]
+parameterDefaults p k = posDefaults p ++ kwdDefaults k
+  where posDefaults (PosPar n _ (Just e) rest) = (n,e) : posDefaults rest
+        posDefaults (PosPar _ _ Nothing rest) = posDefaults rest
+        posDefaults _ = []
+        kwdDefaults (KwdPar n _ (Just e) rest) = (n,e) : kwdDefaults rest
+        kwdDefaults (KwdPar _ _ Nothing rest) = kwdDefaults rest
+        kwdDefaults _ = []
+
 posarg es       = foldr PosArg PosNil es
 
-posargs (PosArg e p)
-                = e : posargs p
-posargs (PosStar e)
-                = [e]
-posargs PosNil  = []
+-- Separate explicit arguments from their optional expansion tails.
+splitPosArgs :: PosArg -> ([Expr], Maybe Expr)
+splitPosArgs (PosArg e p) = let (es,star) = splitPosArgs p in (e:es,star)
+splitPosArgs (PosStar e) = ([],Just e)
+splitPosArgs PosNil = ([],Nothing)
+
+splitKwdArgs :: KwdArg -> ([(Name,Expr)], Maybe Expr)
+splitKwdArgs (KwdArg n e k) = let (es,star) = splitKwdArgs k in ((n,e):es,star)
+splitKwdArgs (KwdStar e) = ([],Just e)
+splitKwdArgs KwdNil = ([],Nothing)
+
+posargs :: PosArg -> [Expr]
+posargs p = let (es,star) = splitPosArgs p in es ++ maybe [] (:[]) star
+
+-- Named arguments only; splitKwdArgs also returns any **kwargs expansion.
+kwdargs :: KwdArg -> [(Name,Expr)]
+kwdargs = fst . splitKwdArgs
 
 selfPar Def{pos=PosPar x _ _ _} = Just x
 selfPar Def{kwd=KwdPar x _ _ _} = Just x
@@ -1036,6 +1057,14 @@ isSig _                             = False
 
 isDecl Decl{}                       = True
 isDecl _                            = False
+
+-- Names in a dotted selection, in source order. Qualification is checked
+-- separately by callers that have a name environment.
+dotChain :: Expr -> Maybe [Name]
+dotChain = fmap reverse . chain
+  where chain (Var _ (NoQ n)) = Just [n]
+        chain (Dot _ e n) = (n:) <$> chain e
+        chain _ = Nothing
 
 isQVar (Var _ n)                    = Just n
 isQVar (TApp _ e _)                 = isQVar e
