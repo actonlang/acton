@@ -48,6 +48,8 @@ handled message at a time inside that actor.</p>
 
 ## What to read next
 
+- [Actor inheritance](actors/inheritance.md) for parent actors, overrides,
+  and abstract actors
 - [Root Actor](actors/root.md) for the entrypoint pattern
 - [Lifetime](actors/lifetime.md) for how actors stay alive
 - [Attributes](actors/attributes.md) and [`self`](actors/self.md) for

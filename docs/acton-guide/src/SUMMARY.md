@@ -51,6 +51,7 @@
     - [Troubleshooting type errors](types/troubleshooting.md)
   - [Actors & concurrency](language/state_concurrency.md)
     - [Actors](actors.md)
+    - [Actor inheritance](actors/inheritance.md)
     - [Root Actor](actors/root.md)
     - [Lifetime](actors/lifetime.md)
     - [Attributes](actors/attributes.md)
