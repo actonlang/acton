@@ -86,6 +86,7 @@ library:
     - Acton.InitializationAnalysis
     - Acton.Fetch
     - Acton.Fingerprint
+    - Acton.Generate
     - Acton.Graph
     - Acton.Hashing
     - Acton.HttpFetch

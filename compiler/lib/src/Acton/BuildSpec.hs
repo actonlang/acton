@@ -13,6 +13,9 @@ module Acton.BuildSpec
   , derivedCovers
   , derivedArgLiteral
   , buildOptionString
+  , Generator(..)
+  , generatorOrder
+  , isGeneratorName
   , BuildSpec(..)
   , concreteDependencies
   , checkSubdir
@@ -28,13 +31,14 @@ module Acton.BuildSpec
 import GHC.Generics (Generic)
 import Data.Aeson (FromJSON(..), ToJSON(..), (.:), (.:?), (.=))
 import qualified Data.Aeson as Ae
+import Data.Aeson.Types (Parser)
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString as BS
 import qualified Data.Map as Map
 import Data.Map (Map)
 import qualified Data.Set as Set
 import Data.Char (ord, isAlpha, isAlphaNum, isAscii, isSpace, toLower)
-import Data.Maybe (catMaybes, fromMaybe, isNothing, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, mapMaybe)
 import qualified Data.List as L
 import Data.Foldable (toList)
 import qualified Data.Scientific as Sci
@@ -46,7 +50,7 @@ import qualified System.FilePath.Posix as Posix
 import qualified System.FilePath.Windows as Windows
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM)
+import Control.Monad (foldM, void, when)
 import qualified Acton.Fingerprint as Fingerprint
 import qualified Acton.Parser as AP
 import qualified Acton.Syntax as S
@@ -301,6 +305,40 @@ derivedArgLiteral (Ae.Array vs) = "[" ++ L.intercalate ", " (map derivedArgLiter
 derivedArgLiteral (Ae.Object o) =
   "{" ++ L.intercalate ", " [ buildOptionString (K.toString k) ++ ": " ++ derivedArgLiteral v | (k, v) <- KM.toAscList o ] ++ "}"
 
+-- | An entry of the generators table: the actor that acton build starts
+-- for the generator when it is named on the command line, a description
+-- for the help of acton build, and the paths of the files that the actor
+-- reads and writes.  The actor is a dotted module name followed by the
+-- actor's name.  The inputs are the files of the project that the actor
+-- reads and does not write, and the outputs are the files that it writes.
+-- A path is relative to the project root, with / between the components,
+-- and names a file or a directory.  The order of the paths has no meaning.
+data Generator = Generator
+  { generatorActor       :: String
+  , generatorDescription :: Maybe String
+  , generatorInputs      :: [String]
+  , generatorOutputs     :: [String]
+  } deriving (Eq, Show, Generic)
+
+instance ToJSON Generator where
+  toJSON (Generator actor description ins outs) = Ae.object $
+    [ "actor"   .= actor
+    , "inputs"  .= ins
+    , "outputs" .= outs
+    ] ++ catMaybes [ ("description" .=) <$> description ]
+
+-- | The generators of the JSON form of a Build.act: the object generators
+-- has the fields of each generator by its name.  A generator is read
+-- together with its name, which a message about it gives.
+generatorsFromJSON :: Ae.Object -> Parser (Map String Generator)
+generatorsFromJSON o = do
+  gens <- Map.traverseWithKey generator =<< o .:? "generators" Ae..!= Map.empty
+  either fail (const (pure gens)) (checkGenerators gens)
+  where
+    generator name = Ae.withObject "Generator" $ \g -> do
+      either fail pure (checkGeneratorFields name (map K.toString (KM.keys g)))
+      Generator <$> g .:? "actor" Ae..!= "" <*> g .:? "description" <*> g .:? "inputs" Ae..!= [] <*> g .:? "outputs" Ae..!= []
+
 data BuildSpec = BuildSpec
   { specName         :: String
   , specDescription  :: Maybe String
@@ -310,6 +348,7 @@ data BuildSpec = BuildSpec
   , libraries        :: Map String Library
   , build_options    :: Map String String
   , derived_modules  :: [DerivedEntry]         -- in the order of the table
+  , generators       :: Map String Generator
   } deriving (Eq, Show, Generic)
 
 -- | Dependencies that contribute a source to project selection.
@@ -327,6 +366,7 @@ data BuildSpecParseError
   | InvalidBuildOptions
   | InvalidBuildOption String String
   | InvalidDerivedModules Int String      -- the line in Build.act, 0 when unknown
+  | InvalidGenerators Int String          -- the line in Build.act, 0 when unknown
   deriving (Eq, Show)
 
 renderBuildSpecParseError :: BuildSpecParseError -> String
@@ -353,7 +393,10 @@ renderBuildSpecParseError err =
     InvalidBuildOption key msg ->
       "Invalid build option " ++ show key ++ ": " ++ msg
     InvalidDerivedModules line msg ->
-      "Invalid derived_modules" ++ (if line > 0 then " at line " ++ show line else "") ++ ": " ++ msg
+      "Invalid derived_modules" ++ atLine line ++ ": " ++ msg
+    InvalidGenerators line msg ->
+      "Invalid generators" ++ atLine line ++ ": " ++ msg
+  where atLine line = if line > 0 then " at line " ++ show line else ""
 
 instance FromJSON BuildSpec where
   parseJSON = Ae.withObject "BuildSpec" $ \o -> do
@@ -367,10 +410,11 @@ instance FromJSON BuildSpec where
     checkedOpts <- either (fail . renderBuildSpecParseError) pure (checkBuildOptions opts)
     derived <- o .:? "derived_modules" Ae..!= []
     either fail pure (checkDerivedEntries derived)
-    return (BuildSpec nm desc fp deps zig libs checkedOpts derived)
+    gens <- generatorsFromJSON o
+    return (BuildSpec nm desc fp deps zig libs checkedOpts derived gens)
 
 instance ToJSON BuildSpec where
-  toJSON (BuildSpec nm desc fp deps zig libs opts derived) = Ae.object $
+  toJSON (BuildSpec nm desc fp deps zig libs opts derived gens) = Ae.object $
     [ "name"            .= nm
     , "fingerprint"     .= fp
     , "dependencies"    .= deps
@@ -378,6 +422,7 @@ instance ToJSON BuildSpec where
     , "libraries"       .= libs
     , "build_options"   .= opts
     , "derived_modules" .= derived
+    , "generators"      .= gens
     ] ++ catMaybes [ ("description" .=) <$> desc ]
 
 -- Render an Acton Build.act file from BuildSpec
@@ -390,7 +435,7 @@ instance ToJSON BuildSpec where
 -- }
 
 renderBuildAct :: BuildSpec -> String
-renderBuildAct (BuildSpec nm mdesc fp deps zdeps libs opts derived) = unlines $
+renderBuildAct (BuildSpec nm mdesc fp deps zdeps libs opts derived gens) = unlines $
   [ "# Autogenerated from BuildSpec (acton)"
   , "# Edit this file to update your project configuration."
   , ""
@@ -410,6 +455,7 @@ renderBuildAct (BuildSpec nm mdesc fp deps zdeps libs opts derived) = unlines $
      ]
   ++ (if Map.null opts then [] else [renderBlockText "build_options" opts (Map.keys opts) buildOptionString, ""])
   ++ (if null derived then [] else [renderDerivedBlock derived, ""])
+  ++ (if Map.null gens then [] else [renderBlockText "generators" gens (Map.keys gens) renderGeneratorTuple, ""])
 
 updateBuildActFromJSON :: String -> BL.ByteString -> Either String String
 updateBuildActFromJSON content json = do
@@ -428,6 +474,7 @@ updateBuildActFromJSON content json = do
           libsPresent = KM.member "libraries" obj
           optsPresent = KM.member "build_options" obj
           derivedPresent = KM.member "derived_modules" obj
+          gensPresent = KM.member "generators" obj
           namePresent = KM.member "name" obj
           descPresent = KM.member "description" obj
           fpPresent   = KM.member "fingerprint" obj
@@ -443,6 +490,7 @@ updateBuildActFromJSON content json = do
           libs' = if libsPresent then patchLibraries patch else libraries currSpec
           opts' = if optsPresent then patchBuildOptions patch else build_options currSpec
           derived' = if derivedPresent then patchDerivedModules patch else derived_modules currSpec
+          gens' = if gensPresent then patchGenerators patch else generators currSpec
           merged = currSpec { specName = name'
                             , specDescription = desc'
                             , fingerprint = fp'
@@ -450,7 +498,8 @@ updateBuildActFromJSON content json = do
                             , zig_dependencies = zigs'
                             , libraries = libs'
                             , build_options = opts'
-                            , derived_modules = derived' }
+                            , derived_modules = derived'
+                            , generators = gens' }
       content1 <- applyTopLevelPatches content modAST merged namePresent descPresent fpPresent
       modAST1 <- parseModuleForSpec content1
       let bodyOffsets = Map.fromList
@@ -613,8 +662,8 @@ parseModuleForSpec content =
 -- 'content', which gives an error its line.
 extractSpecFromModule :: String -> S.Module -> Either BuildSpecParseError BuildSpec
 extractSpecFromModule content (S.Module _ _ _ stmts) = do
-  (mname, mdesc, mfp, mfpErr, deps, zigs, libs, opts, derived) <-
-        foldM step (Nothing, Nothing, Nothing, Nothing, Map.empty, Map.empty, Map.empty, Map.empty, []) stmts
+  (mname, mdesc, mfp, mfpErr, deps, zigs, libs, opts, derived, gens) <-
+        foldM step (Nothing, Nothing, Nothing, Nothing, Map.empty, Map.empty, Map.empty, Map.empty, [], Map.empty) stmts
   case (mname, mfp, mfpErr) of
        (Nothing, _, _) -> Left MissingProjectName
        (Just name, Nothing, Just raw) -> Left (InvalidFingerprint name raw)
@@ -628,11 +677,12 @@ extractSpecFromModule content (S.Module _ _ _ stmts) = do
                          , libraries = libs
                          , build_options = opts
                          , derived_modules = derived
+                         , generators = gens
                          }
   where
     lineOf (Loc start _) = 1 + length (filter (== '\n') (take start content))
     lineOf NoLoc         = 0
-    step (mname, mdesc, mfp, mfpErr, deps, zigs, libs, opts, derived) stmt = case stmt of
+    step (mname, mdesc, mfp, mfpErr, deps, zigs, libs, opts, derived, gens) stmt = case stmt of
       S.Assign _ pats expr -> do
         let names = mapMaybe patternVarName pats
             mname' = if "name" `elem` names
@@ -664,8 +714,11 @@ extractSpecFromModule content (S.Module _ _ _ stmts) = do
         derived' <- if "derived_modules" `elem` names
                       then exprToDerivedModules lineOf expr
                       else Right derived
-        Right (mname', mdesc', mfp', mfpErr', deps', zigs', libs', opts', derived')
-      _ -> Right (mname, mdesc, mfp, mfpErr, deps, zigs, libs, opts, derived)
+        gens' <- if "generators" `elem` names
+                   then exprToGenerators lineOf expr
+                   else Right gens
+        Right (mname', mdesc', mfp', mfpErr', deps', zigs', libs', opts', derived', gens')
+      _ -> Right (mname, mdesc, mfp, mfpErr, deps, zigs, libs, opts, derived, gens)
 
 
 data BuildSpecPatch = BuildSpecPatch
@@ -677,6 +730,7 @@ data BuildSpecPatch = BuildSpecPatch
   , patchLibraries :: Map.Map String Library
   , patchBuildOptions :: Map.Map String String
   , patchDerivedModules :: [DerivedEntry]
+  , patchGenerators :: Map.Map String Generator
   } deriving (Eq, Show)
 
 instance FromJSON BuildSpecPatch where
@@ -694,7 +748,8 @@ instance FromJSON BuildSpecPatch where
     checkedOpts <- either (fail . renderBuildSpecParseError) pure (checkBuildOptions opts)
     derived <- o .:? "derived_modules" Ae..!= []
     either fail pure (checkDerivedEntries derived)
-    pure (BuildSpecPatch name desc fp deps zigs libs checkedOpts derived)
+    gens <- generatorsFromJSON o
+    pure (BuildSpecPatch name desc fp deps zigs libs checkedOpts derived gens)
 
 
 
@@ -724,6 +779,10 @@ blockRenderers =
   , ( "derived_modules"
     , \spec -> map derivedLabel (derived_modules spec)
     , \spec -> renderDerivedBlock (derived_modules spec)
+    )
+  , ( "generators"
+    , \spec -> Map.keys (generators spec)
+    , \spec -> renderBlockText "generators" (generators spec) (Map.keys (generators spec)) renderGeneratorTuple
     )
   ]
 
@@ -757,6 +816,7 @@ spliceManyWithBodyOffsets content defs spec bodyOffsets =
       | lbl == "zig_dependencies" = renderInnerText (zig_dependencies spec) keys renderZigTuple
       | lbl == "build_options"     = renderInnerText (build_options spec) keys buildOptionString
       | lbl == "derived_modules"   = unlines (renderDerivedLines (derived_modules spec))
+      | lbl == "generators"        = renderInnerText (generators spec) keys renderGeneratorTuple
       | otherwise = ""
 
 -- Render only the inner lines of a dict block, no label/braces
@@ -894,10 +954,26 @@ renderDerivedLines entries =
     names ns  = "{\n" ++ L.intercalate ",\n" (map ("        " ++) ns) ++ "\n    }"
     tuple (DerivedEntry _ fn ins args) =
       let fields = [ "function=" ++ fn ]
-                   ++ [ "inputs=[" ++ L.intercalate ", " (map buildOptionString ins) ++ "]" | not (null ins) ]
+                   ++ [ "inputs=" ++ renderStringList ins | not (null ins) ]
                    ++ [ "args=(" ++ L.intercalate ", " [ k ++ "=" ++ derivedArgLiteral v | (k, v) <- Map.toList args ] ++ ")"
                       | not (Map.null args) ]
       in "(\n" ++ L.intercalate ",\n" (map ("        " ++) fields) ++ "\n    )"
+
+-- Turn a Generator into a multi-line parenthesized key=value tuple string.
+-- The actor is written as a name, the description and a path as a string.
+-- description and inputs are left out when the generator has none.
+renderGeneratorTuple :: Generator -> String
+renderGeneratorTuple (Generator actor description ins outs) =
+  "(\n" ++ L.intercalate ",\n" (map ("        " ++) fields) ++ "\n    )"
+  where
+    fields = [ "actor=" ++ actor ]
+             ++ [ "description=" ++ buildOptionString d | Just d <- [description] ]
+             ++ [ "inputs=" ++ renderStringList ins | not (null ins) ]
+             ++ [ "outputs=" ++ renderStringList outs ]
+
+-- A list of string literals on one line.
+renderStringList :: [String] -> String
+renderStringList xs = "[" ++ L.intercalate ", " (map buildOptionString xs) ++ "]"
 
 -- Minimal Expr builders used for value rendering only (never type checked).
 -- Braces are escaped here since the printer renders sval verbatim via show.
@@ -1050,7 +1126,7 @@ exprToDerivedModules lineOf (S.Dict l assocs) = do
       either bad Right (checkEntryFields label (Map.keys fields))
       fn <- case Map.lookup "function" fields of
               Nothing -> bad ("the entry " ++ label ++ " has no function")
-              Just e  -> case dotted e of
+              Just e  -> case dottedParts e of
                            Just parts@(_ : _ : _) -> Right (L.intercalate "." parts)
                            _ -> bad ("function of the entry " ++ label ++ " is a module name followed by the function's name, "
                                      ++ "written without quotes, for example function=gen.schema, found " ++ renderExpr e)
@@ -1069,32 +1145,9 @@ exprToDerivedModules lineOf (S.Dict l assocs) = do
       either bad (const (Right e)) (checkDerivedEntry e)
     entry (S.StarStar e) = Left (InvalidDerivedModules (lineOf (S.eloc e)) "an entry must be written as name: (function=...)")
 
-    unparen (S.Paren _ e) = unparen e
-    unparen e             = e
-
     entryNames (S.Set _ elems) = traverse (\el -> case el of { S.Elem e -> entryName e; _ -> Nothing }) elems
     entryNames e               = (: []) <$> entryName e
-    entryName                  = fmap (L.intercalate ".") . dotted
-
-    -- The parts of a dotted name.  A part in quotes is read as the part
-    -- without quotes, which a part that is a keyword needs.  A * is a part
-    -- wherever it is written, and 'checkDerivedEntry' refuses the names and
-    -- the functions that may not have one.
-    dotted (S.Var _ (S.NoQ n)) = (: []) <$> part n
-    dotted (S.Dot _ e n)       = (\ps p -> ps ++ [p]) <$> dotted e <*> part n
-    dotted _                   = Nothing
-
-    part n
-      | star n || validIdent (S.nstr n) = Just (S.nstr n)
-      | otherwise                       = Nothing
-
-    -- The * of .* has the location of its one character (Parser.stardot),
-    -- and a * in quotes has the location of the string with its quotes.
-    star (S.Name (Loc start end) n) = TS.toString n == "*" && end == start + 1
-    star _                          = False
-
-    plainStrings (S.List _ elems) = traverse (\el -> case el of { S.Elem e -> buildOptionLiteral e; _ -> Nothing }) elems
-    plainStrings _                = Nothing
+    entryName                  = fmap (L.intercalate ".") . dottedParts
 
     argValue e = case e of
       S.Paren _ e'         -> argValue e'
@@ -1106,13 +1159,217 @@ exprToDerivedModules lineOf (S.Dict l assocs) = do
                                 _                  -> Nothing
       S.Bool _ b           -> Just (Ae.Bool b)
       S.None _             -> Just Ae.Null
-      S.List _ elems       -> Ae.toJSON <$> traverse (\el -> case el of { S.Elem x -> argValue x; _ -> Nothing }) elems
+      S.List{}             -> Ae.toJSON <$> listOf argValue e
       S.Dict _ assocs      -> Ae.object <$> traverse (\a -> case a of
                                                               S.Assoc k v -> (,) <$> (K.fromString <$> buildOptionLiteral k) <*> argValue v
                                                               _           -> Nothing) assocs
       _                    -> Nothing
 exprToDerivedModules lineOf e =
   Left (InvalidDerivedModules (lineOf (S.eloc e)) "expected a dict of entries, for example {schema: (function=gen.schema)}")
+
+-- | The parts of a dotted name that is written without quotes.  A part in
+-- quotes is read as the part without quotes, which a part that is a keyword
+-- needs.  A * is a part wherever it is written, and 'checkDerivedEntry' and
+-- 'checkGenerator' refuse the names that may not have one.
+dottedParts :: S.Expr -> Maybe [String]
+dottedParts (S.Var _ (S.NoQ n)) = (: []) <$> part n
+dottedParts (S.Dot _ e n)       = (\ps p -> ps ++ [p]) <$> dottedParts e <*> part n
+dottedParts _                   = Nothing
+
+-- | A part of a dotted name: a name, or a *.
+part :: S.Name -> Maybe String
+part n
+  | star n || validIdent (S.nstr n) = Just (S.nstr n)
+  | otherwise                       = Nothing
+  where
+    -- The * of .* has the location of its one character (Parser.stardot),
+    -- and a * in quotes has the location of the string with its quotes.
+    star (S.Name (Loc start end) m) = TS.toString m == "*" && end == start + 1
+    star _                          = False
+
+-- | An expression without the parentheses around it.
+unparen :: S.Expr -> S.Expr
+unparen (S.Paren _ e) = unparen e
+unparen e             = e
+
+-- | The elements of a list expression, each read by 'element'.
+listOf :: (S.Expr -> Maybe a) -> S.Expr -> Maybe [a]
+listOf element (S.List _ elems) = traverse (\el -> case el of { S.Elem e -> element e; _ -> Nothing }) elems
+listOf _ _                      = Nothing
+
+-- | The strings of a list of plain string literals.
+plainStrings :: S.Expr -> Maybe [String]
+plainStrings = listOf buildOptionLiteral
+
+-- The generators table.  To the left of its colon an entry has the name of
+-- the generator, a string.  actor is a module name followed by the actor's
+-- name, written without quotes.  description is a plain string literal,
+-- and inputs and outputs are lists of paths, each a plain string literal.
+-- 'lineOf' gives the line of a location.
+exprToGenerators :: (SrcLoc -> Int) -> S.Expr -> Either BuildSpecParseError (Map String Generator)
+exprToGenerators lineOf expr = case expr of
+    S.Dict l assocs -> do
+      gens <- foldM entry Map.empty assocs
+      either (Left . InvalidGenerators (lineOf l)) (const (Right gens)) (checkGenerators gens)
+    _ -> notDict expr
+  where
+    notDict e = Left (InvalidGenerators (lineOf (S.eloc e))
+                        "expected a dict of generators, for example {\"webui\": (actor=tools.webui, outputs=[\"webui/build/\"])}")
+
+    -- The generators so far with the generator of one more entry.
+    entry gens (S.Assoc k v) = do
+      let bad msg = Left (InvalidGenerators (lineOf (S.eloc k)) msg)
+      name <- maybe (bad ("to the left of its colon an entry has the name of the generator, written as a string, for example \"webui\", found " ++ renderExpr k))
+                    Right (buildOptionLiteral k)
+      either bad Right (checkGeneratorName name)
+      when (Map.member name gens) $ bad ("the generator " ++ name ++ " is in the table twice")
+      fields <- case unparen v of
+                  S.Tuple _ S.PosNil kargs -> either bad Right (namedFields ("the generator " ++ name) kargs)
+                  _ -> bad ("the generator " ++ name ++ " must be written as (actor=..., outputs=[...]), "
+                            ++ "with description=\"...\" and inputs=[...] when it has them")
+      either bad Right (checkGeneratorFields name (Map.keys fields))
+      actor <- case Map.lookup "actor" fields of
+                 Nothing -> Right ""
+                 Just e  -> maybe (bad ("actor of the generator " ++ name ++ " is a module name followed by the actor's name, "
+                                        ++ "written without quotes, for example actor=tools.webui, found " ++ renderExpr e))
+                                  (Right . L.intercalate ".") (dottedParts e)
+      description <- case Map.lookup "description" fields of
+                       Nothing -> Right Nothing
+                       Just e  -> maybe (bad ("description of the generator " ++ name ++ " must be a plain string literal")) (Right . Just) (buildOptionLiteral e)
+      let paths key = case Map.lookup key fields of
+            Nothing -> Right []
+            Just e  -> maybe (bad (key ++ " of the generator " ++ name ++ " must be a list of plain string literals")) Right (plainStrings e)
+      gen <- Generator actor description <$> paths "inputs" <*> paths "outputs"
+      either bad (const (Right (Map.insert name gen gens))) (checkGenerator name gen)
+    entry _ (S.StarStar e) = notDict e
+
+-- | The fields that an entry of generators may have.  'name' is the name
+-- of the generator.
+checkGeneratorFields :: String -> [String] -> Either String ()
+checkGeneratorFields name fields = case filter (`notElem` ["actor", "description", "outputs", "inputs"]) fields of
+  []          -> Right ()
+  unknown : _ -> Left ("the generator " ++ name ++ " has the unknown field " ++ unknown ++ ". The fields are actor, description, outputs and inputs"
+                       ++ if unknown `elem` ["function", "args"]
+                            then ". A function that returns the source of a module belongs to an entry of derived_modules"
+                            else "")
+
+-- | Whether a text has the form of the name of a generator: ASCII letters,
+-- digits, underscores and hyphens, and first a letter or an underscore.  A
+-- name has no dot and no /, so acton build tells it from a source file.
+isGeneratorName :: String -> Bool
+isGeneratorName = validKey
+
+-- | The name of a generator has the form of a name.
+checkGeneratorName :: String -> Either String ()
+checkGeneratorName name
+  | validKey name = Right ()
+  | otherwise     = Left (buildOptionString name ++ " is not a name of a generator. "
+                          ++ "A name starts with an ASCII letter or an underscore and has only ASCII letters, digits, underscores and hyphens")
+
+-- | What a generator must fulfil, whether it is read from Build.act or from
+-- JSON: its name has the form of a name, its actor is a module name
+-- followed by the actor's name, its description is one line, it has at
+-- least one output path, each of
+-- its paths is a path inside the project, outside out and other than
+-- generate.json, and no input path overlaps an output path.  acton keeps
+-- the name generate.json in the project root for a file in which it can
+-- record the runs of the generators.  A run of a generator whose input path
+-- overlaps an output path would change its own inputs.
+checkGenerator :: String -> Generator -> Either String ()
+checkGenerator name (Generator actor description ins outs)
+  | Left msg <- checkGeneratorName name =
+      Left msg
+  | null actor =
+      Left ("the generator " ++ name ++ " has no actor")
+  | not (validDotted actor) || length (S.dottedNames actor) < 2 =
+      Left ("actor of the generator " ++ name ++ " must be a module name followed by the actor's name, found " ++ show actor)
+  | any (any (`elem` ['\n', '\r', '\0'])) description =
+      Left ("description of the generator " ++ name ++ " is one line, which the help of acton build shows next to the name")
+  | null outs =
+      Left ("the generator " ++ name ++ " has no outputs. A generator names the files that its actor writes")
+  | bad : _ <- filter (not . validProjectPath) paths =
+      Left (path bad ++ " must be a relative path inside the project, using / and without . or .. components")
+  | bad : _ <- filter ((== ["out"]) . take 1 . pathParts) paths =
+      Left (path bad ++ " is in out, which a build writes and which is not committed")
+  | bad : _ <- filter ((== ["generate.json"]) . pathParts) paths =
+      Left (path bad ++ " is a name that acton keeps for a file of its own")
+  | (i, o) : _ <- [ (i, o) | i <- ins, o <- outs, pathsOverlap i o ] =
+      Left ("the generator " ++ name ++ " names " ++ buildOptionString i ++ " as an input and " ++ buildOptionString o ++ " as an output, and "
+            ++ (if pathParts i == pathParts o then "they are one path" else "one is inside the other")
+            ++ ". Name as inputs the files and directories that the actor reads and does not write")
+  | otherwise = Right ()
+  where
+    paths  = ins ++ outs
+    path p = "the path " ++ buildOptionString p ++ " of the generator " ++ name
+
+-- | Every generator is valid, no two generators have output paths that
+-- overlap, and the generators do not read each other's output in a circle.
+-- Each run of one of two generators with output paths that overlap would
+-- change the files that the other wrote.
+checkGenerators :: Map String Generator -> Either String ()
+checkGenerators gens = do
+  mapM_ (uncurry checkGenerator) (Map.toList gens)
+  case [ (a, x, b, y) | (a, ga) : rest <- L.tails (Map.toList gens), (b, gb) <- rest
+                      , x <- generatorOutputs ga, y <- generatorOutputs gb, pathsOverlap x y ] of
+    (a, x, b, y) : _ -> Left ("the generators " ++ a ++ " and " ++ b ++ " both write " ++ buildOptionString (inner x y) ++ ": "
+                              ++ a ++ " names the output path " ++ buildOptionString x ++ " and " ++ b ++ " names " ++ buildOptionString y
+                              ++ ". An output path belongs to one generator")
+    []               -> Right ()
+  void (generatorOrder gens)
+  where inner x y = if length (pathParts x) >= length (pathParts y) then x else y
+
+-- | The names of the generators in the order in which they run.  A
+-- generator reads from another one when one of its input paths overlaps an
+-- output path of the other, and it runs after the other.  Of the generators
+-- that read from no generator that has still to run, the one whose name
+-- sorts first runs next.  Generators that read each other's output in a
+-- circle have no order, and the result is the message about them.
+generatorOrder :: Map String Generator -> Either String [String]
+generatorOrder gens = case (Map.lookupMin gens, Map.lookupMin (Map.filter null readsFrom)) of
+    (Nothing, _)         -> Right []
+    (_, Just (name, _))  -> (name :) <$> generatorOrder (Map.delete name gens)
+    (Just (first, _), _) -> Left (circleText (circle [] first))
+  where
+    -- For each generator, the generators that it reads from, each after
+    -- the input path that overlaps an output path of that generator.
+    readsFrom = Map.mapWithKey (\name g -> [ (input, other) | input <- generatorInputs g, (other, o) <- Map.toList gens, other /= name
+                                                           , any (pathsOverlap input) (generatorOutputs o) ]) gens
+    firstRead = Map.mapMaybe listToMaybe readsFrom
+    -- When every generator reads from another one: from 'name', go to the
+    -- first generator that it reads from, and on from there, until a
+    -- generator comes for the second time.  The generators from its first
+    -- time on read each other's output in a circle.  Each is given with
+    -- its input path and the generator that it reads from.
+    circle seen name = case Map.lookup name firstRead of
+      Just step | name `notElem` map fst seen -> circle ((name, step) : seen) (snd step)
+      _                                      -> dropWhile ((/= name) . fst) (reverse seen)
+    circleText members =
+      "the generators " ++ listed " and " (map fst members) ++ " read each other's output: "
+      ++ listed ", and " [ reader ++ " reads " ++ buildOptionString input ++ ", which " ++ writer ++ " writes" | (reader, (input, writer)) <- members ]
+    -- Texts with a comma between them, and 'lastSep' before the last.
+    listed lastSep texts = case reverse texts of
+      final : before@(_ : _) -> L.intercalate ", " (reverse before) ++ lastSep ++ final
+      _                      -> concat texts
+
+-- | Whether two paths of a project overlap: they are one path, or one is
+-- inside the other.  web/build and web/build/js overlap, and web/build and
+-- web/builder do not.
+pathsOverlap :: String -> String -> Bool
+pathsOverlap a b = pathParts a `L.isPrefixOf` pathParts b || pathParts b `L.isPrefixOf` pathParts a
+
+-- | The components of a path that is written with / between them, with or
+-- without a / at its end.
+pathParts :: String -> [String]
+pathParts = Posix.splitDirectories . Posix.dropTrailingPathSeparator
+
+-- | Whether a text is a path of derived_modules or of generators: a
+-- relative path inside the project, with / between its components and
+-- without a . or .. component.
+validProjectPath :: String -> Bool
+validProjectPath p = not (null parts) && not (Posix.isAbsolute p) && not (Windows.hasDrive p)
+                     && '\\' `notElem` p && '\0' `notElem` p && '\n' `notElem` p
+                     && all (`notElem` [".", ".."]) parts
+  where parts = pathParts p
 
 -- | The fields that an entry of derived_modules may have besides its names,
 -- whether it is read from Build.act or from JSON.  'label' names the entry
@@ -1121,6 +1378,11 @@ checkEntryFields :: String -> [String] -> Either String ()
 checkEntryFields label fields = case filter (`notElem` ["function", "inputs", "args"]) fields of
   []          -> Right ()
   unknown : _ -> Left ("the entry " ++ label ++ " has the unknown field " ++ unknown ++ ". The fields are function, inputs and args")
+
+-- | Whether a text is a dotted name: parts that have the form of a name,
+-- with a dot between them.
+validDotted :: String -> Bool
+validDotted name = not (null name) && all validIdent (S.dottedNames name)
 
 -- | Whether a text has the form of one part of a dotted name: letters,
 -- digits and underscores, and no digit first.
@@ -1147,7 +1409,7 @@ checkDerivedEntry (DerivedEntry names fn ins args)
       Left ("the entry " ++ label ++ " names " ++ what ++ " twice" ++ why)
   | not (validDotted fn) || length (S.dottedNames fn) < 2 =
       Left ("function of the entry " ++ label ++ " must be a module name followed by the function's name, found " ++ show fn)
-  | bad : _ <- filter (not . validInput) ins =
+  | bad : _ <- filter (not . validProjectPath) ins =
       Left (inputPath bad ++ " must be a relative path inside the project, using / and without . or .. components")
   | bad : _ <- filter ((== ["out"]) . take 1 . pathParts) ins =
       Left (inputPath bad ++ " is in out, which a build writes and which is not committed")
@@ -1157,11 +1419,6 @@ checkDerivedEntry (DerivedEntry names fn ins args)
   where
     label = derivedNamesText names
     inputPath p = "the input path " ++ buildOptionString p ++ " of the entry " ++ label
-    validDotted name = let parts = S.dottedNames name in not (null name) && all validIdent parts
-    pathParts = Posix.splitDirectories . Posix.dropTrailingPathSeparator
-    validInput p = not (null (pathParts p)) && not (Posix.isAbsolute p) && not (Windows.hasDrive p)
-                   && '\\' `notElem` p && '\0' `notElem` p && '\n' `notElem` p
-                   && all (`notElem` [".", ".."]) (pathParts p)
 
 -- | Every entry is valid, no module is named by two entries, and no two
 -- names of the table have leading names that differ only in the case of
@@ -1188,6 +1445,19 @@ kwdToMap :: S.KwdArg -> Map.Map String S.Expr
 kwdToMap S.KwdNil = Map.empty
 kwdToMap (S.KwdArg (S.Name _ n) e rest) = Map.insert (TS.toString n) e (kwdToMap rest)
 kwdToMap (S.KwdStar _) = Map.empty
+
+-- | The fields of an entry by name, or the message for a field that is
+-- written twice and for a **.  'what' names the entry, for example "the
+-- generator webui".
+namedFields :: String -> S.KwdArg -> Either String (Map.Map String S.Expr)
+namedFields what = go Map.empty
+  where
+    go fields S.KwdNil = Right fields
+    go _ (S.KwdStar e) = Left (what ++ " has **" ++ renderExpr e ++ ". Each field is written as name=value")
+    go fields (S.KwdArg n e rest)
+      | Map.member name fields = Left (what ++ " has the field " ++ name ++ " twice")
+      | otherwise              = go (Map.insert name e fields) rest
+      where name = S.nstr n
 
 -- Options must be a dict of plain string literals. Anything else (notably a
 -- string with interpolation, which a literal brace becomes when written
@@ -1216,10 +1486,15 @@ checkBuildOptions opts = do
           Left (InvalidBuildOption key "this option is managed by the Acton compiler")
       | '\0' `elem` value = Left (InvalidBuildOption key "values cannot contain NUL characters")
       | otherwise = Right ()
-    validKey (c:cs) = (isAscii c && isAlpha c || c == '_')
-                  && all (\x -> isAscii x && isAlphaNum x || x == '_' || x == '-') cs
-    validKey [] = False
     reserved = ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads", "cpedantic"]
+
+-- | Whether a text has the form of the name of a build option or of a
+-- generator: ASCII letters, digits, underscores and hyphens, and first a
+-- letter or an underscore.
+validKey :: String -> Bool
+validKey (c:cs) = (isAscii c && isAlpha c || c == '_')
+               && all (\x -> isAscii x && isAlphaNum x || x == '_' || x == '-') cs
+validKey []     = False
 
 exprToBuildOptions :: S.Expr -> Either BuildSpecParseError (Map String String)
 exprToBuildOptions (S.Dict _ assocs) = do

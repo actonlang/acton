@@ -49,6 +49,7 @@ import qualified Repl
 import qualified WatchTests
 import qualified EmbedTests
 import qualified DerivedTests
+import qualified GenerateTests
 import qualified ServerTests
 import qualified PerfTests
 import qualified TestOutputTests
@@ -109,6 +110,7 @@ main = do
       , WatchTests.watchTriggerTests
       , WatchTests.watchProcessTests
       , DerivedTests.derivedModuleTests
+      , GenerateTests.generatorTests
       , ServerTests.serverTests
       , PerfTests.perfTests
       , TestOutputTests.testOutputTests
@@ -2024,6 +2026,16 @@ parseFlagTests =
           assertEqual "uninstall name" "ncurl" (C.uninstallName uninstallOpts)
         _ ->
           assertFailure "expected uninstall command"
+  , testCase "build parser accepts step names and global options" $ do
+      forM_ [(["webui"], ["webui"]), (["webui", "--quiet", "db_messages", "--release"], ["webui", "db_messages"])] $ \(args, expected) -> do
+        parsed <- parseArgs ("build" : args)
+        case parsed of
+          C.CmdOpt gopts (C.Build buildOpts) -> do
+            assertEqual "step names" expected (C.buildFiles buildOpts)
+            assertEqual "quiet" ("--quiet" `elem` args) (C.quiet gopts)
+          _ ->
+            assertFailure "expected build command"
+      assertParseFails ["generate", "webui"]
   , testCase "sig finds prebuilt dependency interfaces" $ do
       withSystemTempDirectory "acton-sig-prebuilt-dep" $ \tmp -> do
         actonBinDir <- Paths_acton.getBinDir

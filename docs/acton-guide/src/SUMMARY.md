@@ -104,6 +104,7 @@
   - [Incremental compilation](compilation/incremental.md)
   - [Embedding files](compilation/embedding.md)
   - [Derived modules](compilation/derived_modules.md)
+  - [Generators](compilation/generators.md)
 - [Package Management](package_management.md)
   - [Package Index](pkg/package_index.md)
   - [Fingerprint and Lineage](pkg/fingerprint.md)

@@ -399,6 +399,9 @@ left out of each key of `files`. Without `strip` the key is
 `web/index.html`. The result type of `embed_files` is `str`, so the name
 of its entry is a module name, and not a name that ends with `.*`.
 
+The embedded files can be files that a [generator](generators.md) writes,
+such as the build output of a web UI.
+
 The source that `embed_files` returns has one [`embed`](embedding.md)
 expression for each input file and no content, so the function reads no
 file. What a build does depends on what changed below `web/`:

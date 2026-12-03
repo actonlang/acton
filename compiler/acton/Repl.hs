@@ -280,6 +280,7 @@ renderReplBuildAct deps mproj =
           , (replSessionModuleName, BuildSpec.Library [replSessionModuleName] "dynamic")
           ]
       , BuildSpec.derived_modules = []
+      , BuildSpec.generators = M.empty
       }
   where
     deps' =
