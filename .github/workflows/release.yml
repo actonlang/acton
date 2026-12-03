@@ -16,6 +16,7 @@ jobs:
       - name: "Check out repository code"
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           ssh-key: ${{ secrets.ACTONBOT_DEPLOY_KEY }}
       - name: "Get the version"
         id: get_version
