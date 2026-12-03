@@ -1610,7 +1610,10 @@ instance InfEnv Decl where
                                                  when (not $ null cs) $ err (loc n) "Deprecated class syntax"
                                                  checkClassAttributesInitialized n l env as b
                                                  (nterms,asigs,_,_) <- checkAttributes [] te' te
-                                                 let (te2,b2) = if notImplBody b then let te1 = unSig asigs in (te++te1, addImpl te1 b1)
+                                                 -- A NotImplemented body implements in C every signature that the
+                                                 -- class leaves open, except __init__: such a class has a constructor
+                                                 -- only when it declares or inherits one
+                                                 let (te2,b2) = if notImplBody b then let te1 = unSig (asigs `exclude` [initKW]) in (te++te1, addImpl te1 b1)
                                                                 else if null asigs && initKW `notElem` dom te then relayInit te b1
                                                                 else (te,b1)
                                                  return ([], [(n, NClass q as (te0++te2) ddoc)], Class l n q us (props te0 ++ b2) ddoc)

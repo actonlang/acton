@@ -557,35 +557,9 @@ static void restore_stdin_attr(void) {
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
-/* 
-
-The strangeness of the next 30 lines are caused by the unfortunate presence of Msg in __builtin__.act.
-
--- This generates a stub of B_MsgD___init__ with wrong parameters, and its presence in the method table, so we define it here, but never use it.
--- The out-commented version is how __init__ should really be defined
--- The B_msgG_newXX function now inlines the proper __init__; it has to be renamed because of a generated and improper B_msgG_new.
-
-*/
-
-B_NoneType B_MsgD___init__ (B_Msg G_1p) {
-    // Must (and will) never be called!
-    return B_None;
-}
-
-/*
-void B_MsgD___init__(B_Msg m, B_Actor to, $Cont cont, time_t baseline, $WORD value) {
-    m->$next = NULL;
-    m->$to = to;
-    m->$cont = cont;
-    m->$waiting = NULL;
-    m->$baseline = baseline;
-    m->value = value;
-    atomic_store(&m->$wait_lock, 0);
-    m->$globkey = get_next_key();
-}
-*/
-
-B_Msg B_MsgG_newXX( B_Actor to, $Cont cont, time_t baseline, $WORD value) {
+// Only the RTS makes a Msg. The class in __builtin__.act has no __init__, so
+// Acton code cannot make one.
+B_Msg B_MsgG_new(B_Actor to, $Cont cont, time_t baseline, $WORD value) {
     B_Msg m = GC_malloc(sizeof(struct B_Msg));
     m->$class = &B_MsgG_methods;
     m->$next = NULL;
@@ -1245,13 +1219,13 @@ $Catcher POP_catcher(B_Actor a) {
 }
 
 B_Msg $COMPLETED($WORD value) {
-    return B_MsgG_newXX(NULL, NULL, 0, value);
+    return B_MsgG_new(NULL, NULL, 0, value);
 }
 
 B_Msg $ASYNC(B_Actor to, $Cont cont) {
     B_Actor self = GET_SELF();
     time_t baseline = 0;
-    B_Msg m = B_MsgG_newXX(to, cont, baseline, &$Done$instance);
+    B_Msg m = B_MsgG_new(to, cont, baseline, &$Done$instance);
     WorkerCtx wctx = GET_WCTX();
     struct ConstructionContext *ctx = wctx ? wctx->construction : NULL;
     if (ctx) {
@@ -1275,7 +1249,7 @@ B_Msg $AFTER(B_float sec, $Cont cont) {
     B_Actor self = GET_SELF();
     rtsd_printf("# AFTER by %" PRId64, self->$globkey);
     time_t baseline = self->B_Msg->$baseline + sec->val * 1000000;
-    B_Msg m = B_MsgG_newXX(self, cont, baseline, &$Done$instance);
+    B_Msg m = B_MsgG_new(self, cont, baseline, &$Done$instance);
     PUSH_outgoing(self, m);
     return m;
 }
@@ -1286,7 +1260,7 @@ B_Msg $AFTER_NOW(B_float sec, $Cont cont) {
     B_Actor self = GET_SELF();
     rtsd_printf("# AFTER_NOW by %" PRId64, self->$globkey);
     time_t baseline = current_time() + sec->val * 1000000;
-    B_Msg m = B_MsgG_newXX(self, cont, baseline, &$Done$instance);
+    B_Msg m = B_MsgG_new(self, cont, baseline, &$Done$instance);
     PUSH_outgoing(self, m);
     return m;
 }
