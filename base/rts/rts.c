@@ -49,6 +49,8 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <errno.h>
+#include <fcntl.h>
 #endif
 #ifdef __APPLE__
 #include <mach/mach_time.h>
@@ -3700,9 +3702,30 @@ static void raise_open_file_limit(void) {
 #endif
     setrlimit(RLIMIT_NOFILE, &lim);
 }
+
+// A program started with stdin, stdout or stderr closed would get the first
+// files that the RTS and libuv open on those file descriptors: stdin would
+// read from one of them and print would write to another. libuv also asserts
+// that it never closes file descriptors 0 to 2, and aborts at exit when one of
+// its own is among them. Open /dev/null on each one that is closed, before
+// anything else opens a file.
+static void open_closed_stdio(void) {
+    for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++) {
+        if (fcntl(fd, F_GETFD) != -1 || errno != EBADF)
+            continue;
+        // open() takes the lowest free file descriptor, which is fd
+        if (open("/dev/null", O_RDWR) < 0) {
+            fprintf(stderr, "ERROR: Unable to open /dev/null on closed file descriptor %d: %s\n", fd, strerror(errno));
+            exit(1);
+        }
+    }
+}
 #endif
 
 int main(int argc, char **argv) {
+#ifndef _WIN32
+    open_closed_stdio();
+#endif
 #ifdef ACTON_THREADS
     // Match the stack available to workers in macOS executables. Keep finite
     // increases from ulimit, but never copy an unlimited or huge main stack
