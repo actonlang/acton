@@ -1,0 +1,9 @@
+# A class whose body is NotImplemented gets no __init__ from value, so Acton
+# code cannot make one
+class Native(object):
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        n = Native()
+        env.exit(0)

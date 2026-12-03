@@ -669,11 +669,11 @@ decl env (Class _ n q a b ddoc)
           | i == name "_exception_show", isExceptionClass env tc
                                     = text "_Atomic(B_value)" <+> gen env i
           | otherwise               = varsig env i t
-        inst_struct | initNotImpl   = empty
+        inst_struct | definedInC env n b
+                                    = empty
                     | otherwise     = (text "struct" <+> genTopName env n <+> char '{') $+$
                                       nest 4 (classlink env n $+$ vcat properties) $+$
                                       char '}' <> semi
-        initNotImpl                 = any hasNotImpl [ b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ]
         nativeLayout                = any hasNotImpl [ ss | Decl _ ds <- b, Def{dbody=ss} <- ds ]
 decl env (Def _ n q p _ (Just t) _ _ fx ddoc)
                                     = repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
@@ -694,10 +694,19 @@ methstub env Def{}                  = empty
 methstub env Typedef{}              = empty
 
 constub env t n r b
-  | null ns || hasNotImpl b         = rawType env t <+> newcon env n <> parens (rawParams env r) <> semi $+$
+  | hasConstructor env n b          = rawType env t <+> newcon env n <> parens (rawParams env r) <> semi $+$
                                       optionalConstructorStub env t n r b
   | otherwise                       = empty
-  where ns                          = abstractAttrs env (NoQ n)
+
+-- A class is written in C when its __init__ is NotImplemented, or when its
+-- body is NotImplemented and its __init__ is abstract, as Msg's is
+definedInC env n b                  = any hasNotImpl [ b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ] ||
+                                      notImplBody b && initKW `elem` abstractAttrs env (NoQ n)
+
+-- A class has a constructor unless its __init__ is abstract, or another
+-- attribute is abstract and nothing in the class is NotImplemented
+hasConstructor env n b              = initKW `notElem` abstr && (null abstr || hasNotImpl b)
+  where abstr                       = abstractAttrs env (NoQ n)
 
 methodDefStub env (Def _ n q p KwdNIL (Just t) _ d fx _)
                                     = t3 <+> genTopName env n <> parens (genPosPar env n d t1 p) <> semi
@@ -975,7 +984,7 @@ declDecl env (Class _ n q as b ddoc)
         props                       = [ (n,B.fieldType env c n) | (n, NSig sc Property _) <- fullAttrEnv env c ]
         sup_c                       = filter ((`elem` special_repr) . tcname) as
         special_repr                = [qnActor] -- To be extended...
-        cDefinedClass               = inBuiltin env && any hasNotImpl [b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ]
+        cDefinedClass               = inBuiltin env && definedInC env n b
         method d
           | dname d == initKW,
             Just _ <- optionalInitializerDef b',
@@ -1220,7 +1229,6 @@ initTables env []                   = empty
 initTables env (Decl _ ds : ss)     = vcat [ initOne n q as b | Class _ n q as b ddoc <- ds ] $+$
                                       initTables env1 ss
   where env1                        = gdefine (envOf ds) env
-        hasCDef b                   = inBuiltin env && any hasNotImpl [b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ]
         initOne n q as b
           | Just spec@(family,_) <- sharedClosureSpec env1 (NoQ n)
                                     = sharedHelper family "class_init" <> parens (hsep $ punctuate comma $
@@ -1229,7 +1237,7 @@ initTables env (Decl _ ds : ss)     = vcat [ initOne n q as b | Class _ n q as b
                                         [ genTopName env1 (methodname n $ sharedPrimary family),
                                           genTopName env1 (methodname n deserializeKW) ]) <> semi
           | otherwise              = char '{' $+$ nest 4 (initClassBase env1 n q as hC $+$ initClass env1 n q b hC) $+$ char '}'
-          where hC                 = hasCDef b
+          where hC                 = inBuiltin env && definedInC env1 n b
         shapeArg SharedAction{} _  = [] -- R1's fixed layout needs no per-class shape pointer.
         shapeArg _ spec            = [char '&' <> sharedPayload spec <> text "_shape"]
 
@@ -3005,7 +3013,7 @@ typeName t
   | otherwise                      = error ("Internal error: no numeric type name for " ++ show t)
 
 declCon env n q b
-  | null abstr || hasNotImpl b      = (gen env tRes <+> newcon env n <> parens (gen env pars) <+> char '{') $+$
+  | hasConstructor env n b          = (gen env tRes <+> newcon env n <> parens (gen env pars) <+> char '{') $+$
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
                                               optionalMaskInit env n tc (gen env tmpV) $+$
@@ -3035,7 +3043,6 @@ declCon env n q b
                                       text "return" <+> gen env tmpV <> semi
         retobj (PosArg e p)         = PosArg (eCall (tApp (eQVar primCONSTCONT) [tObj]) [eVar tmpV, e]) p
         env1                        = ldefine ((tmpV, NVar tObj) : envOf pars) env
-        abstr                       = abstractAttrs env (NoQ n)
         optionalCon
           | not (isClosureName n), optionalConstructorRow r,
             Just _ <- optionalInitializerDef b
