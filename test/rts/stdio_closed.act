@@ -1,0 +1,16 @@
+# Count the bytes that arrive on stdin, and print the count and exit when stdin
+# ends. The RTS tests in compiler/acton/test.hs run this program with stdin,
+# stdout or stderr closed. Exit with 1 if stdin has not ended after 10 seconds.
+actor main(env):
+    var count = 0
+
+    def on_stdin(b: ?bytes):
+        if b is not None:
+            count += len(b)
+        else:
+            print("stdin ended after", count, "bytes")
+            env.exit(0)
+
+    proc def __startup__():
+        env.stdio.stdin_install(on_stdin_bytes=on_stdin)
+        after 10: env.exit(1)

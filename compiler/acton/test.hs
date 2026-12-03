@@ -4973,6 +4973,15 @@ rtsTests =
               >>= assertStdinCopied "text from a pipe" stdinInput
           runWithStdin "printf 'abc\\303' | exec ./stdin_str 10 --rts-log-stderr" ""
               >>= assertStdinCopied "text that ends inside a character" "abc[Invalid UTF-8: 1 bytes]"
+  ,   testCase "a program started with stdin, stdout or stderr closed gets /dev/null" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/stdio_closed.act"
+          runWithStdin "exec ./stdio_closed --rts-log-stderr <&-" ""
+              >>= assertStdinCopied "stdin closed" "stdin ended after 0 bytes\n"
+          forM_ [ ("stdout and stderr closed", "exec ./stdio_closed >&- 2>&-", "abc")
+                , ("stdin, stdout and stderr closed", "exec ./stdio_closed <&- >&- 2>&-", "") ] $
+              \(what, cmd, input) -> do
+                  (returnCode, _, _) <- runWithStdin cmd input
+                  assertEqual what ExitSuccess returnCode
   ]
 
 stdlibTests =
@@ -5359,8 +5368,8 @@ runWithStdin :: String -> String -> IO (ExitCode, String, String)
 runWithStdin cmd input =
     readCreateProcessWithExitCode (shell cmd){ cwd = Just "../../test/rts" } input
 
--- A run of test/rts/stdin_bytes or test/rts/stdin_str exits 0 when stdin
--- ends, writes exactly the expected output and logs no error. A failure shows
+-- A run of a stdin test program in test/rts exits 0 when stdin ends, writes
+-- exactly the expected output and logs no error. A failure shows
 -- the lengths of the expected and the actual output, not the bytes.
 assertStdinCopied :: String -> String -> (ExitCode, String, String) -> Assertion
 assertStdinCopied what expected (returnCode, cmdOut, cmdErr) = do
