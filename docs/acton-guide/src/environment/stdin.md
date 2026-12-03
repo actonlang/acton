@@ -2,15 +2,44 @@
 
 Read from stdin by installing a handler with `env.stdio.stdin_install`.
 The handler receives data as it arrives. In the common text case, the
-data is decoded to `str`.
+data is decoded to `str`. After the last input, the handler gets
+`None`.
 
 ```python
 actor main(env):
     def interact(input):
-        print("Got some input:", input)
+        if input is not None:
+            print("Got some input:", input)
 
     env.stdio.stdin_install(interact)
 ```
+
+stdin can be a terminal, a pipe, a socket or a file, as in
+`./prog < input.txt`. Installing a handler again replaces the previous
+one, and reading goes on where it was.
+
+The `None` comes once stdin has ended: at the end of a file or a pipe,
+when Ctrl-D is pressed in a terminal, or when reading stdin fails. A
+program that reads all of its input can finish there.
+
+```python
+actor main(env):
+    var lines = 0
+
+    def count(input):
+        if input is not None:
+            lines += input.count("\n")
+        else:
+            print("Lines:", lines)
+            env.exit(0)
+
+    env.stdio.stdin_install(count)
+```
+
+Installing a handler after stdin has ended starts reading again. A
+file or a pipe that has ended gives `None` right away, and a terminal
+gives what is typed after Ctrl-D. For text input, bytes left over from a
+character that never ended go to `on_error` before the `None`.
 
 You can make the text decoding explicit by providing `on_stdin`,
 `encoding`, and `on_error`.
@@ -21,7 +50,8 @@ When `encoding` is not set, Acton tries to discover the encoding from
 ```python
 actor main(env):
     def interact(input):
-        print("Got some input:", input)
+        if input is not None:
+            print("Got some input:", input)
 
     def on_stdin_error(err, data):
         print("Some error with decoding the input data:", err)
@@ -38,7 +68,8 @@ bytes handler instead.
 actor main(env):
     def interact(bytes_input):
         # Decode only when this code is ready to decide how.
-        print("Got some input:", bytes_input.decode())
+        if bytes_input is not None:
+            print("Got some input:", bytes_input.decode())
 
     env.stdio.stdin_install(on_stdin_bytes=interact)
 ```

@@ -4649,6 +4649,22 @@ stdioTerminalTests = testGroup "stdio terminal" $
         code <- waitWithin ph
         assertEqual "exit code" ExitSuccess code
         assertCookedMode slave
+  , testCase "a handler installed after Ctrl-D reads what is typed after it" $ do
+      testBuildThing "" ExitSuccess False "../../test/rts/stdin_tty_end.act"
+      env0 <- getEnvironment
+      withPtyProgram "stdin_tty_end" env0 $ \master _ hOut ph -> do
+        expectReady hOut
+        let typeAndRead keys expected = do
+              _ <- PIOB.fdWrite master (BS.pack keys)
+              line <- readLineWithin hOut
+              assertEqual ("after typing " ++ show keys) expected line
+        -- Ctrl-D, the byte 4, on an empty line ends the input in cooked mode
+        typeAndRead (map (fromIntegral . fromEnum) "abc\n") "got abc"
+        typeAndRead [4] "end 1"
+        typeAndRead (map (fromIntegral . fromEnum) "def\n") "got def"
+        typeAndRead [4] "end 2"
+        code <- waitWithin ph
+        assertEqual "exit code" ExitSuccess code
   , testCase "the terminal is restored when a signal ends the program" $ do
       testBuildThing "" ExitSuccess False "../../test/rts/stdio_raw_wait.act"
       env0 <- getEnvironment
@@ -4938,6 +4954,25 @@ rtsTests =
                          ("bootstrap failure" `isInfixOf` err)
   ,   testCase "stdio stdin methods take keyword arguments" $ do
           testBuildThing "" ExitSuccess False "../../test/rts/stdio_stdin_keywords.act"
+  ,   testCase "stdin from a pipe, a file and /dev/null" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/stdin_bytes.act"
+          runWithStdin "exec ./stdin_bytes 10 --rts-log-stderr" stdinInput
+              >>= assertStdinCopied "stdin from a pipe" stdinInput
+          withSystemTempDirectory "acton-stdin" $ \tmp -> do
+              let inPath = tmp </> "stdin"
+              writeFile inPath stdinInput
+              runWithStdin ("exec ./stdin_bytes 10 --rts-log-stderr < '" ++ inPath ++ "'") ""
+                  >>= assertStdinCopied "stdin from a file" stdinInput
+          runWithStdin "exec ./stdin_bytes 10 --rts-log-stderr < /dev/null" ""
+              >>= assertStdinCopied "stdin from /dev/null" ""
+          runWithStdin "exec ./stdin_bytes 10 again --rts-log-stderr < /dev/null" ""
+              >>= assertStdinCopied "installing again after stdin ended" ""
+  ,   testCase "stdin text ends after the last string" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/stdin_str.act"
+          runWithStdin "exec ./stdin_str 10 --rts-log-stderr" stdinInput
+              >>= assertStdinCopied "text from a pipe" stdinInput
+          runWithStdin "printf 'abc\\303' | exec ./stdin_str 10 --rts-log-stderr" ""
+              >>= assertStdinCopied "text that ends inside a character" "abc[Invalid UTF-8: 1 bytes]"
   ]
 
 stdlibTests =
@@ -5314,6 +5349,27 @@ monWorkers out = do
     number v = case Ae.fromJSON v of
         Ae.Success n -> Just n
         Ae.Error _   -> Nothing
+
+-- Lines that take more than one 64 KiB read
+stdinInput :: String
+stdinInput = concatMap (\i -> "line " ++ show i ++ "\n") [1 .. 20000 :: Int]
+
+-- Run a shell command in test/rts with the given input on its stdin
+runWithStdin :: String -> String -> IO (ExitCode, String, String)
+runWithStdin cmd input =
+    readCreateProcessWithExitCode (shell cmd){ cwd = Just "../../test/rts" } input
+
+-- A run of test/rts/stdin_bytes or test/rts/stdin_str exits 0 when stdin
+-- ends, writes exactly the expected output and logs no error. A failure shows
+-- the lengths of the expected and the actual output, not the bytes.
+assertStdinCopied :: String -> String -> (ExitCode, String, String) -> Assertion
+assertStdinCopied what expected (returnCode, cmdOut, cmdErr) = do
+    assertEqual (what ++ ": " ++ cmdErr) ExitSuccess returnCode
+    assertBool (what ++ ": " ++ show (length expected) ++ " bytes expected, "
+                ++ show (length cmdOut) ++ " bytes out")
+               (cmdOut == expected)
+    assertBool (what ++ ": logged an error:\n" ++ cmdErr)
+               (not (" ERROR " `isInfixOf` cmdErr))
 
 -- when in a project, expect the binary to be named the same as the project
 -- without our ending, like __bf. For example, if the project is

@@ -10,17 +10,19 @@ actor main(env: Env):
     proc def __startup__():
         got: list[int] = []
 
-        def replaced(b: bytes):
-            print("replaced handler got", list(b))
+        def replaced(b: ?bytes):
+            if b is not None:
+                print("replaced handler got", list(b))
 
-        def on_key(b: bytes):
-            for c in b:
-                got.append(c)
-            if 13 in got:
-                print("got", got)
-                await async env.stdio.set_stdin(raw=False)
-                print("cooked")
-                env.exit(0)
+        def on_key(b: ?bytes):
+            if b is not None:
+                for c in b:
+                    got.append(c)
+                if 13 in got:
+                    print("got", got)
+                    await async env.stdio.set_stdin(raw=False)
+                    print("cooked")
+                    env.exit(0)
 
         print("stdin_is_tty", env.stdio.stdin_is_tty(), "stdout_is_tty", env.stdio.stdout_is_tty())
         await async env.stdio.stdin_install(on_stdin_bytes=replaced)

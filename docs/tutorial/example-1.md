@@ -45,14 +45,16 @@ actor:
 ```py
 actor harmonicMain2(env):
     def response(input):
-        print(harmonic(int(input)))
+        if input is not None:
+            print(harmonic(int(input)))
 
     env.stdio.stdin_install(response)
 ```
 
 This actor definition has two parts: first we have the definition of a
 local method `response`, which describes how the actor should react
-to one line of user `input`. Then follows the actor
+to one line of user `input`. At the end of the input, `input` is
+`None` and `response` does nothing. Then follows the actor
 initialization code, which simply installs `response` as the stdin
 callback with the environment's stdio service, `env.stdio`.
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Runtime
+- Read stdin when it is a regular file or a character device, as in
+  `./prog < file` and `./prog < /dev/null`, which delivered nothing before.
+  The reader follows what stdin is: a terminal, a pipe or Unix socket, a TCP
+  socket, or a file. A failure to read stdin is logged.
+- Pass `None` to the handler of `env.stdio.stdin_install()` once stdin has
+  ended: at the end of a file or a pipe, on Ctrl-D in a terminal, or when
+  reading fails. A program that reads all of its input can finish there.
+  Installing a handler after the end starts reading again, so in a terminal
+  it gets the input typed after Ctrl-D.
+- Pass the text after bytes that are not valid UTF-8 on to the text handler
+  of `env.stdio.stdin_install()`, and give each run of invalid bytes to
+  `on_error` once. The invalid bytes used to stay in the decoder, where every
+  later input failed on them again and no more text arrived. An input that
+  ends inside a character no longer gives the handler an empty string.
+
+### Compatibility Notes
+- Stdin handlers take `?str` or `?bytes` and get `None` at the end of stdin.
+  A handler of `env.stdio.stdin_install()` that takes `str` or `bytes` no
+  longer type-checks. Earlier versions accept a handler that takes `?str` or
+  `?bytes` too, so code can change its handlers first.
+
 ## [0.32.0] - 2026-11-26
 
 This release makes Acton programs and builds faster. Actor scheduling uses a

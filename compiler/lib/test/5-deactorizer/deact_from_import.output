@@ -14,14 +14,14 @@ class Manager (__builtin__.Actor, __builtin__.value):
     proc def create_apaG_local (self : Self) -> deact.Apa:
         apa: deact.Apa = deact.ApaG_newact()
         return apa
-    proc def decode_callbackG_local (self : Self, s : __builtin__.str) -> None:
+    proc def decode_callbackG_local (self : Self, s : ?__builtin__.str) -> None:
         pass
         return None
     action def create_decoder (self : Self) -> __builtin__.StringDecoder:
         return $ASYNCf@[__builtin__.StringDecoder](self, proc lambda: self.create_decoderG_local())
     action def create_apa (self : Self) -> deact.Apa:
         return $ASYNCf@[deact.Apa](self, proc lambda: self.create_apaG_local())
-    action def decode_callback (self : Self, s : __builtin__.str) -> None:
+    action def decode_callback (self : Self, s : ?__builtin__.str) -> None:
         return $ASYNCf@[None](self, proc lambda: self.decode_callbackG_local(s))
 class main (__builtin__.Actor, __builtin__.value):
     @property

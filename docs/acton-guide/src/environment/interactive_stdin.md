@@ -12,7 +12,8 @@ non-canonical mode.
 ```python
 actor main(env):
     def interact(input):
-        print("Got some input:", input)
+        if input is not None:
+            print("Got some input:", input)
 
     # Set non-canonical mode so we get each key press directly.
     env.stdio.set_stdin(canonical=False)
@@ -37,9 +38,11 @@ byte 13.
 
 ```python
 actor main(env):
-    def on_key(key: bytes):
+    def on_key(key: ?bytes):
+        if key is None:
+            env.exit(0)
         # Ctrl-C arrives as the byte 3
-        if 3 in key:
+        elif 3 in key:
             print("Ctrl-C, bye")
             env.exit(0)
         else:

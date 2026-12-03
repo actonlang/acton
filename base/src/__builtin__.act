@@ -1644,36 +1644,116 @@ def type(a: ?value) -> str:
 def actorid() -> str:
     NotImplemented
 
-actor StringDecoder(cb_out: action(str) -> None, encoding: ?str="utf-8", on_error: ?action(str, bytes) -> None=None):
+def _utf8_char_len(data: bytes, i: int) -> int:
+    """Length of the UTF-8 character that starts at data[i]
+
+    0 when data ends inside the character. -1 when no valid character starts
+    at data[i]: a continuation byte, a byte that is never valid in UTF-8, or a
+    start byte that the next byte does not continue, as in an overlong form, a
+    surrogate or a code point above U+10FFFF.
+    """
+    c = data[i]
+    if c < 0x80:
+        return 1
+    size = 0
+    lo = 0x80
+    hi = 0xbf
+    if 0xc2 <= c and c <= 0xdf:
+        size = 2
+    elif 0xe0 <= c and c <= 0xef:
+        size = 3
+        if c == 0xe0:
+            lo = 0xa0
+        elif c == 0xed:
+            hi = 0x9f
+    elif 0xf0 <= c and c <= 0xf4:
+        size = 4
+        if c == 0xf0:
+            lo = 0x90
+        elif c == 0xf4:
+            hi = 0x8f
+    else:
+        return -1
+    for k in range(1, size):
+        if i + k >= len(data):
+            return 0
+        b = data[i + k]
+        if b < lo or b > hi:
+            return -1
+        lo = 0x80
+        hi = 0xbf
+    return size
+
+actor StringDecoder(cb_out: action(?str) -> None, encoding: ?str="utf-8", on_error: ?action(str, bytes) -> None=None):
     """Bytes to string decoder
 
-    Decodes bytes to string using the provided encoding. If no encoding is given
-    UTF-8 is used. The decoder is stateful in order to buffer incomplete multi-
-    byte characters.
+    Decodes bytes to strings with the provided encoding, UTF-8 if none is
+    given. A character split over two inputs is held back until the rest of it
+    arrives, so cb_out gets no part of a character and no empty string. Bytes
+    that are not valid UTF-8 go to on_error, and the text after them goes on
+    to cb_out. Without on_error, decode raises ValueError once it has passed
+    on the text of its input. None marks the end of the input and is passed on
+    to cb_out after the last string. The bytes of a character that the input
+    ended inside go to on_error before it.
     """
-    MAX_UNICODE_CHAR_SIZE: int = 4
     var buf: bytes = (
         (b"" if encoding.lower() == "utf-8" else raise _unsupported_encoding_error)
         if encoding is not None else b""
     )
 
-    def decode(input: bytes) -> None:
-        buf += input
-        # Attempt to decode all of buf. If it fails we are likely in the middle
-        # of a multi-byte character so we try again by removing the last bytes
-        # iteratively until we succeed. UTF-8 has up to 4 bytes per character.
-        for i in range(len(buf), len(buf)-MAX_UNICODE_CHAR_SIZE, -1):
+    def decode(input: ?bytes) -> None:
+        if input is not None:
+            data = buf + input
+            # Hold back a character that data ends inside. It starts at most
+            # three bytes before the end.
+            end = len(data)
+            i = end - 1
+            while i > 0 and end - i < 4 and data[i] >= 0x80 and data[i] <= 0xbf:
+                i -= 1
+            if i >= 0 and _utf8_char_len(data, i) == 0:
+                end = i
+            buf = data[end:]
+            whole = data[:end]
             try:
-                s = buf[:i].decode()
-                buf = buf[i:]
-                cb_out(s)
-                return
+                text = whole.decode()
+                if len(text) > 0:
+                    cb_out(text)
             except ValueError:
-                pass
-        if on_error is not None:
-            on_error("Invalid UTF-8", buf)
+                # Pass on the text between the invalid bytes, and each run of
+                # invalid bytes to on_error. A character cut off by end is
+                # invalid, since a start byte follows it.
+                first_invalid: ?bytes = None
+                start = 0
+                i = 0
+                while i < end:
+                    n = _utf8_char_len(whole, i)
+                    if n > 0:
+                        i += n
+                    else:
+                        if i > start:
+                            cb_out(whole[start:i].decode())
+                        invalid_start = i
+                        i += 1
+                        while i < end and _utf8_char_len(whole, i) <= 0:
+                            i += 1
+                        if on_error is not None:
+                            on_error("Invalid UTF-8", whole[invalid_start:i])
+                        elif first_invalid is None:
+                            first_invalid = whole[invalid_start:i]
+                        start = i
+                if end > start:
+                    cb_out(whole[start:end].decode())
+                if first_invalid is not None:
+                    raise ValueError(f"Invalid UTF-8: {str(first_invalid)}")
         else:
-            raise ValueError(f"Invalid UTF-8: {str(buf)}")
+            # Bytes left in buf are the start of a character that never ended
+            rest = buf
+            buf = b""
+            if len(rest) > 0 and on_error is not None:
+                on_error("Invalid UTF-8", rest)
+            cb_out(None)
+            if len(rest) > 0 and on_error is None:
+                raise ValueError(f"Invalid UTF-8: {str(rest)}")
 
 ## Environment ################################################
 
@@ -2094,12 +2174,17 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
         """Write b to stderr"""
         NotImplemented
 
-    action def stdin_install(on_stdin: ?action(str) -> None=None, encoding: ?str=None, on_error: ?action(str, bytes) -> None=None, on_stdin_bytes: ?action(bytes) -> None=None) -> None:
+    action def stdin_install(on_stdin: ?action(?str) -> None=None, encoding: ?str=None, on_error: ?action(str, bytes) -> None=None, on_stdin_bytes: ?action(?bytes) -> None=None) -> None:
         """Install a handler for stdin
+
+        The handler gets None after the last input, when stdin has ended or
+        reading it has failed.
 
         The process has one reader of stdin. Installing a handler again
         replaces the handler before it, and the data that arrives after that
-        goes to the new handler only.
+        goes to the new handler only. Installing a handler after stdin has
+        ended starts reading again: a file or a pipe that has ended gives
+        None at once, and a terminal gives the input after Ctrl-D.
         """
         if on_stdin is None and on_stdin_bytes is None:
             raise _missing_stdin_callback_error
@@ -2168,7 +2253,7 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
         """
         NotImplemented
 
-    action def _on_stdin_bytes(cb: action(bytes) -> None) -> None:
+    action def _on_stdin_bytes(cb: action(?bytes) -> None) -> None:
         NotImplemented
 
 actor Process(envcap: _EnvCap,

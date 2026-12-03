@@ -9,7 +9,7 @@ actor Manager():
         apa = Apa()
         return apa
 
-    def decode_callback(s: str) -> None:
+    def decode_callback(s: ?str) -> None:
         pass
 
 actor main(env):
