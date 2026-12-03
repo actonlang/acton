@@ -11,29 +11,51 @@ and stands for every module below it (BuildSpec.derivedCovers).
 The source is written under out/derived/src, from where a build discovers
 and compiles it like any other module (Acton.Project).
 
-updateDerivedModules brings the derived modules of every project of a build
-up to date, dependencies first, before the build discovers its modules.
-For a project it
+planDerived plans a build and brings up to date the derived modules that
+the build needs.  An entry is needed when a module of the build imports a
+module that the entry names.  A build of a whole project also needs every
+entry of its root project, since it compiles every module of the project,
+the derived ones too.  An entry that no module of the build imports is left
+alone: its function does not run, and its input files are not looked at.
 
-  1. removes the record and the runner of each entry that is no longer in
-     the table, and each file under out/derived/src that no entry names.
-     A --tydb copy, which a build writes beside the source file of a module
-     (isInterfaceCopy), is removed only with that source file,
-  2. lists the input files of each entry and takes the SHA-256 of each,
-  3. compiles the modules of the functions through the front passes, in
-     the build's own context, and reads each function's type and
-     implementation hash from the interface file of its module,
-  4. compares each entry with the record of its last run,
-  5. builds a runner for each entry that is out of date: a program whose
+Which modules a build compiles is known only from its plan, and a plan sees
+the derived modules as they are on disk.  So planDerived
+
+  1. removes, in every project of the build, the record and the runner of
+     each entry that is no longer in the table, and each file under
+     out/derived/src that no entry names, and checks the names of the
+     entries.  A --tydb copy, which a build writes beside the source file of
+     a module (isInterfaceCopy), is removed only with that source file,
+  2. for a build of a whole project, brings every entry of the root project
+     up to date,
+  3. plans the build, and brings up to date each entry that a module of the
+     plan imports, by the import as its source writes it, also when the
+     module that it names has no source file yet,
+  4. plans again when that wrote or removed a source file of a derived
+     module, since the plan then has other modules, which can import other
+     derived modules.  Each entry is brought up to date at most once in a
+     build, so this ends.
+
+Bringing the entries of a project up to date
+
+  1. lists the input files of each entry and takes the SHA-256 of each,
+  2. brings up to date the entry of another project that names the module
+     of a function, plans the modules of the functions, brings up to date
+     the derived modules of other projects that they import, as in step 3
+     above, and compiles them through the front passes, in the build's own
+     context, and reads each function's type and implementation hash from
+     the interface file of its module,
+  3. compares each entry with the record of its last run,
+  4. builds a runner for each entry that is out of date: a program whose
      root actor has std.build.derive call the function with the
      descriptions of the input files and the entry's arguments.  A runner
      that is built is used again while its source, the implementation hash
      of the function and the compiler version stay the same,
-  6. writes the manifest of the run, which holds the path, the size and
+  5. writes the manifest of the run, which holds the path, the size and
      the SHA-256 of each input file, and runs the runner, which calls the
      function, reads an input file when the function asks for its content,
      and writes the returned modules to a temporary directory,
-  7. checks that the function returned every module that the entry names
+  6. checks that the function returned every module that the entry names
      with a module name, and no module that the entry does not name,
      removes the source files that the entry names and the run did not
      return, moves the returned modules into out/derived/src and writes
@@ -49,7 +71,9 @@ can reach any other project at the same time, as its own root project or as
 a dependency.  So the dependency projects are locked through the context of
 the build (ccLockDependencies) before the derived modules of any project
 are brought up to date, and the build holds these locks to its end.  The
-build of a runner runs inside the build and takes no lock.
+build of a runner runs inside the build and takes no lock.  It uses the
+derived modules as they are: those that the function needs are up to date
+before the runner is built.
 
 An entry is up to date when its record has the same compiler version,
 function, implementation hash, result type, names, arguments, input paths
@@ -112,7 +136,7 @@ module has the name of the module.  For the entry layers.*:
 -}
 module Acton.Derive
   ( Driver(..)
-  , updateDerivedModules
+  , planDerived
   , standsFor
   ) where
 
@@ -140,7 +164,8 @@ import qualified Data.Aeson as Aeson
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
 import Data.Char (GeneralCategory(Surrogate), generalCategory)
-import Data.List (intercalate, isPrefixOf, nub, partition, sort, stripPrefix, zip4)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (intercalate, isPrefixOf, nub, sort, stripPrefix, zip4)
 import qualified Data.Map as M
 import Data.Maybe (catMaybes, isJust, isNothing)
 import qualified Data.Set as Set
@@ -177,24 +202,112 @@ data Driver = Driver
 -- modules as a dict from module name to source.
 data Result = One | Many deriving (Eq, Show)
 
--- | Bring the derived modules of every project of a build up to date,
--- dependencies first.  The driver is told the source files of derived
--- modules that are written or removed (driverWrote).  Throws a ProjectError
--- when an entry cannot be brought up to date.  A scratch build has no
--- derived modules.  The projects of the Acton distribution that the build
--- reaches as dependencies are left alone: no build writes their outputs
--- (dependencyDirs).
-updateDerivedModules :: Source.SourceProvider -> C.GlobalOptions -> CompileContext -> Driver -> IO ()
-updateDerivedModules sp gopts cctx driver
-  | isTmp (ccPathsRoot cctx)    = return ()
+-- | Plan a build with 'plan', and bring up to date the derived modules that
+-- the build needs, of every project of the build.  'plan' plans the build
+-- with the derived modules as they are on disk, and it is called again after
+-- a derived module was written or removed.  'scope' is the scope of the
+-- build: a build of a whole project needs every entry of its root project.
+-- The driver is told the source files of derived modules that are written
+-- or removed (driverWrote).  Throws a ProjectError when an entry cannot be
+-- brought up to date.  A scratch build has no derived modules.  The projects
+-- of the Acton distribution that the build reaches as dependencies are left
+-- alone: no build writes their outputs (dependencyDirs).
+planDerived :: Source.SourceProvider -> C.GlobalOptions -> CompileContext -> Driver -> Scope -> IO CompilePlan -> IO CompilePlan
+planDerived sp gopts cctx driver scope plan
+  | isTmp (ccPathsRoot cctx)    = plan
   | otherwise                   = do
-      projects <- discoverProjects quietly (ccSysAbs cctx) (ccRootProj cctx) (C.dep_overrides (ccOpts cctx))
-      let dirs = dependencyDirs cctx projects
-      ccLockDependencies cctx dirs
-      mapM_ (updateProject sp quietly cctx driver projects)
-            (filter ((`elem` ccRootProj cctx : dirs) . projRoot) (dependenciesFirst projects (ccRootProj cctx)))
+      d <- startDeriving sp gopts cctx driver
+      when (scope == WholeProject) $
+        void (deriveEntries d (const True) [ (root, entry) | entry <- entriesOf (dvProjects d) root ])
+      settle d (const True) plan
+  where root = ccRootProj cctx
+
+-- | What a build brings derived modules up to date with: its source
+-- provider, its options, its context and the driver, its projects, the
+-- roots of the projects whose derived modules it may write, dependencies
+-- first, and the entries that it has started to bring up to date, each by
+-- the root of its project and its label.
+data Deriving = Deriving
+  { dvSource   :: Source.SourceProvider
+  , dvOptions  :: C.GlobalOptions
+  , dvContext  :: CompileContext
+  , dvDriver   :: Driver
+  , dvProjects :: M.Map FilePath ProjCtx
+  , dvWritable :: [FilePath]
+  , dvStarted  :: IORef (Set.Set (FilePath, String))
+  }
+
+-- | Lock the dependency projects of a build, and bring what each project
+-- that the build may write keeps of its entries in line with its table,
+-- with no function run (prepareProject).
+startDeriving :: Source.SourceProvider -> C.GlobalOptions -> CompileContext -> Driver -> IO Deriving
+startDeriving sp gopts cctx driver = do
+    projects <- discoverProjects quietly (ccSysAbs cctx) (ccRootProj cctx) (C.dep_overrides (ccOpts cctx))
+    let dirs     = dependencyDirs cctx projects
+        writable = filter ((`elem` ccRootProj cctx : dirs) . projRoot) (dependenciesFirst projects (ccRootProj cctx))
+    ccLockDependencies cctx dirs
+    mapM_ (prepareProject driver projects) writable
+    started <- newIORef Set.empty
+    return (Deriving sp quietly cctx driver projects (map projRoot writable) started)
+  where quietly = gopts { C.quiet = True }
+
+-- | The entries of the derived_modules table of the project at 'root'.
+entriesOf :: M.Map FilePath ProjCtx -> FilePath -> [BuildSpec.DerivedEntry]
+entriesOf projects root = maybe [] (BuildSpec.derived_modules . projBuildSpec) (M.lookup root projects)
+
+-- | Plan with 'plan', and bring up to date the entries that the plan needs
+-- (neededEntries) of the projects that 'allowed' takes.  When that wrote or
+-- removed a source file of a derived module, plan again.  Each entry is
+-- brought up to date at most once in a build, so this ends.
+settle :: Deriving -> (FilePath -> Bool) -> IO CompilePlan -> IO CompilePlan
+settle d allowed plan = do
+    p       <- plan
+    changed <- deriveEntries d allowed (neededEntries (dvProjects d) p)
+    if changed then settle d allowed plan else return p
+
+-- | Bring up to date those of the given entries, each with the root of its
+-- project, that are of a project that the build may write and that
+-- 'allowed' takes, and that the build has not started to bring up to date.
+-- The entries of a project are brought up to date together, in the order
+-- of its table, and the projects dependencies first.  An entry is marked
+-- as started before its project's entries are brought up to date, so that
+-- a function whose module needs the derived modules of other projects
+-- (compileFunctions) does not start it again.  Returns whether a source
+-- file of a derived module was written or removed.
+deriveEntries :: Deriving -> (FilePath -> Bool) -> [(FilePath, BuildSpec.DerivedEntry)] -> IO Bool
+deriveEntries d allowed wanted = do
+    started <- readIORef (dvStarted d)
+    let new = Set.fromList [ (root, BuildSpec.derivedLabel entry) | (root, entry) <- wanted, root `elem` dvWritable d, allowed root ]
+              `Set.difference` started
+    writeIORef (dvStarted d) (Set.union started new)
+    written <- forM (dvWritable d) $ \root ->
+      case [ entry | entry <- entriesOf (dvProjects d) root, Set.member (root, BuildSpec.derivedLabel entry) new ] of
+        []      -> return []
+        entries -> updateEntries d (dvProjects d M.! root) entries
+    return (not (null (concat written)))
+
+-- | The entries that a plan needs, each with the root of its project: those
+-- that name a module that a module of the plan imports (entriesNaming).
+-- An import is taken as its source writes it, so an entry is found also
+-- when the module that it names has no source file yet.
+neededEntries :: M.Map FilePath ProjCtx -> CompilePlan -> [(FilePath, BuildSpec.DerivedEntry)]
+neededEntries projects plan =
+    [ named | t <- cpNeededTasks plan, mn <- importsOf (gtTask t), named <- entriesNaming projects (tkProj (gtKey t)) (A.modPath mn) ]
+
+-- | The entries, each with the root of its project, that name the module
+-- that a module of the project at 'dir' names with the parts of a dotted
+-- name, as an import writes it: a module of that project, or, when the name
+-- starts with the name of a dependency that the project declares, a module
+-- of that dependency, the module of the rest of the name or the module lib
+-- for the bare name.
+entriesNaming :: M.Map FilePath ProjCtx -> FilePath -> [String] -> [(FilePath, BuildSpec.DerivedEntry)]
+entriesNaming projects dir parts =
+    [ (root, entry) | (root, name) <- candidates, entry <- entriesOf projects root, BuildSpec.derivedCovers entry name ]
   where
-    quietly           = gopts { C.quiet = True }
+    candidates = (dir, intercalate "." parts) :
+      [ (dep, if null rest then "lib" else intercalate "." rest)
+      | Just ctx <- [M.lookup dir projects], (_, dep) <- projDeps ctx, Just depCtx <- [M.lookup dep projects]
+      , first : rest <- [parts], first == BuildSpec.specName (projBuildSpec depCtx) ]
 
 -- | The projects that the project at 'root' reaches, itself included, each
 -- after the projects it depends on.
@@ -239,22 +352,46 @@ functionText root entry = "The function " ++ BuildSpec.derivedFunction entry ++ 
 namesOneModule :: BuildSpec.DerivedEntry -> Bool
 namesOneModule entry = Set.size (BuildSpec.derivedNames entry) == 1 && null (BuildSpec.derivedBelow entry)
 
-updateProject :: Source.SourceProvider -> C.GlobalOptions -> CompileContext -> Driver -> M.Map FilePath ProjCtx -> ProjCtx -> IO ()
-updateProject sp gopts cctx driver projects ctx =
+-- | Bring what a project keeps of its entries in line with its table:
+-- remove the record and the runner of each entry that the table no longer
+-- has, and the files under out/derived/src that no entry names, and check
+-- the names of the entries against the source files and the dependencies of
+-- the project.  No function runs.
+prepareProject :: Driver -> M.Map FilePath ProjCtx -> ProjCtx -> IO ()
+prepareProject driver projects ctx =
     if null entries then removeDerived >>= wrote else do
         removeRunnerOrphans root (runnerPackage projects ctx) entries
-        (removed, present) <- removeOrphans root entries
-        wrote removed
+        removeOrphans root entries >>= wrote
         mapM_ (checkNoSource root) entries
         mapM_ (checkNoDependency root (map fst (projDeps ctx))) entries
+  where
+    root    = projRoot ctx
+    entries = BuildSpec.derived_modules (projBuildSpec ctx)
+    wrote   = driverWrote driver . filter isActFile
+    -- A project without entries keeps nothing of the entries that it had.
+    removeDerived = do
+      files <- derivedFiles root
+      removePathForcibly (projectDerivedDir root)
+      return files
+
+-- | Bring the given entries of a project up to date, and return the source
+-- files of derived modules that were written or removed.
+updateEntries :: Deriving -> ProjCtx -> [BuildSpec.DerivedEntry] -> IO [FilePath]
+updateEntries d ctx entries = do
         lasts     <- mapM (lastRun root) entries
         inputs    <- zipWithM (listInputs facts root . snd) lasts entries
+        -- The module of a function can be a derived module of another
+        -- project.  It is brought up to date before the function is
+        -- looked for in it.  One of the project itself is refused below.
+        _         <- deriveEntries d (/= root) (concat [ entriesNaming projects root (init (A.dottedNames (BuildSpec.derivedFunction entry)))
+                                                       | entry <- entries ])
         local     <- enumerateProjectModules ctx { projDerived = Set.empty }
         functions <- mapM (resolveFunction projects ctx paths local) entries
-        compileFunctions sp gopts cctx driver ctx (zip entries functions)
+        compileFunctions d ctx (zip entries functions)
+        present   <- derivedFiles root
         jobs      <- forM (zip4 entries functions inputs lasts) $ \(entry, function, ins, (stored, known)) -> do
                        (result, impl) <- readFunction root (ccOpts cctx) paths entry function
-                       return (Job entry function result (wantedRecord (C.compilerIdentity gopts) entry result impl ins) ins stored known
+                       return (Job entry function result (wantedRecord (C.compilerIdentity (dvOptions d)) entry result impl ins) ins stored known
                                    (Set.fromList (map (makeRelative root) (filter (namesFile root entry) present))))
         stale     <- filterM (fmap isJust . outOfDate driver root) jobs
         unless (null stale || driverRun driver) $
@@ -265,10 +402,13 @@ updateProject sp gopts cctx driver projects ctx =
                        files <- runJob driver projects ctx job
                        end   <- getTime Monotonic
                        return (job, files, fromIntegral (toNanoSecs (diffTimeSpec end start)) / 1e9 :: Double)
-        forM_ made $ \(job, files, seconds) -> do
+        written   <- forM made $ \(job, files, seconds) -> do
           -- A cancel of the build does not come between the move or the
           -- removal of a file and the call that tells the driver of it.
-          mask_ (install facts root job files >>= wrote)
+          installed <- mask_ $ do
+                         installed <- filter isActFile <$> install facts root job files
+                         driverWrote driver installed
+                         return installed
           -- The status takes 68 columns, the width that it has in the line
           -- of a module in the build log.  The label is not padded to the
           -- longest module label, since the build has no plan yet, and the
@@ -276,18 +416,16 @@ updateProject sp gopts cctx driver projects ctx =
           -- CLI knows.
           driverLog driver (printf "   %s  %-68s  %7.3f s" (BuildSpec.derivedLabel (jobEntry job))
                                    (abbreviate 68 (derivedStatus (jobEntry job) (length files))) seconds)
+          return installed
         removePathForcibly (tmpDir root)
+        return (concat written)
   where
-    root    = projRoot ctx
-    paths   = projectPaths (ccOpts cctx) projects ctx
-    entries = BuildSpec.derived_modules (projBuildSpec ctx)
-    facts   = ccFiles cctx
-    wrote   = driverWrote driver . filter isActFile
-    -- A project without entries keeps nothing of the entries that it had.
-    removeDerived = do
-      files <- derivedFiles root
-      removePathForcibly (projectDerivedDir root)
-      return files
+    root     = projRoot ctx
+    cctx     = dvContext d
+    driver   = dvDriver d
+    projects = dvProjects d
+    paths    = projectPaths (ccOpts cctx) projects ctx
+    facts    = ccFiles cctx
 
 -- | What the line of a run says: the function, and the number of modules
 -- that it returned, unless the entry has one name, a module name.
@@ -334,17 +472,16 @@ namesFile root entry file = derivedSourceFile root name == file && BuildSpec.der
 -- under the derived source directory that no entry names.  A --tydb copy
 -- stays: a build with --tydb writes it beside the source file of a module,
 -- also of a derived module (isInterfaceCopy), and it goes when that source
--- file is removed (removeBelow).  Returns the removed files, and the source
--- files that stay.
-removeOrphans :: FilePath -> [BuildSpec.DerivedEntry] -> IO ([FilePath], [FilePath])
+-- file is removed (removeBelow).  Returns the removed files.
+removeOrphans :: FilePath -> [BuildSpec.DerivedEntry] -> IO [FilePath]
 removeOrphans root entries = do
     exists <- doesDirectoryExist dir
     stored <- if exists then filter ((== ".json") . takeExtension) <$> listDirectory dir else return []
     mapM_ (removeFile . (dir </>)) (filter ((`notElem` map BuildSpec.derivedFileLabel entries) . dropExtension) stored)
-    (kept, rest) <- partition (\file -> any (\entry -> namesFile root entry file) entries) <$> derivedFiles root
+    rest <- filter (\file -> not (any (\entry -> namesFile root entry file) entries)) <$> derivedFiles root
     let orphans = filter (not . isInterfaceCopy) rest
     mapM_ (removeBelow (projectDerivedSrcDir root)) orphans
-    return (orphans, kept)
+    return orphans
   where dir = projectDerivedDir root
 
 -- | Remove a file below the directory 'top', with the --tydb copy of its
@@ -603,16 +740,19 @@ resolveFunction projects ctx paths local entry
     refuse why = throwProjectError (functionText (projRoot ctx) entry ++ " names the module " ++ written ++ why)
 
 -- | Compile the modules of the functions of a project's entries, and what
--- they import, through the front passes.  The plan is one of the build:
+-- they import, through the front passes.  The derived modules of other
+-- projects that they import are brought up to date first (settle).  A
+-- derived module of the project itself is refused below.  The plan is one
+-- of the build:
 -- the same root project, dependency selection and options, without the
 -- options that ask for another output.  It fails when a function imports a
 -- derived module of its own project.  When a project of the build declares
 -- a build library, the plan also holds every module of a library that
 -- holds one of its modules (expandLibraries), and a derived module among
 -- them is compiled as it is on disk.
-compileFunctions :: Source.SourceProvider -> C.GlobalOptions -> CompileContext -> Driver -> ProjCtx -> [(BuildSpec.DerivedEntry, Function)] -> IO ()
-compileFunctions sp gopts cctx driver ctx functions = unless (null sources) $ do
-    plan <- planFetched sp gopts frontContext (PlanRequest sources SelectedFiles Nothing)
+compileFunctions :: Deriving -> ProjCtx -> [(BuildSpec.DerivedEntry, Function)] -> IO ()
+compileFunctions d ctx functions = unless (null sources) $ do
+    plan <- settle d (/= root) (planFetched sp gopts frontContext (PlanRequest sources SelectedFiles Nothing))
     let derivedOwn = maybe Set.empty projDerived (M.lookup root (cpProjMap plan))
         isOwnDerived t = tkProj (gtKey t) == root && Set.member (dropProjPrefix (gtPaths t) (tkMod (gtKey t))) derivedOwn
     forM_ (filter isOwnDerived (cpNeededTasks plan)) $ \t ->
@@ -620,12 +760,15 @@ compileFunctions sp gopts cctx driver ctx functions = unless (null sources) $ do
         forM_ (importChain (cpNeededTasks plan) (TaskKey root (fnModule function)) (gtKey t)) $ \chain ->
           throwProjectError (functionText root entry ++ " imports a derived module of its own project: "
                              ++ intercalate " imports " (map (moduleLabel (gtPaths t)) chain) ++ ".")
-    result <- runStandalonePlan sp gopts plan (driverEvent driver)
+    result <- runStandalonePlan sp gopts plan (driverEvent (dvDriver d))
     case result of
       Left failure     -> throwProjectError (compileFailureMessage failure)
       Right (_, True)  -> throwProjectError ("The derived modules of " ++ root ++ " are not brought up to date: the modules of their functions have errors.")
       Right (_, False) -> return ()
   where
+    sp           = dvSource d
+    gopts        = dvOptions d
+    cctx         = dvContext d
     root         = projRoot ctx
     sources      = nub (catMaybes [ fnSource function | (_, function) <- functions ])
     frontOptions = (ccOpts cctx)
