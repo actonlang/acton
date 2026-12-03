@@ -1,0 +1,9 @@
+protocol Writing:
+    write: proc(int) -> None
+
+actor Vault():
+    var secret = 7
+
+extension Vault(Writing):
+    proc def write(self, value: int) -> None:
+        self.secret = value

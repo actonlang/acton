@@ -1,0 +1,6 @@
+protocol Marker:
+    mark: () -> None
+
+actor main(env: Env):
+    def __startup__():
+        assert isinstance(self, Marker)

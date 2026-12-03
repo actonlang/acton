@@ -2538,7 +2538,6 @@ instance Check Decl where
             n'                          = NoQ n
 
     checkEnv' env (Extension l q c us b ddoc)
-      | isActor env n                   = notYet (loc n) "Extension of an actor"
       | isProto env n                   = notYet (loc n) "Extension of a protocol"
       | otherwise                       = do --traceM ("## checkEnv extension " ++ prstr n' ++ "(" ++ prstrs us ++ ")")
                                              pushFX fxPure tNone
@@ -2788,12 +2787,12 @@ instance Infer Expr where
                                              (cs1,e1') <- inferSub env' t0 e1
                                              (cs2,e2') <- inferSub env t0 e2
                                              return (cs0++cs1++cs2, t0, Cond l (termsubst s e1') e' e2')
-    infer env (IsInstance l e c)        = case findQName c env of
-                                             NClass q _ _ _ -> do
-                                                (cs,t,e') <- infer env e
-                                                ts <- newUnivars env [ tvkind v | v <- qbound q ]
-                                                return (cs, tBool, IsInstance l e' c)
-                                             _ -> nameUnexpected c
+    infer env (IsInstance l e c)
+      | isClass env c || isActor env c  = do (cs,t,e') <- infer env e
+                                             ts <- newUnivars env [ tvkind v | v <- qbound q ]
+                                             return (cs, tBool, IsInstance l e' c)
+      | otherwise                       = nameUnexpected c
+      where (q,_,_)                     = findConName c env
     infer env (BinOp l s@Strings{} Mod e)
       | TRow _ _ _ t _ TNil{} <- prow   = do (cs,e') <- inferSub env t e
                                              return (cs, tStr, eCall formatF [s,eTuple [e']])
@@ -3256,13 +3255,12 @@ inferTest env (CompOp l e [OpArg Is None{}])
                                              (cs1,e') <- inferSub env (tOpt t) e
                                              return (cs1, env, [], tBool, eCall (tApp (eQVar primISNONE) [t]) [e'])
 inferTest env (IsInstance l e@(Var _ (NoQ n)) c)
-                                        = case findQName c env of
-                                             NClass q _ _ _ -> do
-                                                (cs,t,e') <- infer env e
-                                                ts <- newUnivars env [ tvkind v | v <- qbound q ]
-                                                let tc = tCon (TC c ts)
-                                                return (cs, define [(n,NVar tc)] env, sCast n t tc, tBool, IsInstance l e' c)
-                                             _ -> nameUnexpected c
+  | isClass env c || isActor env c      = do (cs,t,e') <- infer env e
+                                             ts <- newUnivars env [ tvkind v | v <- qbound q ]
+                                             let tc = tCon (TC c ts)
+                                             return (cs, define [(n,NVar tc)] env, sCast n t tc, tBool, IsInstance l e' c)
+  | otherwise                           = nameUnexpected c
+  where (q,_,_)                         = findConName c env
 inferTest env (Paren l e)               = do (cs,env',s,t,e') <- inferTest env e
                                              return (cs, env', s, t, Paren l e')
 inferTest env e                         = do (cs,t,e') <- infer env e

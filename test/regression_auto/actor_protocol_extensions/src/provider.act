@@ -1,0 +1,28 @@
+protocol CounterOps:
+    title: () -> str
+    add: proc(int) -> int
+    enqueue: com(int) -> None
+    operation: () -> action(int) -> int
+    twice: proc(int) -> int
+
+    proc def twice(self, amount: int) -> int:
+        self.add(amount)
+        return self.add(amount)
+
+actor Counter(label: str, initial: int):
+    name = label
+    var count = initial
+
+    def increment(amount: int) -> int:
+        count += amount
+        return count
+
+    def read() -> int:
+        return count
+
+protocol Readable[T]:
+    read: () -> T
+
+actor Cell[T](initial: T):
+    pure def contents() -> T:
+        return initial

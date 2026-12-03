@@ -1,0 +1,16 @@
+Building file test/typeerrors/actor_protocol_extension_pure_await.act using temporary scratch directory
+   actor_protocol_extension_pure_await  Parse done                                                               0.000 s
+[error]: Cannot satisfy the following simultaneous constraints for the unknown types
+     +--> actor_protocol_extension_pure_await.act@7:9-7:14
+     |
+   7 |     def fetch() -> int:
+     :         ^---- 
+     :         `- t3 must be a subclass of t0
+     :
+  12 |         return self.fetch()
+     :                ^-----------
+     :                |- t0 must be a subtype of t1
+     :                   t3 must implement $Wrapped[proc]
+     :                |- t1 must implement $Unwrapped[t2]
+     :                `- The type of the indicated expression (which we call t2) must be a subtype of mut
+-----+

@@ -1,0 +1,22 @@
+actor Root:
+    pure def origin() -> int:
+        return 17
+
+actor Parent(initial: int) < Root:
+    value = initial
+
+actor Child(initial: int) < Parent(initial):
+    child_value = initial + 1
+
+actor Grandchild(initial: int) < Child(initial):
+    grandchild_value = initial + 2
+
+actor Sibling() < Parent(23):
+    pass
+
+actor Other():
+    pass
+
+actor Box[T](initial: T):
+    pure def read() -> T:
+        return initial

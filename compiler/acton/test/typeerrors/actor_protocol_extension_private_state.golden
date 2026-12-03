@@ -1,0 +1,9 @@
+Building file test/typeerrors/actor_protocol_extension_private_state.act using temporary scratch directory
+   actor_protocol_extension_private_state  Parse done                                                               0.000 s
+[error]: Attribute not found secret
+     +--> actor_protocol_extension_private_state.act@9:21-9:27
+     |
+   9 |         return self.secret
+     :                     ^-----
+     :                     `- Attribute not found secret
+-----+

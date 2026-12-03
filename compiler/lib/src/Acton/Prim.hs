@@ -290,9 +290,9 @@ primEnv             = [     (noq primPureToAction, NDef scPureToAction NoDec Not
                             (noq primSKIPRESc,      NDef scSKIPRESc NoDec Nothing),
                             (noq primSKIPRES,       NDef scSKIPRES NoDec Nothing),
 
-                            (noq primWrappedP,      callProtocol attrWrap),
-                            (noq primUnwrappedP,    callProtocol attrUnwrap),
-                            (noq primUnwrapped_P,   callProtocol attrUnwrap_),
+                            (noq primWrappedP,      prWrapped),
+                            (noq primUnwrappedP,    prUnwrapped),
+                            (noq primUnwrapped_P,   prUnwrapped_),
                             (noq primWrappedC,      clWrapped),
 
                             (noq primWRAP,          NDef scWRAP NoDec Nothing),
@@ -676,35 +676,68 @@ scWRAP              = tSchema [qbind a, qbind b, qbind c] tWRAP
         b           = TV KType (name "B")
         c           = TV KType (name "C")
 
--- Each operation has its own relation between the source and target effects.
--- unwrap_ promises Msg[C] for every instance. Transform may erase that promise
--- for non-actions, since the compiler only introduces it at discarded calls.
-callProtocol op     = NProto [qbind x] [] [(op, NSig (callSchema op (tVar fxSelf) (tVar x)) Static Nothing)] Nothing
-  where x           = TV KFX (name "X")
+-- $Wrapped[X].wrap : [A,B,C] => (Actor, X(*A,**B)->C) -> Self(*A,**B)->C
+prWrapped           = NProto [qbind x] [] [(attrWrap, NSig sc Static Nothing)] Nothing
+  where sc          = tSchema [qbind a, qbind b, qbind c] $
+                        tFun0 [tActor, tFun (tVar x) (tVar a) (tVar b) (tVar c)]
+                              (tFun (tVar fxSelf) (tVar a) (tVar b) (tVar c))
+        x           = TV KFX (name "X")
+        a           = TV PRow (name "A")
+        b           = TV KRow (name "B")
+        c           = TV KType (name "C")
 
-callSchema op self x = tSchema [qbind a, qbind b, qbind c] $ tFun0 args result
-  where fun fx r    = tFun fx (tVar a) (tVar b) r
-        args        = if op == attrWrap then [tActor, fun x (tVar c)] else [fun self (tVar c)]
-        result      = if op == attrWrap then fun self (tVar c)
-                      else fun x (if op == attrUnwrap_ then tMsg (tVar c) else tVar c)
+-- $Unwrapped[X].unwrap : [A,B,C] => (Self(*A,**B)->C) -> X(*A,**B)->C
+prUnwrapped         = NProto [qbind x] [] [(attrUnwrap, NSig sc Static Nothing)] Nothing
+  where sc          = tSchema [qbind a, qbind b, qbind c] $
+                        tFun0 [tFun (tVar fxSelf) (tVar a) (tVar b) (tVar c)]
+                              (tFun (tVar x) (tVar a) (tVar b) (tVar c))
+        x           = TV KFX (name "X")
+        a           = TV PRow (name "A")
+        b           = TV KRow (name "B")
+        c           = TV KType (name "C")
+
+-- $Unwrapped_[X].unwrap_ : [A,B,C] => (Self(*A,**B)->C) -> X(*A,**B)->Msg[C]
+-- Transform may erase the Msg promise for non-actions, since the compiler only
+-- introduces unwrap_ at discarded calls.
+prUnwrapped_        = NProto [qbind x] [] [(attrUnwrap_, NSig sc Static Nothing)] Nothing
+  where sc          = tSchema [qbind a, qbind b, qbind c] $
+                        tFun0 [tFun (tVar fxSelf) (tVar a) (tVar b) (tVar c)]
+                              (tFun (tVar x) (tVar a) (tVar b) (tMsg $ tVar c))
+        x           = TV KFX (name "X")
         a           = TV PRow (name "A")
         b           = TV KRow (name "B")
         c           = TV KType (name "C")
 
 clWrapped           = NClass [qbind s, qbind x] []
-                        [(attrWrap, NDef (callSchema attrWrap (tVar s) (tVar x)) NoDec Nothing)] Nothing
-  where s           = TV KFX (name "S")
+                        [(attrWrap, NDef sc NoDec Nothing)] Nothing
+  where sc          = tSchema [qbind a, qbind b, qbind c] $
+                        tFun0 [tActor, tFun (tVar x) (tVar a) (tVar b) (tVar c)]
+                              (tFun (tVar s) (tVar a) (tVar b) (tVar c))
+        s           = TV KFX (name "S")
         x           = TV KFX (name "X")
+        a           = TV PRow (name "A")
+        b           = TV KRow (name "B")
+        c           = TV KType (name "C")
 
-primWits            = concat
-    [ witnesses pWrapped   wrapWitnesses    fxProc
-    , witnesses pUnwrapped unwrapWitnesses  fxProc
-    , witnesses pUnwrapped_ unwrap_Witnesses fxCom
+primWits            =
+    [ WInst [] fxAction (pWrapped fxProc)    primWrapAction    [Left (noQ "_")]
+    , WInst [] fxProc   (pWrapped fxProc)    primWrapProc      [Left (noQ "_")]
+    , WInst [] fxMut    (pWrapped fxMut)     primWrapMut       [Left (noQ "_")]
+    , WInst [] fxCom    (pWrapped fxCom)     primWrapCom       [Left (noQ "_")]
+    , WInst [] fxPure   (pWrapped fxPure)    primWrapPure      [Left (noQ "_")]
+
+    , WInst [] fxAction (pUnwrapped fxProc)  primUnwrapAction  [Left (noQ "_")]
+    , WInst [] fxProc   (pUnwrapped fxProc)  primUnwrapProc    [Left (noQ "_")]
+    , WInst [] fxMut    (pUnwrapped fxMut)   primUnwrapMut     [Left (noQ "_")]
+    , WInst [] fxCom    (pUnwrapped fxCom)   primUnwrapCom     [Left (noQ "_")]
+    , WInst [] fxPure   (pUnwrapped fxPure)  primUnwrapPure    [Left (noQ "_")]
+
+    , WInst [] fxAction (pUnwrapped_ fxCom)  primUnwrap_Action [Left (noQ "_")]
+    , WInst [] fxProc   (pUnwrapped_ fxProc) primUnwrap_Proc   [Left (noQ "_")]
+    , WInst [] fxMut    (pUnwrapped_ fxMut)  primUnwrap_Mut    [Left (noQ "_")]
+    , WInst [] fxCom    (pUnwrapped_ fxCom)  primUnwrap_Com    [Left (noQ "_")]
+    , WInst [] fxPure   (pUnwrapped_ fxPure) primUnwrap_Pure   [Left (noQ "_")]
     ]
-  where witnesses p names actionTarget =
-            [ WInst [] source (p target) w [Left (noQ "_")]
-            | (source,w) <- zip [fxAction,fxProc,fxMut,fxCom,fxPure] names
-            , let target = if source == fxAction then actionTarget else source ]
 
 
 isPUSH (Call _ (Var _ x) _ _)   = x `elem` [primPUSH,primPUSHF]

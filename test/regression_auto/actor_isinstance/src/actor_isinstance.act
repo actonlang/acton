@@ -1,0 +1,60 @@
+import provider as p
+from provider import Root, Parent, Child as Leaf, Grandchild, Sibling, Other, Box
+
+pure def check(target: Actor, parent: bool, child: bool, grandchild: bool) -> None:
+    assert isinstance(target, Actor)
+    assert isinstance(target, Root) == parent
+    assert isinstance(target, Parent) == parent
+    assert isinstance(target, Leaf) == child
+    assert isinstance(target, p.Child) == child
+    assert isinstance(target, Grandchild) == grandchild
+    assert not isinstance(target, int)
+
+pure def narrowed(target: Actor) -> int:
+    if isinstance(target, Grandchild):
+        return target.grandchild_value
+    elif isinstance(target, Leaf):
+        return target.child_value
+    elif isinstance(target, Parent):
+        return target.value
+    elif isinstance(target, Root):
+        return target.origin()
+    return -1
+
+pure def is_box(target: Actor) -> bool:
+    return isinstance(target, Box)
+
+actor main(env: Env):
+    parent = Parent(3)
+    child = Leaf(5)
+    grandchild = Grandchild(7)
+    sibling = Sibling()
+    other = Other()
+    int_box = Box(42)
+    str_box = Box("text")
+
+    def __startup__():
+        assert isinstance(env, Env)
+        assert isinstance(env, Actor)
+        assert not isinstance(env, Parent)
+        assert isinstance(self, Actor)
+        check(parent, True, False, False)
+        check(child, True, True, False)
+        check(grandchild, True, True, True)
+        check(sibling, True, False, False)
+        check(other, False, False, False)
+        assert narrowed(parent) == 3
+        assert narrowed(child) == 6
+        assert narrowed(grandchild) == 9
+        assert narrowed(sibling) == 23
+        assert narrowed(other) == -1
+        assert isinstance(Leaf(1), Parent)
+        assert isinstance(child, value)
+        assert not isinstance(parent, Sibling)
+        assert not isinstance(child, Other)
+        assert isinstance(other, Other)
+        assert not isinstance(None, Actor)
+        assert is_box(int_box)
+        assert is_box(str_box)
+        assert not is_box(child)
+        env.exit(0)
