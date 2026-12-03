@@ -25,7 +25,7 @@ test:
 ddb-tests:
 	$(MAKE) $(DDB_TESTS)
 
-DDB_TESTS=test_db_app test_db_unresolvable_seed test_db_resume_tcp_server test_db_resume_tcp_client
+DDB_TESTS=test_db_app test_db_unresolvable_seed test_db_resume_tcp_server test_db_resume_tcp_client test_db_resume_net
 .PHONY: $(DDB_TESTS)
 
 .PHONY: tls-test-server
@@ -56,6 +56,12 @@ test_db_resume_tcp_client:
 	$(ACTON) --db rts_db/ddb_test_client.act
 	$(ACTON) --db rts_db/test_tcp_client.act
 	@$(call RETRY,rts_db/test_tcp_client)
+
+# Connections of a restored app report "resume"
+test_db_resume_net:
+	$(ACTON) --db rts_db/ddb_test_net_resume.act
+	$(ACTON) --db rts_db/test_net_resume.act
+	@$(call RETRY,rts_db/test_net_resume)
 
 
 # Expect 9 threads given 7 workers + main process + IO

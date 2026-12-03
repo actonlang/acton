@@ -1483,6 +1483,13 @@ $R netQ_TCPListenConnectionD___cleanup__G_local (netQ_TCPListenConnection self, 
 B_NoneType netQ_TCPListenConnectionD___resume__ (netQ_TCPListenConnection self) {
     self->server_client = -1LL;
     self->client = -1LL;
+    // Restored before cb_install(), which then reports "resume"
+    if (self->on_error == NULL) {
+        self->_resume_pending = true;
+        return B_None;
+    }
+    $action2 f = ($action2)self->on_error;
+    f->$class->__asyn__(f, self, actStrFromCString("resume"));
     return B_None;
 }
 
@@ -2715,6 +2722,13 @@ B_NoneType netQ_TLSListenConnectionD___resume__ (netQ_TLSListenConnection self) 
     self->_stream = -1LL;
     self->tls_owner = -1LL;
     self->worker_id = -1LL;
+    // Restored before cb_install(), which then reports "resume"
+    if (self->on_error == NULL) {
+        self->_resume_pending = true;
+        return B_None;
+    }
+    $action2 f = ($action2)self->on_error;
+    f->$class->__asyn__(f, self, actStrFromCString("resume"));
     return B_None;
 }
 
@@ -3133,6 +3147,17 @@ $R netQ_TLSConnectionD___cleanup__G_local (netQ_TLSConnection self, $Cont c$cont
         tls_close(stream);
     }
     return $R_CONT(c$cont, B_None);
+}
+
+B_NoneType netQ_TLSConnectionD___resume__ (netQ_TLSConnection self) {
+    self->_stream = -1LL;
+    self->_state = self->STATE_CLOSED;
+    // on_error is NULL once __cleanup__ has run
+    if (self->on_error != NULL) {
+        $action2 f = ($action2)self->on_error;
+        f->$class->__asyn__(f, self, actStrFromCString("resume"));
+    }
+    return B_None;
 }
 
 $R netQ_TLSConnectionD__pin_affinityG_local (netQ_TLSConnection self, $Cont c$cont) {
