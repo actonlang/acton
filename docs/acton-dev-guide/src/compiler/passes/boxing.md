@@ -28,9 +28,9 @@ acton --box path/to/file.act
 
 - Push unboxing further without changing the type system by operating late,
   after type-checking and lowering, where the AST is simpler and richly typed.
-- Treat unboxable primitives (bounded ints, floats, bool) as unboxed in locals,
-  params, returns, and class fields, and only box/unbox at polymorphic
-  boundaries.
+- Treat unboxable primitives (bounded ints, floats, bool, and the C pointers
+  cptr and ?cptr) as unboxed in locals, params, returns, and class fields, and
+  only box/unbox at polymorphic boundaries.
 - Keep polymorphic code boxed; allow monomorphic code to be unboxed, with boxing
   inserted at call sites when crossing module boundaries or calling polymorphic
   functions.

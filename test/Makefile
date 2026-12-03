@@ -25,7 +25,7 @@ test:
 ddb-tests:
 	$(MAKE) $(DDB_TESTS)
 
-DDB_TESTS=test_db_app test_db_unresolvable_seed test_db_resume_tcp_server test_db_resume_tcp_client test_db_resume_net
+DDB_TESTS=test_db_app test_db_unresolvable_seed test_db_resume_tcp_server test_db_resume_tcp_client test_db_resume_net test_db_restore_cptr test_db_restore_std
 .PHONY: $(DDB_TESTS)
 
 .PHONY: tls-test-server
@@ -62,6 +62,21 @@ test_db_resume_net:
 	$(ACTON) --db rts_db/ddb_test_net_resume.act
 	$(ACTON) --db rts_db/test_net_resume.act
 	@$(call RETRY,rts_db/test_net_resume)
+
+# An app is killed and started again with the same database, and checks what
+# its restored actors hold: a ?cptr comes back as None, also in a pending
+# message that runs again, a message from the event loop does not run again,
+# an actor that holds a cptr gives up, a re.Pattern matches and a Hasher goes
+# on hashing
+test_db_restore_cptr:
+	$(ACTON) --db rts_db/ddb_test_cptr.act
+	$(ACTON) --db rts_db/test_db_restore.act
+	@$(call RETRY,rts_db/test_db_restore ./rts_db/ddb_test_cptr)
+
+test_db_restore_std:
+	$(ACTON) --db rts_db/ddb_test_std.act
+	$(ACTON) --db rts_db/test_db_restore.act
+	@$(call RETRY,rts_db/test_db_restore ./rts_db/ddb_test_std)
 
 
 # Expect 9 threads given 7 workers + main process + IO

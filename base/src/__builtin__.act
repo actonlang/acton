@@ -83,6 +83,19 @@ class bool (atom):
     def __init__[A(Bool)](self, val: A) -> None:
         NotImplemented
 
+class cptr (value):
+    """A C pointer, which the C code of a module keeps in an Acton value
+
+    A cptr is the address of memory from the collector or from C, and is
+    never NULL. A ?cptr is a cptr or None, and C code sees None as NULL. Only
+    C code makes a cptr, and only a module with a C extension can name the
+    type. Acton code can store, pass and compare a cptr, and tests a ?cptr
+    with is None. A cptr frees nothing. --db and deserialize give back every
+    pointer as NULL: a ?cptr as None, and a cptr against its type, so a
+    pointer that a restore may meet belongs in a ?cptr.
+    """
+    NotImplemented
+
 class slice(value):
     def __init__(self, start: ?int=None, stop: ?int=None, step: ?int=None) -> None:
         NotImplemented
@@ -818,6 +831,10 @@ extension complex (Show):
 extension complex (Bool):
     NotImplemented
 
+# str and repr of a cptr are cptr(...), never the address.
+extension cptr (Show):
+    NotImplemented
+
 extension slice (Show):
     NotImplemented
 extension slice (Bool):
@@ -1024,6 +1041,11 @@ extension complex (Div[complex]):
 extension complex (Eq):
     NotImplemented
 extension complex (Hashable):
+    NotImplemented
+
+# Two cptr values are equal when they hold the same address. A cptr has no
+# hash and no order.
+extension cptr (Eq):
     NotImplemented
 
 ## Collection protocols ############################################################################
@@ -2161,7 +2183,7 @@ actor Process(envcap: _EnvCap,
               timeout: ?float=None,
               terminate_on_exit: bool=False):
     """A child process, started through env.process"""
-    var _p: int = 0
+    var _p: ?cptr = None
     var new_env = env
 
     action def aid() -> int:

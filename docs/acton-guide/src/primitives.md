@@ -59,6 +59,11 @@ Use:
 Reach for fixed-size integers when width or sign matters, and for
 `complex` when you need real and imaginary parts together.
 
+`cptr` is a C pointer, which the C code of a module keeps in an Acton value,
+and `?cptr` is one that may be `None`. Only a module with a C extension can
+name the type, see
+[Keeping a C pointer in an Acton value](ext/integrating_c_library.md#keeping-a-c-pointer-in-an-acton-value).
+
 Lists, dictionaries, and sets are covered in [Collections](collections.md).
 
 ## More detail

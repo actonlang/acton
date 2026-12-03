@@ -102,7 +102,7 @@ def lookup_aaaa(cap: DNSCap, name: str, on_resolve: action(list[str]) -> None, o
 
 actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: action(UDPConnection) -> None, on_receive: action(UDPConnection, bytes, str, int) -> None, on_error: action(UDPConnection, str) -> None, connect_timeout: float=10.0):
     """UDP IP connection to a fixed remote address"""
-    var _sock = -1
+    var _sock: ?cptr = None
     var _state = 0
     var _dns_errors = 0
     var _dns_error = ""
@@ -249,7 +249,7 @@ actor UDPListener(cap: UDPListenCap, address: str, port: int, on_listen: action(
 
     Port 0 picks a free port, see endpoint().
     """
-    var _sock = -1
+    var _sock: ?cptr = None
     var _local_address = ""
     var _local_port = 0
     var _bytes_in: u64 = 0
@@ -286,7 +286,7 @@ actor UDPListener(cap: UDPListenCap, address: str, port: int, on_listen: action(
 
     action def endpoint() -> (address: str, port: int):
         """Address and port of the socket, empty and 0 when closed"""
-        if _sock == -1:
+        if _sock is None:
             return (address="", port=0)
         return (address=_local_address, port=_local_port)
 
@@ -326,11 +326,11 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
     """
     var _a_res: list[str] = []
     var _aaaa_res: list[str] = []
-    var _sock = -1
-    var _sock4 = -1
+    var _sock: ?cptr = None
+    var _sock4: ?cptr = None
     var _sock4_state = 0
     var _sock4_error = ""
-    var _sock6 = -1
+    var _sock6: ?cptr = None
     var _sock6_state = 0
     var _sock6_error = ""
     var _dns_error = ""
@@ -400,7 +400,7 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             _dns_error = _dns_error + "  " + msg
         _on_family_failed(family)
 
-    action def _on_tcp_error(sockfamily: int, sock: int, err: int, errmsg: str):
+    action def _on_tcp_error(sockfamily: int, sock: ?cptr, err: int, errmsg: str):
         if sockfamily == 4:
             if sock != _sock4 or _sock4_state != STATE_CONNECTING:
                 return
@@ -415,10 +415,10 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
     # failed unless the other family may still connect
     proc def _on_family_failed(family: int):
         if family == 4:
-            _sock4 = -1
+            _sock4 = None
             _sock4_state = STATE_CLOSED
         else:
-            _sock6 = -1
+            _sock6 = None
             _sock6_state = STATE_CLOSED
         if _sock4_state == STATE_RESOLVING or _sock4_state == STATE_CONNECTING:
             return
@@ -459,26 +459,26 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             _sock6_state = STATE_NONE
         _close_attempts()
 
-    action def _on_connect4(sock: int):
+    action def _on_connect4(sock: cptr):
         if sock != _sock4 or _sock4_state != STATE_CONNECTING:
             # The attempt was abandoned and the socket closed
             return
-        _sock4 = -1
+        _sock4 = None
         _sock4_state = STATE_CONNECTED
         _sock4_error = ""
         _on_connect(sock)
 
-    action def _on_connect6(sock: int):
+    action def _on_connect6(sock: cptr):
         if sock != _sock6 or _sock6_state != STATE_CONNECTING:
             # The attempt was abandoned and the socket closed
             return
-        _sock6 = -1
+        _sock6 = None
         _sock6_state = STATE_CONNECTED
         _sock6_error = ""
         _on_connect(sock)
 
     # Handle on_connect event, the first address family to connect wins
-    proc def _on_connect(sock: int):
+    proc def _on_connect(sock: cptr):
         _abandon_attempt()
         _state = STATE_CONNECTED
         _sock = sock
@@ -601,7 +601,7 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
         _connect(self)
 
 
-actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: int, worker_id: int):
+actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: ?cptr, worker_id: int):
     """TCP Listener Connection
 
     A connection accepted by a TCPListener. Reading starts once callbacks are
@@ -613,7 +613,7 @@ actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: int, worker_
     also when nothing else refers to it. A connection that is dropped before
     that is closed when the actor is garbage collected.
     """
-    var client: int = -1
+    var client: ?cptr = None
     var on_receive: ?action(TCPListenConnection, bytes) -> None = None
     var on_error: ?action(TCPListenConnection, str) -> None = None
     var on_remote_close: ?action(TCPListenConnection) -> None = None
@@ -688,13 +688,13 @@ actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(
     A listening socket keeps the actor alive, also when nothing else refers
     to it. close() stops listening, connections already accepted stay open.
     """
-    var _stream = -1
+    var _stream: ?cptr = None
     var _local_address = ""
     var _local_port = 0
-    def create_tcp_listen_connection(cap: _TCPListenConnectCap, client: int, worker_id: int):
+    def create_tcp_listen_connection(cap: _TCPListenConnectCap, client: cptr, worker_id: int):
         """Implementation internal"""
         c = TCPListenConnection(cap, client, worker_id)
-        if _stream == -1:
+        if _stream is None:
             # Accepted just before the listener was closed
             c.close()
             return
@@ -706,7 +706,7 @@ actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(
 
     action def endpoint() -> (address: str, port: int):
         """Address and port of the listening socket, empty and 0 when not listening"""
-        if _stream == -1:
+        if _stream is None:
             return (address="", port=0)
         return (address=_local_address, port=_local_port)
 
@@ -746,14 +746,14 @@ actor _TLSVerifier():
         done(ok)
 
 
-actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: int, tls_owner: int, worker_id: int):
+actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: ?cptr, tls_owner: ?cptr, worker_id: int):
     """TLS Listener Connection
 
     A connection accepted by a TLSListener, after a completed handshake. For
     a listener that asks for client certificates, tls_info() tells who the
     client is.
     """
-    var _stream = -1
+    var _stream: ?cptr = None
     var on_receive: ?action(TLSListenConnection, bytes) -> None = None
     var on_error: ?action(TLSListenConnection, str) -> None = None
     var on_remote_close: ?action(TLSListenConnection) -> None = None
@@ -857,14 +857,14 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
     also called with an error for each failed handshake, for example a
     client without an acceptable certificate.
     """
-    var _stream = -1
-    var _tls_owner = -1
+    var _stream: ?cptr = None
+    var _tls_owner: ?cptr = None
     var _local_address = ""
     var _local_port = 0
-    def create_tls_listen_connection(cap: _TCPListenConnectCap, stream: int, tls_owner: int, worker_id: int):
+    def create_tls_listen_connection(cap: _TCPListenConnectCap, stream: cptr, tls_owner: cptr, worker_id: int):
         """Implementation internal"""
         c = TLSListenConnection(cap, stream, tls_owner, worker_id)
-        if _stream == -1:
+        if _stream is None:
             # The handshake completed just as the listener was closed
             c.close()
             return
@@ -877,7 +877,7 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
         on_accept(c)
 
     def _client_verified(c: TLSListenConnection, ok: bool):
-        if _stream == -1:
+        if _stream is None:
             c.close()
             return
         if not ok:
@@ -897,7 +897,7 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
 
     action def endpoint() -> (address: str, port: int):
         """Address and port of the listening socket, empty and 0 when not listening"""
-        if _stream == -1:
+        if _stream is None:
             return (address="", port=0)
         return (address=_local_address, port=_local_port)
 
@@ -950,7 +950,7 @@ actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
     """
     # TODO: do DNS lookup in Acton
     # TODO: do Happy Eyeballs
-    var _stream = -1
+    var _stream: ?cptr = None
 
     var _on_close: ?action(TLSConnection) -> None = None
 

@@ -104,8 +104,9 @@
 #define BOOLTUPLE_ID 82
 #define WSHOWNONE_ID 83
 #define WBOOLNONE_ID 84
+#define CPTR_ID 85
 
-#define PREASSIGNED 85
+#define PREASSIGNED 86
 
 
 /*

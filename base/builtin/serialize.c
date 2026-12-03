@@ -168,9 +168,12 @@ $WORD $step_deserialize($Serial$state state) {
 
 // The size of an unboxed value of the type that class_id names. Every other
 // class id stands for a word, such as an int, a float, a length or a back
-// reference.
+// reference. A cptr keeps none of its bytes: its row holds a zero word, and a
+// restore gives NULL whatever the row holds.
 static size_t $val_size(int class_id) {
     switch (class_id) {
+    case CPTR_ID:
+        return 0;
     case BOOL_ID: case U1_ID: case I8_ID: case U8_ID:
         return 1;
     case I16_ID: case U16_ID:
@@ -227,6 +230,9 @@ $WORD $closure_deserialize($WORD self, const struct $ClosureLayout *layout, $Ser
         const struct $ClosureField *field = &layout->fields[i];
         $WORD value = field->class_id == $CLOSURE_REF
             ? $step_deserialize(state) : $val_deserialize(state);
+        // A cptr comes back NULL whatever its row holds
+        if (field->class_id == CPTR_ID)
+            value = NULL;
         memcpy((char *)self + field->offset, &value, field->size);
         // The --db restore fills closures that an earlier pass allocated
         if (field->class_id == $CLOSURE_REF)

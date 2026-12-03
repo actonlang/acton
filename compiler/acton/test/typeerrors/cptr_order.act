@@ -1,0 +1,8 @@
+# A cptr has no order
+def native() -> cptr:
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        print(native() < native())
+        env.exit(0)

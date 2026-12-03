@@ -1,0 +1,11 @@
+Building file test/typeerrors/cptr_hash.act using temporary scratch directory
+   cptr_hash  Parse done                                                               0.000 s
+[error]: Cannot satisfy the following simultaneous constraints for the unknown type t0
+     +--> cptr_hash.act@7:13-7:26
+     |
+   7 |         d = {native(): 1}
+     :             ^------------
+     :             `-- t0 must implement __builtin__.Hashable
+     :              |  
+     :              `- The type of the indicated expression (inferred to be __builtin__.cptr) must be a subtype of t0
+-----+

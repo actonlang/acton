@@ -182,7 +182,7 @@ static void child_process_exit_handler(uv_process_t *req, int64_t exit_status, i
     // Close the process handle
     uv_close((uv_handle_t *)req, NULL);
 
-    process_data->process->_p = 0;
+    process_data->process->_p = NULL;
 
     // Trigger the on_exit callback
     $action3 f = ($action3)process_data->on_exit;
@@ -255,10 +255,7 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
     uv_process_options_t *options = acton_calloc(1, sizeof(uv_process_options_t));
 
     uv_process_t *req = acton_malloc_rescanned(sizeof(uv_process_t));
-    // A GC pointer in an int attribute, which the generated code stores
-    // without a write barrier
-    self->_p = (int64_t)(intptr_t)req;
-    ACTON_WBAR(self, &self->_p, req);
+    ACTON_STORE(self, self->_p, req);
 
     req->data = process_data;
 
@@ -321,7 +318,7 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
 
     int r = uv_spawn(get_uv_loop(), req, options);
     if (r != 0) {
-        self->_p = 0;
+        self->_p = NULL;
         uv_handle_t *process_handle = (uv_handle_t *)req;
         uv_handle_t *stdin_handle = (uv_handle_t *)&process_data->stdin_pipe;
         uv_handle_t *stdout_handle = (uv_handle_t *)&process_data->stdout_pipe;
@@ -361,8 +358,8 @@ static void child_process_close_cb(uv_handle_t *handle) {
 }
 
 $R B_ProcessD_done_writingG_local(B_Process self, $Cont c$cont) {
-    uv_process_t *p = (uv_process_t *)(intptr_t)self->_p;
-    if (p == 0) {
+    uv_process_t *p = self->_p;
+    if (p == NULL) {
         log_warn("Process is not running, ignoring done_writing request");
         return $R_CONT(c$cont, B_None);
     }
@@ -377,8 +374,8 @@ $R B_ProcessD_done_writingG_local(B_Process self, $Cont c$cont) {
 }
 
 $R B_ProcessD_pidG_local(B_Process self, $Cont c$cont) {
-    uv_process_t *p = (uv_process_t *)(intptr_t)self->_p;
-    if (p == 0) {
+    uv_process_t *p = self->_p;
+    if (p == NULL) {
         log_warn("Process is not running, ignoring PID request");
         return $R_CONT(c$cont, B_None);
     }
@@ -387,8 +384,8 @@ $R B_ProcessD_pidG_local(B_Process self, $Cont c$cont) {
 }
 
 $R B_ProcessD_signalG_local(B_Process self, $Cont c$cont, int64_t signal) {
-    uv_process_t *p = (uv_process_t *)(intptr_t)self->_p;
-    if (p == 0) {
+    uv_process_t *p = self->_p;
+    if (p == NULL) {
         log_warn("Process is not running, ignoring signal request");
         return $R_CONT(c$cont, B_None);
     }
@@ -398,8 +395,8 @@ $R B_ProcessD_signalG_local(B_Process self, $Cont c$cont, int64_t signal) {
 }
 
 $R B_ProcessD_writeG_local(B_Process self, $Cont c$cont, B_bytes data) {
-    uv_process_t *p = (uv_process_t *)(intptr_t)self->_p;
-    if (p == 0) {
+    uv_process_t *p = self->_p;
+    if (p == NULL) {
         log_warn("Process is not running, ignoring write request");
         return $R_CONT(c$cont, B_None);
     }

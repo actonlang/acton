@@ -1,0 +1,195 @@
+#!/usr/bin/env runacton
+
+import std.random
+
+# Runs an app with --db against a database of three nodes, kills it with
+# SIGKILL half a second after it prints READY, and starts it again with the
+# same database. An app is idle after READY, apart from actors that block in
+# a message on purpose, so that the kill finds every other continuation
+# committed. The actors that the second process restores print RESTORED OK
+# when they hold what a restore should give them, or RESTORED FAIL and what
+# is wrong.
+#
+# test_db_restore APP [--verbose]
+
+# The ports of a test are a chunk in 10000-30000, below the ephemeral ports of
+# Linux and many other systems, so that tests can run at the same time.
+PORT_CHUNK_SIZE=20
+PORT_CHUNK_MIN=10000
+PORT_CHUNK_MAX=30000
+
+actor Tester(env: Env, app: str, verbose: bool, port_chunk: int):
+    var ps = []
+    var psp: dict[int, str] = {}
+    var combined_output = ""
+    var app_output = ""
+    var p_alive = 0
+    var error_encountered = False
+    var reported = False
+    var checker_report = False
+    # 0: first run, 1: first run killed, 2: second run, 3: second run done
+    var state = 0
+
+    def log(msg: str) -> None:
+        if verbose:
+            print(msg)
+        combined_output += "testOUT: " + msg + "\n"
+
+    def error(msg: str):
+        print("Encountered error:", msg)
+        combined_output += "testERR: " + msg + "\n"
+        error_encountered = True
+        stop(True, "error encountered")
+
+    def report():
+        if reported:
+            return
+        reported = True
+        if checker_report:
+            print("The write-barrier checker reported a store without its barrier:")
+            print(combined_output)
+            env.exit(70)
+        elif error_encountered:
+            print("There was an error :/")
+            print(combined_output)
+            env.exit(1)
+        else:
+            print("Test success!")
+            if verbose:
+                print("Combined DB & App output:")
+                print(combined_output)
+            env.exit(0)
+
+    def are_we_done():
+        if p_alive > 0:
+            log("ps still alive.. %d remaining" % p_alive)
+            return
+        report()
+
+    def log_process_output(p, prefix, data):
+        paid = p.aid()
+        for line in data.decode().splitlines(False):
+            combined_output += psp[paid] + " " + prefix + ": " + line + "\n"
+
+    def on_stderr(p, data):
+        if data is not None:
+            log_process_output(p, "ERR", data)
+
+    def on_stdout(p, data):
+        if data is not None:
+            log_process_output(p, "OUT", data)
+
+    def db_on_exit(p, exit_code, term_signal):
+        log("DB Process exited with code: %d terminated with signal: %d" % (exit_code, term_signal))
+        p_alive -= 1
+        if not (exit_code == 0 and term_signal == 15):
+            error("DB Process exited with code: %d terminated with signal: %d" % (exit_code, term_signal))
+        are_we_done()
+
+    def on_error(p, error):
+        print("Error from process:", p, error)
+
+    def stop(error: bool, msg: str):
+        log("stopping everything, reason: " + msg)
+        if error:
+            error_encountered = True
+        for p in ps:
+            p.terminate()
+        are_we_done()
+
+    def dbc_start():
+        for i in range(3):
+            port = port_chunk + (2*i)
+            cmd = ["../dist/bin/actondb", "-p", str(port), "-s", "127.0.0.1:" + str(port_chunk+1)]
+            p = env.process.spawn(cmd, on_stdout, on_stderr, db_on_exit, on_error)
+            p_alive += 1
+            ps.append(p)
+            paid = p.aid()
+            psp[paid] = "db%d" % i
+
+    def db_args(start_port, replication_factor) -> list[str]:
+        args = ["--rts-ddb-replication", str(replication_factor)]
+        for idx in range(replication_factor):
+            args.append("--rts-ddb-host")
+            args.append("127.0.0.1:" + str(start_port + idx*2))
+        return args
+
+    def app_on_stdout(p, data):
+        if data is not None:
+            log_process_output(p, "OUT: state " + str(state), data)
+            app_output += data.decode()
+        if state == 0 and app_output.find("READY") > -1:
+            log("The first run is ready, killing it")
+            state = 1
+            after 0.5: kill_app(p)
+        elif state == 2:
+            if app_output.find("RESTORED OK") > -1:
+                log("The second run restored its actors as it should")
+                state = 3
+                p.terminate()
+            elif app_output.find("RESTORED FAIL") > -1:
+                error("The second run restored its actors wrongly")
+
+    def kill_app(p):
+        p.kill()
+
+    def app_on_exit(p, exit_code, term_signal):
+        if exit_code == 70:
+            checker_report = True
+        log("App exited in state %d with exit code %d and termination signal %d" % (state, exit_code, term_signal))
+        p_alive -= 1
+        paid = p.aid()
+        for i in range(len(ps)):
+            ps_aid = ps[i].aid()
+            if ps_aid == paid:
+                del ps[i]
+                break
+        if state == 1:
+            state = 2
+            app_output = ""
+            start_app()
+        elif state == 3:
+            stop(False, "success")
+        else:
+            error("App exited in state %d with exit code %d and termination signal %d" % (state, exit_code, term_signal))
+        are_we_done()
+
+    def start_app():
+        cmd = [app] + db_args(port_chunk, 3)
+        p = env.process.spawn(cmd, app_on_stdout, on_stderr, app_on_exit, on_error)
+        p_alive += 1
+        ps.append(p)
+        paid = p.aid()
+        psp[paid] = "app%d" % (1 if state == 0 else 2)
+
+    proc def __startup__():
+        dbc_start()
+        start_app()
+
+actor main(env: Env):
+    proc def __startup__():
+        if len(env.argv) < 2:
+            print("usage: test_db_restore APP [--verbose]")
+            env.exit(2)
+        app = env.argv[1]
+        verbose = '--verbose' in set(env.argv)
+
+        # A random base port between PORT_CHUNK_MIN and PORT_CHUNK_MAX, in
+        # steps of PORT_CHUNK_SIZE
+        port_chunk = std.random.randint(int(PORT_CHUNK_MIN/PORT_CHUNK_SIZE), int(PORT_CHUNK_MAX/PORT_CHUNK_SIZE)) * PORT_CHUNK_SIZE
+
+        t = Tester(env, app, verbose, port_chunk)
+
+        def test_timeout():
+            print("Test timeout")
+            await async t.error("Test failed - timeout reached")
+            await async t.stop(True, "timeout")
+
+        def unconditional_exit():
+            print("Unconditional exit")
+            await async t.error("Giving up...")
+            await async t.report()
+            env.exit(1)
+
+        after 21: test_timeout()
+        after 25: unconditional_exit()

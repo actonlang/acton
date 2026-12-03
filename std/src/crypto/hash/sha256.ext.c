@@ -12,7 +12,7 @@ void zig_crypto_hash_sha256_hash(const unsigned char *data, size_t len, unsigned
 void stdQ_cryptoQ_hashQ_sha256Q___ext_init__() {}
 
 // The state of a hasher and a digest hold no pointers, so they are allocated
-// atomic.
+// atomic, which also gives the state its alignment of 16 bytes.
 static void *sha256_alloc(size_t size) {
     void *buf = acton_malloc_atomic(size);
     if (buf == NULL)
@@ -20,25 +20,21 @@ static void *sha256_alloc(size_t size) {
     return buf;
 }
 
-B_NoneType stdQ_cryptoQ_hashQ_sha256Q_HasherD__init (stdQ_cryptoQ_hashQ_sha256Q_Hasher self) {
-    // The state comes from acton_malloc_atomic, as the Hasher object comes
-    // from acton_malloc: both are memory of the collector, or neither is.
-    void *hasher = sha256_alloc(zig_crypto_hash_sha256_size());
-    zig_crypto_hash_sha256_init(hasher);
-    // A GC pointer in an int attribute: the barrier is up to this code
-    self->_hasher = (uint64_t)(uintptr_t)hasher;
-    ACTON_WBAR(self, &self->_hasher, hasher);
-    return B_None;
+B_bytes stdQ_cryptoQ_hashQ_sha256Q__new_state () {
+    size_t size = zig_crypto_hash_sha256_size();
+    void *state = sha256_alloc(size);
+    zig_crypto_hash_sha256_init(state);
+    return actBytesFromCStringLength(state, (int64_t)size);
 }
 
 B_NoneType stdQ_cryptoQ_hashQ_sha256Q_HasherD_update (stdQ_cryptoQ_hashQ_sha256Q_Hasher self, B_bytes data) {
-    zig_crypto_hash_sha256_update((void *)(uintptr_t)self->_hasher, data->str, (size_t)data->nbytes);
+    zig_crypto_hash_sha256_update(self->_state->str, data->str, (size_t)data->nbytes);
     return B_None;
 }
 
 B_bytes stdQ_cryptoQ_hashQ_sha256Q_HasherD_finalize (stdQ_cryptoQ_hashQ_sha256Q_Hasher self) {
     unsigned char *digest = sha256_alloc(SHA256_DIGEST_SIZE);
-    zig_crypto_hash_sha256_finalize((const void *)(uintptr_t)self->_hasher, digest);
+    zig_crypto_hash_sha256_finalize(self->_state->str, digest);
     return actBytesFromCStringLength((const char *)digest, SHA256_DIGEST_SIZE);
 }
 

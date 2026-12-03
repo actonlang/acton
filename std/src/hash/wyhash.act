@@ -1,14 +1,9 @@
 class Hasher(object):
-    _hasher: u64
+    _state: bytearray
     def __init__(self, seed: u64 = 0):
         """Initialize a new MD5 hashing context
         """
-        self._hasher = 0  # type: u64
-        self._init(seed)
-
-    def _init(self, seed: u64) -> None:
-        """C function to reach out to Zig code"""
-        NotImplemented
+        self._state = bytearray(_new_state(seed))
 
     def update(self, data: bytes) -> None:
         """Update the hasher state with the given chunk of data"""
@@ -18,6 +13,14 @@ class Hasher(object):
         """Finalize and return the hash
         """
         NotImplemented
+
+def _new_state(seed: u64) -> bytes:
+    """The state of a new Hasher
+
+    The state is integers and bytes, which a Hasher keeps in a bytearray, so
+    that --db saves and restores it and a restored Hasher goes on hashing.
+    """
+    NotImplemented
 
 def hash(seed: u64, data: bytes) -> u64:
     """Compute and return the Wyash digest of the given data"""

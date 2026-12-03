@@ -1,0 +1,9 @@
+Building file test/typeerrors/cptr_none.act using temporary scratch directory
+   cptr_none  Parse done                                                               0.000 s
+[error]: Constraint violation
+     +--> cptr_none.act@7:19-7:23
+     |
+   7 |         p: cptr = None
+     :                   ^---
+     :                   `- The type of the indicated expression (inferred to be None) must be a subclass of __builtin__.cptr
+-----+

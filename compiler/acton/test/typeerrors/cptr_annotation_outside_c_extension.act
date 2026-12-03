@@ -1,0 +1,5 @@
+# A module without a C extension cannot name the type cptr, also not in ?cptr
+actor main(env):
+    proc def __startup__():
+        p: ?cptr = None
+        env.exit(0)

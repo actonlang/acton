@@ -1,0 +1,56 @@
+# A module with a C extension, which can name cptr
+
+class Buffer(object):
+    _data: cptr
+
+    def __init__(self):
+        self._data = _alloc()
+
+    def size(self) -> int:
+        return _size(self._data)
+
+def _alloc() -> cptr:
+    """64 bytes from the collector, which start with the number 64"""
+    NotImplemented
+
+def _size(p: cptr) -> int:
+    """The number at the start of p"""
+    NotImplemented
+
+def handle() -> cptr:
+    """A new block of 64 bytes from the collector"""
+    NotImplemented
+
+def maybe(give: bool) -> ?cptr:
+    """A new block as from handle when give is True, otherwise None"""
+    NotImplemented
+
+def size(p: cptr) -> int:
+    return _size(p)
+
+actor Source():
+    def get() -> cptr:
+        return handle()
+
+    def get_maybe(give: bool) -> ?cptr:
+        return maybe(give)
+
+# Records whether each pointer that it takes is None
+actor Sink():
+    var taken: list[str] = []
+
+    action def take(p: ?cptr) -> None:
+        taken.append("None" if p is None else "pointer")
+
+    def received() -> list[str]:
+        return taken
+
+def send(s: Sink, give: bool) -> None:
+    """Calls s.take from C, with a new block when give is True, otherwise
+    with NULL"""
+    NotImplemented
+
+def send_value(a: action(?cptr) -> None, give: bool) -> None:
+    """Calls a from C, with a box of a new block when give is True, otherwise
+    with None"""
+    NotImplemented

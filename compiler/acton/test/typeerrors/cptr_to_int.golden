@@ -1,0 +1,9 @@
+Building file test/typeerrors/cptr_to_int.act using temporary scratch directory
+   cptr_to_int  Parse done                                                               0.000 s
+[error]: Constraint violation
+     +--> cptr_to_int.act@7:13-7:26
+     |
+   7 |         n = int(native())
+     :             ^------------
+     :             `- The type of the indicated expression (inferred to be __builtin__.cptr) must be a subclass of __builtin__.atom
+-----+

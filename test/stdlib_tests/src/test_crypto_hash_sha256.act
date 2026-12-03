@@ -168,10 +168,10 @@ def _test_sha256_digest_is_a_new_value():
     testing.assertEqual(first.hex(), _ABC)
     testing.assertEqual(second.hex(), _ABCDEF)
 
-# The state of a Hasher is memory that only the integer attribute _hasher
-# refers to. One hasher that lives through a collection does not show a state
-# that was freed, since nothing takes its memory, so these tests keep many
-# hashers through full collections and then allocate as many again. They need
+# The state of a Hasher is memory that only its bytearray _state refers to.
+# One hasher that lives through a collection does not show a state that was
+# freed, since nothing takes its memory, so these tests keep many hashers
+# through full collections and then allocate as many again. They need
 # env.rts.gc(), so they are env tests.
 
 def _test_sha256_hashers_live_through_collections(t: testing.EnvT):
@@ -197,3 +197,16 @@ def _test_sha256_module_level_hashers(t: testing.EnvT):
         testing.assertEqual(h.finalize().hex(), _ABC)
     testing.assertEqual(len(others), 1000)
     t.success()
+
+def _test_sha256_restored_hasher():
+    """A Hasher that deserialize restores has a state of its own, and goes on hashing"""
+    h = sha256.Hasher()
+    h.update(b"ab")
+    restored = deserialize(serialize(h))
+    if isinstance(restored, sha256.Hasher):
+        restored.update(b"c")
+        h.update(b"x")
+        testing.assertEqual(restored.finalize().hex(), _ABC)
+        testing.assertEqual(h.finalize(), sha256.hash(b"abx"))
+    else:
+        testing.error("deserialize did not give a Hasher")

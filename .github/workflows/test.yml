@@ -294,6 +294,12 @@ jobs:
           echo "BUILD_RELEASE=1" >> $GITHUB_ENV
       - name: "Check out repository code"
         uses: actions/checkout@v7
+      # The C extensions of base and std keep a C pointer in a cptr or ?cptr,
+      # never in an integer. A cast through intptr_t or uintptr_t, which
+      # turns a pointer into an integer, fails the job.
+      - name: "Check that C extensions keep no pointer in an integer"
+        run: |
+          ! grep -rn --include='*.ext.c' intptr_t base/src std/src
       - name: "Cache downloaded source archives"
         uses: actions/cache@v6
         with:

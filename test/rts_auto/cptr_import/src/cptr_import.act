@@ -1,0 +1,90 @@
+import native
+
+# A module without a C extension cannot name cptr, but it can hold a cptr that
+# it gets from a module that has one: in an inferred local, in a list, as an
+# attribute of an imported class and as the result of an actor method. It can
+# pass it back, compare it, and test a ?cptr for None, which narrows it to a
+# cptr. deserialize makes no pointer from the row of a pointer: a word that is
+# not zero there comes back as None.
+
+class Keeper(object):
+    def __init__(self):
+        p = native.maybe(True)
+        self.p = p
+        self.ps = [native.maybe(True)]
+        self.is_set = lambda: p is not None
+
+def pointer_row() -> bytes:
+    """The row of a pointer in the data of serialize, which holds a zero word"""
+    s = serialize(native.handle())
+    return s[len(s) - 16:]
+
+def crafted(data: bytes, row: bytes) -> bytes:
+    """data with a word that is not zero in every row of a pointer"""
+    return data.replace(row, row[:8] + b"\x10\x00\x00\x00\x00\x00\x00\x00")
+
+actor main(env):
+    proc def __startup__():
+        errors = []
+        b = native.Buffer()
+        if b.size() != 64:
+            errors.append("Buffer.size")
+        h = native.handle()
+        if native.size(h) != 64:
+            errors.append("size of handle")
+        same = h
+        if same != h or h == b._data:
+            errors.append("comparison")
+        handles = [h, native.handle()]
+        if handles[0] != h or handles[1] == h:
+            errors.append("list")
+        if native.maybe(False) is not None:
+            errors.append("maybe(False) is not None")
+        m = native.maybe(True)
+        if m is not None:
+            if native.size(m) != 64:
+                errors.append("size of a narrowed ?cptr")
+        else:
+            errors.append("maybe(True) is None")
+
+        s = native.Source()
+        r = s.get()
+        if native.size(r) != 64:
+            errors.append("actor method result")
+        if s.get_maybe(False) is not None:
+            errors.append("get_maybe(False) is not None")
+        rm = s.get_maybe(True)
+        if rm is not None:
+            if native.size(rm) != 64:
+                errors.append("size of a narrowed ?cptr from an actor method")
+        else:
+            errors.append("get_maybe(True) is None")
+
+        k = native.Sink()
+        native.send(k, False)
+        native.send(k, True)
+        native.send_value(k.take, False)
+        native.send_value(k.take, True)
+        taken = k.received()
+        if taken != ["None", "pointer", "None", "pointer"]:
+            errors.append("pointers that C passes to an action: " + str(taken))
+
+        row = pointer_row()
+        data = serialize(Keeper())
+        rows = data.count(row)
+        if rows != 3:
+            errors.append("rows of a pointer in a Keeper: " + str(rows))
+        restored = deserialize(crafted(data, row))
+        if isinstance(restored, Keeper):
+            if restored.p is not None:
+                errors.append("a crafted attribute is not None")
+            if str(restored.ps) != "[None]":
+                errors.append("a crafted list element is not None: " + str(restored.ps))
+            if restored.is_set():
+                errors.append("a crafted closure capture is not None")
+        else:
+            errors.append("deserialize did not give a Keeper")
+
+        for e in errors:
+            print(e)
+        env.exit(1 if len(errors) > 0 else 0)

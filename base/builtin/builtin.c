@@ -34,6 +34,7 @@
 #include "u16.c"
 #include "u8.c"
 #include "u1.c"
+#include "cptr.c"
 #include "bigint.c"
 #include "float.c"
 #include "bool.c"

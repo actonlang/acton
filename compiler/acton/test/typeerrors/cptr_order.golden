@@ -1,0 +1,10 @@
+Building file test/typeerrors/cptr_order.act using temporary scratch directory
+   cptr_order  Parse done                                                               0.000 s
+[error]: Cannot satisfy the following simultaneous constraints for the unknown type t0
+     +--> cptr_order.act@7:15-7:34
+     |
+   7 |         print(native() < native())
+     :               ^------------------ 
+     :               `- The type of the indicated expression (which we call t0) must implement __builtin__.Ord
+     :                  __builtin__.cptr must be a subclass of t0
+-----+

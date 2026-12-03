@@ -444,9 +444,9 @@ static void udp_listener_on_receive(uv_udp_t *handle, ssize_t nread, const uv_bu
     }
 }
 
-static void udp_close_handle(int64_t *sock_ptr) {
-    uv_udp_t *udp = (uv_udp_t *)(intptr_t)*sock_ptr;
-    if ((intptr_t)udp == -1) {
+static void udp_close_handle(void **sock_ptr) {
+    uv_udp_t *udp = *sock_ptr;
+    if (udp == NULL) {
         return;
     }
 
@@ -454,7 +454,7 @@ static void udp_close_handle(int64_t *sock_ptr) {
     if (uv_is_closing((uv_handle_t *)udp) == 0) {
         uv_close((uv_handle_t *)udp, NULL);
     }
-    *sock_ptr = -1LL;
+    *sock_ptr = NULL;
 }
 
 static void udp_close_initialized_handle(uv_udp_t *udp) {
@@ -517,10 +517,7 @@ static int udp_connection_start(netQ_UDPConnection self, B_str ip_address, int f
         return r;
     }
 
-    // A GC pointer in an int attribute, which the generated code stores
-    // without a write barrier
-    self->_sock = (int64_t)(intptr_t)udp;
-    ACTON_WBAR(self, &self->_sock, udp);
+    ACTON_STORE(self, self->_sock, udp);
     self->_ip_version = family == AF_INET ? 4LL : 6LL;
     char local_address[NET_ADDRSTRLEN];
     int local_port;
@@ -562,8 +559,8 @@ $R netQ_UDPConnectionD__connect6G_local (netQ_UDPConnection self, $Cont c$cont, 
 }
 
 $R netQ_UDPConnectionD_writeG_local (netQ_UDPConnection self, $Cont c$cont, B_bytes data) {
-    uv_udp_t *udp = (uv_udp_t *)(intptr_t)self->_sock;
-    if ((intptr_t)udp == -1) {
+    uv_udp_t *udp = self->_sock;
+    if (udp == NULL) {
         return $R_CONT(c$cont, B_None);
     }
 
@@ -604,7 +601,6 @@ $R netQ_UDPConnectionD_closeG_local (netQ_UDPConnection self, $Cont c$cont) {
 }
 
 B_NoneType netQ_UDPConnectionD___resume__ (netQ_UDPConnection self) {
-    self->_sock = -1LL;
     self->_state = self->STATE_CLOSED;
     $action2 f = ($action2)self->on_error;
     f->$class->__asyn__(f, self, actStrFromCString("resume"));
@@ -680,8 +676,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
         return $R_CONT(c$cont, B_None);
     }
 
-    self->_sock = (int64_t)(intptr_t)udp;
-    ACTON_WBAR(self, &self->_sock, udp);
+    ACTON_STORE(self, self->_sock, udp);
     char local_address[NET_ADDRSTRLEN];
     int local_port;
     udp_local_names(udp, local_address, sizeof(local_address), &local_port);
@@ -742,8 +737,8 @@ struct udp_resolve_state {
 static void udp_listener_on_resolve(uv_getaddrinfo_t *req, int status, struct addrinfo *res) {
     struct udp_resolve_state *state = (struct udp_resolve_state *)req->data;
     netQ_UDPListener self = state->self;
-    uv_udp_t *udp = (uv_udp_t *)(intptr_t)self->_sock;
-    if ((intptr_t)udp == -1) {
+    uv_udp_t *udp = self->_sock;
+    if (udp == NULL) {
         // The listener was closed while resolving
     } else if (status != 0 || res == NULL) {
         char reason[256];
@@ -810,8 +805,8 @@ static void udp_listener_resolve_and_send(netQ_UDPListener self, uv_udp_t *udp, 
 }
 
 $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes data, B_str address, int64_t port) {
-    uv_udp_t *udp = (uv_udp_t *)(intptr_t)self->_sock;
-    if ((intptr_t)udp == -1) {
+    uv_udp_t *udp = self->_sock;
+    if (udp == NULL) {
         return $R_CONT(c$cont, B_None);
     }
 
@@ -838,8 +833,8 @@ $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes d
 }
 
 $R netQ_UDPListenerD_set_recv_buffer_sizeG_local (netQ_UDPListener self, $Cont c$cont, int64_t size) {
-    uv_udp_t *udp = (uv_udp_t *)(intptr_t)self->_sock;
-    if ((intptr_t)udp == -1) {
+    uv_udp_t *udp = self->_sock;
+    if (udp == NULL) {
         return $R_CONT(c$cont, B_None);
     }
     int r = udp_set_recv_buffer_size(udp, size);
@@ -854,9 +849,9 @@ $R netQ_UDPListenerD_set_recv_buffer_sizeG_local (netQ_UDPListener self, $Cont c
 }
 
 $R netQ_UDPListenerD_get_recv_buffer_sizeG_local (netQ_UDPListener self, $Cont c$cont) {
-    uv_udp_t *udp = (uv_udp_t *)(intptr_t)self->_sock;
+    uv_udp_t *udp = self->_sock;
     int value = 0;
-    if ((intptr_t)udp == -1 || uv_recv_buffer_size((uv_handle_t *)udp, &value) != 0) {
+    if (udp == NULL || uv_recv_buffer_size((uv_handle_t *)udp, &value) != 0) {
         value = 0;
     }
     return $R_CONT(c$cont, toB_int(value));
@@ -868,7 +863,6 @@ $R netQ_UDPListenerD_closeG_local (netQ_UDPListener self, $Cont c$cont) {
 }
 
 B_NoneType netQ_UDPListenerD___resume__ (netQ_UDPListener self) {
-    self->_sock = -1LL;
     $action2 f = ($action2)self->on_listen;
     f->$class->__asyn__(f, self, actStrFromCString("resume"));
     return B_None;
@@ -937,13 +931,9 @@ static int tcp_listen(uv_tcp_t *server, B_str address, int64_t port, uv_connecti
     return 0;
 }
 
-static void tcp_listener_names(int64_t sock, char *addr, size_t addr_len, int *port) {
-    uv_tcp_t *server = (uv_tcp_t *)(intptr_t)sock;
+static void tcp_listener_names(const uv_tcp_t *server, char *addr, size_t addr_len, int *port) {
     addr[0] = '\0';
     *port = 0;
-    if ((intptr_t)server == -1) {
-        return;
-    }
     struct sockaddr_storage name;
     int namelen = sizeof(name);
     if (uv_tcp_getsockname(server, (struct sockaddr *)&name, &namelen) == 0) {
@@ -967,8 +957,8 @@ void netQ_TCPConnection__on_receive(uv_stream_t *stream, ssize_t nread, const uv
         // End of stream or a read error, like a reset: the connection is over
         stream->data = NULL;
         tcp_close_handle((uv_handle_t *)stream);
-        if ((uv_stream_t *)(intptr_t)self->_sock == stream) {
-            self->_sock = -1LL;
+        if (self->_sock == stream) {
+            self->_sock = NULL;
             self->_state = self->STATE_CLOSED;
         }
         if (nread == UV_EOF) {
@@ -1006,13 +996,13 @@ static void tcp_connection_on_connect(uv_connect_t *connect_req, int status, int
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_warn(errmsg);
         tcp_close_handle((uv_handle_t *)socket);
-        self->$class->_on_tcp_error(self, family, (int64_t)(intptr_t)socket, (int64_t)status, actStrFromCStringCopy(errmsg));
+        self->$class->_on_tcp_error(self, family, socket, (int64_t)status, actStrFromCStringCopy(errmsg));
         return;
     }
     if (family == 4) {
-        self->$class->_on_connect4(self, (int64_t)(intptr_t)socket);
+        self->$class->_on_connect4(self, socket);
     } else {
-        self->$class->_on_connect6(self, (int64_t)(intptr_t)socket);
+        self->$class->_on_connect6(self, socket);
     }
 }
 
@@ -1026,8 +1016,8 @@ void on_connect6(uv_connect_t *connect_req, int status) {
 
 static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, int64_t family) {
     log_debug("TCP connecting over IPv%lld to %s", (long long)family, fromB_str(ip_address));
-    int64_t *sock = family == 4 ? &self->_sock4 : &self->_sock6;
-    *sock = -1LL;
+    void **sock = family == 4 ? &self->_sock4 : &self->_sock6;
+    *sock = NULL;
 
     uv_tcp_t *socket = NULL;
     struct sockaddr_storage dest;
@@ -1040,8 +1030,7 @@ static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, in
         }
     }
     if (r == 0) {
-        *sock = (int64_t)(intptr_t)socket;
-        ACTON_WBAR(self, sock, socket);
+        ACTON_STORE(self, *sock, socket);
         uv_connect_t *connect_req = (uv_connect_t *)acton_malloc_rescanned(sizeof(uv_connect_t));
         connect_req->data = (void *)self;
         r = uv_tcp_connect(connect_req, socket, (const struct sockaddr *)&dest, family == 4 ? on_connect4 : on_connect6);
@@ -1068,10 +1057,10 @@ $R netQ_TCPConnectionD__connect6G_local (netQ_TCPConnection self, $Cont c$cont, 
     return $R_CONT(c$cont, B_None);
 }
 
-static void tcp_close_attempt(int64_t *sock) {
-    uv_handle_t *socket = (uv_handle_t *)(intptr_t)*sock;
-    *sock = -1LL;
-    if ((intptr_t)socket != -1) {
+static void tcp_close_attempt(void **sock) {
+    uv_handle_t *socket = *sock;
+    *sock = NULL;
+    if (socket != NULL) {
         // A pending connect completes with UV_ECANCELED
         tcp_close_handle(socket);
     }
@@ -1084,7 +1073,7 @@ $R netQ_TCPConnectionD__close_attemptsG_local (netQ_TCPConnection self, $Cont c$
 }
 
 $R netQ_TCPConnectionD__read_startG_local (netQ_TCPConnection self, $Cont c$cont) {
-    uv_tcp_t* socket = (uv_tcp_t *)(intptr_t)self->_sock;
+    uv_tcp_t* socket = self->_sock;
     struct tcp_names names;
     tcp_get_names(socket, &names);
     self->_ip_version = names.family;
@@ -1113,10 +1102,10 @@ static void tcp_connection_write_failed(netQ_TCPConnection self, uv_stream_t *st
     char errmsg[1024] = "Failed to write to TCP socket: ";
     uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
     log_debug("%s", errmsg);
-    if ((uv_stream_t *)(intptr_t)self->_sock != stream) {
+    if (self->_sock != stream) {
         return;
     }
-    self->_sock = -1LL;
+    self->_sock = NULL;
     self->_state = self->STATE_CLOSED;
     stream->data = NULL;
     tcp_close_handle((uv_handle_t *)stream);
@@ -1132,9 +1121,9 @@ static void tcp_connection_write_cb(uv_write_t *req, int status) {
 }
 
 $R netQ_TCPConnectionD_writeG_local (netQ_TCPConnection self, $Cont c$cont, B_bytes data) {
-    uv_stream_t *stream = (uv_stream_t *)(intptr_t)self->_sock;
-    // fd == -1 means invalid FD and can happen after __resume__
-    if ((intptr_t)stream == -1)
+    uv_stream_t *stream = self->_sock;
+    // NULL when not connected, also after a restore
+    if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
     uv_write_t *req = (uv_write_t *)acton_malloc_rescanned(sizeof(uv_write_t));
@@ -1150,10 +1139,11 @@ $R netQ_TCPConnectionD_writeG_local (netQ_TCPConnection self, $Cont c$cont, B_by
 }
 
 B_NoneType netQ_TCPConnectionD___resume__ (netQ_TCPConnection self) {
-    self->_sock = -1LL;
-    self->_sock4 = -1LL;
-    self->_sock6 = -1LL;
     self->_state = self->STATE_CLOSED;
+    // No connection attempt is in progress, so a restored message about one
+    // finds nothing to report
+    self->_sock4_state = self->STATE_NONE;
+    self->_sock6_state = self->STATE_NONE;
     $action2 f = ($action2)self->on_error;
     f->$class->__asyn__(f, self, actStrFromCString("resume"));
     return B_None;
@@ -1175,10 +1165,10 @@ static void after_shutdown(uv_shutdown_t* req, int status) {
 }
 
 $R netQ_TCPConnectionD__closeG_local (netQ_TCPConnection self, $Cont c$cont, $action on_close) {
-    uv_stream_t *stream = (uv_stream_t *)(intptr_t)self->_sock;
-    self->_sock = -1LL;
-    // fd == -1 means invalid FD and can happen after __resume__
-    if ((intptr_t)stream == -1) {
+    uv_stream_t *stream = self->_sock;
+    self->_sock = NULL;
+    // NULL when not connected, also after a restore
+    if (stream == NULL) {
         on_close->$class->__asyn__(on_close, self);
         return $R_CONT(c$cont, B_None);
     }
@@ -1204,9 +1194,9 @@ $R netQ_TCPConnectionD__closeG_local (netQ_TCPConnection self, $Cont c$cont, $ac
 }
 
 $R netQ_TCPConnectionD__abortG_local (netQ_TCPConnection self, $Cont c$cont) {
-    uv_tcp_t *socket = (uv_tcp_t *)(intptr_t)self->_sock;
-    self->_sock = -1LL;
-    if ((intptr_t)socket != -1) {
+    uv_tcp_t *socket = self->_sock;
+    self->_sock = NULL;
+    if (socket != NULL) {
         log_debug("Resetting TCP connection");
         socket->data = NULL;
         tcp_close_reset(socket);
@@ -1255,7 +1245,7 @@ void on_new_connection(uv_stream_t *server, int status) {
 
     // The handle belongs to this loop, so the connection actor runs on this
     // worker thread
-    self->$class->create_tcp_listen_connection(self, B_None, (int64_t)(intptr_t)client, get_wtid());
+    self->$class->create_tcp_listen_connection(self, B_None, client, get_wtid());
     // NOTE: free() here if do manual memory management in I/O one day
 }
 
@@ -1276,11 +1266,10 @@ $R netQ_TCPListenerD__initG_local (netQ_TCPListener self, $Cont c$cont) {
         return $R_CONT(c$cont, B_None);
     }
 
-    self->_stream = (int64_t)(intptr_t)server;
-    ACTON_WBAR(self, &self->_stream, server);
+    ACTON_STORE(self, self->_stream, server);
     char local_address[NET_ADDRSTRLEN];
     int local_port;
-    tcp_listener_names(self->_stream, local_address, sizeof(local_address), &local_port);
+    tcp_listener_names(server, local_address, sizeof(local_address), &local_port);
     ACTON_STORE(self, self->_local_address, actStrFromCStringCopy(local_address));
     self->_local_port = local_port;
     $action2 f = ($action2)self->on_listen;
@@ -1289,9 +1278,9 @@ $R netQ_TCPListenerD__initG_local (netQ_TCPListener self, $Cont c$cont) {
 }
 
 static void tcp_listener_close(netQ_TCPListener self) {
-    uv_tcp_t *server = (uv_tcp_t *)(intptr_t)self->_stream;
-    self->_stream = -1LL;
-    if ((intptr_t)server != -1) {
+    uv_tcp_t *server = self->_stream;
+    self->_stream = NULL;
+    if (server != NULL) {
         server->data = NULL;
         tcp_close_handle((uv_handle_t *)server);
     }
@@ -1308,21 +1297,23 @@ $R netQ_TCPListenerD___cleanup__G_local (netQ_TCPListener self, $Cont c$cont) {
 }
 
 B_NoneType netQ_TCPListenerD___resume__ (netQ_TCPListener self) {
-    self->_stream = -1LL;
     $action2 f = ($action2)self->on_listen;
     f->$class->__asyn__(f, self, actStrFromCString("resume"));
     return B_None;
 }
 
 $R netQ_TCPListenConnectionD__initG_local (netQ_TCPListenConnection self, $Cont c$cont) {
+    uv_tcp_t *client_handle = self->server_client;
+    // None when a --db restore came first: the connection stays closed and
+    // is not pinned to a worker of the old process
+    if (client_handle == NULL)
+        return $R_CONT(c$cont, B_None);
+
     // The accepted handle belongs to the loop of the listener's worker thread.
     // This may run on another worker, so it must not use the loop; only the
     // actor's later messages run on the listener's worker.
     set_actor_affinity(self->worker_id);
-
-    uv_tcp_t *client_handle = (uv_tcp_t *)(intptr_t)self->server_client;
-    self->client = (int64_t)(intptr_t)client_handle;
-    ACTON_WBAR(self, &self->client, client_handle);
+    ACTON_STORE(self, self->client, client_handle);
 
     struct tcp_names names;
     tcp_get_names(client_handle, &names);
@@ -1347,8 +1338,8 @@ void netQ_TCPListenConnection__on_receive(uv_stream_t *stream, ssize_t nread, co
         // End of stream or a read error, like a reset: the connection is over
         stream->data = NULL;
         tcp_close_handle((uv_handle_t *)stream);
-        if ((uv_stream_t *)(intptr_t)self->client == stream) {
-            self->client = -1LL;
+        if (self->client == stream) {
+            self->client = NULL;
         }
         if (nread == UV_EOF) {
             if (self->on_remote_close) {
@@ -1368,8 +1359,8 @@ void netQ_TCPListenConnection__on_receive(uv_stream_t *stream, ssize_t nread, co
 }
 
 $R netQ_TCPListenConnectionD__read_startG_local (netQ_TCPListenConnection self, $Cont c$cont) {
-    uv_stream_t *client = (uv_stream_t *)(intptr_t)self->client;
-    if ((intptr_t)client == -1)
+    uv_stream_t *client = self->client;
+    if (client == NULL)
         return $R_CONT(c$cont, B_None);
     client->data = self;
     int r = uv_read_start(client, alloc_buffer, netQ_TCPListenConnection__on_receive);
@@ -1391,10 +1382,10 @@ static void tcp_listen_conn_write_failed(netQ_TCPListenConnection self, uv_strea
     char errmsg[1024] = "Failed to write to TCP socket: ";
     uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
     log_debug("%s", errmsg);
-    if ((uv_stream_t *)(intptr_t)self->client != stream) {
+    if (self->client != stream) {
         return;
     }
-    self->client = -1LL;
+    self->client = NULL;
     stream->data = NULL;
     tcp_close_handle((uv_handle_t *)stream);
     if (self->on_error) {
@@ -1411,9 +1402,9 @@ static void tcp_listen_conn_write_cb(uv_write_t *req, int status) {
 }
 
 $R netQ_TCPListenConnectionD_writeG_local (netQ_TCPListenConnection self, $Cont c$cont, B_bytes data) {
-    uv_stream_t *stream = (uv_stream_t *)(intptr_t)self->client;
-    // fd == -1 means invalid FD and can happen after __resume__
-    if ((intptr_t)stream == -1)
+    uv_stream_t *stream = self->client;
+    // NULL once the connection is closed, also after a restore
+    if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
     uv_write_t *req = (uv_write_t *)acton_malloc_rescanned(sizeof(uv_write_t));
@@ -1434,12 +1425,12 @@ static void listen_conn_after_shutdown(uv_shutdown_t *req, int status) {
 }
 
 static void tcp_listen_conn_close(netQ_TCPListenConnection self) {
-    uv_stream_t *client = (uv_stream_t *)(intptr_t)self->client;
-    // fd == -1 means invalid FD and can happen after __resume__ or if the socket was closed
-    if ((intptr_t)client == -1)
+    uv_stream_t *client = self->client;
+    // NULL once the connection is closed, also after a restore
+    if (client == NULL)
         return;
 
-    self->client = -1LL;
+    self->client = NULL;
     uv_read_stop(client);
     client->data = NULL;
     if (uv_is_closing((uv_handle_t *)client))
@@ -1460,9 +1451,9 @@ $R netQ_TCPListenConnectionD_closeG_local (netQ_TCPListenConnection self, $Cont 
 }
 
 $R netQ_TCPListenConnectionD_abortG_local (netQ_TCPListenConnection self, $Cont c$cont) {
-    uv_tcp_t *client = (uv_tcp_t *)(intptr_t)self->client;
-    self->client = -1LL;
-    if ((intptr_t)client != -1) {
+    uv_tcp_t *client = self->client;
+    self->client = NULL;
+    if (client != NULL) {
         log_debug("Resetting TCP listen connection");
         client->data = NULL;
         tcp_close_reset(client);
@@ -1481,8 +1472,6 @@ $R netQ_TCPListenConnectionD___cleanup__G_local (netQ_TCPListenConnection self, 
 }
 
 B_NoneType netQ_TCPListenConnectionD___resume__ (netQ_TCPListenConnection self) {
-    self->server_client = -1LL;
-    self->client = -1LL;
     // Restored before cb_install(), which then reports "resume"
     if (self->on_error == NULL) {
         self->_resume_pending = true;
@@ -1591,8 +1580,8 @@ static void tls_listener_on_close(uv_handle_t *stream) {
     if (state != NULL) {
         netQ_TLSListenConnection self = state->actor;
         if (self != NULL) {
-            self->server_stream = -1LL;
-            self->_stream = -1LL;
+            self->server_stream = NULL;
+            self->_stream = NULL;
             state->actor = NULL;
         }
         tls_owner_release(state->owner);
@@ -1605,16 +1594,16 @@ static void tls_listener_on_close(uv_handle_t *stream) {
 static void tls_release_resources(tls_context *tls,
                                   tlsuv_private_key_t key,
                                   tlsuv_certificate_t cert) {
-    if (tls != NULL && (intptr_t)tls != -1 && tls->set_own_cert != NULL) {
+    if (tls != NULL && tls->set_own_cert != NULL) {
         tls->set_own_cert(tls, NULL, NULL);
     }
-    if (cert != NULL && (intptr_t)cert != -1 && cert->free != NULL) {
+    if (cert != NULL && cert->free != NULL) {
         cert->free(cert);
     }
-    if (key != NULL && (intptr_t)key != -1 && key->free != NULL) {
+    if (key != NULL && key->free != NULL) {
         key->free(key);
     }
-    if (tls != NULL && (intptr_t)tls != -1 && tls->free_ctx != NULL) {
+    if (tls != NULL && tls->free_ctx != NULL) {
         tls->free_ctx(tls);
     }
 }
@@ -1734,13 +1723,13 @@ static struct tls_owner *tls_owner_from_pem(B_bytes ca_pem, B_bytes cert_pem, B_
 }
 
 static void tls_owner_retain(struct tls_owner *owner) {
-    if (owner != NULL && (intptr_t)owner != -1) {
+    if (owner != NULL) {
         atomic_fetch_add(&owner->refs, 1);
     }
 }
 
 static void tls_owner_release(struct tls_owner *owner) {
-    if (owner == NULL || (intptr_t)owner == -1) {
+    if (owner == NULL) {
         return;
     }
     int prev = atomic_fetch_sub(&owner->refs, 1);
@@ -1865,19 +1854,19 @@ static void tls_write_req_state_free(struct tls_write_req_state *state) {
 }
 
 static void tls_listener_release_actor_resources(netQ_TLSListener self) {
-    struct tls_owner *owner = (struct tls_owner *)(intptr_t)self->_tls_owner;
-    self->_tls_owner = -1LL;
+    struct tls_owner *owner = self->_tls_owner;
+    self->_tls_owner = NULL;
     tls_owner_release(owner);
 }
 
 static void tls_listener_release_connection_owner(netQ_TLSListenConnection self) {
-    struct tls_owner *owner = (struct tls_owner *)(intptr_t)self->tls_owner;
-    self->tls_owner = -1LL;
+    struct tls_owner *owner = self->tls_owner;
+    self->tls_owner = NULL;
     tls_owner_release(owner);
 }
 
 static bool tls_listener_stream_is_closing(tlsuv_stream_t *stream) {
-    if (stream == NULL || (intptr_t)stream == -1) {
+    if (stream == NULL) {
         return false;
     }
     uv_handle_t *watcher = (uv_handle_t *)&stream->watcher;
@@ -1885,10 +1874,10 @@ static bool tls_listener_stream_is_closing(tlsuv_stream_t *stream) {
 }
 
 static void tls_listener_close_server(netQ_TLSListener self) {
-    uv_tcp_t *server = (uv_tcp_t *)(intptr_t)self->_stream;
-    self->_stream = -1LL;
+    uv_tcp_t *server = self->_stream;
+    self->_stream = NULL;
 
-    if ((intptr_t)server != -1) {
+    if (server != NULL) {
         struct tls_listener_server_state *state = (struct tls_listener_server_state *)server->data;
         if (state != NULL) {
             state->actor = NULL;
@@ -2108,7 +2097,7 @@ static void tls_listener_on_connect(uv_connect_t *creq, int status) {
     netQ_TLSListener listener = listener_state != NULL ? listener_state->actor : NULL;
     tlsuv_stream_t *stream = conn->stream;
     struct tls_listener_stream_state *state = conn->state;
-    struct tls_owner *owner = state != NULL ? state->owner : NULL;
+    struct tls_owner *owner = state->owner;
     tls_listener_remove_handshake(conn);
     tls_listener_close_conn_timer(conn);
 
@@ -2152,11 +2141,7 @@ static void tls_listener_on_connect(uv_connect_t *creq, int status) {
     }
 
     tls_owner_retain(owner);
-    listener->$class->create_tls_listen_connection(listener,
-                                                   B_None,
-                                                   (int64_t)(intptr_t)stream,
-                                                   (int64_t)(intptr_t)owner,
-                                                   get_wtid());
+    listener->$class->create_tls_listen_connection(listener, B_None, stream, owner, get_wtid());
     tls_listener_server_state_release(listener_state);
     free(conn);
     free(creq);
@@ -2177,7 +2162,7 @@ static void tls_listener_on_receive(uv_stream_t *stream, ssize_t nread, const uv
         }
     } else if (nread == UV_EOF) {
         log_debug("TLS listen connection closed %p", stream);
-        self->_stream = -1LL;
+        self->_stream = NULL;
         tls_listener_close_stream((tlsuv_stream_t *)stream);
         if (self->on_remote_close) {
             $action f = ($action)self->on_remote_close;
@@ -2187,7 +2172,7 @@ static void tls_listener_on_receive(uv_stream_t *stream, ssize_t nread, const uv
         char errmsg[1024] = "TLS listen read error: ";
         uv_strerror_r((int)nread, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_debug("%s", errmsg);
-        self->_stream = -1LL;
+        self->_stream = NULL;
         tls_listener_close_stream((tlsuv_stream_t *)stream);
         if (self->on_error != NULL) {
             $action2 on_error = ($action2)self->on_error;
@@ -2351,8 +2336,8 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     uv_os_sock_t sock = (uv_os_sock_t)dup_fd;
 #endif
 
-    struct tls_owner *owner = (struct tls_owner *)(intptr_t)self->_tls_owner;
-    if (owner == NULL || (intptr_t)owner == -1 || owner->tls == NULL) {
+    struct tls_owner *owner = self->_tls_owner;
+    if (owner == NULL || owner->tls == NULL) {
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCString("TLS listener resources unavailable"));
@@ -2546,11 +2531,11 @@ $R netQ_TLSListenerD__initG_local (netQ_TLSListener self, $Cont c$cont) {
         return $R_CONT(c$cont, B_None);
     }
 
-    self->_tls_owner = (int64_t)(intptr_t)owner;
-    self->_stream = (int64_t)(intptr_t)server;
+    ACTON_STORE(self, self->_tls_owner, owner);
+    ACTON_STORE(self, self->_stream, server);
     char local_address[NET_ADDRSTRLEN];
     int local_port;
-    tcp_listener_names(self->_stream, local_address, sizeof(local_address), &local_port);
+    tcp_listener_names(server, local_address, sizeof(local_address), &local_port);
     ACTON_STORE(self, self->_local_address, actStrFromCStringCopy(local_address));
     self->_local_port = local_port;
     $action2 f = ($action2)self->on_listen;
@@ -2573,8 +2558,6 @@ $R netQ_TLSListenerD___cleanup__G_local (netQ_TLSListener self, $Cont c$cont) {
 }
 
 B_NoneType netQ_TLSListenerD___resume__ (netQ_TLSListener self) {
-    self->_stream = -1LL;
-    self->_tls_owner = -1LL;
     // on_listen is NULL once close()/__cleanup__ has run.
     if (self->on_listen != NULL) {
         $action2 f = ($action2)self->on_listen;
@@ -2584,39 +2567,37 @@ B_NoneType netQ_TLSListenerD___resume__ (netQ_TLSListener self) {
 }
 
 $R netQ_TLSListenConnectionD__initG_local (netQ_TLSListenConnection self, $Cont c$cont) {
-    set_actor_affinity(self->worker_id);
+    tlsuv_stream_t *stream = self->server_stream;
+    // None when a --db restore came first: the connection stays closed and
+    // is not pinned to a worker of the old process
+    if (stream == NULL)
+        return $R_CONT(c$cont, B_None);
 
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->server_stream;
-    if ((intptr_t)stream != -1) {
-        struct tls_listener_stream_state *state = (struct tls_listener_stream_state *)stream->data;
-        if (state != NULL) {
-            state->actor = self;
-            self->_stream = (int64_t)(intptr_t)stream;
-            struct tcp_names names;
-            tls_stream_names(stream, &names);
-            ACTON_STORE(self, self->_local_address, actStrFromCStringCopy(names.local_address));
-            self->_local_port = names.local_port;
-            ACTON_STORE(self, self->_remote_address, actStrFromCStringCopy(names.remote_address));
-            self->_remote_port = names.remote_port;
-            ACTON_STORE(self, self->_peer_certificates, tls_peer_certificates(stream));
-            self->_verify_result = tls_verify_result(stream);
-            ACTON_STORE(self, self->_alpn, tls_alpn(stream));
-            ACTON_STORE(self, self->_tls_version, tls_version(stream));
-        } else {
-            self->server_stream = -1LL;
-            self->_stream = -1LL;
-        }
+    set_actor_affinity(self->worker_id);
+    struct tls_listener_stream_state *state = (struct tls_listener_stream_state *)stream->data;
+    if (state != NULL) {
+        state->actor = self;
+        ACTON_STORE(self, self->_stream, stream);
+        struct tcp_names names;
+        tls_stream_names(stream, &names);
+        ACTON_STORE(self, self->_local_address, actStrFromCStringCopy(names.local_address));
+        self->_local_port = names.local_port;
+        ACTON_STORE(self, self->_remote_address, actStrFromCStringCopy(names.remote_address));
+        self->_remote_port = names.remote_port;
+        ACTON_STORE(self, self->_peer_certificates, tls_peer_certificates(stream));
+        self->_verify_result = tls_verify_result(stream);
+        ACTON_STORE(self, self->_alpn, tls_alpn(stream));
+        ACTON_STORE(self, self->_tls_version, tls_version(stream));
     } else {
-        self->server_stream = -1LL;
-        self->_stream = -1LL;
+        self->server_stream = NULL;
     }
 
     return $R_CONT(c$cont, B_None);
 }
 
 $R netQ_TLSListenConnectionD__read_startG_local (netQ_TLSListenConnection self, $Cont c$cont) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    if ((intptr_t)stream == -1)
+    tlsuv_stream_t *stream = self->_stream;
+    if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
     int r = tlsuv_stream_read_start(stream, alloc_buffer, tls_listener_on_receive);
@@ -2635,8 +2616,8 @@ $R netQ_TLSListenConnectionD__read_startG_local (netQ_TLSListenConnection self, 
 }
 
 $R netQ_TLSListenConnectionD_writeG_local (netQ_TLSListenConnection self, $Cont c$cont, B_bytes data) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    if ((intptr_t)stream == -1)
+    tlsuv_stream_t *stream = self->_stream;
+    if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
     uv_write_t *wreq = (uv_write_t *)malloc(sizeof(uv_write_t));
@@ -2687,14 +2668,14 @@ static void tls_listener_stream_detach_actor(tlsuv_stream_t *stream) {
 }
 
 $R netQ_TLSListenConnectionD_closeG_local (netQ_TLSListenConnection self, $Cont c$cont) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    if ((intptr_t)stream == -1) {
+    tlsuv_stream_t *stream = self->_stream;
+    if (stream == NULL) {
         tls_listener_release_connection_owner(self);
         return $R_CONT(c$cont, B_None);
     }
 
-    self->_stream = -1LL;
-    self->server_stream = -1LL;
+    self->_stream = NULL;
+    self->server_stream = NULL;
     tls_listener_stream_detach_actor(stream);
     tls_listener_close_stream(stream);
     tls_listener_release_connection_owner(self);
@@ -2702,14 +2683,14 @@ $R netQ_TLSListenConnectionD_closeG_local (netQ_TLSListenConnection self, $Cont 
 }
 
 $R netQ_TLSListenConnectionD___cleanup__G_local (netQ_TLSListenConnection self, $Cont c$cont) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    self->_stream = -1LL;
-    self->server_stream = -1LL;
+    tlsuv_stream_t *stream = self->_stream;
+    self->_stream = NULL;
+    self->server_stream = NULL;
     self->on_receive = NULL;
     self->on_error = NULL;
     self->on_remote_close = NULL;
 
-    if ((intptr_t)stream != -1) {
+    if (stream != NULL) {
         tls_listener_stream_detach_actor(stream);
         tls_listener_close_stream(stream);
     }
@@ -2718,10 +2699,6 @@ $R netQ_TLSListenConnectionD___cleanup__G_local (netQ_TLSListenConnection self, 
 }
 
 B_NoneType netQ_TLSListenConnectionD___resume__ (netQ_TLSListenConnection self) {
-    self->server_stream = -1LL;
-    self->_stream = -1LL;
-    self->tls_owner = -1LL;
-    self->worker_id = -1LL;
     // Restored before cb_install(), which then reports "resume"
     if (self->on_error == NULL) {
         self->_resume_pending = true;
@@ -2742,7 +2719,7 @@ static void tls_on_close(uv_handle_t* stream) {
     struct tls_client_state *state = (struct tls_client_state *)stream->data;
     if (state != NULL) {
         if (state->actor != NULL) {
-            state->actor->_stream = -1LL;
+            state->actor->_stream = NULL;
             state->actor = NULL;
         }
         tls_client_state_free(state);
@@ -2766,7 +2743,7 @@ static void tls_close(tlsuv_stream_t *stream) {
     if (self != NULL) {
         $action on_close = self->_on_close;
         self->_on_close = NULL;
-        self->_stream = -1LL;
+        self->_stream = NULL;
         state->actor = NULL;
         if (on_close) {
             on_close->$class->__asyn__(on_close, self);
@@ -2838,9 +2815,9 @@ void tls_write_cb(uv_write_t *wreq, int status) {
 }
 
 $R netQ_TLSConnectionD__closeG_local (netQ_TLSConnection self, $Cont c$cont, $action on_close) {
-    uv_stream_t *stream = (uv_stream_t *)(intptr_t)self->_stream;
-    // No stream after a failed connection attempt or __resume__
-    if ((intptr_t)stream == -1) {
+    uv_stream_t *stream = self->_stream;
+    // No stream after a failed connection attempt or a restore
+    if (stream == NULL) {
         on_close->$class->__asyn__(on_close, self);
         return $R_CONT(c$cont, B_None);
     }
@@ -2856,8 +2833,8 @@ $R netQ_TLSConnectionD__closeG_local (netQ_TLSConnection self, $Cont c$cont, $ac
 }
 
 $R netQ_TLSConnectionD__start_readingG_local (netQ_TLSConnection self, $Cont c$cont) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    if ((intptr_t)stream == -1) {
+    tlsuv_stream_t *stream = self->_stream;
+    if (stream == NULL) {
         return $R_CONT(c$cont, actStrFromCString("TLS connection closed"));
     }
     int r = tlsuv_stream_read_start(stream, alloc_buffer, tls_on_receive);
@@ -2873,9 +2850,9 @@ $R netQ_TLSConnectionD__start_readingG_local (netQ_TLSConnection self, $Cont c$c
 }
 
 $R netQ_TLSConnectionD__abandon_handshakeG_local (netQ_TLSConnection self, $Cont c$cont) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
+    tlsuv_stream_t *stream = self->_stream;
     bool handshaking = false;
-    if ((intptr_t)stream != -1) {
+    if (stream != NULL) {
         // tlsuv creates the TLS engine once the TCP connection is up
         handshaking = stream->tls_engine != NULL;
         self->_on_close = NULL;
@@ -2885,9 +2862,9 @@ $R netQ_TLSConnectionD__abandon_handshakeG_local (netQ_TLSConnection self, $Cont
 }
 
 $R netQ_TLSConnectionD_writeG_local (netQ_TLSConnection self, $Cont c$cont, B_bytes data) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    // fd == -1 means invalid FD and can happen after __resume__
-    if ((intptr_t)stream == -1)
+    tlsuv_stream_t *stream = self->_stream;
+    // NULL when not connected, also after a restore
+    if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
     // Writes before the handshake completed would reach into a TLS engine
@@ -3106,14 +3083,14 @@ $R netQ_TLSConnectionD__connect_tlsG_local (netQ_TLSConnection self, $Cont c$con
 
     // _stream must be armed BEFORE the connect call: tlsuv may fail the
     // connect through its callback path, and tls_close run from the callback
-    // resets _stream to -1 - assigning afterwards would re-arm a dangling
+    // resets _stream to NULL - assigning afterwards would re-arm a dangling
     // pointer to an already-torn-down stream.
-    self->_stream = (int64_t)(intptr_t)stream;
+    ACTON_STORE(self, self->_stream, stream);
 
     r = tlsuv_stream_connect(connect_req, stream, (const char *)fromB_str(self->address), (int)self->port, tls_on_connect);
     if (r != 0) {
         snprintf(errmsg, sizeof(errmsg), "Failed to start TLS TCP connect: %s", uv_strerror(r));
-        self->_stream = -1LL;
+        self->_stream = NULL;
         stream->data = NULL;
         state->actor = NULL;
         tls_client_state_free(state);
@@ -3135,22 +3112,21 @@ $R netQ_TLSConnectionD__connect_tlsG_local (netQ_TLSConnection self, $Cont c$con
 }
 
 $R netQ_TLSConnectionD___cleanup__G_local (netQ_TLSConnection self, $Cont c$cont) {
-    tlsuv_stream_t *stream = (tlsuv_stream_t *)(intptr_t)self->_stream;
-    self->_stream = -1LL;
+    tlsuv_stream_t *stream = self->_stream;
+    self->_stream = NULL;
     self->_on_close = NULL;
     self->on_connect = NULL;
     self->on_receive = NULL;
     self->on_error = NULL;
     self->on_remote_close = NULL;
 
-    if ((intptr_t)stream != -1) {
+    if (stream != NULL) {
         tls_close(stream);
     }
     return $R_CONT(c$cont, B_None);
 }
 
 B_NoneType netQ_TLSConnectionD___resume__ (netQ_TLSConnection self) {
-    self->_stream = -1LL;
     self->_state = self->STATE_CLOSED;
     // on_error is NULL once __cleanup__ has run
     if (self->on_error != NULL) {

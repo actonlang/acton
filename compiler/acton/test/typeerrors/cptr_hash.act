@@ -1,0 +1,8 @@
+# A cptr has no hash, so it cannot be a dict key or a set element
+def native() -> cptr:
+    NotImplemented
+
+actor main(env):
+    proc def __startup__():
+        d = {native(): 1}
+        env.exit(0)

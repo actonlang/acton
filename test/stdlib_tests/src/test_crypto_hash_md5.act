@@ -47,3 +47,16 @@ def _test_md5_reuse_of_hasher():
     except Exception:
         # Exception is expected, so we pass the test.
         pass
+
+def _test_md5_restored_hasher():
+    """MD5: a Hasher that deserialize restores has a state of its own, and goes on hashing"""
+    hasher = md5.Hasher()
+    hasher.update(b"ab")
+    restored = deserialize(serialize(hasher))
+    if isinstance(restored, md5.Hasher):
+        restored.update(b"c")
+        hasher.update(b"x")
+        testing.assertEqual(restored.finalize(), md5.hash(b"abc"))
+        testing.assertEqual(hasher.finalize(), md5.hash(b"abx"))
+    else:
+        testing.error("deserialize did not give a Hasher")
