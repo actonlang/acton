@@ -17,6 +17,10 @@
   `on_error` once. The invalid bytes used to stay in the decoder, where every
   later input failed on them again and no more text arrived. An input that
   ends inside a character no longer gives the handler an empty string.
+- Open `/dev/null` on stdin, stdout or stderr when a program starts with it
+  closed, as in `./prog <&-`. A closed stdin used to read from a file of the
+  runtime system, and with stdout and stderr closed every program aborted at
+  exit.
 
 ### Compatibility Notes
 - Stdin handlers take `?str` or `?bytes` and get `None` at the end of stdin.
