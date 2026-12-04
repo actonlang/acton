@@ -13,9 +13,10 @@ def translate(point: Point, offset: Point) -> Point:
     return (point.0 + offset.0, point.1 + offset.1)
 
 actor main(env):
-    start: Point = (3.0, 4.0)
-    print(translate(start, (1.0, 2.0)))
-    env.exit(0)
+    proc def __startup__():
+        start: Point = (3.0, 4.0)
+        print(translate(start, (1.0, 2.0)))
+        env.exit(0)
 ```
 
 Here, `Point` means `(float, float)`. The tuple literal creates the
@@ -45,11 +46,12 @@ def swap[V](pair: Pair[V]) -> Pair[V]:
     return (pair.1, pair.0)
 
 actor main(env):
-    names: Pair[str] = ("Ada", "Grace")
-    numbers: Pair[int] = (1, 2)
-    print(swap(names))
-    print(swap(numbers))
-    env.exit(0)
+    proc def __startup__():
+        names: Pair[str] = ("Ada", "Grace")
+        numbers: Pair[int] = (1, 2)
+        print(swap(names))
+        print(swap(numbers))
+        env.exit(0)
 ```
 
 `Pair[str]` expands to `(str, str)`, and `Pair[int]` expands to
@@ -69,9 +71,10 @@ def lookup[K(Hashable)](landmarks: Plot[K], key: K) -> Point:
     return landmarks[key]
 
 actor main(env):
-    landmarks = {"origin": (0.0, 0.0), "home": (3.0, 4.0)}
-    print(lookup(landmarks, "home"))
-    env.exit(0)
+    proc def __startup__():
+        landmarks = {"origin": (0.0, 0.0), "home": (3.0, 4.0)}
+        print(lookup(landmarks, "home"))
+        env.exit(0)
 ```
 
 `Plot[str]` means `dict[str, Point]`, which in turn means
@@ -94,9 +97,10 @@ Then use it from another module in the same project:
 import geometry
 
 actor main(env):
-    origin: geometry.Point = (0.0, 0.0)
-    print(origin)
-    env.exit(0)
+    proc def __startup__():
+        origin: geometry.Point = (0.0, 0.0)
+        print(origin)
+        env.exit(0)
 ```
 
 You can also use `from geometry import Point` and write `Point` directly
@@ -116,9 +120,10 @@ class Tree():
         self.children = children
 
 actor main(env):
-    root = Tree([Tree([]), Tree([])])
-    print(len(root.children))
-    env.exit(0)
+    proc def __startup__():
+        root = Tree([Tree([]), Tree([])])
+        print(len(root.children))
+        env.exit(0)
 ```
 
 `Branches` expands to `list[Tree]`. The reference to `Tree` is valid

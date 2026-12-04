@@ -12,25 +12,26 @@ expressions.
 
 ```python
 actor main(env):
-    a = 10
-    b = 3
-    word = "Acton"
-    point = (3, 4)
+    proc def __startup__():
+        a = 10
+        b = 3
+        word = "Acton"
+        point = (3, 4)
 
-    print("sum:", a + b)
-    print("product:", a * b)
-    print("integer division:", a // b)
-    print("remainder:", a % b)
-    print("power:", b ** 3)
+        print("sum:", a + b)
+        print("product:", a * b)
+        print("integer division:", a // b)
+        print("remainder:", a % b)
+        print("power:", b ** 3)
 
-    print("comparison:", a > b)
-    print("boolean:", a > 0 and b > 0)
-    print("membership:", "ct" in word)
+        print("comparison:", a > b)
+        print("boolean:", a > 0 and b > 0)
+        print("membership:", "ct" in word)
 
-    print("indexing:", word[0], point.1)
-    print("slicing:", word[1:4])
+        print("indexing:", word[0], point.1)
+        print("slicing:", word[1:4])
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 The rounding used by `//` and the sign of `%` depend on the integer type.

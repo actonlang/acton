@@ -12,20 +12,21 @@ Source:
 import std.crypto.aead.aes_gcm as aes_gcm
 
 actor main(env):
-    key = aes_gcm.generate_key(env.random)
+    proc def __startup__():
+        key = aes_gcm.generate_key(env.random)
 
-    ciphertext = aes_gcm.encrypt(env.random, key, b"attack at dawn", b"order 17")
-    print("Ciphertext is", len(ciphertext), "bytes")
+        ciphertext = aes_gcm.encrypt(env.random, key, b"attack at dawn", b"order 17")
+        print("Ciphertext is", len(ciphertext), "bytes")
 
-    plaintext = aes_gcm.decrypt(key, ciphertext, b"order 17")
-    print("Decrypted:", plaintext.decode())
+        plaintext = aes_gcm.decrypt(key, ciphertext, b"order 17")
+        print("Decrypted:", plaintext.decode())
 
-    try:
-        aes_gcm.decrypt(key, ciphertext, b"order 18")
-    except aes_gcm.DecryptionError as e:
-        print("Rejected:", e.error_message)
+        try:
+            aes_gcm.decrypt(key, ciphertext, b"order 18")
+        except aes_gcm.DecryptionError as e:
+            print("Rejected:", e.error_message)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Output:

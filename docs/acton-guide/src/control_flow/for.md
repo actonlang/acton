@@ -5,15 +5,16 @@ string, list, or `range(...)`.
 
 ```python
 actor main(env):
-    names = ["Ada", "Grace", "Linus"]
+    proc def __startup__():
+        names = ["Ada", "Grace", "Linus"]
 
-    for name in names:
-        print("Hello", name)
+        for name in names:
+            print("Hello", name)
 
-    for n in range(3):
-        print("n =", n)
+        for n in range(3):
+            print("n =", n)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Tuples are not iterable: a tuple's components can have different types,

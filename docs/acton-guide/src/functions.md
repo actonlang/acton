@@ -16,10 +16,11 @@ def clamp(n, low, high):
     return n
 
 actor main(env):
-    print(clamp(3, 0, 5))
-    print(clamp(-2, 0, 5))
-    print(clamp(9, 0, 5))
-    env.exit(0)
+    proc def __startup__():
+        print(clamp(3, 0, 5))
+        print(clamp(-2, 0, 5))
+        print(clamp(9, 0, 5))
+        env.exit(0)
 ```
 
 Function arguments are local names inside the function body.

@@ -33,18 +33,19 @@ proc def show_square(g: Greeter, x: int) -> None:
     g.hello("square: " + str(square(x)))
 
 actor main(env):
-    counter = Counter()
-    greeter = Greeter()
-
-    print("counter:", counter.next())
-    n = square(7)
-    print("n:", n)
-    show_square(greeter, 9)
-
     action def stop() -> None:
         env.exit(0)
 
-    after 0.1: stop()
+    proc def __startup__():
+        counter = Counter()
+        greeter = Greeter()
+
+        print("counter:", counter.next())
+        n = square(7)
+        print("n:", n)
+        show_square(greeter, 9)
+
+        after 0.1: stop()
 ```
 
 In this example:

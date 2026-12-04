@@ -33,10 +33,11 @@ def show_global():
     print("global greeting:", greeting)
 
 actor main(env):
-    show_local()
-    show_global()
+    proc def __startup__():
+        show_local()
+        show_global()
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 In this example:

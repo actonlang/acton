@@ -9,8 +9,9 @@ explicitly, and the runtime handles ordinary object lifetime.
 <div class="beginner-content">
 <p>If classes feel like objects that own data, actors are a useful way
 to think about objects that own state and participate in concurrent
-work. The actor body runs once when the actor starts; its methods run
-later in response to calls.</p>
+work. The actor body sets up its state when the actor is created,
+<code>__startup__</code> runs once after that, and its methods run later
+in response to calls.</p>
 </div>
 
 An actor combines:
@@ -22,21 +23,29 @@ An actor combines:
 
 ```python
 actor Greeter(name):
-    print("starting", name)
-
     def hello():
         print("hello from", name)
 
-actor main(env):
-    greeter = Greeter("Acton")
-    await async greeter.hello()
+    proc def __startup__():
+        print("starting", name)
 
-    env.exit(0)
+actor main(env):
+    proc def __startup__():
+        greeter = Greeter("Acton")
+        await async greeter.hello()
+
+        env.exit(0)
 ```
 
-Code in the actor body runs once when the actor is created. That body is
-where initialization happens, and it may define methods that operate on
-the actor's private state.
+The actor body declares the actor's state and its methods. The
+initializers in the body run once, when the actor is created. They
+compute values and may create other actors, but they do not loop,
+change `var` state or wait for replies from other actors.
+
+Code that does work when the actor starts goes in `__startup__`. It is
+the first thing the actor runs after it has been created, and it can do
+anything a method can do. `__startup__` takes no arguments and is
+usually written `proc def __startup__():`.
 
 <div class="advanced-content">
 <p>Actors are also where several Acton-specific language pieces meet:

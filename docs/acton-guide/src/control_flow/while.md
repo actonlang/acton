@@ -7,12 +7,13 @@ stays true.
 actor main(env):
     var remaining = 3
 
-    while remaining > 0:
-        print("remaining:", remaining)
-        remaining -= 1
+    proc def __startup__():
+        while remaining > 0:
+            print("remaining:", remaining)
+            remaining -= 1
 
-    print("done")
-    env.exit(0)
+        print("done")
+        env.exit(0)
 ```
 
 <div class="beginner-content">
@@ -29,11 +30,12 @@ What matters is the condition.
 actor main(env):
     var retries = 5
 
-    while retries > 0:
-        print("trying...")
-        retries -= 1
+    proc def __startup__():
+        while retries > 0:
+            print("trying...")
+            retries -= 1
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 If you already have a collection or a simple numeric range, a

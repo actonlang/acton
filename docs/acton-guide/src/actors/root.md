@@ -10,8 +10,9 @@ with `--root`.
 Given this Acton program:
 ```python
 actor main(env):
-    print("Hello World!")
-    env.exit(0)
+    proc def __startup__():
+        print("Hello World!")
+        env.exit(0)
 ```
 
 The following acton commands will all produce the same output.

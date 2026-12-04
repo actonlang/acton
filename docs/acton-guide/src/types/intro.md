@@ -28,10 +28,11 @@ def describe(value):
     return "zero or negative"
 
 actor main(env):
-    n = 3
-    text = describe(n)
-    print(text)
-    env.exit(0)
+    proc def __startup__():
+        n = 3
+        text = describe(n)
+        print(text)
+        env.exit(0)
 ```
 
 In this example, Acton can infer the types without any annotations.

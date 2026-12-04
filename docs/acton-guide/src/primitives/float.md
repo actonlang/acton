@@ -13,15 +13,16 @@ rounding artifacts in the last digits.</p>
 
 ```python
 actor main(env):
-    distance = 12.5
-    time = 4.0
-    speed = distance / time
+    proc def __startup__():
+        distance = 12.5
+        time = 4.0
+        speed = distance / time
 
-    print("speed:", speed)
-    print("rounded:", round(speed, 2))
-    print("formatted: %.2f" % speed)
+        print("speed:", speed)
+        print("rounded:", round(speed, 2))
+        print("formatted: %.2f" % speed)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Floating-point arithmetic is approximate, not exact.

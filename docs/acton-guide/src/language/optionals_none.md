@@ -18,16 +18,17 @@ def lookup_name(users: dict[str, str], username: str) -> ?str:
     return None
 
 actor main(env):
-    users = {"alice": "Alice Andersson"}
+    proc def __startup__():
+        users = {"alice": "Alice Andersson"}
 
-    name = lookup_name(users, "bob")
-    if name is not None:
-        print("Found:", name)
-        print("Upper:", name.upper())
-    else:
-        print("No match")
+        name = lookup_name(users, "bob")
+        if name is not None:
+            print("Found:", name)
+            print("Upper:", name.upper())
+        else:
+            print("No match")
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Use `is None` and `is not None` to check whether an optional is

@@ -33,8 +33,9 @@ actor main(env):
         client.close()
         env.exit(1)
 
-    cap = net.UDPConnectCap(net.UDPCap(net.NetCap(env.cap)))
-    std.syslog.Client(cap, "127.0.0.1", 5514, connected, failed)
+    proc def __startup__():
+        cap = net.UDPConnectCap(net.UDPCap(net.NetCap(env.cap)))
+        std.syslog.Client(cap, "127.0.0.1", 5514, connected, failed)
 ```
 
 `Client(cap, address, port, on_connect, on_error, max_size=2048,
@@ -77,11 +78,13 @@ actor main(env):
 
     cap = net.UDPConnectCap(net.UDPCap(net.NetCap(env.cap)))
     client = std.syslog.Client(cap, "127.0.0.1", 5514, connected, failed)
-    handler = logging.Handler("service")
-    handler.add_sink(std.syslog.Sink(client.send, facility=std.syslog.LOCAL0,
-                                 hostname="host.example.com"))
-    log = logging.Logger(handler)
-    log.info("Service started", {"version": "1.0"})
+
+    proc def __startup__():
+        handler = logging.Handler("service")
+        handler.add_sink(std.syslog.Sink(client.send, facility=std.syslog.LOCAL0,
+                                     hostname="host.example.com"))
+        log = logging.Logger(handler)
+        log.info("Service started", {"version": "1.0"})
 ```
 
 `APP-NAME` defaults to the outermost named handler in the record's path
@@ -131,8 +134,9 @@ actor main(env):
     def failed(server: std.syslog.Server, error: str):
         print("Syslog server error:", error)
 
-    cap = net.UDPListenCap(net.UDPCap(net.NetCap(env.cap)))
-    std.syslog.Server(cap, "127.0.0.1", 5514, bound, received, failed)
+    proc def __startup__():
+        cap = net.UDPListenCap(net.UDPCap(net.NetCap(env.cap)))
+        std.syslog.Server(cap, "127.0.0.1", 5514, bound, received, failed)
 ```
 
 `Server(cap, address, port, on_listen, on_message, on_error,

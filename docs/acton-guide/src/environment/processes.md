@@ -19,7 +19,8 @@ actor main(env):
         print("Could not run the program:", error)
         env.exit(1)
 
-    env.process.run(["echo", "hello"], on_exit, on_error)
+    proc def __startup__():
+        env.process.run(["echo", "hello"], on_exit, on_error)
 ```
 
 `env.process.spawn` starts a program and calls `on_stdout` and
@@ -45,9 +46,10 @@ actor main(env):
         print("Could not run the program:", error)
         env.exit(1)
 
-    p = env.process.spawn(["cat"], on_stdout, on_stderr, on_exit, on_error)
-    p.write(b"hello\n")
-    p.done_writing()
+    proc def __startup__():
+        p = env.process.spawn(["cat"], on_stdout, on_stderr, on_exit, on_error)
+        p.write(b"hello\n")
+        p.done_writing()
 ```
 
 Both take four optional arguments:

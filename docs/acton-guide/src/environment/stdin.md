@@ -11,7 +11,8 @@ actor main(env):
         if input is not None:
             print("Got some input:", input)
 
-    env.stdio.stdin_install(interact)
+    proc def __startup__():
+        env.stdio.stdin_install(interact)
 ```
 
 stdin can be a terminal, a pipe, a socket or a file, as in
@@ -33,7 +34,8 @@ actor main(env):
             print("Lines:", lines)
             env.exit(0)
 
-    env.stdio.stdin_install(count)
+    proc def __startup__():
+        env.stdio.stdin_install(count)
 ```
 
 Installing a handler after stdin has ended starts reading again. A
@@ -57,8 +59,9 @@ actor main(env):
         print("Some error with decoding the input data:", err)
         print("Raw bytes data:", data)
 
-    env.stdio.stdin_install(on_stdin=interact, encoding="utf-8",
-        on_error=on_stdin_error)
+    proc def __startup__():
+        env.stdio.stdin_install(on_stdin=interact, encoding="utf-8",
+            on_error=on_stdin_error)
 ```
 
 If the data is binary, or if you want to delay decoding, install a
@@ -71,7 +74,8 @@ actor main(env):
         if bytes_input is not None:
             print("Got some input:", bytes_input.decode())
 
-    env.stdio.stdin_install(on_stdin_bytes=interact)
+    proc def __startup__():
+        env.stdio.stdin_install(on_stdin_bytes=interact)
 ```
 
 <div class="advanced-content">

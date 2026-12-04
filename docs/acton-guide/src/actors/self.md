@@ -17,8 +17,9 @@ actor Pinger(ponger: Ponger):
     def pong(message: str):
         print("Pinger: Got pong:", message)
 
-    print("Pinger: Sending ping to Ponger...")
-    ponger.ping(self)
+    proc def __startup__():
+        print("Pinger: Sending ping to Ponger...")
+        ponger.ping(self)
 
 actor Ponger():
     def ping(pinger: Pinger):
@@ -28,10 +29,11 @@ actor Ponger():
 
 # Usage
 actor main(env):
-    ponger = Ponger()
-    pinger = Pinger(ponger)
+    proc def __startup__():
+        ponger = Ponger()
+        pinger = Pinger(ponger)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Output:

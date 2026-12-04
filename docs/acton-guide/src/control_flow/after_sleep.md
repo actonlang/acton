@@ -26,7 +26,8 @@ actor main(env):
         else:
             after 1: tick()
 
-    tick()
+    proc def __startup__():
+        tick()
 ```
 
 `after` is the normal tool for:

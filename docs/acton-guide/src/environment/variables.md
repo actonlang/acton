@@ -25,21 +25,22 @@ needs to preserve the original bytes, avoid round-tripping through
 
 ```python
 actor main(env):
-    env_user = env.vars.getenv("USER")
-    if env_user is None:
-        env_user = "unknown"
+    proc def __startup__():
+        env_user = env.vars.getenv("USER")
+        if env_user is None:
+            env_user = "unknown"
 
-    print("User:", env_user)
+        print("User:", env_user)
 
-    if env.vars.getenv("FOO") is None:
-        env.vars.setenv("FOO", "bar")
+        if env.vars.getenv("FOO") is None:
+            env.vars.setenv("FOO", "bar")
 
-    foo_env = env.vars.getenv("FOO")
-    if foo_env is not None:
-        print("FOO:", foo_env)
+        foo_env = env.vars.getenv("FOO")
+        if foo_env is not None:
+            print("FOO:", foo_env)
 
-    env.vars.unsetenv("LANG")
-    env.exit(0)
+        env.vars.unsetenv("LANG")
+        env.exit(0)
 ```
 
 Output:
@@ -73,6 +74,7 @@ proc def user_name(vars: EnvVar) -> str:
     return "unknown"
 
 actor main(env):
-    print("User:", user_name(env.vars))
-    env.exit(0)
+    proc def __startup__():
+        print("User:", user_name(env.vars))
+        env.exit(0)
 ```

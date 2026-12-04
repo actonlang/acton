@@ -14,10 +14,11 @@ def describe(n):
         return "zero"
 
 actor main(env):
-    print(describe(-7))
-    print(describe(0))
-    print(describe(5))
-    env.exit(0)
+    proc def __startup__():
+        print(describe(-7))
+        print(describe(0))
+        print(describe(5))
+        env.exit(0)
 ```
 
 The conditions in `if`, `elif`, and `while` are expressions that

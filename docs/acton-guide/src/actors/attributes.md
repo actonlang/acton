@@ -18,11 +18,11 @@ constant attributes can be read from other actors because they do not
 create shared mutable memory, and a leading <code>_</code> keeps such a
 constant private to the actor.</p>
 
-<p>Actor constants are observed as constants. The top-level code in the
-actor body runs during actor creation, and a constant name may be
-assigned more than once while that final value is being established.
-Once initialization is complete, the final binding is the constant
-value seen by methods and, for public constants, by other actors.</p>
+<p>Each attribute is given its value once, in the actor body, while the
+actor is created. These initializers compute values and may create other
+actors, but they cannot read <code>var</code> attributes or wait for
+replies from other actors. Code like that goes in
+<code>__startup__</code>, which runs once the actor has been created.</p>
 </div>
 
 For example:
@@ -30,29 +30,25 @@ For example:
 actor Act():
     var something = 40
     _step = 2
-    fixed = 0
     fixed = 1234
-    
+
     def hello():
         something += _step
         print("Hello, I'm Act & value of 'something' is: " + str(something))
 
 actor main(env):
-    actor1 = Act()
-    await async actor1.hello()
-    print("Externally visible constant: ", actor1.fixed)
-    # print(actor1.something)
-    # print(actor1._step)
+    proc def __startup__():
+        actor1 = Act()
+        await async actor1.hello()
+        print("Externally visible constant: ", actor1.fixed)
+        # print(actor1.something)
+        # print(actor1._step)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Here, `something` is private mutable state, `_step` is a private
 constant, and `fixed` is a public constant.
-
-The repeated assignment to `fixed` happens during actor creation. The
-final binding, `1234`, is the constant value methods and other actors
-observe after initialization has completed.
 
 Inside the actor, all three kinds of attributes can be used directly
 from methods without writing `self.`.

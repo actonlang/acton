@@ -17,21 +17,23 @@ def _test_syncact_simple():
 
 # Actors named prefixed with _tests_ are also considered tests
 actor _test_SyncTester():
-    m = MathTester()
-    testing.assertEqual(m.add(1, 2), 3)
+    proc def __startup__():
+        m = MathTester()
+        testing.assertEqual(m.add(1, 2), 3)
 
 # Use any test actor name by taking a testing.SyncT as only parameter
 actor _SyncTester2(t: testing.SyncT):
-    log = logging.Logger(t.log_handler)
-    m = MathTester()
-    log.info("Calculating numbers..")
-    testing.assertEqual(m.add(1, 2), 3)
+    proc def __startup__():
+        log = logging.Logger(t.log_handler)
+        m = MathTester()
+        log.info("Calculating numbers..")
+        testing.assertEqual(m.add(1, 2), 3)
 
 # The traditional function-based approach can also take a testing.SyncT arg
-def _test_syncact(testing.SyncT):
+def _test_syncact(t: testing.SyncT):
     """A test using actors and synchronous control flow"""
     # We make use of an actor as the central point for running our test logic.
-    s = _SyncTester(t)
+    s = _SyncTester2(t)
 ```
 
 Run:
