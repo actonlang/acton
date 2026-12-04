@@ -152,7 +152,8 @@ while it had an .ext.c: such a .tydb records no stat of the source, since
 that stat would not show that the .ext.c was deleted.  A module whose
 header is not trusted is read from its source, and so is one with a recorded
 embedded file that embed cannot take: its front passes report the
-file at the expression.
+file at the expression.  The task of a module read from its source records
+why (CacheMiss), which --verbose reports.
 
 What an import names can change while the source stays the same: a module
 of the importing project shadows every other provider, so a module that
@@ -162,7 +163,7 @@ the source writes it, with the module of the build that it named, if any.
 Discovery resolves the written imports of every module the same way,
 whether a header or a source gives them (providerOf), and a header whose
 imports no longer name what it recorded is not trusted
-(importsAsRecorded).  The import policy is checked on the written imports
+(importsRenamed).  The import policy is checked on the written imports
 too, so it holds for a cached module as for one that is compiled.
 
 The stat that a .tydb records is taken before the source is read, and one
@@ -189,8 +190,9 @@ import cycle, a failure of __builtin__, a failed output and a failed
 preparation of a deferred back job fail the run itself (CompileFailure).
 
 A module's front stage decides what the module needs (assess), reports why
-under --verbose (describe) and does it (perform).  A source that changed
-runs the front passes (compileModule).  A TyTask is checked in this order:
+under --verbose (describe) and does it (perform).  A module read from its
+source runs the front passes (compileModule).  A TyTask is checked in this
+order:
 
   1. An import whose interface is gone fails the module.
   2. Its dependency rows are compared with the current hashes.  A changed
@@ -348,6 +350,7 @@ module Acton.Compile
   , GlobalTask(..)
   , taskSourceFile
   , CompileTask(..)
+  , CacheMiss(..)
   , importsOf
   , ModuleSource(..)
   , BackJob(..)
@@ -529,19 +532,32 @@ data GlobalTask = GlobalTask
 taskSourceFile                          :: GlobalTask -> FilePath
 taskSourceFile t                        = srcFile (gtPaths t) (tkMod (gtKey t))
 
--- | A module as discovery found it.
+-- | A module as discovery found it.  A module read from its source carries
+-- why its .tydb header was not used.
 data CompileTask
-  = TyTask         InterfaceFiles.HeaderSummary              -- a .tydb header trusted while the source is unchanged
-  | ParseTask      ModuleSource [A.ModName] (Maybe String)   -- header imports and docstring
-  | ActonTask      ModuleSource A.Module                     -- parsed; imports as written until the front stage adjusts them
+  = TyTask         InterfaceFiles.HeaderSummary                        -- a .tydb header trusted while the source is unchanged
+  | ParseTask      CacheMiss ModuleSource [A.ModName] (Maybe String)   -- header imports and docstring
+  | ActonTask      CacheMiss ModuleSource A.Module                     -- parsed; imports as written until the front stage adjusts them
   | ParseErrorTask [Diagnostic String]
+
+-- | Why discovery read a module from its source instead of trusting its
+-- .tydb header (readModuleTask, importsRenamed), in the order it checks.
+data CacheMiss
+  = NoTydb                      -- the module has no .tydb
+  | TydbUnusable String         -- its header cannot be read: the error (readFailureText)
+  | OtherCompiler String        -- another build of the compiler wrote it: that build's identity
+  | CompilerNewer               -- the compiler binary is newer than it
+  | EmbedUnusable String        -- embed cannot take a file it records: why
+  | SourceChanged               -- the source, with its .ext.c and the files it includes and embeds, is not the one it records
+  | ImportsRenamed [A.ModName]  -- imports, as written, that now name another module than it records
+  deriving (Eq, Show)
 
 -- | The modules a task imports, as its source writes them.  A cached header
 -- records them so.
 importsOf                               :: CompileTask -> [A.ModName]
 importsOf (TyTask h)                    = map fst (InterfaceFiles.summarySourceImports h)
-importsOf (ParseTask _ imps _)          = imps
-importsOf (ActonTask _ m)               = A.importsOf m
+importsOf (ParseTask _ _ imps _)        = imps
+importsOf (ActonTask _ _ m)             = A.importsOf m
 importsOf (ParseErrorTask _)            = []
 
 -- | The text and bytes of one read of a module's source: the text is
@@ -1389,14 +1405,14 @@ providerOf index paths mn
 resolveProviders :: ModuleIndex -> Paths -> [A.ModName] -> M.Map A.ModName TaskKey
 resolveProviders index paths imports = M.fromList [ (mn, k) | mn <- imports, Just k <- [providerOf index paths mn] ]
 
--- | Whether each import of a cached module's source names what it named when
--- the .tydb was written: the same module of the build, or none.  The .tydb
--- records both (summarySourceImports).  A module that the project gains or
--- loses, or a dependency that it declares or drops, can give an import of
--- an unchanged source another meaning.
-importsAsRecorded :: ModuleIndex -> Paths -> InterfaceFiles.HeaderSummary -> Bool
-importsAsRecorded index paths header = all asRecorded (InterfaceFiles.summarySourceImports header)
-  where asRecorded (mn, named) = fmap tkMod (providerOf index paths mn) == named
+-- | The imports of a cached module's source, as written, that do not name
+-- what they named when the .tydb was written: the same module of the build,
+-- or none.  The .tydb records both (summarySourceImports).  A module that
+-- the project gains or loses, or a dependency that it declares or drops,
+-- can give an import of an unchanged source another meaning.
+importsRenamed :: ModuleIndex -> Paths -> InterfaceFiles.HeaderSummary -> [A.ModName]
+importsRenamed index paths header = [ mn | (mn, named) <- InterfaceFiles.summarySourceImports header
+                                         , fmap tkMod (providerOf index paths mn) /= named ]
 
 -- | The modules a build reaches, in the order discovery first reaches them:
 -- breadth first, first in first out, from the seeds.  The seeds are the
@@ -1443,8 +1459,8 @@ buildGlobalTasks sp gopts opts facts projects pathsByProject seedFiles = do
         -- name the modules that they named when it was written.  Else the
         -- module is compiled from its source.
         task       <- case discovered of
-                        TyTask header | not (importsAsRecorded index paths header)
-                          -> parseTask (tkMod key) file =<< readModuleSource sp paths (tkMod key) file
+                        TyTask header | renamed@(_:_) <- importsRenamed index paths header
+                          -> parseTask (ImportsRenamed renamed) (tkMod key) file =<< readModuleSource sp paths (tkMod key) file
                         _ -> return discovered
         let imports = importsOf task
         either throwProjectError return (checkImportPrefixes index paths imports >> checkImportDependencies index paths (tkMod key) imports)
@@ -1471,8 +1487,8 @@ readModuleTask :: Source.SourceProvider -> C.GlobalOptions -> C.CompileOptions -
 readModuleTask sp gopts opts facts paths mn file = do
     reusable <- reusableHeader gopts opts tydb
     case reusable of
-      Nothing     -> parseTask mn file =<< readModuleSource sp paths mn file
-      Just header -> do
+      Left miss    -> parseTask miss mn file =<< readModuleSource sp paths mn file
+      Right header -> do
         let records = recordedEmbeds header
         extHash <- readExtSourceHash paths mn file
         embeds  <- sequence <$> embedFacts facts (embedRoot paths) records (M.keys records)
@@ -1518,25 +1534,31 @@ readModuleTask sp gopts opts facts paths mn file = do
           when (row /= InterfaceFiles.summaryEmbeds header) $
             void (trySync (InterfaceFiles.updateEmbeds tydb row))
           return (TyTask header)
-        _ -> parseTask mn file source
+        Right _  -> parseTask SourceChanged mn file source
+        Left why -> parseTask (EmbedUnusable why) mn file source
 
--- | A module that is compiled from the given read of its source.  Only the
--- header of the source is parsed.
-parseTask :: A.ModName -> FilePath -> ModuleSource -> IO CompileTask
-parseTask mn file source = either ParseErrorTask (\(imps, doc) -> ParseTask source imps doc)
-                             <$> parseSourceHeader mn file (sourceText source)
+-- | A module that is compiled from the given read of its source, for the
+-- given reason.  Only the header of the source is parsed.
+parseTask :: CacheMiss -> A.ModName -> FilePath -> ModuleSource -> IO CompileTask
+parseTask miss mn file source = either ParseErrorTask (\(imps, doc) -> ParseTask miss source imps doc)
+                                  <$> parseSourceHeader mn file (sourceText source)
 
--- | The .tydb header, unless the .tydb is missing, its header unreadable,
--- another build of the compiler wrote it or the compiler binary is newer
--- than the .tydb.
-reusableHeader :: C.GlobalOptions -> C.CompileOptions -> FilePath -> IO (Maybe InterfaceFiles.HeaderSummary)
+-- | The .tydb header, or why it cannot be used: the .tydb is missing, its
+-- header unreadable, another build of the compiler wrote it or the
+-- compiler binary is newer than the .tydb.
+reusableHeader :: C.GlobalOptions -> C.CompileOptions -> FilePath -> IO (Either CacheMiss InterfaceFiles.HeaderSummary)
 reusableHeader gopts opts tydb = do
-    header <- InterfaceFiles.tryReadHeaderSummary tydb
-    case header of
-      Just h | trustsCompiler gopts opts (InterfaceFiles.summaryCompiler h) -> do
-        newer <- compilerNewerThan opts (InterfaceFiles.summaryModified h)
-        return (if newer then Nothing else Just h)
-      _ -> return Nothing
+    exists <- InterfaceFiles.interfaceExists tydb
+    if not exists then return (Left NoTydb) else do
+      header <- trySync (InterfaceFiles.readHeaderSummary tydb)
+      case header of
+        Left err -> return (Left (TydbUnusable (InterfaceFiles.readFailureText err)))
+        Right h
+          | not (trustsCompiler gopts opts (InterfaceFiles.summaryCompiler h))
+                      -> return (Left (OtherCompiler (InterfaceFiles.summaryCompiler h)))
+          | otherwise -> do
+              newer <- compilerNewerThan opts (InterfaceFiles.summaryModified h)
+              return (if newer then Left CompilerNewer else Right h)
 
 -- | Whether an output that the given build of the compiler wrote (a .tydb,
 -- generated code or a documentation page) can be trusted: when this build
@@ -1819,7 +1841,7 @@ fileMeta st = InterfaceFiles.SourceFileMeta
 docIndexEntry                           :: C.CompileOptions -> Paths -> A.ModName -> CompileTask -> Maybe (A.ModName, Maybe String, Bool)
 docIndexEntry opts paths mn (TyTask h)  = Just (mn, InterfaceFiles.summaryDoc h,
                                                 shouldGenerateDocOutput opts (isTmp paths) (InterfaceFiles.summaryNameCount h))
-docIndexEntry _ _ mn (ParseTask _ _ d)  = Just (mn, d, True)
+docIndexEntry _ _ mn (ParseTask _ _ _ d) = Just (mn, d, True)
 docIndexEntry _ _ _ _                   = Nothing
 
 -- | The parsed source of a module.  A ParseTask parses the text read at
@@ -1828,10 +1850,10 @@ docIndexEntry _ _ _ _                   = Nothing
 materialize :: Source.SourceProvider -> C.CompileOptions -> Paths -> A.ModName -> FilePath -> Maybe (ParseProgress -> IO ())
             -> CompileTask -> IO (Either [Diagnostic String] (ModuleSource, A.Module))
 materialize sp opts paths mn file progress task = case task of
-    ActonTask source m   -> return (Right (source, m))
-    ParseErrorTask diags -> return (Left diags)
-    ParseTask source _ _ -> parse source
-    TyTask _             -> parse =<< readModuleSource sp paths mn file
+    ActonTask _ source m   -> return (Right (source, m))
+    ParseErrorTask diags   -> return (Left diags)
+    ParseTask _ source _ _ -> parse source
+    TyTask _               -> parse =<< readModuleSource sp paths mn file
   where
     parse source         = do display <- displayPath file
                               fmap ((,) source) <$> parseActSource opts mn display (sourceText source) progress
@@ -2330,7 +2352,7 @@ data DepChange
   | RowsMissing A.ModName                                            -- a changed dependency module without name rows
 
 -- | Why a module runs its front passes.
-data Reason = SourceChanged | DependencyChanges [DepChange] | DumpRequested | ImplRefreshFailed
+data Reason = Uncached CacheMiss | DependencyChanges [DepChange] | DumpRequested | ImplRefreshFailed
 
 -- | How a module's front stage brings it up to date, in priority order.
 -- An impl refresh carries the module's NotImplemented flag as assess read
@@ -2349,7 +2371,8 @@ frontStage env = moduleBoundary env $ case moduleCurrent env of
     ParseErrorTask diags                    -> return (Left diags)
     task | C.only_build (moduleOptions env) -> Right <$> onlyBuild env task
     TyTask header                           -> assess env header >>= act env
-    _                                       -> act env (RunFront SourceChanged)
+    ParseTask miss _ _ _                    -> act env (RunFront (Uncached miss))
+    ActonTask miss _ _                      -> act env (RunFront (Uncached miss))
 
 -- | What a cached module needs.  An import without an interface fails it
 -- at once.  Then its dependency rows are compared with the current hashes
@@ -2471,15 +2494,15 @@ dependencyChanges env header = do
             qn       = A.GName m n
             users    = depUsers kind <$> InterfaceFiles.readDepUsers tydb m n
 
--- | The --verbose lines of an action.  Tests match this text.  A source
--- change says only that, and a dump request says nothing. Deltas come
--- newest first, the reverse of the order they were found in.  Missing items
--- come pub, then impl, each sorted by name, then the modules without rows.
--- A module's dependency rows hold each name once, so no two missing items
--- of one kind have the same name.
+-- | The --verbose lines of an action.  Tests match this text.  A module read
+-- from its source says why its .tydb was not used, and a dump request says
+-- nothing. Deltas come newest first, the reverse of the order they were
+-- found in.  Missing items come pub, then impl, each sorted by name, then
+-- the modules without rows.  A module's dependency rows hold each name once,
+-- so no two missing items of one kind have the same name.
 describe :: ModuleEnv -> Action -> [String]
 describe env action = case action of
-    RunFront SourceChanged          -> [ stale "source changed" ]
+    RunFront (Uncached miss)        -> [ stale (cacheMissText (C.compilerIdentity (buildOptions (moduleBuild env))) miss) ]
     RunFront (DependencyChanges cs) -> [ stale ("pub changes in " ++ deltas Pub cs)      | any (changedIn Pub) cs ]
                                     ++ [ stale ("missing dep hashes in " ++ missing cs) | any isMissing cs ]
     RunFront DumpRequested          -> []
@@ -2499,6 +2522,20 @@ describe env action = case action of
     usedBy users                    = case map A.nstr (sortedNames (Data.Set.fromList users)) of
                                         []    -> ""
                                         names -> " (used by " ++ intercalate ", " names ++ ")"
+
+-- | Why a module was read from its source, as a --verbose line says it,
+-- given the identity of the running build of the compiler.
+cacheMissText                           :: String -> CacheMiss -> String
+cacheMissText _ NoTydb                  = "no .tydb"
+cacheMissText _ (TydbUnusable why)      = why
+cacheMissText ours (OtherCompiler theirs)
+                                        = ".tydb written by compiler " ++ identity theirs ++ ", this is " ++ identity ours
+  where identity ""                     = "(unnamed)"
+        identity name                   = name
+cacheMissText _ CompilerNewer           = "compiler binary newer than its .tydb"
+cacheMissText _ (EmbedUnusable why)     = "embedded file: " ++ why
+cacheMissText _ SourceChanged           = "source changed"
+cacheMissText _ (ImportsRenamed ms)     = "imports that now name other modules: " ++ intercalate ", " (map modNameToString ms)
 
 -- | Report an action under --verbose, then perform it.
 act :: ModuleEnv -> Action -> IO (Either [Diagnostic String] FrontResult)
@@ -2949,7 +2986,7 @@ embedPass :: ModuleEnv -> A.Module -> IO (A.Module, [InterfaceFiles.EmbeddedFile
 embedPass env parsed
   | null exprs = return (parsed, [])
   | otherwise  = do
-      records <- maybe M.empty recordedEmbeds <$> reusableHeader (buildOptions (moduleBuild env)) (moduleOptions env) (tydbOf env)
+      records <- either (const M.empty) recordedEmbeds <$> reusableHeader (buildOptions (moduleBuild env)) (moduleOptions env) (tydbOf env)
       files   <- M.fromList . zip paths <$> embedFacts (moduleFiles env) (embedRoot (pathsOf env)) records paths
       prefix  <- embedPrefix (pathsOf env) (nameOf env)
       failOnAny ([ EmbedProblem (A.eloc e) problem | e <- exprs, Left problem <- [files M.! A.epath e] ] ++ clashes ++ unquotable prefix)
@@ -4025,7 +4062,9 @@ moduleEnv run state k = ModuleEnv
 -- | Parse a module's source in a stage of its own, in parallel with its
 -- providers' front stages.  The syntax tree is forced here, so the parse
 -- runs on the stage's thread, interruptible.  A parse error completes the
--- stage as a ParseErrorTask, which the module's front stage reports.
+-- stage as a ParseErrorTask, which the module's front stage reports.  The
+-- parsed module keeps the reason its task was read from source; only a
+-- ParseTask has a parse stage (hasParseStage).
 parseStage :: BuildEnv -> C.CompileOptions -> GlobalTask -> IO (CompileTask, Maybe TimeSpec)
 parseStage build opts t = do
     (parsed, elapsed) <- timed $ interruptible $ do
@@ -4034,7 +4073,11 @@ parseStage build opts t = do
       return result
     return $ case parsed of
       Left diags        -> (ParseErrorTask diags, Nothing)
-      Right (source, m) -> (ActonTask source m, reportedTime (buildOptions build) opts elapsed)
+      Right (source, m) -> (ActonTask (missOf (gtTask t)) source m, reportedTime (buildOptions build) opts elapsed)
+  where
+    missOf (ParseTask miss _ _ _)       = miss
+    missOf (ActonTask miss _ _)         = miss
+    missOf _                            = SourceChanged
 
 
 -- The data C file ----------------------------------------------------------------------------------
