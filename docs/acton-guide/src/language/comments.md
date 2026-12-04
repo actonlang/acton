@@ -11,10 +11,11 @@ def area(width, height):
     return width * height
 
 actor main(env):
-    # Keep the greeting short because it is printed in a narrow terminal.
-    message = "Hello"
-    print(message)
-    env.exit(0)
+    proc def __startup__():
+        # Keep the greeting short because it is printed in a narrow terminal.
+        message = "Hello"
+        print(message)
+        env.exit(0)
 ```
 
 <div class="beginner-content">

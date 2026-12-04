@@ -37,10 +37,11 @@ class Square(Shape):
 
 
 actor main(env):
-    circle = Circle(3.14)
-    square = Square(3.14)
-    print(circle.area() + square.area())
-    env.exit(0)
+    proc def __startup__():
+        circle = Circle(3.14)
+        square = Square(3.14)
+        print(circle.area() + square.area())
+        env.exit(0)
 ```
 
 In this example:

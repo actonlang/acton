@@ -26,16 +26,17 @@ computed somewhere else.</p>
 
 ```python
 actor main(env):
-    whole = 42
-    huge = bigint(123456789012345678901234567890)
-    ratio = 3.5
-    truth = True
-    name = "Acton"
-    point = (x=3, y=4)
-    z = complex.from_real_imag(2.0, 3.0)
+    proc def __startup__():
+        whole = 42
+        huge = bigint(123456789012345678901234567890)
+        ratio = 3.5
+        truth = True
+        name = "Acton"
+        point = (x=3, y=4)
+        z = complex.from_real_imag(2.0, 3.0)
 
-    print(whole, huge, ratio, truth, name, point, z)
-    env.exit(0)
+        print(whole, huge, ratio, truth, name, point, z)
+        env.exit(0)
 ```
 
 <div class="advanced-content">

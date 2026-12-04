@@ -34,10 +34,11 @@ actor Reader(vault):
         await async vault.read()
 
 actor main(env):
-    vault = Vault()
-    reader = Reader(vault)
-    await async reader.show()
-    env.exit(0)
+    proc def __startup__():
+        vault = Vault()
+        reader = Reader(vault)
+        await async reader.show()
+        env.exit(0)
 ```
 
 `Reader` can call `Vault` only because the reference was passed in

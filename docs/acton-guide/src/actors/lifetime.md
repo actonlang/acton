@@ -6,9 +6,9 @@ to them, and they sit idle until they receive more work. Actors without
 references can be garbage collected. The root actor stays alive until
 the program exits.
 
-That means a program like this will keep running even though the root
-actor body reaches its end. You must explicitly tell the runtime to stop
-the actor world with `env.exit()`.
+That means a program like this will keep running even though
+`__startup__` of the root actor returns. You must explicitly tell the
+runtime to stop the actor world with `env.exit()`.
 
 <div class="advanced-content">
 <p>Actor lifetime is reference-based. Non-root actors disappear when no
@@ -20,7 +20,8 @@ rather than an implicit fall-through from the end of <code>main</code>.</p>
 Source:
 ```python
 actor main(env):
-    print("Hello world!")
+    proc def __startup__():
+        print("Hello world!")
 ```
 
 Compile and run:

@@ -68,12 +68,13 @@ from time import now
 from time import now as rightnow
 
 actor main(env):
-    print(time.now())
-    print(timmy.now())
-    print(now())
-    print(rightnow())
+    proc def __startup__():
+        print(time.now())
+        print(timmy.now())
+        print(now())
+        print(rightnow())
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 <div class="beginner-content">

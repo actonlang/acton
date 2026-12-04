@@ -17,15 +17,16 @@ actor Worker(name):
         print(name, "received:", msg)
 
 actor main(env):
-    w1 = Worker("one")
-    w2 = Worker("two")
-
-    w1.say("hello")
-    w2.say("world")
-
     def stop():
         env.exit(0)
-    after 0.1: stop()
+
+    proc def __startup__():
+        w1 = Worker("one")
+        w2 = Worker("two")
+
+        w1.say("hello")
+        w2.say("world")
+        after 0.1: stop()
 ```
 
 Here, `main` sends two messages and keeps going. It does not wait for

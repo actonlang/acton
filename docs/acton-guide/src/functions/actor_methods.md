@@ -32,9 +32,10 @@ actor main(env):
     def compute(a):
         return multiply(a, secret)
 
-    result = compute(3)
-    print("Result:", result)
-    env.exit(0)
+    proc def __startup__():
+        result = compute(3)
+        print("Result:", result)
+        env.exit(0)
 ```
 
 Actor methods are public by default. Calls to other actors can be

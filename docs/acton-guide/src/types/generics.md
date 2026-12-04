@@ -11,9 +11,10 @@ def first[A](items: list[A]) -> A:
     return items[0]
 
 actor main(env):
-    print(first([1, 2, 3]))
-    print(first(["a", "b", "c"]))
-    env.exit(0)
+    proc def __startup__():
+        print(first([1, 2, 3]))
+        print(first(["a", "b", "c"]))
+        env.exit(0)
 ```
 
 `[A]` introduces a type variable named `A`. In this function:

@@ -34,14 +34,15 @@ def comparator(a: Point, b: Point) -> bool:
     return a == b
 
 actor main(env):
-    p1 = Point3D(1, 2, 3)
-    p2 = Point3D(1, 2, 4)
+    proc def __startup__():
+        p1 = Point3D(1, 2, 3)
+        p2 = Point3D(1, 2, 4)
 
-    print(p1 == p2)
+        print(p1 == p2)
 
-    print(comparator(p1, p2))
+        print(comparator(p1, p2))
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 The first comparison uses `Point3D` as the observed type, so it uses the
@@ -78,15 +79,16 @@ as the base class:
 
 ```python
 actor main(env):
-    ref_point = Point3D(1, 2, 4)
-    p1 = Point3D(1, 2, 3)
-    p2 = Point3D(1, 2, 4)
-    my_points: list[Point] = [p1, p2]
-    for point in my_points:
-        if point == ref_point:
-            print("Found the reference (compared as Point)", point)
-        if isinstance(point, Point3D) and point == ref_point:
-            print("Found the reference (compared as Point3D)", point)
+    proc def __startup__():
+        ref_point = Point3D(1, 2, 4)
+        p1 = Point3D(1, 2, 3)
+        p2 = Point3D(1, 2, 4)
+        my_points: list[Point] = [p1, p2]
+        for point in my_points:
+            if point == ref_point:
+                print("Found the reference (compared as Point)", point)
+            if isinstance(point, Point3D) and point == ref_point:
+                print("Found the reference (compared as Point3D)", point)
 ```
 
 Here, `isinstance` narrows the observed type back to `Point3D`, so the

@@ -988,10 +988,11 @@ An application can inspect its current collector configuration:
 ```python
 
 actor main(env):
-    info = env.rts.gc_info()
-    print(info.mode)
-    print(info.backend)
-    env.exit(0)
+    proc def __startup__():
+        info = env.rts.gc_info()
+        print(info.mode)
+        print(info.backend)
+        env.exit(0)
 ```
 
 `backend` is the active dirty-tracking mechanism: `manual`, the dirty bits

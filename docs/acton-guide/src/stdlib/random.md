@@ -14,16 +14,17 @@ mut def roll[R(Random)](r: R) -> int:
     return r.between(1, 7)
 
 actor main(env):
-    print("Secure roll:", roll(env.random))
+    proc def __startup__():
+        print("Secure roll:", roll(env.random))
 
-    g = random.Xoshiro256(42)
-    print("Seeded rolls:", [roll(g) for _ in range(8)])
+        g = random.Xoshiro256(42)
+        print("Seeded rolls:", [roll(g) for _ in range(8)])
 
-    cards = ["ace", "king", "queen", "jack", "ten"]
-    random.shuffle(g, cards)
-    print("Shuffled:", cards)
-    print("Scrambled:", random.shuffled(g, "acton"))
-    env.exit(0)
+        cards = ["ace", "king", "queen", "jack", "ten"]
+        random.shuffle(g, cards)
+        print("Shuffled:", cards)
+        print("Scrambled:", random.shuffled(g, "acton"))
+        env.exit(0)
 ```
 
 Output:

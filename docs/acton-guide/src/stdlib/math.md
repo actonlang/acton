@@ -8,12 +8,13 @@ Source:
 import std.math
 
 actor main(env):
-    angle = std.math.pi / 4.0
+    proc def __startup__():
+        angle = std.math.pi / 4.0
 
-    print(std.math.sin(angle))
-    print(std.math.sqrt(9.0))
+        print(std.math.sin(angle))
+        print(std.math.sqrt(9.0))
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 <div class="beginner-content">

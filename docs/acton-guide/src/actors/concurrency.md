@@ -22,17 +22,19 @@ actor Counter(name):
 
         after 1: periodic()
 
-    periodic()
+    proc def __startup__():
+        periodic()
 
 
 actor main(env):
-    foo = Counter("Foo")
-    bar = Counter("Bar")
-
     def exit():
         env.exit(0)
 
-    after 10: exit()
+    proc def __startup__():
+        foo = Counter("Foo")
+        bar = Counter("Bar")
+
+        after 10: exit()
 ```
 
 Compile and run:

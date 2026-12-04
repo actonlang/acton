@@ -24,17 +24,24 @@ actor Foo():
         print("Cleaning up after myself...")
 
 actor main(env):
-    for i in range(20):
-        Foo()
+    def collect():
+        env.rts.gc()
 
-    a = 1
-    for i in range(99999):
-        a += i
-
-    def _stop():
+    def stop():
         env.exit(0)
-    after 0.1: _stop()
+
+    proc def __startup__():
+        for i in range(20):
+            Foo()
+
+        after 0: collect()
+        after 0.1: stop()
 ```
+
+`main` keeps no reference to the `Foo` actors, so they are garbage right
+away. `env.rts.gc()` runs a full garbage collection, which finds them, so
+the example does not have to wait until the program has allocated enough
+memory for a collection to start by itself.
 
 Output:
 ```sh

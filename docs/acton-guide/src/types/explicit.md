@@ -13,10 +13,11 @@ def describe_port(port):
     return "port " + str(port)
 
 actor main(env):
-    port: int = 9000
-    print(repeat("ha", 3))
-    print(describe_port(port))
-    env.exit(0)
+    proc def __startup__():
+        port: int = 9000
+        print(repeat("ha", 3))
+        print(describe_port(port))
+        env.exit(0)
 ```
 
 <div class="beginner-content">

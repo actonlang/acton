@@ -16,12 +16,13 @@ actor Calculator():
         return n * n
 
 actor main(env):
-    calc = Calculator()
+    proc def __startup__():
+        calc = Calculator()
 
-    answer = calc.square(7)
-    print("The answer is", answer)
+        answer = calc.square(7)
+        print("The answer is", answer)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Here, `main` waits for `calc.square(7)` to finish and then continues

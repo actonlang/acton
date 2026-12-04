@@ -7,8 +7,9 @@ Source:
 #!/usr/bin/env runacton
 
 actor main(env):
-    print("Hello World!")
-    env.exit(0)
+    proc def __startup__():
+        print("Hello World!")
+        env.exit(0)
 ```
 
 Ensure the executable bit is set and run your .act file directly:

@@ -15,11 +15,12 @@ actor main(env):
         if input is not None:
             print("Got some input:", input)
 
-    # Set non-canonical mode so we get each key press directly.
-    env.stdio.set_stdin(canonical=False)
-    # Turn off terminal echo.
-    env.stdio.set_stdin(echo=False)
-    env.stdio.stdin_install(interact)
+    proc def __startup__():
+        # Set non-canonical mode so we get each key press directly.
+        env.stdio.set_stdin(canonical=False)
+        # Turn off terminal echo.
+        env.stdio.set_stdin(echo=False)
+        env.stdio.stdin_install(interact)
 ```
 
 Canonical mode is the right default for ordinary command line tools.
@@ -39,18 +40,20 @@ byte 13.
 ```python
 actor main(env):
     def on_key(key: ?bytes):
-        if key is None:
-            env.exit(0)
-        # Ctrl-C arrives as the byte 3
-        elif 3 in key:
-            print("Ctrl-C, bye")
-            env.exit(0)
+        if key is not None:
+            # Ctrl-C arrives as the byte 3
+            if 3 in key:
+                print("Ctrl-C, bye")
+                env.exit(0)
+            else:
+                print("Got key:", key)
         else:
-            print("Got key:", key)
+            env.exit(0)
 
-    if env.stdio.stdin_is_tty():
-        env.stdio.set_stdin(raw=True)
-    env.stdio.stdin_install(on_stdin_bytes=on_key)
+    proc def __startup__():
+        if env.stdio.stdin_is_tty():
+            env.stdio.set_stdin(raw=True)
+        env.stdio.stdin_install(on_stdin_bytes=on_key)
 ```
 
 Raw mode does not change output, so a newline that the program writes
@@ -84,12 +87,13 @@ terminal reports no size.
 
 ```python
 actor main(env):
-    columns = 80
-    size = env.stdio.term_size()
-    if size is not None:
-        columns = size.columns
-    print("-" * columns)
-    env.exit(0)
+    proc def __startup__():
+        columns = 80
+        size = env.stdio.term_size()
+        if size is not None:
+            columns = size.columns
+        print("-" * columns)
+        env.exit(0)
 ```
 
 The size changes when the user resizes the terminal window, so read it

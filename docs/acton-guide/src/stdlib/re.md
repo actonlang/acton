@@ -7,11 +7,12 @@ Source:
 import std.re
 
 actor main(env):
-    m = std.re.match(r"(foo[a-z]+)", "bla bla foobar abc123")
-    if m is not None:
-        print("Got a match:", m.group[1])
+    proc def __startup__():
+        m = std.re.match(r"(foo[a-z]+)", "bla bla foobar abc123")
+        if m is not None:
+            print("Got a match:", m.group[1])
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 <div class="beginner-content">
@@ -44,15 +45,16 @@ Source:
 import std.re
 
 actor main(env):
-    ipv4 = std.re.compile(r"^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$")
-    for address in ["192.168.1.1", "fe80::1", "10.0.0.255"]:
-        m = ipv4.match(address)
-        if m is not None:
-            print(address, "has last octet", m.group[4])
-        else:
-            print(address, "is not an IPv4 address")
+    proc def __startup__():
+        ipv4 = std.re.compile(r"^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$")
+        for address in ["192.168.1.1", "fe80::1", "10.0.0.255"]:
+            m = ipv4.match(address)
+            if m is not None:
+                print(address, "has last octet", m.group[4])
+            else:
+                print(address, "is not an IPv4 address")
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 A `Pattern` does not change after it is created, so actors can share one.
@@ -80,12 +82,13 @@ Source:
 import std.re
 
 actor main(env):
-    numbers = std.re.compile(r"[0-9]+")
-    text = "Room 12, floor 3"
-    print(numbers.count(text))
-    print(numbers.replace(text, "?"))
-    print(std.re.replace("é", "café", "e"))
-    env.exit(0)
+    proc def __startup__():
+        numbers = std.re.compile(r"[0-9]+")
+        text = "Room 12, floor 3"
+        print(numbers.count(text))
+        print(numbers.replace(text, "?"))
+        print(std.re.replace("é", "café", "e"))
+        env.exit(0)
 ```
 
 Output:

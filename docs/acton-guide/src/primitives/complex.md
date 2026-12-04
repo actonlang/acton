@@ -12,17 +12,18 @@ not need them, but they are useful in math-heavy domains.</p>
 
 ```python
 actor main(env):
-    a = complex.from_real_imag(1.0, 2.0)
-    b = complex.from_real_imag(3.0, 4.0)
+    proc def __startup__():
+        a = complex.from_real_imag(1.0, 2.0)
+        b = complex.from_real_imag(3.0, 4.0)
 
-    print("sum:", a + b)
-    print("product:", a * b)
-    print("real part:", a.real())
-    print("imag part:", a.imag())
-    print("conjugate:", a.conjugate())
-    print("magnitude:", abs(a))
+        print("sum:", a + b)
+        print("product:", a * b)
+        print("real part:", a.real())
+        print("imag part:", a.imag())
+        print("conjugate:", a.conjugate())
+        print("magnitude:", abs(a))
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 ## Arithmetic

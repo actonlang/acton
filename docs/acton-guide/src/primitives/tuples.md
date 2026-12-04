@@ -19,15 +19,16 @@ construction rules, switch to a class.</p>
 
 ```python
 actor main(env):
-    pair = ("Ada", 36)
-    point = (x=3, y=4)
+    proc def __startup__():
+        pair = ("Ada", 36)
+        point = (x=3, y=4)
 
-    print(pair.0)
-    print(pair.1)
-    print(point.x)
-    print(point.y)
+        print(pair.0)
+        print(pair.1)
+        print(point.x)
+        print(point.y)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Access positional tuple fields with `.0`, `.1`, and so on.
@@ -61,8 +62,9 @@ def demo() -> str:
     return d[(1, 2)]
 
 actor main(env):
-    print(demo())
-    env.exit(0)
+    proc def __startup__():
+        print(demo())
+        env.exit(0)
 ```
 
 Acton derives equality, ordering, and hashing for tuple types from their

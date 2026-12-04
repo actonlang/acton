@@ -10,9 +10,10 @@ def new_token(rand: EnvRandom) -> str:
     return rand.rand_bytes(16).hex()
 
 actor main(env):
-    print("Token:", new_token(env.random))
-    print("Die:", env.random.between(1, 7))
-    env.exit(0)
+    proc def __startup__():
+        print("Token:", new_token(env.random))
+        print("Die:", env.random.between(1, 7))
+        env.exit(0)
 ```
 
 Output, which differs from run to run:

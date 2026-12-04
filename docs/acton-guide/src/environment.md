@@ -10,8 +10,9 @@ access.
 
 ```python
 actor main(env):
-    print("args:", env.argv)
-    env.exit(0)
+    proc def __startup__():
+        print("args:", env.argv)
+        env.exit(0)
 ```
 
 <div class="beginner-content">

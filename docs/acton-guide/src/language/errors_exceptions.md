@@ -11,15 +11,16 @@ def parse_port(text: str) -> int:
     return port
 
 actor main(env):
-    for text in ("8080", "70000"):
-        try:
-            port = parse_port(text)
-        except ValueError as e:
-            print("invalid input:", e)
-        else:
-            print("port:", port)
+    proc def __startup__():
+        for text in ["8080", "70000"]:
+            try:
+                port = parse_port(text)
+            except ValueError as e:
+                print("invalid input:", e)
+            else:
+                print("port:", port)
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 <div class="beginner-content">

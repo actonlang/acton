@@ -93,16 +93,17 @@ file format, or external API.</p>
 
 ```python
 actor main(env):
-    count = 42
-    port = u16(5000)
-    huge = bigint(123456789012345678901234567890)
+    proc def __startup__():
+        count = 42
+        port = u16(5000)
+        huge = bigint(123456789012345678901234567890)
 
-    print("count:", count)
-    print("port:", port)
-    print("huge:", huge)
-    print("widened:", int(port))
+        print("count:", count)
+        print("port:", port)
+        print("huge:", huge)
+        print("widened:", int(port))
 
-    env.exit(0)
+        env.exit(0)
 ```
 
 Use `int` for everyday counting and arithmetic. Use `bigint` when a

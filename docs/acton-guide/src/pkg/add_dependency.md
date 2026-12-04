@@ -58,8 +58,9 @@ main actor:
 import foo
 
 actor main(env):
-    print(foo.foo())
-    env.exit(0)
+    proc def __startup__():
+        print(foo.foo())
+        env.exit(0)
 ```
 
 For a repository containing multiple Acton projects, select a project with
