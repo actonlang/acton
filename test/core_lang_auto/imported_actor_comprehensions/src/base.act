@@ -1,0 +1,27 @@
+# These eager comprehension helpers must not become actor methods or add
+# captured fields missing from the imported interface of a child actor.
+actor Counters(names: list[str]):
+    octets = [n for n in names]
+    unique = {n for n in names}
+    lengths = {n: len(n) for n in names}
+    nested = [[c for c in n] for n in names]
+    copied = [n for n in octets]
+    conditional = [n for n in names] if names else []
+    generated = list(n for n in names)
+
+    # Keep a real parameter capture and a compatible virtual slot: a layout
+    # mismatch can otherwise silently dispatch compfun to this method.
+    pure def originals() -> list[str]:
+        return ["wrong method"] + names
+
+actor Simple(names: list[str]):
+    octets = [n for n in names]
+
+actor Seed(names: list[str]):
+    octets = names
+
+actor ParentArgument(names: list[str]) < Seed([n for n in names]):
+    pass
+
+actor Generic[A](items: list[A]):
+    copied = [item for item in items]

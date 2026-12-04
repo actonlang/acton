@@ -1,0 +1,35 @@
+# Local helpers must capture their lexical context, including lambda parameters
+# and generic protocol witnesses, without changing evaluation order.
+
+def copier(offset: int):
+    return lambda values: [x + offset for x in values]
+
+pure def grouped[A(Hashable)](keys: list[A]) -> dict[A, set[A]]:
+    return {key: {k for k in keys} for key in keys}
+
+class Copies:
+    pure def __init__(self):
+        pass
+
+    pure def copy(self, values: list[int]) -> list[int]:
+        return [x for x in values]
+
+actor main(env):
+    var calls = 0
+
+    def next() -> int:
+        calls += 1
+        return calls
+
+    def __startup__():
+        copy = copier(10)
+        assert copy([1, 2]) == [11, 12]
+        nested = lambda x: (lambda x: [x for _ in [0]])
+        assert nested(1)(2) == [2]
+        assert grouped(["a", "b"]) == {"a": {"a", "b"}, "b": {"a", "b"}}
+        assert Copies().copy([1, 2]) == [1, 2]
+        assert [next() for _ in [0, 0]] == [1, 2]
+        assert ([next() for _ in [0]] if False else []) == []
+        assert calls == 2
+        assert [x for x in [y for y in [1, 2]]] == [1, 2]
+        env.exit(0)

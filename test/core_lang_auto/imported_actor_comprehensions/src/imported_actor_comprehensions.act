@@ -1,0 +1,38 @@
+import base
+
+actor Child(names: list[str]) < base.Counters(names):
+    pass
+
+actor GrandChild(names: list[str]) < Child(names):
+    pass
+
+actor SimpleChild(names: list[str]) < base.Simple(names):
+    pass
+
+actor ParentArgumentChild(names: list[str]) < base.ParentArgument(names):
+    pass
+
+actor GenericChild(items: list[int]) < base.Generic[int](items):
+    pass
+
+actor main(env):
+    child = GrandChild(["ab", "c"])
+    empty = Child([])
+    simple = SimpleChild(["a", "b"])
+    argument = ParentArgumentChild(["a", "b"])
+    generic = GenericChild([1, 2])
+
+    def __startup__():
+        assert child.octets == ["ab", "c"]
+        assert child.unique == {"ab", "c"}
+        assert child.lengths == {"ab": 2, "c": 1}
+        assert child.nested == [["a", "b"], ["c"]]
+        assert child.copied == ["ab", "c"]
+        assert child.conditional == ["ab", "c"]
+        assert empty.conditional == []
+        assert child.generated == ["ab", "c"]
+        assert child.originals() == ["wrong method", "ab", "c"]
+        assert simple.octets == ["a", "b"]
+        assert argument.octets == ["a", "b"]
+        assert generic.copied == [1, 2]
+        env.exit(0)

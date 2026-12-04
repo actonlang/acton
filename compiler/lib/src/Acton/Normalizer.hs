@@ -33,7 +33,7 @@ import Control.Monad.State.Strict
 import Debug.Trace
 
 normalize                           :: Env0 -> Module -> IO (Module, Env0)
-normalize env0 m                    = return (evalState (norm env m) (0,[]), env0')
+normalize env0 m                    = return (evalState (norm env m) 0, env0')
   where env                         = modX (normEnv env0) $ \x -> x{ builtinBoolWitnessesX = builtinBoolWitnesses m }
         env0'                       = convertModules (const []) (convEnv env) env0
 
@@ -52,18 +52,12 @@ normalize env0 m                    = return (evalState (norm env m) (0,[]), env
 
 
 -- Normalizing monad
-type NormM a                        = State (Int,[(Name,PosPar,Expr)]) a
+type NormM a                        = State Int a
 
 newName                             :: String -> NormM Name
-newName s                           = do (n,ts) <- get
-                                         put (n+1,ts)
+newName s                           = do n <- get
+                                         put (n+1)
                                          return $ Internal NormPass (packText s) n
-
-addComp                             :: (Name,PosPar,Expr) -> NormM ()
-addComp (n,p,e)                     = state (\(i,ts) -> ((),(i,(n,p,e):ts)))
-
-getComps                            :: NormM [(Name,PosPar,Expr)]
-getComps                            = state (\(n,ts) -> (ts, (n,[])))
 
 type NormEnv                        = EnvF NormX
 
@@ -72,7 +66,6 @@ data NormX                          = NormX {
                                         rtypeX :: Maybe Type,
                                         localScopeX :: Bool,
                                         capturedLocalsX :: [Name],
-                                        lambdavarsX :: PosPar,
                                         classattrsX :: [Name],
                                         selfparamX :: Maybe Name,
                                         builtinBoolWitnessesX :: Set.Set Name,
@@ -148,13 +141,6 @@ witnessRecipe _ _                 = False
 
 advanceLocalSuite ss env           = foldl (flip advanceLocalEnv) env ss
 
-addLambdavars p env                 = modX env $ \x -> x{ lambdavarsX = joinP (lambdavarsX x) p }
-  where joinP PosNIL p              = p
-        joinP (PosPar n mbt mbe p') p
-                                    = PosPar n mbt mbe (joinP p' p)
-
-getLambdavars env                   = lambdavarsX $ envX env
-
 classattrs env                      = classattrsX $ envX env
 
 selfparam env                       = selfparamX $ envX env
@@ -165,7 +151,7 @@ setSelfParam n env                  = modX env $ \x -> x{ selfparamX = Just n }
 
 normEnv env0                        = setX env0 NormX{ marksX = [], rtypeX = Nothing, localScopeX = False,
                                                       capturedLocalsX = [],
-                                                      lambdavarsX = PosNIL, classattrsX = [], selfparamX = Nothing,
+                                                      classattrsX = [], selfparamX = Nothing,
                                                       builtinBoolWitnessesX = Set.empty, raiseWitnessesX = Map.empty }
 
 -- Conditions whose result only becomes known to be bool after solving may
@@ -428,33 +414,27 @@ directGeneratorConsumer env (Call l f p k)
         present (Just _)           = True
 directGeneratorConsumer _ _        = False
 
--- Comprehensions deferred while normalizing an enclosing statement's expressions
--- (e.g. a branch condition) must be materialized before that statement, not
--- inside a nested suite of it, so shield any comprehensions pending on entry
--- from the getComps drain below.
-normSuite env ss                    = do pending <- getComps
-                                         ss0 <- forwardLocalGenerators env ss
-                                         ss' <- normSuite' env ss0
-                                         mapM_ addComp (reverse pending)
-                                         return ss'
+normSuite env ss                    = forwardLocalGenerators env ss >>= normSuite' env
 
 normSuite' env []                   = return []
 normSuite' env (s : ss)             = do s' <- norm' env s
-                                         comps <- getComps
                                          ss' <- normSuite' (advanceLocalEnv s env) ss
-                                         defs <- mapM mkCompFun comps
-                                         return (concat defs ++ s' ++ ss')
-  where mkCompFun (f,lambound,comp) = do w' <- newName "w"
+                                         return (s' ++ ss')
+
+-- Keep the helper at the comprehension's lexical position. Its free variables
+-- are ordinary captures, including enclosing lambda and constructor parameters.
+normComp env comp                   = do f <- newName "compfun"
+                                         w' <- newName "w"
                                          let w = Internal Witness (nameText w') 0
                                          r <- newName "res"
-                                         let env0 = define (envOf lambound) env
-                                             fx = fxOf env0 comp
-                                             (bindings,tr,e0,stmt) = transComp env0 w r comp
+                                         let fx = fxOf env comp
+                                             (bindings,tr,e0,stmt) = transComp env w r comp
                                              body = bindings ++
                                                     [sAssign (pVar r tr) e0,stmt,sReturn (eVar r)]
-                                         norm' env (sDef f lambound tr body fx)
+                                         defs <- norm' env (sDef f PosNIL tr body fx)
+                                         return $ eLet defs (eCall (eVar f) [])
 
-        transComp env w r (ListComp _ (Elem e) co)
+  where transComp env w r (ListComp _ (Elem e) co)
                                     = ([sAssign (pVar w tw) w1], tr, e0, compStmt co e1)
           where env1                = define (envOf co) env
                 te                  = typeOf env1 e
@@ -865,15 +845,14 @@ instance Norm Decl where
     norm env (Actor l n q (ActorParams a p k) us ini b doc)
                                     = do p' <- joinPar <$> norm env0 p <*> norm (define (envOf p) env0) k
                                          b' <- normSuite env1 b
-                                         (helpers,ini') <- case ini of
-                                             Nothing -> return ([],Nothing)
-                                             Just e -> do ss <- normSuite (addLambdavars p' env1) [sReturn e]
+                                         ini' <- case ini of
+                                             Nothing -> return Nothing
+                                             Just e -> do ss <- normSuite env1 [sReturn e]
                                                           case reverse ss of
                                                               Return _ (Just e') : ds ->
-                                                                  let (helpers,ss) = partition isDecl (reverse ds)
-                                                                  in return (helpers,Just $ Transform.trans Transform.env0 $ eLet ss e')
+                                                                  return $ Just $ Transform.trans Transform.env0 $ eLet (reverse ds) e'
                                                               _ -> error "lost actor initializer during normalization"
-                                         return $ Actor l n q (ActorParams a p' KwdNIL) (map (conv env0) us) ini' (b'++helpers) doc
+                                         return $ Actor l n q (ActorParams a p' KwdNIL) (map (conv env0) us) ini' b' doc
       where env1                    = enterActorScope (dom $ envOf p ++ envOf k) $
                                       setMarks [] $ define (envOf p ++ envOf k) $ define inherited env0
             inherited               = actorInternalEnv $ actorParentEnv env us'
@@ -986,17 +965,17 @@ instance Norm Expr where
     norm env (DotI l e i)           = DotI l <$> norm env e <*> pure i
     norm env (RestI l e i)          = RestI l <$> norm env e <*> pure i
     norm env (Lambda l p k e fx)    = do p' <- joinPar <$> norm env p <*> norm (define (envOf p) env) k
-                                         let env1 = define (envOf p ++ envOf k) (addLambdavars p' env)
+                                         let env1 = define (envOf p ++ envOf k) env
                                          eta <$> (Lambda l p' KwdNIL <$> norm env1 e <*> pure fx)
     norm env (Yield l e)            = Yield l <$> norm env e
     norm env (YieldFrom l e)        = YieldFrom l <$> norm env e
     norm env (Tuple l ps ks)        = Tuple l <$> norm env (joinArg ps ks) <*> pure KwdNil
     norm env (List l es)            = List l <$> norm env es
-    norm env e@ListComp{}           = deferComp env e
+    norm env e@ListComp{}           = normComp env e
     norm env (Dict l as)            = Dict l <$> norm env as
-    norm env e@DictComp{}           = deferComp env e
+    norm env e@DictComp{}           = normComp env e
     norm env (Set l es)             = Set l <$> norm env es
-    norm env e@SetComp{}            = deferComp env e
+    norm env e@SetComp{}            = normComp env e
     norm env (GeneratorExpr _ (Elem e) co)
                                     = do plan <- iteratorPlan e co
                                          let env1 = define (iteratorPlanEnv plan) env
@@ -1005,11 +984,6 @@ instance Norm Expr where
                                     = notYet l e
     norm env (Paren l e)            = norm env e
     norm env e                      = error ("norm unexpected: " ++ prstr e)
-
-deferComp env e                     = do f <- newName "compfun"
-                                         let p = getLambdavars env
-                                         addComp (f,p,e)
-                                         return (Call NoLoc (eVar f) (posarg $ map eVar $ pospars' p) KwdNil)
 
 -- Retain the structure of a generator independently of its eventual
 -- representation.  Escaping plans currently lower to the public lazy

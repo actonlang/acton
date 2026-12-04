@@ -1,8 +1,5 @@
-# A comprehension in a branch or loop condition is deferred by the Normalizer
-# to a generated function (compfun), whose def must be emitted before the
-# statement owning the condition. It used to be drained by the branch body's
-# suite instead, placing the def out of scope of the call in the condition
-# ("Back pass failed: NameNotFound (Internal NormPass compfun 0)").
+# Comprehension helpers in branch and loop conditions must stay in scope and
+# execute at the condition, including on each iteration of a while loop.
 
 def check_if(l: list[int]) -> bool:
     if [x for x in l] != [1, 2, 3]:
