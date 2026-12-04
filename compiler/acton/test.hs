@@ -1927,6 +1927,10 @@ parseFlagTests =
   , flagGolden "cgen flag prints c" "test/parse/simple.cgen.golden" ["--quiet", "--dbg-no-lines", "--cgen"]
   , flagGolden "all flags combined" "test/parse/simple.all.golden"
         ["--quiet", "--parse", "--kinds", "--types", "--sigs", "--norm", "--deact", "--cps", "--llift", "--box", "--dbg-no-lines", "--hgen"]
+  -- "e = a == b" must parse as one assignment of a comparison (not "e = a = () = b"),
+  -- so the assigned name gets type bool for int as well as bytes operands
+  , sampleGolden "test/parse/compare_assign.act" "parse flag prints comparison assignment" "test/parse/compare_assign.golden" ["--quiet", "--parse"]
+  , sampleGolden "test/parse/compare_assign.act" "sigs flag infers bool for comparison assignment" "test/parse/compare_assign.sigs.golden" ["--quiet", "--sigs"]
   , testCase "optimize parser accepts native modes" $ do
       assertParsedBuildOptimize ["build"] C.Debug
       forM_ [("debug", C.Debug), ("safe", C.ReleaseSafe),
@@ -3083,10 +3087,12 @@ parseFlagTests =
         OA.CompletionInvoked _ ->
           assertFailure ("parser requested shell completion for " ++ unwords args)
 
-    flagGolden label golden flags =
+    flagGolden = sampleGolden "test/parse/simple.act"
+
+    sampleGolden sampleFile label golden flags =
       goldenVsString label golden $ do
         acton <- canonicalizePath "../../dist/bin/acton"
-        sample <- canonicalizePath "test/parse/simple.act"
+        sample <- canonicalizePath sampleFile
         (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc acton (flags ++ [sample])) ""
         assertEqual ("acton " ++ unwords flags ++ " should succeed") ExitSuccess returnCode
         assertEqual ("acton " ++ unwords flags ++ " stderr") "" cmdErr
