@@ -17,6 +17,7 @@ acton test stress
 - Set the number of RTS worker threads with `--rts-wthreads N`, which also changes the default stress worker count.
 - Stress runs are always fresh (no test-result cache reuse).
 - By default, stress runs for up to 5 seconds per test (`--max-time 5000`).
+- When the time budget ends, workers start no new runs. The runs still going get at least 5 seconds plus twice the slowest run so far to finish. A run that takes longer is reported as `Test timeout`.
 - Continuous mode is available with `--max-time 0`.
 - In continuous mode, `--max-iter` is unbounded unless you set it.
 - The default stress `--min-time` is 1 second unless overridden (used for calibration; stress run length is controlled by `--max-time`).

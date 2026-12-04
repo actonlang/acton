@@ -767,6 +767,7 @@ actor TestExecutor(rts: EnvRTS, config: TestRunnerConfig, t: Test, report_comple
     var stress_refine_enabled = config.stress_mode and not config.perf_mode and executor_id >= stress_nodrift_workers
     var stress_refine_next_iter = 0
     var stress_refine_max_sweep_iters = 0
+    var stress_slowest_run_ms = 0.0
 
     def _update_stress_timing_estimate(iter_ms: float):
         if iter_ms <= 0.0:
@@ -1098,7 +1099,13 @@ actor TestExecutor(rts: EnvRTS, config: TestRunnerConfig, t: Test, report_comple
         iteration = completed_iterations
         if last_report.elapsed().to_float() > 0.05 or complete:
             _emit_result(complete)
-        if config.stress_mode and (iteration == 1 or iteration % 32 == 0 or progress_report_sw.elapsed().to_float() > 0.08 or complete):
+        # How long the runner waits for the runs still going when the time
+        # budget ends follows the slowest run, so it hears of each new
+        # slowest run at once
+        slowest_run = config.stress_mode and full_dur > stress_slowest_run_ms
+        if slowest_run:
+            stress_slowest_run_ms = full_dur
+        if config.stress_mode and (slowest_run or iteration == 1 or iteration % 32 == 0 or progress_report_sw.elapsed().to_float() > 0.08 or complete):
             report_progress(executor_id,
                             iteration,
                             stress_last_drift_us,
@@ -1106,7 +1113,8 @@ actor TestExecutor(rts: EnvRTS, config: TestRunnerConfig, t: Test, report_comple
                             stress_est_iter_ms,
                             stress_phase_resolution_us,
                             stress_target_sweep_iters,
-                            stress_calibrating)
+                            stress_calibrating,
+                            stress_slowest_run_ms)
             progress_report_sw.reset()
         if not complete:
             # Re-schedule the next iteration instead of recursing so stress
@@ -1583,6 +1591,7 @@ actor test_runner(env: Env,
         test_timeout = 0.0
         if config.max_time > 0:
             test_timeout = max([config.max_time, 2.0]) + _stress_timeout_slack_s()
+        budget_timeout = test_timeout
         if config.perf_mode:
             # The budget is a target that slow invocations overrun. This only
             # recovers from hangs.
@@ -1761,7 +1770,12 @@ actor test_runner(env: Env,
                                    est_iter_ms: float,
                                    phase_resolution_us: int,
                                    target_sweep_iters: int,
-                                   calibrating: bool):
+                                   calibrating: bool,
+                                   slowest_run_ms: float):
+            if budget_timeout > 0.0:
+                # A run still going when the time budget ends may take twice
+                # the slowest run so far. A run that takes longer is hung.
+                test_timeout = max([test_timeout, budget_timeout + 2.0 * slowest_run_ms / 1000.0])
             if executor_id in worker_iterations:
                 if iterations > worker_iterations[executor_id]:
                     worker_iterations[executor_id] = iterations
