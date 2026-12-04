@@ -46,6 +46,7 @@ import qualified Acton.Zon as Zon
 import Acton.Compile
 import Acton.Derive
 import Acton.Fetch
+import Acton.Generate
 import Acton.Graph (closure)
 import Acton.Project
 import Utils
@@ -155,10 +156,14 @@ main = do
           C.CmdOpt gopts (C.New opts)         -> createProject (C.file opts)
           C.CmdOpt gopts (C.Build bopts)      ->
               let opts = C.buildCompile bopts
-                  files = C.buildFiles bopts
-              in if null files
-                 then buildProject gopts opts
-                 else buildFiles gopts opts files
+                  (steps, files) = partition BuildSpec.isGeneratorName (C.buildFiles bopts)
+              in case (steps, files) of
+                   ([], [])   -> buildProject gopts opts
+                   ([], _)    -> buildFiles gopts opts files
+                   (_, [])    -> buildSteps gopts opts steps
+                   (step : _, file : _) ->
+                     printErrorAndExit ("acton build takes the names of steps of Build.act or source files, not both: "
+                                        ++ step ++ " is the name of a step and " ++ file ++ " is a file.")
           C.CmdOpt gopts (C.Install opts)      -> PkgCommands.installCommand gopts opts
           C.CmdOpt gopts (C.Uninstall opts)    -> PkgCommands.uninstallCommand gopts opts
           C.CmdOpt gopts (C.Sig opts)          -> sigCommand gopts opts
@@ -427,6 +432,7 @@ createProject name = do
           , BuildSpec.build_options = M.empty
           , BuildSpec.libraries = M.empty
           , BuildSpec.derived_modules = []
+          , BuildSpec.generators = M.empty
           }
     createDirectoryIfMissing True srcRoot
     writeFile buildActPath (BuildSpec.renderBuildAct buildSpec)
@@ -470,6 +476,63 @@ buildSpecCommand cmd =
     C.BuildSpecDump -> do
       spec <- loadBuildSpec "."
       BL.putStr (BuildSpec.encodeBuildSpecJSON spec)
+
+
+-- Run steps ----------------------------------------------------------------------------------------------------
+
+-- | Handle "acton build NAME...": run the named steps of the Build.act in
+-- the current directory, each once, which are its generators.  No build of
+-- the project is made, and a build without a name runs no step.  For each
+-- generator, the derived modules that the module of its actor needs are
+-- brought up to date and the program that starts the actor is built, under
+-- the lock of the project and the locks of the projects that it depends on,
+-- as a build holds them.  The program runs after the locks are released, so
+-- the actor can run acton build in the same project.  The options that
+-- shape the build of the project are refused (stepOptionErrors).  The
+-- others apply to the builds of the programs: --release and the like, --dep
+-- and --searchpath.
+buildSteps :: C.GlobalOptions -> C.CompileOptions -> [String] -> IO ()
+buildSteps gopts opts names = do
+    unless (null refused) $
+      throwProjectError ("acton build " ++ unwords names ++ " runs steps of Build.act and builds no project, so it takes no "
+                         ++ intercalate ", " refused ++ ".")
+    curDir <- getCurrentDirectory
+    hasBuildAct <- doesFileExist (projectBuildAct curDir)
+    unless hasBuildAct $ do
+      above <- filterM (doesFileExist . projectBuildAct) (ancestors curDir)
+      forM_ (take 1 above) $ \dir ->
+        throwProjectError ("There is no Build.act in " ++ curDir ++ ". " ++ dir ++ " has one: run acton build " ++ unwords names ++ " there.")
+    buildAct <- requireProjectConfigPath curDir
+    spec <- loadBuildSpec curDir
+    selected <- either throwProjectError return (selectGenerators buildAct spec names)
+    -- The scheduler remembers the fetch of the dependencies, so the first
+    -- generator fetches them and the later ones do not.
+    sched <- newCompileScheduler gopts
+    forM_ selected $ \(name, generator) -> do
+      say ("Generator " ++ name ++ ": building the actor " ++ BuildSpec.generatorActor generator)
+      program <- withProjectLockNotice gopts curDir $ withDependencyLocks $ \locks -> do
+                   cctx <- prepareCompileContext opts [buildAct]
+                   _    <- fetchPlanDependencies gopts sched cctx
+                   generatorProgram gopts cctx { ccLockDependencies = lockDependencies locks waiting } (deriveDriver gopts opts id (\_ -> return ())) name generator
+      runGenerator say curDir name generator program
+  where
+    refused = stepOptionErrors opts
+    say     = unless (C.quiet gopts) . putStrLn
+    waiting = say . ("Waiting for compiler lock in " ++)
+    -- The directories above a directory, the nearest first.
+    ancestors dir = let up = takeDirectory dir in if up == dir then [] else up : ancestors up
+
+-- | The options given to acton build that shape the build of a project, and
+-- so have no meaning for a run of steps: what is built, for which machine,
+-- and what the build shows in place of its output.  The program of a step
+-- is built for the machine that runs it.
+stepOptionErrors :: C.CompileOptions -> [String]
+stepOptionErrors opts =
+    [ flag | (flag, given) <- [ ("--watch", C.watch opts), ("--root", not (null (C.root opts))), ("--test", C.test opts)
+                              , ("--target", C.target opts /= C.defTarget), ("--cpu", not (null (C.cpu opts))), ("--db", C.db opts)
+                              , ("--no-threads", C.no_threads opts), ("--only-build", C.only_build opts), ("--skip-build", C.skip_build opts)
+                              , ("--tempdir", not (null (C.tempdir opts))), ("a flag that shows a pass, --parse to --cgen", C.altOutput opts) ]
+           , given ]
 
 
 -- Build a project -----------------------------------------------------------------------------------------------

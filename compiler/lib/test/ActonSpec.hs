@@ -6044,7 +6044,7 @@ main = do
           createDirectoryLink (root </> "zigfoo") (root </> "zigfoo" </> "loop")
           createDirectoryLink elsewhere (root </> "zigfoo" </> "out_of_tree")
           let dep = BuildSpec.ZigDep Nothing Nothing (Just "zigfoo") M.empty ["zigfoo"]
-              spec = BuildSpec.BuildSpec "app" Nothing "0x0" M.empty (M.singleton "zigfoo" dep) M.empty M.empty []
+              spec = BuildSpec.BuildSpec "app" Nothing "0x0" M.empty (M.singleton "zigfoo" dep) M.empty M.empty [] M.empty
               stamps = Testing.zigDependencyStamps [(root, spec)]
           before <- stamps
           M.keys before `shouldBe` ["app:zigfoo"]
@@ -6064,7 +6064,7 @@ main = do
           writeFile (root </> "Build.act") "name = \"bindings\"\n"
           writeFile (lib </> "lib.c") "int lib(void) { return 1; }\n"
           let dep = BuildSpec.ZigDep Nothing Nothing (Just "..") M.empty ["lib"]
-              spec = BuildSpec.BuildSpec "bindings" Nothing "0x0" M.empty (M.singleton "lib" dep) M.empty M.empty []
+              spec = BuildSpec.BuildSpec "bindings" Nothing "0x0" M.empty (M.singleton "lib" dep) M.empty M.empty [] M.empty
               stamps = Testing.zigDependencyStamps [(root, spec)]
           before <- stamps
           forM_ ["out/test/cache.json", "snapshots/a.txt", "src/m.act"] $ \f -> writeFile (root </> f) "changed"
@@ -6470,6 +6470,260 @@ main = do
           case decodeEntry entry of
             Left err -> err `shouldSatisfy` isInfixOf expected
             Right _  -> expectationFailure (entry ++ " should be rejected")
+
+      it "reads, renders and updates generators" $ do
+        let source = unlines
+              [ "name = \"demo\""
+              , "fingerprint = 0x1234abcd5678ef00"
+              , "# What acton generate runs"
+              , "generators = {"
+              , "    \"webui\": ("
+              , "        actor=tools.webui,"
+              , "        description=\"Build the web UI with npm\","
+              , "        inputs=[\"webui/src/\", \"webui/static/\", \"webui/package.json\","
+              , "                \"webui/package-lock.json\", \"webui/vite.config.ts\", \"webui/tsconfig.json\"],"
+              , "        outputs=[\"webui/build/\"]"
+              , "    ),"
+              , "    \"db_messages\": ("
+              , "        actor=tools.protocol.messages,"
+              , "        inputs=[\"failure_detector/db_messages.proto\"],"
+              , "        outputs=[\"failure_detector/db_messages.pb-c.c\", \"failure_detector/db_messages.pb-c.h\"]"
+              , "    ),"
+              , "    \"spec\": ("
+              , "        actor=stratoweave.spec.write,"
+              , "        inputs=[\"spec/yang/\"],"
+              , "        outputs=[\"src/sorespo/sysspec.act\", \"src/sorespo/layers/\", \"src/sorespo/devices/\"]"
+              , "    ),"
+              , "    \"rfc7950\": (actor=tools.fetch_rfc, outputs=[\"gen/rfc7950.txt\"])"
+              , "}"
+              ]
+            expected = M.fromList
+              [ ("webui", BuildSpec.Generator "tools.webui" (Just "Build the web UI with npm")
+                  ["webui/src/", "webui/static/", "webui/package.json", "webui/package-lock.json", "webui/vite.config.ts", "webui/tsconfig.json"]
+                  ["webui/build/"])
+              , ("db_messages", BuildSpec.Generator "tools.protocol.messages" Nothing
+                  ["failure_detector/db_messages.proto"]
+                  ["failure_detector/db_messages.pb-c.c", "failure_detector/db_messages.pb-c.h"])
+              , ("spec", BuildSpec.Generator "stratoweave.spec.write" Nothing
+                  ["spec/yang/"]
+                  ["src/sorespo/sysspec.act", "src/sorespo/layers/", "src/sorespo/devices/"])
+              , ("rfc7950", BuildSpec.Generator "tools.fetch_rfc" Nothing [] ["gen/rfc7950.txt"])
+              ]
+            parsedGenerators = fmap (\(s,_,_) -> BuildSpec.generators s) . BuildSpec.parseBuildAct
+        case BuildSpec.parseBuildAct source of
+          Left err -> expectationFailure err
+          Right (spec,_,_) -> do
+            BuildSpec.generators spec `shouldBe` expected
+            let json = BuildSpec.encodeBuildSpecJSON spec
+            BL.toStrict json `shouldSatisfy` B8.isInfixOf (B8.pack "\"rfc7950\":{\"actor\":\"tools.fetch_rfc\",")
+            Ae.eitherDecode' json `shouldBe` Right spec
+            -- A generator is written with its actor as a name, and without
+            -- inputs when it has none.
+            BuildSpec.renderBuildAct spec `shouldSatisfy` isInfixOf
+              "  \"rfc7950\": (\n        actor=tools.fetch_rfc,\n        outputs=[\"gen/rfc7950.txt\"]\n    ),"
+            BuildSpec.renderBuildAct spec `shouldSatisfy` isInfixOf
+              "  \"spec\": (\n        actor=stratoweave.spec.write,\n        inputs=[\"spec/yang/\"],\n        outputs=["
+            BuildSpec.renderBuildAct spec `shouldSatisfy` isInfixOf
+              "  \"webui\": (\n        actor=tools.webui,\n        description=\"Build the web UI with npm\",\n        inputs=["
+            forM_ [Right (BuildSpec.renderBuildAct spec), BuildSpec.updateBuildActFromJSON source json] $ \result ->
+              case result of
+                Left err -> expectationFailure err
+                Right rendered -> case BuildSpec.parseBuildAct rendered of
+                  Left err -> expectationFailure (rendered ++ ": " ++ err)
+                  Right (spec2,_,_) -> spec2 `shouldBe` spec
+            -- An update that does not mention the table keeps its
+            -- generators, and the comment before it.
+            case BuildSpec.updateBuildActFromJSON source "{\"build_options\":{\"feature\":\"true\"}}" of
+              Left err -> expectationFailure err
+              Right rendered -> do
+                rendered `shouldSatisfy` isInfixOf "# What acton generate runs\ngenerators = {\n    \"db_messages\": ("
+                parsedGenerators rendered `shouldBe` Right expected
+            -- An update with the table replaces its generators.
+            case BuildSpec.updateBuildActFromJSON source "{\"generators\":{\"docs\":{\"actor\":\"tools.docs\",\"outputs\":[\"docs/api/\"]}}}" of
+              Left err -> expectationFailure err
+              Right rendered -> do
+                rendered `shouldSatisfy` isInfixOf "# What acton generate runs\ngenerators = {\n    \"docs\": ("
+                parsedGenerators rendered `shouldBe` Right (M.singleton "docs" (BuildSpec.Generator "tools.docs" Nothing [] ["docs/api/"]))
+        -- An update of a Build.act without the table adds it.
+        case BuildSpec.updateBuildActFromJSON "name = \"demo\"\nfingerprint = 0x1234abcd5678ef00\n# Tail\n"
+               "{\"generators\":{\"docs\":{\"actor\":\"tools.docs\",\"inputs\":[\"docs/src/\"],\"outputs\":[\"docs/api/\"]}}}" of
+          Left err -> expectationFailure err
+          Right rendered -> parsedGenerators rendered `shouldBe` Right (M.singleton "docs" (BuildSpec.Generator "tools.docs" Nothing ["docs/src/"] ["docs/api/"]))
+
+      it "reads the paths of a generator back as they were rendered" $ do
+        -- A space, a quote, a brace, a dollar sign, a star and characters
+        -- outside ASCII.
+        let generator = BuildSpec.Generator "tools.lists" (Just "Lists \"a\" {b} \\ å🌍") ["in put/", "data/{a}.txt", "å🌍/$x*"] ["gen/a \"b\".txt"]
+            source = "name = \"demo\"\nfingerprint = 0x1234abcd5678ef00\ngenerators = {\"old\": (actor=tools.old, outputs=[\"gen/\"])}\n"
+        case BuildSpec.parseBuildAct source of
+          Left err -> expectationFailure err
+          Right (spec,_,_) -> do
+            let changed = spec { BuildSpec.generators = M.singleton "lists-1" generator }
+                json = BuildSpec.encodeBuildSpecJSON changed
+            Ae.eitherDecode' json `shouldBe` Right changed
+            BuildSpec.renderBuildAct changed `shouldSatisfy` isInfixOf "inputs=[\"in put/\", \"data/{{a}}.txt\", \"å🌍/$x*\"]"
+            BuildSpec.renderBuildAct changed `shouldSatisfy` isInfixOf "description=\"Lists \\\"a\\\" {{b}} \\\\ å🌍\""
+            forM_ [Right (BuildSpec.renderBuildAct changed), BuildSpec.updateBuildActFromJSON source json] $ \result ->
+              case result of
+                Left err -> expectationFailure err
+                Right rendered -> case BuildSpec.parseBuildAct rendered of
+                  Left err -> expectationFailure (rendered ++ ": " ++ err)
+                  Right (spec2,_,_) -> spec2 `shouldBe` changed
+
+      it "defaults absent generators to an empty map" $ do
+        let header = "name = \"demo\"\nfingerprint = 0x1234abcd5678ef00\n"
+        forM_ [header, header ++ "generators = {}\n"] $ \source ->
+          case BuildSpec.parseBuildAct source of
+            Left err -> expectationFailure err
+            Right (spec,_,_) -> do
+              BuildSpec.generators spec `shouldBe` M.empty
+              BuildSpec.renderBuildAct spec `shouldSatisfy` (not . isInfixOf "generators")
+              Ae.eitherDecode' "{\"name\":\"demo\",\"fingerprint\":\"0x1234abcd5678ef00\"}" `shouldBe` Right spec
+
+      it "rejects generators that are not written as the table expects" $ do
+        let fields rest = "(actor=tools.webui" ++ concatMap (", " ++) rest ++ ")"
+            webui rest = "{\"webui\": " ++ fields rest ++ "}"
+            ok = fields ["outputs=[\"web/\"]"]
+            notWritten = "the generator webui must be written as (actor=..., outputs=[...]), with description=\"...\" and inputs=[...] when it has them"
+            unknown field = "the generator webui has the unknown field " ++ field ++ ". The fields are actor, description, outputs and inputs"
+            actorForm found = "actor of the generator webui is a module name followed by the actor's name, written without quotes, "
+                              ++ "for example actor=tools.webui, found " ++ found
+            noOutputs = "the generator webui has no outputs. A generator names the files that its actor writes"
+            notInside p = "the path " ++ show p ++ " of the generator webui must be a relative path inside the project, using / and without . or .. components"
+            inOut p = "the path " ++ show p ++ " of the generator webui is in out, which a build writes and which is not committed"
+            cases =
+              [ ("[\"webui\"]", "expected a dict of generators, for example {\"webui\": (actor=tools.webui, outputs=[\"webui/build/\"])}")
+              , ("{**other}", "expected a dict of generators")
+              , ("{webui: " ++ ok ++ "}", "to the left of its colon an entry has the name of the generator, written as a string, for example \"webui\", found webui")
+              , ("{\"web{x}\": " ++ ok ++ "}", "to the left of its colon an entry has the name of the generator, written as a string")
+              , ("{\"web ui\": " ++ ok ++ "}", "\"web ui\" is not a name of a generator. A name starts with an ASCII letter or an underscore and has only ASCII letters, digits, underscores and hyphens")
+              , ("{\"1st\": " ++ ok ++ "}", "\"1st\" is not a name of a generator")
+              , ("{\"web.ui\": " ++ ok ++ "}", "\"web.ui\" is not a name of a generator")
+              , ("{\"\": " ++ ok ++ "}", "\"\" is not a name of a generator")
+                -- A message shows a name and a path as Build.act has them.
+              , ("{\"wébui\": " ++ ok ++ "}", "\"wébui\" is not a name of a generator")
+              , (webui ["outputs=[\"out/données\"]"], "the path \"out/données\" of the generator webui is in out")
+              , ("{\"webui\": " ++ ok ++ ", \"webui\": " ++ fields ["outputs=[\"other/\"]"] ++ "}", "the generator webui is in the table twice")
+              , ("{\"webui\": tools.webui}", notWritten)
+              , ("{\"webui\": (tools.webui, outputs=[\"web/\"])}", notWritten)
+              , ("{\"webui\": \"tools.webui\"}", notWritten)
+              , (webui ["outputs=[\"web/\"]", "commands=[[\"npm\", \"run\", \"build\"]]"], unknown "commands")
+              , (webui ["outputs=[\"web/\"]", "function=gen.schema"], unknown "function" ++ ". A function that returns the source of a module belongs to an entry of derived_modules")
+              , (webui ["outputs=[\"web/\"]", "args=(a=1)"], unknown "args" ++ ". A function that returns the source of a module belongs to an entry of derived_modules")
+              , (webui ["outputs=[\"web/\"]", "actor=tools.other"], "the generator webui has the field actor twice")
+              , (webui ["outputs=[\"web/\"]", "**more"], "the generator webui has **more. Each field is written as name=value")
+              , ("{\"webui\": (outputs=[\"web/\"])}", "the generator webui has no actor")
+              , ("{\"webui\": (actor=\"tools.webui\", outputs=[\"web/\"])}", actorForm "\"tools.webui\"")
+              , ("{\"webui\": (actor=tools.webui(), outputs=[\"web/\"])}", actorForm "tools.webui()")
+              , ("{\"webui\": (actor=[tools.webui], outputs=[\"web/\"])}", actorForm "[tools.webui]")
+              , ("{\"webui\": (actor=webui, outputs=[\"web/\"])}", "actor of the generator webui must be a module name followed by the actor's name, found \"webui\"")
+              , ("{\"webui\": (actor=tools.*, outputs=[\"web/\"])}", "actor of the generator webui must be a module name followed by the actor's name, found \"tools.*\"")
+              , (webui ["outputs=[\"web/\"]", "description=web"], "description of the generator webui must be a plain string literal")
+              , (webui ["outputs=[\"web/\"]", "description=[\"web\"]"], "description of the generator webui must be a plain string literal")
+              , (webui ["outputs=[\"web/\"]", "description=\"{web}\""], "description of the generator webui must be a plain string literal")
+              , (webui ["outputs=[\"web/\"]", "description=\"two\\nlines\""],
+                 "description of the generator webui is one line, which the help of acton build shows next to the name")
+              , (webui [], noOutputs)
+              , (webui ["outputs=[]"], noOutputs)
+              , (webui ["outputs=\"web/\""], "outputs of the generator webui must be a list of plain string literals")
+              , (webui ["outputs=[\"web/\", web]"], "outputs of the generator webui must be a list of plain string literals")
+              , (webui ["outputs=[\"web/\"]", "inputs=\"src/\""], "inputs of the generator webui must be a list of plain string literals")
+              , (webui ["outputs=[\"web/\"]", "inputs=[\"{src}\"]"], "inputs of the generator webui must be a list of plain string literals")
+              , (webui ["outputs=[\"web/\"]", "inputs=[\"/etc/hosts\"]"], notInside "/etc/hosts")
+              , (webui ["outputs=[\"web/\"]", "inputs=[\"a/../../b\"]"], notInside "a/../../b")
+              , (webui ["outputs=[\"./web\"]"], notInside "./web")
+              , (webui ["outputs=[\"a\\\\b\"]"], notInside "a\\b")
+              , (webui ["outputs=[\"\"]"], notInside "")
+              , (webui ["outputs=[\"out/bin/app\"]"], inOut "out/bin/app")
+              , (webui ["outputs=[\"web/\"]", "inputs=[\"out\"]"], inOut "out")
+              , (webui ["outputs=[\"web/\"]", "inputs=[\"out/\"]"], inOut "out/")
+              , (webui ["outputs=[\"generate.json\"]"], "the path \"generate.json\" of the generator webui is a name that acton keeps for a file of its own")
+              , (webui ["outputs=[\"web/\"]", "inputs=[\"generate.json\"]"], "the path \"generate.json\" of the generator webui is a name that acton keeps for a file of its own")
+              , (webui ["inputs=[\"webui/\"]", "outputs=[\"webui/build/\"]"],
+                 "the generator webui names \"webui/\" as an input and \"webui/build/\" as an output, and one is inside the other. "
+                 ++ "Name as inputs the files and directories that the actor reads and does not write")
+              , (webui ["inputs=[\"src/\", \"web/build/index.html\"]", "outputs=[\"web/build\"]"],
+                 "the generator webui names \"web/build/index.html\" as an input and \"web/build\" as an output, and one is inside the other.")
+              , (webui ["inputs=[\"web/build\"]", "outputs=[\"web/build/\"]"],
+                 "the generator webui names \"web/build\" as an input and \"web/build/\" as an output, and they are one path.")
+              , ("{\"a\": " ++ fields ["outputs=[\"gen/\"]"] ++ ", \"b\": " ++ fields ["outputs=[\"gen/x.c\"]"] ++ "}",
+                 "the generators a and b both write \"gen/x.c\": a names the output path \"gen/\" and b names \"gen/x.c\". An output path belongs to one generator")
+              , ("{\"b\": " ++ fields ["outputs=[\"gen/x.c\"]"] ++ ", \"a\": " ++ fields ["outputs=[\"other/\", \"gen\"]"] ++ "}",
+                 "the generators a and b both write \"gen/x.c\": a names the output path \"gen\" and b names \"gen/x.c\".")
+              , ("{\"a\": " ++ fields ["outputs=[\"gen\"]"] ++ ", \"b\": " ++ fields ["outputs=[\"gen/\"]"] ++ "}",
+                 "the generators a and b both write \"gen\": a names the output path \"gen\" and b names \"gen/\".")
+              , ("{\"a\": " ++ fields ["inputs=[\"x/\"]", "outputs=[\"y/\"]"] ++ ", \"b\": " ++ fields ["inputs=[\"y/\"]", "outputs=[\"x/\"]"] ++ "}",
+                 "the generators a and b read each other's output: a reads \"x/\", which b writes, and b reads \"y/\", which a writes")
+              ]
+            header = "name = \"demo\"\nfingerprint = 0x1234abcd5678ef00\n\n"
+        forM_ cases $ \(expr, expected) ->
+          case BuildSpec.parseBuildAct (header ++ "generators = " ++ expr ++ "\n") of
+            Left err -> err `shouldSatisfy` isInfixOf ("Invalid generators at line 4: " ++ expected)
+            Right _  -> expectationFailure (expr ++ " should be rejected")
+        -- A message about one generator gives the line of its entry, and a
+        -- message about two gives the line of the table.
+        let table second = header ++ "generators = {\n    \"first\": " ++ fields ["outputs=[\"gen/\"]"] ++ ",\n    \"second\": " ++ second ++ "\n}\n"
+        forM_ [ ("(actor=tools.second)", "at line 6: the generator second has no outputs")
+              , (fields ["outputs=[\"gen/x.c\"]"], "at line 4: the generators first and second both write \"gen/x.c\"")
+              ] $ \(second, expected) ->
+          case BuildSpec.parseBuildAct (table second) of
+            Left err -> err `shouldSatisfy` isInfixOf expected
+            Right _  -> expectationFailure (second ++ " should be rejected")
+        -- A path that starts with the letters of out, or has out below
+        -- another directory, is not in out.
+        fmap (\(s,_,_) -> M.keys (BuildSpec.generators s))
+             (BuildSpec.parseBuildAct (header ++ "generators = " ++ webui ["inputs=[\"output/\", \"spec/out/bin/gen\"]", "outputs=[\"outer\", \"web/generate.json\"]"] ++ "\n"))
+          `shouldBe` Right ["webui"]
+        -- The same checks hold for generators that are read from JSON.
+        let decodeGenerators gens = Ae.eitherDecode' (BL.fromStrict (B8.pack
+              ("{\"name\":\"demo\",\"fingerprint\":\"0x1234abcd5678ef00\",\"generators\":" ++ gens ++ "}"))) :: Either String BuildSpec.BuildSpec
+        forM_ [ ("{\"webui\":{\"outputs\":[\"web/\"]}}", "the generator webui has no actor")
+              , ("{\"webui\":{\"actor\":\"tools.webui\"}}", "the generator webui has no outputs")
+              , ("{\"webui\":{\"actor\":\"webui\",\"outputs\":[\"web/\"]}}", "actor of the generator webui must be a module name followed by the actor's name, found \"webui\"")
+              , ("{\"webui\":{\"actor\":\"tools/webui.x\",\"outputs\":[\"web/\"]}}", "actor of the generator webui must be a module name followed by the actor's name")
+              , ("{\"webui\":{\"actor\":\"tools.webui\",\"outputs\":[\"web/\"],\"commands\":[]}}", "the generator webui has the unknown field commands")
+              , ("{\"webui\":{\"actor\":\"tools.webui\",\"outputs\":[\"web/\"],\"description\":\"a\\nb\"}}", "description of the generator webui is one line")
+              , ("{\"webui\":{\"actor\":\"tools.webui\",\"outputs\":[\"web/\"],\"description\":1}}", "description")
+              , ("{\"web ui\":{\"actor\":\"tools.webui\",\"outputs\":[\"web/\"]}}", "\"web ui\" is not a name of a generator")
+              , ("{\"webui\":{\"actor\":\"tools.webui\",\"outputs\":[\"../web\"]}}", "the path \"../web\" of the generator webui must be a relative path inside the project")
+              , ("{\"webui\":{\"actor\":\"tools.webui\",\"outputs\":[\"web/\"],\"inputs\":[\"out\"]}}", "the path \"out\" of the generator webui is in out")
+              , ("{\"a\":{\"actor\":\"t.a\",\"outputs\":[\"gen/\"]},\"b\":{\"actor\":\"t.b\",\"outputs\":[\"gen/x.c\"]}}", "the generators a and b both write \"gen/x.c\"")
+              , ("{\"a\":{\"actor\":\"t.a\",\"inputs\":[\"x/\"],\"outputs\":[\"y/\"]},\"b\":{\"actor\":\"t.b\",\"inputs\":[\"y/\"],\"outputs\":[\"x/\"]}}",
+                 "the generators a and b read each other's output")
+              , ("[\"webui\"]", "generators")
+              , ("{\"webui\":{\"actor\":[\"tools.webui\"],\"outputs\":[\"web/\"]}}", "actor")
+              ] $ \(gens, expected) ->
+          case decodeGenerators gens of
+            Left err -> err `shouldSatisfy` isInfixOf expected
+            Right _  -> expectationFailure (gens ++ " should be rejected")
+        -- An update of Build.act from JSON makes the same checks.
+        case BuildSpec.updateBuildActFromJSON header "{\"generators\":{\"webui\":{\"actor\":\"tools.webui\"}}}" of
+          Left err -> err `shouldSatisfy` isInfixOf "the generator webui has no outputs"
+          Right _  -> expectationFailure "an update with a generator without outputs should be rejected"
+
+      it "orders generators by what they read and by name" $ do
+        let generator ins outs = BuildSpec.Generator "tools.make" Nothing ins outs
+            order = BuildSpec.generatorOrder . M.fromList
+        order [] `shouldBe` Right []
+        -- Generators that do not read from each other run by name.
+        order [("b", generator [] ["b/"]), ("c", generator ["src/"] ["c/"]), ("a", generator ["src/"] ["a/"])] `shouldBe` Right ["a", "b", "c"]
+        -- A generator runs after the one that it reads from, although its
+        -- name sorts first.
+        order [("a", generator ["x/"] ["a/"]), ("b", generator [] ["x/"])] `shouldBe` Right ["b", "a"]
+        order [("a", generator ["c/"] ["a/"]), ("b", generator [] ["b/"]), ("c", generator [] ["c/"])] `shouldBe` Right ["b", "c", "a"]
+        order [("a", generator ["b/"] ["a/"]), ("b", generator ["c/"] ["b/"]), ("c", generator [] ["c/"])] `shouldBe` Right ["c", "b", "a"]
+        -- An input path inside an output path, and an output path inside an
+        -- input path.
+        order [("a", generator ["web/build/js/"] ["a/"]), ("b", generator [] ["web/build"])] `shouldBe` Right ["b", "a"]
+        order [("a", generator ["web/"] ["a/"]), ("b", generator [] ["web/build/"])] `shouldBe` Right ["b", "a"]
+        -- web/builder is not inside web/build.
+        order [("a", generator ["web/builder"] ["a/"]), ("b", generator [] ["web/build"])] `shouldBe` Right ["a", "b"]
+        order [("a", generator ["x/"] ["y/"]), ("b", generator ["y/"] ["x/"])]
+          `shouldBe` Left "the generators a and b read each other's output: a reads \"x/\", which b writes, and b reads \"y/\", which a writes"
+        -- The generator first reads from a circle and is not in it.
+        order [ ("first", generator ["a/"] ["first/"]), ("ga", generator ["c/"] ["a/"]), ("gb", generator ["a/"] ["b/"]), ("gc", generator ["b/"] ["c/"]) ]
+          `shouldBe` Left ("the generators ga, gc and gb read each other's output: ga reads \"c/\", which gc writes, "
+                           ++ "gc reads \"b/\", which gb writes, and gb reads \"a/\", which ga writes")
 
       it "preserves omitted build options and replaces or clears explicit updates" $ do
         let source = optionsBuildAct "{\"feature\": \"true\", \"label\": \"old\"}"

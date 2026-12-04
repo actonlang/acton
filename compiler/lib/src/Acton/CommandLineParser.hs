@@ -1,9 +1,16 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 module Acton.CommandLineParser where
 
 import Options.Applicative
+import Options.Applicative.Help.Pretty (Doc, pretty, vsep)
+import Control.Exception (SomeException, try)
 import Data.Char (toLower)
 import Data.Maybe (fromMaybe, isJust)
+import qualified Data.Map as M
+import System.Directory (doesFileExist)
+import System.Environment (getArgs)
+import qualified Acton.BuildSpec as BuildSpec
 
 #if defined(darwin_HOST_OS) && defined(aarch64_HOST_ARCH)
 defTarget = "aarch64-macos-none"
@@ -18,7 +25,26 @@ defTarget = "x86_64-linux-gnu.2.27"
 #endif
 
 parseCmdLine        :: IO CmdLineOptions
-parseCmdLine        = customExecParser cmdLinePrefs (info (cmdLineParser <**> helper) descr)
+parseCmdLine        = do
+    -- The help of acton build lists the steps of the Build.act in the
+    -- current directory, which is read only when help is asked for.
+    args  <- getArgs
+    steps <- if any (`elem` ["-h", "--help"]) args then buildActSteps else return []
+    customExecParser cmdLinePrefs (info (cmdLineParserWith steps <**> helper) descr)
+
+-- | The steps of the Build.act in the current directory, each with its
+-- description: the generators.  None when there is no Build.act or it does
+-- not parse: help and completion then show none, and a command that reads
+-- Build.act reports the error.
+buildActSteps :: IO [(String, Maybe String)]
+buildActSteps = do
+    exists <- doesFileExist "Build.act"
+    content <- if exists then try (readFile "Build.act" >>= \text -> length text `seq` return text) else return (Right "")
+    return $ case content of
+      Right text | exists, Right (spec, _, _) <- BuildSpec.parseBuildAct text
+        -> [ (name, BuildSpec.generatorDescription g) | (name, g) <- M.toList (BuildSpec.generators spec) ]
+      Left (_ :: SomeException) -> []
+      _ -> []
 
 -- Keep global options available between options of nested commands.
 cmdLinePrefs :: ParserPrefs
@@ -299,9 +325,15 @@ data ZigPkgRemoveOptions = ZigPkgRemoveOptions
 -- Internal stuff
 
 cmdLineParser       :: Parser CmdLineOptions
-cmdLineParser       = hsubparser
+cmdLineParser       = cmdLineParserWith []
+
+-- | The command line, with the steps of Build.act, each with its
+-- description, for the help of acton build.
+cmdLineParserWith   :: [(String, Maybe String)] -> Parser CmdLineOptions
+cmdLineParserWith steps = hsubparser
                         (  command "new"     (info (CmdOpt <$> globalOptions <*> (New <$> newOptions)) (progDesc "Create a new Acton project"))
-                        <> command "build"   (info (CmdOpt <$> globalOptions <*> (Build <$> buildOptions)) (progDesc "Build an Acton project"))
+                        <> command "build"   (info (CmdOpt <$> globalOptions <*> (Build <$> buildOptions))
+                                                   (progDesc "Build an Acton project, or run the named steps of its Build.act" <> footerDoc (stepsHelp steps)))
                         <> command "install" (info (CmdOpt <$> globalOptions <*> (Install <$> installOptions)) (progDesc "Install an Acton application package"))
                         <> command "uninstall" (info (CmdOpt <$> globalOptions <*> (Uninstall <$> uninstallOptions)) (progDesc "Uninstall an Acton application package"))
                         <> command "sig"     (info (CmdOpt <$> globalOptions <*> (Sig <$> sigOptions)) (progDesc "Show inferred type signatures"))
@@ -376,7 +408,17 @@ newOptions = NewOptions <$> argument (str :: ReadM String) (metavar "PROJECTDIR"
 buildOptions :: Parser BuildOptions
 buildOptions = BuildOptions
         <$> compileOptions
-        <*> many (argument str (metavar "ACTONFILE" <> help "Specific .act file(s) to build"))
+        <*> many (argument str (metavar "ACTONFILE|STEP"
+                                <> help "Specific .act file(s) to build, or steps of Build.act to run"
+                                <> completer (bashCompleter "file -X '!*.act' -o plusdirs")
+                                <> completer (listIOCompleter (map fst <$> buildActSteps))))
+
+-- | The lines that the help of acton build has about the steps of
+-- Build.act, Nothing when there are none.
+stepsHelp :: [(String, Maybe String)] -> Maybe Doc
+stepsHelp []    = Nothing
+stepsHelp steps = Just (vsep (map pretty ("Steps in Build.act:" : [ "  " ++ pad name ++ maybe "" ("  " ++) description | (name, description) <- steps ])))
+  where pad name = name ++ replicate (maximum (map (length . fst) steps) - length name) ' '
 
 installOptions :: Parser InstallOptions
 installOptions = InstallOptions

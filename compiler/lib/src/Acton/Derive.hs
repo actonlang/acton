@@ -137,7 +137,16 @@ module has the name of the module.  For the entry layers.*:
 module Acton.Derive
   ( Driver(..)
   , planDerived
+  , deriveNamed
+  , filesBelow
   , standsFor
+  , Function(..)
+  , Named(..)
+  , resolveNamed
+  , reachableProjects
+  , runnerPackage
+  , unusedName
+  , writeChanged
   ) where
 
 import qualified Acton.BuildSpec as BuildSpec
@@ -220,6 +229,26 @@ planDerived sp gopts cctx driver scope plan
       when (scope == WholeProject) $
         void (deriveEntries d (const True) [ (root, entry) | entry <- entriesOf (dvProjects d) root ])
       settle d (const True) plan
+  where root = ccRootProj cctx
+
+-- | Find what an entry of the root project of a build names (resolveNamed),
+-- and bring up to date the derived modules that its module needs, as a
+-- build of that module would: the entry of another project whose module it
+-- is, and those that the module imports.  A build that then uses the
+-- derived modules as they are, such as the build of the program that starts
+-- the actor of a generator, finds those that it needs up to date.
+deriveNamed :: Source.SourceProvider -> C.GlobalOptions -> CompileContext -> Driver -> Named -> IO Function
+deriveNamed sp gopts cctx driver named = do
+    d        <- startDeriving sp gopts cctx driver
+    let projects = dvProjects d
+    -- A derived module of the root project is refused (resolveNamed).
+    _        <- deriveEntries d (/= root) (entriesNaming projects root (init (A.dottedNames (namedName named))))
+    ctx      <- maybe (throwProjectError ("The project " ++ root ++ " is not among the projects of its own build.")) return (M.lookup root projects)
+    local    <- enumerateProjectModules ctx { projDerived = Set.empty }
+    function <- resolveNamed projects ctx (projectPaths (ccOpts cctx) projects ctx) local named
+    forM_ (fnSource function) $ \file ->
+      settle d (const True) (planFetched sp gopts cctx (PlanRequest [file] SelectedFiles Nothing))
+    return function
   where root = ccRootProj cctx
 
 -- | What a build brings derived modules up to date with: its source
@@ -588,10 +617,16 @@ listInputs facts root known entry = do
         Just named | named /= path -> throwProjectError (names ((if isDir then "the directory " else "the file ") ++ named)
                                                          ++ ", and the path is written " ++ path ++ ".")
         _ | isFile                 -> return [path]
-          | otherwise              -> filter (standsFor path) . map (makeRelative root)
-                                        <$> (filterM (fmap not . doesDirectoryExist) =<< getDirRecursive (root </> path))
+          | otherwise              -> filesBelow root path
     undecoded c = generalCategory c == Surrogate
     refuse why  = throwProjectError ("The entry " ++ entryText root entry ++ " is not brought up to date: " ++ why ++ ".")
+
+-- | The files that a path of the project at 'root' stands for when it
+-- names the directory 'dir' (standsFor), relative to the project root.
+-- Every entry below the directory that is no directory counts as a file.
+filesBelow :: FilePath -> FilePath -> IO [FilePath]
+filesBelow root dir = filter (standsFor dir) . map (makeRelative root)
+                        <$> (filterM (fmap not . doesDirectoryExist) =<< getDirRecursive (root </> dir))
 
 -- | Whether an input path that names the directory 'dir' stands for
 -- 'file', a file below it: for every file except one whose name starts with
@@ -688,7 +723,8 @@ statsOf files = M.fromList [ (hashedPath f, hashedStat f) | f <- files ]
 
 -- Functions ----------------------------------------------------------------------------------------
 
--- | The function of an entry.
+-- | The function of an entry of derived_modules, or the actor of a
+-- generator.
 data Function = Function
   { fnName   :: A.Name
   , fnModule :: A.ModName          -- its module, as interface files name it
@@ -696,7 +732,22 @@ data Function = Function
   , fnSource :: Maybe FilePath     -- the source file of its module, Nothing for a module that no project of the build has
   }
 
--- | Find the module of an entry's function as an import statement in the
+-- | What an entry of a table of Build.act names with a module name
+-- followed by a name: the field of the entry that holds it, which is also
+-- the word for what it names (function or actor), the dotted name as it is
+-- written, and the start of a message about it.
+data Named = Named
+  { namedField :: String
+  , namedName  :: String
+  , namedText  :: String
+  }
+
+-- | The function of an entry of derived_modules (resolveNamed).
+resolveFunction :: M.Map FilePath ProjCtx -> ProjCtx -> Paths -> [(FilePath, A.ModName)] -> BuildSpec.DerivedEntry -> IO Function
+resolveFunction projects ctx paths local entry =
+    resolveNamed projects ctx paths local (Named "function" (BuildSpec.derivedFunction entry) (functionText (projRoot ctx) entry))
+
+-- | Find the module of what an entry names as an import statement in the
 -- entry's project would: a module of the project itself, 'local' being the
 -- project's hand-written modules, else a module of a dependency that the
 -- project declares, else a module that no project of the build has, which
@@ -704,13 +755,13 @@ data Function = Function
 -- module of the project that is written with the project's name in front
 -- is refused, and so are a derived module of the project and a module of a
 -- project of the build that the project does not declare as a dependency.
-resolveFunction :: M.Map FilePath ProjCtx -> ProjCtx -> Paths -> [(FilePath, A.ModName)] -> BuildSpec.DerivedEntry -> IO Function
-resolveFunction projects ctx paths local entry
+resolveNamed :: M.Map FilePath ProjCtx -> ProjCtx -> Paths -> [(FilePath, A.ModName)] -> Named -> IO Function
+resolveNamed projects ctx paths local named
   | Just file <- sourceOf own local     = return (Function name own (modNameToString own) (Just file))
   | isJust (sourceOf (A.modName path) local)
-                                        = refuse (" with the name of its own project in front.\nWrite function=" ++ intercalate "." (drop 1 names) ++ ".")
+                                        = refuse (" with the name of its own project in front.\nWrite " ++ field ++ "=" ++ intercalate "." (drop 1 names) ++ ".")
   | any derivedOwn [written, moduleLabel paths (A.modName path)]
-                                        = refuse (", which is a derived module of the same project.\nPut the function in a module of the project that has a file under src.")
+                                        = refuse (", which is a derived module of the same project.\nPut the " ++ field ++ " in a module of the project that has a file under src.")
   | dep : rest <- path
   , Just depRoot <- lookup dep (projDeps ctx)
   , Just depCtx <- M.lookup depRoot projects
@@ -729,7 +780,8 @@ resolveFunction projects ctx paths local entry
   , dep `elem` undeclared               = refuse (" of the project " ++ dep ++ ", which is not a dependency in that Build.act.\nAdd " ++ dep ++ " to its dependencies.")
   | otherwise                           = return (Function name (A.modName path) written Nothing)
   where
-    names      = A.dottedNames (BuildSpec.derivedFunction entry)
+    field      = namedField named
+    names      = A.dottedNames (namedName named)
     path       = init names
     name       = A.name (last names)
     written    = intercalate "." path
@@ -737,7 +789,7 @@ resolveFunction projects ctx paths local entry
     derivedOwn m = any (`BuildSpec.derivedCovers` m) (BuildSpec.derived_modules (projBuildSpec ctx))
     undeclared = [ BuildSpec.specName (projBuildSpec p) | p <- M.elems projects, projRoot p `notElem` projRoot ctx : map snd (projDeps ctx) ]
     sourceOf mn modules = lookup mn [ (m, file) | (file, m) <- modules ]
-    refuse why = throwProjectError (functionText (projRoot ctx) entry ++ " names the module " ++ written ++ why)
+    refuse why = throwProjectError (namedText named ++ " names the module " ++ written ++ why)
 
 -- | Compile the modules of the functions of a project's entries, and what
 -- they import, through the front passes.  The derived modules of other

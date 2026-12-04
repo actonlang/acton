@@ -12,6 +12,7 @@ module Acton.Project
   , projectSrcDir
   , projectDerivedDir
   , projectDerivedSrcDir
+  , projectGenerateDir
   , derivedModuleNames
   , derivedModuleFile
   , projectBuildAct
@@ -161,6 +162,12 @@ projectSrcDir root = joinPath [root, "src"]
 projectDerivedDir :: FilePath -> FilePath
 projectDerivedDir root = joinPath [projectOutDir root, "derived"]
 
+-- | The directory of what acton build keeps for the generators of the
+-- project rooted at 'root': the project of the programs that start their
+-- actors.
+projectGenerateDir :: FilePath -> FilePath
+projectGenerateDir root = joinPath [projectOutDir root, "generate"]
+
 -- | The source directory of the derived modules of the project rooted at
 -- 'root'.  A module's file has the same path under it as a hand-written
 -- module's has under src.
@@ -257,6 +264,7 @@ scratchBuildSpec projRoot =
          , BuildSpec.build_options = M.empty
          , BuildSpec.libraries = M.empty
          , BuildSpec.derived_modules = []
+         , BuildSpec.generators = M.empty
          }
 
 
