@@ -410,7 +410,6 @@ pub fn build(b: *std.Build) void {
 
     libActonProject.root_module.linkLibrary(actonbase_dep.artifact("Acton"));
     libActonProject.root_module.link_libc = true;
-    libActonProject.root_module.link_libcpp = true;
     b.installArtifact(libActonProject);
 
     for (explicit_static_libraries.items) |libActonExplicit| {
@@ -419,7 +418,6 @@ pub fn build(b: *std.Build) void {
 
     for (explicit_libraries.items) |libActonExplicit| {
         libActonExplicit.root_module.link_libc = true;
-        libActonExplicit.root_module.link_libcpp = true;
         const install_lib = b.addInstallArtifact(libActonExplicit, .{});
         b.getInstallStep().dependOn(&install_lib.step);
         if (libActonExplicit.linkage == .dynamic) {
@@ -600,7 +598,6 @@ pub fn build(b: *std.Build) void {
             // exe: link with dependencies / get headers from Build.act
 
             executable.root_module.link_libc = true;
-            executable.root_module.link_libcpp = true;
             b.installArtifact(executable);
         }
     }

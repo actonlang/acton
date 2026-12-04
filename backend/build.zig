@@ -149,7 +149,6 @@ pub fn build(b: *std.Build) void {
     libactondb.root_module.linkLibrary(dep_libprotobuf_c.artifact("protobuf-c"));
     libactondb.root_module.linkLibrary(dep_libuuid.artifact("uuid"));
     libactondb.root_module.link_libc = true;
-    libactondb.root_module.link_libcpp = true;
     libactondb.installLibraryHeaders(dep_libprotobuf_c.artifact("protobuf-c"));
     libactondb.installLibraryHeaders(dep_libuuid.artifact("uuid"));
     if (!only_actondb) {
@@ -176,7 +175,6 @@ pub fn build(b: *std.Build) void {
     actondb.root_module.linkLibrary(dep_libyyjson.artifact("yyjson"));
     actondb.root_module.linkLibrary(dep_libuuid.artifact("uuid"));
     actondb.root_module.link_libc = true;
-    actondb.root_module.link_libcpp = true;
     b.installArtifact(actondb);
 }
 

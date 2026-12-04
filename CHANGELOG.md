@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Compiler & Build
+- Link Acton programs, libraries and `actondb` without libc++. Acton itself
+  has no C++ code since the `snappy` module was removed, so Zig no longer
+  builds libc++ and libc++abi for every new build configuration. A Zig
+  dependency with C++ code still gets libc++, because its `build.zig` asks
+  for libc++ to compile its own library.
+
 ### Runtime
 - Read stdin when it is a regular file or a character device, as in
   `./prog < file` and `./prog < /dev/null`, which delivered nothing before.
