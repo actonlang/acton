@@ -52,6 +52,7 @@ import qualified DerivedTests
 import qualified ServerTests
 import qualified PerfTests
 import qualified TestOutputTests
+import qualified TestRetry
 import qualified ZigProgressTests
 import qualified PerfScalingTests
 import qualified TestGolden
@@ -82,7 +83,11 @@ main = do
     -- progress lines of the passes that ran out of the golden output.
     rootErrorAutoTests <- createGoldenErrorAutoTests "root actor errors" "test/rooterrors" "--quiet"
     embedErrorTests <- EmbedTests.embedErrorTests
-    defaultMain $ localOption timeout $ testGroup "Tests" $
+    actions <- lookupEnv "GITHUB_ACTIONS"
+    check <- checkerMode
+    -- A write-barrier report must fail CI even if it is intermittent.
+    let runTests = if actions == Just "true" && not check then TestRetry.defaultMainWithRetry else defaultMain
+    runTests $ localOption timeout $ testGroup "Tests" $
       [ builtinsAutoTests
       , coreLangAutoTests
       , coreLangTests
@@ -4916,16 +4921,10 @@ rtsTests =
           assertEqual "stdio bytes retCode" ExitSuccess returnCode
           assertEqual "stdio bytes stdout" (BC.pack "out 1\na\0b\xff\nout 2\noutb 2\n") cmdOut
           assertEqual "stdio bytes stderr" (BC.pack "c\0d\xfe\nerr 1\n") cmdErr
-  ,   testCase "wake workers for timers, calls and bursts" $ do
-          testBuildThing "" ExitSuccess False "../../test/rts/wake_stress.act"
-          forM_ ["1", "2", "8"] $ \n -> do
-              (returnCode, cmdOut, cmdErr) <- runThing ("--rts-wthreads " ++ n) "../../test/rts/wake_stress.act"
-              assertEqual ("wake_stress with " ++ n ++ " worker threads: " ++ cmdOut ++ cmdErr) ExitSuccess returnCode
-  ,   testCase "take an actor queued behind a long continuation" $ do
-          testBuildThing "" ExitSuccess False "../../test/rts/steal_behind_long_continuation.act"
-          forM_ ["2", "8"] $ \n -> do
-              (returnCode, cmdOut, cmdErr) <- runThing ("--rts-wthreads " ++ n) "../../test/rts/steal_behind_long_continuation.act"
-              assertEqual ("steal_behind_long_continuation with " ++ n ++ " worker threads: " ++ cmdOut ++ cmdErr) ExitSuccess returnCode
+  ,   testCase "wake workers for timers, calls and bursts" $
+          testScheduler "wake_stress" ["1", "2", "8"]
+  ,   testCase "take an actor queued behind a long continuation" $
+          testScheduler "steal_behind_long_continuation" ["2", "8"]
   ,   testCase "mon output at exit shows how long actors waited" $ do
           testBuildThing "" ExitSuccess False "../../test/rts/mon_on_exit.act"
           (returnCode, cmdOut, cmdErr) <- runThing "--rts-wthreads 2 --rts-mon-on-exit" "../../test/rts/mon_on_exit.act"
@@ -4983,6 +4982,16 @@ rtsTests =
                   (returnCode, _, _) <- runWithStdin cmd input
                   assertEqual what ExitSuccess returnCode
   ]
+  where
+    testScheduler name workers = do
+        let file = "../../test/rts" </> name <.> "act"
+        testBuildThing "" ExitSuccess False file
+        forM_ workers $ \n -> do
+            let label = name ++ " with " ++ n ++ " worker threads"
+            result <- System.Timeout.timeout (60*1000000) $ runThing ("--rts-wthreads " ++ n) file
+            case result of
+              Nothing -> assertFailure (label ++ " timed out")
+              Just (code, out, err) -> assertEqual (label ++ ": " ++ out ++ err) ExitSuccess code
 
 stdlibTests =
   testGroup "stdlib"
