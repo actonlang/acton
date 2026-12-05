@@ -133,10 +133,11 @@ static int B_dict_lookup_index($table table, uint64_t hash, int index) {
     // unreachable
 }
 
-// Returns index into compact array where hash/key is found
-// (and returns corresponding value in *res)
-// or DKIX_EMPTY if no such entry exists
-static int B_dict_lookup(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res) {
+// Return the compact entry index and value on a hit, or DKIX_EMPTY on a miss.
+// For a hash table hit, also return its bucket if requested. For insertion,
+// return the first reusable bucket on a miss, or the append index for a small table.
+static inline int B_dict_probe(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res,
+                               long *bucket, bool inserting) {
     B_Hashable hashwit = dict->hashwit;
     $table table = dict->table;
     if (!table) {
@@ -146,6 +147,8 @@ static int B_dict_lookup(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res)
     }
     if (table->tb_size == INIT_SIZE) {
         // Ignore hash and do linear search
+        if (inserting)
+            *bucket = table->tb_nentries;
         for (int ix = 0; ix < table->tb_nentries; ix++) {
             $entry_t entry = &TB_ENTRIES(table)[ix];
             if (entry->value != DELETED && (entry->key == key || (hashwit->$class->__eq__(hashwit, key, entry->key)))) {
@@ -158,24 +161,29 @@ static int B_dict_lookup(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res)
         return DKIX_EMPTY;
     } else {
         unsigned long mask = (table->tb_size)-1, i = (unsigned long)hash & mask, perturb = hash;
+        long first_dummy = DKIX_EMPTY;
         int ix;
         for(;;) {
             ix = table->tb_indices[i];
             // printf("ix = %d\n",ix);
             if (ix == DKIX_EMPTY) {
-                // Unused slot
+                if (inserting)
+                    *bucket = first_dummy == DKIX_EMPTY ? (long)i : first_dummy;
                 *res = NULL;
-                // printf("found unused slot\n");
                 return ix;
             }
             if (ix >= 0) {
                 $entry_t entry = &TB_ENTRIES(table)[ix];
                 if (entry->value != DELETED && (entry->key == key || (entry->hash == hash && hashwit->$class->__eq__(hashwit, key, entry->key)))) {
                     // found an entry with the same or equal key
+                    if (bucket)
+                        *bucket = i;
                     *res = entry->value;
                     return ix;
                 }
-                // collision; probe another location
+            } else if (inserting && first_dummy == DKIX_EMPTY) {
+                // Keep searching for an existing key after remembering the first tombstone.
+                first_dummy = i;
             }
             perturb >>= PERTURB_SHIFT;
             i = (i*5 + perturb + 1) & mask;
@@ -183,6 +191,10 @@ static int B_dict_lookup(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res)
         }
         // this should be unreachable
     }
+}
+
+static int B_dict_lookup(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res) {
+    return B_dict_probe(dict, hash, key, res, NULL, false);
 }
 
 //  Internal function to find slot in index array for an item from its hash
@@ -202,37 +214,40 @@ static long find_empty_slot($table table, uint64_t hash) {
     return i;
 }
 
+// The bucket may be reused, but the entry always goes at the end for iteration.
+static inline void B_dict_append(B_dict_base dict, long bucket, uint64_t hash,
+                                 $WORD key, $WORD value) {
+    $table table = dict->table;
+    $entry_t ep = &TB_ENTRIES(table)[table->tb_nentries];
+    table->tb_indices[bucket] = table->tb_nentries;
+    ep->key = key;
+    ACTON_WBAR(table, &ep->key, key);
+    ep->hash = hash;
+    ep->value = value;
+    ACTON_WBAR(table, &ep->value, value);
+    table->tb_usable--;
+    table->tb_nentries++;
+    dict->numelements++;
+}
+
 static void B_dict_insert(B_dict_base dict, uint64_t hash, $WORD key, $WORD value) {
-    $WORD old_value;
-    $table table;
-    $entry_t ep;
     if (!dict->table || dict->table->tb_usable <= 0)
         B_dict_resize(dict);
     if (dict->table->tb_size == 2*INIT_SIZE)
-         hash = B_hash(dict->hashwit, key);
-    int ix = B_dict_lookup(dict, hash, key, &old_value);
+        hash = B_hash(dict->hashwit, key);
+    $WORD old_value;
+    long bucket;
+    int ix = B_dict_probe(dict, hash, key, &old_value, &bucket, true);
     if (ix == DKIX_EMPTY) {
-        table = dict->table;
-        long newpos = find_empty_slot(table,hash);
-        ep = &TB_ENTRIES(table)[table->tb_nentries];
-        table->tb_indices[newpos] = table->tb_nentries;
-        ep->key = key;
-        ACTON_WBAR(table, &ep->key, key);
-        ep->hash = hash;
-        ep->value = value;
-        ACTON_WBAR(table, &ep->value, value);
-        table->tb_usable--;
-        table->tb_nentries++;
-        dict->numelements++;
+        B_dict_append(dict, bucket, hash, key, value);
         return;
     }
-    if (old_value != value) {  //eq ??
-        table = dict->table;
+    if (old_value != value) {
+        $table table = dict->table;
         $WORD *slot = &TB_ENTRIES(table)[ix].value;
         *slot = value;
         ACTON_WBAR(table, slot, value);
     }
-    return;
 }
 
 // Generic dict/idict object implementation ///////////////////////////////////////////////////////
@@ -691,14 +706,13 @@ $WORD B_dict_base_pop(B_dict_base dict, $WORD key, $WORD deflt) {
     if (table->tb_size > INIT_SIZE)
         hash = B_hash(dict->hashwit, key);
     $WORD res;
-    int ix = B_dict_lookup(dict, hash, key, &res);
+    long bucket;
+    int ix = B_dict_probe(dict, hash, key, &res, &bucket, false);
     if (ix < 0)
         return deflt;
     $entry_t entry = &TB_ENTRIES(table)[ix];
-    if (table->tb_size > INIT_SIZE) {
-        int i = B_dict_lookup_index(table, hash, ix);
-        table->tb_indices[i] = DKIX_DUMMY;
-    }
+    if (table->tb_size > INIT_SIZE)
+        table->tb_indices[bucket] = DKIX_DUMMY;
     res = entry->value;
     entry->value = DELETED;
     dict->numelements--;
@@ -986,10 +1000,16 @@ $WORD B_dict_base_setdefault(B_dict_base dict, $WORD key, $WORD deflt) {
     if (!deflt) deflt = B_None;
     uint64_t hash = B_hash(dict->hashwit, key);
     $WORD value;
-    int ix = B_dict_lookup((B_dict_base)dict, hash, key, &value);
+    long bucket;
+    int ix = B_dict_probe(dict, hash, key, &value, &bucket, true);
     if (ix >= 0)
         return value;
-    B_dict_insert((B_dict_base)dict, hash, key, deflt);
+    if (!dict->table || dict->table->tb_usable <= 0) {
+        // A rebuild changes the indices and invalidates the remembered bucket.
+        B_dict_resize(dict);
+        bucket = find_empty_slot(dict->table, hash);
+    }
+    B_dict_append(dict, bucket, hash, key, deflt);
     return deflt;
 }
 
