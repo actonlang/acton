@@ -4868,6 +4868,42 @@ childProcessExitTests = testGroup "child processes at exit" $
                 assertEqual ("child signal after " ++ what) expected got
   ]
 
+-- test/rts/spawn_inherit starts sh on its own stdin, stdout and stderr
+childProcessInheritTests = testGroup "child processes on inherited stdio" $
+  if System.Info.os `notElem` ["darwin", "linux"] then [] else
+  [ testCase "a child reads and writes the pipes of its program" $ do
+      testBuildThing "" ExitSuccess False "../../test/rts/spawn_inherit.act"
+      wd <- canonicalizePath "../../test/rts"
+      result <- System.Timeout.timeout (30*1000000) $
+        readCreateProcessWithExitCode (proc "./spawn_inherit" ["pipes"]){ cwd = Just wd } "hello\n"
+      case result of
+        Nothing -> assertFailure "spawn_inherit did not exit within 30 s"
+        Just (code, out, err) -> do
+          assertEqual ("exit code\nstdout:\n" ++ out ++ "stderr:\n" ++ err) ExitSuccess code
+          -- "before " has no newline, so it is still in the buffer of stdout
+          -- when sh starts, and has to come out before what sh writes
+          assertEqual "stdout"
+            (unlines [ "before out", "got hello"
+                     , "spawn exit 0 stdout callbacks ['None'] stderr callbacks ['None']"
+                     , "run-out"
+                     , "run exit 0 out b'' err b'run-err\\n'" ]) out
+          assertEqual "stderr" "err\n" err
+  , testCase "a child sees the terminal of its program" $ do
+      testBuildThing "" ExitSuccess False "../../test/rts/spawn_inherit.act"
+      wd <- canonicalizePath "../../test/rts"
+      (master, slave) <- PT.openPseudoTerminal
+      hIn <- PIO.dup slave >>= PIO.fdToHandle
+      hOut <- PIO.dup slave >>= PIO.fdToHandle
+      (_, _, Just hErr, ph) <- createProcess (proc "./spawn_inherit" ["tty"])
+          { cwd = Just wd, std_in = UseHandle hIn, std_out = UseHandle hOut, std_err = CreatePipe }
+      line <- readLineWithin hErr
+      assertEqual "exit codes of sh, which checks for a terminal" "inherited 0 piped 1" line
+      code <- waitWithin ph
+      assertEqual "exit code" ExitSuccess code
+      IO.hClose hErr
+      mapM_ PIO.closeFd [master, slave]
+  ]
+
 rtsTests =
   testGroup "RTS"
   [
@@ -4877,6 +4913,7 @@ rtsTests =
   ,   workerStackTests
   ,   stdioTerminalTests
   ,   childProcessExitTests
+  ,   childProcessInheritTests
 
   ,   testCase "arg parsing: --rts-verbose --rts-wthreads 7 foo --bar" $ do
           testBuildAndRun "" "--rts-verbose --rts-wthreads 7 foo --bar" ExitSuccess False "../../test/rts/argv2.act"

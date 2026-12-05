@@ -10,6 +10,11 @@
   for libc++ to compile its own library.
 
 ### Runtime
+- Start a child process on the program's own stdin, stdout or stderr with
+  `inherit_stdin`, `inherit_stdout` and `inherit_stderr` on
+  `env.process.spawn` and `env.process.run`. A command that a generator
+  runs, such as `npm`, then prints as it runs, in colour on a terminal, and
+  can ask questions. Without them a child gets pipes, as before.
 - Read stdin when it is a regular file or a character device, as in
   `./prog < file` and `./prog < /dev/null`, which delivered nothing before.
   The reader follows what stdin is: a terminal, a pipe or Unix socket, a TCP

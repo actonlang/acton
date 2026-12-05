@@ -2266,7 +2266,10 @@ actor Process(envcap: _EnvCap,
               workdir: ?str=None,
               env: ?dict[str, str]=None,
               timeout: ?float=None,
-              terminate_on_exit: bool=False):
+              terminate_on_exit: bool=False,
+              inherit_stdin: bool=False,
+              inherit_stdout: bool=False,
+              inherit_stderr: bool=False):
     """A child process, started through env.process"""
     var _p: ?cptr = None
     var new_env = env
@@ -2286,7 +2289,8 @@ actor Process(envcap: _EnvCap,
     action def done_writing() -> None:
         """Close stdin of process
 
-        Closing stdin allows cat to terminate
+        Closing stdin allows cat to terminate. Does nothing when the process
+        inherits stdin.
         """
         NotImplemented
 
@@ -2304,6 +2308,8 @@ actor Process(envcap: _EnvCap,
 
     action def write(data: bytes) -> None:
         """Write data to stdin of process
+
+        Does nothing when the process inherits stdin.
         """
         NotImplemented
 
@@ -2352,7 +2358,10 @@ actor RunProcess(envcap: _EnvCap,
                  workdir: ?str=None,
                  env: ?dict[str, str]=None,
                  timeout: ?float=None,
-                 terminate_on_exit: bool=False):
+                 terminate_on_exit: bool=False,
+                 inherit_stdin: bool=False,
+                 inherit_stdout: bool=False,
+                 inherit_stderr: bool=False):
     """Run a process and wait for it to finish
     """
     var out_buf = b""
@@ -2390,7 +2399,8 @@ actor RunProcess(envcap: _EnvCap,
             if _out_done and _err_done and _exited:
                 on_exit(_process, _exit_code, _signal, out_buf, err_buf)
 
-    _p = Process(envcap, vars, cmd, _on_stdout, _on_stderr, _on_exit, on_error, workdir, env, timeout, terminate_on_exit)
+    _p = Process(envcap, vars, cmd, _on_stdout, _on_stderr, _on_exit, on_error, workdir, env, timeout, terminate_on_exit,
+                 inherit_stdin, inherit_stdout, inherit_stderr)
 
     def signal(sig: int):
         """Send signal to process"""
@@ -2430,12 +2440,16 @@ actor EnvProcess(envcap: _EnvCap, vars: EnvVar):
               workdir: ?str=None,
               env: ?dict[str, str]=None,
               timeout: ?float=None,
-              terminate_on_exit: bool=False) -> Process:
+              terminate_on_exit: bool=False,
+              inherit_stdin: bool=False,
+              inherit_stdout: bool=False,
+              inherit_stderr: bool=False) -> Process:
         """Start a child process
 
         - cmd: the command to run
-        - on_stdout: stdout callback actor method
-        - on_stderr: stderr callback actor method
+        - on_stdout: stdout callback actor method, which gets the output as it
+          arrives and None when stdout is closed
+        - on_stderr: stderr callback actor method, like on_stdout
         - on_exit: exit callback
           - process
           - exit code
@@ -2450,8 +2464,14 @@ actor EnvProcess(envcap: _EnvCap, vars: EnvVar):
         - timeout: time in seconds before process is stopped
         - terminate_on_exit: when this program exits and the process still
           runs, send SIGTERM to the process.
+        - inherit_stdin, inherit_stdout, inherit_stderr: give the process this
+          program's own stdin, stdout or stderr, such as the terminal, in
+          place of a pipe. The callback of an inherited stdout or stderr gets
+          None right after the start and no output. With an inherited stdin,
+          write and done_writing do nothing.
         """
-        return Process(envcap, vars, cmd, on_stdout, on_stderr, on_exit, on_error, workdir, env, timeout, terminate_on_exit)
+        return Process(envcap, vars, cmd, on_stdout, on_stderr, on_exit, on_error, workdir, env, timeout, terminate_on_exit,
+                       inherit_stdin, inherit_stdout, inherit_stderr)
 
     def run(cmd: list[str],
             on_exit: action(Process, int, int, bytes, bytes) -> None,
@@ -2459,12 +2479,16 @@ actor EnvProcess(envcap: _EnvCap, vars: EnvVar):
             workdir: ?str=None,
             env: ?dict[str, str]=None,
             timeout: ?float=None,
-            terminate_on_exit: bool=False) -> RunProcess:
+            terminate_on_exit: bool=False,
+            inherit_stdin: bool=False,
+            inherit_stdout: bool=False,
+            inherit_stderr: bool=False) -> RunProcess:
         """Start a child process and report when it has finished
 
         The arguments are as for spawn, except that there are no on_stdout and
         on_stderr callbacks. Instead on_exit gets everything the process wrote
         to stdout and stderr, once the process has exited and both streams are
-        closed.
+        closed. It gets b"" for an inherited stream.
         """
-        return RunProcess(envcap, vars, cmd, on_exit, on_error, workdir, env, timeout, terminate_on_exit)
+        return RunProcess(envcap, vars, cmd, on_exit, on_error, workdir, env, timeout, terminate_on_exit,
+                          inherit_stdin, inherit_stdout, inherit_stderr)
