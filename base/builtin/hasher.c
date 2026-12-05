@@ -29,6 +29,23 @@ B_hasher B_hasherG_new(uint64_t seed) {
     return $NEW(B_hasher, seed);
 }
 
+#if defined(__SIZEOF_INT128__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+// Seed-zero, eight-byte case of the bundled Zig std.hash.Wyhash.
+// smallKey uses the swapped 32-bit halves for a and the native word for b.
+static inline uint64_t B_wyhash8(uint64_t word) {
+    const uint64_t secret0 = UINT64_C(0xa0761d6478bd642f);
+    const uint64_t secret1 = UINT64_C(0xe7037ed1a0b428db);
+    const __uint128_t seed_product = (__uint128_t)secret0 * secret1;
+    const uint64_t seed_state = (uint64_t)seed_product ^ (uint64_t)(seed_product >> 64);
+    const uint64_t swapped = (word << 32) | (word >> 32);
+    const __uint128_t product = (__uint128_t)(swapped ^ secret1) * (word ^ seed_state);
+    const uint64_t lo = (uint64_t)product ^ secret0 ^ UINT64_C(8);
+    const uint64_t hi = (uint64_t)(product >> 64) ^ secret1;
+    const __uint128_t mixed = (__uint128_t)lo * hi;
+    return (uint64_t)mixed ^ (uint64_t)(mixed >> 64);
+}
+#endif
+
 uint64_t B_hash(B_Hashable wit, $WORD value) {
     // These builtins each hash one contiguous buffer.  Use Wyhash's one-shot
     // operation so these common dict/set paths do not allocate an Acton hasher
@@ -41,7 +58,12 @@ uint64_t B_hash(B_Hashable wit, $WORD value) {
             0, (const uint8_t *)&scalar->val, sizeof(scalar->val));              \
     }
 
+#if defined(__SIZEOF_INT128__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    if (wit == (B_Hashable)B_HashableD_intG_witness)
+        return B_wyhash8((uint64_t)((B_int)value)->val);
+#else
     HASH_SCALAR(int)
+#endif
     HASH_SCALAR(u64)
     if (wit == (B_Hashable)B_HashableD_strG_witness) {
         B_str str_value = (B_str)value;
