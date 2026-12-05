@@ -61,10 +61,12 @@ uint64_t B_hash(B_Hashable wit, $WORD value) {
 #if defined(__SIZEOF_INT128__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     if (wit == (B_Hashable)B_HashableD_intG_witness)
         return B_wyhash8((uint64_t)((B_int)value)->val);
+    if (wit == (B_Hashable)B_HashableD_u64G_witness)
+        return B_wyhash8(((B_u64)value)->val);
 #else
     HASH_SCALAR(int)
-#endif
     HASH_SCALAR(u64)
+#endif
     if (wit == (B_Hashable)B_HashableD_strG_witness) {
         B_str str_value = (B_str)value;
         return zig_hash_wyhash_hash_buffer(0, str_value->str, str_value->nbytes);
