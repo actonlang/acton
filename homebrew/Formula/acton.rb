@@ -76,8 +76,9 @@ class Acton < Formula
     testapp.write <<~EOS
       #!/usr/bin/env runacton
       actor main(env):
-          print("Hello World!")
-          env.exit(0)
+          proc def __startup__():
+              print("Hello World!")
+              env.exit(0)
     EOS
     testapp.chmod 0755
     assert_equal "Hello World!\n", shell_output(testapp)
