@@ -1,0 +1,9 @@
+
+
+== sigs: compare_assign ================================
+
+eq_int : (a: int, b: int) -> bool
+
+eq_bytes : (a: bytes, b: bytes) -> bool
+========================================================
+

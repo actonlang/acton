@@ -1,0 +1,12 @@
+
+
+== parse: compare_assign ================================
+def eq_int (a : int, b : int):
+    e = a == b
+    return e
+
+def eq_bytes (a : bytes, b : bytes):
+    e = a == b
+    return e
+=========================================================
+

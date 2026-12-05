@@ -1456,7 +1456,7 @@ rword w = (lexeme . try) (string w *> notFollowedBy (alphaNumChar <|> char '_'))
 comma     = symbol "," <?> "comma"
 colon     = symbol ":"
 semicolon = symbol ";"
-equals    = symbol "="
+equals    = (lexeme . try) (string "=" <* notFollowedBy (oneOf "=>"))    -- not the start of "==" or "=>"
 star      = symbol "*"
 starstar  = symbol "**"
 dot       = symbol "."
