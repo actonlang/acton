@@ -1,0 +1,112 @@
+# An LRU cache with a hash table and an intrusive list of reusable slots.
+
+class DLNode(object):
+    def __init__(self, prev: ?DLNode, next: ?DLNode):
+        self.prev = prev
+        self.next = next
+
+def mkRing() -> DLNode:
+    s = DLNode(None, None)
+    s.prev = s
+    s.next = s
+    return s
+
+class DLListNode[E](DLNode):
+    elem: E
+    def __init__(self, elem: E, prev: DLNode, next: DLNode):
+        self.elem = elem
+        self.prev = prev
+        self.next = next
+
+class DoublyLinkedList[E](object):
+    _header: DLNode
+    def __init__(self):
+        self._header = mkRing()
+
+    def prepend(self, elem: E) -> DLListNode[E]:
+        first = self._header.next!
+        node = DLListNode(elem, self._header, first)
+        first.prev = node
+        self._header.next = node
+        return node
+
+    def moveToFront(self, node: DLListNode[E]):
+        # The node must already belong to this list.
+        prev = node.prev!
+        if isinstance(prev, DLListNode):
+            nxt = node.next!
+            prev.next = nxt
+            nxt.prev = prev
+            first = self._header.next!
+            node.prev = self._header
+            node.next = first
+            first.prev = node
+            self._header.next = node
+
+    def lastNode(self) -> ?DLListNode[E]:
+        tail = self._header.prev
+        if isinstance(tail, DLListNode):
+            return tail
+        return None
+
+
+class Entry[K, A](object):
+    def __init__(self, key: K, value: A):
+        self.key = key
+        self.value = value
+
+
+class LRU[K(Hashable, Show), A](object):
+    nodes: dict[K, DLListNode[Entry[K, A]]]
+    lst: DoublyLinkedList[Entry[K, A]]
+    capacity: int                                   # Unchecked requirement: capacity > 0.
+    def __init__(self, capacity: int):
+        self.nodes = {}
+        self.lst =  DoublyLinkedList()
+        self.capacity = capacity
+
+    def get(self, key: K) -> ?A:
+        node = self.nodes.get(key)
+        if node is not None:
+            self.lst.moveToFront(node)
+            return node.elem.value
+        return None
+
+    def put(self, key: K, value: A):
+        node = self.nodes.get(key)
+        if node is not None:
+            node.elem.value = value
+            self.lst.moveToFront(node)
+        else:
+            if len(self.nodes) == self.capacity:
+                node1 = self.lst.lastNode()
+                if node1 is not None:
+                    entry: Entry[K, A] = node1.elem
+                    del self.nodes[entry.key]
+                    entry.key = key
+                    entry.value = value
+                    self.nodes[key] = node1
+                    self.lst.moveToFront(node1)
+            else:
+                node1 = self.lst.prepend(Entry(key, value))
+                self.nodes[key] = node1
+
+actor main(env):
+    proc def __startup__():
+        capacity = int(env.argv[1]) if len(env.argv) > 1 else 100
+        n = int(env.argv[2]) if len(env.argv) > 2 else 1000
+        cache: LRU[int, int] = LRU(capacity)
+        seed0 = 0
+        seed1 = 1
+        hits = 0
+        modulus = capacity * 10
+        for _ in range(n):
+            seed0 = (1103515245 * seed0 + 12345) & 0x7fffffff
+            seed1 = (1103515245 * seed1 + 12345) & 0x7fffffff
+            key = seed0 % modulus
+            cache.put(key, key)
+            if cache.get(seed1 % modulus) is not None:
+                hits += 1
+        print(hits)
+        print(n - hits)
+        env.exit(0)
