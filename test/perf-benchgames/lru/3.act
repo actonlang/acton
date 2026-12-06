@@ -57,13 +57,14 @@ class Entry[K, A](object):
 
 
 class LRU[K(Hashable, Show), A](object):
-    nodes: dict[K, DLListNode[Entry[K, A]]]
+    nodes: flatdict[K, DLListNode[Entry[K, A]]]
     lst: DoublyLinkedList[Entry[K, A]]
     capacity: int                                   # Unchecked requirement: capacity > 0.
     def __init__(self, capacity: int):
-        self.nodes = {}
+        self.nodes = flatdict()
         self.lst =  DoublyLinkedList()
         self.capacity = capacity
+        self.nodes.reserve(2 * capacity)
 
     def get(self, key: K) -> ?A:
         node = self.nodes.get(key)
