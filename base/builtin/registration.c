@@ -57,6 +57,8 @@ void $register_builtin() {
   $register_force(BITARRAY_ID,&B_bitarrayG_methods);
   $register_force(BITSET_ID,&B_bitsetG_methods);
   $register_force(DICT_ID,&B_dictG_methods);
+  $register_force(FLATDICT_ID,&B_flatdictG_methods);
+  $register_force(FLATDICTITERATOR_ID,&B_flatdict_iterator_methods);
   $register_force(IDICT_ID,&B_idictG_methods);
   $register_force(SET_ID,&B_setG_methods);
   $register_force(ISET_ID,&B_isetG_methods);

@@ -114,6 +114,7 @@ typedef struct $Catcher *$Catcher;
 #include "bitset.h"
 #include "list.h"
 #include "dict.h"
+#include "flatdict.h"
 #include "str.h"
 #include "set.h"
 #include "tuple.h"

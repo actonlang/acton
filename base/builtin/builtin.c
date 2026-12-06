@@ -48,6 +48,7 @@
 #include "timsort.c"
 #include "list.c"
 #include "dict.c"
+#include "flatdict.c"
 #include "str.c"
 #include "set.c"
 #include "tuple.c"
