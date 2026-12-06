@@ -11,10 +11,15 @@
  *
  * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+#include <limits.h>
+
 static struct B_MemoryError B_dict_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 static struct B_ValueError B_dict_invalid_iterator_source_error =
     STATIC_EXCEPTION(B_ValueError, "dict iterator source is not a dict");
+
+static struct B_ValueError B_dict_invalid_reservation_error =
+    STATIC_EXCEPTION(B_ValueError, "dict.reserve requires a nonnegative entry count");
 
 // types //////////////////////////////////////////////////////////////////////////////////////
 
@@ -45,7 +50,7 @@ struct $table_struct {
 // Internal routines //////////////////////////////////////////////////////////////////
 
 /*
-  Internal routine used by B_dict_resize() to build a hashtable of entries.
+  Internal routine used when rebuilding the index for a table.
 %*/
 static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newtable, $entry_t ep, long n) {
     long mask = newtable->tb_size - 1;
@@ -72,21 +77,27 @@ static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newta
   actually be smaller than the old one.
 */
 
-static int B_dict_resize(B_dict_base d) {
+static void B_dict_rebuild(B_dict_base d, long newsize) {
     $table oldtable = d->table;
     long numelements = d->numelements;
-    long newsize, minsize = 3*numelements;
-    $entry_t oldentries, newentries;
-    for (newsize = INIT_SIZE; newsize < minsize; newsize <<= 1);
-    /* Allocate a new table. */
-    $table newtable =  acton_malloc(sizeof(char*) + 3*sizeof(long) + newsize*sizeof(int) + (2*newsize/3)*sizeof(struct $entry_struct));
+    uint64_t entries = 2 * (uint64_t)newsize / 3;
+    size_t header_bytes = offsetof(struct $table_struct, tb_indices);
+    if (entries > INT_MAX || (uint64_t)newsize > (SIZE_MAX - header_bytes) / sizeof(int))
+        RAISE_EXC(&B_dict_allocation_failed_error);
+    size_t index_bytes = (size_t)newsize * sizeof(int);
+    if (entries > (SIZE_MAX - header_bytes - index_bytes) / sizeof(struct $entry_struct))
+        RAISE_EXC(&B_dict_allocation_failed_error);
+
+    $table newtable = acton_malloc(header_bytes + index_bytes + (size_t)entries * sizeof(struct $entry_struct));
+    if (!newtable)
+        RAISE_EXC(&B_dict_allocation_failed_error);
     newtable->tb_size = newsize;
-    newtable->tb_usable = 2*newsize/3-numelements;
+    newtable->tb_usable = (long)entries - numelements;
     newtable->tb_nentries = numelements;
-    memset(&(newtable->tb_indices[0]), 0xff, newsize*sizeof(int));
-    newentries = TB_ENTRIES(newtable);
+    memset(newtable->tb_indices, 0xff, index_bytes);
+    $entry_t newentries = TB_ENTRIES(newtable);
     if (numelements > 0) {
-        oldentries = TB_ENTRIES(oldtable);
+        $entry_t oldentries = TB_ENTRIES(oldtable);
         if (oldtable->tb_nentries == numelements) {
             memcpy(newentries, oldentries, numelements*sizeof(struct $entry_struct));
         }
@@ -100,15 +111,22 @@ static int B_dict_resize(B_dict_base d) {
         if (newsize > INIT_SIZE)
             B_dict_build_indices(d, oldtable, newtable, newentries, numelements);
     }
-    // for (int i=0; i < newsize; i++) printf("%d -> %d\n",i,newtable->tb_indices[i]);
-    // for (int i=0; i < newtable->tb_nentries; i++){
-    //   $entry_t e = newentries + i;
-        // printf("%ld     %lu\n", e->hash, ((B_int)e->key)->val.n[0])
-        
     // The new table was filled while only a local held it
     d->table = newtable;
     ACTON_WBAR(d, &d->table, newtable);
-    return 0;
+}
+
+static long B_dict_bucket_count(uint64_t minimum, long size) {
+    while ((uint64_t)size < minimum) {
+        if (size > LONG_MAX / 2)
+            RAISE_EXC(&B_dict_allocation_failed_error);
+        size *= 2;
+    }
+    return size;
+}
+
+static void B_dict_resize(B_dict_base d) {
+    B_dict_rebuild(d, B_dict_bucket_count(3 * (uint64_t)d->numelements, INIT_SIZE));
 }
 
 
@@ -421,6 +439,25 @@ B_dict B_dictG_new(B_Hashable hashwit, B_Iterable wit, $WORD iterable) {
 
 B_NoneType B_dictD___init__(B_dict self, B_Hashable hashwit, B_Iterable wit, $WORD iterable) {
     return B_dict_base_init((B_dict_base)self, hashwit, wit, iterable);
+}
+
+B_NoneType B_dictD_reserve(B_dict self, int64_t n) {
+    if (n < 0)
+        RAISE_EXC(&B_dict_invalid_reservation_error);
+
+    $table table = self->table;
+    if (n <= self->numelements || (table && n - self->numelements <= table->tb_usable))
+        return B_None;
+
+    if (n > INT_MAX)
+        RAISE_EXC(&B_dict_allocation_failed_error);
+
+    // Round up at a two-thirds load. Rebuild at the current size if
+    // reclaiming deleted entries will give the requested insertion budget.
+    uint64_t minimum = ((uint64_t)n * 3 + 1) / 2;
+    long size = B_dict_bucket_count(minimum, table ? table->tb_size : INIT_SIZE);
+    B_dict_rebuild((B_dict_base)self, size);
+    return B_None;
 }
 
 bool B_dict_bool(B_dict self) {

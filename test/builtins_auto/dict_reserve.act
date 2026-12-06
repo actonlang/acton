@@ -1,0 +1,65 @@
+def table_storage(d: dict[int, ?str]) -> ?cptr:
+    NotImplemented
+
+def uses_table(d: dict[int, ?str], table: ?cptr) -> bool:
+    NotImplemented
+
+def check(ok: bool, message: str):
+    if not ok:
+        raise ValueError(message)
+
+actor main(env):
+    proc def __startup__():
+        empty: dict[int, ?str] = {}
+        empty.reserve(0)
+        check(table_storage(empty) is None, "zero reservation leaves an empty dict unallocated")
+        empty.reserve(1000)
+        reserved = table_storage(empty)
+        check(reserved is not None, "positive reservation allocates space")
+        for i in range(1000):
+            empty[i] = str(i)
+        check(uses_table(empty, reserved), "reserved insertions keep their backing table")
+        check(list(empty.keys()) == list(range(1000)) and empty[999] == "999",
+              "reserved insertions retain key order and contents")
+
+        # A two-element dict can still use the small, unhashed layout.
+        small: dict[int, ?str] = {3: "three", 1: None}
+        small.reserve(200)
+        check(list(small.keys()) == [3, 1] and small[3] == "three" and 1 in small and small[1] is None,
+              "reserve rehashes the small table without changing its order")
+        small[1] = "one"
+        small[2] = "two"
+        check(list(small.items()) == [(3, "three"), (1, "one"), (2, "two")],
+              "updates keep their position and inserts append")
+
+        # These deletions leave holes in a table whose entry budget is spent.
+        churn: dict[int, ?str] = {}
+        churn.reserve(5)
+        for k in [3, 1, 4, 0, 2]:
+            churn[k] = str(k)
+        del churn[1]
+        del churn[0]
+        churn.reserve(5)
+        compacted = table_storage(churn)
+        check(list(churn.keys()) == [3, 4, 2], "compaction keeps surviving keys in order")
+        churn[1] = "one"
+        churn[0] = "zero"
+        check(uses_table(churn, compacted), "reserve accounts for deleted entries")
+        check(list(churn.keys()) == [3, 4, 2, 1, 0], "reinserted keys append after compaction")
+        churn.reserve(4)
+        check(uses_table(churn, compacted), "smaller reservations keep existing storage")
+
+        try:
+            churn.reserve(-1)
+            check(False, "expected ValueError for a negative reservation")
+        except ValueError:
+            pass
+        try:
+            churn.reserve(0x7fffffffffffffff)
+            check(False, "expected MemoryError for an oversized reservation")
+        except MemoryError:
+            pass
+        check(uses_table(churn, compacted) and list(churn.keys()) == [3, 4, 2, 1, 0],
+              "rejected reservations preserve existing storage and order")
+        print("dict reserve checks passed")
+        env.exit(0)

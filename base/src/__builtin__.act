@@ -641,6 +641,10 @@ class idict[A(Hashable),B] (object):
 class dict[A(Hashable),B] (object):
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
         NotImplemented
+
+    mut def reserve(self, n: int) -> None:
+        """Reserve space for n live entries. Existing entries keep their order."""
+        NotImplemented
 # Code generation for calls to copy and clear becomes wrong, so we omit them for now
 #    def clear(self) -> None:
 #        NotImplemented
