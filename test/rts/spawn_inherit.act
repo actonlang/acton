@@ -1,0 +1,72 @@
+"""Start children on this program's own stdin, stdout and stderr.
+
+Usage: spawn_inherit MODE
+
+With MODE "pipes", run with stdin, stdout and stderr on pipes and "hello" on
+stdin. This program prints "before " with no newline, which stays in the
+buffer of stdout, and starts sh with all three inherited.
+sh writes "out" and "err", reads a line from stdin and writes it back. Then it
+runs sh with only stdout inherited and prints what the callbacks got.
+
+With MODE "tty", run with stdin and stdout on a terminal and stderr on a
+pipe. This program runs sh, which checks that stdin and stdout are a terminal,
+first inherited and then on pipes, and prints the exit codes on stderr.
+"""
+
+actor main(env):
+    var out_calls: list[str] = []
+    var err_calls: list[str] = []
+
+    def record(calls: list[str], data: ?bytes):
+        if data is not None:
+            calls.append(data.decode())
+        else:
+            calls.append("None")
+
+    def on_stdout(p: Process, data: ?bytes):
+        record(out_calls, data)
+
+    def on_stderr(p: Process, data: ?bytes):
+        record(err_calls, data)
+
+    def on_error(p: Process, error: str):
+        print(error, err=True)
+        env.exit(1)
+
+    def on_spawn_exit(p: Process, code: int, signal: int):
+        print("spawn exit", code, "stdout callbacks", out_calls, "stderr callbacks", err_calls)
+        env.process.run(["sh", "-c", "echo run-out; echo run-err >&2"],
+                        on_run_exit, on_error, inherit_stdout=True)
+
+    def on_run_exit(p: Process, code: int, signal: int, out: bytes, err: bytes):
+        print("run exit", code, "out", out, "err", err)
+        env.exit(0)
+
+    def pipes():
+        print("before", end=" ")
+        p = env.process.spawn(["sh", "-c", 'echo out; echo err >&2; read line; echo "got $line"'],
+                              on_stdout, on_stderr, on_spawn_exit, on_error,
+                              inherit_stdin=True, inherit_stdout=True, inherit_stderr=True)
+        # The child reads the program's stdin, so these do nothing
+        p.write(b"ignored\n")
+        p.done_writing()
+
+    var inherited_code = -1
+
+    def on_tty_inherited(p: Process, code: int, signal: int, out: bytes, err: bytes):
+        inherited_code = code
+        env.process.run(["sh", "-c", "test -t 0 || test -t 1"], on_tty_piped, on_error)
+
+    def on_tty_piped(p: Process, code: int, signal: int, out: bytes, err: bytes):
+        print("inherited", inherited_code, "piped", code, err=True)
+        env.exit(0)
+
+    def tty():
+        env.process.run(["sh", "-c", "test -t 0 && test -t 1"], on_tty_inherited, on_error,
+                        inherit_stdin=True, inherit_stdout=True)
+
+    proc def __startup__():
+        if env.argv[1] == "pipes":
+            pipes()
+        else:
+            tty()

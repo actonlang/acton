@@ -74,8 +74,6 @@ actor webui(env: Env):
     var index = 0
 
     def done(p: Process, code: int, signal: int, out: bytes, err: bytes):
-        print(out.decode(), end="")
-        print(err.decode(), end="", err=True)
         if code != 0 or signal != 0:
             env.exit(1)
         else:
@@ -92,16 +90,20 @@ actor webui(env: Env):
             command = commands[index]
             index += 1
             print("Running", " ".join(command))
-            env.process.run(command, done, failed, workdir="webui")
+            env.process.run(command, done, failed, workdir="webui",
+                            inherit_stdin=True, inherit_stdout=True,
+                            inherit_stderr=True)
 
     proc def __startup__():
         run_next()
 ```
 
-`env.process.run` passes on what a command printed once the command has
-exited. Use `env.process.spawn` to pass it on while the command runs. A
-command that the actor starts gets pipes, not the terminal, so programs
-that check for a terminal print without colour and cannot ask questions.
+`inherit_stdin`, `inherit_stdout` and `inherit_stderr` give each command
+the standard input, output and error of the actor, so npm prints as it
+runs, in colour on a terminal, and can ask questions. Without them, a
+command gets pipes: `run` gives its output to `done` once it has exited,
+and a program that checks for a terminal prints without colour and cannot
+ask questions. See [Child processes](../environment/processes.md).
 
 The actor runs in the project root. The environment variable `ACTON` holds
 the path of the `acton` that runs the generator, for a script that needs
