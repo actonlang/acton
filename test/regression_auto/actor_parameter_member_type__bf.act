@@ -1,0 +1,5 @@
+actor Named:
+    name: str
+
+actor Wrong(name: int) < Named:
+    name = name

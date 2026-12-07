@@ -133,7 +133,7 @@ instance Deact Decl where
         notImplBody body            = return $ Class l n q bases (fromTEnv actorRuntimeEnv ++ [sNotImpl]) ddoc
       | otherwise                   = do prelude1 <- deactSuite (define (envOf decls) constructorEnv) prelude
                                          super <- traverse (deactActorInitializer initializerEnv (head us)) ini
-                                         inits1 <- deactSuite initializerEnv initializers
+                                         inits1 <- initialize initializerEnv initializers
                                          decls1 <- deactSuite (define (envOf inits) env1) decls
                                          let _init_ = Def l0 initKW [] (addSelfPar params) KwdNIL (Just tNone) (copies++prelude1++map sExpr (maybe [] (:[]) super)++inits1++[sReturn eNone]) NoDec fxCom Nothing
                                              decls2 = [ Decl l $ map deactMeth ds | Decl l ds <- decls1 ]
@@ -157,7 +157,7 @@ instance Deact Decl where
             stvars                  = statevars body ++ [n | (n,NSVar _) <- inherited]
             -- Native methods may access any parameter under its existing C field name.
             captures                = [(x,if hasNotImpl body then x else captureField (GName (captureModuleX $ envX env) n) x)
-                                      | x <- bound params, hasNotImpl body || x `elem` free decls]
+                                      | x <- bound params, hasNotImpl body || x `elem` free decls && x `notElem` assigned inits]
             fvs                     = free decls
             live_vars
               | hasNotImpl body     = dom (envOf inits)
@@ -188,6 +188,19 @@ instance Deact Decl where
             props _                 = []
 
             copies                  = [MutAssign l0 (selfRef field) (eVar x) | (x,field) <- captures]
+
+            -- Field writes and parameter reads use different namespaces until
+            -- the field has been initialized, when it shadows the parameter.
+            initialize env []       = return []
+            initialize env (s:ss)   = do first <- deactSuite visible [target]
+                                         rest <- initialize env' ss
+                                         return (first ++ rest)
+              where visible         = modX env $ \x -> x{ stvarsX = stvarsX x `intersect` localsX x }
+                    target          = case s of
+                        Assign l [PVar _ n _] e | n `elem` locals -> MutAssign l (selfRef n) e
+                        _ -> s
+                    fields          = bound s `intersect` locals
+                    env'            = modX (define (envOf s) env) $ \x -> x{ localsX = nub (fields ++ localsX x) }
 
             deactMeth (Def l n q p KwdNIL t b d fx ddoc)
                                     = Def l n' q (addSelfPar p) KwdNIL t b d fx ddoc

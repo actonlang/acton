@@ -1,0 +1,37 @@
+import provider as p
+
+# Ordinary local assignments keep their existing behavior.
+pure def local_assignment(name: str) -> str:
+    name = name + "!"
+    return name
+
+actor main(env):
+    item = p.Item("Ada")
+    renamed = p.Renamed("original")
+    annotated = p.Annotated("annotated")
+    signed = p.Signed("signed")
+    inferred = p.Inferred("inferred")
+    tupled = p.Tupled("tupled")
+    generic = p.Generic(42)
+    stateful = p.Stateful("initial")
+
+    def __startup__():
+        assert item.name == "Ada!"
+        assert item.before == "Ada"
+        assert item.following == "Ada!"
+        assert item.read() == "Ada!"
+        assert item.own_read() == "Ada!"
+        assert renamed.name == "override"
+        assert renamed.read() == "override"
+        assert renamed.own_read() == "override"
+        assert annotated.name == "annotated"
+        assert signed.name == "signed"
+        assert inferred.name == "inferred"
+        assert tupled.name == "tupled"
+        assert tupled.other == "other"
+        assert generic.value == 42
+        assert stateful.read() == "initial"
+        stateful.write("changed")
+        assert stateful.read() == "changed"
+        assert local_assignment("local") == "local!"
+        env.exit(0)

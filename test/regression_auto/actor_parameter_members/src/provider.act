@@ -1,0 +1,44 @@
+actor Named:
+    name: str
+
+    pure def read() -> str:
+        return name
+
+actor Item(name: str) < Named:
+    before = name
+    name = name + "!"
+    following = name
+
+    pure def own_read() -> str:
+        return name
+
+actor Renamed(name: str) < Item(name):
+    name = "override"
+
+actor Annotated(name: str) < Named:
+    name: str = name
+
+actor Signed(name: str) < Named:
+    name: str
+    name = name
+
+actor Inferred(name) < Named:
+    name = name
+
+actor Tupled(name: str) < Named:
+    (name, other) = (name, "other")
+
+actor Holder[T]:
+    value: T
+
+actor Generic[T](value: T) < Holder[T]:
+    value = value
+
+actor Stateful(name: str):
+    var name = name
+
+    def read() -> str:
+        return name
+
+    def write(value: str):
+        name = value

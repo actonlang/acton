@@ -1,0 +1,6 @@
+actor Named:
+    name: str
+
+# A matching parameter alone still does not implement the member.
+actor Missing(name: str) < Named:
+    pass
