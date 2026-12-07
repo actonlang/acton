@@ -1204,6 +1204,31 @@ infSuiteEnv env ss                      = do (cs,te,ss') <- infEnv env ss
                                              checkSigs env te
                                              return (cs, te, ss')
 
+
+-- Constructor parameters supply initializer values, but do not turn member
+-- declarations into assignments to existing locals. A member shadows the
+-- same-named parameter after its initializer has been checked.
+infActorBody env parameters ss          = do (cs,te,ss') <- suite env parameters ss
+                                             checkSigs env te
+                                             return (cs,te,ss')
+  where suite env ps []                 = return ([],[],[])
+        suite env ps (s:ss)             = do (cs1,te1,s') <- statement env (define ps env) s
+                                             let visible = if inDecl env && not (inClass env) then noDefs te1 else te1
+                                             (cs2,te2,ss') <- suite (tydefine visible env) (ps `exclude` dom (nTerms te1)) ss
+                                             return (cs1++cs2,te1++te2,s':ss')
+        statement bindings values (Assign l pats e)
+                                        = do (te,t,pats') <- infEnvT bindings pats
+                                             if e == eNotImpl then return ([],te,Assign l pats' e) else do
+                                                 (cs,e') <- inferSub values t e
+                                                 return (cs,te,Assign l pats' e')
+        statement bindings values (VarAssign l pats e)
+          | nodup pats                  = do (te,t,pats') <- infEnvT bindings pats
+                                             (cs,e') <- inferSub values t e
+                                             let vars = [(n,NSVar t) | n <- bound pats, let NVar t = findName n (define te bindings)]
+                                             return (cs,vars,VarAssign l pats' e')
+        statement bindings _ s@Signature{} = infEnv bindings s
+        statement _ values s            = infEnv values s
+
 checkSigs env te
   | null ns                            = return ()
   | otherwise                           = err2 ns "Signature lacks subsequent binding"
@@ -2472,7 +2497,7 @@ instance Check Decl where
                                              (csk,te2,k') <- infEnv (define te1 env1) k
                                              (csSuper,super) <- inferActorInitializer (define te2 $ define te1 env1) as ini
                                              (csr,requirements') <- checkEnv env1 requirements
-                                             (csb,te,b') <- infSuiteEnv (define te2 $ define te1 env1) implementations
+                                             (csb,te,b') <- infActorBody env1 (te1++te2) implementations
                                              inheritedChecks <- actorOverrideConstraints env1 inherited (nTerms te)
                                              let members = nTerms te ++ envOf requirements' ++ reverse inherited
                                                  missing = [x | x <- nub (dom members), Just NSig{} <- [lookup x members]]
