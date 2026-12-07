@@ -37,6 +37,7 @@
 #include "cptr.c"
 #include "bigint.c"
 #include "float.c"
+#include "vec8.c"
 #include "bool.c"
 #include "complex.c"
 #include "array.c"

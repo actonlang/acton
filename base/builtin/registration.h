@@ -109,7 +109,9 @@
 #define FLATDICT_ID 86
 #define FLATDICTITERATOR_ID 87
 
-#define PREASSIGNED 88
+#define VEC8_ID 88
+
+#define PREASSIGNED 89
 
 
 /*

@@ -954,3 +954,8 @@ struct B_MinusD_SetD_set B_MinusD_SetD_setD_bytesG_instance = {&B_MinusD_SetD_se
 B_SetD_set B_SetD_SetD_bytesG_witness = &B_SetD_setD_bytesG_instance;
 
 #pragma clang diagnostic pop
+
+struct B_TimesD_vec8 B_TimesD_vec8G_instance = {&B_TimesD_vec8G_methods};
+struct B_MinusD_vec8 B_MinusD_vec8G_instance = {&B_MinusD_vec8G_methods};
+B_TimesD_vec8 B_TimesD_vec8G_witness = &B_TimesD_vec8G_instance;
+B_MinusD_vec8 B_MinusD_vec8G_witness = &B_MinusD_vec8G_instance;

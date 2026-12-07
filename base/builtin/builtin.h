@@ -97,6 +97,7 @@ typedef struct $Catcher *$Catcher;
 
 ///////////////////////////////////////////////////////////
 
+#include "vec8_raw.h"
 #include "../out/types/__builtin__.h"
 #include "class_hierarchy.h"
 #include "serialize.h"
@@ -108,6 +109,7 @@ typedef struct $Catcher *$Catcher;
 #include "none.h"
 #include "slice.h"
 #include "float.h"
+#include "vec8.h"
 #include "bool.h"
 #include "array.h"
 #include "bitarray.h"

@@ -135,14 +135,17 @@ qSchema env f e@(Dot _ (Var _ x) n)
                                           (TSchema _ q' t, mbdec) = findAttr' env tc n
                                       in (tSchema (q++q') $ vsubst [(tvSelf,tCon tc)] (addSelf t mbdec), fxPure, mbdec, e)
   where info                        = findQName x env
-qSchema env f e0@(Dot l e n)        = case expanded env t of
+qSchema env f e0@(Dot l e n)        = case expanded env receiverType of
                                         TCon _ c -> addE e' $ findAttr' env c n
                                         TTuple _ p k -> addE e' $ (monotype $ pick n k, Nothing)
                                         TVar _ v  -> addE e' $ findAttr' env tc n
                                            where tc = findTVBound env v
                                         t -> error ("### qSchema Dot unexpected " ++ prstr e0 ++ "  ::  " ++ prstr t)
   where (t, fx, e')                 = qType env f e
-        addE e1 (sc, dec)           = (vsubst [(tvSelf,t)] sc, fx, dec, Dot l e1 n)
+        receiverType                = case t of
+                                        TUnboxed _ v | v == tVec8 -> v
+                                        _ -> t
+        addE e1 (sc, dec)           = (vsubst [(tvSelf,receiverType)] sc, fx, dec, Dot l e1 n)
         pick n (TRow l k x t _ r)   = if x == n then t else pick n r
         pick n (TStar l k r)
           | n == attrKW             = tTupleK r

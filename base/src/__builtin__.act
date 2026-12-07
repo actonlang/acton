@@ -79,6 +79,18 @@ class float (atom):
     def __init__(self, val: atom) -> None:
         NotImplemented
 
+# Scratch float-only value type. Lane storage is private to the runtime.
+class vec8 (value):
+    def __init__(self, a0: float = 0.0, a1: float = 0.0,
+                       a2: float = 0.0, a3: float = 0.0,
+                       a4: float = 0.0, a5: float = 0.0,
+                       a6: float = 0.0, a7: float = 0.0) -> None:
+        NotImplemented
+    def any_le(self, limit: float) -> bool:
+        NotImplemented
+    def mask_le(self, limit: float) -> int:
+        NotImplemented
+
 class bool (atom):
     def __init__[A(Bool)](self, val: A) -> None:
         NotImplemented
@@ -1036,6 +1048,12 @@ extension bigint (Div[float]):
 extension bigint (Ord):
     NotImplemented
 extension bigint (Hashable):
+    NotImplemented
+
+extension vec8 (Times[vec8]):
+    NotImplemented
+
+extension vec8 (Minus):
     NotImplemented
 
 extension float (RealFloat):

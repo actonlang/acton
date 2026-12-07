@@ -48,6 +48,7 @@ void $register_builtin() {
   // $register_force(ATOM_ID,&B_atomG_methods);
   $register_force(INT_ID,&B_intG_methods);
   $register_force(FLOAT_ID,&B_floatG_methods);
+  $register_force(VEC8_ID,&B_vec8G_methods);
   //  $register_force(COMPLEX_ID,&B_complexG_methods);
   $register_force(BOOL_ID,&B_boolG_methods);
   $register_force(STR_ID,&B_strG_methods);

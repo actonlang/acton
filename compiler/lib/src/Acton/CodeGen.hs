@@ -600,6 +600,7 @@ shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owner
   where (_,owners)                  = Data.List.foldl' add (Map.empty, Map.empty)
                                         [ (n, closureProps (defineTVars q env) n q)
                                           | Decl _ ds <- stmts, Class _ n q _ _ _ <- ds, isClosureName n,
+                                            all ((/= tVec8) . snd) (closureProps (defineTVars q env) n q),
                                             isNothing (sharedClosureSpec env (NoQ n)) ]
         add tables (_,[])           = tables
         add (shapes,owners) (n,props) = (Map.insert key owner shapes, Map.insert n owner owners)
@@ -1164,6 +1165,8 @@ declSerialize env n c props sup_c   = (text "void" <+> genTopName env (methodnam
         step (i,t)
           | isOptionalScalar t         = gen env primStepSerialize <> parens (optionalFieldName env (NoQ n) "box" i <>
                                         parens (gen env self) <> comma <+> gen env st) <> semi
+          | t == tVec8              = text "B_vec8_serialize_raw" <> parens
+                                        (gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi
           | B.isUnboxable t         = gen env primValSerialize <> parens (text (class_id t) <> comma <+> text "&" <> gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi
           | otherwise               = gen env primStepSerialize <> parens (gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi 
 
@@ -1193,6 +1196,8 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
            -- A pointer comes back NULL whatever its row holds
            | t `elem` B.pointerTypes = gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       gen env self <> text "->" <> gen env i <+> text "= NULL" <> semi
+           | t == tVec8             = gen env self <> text "->" <> gen env i <+> equals <+>
+                                        text "B_vec8_deserialize_raw" <> parens (gen env st) <> semi
            | B.isUnboxable t        = gen env tmpV <+> text "=" <+> gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       text "memcpy" <> parens (text "&" <> gen env self <> text "->" <> gen env i <> comma <+> text "&" <> gen env tmpV <> comma <+> text "sizeof" <> parens (gen env self <> text "->" <> gen env i)) <> semi
            -- The --db restore fills objects that an earlier pass allocated
@@ -2903,6 +2908,7 @@ classCallableType env ts x q n      = vsubst fullsubst $ addSelf (B.rtypeOf env 
 classCast env ts x q n              = parens . (parens (gen env (classCallableType env ts x q n)) <>)
 
 genNew env n p
+  | unalias env n == qnVec8         = text "B_vec8_make" <> parens (genUCallPosArgs env r p)
   | Just spec <- sharedClosureSpec env n = parens (parens (gen env $ unalias env n) <>
                                       (sharedPayload spec <> text "_new") <> parens
                                         (char '&' <> closureDescriptor env n <> comma' (gen env p)))
@@ -3395,6 +3401,9 @@ instance Gen Expr where
     gen env (BinOp _ e1 op e2)
          | op `elem` [And, Or]       = parens (genRawExprAs env tBool e1 <> binPretty op <> genRawExprAs env tBool e2)
     gen env (BinOp _ e1 op e2)
+            | boxedRepType t == tVec8,
+              Just fn <- lookup op [(Plus, "B_vec8_add"), (Minus, "B_vec8_sub"), (Mult, "B_vec8_mul")]
+                                    = text fn <> parens (genRawExpr env e1 <> comma <+> genRawExpr env e2)
             | boxedRepType t == tU1,
               Just d <- genU1RawBinOp env op e1 e2
                                     = d
@@ -3627,6 +3636,7 @@ instance Gen Type where
     gen env (TUnboxed _ t)          = text (unboxed_c_type t)
 
 unboxed_c_type t
+    | t == tVec8 = "acton_vec8"
     | t == tInt = "int64_t"
     | t == tU64 = "uint64_t"
     | t == tI32 = "int32_t"
@@ -3643,6 +3653,7 @@ unboxed_c_type t
     | otherwise = error ("Internal error: trying to find unboxed type for " ++ show t)
 
 class_id t
+    | t == tVec8 = "VEC8_ID"
     | t == tInt = "I64_ID"
     | t == tU64 = "U64_ID"
     | t == tI32 = "I32_ID"

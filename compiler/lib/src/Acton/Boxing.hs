@@ -353,7 +353,13 @@ rawBuiltinMethodCall env attr p     = do f <- rawBuiltinMethod env attr (posargs
                                            _                  -> Nothing
 
 rawBuiltinMethod                   :: BoxEnv -> Name -> [Expr] -> Maybe Expr
-rawBuiltinMethod env attr es        = rawHashContainerMethod env attr es <|> rawOtherBuiltinMethod env attr es
+rawBuiltinMethod env attr es        = rawVec8Method env attr es <|> rawHashContainerMethod env attr es <|> rawOtherBuiltinMethod env attr es
+
+rawVec8Method env attr [recv, _]
+  | Just target <- lookup attr [(bwMethod w, bwName w) | w <- vec8Workers],
+    boxedRepType (typeOf env recv) == tVec8
+                                    = Just (eQVar target)
+rawVec8Method _ _ _                 = Nothing
 
 -- The registered builtin implementations use the container's stored policy,
 -- even when its key/element witness is a function parameter. Only the Iterable of
@@ -751,7 +757,7 @@ numericTypes                       = integralTypes ++ [tFloat]
 scalarTypes                        = tBool : tail numericTypes
 -- A cptr and a ?cptr are a raw void *, with NULL for None
 pointerTypes                       = [tCptr, tOpt tCptr]
-unboxableTypes                     = pointerTypes ++ scalarTypes
+unboxableTypes                     = tVec8 : pointerTypes ++ scalarTypes
 
 isUnboxable t                      = t `elem` unboxableTypes
 

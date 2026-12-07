@@ -208,8 +208,20 @@ builtinCallPrimitive q = Map.lookup q builtinCallPrimitiveMap
 hashContainerMethodMap = Map.fromList [ ((bwType w,bwMethod w,bwArity w),w) | w <- hashContainerWorkers ]
 builtinCallPrimitiveMap = Map.fromList [ (bwName w,w) | w <- builtinCallWorkers ]
 
-builtinCallWorkers = hashContainerWorkers ++ listBaseWorkers ++ numericNativeWorkers ++ textNativeWorkers ++
+builtinCallWorkers = hashContainerWorkers ++ listBaseWorkers ++ numericNativeWorkers ++ textNativeWorkers ++ vec8Workers ++
                      map snd showBoolWorkers ++ map optionalShowWorker (filter ((== strKW) . bwMethod . snd) showBoolWorkers)
+
+-- A concrete vec8 comparison consumes the same raw value as arithmetic.
+vec8Workers =
+    [ make "any_le" tBool "B_vec8_any_le"
+    , make "mask_le" tInt "B_vec8_mask_le"
+    ]
+  where make attr result native =
+            BuiltinWorker qnVec8 (name attr) 2 (gPrim ("vec8D_U_" ++ attr))
+                (monotype $ tFun fxPure (posRow rawVec (posRow rawFloat posNil)) kwdNil (TUnboxed NoLoc result))
+                native NativeArgs False False [] 0
+        rawVec = TUnboxed NoLoc tVec8
+        rawFloat = TUnboxed NoLoc tFloat
 
 -- Key by implementation identity, not the receiver's apparent type. Inherited
 -- root defaults consequently work for any user class, while a supplied generic

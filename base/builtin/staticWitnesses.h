@@ -179,3 +179,6 @@ extern B_SetD_set B_SetD_SetD_u64G_witness;
 
 #define $SequenceD_listG_witness B_SequenceD_listG_witness
 #define $CollectionD_listG_witness B_CollectionD_SequenceD_listG_witness
+
+extern B_TimesD_vec8 B_TimesD_vec8G_witness;
+extern B_MinusD_vec8 B_MinusD_vec8G_witness;
