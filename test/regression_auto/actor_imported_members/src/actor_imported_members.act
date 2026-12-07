@@ -1,6 +1,10 @@
 import provider
 import provider2
 
+# An explicit pure effect must survive an imported method override.
+pure def inherited_tag(target: provider2.Parent) -> str:
+    return target.tag()
+
 # Explicit method signatures avoid exponential sealed-effect search.
 actor Child(label: str="child") < provider.Parent():
     parent_tag: () -> str
@@ -64,6 +68,7 @@ actor main(env):
         assert numbers.square() == 9
         assert concrete_numbers.twice() == 8
         assert leaf.own_label() == "leaf"
+        assert inherited_tag(leaf) == "base"
         assert leaf.middle_label() == "middle"
         assert leaf.base_label() == "base"
         assert child.starts() == 1
