@@ -31,8 +31,7 @@ def mbrot8(cr: vec8, ci: vec8) -> int:
         block += 1
     return magnitude.mask_le(4.0)
 
-def bitmap_row(size: int, ci: float, real: array[float]) -> bytes:
-    row = [0] * (size // 8)
+mut def bitmap_row(size: int, ci: float, real: array[float], row: array[int]) -> bytes:
     ci8 = splat(ci)
     for x in range(0, size, 8):
         row[x // 8] = mbrot8(load_vec8(real, x), ci8)
@@ -40,8 +39,10 @@ def bitmap_row(size: int, ci: float, real: array[float]) -> bytes:
 
 actor worker(id: int, size: int, done: action(int, int, bytes) -> None,
              real: array[float]):
+    var row: array[int] = array(size // 8)
+
     action def doWork(rowNr: int, ci: float) -> None:
-        done(id, rowNr, bitmap_row(size, ci, real))
+        done(id, rowNr, bitmap_row(size, ci, real, row))
 
 
 actor main(env: Env):

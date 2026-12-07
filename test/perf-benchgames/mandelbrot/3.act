@@ -30,11 +30,10 @@ def mbrot8(cr: vec8, ci: vec8) -> int:
         block += 1
     return magnitude.mask_le(4.0)
 
-def bitmap_row(size: int, ci: float, real: list[float]) -> bytes:
-    row = []
+mut def bitmap_row(size: int, ci: float, real: list[float], row: array[int]) -> bytes:
     ci8 = splat(ci)
     for x in range(0, size, 8):
-        row.append(mbrot8(load_vec8(real, x), ci8))
+        row[x // 8] = mbrot8(load_vec8(real, x), ci8)
     return bytes(row)
 
 actor main(env):
@@ -48,9 +47,10 @@ actor main(env):
         for i in range(size):
             real[i] -= 1.5
             imaginary[i] -= 1.0
+        row: array[int] = array(size // 8)
         pixels = []
         for y in range(size):
-            pixels.append(bitmap_row(size, imaginary[y], real))
+            pixels.append(bitmap_row(size, imaginary[y], real, row))
         print("P4\n%d %d" % (size, size))
         print(md5.hash(b"".join(pixels)).hex())
         env.exit(0)
