@@ -1904,13 +1904,15 @@ infActorEnv env inherited ss            = do pairs <- mapM mkNDef ddefs
         ddefs                           = [ d | Decl _ ds <- ss, d@Def{dname=n} <- ds, n `elem` dvars ]
         mkNDef (Def _ n q p k a _ dec fx doc)
           | Just (NDef sc inheritedDec _) <- lookup n (reverse $ unSig $ actorInternalEnv inherited) = do
-            publicFX <- newUnivarOfKind KFX env
-            return ((n,NDef (sc{sctype=(sctype sc){effect=publicFX}}) inheritedDec doc),
+            let Just (NDef public _ _) = lookup n (reverse $ unSig inherited)
+            return ((n,NDef (sc{sctype=(sctype sc){effect=effect $ sctype public}}) inheritedDec doc),
                     (localName n,NDef sc inheritedDec doc))
           | otherwise = do
             result <- maybe (newUnivar env) return a
             internalFX <- if fx == tWild then newUnivarOfKind KFX env else return (actorInternalType fx)
-            publicFX <- newUnivarOfKind KFX env
+            publicFX <- case fx of
+                TFX{} -> return (if fx == fxProc then fxAction else fx)
+                _ -> newUnivarOfKind KFX env
             pr <- freshRow PRow (prowOf p)
             kr <- freshRow KRow (krowOf k)
             internalType <- deferDefaultExpansions $ tFun internalFX pr kr result

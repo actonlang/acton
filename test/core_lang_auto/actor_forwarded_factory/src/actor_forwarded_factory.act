@@ -1,0 +1,11 @@
+import base
+
+# Import the inferred signature: a single recursive declaration group could
+# otherwise let this use constrain the factory before its effect is chosen.
+actor main(env):
+    child = base.choose(base.leaf)()
+
+    def __startup__():
+        leaf = child.target.make()
+        assert leaf.value == 42
+        env.exit(0)

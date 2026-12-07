@@ -1,5 +1,5 @@
 from deact import Apa
-W_Manager_118: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_Manager_117: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 # recursive group:
 actor Manager () < __builtin__.Actor(), __builtin__.value:
@@ -21,6 +21,6 @@ actor main (env : __builtin__.Env) < __builtin__.Actor(), __builtin__.value:
         apa: deact.Apa = let:
                              N_3function: action() -> deact.Apa = mgr.create_apa
                          in await (async N_3function)()
-        (async env.exit)(W_Manager_118.__fromatom__(0))
+        (async env.exit)(W_Manager_117.__fromatom__(0))
         return None
 # (recursive group)

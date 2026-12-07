@@ -1,0 +1,17 @@
+actor Leaf():
+    value = 42
+
+actor Receiver(factory: com() -> Leaf):
+    def make():
+        return factory()
+
+# Sealing must not narrow this forwarding parameter to pure when its
+# only use passes it to a constructor that accepts a com function.
+actor Forward(factory):
+    target = Receiver(factory)
+
+pure def choose(factory) -> com() -> Forward:
+    return lambda: Forward(factory)
+
+com def leaf() -> Leaf:
+    return Leaf()
