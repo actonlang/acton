@@ -1,0 +1,143 @@
+# The Computer Language Benchmarks Game
+# Compute the packed bitmap and hash it, as in 1.go.
+
+import std.crypto.hash.md5 as md5
+
+# Advance eight adjacent pixels together and check escape after five steps.
+# Each lane has local floats so the backend can see independent arithmetic.
+def mbrot8(ci: float, cr0: float, cr1: float, cr2: float, cr3: float,
+           cr4: float, cr5: float, cr6: float, cr7: float) -> int:
+    zr0 = 0.0
+    zr1 = 0.0
+    zr2 = 0.0
+    zr3 = 0.0
+    zr4 = 0.0
+    zr5 = 0.0
+    zr6 = 0.0
+    zr7 = 0.0
+    zi0 = 0.0
+    zi1 = 0.0
+    zi2 = 0.0
+    zi3 = 0.0
+    zi4 = 0.0
+    zi5 = 0.0
+    zi6 = 0.0
+    zi7 = 0.0
+    tr0 = 0.0
+    tr1 = 0.0
+    tr2 = 0.0
+    tr3 = 0.0
+    tr4 = 0.0
+    tr5 = 0.0
+    tr6 = 0.0
+    tr7 = 0.0
+    ti0 = 0.0
+    ti1 = 0.0
+    ti2 = 0.0
+    ti3 = 0.0
+    ti4 = 0.0
+    ti5 = 0.0
+    ti6 = 0.0
+    ti7 = 0.0
+    magnitude0 = 0.0
+    magnitude1 = 0.0
+    magnitude2 = 0.0
+    magnitude3 = 0.0
+    magnitude4 = 0.0
+    magnitude5 = 0.0
+    magnitude6 = 0.0
+    magnitude7 = 0.0
+    block = 0
+    while block < 10:
+        step = 0
+        while step < 5:
+            imaginary_product0 = (zr0 + zr0) * zi0
+            imaginary_product1 = (zr1 + zr1) * zi1
+            imaginary_product2 = (zr2 + zr2) * zi2
+            imaginary_product3 = (zr3 + zr3) * zi3
+            imaginary_product4 = (zr4 + zr4) * zi4
+            imaginary_product5 = (zr5 + zr5) * zi5
+            imaginary_product6 = (zr6 + zr6) * zi6
+            imaginary_product7 = (zr7 + zr7) * zi7
+            zi0 = imaginary_product0 + ci
+            zi1 = imaginary_product1 + ci
+            zi2 = imaginary_product2 + ci
+            zi3 = imaginary_product3 + ci
+            zi4 = imaginary_product4 + ci
+            zi5 = imaginary_product5 + ci
+            zi6 = imaginary_product6 + ci
+            zi7 = imaginary_product7 + ci
+            zr0 = (tr0 - ti0) + cr0
+            zr1 = (tr1 - ti1) + cr1
+            zr2 = (tr2 - ti2) + cr2
+            zr3 = (tr3 - ti3) + cr3
+            zr4 = (tr4 - ti4) + cr4
+            zr5 = (tr5 - ti5) + cr5
+            zr6 = (tr6 - ti6) + cr6
+            zr7 = (tr7 - ti7) + cr7
+            tr0 = zr0 * zr0
+            tr1 = zr1 * zr1
+            tr2 = zr2 * zr2
+            tr3 = zr3 * zr3
+            tr4 = zr4 * zr4
+            tr5 = zr5 * zr5
+            tr6 = zr6 * zr6
+            tr7 = zr7 * zr7
+            ti0 = zi0 * zi0
+            ti1 = zi1 * zi1
+            ti2 = zi2 * zi2
+            ti3 = zi3 * zi3
+            ti4 = zi4 * zi4
+            ti5 = zi5 * zi5
+            ti6 = zi6 * zi6
+            ti7 = zi7 * zi7
+            step += 1
+        magnitude0 = tr0 + ti0
+        magnitude1 = tr1 + ti1
+        magnitude2 = tr2 + ti2
+        magnitude3 = tr3 + ti3
+        magnitude4 = tr4 + ti4
+        magnitude5 = tr5 + ti5
+        magnitude6 = tr6 + ti6
+        magnitude7 = tr7 + ti7
+        if not (magnitude0 <= 4.0 or magnitude1 <= 4.0 or
+                magnitude2 <= 4.0 or magnitude3 <= 4.0 or
+                magnitude4 <= 4.0 or magnitude5 <= 4.0 or
+                magnitude6 <= 4.0 or magnitude7 <= 4.0):
+            return 0
+        block += 1
+
+    # The leftmost pixel is the high bit of the PBM byte.
+    return ((128 if magnitude0 <= 4.0 else 0) |
+            (64 if magnitude1 <= 4.0 else 0) |
+            (32 if magnitude2 <= 4.0 else 0) |
+            (16 if magnitude3 <= 4.0 else 0) |
+            (8 if magnitude4 <= 4.0 else 0) |
+            (4 if magnitude5 <= 4.0 else 0) |
+            (2 if magnitude6 <= 4.0 else 0) |
+            (1 if magnitude7 <= 4.0 else 0))
+
+def bitmap_row(size: int, ci: float, real: list[float]) -> bytes:
+    row = []
+    for x in range(0, size, 8):
+        row.append(mbrot8(ci, real[x], real[x + 1], real[x + 2], real[x + 3],
+                          real[x + 4], real[x + 5], real[x + 6], real[x + 7]))
+    return bytes(row)
+
+actor main(env):
+    proc def __startup__():
+        size = int(env.argv[1]) if len(env.argv) > 1 else 200
+        size = (size + 7) // 8 * 8
+        inv = 2.0 / float(size)
+        real = [float(x) * inv for x in range(size)]
+        imaginary = [float(y) * inv for y in range(size)]
+        # Separate passes preserve the reference's rounding at the axis boundary.
+        for i in range(size):
+            real[i] -= 1.5
+            imaginary[i] -= 1.0
+        pixels = []
+        for y in range(size):
+            pixels.append(bitmap_row(size, imaginary[y], real))
+        print("P4\n%d %d" % (size, size))
+        print(md5.hash(b"".join(pixels)).hex())
+        env.exit(0)
