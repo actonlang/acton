@@ -1,0 +1,96 @@
+# The Computer Language Benchmarks Game
+# Render rows with worker actors and hash the packed PBM bitmap.
+
+import std.crypto.hash.md5 as md5
+
+def splat(value: float) -> vec8:
+    return vec8(value, value, value, value, value, value, value, value)
+
+def load_vec8(values: array[float], start: int) -> vec8:
+    return vec8(values[start], values[start + 1], values[start + 2], values[start + 3],
+                values[start + 4], values[start + 5], values[start + 6], values[start + 7])
+
+def mbrot8(cr: vec8, ci: vec8) -> int:
+    zr = vec8()
+    zi = vec8()
+    tr = vec8()
+    ti = vec8()
+    magnitude = vec8()
+    block = 0
+    while block < 10:
+        step = 0
+        while step < 5:
+            zi = (zr + zr) * zi + ci
+            zr = (tr - ti) + cr
+            tr = zr * zr
+            ti = zi * zi
+            step += 1
+        magnitude = tr + ti
+        if not magnitude.any_le(4.0):
+            return 0
+        block += 1
+    return magnitude.mask_le(4.0)
+
+def bitmap_row(size: int, ci: float, real: array[float]) -> bytes:
+    row = []
+    ci8 = splat(ci)
+    for x in range(0, size, 8):
+        row.append(mbrot8(load_vec8(real, x), ci8))
+    return bytes(row)
+
+actor worker(id: int, size: int, done: action(int, int, bytes) -> None,
+             real: array[float]):
+    action def doWork(rowNr: int, ci: float) -> None:
+        done(id, rowNr, bitmap_row(size, ci, real))
+
+
+actor main(env: Env):
+    var size: int = 0
+    var imaginary: array[float] = array(0)
+    var pixels: list[bytes] = []
+    var workers: list[worker] = []
+    var started: int = 0
+    var reported: int = 0
+
+    proc def print_result() -> None:
+        print("P4\n%d %d" % (size, size))
+        print(md5.hash(b"".join(pixels)).hex())
+        env.exit(0)
+
+    action def done(wId: int, n: int, bs: bytes) -> None:
+        pixels[n] = bs
+        reported += 1
+        if reported == size:
+            print_result()
+        elif started < size:
+            workers[wId].doWork(started, imaginary[started])
+            started += 1
+
+    proc def __startup__():
+        size = int(env.argv[1]) if len(env.argv) > 1 else 200
+        size = (size + 7) // 8 * 8
+        real: array[float] = array(size)
+        imaginary = array(size)
+        pixels = [b""] * size
+        if size == 0:
+            print_result()
+            return
+
+        inv = 2.0 / float(size)
+        for i in range(size):
+            coordinate = float(i) * inv
+            real[i] = coordinate
+            imaginary[i] = coordinate
+        # Separate passes keep the coordinate rounding identical to 3.act.
+        for i in range(size):
+            real[i] -= 1.5
+            imaginary[i] -= 1.0
+
+        nworkers = env.nr_wthreads if env.nr_wthreads > 0 else 1
+        for i in range(nworkers):
+            if started == size:
+                break
+            w = worker(i, size, done, real)
+            workers.append(w)
+            w.doWork(started, imaginary[started])
+            started += 1
