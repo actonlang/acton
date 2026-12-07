@@ -29,6 +29,7 @@ primUListAppend    = gPrim "listD_U_append"
 primUListLen       = gPrim "listD_U__len"
 primUIListLen      = gPrim "ilistD_U__len"
 primUDictLen       = gPrim "dictD_U__len"
+primUFlatdictLen   = gPrim "flatdictD_U__len"
 primUIDictLen      = gPrim "idictD_U__len"
 primUSetLen        = gPrim "setD_U__len"
 primUISetLen       = gPrim "isetD_U__len"
@@ -427,7 +428,7 @@ textNativeWorkers =
 -- Hash-container factories keep their protocol witness, which supplies
 -- Hashable before there is a container. Dict comparisons retain value Eq.
 hashContainerWorkers = dictWorkers qnDict tDict True ++ dictWorkers qnIDict tIDict False ++
-                       setWorkers qnSetT tSet True ++ setWorkers qnISetT tISet False
+                       flatdictWorkers ++ setWorkers qnSetT tSet True ++ setWorkers qnISetT tISet False
   where a = TV KType (name "A")
         b = TV KType (name "B")
         c = TV KType (name "C")
@@ -463,6 +464,15 @@ hashContainerWorkers = dictWorkers qnDict tDict True ++ dictWorkers qnIDict tIDi
              , worker q self [qbind a,qbind b,qbind c] "update" fxMut
                  [self,tCon (TC qnIterable [ct,pair]),ct] tNone
                  "B_dict_base_update" DictBase False False False
+             ]
+        flatdictWorkers =
+          let self = tFlatdict at bt
+              make attr fx args result native def = worker qnFlatdict self [qbind a,qbind b]
+                  attr fx args result native NativeArgs False False def
+          in [ make "get" fxPure [self,at] (tOpt bt) "B_flatdict_get" True
+             , make "get_def" fxPure [self,at,bt] bt "B_flatdict_get" False
+             , make "__setitem__" fxMut [self,at,bt] tNone "B_flatdict_setitem" False
+             , make "__delitem__" fxMut [self,at] tNone "B_flatdict_delitem" False
              ]
         setWorkers q cons mutable =
           let self = cons at
@@ -501,6 +511,7 @@ withBuiltinCalls :: TEnv -> TEnv
 withBuiltinCalls core =
     [ (noq (bwName w), NDef (bwSchema w) NoDec Nothing) | w <- builtinCallWorkers ] ++ core ++
     [ (noq primUDictLen, NDef scUDictLen NoDec Nothing)
+    , (noq primUFlatdictLen, NDef scUFlatdictLen NoDec Nothing)
     , (noq primUIDictLen, NDef scUIDictLen NoDec Nothing)
     , (noq primUSetLen, NDef scUSetLen NoDec Nothing)
     , (noq primUISetLen, NDef scUISetLen NoDec Nothing)
@@ -537,6 +548,10 @@ scUIListLen         = tSchema [qbind a] $ tFun fxPure (posRow (tIList (tVar a)) 
   where a           = TV KType $ name "A"
 
 scUDictLen          = tSchema [qbind a, qbind b] $ tFun fxPure (posRow (tDict (tVar a) (tVar b)) posNil) kwdNil tInt
+  where a           = TV KType $ name "A"
+        b           = TV KType $ name "B"
+
+scUFlatdictLen      = tSchema [qbind a, qbind b] $ tFun fxPure (posRow (tFlatdict (tVar a) (tVar b)) posNil) kwdNil tInt
   where a           = TV KType $ name "A"
         b           = TV KType $ name "B"
 

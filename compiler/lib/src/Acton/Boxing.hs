@@ -185,6 +185,7 @@ hashWitnessOf env (Call _ f p KwdNil)
   | Var _ q <- stripHashTApp f,
     q `elem` map fst primary       = lookup q primary
   where primary = [ (gBuiltin (Derived nMapping nDict),qnDict),
+                    (gBuiltin (Derived nMapping nFlatdict),qnFlatdict),
                     (gBuiltin (Derived (name "IMapping") nIDict),qnIDict),
                     (gBuiltin (Derived nSetP nSetT),qnSetT),
                     (gBuiltin (Derived (name "ISet") nISetT),qnISetT),
@@ -615,6 +616,7 @@ builtinLengthWorkers               :: [(QName,QName)]
 builtinLengthWorkers               =
     [ (qnList, primUListLen), (qnIList, primUIListLen)
     , (qnDict, primUDictLen), (qnIDict, primUIDictLen)
+    , (qnFlatdict, primUFlatdictLen)
     , (qnSetT, primUSetLen), (qnISetT, primUISetLen)
     , (qnStr, primUStrLen), (qnBytes, primUBytesLen)
     , (qnBytearray, primUBytearrayLen), (qnBitset, primUBitsetLen)

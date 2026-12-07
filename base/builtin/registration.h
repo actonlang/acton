@@ -106,7 +106,10 @@
 #define WBOOLNONE_ID 84
 #define CPTR_ID 85
 
-#define PREASSIGNED 86
+#define FLATDICT_ID 86
+#define FLATDICTITERATOR_ID 87
+
+#define PREASSIGNED 88
 
 
 /*

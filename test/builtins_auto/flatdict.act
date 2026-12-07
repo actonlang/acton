@@ -1,0 +1,66 @@
+def round_trip[A](value: A) -> A:
+    NotImplemented
+
+def storage(value: flatdict[str, int]) -> ?cptr:
+    NotImplemented
+
+def uses_storage(value: flatdict[str, int], previous: ?cptr) -> bool:
+    NotImplemented
+
+def check(ok: bool, message: str):
+    if not ok:
+        raise ValueError(message)
+
+actor main(env):
+    proc def __startup__():
+        d: flatdict[int, ?str] = flatdict([(1, "one"), (2, None)])
+        d.reserve(200)
+        d.reserve(0)
+        check(bool(d) and len(d) == 2 and 2 in d and d[2] is None, "reservation preserves entries")
+        check(d.get_def(3, "missing") == "missing" and d.setdefault(2, "wrong") is None,
+              "lookup distinguishes None from missing")
+        d.update([(1, "updated"), (3, "three")])
+        del d[9]
+        check(d[1] == "updated" and len(d) == 3 and 9 not in d, "mapping mutation")
+        check(set(d.keys()) == {1, 2, 3} and set(d) == {1, 2, 3}, "key iteration")
+        check(len(list(d.values())) == 3 and len(list(d.items())) == 3, "value and item iteration")
+
+        it = d.keys()
+        next(it)
+        restored_it = round_trip(it)
+        check(list(it) == list(restored_it), "iterator resumes after serialization")
+        restored = round_trip(d)
+        check(len(restored) == 3 and restored[1] == "updated" and 2 in restored and restored[2] is None,
+              "dictionary serialization")
+        check(restored.pop(3) == "three" and restored.pop(3) is None, "pop")
+        item = restored.popitem()
+        check(item is not None and len(restored) == 1, "popitem")
+
+        try:
+            d.reserve(-1)
+            check(False, "expected ValueError from negative reserve")
+        except ValueError:
+            pass
+        try:
+            d.reserve(0x7fffffffffffffff)
+            check(False, "expected MemoryError from oversized reserve")
+        except MemoryError:
+            pass
+        check(len(d) == 3 and d[1] == "updated", "failed reserve preserves contents")
+
+        empty: flatdict[str, int] = flatdict()
+        empty.reserve(2000)
+        reserved = storage(empty)
+        check(not empty and len(empty) == 0 and reserved is not None, "reserving an empty table")
+        for i in range(2000):
+            empty[str(i)] = i
+        check(uses_storage(empty, reserved), "reserved insertions keep their backing table")
+        for i in range(2000):
+            check(empty[str(i)] == i, "reserved insertion")
+            del empty[str(i)]
+        check(len(empty) == 0 and not empty and uses_storage(empty, reserved),
+              "deleting all entries keeps the reservation")
+        empty["again"] = 42
+        check(empty["again"] == 42, "insert after deleting all contents")
+        print("flatdict checks passed")
+        env.exit(0)

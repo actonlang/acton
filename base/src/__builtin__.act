@@ -641,11 +641,24 @@ class idict[A(Hashable),B] (object):
 class dict[A(Hashable),B] (object):
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
         NotImplemented
+
+    mut def reserve(self, n: int) -> None:
+        """Reserve space for n live entries. Existing entries keep their order."""
+        NotImplemented
 # Code generation for calls to copy and clear becomes wrong, so we omit them for now
 #    def clear(self) -> None:
 #        NotImplemented
 #    def copy(self) -> dict[A,B]:
 #        NotImplemented
+
+# An unordered mapping backed by a flat hash table.
+class flatdict[A(Hashable),B] (object):
+    def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
+        NotImplemented
+
+    mut def reserve(self, n: int) -> None:
+        """Reserve room for at least n live entries, retaining that space on deletion."""
+        NotImplemented
 
 class set[A(Hashable)] (object):
     def __init__(self, iterable: ?Iterable[A]=None) -> None:
@@ -893,6 +906,11 @@ extension array[A(ArrayElement)] (Bool):
 extension dict[A(Hashable,Show),B(Show)] (Show):
     NotImplemented
 extension dict[A(Hashable),B] (Bool):
+    NotImplemented
+
+extension flatdict[A(Hashable,Show),B(Show)] (Show):
+    NotImplemented
+extension flatdict[A(Hashable),B] (Bool):
     NotImplemented
 
 extension idict[A(Hashable,Show),B(Show)] (Show):
@@ -1275,6 +1293,9 @@ extension dict[A(Hashable,Show),B] (Mapping[A,B]):
 extension dict[A(Hashable),B(Eq)] (Ord):
     NotImplemented
 extension dict[A(Hashable),B] (Freeze[idict[A,B]]):
+    NotImplemented
+
+extension flatdict[A(Hashable,Show),B] (Mapping[A,B]):
     NotImplemented
 
 extension idict[A(Hashable,Show),B] (IMapping[A,B]):
