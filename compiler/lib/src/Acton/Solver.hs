@@ -38,7 +38,7 @@ import Acton.TypeEnv
 
 
 -- Candidates for effects of functions exposed through an actor interface.
-sealedEffects = [fxAction, fxPure, fxCom]
+sealedEffects = [fxAction, fxCom, fxPure]
 
 run_new_solver = False
 
