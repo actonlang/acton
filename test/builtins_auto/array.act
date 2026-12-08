@@ -31,6 +31,14 @@ def generic_get[A(ArrayElement)](xs: array[A], index: int) -> A:
 def generic_set[A(ArrayElement)](xs: array[A], index: int, value: A) -> None:
     xs[index] = value
 
+mut def update_float_rows(xs: array[float], n: int):
+    size = len(xs)
+    for _ in range(n):
+        i = 0
+        while i < size:
+            xs[i + 1] = xs[i + 1] + xs[i]
+            i += 2
+
 actor main(env):
     proc def __startup__():
         try:
@@ -95,6 +103,18 @@ actor main(env):
             expect_index_error(env, ints, 4)
             expect_float_index_errors(env, floats, -1)
             expect_float_index_errors(env, floats, len(floats))
+
+            complete_rows: array[float] = array(4, 1.0)
+            update_float_rows(complete_rows, 2)
+            check(env, complete_rows[1] == 3.0 and complete_rows[3] == 3.0,
+                  "float row updates failed")
+
+            partial_row: array[float] = array(3, 1.0)
+            try:
+                update_float_rows(partial_row, 1)
+                check(env, False, "expected IndexError in partial float row")
+            except IndexError:
+                check(env, partial_row[1] == 2.0, "completed float row update was lost")
 
             try:
                 bad: array[int] = array(-1)
