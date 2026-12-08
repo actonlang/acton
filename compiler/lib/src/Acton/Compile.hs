@@ -457,7 +457,7 @@ import qualified Acton.LambdaLifter
 import Acton.Analytics
 import qualified Acton.Boxing
 import qualified Acton.CodeGen
-import Acton.Builtin (mBuiltin)
+import Acton.Builtin (mBuiltin, tFloat)
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Acton.DocPrinter as DocP
 import Acton.Fetch
@@ -2914,6 +2914,7 @@ runFrontPasses env source written = do
                       <- Acton.Types.reconstruct (Just (typeProgress observer)) (typeSignatures observer) scope kinded (Just (labelOf env))
       reconstructDone <- now
       forceTypeResult interface typed typeEnv tests
+      validateCImports typeEnv typed
       forceDone       <- now
       escapes         <- escapePass env scope typed
       initializationPass env scope typed
@@ -3048,6 +3049,19 @@ newTypeObserver env = do
   where
     gopts            = buildOptions (moduleBuild env)
     statementTimings = C.timing gopts && C.verbose gopts
+
+validateCImports :: Acton.Env.Env0 -> A.Module -> IO ()
+validateCImports env (A.Module _ _ _ stmts) =
+    forM_ [d | A.Decl _ ds <- stmts, d@A.Def{A.deco = A.CImport _ _} <- ds] check
+  where
+    nativeFloat t = Acton.Env.unalias env t == tFloat
+    unaryFloat (A.PosPar _ (Just arg) Nothing A.PosNIL) A.KwdNIL = nativeFloat arg
+    unaryFloat A.PosNIL (A.KwdPar _ (Just arg) Nothing A.KwdNIL) = nativeFloat arg
+    unaryFloat _ _ = False
+    check (A.Def _ _ [] p k (Just result) body A.CImport{} fx _)
+      | unaryFloat p k && nativeFloat result && A.notImplBody body && fx == A.fxPure = return ()
+    check d = throwIO $ Acton.Env.OtherError (A.dloc d)
+        ("@c_import currently requires a pure float-to-float declaration with a NotImplemented body\n" ++ Pretty.print d)
 
 -- | The escape analysis of every function, run to completion here rather
 -- than in whatever later reads a result, such as the interface write: the

@@ -59,7 +59,8 @@ generateCode                        :: Maybe FilePath -> Acton.Env.Env0 -> FileP
 generateCode supportInclude env srcbase srcText emitLines m = return (n,h,c,support)
 
   where n                           = modNameToString (modname m)
-        h                           = render $ hModule env0 m
+        h                           = render $ hModule emitLine env0 m
+        emitLine                    = sourceLineDirective srcbase srcText emitLines
         (cDoc,supportDoc)            = cModuleParts supportInclude env0 srcbase srcText emitLines m
         c                           = render cDoc
         support                     = render supportDoc
@@ -615,14 +616,29 @@ shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owner
 -- the top of the module's own .c (cModuleParts), since nothing else uses
 -- them.  So an edit of a body that selects no other name leaves the header
 -- as it is, and with it the objects of the modules that include it.
-hModule env (Module m imps _ stmts) = text "#pragma" <+> text "once" $+$
+hModule emitLine env (Module m imps _ stmts) = text "#pragma" <+> text "once" $+$
                                       (if inBuiltin env
                                        then empty
                                        else text "#include \"builtin/builtin.h\"" $+$ -- TODO: can we include out/types/__builtin__.h instead?
                                             include env "rts" (modName ["rts"])) $+$
                                       vcat (map (include env "out/types") $ modNames imps) $+$
+                                      vcat [ text ("#include <" ++ header ++ ">")
+                                           | header <- Data.List.nub [ h | (_, h, _) <- cImports ] ] $+$
                                       hDecls (not . isInternal) (declEnv env stmts) stmts $+$
-                                      text "void" <+> genTopName env initKW <+> parens empty <> semi
+                                      text "void" <+> genTopName env initKW <+> parens empty <> semi $+$
+                                      vcat [ emitLine l $+$ cImportCheck native | (l, _, native) <- cImports ]
+  where cImports = [ (l, header, native) | Decl _ ds <- stmts, Def l n _ _ _ _ _ (CImport header native) _ _ <- ds,
+                                          not (isInternal n) ]
+
+-- Check the declaration in the same target headers as the call. Keep these
+-- checks at the end so their #line directives only affect their diagnostics.
+cImportCheck :: String -> Doc
+cImportCheck native = text "_Static_assert" <> parens
+    (text ("_Generic(&" ++ native ++ ", double (*)(double): 1, default: 0)") <> comma <+>
+     text (show (cImportMismatchPrefix ++ native ++ " (expected double(double))"))) <> semi
+
+cImportMismatchPrefix :: String
+cImportMismatchPrefix = "C import signature mismatch for "
 
 -- | The environment that a module's top-level names are declared in.
 declEnv env stmts                   = shareClosureAdapters (classdefine stmts env) stmts
@@ -678,6 +694,7 @@ decl env (Class _ n q a b ddoc)
 decl env (Def _ n q p _ (Just t) _ _ fx ddoc)
                                     = repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
 decl env Typedef{}                  = empty
+
 methstub env (Class _ n q a b ddoc)
   | Just (family,_) <- sharedClosureSpec env (NoQ n)
                                     = text "extern struct" <+> sharedClass family <+> closureDescriptor env (NoQ n) <> semi $+$
@@ -899,22 +916,7 @@ cModuleParts supportInclude env srcbase srcText emitLines (Module m imps _ stmts
                                            | p <- Data.Set.toList (Data.Set.fromList [ p | Embed _ p (Just (size,_)) <- embedExprs stmts, size > 0 ]) ]
         env1                        = classdefine stmts env
         envDecl                     = declEnv env stmts
-        -- Emit a C #line directive for a given Acton SrcLoc if available
-        actFile                     = srcbase ++ ".act"
-        -- Our AST source locations (SrcLoc) carry byte offsets (start,end), not (row,col).
-        -- C's #line requires a 1-based line number, so we convert offsets -> line numbers.
-        -- We precompute line start offsets and use an IntMap + lookupLE for O(log n) mapping.
-        lineStarts :: [Int]
-        lineStarts                  = 0 : [ i+1 | (i,c) <- zip ([0..] :: [Int]) srcText, c == '\n' ]
-        lineMap    :: IM.IntMap Int
-        lineMap                     = IM.fromList (zip lineStarts ([1..] :: [Int]))
-        offsetToLine :: Int -> Int
-        offsetToLine off            = case IM.lookupLE off lineMap of
-                                         Just (_, ln) -> ln
-                                         Nothing      -> 1
-        emitLine NoLoc              = empty
-        emitLine (Loc startOffset _) =
-            text "#line" <+> pretty (offsetToLine startOffset) <+> doubleQuotes (text actFile)
+        emitLine                    = sourceLineDirective srcbase srcText emitLines
         envWithFields               = modX (shareClosureFields envDecl stmts) $ \x -> x
                                         { moduleWitnessesX = Map.mapMaybe unique $ Map.fromListWith (++)
                                             [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n] }
@@ -922,6 +924,17 @@ cModuleParts supportInclude env srcbase srcText emitLines (Module m imps _ stmts
         unique _                    = Nothing
         adapterDocs                 = vcat (closureAdapterDocsX $ envX envWithFields)
         envWithLine                 = if emitLines then setLineEmit emitLine envWithFields else envWithFields
+
+-- Convert an Acton source offset to the 1-based line number used in C.
+sourceLineDirective :: FilePath -> String -> Bool -> SrcLoc -> Doc
+sourceLineDirective srcbase srcText emitLines = directive
+  where
+    lineStarts = 0 : [ i + 1 | (i, c) <- zip [0..] srcText, c == '\n' ]
+    lineMap = IM.fromList (zip lineStarts ([1..] :: [Int]))
+    directive (Loc startOffset _) | emitLines =
+        text "#line" <+> pretty (maybe 1 snd (IM.lookupLE startOffset lineMap)) <+>
+        doubleQuotes (text (srcbase ++ ".act"))
+    directive _ = empty
 
 
 declModule                         = declModuleSelect (const True) True
@@ -3363,10 +3376,9 @@ instance Gen Expr where
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
                                     = genBuiltinCall env c w p
-    -- The std.math wrapper forwards a raw double directly to C sqrt.
     gen env (Call _ (Var _ q) (PosArg e PosNil) KwdNil)
-      | unalias env q == GName (modName ["std", "math"]) (name "sqrt")
-                                    = text "__builtin_sqrt" <> parens (genRawExprAs env tFloat e)
+      | Just (NDef _ (CImport _ native) _) <- tryQName (unalias env q) env
+                                    = text native <> parens (genRawExprAs env tFloat e)
     gen env c@(Call _ f p KwdNil)
       | callIsClass env f,
         Just d <- genRawNumericConstructor env (boxedRepType $ typeOf env c) p

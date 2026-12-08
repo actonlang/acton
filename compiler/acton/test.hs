@@ -219,6 +219,41 @@ compilerTests =
   [
     testCase "target native" $ do
         testBuild "--target native" ExitSuccess False "test/project/simple"
+  , testCase "C import of sqrt lowers across modules" $
+      withSystemTempDirectory "acton-c-import" $ \tmp -> do
+        let src = tmp </> "sqrt_caller.act"
+        writeFile src $ unlines
+          [ "from std.math import sqrt as square_root"
+          , "def compute(x: float) -> float:"
+          , "    return square_root(x)"
+          ]
+        (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+        assertEqual (generated ++ err) ExitSuccess code
+        assertBool "the imported alias should call sqrt directly" ("sqrt(x);" `isInfixOf` generated)
+        assertBool "there should be no Acton wrapper call" (not ("stdQ_mathQ_sqrt(" `isInfixOf` generated))
+  , testCase "C import of sqrtf reports a signature mismatch" $
+      withSystemTempDirectory "acton-c-import" $ \tmp -> do
+        let src = tmp </> "bad_sqrt_import.act"
+        writeFile src $ unlines
+          [ "@c_import(header=\"math.h\", symbol=\"sqrtf\")"
+          , "pure def wrong(x: float) -> float:"
+          , "    NotImplemented"
+          , "actor main(env):"
+          , "    proc def __startup__():"
+          , "        env.exit(0)"
+          ]
+        writeFile (tmp </> "bad_sqrt_import.ext.c") $ unlines
+          [ "double bad_sqrt_importQ_wrong(double x) { return x; }"
+          , "void bad_sqrt_importQ___ext_init__(void) {}"
+          ]
+        (code, out, err) <- buildThing "--quiet --color never" src
+        let diagnostic = out ++ err
+        assertEqual diagnostic (ExitFailure 1) code
+        assertBool diagnostic ("Compilation error" `isInfixOf` diagnostic)
+        assertBool diagnostic ("C import signature mismatch for sqrtf (expected double(double))" `isInfixOf` diagnostic)
+        assertBool diagnostic ("bad_sqrt_import.act:1" `isInfixOf` diagnostic)
+        assertBool diagnostic (not ("internal compiler error" `isInfixOf` diagnostic))
+        assertBool diagnostic (not ("zig stderr:" `isInfixOf` diagnostic))
   , testCase "mixed dots in qualified name" $ do
         (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (shell $ "rm -rf ../../test/compiler/mixed-dots/out") ""
         testBuild "" ExitSuccess False "../../test/compiler/mixed-dots/"

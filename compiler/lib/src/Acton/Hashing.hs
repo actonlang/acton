@@ -757,10 +757,11 @@ feedComparison op sink = feedTag (case op of
   A.IsNot -> 240) sink
 
 feedDeco :: A.Deco -> HashFeed
-feedDeco dec sink = feedTag (case dec of
-  A.NoDec    -> 241
-  A.Property -> 242
-  A.Static   -> 243) sink
+feedDeco A.NoDec sink = feedTag 241 sink
+feedDeco A.Property sink = feedTag 242 sink
+feedDeco A.Static sink = feedTag 243 sink
+feedDeco (A.CImport header native) sink =
+    feedTag 255 sink >> feedTag 3 sink >> feedString header sink >> feedString native sink
 
 feedFX :: A.FX -> HashFeed
 feedFX fx sink = case fx of

@@ -14,7 +14,8 @@
 pi: float = 3.141592653589793
 
 
-def sqrt(x: float)->float:
+@c_import(header="math.h", symbol="sqrt")
+pure def sqrt(x: float)->float:
    NotImplemented
 def exp(x: float)->float:
    NotImplemented

@@ -69,7 +69,7 @@ import Data.Bits
 import Data.Default.Class (def)
 import Data.List.Split
 import Data.IORef
-import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
+import Data.Maybe (catMaybes, isJust, isNothing, mapMaybe, maybeToList)
 import Data.Monoid ((<>))
 import Data.Word (Word32)
 import Data.String.Utils (replace)
@@ -2609,11 +2609,25 @@ runZig gopts opts zigExe zigArgs plan wd mProgressUI = do
             mapM_ logLine (dropWhile (not . isPrefixOf "Build Summary:") (lines zigStderr))
           return True
         ExitFailure ret -> do
-          printIce ("compilation of generated Zig code failed, returned error code" ++ show ret)
-          putStrLn $ "zig stdout:\n" ++ zigStdout
-          putStrLn $ "zig stderr:\n" ++ zigStderr
+          let mismatches = nub (mapMaybe cImportDiagnostic (lines zigStderr))
+          maybe id progressWithLog mProgressUI $ do
+            if null mismatches
+              then printIce ("compilation of generated Zig code failed, returned error code" ++ show ret)
+              else forM_ mismatches $ \(location, message) ->
+                printDiag gopts $ addReport mempty $ Err (Just "Compilation error") message [] [Note ("Declaration at " ++ location)]
+            when (null mismatches || C.verboseZig gopts) $ do
+              putStrLn $ "zig stdout:\n" ++ zigStdout
+              putStrLn $ "zig stderr:\n" ++ zigStderr
           unless (C.watch opts) System.Exit.exitFailure
           return False
+
+-- Translate the assertion in a C import's generated header. Clang reports
+-- the Acton line from #line, but the column still belongs to the assertion.
+cImportDiagnostic :: String -> Maybe (String, String)
+cImportDiagnostic line = case splitOn ": error: static assertion failed: " line of
+    [position, message] | Acton.CodeGen.cImportMismatchPrefix `isPrefixOf` message ->
+      Just (intercalate ":" (init (splitOn ":" position)), message)
+    _ -> Nothing
 
 generateFingerprint :: String -> IO String
 generateFingerprint name = do

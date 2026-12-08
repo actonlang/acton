@@ -1616,6 +1616,7 @@ data ChunkScanState = ChunkScanState
   { scanActiveStart :: Maybe Int
   , scanActiveInput :: Maybe String
   , scanActiveLine  :: Maybe Int
+  , scanDecoratorPending :: Bool
   , scanDepth       :: Int
   , scanModes       :: [ScanMode]
   , scanAtLineStart :: Bool
@@ -1635,6 +1636,7 @@ scanTopLevelChunks src start emit
       { scanActiveStart = Nothing
       , scanActiveInput = Nothing
       , scanActiveLine = Nothing
+      , scanDecoratorPending = False
       , scanDepth = 0
       , scanModes = []
       , scanAtLineStart = start == 0 || charBefore start == Just '\n'
@@ -1654,6 +1656,8 @@ scanTopLevelChunks src start emit
       emitOpenChunk i st
       return (Right ())
     go i xs@(c:_) st
+      | startsBoundary c st && scanDecoratorPending st =
+          scanCode i xs st { scanDecoratorPending = False }
       | startsBoundary c st =
           openChunk i xs st >>= scanCode i xs
       | scanActiveStart st == Nothing
@@ -1679,6 +1683,7 @@ scanTopLevelChunks src start emit
         { scanActiveStart = Just i
         , scanActiveInput = Just xs
         , scanActiveLine = Just (scanLine st)
+        , scanDecoratorPending = startsWith "@c_import" xs
         }
 
     emitOpenChunk i st =
@@ -2298,7 +2303,24 @@ decorator sig = do
                        assertDecl l "@static"
                        newline1
                        return S.Static
-         decoration = (if sig then property <|> static else static) <|> return S.NoDec
+         cImport = do l <- rwordLoc "@c_import"
+                      assertTop l "@c_import"
+                      (header, native) <- parens ((,) <$> field "header" validHeader <* comma <*> field "symbol" validSymbol)
+                      newline1
+                      return (S.CImport header native)
+         field key valid = do
+             rword key
+             equals
+             e <- stringLiteral
+             case e of
+               S.Strings _ [value] | valid value -> return value
+               _ -> fail ("expected a literal C import " ++ key)
+         asciiWord c = isAscii c && isAlphaNum c
+         validHeader value = not (null value) && all (\c -> asciiWord c || c `elem` "./_") value
+         validSymbol (c:cs) = (isAscii c && isAlpha c || c == '_') &&
+                              all (\x -> asciiWord x || x == '_') cs
+         validSymbol [] = False
+         decoration = (if sig then property <|> static else cImport <|> static) <|> return S.NoDec
 
 
 funcdef :: Parser S.Decl

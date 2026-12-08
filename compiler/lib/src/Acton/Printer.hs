@@ -373,6 +373,7 @@ instance Pretty Deco where
     pretty NoDec                    = empty
     pretty Static                   = text "@static"
     pretty Property                 = text "@property"
+    pretty (CImport header native)   = text ("@c_import(header=" ++ show header ++ ", symbol=" ++ show native ++ ")")
 
 instance Pretty Unary where
     pretty Not                      = text "not "

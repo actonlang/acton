@@ -271,7 +271,7 @@ data Binary     = Or|And|Plus|Minus|Mult|Pow|Div|Mod|EuDiv|BOr|BXor|BAnd|ShiftL|
 data Aug        = PlusA|MinusA|MultA|PowA|DivA|ModA|EuDivA|BOrA|BXorA|BAndA|ShiftLA|ShiftRA deriving (Show,Eq,Read,NFData,Generic)
 data Comparison = Eq|NEq|LtGt|Lt|Gt|GE|LE|In|NotIn|Is|IsNot deriving (Show,Eq,Read,NFData,Generic)
 
-data Deco       = NoDec | Property | Static deriving (Eq,Show,Read,Generic,NFData)
+data Deco       = NoDec | Property | Static | CImport String String deriving (Eq,Show,Read,Generic,NFData)
 
 data Kind       = KType | KProto | KFX | PRow | KRow | KFun [Kind] Kind | KUni Int | KWild deriving (Eq,Ord,Show,Read,Generic,NFData)
 
