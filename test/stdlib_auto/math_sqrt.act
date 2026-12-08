@@ -1,0 +1,14 @@
+import std.math
+from std.math import sqrt as square_root
+
+actor main(env):
+    proc def __startup__():
+        assert square_root(9.0) == 3.0
+        assert 1.0 / std.math.sqrt(-0.0) < 0.0
+        infinity = float("inf")
+        assert std.math.sqrt(infinity) == infinity
+        nan = std.math.sqrt(-1.0)
+        assert nan != nan
+        root = square_root
+        assert root(16.0) == 4.0
+        env.exit(0)
