@@ -3363,6 +3363,10 @@ instance Gen Expr where
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
                                     = genBuiltinCall env c w p
+    -- The std.math wrapper forwards a raw double directly to C sqrt.
+    gen env (Call _ (Var _ q) (PosArg e PosNil) KwdNil)
+      | unalias env q == GName (modName ["std", "math"]) (name "sqrt")
+                                    = text "__builtin_sqrt" <> parens (genRawExprAs env tFloat e)
     gen env c@(Call _ f p KwdNil)
       | callIsClass env f,
         Just d <- genRawNumericConstructor env (boxedRepType $ typeOf env c) p
