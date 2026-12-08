@@ -55,13 +55,13 @@ int64_t B_array_checked_index(B_array self, int64_t index) {
     return index;
 }
 
-static inline __attribute__((always_inline))
+static inline
 double $arrayD_U__getitem_float(B_array self, int64_t index) {
     index = B_array_checked_index(self, index);
     return ((double *)self->data)[index];
 }
 
-static inline __attribute__((always_inline))
+static inline
 B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
     index = B_array_checked_index(self, index);
     ((double *)self->data)[index] = value;
