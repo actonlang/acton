@@ -43,10 +43,30 @@ bool $arrayD_U__next_float(B_IteratorD_array self, double *out);
 // Raw entry points selected by the compiler when the element type is known.
 // They preserve bounds checks while avoiding the boxed generic method ABI.
 int64_t $arrayD_U__getitem_int(B_array self, int64_t index);
-double $arrayD_U__getitem_float(B_array self, int64_t index);
 B_NoneType $arrayD_U__setitem_int(B_array self, int64_t index, int64_t value);
-B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value);
 int64_t $arrayD_U__len(B_array self);
+
+_Noreturn void B_array_index_error(int64_t index) __attribute__((cold, noinline));
+
+static inline __attribute__((always_inline))
+int64_t B_array_checked_index(B_array self, int64_t index) {
+    if (index < 0 || index >= self->length)
+        B_array_index_error(index);
+    return index;
+}
+
+static inline __attribute__((always_inline))
+double $arrayD_U__getitem_float(B_array self, int64_t index) {
+    index = B_array_checked_index(self, index);
+    return ((double *)self->data)[index];
+}
+
+static inline __attribute__((always_inline))
+B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
+    index = B_array_checked_index(self, index);
+    ((double *)self->data)[index] = value;
+    return B_None;
+}
 
 // Concrete inherited-method symbols required by C-defined builtin classes.
 

@@ -10,6 +10,21 @@ def expect_index_error(env, xs: array[int], index: int) -> None:
         return
     check(env, False, "expected IndexError")
 
+def expect_float_index_errors(env, xs: array[float], index: int) -> None:
+    try:
+        value = xs[index]
+    except IndexError:
+        pass
+    else:
+        check(env, False, "expected IndexError reading float array")
+
+    try:
+        xs[index] = 9.0
+    except IndexError:
+        pass
+    else:
+        check(env, False, "expected IndexError writing float array")
+
 def generic_get[A(ArrayElement)](xs: array[A], index: int) -> A:
     return xs[index]
 
@@ -78,6 +93,8 @@ actor main(env):
 
             expect_index_error(env, ints, -1)
             expect_index_error(env, ints, 4)
+            expect_float_index_errors(env, floats, -1)
+            expect_float_index_errors(env, floats, len(floats))
 
             try:
                 bad: array[int] = array(-1)
