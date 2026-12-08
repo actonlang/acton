@@ -319,6 +319,12 @@ actor _test_UDPSendFromDualStackToIPv4(t: testing.EnvT):
         udp_send_to(t, "127.0.0.1", "::", "127.0.0.1")
 
 
+actor _test_UDPListenerAnyAddress(t: testing.EnvT):
+    # A listener on any address, "", receives a datagram sent to 127.0.0.1
+    proc def __startup__():
+        udp_send_to(t, "", "127.0.0.1", "127.0.0.1")
+
+
 actor _test_UDPSendErrorNamesUnresolvableHost(t: testing.EnvT):
 
 

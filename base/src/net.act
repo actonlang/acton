@@ -248,6 +248,9 @@ actor UDPListener(cap: UDPListenCap, address: str, port: int, on_listen: action(
     to send().
 
     Port 0 picks a free port, see endpoint().
+
+    Address "" is any address: the listener binds "::", or "0.0.0.0" on a
+    host without IPv6.
     """
     var _sock: ?cptr = None
     var _local_address = ""
@@ -685,6 +688,9 @@ actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(
     endpoint(). on_listen is called with None once listening, or with an
     error. Each accepted connection is passed to on_accept.
 
+    Address "" is any address: the listener binds "::", or "0.0.0.0" on a
+    host without IPv6.
+
     A listening socket keeps the actor alive, also when nothing else refers
     to it. close() stops listening, connections already accepted stay open.
     """
@@ -831,6 +837,9 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
     Listens on address and port, where port 0 picks a free port, see
     endpoint(). Each connection that completes the TLS handshake is passed
     to on_accept.
+
+    Address "" is any address: the listener binds "::", or "0.0.0.0" on a
+    host without IPv6.
 
     client_auth=True asks clients for a certificate, which the listener does
     not by default. The client certificate is verified against the CA
