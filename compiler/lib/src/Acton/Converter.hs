@@ -167,11 +167,13 @@ convExtension env n1 c0 q ps0 eq wmap b opts
         sibArgs []                      = []
         sibArgs ws                      = map eVar (map witAttr $ init ws) ++ [eVar w0]
 
-        qsigs                           = [ Signature NoLoc [qualAttr p v n1] (monotype $ proto2type (tVar v) p) Property | (v,p) <- quals env q ]
-        qpars                           = [ (tvarWit v p, proto2type (tVar v) p) | (v,p) <- quals env q ]
+        qsigs                           = [ Signature NoLoc [n] (monotype t) Property | ((n,t),_) <- captures ]
+        qpars                           = [ (n,t) | ((_,t),n) <- captures ]
         qargs                           = [ eVar n | (n,p) <- qpars ]
-        qcopies                         = [ MutAssign NoLoc (eDot (eVar selfKW') $ qualAttr p v n1) (eVar $ tvarWit v p) | (v,p) <- quals env q ]
+        qcopies                         = [ MutAssign NoLoc (eDot (eVar selfKW') field) (eVar n) | ((field,_),n) <- captures ]
         qcopies'                        = [ mkEqn env (tvarWit v p) (proto2type (tVar v) p) (eDot (eVar selfKW') $ qualAttr p v n1) | (v,p) <- quals env q ]
+        captures                        = [ ((qualAttr p v n1, proto2type (tVar v) p), tvarWit v p) | (v,p) <- quals env q ] ++
+                                          [ ((lengthFieldName n,t),n) | (n,t) <- lengthParams q ]
 
 
 trim ps0                                = nubBy eqWit [ (catRight ws0, ws0, p) | (ws0,p) <- ps0 ]

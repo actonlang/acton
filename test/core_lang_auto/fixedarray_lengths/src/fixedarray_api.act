@@ -1,20 +1,4 @@
-class FixedArray[N: Length, A(ArrayElement, Eq)](object):
-    _data: array[A]
-
-    def __init__(self, length: N) -> None:
-        self._data = array(length)
-
-    def get(self, index: int) -> A:
-        return self._data[index]
-
-
-def from_list[N](values: list[float]) -> FixedArray[N, float]:
-    result: FixedArray[N, float] = FixedArray()
-    if len(values) != len(result._data):
-        raise ValueError("FixedArray length mismatch")
-    for i in range(len(values)):
-        result._data[i] = values[i]
-    return result
+from std.fixedarray import FixedArray, dot, filled
 
 
 def zeros[N]() -> FixedArray[N, float]:
@@ -27,14 +11,9 @@ def make():
 
 def advance[N](position: FixedArray[N, float], velocity: FixedArray[N, float],
                seconds: float) -> FixedArray[N, float]:
-    result: FixedArray[N, float] = zeros()
-    for i in range(len(result._data)):
-        result._data[i] = position._data[i] + seconds * velocity._data[i]
-    return result
+    elapsed: FixedArray[N, float] = filled(seconds)
+    return position + velocity * elapsed
 
 
 def weighted_sum[N](samples: FixedArray[N, float], weights: FixedArray[N, float]) -> float:
-    total = 0.0
-    for i in range(len(samples._data)):
-        total += samples._data[i] * weights._data[i]
-    return total
+    return dot(samples, weights)

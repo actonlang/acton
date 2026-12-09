@@ -81,6 +81,7 @@ primLengthValue     = gPrim "LENGTH_VALUE"
 eLengthValue t      = eCall (tApp (eQVar primLengthValue) [t]) []
 
 lengthParamName v   = Internal Witness (packText ("length_" ++ nstr (tvname v))) 0
+lengthFieldName n   = Derived n (name "stored")
 
 primSEQ             = gPrim "SEQ"
 primBRK             = gPrim "BRK"

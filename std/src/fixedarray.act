@@ -1,0 +1,86 @@
+"""Fixed-length arrays with immutable slots."""
+
+class FixedArray[N: Length, A(ArrayElement)](object):
+    """An array of N elements. The default constructor fills it with zeros."""
+
+    def __init__(self, length: N, initial: ?A = None, values: ?Iterator[A] = None) -> None:
+        NotImplemented
+
+    def _at(self, index: int) -> A:
+        NotImplemented
+
+    def _length(self) -> int:
+        NotImplemented
+
+    def _iterator(self) -> Iterator[A]:
+        NotImplemented
+
+
+def filled[N, A(ArrayElement)](value: A) -> FixedArray[N, A]:
+    """Fill all slots with value."""
+    return FixedArray(initial=value)
+
+
+pure def from_iterable[N, A(ArrayElement)](values: Iterable[A]) -> FixedArray[N, A]:
+    """Copy exactly N elements, or raise ValueError on a length mismatch."""
+    return FixedArray(values=iter(values))
+
+
+extension FixedArray[N: Length, A(ArrayElement)](IIndexed[int, A]):
+    def __getitem__(self, index):
+        return self._at(index)
+
+
+extension FixedArray[N: Length, A(ArrayElement)](Collection[A]):
+    def __iter__(self):
+        return self._iterator()
+
+    def __len__(self):
+        return self._length()
+
+    def __fromiter__(values):
+        NotImplemented
+
+
+extension FixedArray[N: Length, A(ArrayElement, Eq)](Eq):
+    def __eq__(a, b):
+        for i in range(len(a)):
+            if a[i] != b[i]:
+                return False
+        return True
+
+
+def _format[N, A(ArrayElement, Show)](values: FixedArray[N, A]) -> str:
+    return "FixedArray({repr(list(values))})"
+
+
+extension FixedArray[N: Length, A(ArrayElement, Show)](Show):
+    def __str__(self):
+        return _format(self)
+
+    def __repr__(self):
+        return _format(self)
+
+
+extension FixedArray[N: Length, A(ArrayElement, Times[A])](Times[FixedArray[N, A]]):
+    def __zero__() -> FixedArray[N, A]:
+        return filled(Plus.__zero__())
+
+    def __add__(a, b) -> FixedArray[N, A]:
+        return from_iterable(a[i] + b[i] for i in range(len(a)))
+
+    def __mul__(a, b) -> FixedArray[N, A]:
+        return from_iterable(a[i] * b[i] for i in range(len(a)))
+
+
+extension FixedArray[N: Length, A(ArrayElement, Minus)](Minus):
+    def __sub__(a, b) -> FixedArray[N, A]:
+        return from_iterable(a[i] - b[i] for i in range(len(a)))
+
+
+def dot[N](a: FixedArray[N, float], b: FixedArray[N, float]) -> float:
+    """Return the scalar dot product, accumulating in index order."""
+    total = 0.0
+    for i in range(len(a)):
+        total += a[i] * b[i]
+    return total

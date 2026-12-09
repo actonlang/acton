@@ -68,6 +68,10 @@ B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
     return B_None;
 }
 
+// Checked generic access for native library code using a known element type.
+$WORD B_arrayD___getitem__(B_array self, int64_t index);
+B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
+
 // Concrete inherited-method symbols required by C-defined builtin classes.
 
 // Formatting uses the element Show witnesses, independently of stored hashing.

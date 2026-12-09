@@ -1043,7 +1043,7 @@ instWitness env p0 wit      = case wit of
                                     unifyM env (locinfo p0 22) (tcargs p0) (tcargs $ vsubst s p)
                                     t <- usubst (vsubst s t)
                                     cs <- usubst cs
-                                    return (cs, t, wexpr ws (eCall (tApp (eQVar w) tvs) (wvars cs ++ replicate opts eNone)))
+                                    return (cs, t, wexpr ws (eCall (tApp (eQVar w) tvs) (wvars cs ++ lengthArgs q tvs ++ replicate opts eNone)))
                                  WInst q t p w ws -> do
                                     (cs,tvs) <- instQBinds env q
                                     let s = (tvSelf,t) : qbound q `zip` tvs
