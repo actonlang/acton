@@ -714,6 +714,8 @@ unify' env info (TTuple _ p1 k1) (TTuple _ p2 k2)
 
 unify' env info (TOpt _ t1) (TOpt _ t2)     = unify env info t1 t2
 unify' env _ (TNone _) (TNone _)            = return ()
+unify' env _ (TLength _ n) (TLength _ m)
+  | n == m                                  = return ()
 
 unify' env _ (TFX _ fx1) (TFX _ fx2)
   | fx1 == fx2                              = return ()
@@ -757,6 +759,8 @@ match vs (TTuple _ p1 k1) (TTuple _ p2 k2)
                                             = matches vs [p1,k1] [p2,k2]
 match vs (TOpt _ t1) (TOpt _ t2)            = match vs t1 t2
 match vs (TNone _) (TNone _)                = Just []
+match vs (TLength _ n) (TLength _ m)
+  | n == m                                  = Just []
 match vs (TFX _ fx1) (TFX _ fx2)
   | fx1 == fx2                              = Just []
 
@@ -845,6 +849,7 @@ instance USubst Type where
     usubstWith s (TRow l k n t d r) = TRow l k n (usubstWith s t) (usubstWith s d) (usubstWith s r)
     usubstWith s (TStar l k r)      = TStar l k (usubstWith s r)
     usubstWith s (TFX l fx)         = TFX l fx
+    usubstWith s t@TLength{}        = t
 
 instance USubst DefaultSpec where
     usubstWith s (DfltExpr e v)   = DfltExpr (usubstWith s e) (usubstWith s v)
@@ -1168,6 +1173,13 @@ qualWRow env q                          = wit2row (qualWits env q)
 
 qualWits env q                          = [ (tvarWit tv p, proto2type (tVar tv) p) | QBind tv ps <- q, p <- ps, isProto env (tcname p) ]
 
+-- Lengths follow protocol witnesses and precede the explicit arguments.
+lengthParams :: QBinds -> [(Name, Type)]
+lengthParams q                         = [ (lengthParamName v, tInt) | QBind v _ <- q, tvkind v == KLength ]
+
+lengthArgs :: QBinds -> [Type] -> [Expr]
+lengthArgs q ts                        = [ eLengthValue t | (QBind v _, t) <- zip q ts, tvkind v == KLength ]
+
 witSubst env q cs                       = [ mkEqn env w0 t (eVar w) | ((w,t),w0) <- ws `zip` ws0 ]
   where ws                              = [ (w, proto2type t p) | Proto _ _ w t p <- cs ]
         ws0                             = [ tvarWit tv p | QBind tv ps <- q, p <- ps, isProto env (tcname p) ]
@@ -1360,6 +1372,10 @@ typeReport (NoSolve mbt vs cs) filename src         =
         nameStr (Name _ str) = TS.toString str
 
 typeReport (NoUnify (Simple l msg) _ _) filename src = Err Nothing "Type unification error" [(locToPosition l filename src, This msg)] []
+typeReport (NoUnify info t1@(TLength _ n) t2@(TLength _ m)) filename src =
+    Err Nothing "Length mismatch"
+        [(locToPosition (getLoc [loc info, loc t1, loc t2]) filename src,
+          This ("Lengths " ++ show n ++ " and " ++ show m ++ " must be equal"))] []
 typeReport (NoUnify info t1 t2) filename src        =
     case (loc t1, loc t2) of
         (l1@Loc{}, l2@Loc{}) -> Err

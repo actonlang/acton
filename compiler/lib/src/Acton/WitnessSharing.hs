@@ -113,6 +113,7 @@ typeHash t = case t of
     TStar _ k r -> hashNode 10 [hash (show k), typeHash r]
     TFX _ fx -> hashNode 11 [hash (show fx)]
     TUnboxed _ x -> hashNode 12 [typeHash x]
+    TLength _ n -> hashNode 13 [hash n]
 
 -- Description graph -------------------------------------------------------
 

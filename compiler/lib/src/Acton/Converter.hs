@@ -257,7 +257,7 @@ convEnvProtos env                       = convertModules convSources conv env
     convSources (Derived _ n)           = n : convSources n
     convSources _                       = []
 
-    conv m (n, NDef sc d doc)           = [(n, NDef (convS sc) d doc)]
+    conv m (n, NDef sc d doc)           = [(n, NDef (convDef sc) d doc)]
     conv m (n, NSig sc d doc)           = [(n, NSig (convS sc) d doc)]
     conv m (n, NAct q ps us te doc)       = [(n, NAct (noqual env q) (mapActorParams (qualWRow env q) id ps) us (concat $ map (conv m) te) doc)]
     conv m ni@(n, NProto q us te doc)
@@ -269,6 +269,9 @@ convEnvProtos env                       = convertModules convSources conv env
     conv m (n, NType q t doc)           = [(n, NType (noqual env q) (convT q t) doc)]
     conv m ni                           = [ni]
     convS (TSchema l q t)               = TSchema l (noqual env q) (convT q t)
+    convDef (TSchema l q (TFun fl x p k r))
+                                        = TSchema l (noqual env q) (convT q (TFun fl x (wit2row (lengthParams q) p) k r))
+    convDef sc                          = convS sc
     convT q (TFun l x p k t)            = TFun l x (qualWRow env q p) k t
     convT q t                           = t
 
@@ -308,6 +311,9 @@ convClassTEnv env q0 te                 = [ conv n i | (n,i) <- te ]
   where conv n (NSig sc dec doc)        = (n, NSig (convS n dec sc) dec doc)
         conv n (NDef sc dec doc)        = (n, NDef (convS n dec sc) dec doc)
         conv n i                        = (n, i)
+        convS n _ (TSchema l q (TFun fl x p k r))
+          | n == initKW                 = TSchema l (noqual env q) (TFun fl x row k r)
+          where row                     = qualWRow env q0 (wit2row (lengthParams q0) (qualWRow env q p))
         convS n dec (TSchema l q t)
           | n==initKW || dec==Static    = TSchema l (noqual env q) (convT (q0++q) t)
           | otherwise                   = TSchema l (noqual env q) (convT q t)

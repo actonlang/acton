@@ -24,6 +24,7 @@ import Acton.BuiltinCalls
 import Acton.Builtin
 import Acton.Transform (termsubst, forwarding)
 import qualified Acton.Transform as Transform
+import Data.Int (Int64)
 import Data.List
 import qualified Data.Set as Set
 import qualified Data.Map.Strict as Map
@@ -901,6 +902,14 @@ instance Norm Expr where
     norm env (Strings l ss)         = return $ Strings l (catStrings ss)
     norm env (BStrings l ss)        = return $ BStrings l (catStrings ss)
     norm env e@Embed{}              = return e
+    norm env (Call l (TApp _ (Var _ n) [t]) PosNil KwdNil)
+      | n == primLengthValue        = case t of
+          TLength _ i
+            | i <= toInteger (maxBound :: Int64) -> return (Int l i (show i))
+            | otherwise -> err l "Length does not fit the runtime int representation"
+          TVar _ v | Just (NVar _) <- lookupName (lengthParamName v) env ->
+            return (Var l (NoQ (lengthParamName v)))
+          _ -> err l "No runtime value is available for this length"
     norm env (Call _ (Dot _ (Var _ (NoQ w)) n) (PosArg e PosNil) KwdNil)
       | n == boolKW,
         Set.member w (builtinBoolWitnessesX $ envX env) = norm env e

@@ -803,6 +803,7 @@ kindOf env TFun{}           = KType
 kindOf env TTuple{}         = KType
 kindOf env TOpt{}           = KType
 kindOf env TNone{}          = KType
+kindOf env TLength{}        = KLength
 kindOf env TWild{}          = KWild
 kindOf env r@TNil{}         = rkind r
 kindOf env r@TRow{}         = rkind r
@@ -1246,6 +1247,7 @@ castable env (TTuple _ p1 k1) (TTuple _ p2 k2)
 castable env (TOpt _ t1) (TOpt _ t2)        = castable env t1 t2
 castable env (TNone _) (TOpt _ t)           = True
 castable env (TNone _) (TNone _)            = True
+castable env (TLength _ n) (TLength _ m)    = n == m
 
 castable env (TFX _ fx1) (TFX _ fx2)        = castEffect fx1 fx2
 

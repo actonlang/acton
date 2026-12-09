@@ -20,7 +20,7 @@ import Control.Concurrent.MVar
 import Control.Concurrent.QSem
 import Control.DeepSeq
 import Control.Monad
-import Control.Monad.Except (runExceptT)
+import Control.Monad.Except (runExceptT, throwError)
 import Control.Monad.State.Strict (runState)
 import Data.Maybe (isJust)
 import Data.List (nub, nubBy, intersect, sort)
@@ -473,10 +473,10 @@ checkTopStmt' env te (Assign l pats e)
                                              eq <- solveAll env te cs
                                              finishTopStmt env te eq (Assign l pats e)
 
-finishTopStmt env te eq s               = do te <- defaultX env te
+finishTopStmt env te eq s               = do te <- defaultX (loc s) te
                                              eq <- usubst eq
                                              let (eq0,eq1) = spliteqns eq
-                                             s <- defaultX env =<< termred eq1 <$> usubst (pushEqns env eq0 s)
+                                             s <- defaultX (loc s) =<< termred eq1 <$> usubst (pushEqns env eq0 s)
                                              let s' = fixupSelf s
                                              tieWitKnots (refreshActorCaptures te s') [s']
 
@@ -516,11 +516,13 @@ inferDefault scope fx t e               = do pushFX fx tNone
         tyvar NTVar{}                   = True
         tyvar _                         = False
 
-defaultX                                :: (UFree a, USubst a) => Env -> a -> TypeM a
-defaultX env x                          = do defaultVars (ufree x)
+defaultX                                :: (UFree a, USubst a) => SrcLoc -> a -> TypeM a
+defaultX l x                            = do defaultVars (ufree x)
                                              usubst x
   where defaultVars tvs                 = do tvs' <- ufree <$> usubst (map tUni tvs)
-                                             sequence [ usubstitute tv (dflt (uvkind tv)) | tv <- tvs' ]
+                                             forM_ tvs' $ \tv -> case uvkind tv of
+                                                 KLength -> throwError (TypeError l "Cannot infer the length. Add a type annotation that specifies it.")
+                                                 k -> usubstitute tv (dflt k)
         dflt KType                      = tNone
         dflt KFX                        = fxPure
         dflt PRow                       = posNil
@@ -599,9 +601,9 @@ genEnv env cs te ds
 
     abstract q ds ws eq d@Def{}
       | null $ qbinds d                 = d{ qbinds = noqual env q,
-                                             pos = wit2par ws (defaultWitsP $ pos d),
+                                             pos = wit2par (ws ++ lengthParams q) (defaultWitsP $ pos d),
                                              kwd = defaultWitsK $ kwd d,
-                                             dbody = bindWits eq ++ wsubst ds q ws (dbody d) }
+                                             dbody = bindWits eq ++ wsubst ds q (ws ++ lengthParams q) (dbody d) }
       | otherwise                       = d{ pos = defaultWitsP $ pos d,
                                              kwd = defaultWitsK $ kwd d,
                                              dbody = bindWits eq ++ wsubst ds q ws (dbody d) }
@@ -1036,6 +1038,8 @@ matchingDec n sc dec dec'
   | otherwise                           = decorationMismatch n sc dec
 
 matchDefAssumption env cs1 def@Def{dname=n, qbinds=q1}
+  | (inClass env || inAct env) && not (null (lengthParams q0))
+                                        = err (loc n) "Length parameters on functions are only supported on free functions"
   | q0 == q1                            = match cs1 [] def
   | null q1                             = do let uvs = nub (ufree def ++ ufree cs1) \\ ufree env
                                              --traceM ("### matching " ++ prstr def)
@@ -1064,7 +1068,7 @@ matchDefAssumption env cs1 def@Def{dname=n, qbinds=q1}
                                              return (cs', def{ qbinds = noqual env0 q0, pos = pos0, kwd = kwd0,
                                                                dbody = bindWits (eq++eq') ++ dbody def, dfx = fx })
            where t1                     = tFun (dfx def) (prowOf $ pos def) (krowOf $ kwd def) (fromJust $ ann def)
-                 (pos0,kwd0)            = qualDef env dec (pos def) (kwd def) (qualWPar env q0)
+                 (pos0,kwd0)            = qualDef env dec (pos def) (kwd def) (qualWPar env q0 . wit2par (lengthParams q0))
                  sc1                    = TSchema NoLoc q1 t1
                  mbl                    = findSigLoc n env
                  msg                    = "Type incompatibility between signature for and definition of "++Pretty.print n
@@ -2047,8 +2051,10 @@ abstractDefs env q b                    = qsigs ++ map absDef b
           where nSelf                   = case pos d of PosPar nSelf _ _ _ -> nSelf
                 pos1                    = case pos d of
                                             PosPar nSelf t e p | deco d /= Static ->
-                                                PosPar nSelf t e $ qualWPar env q p
-                                            p -> qualWPar env q p
+                                                PosPar nSelf t e $ outerParams p
+                                            p -> outerParams p
+                outerParams p          = qualWPar env q $
+                                          if dname d == initKW then wit2par (lengthParams q) p else p
                 qcopies                 = [ MutAssign NoLoc (eDot (eVar nSelf) n) (eVar n) | (v,p) <- quals env q, let n = tvarWit v p ]
                 qcopies'                = [ mkEqn env n (proto2type (tVar v) p) (eDot (eVar nSelf) n) | (v,p) <- quals env q, let n = tvarWit v p ]
         absDef' d                       = d
@@ -2247,7 +2253,7 @@ instance Infer Expr where
                                               where info = Simple l ("State variable may only be accessed in a proc")
                                             NDef sc d _ -> do
                                                 (cs,tvs,t) <- instantiate env sc
-                                                let e = app t (tApp x tvs) $ protoWitsOf cs
+                                                let e = app t (tApp x tvs) (protoWitsOf cs ++ lengthArgs (scbind sc) tvs)
                                                     cs1 = map (addTyping env n sc t) cs
                                                 --traceM ("## type of " ++ prstr n ++ " = " ++ prstr t ++ ", cs = " ++ render(commaList cs))
                                                 if actorSelf env
@@ -2263,7 +2269,8 @@ instance Infer Expr where
                                                         (cs1,tvs,t) <- instantiate env sc
                                                         let t0 = tCon $ TC (unalias env n) ts
                                                             t' = vsubst [(tvSelf,t0)] t{ restype = tSelf }
-                                                        return (cs0++cs1, t', app t' (tApp x (ts++tvs)) $ protoWitsOf (cs0++cs1))
+                                                        let args = protoWitsOf cs0 ++ lengthArgs q ts ++ protoWitsOf cs1
+                                                        return (cs0++cs1, t', app t' (tApp x (ts++tvs)) args)
                                             NAct q (ActorParams a p k) us _ _ -> do
                                                 when (a == Abstract) (err1 n "Abstract actor cannot be instantiated:")
                                                 (cs,tvs,t) <- instantiate env (tSchema q (tFun fxCom p k (tCon0 (unalias env n) q)))
@@ -2493,7 +2500,9 @@ instance Infer Expr where
                                                       (cs1,tvs,t) <- instantiate env sc
                                                       let t' = vsubst [(tvSelf,tCon tc)] $ addSelf t dec
                                                           csq = if dec == Just Static || n == initKW then cs0 else []
-                                                      return (csq++cs1, t', app2nd dec t' (tApp (Dot l x n) (ts++tvs)) $ protoWitsOf (csq++cs1))
+                                                          lengths = if n == initKW then lengthArgs q ts else []
+                                                          args = protoWitsOf csq ++ lengths ++ protoWitsOf cs1
+                                                      return (csq++cs1, t', app2nd dec t' (tApp (Dot l x n) (ts++tvs)) args)
                                                 Nothing ->
                                                     case findProtoByAttr env c' n of
                                                         Just p -> do
