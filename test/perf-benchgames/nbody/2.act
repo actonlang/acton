@@ -1,0 +1,98 @@
+# The Computer Language Benchmarks Game
+# Adapted from 1.py by Kevin Carson, Tupteq, Fredrik Johansson,
+# Daniel Nanz, and Maciej Fijalkowski.
+
+import std.math
+
+solar_mass = 4.0 * std.math.pi * std.math.pi
+days_per_year = 365.24
+
+# Each body occupies seven adjacent slots: x, y, z, vx, vy, vz, mass.
+def energy(bodies: array[float]) -> float:
+    e = 0.0
+    size = len(bodies)
+    for i in range(0, size, 7):
+        vx = bodies[i + 3]
+        vy = bodies[i + 4]
+        vz = bodies[i + 5]
+        e += 0.5 * bodies[i + 6] * (vx*vx + vy*vy + vz*vz)
+        for j in range(i + 7, size, 7):
+            dx = bodies[i] - bodies[j]
+            dy = bodies[i + 1] - bodies[j + 1]
+            dz = bodies[i + 2] - bodies[j + 2]
+            e -= bodies[i + 6] * bodies[j + 6] / std.math.sqrt(dx*dx + dy*dy + dz*dz)
+    return e
+
+mut def advance(bodies: array[float], n: int):
+    size = len(bodies)
+    for _ in range(n):
+        i = 0
+        while i + 7 < size:
+            j = i + 7
+            while j < size:
+                dx = bodies[i] - bodies[j]
+                dy = bodies[i + 1] - bodies[j + 1]
+                dz = bodies[i + 2] - bodies[j + 2]
+                distance2 = dx*dx + dy*dy + dz*dz
+                mag = 0.01 / (distance2 * std.math.sqrt(distance2))
+                am = bodies[i + 6] * mag
+                bm = bodies[j + 6] * mag
+                bodies[i + 3] = bodies[i + 3] - dx * bm
+                bodies[i + 4] = bodies[i + 4] - dy * bm
+                bodies[i + 5] = bodies[i + 5] - dz * bm
+                bodies[j + 3] = bodies[j + 3] + dx * am
+                bodies[j + 4] = bodies[j + 4] + dy * am
+                bodies[j + 5] = bodies[j + 5] + dz * am
+                j += 7
+            i += 7
+        i = 0
+        while i < size:
+            bodies[i] = bodies[i] + 0.01 * bodies[i + 3]
+            bodies[i + 1] = bodies[i + 1] + 0.01 * bodies[i + 4]
+            bodies[i + 2] = bodies[i + 2] + 0.01 * bodies[i + 5]
+            i += 7
+
+actor main(env):
+    proc def __startup__():
+        n = int(env.argv[1]) if len(env.argv) > 1 else 1000
+        bodies: array[float] = array(35)
+        i = 0
+        for x, y, z, vx, vy, vz, mass in [
+            (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+            (4.84143144246472090, -1.16032004402742839, -0.103622044471123109,
+                 0.00166007664274403694, 0.00769901118419740425, -0.0000690460016972063023,
+                 0.000954791938424326609),
+            (8.34336671824457987, 4.12479856412430479, -0.403523417114321381,
+                 -0.00276742510726862411, 0.00499852801234917238, 0.0000230417297573763929,
+                 0.000285885980666130812),
+            (12.8943695621391310, -15.1111514016986312, -0.223307578892655734,
+                 0.00296460137564761618, 0.00237847173959480950, -0.0000296589568540237556,
+                 0.0000436624404335156298),
+            (15.3796971148509165, -25.9193146099879641, 0.179258772950371181,
+                 0.00268067772490389322, 0.00162824170038242295, -0.0000951592254519715870,
+                 0.0000515138902046611451)
+        ]:
+            bodies[i] = x
+            bodies[i + 1] = y
+            bodies[i + 2] = z
+            bodies[i + 3] = vx * days_per_year
+            bodies[i + 4] = vy * days_per_year
+            bodies[i + 5] = vz * days_per_year
+            bodies[i + 6] = mass * solar_mass
+            i += 7
+
+        px = 0.0
+        py = 0.0
+        pz = 0.0
+        for j in range(0, len(bodies), 7):
+            mass = bodies[j + 6]
+            px += bodies[j + 3] * mass
+            py += bodies[j + 4] * mass
+            pz += bodies[j + 5] * mass
+        bodies[3] = -px / solar_mass
+        bodies[4] = -py / solar_mass
+        bodies[5] = -pz / solar_mass
+        print("%.9f" % energy(bodies))
+        advance(bodies, n)
+        print("%.9f" % energy(bodies))
+        env.exit(0)

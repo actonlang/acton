@@ -34,6 +34,7 @@ import Acton.Subst
 import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
 import qualified Acton.Boxing as B
+import Control.Monad (guard)
 import Control.Monad.State.Lazy
 import Prelude hiding ((<>))
 import System.FilePath.Posix
@@ -41,6 +42,7 @@ import Numeric
 import Data.Bits (shiftR, (.&.))
 import qualified Data.ByteString as BS
 import Data.Char (intToDigit, isSpace, toUpper)
+import Data.Int (Int64)
 import Data.Word (Word8)
 -- For fast SrcLoc offset->line lookup when emitting #line
 import qualified Data.IntMap.Strict as IM
@@ -205,7 +207,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       moduleWitnessesX = Map.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
-                                                      plainClassX = False, freshSelfX = Nothing }
+                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing }
 
 type GenEnv                         = EnvF GenX
 
@@ -248,6 +250,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , optionalParamsX :: Map.Map Name Type -- private initializer parameters
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
+                                           , rowArrayX :: Maybe Name
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }
@@ -1023,6 +1026,7 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
         (ss',vs)
           | Derived c n0 <- n, n0 == getAttrKW
                                     = (genGetAttr env1 c, [])
+          | Just body <- genVersionedRows env1 p b = body
           | otherwise               = genSuite env1 b
         decl                        = emit dloc $+$
                                       storage <+> t3 <+> symbol <+> parens (genPosPar (setVolVars vs env) n d t1 p) <+> char '{' $+$
@@ -1462,6 +1466,164 @@ unCreserved str
 preEscape str                       = "A_" ++ str
 
 word                                = text "$WORD"
+
+-- Version loops over complete rows of a flat float array. The induction
+-- variables prove a common stride, and the length guard ensures that every
+-- offset within a visited row is in bounds. Other lengths use the ordinary
+-- checked array accesses.
+genVersionedRows :: GenEnv -> PosPar -> Suite -> Maybe (Doc, [Name])
+genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, Return _ (Just None{})] = do
+    (len, lenType, lenExpr) <- rowBinding lengthStmt
+    Call _ f (PosArg arrExpr PosNil) KwdNil <- pure lenExpr
+    Var _ lenFn <- pure (stripTApp f)
+    guard (lenFn == primUArrayLen && boxedRepType lenType == tInt)
+    arr <- rowLocal arrExpr
+    Just (NVar arrType) <- pure (lookup arr (envOf params))
+    guard (boxedRepType arrType == tArray tFloat)
+    (iter, iterType, iterExpr) <- rowBinding iterStmt
+    guard (isNormalizedForIterator iter)
+    rangeExpr <- rangeIterSource env iterType iterExpr
+    RawRangeArgs Nothing limit (Just one) <- rawRangeArgs env rangeExpr
+    limitName <- rowLocal limit
+    guard (limitName `elem` bound params && rowInt one == Just 1)
+    While _ true [headCheck, nextStmt, If _ [Branch present (valueStmt : ignoredStmt : rows)] [Break _]] [] <- pure timeLoop
+    guard (rowTrue true && maybe False rowTrue (rowCondition headCheck))
+    (nextName, _, nextExpr) <- rowBinding nextStmt
+    iterator <- nextIterator env nextExpr
+    guard (rowLocal iterator == Just iter)
+    IsInstance _ tested justName <- pure (rowUnwrap present)
+    guard (rowLocal tested == Just nextName && unalias env justName == qnJust)
+    (value, _, valueExpr) <- rowBinding valueStmt
+    Dot _ (Call _ cast (PosArg nextValue PosNil) KwdNil) attr <- pure (rowUnwrap valueExpr)
+    Var _ castName <- pure (stripTApp cast)
+    guard (castName == primCAST && rowLocal nextValue == Just nextName && nstr attr == "val")
+    (_, _, ignored) <- rowBinding ignoredStmt
+    guard (rowLocal ignored == Just value)
+    guard (arr `notElem` assigned body &&
+           length (filter (== len) (assigned body)) == 1)
+    firstInit : firstLoop : _ <- pure rows
+    (firstIndex, firstStart) <- rowAssignment firstInit
+    guard (rowInt firstStart == Just 0)
+    (_, stride, _) <- rowLoop len firstIndex firstLoop
+    guard (stride > 0 && 2 * stride <= toInteger (maxBound :: Int64))
+    guard (verifyRows env arr len stride [] rows)
+    let lenDoc = gen env len
+        env1 = genEnvAfter env lengthStmt
+        fastEnv = modX env1 $ \x -> x{ rowArrayX = Just arr }
+        (lengthDoc, vol0) = genSuite env [lengthStmt]
+        (fast, vol1) = genSuite fastEnv (tail body)
+        (slow, vol2) = genSuite env1 (tail body)
+        aligned = lenDoc <+> text "%" <+> pretty stride <+> text "== 0"
+        -- Allow room for the induction update and the next loop condition.
+        fits = lenDoc <+> text ">= 0 &&" <+> lenDoc <+> text "<= INT64_MAX -" <+> pretty (2 * stride)
+        locals = text "double *" <> rowDataName <+> equals <+> text "(double *)" <> gen env arr <> text "->data;"
+        c = lengthDoc $+$ text "if" <+> parens (fits <+> text "&&" <+> aligned) <+> lbrace
+            $+$ nest 4 (locals $+$ fast) $+$ text "} else {" $+$ nest 4 slow $+$ rbrace
+    return (c, vol0 ++ vol1 ++ vol2)
+genVersionedRows _ _ _ = Nothing
+
+rowDataName = text "$verified_row_data"
+
+rowBinding (Assign _ [PVar _ n (Just t)] e) = Just (n, t, e)
+rowBinding _ = Nothing
+
+rowAssignment (Assign _ [PVar _ n _] e) = Just (n, e)
+rowAssignment _ = Nothing
+
+rowUnwrap (Paren _ e) = rowUnwrap e
+rowUnwrap (Box _ e) = rowUnwrap e
+rowUnwrap (UnBox _ e) = rowUnwrap e
+rowUnwrap e = e
+
+rowLocal e | Var _ (NoQ n) <- rowUnwrap e = Just n
+rowLocal _ = Nothing
+
+rowInt e | Int _ value _ <- rowUnwrap e = Just value
+rowInt _ = Nothing
+
+rowTrue e | Bool _ True <- rowUnwrap e = True
+rowTrue _ = False
+
+rowCondition (If _ [Branch test [Pass _]] [Break _]) = Just (rowUnwrap test)
+rowCondition _ = Nothing
+
+rowOffset e
+  | Just n <- rowLocal e = Just (n, 0)
+  | BinOp _ lhs Plus rhs <- rowUnwrap e = (,) <$> rowLocal lhs <*> rowInt rhs
+rowOffset _ = Nothing
+
+rowLoop :: Name -> Name -> Stmt -> Maybe (Integer, Integer, Suite)
+rowLoop len i (While _ true (test : body) []) = do
+    guard (rowTrue true)
+    CompOp _ lhs [OpArg Lt rhs] <- rowCondition test
+    guard (rowLocal rhs == Just len)
+    (index, margin) <- rowOffset lhs
+    guard (index == i)
+    (statements, AugAssign _ (UnBox t target) PlusA increment) <- Data.List.unsnoc body
+    guard (t == tInt && rowLocal target == Just i)
+    stride <- rowInt increment
+    return (margin, stride, statements)
+rowLoop _ _ _ = Nothing
+
+-- The only writes in a row loop are scalar temporaries, its tail induction
+-- update, and element stores. Starting from zero or a proven row plus one
+-- stride, every visited row starts at a nonnegative multiple of the stride.
+verifyRows :: GenEnv -> Name -> Name -> Integer -> [Name] -> Suite -> Bool
+verifyRows env arr len stride active = go
+  where
+    go (start : loop@While{} : rest)
+      | Just (i, initial) <- rowAssignment start = case rowLoop len i loop of
+          Just (margin, step, body)
+            | i `notElem` (arr : len : active),
+              margin `elem` [0, stride],
+              step == stride,
+              rowInt initial == Just 0 || validNextRow initial ->
+                verifyRows env arr len stride (i : active) body && go rest
+          _ -> False
+    go (stmt : rest) = validStmt stmt && go rest
+    go [] = True
+    validNextRow e = case rowOffset e of
+      Just (n, off) -> n `elem` active && off == stride
+      Nothing -> False
+    validStmt stmt
+      | Just (n, e) <- rowAssignment stmt =
+          n `notElem` (arr : len : active) && scalar e
+    validStmt (Expr _ (Call _ f (PosArg a (PosArg idx (PosArg value PosNil))) KwdNil))
+      | Var _ q <- stripTApp f, q == primUArraySetFloat =
+          rowLocal a == Just arr && validIndex idx && scalar value
+    validStmt _ = False
+    validIndex e = case rowOffset e of
+      Just (n, off) -> n `elem` active && off >= 0 && off < stride
+      Nothing -> False
+    scalar e = case rowUnwrap e of
+      Var _ (NoQ n) -> n /= arr
+      Int{} -> True
+      Float{} -> True
+      BinOp _ lhs op rhs -> op `elem` [Plus, Minus, Mult, Div] && scalar lhs && scalar rhs
+      Call _ f (PosArg value PosNil) KwdNil
+        | stdSqrt env f -> scalar value
+      Call _ f (PosArg a (PosArg idx PosNil)) KwdNil
+        | Var _ q <- stripTApp f, q == primUArrayGetFloat ->
+            rowLocal a == Just arr && validIndex idx
+      _ -> False
+
+stdSqrt :: GenEnv -> Expr -> Bool
+stdSqrt env f
+  | Var _ q <- stripTApp f           = unalias env q == GName (modName ["std", "math"]) (name "sqrt")
+stdSqrt _ _ = False
+
+genRowAccess :: GenEnv -> Expr -> PosArg -> Maybe Doc
+genRowAccess env f p = do
+    arr <- rowArrayX (envX env)
+    Var _ primitive <- pure (stripTApp f)
+    PosArg arrayExpr (PosArg idx rest) <- pure p
+    guard (rowLocal arrayExpr == Just arr)
+    let slot = rowDataName <> brackets (genRawExprAs env tInt idx)
+    case rest of
+      PosNil | primitive == primUArrayGetFloat -> Just slot
+      PosArg value PosNil | primitive == primUArraySetFloat ->
+          Just (slot <+> equals <+> genRawExprAs env tFloat value)
+      _ -> Nothing
 
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
@@ -3359,10 +3521,16 @@ instance Gen Expr where
     gen env (Call _ (TApp _ (Var _ n) _) (PosArg w (PosArg e PosNil)) KwdNil)
       | n == primExceptionShow      = text "$exceptionShow" <> parens
                                         (parens (text "B_Show") <> gen env w <> comma <+> parens (text "B_BaseException") <> gen env e)
+    gen env (Call _ f p KwdNil)
+      | Just access <- genRowAccess env f p = access
     gen env c@(Call _ f p KwdNil)
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
                                     = genBuiltinCall env c w p
+    -- The std.math wrapper forwards a raw double directly to C sqrt.
+    gen env (Call _ f (PosArg e PosNil) KwdNil)
+      | stdSqrt env f
+                                    = text "__builtin_sqrt" <> parens (genRawExprAs env tFloat e)
     gen env c@(Call _ f p KwdNil)
       | callIsClass env f,
         Just d <- genRawNumericConstructor env (boxedRepType $ typeOf env c) p

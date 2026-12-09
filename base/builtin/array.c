@@ -56,10 +56,8 @@ static void B_array_init_storage(B_array self, enum B_array_kind kind, int64_t l
     }
 }
 
-static int64_t B_array_checked_index(B_array self, int64_t index) {
-    if (index < 0 || index >= self->length)
-        RAISE(B_IndexError, index, actStrFromCString("array index out of range"));
-    return index;
+_Noreturn void B_array_index_error(int64_t index) {
+    RAISE(B_IndexError, index, actStrFromCString("array index out of range"));
 }
 
 B_array B_arrayG_new(B_ArrayElement wit, int64_t length, $WORD initial) {
@@ -115,20 +113,9 @@ int64_t $arrayD_U__getitem_int(B_array self, int64_t index) {
     return ((int64_t *)self->data)[index];
 }
 
-double $arrayD_U__getitem_float(B_array self, int64_t index) {
-    index = B_array_checked_index(self, index);
-    return ((double *)self->data)[index];
-}
-
 B_NoneType $arrayD_U__setitem_int(B_array self, int64_t index, int64_t value) {
     index = B_array_checked_index(self, index);
     ((int64_t *)self->data)[index] = value;
-    return B_None;
-}
-
-B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
-    index = B_array_checked_index(self, index);
-    ((double *)self->data)[index] = value;
     return B_None;
 }
 
