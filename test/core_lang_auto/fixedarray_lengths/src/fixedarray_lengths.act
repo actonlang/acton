@@ -1,4 +1,4 @@
-from fixedarray_api import FixedArray, advance, from_list, make, weighted_sum, witness_length, zeros
+from fixedarray_api import FixedArray, advance, from_list, make, weighted_sum, zeros
 
 
 def motion_example() -> None:
@@ -19,7 +19,7 @@ def filter_example() -> None:
     assert weighted_sum(samples8, weights8) == 9.0
 
     silence: FixedArray[8, float] = zeros()
-    assert witness_length(silence) == 8
+    assert len(silence._data) == 8
     assert weighted_sum(silence, weights8) == 0.0
 
 

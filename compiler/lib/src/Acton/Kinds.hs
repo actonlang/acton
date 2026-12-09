@@ -588,7 +588,9 @@ kfx env (TVar _ tv)                 = variableFX tv
 kfx env t                           = kexp KFX env t
 
 kexp k env t                        = do (k',t') <- kinfer env t
-                                         kunify (loc t) k' k
+                                         actual <- ksubst False k'
+                                         -- A length in a term-type position denotes its singleton.
+                                         unless (k == KType && actual == KLength) $ kunify (loc t) actual k
                                          return t'
 
 ----------------------------------------------------------------------------------------------------------------------
