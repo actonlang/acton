@@ -1,0 +1,5 @@
+class FixedArray[N: Length, A]:
+    pass
+
+def wrong_kind(a: FixedArray[float, float]) -> None:
+    pass

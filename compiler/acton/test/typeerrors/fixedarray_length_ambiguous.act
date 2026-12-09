@@ -1,0 +1,7 @@
+class FixedArray[N: Length, A]:
+    pass
+
+def zeros[N]() -> FixedArray[N, float]:
+    NotImplemented
+
+value = zeros()

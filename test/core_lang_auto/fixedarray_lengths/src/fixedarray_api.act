@@ -1,0 +1,61 @@
+class Shape[N: Length](object):
+    def __init__(self) -> None:
+        pass
+
+
+# Shape lets the test exercise the runtime witness through an ordinary call.
+def length_value[N](shape: Shape[N]) -> int:
+    NotImplemented
+
+
+class FixedArray[N: Length, A(ArrayElement, Eq)](object):
+    _data: array[A]
+
+    def __init__(self, source: ?array[A] = None) -> None:
+        shape: Shape[N] = Shape()
+        length = length_value(shape)
+        if source is None:
+            self._data = array(length)
+        else:
+            data = source!
+            if len(data) != length:
+                raise ValueError("FixedArray length mismatch")
+            self._data = data
+
+    def get(self, index: int) -> A:
+        return self._data[index]
+
+
+def from_list[N](values: list[float]) -> FixedArray[N, float]:
+    data: array[float] = array(len(values))
+    for i in range(len(values)):
+        data[i] = values[i]
+    return FixedArray(data)
+
+
+def zeros[N]() -> FixedArray[N, float]:
+    return FixedArray()
+
+
+def make():
+    return zeros()
+
+
+def witness_length[N](values: FixedArray[N, float]) -> int:
+    shape: Shape[N] = Shape()
+    return length_value(shape)
+
+
+def advance[N](position: FixedArray[N, float], velocity: FixedArray[N, float],
+               seconds: float) -> FixedArray[N, float]:
+    result: FixedArray[N, float] = zeros()
+    for i in range(witness_length(result)):
+        result._data[i] = position._data[i] + seconds * velocity._data[i]
+    return result
+
+
+def weighted_sum[N](samples: FixedArray[N, float], weights: FixedArray[N, float]) -> float:
+    total = 0.0
+    for i in range(witness_length(samples)):
+        total += samples._data[i] * weights._data[i]
+    return total

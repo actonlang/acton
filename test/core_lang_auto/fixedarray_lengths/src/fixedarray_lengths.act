@@ -1,0 +1,46 @@
+from fixedarray_api import FixedArray, advance, from_list, make, weighted_sum, witness_length, zeros
+
+
+def motion_example() -> None:
+    position: FixedArray[3, float] = from_list([10.0, 0.0, -2.0])
+    velocity: FixedArray[3, float] = from_list([1.5, -2.0, 3.0])
+    next_position = advance(position, velocity, 2.0)
+    coordinates = (next_position.get(0), next_position.get(1), next_position.get(2))
+    assert coordinates == (13.0, -4.0, 4.0)
+
+
+def filter_example() -> None:
+    samples4: FixedArray[4, float] = from_list([1.0, 3.0, 7.0, 9.0])
+    weights4: FixedArray[4, float] = from_list([0.125, 0.375, 0.375, 0.125])
+    assert weighted_sum(samples4, weights4) == 5.0
+
+    samples8: FixedArray[8, float] = from_list([2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0])
+    weights8: FixedArray[8, float] = from_list([0.125 for _ in range(8)])
+    assert weighted_sum(samples8, weights8) == 9.0
+
+    silence: FixedArray[8, float] = zeros()
+    assert witness_length(silence) == 8
+    assert weighted_sum(silence, weights8) == 0.0
+
+
+def make_eight() -> FixedArray[8, float]:
+    factory: () -> FixedArray[8, float] = make
+    return factory()
+
+
+def check_dynamic_input() -> None:
+    short = [1.0, 2.0]
+    try:
+        position: FixedArray[3, float] = from_list(short)
+    except ValueError:
+        return
+    assert False
+
+
+actor main(env):
+    proc def __startup__():
+        motion_example()
+        filter_example()
+        assert make_eight().get(7) == 0.0
+        check_dynamic_input()
+        env.exit(0)
