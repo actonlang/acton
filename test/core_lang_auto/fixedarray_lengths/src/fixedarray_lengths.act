@@ -1,26 +1,33 @@
-from fixedarray_api import FixedArray, advance, from_list, make, weighted_sum, zeros
+from std.fixedarray import FixedArray, dot, filled, from_iterable
+from fixedarray_api import advance, make, weighted_sum, zeros
 
 
 def motion_example() -> None:
-    position: FixedArray[3, float] = from_list([10.0, 0.0, -2.0])
-    velocity: FixedArray[3, float] = from_list([1.5, -2.0, 3.0])
+    position: FixedArray[3, float] = from_iterable([10.0, 0.0, -2.0])
+    velocity: FixedArray[3, float] = from_iterable([1.5, -2.0, 3.0])
     next_position = advance(position, velocity, 2.0)
-    coordinates = (next_position.get(0), next_position.get(1), next_position.get(2))
+    coordinates = (next_position[0], next_position[1], next_position[2])
     assert coordinates == (13.0, -4.0, 4.0)
 
 
 def filter_example() -> None:
-    samples4: FixedArray[4, float] = from_list([1.0, 3.0, 7.0, 9.0])
-    weights4: FixedArray[4, float] = from_list([0.125, 0.375, 0.375, 0.125])
+    samples4: FixedArray[4, float] = from_iterable([1.0, 3.0, 7.0, 9.0])
+    weights4: FixedArray[4, float] = from_iterable([0.125, 0.375, 0.375, 0.125])
     assert weighted_sum(samples4, weights4) == 5.0
 
-    samples8: FixedArray[8, float] = from_list([2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0])
-    weights8: FixedArray[8, float] = from_list([0.125 for _ in range(8)])
+    samples8: FixedArray[8, float] = from_iterable([2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0])
+    weights8: FixedArray[8, float] = filled(0.125)
     assert weighted_sum(samples8, weights8) == 9.0
 
     silence: FixedArray[8, float] = zeros()
-    assert len(silence._data) == 8
+    assert len(silence) == 8
     assert weighted_sum(silence, weights8) == 0.0
+
+
+def long_dot_example() -> None:
+    a: FixedArray[1000000, float] = filled(0.5)
+    b: FixedArray[1000000, float] = filled(0.25)
+    assert dot(a, b) == 125000.0
 
 
 def make_eight() -> FixedArray[8, float]:
@@ -28,10 +35,49 @@ def make_eight() -> FixedArray[8, float]:
     return factory()
 
 
-def check_dynamic_input() -> None:
-    short = [1.0, 2.0]
+def collect[A, C(Collection[A])](values: Iterable[A]) -> C:
+    return Collection.__fromiter__(values)
+
+
+def check_protocols() -> None:
+    source = [1, 2, 3]
+    original: FixedArray[3, int] = collect(source)
+    source[0] = 9
+    assert list(original) == [1, 2, 3]
+    assert repr(original) == "FixedArray([1, 2, 3])"
+    payload = serialize(original)
+    assert serialize(deserialize(payload)) == payload
+
+    first: FixedArray[1, int] = collect([4])
+    assert len(first) == 1 and first[0] == 4
+
+    empty: list[FixedArray[3, int]] = []
+    zero: FixedArray[3, int] = sum(empty)
+    assert list(zero) == [0, 0, 0]
+
+    two: FixedArray[3, int] = filled(2)
+    result = original
+    result += two
+    result *= two
+    result -= two
+    assert list(result) == [4, 6, 8]
+    assert list(original) == [1, 2, 3]
+    copy: FixedArray[3, int] = from_iterable([1, 2, 3])
+    assert copy == original and result != original
+
+
+def check_index(index: int) -> None:
+    one: FixedArray[1, int] = filled(1)
     try:
-        position: FixedArray[3, float] = from_list(short)
+        _value = one[index]
+    except IndexError:
+        return
+    assert False
+
+
+def check_wrong_length(values: list[float]) -> None:
+    try:
+        position: FixedArray[3, float] = from_iterable(values)
     except ValueError:
         return
     assert False
@@ -41,6 +87,11 @@ actor main(env):
     proc def __startup__():
         motion_example()
         filter_example()
-        assert make_eight().get(7) == 0.0
-        check_dynamic_input()
+        long_dot_example()
+        assert make_eight()[7] == 0.0
+        check_protocols()
+        check_index(-1)
+        check_index(1)
+        check_wrong_length([1.0, 2.0])
+        check_wrong_length([1.0, 2.0, 3.0, 4.0])
         env.exit(0)

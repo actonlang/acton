@@ -976,8 +976,7 @@ declDecl env (Class _ n q as b ddoc)
                                       text "struct" <+> classname env n <+> methodtable env n <> semi
     | otherwise                     = optionalInitializer (setPlainClass (null sup_c) env1) n b' $+$
                                       vcat [ method d | Decl _ ds <- b', d@Def{} <- ds ] $+$
-                                      declSerialize env1 n c props sup_c $+$
-                                      declDeserialize env1 n c props sup_c $+$
+                                      serialization $+$
                                       declCleanup env1 n sup_c $+$
                                       declCon env1 n q b $+$
                                       text "struct" <+> classname env n <+> methodtable env n <> semi
@@ -988,6 +987,12 @@ declDecl env (Class _ n q as b ddoc)
         sup_c                       = filter ((`elem` special_repr) . tcname) as
         special_repr                = [qnActor] -- To be extended...
         cDefinedClass               = inBuiltin env && definedInC env n b
+        serialization
+          | definedInC env n b      = text "#ifndef" <+> genTopName env n <> text "G_CUSTOM_SERIALIZATION" $+$
+                                      defaultSerialization $+$ text "#endif"
+          | otherwise              = defaultSerialization
+        defaultSerialization       = declSerialize env1 n c props sup_c $+$
+                                      declDeserialize env1 n c props sup_c
         method d
           | dname d == initKW,
             Just _ <- optionalInitializerDef b',
