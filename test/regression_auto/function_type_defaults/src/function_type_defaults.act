@@ -14,7 +14,6 @@ actor main(env):
     actor_changed: p.ActorChanged = p.ActorChanged()
 
     def __startup__():
-        _private_default = "wrong"
         constant = "wrong"
         source = "wrong"
         assert p.constructor_shadow("wrong") == 9

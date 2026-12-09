@@ -608,7 +608,7 @@ data BackPlan = NoBack | EagerBack BackJob | DeferredBack DeferredBackJob
 data ModuleHashes = ModuleHashes
   { mhPub   :: B.ByteString
   , mhImpl  :: B.ByteString
-  , mhNames :: Maybe (M.Map A.Name InterfaceFiles.NameHashInfo)   -- all names, including private references in defaults
+  , mhNames :: Maybe (M.Map A.Name InterfaceFiles.NameHashInfo)   -- public names
   }
 
 -- | A module whose front stage succeeded.
@@ -2000,11 +2000,11 @@ lookupModuleHash cache searchPaths kind m = fmap pick <$> memoFound (moduleHashT
       Pub  -> pub
       Impl -> impl
 
--- | A module's complete name map, from its .tydb name rows unless a
+-- | A module's complete public name map, from its .tydb name rows unless a
 -- finished module or an earlier read remembered it.
 lookupNameMap :: ModuleCache -> [FilePath] -> A.ModName -> IO (Maybe (M.Map A.Name InterfaceFiles.NameHashInfo))
 lookupNameMap cache searchPaths m = memoFound (nameMapTable cache) m $
-    withTydb cache searchPaths m (fmap (fmap nameHashMap) . InterfaceFiles.readNameHashesMaybe)
+    withTydb cache searchPaths m (fmap (fmap publicNameMap) . InterfaceFiles.readNameHashesMaybe)
 
 -- | One name's hashes: from the module's complete map when there is one,
 -- else by a single-name read of its .tydb, which is remembered whether it
@@ -2031,9 +2031,9 @@ rememberFront cache m fr = do
       modifyMVar_ (nameMapTable cache) (return . M.insert m built)
   where hashes = frHashes fr
 
--- | Internal references in defaults also need private names' hashes.
-nameHashMap :: [InterfaceFiles.NameHashInfo] -> M.Map A.Name InterfaceFiles.NameHashInfo
-nameHashMap names = M.fromList [ (InterfaceFiles.nhName i, i) | i <- names ]
+-- | The hashes of a module's public names, by name.
+publicNameMap :: [InterfaceFiles.NameHashInfo] -> M.Map A.Name InterfaceFiles.NameHashInfo
+publicNameMap names = M.fromList [ (InterfaceFiles.nhName i, i) | i <- names, Names.isPublicName (InterfaceFiles.nhName i) ]
 
 
 -- Module environment and resolver ------------------------------------------------------------------
@@ -2568,7 +2568,7 @@ compileModule env = do
         return result
   where build = moduleBuild env
 
--- | How a module's name hashes changed, if they did: the added, the
+-- | How a module's public name hashes changed, if they did: the added, the
 -- removed and the changed names, each group sorted by name.
 nameHashSummary :: M.Map A.Name InterfaceFiles.NameHashInfo -> M.Map A.Name InterfaceFiles.NameHashInfo -> Maybe String
 nameHashSummary old new
@@ -2637,7 +2637,7 @@ recomputeImpl env header hasNotImpl = do
           Just dependencies -> do
             evaluate (rnf (implHash, dependencies, names))
             let result moduleInfo pub back = Recomputed dependencies names
-                                               (storedResult moduleInfo ModuleHashes { mhPub = pub, mhImpl = implHash, mhNames = Just (nameHashMap names) } interest back)
+                                               (storedResult moduleInfo ModuleHashes { mhPub = pub, mhImpl = implHash, mhNames = Just (publicNameMap names) } interest back)
             case deferredJob env hasNotImpl implHash (length names) of
               Just job -> maybe InterfaceGone (\shell -> result (shellModuleInfo shell) (shellPubHash shell) (DeferredBack job))
                             <$> readInterfaceShell env (Just (InterfaceFiles.summaryPubHash header))
@@ -2696,7 +2696,7 @@ refreshCodegen env header = do
     finishStored env (Just header) (storedResult moduleInfo
                         ModuleHashes { mhPub   = InterfaceFiles.storedPubHash module'
                                      , mhImpl  = InterfaceFiles.storedImplHash module'
-                                     , mhNames = Just (nameHashMap (InterfaceFiles.storedNames module')) }
+                                     , mhNames = Just (publicNameMap (InterfaceFiles.storedNames module')) }
                         interest (EagerBack job))
   where tydb = tydbOf env
 
@@ -2820,12 +2820,13 @@ loadBackJob :: BuildEnv -> Acton.Env.Env0 -> TaskKey -> Paths -> C.CompileOption
 loadBackJob build base key paths opts embeds typed tag = do
     snap  <- Source.readSource (buildSources build) (srcFile paths (tkMod key))
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
-    -- Defaults can retain qualified references to this module's own globals.
-    -- Restore their lookup environment for cached back passes as well.
-    ownScope <- if tkMod key == Acton.Builtin.mBuiltin then return scope else do
+    -- Restore this module's own namespace for qualified references in defaults.
+    ownScope <- if tkMod key == mBuiltin then return scope else do
       db <- InterfaceFiles.openInterfaceDB (tyDbPath paths (tkMod key))
       (imports, doc) <- InterfaceFiles.readInterfaceDBModuleInfo db
-      return (Acton.Env.addModuleInfo (tkMod key) (Acton.Env.mkTyFileModuleInfo (tkMod key) imports doc db) scope)
+      let own = (Acton.Env.mkTyFileModuleInfo (tkMod key) imports doc db) {
+                  Acton.Env.moduleLookupName = Acton.Env.memoLookup (\n -> snd <$> Acton.Env.tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)) }
+      return (Acton.Env.addModuleInfo (tkMod key) own scope)
     return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = Converter.convEnvProtos ownScope
                    , bjModule = typed, bjSource = Source.ssText snap, bjCodegenTag = tag, bjEmbeds = embeds }
 
@@ -2955,7 +2956,7 @@ runFrontPasses env source written = do
             , ftTypeStmtTimings   = statements }
       return (embedded, checked, hashed, FrontResult
         { frModuleInfo   = interfaceModuleInfo mn interface escapes
-        , frHashes       = ModuleHashes { mhPub = hashedPub hashed, mhImpl = hashedImpl hashed, mhNames = Just (nameHashMap names) }
+        , frHashes       = ModuleHashes { mhPub = hashedPub hashed, mhImpl = hashedImpl hashed, mhNames = Just (publicNameMap names) }
         , frInterest     = interestDeps names
         , frBack         = maybe (EagerBack job) DeferredBack (deferredJob env (A.hasNotImpl (A.mbody typed)) (hashedImpl hashed) (length names))
         , frFrontTime    = reportedTime gopts opts (end - start)

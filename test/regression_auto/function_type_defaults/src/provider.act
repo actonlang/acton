@@ -109,8 +109,11 @@ pure def through_abstract_literal(x: AbstractLiteral) -> int:
 
 _private_default = 31
 
-def private_default(x: int = _private_default) -> int:
+pure def _private_value(x: int = _private_default) -> int:
     return x
+
+pure def private_default() -> int:
+    return _private_value()
 
 pure def imported_box(x: source.Box = source.Box(42)) -> int:
     return x.value

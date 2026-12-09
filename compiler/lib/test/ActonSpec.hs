@@ -700,6 +700,48 @@ main = do
             ] $ \(label,source) -> it ("rejects " ++ label) $
               typecheckSource env0 "invalid_type_default" source `shouldThrow` anyException
 
+    describe "Exported default visibility" $ do
+      forM_ [ ("a function default", "pure def f(x: int = _secret) -> int: return x")
+            , ("a signature default", "f: (x: int = _secret) -> int\npure def f(x: int) -> int: return x")
+            , ("a returned function type", "pure def f() -> (int = _secret) -> int: return lambda x: x")
+            , ("a type alias", "type Callback = (int = _secret) -> int")
+            , ("a private alias in a public signature", "type _Callback = (int = _secret) -> int\npure def f(callback: _Callback) -> int: return callback(1)")
+            , ("a container default", "pure def f(x: list[int] = [_secret]) -> list[int]: return x")
+            , ("an inherited actor method", "actor _Base():\n    pure def f(x: int = _secret) -> int: return x\nactor Example() < _Base(): pass")
+            , ("an actor constructor", "actor Example(x: int = _secret): pass")
+            , ("an actor method", "actor Example():\n    pure def f(x: int = _secret) -> int: return x")
+            , ("a class constructor", "class Example(object):\n    pure def __init__(self, x: int = _secret): pass")
+            ] $ \(label,source) -> it ("rejects a private name in " ++ label) $
+              typecheckSource env0 "private_default" ("_secret = 31\n" ++ source ++ "\n") `shouldThrow` (\e -> case e of
+                OtherError _ message -> "Default in exported signature refers to private name" `isInfixOf` message
+                _ -> False)
+      it "allows defaults of private functions and private methods to use private names" $ do
+        _ <- typecheckSource env0 "private_default" $ unlines
+          [ "_secret = 31"
+          , "pure def _f(x: int = _secret) -> int: return x"
+          , "actor Example():"
+          , "    pure def _f(x: int = _secret) -> int: return x"
+          , "pure def f() -> int: return _f()"
+          ]
+        return () :: IO ()
+      it "allows an override to replace an inherited private default" $ do
+        _ <- typecheckSource env0 "public_override" $ unlines
+          [ "_secret = 31"
+          , "actor _Base():"
+          , "    pure def f(x: int = _secret) -> int: return x"
+          , "actor Example() < _Base():"
+          , "    pure def f(x: int = 1) -> int: return x"
+          ]
+        return () :: IO ()
+      it "allows a private import alias referring to a public symbol" $ do
+        let origin = S.modName ["defaults_origin"]
+            env = Acton.Env.addMod origin [] [(S.name "answer", I.NVar Builtin.tInt)] Nothing env0
+        _ <- typecheckSource env "public_default" $ unlines
+          [ "import defaults_origin as _origin"
+          , "pure def f(x: int = _origin.answer) -> int: return x"
+          ]
+        return () :: IO ()
+
     describe "Inherited default expressions" $ do
       forM_ ["class", "actor"] $ \kind -> it ("publishes the overriding " ++ kind ++ " default expression") $ do
         let source = if kind == "class" then unlines
@@ -4719,7 +4761,6 @@ main = do
                       if n == wanted
                         then return (Just (I.NVar S.tWild))
                         else error ("unexpected import lookup: " ++ S.nstr n),
-                    Acton.Env.moduleLookupInternalName = Acton.Env.moduleLookupName mi,
                     Acton.Env.modulePublicNames = [unused, wanted],
                     Acton.Env.moduleConstructors = [],
                     Acton.Env.moduleActors = [],
