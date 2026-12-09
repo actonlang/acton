@@ -692,6 +692,19 @@ main = do
         it ("rejects defaults in tuple type " ++ source) $
           parseModuleTest ("f: " ++ source ++ "\n") `shouldSatisfy` either (const True) (const False)
 
+    describe "Callable type aliases" $ do
+      it "uses the expanded alias for the result, effect and argument rows" $ do
+        let alias = S.name "Callback"
+            callback = S.name "callback"
+            enabled = S.name "enabled"
+            fun = S.tFun S.fxCom (S.posRow Builtin.tInt S.posNil)
+                    (S.kwdRow enabled Builtin.tBool S.kwdNil) Builtin.tInt
+            env = Acton.Env.define
+              [(alias, I.NType [] fun Nothing), (callback, I.NVar (S.tCon $ S.TC (S.NoQ alias) []))] env0
+            call = S.Call NoLoc (S.eVar callback) (S.PosArg (S.eInt 6) S.PosNil)
+                     (S.KwdArg enabled (S.Bool NoLoc True) S.KwdNil)
+        QuickType.qType env QuickType.accept call `shouldBe` (Builtin.tInt, S.fxCom, call)
+
     describe "Function type default checking" $ do
       forM_ [ ("a wrong-typed default", "f: (x: int = \"bad\") -> int\npure def f(x: int) -> int: return x\n")
             , ("an unrestricted call", "f: (x: int = len([])) -> int\npure def f(x: int) -> int: return x\n")

@@ -180,17 +180,19 @@ instance QType Expr where
 --  qType env f (Ellipsis _)        = undefined
     qType env f e0@(Call l e ps KwdNil)
       | Just _ <- qGeneratedCallableType env e,
-        TFun{} <- expanded env t    = (restype t, fx', Call l e' (qMatch f p (posrow t) ps') KwdNil)
+        TFun{} <- t                 = (restype t, fx', Call l e' (qMatch f p (posrow t) ps') KwdNil)
       | Just _ <- qGeneratedCallableType env e
                                     = error ("###### qType Fun " ++ prstr e ++ " : " ++ prstr t)
-      where (t, fx, e')             = qType env f e
+      where (t0, fx, e')            = qType env f e
+            t                       = expanded env t0
             (p, fxp, ps')           = qTypeGeneratedPos env f (posrow t) ps
             fx'                     = upbound env [fx,fxp,effect t]
     qType env f e0@(Call l e ps ks)
-      | TFun{} <- expanded env t    = --trace ("## qType Call " ++ prstr e0 ++ ", t = " ++ prstr t) $
+      | TFun{} <- t                 = --trace ("## qType Call " ++ prstr e0 ++ ", t = " ++ prstr t) $
                                       (restype t, fx', Call l e' (qMatch f p (posrow t) ps') (qMatch f k (kwdrow t) ks'))
       | otherwise                   = error ("###### qType Fun " ++ prstr e ++ " : " ++ prstr t)
-      where (t, fx, e')             = qType env f e
+      where (t0, fx, e')            = qType env f e
+            t                       = expanded env t0
             (p, fxp, ps')           = qType env f ps
             (k, fxk, ks')           = qType env f ks
             fx'                     = upbound env [fx,fxp,fxk,effect t]

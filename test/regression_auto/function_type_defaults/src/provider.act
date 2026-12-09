@@ -144,3 +144,12 @@ pure def local_box(x: Box = Box(9)) -> int:
 
 pure def constructor_shadow(Box: str) -> int:
     return local_box()
+
+type PlainCallback = (int) -> int
+type DefaultCallback = (int = 6) -> int
+
+pure def apply_alias(f: PlainCallback) -> int:
+    return f(6)
+
+pure def apply_default_alias(f: DefaultCallback) -> int:
+    return f()

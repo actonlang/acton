@@ -43,6 +43,8 @@ actor main(env):
         one: int = p.identity()
         assert one == 1
         assert p.apply(lambda x: x) == 5
+        assert p.apply_alias(lambda x: x) == 6
+        assert p.apply_default_alias(lambda x: x) == 6
         assert callback.read() == 4
         assert abstract_class.m() == 9
         assert abstract_actor.m() == 9
