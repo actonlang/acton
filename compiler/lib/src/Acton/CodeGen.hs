@@ -207,7 +207,8 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       moduleWitnessesX = Map.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
-                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing }
+                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing,
+                                                      functionParamsX = HashSet.empty }
 
 type GenEnv                         = EnvF GenX
 
@@ -251,6 +252,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , rowArrayX :: Maybe Name
+                                           , functionParamsX :: HashSet.HashSet Name
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }
@@ -1040,7 +1042,8 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
         env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else stackIteratorLocals env3 b,
                                                          optionalLocalsX = optionalParamsX x `Map.union` Map.fromList
                                                            [ (v,s) | (v,NVar vt) <- envOf b, Just s <- [optionalScalar vt], v `notElem` bound p ] }
-        env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ] }
+        env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ]
+                                                         , functionParamsX = HashSet.fromList (bound p) }
         env2                        = setFreshSelf freshSelfName $ setMaybeOut mbMaybeOut $ setRet t2 $ ldefine (envOf p) $ defineTVars q env
         freshSelfName
           | plainClassX (envX env),
@@ -2442,6 +2445,85 @@ assignRHS env n t e
                                         _            -> genExp env t e
   | otherwise                       = genExp env t e
 
+-- A failed preflight runs the original loop: moving a throwing wrapper
+-- check could otherwise change the behavior of an empty or conditional loop.
+genHoistedFixedArrayLoop :: GenEnv -> Expr -> Suite -> Maybe (Doc, [Name])
+genHoistedFixedArrayLoop env condition body = do
+    (fastBody, receiverSet) <- fixedArrayLoopPlan (functionParamsX $ envX env) body
+    guard (not $ Data.Set.null receiverSet)
+    let receivers = Data.Set.toList receiverSet
+        storageNames = map fixedArrayStorageName receivers
+        envWithStorage = ldefine [(n, NVar (tArray tFloat)) | n <- storageNames] env
+        bindings = vcat [ text "B_array" <+> gen env slot <+> equals <+>
+                          text "$fixedarrayD_U_try_storage" <> parens (gen env (eVar receiver)) <> semi
+                        | (receiver, slot) <- zip receivers storageNames ]
+        ready = hsep (punctuate (text " &&") (map (gen env) storageNames))
+        (fast, fastVols) = genBranch envWithStorage "while" (Branch condition fastBody)
+        (slow, slowVols) = genBranch env "while" (Branch condition body)
+        paths = (text "if" <+> parens ready <+> lbrace) $+$ nest 4 fast $+$
+                (rbrace <+> text "else" <+> lbrace) $+$ nest 4 slow $+$ rbrace
+    return (lbrace $+$ nest 4 (bindings $+$ paths) $+$ rbrace, fastVols ++ slowVols)
+
+fixedArrayStorageName n = Derived n (Internal BoxPass (packText "fixed_storage") 0)
+
+-- Accept a subset of the boxed loop IR whose writes we can enumerate.
+-- A receiver must be a plain parameter and cannot be assigned in the loop.
+fixedArrayLoopPlan :: HashSet.HashSet Name -> Suite -> Maybe (Suite, Data.Set.Set Name)
+fixedArrayLoopPlan params body = runStateT (mapM rewriteStmt body) Data.Set.empty
+  where
+    rewriteStmt s@Assign{} = do
+        guard (all (not . inParams) (bound (patterns s)))
+        e <- rewriteExpr (expr s)
+        return s{expr=e}
+    rewriteStmt s@MutAssign{} = rewriteUpdate s
+    rewriteStmt s@AugAssign{} = rewriteUpdate s
+    rewriteStmt (If l bs els) = If l <$> mapM rewriteBranch bs <*> mapM rewriteStmt els
+    rewriteStmt (Expr l e) = Expr l <$> rewriteExpr e
+    rewriteStmt (Return l e) = Return l <$> mapM rewriteExpr e
+    rewriteStmt s@Break{} = return s
+    rewriteStmt s@Continue{} = return s
+    rewriteStmt s@Pass{} = return s
+    rewriteStmt _ = lift Nothing
+
+    rewriteUpdate s = do
+        case stripBoxing (target s) of
+            Var _ (NoQ n) | not (inParams n) -> return ()
+            _ -> lift Nothing
+        e <- rewriteExpr (expr s)
+        return s{expr=e}
+
+    rewriteBranch (Branch e ss) = Branch <$> rewriteExpr e <*> mapM rewriteStmt ss
+
+    rewriteExpr (Call _ f (PosArg (Var _ (NoQ n)) (PosArg index PosNil)) KwdNil)
+      | Var _ q <- stripTApp f, q == primUFixedArrayGetFloat, inParams n = do
+        modify (Data.Set.insert n)
+        index' <- rewriteExpr index
+        return $ eCallV primUArrayGetFloat [eVar (fixedArrayStorageName n), index']
+    rewriteExpr (Call l f p KwdNil) = Call l <$> rewriteExpr f <*> rewriteArgs p <*> pure KwdNil
+    rewriteExpr (TApp l f ts) = TApp l <$> rewriteExpr f <*> pure ts
+    rewriteExpr (BinOp l a op b) = BinOp l <$> rewriteExpr a <*> pure op <*> rewriteExpr b
+    rewriteExpr (CompOp l e ops) = CompOp l <$> rewriteExpr e <*> mapM rewriteOpArg ops
+    rewriteExpr (Cond l a e b) = Cond l <$> rewriteExpr a <*> rewriteExpr e <*> rewriteExpr b
+    rewriteExpr (UnOp l op e) = UnOp l op <$> rewriteExpr e
+    rewriteExpr (Paren l e) = Paren l <$> rewriteExpr e
+    rewriteExpr (Box t e) = Box t <$> rewriteExpr e
+    rewriteExpr (UnBox t e) = UnBox t <$> rewriteExpr e
+    rewriteExpr (Dot l e n) = Dot l <$> rewriteExpr e <*> pure n
+    rewriteExpr (IsInstance l e q) = IsInstance l <$> rewriteExpr e <*> pure q
+    rewriteExpr e@Var{} = return e
+    rewriteExpr e@Int{} = return e
+    rewriteExpr e@Float{} = return e
+    rewriteExpr e@Bool{} = return e
+    rewriteExpr e@None{} = return e
+    rewriteExpr _ = lift Nothing
+
+    rewriteOpArg (OpArg op e) = OpArg op <$> rewriteExpr e
+    rewriteArgs PosNil = return PosNil
+    rewriteArgs (PosArg e p) = PosArg <$> rewriteExpr e <*> rewriteArgs p
+    rewriteArgs _ = lift Nothing
+
+    inParams n = n `HashSet.member` params
+
 instance Gen Stmt where
     genV env s | isNotImpl s        = (text "//" <+> text "NotImplemented", [])
     genV env (Expr _ Strings{})     = (semi, [])
@@ -2498,7 +2580,11 @@ instance Gen Stmt where
        where (b',v1)                = genBranch env "if" b
              (bs',v2)               = unzip (map (genBranch env "else if") bs)
              (b2',v3)               = genElse env b2
-    genV env (While _ e b [])       = genBranch env "while" (Branch e b)
+    genV env (While _ e b [])
+      | Bool _ True <- stripBoxing e,
+        Just hoisted <- genHoistedFixedArrayLoop env e b
+                                    = hoisted
+      | otherwise                   = genBranch env "while" (Branch e b)
     genV env _                      = (empty, [])
 
 genBranch env kw (Branch e b)       = ((text kw <+> parens(genBool env (B.unbox t e)) <+> char '{') $+$ nest 4 b' $+$ char '}', vs)
