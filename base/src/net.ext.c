@@ -312,17 +312,18 @@ static void map_ipv4_to_ipv6(struct sockaddr_storage *addr) {
     memcpy(&addr6->sin6_addr.s6_addr[12], &addr4.sin_addr, 4);
 }
 
-static int make_udp_bind_addr(int family, struct sockaddr_storage *dest) {
+// The unspecified address of family, 0.0.0.0 or ::
+static int make_unspecified_sockaddr(int family, int64_t port, struct sockaddr_storage *dest) {
     if (family == AF_INET) {
         struct sockaddr_in addr4;
-        int r = uv_ip4_addr("0.0.0.0", 0, &addr4);
+        int r = uv_ip4_addr("0.0.0.0", (int)port, &addr4);
         if (r == 0) {
             memcpy(dest, &addr4, sizeof(addr4));
         }
         return r;
     } else if (family == AF_INET6) {
         struct sockaddr_in6 addr6;
-        int r = uv_ip6_addr("::", 0, &addr6);
+        int r = uv_ip6_addr("::", (int)port, &addr6);
         if (r == 0) {
             memcpy(dest, &addr6, sizeof(addr6));
         }
@@ -463,6 +464,27 @@ static void udp_close_initialized_handle(uv_udp_t *udp) {
     }
 }
 
+// Binds a UDP listener. With any, for the address "", an IPv6 socket takes
+// IPv4 too, also where IPV6_V6ONLY defaults to 1. With any, the socket must
+// be open already.
+static int udp_bind(uv_udp_t *udp, const struct sockaddr *addr, bool any) {
+#ifndef _WIN32
+    // On Windows, uv_udp_bind does it
+    if (any && addr->sa_family == AF_INET6) {
+        uv_os_fd_t fd;
+        int r = uv_fileno((uv_handle_t *)udp, &fd);
+        if (r != 0) {
+            return r;
+        }
+        int off = 0;
+        if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)) != 0) {
+            return uv_translate_sys_error(errno);
+        }
+    }
+#endif
+    return uv_udp_bind(udp, addr, 0);
+}
+
 // Local address and port of a UDP socket, "" and 0 if they cannot be read
 static void udp_local_names(const uv_udp_t *udp, char *addr, size_t addr_len, int *port) {
     addr[0] = '\0';
@@ -485,7 +507,7 @@ static int udp_connection_start(netQ_UDPConnection self, B_str ip_address, int f
     }
 
     struct sockaddr_storage bind_addr;
-    r = make_udp_bind_addr(family, &bind_addr);
+    r = make_unspecified_sockaddr(family, 0, &bind_addr);
     if (r != 0) {
         udp_close_initialized_handle(udp);
         return r;
@@ -618,8 +640,24 @@ static int udp_set_recv_buffer_size(uv_udp_t *udp, int64_t size) {
 $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
     pin_actor_affinity();
 
+    bool any = self->address->nbytes == 0;
+    struct sockaddr_storage bind_addr;
+    int r = any ? make_unspecified_sockaddr(AF_INET6, self->port, &bind_addr)
+                : make_sockaddr(self->address, self->port, &bind_addr);
+    if (r != 0) {
+        B_str errmsg = $FORMAT("Address is not an IPv4 or IPv6 address: %s", fromB_str(self->address));
+        log_warn((const char *)fromB_str(errmsg));
+        $action2 f = ($action2)self->on_listen;
+        f->$class->__asyn__(f, self, errmsg);
+        return $R_CONT(c$cont, B_None);
+    }
+
     uv_udp_t *udp = (uv_udp_t *)acton_malloc_rescanned(sizeof(uv_udp_t));
-    int r = uv_udp_init(get_uv_loop(), udp);
+    r = uv_udp_init_ex(get_uv_loop(), udp, any ? AF_INET6 : AF_UNSPEC);
+    if (any && r == UV_EAFNOSUPPORT) {
+        make_unspecified_sockaddr(AF_INET, self->port, &bind_addr);
+        r = uv_udp_init_ex(get_uv_loop(), udp, AF_INET);
+    }
     if (r != 0) {
         char errmsg[1024] = "Failed to initialize UDP listener: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
@@ -629,18 +667,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
         return $R_CONT(c$cont, B_None);
     }
 
-    struct sockaddr_storage bind_addr;
-    r = make_sockaddr(self->address, self->port, &bind_addr);
-    if (r != 0) {
-        udp_close_initialized_handle(udp);
-        B_str errmsg = $FORMAT("Address is not an IPv4 or IPv6 address: %s", fromB_str(self->address));
-        log_warn((const char *)fromB_str(errmsg));
-        $action2 f = ($action2)self->on_listen;
-        f->$class->__asyn__(f, self, errmsg);
-        return $R_CONT(c$cont, B_None);
-    }
-
-    r = uv_udp_bind(udp, (const struct sockaddr *)&bind_addr, 0);
+    r = udp_bind(udp, (const struct sockaddr *)&bind_addr, any);
     if (r != 0) {
         udp_close_initialized_handle(udp);
         char errmsg[1024] = "Error in UDP bind: ";
@@ -912,13 +939,19 @@ static void tcp_get_names(const uv_tcp_t *handle, struct tcp_names *names) {
 
 // Binds and listens on a TCP server handle, errmsg is set on failure
 static int tcp_listen(uv_tcp_t *server, B_str address, int64_t port, uv_connection_cb cb, const char *proto, char *errmsg, size_t errmsg_len) {
+    bool any = address->nbytes == 0;
     struct sockaddr_storage addr;
-    int r = make_sockaddr(address, port, &addr);
+    int r = any ? make_unspecified_sockaddr(AF_INET6, port, &addr)
+                : make_sockaddr(address, port, &addr);
     if (r != 0) {
         snprintf(errmsg, errmsg_len, "Address is not an IPv4 or IPv6 address: %s", (const char *)fromB_str(address));
         return r;
     }
     r = uv_tcp_bind(server, (const struct sockaddr *)&addr, 0);
+    if (any && r == UV_EAFNOSUPPORT) {
+        make_unspecified_sockaddr(AF_INET, port, &addr);
+        r = uv_tcp_bind(server, (const struct sockaddr *)&addr, 0);
+    }
     if (r != 0) {
         snprintf(errmsg, errmsg_len, "Error in %s bind: %s", proto, uv_strerror(r));
         return r;
