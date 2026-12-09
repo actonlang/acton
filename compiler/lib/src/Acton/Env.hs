@@ -1223,9 +1223,16 @@ mro env us                              = merge [] $ map lin us' ++ [us']
 -- castable predicate
 ----------------------------------------------------------------------------------------------------------------------
 
+isLengthSingleton :: Type -> Bool
+isLengthSingleton (TVar _ v) = tvkind v == KLength
+isLengthSingleton TLength{}  = True
+isLengthSingleton _          = False
+
 castable                                    :: EnvF x -> Type -> Type -> Bool
 castable env (TWild _) t2                   = True
 castable env t1 (TWild _)                   = True
+castable _ t1 t2
+  | t2 == tInt, isLengthSingleton t1       = True
 
 castable env (TCon _ c1) (TCon _ c2)
   | tcname c1 == tcname c2,

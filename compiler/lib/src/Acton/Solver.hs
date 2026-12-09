@@ -981,6 +981,8 @@ castM env info ts1 ts2                      = mapM_ (uncurry $ cast env info) (t
 
 cast' env _ (TWild _) t2                    = return ()
 cast' env _ t1 (TWild _)                    = return ()
+cast' _ _ t1 t2
+  | t2 == tInt, isLengthSingleton t1       = return ()
 
 cast' env info (TCon _ c1) (TCon _ c2)
   | Just (wf,c') <- search                  = if tcname c1 == tcname c2 && tcname c1 `elem` covariant then
