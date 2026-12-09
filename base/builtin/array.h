@@ -72,6 +72,10 @@ B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
 $WORD B_arrayD___getitem__(B_array self, int64_t index);
 B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
 
+struct stdQ_fixedarrayQ_FixedArray;
+double $fixedarrayD_U__getitem_float(struct stdQ_fixedarrayQ_FixedArray *self, int64_t index);
+B_array $fixedarrayD_U_try_storage(struct stdQ_fixedarrayQ_FixedArray *self);
+
 // Concrete inherited-method symbols required by C-defined builtin classes.
 
 // Formatting uses the element Show witnesses, independently of stored hashing.

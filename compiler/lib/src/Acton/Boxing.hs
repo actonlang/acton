@@ -26,7 +26,10 @@ import qualified Data.HashMap.Strict as M
 
 doBoxing                           :: Acton.Env.Env0 -> Module -> IO Module
 doBoxing env m                     = do
-    (_,ss) <- boxing (boxEnv env) (mbody m)
+    let localEnv
+          | modname m == mFixedArray = setMod mFixedArray env
+          | otherwise                = env
+    (_,ss) <- boxing (boxEnv localEnv) (mbody m)
     let (known, staticValue) = sharingInputs env m
         shared = WitnessSharing.shareWitnesses env known (isJust . staticValue) m{mbody = ss}
     return $ WitnessSharing.poolWitnesses env known staticValue shared
@@ -55,6 +58,7 @@ data BoxX                          = BoxX { inClassX :: Maybe (TCon, TEnv)
                                           , returnTypeX :: Maybe Type
                                           , staticWitnessesX :: M.HashMap Name StaticWitness
                                           , hashWitnessesX :: M.HashMap Name QName
+                                          , fixedArrayIndexWitnessesX :: HashSet.HashSet Name
                                           , keyShowWitnessesX :: M.HashMap Name Expr
                                           , showBoolWitnessesX :: M.HashMap Name QName
                                           , boxedParamsX :: HashSet.HashSet Name
@@ -67,6 +71,7 @@ boxEnv env0                        = setX env0 BoxX{ inClassX = Nothing
                                                    , returnTypeX = Nothing
                                                    , staticWitnessesX = M.empty
                                                    , hashWitnessesX = M.empty
+                                                   , fixedArrayIndexWitnessesX = HashSet.empty
                                                    , keyShowWitnessesX = M.empty
                                                    , showBoolWitnessesX = M.empty
                                                    , boxedParamsX = HashSet.empty
@@ -114,6 +119,23 @@ lookupStaticWitness env n           = M.lookup n (staticWitnessesX $ envX env)
 
 setHashWitness n q env              = modX env $ \x -> x{ hashWitnessesX =
                                         maybe (M.delete n) (M.insert n) q (hashWitnessesX x) }
+
+setFixedArrayIndexWitness n rhs env = modX env $ \x ->
+    x{ fixedArrayIndexWitnessesX = update (fixedArrayIndexWitnessesX x) }
+  where update
+          | fixedArrayIndexWitnessOf env rhs = HashSet.insert n
+          | otherwise                        = HashSet.delete n
+
+fixedArrayIndexWitnessOf env (Var _ (NoQ n)) =
+    HashSet.member n (fixedArrayIndexWitnessesX $ envX env)
+fixedArrayIndexWitnessOf env (Paren _ e) = fixedArrayIndexWitnessOf env e
+fixedArrayIndexWitnessOf env (Call _ f p KwdNil)
+  | Var _ q <- stripHashTApp f,
+    q == primCAST, [e] <- posargs p = fixedArrayIndexWitnessOf env e
+  | Var _ q <- stripHashTApp f     = q == GName mFixedArray indexName ||
+                                    (thismod env == Just mFixedArray && q == NoQ indexName)
+  where indexName                  = Derived nIIndexed (noq qnFixedArray)
+fixedArrayIndexWitnessOf _ _        = False
 
 setShowBoolWitness n q env          = modX env $ \x -> x{ showBoolWitnessesX =
                                         maybe (M.delete n) (M.insert n) q (showBoolWitnessesX x) }
@@ -411,6 +433,9 @@ rawOtherBuiltinMethod env attr es@(recv:_)
                                             -> Just $ eQVar primUArrayGetInt
                                           | q == qnArray, t == tFloat, n == getitemKW
                                             -> Just $ eQVar primUArrayGetFloat
+                                        (TCon _ (TC q [size,t]), n, [_, _])
+                                          | q == qnFixedArray, t == tFloat, n == getitemKW
+                                            -> Just $ tApp (eQVar primUFixedArrayGetFloat) [size]
                                         (TCon _ (TC q [t]), n, [_, _, _])
                                           | q == qnArray, t == tInt, n == setitemKW
                                             -> Just $ eQVar primUArraySetInt
@@ -1090,6 +1115,7 @@ instance {-# OVERLAPS #-} Boxing ([Stmt]) where
             env1                      = setKeyShowWitness w (keyShowOf env rhs) $
                                         setShowBoolWitness w (showBoolWitnessOf env rhs) $
                                         setHashWitness w (hashWitnessOf env rhs) $
+                                        setFixedArrayIndexWitness w rhs $
                                         setStaticWitness w (staticWitnessOf env rhs) (define te env)
 
     boxing env (x : xs)              = do (ws1,x') <- boxing env x
@@ -1175,6 +1201,10 @@ instance Boxing Expr where
       boxingDirectOrDynamic w attr p rt pr rest
         | Just impl <- M.lookup n (showBoolWitnessesX $ envX env),
           Just c <- rawShowBoolCall env impl attr False p
+                                    = return (HashSet.empty,c)
+        | attr == getitemKW,
+          fixedArrayIndexWitnessOf env (eQVar w),
+          Just c <- rawBuiltinMethodCall env attr p
                                     = return (HashSet.empty,c)
         | Just _ <- rawMatrixMethod env attr (posargs p)
                                     = do (ws,p1) <- boxing env p

@@ -9,8 +9,12 @@ struct stdQ_fixedarrayQ_FixedArray {
 void stdQ_fixedarrayQ___ext_init__(void) {
 }
 
+static bool fixedarray_has_layout(stdQ_fixedarrayQ_FixedArray self) {
+    return self && self->$class == &stdQ_fixedarrayQ_FixedArrayG_methods;
+}
+
 static void fixedarray_check_layout(stdQ_fixedarrayQ_FixedArray self) {
-    if (self->$class != &stdQ_fixedarrayQ_FixedArrayG_methods)
+    if (!fixedarray_has_layout(self))
         RAISE(B_ValueError, actStrFromCString("FixedArray has an opaque storage layout"));
 }
 
@@ -50,6 +54,14 @@ B_NoneType stdQ_fixedarrayQ_FixedArrayD___init__(
 
 $WORD stdQ_fixedarrayQ_FixedArrayD__at(stdQ_fixedarrayQ_FixedArray self, int64_t index) {
     return B_arrayD___getitem__(fixedarray_storage(self), index);
+}
+
+double $fixedarrayD_U__getitem_float(stdQ_fixedarrayQ_FixedArray self, int64_t index) {
+    return $arrayD_U__getitem_float(fixedarray_storage(self), index);
+}
+
+B_array $fixedarrayD_U_try_storage(stdQ_fixedarrayQ_FixedArray self) {
+    return fixedarray_has_layout(self) ? self->storage : NULL;
 }
 
 int64_t stdQ_fixedarrayQ_FixedArrayD__length(stdQ_fixedarrayQ_FixedArray self) {
