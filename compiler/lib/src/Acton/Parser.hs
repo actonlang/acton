@@ -2981,10 +2981,17 @@ kwdrow = kwdItems (uncurry S.kwdRow) S.kwdStar' S.kwdNil tsig1 (optional tvar)
                     return (v,t)
 
 funrows :: Parser (S.PosRow, S.KwdRow)
-funrows = do r <- funItems S.posRow S.posStar' S.posNil ttype (optional tvar) kwdrow S.kwdNil
+funrows = do r <- funItems pos S.posStar' S.posNil item (optional tvar) keywords S.kwdNil
              case r of
                Left p -> return p
-               Right t -> return (S.posRow t S.posNil, S.kwdNil)
+               Right t -> return (pos t S.posNil, S.kwdNil)
+  where item = do t <- ttype
+                  e <- optional (equals *> expr)
+                  return (t, fmap (\e -> S.DfltExpr e e) e)
+        pos (t,d) = S.TRow NoLoc S.PRow S.nWild t d
+        kwd (n,(t,d)) = S.TRow NoLoc S.KRow n t d
+        keywords = kwdItems kwd S.kwdStar' S.kwdNil
+                     ((,) <$> (name <* colon) <*> item) (optional tvar)
 
 tcon :: Parser S.TCon
 tcon =  do n <- qual_name

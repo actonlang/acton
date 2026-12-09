@@ -35,6 +35,7 @@ import Acton.NameInfo
 import Acton.Env
 import Acton.Subst
 import Acton.TypeEnv
+import {-# SOURCE #-} Acton.Types (inferDefault)
 
 
 -- Candidates for effects of functions exposed through an actor interface.
@@ -1090,7 +1091,8 @@ castpos env info r1             (TUni _ tv)
                                                  castpos env info r1 r2
 
 castpos env info (TRow _ _ _ t1 _ r1) (TRow _ _ _ t2 _ r2)
-                                            = castposEntry env info t1 r1 t2 r2
+                                            = do (cs,ts) <- castpos env info r1 r2
+                                                 return (Cast info env t1 t2 : cs, ts)
 castpos env info (TStar _ _ r1)     (TStar _ _ r2)
                                             = do --traceM (" ## castpos B " ++ prstr (tTupleP r1) ++ " < " ++ prstr (tTupleP r2))
                                                  return ([Cast info env (tTupleP r1) (tTupleP r2)], [])
@@ -1115,11 +1117,6 @@ castpos env info (TRow _ _ _ t1 _ r1) r2@TNil{}
                                                  return (cs, t1 : ts)
 
 castpos env info r1 r2                      = noRed0 env (Cast info env r1 r2)
-
-castposEntry env info t1 r1 t2 r2   = do
-                                             (cs,ts) <- castpos env info r1 r2
-                                             return (Cast info env t1 t2 : cs, ts)
-
 
 castkwd0                                    :: Env -> ErrInfo -> [Type] -> KwdRow -> KwdRow -> TypeM Constraints
 castkwd0 env info [] r1 r2                  = castkwd env info r1 r2
@@ -1269,8 +1266,8 @@ sub' env info eq w t1@(TFun _ fx1 p1 k1 t1') t2@(TFun _ fx2 p2 k2 t2')
                                                  unify env info t1 t2
                                                  return (idwit env w t1 t2 : eq)
   | otherwise                               = do --traceM ("### Aligning fun " ++ prstr w ++ ": " ++ prstr t1 ++ " < " ++ prstr t2)
-                                                 (cs1,ap,es) <- subpos env info ((map eVar pNames)!!) 0 p2 p1
-                                                 (cs2,ak) <- subkwd0 env info eVar es k2 k1
+                                                 (cs1,ap,es) <- subpos fx1 env info ((map eVar pNames)!!) 0 p2 p1
+                                                 (cs2,ak) <- subkwd0 fx1 env info eVar es k2 k1
                                                  t1 <- usubst t1
                                                  t2 <- usubst t2
                                                  w' <- newWitness
@@ -1290,8 +1287,8 @@ sub' env info eq w t1@(TTuple _ p1 k1) t2@(TTuple _ p2 k2)
                                                  unify env info t1 t2
                                                  return (idwit env w t1 t2 : eq)
   | otherwise                               = do --traceM ("### Aligning tuple " ++ prstr w ++ ": " ++ prstr t1 ++ " < " ++ prstr t2)
-                                                 (cs1,ap,es) <- subpos env info (eDotI (eVar px0) . toInteger) 0 p1 p2
-                                                 (cs2,ak) <- subkwd0 env info (eDot (eVar px0)) es k1 k2
+                                                 (cs1,ap,es) <- subpos fxPure env info (eDotI (eVar px0) . toInteger) 0 p1 p2
+                                                 (cs2,ak) <- subkwd0 fxPure env info (eDot (eVar px0)) es k1 k2
                                                  t1 <- usubst t1
                                                  t2 <- usubst t2
                                                  let (TTuple _ p1 k1, TTuple _ p2 k2) = (t1, t2)
@@ -1343,71 +1340,70 @@ rowShape env (TStar _ k r)                  = do r' <- rowShape env r
                                                  return (tStar k r')
 rowShape env r                              = return r
 
-subpos                                      :: Env -> ErrInfo -> (Int -> Expr) -> Int -> PosRow -> PosRow -> TypeM (Constraints, PosArg, [(Expr,Type)])
-subpos env info f i TUni{}         TUni{}   = error "INTERNAL ERROR: subpos"
-subpos env info f i (TUni _ tv)     r2
+subpos                                      :: TFX -> Env -> ErrInfo -> (Int -> Expr) -> Int -> PosRow -> PosRow -> TypeM (Constraints, PosArg, [(Expr,Type)])
+subpos fx env info f i TUni{}         TUni{}   = error "INTERNAL ERROR: subpos"
+subpos fx env info f i (TUni _ tv)     r2
   | tv `elem` ufree r2                      = conflictingRow tv                     -- use rowTail?
   | otherwise                               = do r1 <- rowShape env r2
                                                  --traceM (" ## subpos L " ++ prstr tv ++ " ~ " ++ prstr r1)
                                                  usubstitute tv r1
-                                                 subpos env info f i r1 r2
-subpos env info f i r1             (TUni _ tv)
+                                                 subpos fx env info f i r1 r2
+subpos fx env info f i r1             (TUni _ tv)
   | tv `elem` ufree r1                      = conflictingRow tv                     -- use rowTail?
   | otherwise                               = do r2 <- rowShape env r1
                                                  --traceM (" ## subpos R " ++ prstr r2 ++ " ~ " ++ prstr tv)
                                                  usubstitute tv r2
-                                                 subpos env info f i r1 r2
+                                                 subpos fx env info f i r1 r2
 
-subpos env info f i (TRow _ _ _ t1 _ r1) (TRow _ _ _ t2 _ r2)
-                                            = subposEntry env info f i t1 r1 t2 r2
-subpos env info f i (TStar _ _ r1)     (TStar _ _ r2)
+subpos fx env info f i (TRow _ _ _ t1 _ r1) (TRow _ _ _ t2 _ r2)
+                                            = do (cs,as,es) <- subpos fx env info f (i+1) r1 r2
+                                                 w <- newWitness
+                                                 return (Sub info env w t1 t2 : cs, PosArg (eCallVar w [f i]) as, es)
+subpos fx env info f i (TStar _ _ r1)     (TStar _ _ r2)
                                             = do --traceM (" ## subpos B " ++ prstr (tTupleP r1) ++ " < " ++ prstr (tTupleP r2))
                                                  w <- newWitness
                                                  return ([Sub info env w (tTupleP r1) (tTupleP r2)], PosStar (eCallVar w [f i]), [])
-subpos env info f i TNil{}             TNil{}
+subpos fx env info f i TNil{}             TNil{}
                                             = do --traceM (" ## subpos C ")
                                                  return ([], PosNil, [])
 
-subpos env info f i (TStar _ _ r1)     r2   = do --traceM (" ## subpos D " ++ prstr r1 ++ " ~ " ++ prstr r2)
-                                                 subpos env info (eDotI (f i) . toInteger) 0 r1 r2
-subpos env info f i r1                (TStar _ _ r2)
+subpos fx env info f i (TStar _ _ r1)     r2
+                                            = do --traceM (" ## subpos D " ++ prstr r1 ++ " ~ " ++ prstr r2)
+                                                 subpos fx env info (eDotI (f i) . toInteger) 0 r1 r2
+subpos fx env info f i r1                (TStar _ _ r2)
                                             = do --traceM (" ## subpos E " ++ prstr r1 ++ " ~ " ++ prstr r2)
-                                                 (cs,as,es) <- subpos env info f i r1 r2
+                                                 (cs,as,es) <- subpos fx env info f i r1 r2
                                                  return (cs, PosStar (eTupleP as), es)
 
-subpos env info f i r1@TNil{}          r@(TRow _ _ _ _ Nothing _)
+subpos fx env info f i r1@TNil{}          r@(TRow _ _ _ _ Nothing _)
                                             = do --traceM (" ## subpos G Nil ~ " ++ prstr r)
                                                  posElemNotFound0 env True (Cast info env r1 r) nWild
-subpos env info f i r1@TNil{}          r@(TRow _ _ _ _ (Just d) r2)
-                                            = do (cs,as,es) <- subpos env info f i r1 r2
-                                                 return (cs, PosArg (defaultExpr d) as, es)
-subpos env info f i (TRow _ _ _ t1 _ r1) r2@TNil{}
+subpos fx env info f i r1@TNil{}          r@(TRow _ _ _ t (Just d) r2)
+                                            = do (cs0,e) <- inferDefault env fx t (defaultExpr d)
+                                                 (cs,as,es) <- subpos fx env info f i r1 r2
+                                                 return (cs0++cs, PosArg e as, es)
+subpos fx env info f i (TRow _ _ _ t1 _ r1) r2@TNil{}
                                             = do --traceM (" ## subpos H " ++ prstr t1 ++ " = " ++ prstr (f i))
-                                                 (cs,as,es) <- subpos env info f (i+1) r1 r2
+                                                 (cs,as,es) <- subpos fx env info f (i+1) r1 r2
                                                  return (cs, as, (f i, t1) : es)
-
-subposEntry env info f i t1 r1 t2 r2   = do
-                                             (cs,as,es) <- subpos env info f (i+1) r1 r2
-                                             w <- newWitness
-                                             return (Sub info env w t1 t2 : cs, PosArg (eCallVar w [f i]) as, es)
-
 
 -----------------------
 
-subkwd0                                     :: Env -> ErrInfo -> (Name -> Expr) -> [(Expr,Type)] -> KwdRow -> KwdRow -> TypeM (Constraints, KwdArg)
-subkwd0 env info f [] r1 r2                 = subkwd env info f [] r1 r2
-subkwd0 env info f ((e,t1):es) r1 row
+subkwd0                                     :: TFX -> Env -> ErrInfo -> (Name -> Expr) -> [(Expr,Type)] -> KwdRow -> KwdRow -> TypeM (Constraints, KwdArg)
+subkwd0 fx env info f [] r1 r2                 = subkwd fx env info f [] r1 r2
+subkwd0 fx env info f ((e,t1):es) r1 row
   | Just (n,t2,_,r2) <- rowEntryView row
                                             = do --traceM (" ## subkwd0 extra pos for " ++ prstr n ++ ": " ++ prstr t1 ++ " < " ++ prstr t2)
-                                                 (cs,as) <- subkwd0 env info f es r1 r2
+                                                 (cs,as) <- subkwd0 fx env info f es r1 r2
                                                  w <- newWitness
                                                  return (Sub info env w t1 t2 : cs, KwdArg n (eCallVar w [e]) as)
-subkwd0 env info f ((e,t1):es) r1 r2        = posElemNotFound0 env False (Cast info env r1 r2) nWild
+subkwd0 fx env info f ((e,t1):es) r1 r2        = posElemNotFound0 env False (Cast info env r1 r2) nWild
 
-subkwd                                      :: Env -> ErrInfo -> (Name -> Expr) -> [Name] -> KwdRow -> KwdRow -> TypeM (Constraints, KwdArg)
-subkwd env info f seen r1 (TUni _ tv)       = do unif f seen r1
+subkwd                                      :: TFX -> Env -> ErrInfo -> (Name -> Expr) -> [Name] -> KwdRow -> KwdRow -> TypeM (Constraints, KwdArg)
+subkwd fx env info f seen r1 (TUni _ tv)
+                                            = do unif f seen r1
                                                  r2 <- usubst (tUni tv)
-                                                 subkwd env info f seen r1 r2
+                                                 subkwd fx env info f seen r1 r2
   where unif f seen TUni{}                  = error "INTERNAL ERROR: subkwd"
         unif f seen row
           | Just (n,t,md,r) <- rowEntryView row
@@ -1429,10 +1425,11 @@ subkwd env info f seen r1 (TUni _ tv)       = do unif f seen r1
                                                  r2 <- pure $ tNil KRow
                                                  unify env info (tUni tv) r2
 
-subkwd env info f seen r1 (TRow _ _ n2 t2 d r2)
-                                            = subkwdRow env info f seen r1 n2 t2 d r2
+subkwd fx env info f seen r1 (TRow _ _ n2 t2 d r2)
+                                            = subkwdRow fx env info f seen r1 n2 t2 d r2
 
-subkwd env info f seen r1 (TStar _ _ r2)    = do (cs,e) <- match f seen r1
+subkwd fx env info f seen r1 (TStar _ _ r2)
+                                            = do (cs,e) <- match f seen r1
                                                  return (cs, KwdStar e)
   where match f seen (TUni _ tv)
           | tv `elem` ufree r2              = conflictingRow tv                     -- use rowTail?
@@ -1444,22 +1441,22 @@ subkwd env info f seen r1 (TStar _ _ r2)    = do (cs,e) <- match f seen r1
           | Just (n,t,_,r) <- rowEntryView r1
                                             = if n `elem` seen
                                                 then match f (seen\\[n]) r
-                                                else do (cs,as) <- subkwd env info f seen r1 r2
+                                                else do (cs,as) <- subkwd fx env info f seen r1 r2
                                                         return (cs, eTupleK as)
         match f seen r1@(TStar _ _ r)
           | rowVariable r && rowVariable r2 = do -- Forward an opaque keyword row without unpacking it.
                                                  unify env info r r2
                                                  return ([], f attrKW)
           | TUni _ v <- r                   = do --traceM (" ## subkwd StarVar - Star: " ++ prstr (tStar KRow r) ++ " [" ++ prstrs seen ++ "] ≈ " ++ prstr (tStar KRow r2))
-                                                 (cs,as) <- subkwd env info f seen r1 r2
+                                                 (cs,as) <- subkwd fx env info f seen r1 r2
                                                  return (cs, eTupleK as)
           | otherwise                       = do --traceM (" ## subkwd Star - Star: " ++ prstr (tStar KRow r) ++ " [" ++ prstrs seen ++ "] ≈ " ++ prstr (tStar KRow r2))
                                                  match (eDot (f attrKW)) seen r
         match f seen r1@TNil{}              = do --traceM (" ## subkwd Nil - Star: " ++ prstr (tNil KRow) ++ " [" ++ prstrs seen ++ "] ≈ " ++ prstr (tStar KRow r2))
-                                                 (cs,as) <- subkwd env info f seen r1 r2
+                                                 (cs,as) <- subkwd fx env info f seen r1 r2
                                                  return (cs, eTupleK as)
 
-subkwd env info f seen r1 TNil{}            = term f seen r1
+subkwd fx env info f seen r1 TNil{}            = term f seen r1
   where term f seen (TUni _ tv)             = do --traceM (" ## subkwd Var - Nil: " ++ prstr (tVar tv) ++ " [" ++ prstrs seen ++ "] ≈ " ++ prstr (tNil KRow))
                                                  r1 <- pure $ tNil KRow
                                                  unify env info (tUni tv) r1
@@ -1474,11 +1471,11 @@ subkwd env info f seen r1 TNil{}            = term f seen r1
         term f seen (TNil _ _)              = do --traceM (" ## subkwd Nil - Nil: " ++ prstr (tNil KRow) ++ " [" ++ prstrs seen ++ "] ≈ " ++ prstr (tNil KRow))
                                                  return ([], KwdNil)
 
-subkwdRow env info f seen r1 n2 t2 mbd r2
+subkwdRow fx env info f seen r1 n2 t2 mbd r2
                                             = do (cs1,e) <- pick f seen r1
                                                  r1 <- usubst r1
                                                  r2 <- usubst r2
-                                                 (cs2,as) <- subkwd env info f (n2:seen) r1 r2
+                                                 (cs2,as) <- subkwd fx env info f (n2:seen) r1 r2
                                                  return (cs1++cs2, KwdArg n2 e as)
   where pick f seen (TUni _ tv)
           | tv `elem` ufree r2              = conflictingRow tv
@@ -1497,7 +1494,7 @@ subkwdRow env info f seen r1 n2 t2 mbd r2
                                                           return ([Sub info env w t t2], eCallVar w [f n])
         pick f seen (TStar _ _ r)           = pick (eDot (f attrKW)) seen r
         pick f seen (TNil _ _)
-          | Just d <- mbd                   = return ([], defaultExpr d)
+          | Just d <- mbd                   = inferDefault env fx t2 (defaultExpr d)
           | otherwise                       = kwdNotFound0 env info n2
 
 rowEntryView (TRow _ _ n t d r)        = Just (n,t,d,r)

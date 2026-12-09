@@ -2,12 +2,12 @@ import std.json
 proc def capture (C_cont : proc(None) -> $R) -> $R:
     value: $Cell[?__builtin__.str] = $Cell@[?__builtin__.str](None)
     proc def callback (C_cont : proc(None) -> $R) -> $R:
-        W_capture_100: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_capture_5: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_capture_100,))
-        W_capture_106: __builtin__.Show[?__builtin__.str] = $ShowOpt@[__builtin__.str](W_capture_100)
-        W_capture_27: __builtin__.Show[(?__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[?__builtin__.str],), (?__builtin__.str,), ()]((W_capture_106,))
-        W_capture_112: __builtin__.Show[__builtin__.bool] = __builtin__.ShowD_bool()
-        W_capture_39: __builtin__.Show[(__builtin__.bool,)] = $ShowTuple@[(__builtin__.Show[__builtin__.bool],), (__builtin__.bool,), ()]((W_capture_112,))
+        W_capture_104: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_capture_5: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_capture_104,))
+        W_capture_114: __builtin__.Show[?__builtin__.str] = $ShowOpt@[__builtin__.str](W_capture_104)
+        W_capture_27: __builtin__.Show[(?__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[?__builtin__.str],), (?__builtin__.str,), ()]((W_capture_114,))
+        W_capture_124: __builtin__.Show[__builtin__.bool] = __builtin__.ShowD_bool()
+        W_capture_39: __builtin__.Show[(__builtin__.bool,)] = $ShowTuple@[(__builtin__.Show[__builtin__.bool],), (__builtin__.bool,), ()]((W_capture_124,))
         W_capture_86: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
         print@[(__builtin__.str,)](W_capture_5, (type(value.cell),), "\" \"", "\"\\n\"", False, False)
         print@[(?__builtin__.str,)](W_capture_27, (value.cell,), "\" \"", "\"\\n\"", False, False)

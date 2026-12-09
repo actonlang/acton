@@ -573,7 +573,7 @@ feedType t sink = case t of
   A.TUnboxed _ ty     -> feedTag 122 sink >> feedType ty sink
 
 feedDefaultSpec :: A.DefaultSpec -> HashFeed
-feedDefaultSpec (A.DfltExpr e v ref) sink = feedTag 124 sink >> feedExpr e sink >> feedExpr v sink >> feedMaybe feedQName ref sink
+feedDefaultSpec (A.DfltExpr e v) sink = feedTag 124 sink >> feedExpr e sink >> feedExpr v sink
 
 feedTSchema :: A.TSchema -> HashFeed
 feedTSchema (A.TSchema _ q t) sink = feedTag 130 sink >> feedQBinds q sink >> feedType t sink
@@ -1035,12 +1035,10 @@ foldDepsType add t acc = case t of
   A.TUnboxed _ ty     -> foldDepsType add ty acc
 
 -- Defaults are copied into the caller, so their definition-site references
--- are part of the public dependency surface even before we lower them through
--- a provider reference.  The checked value is qualified and is therefore the
--- authoritative expression for dependency collection.
-foldDefaultDeps add (A.DfltExpr _ value ref) acc =
-  let acc' = foldl' (flip add) acc (Names.freeQ value)
-  in maybe acc' (`add` acc') ref
+-- are part of the public dependency surface. The qualified expansion template
+-- supplies those references without being affected by the caller's scope.
+foldDefaultDeps add (A.DfltExpr _ value) acc =
+  foldl' (flip add) acc (Names.freeQ value)
 
 foldDepsTVar :: (A.QName -> acc -> acc) -> A.TVar -> acc -> acc
 foldDepsTVar _ _ acc = acc
@@ -1457,8 +1455,7 @@ implItemSplitDeps mn env localNames item =
       A.TRow _ _ _ ty d row ->
         let acc1 = splitTypeDirect bound ty acc
             acc2 = case d of
-                     Just (A.DfltExpr e v ref) -> splitMaybeInto (splitQName bound) ref
-                                            (splitExprDirect bound v (splitExprDirect bound e acc1))
+                     Just (A.DfltExpr e v) -> splitExprDirect bound v (splitExprDirect bound e acc1)
                      _ -> acc1
         in splitTypeDirect bound row acc2
       A.TStar _ _ row    -> splitTypeDirect bound row acc

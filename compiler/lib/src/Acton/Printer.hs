@@ -460,10 +460,10 @@ instance Pretty QBind where
     pretty (QBind v [])             = pretty v
     pretty (QBind v cs)             = pretty v <> parens (commaList cs)
 
-prettyPosRow (TRow _ PRow n t (Just d) (TNil _ PRow))
-                                    = prettyDefaultRow n t d
-prettyPosRow (TRow _ PRow n t (Just d) p)
-                                    = prettyDefaultRow n t d <> comma <+> prettyPosRow p
+prettyPosRow (TRow _ PRow _ t (Just d) (TNil _ PRow))
+                                    = prettyDefaultRow t d
+prettyPosRow (TRow _ PRow _ t (Just d) p)
+                                    = prettyDefaultRow t d <> comma <+> prettyPosRow p
 prettyPosRow (TRow _ PRow _ t Nothing (TNil _ PRow))
                                     = pretty t
 prettyPosRow (TRow _ PRow _ t Nothing p)
@@ -480,9 +480,9 @@ prettyPosRow (TNil _ PRow)          = empty
 prettyPosRow t                      = text "??" <>  pretty t
 
 prettyKwdRow (TRow _ KRow n t (Just d) (TNil _ KRow))
-                                    = prettyDefaultRow n t d
+                                    = pretty n <> colon <+> prettyDefaultRow t d
 prettyKwdRow (TRow _ KRow n t (Just d) k)
-                                    = prettyDefaultRow n t d <> comma <+> prettyKwdRow k
+                                    = pretty n <> colon <+> prettyDefaultRow t d <> comma <+> prettyKwdRow k
 prettyKwdRow (TRow _ KRow n t Nothing (TNil _ KRow))
                                     = pretty n <> colon <+> pretty t
 prettyKwdRow (TRow _ KRow n t Nothing k)
@@ -498,7 +498,7 @@ prettyKwdRow (TWild _)              = text "++"
 prettyKwdRow (TNil _ KRow)          = empty
 prettyKwdRow t                      = text "??" <>  pretty t
 
-prettyDefaultRow n t (DfltExpr e _ _) = pretty n <> colon <+> pretty t <+> equals <+> pretty e
+prettyDefaultRow t (DfltExpr e _)   = pretty t <+> equals <+> pretty e
 
 prettyFunRow (TNil _ PRow) k        = prettyKwdRow k
 prettyFunRow p (TNil _ KRow)        = prettyPosRow p

@@ -1,0 +1,155 @@
+import origin as source
+
+constant = 9
+
+named: (x: int = 7) -> int
+pure def named(x: int) -> int:
+    return x
+
+positional: (int = 8) -> int
+pure def positional(x: int) -> int:
+    return x
+
+identity: [T(Number)] => (x: T = 1) -> T
+pure def identity[T(Number)](x: T) -> T:
+    return x
+
+pure def apply(f: (int = 5) -> int) -> int:
+    return f()
+
+actor UsesCallback(f: (int = 4) -> int):
+    pure def read() -> int:
+        return f()
+
+class AbstractClass(object):
+    m: (x: int = constant) -> int
+
+class ConcreteClass(AbstractClass):
+    def __init__(self): pass
+    pure def m(self, x: int) -> int:
+        return x
+
+actor AbstractActor:
+    m: (x: int = constant) -> int
+
+actor ConcreteActor() < AbstractActor:
+    pure def m(x: int) -> int:
+        return x
+
+class ClassBase(object):
+    def __init__(self): pass
+    pure def m(self, x: int = 1, *rest: ()) -> int:
+        return x
+
+class ClassRetained(ClassBase):
+    pure def m(self, x: int, *rest: ()) -> int:
+        return x
+
+class ClassChanged(ClassBase):
+    pure def m(self, x: int = 2, *rest: ()) -> int:
+        return x + 100
+
+actor ActorBase():
+    pure def m(x: int = 1, *rest: ()) -> int:
+        return x
+
+actor ActorRetained() < ActorBase():
+    pure def m(x: int, *rest: ()) -> int:
+        return x
+
+actor ActorChanged() < ActorBase():
+    pure def m(x: int = 2, *rest: ()) -> int:
+        return x + 100
+
+pure def through_class_base(x: ClassBase) -> int:
+    return x.m()
+
+pure def through_actor_base(x: ActorBase) -> int:
+    return x.m()
+
+pure def make() -> (int = 6) -> int:
+    return lambda x: x
+
+pure def generic_apply[T(Number)](f: (T = 1) -> T) -> T:
+    return f()
+
+actor AbstractBox:
+    read: (box: Box = Box(9)) -> int
+
+class Box(object):
+    value: int
+    pure def __init__(self, value: int):
+        self.value = value
+
+actor ConcreteBox() < AbstractBox:
+    pure def read(box: Box) -> int:
+        return box.value
+
+actor AbstractLiteral:
+    read: (n: int = 11) -> int
+
+actor ConcreteLiteral() < AbstractLiteral:
+    pure def read(n: int) -> int:
+        return n
+
+actor CallbackFactory():
+    pure def make() -> (int = 12) -> int:
+        return lambda x: x
+
+replaced: (int = 1) -> int
+pure def replaced(x: int = 2) -> int:
+    return x
+
+actor OverriddenLiteral() < AbstractLiteral:
+    pure def read(n: int = 22) -> int:
+        return n
+
+pure def through_abstract_literal(x: AbstractLiteral) -> int:
+    return x.read()
+
+_private_default = 31
+
+pure def _private_value(x: int = _private_default) -> int:
+    return x
+
+pure def private_default() -> int:
+    return _private_value()
+
+pure def imported_box(x: source.Box = source.Box(42)) -> int:
+    return x.value
+
+pure def local_constant_shadow(constant: str) -> int:
+    return ConcreteClass().m()
+
+pure def imported_alias_shadow(source: str) -> int:
+    return imported_box()
+
+pure def local_default(x: int = constant) -> int:
+    return x
+
+pure def local_name_shadow(constant: str) -> int:
+    return local_default()
+
+pure def increment(x: int) -> int:
+    return x + 1
+
+pure def with_callback(f: (int) -> int = increment) -> int:
+    return f(4)
+
+pure def function_shadow(increment: str) -> int:
+    return with_callback()
+
+pure def local_box(x: Box = Box(9)) -> int:
+    return x.value
+
+pure def constructor_shadow(Box: str) -> int:
+    return local_box()
+
+type PlainCallback = (int) -> int
+type DefaultCallback = (int = 6) -> int
+
+pure def apply_alias(f: PlainCallback) -> int:
+    return f(6)
+
+pure def apply_default_alias(f: DefaultCallback) -> int:
+    return f()

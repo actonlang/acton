@@ -2820,7 +2820,14 @@ loadBackJob :: BuildEnv -> Acton.Env.Env0 -> TaskKey -> Paths -> C.CompileOption
 loadBackJob build base key paths opts embeds typed tag = do
     snap  <- Source.readSource (buildSources build) (srcFile paths (tkMod key))
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
-    return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = Converter.convEnvProtos scope
+    -- Restore this module's own namespace for qualified references in defaults.
+    ownScope <- if tkMod key == mBuiltin then return scope else do
+      db <- InterfaceFiles.openInterfaceDB (tyDbPath paths (tkMod key))
+      (imports, doc) <- InterfaceFiles.readInterfaceDBModuleInfo db
+      let own = (Acton.Env.mkTyFileModuleInfo (tkMod key) imports doc db) {
+                  Acton.Env.moduleLookupName = Acton.Env.memoLookup (\n -> snd <$> Acton.Env.tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)) }
+      return (Acton.Env.addModuleInfo (tkMod key) own scope)
+    return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = Converter.convEnvProtos ownScope
                    , bjModule = typed, bjSource = Source.ssText snap, bjCodegenTag = tag, bjEmbeds = embeds }
 
 

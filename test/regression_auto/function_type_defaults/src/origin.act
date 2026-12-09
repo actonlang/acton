@@ -1,0 +1,6 @@
+answer = 40
+
+class Box(object):
+    value: int
+    pure def __init__(self, value: int):
+        self.value = value

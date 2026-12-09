@@ -1,0 +1,57 @@
+import provider as p
+
+actor main(env):
+    overridden: p.OverriddenLiteral = p.OverriddenLiteral()
+    literal: p.ConcreteLiteral = p.ConcreteLiteral()
+    factory: p.CallbackFactory = p.CallbackFactory()
+    boxed = p.ConcreteBox()
+    callback = p.UsesCallback(lambda x: x)
+    abstract_class = p.ConcreteClass()
+    abstract_actor = p.ConcreteActor()
+    class_retained: p.ClassRetained = p.ClassRetained()
+    class_changed: p.ClassChanged = p.ClassChanged()
+    actor_retained: p.ActorRetained = p.ActorRetained()
+    actor_changed: p.ActorChanged = p.ActorChanged()
+
+    def __startup__():
+        constant = "wrong"
+        source = "wrong"
+        assert p.constructor_shadow("wrong") == 9
+        assert p.function_shadow("wrong") == 5
+        assert p.private_default() == 31
+        assert p.imported_box() == 42
+        assert p.local_constant_shadow("wrong") == 9
+        assert p.imported_alias_shadow("wrong") == 42
+        assert p.local_name_shadow("wrong") == 9
+        adapted: () -> int = p.named
+        generic_adapted: () -> int = p.identity
+        assert adapted() == 7
+        assert generic_adapted() == 1
+        local: (int = 3) -> int = lambda x: x
+        generic_one: int = p.generic_apply(lambda x: x)
+        assert p.replaced() == 2
+        assert overridden.read() == 22
+        assert p.through_abstract_literal(overridden) == 11
+        assert literal.read() == 11
+        assert factory.make()() == 12
+        assert local() == 3
+        assert generic_one == 1
+        assert p.make()() == 6
+        assert boxed.read() == 9
+        assert p.named() == 7
+        assert p.positional() == 8
+        one: int = p.identity()
+        assert one == 1
+        assert p.apply(lambda x: x) == 5
+        assert p.apply_alias(lambda x: x) == 6
+        assert p.apply_default_alias(lambda x: x) == 6
+        assert callback.read() == 4
+        assert abstract_class.m() == 9
+        assert abstract_actor.m() == 9
+        assert class_retained.m() == 1
+        assert actor_retained.m() == 1
+        assert class_changed.m() == 102
+        assert actor_changed.m() == 102
+        assert p.through_class_base(class_changed) == 101
+        assert p.through_actor_base(actor_changed) == 101
+        env.exit(0)

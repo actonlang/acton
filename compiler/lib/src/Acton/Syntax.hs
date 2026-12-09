@@ -34,7 +34,7 @@ import Control.DeepSeq
 import Prelude hiding((<>))
 
 version :: [Int]
-version = [0,52]
+version = [0,54]
 
 data Module     = Module        { modname::ModName, imps::[Import], mdoc::Maybe String, mbody::Suite } deriving (Eq,Show,Generic,NFData)
 
@@ -300,16 +300,10 @@ type CCon       = TCon
 
 type KUni       = Int
 
--- Keep the source expression visible in the type while carrying a separately
--- checked expansion for the compiler.  The latter may contain elaborated
--- protocol witnesses and fully qualified definition-site names; exposing it
--- as the written default would make an otherwise useful public signature
--- unreadable.  The optional reference is only an internal scan-phase
--- placeholder used while a recursive declaration group is being checked; it
--- is resolved before the interface is exported.  A present DefaultSpec always
--- contains the expression that can be copied into an omitted argument; when
--- inference loses that expression, the row becomes required instead.
-data DefaultSpec = DfltExpr { dexpr::Expr, dvalue::Expr, dref::Maybe QName }
+-- Keep the written expression for signatures and a separate expansion template
+-- whose free names retain their definition-site bindings. The template is
+-- inferred afresh whenever a caller omits the argument.
+data DefaultSpec = DfltExpr { dexpr::Expr, dsource::Expr }
                  deriving (Show,Read,Generic,NFData)
 
 data Type       = TUni      { tloc::SrcLoc, uvar::TUni }
@@ -486,14 +480,14 @@ kwdStar'        = kwdStar . maybe tWild tVar
 
 prowOf (PosPar n a d p) = row d (case a of Just t -> t; _ -> tWild) (prowOf p)
   where row Nothing t r = posRow t r
-        row (Just e) t r= tDefRow PRow n t (DfltExpr e e Nothing) r
+        row (Just e) t r= tDefRow PRow n t (DfltExpr e e) r
 prowOf (PosSTAR n a)    = posStar (case a of Just (TTuple _ r _) -> r; _ -> tWild)
 --prowOf (PosSTAR n a)    = (case a of Just (TTuple _ r _) -> r; _ -> tWild)
 prowOf PosNIL           = posNil
 
 krowOf (KwdPar n a d k) = row d (case a of Just t -> t; _ -> tWild) (krowOf k)
   where row Nothing t r = kwdRow n t r
-        row (Just e) t r= tDefRow KRow n t (DfltExpr e e Nothing) r
+        row (Just e) t r= tDefRow KRow n t (DfltExpr e e) r
 krowOf (KwdSTAR n a)    = kwdStar (case a of Just (TTuple _ _ r) -> r; _ -> tWild)
 --krowOf (KwdSTAR n a)    = (case a of Just (TTuple _ _ r) -> r; _ -> tWild)
 krowOf KwdNIL           = kwdNil
@@ -538,7 +532,7 @@ tupleComponents p k     = (++) <$> comps p <*> comps k
 
 tRowLoc t@TRow{}        = getLoc [tloc t, loc (rtype t)]
 
-defaultExpr (DfltExpr _ e _) = e
+defaultExpr (DfltExpr _ e) = e
 
 tvarSupply              = [ TV KType $ name (c:tl) | tl <- "" : map show [1..], c <- "ABCDEFGHIJKLMNOPQRSTUVW" ]
 

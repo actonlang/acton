@@ -181,7 +181,7 @@ instance ConvTWild TCon where
     convTWild env (TC n ts)         = TC n <$> mapM (convTWild env) ts
 
 instance ConvTWild DefaultSpec where
-    convTWild env (DfltExpr e v r)  = DfltExpr <$> convTWild env e <*> convTWild env v <*> pure r
+    convTWild env (DfltExpr e v)  = DfltExpr <$> convTWild env e <*> convTWild env v
 
 instance ConvTWild Expr where
     convTWild _ e                   = pure e
@@ -577,6 +577,7 @@ instance KInfer Type where
     kinfer env (TNil l k)           = return (k, TNil l k)
     kinfer env (TRow l k n t d r)   = do t <- kexp KType env t
                                          r <- kexp k env r
+                                         d <- traverse (\(DfltExpr e _) -> do e' <- kchk env e; return (DfltExpr e' e')) d
                                          return (k, TRow l k n t d r)
     kinfer env (TStar l k r)        = do r <- kexp k env r
                                          return (k, TStar l k r)
@@ -669,7 +670,7 @@ instance KSubst Type where
     ksubst g (TFX l fx)             = return $ TFX l fx
 
 instance KSubst DefaultSpec where
-    ksubst g (DfltExpr e v r)       = DfltExpr <$> ksubst g e <*> ksubst g v <*> pure r
+    ksubst g (DfltExpr e v)       = DfltExpr <$> ksubst g e <*> ksubst g v
 
 instance KSubst Stmt where
     ksubst g (Expr l e)             = Expr l <$> ksubst g e

@@ -65,16 +65,15 @@ instance VFree Type where
     vfree (TTuple _ p k)            = vfree p ++ vfree k
     vfree (TOpt _ t)                = vfree t
     -- A default is declaration metadata, not part of the row's type-variable
-    -- structure.  It is already checked at the definition site and is carried
-    -- along for call expansion; traversing its (typed) expression here can be
-    -- both misleading and very expensive.
+    -- structure. Its expansion template is inferred separately when inserted
+    -- at a call site.
     vfree (TRow _ k n t _ r)        = vfree t ++ vfree r
     vfree (TStar _ k r)             = vfree r
     vfree (TUnboxed _ t)            = vfree t
     vfree _                         = []
 
 instance VFree DefaultSpec where
-    vfree (DfltExpr e v _)          = vfree e ++ vfree v
+    vfree (DfltExpr e v)          = vfree e ++ vfree v
 
 instance VFree TCon where
     vfree (TC n ts)                 = vfree ts
@@ -247,7 +246,7 @@ instance VSubst Type where
     vsubst s (TUnboxed l t)         = TUnboxed l (vsubst s t)
 
 instance VSubst DefaultSpec where
-    vsubst s (DfltExpr e v r)       = DfltExpr (vsubst s e) (vsubst s v) r
+    vsubst s (DfltExpr e v)       = DfltExpr (vsubst s e) (vsubst s v)
 instance VSubst TCon where
     vsubst s (TC n ts)              = TC n (vsubst s ts)
 
@@ -452,7 +451,7 @@ instance UFree Type where
     ufree (TFX l fx)                = []
 
 instance UFree DefaultSpec where
-    ufree (DfltExpr e v _)          = ufree e ++ ufree v
+    ufree (DfltExpr e v)          = ufree e ++ ufree v
 
 instance UFree PosPar where
     ufree (PosPar n t e p)          = ufree t ++ ufree p

@@ -1778,10 +1778,10 @@ instance Pretty SimplifiedType where
     pretty (SimplifiedType t) = prettySimplifiedType t
 
 prettyDefaultSpec :: DefaultSpec -> Doc
-prettyDefaultSpec (DfltExpr source _ _) = text " = " <> pretty source
+prettyDefaultSpec (DfltExpr source _) = text " = " <> pretty source
 
 renderDefaultSpec :: DefaultSpec -> String
-renderDefaultSpec (DfltExpr source _ _) = " = " ++ render (pretty source)
+renderDefaultSpec (DfltExpr source _) = " = " ++ render (pretty source)
 
 -- | Pretty print a type with simplified qualified names
 prettySimplifiedType :: Type -> Doc

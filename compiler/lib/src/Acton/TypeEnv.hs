@@ -847,7 +847,7 @@ instance USubst Type where
     usubstWith s (TFX l fx)         = TFX l fx
 
 instance USubst DefaultSpec where
-    usubstWith s (DfltExpr e v r)   = DfltExpr (usubstWith s e) (usubstWith s v) r
+    usubstWith s (DfltExpr e v)   = DfltExpr (usubstWith s e) (usubstWith s v)
 
 instance USubst QBind where
     usubstWith s (QBind v cs)       = QBind v (usubstWith s cs)
@@ -1015,60 +1015,6 @@ instance USubst Env where
 
 instance UFree Env where
     ufree env                   = ufree (activeNames env) ++ ufree (envX env)
-
-
--- Well-formed tycon applications -------------------------------------------------------------------------------------------------
-
-class WellFormed a where
-    wf                      :: Env -> a -> Constraints
-
-instance (WellFormed a) => WellFormed (Maybe a) where
-    wf env                  = maybe [] (wf env)
-
-instance (WellFormed a) => WellFormed [a] where
-    wf env                  = concatMap (wf env)
-
-instance WellFormed TCon where
-    wf env (TC n ts)        = wf env ts ++ [ constr (vsubst s u) (vsubst s $ tVar v) | QBind v us <- q, u <- us ]
-      where q               = case findQName n env of
-                                NAct q ps us te _ -> q
-                                NClass q us te _ -> q
-                                NProto q us te _ -> q
-                                NType q _ _ -> q
-                                NReserved -> nameReserved n
-                                i -> err1 n ("wf: Class or protocol name expected, got " ++ show i)
-            s               = qbound q `zip` ts
-            constr u t      = if isProto env (tcname u)
-                              then Proto (noinfo 20) env nWild t u
-                              else Cast (noinfo 21) env t (tCon u)
-
-wfProto                     :: Env -> TCon -> TypeM (Constraints, Constraints)
-wfProto env (TC n ts)       = do cs <- instQuals env q ts
-                                 return (wf env ts, cs)
-  where q                   = case findQName n env of
-                                NProto q us te _ -> q
-                                NReserved -> nameReserved n
-                                i -> err1 n ("wfProto: Protocol name expected, got " ++ show i)
-
-instance WellFormed Type where
-    wf env (TCon _ tc)      = wf env tc
-    wf env (TFun _ x p k t) = wf env x ++ wf env p ++ wf env p ++ wf env k ++ wf env t
-    wf env (TTuple _ p k)   = wf env p ++ wf env k
-    wf env (TOpt _ t)       = wf env t
-    wf env (TRow _ _ _ t _ r) = wf env t ++ wf env r
-    wf env (TStar _ _ r)    = wf env r
-    wf env _                = []
-
-
-instance WellFormed QBind where
-    wf env (QBind v us)
-      | not $ null ideps    = err2 (head ideps) "Interdependent type variable bounds:"
-      | otherwise           = wf env us
-      where (_,ps)          = tyvarAncestry env v us
-            ideps           = [ [tcname u, root $ head w] | u <- us, (w,p) <- ps, length w > 1, p == u ]
-            root (Left n)   = n
-            root (Right n)  = n
-
 
 
 -- Instantiation -------------------------------------------------------------------------------------------------------------------
