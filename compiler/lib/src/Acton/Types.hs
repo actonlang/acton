@@ -12,7 +12,7 @@
 --
 
 {-# LANGUAGE MultiParamTypeClasses, FlexibleInstances, FlexibleContexts #-}
-module Acton.Types(reconstruct, showTyFile, prettySigs, TypeError(..), TypeErrors(..), TypeProgressCallback, TypeInferredCallback) where
+module Acton.Types(WellFormed(..), inferDefault, reconstruct, showTyFile, prettySigs, TypeError(..), TypeErrors(..), TypeProgressCallback, TypeInferredCallback) where
 
 import Control.Concurrent.Async
 import Control.Concurrent.Chan
@@ -87,9 +87,11 @@ reconstruct progressCb inferredCb env0 (Module m i mdoc ss) bareMod = do --trace
                                                  nmod = NModule (getImports env2) iface mdoc
                                              --traceM ("#################### converted env0:")
                                              --traceM (render (pretty env0'))
-                                             return (nmod, Module m i mdoc ssT, env0', tests)
+                                                 backendEnv = if m == mBuiltin then env0' else
+                                                   addModuleInfo m (mkModuleInfo m (getImports env2) iface mdoc) env0'
+                                             return (nmod, Module m i mdoc ssT, backendEnv, tests)
 
-  where env1                            = reserveClosed (assigned ss) (initTypeEnv env0)
+  where env1                            = (reserveClosed (assigned ss) (initTypeEnv env0)){defaultScope=Just (m,[])}
         env0'                           = convEnvProtos env0
         rmTests (Assign _ [PVar _ n _] _ : ss)
           | nstr n `elem` ["__unit_tests","__simple_sync_tests","__sync_tests","__async_tests","__env_tests"]
@@ -146,62 +148,11 @@ qualifyInterfaceDefaults env          = map qualifyBinding
         qualifyTypeWith _ t             = t
 
         -- Keep the presentation expression exactly as written.  Only the
-        -- checked expansion needs definition-site qualification.
-        qualifyDefault ws (DfltExpr e v ref)
-                                        = DfltExpr e (qualifyExpr ws v) (exportRef ref)
+        -- expansion template needs definition-site qualification.
+        qualifyDefault ws (DfltExpr e v)
+                                        = DfltExpr e (qualifyExpr ws v)
         qualifyExpr ws                  = qualifyDefaultExprExcept env ws
-        exportRef (Just q)
-          | Internal Tempvar _ _ <- noq q
-                                        = Nothing
-        exportRef ref                   = ref
 
--- Instantiating a polymorphic signature creates fresh caller-side protocol
--- witnesses.  Checked defaults refer to stable witness placeholders derived
--- from the signature's quantified variables; rebind those placeholders to the
--- freshly created witnesses before Solver copies a default into the call.
-instantiateDefaults env sc@(TSchema _ q _)
-                                        = do (cs,tvs,t) <- instantiate env sc
-                                             let s = [ (w,e) | Eqn _ w _ e <- witSubst env q cs ]
-                                             t <- substDefaultTerms s t
-                                             return (cs,tvs,t)
-
-substDefaultTerms s (TCon l (TC q ts))= TCon l . TC q <$> mapM (substDefaultTerms s) ts
-substDefaultTerms s (TFun l fx p k r) = TFun l <$> substDefaultTerms s fx
-                                               <*> substDefaultTerms s p
-                                               <*> substDefaultTerms s k
-                                               <*> substDefaultTerms s r
-substDefaultTerms s (TTuple l p k)    = TTuple l <$> substDefaultTerms s p <*> substDefaultTerms s k
-substDefaultTerms s (TOpt l t)        = TOpt l <$> substDefaultTerms s t
-substDefaultTerms s (TRow l rk n t d r)
-                                        = TRow l rk n <$> substDefaultTerms s t
-                                                      <*> mapM substDefault d <*> substDefaultTerms s r
-  where substDefault (DfltExpr e v ref)= DfltExpr e <$> freshDefaultWits s v <*> pure ref
-substDefaultTerms s (TStar l rk r)    = TStar l rk <$> substDefaultTerms s r
-substDefaultTerms s (TUnboxed l t)    = TUnboxed l <$> substDefaultTerms s t
-substDefaultTerms _ t                 = return t
-
--- A checked default binds the witnesses it constructs itself in Lets around
--- its value (inlineWitnessExpr), under names generated for the defining
--- statement.  A caller with the same top-level name generates the same names,
--- and a statement can hold several copies of one default, so give the binders
--- of every copy fresh caller-side names.
-freshDefaultWits s (Let l ss e)         = do ws <- mapM (const newWitness) ns
-                                             let r = ns `zip` ws
-                                                 s1 = s ++ [ (n, eVar w) | (n,w) <- r ]
-                                             e <- freshDefaultWits s1 e
-                                             return (Let l (termsubst s1 $ map (rebind r) ss) e)
-  where ns                              = bound ss
-        rebind r (Assign l [PVar l' n t] e)
-                                        = Assign l [PVar l' (rename r n) t] e
-        rebind r (Signature l ns sc d)  = Signature l (map (rename r) ns) sc d
-        rebind r (Decl l ds)           = Decl l (map (rebindDef r) ds)
-        rebind _ stmt                 = stmt
-        rebindDef r d@Def{dname=n}     = d{ dname = rename r n }
-        rebindDef _ d                  = d
-freshDefaultWits s e                    = return (termsubst s e)
-
-
--- | Print a .tydb header and interface; include name hashes when verbose.
 showTyFile env0 m fname verbose = do
                                      stored <- InterfaceFiles.readFile fname
                                      putStrLn ("\n############### Header ###############")
@@ -371,8 +322,7 @@ infTop progressCb inferredCb env ss     = do -- The scanner itself is sequential
                                                  writeChan workQ (Just (env,te1,s1,item,result))
                                                  -- Continue scanning with the scanned declarations visible.
                                                  -- Keep te1 in the scanning environment, but collect the checked
-                                                 -- environment returned by the worker. Checked defaults can differ
-                                                 -- from their provisional scan representations.
+                                                 -- environment returned by the worker.
                                                  go slots workQ q (tydefineClosed te1 env) (te1:tes) (readMVar result:rs) ss
                                                -- A non-total statement was already fully checked by scanOrCheck,
                                                -- so becomes complete / total before we get here and the scanner may
@@ -386,8 +336,7 @@ infTop progressCb inferredCb env ss     = do -- The scanner itself is sequential
         collect tes rs                  = do xs <- sequence (reverse rs)
                                              let te0 = concat [ te1 | Right (te1,_) <- xs ]
                                                  ss0 = [ s | Right (_,ss1) <- xs, s <- ss1 ]
-                                                 refs = defaultRefSubst te0
-                                             return (clearDefaultRefs refs te0, termsubst refs ss0,
+                                             return (te0, ss0,
                                                      [ e | Left e <- xs ])
         -- Scanner/checker front door for one statement. Ordinary exceptions
         -- become Left values so infTop can collect multiple errors; async
@@ -440,9 +389,8 @@ infTop progressCb inferredCb env ss     = do -- The scanner itself is sequential
                                              case r of
                                                (Left err, _) -> Control.Exception.throwIO err
                                                (Right x, st') -> return (x, st')
-        -- Return both checked declarations and statements: default expressions
-        -- in a total declaration are finalized by the worker even though the
-        -- scanner has already continued with its provisional environment.
+        -- Force both checked declarations and statements before returning
+        -- the worker result to the scanner.
         forceSuite                      = forceChecked
         forceChecked te ss              = do te <- Control.Exception.evaluate (force te)
                                              ss <- Control.Exception.evaluate (force ss)
@@ -541,13 +489,18 @@ scanTopStmt                             :: Env -> Stmt -> TypeM (Bool, TEnv, Stm
 scanTopStmt env (Decl l ds)
   | nodup ds                            = do (_,te,ds) <- infEnv (setInDecl env) ds
                                              return (null $ ufree te, te, Decl l ds)
-scanTopStmt env (Signature l ns sc d)   = return (True, [ (n, NSig sc d Nothing) | n <- ns ], Signature l ns sc d)
+scanTopStmt env s@Signature{}          = do (_,te,s') <- infEnv env s
+                                            return (True,te,s')
 scanTopStmt env (Assign l pats e)       = do (te,_,pats) <- infEnvT env pats
                                              return (null $ ufree te, te, Assign l pats e)
 
 
 checkTopStmt                            :: Env -> TEnv -> Stmt -> TypeM (TEnv, [Stmt])
-checkTopStmt env te (Decl l ds)         = do (cs,ds) <- checkEnv (tydefine te env) ds
+checkTopStmt env te s                   = checkTopStmt' env' te s
+  where env'                            = env{defaultScope=fmap (\(m,_) -> (m,reverse te ++ activeNames env)) (defaultScope env)}
+
+checkTopStmt' env te (Decl l ds)
+                                        = do (cs,ds) <- checkEnv (tydefine te env) ds
 
                                              --traceM ("****************************************** infer (" ++ show (length cs) ++ ") " ++ prstrs (bound ds))
                                              --traceM ("\n\n\n############\n" ++ render (nest 4 $ vcat $ map pretty te))
@@ -557,296 +510,87 @@ checkTopStmt env te (Decl l ds)         = do (cs,ds) <- checkEnv (tydefine te en
                                              (te,eq,ds) <- genEnv env cs te ds
                                              --traceM ("============ push\n" ++ render (nest 4 $ vcat $ map pretty eq))
                                              --traceM ("------------ onto\n" ++ render (nest 4 $ vcat $ map pretty ds))
-                                             finishToStmt env te eq (Decl l ds)
-checkTopStmt env te (Signature l ns sc d)
-                                        = return ([ (n, NSig sc d Nothing) | n <- ns ], [Signature l ns sc d])
-checkTopStmt env te (Assign l pats e)   = do (_,t,pats) <- infEnvT env pats
+                                             finishTopStmt env te eq (Decl l ds)
+checkTopStmt' env te (Signature l ns sc d)
+                                        = do wellformed env1 q
+                                             wellformed env1 t
+                                             return (te, [Signature l ns sc d])
+      where TSchema _ q t               = sc
+            env1                        = tydefineVars q env
+checkTopStmt' env te (Assign l pats e)
+                                        = do (_,t,pats) <- infEnvT env pats
                                              (cs,e) <- inferSub env t e
                                              eq <- solveAll env te cs
-                                             finishToStmt env te eq (Assign l pats e)
+                                             finishTopStmt env te eq (Assign l pats e)
 
-finishToStmt env te eq s                = do te <- defaultX env te
-                                             --traceM ("===========\n" ++ render (nest 4 $ vcat $ map pretty te))
-                                             --traceM ("-----------\n" ++ render (nest 4 $ pretty s))
+finishTopStmt env te eq s               = do te <- defaultX env te
                                              eq <- usubst eq
-                                             let s0 = qualifyDefaultNames env s
-                                             let (eq0, eq1) = spliteqns eq
-                                             --traceM ("~~~~~~~~~~~~ top:\n" ++ render (nest 4 $ vcat $ map pretty eq0))
-                                             --traceM ("============ scoped:\n" ++ render (nest 4 $ vcat $ map pretty eq1))
-                                             s <- defaultX env =<< termred eq1 <$> usubst (pushEqns env eq0 s0)
-                                             let s1 = qualifyDefaultNames env (inlineDefaultWitnesses eq s)
-                                             --traceM (".........................................."  ++ prstrs (bound s) ++ "\n")
-                                             let s' = fixupSelf s1
-                                                 te1 = refreshDefaults te s'
-                                                 refs = defaultRefSubst te1
-                                                 s'' = termsubst refs s'
-                                                 te2 = substituteDefaultRefs refs te1
-                                             tieWitKnots te2 [s'']
+                                             let (eq0,eq1) = spliteqns eq
+                                             s <- defaultX env =<< termred eq1 <$> usubst (pushEqns env eq0 s)
+                                             let s' = fixupSelf s
+                                             tieWitKnots (refreshActorCaptures te s') [s']
 
--- During the scan phase, recursive declarations must publish their callable
--- types before their defaults have been checked.  Calls in the same recursive
--- group must therefore not copy the provisional source expression directly:
--- doing so bypasses elaboration of literals, coercions, and protocol
--- witnesses.  Give every provisional default a temporary reference instead;
--- finishToStmt replaces those references with the checked expressions after
--- solving the group.
-deferDefaultExpansions (TFun l fx p k r)= TFun l fx <$> deferDefaultRow p <*> deferDefaultRow k <*> pure r
-deferDefaultExpansions t                = return t
+-- Explicit defaults replace the inherited specification; omitted defaults keep it.
+declareDefaults p k sc                  = return sc{sctype=t{posrow=positional slots (posrow t), kwdrow=keywords named (kwdrow t)}}
+  where own                             = tFun fxPure (prowOf p) (krowOf k) tNone
+        defaults                        = entries (posrow own) ++ entries (kwdrow own)
+        t                               = sctype sc
+        count                           = length (entries $ posrow t) + length (entries $ kwdrow t)
+        slots                           = drop (max 0 (length defaults - count)) defaults
+        named                           = [(n,d) | (n,Just d) <- defaults]
+        entries (TRow _ _ n _ d r)      = (n,d) : entries r
+        entries _                      = []
+        positional ((_,d):ds) (TRow l k n t old r)
+                                        = TRow l k n t (maybe old Just d) (positional ds r)
+        positional _ r                 = r
+        keywords ds (TRow l k n t old r) = TRow l k n t (maybe old Just $ lookup n ds) (keywords ds r)
+        keywords _ r                   = r
 
-deferDefaultRow (TRow l rk n t d rest)
-                                        = do d' <- mapM deferSpec d
-                                             rest' <- deferDefaultRow rest
-                                             return (TRow l rk n t d' rest')
-  where deferSpec (DfltExpr source _ Nothing)
-                                        = do refName <- newTmp
-                                             let ref = NoQ refName
-                                             return (DfltExpr source (eQVar ref) (Just ref))
-        deferSpec spec                 = return spec
-deferDefaultRow (TStar l rk rest)      = TStar l rk <$> deferDefaultRow rest
-deferDefaultRow row                    = return row
+-- Constructor parameters captured by methods need their inferred field types
+-- in the exported actor interface.
+refreshActorCaptures te stmt            = map refresh te
+  where ds                              = case stmt of Decl _ ds -> ds; With _ _ ss -> concat [ds | Decl _ ds <- ss]; _ -> []
+        refresh entry@(n,NAct q ps us members doc)
+          | d@Actor{}:_ <- [d | d <- ds, dname' d == n]
+                                        = let ActorParams _ p k = actorParams d
+                                              body = dbody d
+                                              captures = [((if hasNotImpl body then nativeCaptureName else captureName) x,NVar t)
+                                                         | (x,NVar t) <- envOf p ++ envOf k,
+                                                           hasNotImpl body || x `elem` free [s | s@Decl{} <- body]]
+                                              captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
+                                              captured _ = False
+                                          in (n,NAct q ps us (captures ++ filter (not . captured . fst) members) doc)
+        refresh entry                   = entry
 
-defaultRefSubst                         = concatMap refsBinding
-  where refsBinding (_,i)               = refsInfo i
-        refsInfo (NVar t)               = refsType t
-        refsInfo (NSVar t)              = refsType t
-        refsInfo (NDef (TSchema _ _ t) _ _)
-                                            = refsType t
-        refsInfo (NSig (TSchema _ _ t) _ _)
-                                            = refsType t
-        refsInfo (NAct _ (ActorParams _ p k) us te _) = refsType p ++ refsType k ++ defaultRefSubst te
-        refsInfo (NClass _ _ te _)      = defaultRefSubst te
-        refsInfo (NProto _ _ te _)      = defaultRefSubst te
-        refsInfo (NType _ t _)          = refsType t
-        refsInfo (NExt _ c ps te _ _)   = concatMap refsType (tcargs c) ++
-                                              concatMap (concatMap refsType . tcargs . snd) ps ++
-                                              defaultRefSubst te
-        refsInfo _                      = []
+-- Insertion happens while solving row adaptation. Re-run ordinary inference
+-- with module bindings rather than the caller's locals, retaining its type
+-- variables and witness bindings. Qualify resulting module references before
+-- returning the expression to the caller's lexical scope.
+inferDefault :: Env -> TFX -> Type -> Expr -> TypeM (Constraints,Expr)
+inferDefault scope fx t e               = do pushFX fx tNone
+                                             (cs,e') <- inferSub env t e
+                                             popFX
+                                             let local = [n | NoQ n <- freeQ e', isInternal n || isWitness n]
+                                                 qualified = case defaultScope scope of
+                                                     Just (m,_) -> setMod m env
+                                                     Nothing -> env
+                                             return (cs,qualifyDefaultExprExcept qualified local e')
+  where env                             = case defaultScope scope of
+                                              Nothing -> scope
+                                              Just (_,names) -> setActiveNames (variables ++ names) scope
+        variables                       = [(n,i) | (n,i) <- activeNames scope, isInternal n || isWitness n || tyvar i]
+        tyvar NTVar{}                   = True
+        tyvar _                         = False
 
-        refsType (TCon _ (TC _ ts))    = concatMap refsType ts
-        refsType (TFun _ fx p k r)     = concatMap refsType [fx,p,k,r]
-        refsType (TTuple _ p k)         = refsType p ++ refsType k
-        refsType (TOpt _ t)             = refsType t
-        refsType (TRow _ _ _ t d r)     = maybe [] ref d ++ refsType t ++ refsType r
-        refsType (TStar _ _ r)          = refsType r
-        refsType (TUnboxed _ t)         = refsType t
-        refsType _                      = []
-
-        ref (DfltExpr _ (Var _ (NoQ valueName)) (Just (NoQ n)))
-          | valueName == n                 = []
-        ref (DfltExpr _ value (Just (NoQ n)))
-                                            = [(n,value)]
-        ref _                           = []
-
-substituteDefaultRefs                  = updateDefaultRefs False
-
-clearDefaultRefs                       = updateDefaultRefs True
-
-updateDefaultRefs clear refs           = map clearBinding
-  where clearBinding (n,i)              = (n, clearInfo i)
-        clearInfo (NVar t)              = NVar (clearType t)
-        clearInfo (NSVar t)             = NSVar (clearType t)
-        clearInfo (NDef sc d doc)       = NDef (clearSchema sc) d doc
-        clearInfo (NSig sc d doc)       = NSig (clearSchema sc) d doc
-        clearInfo (NAct q ps us te doc)   = NAct q (mapActorParams clearType clearType ps) us (updateDefaultRefs clear refs te) doc
-        clearInfo (NClass q cs te doc)  = NClass q cs (updateDefaultRefs clear refs te) doc
-        clearInfo (NProto q ps te doc)  = NProto q ps (updateDefaultRefs clear refs te) doc
-        clearInfo (NType q t doc)       = NType q (clearType t) doc
-        clearInfo (NExt q c ps te os doc)
-                                            = NExt q c ps (updateDefaultRefs clear refs te) os doc
-        clearInfo i                     = i
-
-        clearSchema (TSchema l q t)     = TSchema l q (clearType t)
-        clearType (TCon l (TC n ts))    = TCon l (TC n (map clearType ts))
-        clearType (TFun l fx p k r)     = TFun l (clearType fx) (clearType p) (clearType k) (clearType r)
-        clearType (TTuple l p k)        = TTuple l (clearType p) (clearType k)
-        clearType (TOpt l t)            = TOpt l (clearType t)
-        clearType (TRow l rk n t d r)   = TRow l rk n (clearType t) (fmap clearRef d) (clearType r)
-        clearType (TStar l rk r)        = TStar l rk (clearType r)
-        clearType (TUnboxed l t)        = TUnboxed l (clearType t)
-        clearType t                     = t
-
-        clearRef (DfltExpr source value ref)
-                                            = DfltExpr source (termsubst refs value) ref'
-          where ref'                    = case ref of
-                                               Just q | clear, Internal Tempvar _ _ <- noq q -> Nothing
-                                               _ -> ref
-
--- The scan phase must publish a function type before its body is checked, so
--- its default rows initially contain parsed expressions. Replace those with
--- the checked and witness-reduced expressions before exporting the interface.
-refreshDefaults te stmt                = map refresh te
-  where ds                             = topDecls stmt
-        refresh entry@(n,i)             = case [ d | d <- ds, dname' d == n ] of
-                                             d:_ -> (n, refreshInfo d i)
-                                             []  -> entry
-        refreshInfo Def{pos=p,kwd=k} (NDef sc dec doc)
-                                            = NDef (refreshSchema p k sc) dec doc
-        refreshInfo Def{pos=p,kwd=k} (NSig sc dec doc)
-                                            = NSig (refreshSchema p k sc) dec doc
-        refreshInfo Actor{actorParams=ActorParams a p k,dbody=b} (NAct q (ActorParams _ pr kr) us members doc)
-                                            = NAct q (ActorParams a (refreshPosRow p k pr' kr') kr') us
-                                                     (captures ++ refreshMembers (filter (not . captured . fst) members) b) doc
-          where captures = [((if hasNotImpl b then nativeCaptureName else captureName) n,NVar t)
-                           | (n,NVar t) <- envOf p ++ envOf k,
-                             hasNotImpl b || n `elem` free [s | s@Decl{} <- b]]
-                captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
-                captured _ = False
-                defs                    = parameterDefaults p k
-                pr'                     = refreshRow defs pr
-                kr'                     = refreshRow defs kr
-        refreshInfo Class{dbody=b} (NClass q us members doc)
-                                            = NClass q us (refreshMembers members b) doc
-        refreshInfo Protocol{dbody=b} (NProto q us members doc)
-                                            = NProto q us (refreshMembers members b) doc
-        refreshInfo Extension{dbody=b} (NExt q c us members os doc)
-                                            = NExt q c us (refreshMembers members b) os doc
-        refreshInfo _ i                 = i
-
-        refreshMembers members body     = map (refreshMember ms) members
-          where ms                      = concatMap topDecls body
-        refreshMember ms entry@(n,i)    = case [ d | d <- ms, dname' d == original n ] of
-                                             d:_ -> (n, refreshInfo d i)
-                                             []  -> entry
-
-        original (Derived n suffix) | suffix == suffixLocal = n
-        original n = n
-
-        refreshSchema p k (TSchema l q (TFun lt fx pr kr result))
-                                            = TSchema l q (TFun lt fx
-                                                     (refreshPosRow p k pr' kr') kr' result)
-          where defs                    = parameterDefaults p k
-                pr'                     = refreshRow defs pr
-                kr'                     = refreshRow defs kr
-        refreshSchema _ _ sc            = sc
-
-        refreshRow defs (TRow l rk n t old rest)
-                                            = TRow l rk n t spec (refreshRow defs rest)
-          where spec                    = case lookup n defs of
-                                               Just e  -> Just $ case old of
-                                                                    Just d  -> DfltExpr (defaultSource d) e (defaultRef d)
-                                                                    Nothing -> DfltExpr e e Nothing
-                                               Nothing -> old
-        refreshRow defs (TStar l rk rest)= TStar l rk (refreshRow defs rest)
-        refreshRow _ row                 = row
-
-        -- Override constraints can erase both the names and default markers
-        -- from the positional row. Reapply the checked declaration defaults
-        -- by callable position. The inferred function rows may omit an
-        -- implicit method `self`, so first align the declaration against the
-        -- complete fixed-parameter shape, then select its positional prefix.
-        refreshPosRow pospars kwdpars prow krow
-                                            = refreshPos slots row
-          where declared                = posDefaultSlots pospars ++ kwdDefaultSlots kwdpars
-                callableCount           = rowEntryCount prow + rowEntryCount krow
-                callable                = drop (max 0 (length declared - callableCount)) declared
-                slots                   = take (rowEntryCount prow) callable
-                row                     = prow
-
-        refreshPos (mb:more) (TRow l rk n t old rest)
-                                            = TRow l rk n t spec (refreshPos more rest)
-          where spec                    = case mb of
-                                               Just e  -> Just $ case old of
-                                                                    Just d  -> DfltExpr (defaultSource d) e (defaultRef d)
-                                                                    Nothing -> DfltExpr e e Nothing
-                                               Nothing -> Nothing
-        refreshPos _ row                = row
-
-        posDefaultSlots (PosPar _ _ d rest)
-                                            = d : posDefaultSlots rest
-        posDefaultSlots PosSTAR{}        = []
-        posDefaultSlots PosNIL           = []
-
-        kwdDefaultSlots (KwdPar _ _ d rest)
-                                            = d : kwdDefaultSlots rest
-        kwdDefaultSlots KwdSTAR{}        = []
-        kwdDefaultSlots KwdNIL           = []
-
-        rowEntryCount TRow{rtail=rest}   = 1 + rowEntryCount rest
-        rowEntryCount _                  = 0
-
-        defaultSource (DfltExpr e _ _)   = e
-        defaultRef (DfltExpr _ _ ref)    = ref
-
-        topDecls (Decl _ declarations)  = declarations
-        topDecls (With _ _ body)        = concatMap topDecls body
-        topDecls _                      = []
-
--- A checked default can contain coercion/protocol witnesses introduced while
--- checking the declaration. Since the expression is copied to another call
--- site, inline its witness equations instead of leaving definition-local
--- witness names in the exported type.
-inlineDefaultWitnesses eq               = defaultsStmt
-  where defaultsStmt (Decl l ds)        = Decl l (map defaultsDecl ds)
-        defaultsStmt (If l bs els)      = If l [ Branch e (map defaultsStmt b) | Branch e b <- bs ] (map defaultsStmt els)
-        defaultsStmt (While l e b els)  = While l e (map defaultsStmt b) (map defaultsStmt els)
-        defaultsStmt (For l p e b els)  = For l p e (map defaultsStmt b) (map defaultsStmt els)
-        defaultsStmt (Try l b hs els fin)
-                                            = Try l (map defaultsStmt b) (map defaultsHandler hs)
-                                                    (map defaultsStmt els) (map defaultsStmt fin)
-        defaultsStmt (With l items b)   = With l items (map defaultsStmt b)
-        defaultsStmt (Data l p b)       = Data l p (map defaultsStmt b)
-        defaultsStmt stmt               = stmt
-
-        defaultsHandler (Handler ex b)  = Handler ex (map defaultsStmt b)
-
-        defaultsDecl d@Def{}            = d{ pos = inlineDefaultsP eq (pos d), kwd = inlineDefaultsK eq (kwd d),
-                                               dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Actor{}          = d{ actorParams = mapActorParams (inlineDefaultsP eq) (inlineDefaultsK eq) (actorParams d),
-                                               dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Class{}          = d{ dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Protocol{}       = d{ dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Extension{}      = d{ dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d                  = d
-
-
-inlineDefaultsP eq (PosPar n t d rest) = PosPar n t (fmap (inlineWitnessExpr eq) d) (inlineDefaultsP eq rest)
-inlineDefaultsP _ p                    = p
-
-inlineDefaultsK eq (KwdPar n t d rest) = KwdPar n t (fmap (inlineWitnessExpr eq) d) (inlineDefaultsK eq rest)
-inlineDefaultsK _ k                    = k
-
-qualifyDefaultNames env                = defaultsStmt
-  where defaultsStmt (Decl l ds)        = Decl l (map defaultsDecl ds)
-        defaultsStmt (If l bs els)      = If l [ Branch e (map defaultsStmt b) | Branch e b <- bs ] (map defaultsStmt els)
-        defaultsStmt (While l e b els)  = While l e (map defaultsStmt b) (map defaultsStmt els)
-        defaultsStmt (For l p e b els)  = For l p e (map defaultsStmt b) (map defaultsStmt els)
-        defaultsStmt (Try l b hs els fin)
-                                            = Try l (map defaultsStmt b) (map defaultsHandler hs)
-                                                    (map defaultsStmt els) (map defaultsStmt fin)
-        defaultsStmt (With l items b)   = With l items (map defaultsStmt b)
-        defaultsStmt (Data l p b)       = Data l p (map defaultsStmt b)
-        defaultsStmt stmt               = stmt
-
-        defaultsHandler (Handler ex b)  = Handler ex (map defaultsStmt b)
-
-        defaultsDecl d@Def{}            = d{ pos = qualifyP ws (pos d), kwd = qualifyK ws (kwd d),
-                                               dbody = map defaultsStmt (dbody d) }
-          where ws                      = [ w | (w,_) <- qualWits env (qbinds d) ]
-        defaultsDecl d@Actor{}          = d{ actorParams = mapActorParams (qualifyP ws) (qualifyK ws) (actorParams d),
-                                               dbody = map defaultsStmt (dbody d) }
-          where ws                      = [ w | (w,_) <- qualWits env (qbinds d) ]
-        defaultsDecl d@Class{}          = d{ dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Protocol{}       = d{ dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d@Extension{}      = d{ dbody = map defaultsStmt (dbody d) }
-        defaultsDecl d                  = d
-
-        qualifyP ws (PosPar n t d rest) = PosPar n t (fmap (qualify ws) d) (qualifyP ws rest)
-        qualifyP _ p                    = p
-        qualifyK ws (KwdPar n t d rest) = KwdPar n t (fmap (qualify ws) d) (qualifyK ws rest)
-        qualifyK _ k                    = k
-        qualify ws                      = qualifyDefaultExprExcept env ws
-
--- Canonicalize every free name captured by a default.  Unqualified names need
--- scope-aware substitution so lambda/comprehension locals are left alone;
--- qualified names cannot be locally bound and can be rewritten directly.
 qualifyDefaultExpr env                 = qualifyDefaultExprExcept env []
 
 qualifyDefaultExprExcept env excluded e
                                         = qexpr $ termsubst subst e
   where subst                           = [ (n, eQVar $ unalias env (NoQ n))
                                           | NoQ n <- nub (freeQ e), n `notElem` excluded,
-                                            not (temporaryDefaultRef n) ]
+                                            not (temporaryDefaultRef n), not (qualifierRoot n) ]
 
+        qualifierRoot n                 = any (\(ModName ns) -> take 1 ns == [n]) (qualifiers env)
         temporaryDefaultRef (Internal Tempvar _ _) = True
         temporaryDefaultRef _                      = False
 
@@ -864,7 +608,9 @@ qualifyDefaultExprExcept env excluded e
         qexpr (BinOp l x op y)          = BinOp l (qexpr x) op (qexpr y)
         qexpr (CompOp l x ops)          = CompOp l (qexpr x) (map qoparg ops)
         qexpr (UnOp l op x)             = UnOp l op (qexpr x)
-        qexpr (Dot l x n)               = Dot l (qexpr x) n
+        qexpr (Dot l x n)
+          | Just m <- isModName env x    = Var l (unalias env $ QName m n)
+          | otherwise                   = Dot l (qexpr x) n
         qexpr (Rest l x n)              = Rest l (qexpr x) n
         qexpr (DotI l x i)              = DotI l (qexpr x) i
         qexpr (RestI l x i)             = RestI l (qexpr x) i
@@ -953,39 +699,6 @@ qualifyDefaultExprExcept env excluded e
         qdecl d@Typedef{}                = d{ texp = unalias env (texp d) }
         qdecl d@Extension{}              = d{ tycon = unalias env (tycon d), bounds = unalias env (bounds d),
                                                dbody = map qstmt (dbody d) }
-
-inlineWitnessExpr eq e                 = case allEqs of
-                                             []  -> e
-                                             _   -> case kept of
-                                                       [] -> e'
-                                                       _  -> Let NoLoc (bindWits kept) e'
-  where
-        -- Function-valued Sub witnesses are normally inlined by Transform.
-        -- Do that here as well, but retain protocol objects as local bindings:
-        -- Boxing can then recognize their static implementations and lower
-        -- numeric defaults without allocation.
-        e'                              = inlineAll e
-        kept                            = [ Eqn level w sc (inlineAll rhs)
-                                          | Eqn level w sc rhs <- allEqs, not (inlineEq sc rhs) ]
-        allEqs                          = witnessEquations (filter isWitness $ free e) []
-        inlineEqs                       = [ q | q@(Eqn _ _ sc rhs) <- allEqs, inlineEq sc rhs ]
-        inlineEq (TSchema _ [] TFun{}) _ = True
-        inlineEq (TSchema _ [] _) rhs   = wrapperRoot rhs `elem`
-                                              callWitnesses
-        inlineEq _ _                    = False
-        wrapperRoot (Var _ n)           = n
-        wrapperRoot (TApp _ f _)        = wrapperRoot f
-        wrapperRoot _                   = NoQ nWild
-        inlineAll x                     = foldl subst x (reverse inlineEqs)
-        subst x (Eqn _ w _ rhs)         = termsubst [(w,rhs)] x
-
-        witnessEquations [] _           = []
-        witnessEquations ws seen        = witnessEquations deps seen' ++ matches
-          where matches                 = [ q | q@(Eqn _ w _ _) <- eq, w `elem` ws, w `notElem` seen ]
-                deps                    = nub [ n | Eqn _ _ _ rhs <- matches, n <- free rhs,
-                                                   isWitness n, n `notElem` seen, n `notElem` map eqName matches ]
-                seen'                   = seen ++ map eqName matches
-        eqName (Eqn _ w _ _)            = w
 
 defaultX                                :: (UFree a, USubst a) => Env -> a -> TypeM a
 defaultX env x                          = do defaultVars (ufree x)
@@ -1269,7 +982,7 @@ wrapped l kw env cs ts args             = do tvx <- newUnivarOfKind KFX env
                                              let p = (if kw == attrWrap then pWrapped
                                                       else if kw == attrUnwrap then pUnwrapped else pUnwrapped_) tvx
                                                  Just (_, sc, Just Static) = findAttr env p kw
-                                             (_,tvs,t0) <- instantiateDefaults env sc
+                                             (_,tvs,t0) <- instantiate env sc
                                              fx <- newUnivarOfKind KFX env
                                              t' <- newUnivar env
                                              let t1 = vsubst [(fxSelf,fx)] t0
@@ -1382,9 +1095,7 @@ instance InfEnv Stmt where
                                              (cs2,ds2) <- checkEnv (tydefine te1 env) ds1
                                              --traceM ("-------- done: " ++ prstrs (declnames ds))
                                              let stmt = Decl l ds2
-                                                 te2 = refreshDefaults te1 stmt
-                                                 refs = defaultRefSubst te2
-                                             return (cs2, clearDefaultRefs refs te2, termsubst refs stmt)
+                                             return (cs2, refreshActorCaptures te1 stmt, stmt)
 
     infEnv env (Delete l targ)          = do (cs0,t0,e0,tg) <- infTarg env targ
                                              (cs1,stmt) <- del t0 e0 tg
@@ -1568,34 +1279,32 @@ lockSelf env l p k dec                  = tryUnify env (Simple l "Type of first 
 --------------------------------------------------------------------------------------------------------------------------
 
 instance InfEnv Decl where
-    infEnv env d@(Def l n q p k a _ dec' fx ddoc)
-      | nodup (p,k)                     = case findName n env of
-                                             NSig sc dec _ | t@TFun{} <- sctype sc, matchingDec n sc dec dec' -> do
+    infEnv env original@(Def l n q p k a _ dec' fx ddoc)
+      | nodup (p,k)                     = do let d = original
+                                             case findName n env of
+                                              NSig sc dec _ | t@TFun{} <- sctype sc, matchingDec n sc dec dec' -> do
                                                  --traceM ("\n## infEnv (sig) def " ++ prstr (n, NDef sc dec Nothing))
                                                  when (inClass env) $ lockSelf env l p k dec
-                                                 -- A function-type signature has no default expressions.
-                                                 -- Publish the declaration's defaults as we do for an
-                                                 -- unsigned definition, before checking later callers.
-                                                 let [(_, NDef sc0 _ _)] = refreshDefaults [(n, NDef sc dec ddoc)] (sDecl [d])
-                                                 t0 <- deferDefaultExpansions (sctype sc0)
-                                                 return ([], [(n, NDef (fxUnwrapSc env sc0{ sctype = t0 }) dec ddoc)], d{deco = dec})
-                                             NReserved -> do
+                                                 sc0 <- declareDefaults p k sc
+                                                 return ([], [(n, NDef (fxUnwrapSc env sc0) dec ddoc)], d{deco = dec})
+                                              NReserved -> do
                                                  when (inClass env) $ lockSelf env l p k dec'
                                                  t0 <- tFun (fxUnwrap env fx) (prowOf p) (krowOf k) <$> maybe (newUnivar env) return a
-                                                 t <- deferDefaultExpansions t0
-                                                 let sc = tSchema q (if inClass env then dropSelf t dec' else t)
+                                                 let t = t0
+                                                     sc = tSchema q (if inClass env then dropSelf t dec' else t)
                                                  --traceM ("\n## infEnv def " ++ prstr (n, NDef sc dec' Nothing))
                                                  return ([], [(n, NDef sc dec' ddoc)], d)
-                                             _ ->
+                                              _ ->
                                                  illegalRedef n
 
 
-    infEnv env d@(Actor _ n q params us ini b ddoc)
+    infEnv env original@(Actor _ n q params us ini b ddoc)
       | not $ null ps                   = notYet (loc n) "Actors with direct extensions"
-      | any nativeBase us               = notYet (loc d) "Native actor bases with captured parameters"
+      | any nativeBase us               = notYet (loc original) "Native actor bases with captured parameters"
       | ActorParams a p k <- params,
-        nodup (p,k)                     = case findName n env of
-                                             NReserved -> do
+        nodup (p,k)                     = do let d = original
+                                             case findName n env of
+                                              NReserved -> do
                                                  when (a == Abstract && any initializes b) $
                                                      err1 n "Abstract actors cannot initialize attributes:"
                                                  case findQName (tcname $ snd $ head as) env of
@@ -1606,11 +1315,11 @@ instance InfEnv Decl where
                                                      _ -> return ()
                                                  te <- infActorEnv env (actorParentEnv env as) b
                                                  let captures = [(nativeCaptureName x,NVar tWild) | hasNotImpl b, x <- bound (p,k)]
-                                                 prow <- deferDefaultRow (prowOf p)
-                                                 krow <- deferDefaultRow (krowOf k)
+                                                 let prow = prowOf p
+                                                     krow = krowOf k
                                                  --traceM ("\n## infEnv actor " ++ prstr (n, NAct q prow krow te ddoc))
                                                  return ([], [(n, NAct q (ActorParams a prow krow) as (captures ++ te) ddoc)], d)
-                                             _ ->
+                                              _ ->
                                                  illegalRedef n
       where (as,ps)                     = actorAncestry env n us
             initializes Assign{} = True
@@ -1699,7 +1408,7 @@ instance InfEnv Decl where
 
     infEnv env d@(Typedef l n q t ddoc)
                                         = case findName n env of
-                                             NReserved ->
+                                             NReserved -> do
                                                  return ([], [(n, NType q t ddoc)], d)
                                              _ ->
                                                  illegalRedef n
@@ -1831,10 +1540,79 @@ checkClassAttributesInitialized className classLoc env ancestors b
                                              else Nothing
 
 
+-- Well-formed types include the expressions used as parameter defaults.
+-- Inference here only validates them; call-site inference elaborates a fresh
+-- copy when an argument is omitted.
+class WellFormed a where
+    wf                                  :: Env -> a -> TypeM Constraints
+
+instance (WellFormed a) => WellFormed (Maybe a) where
+    wf env                              = maybe (return []) (wf env)
+
+instance (WellFormed a) => WellFormed [a] where
+    wf env xs                           = concat <$> mapM (wf env) xs
+
+instance WellFormed TCon where
+    wf env (TC n ts)                    = do cs <- wf env ts
+                                             return (cs ++ [constr (vsubst s u) (vsubst s $ tVar v) | QBind v us <- q, u <- us])
+      where q                           = case findQName n env of
+                                              NAct q ps us te _ -> q
+                                              NClass q us te _ -> q
+                                              NProto q us te _ -> q
+                                              NType q _ _ -> q
+                                              NReserved -> nameReserved n
+                                              i -> err1 n ("wf: Class or protocol name expected, got " ++ show i)
+            s                           = qbound q `zip` ts
+            constr u t                  = if isProto env (tcname u)
+                                          then Proto (noinfo 20) env nWild t u
+                                          else Cast (noinfo 21) env t (tCon u)
+
+instance WellFormed Type where
+    wf env (TCon _ tc)                  = wf env tc
+    wf env (TFun _ fx p k t)            = do csx <- wf env fx
+                                             pushFX (actorInternalType fx) t
+                                             csp <- wf env p
+                                             csk <- wf (withDefaultLocalNames (labels p) env) k
+                                             popFX
+                                             cst <- wf env t
+                                             return (csx ++ csp ++ csk ++ cst)
+      where labels (TRow _ _ n _ _ r)  = n : labels r
+            labels _                    = []
+    wf env (TTuple _ p k)               = (++) <$> wf env p <*> wf env k
+    wf env (TOpt _ t)                   = wf env t
+    wf env (TRow _ _ n t d r)           = do cst <- wf env t
+                                             forM_ d $ \(DfltExpr source _) -> do
+                                                 checkIndependentDefaults env (PosPar n (Just t) (Just source) PosNIL) KwdNIL
+                                                 (cs,_) <- inferSub env t source
+                                                 _ <- solveAll env (tempGoal t) cs
+                                                 return ()
+                                             csr <- wf (withDefaultLocalNames [n] env) r
+                                             return (cst ++ csr)
+    wf env (TStar _ _ r)                = wf env r
+    wf env _                            = return []
+
+instance WellFormed QBind where
+    wf env (QBind v us)
+      | not $ null ideps                = err2 (head ideps) "Interdependent type variable bounds:"
+      | otherwise                       = wf env us
+      where (_,ps)                      = tyvarAncestry env v us
+            ideps                       = [[tcname u, root $ head w] | u <- us, (w,p) <- ps, length w > 1, p == u]
+            root (Left n)               = n
+            root (Right n)              = n
+
 wellformed                              :: (WellFormed a) => Env -> a -> TypeM ()
-wellformed env x                        = do _ <- solveAll env [] cs
+wellformed env x                        = do cs <- wf env x
+                                             _ <- solveAll env [] cs
                                              return ()
-  where cs                              = wf env x
+
+wfProto                                 :: Env -> TCon -> TypeM (Constraints, Constraints)
+wfProto env (TC n ts)                   = do cs <- instQuals env q ts
+                                             cs' <- wf env ts
+                                             return (cs', cs)
+  where q                               = case findQName n env of
+                                              NProto q us te _ -> q
+                                              NReserved -> nameReserved n
+                                              i -> err1 n ("wfProto: Protocol name expected, got " ++ show i)
 
 wellformedProtos                        :: Env -> [PCon] -> TypeM (Constraints, [(QName,[Expr])])
 wellformedProtos env ps                 = do (css0, css1) <- unzip <$> mapM (wfProto env) ps
@@ -1872,7 +1650,7 @@ inferActorInitializer env ((_,parent):_) source
             Just (Call _ (Var _ target) ps ks)
               | unalias env target == unalias env (tcname parent) -> (ps,ks)
             _ -> error "actor initializer target differs from its first ancestor"
-    (cs,ts,t) <- instantiateDefaults env sc
+    (cs,ts,t) <- instantiate env sc
     unifyM env (locinfo parent 60) ts (tcargs parent)
     target <- newTmp
     let constructor = app t (eVar target) (protoWitsOf cs)
@@ -1930,8 +1708,9 @@ infActorEnv env inherited ss            = do pairs <- mapM mkNDef ddefs
         mkNDef (Def _ n q p k a _ dec fx doc)
           | Just (NDef sc inheritedDec _) <- lookup n (reverse $ unSig $ actorInternalEnv inherited) = do
             let Just (NDef public _ _) = lookup n (reverse $ unSig inherited)
-            return ((n,NDef (sc{sctype=(sctype sc){effect=effect $ sctype public}}) inheritedDec doc),
-                    (localName n,NDef sc inheritedDec doc))
+            sc' <- declareDefaults p k sc
+            return ((n,NDef (sc'{sctype=(sctype sc'){effect=effect $ sctype public}}) inheritedDec doc),
+                    (localName n,NDef sc' inheritedDec doc))
           | otherwise = do
             result <- maybe (newUnivar env) return a
             internalFX <- if fx == tWild then newUnivarOfKind KFX env else return (actorInternalType fx)
@@ -1940,8 +1719,8 @@ infActorEnv env inherited ss            = do pairs <- mapM mkNDef ddefs
                 _ -> newUnivarOfKind KFX env
             pr <- freshRow PRow (prowOf p)
             kr <- freshRow KRow (krowOf k)
-            internalType <- deferDefaultExpansions $ tFun internalFX pr kr result
-            let publicType = internalType{effect=publicFX}
+            let internalType = tFun internalFX pr kr result
+                publicType = internalType{effect=publicFX}
             return ((n,NDef (tSchema q publicType) dec doc),
                     (localName n,NDef (tSchema q internalType) dec doc))
         isDefInfo NDef{} = True
@@ -1995,7 +1774,7 @@ matchActorAssumption env n0 p k te      = do --traceM ("## matchActorAssumption 
                     expected = sctype internal
                 return ([Cast (locinfo original 63) scope t expected, Cast (locinfo original 63) scope expected t], [])
         check1 (n, NDef sc0 _ _)
-          | TUni{} <- sctype sc0        = do (cs0,_,t0) <- instantiateDefaults env sc
+          | TUni{} <- sctype sc0        = do (cs0,_,t0) <- instantiate env sc
                                              (c0,t') <- wrap env t0
                                              let c1 = Cast (locinfo n 63) env t' (sctype sc0)
                                                  cs1 = maybeSeal env n [sctype sc0]
@@ -2480,9 +2259,7 @@ instance Check Decl where
                                              -- At this point, n has the type given by its def annotations.
                                              -- Now check that this type is no less general than its recursion assumption in env.
                                              let body = bindWits eq1 ++ b'
-                                                 p'' = inlineDefaultsP eq1 p'
-                                                 k'' = inlineDefaultsK eq1 k'
-                                             (cs1,def) <- matchDefAssumption env cs0 (Def l n q p'' k'' (Just t) body dec fx' ddoc)
+                                             (cs1,def) <- matchDefAssumption env cs0 (Def l n q p' k' (Just t) body dec fx' ddoc)
                                              return (cs1, def)
       where env1                        = reserve (bound (p,k) ++ assigned b \\ stateScope env) $ tydefineVars q env
             fx'                         = fxUnwrap env fx
@@ -2512,9 +2289,7 @@ instance Check Decl where
                                              (cs1,eq1) <- markScoped env n q te (csp++csk++csSuper++csr++csb++cs0++inheritedChecks)
                                              inherited' <- usubst inherited
                                              let body = bindWits (eq1++eq0) ++ map internalSignature requirements' ++ promoteActorOverrides inherited' b'
-                                                 p'' = inlineDefaultsP (eq1++eq0) p'
-                                                 k'' = inlineDefaultsK (eq1++eq0) k'
-                                                 act = Actor l n (noqual env q) (ActorParams a (qualWPar env q p'') k'') (map snd as) super body ddoc
+                                                 act = Actor l n (noqual env q) (ActorParams a (qualWPar env q p') k') (map snd as) super body ddoc
                                              return (cs1, act)
       where NAct _ _ as _ _ = findName n env
             inherited                   = actorParentEnv env as
@@ -2598,10 +2373,10 @@ instance Check Stmt where
     checkEnv env (Signature l ns sc dec)
                                         = do wellformed env1 q
                                              wellformed env1 t
+                                             let sc' = if null q then sc else
+                                                         let TFun l' x p k r = t in TSchema l (noqual env q) (TFun l' x (qualWRow env q p) k r)
                                              return ([], Signature l ns sc' dec')
       where TSchema l q t               = sc
-            sc' | null q                = sc
-                | otherwise             = let TFun l' x p k t' = t in TSchema l (noqual env q) (TFun l' x (qualWRow env q p) k t')
             dec'                        = if inClass env && isProp dec sc then Property else dec
             env1                        = tydefineVars q env
     checkEnv env s                      = return ([], s)
@@ -2730,7 +2505,7 @@ instance Infer Expr where
                                                 return ([requirement], t, x)
                                               where info = Simple l ("State variable may only be accessed in a proc")
                                             NDef sc d _ -> do
-                                                (cs,tvs,t) <- instantiateDefaults env sc
+                                                (cs,tvs,t) <- instantiate env sc
                                                 let e = app t (tApp x tvs) $ protoWitsOf cs
                                                     cs1 = map (addTyping env n sc t) cs
                                                 --traceM ("## type of " ++ prstr n ++ " = " ++ prstr t ++ ", cs = " ++ render(commaList cs))
@@ -2744,13 +2519,13 @@ instance Infer Expr where
                                                 when (not $ null ns) (err3 (loc n) ns "Abstract attributes prevent instantiation:")
                                                 case findAttr env (TC n ts) initKW of
                                                     Just (_,sc,_) -> do
-                                                        (cs1,tvs,t) <- instantiateDefaults env sc
+                                                        (cs1,tvs,t) <- instantiate env sc
                                                         let t0 = tCon $ TC (unalias env n) ts
                                                             t' = vsubst [(tvSelf,t0)] t{ restype = tSelf }
                                                         return (cs0++cs1, t', app t' (tApp x (ts++tvs)) $ protoWitsOf (cs0++cs1))
                                             NAct q (ActorParams a p k) us _ _ -> do
                                                 when (a == Abstract) (err1 n "Abstract actor cannot be instantiated:")
-                                                (cs,tvs,t) <- instantiateDefaults env (tSchema q (tFun fxCom p k (tCon0 (unalias env n) q)))
+                                                (cs,tvs,t) <- instantiate env (tSchema q (tFun fxCom p k (tCon0 (unalias env n) q)))
                                                 return (cs, t, app t (tApp x tvs) $ protoWitsOf cs)
                                             NSig _ _ _ -> nameReserved n
                                             NReserved -> nameReserved n
@@ -2963,7 +2738,7 @@ instance Infer Expr where
                                                  err l "Actor-qualified methods require an enclosing descendant actor"
                                              case qualifiedActorMethod env c n of
                                                  Just (_,sc,_) -> do
-                                                     (cs,tvs,t) <- instantiateDefaults env sc
+                                                     (cs,tvs,t) <- instantiate env sc
                                                      let e = app t (tApp (Dot l x n) tvs) (protoWitsOf cs)
                                                      wrapped l attrWrap env cs [tActor,t] [eVar selfKW,e]
                                                  Nothing -> err l "Actor qualification requires a concrete method of an ancestor"
@@ -2974,7 +2749,7 @@ instance Infer Expr where
                                                   | dec == Just Property -> err l "Property attribute not selectable by class"
                                                   | abstractAttr env tc n -> err l "Abstract attribute not selectable by class"
                                                   | otherwise -> do
-                                                      (cs1,tvs,t) <- instantiateDefaults env sc
+                                                      (cs1,tvs,t) <- instantiate env sc
                                                       let t' = vsubst [(tvSelf,tCon tc)] $ addSelf t dec
                                                           csq = if dec == Just Static || n == initKW then cs0 else []
                                                       return (csq++cs1, t', app2nd dec t' (tApp (Dot l x n) (ts++tvs)) $ protoWitsOf (csq++cs1))
@@ -2984,7 +2759,7 @@ instance Infer Expr where
                                                             p <- instwildcon env p
                                                             we <- eVar <$> newWitness
                                                             let Just (wf,sc,dec) = findAttr env p n
-                                                            (cs2,tvs,t) <- instantiateDefaults env sc
+                                                            (cs2,tvs,t) <- instantiate env sc
                                                             let t' = vsubst [(tvSelf,tCon tc)] $ addSelf t dec
                                                             return (cs2, t', app t' (tApp (eDot (wf we) n) tvs) $ protoWitsOf cs2)
                                                         Nothing -> err1 l "Attribute not found"
@@ -2992,7 +2767,7 @@ instance Infer Expr where
                                              let tc = TC c' ts
                                              case findAttr env tc n of
                                                 Just (wf,sc,dec) -> do
-                                                    (cs1,tvs,t) <- instantiateDefaults env sc
+                                                    (cs1,tvs,t) <- instantiate env sc
                                                     t0 <- newUnivar env
                                                     let t' = vsubst [(tvSelf,t0)] $ addSelf t dec
                                                     w <- newWitness

@@ -71,6 +71,7 @@ data EnvF x                 = EnvF {
                                 importedConAttrs    :: AttrMemo,                -- cached importedConAttr, rebuilt by cacheTransModules
                                 importedProtoAttrs  :: AttrMemo,                -- cached importedProtoAttr, rebuilt by cacheTransModules
                                 thismod             :: Maybe ModName,
+                                defaultScope        :: Maybe (ModName, TEnv), -- module names visible to default expressions
                                 context             :: [EnvCtx],
                                 defaultLocalNames    :: [Name],
                                 qlevel              :: Int,
@@ -100,7 +101,7 @@ setX env x                  = EnvF { activeNames = activeNames env, closedNames 
                                      imports = imports env, qualifiers = qualifiers env,
                                      modules = modules env, transModules = transModules env,
                                      importedConAttrs = importedConAttrs env, importedProtoAttrs = importedProtoAttrs env,
-                                     thismod = thismod env,
+                                     thismod = thismod env, defaultScope = defaultScope env,
                                      context = context env, defaultLocalNames = defaultLocalNames env,
                                      qlevel = qlevel env, envX = x }
 
@@ -150,11 +151,12 @@ convertModules sources f env= cacheTransModules env{ modules = Map.mapWithKey co
   where convMod _ mi
           | moduleName mi == mPrim
                             = mi
-          | otherwise       = mi{ moduleLookupName = memoLookup lookupConverted }
-          where lookupConverted n
-                            = listToMaybe $ mapMaybe (lookupFrom n) (n : sources n)
-                lookupFrom n src
-                            = do i <- moduleLookupName mi src
+          | otherwise       = mi{ moduleLookupName = memoLookup (lookupConverted $ moduleLookupName mi),
+                                   moduleLookupInternalName = memoLookup (lookupConverted $ moduleLookupInternalName mi) }
+          where lookupConverted get n
+                            = listToMaybe $ mapMaybe (lookupFrom get n) (n : sources n)
+                lookupFrom get n src
+                            = do i <- get src
                                  lookup n (f (moduleName mi) (src,i))
 
 
@@ -170,6 +172,7 @@ data ModuleInfo             = ModuleInfo {
                                 moduleImports     :: [ModName],
                                 moduleDoc         :: Maybe String,
                                 moduleLookupName :: Name -> Maybe NameInfo,
+                                moduleLookupInternalName :: Name -> Maybe NameInfo,
                                 modulePublicNames :: [Name],
                                 moduleConstructors:: TEnv,
                                 moduleActors      :: [TCon],
@@ -195,6 +198,7 @@ mkModuleInfo m ms te mdoc   = ModuleInfo {
                                 moduleImports = ms,
                                 moduleDoc = mdoc,
                                 moduleLookupName = \n -> M.lookup n hte,
+                                moduleLookupInternalName = \n -> M.lookup n internal,
                                 modulePublicNames = map fst pte,
                                 moduleConstructors = [ ni | ni@(_,i) <- pte, isCons i ],
                                 moduleActors = [ moduleTCon m ni | ni@(_,NAct{}) <- pte ],
@@ -208,6 +212,7 @@ mkModuleInfo m ms te mdoc   = ModuleInfo {
                               }
   where pte                 = publicTEnv te
         hte                 = M.fromList pte
+        internal            = M.fromList te
         wits                = extWitnesses (GName m) (const False) [ ni | ni@(_,NExt{}) <- pte ]
         witprotos           = indexMap [ (tcname $ proto w, w) | w <- wits ]
         wittypes            = indexMap [ (qn, w) | w <- wits, Just qn <- [witnessTypeQName w] ]
@@ -253,6 +258,7 @@ mkTyFileModuleInfo m ms mdoc db
                                 moduleImports = ms,
                                 moduleDoc = mdoc,
                                 moduleLookupName = memoLookup lookupName,
+                                moduleLookupInternalName = memoLookup (\n -> snd <$> tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)),
                                 modulePublicNames = publicNames,
                                 moduleConstructors = constructors,
                                 moduleActors = actors,
@@ -431,7 +437,7 @@ instance Unalias Type where
     unalias env t                   = t
 
 instance Unalias DefaultSpec where
-    unalias env (DfltExpr e v r)    = DfltExpr e v (unalias env r)
+    unalias env (DfltExpr e v)    = DfltExpr e v
 
 instance (Unalias p, Unalias k) => Unalias (ActorParams p k) where
     unalias env = mapActorParams (unalias env) (unalias env)
@@ -494,7 +500,7 @@ initEnvWithEscapeSummaries _ path True
                                             transModules = [],
                                             importedConAttrs = AttrMemo (const []),
                                             importedProtoAttrs = AttrMemo (const []),
-                                            thismod = Nothing,
+                                            thismod = Nothing, defaultScope = Nothing,
                                             context = [],
                                             defaultLocalNames = [],
                                             qlevel = 0,
@@ -531,7 +537,7 @@ initEnvWithEscapeSummaries includeEscape path False
                                                  transModules = [],
                                                  importedConAttrs = AttrMemo (const []),
                                                  importedProtoAttrs = AttrMemo (const []),
-                                                 thismod = Nothing,
+                                                 thismod = Nothing, defaultScope = Nothing,
                                                  context = [],
                                                  defaultLocalNames = [],
                                                  qlevel = 0,
@@ -750,11 +756,15 @@ tryQName (NoQ n) env        = case lookupName n env of
                                 Just ni -> Just ni
                                 Nothing -> Nothing
 tryQName (GName m n) env
-  | Just m == thismod env   = tryQName (NoQ n) env
+  -- Qualified globals must not acquire the type of a shadowing local.
+  -- Unshadowed constructors use the local environment enriched by each pass.
+  | Just m == thismod env   = case lookupModuleInfo m env >>= (\mi -> moduleLookupInternalName mi n) of
+                                Just i | isNTerm i || maybe False isNTerm (lookupName n env) -> Just i
+                                _ -> tryQName (NoQ n) env
   | inBuiltin env,
     m==mBuiltin             = tryQName (NoQ n) env
   | otherwise               = case lookupModuleInfo m env of
-                                Just mi -> case moduleLookupName mi n of
+                                Just mi -> case moduleLookupInternalName mi n of
                                     Just i -> Just i
                                     Nothing -> noItem m n -- error ("## Failed lookup of " ++ prstr n ++ " in module " ++ prstr m)
                                 Nothing -> noModule m -- error ("## Failed lookup of module " ++ prstr m)
@@ -778,7 +788,7 @@ lookupModuleInfo m env
 -- The builtin module is looked up through the active environment while it is
 -- itself being compiled.
 builtinModuleInfo           :: EnvF x -> ModuleInfo
-builtinModuleInfo env       = (mkModuleInfo mBuiltin [] (activeNames env ++ closedNames env) Nothing){ moduleLookupName = \n -> lookupName n env }
+builtinModuleInfo env       = (mkModuleInfo mBuiltin [] (activeNames env ++ closedNames env) Nothing){ moduleLookupName = \n -> lookupName n env, moduleLookupInternalName = \n -> lookupName n env }
 
 isModName                   :: EnvF x -> Expr -> Maybe ModName
 isModName env e             = do ns@(n:_) <- dotChain e
@@ -1841,7 +1851,7 @@ instance Simp Type where
     simp env t                      = t
 
 instance Simp DefaultSpec where
-    simp env (DfltExpr e v r)       = DfltExpr e v r
+    simp env (DfltExpr e v)       = DfltExpr e v
 
 instance Simp TCon where
     simp env (TC n ts)              = TC (simp env n) (simp env ts)                             -- Simplify constructor names

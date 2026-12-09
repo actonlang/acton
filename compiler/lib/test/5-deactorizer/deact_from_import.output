@@ -1,5 +1,5 @@
 from deact import Apa
-W_Manager_117: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W_Manager_119: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
 # recursive group:
 class Manager (__builtin__.Actor, __builtin__.value):
@@ -40,7 +40,7 @@ class main (__builtin__.Actor, __builtin__.value):
         apa: deact.Apa = let:
                              N_3function: action() -> deact.Apa = mgr.create_apa
                          in $AWAITf@[deact.Apa]((async N_3function)())
-        (async self.mainD_deact_from_importD_envG_capture.exit)(W_Manager_117.__fromatom__(0))
+        (async self.mainD_deact_from_importD_envG_capture.exit)(W_Manager_119.__fromatom__(0))
         return None
     action def __startup__ (self : Self) -> None:
         return $ASYNCf@[None](self, proc lambda: self.__startup__G_local())

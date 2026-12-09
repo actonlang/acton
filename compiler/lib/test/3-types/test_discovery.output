@@ -12,48 +12,48 @@ actor MathTester () < __builtin__.Actor(), __builtin__.value:
 pure def _test_foo () -> None:
     pass
 
-W__test_SimpleSyncTester_308: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
+W__test_SimpleSyncTester_321: __builtin__.Number[__builtin__.int] = __builtin__.IntegralD_int()
 
-W__test_SimpleSyncTester_275: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
+W__test_SimpleSyncTester_288: __builtin__.Eq[__builtin__.int] = __builtin__.OrdD_int()
 
-W__test_SimpleSyncTester_276: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
+W__test_SimpleSyncTester_289: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
 
 # recursive group:
 actor _test_SimpleSyncTester () < __builtin__.Actor(), __builtin__.value:
     proc def __startup__ () -> None:
-        W__test_SimpleSyncTester_78: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W__test_SimpleSyncTester_18: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_78,))
+        W__test_SimpleSyncTester_82: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W__test_SimpleSyncTester_18: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_82,))
         m: MathTester = MathTester()
         print@[(__builtin__.str,)](W__test_SimpleSyncTester_18, *("SimpleSyncTester.test()",), sep = " ", end = "\\n", err = False, flush = False)
-        testing.assertEqual@[__builtin__.int](W__test_SimpleSyncTester_275, W__test_SimpleSyncTester_276, a = let:
+        testing.assertEqual@[__builtin__.int](W__test_SimpleSyncTester_288, W__test_SimpleSyncTester_289, a = let:
                                                                                                                   G_1x: action(__builtin__.int, __builtin__.int) -> __builtin__.int = let:
                                                                                                                                                                                           G_2x: action(a: __builtin__.int, b: __builtin__.int) -> __builtin__.int = m.add
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
-                                                                                                              in await (async G_1x)(W__test_SimpleSyncTester_308.__fromatom__(1), W__test_SimpleSyncTester_308.__fromatom__(2)), b = W__test_SimpleSyncTester_308.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
+                                                                                                              in await (async G_1x)(W__test_SimpleSyncTester_321.__fromatom__(1), W__test_SimpleSyncTester_321.__fromatom__(2)), b = W__test_SimpleSyncTester_321.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
 actor _SyncTester (t : testing.SyncT) < __builtin__.Actor(), __builtin__.value:
     proc def __startup__ () -> None:
-        W__test_SimpleSyncTester_216: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W__test_SimpleSyncTester_144: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_216,))
+        W__test_SimpleSyncTester_227: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W__test_SimpleSyncTester_150: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_227,))
         log: logging.Logger = logging.Logger(handler = t.log_handler)
         m: MathTester = MathTester()
         log.info(msg = "SyncTester.test()", data = None)
-        print@[(__builtin__.str,)](W__test_SimpleSyncTester_144, *("SyncTester.test()",), sep = " ", end = "\\n", err = False, flush = False)
-        testing.assertEqual@[__builtin__.int](W__test_SimpleSyncTester_275, W__test_SimpleSyncTester_276, a = let:
+        print@[(__builtin__.str,)](W__test_SimpleSyncTester_150, *("SyncTester.test()",), sep = " ", end = "\\n", err = False, flush = False)
+        testing.assertEqual@[__builtin__.int](W__test_SimpleSyncTester_288, W__test_SimpleSyncTester_289, a = let:
                                                                                                                   G_1x: action(__builtin__.int, __builtin__.int) -> __builtin__.int = let:
                                                                                                                                                                                           G_2x: action(a: __builtin__.int, b: __builtin__.int) -> __builtin__.int = m.add
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
-                                                                                                              in await (async G_1x)(W__test_SimpleSyncTester_308.__fromatom__(1), W__test_SimpleSyncTester_308.__fromatom__(2)), b = W__test_SimpleSyncTester_308.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
+                                                                                                              in await (async G_1x)(W__test_SimpleSyncTester_321.__fromatom__(1), W__test_SimpleSyncTester_321.__fromatom__(2)), b = W__test_SimpleSyncTester_321.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
 actor _SyncTesterCore () < __builtin__.Actor(), __builtin__.value:
     proc def __startup__ () -> None:
-        W__test_SimpleSyncTester_316: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W__test_SimpleSyncTester_256: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_316,))
+        W__test_SimpleSyncTester_333: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W__test_SimpleSyncTester_269: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W__test_SimpleSyncTester_333,))
         m: MathTester = MathTester()
-        print@[(__builtin__.str,)](W__test_SimpleSyncTester_256, *("SimpleSyncTester.test()",), sep = " ", end = "\\n", err = False, flush = False)
-        testing.assertEqual@[__builtin__.int](W__test_SimpleSyncTester_275, W__test_SimpleSyncTester_276, a = let:
+        print@[(__builtin__.str,)](W__test_SimpleSyncTester_269, *("SimpleSyncTester.test()",), sep = " ", end = "\\n", err = False, flush = False)
+        testing.assertEqual@[__builtin__.int](W__test_SimpleSyncTester_288, W__test_SimpleSyncTester_289, a = let:
                                                                                                                   G_1x: action(__builtin__.int, __builtin__.int) -> __builtin__.int = let:
                                                                                                                                                                                           G_2x: action(a: __builtin__.int, b: __builtin__.int) -> __builtin__.int = m.add
                                                                                                                                                                                       in action lambda (G_1p : __builtin__.int, G_2p : __builtin__.int): G_2x(a = G_1p, b = G_2p)
-                                                                                                              in await (async G_1x)(W__test_SimpleSyncTester_308.__fromatom__(1), W__test_SimpleSyncTester_308.__fromatom__(2)), b = W__test_SimpleSyncTester_308.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
+                                                                                                              in await (async G_1x)(W__test_SimpleSyncTester_321.__fromatom__(1), W__test_SimpleSyncTester_321.__fromatom__(2)), b = W__test_SimpleSyncTester_321.__fromatom__(3), msg = "1 + 2 = 3", print_vals = True, print_diff = True)
 # (recursive group)
 
 com def _test_simple_sync () -> None:
@@ -73,25 +73,25 @@ proc def _test_sync (t : testing.SyncT) -> __builtin__.str:
 actor AsyncTester (t : testing.AsyncT) < __builtin__.Actor(), __builtin__.value:
     proc def __startup__ () -> None:
         W_AsyncTester_33: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
-        W_AsyncTester_63: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()
+        W_AsyncTester_64: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()
         log: logging.Logger = logging.Logger(handler = t.log_handler)
         com def test () -> None:
             log.info(msg = "AsyncTester.test()", data = $mkDict@[__builtin__.str, __builtin__.str](W_AsyncTester_33, {"data": "test"}))
             t.success(output = None)
-        after W_AsyncTester_63.__fromatom__(0): test()
+        after W_AsyncTester_64.__fromatom__(0): test()
 actor EnvTester (t : testing.EnvT) < __builtin__.Actor(), __builtin__.value:
     proc def __startup__ () -> None:
-        W_AsyncTester_134: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
-        W_AsyncTester_199: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()
+        W_AsyncTester_135: __builtin__.Hashable[__builtin__.str] = __builtin__.HashableD_str()
+        W_AsyncTester_205: __builtin__.Number[__builtin__.float] = __builtin__.RealFloatD_float()
         log: logging.Logger = logging.Logger(handler = t.log_handler)
         com def test () -> None:
-            W_AsyncTester_196: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
-            W_AsyncTester_195: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-            W_AsyncTester_139: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_AsyncTester_195, W_AsyncTester_196))
-            log.info(msg = "EnvTester.test() wthreads:", data = $mkDict@[__builtin__.str, __builtin__.int](W_AsyncTester_134, {"nr_wthreads": t.env.nr_wthreads}))
-            print@[(__builtin__.str, __builtin__.int)](W_AsyncTester_139, *("EnvTester.test() wthreads:", t.env.nr_wthreads), sep = " ", end = "\\n", err = False, flush = False)
+            W_AsyncTester_202: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
+            W_AsyncTester_201: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+            W_AsyncTester_140: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_AsyncTester_201, W_AsyncTester_202))
+            log.info(msg = "EnvTester.test() wthreads:", data = $mkDict@[__builtin__.str, __builtin__.int](W_AsyncTester_135, {"nr_wthreads": t.env.nr_wthreads}))
+            print@[(__builtin__.str, __builtin__.int)](W_AsyncTester_140, *("EnvTester.test() wthreads:", t.env.nr_wthreads), sep = " ", end = "\\n", err = False, flush = False)
             t.success(output = None)
-        after W_AsyncTester_199.__fromatom__(0): test()
+        after W_AsyncTester_205.__fromatom__(0): test()
 # (recursive group)
 
 proc def _test_SimpleSyncTester_wrapper () -> None:

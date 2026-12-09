@@ -44,9 +44,9 @@ class main (__builtin__.Actor, __builtin__.value):
         $CAST@[main, __builtin__.Actor](self)
         return None
     proc def __startup__G_local (self : Self, C_cont : proc(None) -> $R) -> $R:
-        W_main_89: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
-        W_main_88: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-        W_main_47: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_main_88, W_main_89))
+        W_main_93: __builtin__.Show[__builtin__.int] = __builtin__.ShowD_int()
+        W_main_92: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+        W_main_47: __builtin__.Show[(__builtin__.str, __builtin__.int)] = $ShowTuple@[(__builtin__.Show[__builtin__.str], __builtin__.Show[__builtin__.int]), (__builtin__.str, __builtin__.int), ()]((W_main_92, W_main_93))
         proc def C_11cont (C_12res : __builtin__.int) -> $R:
             v: __builtin__.int = C_12res
             if W_main_31.__eq__(v, W_main_75.__fromatom__(13)):

@@ -410,9 +410,9 @@ main = do
             , ("protocol only",[q])
             ] $ \(label,bounds) -> do
               it ("accepts consistent " ++ label ++ " bounds") $
-                length (TE.wf env (S.QBind v bounds)) `shouldBe` 0
+                length (TE.runTypeM $ Acton.Types.wf env (S.QBind v bounds)) `shouldBe` 0
               it ("rejects interdependent protocols following " ++ label ++ " bounds") $
-                E.evaluate (length (TE.wf env (S.QBind v (bounds ++ [p])))) `shouldThrow` (\e -> case e of
+                E.evaluate (length (TE.runTypeM $ Acton.Types.wf env (S.QBind v (bounds ++ [p])))) `shouldThrow` (\e -> case e of
                   OtherError _ message -> "Interdependent type variable bounds" `isInfixOf` message
                   _ -> False)
       forM_ ["Actor", "Actor, Eq", "object, Eq", "Eq"] $ \bounds ->
@@ -652,6 +652,82 @@ main = do
             , ("non-protocol trailing bases", "actor Child() < Actor, object: pass\n")
             ] $ \(label,source) -> it ("rejects invalid kinds in " ++ label) $
               checkedKinds source `shouldThrow` kindError
+
+    describe "Function type defaults" $ do
+      let parseType source = do
+            ast <- liftIO $ P.parseModuleSerial (S.modName ["defaults"]) "defaults.act" ("f: " ++ source ++ "\n") Nothing
+            case S.mbody ast of
+              [S.Signature _ _ sc _] -> return (S.sctype sc)
+              _ -> error (show ast)
+      forM_ [ "(int = 1) -> int"
+            , "(str, int = 1, bool = True) -> int"
+            , "(x: int = 1) -> int"
+            , "(int = 1, x: str = \"hello\") -> int"
+            , "com(int = make(1, 2), x: int = 3 if ready else 4) -> None"
+            , "(int = 1, *A, x: int = 2, **B) -> int"
+            , "((int) -> int = lambda x: x) -> int"
+            , "((int, str) = (1, \"one\")) -> int"
+            ] $ \source -> it ("round-trips " ++ source) $ do
+              expectChunkedParseMatchesSerial ("f: " ++ source ++ "\n")
+              t <- parseType source
+              prettyText t `shouldBe` source
+              reparsed <- parseType (prettyText t)
+              reparsed `shouldBe` t
+      it "keeps positional defaults positional and keyword defaults named" $ do
+        t <- parseType "(int = 1, x: int = 2) -> int"
+        case t of
+          S.TFun _ _ (S.TRow _ S.PRow n _ (Just p) (S.TNil _ S.PRow))
+                     (S.TRow _ S.KRow k _ (Just q) (S.TNil _ S.KRow)) _ -> do
+            n `shouldBe` S.nWild
+            k `shouldBe` S.name "x"
+            S.dexpr p `shouldBe` S.eInt 1
+            S.dexpr q `shouldBe` S.eInt 2
+            S.dsource p `shouldBe` S.dexpr p
+          _ -> expectationFailure (show t)
+      it "omits declaration parameter names when printing positional defaults" $ do
+        let d = S.DfltExpr (S.eInt 1) (S.eInt 1)
+            t = S.tFun S.fxPure (S.tDefRow S.PRow (S.name "argument") Builtin.tInt d S.posNil) S.kwdNil Builtin.tInt
+        prettyText t `shouldBe` "(__builtin__.int = 1) -> __builtin__.int"
+      forM_ [ "(int = 1,)", "(x: int = 1)", "(str, int = 1)" ] $ \source ->
+        it ("rejects defaults in tuple type " ++ source) $
+          parseModuleTest ("f: " ++ source ++ "\n") `shouldSatisfy` either (const True) (const False)
+
+    describe "Function type default checking" $ do
+      forM_ [ ("a wrong-typed default", "f: (x: int = \"bad\") -> int\npure def f(x: int) -> int: return x\n")
+            , ("an unrestricted call", "f: (x: int = len([])) -> int\npure def f(x: int) -> int: return x\n")
+            , ("a parameter dependency", "f: (x: int, y: int = x) -> int\npure def f(x: int, y: int) -> int: return y\n")
+            , ("an invalid nested default", "pure def f(callback: (int = \"bad\") -> int) -> int: return callback()\n")
+            ] $ \(label,source) -> it ("rejects " ++ label) $
+              typecheckSource env0 "invalid_type_default" source `shouldThrow` anyException
+
+    describe "Inherited default expressions" $ do
+      forM_ ["class", "actor"] $ \kind -> it ("publishes the overriding " ++ kind ++ " default expression") $ do
+        let source = if kind == "class" then unlines
+              [ "class Base(object):"
+              , "    def __init__(self): pass"
+              , "    pure def m(self, x: int = 1) -> int: return x"
+              , "class Child(Base):"
+              , "    pure def m(self, x: int = 2) -> int: return x"
+              ] else unlines
+              [ "actor Base():"
+              , "    pure def m(x: int = 1) -> int: return x"
+              , "actor Child() < Base():"
+              , "    pure def m(x: int = 2) -> int: return x"
+              ]
+            moduleName = S.modName ["override_defaults"]
+        parsed <- P.parseModule moduleName "override_defaults.act" source Nothing
+        env <- Acton.Env.mkEnv systemTypes env0 parsed
+        kinded <- Acton.Kinds.check env parsed
+        (I.NModule _ te _, _, _, _) <- Acton.Types.reconstruct Nothing Nothing env kinded Nothing
+        let members = case lookup (S.name "Child") te of
+              Just (I.NClass _ _ ms _) -> ms
+              Just (I.NAct _ _ _ ms _) -> ms
+              _ -> error "missing Child"
+            Just (I.NDef sc _ _) = Acton.Env.findAttrInfoIn (S.name "m") members
+            defaults (S.TRow _ _ _ _ d r) = maybe [] (:[]) d ++ defaults r
+            defaults _ = []
+            ds = defaults (S.posrow $ S.sctype sc) ++ defaults (S.kwdrow $ S.sctype sc)
+        map S.dexpr ds `shouldBe` [S.eInt 2]
 
     describe "Communication effects" $ do
       let hierarchy =
@@ -1283,7 +1359,7 @@ main = do
         Witness.witnessHash t atLocation `shouldBe` Witness.witnessHash t (recipe a)
         reduce [first, bind 2 t atLocation, emit (dep 2)] `shouldBe` [first, emit (dep 1)]
       it "matches type equality for optional defaults and type-variable kinds" $ do
-        let row e = S.TRow NoLoc S.PRow (S.name "x") S.tNone (Just (S.DfltExpr e e Nothing)) S.posNil
+        let row e = S.TRow NoLoc S.PRow (S.name "x") S.tNone (Just (S.DfltExpr e e)) S.posNil
             r1 = row (S.eInt 1)
             r2 = row (S.eInt 2)
             v1 = S.tVar (S.TV S.KType (S.name "A"))
@@ -1437,7 +1513,7 @@ main = do
       it "excludes declaration defaults and type default metadata" $ do
         let dflt = ctor []
             row = S.TRow NoLoc S.PRow (S.name "x") S.tNone
-                    (Just (S.DfltExpr dflt dflt Nothing)) S.posNil
+                    (Just (S.DfltExpr dflt dflt)) S.posNil
             f = fun "f" [] (S.PosPar (S.name "x") (Just row) (Just dflt) S.PosNIL) [S.sPass]
             g = registry [S.sDecl [f], bind 1 (S.eCall (S.tApp (S.eVar (S.name "Ctor")) [row]) [])]
         length (Witness.registrySites g) `shouldBe` 1
@@ -2312,7 +2388,7 @@ main = do
         let defaultType source checked =
               S.tFun S.fxPure
                 (S.tDefRow S.PRow (S.name "x") Builtin.tInt
-                  (S.DfltExpr (S.eInt source) (S.eInt checked) Nothing) S.posNil)
+                  (S.DfltExpr (S.eInt source) (S.eInt checked)) S.posNil)
                 S.kwdNil
                 Builtin.tInt
             rendered = Pretty.print (defaultType 3 99)
@@ -2321,7 +2397,7 @@ main = do
 
       it "changes the public hash when a default expression changes" $ do
         let info n =
-              let d = S.DfltExpr (S.eInt n) (S.eInt n) Nothing
+              let d = S.DfltExpr (S.eInt n) (S.eInt n)
                   t = S.tFun S.fxPure (S.tDefRow S.PRow (S.name "x") Builtin.tInt d S.posNil)
                                       S.kwdNil Builtin.tInt
               in I.NDef (S.tSchema [] t) S.NoDec Nothing
@@ -2938,7 +3014,7 @@ main = do
 
     describe "Environment" $ do
       it "forgets defaults when row expressions are no longer available" $ do
-        let d = S.DfltExpr (S.eInt 3) (S.eInt 3) Nothing
+        let d = S.DfltExpr (S.eInt 3) (S.eInt 3)
             x = S.name "x"
             defaultRow = S.tDefRow S.PRow x Builtin.tInt d S.posNil
             requiredRow = S.tRow S.PRow x Builtin.tInt S.posNil
@@ -4643,6 +4719,7 @@ main = do
                       if n == wanted
                         then return (Just (I.NVar S.tWild))
                         else error ("unexpected import lookup: " ++ S.nstr n),
+                    Acton.Env.moduleLookupInternalName = Acton.Env.moduleLookupName mi,
                     Acton.Env.modulePublicNames = [unused, wanted],
                     Acton.Env.moduleConstructors = [],
                     Acton.Env.moduleActors = [],

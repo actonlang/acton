@@ -82,8 +82,8 @@ class L_6Cont ($Cont[None], __builtin__.value):
         C_cont: $Cont[None] = L_self.C_cont
         return L_5C_5cont(W_discard_13, C_cont, G_1)
 proc def discard (C_cont : $Cont[None], f : $proc[(__builtin__.int,), __builtin__.float], x : __builtin__.int) -> $R:
-    W_discard_31: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
-    W_discard_13: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_discard_31,))
+    W_discard_35: __builtin__.Show[__builtin__.str] = __builtin__.ShowD_str()
+    W_discard_13: __builtin__.Show[(__builtin__.str,)] = $ShowTuple@[(__builtin__.Show[__builtin__.str],), (__builtin__.str,), ()]((W_discard_35,))
     return f.__call__($SKIPRES@[__builtin__.float](L_6Cont(W_discard_13, C_cont)), x)
 # (recursive group)
 

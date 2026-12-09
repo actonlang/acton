@@ -496,4 +496,4 @@ instance Vars Type where
     nmap f t                        = t
 
 instance Vars DefaultSpec where
-    freeQ (DfltExpr e v _)          = freeQ e ++ freeQ v
+    freeQ (DfltExpr e v)          = freeQ e ++ freeQ v
