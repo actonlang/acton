@@ -51,6 +51,8 @@ primUBytearrayDelItem = gPrim "bytearrayD_U__delitem__"
 primUArrayGetInt    = gPrim "arrayD_U__getitem_int"
 primUArrayGetFloat  = gPrim "arrayD_U__getitem_float"
 primUFixedArrayGetFloat = gPrim "fixedarrayD_U__getitem_float"
+primFixed8Make      = gPrim "fixedarray8_make"
+primFixed8Index     = gPrim "fixedarray8_index"
 primUArraySetInt    = gPrim "arrayD_U__setitem_int"
 primUArraySetFloat  = gPrim "arrayD_U__setitem_float"
 primUArrayLen       = gPrim "arrayD_U__len"
@@ -520,6 +522,8 @@ withBuiltinCalls core =
     , (noq primUArrayGetInt, NDef scUArrayGetInt NoDec Nothing)
     , (noq primUArrayGetFloat, NDef scUArrayGetFloat NoDec Nothing)
     , (noq primUFixedArrayGetFloat, NDef scUFixedArrayGetFloat NoDec Nothing)
+    , (noq primFixed8Make, NDef (fixed8Schema (replicate 8 tFloat) tFixed8) NoDec Nothing)
+    , (noq primFixed8Index, NDef (fixed8Schema [tFixed8,tInt] tFloat) NoDec Nothing)
     , (noq primUArraySetInt, NDef scUArraySetInt NoDec Nothing)
     , (noq primUArraySetFloat, NDef scUArraySetFloat NoDec Nothing)
     , (noq primUArrayLen, NDef scUArrayLen NoDec Nothing)
@@ -606,7 +610,10 @@ scUArrayGetInt      = monotype $ tFun fxPure (posRow (tArray tInt) (posRow tInt 
 scUArrayGetFloat    = monotype $ tFun fxPure (posRow (tArray tFloat) (posRow tInt posNil)) kwdNil tFloat
 
 mFixedArray         = ModName [name "std", name "fixedarray"]
+mFixedArray8        = ModName [name "std", name "fixedarray8"]
 qnFixedArray        = GName mFixedArray (name "FixedArray")
+tFixed8             = tCon (TC qnFixedArray [TLength NoLoc 8,tFloat])
+fixed8Schema args result = monotype $ tFun fxPure (foldr posRow posNil args) kwdNil result
 scUFixedArrayGetFloat = tSchema [qbind n] $ tFun fxPure (posRow receiver (posRow tInt posNil)) kwdNil tFloat
   where n           = TV KLength (name "N")
         receiver    = tCon (TC qnFixedArray [tVar n,tFloat])

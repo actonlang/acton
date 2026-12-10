@@ -58,7 +58,7 @@ data BoxX                          = BoxX { inClassX :: Maybe (TCon, TEnv)
                                           , returnTypeX :: Maybe Type
                                           , staticWitnessesX :: M.HashMap Name StaticWitness
                                           , hashWitnessesX :: M.HashMap Name QName
-                                          , fixedArrayIndexWitnessesX :: HashSet.HashSet Name
+                                          , fixedArrayWitnessesX :: M.HashMap Name Name
                                           , keyShowWitnessesX :: M.HashMap Name Expr
                                           , showBoolWitnessesX :: M.HashMap Name QName
                                           , boxedParamsX :: HashSet.HashSet Name
@@ -71,7 +71,7 @@ boxEnv env0                        = setX env0 BoxX{ inClassX = Nothing
                                                    , returnTypeX = Nothing
                                                    , staticWitnessesX = M.empty
                                                    , hashWitnessesX = M.empty
-                                                   , fixedArrayIndexWitnessesX = HashSet.empty
+                                                   , fixedArrayWitnessesX = M.empty
                                                    , keyShowWitnessesX = M.empty
                                                    , showBoolWitnessesX = M.empty
                                                    , boxedParamsX = HashSet.empty
@@ -120,22 +120,40 @@ lookupStaticWitness env n           = M.lookup n (staticWitnessesX $ envX env)
 setHashWitness n q env              = modX env $ \x -> x{ hashWitnessesX =
                                         maybe (M.delete n) (M.insert n) q (hashWitnessesX x) }
 
-setFixedArrayIndexWitness n rhs env = modX env $ \x ->
-    x{ fixedArrayIndexWitnessesX = update (fixedArrayIndexWitnessesX x) }
-  where update
-          | fixedArrayIndexWitnessOf env rhs = HashSet.insert n
-          | otherwise                        = HashSet.delete n
+setFixedArrayWitness n rhs env = modX env $ \x ->
+    x{ fixedArrayWitnessesX = maybe (M.delete n) (M.insert n) (fixedArrayWitnessOf env rhs) (fixedArrayWitnessesX x) }
 
-fixedArrayIndexWitnessOf env (Var _ (NoQ n)) =
-    HashSet.member n (fixedArrayIndexWitnessesX $ envX env)
-fixedArrayIndexWitnessOf env (Paren _ e) = fixedArrayIndexWitnessOf env e
-fixedArrayIndexWitnessOf env (Call _ f p KwdNil)
+fixedArrayWitnessOf env (Var _ (NoQ n)) = M.lookup n (fixedArrayWitnessesX $ envX env)
+fixedArrayWitnessOf env (Paren _ e) = fixedArrayWitnessOf env e
+fixedArrayWitnessOf env (Call _ f p KwdNil)
   | Var _ q <- stripHashTApp f,
-    q == primCAST, [e] <- posargs p = fixedArrayIndexWitnessOf env e
-  | Var _ q <- stripHashTApp f     = q == GName mFixedArray indexName ||
-                                    (thismod env == Just mFixedArray && q == NoQ indexName)
-  where indexName                  = Derived nIIndexed (noq qnFixedArray)
-fixedArrayIndexWitnessOf _ _        = False
+    q == primCAST, [e] <- posargs p = fixedArrayWitnessOf env e
+  | Var _ q <- stripHashTApp f,
+    matches q nIIndexed            = Just nIIndexed
+  | Var _ q <- stripHashTApp f,
+    Just protocol <- listToMaybe [p | p <- [nTimes,nMinus], matches q p],
+    [element, arithmetic, _] <- posargs p,
+    floatWitness (name "ArrayElement") element,
+    floatWitness (name "RealFloat") arithmetic
+                                    = Just protocol
+  where matches q protocol         = q == GName mFixedArray ctor ||
+                                      (thismod env == Just mFixedArray && q == NoQ ctor)
+          where ctor                = Derived protocol (noq qnFixedArray)
+        floatWitness protocol e     = case e of
+            Var _ (NoQ n) -> matchesFloat protocol (lookupStaticWitness env n)
+            _             -> matchesFloat protocol (staticWitnessOf env e)
+        matchesFloat protocol w     = fmap (tcname . swBaseClass) w == Just (gBuiltin (Derived protocol nFloat))
+fixedArrayWitnessOf _ _             = Nothing
+
+-- Lower the library factory after ordinary calls and defaults are resolved.
+fixed8FactoryArgs env e@(Call _ f p KwdNil)
+  | Var _ q <- stripHashTApp f,
+    noq q == name "from_eight",
+    GName m _ <- unalias env q, m == mFixedArray8,
+    unalias env (typeOf env e) == tFixed8,
+    let args = posargs p,
+    length args == 8                = Just args
+fixed8FactoryArgs _ _               = Nothing
 
 setShowBoolWitness n q env          = modX env $ \x -> x{ showBoolWitnessesX =
                                         maybe (M.delete n) (M.insert n) q (showBoolWitnessesX x) }
@@ -434,6 +452,9 @@ rawOtherBuiltinMethod env attr es@(recv:_)
                                           | q == qnArray, t == tFloat, n == getitemKW
                                             -> Just $ eQVar primUArrayGetFloat
                                         (TCon _ (TC q [size,t]), n, [_, _])
+                                          | q == qnFixedArray, t == tFloat, n == getitemKW
+                                            , TLength _ 8 <- size
+                                            -> Just $ eQVar primFixed8Index
                                           | q == qnFixedArray, t == tFloat, n == getitemKW
                                             -> Just $ tApp (eQVar primUFixedArrayGetFloat) [size]
                                         (TCon _ (TC q [t]), n, [_, _, _])
@@ -778,7 +799,7 @@ scalarTypes                        = tBool : tail numericTypes
 pointerTypes                       = [tCptr, tOpt tCptr]
 unboxableTypes                     = pointerTypes ++ scalarTypes
 
-isUnboxable t                      = t `elem` unboxableTypes
+isUnboxable t                      = t == tFixed8 || t `elem` unboxableTypes
 
 isUnboxedRep TUnboxed{}            = True
 isUnboxedRep t                     = isUnboxable t
@@ -811,7 +832,8 @@ boxedResultExpr env c@(Call _ f _ KwdNil)
   | otherwise                         = callReturnsBoxed env f
 boxedResultExpr env _                = False
 
-rawClassConstructor env c f           = callIsClass env f && isUnboxable (boxedRepType (typeOf env c))
+rawClassConstructor env c f           = callIsClass env f && t /= tFixed8 && isUnboxable t
+  where t                              = boxedRepType (typeOf env c)
 
 exposeMsg fx t
   | fx == fxAction                    = tMsg t
@@ -1115,7 +1137,7 @@ instance {-# OVERLAPS #-} Boxing ([Stmt]) where
             env1                      = setKeyShowWitness w (keyShowOf env rhs) $
                                         setShowBoolWitness w (showBoolWitnessOf env rhs) $
                                         setHashWitness w (hashWitnessOf env rhs) $
-                                        setFixedArrayIndexWitness w rhs $
+                                        setFixedArrayWitness w rhs $
                                         setStaticWitness w (staticWitnessOf env rhs) (define te env)
 
     boxing env (x : xs)              = do (ws1,x') <- boxing env x
@@ -1178,6 +1200,12 @@ instance Boxing Expr where
                                          case rawBuiltinCall env attr rest p1 of
                                            Just c -> return (ws,c)
                                            Nothing -> error "Internal error: raw builtin generic method lost during boxing"
+    boxing env e@Call{}
+      | Just args <- fixed8FactoryArgs env e
+                                    = do (ws,p') <- boxing env (posarg args)
+                                         let worker = eQVar primFixed8Make
+                                             TFun _ _ row _ result = rtypeOfFun env worker
+                                         return (ws, tryBox result $ eCallP worker (fixargs env p' row))
     boxing env (Call _ (Dot _ e@(Var _ w@(NoQ n)) attr) p KwdNil)
       | isWitness n                 = do (ws1,p1) <- boxing env p
                                          (ws2,e1) <- boxingWitness env w attr p1 pr rest
@@ -1203,7 +1231,7 @@ instance Boxing Expr where
           Just c <- rawShowBoolCall env impl attr False p
                                     = return (HashSet.empty,c)
         | attr == getitemKW,
-          fixedArrayIndexWitnessOf env (eQVar w),
+          fixedArrayWitnessOf env (eQVar w) == Just nIIndexed,
           Just c <- rawBuiltinMethodCall env attr p
                                     = return (HashSet.empty,c)
         | Just _ <- rawMatrixMethod env attr (posargs p)
@@ -1242,11 +1270,18 @@ instance Boxing Expr where
         | otherwise                 = boxingDirectOrDynamic w attr (posarg es) rt pr rest
         where usesDefault           = case lookupStaticWitness env n >>= \sw -> staticWitnessMethodClass env sw attr of
                                         Just tc -> not (directMethodImpl env (tcname tc) attr)
-                                        Nothing -> any isUnboxable (take 1 ts)
+                                        Nothing -> any (\t -> t /= tFixed8 && isUnboxable t) (take 1 ts)
+                                                   || fixedArrayWitnessOf env (eQVar w) `elem` [Just nTimes, Just nMinus]
       boxingBinop w attr es@[x1, x2] ts _ _ _
-        | isUnboxable t            =  return (HashSet.empty, Box (last ts) $ Paren NoLoc $ BinOp NoLoc (unbox t x1) op (unbox t x2))
+        | t == tFixed8,
+          Just protocol <- lookup attr [(addKW,nTimes),(mulKW,nTimes),(subKW,nMinus)],
+          fixedArrayWitnessOf env (eQVar w) == Just protocol
+                                    = return (HashSet.empty, rawBinop)
+        | t /= tFixed8, isUnboxable t
+                                    = return (HashSet.empty, rawBinop)
         where t                     = head ts
               op                    = bin2Binary attr
+              rawBinop              = Box (last ts) $ Paren NoLoc $ BinOp NoLoc (unbox t x1) op (unbox t x2)
       boxingBinop w attr es _ rt pr rest
                                     = boxingDirectOrDynamic w attr (posarg es) rt pr rest
       boxingUnop w attr es@[x1] ts _ _ _
@@ -1256,7 +1291,8 @@ instance Boxing Expr where
       boxingUnop w attr es _ rt pr rest
                                     = boxingDirectOrDynamic w attr (posarg es) rt pr rest
       boxingCompop w attr es@[x1, x2] ts _ _ _
-        | isUnboxable t             = return (HashSet.empty, Box tBool $ Paren NoLoc $ CompOp NoLoc (unbox t x1) [OpArg op (unbox t x2)])
+        | t /= tFixed8, isUnboxable t
+                                    = return (HashSet.empty, Box tBool $ Paren NoLoc $ CompOp NoLoc (unbox t x1) [OpArg op (unbox t x2)])
         where t = head ts
               op = cmp2Comparison attr
       -- Known builtin witnesses inherit some Eq/Ord defaults. Their
@@ -1339,7 +1375,7 @@ instance Boxing Expr where
                                            Nothing -> error "Internal error: raw builtin method lost during boxing"
     boxing env (Call l (Dot _ e n) PosNil KwdNil)
       | n == boolKW,
-        Just rt <- unboxedRepType (typeOf env e)
+        Just rt <- unboxedRepType (typeOf env e), rt /= tFixed8
                                     = do (ws1,e1) <- boxing env e
                                          let z = UnBox rt (Int l 0 "0")
                                          return (ws1, Box tBool $ CompOp l (forceUnbox env rt e1) [OpArg NEq z])
@@ -1442,7 +1478,7 @@ instance Boxing Stmt where
     boxing env (Expr l e)           = do (ws1,e1) <- boxing env e
                                          return (ws1, Expr l e1)
     boxing env (Assign l [pt@(PVar _ _ Nothing)] e@(Call _ (Dot _ (Var _ (NoQ w)) attr) p KwdNil))  -- (re)introduce augmented arithmetic operator for unboxable types; Assign case
-      | isWitness w && attr `elem` augopKWs && isUnboxable t
+      | isWitness w && attr `elem` augopKWs && t /= tFixed8 && isUnboxable t
                                     = do (ws, p') <- boxing env p
                                          let [x1,x2] = posargs p'
                                          return (ws, AugAssign l (unbox t x1) op (unbox t x2))
@@ -1463,7 +1499,7 @@ instance Boxing Stmt where
 
 
     boxing env (MutAssign l tg e@(Call _ (Dot _ (Var _ (NoQ w)) attr) p KwdNil))  -- (re)introduce augmented arithmetic operator for unboxable types; MutAssign case
-      | isWitness w && attr `elem` augopKWs  && isUnboxable t
+      | isWitness w && attr `elem` augopKWs && t /= tFixed8 && isUnboxable t
                                     = do let [x1,x2] = posargs p
                                          (ws, x2') <- boxing env x2
                                          if unboxedAugTarget env tg

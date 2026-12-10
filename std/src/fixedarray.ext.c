@@ -64,6 +64,26 @@ B_array $fixedarrayD_U_try_storage(stdQ_fixedarrayQ_FixedArray self) {
     return fixedarray_has_layout(self) ? self->storage : NULL;
 }
 
+stdQ_fixedarrayQ_FixedArray toB_FixedArray8Float(acton_vec8 value) {
+    stdQ_fixedarrayQ_FixedArray box = stdQ_fixedarrayQ_FixedArrayG_new(
+        (B_ArrayElement)B_ArrayElementD_floatG_witness, 8, B_None, (B_Iterator)B_None);
+    memcpy(box->storage->data, &value, sizeof value);
+    return box;
+}
+
+acton_vec8 fromB_FixedArray8Float(stdQ_fixedarrayQ_FixedArray value) {
+    B_array storage = $fixedarrayD_U_try_storage(value);
+    if (!storage || storage->kind != B_ARRAY_FLOAT || storage->length != 8)
+        RAISE(B_ValueError, actStrFromCString("Expected eight floats in FixedArray"));
+    acton_vec8 raw;
+    memcpy(&raw, storage->data, sizeof raw);
+    return raw;
+}
+
+_Noreturn void $fixedarray8_index_error(int64_t index) {
+    RAISE(B_IndexError, index, actStrFromCString("array index out of range"));
+}
+
 int64_t stdQ_fixedarrayQ_FixedArrayD__length(stdQ_fixedarrayQ_FixedArray self) {
     return $arrayD_U__len(fixedarray_storage(self));
 }

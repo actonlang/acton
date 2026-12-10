@@ -1,6 +1,7 @@
 from std.fixedarray import FixedArray, dot, filled, from_iterable
 from fixedarray_api import advance, make, weighted_sum, zeros
 from hoisting import check_hoisting
+from concrete_vectors import check_concrete_vectors
 
 
 def motion_example() -> None:
@@ -91,6 +92,7 @@ actor main(env):
         filter_example()
         long_dot_example()
         check_hoisting()
+        check_concrete_vectors()
         assert make_eight()[7] == 0.0
         check_protocols()
         check_index(-1)
