@@ -1,0 +1,39 @@
+from std.fixedarray import FixedArray, filled
+from std.fixedarray8 import from_eight
+
+
+def capture_last(value: FixedArray[8, float]) -> () -> float:
+    return lambda: value[7]
+
+
+def read_lane(value: FixedArray[8, float], index: int) -> float:
+    return value[index]
+
+
+def check_index_error(value: FixedArray[8, float], index: int) -> None:
+    try:
+        _lane = read_lane(value, index)
+    except IndexError:
+        return
+    assert False
+
+
+def check_concrete_vectors() -> None:
+    zero = from_eight()
+    assert zero.mask_le(0.0) == 255
+    value = from_eight(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+    assert value.any_le(1.0) and not value.any_le(0.0)
+    assert value.mask_le(4.0) == 240
+    assert capture_last(value)() == 8.0
+    late = from_eight(9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 1.0)
+    assert late.any_le(4.0) and late.mask_le(4.0) == 1
+    partial = from_eight(7.0, a7=8.0)
+    assert partial.mask_le(0.0) == 126
+
+    check_index_error(value, -1)
+    check_index_error(value, 8)
+    lhs: FixedArray[8, float] = filled(1.000000007450580596923828125)
+    rhs: FixedArray[8, float] = filled(0.999999992549419403076171875)
+    offset: FixedArray[8, float] = filled(-1.0)
+    assert list(lhs * rhs + offset) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert list(value - zero) == list(value)

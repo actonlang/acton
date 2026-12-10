@@ -542,6 +542,7 @@ shareClosureLayouts env stmts       = modX env $ \x -> x{ sharedClosuresX = Map.
                                        Internal LLiftPass s _ <- [n], s `elem` map packText ["Cont", "proc", "action"],
                                        let props = closureProps (defineTVars q env) n q,
                                        not (null props),
+                                       all ((/= tFixed8) . snd) props,
                                        all ((== "$CLOSURE_REF") . closureFieldId . snd) props,
                                        let captures = concat [ drop 1 (bound p) | Decl _ ds <- b,
                                                                Def{dname=i,pos=p} <- ds, i == initKW ],
@@ -605,6 +606,7 @@ shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owner
   where (_,owners)                  = Data.List.foldl' add (Map.empty, Map.empty)
                                         [ (n, closureProps (defineTVars q env) n q)
                                           | Decl _ ds <- stmts, Class _ n q _ _ _ <- ds, isClosureName n,
+                                            all ((/= tFixed8) . snd) (closureProps (defineTVars q env) n q),
                                             isNothing (sharedClosureSpec env (NoQ n)) ]
         add tables (_,[])           = tables
         add (shapes,owners) (n,props) = (Map.insert key owner shapes, Map.insert n owner owners)
@@ -1109,7 +1111,11 @@ declClosure env n q b               = vcat [ declDecl env d{ dname = methodname 
         layoutName                  = genTopName env (Derived n (name "layout"))
         (fieldsOwner,ownerCaptures)  = Map.findWithDefault (n, map fst props) n (closureFieldsX $ envX env)
         fieldsName                  = genTopName env (Derived fieldsOwner (name "fields"))
-        layout                      = (if null props || fieldsOwner /= n then empty else
+        -- The compact closure codec uses word-sized temporaries. Use the
+        -- existing per-field boxing codec when a capture is an eight-lane value.
+        hasVectorCapture            = any ((== tFixed8) . snd) props
+        layout | hasVectorCapture   = empty
+               | otherwise          = (if null props || fieldsOwner /= n then empty else
                                         text "static const struct $ClosureField" <+> fieldsName <> text "[] = {" $+$
                                         nest 4 (vcat [ field i t <> comma | (i,t) <- props ]) $+$ text "};") $+$
                                       -- No runtime check or extra object state is needed.
@@ -1133,9 +1139,13 @@ declClosure env n q b               = vcat [ declDecl env d{ dname = methodname 
         st                          = name "state"
         pars                        = PosPar self (Just $ tCon tc) Nothing $ PosPar st (Just tSerialstate) Nothing PosNIL
         codecArgs                   = hsep $ punctuate comma [gen env self, char '&' <> layoutName, gen env st]
-        serializer                  = text "void" <+> genTopName env (methodname n serializeKW) <> parens (gen env pars) <+> char '{' $+$
+        serializer
+          | hasVectorCapture        = declSerialize env n tc props []
+          | otherwise               = text "void" <+> genTopName env (methodname n serializeKW) <> parens (gen env pars) <+> char '{' $+$
                                       nest 4 (text "$closure_serialize" <> parens codecArgs <> semi) $+$ char '}'
-        deserializer                = gen env (tCon tc) <+> genTopName env (methodname n deserializeKW) <> parens (gen env pars) <+> char '{' $+$
+        deserializer
+          | hasVectorCapture        = declDeserialize env n tc props []
+          | otherwise               = gen env (tCon tc) <+> genTopName env (methodname n deserializeKW) <> parens (gen env pars) <+> char '{' $+$
                                       nest 4 (text "return" <+> text "$closure_deserialize" <> parens codecArgs <> semi) $+$ char '}'
         TFun _ _ r _ _              = sctype $ fst $ schemaOf env (eVar n)
         conPars                     = pPar paramNames r
@@ -1176,6 +1186,8 @@ declSerialize env n c props sup_c   = (text "void" <+> genTopName env (methodnam
         step (i,t)
           | isOptionalScalar t         = gen env primStepSerialize <> parens (optionalFieldName env (NoQ n) "box" i <>
                                         parens (gen env self) <> comma <+> gen env st) <> semi
+          | t == tFixed8            = gen env primStepSerialize <>
+                                      parens (genBoxed env t (gen env self <> text "->" <> gen env i) <> comma <+> gen env st) <> semi
           | B.isUnboxable t         = gen env primValSerialize <> parens (text (class_id t) <> comma <+> text "&" <> gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi
           | otherwise               = gen env primStepSerialize <> parens (gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi 
 
@@ -1205,6 +1217,8 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
            -- A pointer comes back NULL whatever its row holds
            | t `elem` B.pointerTypes = gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       gen env self <> text "->" <> gen env i <+> text "= NULL" <> semi
+           | t == tFixed8           = gen env self <> text "->" <> gen env i <+> equals <+>
+                                      genUnboxed env t (gen env primStepDeserialize <> parens (gen env st)) <> semi
            | B.isUnboxable t        = gen env tmpV <+> text "=" <+> gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       text "memcpy" <> parens (text "&" <> gen env self <> text "->" <> gen env i <> comma <+> text "&" <> gen env tmpV <> comma <+> text "sizeof" <> parens (gen env self <> text "->" <> gen env i)) <> semi
            -- The --db restore fills objects that an earlier pass allocated
@@ -2784,7 +2798,8 @@ boxedExpr env _                     = False
 
 -- Some builtin class constructors, such as int/u64/i16, are written as class
 -- calls in Acton but return the raw C value for their unboxable result type.
-rawClassConstructor env c f         = callIsClass env f && B.isUnboxable (boxedRepType (typeOf env c))
+rawClassConstructor env c f         = callIsClass env f && t /= tFixed8 && B.isUnboxable t
+  where t                            = boxedRepType (typeOf env c)
 
 -- Class calls normally return boxed objects.  Non-class calls are classified by
 -- their callable return type.
@@ -3462,11 +3477,13 @@ genBoxed env t e                    = text ("toB_" ++ boxName (boxedRepType t)) 
 -- The builtin class whose box holds a raw value; both pointers box as cptr
 boxName t
   | t `elem` B.pointerTypes         = "cptr"
+  | t == tFixed8                    = "FixedArray8Float"
   | otherwise                       = render (pretty (noq (tcname (tcon t))))
 
 -- The raw value of a box; fromB_cptr gives NULL for None
 genUnboxed env t d                  = case boxedRepType t of
                                         t' | t' `elem` B.pointerTypes -> text "fromB_cptr" <> parens d
+                                           | t' == tFixed8            -> text "fromB_FixedArray8Float" <> parens (parens (gen env t') <> d)
                                            | otherwise                -> parens (parens (gen env t') <> d) <> text "->val"
 
 -- Native builtin calls use typed implementations or shared storage views. Each actual
@@ -3654,6 +3671,9 @@ instance Gen Expr where
     gen env (BinOp _ e1 op e2)
          | op `elem` [And, Or]       = parens (genRawExprAs env tBool e1 <> binPretty op <> genRawExprAs env tBool e2)
     gen env (BinOp _ e1 op e2)
+            | boxedRepType t == tFixed8,
+              Just fn <- lookup op [(Plus,"B_vec8_add"), (Minus,"B_vec8_sub"), (Mult,"B_vec8_mul")]
+                                    = text fn <> parens (genRawExpr env e1 <> comma <+> genRawExpr env e2)
             | boxedRepType t == tU1,
               Just d <- genU1RawBinOp env op e1 e2
                                     = d
@@ -3886,6 +3906,7 @@ instance Gen Type where
     gen env (TUnboxed _ t)          = text (unboxed_c_type t)
 
 unboxed_c_type t
+    | t == tFixed8 = "acton_vec8"
     | t == tInt = "int64_t"
     | t == tU64 = "uint64_t"
     | t == tI32 = "int32_t"
