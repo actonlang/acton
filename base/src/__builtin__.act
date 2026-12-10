@@ -2214,7 +2214,7 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
                 raise _stdin_bytes_encoding_error
             if on_error is not None:
                 raise _stdin_bytes_on_error_error
-            _on_stdin_bytes(on_stdin_bytes)
+            _install_stdin_bytes(on_stdin_bytes)
         elif on_stdin is not None:
             if encoding is None:
                 # If no encoding is given, attempt to discover the encoding used
@@ -2231,7 +2231,7 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
             # encoding used by the terminal by inspecting the LANG environment
             # variable.
             sd = StringDecoder(on_stdin, encoding, on_error)
-            _on_stdin_bytes(sd.decode)
+            _install_stdin_bytes(sd.decode)
 
     action def set_stdin(canonical: ?bool=None, echo: ?bool=None, raw: ?bool=None) -> None:
         """Set terminal options of stdin
@@ -2274,7 +2274,7 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
         """
         NotImplemented
 
-    action def _on_stdin_bytes(cb: action(?bytes) -> None) -> None:
+    action def _install_stdin_bytes(cb: action(?bytes) -> None) -> None:
         NotImplemented
 
 actor Process(envcap: _EnvCap,
@@ -2395,21 +2395,21 @@ actor RunProcess(envcap: _EnvCap,
     var _process: ?Process = None
 
 
-    def _on_stdout(p: Process, data: ?bytes):
+    def _stdout_received(p: Process, data: ?bytes):
         if data is not None:
             out_buf += data
         else:
             _out_done = True
             _check_done()
 
-    def _on_stderr(p: Process, data: ?bytes):
+    def _stderr_received(p: Process, data: ?bytes):
         if data is not None:
             err_buf += data
         else:
             _err_done = True
             _check_done()
 
-    def _on_exit(p: Process, exit_code: int, signal: int):
+    def _process_exited(p: Process, exit_code: int, signal: int):
         _exited = True
         _exit_code = exit_code
         _signal = signal
@@ -2420,7 +2420,7 @@ actor RunProcess(envcap: _EnvCap,
             if _out_done and _err_done and _exited:
                 on_exit(_process, _exit_code, _signal, out_buf, err_buf)
 
-    _p = Process(envcap, vars, cmd, _on_stdout, _on_stderr, _on_exit, on_error, workdir, env, timeout, terminate_on_exit,
+    _p = Process(envcap, vars, cmd, _stdout_received, _stderr_received, _process_exited, on_error, workdir, env, timeout, terminate_on_exit,
                  inherit_stdin, inherit_stdout, inherit_stderr)
 
     def signal(sig: int):

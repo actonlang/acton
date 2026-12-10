@@ -67,7 +67,7 @@ actor main(env):
     def accept(connection: net.TCPListenConnection):
         server = std.http.Server(connection, accepted, None)
         await async server.cb_install(request, server_error)
-        await async connection.cb_install(server.on_conn_receive, server.on_conn_error, None)
+        await async connection.cb_install(server.conn_received, server.conn_failed, None)
 
     def listening(listener: net.TCPListener, error: ?str):
         if error is not None:

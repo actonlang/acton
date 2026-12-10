@@ -127,11 +127,11 @@ actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: act
     proc def _pin_affinity() -> None:
         NotImplemented
 
-    def _on_dns_resolve(ip_version: int, result: list[str]):
+    def _dns_resolved(ip_version: int, result: list[str]):
         if _state != STATE_RESOLVING:
             return
         if len(result) == 0:
-            _on_dns_error(address, "DNS lookup returned no UDP addresses")
+            _dns_failed(address, "DNS lookup returned no UDP addresses")
             return
         _state = STATE_CONNECTING
         if ip_version == 4:
@@ -139,13 +139,13 @@ actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: act
         else:
             _connect6(result[0])
 
-    def _on_dns_a_resolve(result: list[str]):
-        _on_dns_resolve(4, result)
+    def _dns_a_resolved(result: list[str]):
+        _dns_resolved(4, result)
 
-    def _on_dns_aaaa_resolve(result: list[str]):
-        _on_dns_resolve(6, result)
+    def _dns_aaaa_resolved(result: list[str]):
+        _dns_resolved(6, result)
 
-    def _on_dns_error(name: str, msg: str):
+    def _dns_failed(name: str, msg: str):
         if _state != STATE_RESOLVING:
             return
         _dns_errors += 1
@@ -158,14 +158,14 @@ actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: act
             _consecutive_connect_errors += 1
             on_error(self, _dns_error)
 
-    action def _on_udp_ready():
+    action def _udp_connected():
         if _state == STATE_CONNECTING:
             _state = STATE_CONNECTED
             _connections += 1
             _consecutive_connect_errors = 0
             on_connect(self)
 
-    action def _on_udp_error(err: int, errmsg: str):
+    action def _udp_failed(err: int, errmsg: str):
         _state = STATE_CLOSED
         _consecutive_connect_errors += 1
         on_error(self, errmsg)
@@ -201,8 +201,8 @@ actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: act
             _connect6(address)
         else:
             _state = STATE_RESOLVING
-            _lookup_udp_aaaa(address, _on_dns_aaaa_resolve, _on_dns_error)
-            _lookup_udp_a(address, _on_dns_a_resolve, _on_dns_error)
+            _lookup_udp_aaaa(address, _dns_aaaa_resolved, _dns_failed)
+            _lookup_udp_a(address, _dns_a_resolved, _dns_failed)
 
     mut def __resume__() -> None:
         NotImplemented
@@ -366,14 +366,14 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
     # but rather arrange them in order of preference and try them in that order,
     # more details in Happy Eye Balls v2 https://tools.ietf.org/html/rfc8305
 
-    def _on_dns_resolve(attempt: int, family: int, result: list[str]):
+    def _dns_resolved(attempt: int, family: int, result: list[str]):
         if attempt != _attempt:
             return
         if family == 4:
             if _sock4_state != STATE_RESOLVING:
                 return
             if len(result) == 0:
-                _on_dns_error(attempt, 4, "DNS lookup returned no IPv4 addresses")
+                _dns_failed(attempt, 4, "DNS lookup returned no IPv4 addresses")
                 return
             _a_res = result
             _sock4_state = STATE_CONNECTING
@@ -383,14 +383,14 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             if _sock6_state != STATE_RESOLVING:
                 return
             if len(result) == 0:
-                _on_dns_error(attempt, 6, "DNS lookup returned no IPv6 addresses")
+                _dns_failed(attempt, 6, "DNS lookup returned no IPv6 addresses")
                 return
             _aaaa_res = result
             _sock6_state = STATE_CONNECTING
             _state = STATE_CONNECTING
             _connect6(result[0])
 
-    def _on_dns_error(attempt: int, family: int, msg: str):
+    def _dns_failed(attempt: int, family: int, msg: str):
         if attempt != _attempt:
             return
         if family == 4 and _sock4_state != STATE_RESOLVING:
@@ -401,9 +401,9 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             _dns_error = msg
         else:
             _dns_error = _dns_error + "  " + msg
-        _on_family_failed(family)
+        _family_failed(family)
 
-    action def _on_tcp_error(sockfamily: int, sock: ?cptr, err: int, errmsg: str):
+    action def _tcp_failed(sockfamily: int, sock: ?cptr, err: int, errmsg: str):
         if sockfamily == 4:
             if sock != _sock4 or _sock4_state != STATE_CONNECTING:
                 return
@@ -412,11 +412,11 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             if sock != _sock6 or _sock6_state != STATE_CONNECTING:
                 return
             _sock6_error = errmsg
-        _on_family_failed(sockfamily)
+        _family_failed(sockfamily)
 
     # An address family failed to resolve or connect, report the attempt as
     # failed unless the other family may still connect
-    proc def _on_family_failed(family: int):
+    proc def _family_failed(family: int):
         if family == 4:
             _sock4 = None
             _sock4_state = STATE_CLOSED
@@ -462,26 +462,26 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             _sock6_state = STATE_NONE
         _close_attempts()
 
-    action def _on_connect4(sock: cptr):
+    action def _connected4(sock: cptr):
         if sock != _sock4 or _sock4_state != STATE_CONNECTING:
             # The attempt was abandoned and the socket closed
             return
         _sock4 = None
         _sock4_state = STATE_CONNECTED
         _sock4_error = ""
-        _on_connect(sock)
+        _connected(sock)
 
-    action def _on_connect6(sock: cptr):
+    action def _connected6(sock: cptr):
         if sock != _sock6 or _sock6_state != STATE_CONNECTING:
             # The attempt was abandoned and the socket closed
             return
         _sock6 = None
         _sock6_state = STATE_CONNECTED
         _sock6_error = ""
-        _on_connect(sock)
+        _connected(sock)
 
     # Handle on_connect event, the first address family to connect wins
-    proc def _on_connect(sock: cptr):
+    proc def _connected(sock: cptr):
         _abandon_attempt()
         _state = STATE_CONNECTED
         _sock = sock
@@ -561,17 +561,17 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             _state = STATE_RESOLVING
             _sock4_state = STATE_RESOLVING
             _sock6_state = STATE_RESOLVING
-            def on_a_resolve(result: list[str]):
-                _on_dns_resolve(attempt, 4, result)
-            def on_a_error(name: str, msg: str):
-                _on_dns_error(attempt, 4, msg)
-            def on_aaaa_resolve(result: list[str]):
-                _on_dns_resolve(attempt, 6, result)
-            def on_aaaa_error(name: str, msg: str):
-                _on_dns_error(attempt, 6, msg)
-            _lookup_aaaa(address, on_aaaa_resolve, on_aaaa_error)
+            def a_resolved(result: list[str]):
+                _dns_resolved(attempt, 4, result)
+            def a_failed(name: str, msg: str):
+                _dns_failed(attempt, 4, msg)
+            def aaaa_resolved(result: list[str]):
+                _dns_resolved(attempt, 6, result)
+            def aaaa_failed(name: str, msg: str):
+                _dns_failed(attempt, 6, msg)
+            _lookup_aaaa(address, aaaa_resolved, aaaa_failed)
             # TODO: delay this by a few milliseconds to give IPv6 a slight preference
-            _lookup_a(address, on_a_resolve, on_a_error)
+            _lookup_a(address, a_resolved, a_failed)
 
     mut def __resume__() -> None:
         NotImplemented
@@ -989,7 +989,7 @@ actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
     proc def _pin_affinity() -> None:
         NotImplemented
 
-    action def _on_tls_connect(attempt: int):
+    action def _tls_connected(attempt: int):
         if attempt != _attempt or _state != STATE_CONNECTING:
             return
         v = verify_peer
@@ -1030,7 +1030,7 @@ actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
         _consecutive_connect_errors = 0
         on_connect(self)
 
-    action def _on_tls_error(attempt: int, sockfamily: int, err: int, errmsg: str):
+    action def _tls_failed(attempt: int, sockfamily: int, err: int, errmsg: str):
         if attempt != _attempt or _state == STATE_CLOSED:
             return
         if _state == STATE_CONNECTING:

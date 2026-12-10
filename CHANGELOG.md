@@ -39,6 +39,12 @@
   A handler of `env.stdio.stdin_install()` that takes `str` or `bytes` no
   longer type-checks. Earlier versions accept a handler that takes `?str` or
   `?bytes` too, so code can change its handlers first.
+- `std.http.Server` and `TLSServer` name their connection handlers
+  `conn_received` and `conn_failed`, which were `on_conn_receive` and
+  `on_conn_error`. Code that gives them to its own connection with
+  `cb_install` needs the new names. `Listener` and `TLSListener` name their
+  handlers `listened` and `accepted`, which were `on_conn_listen` and
+  `on_listener_accept`.
 
 ## [0.32.0] - 2026-11-26
 

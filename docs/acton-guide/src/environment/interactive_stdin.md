@@ -39,7 +39,7 @@ byte 13.
 
 ```python
 actor main(env):
-    def on_key(key: ?bytes):
+    def key_pressed(key: ?bytes):
         if key is not None:
             # Ctrl-C arrives as the byte 3
             if 3 in key:
@@ -53,7 +53,7 @@ actor main(env):
     proc def __startup__():
         if env.stdio.stdin_is_tty():
             env.stdio.set_stdin(raw=True)
-        env.stdio.stdin_install(on_stdin_bytes=on_key)
+        env.stdio.stdin_install(on_stdin_bytes=key_pressed)
 ```
 
 Raw mode does not change output, so a newline that the program writes

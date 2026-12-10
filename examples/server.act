@@ -2,24 +2,25 @@ import net
 
 
 actor Server(conn):
-    def on_receive(c, data):
+    def received(c, data):
         print("Server Received some data:", data, " from:", c)
         if data == b"PING":
             c.write(b"PONG")
 
-    def on_error(c, error):
+    def failed(c, error):
         print("There was an error:", error, " from:", c)
 
 actor Listener(listen_cap, port):
 
-    def on_error(l, error):
-        print("There was an error with the TCPListener socket:", error)
+    def listened(l, error):
+        if error is not None:
+            print("There was an error with the TCPListener socket:", error)
 
-    def on_accept(c):
+    def accepted(c):
         s = Server(c)
-        c.cb_install(s.on_receive, s.on_error)
+        c.cb_install(s.received, s.failed)
 
-    var server = net.TCPListener(listen_cap, "0.0.0.0", port, on_error, on_accept)
+    var server = net.TCPListener(listen_cap, "0.0.0.0", port, listened, accepted)
 
 actor main(env):
     port = 12345

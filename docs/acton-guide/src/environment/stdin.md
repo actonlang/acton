@@ -55,13 +55,13 @@ actor main(env):
         if input is not None:
             print("Got some input:", input)
 
-    def on_stdin_error(err, data):
+    def decoding_failed(err, data):
         print("Some error with decoding the input data:", err)
         print("Raw bytes data:", data)
 
     proc def __startup__():
         env.stdio.stdin_install(on_stdin=interact, encoding="utf-8",
-            on_error=on_stdin_error)
+            on_error=decoding_failed)
 ```
 
 If the data is binary, or if you want to delay decoding, install a
