@@ -20,6 +20,8 @@ static struct B_ValueError B_float_invalid_literal_error =
     STATIC_EXCEPTION(B_ValueError, "float_fromatom(): invalid str literal for type float");
 static struct B_ValueError B_float_unsupported_atom_error =
     STATIC_EXCEPTION(B_ValueError, "float(): unsupported atom type");
+static struct B_MemoryError B_float_allocation_failed_error =
+    STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 
 // General methods ///////////////////////////////////////////////////////////////////////
 
@@ -50,12 +52,28 @@ double B_floatG_new(B_atom a) {
     if ($ISINSTANCE0(a,B_float)) return ((B_float)a)->val;
     if ($ISINSTANCE0(a,B_bool)) return (double)((B_bool)a)->val;
     if ($ISINSTANCE0(a,B_str)) {
+        B_str s = (B_str)a;
+        // sscanf takes a C string, so it parses a copy of the str with a NUL
+        // after it, on the stack unless the str is long. A NUL in the str
+        // ends the C string before the end of the str, so sscanf cannot
+        // parse all of it and the str is no float literal.
+        char small[64];
+        char *cs = small;
+        if (s->nbytes >= (int64_t)sizeof(small)) {
+            cs = malloc((size_t)s->nbytes + 1);
+            if (cs == NULL)
+                RAISE_EXC(&B_float_allocation_failed_error);
+        }
+        memcpy(cs, s->str, (size_t)s->nbytes);
+        cs[s->nbytes] = '\0';
         double x;
         int c = -1;  // sscanf only sets c if it converted a number
-        if (sscanf((char *)((B_str)a)->str,"%lf%n",&x,&c) == 1 && c==((B_str)a)->nbytes)
+        int converted = sscanf(cs,"%lf%n",&x,&c) == 1 && c==s->nbytes;
+        if (cs != small)
+            free(cs);
+        if (converted)
             return x;
-        else
-            RAISE_EXC(&B_float_invalid_literal_error);
+        RAISE_EXC(&B_float_invalid_literal_error);
     }
     RAISE_EXC(&B_float_unsupported_atom_error);
     return 0.0;
