@@ -1649,6 +1649,21 @@ genRowAccess env f p = do
 
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
+genSuite env (initIter : loop : ss)
+  | Just plan <- countedRangeLoop env initIter loop ss
+                                    = emitLoop plan
+  where (cs,vs)                     = genSuite env ss
+        counter n                   = gen env (Derived n (globalName "counter"))
+        header n count              = text "for" <+> parens
+                                        (text "int64_t" <+> counter n <+> text "= 0;" <+>
+                                         counter n <+> text "<" <+> integer count <> text "LL;" <+>
+                                         text "++" <> counter n)
+        emitLoop (count, n, payload, consumerEnv, consumer) =
+          let (bodyDoc, bodyVols)   = genSuite (setVolVars vs consumerEnv) consumer
+              value                = text "$MaybeI64" <+> gen env payload <+> equals <+>
+                                     braces (text "true," <+> counter n) <> semi
+              forLoop              = header n count <+> lbrace $+$ nest 4 (value $+$ bodyDoc) $+$ rbrace
+          in ((getLineEmit env (sloc loop) $+$ forLoop) $+$ cs, bodyVols ++ filterDefined env vs)
 genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss
@@ -1658,6 +1673,41 @@ genSuite env (s:ss)
           (cs,vs)                   = genSuite env1 ss
           (c,vs')                   = genStmt (setVolVars vs env) s
           emit                      = getLineEmit env
+
+-- The normalized form of a for-loop exhausts its private iterator in the
+-- else branch of the tag test. For a known nonnegative, unit-step range
+-- starting at zero, a counted C loop has exactly the same control flow.
+-- Its body still consumes the original raw payload and binds its own target.
+countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
+    (While _ cond loopBody@[If _ [Branch entry [Pass _]] [Break _],
+                            next, If _ [Branch test consumer] [Break _]] []) following
+  | ret env /= tR,
+    isNormalizedForIterator iter,
+    not (iter `HashSet.member` localDefined env),
+    Bool _ True <- stripBoxing cond,
+    Bool _ True <- stripBoxing entry,
+    Just range <- rangeIterSource env t source,
+    Just (RawRangeArgs start stop step) <- rawRangeArgs env range,
+    maybe True ((== Just 0) . literal) start,
+    maybe True ((== Just 1) . literal) step,
+    Just count <- literal stop, count >= 0, count <= toInteger (maxBound :: Int64),
+    Just (payload, Var _ (NoQ iter'), MaybeLocal elemT (PayloadRaw rawT)) <- nextMaybeLocal iterEnv next,
+    iter == iter', elemT == tInt, rawT == tInt,
+    IsInstance _ (Var _ (NoQ tested)) ctor <- stripBoxing test,
+    tested == payload, unalias consumerEnv ctor == qnJust,
+    iter `notElem` (free consumer ++ free following),
+    payload `notElem` free following,
+    -- Keep the existing guarded storage hoist for generic FixedArray reads.
+    maybe True (Data.Set.null . snd) (fixedArrayLoopPlan (functionParamsX $ envX env) loopBody)
+                                    = Just (count, iter, payload, consumerEnv, consumer)
+  where iterEnv                     = genEnvAfter env initIter
+        consumerEnv                 = genEnvAfter iterEnv next
+        literal (Int _ n _)         = Just n
+        literal (Paren _ e)         = literal e
+        literal (Box _ e)           = literal e
+        literal (UnBox _ e)         = literal e
+        literal _                   = Nothing
+countedRangeLoop _ _ _ _            = Nothing
 
 -- Extend both the ordinary name environment and CodeGen's representation
 -- facts after a statement, so production and consumption may be separated.
