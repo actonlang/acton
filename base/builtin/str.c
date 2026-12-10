@@ -393,17 +393,16 @@ static unsigned char *alloc_data(size_t nbytes) {
     return p;
 }
 
+// str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
+// an ordinary byte.
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert((nbtes) >= (nchrs));                 \
     nm = acton_malloc(sizeof(struct B_str));    \
     (nm)->$class = &B_strG_methods;             \
     (nm)->nchars = (nchrs);                     \
     (nm)->nbytes = (nbtes);                     \
-    (nm)->str = alloc_data((size_t)(nbtes) + 1); \
-    (nm)->str[(nbtes)] = 0
+    (nm)->str = alloc_data(nbtes)
 
-// bytes and bytearray data is nbytes long and not NUL-terminated; NUL is an
-// ordinary byte.
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
     nm = acton_malloc(sizeof(struct B_bytearray)); \
     (nm)->$class = &B_bytearrayG_methods;       \
@@ -1134,13 +1133,14 @@ B_str B_str_repr(B_str s) {
 }
 
 void B_strD___serialize__(B_str str,$Serial$state state) {
-    int64_t nWords = str->nbytes/sizeof($WORD) + 1;     // # $WORDS needed to store str->str, including terminating 0.
+    // The row format has a 0 byte after the data; $add_header zeroes the row
+    int64_t nWords = str->nbytes/sizeof($WORD) + 1;
     $ROW row = $add_header(STR_ID,2+nWords,state);
     int64_t nbytes = str->nbytes;                      // We could pack nbytes and nchars in one $WORD,
     memcpy(row->blob,&nbytes,sizeof($WORD));            // but we should think of a better, general approach.
     int64_t nchars = str->nchars;
     memcpy(row->blob+1,&nchars,sizeof($WORD));
-    memcpy(row->blob+2,str->str,nbytes+1);
+    memcpy(row->blob+2,str->str,nbytes);
 }
 
 B_str B_strD___deserialize__(B_str self, $Serial$state state) {
@@ -1155,8 +1155,8 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
     int64_t nchars;
     memcpy(&nchars,this->blob+1,sizeof($WORD));
     res->nchars = nchars;
-    res->str = alloc_data(nbytes+1);
-    memcpy(res->str,this->blob+2,nbytes+1);
+    res->str = alloc_data(nbytes);
+    memcpy(res->str,this->blob+2,nbytes);
     return res;
 }
 
@@ -4732,7 +4732,6 @@ B_str $FORMAT_len(const char *format, int64_t nbytes, ...) {
         }
     }
     va_end(args);
-    b.data[b.len] = 0;
     return actStrFromCStringLength(b.data, b.len);
 }
 

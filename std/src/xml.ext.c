@@ -16,8 +16,7 @@ static struct B_MemoryError stdQ_xmlQ_allocation_failed_error =
     (nm)->$class = &B_strG_methods;               \
     (nm)->nchars = nchrs;                       \
     (nm)->nbytes = nbtes;                       \
-    (nm)->str = acton_malloc_atomic((nm)->nbytes + 1);       \
-    (nm)->str[(nm)->nbytes] = 0
+    (nm)->str = acton_malloc_atomic((nm)->nbytes)
 
 // Helper function to count extra bytes needed for XML escaping
 // Returns the number of extra bytes needed to replace the special character

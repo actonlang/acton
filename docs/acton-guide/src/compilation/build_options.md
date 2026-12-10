@@ -774,11 +774,10 @@ build_options = {
 Without padding, a pointer just past the end of an object points at the next
 object and keeps that one alive instead, so an object that is referenced only
 through such a pointer can be freed while still in use. Acton's runtime,
-standard library and generated code do not rely on the padding: the data of a
-str ends with a NUL inside its allocation, and no other object is kept alive
-through its end pointer alone. The data of bytes and bytearray has no
-terminator. Turn padding on if a C extension or C library in the application
-keeps an object alive through its end pointer alone.
+standard library and generated code do not rely on the padding: no object is
+kept alive through its end pointer alone. Turn padding on if a C extension or
+C library in the application keeps an object alive through its end pointer
+alone.
 
 Without padding, nine of ten benchmark loads on x86_64 Linux and an M1 Mac
 took 6% to 24% less CPU time and peaked at 7% to 46% less resident memory, the

@@ -55,7 +55,7 @@ pub const str = extern struct {
     class: usize,
     nbytes: i64,              // length of str in bytes
     nchars: i64,              // length of str in Unicode chars
-    str: [*:0]const u8            // str is UTF-8 encoded.
+    str: [*]const u8            // nbytes bytes of UTF-8, not NUL-terminated
 };
 
 // This is the equivalent of the expanded macro in C:

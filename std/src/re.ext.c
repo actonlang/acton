@@ -350,7 +350,6 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
                 *result = text;
             } else {
                 stdQ_reQ_append(&buffer, &length, &capacity, text->str + copied, text->nbytes - copied);
-                buffer[length] = 0;
                 *result = actStrFromCStringLength((const char *)buffer, length);
             }
         }
