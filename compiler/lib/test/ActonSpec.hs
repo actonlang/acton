@@ -6052,6 +6052,20 @@ main = do
         [ "$dictD_U__getitem__"
         , "B_int i"
         ]
+      testCodeGenContains env0 "dict_items_loop"
+        [ "struct B_IteratorD_dict_items "
+        , "$MaybeItem "
+        , "$dictD_U__next_item((B_IteratorD_dict_items)"
+        ]
+      testCodeGenDoesNotContain env0 "dict_items_loop"
+        [ "$NEWTUPLE(2"
+        , "->components["
+        , "->$class->__next__("
+        ]
+      testCodeGenContains env0 "dict_items_loop_tuple"
+        [ "$dictD_U__next_item((B_IteratorD_dict_items)"
+        , "$NEWTUPLE(2"
+        ]
       testCodeGenContains env0 "raw_array"
         [ "B_ArrayElementD_intG_witness;"
         , "B_arrayG_new(W_make_int_array_"

@@ -682,6 +682,8 @@ instance Norm Stmt where
                                            (maybeDone done)]
             maybeValBody m v
                | isPVar p           = sAssign p (maybeVal m) : b
+               | Just ps <- tupleNames p
+                                    = [ sAssign q (DotI NoLoc (maybeVal m) i) | (i, Just q) <- zip [0..] ps ] ++ b
                | otherwise          = sAssign (pVar v t') (maybeVal m) : sAssign p (eVar v) : b
             maybeVal m              = eDot (eCAST (tMaybe t') (tJust t') (eVar m)) attrVal
             maybeDone done
@@ -694,6 +696,18 @@ instance Norm Stmt where
                                        sIf [Branch (eVar done) els] []]
             isPVar PVar{}           = True
             isPVar _                = False
+            -- A target of names and wildcards reads each name's component
+            -- from the value, and no tuple is bound. A wildcard reads nothing.
+            tupleNames (PParen _ q) = tupleNames q
+            tupleNames (PTuple _ pp KwdPatNil)
+                                    = posNames pp
+            tupleNames _            = Nothing
+            posNames (PosPat q@PVar{} pp)
+                                    = (Just q :) <$> posNames pp
+            posNames (PosPat PWild{} pp)
+                                    = (Nothing :) <$> posNames pp
+            posNames PosPatNil      = Just []
+            posNames _              = Nothing
     {-
     with EXPRESSION as PATTERN:
         SUITE

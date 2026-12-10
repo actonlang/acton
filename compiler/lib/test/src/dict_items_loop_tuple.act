@@ -1,0 +1,7 @@
+# A for-loop that binds the whole item of dict.items() gets it as a tuple.
+
+def keep(d: dict[str, int]) -> list[(str, int)]:
+    result: list[(str, int)] = []
+    for item in d.items():
+        result.append(item)
+    return result

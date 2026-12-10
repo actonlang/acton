@@ -213,8 +213,11 @@ type GenEnv                         = EnvF GenX
 
 -- A local maybe normally carries a boxed $WORD payload.  Specialized
 -- producers, currently range[int], may instead keep the payload unboxed.
+-- A stack dict items iterator keeps the key and the value of its item
+-- without the tuple, which is made only when the item is used as a whole.
 data PayloadRep                     = PayloadWord
                                     | PayloadRaw Type
+                                    | PayloadItem
 
 -- A newly declared range iterator can use B_range directly.  A declaration
 -- hoisted out of a conditional already has the protocol-level B_Iterator
@@ -1817,7 +1820,9 @@ builtinIteratorCalls               =
   where list                        = ("B_IteratorD_list", "B_list_base_iter_init")
         keys                        = ("B_IteratorD_dict", "$dictD_U_keys_init")
         values                      = ("B_IteratorD_dict_values", "$dictD_U_values_init")
-        items                       = ("B_IteratorD_dict_items", "$dictD_U_items_init")
+        items                       = dictItemsIterator
+
+dictItemsIterator                   = ("B_IteratorD_dict_items", "$dictD_U_items_init")
 
 builtinCallIteratorCalls =
     [ (bwName w, if bwType w == qnISetT then ("B_IteratorD_set", "$isetD_U_iter_init") else spec)
@@ -1826,7 +1831,7 @@ builtinCallIteratorCalls =
         [("B_list_base_iter", ("B_IteratorD_list", "B_list_base_iter_init")),
          ("B_dict_base_key_iterator", ("B_IteratorD_dict", "$dictD_U_keys_init")),
          ("B_dict_base_values_iterator", ("B_IteratorD_dict_values", "$dictD_U_values_init")),
-         ("B_dict_base_items_iterator", ("B_IteratorD_dict_items", "$dictD_U_items_init")),
+         ("B_dict_base_items_iterator", dictItemsIterator),
          ("B_set_base_iter", ("B_IteratorD_set", "$setD_U_iter_init")),
          ("B_str_iter", ("B_IteratorD_str", "B_str_iter_init")),
          ("B_bytes_iter", ("B_IteratorD_bytes", "B_bytes_iter_init")),
@@ -2035,6 +2040,8 @@ maybeLocalType (MaybeLocal _ PayloadWord)
                                     = text "$MaybeWord"
 maybeLocalType (MaybeLocal _ (PayloadRaw t))
                                     = rawTypeForMaybe t
+maybeLocalType (MaybeLocal _ PayloadItem)
+                                    = text "$MaybeItem"
 
 rawTypeForMaybe t
   | boxedRepType t == tInt          = text "$MaybeI64"
@@ -2049,6 +2056,7 @@ genMaybePayload env n               = gen env (NoQ n) <> text ".val"
 genMaybePayloadRaw env t n          = case maybeLocal env n of
                                         Just (MaybeLocal _ PayloadWord) -> genUnboxed env t payload
                                         Just (MaybeLocal _ PayloadRaw{}) -> payload
+                                        Just (MaybeLocal _ PayloadItem) -> genUnboxed env t (genMaybeItemTuple env n)
                                         Nothing -> error ("missing maybe local: " ++ prstr n)
   where payload                     = genMaybePayload env n
 
@@ -2057,8 +2065,23 @@ genMaybePayloadRaw env t n          = case maybeLocal env n of
 genMaybePayloadBoxed env n          = case maybeLocal env n of
                                         Just (MaybeLocal _ PayloadWord) -> payload
                                         Just (MaybeLocal t PayloadRaw{}) -> genBoxed env t payload
+                                        Just (MaybeLocal _ PayloadItem) -> genMaybeItemTuple env n
                                         Nothing -> error ("missing maybe local: " ++ prstr n)
   where payload                     = genMaybePayload env n
+
+genMaybeItemField env n 0           = gen env (NoQ n) <> text ".key"
+genMaybeItemField env n _           = gen env (NoQ n) <> text ".value"
+
+genMaybeItemTuple env n             = gen env primNEWTUPLE <> parens (text "2" <> comma <+> genMaybeItemField env n 0 <>
+                                                                 comma <+> genMaybeItemField env n 1)
+
+-- A component read of the payload of a PayloadItem local.
+maybeItemFieldExpr env (DotI _ e i)
+  | i == 0 || i == 1,
+    Just n <- maybeJustValueExpr env e,
+    Just (MaybeLocal _ PayloadItem) <- maybeLocal env n
+                                    = Just (n, i)
+maybeItemFieldExpr _ _              = Nothing
 
 -- Reconstruct a normal heap maybe[A] when the tagged local is used as a whole
 -- value (for example as an argument or return value).
@@ -2087,8 +2110,9 @@ genMaybeInstance env e c
 genMaybeInstance _ _ _              = Nothing
 
 -- Decide whether a fresh assignment can use a tagged stack local.  Ranges and
--- concrete arrays can place their value directly in the local's raw payload;
--- all other iterators retain the public boxed-word ABI.
+-- concrete arrays can place their value directly in the local's raw payload,
+-- and a stack dict items iterator its key and value; all other iterators
+-- retain the public boxed-word ABI.
 nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
   | not (n `HashSet.member` localDefined env),
     Just valT <- maybeValueType t,
@@ -2097,15 +2121,29 @@ nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
                                         Nothing
                                           | Just _ <- arrayNextSource env valT it
                                               -> Just (n, it, MaybeLocal valT (PayloadRaw valT))
+                                          | dictItemsStackIterator env it
+                                              -> Just (n, it, MaybeLocal valT PayloadItem)
                                           | otherwise
                                               -> Just (n, it, MaybeLocal valT PayloadWord)
 nextMaybeLocal _ _                  = Nothing
+
+dictItemsStackIterator env (Var _ (NoQ n))
+                                    = lookup n (stackIteratorsX $ envX env) == Just dictItemsIterator
+dictItemsStackIterator env (Paren _ e)
+                                    = dictItemsStackIterator env e
+dictItemsStackIterator env (Box _ e)
+                                    = dictItemsStackIterator env e
+dictItemsStackIterator _ _          = False
 
 nextIterName n                      = Derived n (globalName "next_iter")
 
 genNextBoolCallOn recv out          = recv <> text "->$class->__next__" <> parens (recv <> comma <+> char '&' <> out)
 
 genRangeNextBoolCallOn recv out     = text "$rangeD_U__next_i64" <> parens (recv <> comma <+> char '&' <> out)
+
+genItemNextBoolCallOn env recv n    = text "$dictD_U__next_item" <> parens (parens (text "B_IteratorD_dict_items") <> recv <>
+                                                                     comma <+> char '&' <> genMaybeItemField env n 0 <>
+                                                                     comma <+> char '&' <> genMaybeItemField env n 1)
 
 genArrayNextBoolCallOn env t recv out
                                     = worker <> parens (parens (text "B_IteratorD_array") <> recv <>
@@ -2137,14 +2175,17 @@ genNextMaybeLocal env n it ml@(MaybeLocal _ payloadRep)
                                         _                                    -> Nothing
         iterType                    = case (payloadRep, rangeSource) of
                                         (PayloadWord, _) -> repType env (boxedRepType (typeOf env it))
+                                        (PayloadItem, _) -> repType env (boxedRepType (typeOf env it))
                                         (PayloadRaw{}, Just _) -> gen env tRange
                                         (PayloadRaw{}, Nothing) -> repType env (boxedRepType (typeOf env it))
         iterValue                   = case (payloadRep, rangeSource) of
                                         (PayloadWord, _) -> gen env it
+                                        (PayloadItem, _) -> gen env it
                                         (PayloadRaw{}, Just _) -> genRangePhysical env it
                                         (PayloadRaw{}, Nothing) -> gen env it
         call                        = case (payloadRep, rangeSource) of
                                         (PayloadWord, _) -> genNextBoolCallOn iterNameDoc (genMaybePayload env n)
+                                        (PayloadItem, _) -> genItemNextBoolCallOn env iterNameDoc n
                                         (PayloadRaw{}, Just _) -> genRangeNextBoolCallOn iterNameDoc (genMaybePayload env n)
                                         (PayloadRaw t, Nothing) -> genArrayNextBoolCallOn env t iterNameDoc (genMaybePayload env n)
 
@@ -3550,6 +3591,9 @@ instance Gen Expr where
       | isOptionalScalar (typeOf env d)
                                     = genOptionalField env "box" e n
     gen env (Dot _ e n)             = genDot env [] e n
+    gen env e0@(DotI _ _ _)
+      | Just (n, i) <- maybeItemFieldExpr env e0
+                                    = genMaybeItemField env n i
     gen env e0@(DotI _ e i)         = parens $ parens (parens (gen env t) <> parens (gen env e)) <> text "->" <> gen env componentsKW <> brackets (pretty i)
       where t                       = boxedRepType (typeOf env e)
     gen env (RestI _ e i)           = gen env eNone <> semi <+> text "// CodeGen for tuple tail not implemented"

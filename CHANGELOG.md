@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Compiler & Build
+- Loop over the items of a dict without a tuple for each item. In
+  `for k, v in d.items():`, with a target of names or `_`, each name gets its
+  part of the item directly. A loop that adds up the keys and values of 2,000
+  dicts of 4 items allocates nothing instead of 256 KB, and takes a third of
+  the time. Loops in comprehensions, loops in functions that wait for another
+  actor, and loops that bind the whole item still make a tuple.
 - Link Acton programs, libraries and `actondb` without libc++. Acton itself
   has no C++ code since the `snappy` module was removed, so Zig no longer
   builds libc++ and libc++abi for every new build configuration. A Zig

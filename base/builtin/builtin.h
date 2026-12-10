@@ -36,6 +36,13 @@ typedef struct {
     double val;
 } $MaybeF64;
 
+// A dict item without its tuple: $dictD_U__next_item sets key and value.
+typedef struct {
+    bool just;
+    $WORD key;
+    $WORD value;
+} $MaybeItem;
+
 struct B_NoneType;
 typedef struct B_NoneType *B_NoneType;
 

@@ -1,0 +1,14 @@
+# A for-loop over dict.items() with a target of names reads each item from
+# the stack items iterator, without a tuple.
+
+def total(d: dict[str, int]) -> int:
+    result = 0
+    for k, v in d.items():
+        result += len(k) + v
+    return result
+
+def values_total(d: dict[str, int]) -> int:
+    result = 0
+    for _, v in d.items():
+        result += v
+    return result

@@ -1,0 +1,142 @@
+# A for-loop over the items of a dict, with a target of names, reads the key
+# and the value of each item without a tuple. These checks cover deleted and
+# updated items, wildcards, unboxed and optional values, nested loops,
+# break/else, exceptions in and around the loop, idicts, the whole item as a
+# tuple, and a loop in a function that is converted to continuation-passing
+# style.
+
+actor Lengths():
+    def add(k: str, v: int) -> int:
+        return len(k) + v
+
+def items_by_names(d: dict[str, int]) -> list[(str, int)]:
+    result: list[(str, int)] = []
+    for k, v in d.items():
+        result.append((k, v))
+    return result
+
+def values_only(d: dict[str, int]) -> list[int]:
+    result: list[int] = []
+    for _, v in d.items():
+        result.append(v)
+    return result
+
+def whole_items(d: dict[str, int]) -> list[(str, int)]:
+    result: list[(str, int)] = []
+    for item in d.items():
+        result.append(item)
+    return result
+
+def weighted(d: dict[int, float]) -> float:
+    total = 0.0
+    for k, v in d.items():
+        total += float(k) * v
+    return total
+
+def optional_values(d: dict[str, ?int]) -> int:
+    total = 0
+    for _, v in d.items():
+        if v is not None:
+            total += v
+    return total
+
+def find_over(d: dict[str, int], limit: int) -> str:
+    found = "none"
+    for k, v in d.items():
+        if v > limit:
+            found = k
+            break
+    else:
+        found = "all below"
+    return found
+
+def pair_products(d: dict[str, int]) -> int:
+    total = 0
+    for _, v1 in d.items():
+        for _, v2 in d.items():
+            total += v1 * v2
+    return total
+
+def reassigned(d: dict[str, int]) -> list[(str, int)]:
+    result: list[(str, int)] = []
+    for k, v in d.items():
+        k = k + "!"
+        v += 1
+        result.append((k, v))
+    return result
+
+def parse_values(d: dict[str, str]) -> int:
+    total = 0
+    for k, v in d.items():
+        try:
+            total += int(v)
+        except ValueError:
+            total += len(k)
+    return total
+
+def total_in_try(d: dict[str, str]) -> int:
+    total = 0
+    try:
+        for _, v in d.items():
+            total += int(v)
+    except ValueError:
+        return -1
+    return total
+
+def idict_total(d: idict[str, int]) -> int:
+    total = 0
+    for k, v in d.items():
+        total += len(k) * v
+    return total
+
+actor main(env):
+    lengths = Lengths()
+
+    proc def __startup__():
+        failures: list[str] = []
+
+        d: dict[str, int] = {}
+        for i in range(10):
+            d["k" + str(i)] = i
+        del d["k0"]
+        d["k5"] = 50
+        d["k0"] = 0
+        expected = [("k1", 1), ("k2", 2), ("k3", 3), ("k4", 4), ("k5", 50),
+                    ("k6", 6), ("k7", 7), ("k8", 8), ("k9", 9), ("k0", 0)]
+
+        if items_by_names(d) != expected:
+            failures.append("names: " + str(items_by_names(d)))
+        empty: dict[str, int] = {}
+        if items_by_names(empty) != []:
+            failures.append("empty dict")
+        if values_only(d) != [1, 2, 3, 4, 50, 6, 7, 8, 9, 0]:
+            failures.append("wildcard key: " + str(values_only(d)))
+        if whole_items(d) != expected:
+            failures.append("whole item: " + str(whole_items(d)))
+        if weighted({1: 0.5, 2: 1.5, 4: 0.25}) != 4.5:
+            failures.append("unboxed key and value")
+        if optional_values({"a": 1, "b": None, "c": 5}) != 6:
+            failures.append("optional value")
+        if find_over(d, 10) != "k5" or find_over(d, 100) != "all below":
+            failures.append("break/else")
+        if pair_products(d) != 8100:
+            failures.append("nested loops: " + str(pair_products(d)))
+        if reassigned({"a": 1, "b": 2}) != [("a!", 2), ("b!", 3)]:
+            failures.append("reassigned names")
+        if parse_values({"a": "1", "bb": "x", "c": "3"}) != 6:
+            failures.append("exception in body")
+        if total_in_try({"a": "1", "b": "2"}) != 3 or total_in_try({"a": "1", "b": "x"}) != -1:
+            failures.append("loop in try")
+        if idict_total(idict([("a", 1), ("bb", 2)])) != 5:
+            failures.append("idict")
+
+        total = 0
+        for k, v in d.items():
+            total += lengths.add(k, v)
+        if total != 110:
+            failures.append("continuation-passing loop: " + str(total))
+
+        if failures != []:
+            print("Failed:", failures)
+            env.exit(1)
+        env.exit(0)
