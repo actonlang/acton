@@ -30,7 +30,7 @@ import Control.Monad.State.Strict
 
 deactorize                          :: Env0 -> Module -> IO (Module, Env0)
 deactorize env0 (Module m imps mdoc b)
-                                    = return (Module m imps mdoc (runDeactM $ deactSuite env b), convertModules deactSources conv env0)
+                                    = return (Module m imps mdoc (runDeactM $ deactSuite env b), convertModules deactSources (conv env0) env0)
   where env                         = deactEnv m env0
         deactSources (Derived n s)
           | s == suffixNewact       = [n]
@@ -122,7 +122,8 @@ instance Deact Stmt where
             t                       = tFun fxProc posNil kwdNil t2
             prim                    = if now then primAFTER_NOWf else primAFTERf
     deact env (Decl l ds)           = do ds1 <- deact env1 ds
-                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams Concrete p _) _ _ _ _ <- ds ]
+                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams _ p _) _ _ _ _ <- ds,
+                                                                                              not (abstractActor env1 $ NoQ n) ]
       where env1                    = define (envOf ds) env
     deact env (Signature l ns t d)  = return $ Signature l ns t d
     deact env s                     = error ("deact unexpected stmt: " ++ prstr s)
@@ -476,8 +477,8 @@ actorRuntimeEnv                    = [ (initKW,              NDef (monotype $ tF
 
 -- Convert types and environments -----------------------------------------------------------------------
 
-conv m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
-                                      [(newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) | a == Concrete]
+conv env m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
+                                      [(newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) | not (abstractActor env $ GName m n)]
   where representation
           | m == mBuiltin && n == nActor = actorClass
           | otherwise = NClass q us (convActorEnv p k te') doc
@@ -491,7 +492,7 @@ conv m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
                 storage (Derived p suffix) | suffix == suffixNativeCapture = p
                 storage p = p
         t                           = tCon $ TC (GName m n) (map tVar $ qbound q)
-conv m ni                           = [ni]
+conv _ _ ni                         = [ni]
 
 convActorMembers :: TEnv -> TEnv
 convActorMembers te = implementations ++ wrappers

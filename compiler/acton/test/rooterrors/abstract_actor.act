@@ -1,0 +1,5 @@
+actor Required(seed: int):
+    read: () -> int
+
+actor main(env: Env) < Required(1):
+    pass

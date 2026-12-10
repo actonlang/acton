@@ -25,3 +25,37 @@ actor Field[T]:
 
     pure def get() -> T:
         return value
+
+# These actors have initializers, but remain abstract until compute is supplied.
+actor Stateful(seed: int):
+    var value = seed
+    var calls = 0
+    var history: list[int] = []
+    compute: action(int) -> int
+
+    pure def base_seed() -> int:
+        return seed
+
+    def process(amount: int) -> int:
+        calls += 1
+        value = compute(amount)
+        history.append(value)
+        return value
+
+    def snapshot() -> (int, int, list[int]):
+        return (value, calls, list(history))
+
+    def __startup__():
+        calls += 100
+
+actor StatefulMiddle(seed: int) < Stateful(seed + 1):
+    pure def middle_seed() -> int:
+        return seed
+
+# Omitting the parameter list still prevents instantiation, even when every
+# requirement is implemented and the actor has its own initialized state.
+actor Initialized < Stateful(4):
+    var extra = 2
+
+    def compute(amount: int) -> int:
+        return value + amount + extra
