@@ -156,7 +156,7 @@ static B_NoneType net_lookup_address(B_str name,
     if (r != 0) {
         char errmsg[1024] = "Unable to run DNS query: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)cb_data->on_error;
         f->$class->__asyn__(f, name, actStrFromCStringCopy(errmsg));
         GC_free(cb_data);
@@ -394,7 +394,7 @@ static void udp_send_cb(uv_udp_send_t *req, int status) {
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", state->dest);
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (state->listener) {
             netQ_UDPListener self = (netQ_UDPListener)state->actor;
             $action2 f = ($action2)self->on_error;
@@ -423,7 +423,7 @@ static void udp_connection_on_receive(uv_udp_t *handle, ssize_t nread, const uv_
         if (r != 0) {
             char errmsg[1024] = "Failed to format UDP source address: ";
             uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-            log_warn(errmsg);
+            log_warn("%s", errmsg);
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
             return;
@@ -435,7 +435,7 @@ static void udp_connection_on_receive(uv_udp_t *handle, ssize_t nread, const uv_
     } else if (nread < 0) {
         char errmsg[1024] = "UDP receive error: ";
         uv_strerror_r((int)nread, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
     }
@@ -455,7 +455,7 @@ static void udp_listener_on_receive(uv_udp_t *handle, ssize_t nread, const uv_bu
         if (r != 0) {
             char errmsg[1024] = "Failed to format UDP source address: ";
             uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-            log_warn(errmsg);
+            log_warn("%s", errmsg);
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
             return;
@@ -467,7 +467,7 @@ static void udp_listener_on_receive(uv_udp_t *handle, ssize_t nread, const uv_bu
     } else if (nread < 0) {
         char errmsg[1024] = "UDP receive error: ";
         uv_strerror_r((int)nread, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
     }
@@ -590,7 +590,7 @@ $R netQ_UDPConnectionD__connect4G_local (netQ_UDPConnection self, $Cont c$cont, 
     if (r != 0) {
         char errmsg[1024] = "Error in UDP setup over IPv4: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         self->$class->_udp_failed(self, (int64_t)r, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(c$cont, B_None);
@@ -602,7 +602,7 @@ $R netQ_UDPConnectionD__connect6G_local (netQ_UDPConnection self, $Cont c$cont, 
     if (r != 0) {
         char errmsg[1024] = "Error in UDP setup over IPv6: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         self->$class->_udp_failed(self, (int64_t)r, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(c$cont, B_None);
@@ -633,7 +633,7 @@ $R netQ_UDPConnectionD_writeG_local (netQ_UDPConnection self, $Cont c$cont, B_by
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", dest);
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         udp_send_req_state_free(state);
@@ -691,7 +691,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
     if (r != 0) {
         char errmsg[1024] = "Failed to initialize UDP listener: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_listen;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         return $R_CONT(c$cont, B_None);
@@ -702,7 +702,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
         udp_close_initialized_handle(udp);
         char errmsg[1024] = "Error in UDP bind: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_listen;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         return $R_CONT(c$cont, B_None);
@@ -714,7 +714,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
             udp_close_initialized_handle(udp);
             char errmsg[1024] = "Failed to set UDP receive buffer size: ";
             uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-            log_warn(errmsg);
+            log_warn("%s", errmsg);
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
             return $R_CONT(c$cont, B_None);
@@ -727,7 +727,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
         udp_close_initialized_handle(udp);
         char errmsg[1024] = "Failed to start reading from UDP listener: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_listen;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         return $R_CONT(c$cont, B_None);
@@ -762,7 +762,7 @@ static void udp_listener_send_to(netQ_UDPListener self, uv_udp_t *udp, B_bytes d
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", dest_name);
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         udp_send_req_state_free(state);
@@ -776,7 +776,7 @@ static void udp_listener_send_to(netQ_UDPListener self, uv_udp_t *udp, B_bytes d
 static void udp_listener_send_error(netQ_UDPListener self, const char *dest_name, const char *reason) {
     char errmsg[1024];
     snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: %s", dest_name, reason);
-    log_warn(errmsg);
+    log_warn("%s", errmsg);
     $action2 f = ($action2)self->on_error;
     f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
 }
@@ -905,7 +905,7 @@ $R netQ_UDPListenerD_set_recv_buffer_sizeG_local (netQ_UDPListener self, $Cont c
     if (r != 0) {
         char errmsg[1024] = "Failed to set UDP receive buffer size: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
     }
@@ -1064,7 +1064,7 @@ static void tcp_connection_on_connect(uv_connect_t *connect_req, int status, int
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Error in TCP connect over IPv%lld: ", (long long)family);
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         tcp_close_handle((uv_handle_t *)socket);
         self->$class->_tcp_failed(self, family, socket, (int64_t)status, actStrFromCStringCopy(errmsg));
         return;
@@ -1109,7 +1109,7 @@ static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, in
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Error in TCP connect over IPv%lld: ", (long long)family);
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (socket != NULL) {
             tcp_close_handle((uv_handle_t *)socket);
         }
@@ -1157,7 +1157,7 @@ $R netQ_TCPConnectionD__read_startG_local (netQ_TCPConnection self, $Cont c$cont
     if (r < 0) {
         char errmsg[1024] = "Failed to start reading from TCP client socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         return $R_CONT(c$cont, B_None);
@@ -1292,7 +1292,7 @@ void on_new_connection(uv_stream_t *server, int status) {
     if (status != 0) {
         char errmsg[1024] = "Error on new TCP client connection: ";
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_listen;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         // NOTE: free() here if do manual memory management in I/O one day
@@ -1305,7 +1305,7 @@ void on_new_connection(uv_stream_t *server, int status) {
     if (r != 0) {
         char errmsg[1024] = "Error in accepting TCP client connection: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         tcp_close_handle((uv_handle_t *)client);
         $action2 f = ($action2)self->on_listen;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -1328,7 +1328,7 @@ $R netQ_TCPListenerD__initG_local (netQ_TCPListener self, $Cont c$cont) {
     char errmsg[1024];
     int r = tcp_listen(server, self->address, self->port, on_new_connection, "TCP", errmsg, sizeof(errmsg));
     if (r != 0) {
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         server->data = NULL;
         tcp_close_handle((uv_handle_t *)server);
         $action2 f = ($action2)self->on_listen;
@@ -1437,7 +1437,7 @@ $R netQ_TCPListenConnectionD__read_startG_local (netQ_TCPListenConnection self, 
     if (r < 0) {
         char errmsg[1024] = "Failed to start reading from TCP socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         return $R_CONT(c$cont, B_None);
@@ -2200,7 +2200,7 @@ static void tls_listener_on_connect(uv_connect_t *creq, int status) {
         } else {
             snprintf(errmsg, sizeof(errmsg), "TLS handshake with client %s failed: %s", conn->peer, uv_strerror(status));
         }
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (listener->on_listen != NULL) {
             $action2 f = ($action2)listener->on_listen;
             f->$class->__asyn__(f, listener, actStrFromCStringCopy(errmsg));
@@ -2269,7 +2269,7 @@ static void tls_listener_write_cb(uv_write_t *wreq, int status) {
     if (status < 0 && status != UV_ECANCELED) {
         char errmsg[1024] = "Failed to write to TLS listen socket: ";
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         struct tls_listener_stream_state *state = NULL;
         if (wreq->handle != NULL) {
             state = (struct tls_listener_stream_state *)((tlsuv_stream_t *)wreq->handle)->data;
@@ -2295,7 +2295,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (status != 0) {
         char errmsg[1024] = "Error on new TLS client connection: ";
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2336,7 +2336,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (r != 0) {
         char errmsg[1024] = "Error in accepting TLS client connection: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2358,7 +2358,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (r != 0) {
         char errmsg[1024] = "Error getting TLS client socket fd: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2375,7 +2375,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (WSADuplicateSocket(orig_sock, GetCurrentProcessId(), &dup_info) != 0) {
         char errmsg[1024] = "Error duplicating TLS client socket: ";
         snprintf(errmsg + strlen(errmsg), sizeof(errmsg) - strlen(errmsg), "WSA error %d", WSAGetLastError());
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2390,7 +2390,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (dup_sock == INVALID_SOCKET) {
         char errmsg[1024] = "Error duplicating TLS client socket: ";
         snprintf(errmsg + strlen(errmsg), sizeof(errmsg) - strlen(errmsg), "WSA error %d", WSAGetLastError());
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2405,7 +2405,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (dup_fd < 0) {
         char errmsg[1024] = "Error duplicating TLS client socket: ";
         snprintf(errmsg + strlen(errmsg), sizeof(errmsg) - strlen(errmsg), "%s", strerror(errno));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2531,7 +2531,7 @@ static void on_new_tls_connection(uv_stream_t *server, int status) {
     if (r != 0) {
         char errmsg[1024] = "Failed to start TLS handshake: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_listen != NULL) {
             $action2 f = ($action2)self->on_listen;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2685,7 +2685,7 @@ $R netQ_TLSListenConnectionD__read_startG_local (netQ_TLSListenConnection self, 
     if (r < 0) {
         char errmsg[1024] = "Failed to start reading from TLS listen socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_error != NULL) {
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2726,7 +2726,7 @@ $R netQ_TLSListenConnectionD_writeG_local (netQ_TLSListenConnection self, $Cont 
     if (r < 0) {
         char errmsg[1024] = "Failed to write to TLS listen socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         if (self->on_error != NULL) {
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -2880,7 +2880,7 @@ void tls_write_cb(uv_write_t *wreq, int status) {
         log_debug("TLS write error %d: %s", status, uv_strerror(status));
         char errmsg[1024] = "Failed to write to TLS TCP socket: ";
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_debug(errmsg);
+        log_debug("%s", errmsg);
         struct tls_client_state *state = NULL;
         if (wreq->handle != NULL) {
             state = (struct tls_client_state *)((tlsuv_stream_t *)wreq->handle)->data;
@@ -2922,7 +2922,7 @@ $R netQ_TLSConnectionD__start_readingG_local (netQ_TLSConnection self, $Cont c$c
     if (r < 0) {
         char errmsg[1024] = "Failed to start reading from TLS TCP socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_debug(errmsg);
+        log_debug("%s", errmsg);
         self->_on_close = NULL;
         tls_close(stream);
         return $R_CONT(c$cont, actStrFromCStringCopy(errmsg));
@@ -2984,7 +2984,7 @@ $R netQ_TLSConnectionD_writeG_local (netQ_TLSConnection self, $Cont c$cont, B_by
     if (r < 0) {
         char errmsg[1024] = "Failed to write to TLS TCP socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_debug(errmsg);
+        log_debug("%s", errmsg);
         if (self->on_error != NULL) {
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -3017,7 +3017,7 @@ static void tls_on_connect(uv_connect_t *creq, int status) {
         } else {
             snprintf(errmsg, sizeof(errmsg), "Error in TLS TCP connect: %s", uv_strerror(status));
         }
-        log_debug(errmsg);
+        log_debug("%s", errmsg);
         int64_t attempt = state->attempt;
         tls_close(stream);
         if (self->on_error != NULL) {
@@ -3033,7 +3033,7 @@ static void tls_on_connect(uv_connect_t *creq, int status) {
     if (r < 0) {
         char errmsg[1024] = "Failed to start reading from TLS TCP socket: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_debug(errmsg);
+        log_debug("%s", errmsg);
         int64_t attempt = state->attempt;
         tls_close(stream);
         if (self->on_error != NULL) {
@@ -3082,7 +3082,7 @@ void tlsuv_logger(int level, const char *file, unsigned int line, const char *ms
         log_level = LOG_TRACE;
     }
 
-    log_log(log_level, file, line, msg);
+    log_log(log_level, file, line, "%s", msg);
 }
 
 static void tls_client_report_error(netQ_TLSConnection self, int64_t err, const char *errmsg) {

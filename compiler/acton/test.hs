@@ -5069,6 +5069,13 @@ rtsTests =
               \(what, cmd, input) -> do
                   (returnCode, _, _) <- runWithStdin cmd input
                   assertEqual what ExitSuccess returnCode
+
+  ,   testCase "a logged message is not a format" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/log_message_percent.act"
+          (returnCode, _cmdOut, cmdErr) <- runThing "--rts-log-stderr" "../../test/rts/log_message_percent.act"
+          assertEqual ("exit status, stderr:\n" ++ cmdErr) ExitSuccess returnCode
+          assertBool ("the address as it is in the log, stderr:\n" ++ cmdErr)
+                     ("Failed to send UDP datagram to %s%s%s%s%s%s:9: invalid address" `isInfixOf` cmdErr)
   ]
   where
     testScheduler name workers = do

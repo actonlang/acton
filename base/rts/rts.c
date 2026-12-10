@@ -3493,7 +3493,7 @@ void check_uv_fatal(int status, char msg[]) {
     char errmsg[1024];
     snprintf(errmsg, sizeof(errmsg), "%s", msg);
     uv_strerror_r(status, errmsg+strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-    log_fatal(errmsg);
+    log_fatal("%s", errmsg);
     exit(1);
 }
 
