@@ -62,16 +62,16 @@ actor main(env):
         logh.set_output_level(logging.TRACE)
         listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(env.cap)))
 
-        def on_accept(server):
-            server.cb_install(on_request, on_error)
+        def accepted(server):
+            server.cb_install(request_received, failed)
 
-        def on_request(server, request, respond):
+        def request_received(server, request, respond):
             respond(200, {"Content-Type": "text/plain"}, b"Hello from the Acton HTTPS server")
 
-        def on_error(server, error):
+        def failed(server, error):
             print("HTTPS server error:", error)
 
-        def on_listen(listener, error):
+        def listened(listener, error):
             if error is not None:
                 print("HTTPS listener error:", error)
                 return
@@ -83,7 +83,7 @@ actor main(env):
             8443,
             CERT_PEM.encode(),
             KEY_PEM.encode(),
-            on_accept,
-            on_listen=on_listen,
+            accepted,
+            on_listen=listened,
             log_handler=logh
         )
