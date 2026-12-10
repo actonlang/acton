@@ -72,7 +72,7 @@ void *stdQ_reQ__compile (B_str arg_pattern) {
     int errornumber;
     PCRE2_SIZE erroroffset;
     pcre2_code *re = pcre2_compile(
-        (PCRE2_SPTR)fromB_str(arg_pattern),
+        (PCRE2_SPTR)arg_pattern->str,
         arg_pattern->nbytes,
         PCRE2_UTF,
         &errornumber,
@@ -186,7 +186,7 @@ static stdQ_reQ_Match stdQ_reQ_match_code(pcre2_code *re, B_str arg_pattern, B_s
     B_list groups = B_listG_new(NULL, NULL);
     B_dict named_groups = $NEW(B_dict, hwit, NULL, NULL);
 
-    PCRE2_SPTR text = (PCRE2_SPTR)fromB_str(arg_text);
+    PCRE2_SPTR text = (PCRE2_SPTR)arg_text->str;
 
     uint32_t capture_count;
     pcre2_pattern_info(re, PCRE2_INFO_CAPTURECOUNT, &capture_count);
@@ -385,7 +385,7 @@ stdQ_reQ_Match stdQ_reQ__match (B_str arg_pattern, B_str arg_text, int64_t arg_s
     int errornumber;
     PCRE2_SIZE erroroffset;
     pcre2_code *re = pcre2_compile(
-        (PCRE2_SPTR)fromB_str(arg_pattern),
+        (PCRE2_SPTR)arg_pattern->str,
         arg_pattern->nbytes,
         PCRE2_UTF,
         &errornumber,

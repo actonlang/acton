@@ -36,9 +36,6 @@ B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars);
 // reports the error in another way.
 const char *actStrToCString(B_str s, B_ValueError nul_error);
 
-// Destructor; recover the internal string.
-unsigned char *fromB_str(B_str str);
-
 B_str $FORMAT(const char *format, ...);
 
 // Format for the % operator and interpolated strings: the format is nbytes long

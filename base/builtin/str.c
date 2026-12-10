@@ -566,10 +566,6 @@ B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars) {
     return res;
 }
 
-unsigned char *fromB_str(B_str str) {
-    return str->str;
-}
-
 const char *actStrToCString(B_str s, B_ValueError nul_error) {
     if (memchr(s->str, 0, s->nbytes)) {
         if (nul_error == NULL)

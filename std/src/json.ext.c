@@ -60,7 +60,7 @@ static yyjson_mut_val *stdQ_jsonQ_encode_value(yyjson_mut_doc *doc, B_value v, B
                 val = yyjson_mut_bool(doc, fromB_bool((B_bool)v));
                 break;
             case STR_ID:
-                val = yyjson_mut_strn(doc, (char *)fromB_str((B_str)v), ((B_str)v)->nbytes);
+                val = yyjson_mut_strn(doc, (char *)((B_str)v)->str, ((B_str)v)->nbytes);
                 break;
             case BIGINT_ID:
                 val = stdQ_jsonQ_encode_bigint(doc, (B_bigint)v, bigint_as_string);
@@ -287,7 +287,7 @@ static B_value stdQ_jsonQ_decode_root(B_str data, yyjson_type root_type) {
     struct JumpBuf frame;
     if ($PUSH(&frame)) {
         yyjson_read_err err;
-        doc = yyjson_read_opts((char *)fromB_str(data), data->nbytes, YYJSON_READ_BIGNUM_AS_RAW, NULL, &err);
+        doc = yyjson_read_opts((char *)data->str, data->nbytes, YYJSON_READ_BIGNUM_AS_RAW, NULL, &err);
         if (!doc) {
             char errmsg[1024];
             snprintf(errmsg, sizeof(errmsg), "JSON parsing error: %s (%u) at position %ld", err.msg, err.code, err.pos);
