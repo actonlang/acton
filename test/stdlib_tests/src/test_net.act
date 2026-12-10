@@ -1,5 +1,6 @@
 import net
 import testing
+import test_net_tls_auth as certs
 
 def _test_is_ipv4():
     testing.assertTrue(net.is_ipv4("1.2.3.4"))
@@ -7,6 +8,8 @@ def _test_is_ipv4():
 
     testing.assertFalse(net.is_ipv4("1.2.3.4.5"))
     testing.assertFalse(net.is_ipv4("256.123.123.123"))
+    testing.assertFalse(net.is_ipv4("1.2.3.4\x00"), "NUL at the end")
+    testing.assertFalse(net.is_ipv4("1.2.3.4\x00" + "5"), "NUL inside")
 
 def _test_is_ipv6():
     testing.assertTrue(net.is_ipv6("2001:db8::1"))
@@ -14,6 +17,8 @@ def _test_is_ipv6():
 
     testing.assertFalse(net.is_ipv6("2001:db8::123456"))
     testing.assertFalse(net.is_ipv6("2001:db8:::1"))
+    testing.assertFalse(net.is_ipv6("2001:db8::1\x00"), "NUL at the end")
+    testing.assertFalse(net.is_ipv6("2001:db8::1\x00" + "5"), "NUL inside")
 
 def _test_is_ipv6_zone():
     testing.assertTrue(net.is_ipv6("fe80::1%1"), "zone by interface index")
@@ -34,3 +39,149 @@ actor _test_lookup_aaaa_of_ipv4_address(t: testing.EnvT):
 
     proc def __startup__():
         net.lookup_aaaa(net.DNSCap(net.NetCap(t.env.cap)), "127.0.0.1", on_resolve, on_error)
+
+actor _test_NulInNetStrs(t: testing.EnvT):
+    """A NUL byte in an address, a DNS name, an ALPN protocol or a server name
+    is reported through the error callback, instead of the part before the NUL
+    being used"""
+    var done = False
+    var errors: list[str] = []
+    var expected: list[str] = []
+
+    proc def __startup__():
+        net_cap = net.NetCap(t.env.cap)
+        dns_cap = net.DNSCap(net_cap)
+        tcp_connect_cap = net.TCPConnectCap(net.TCPCap(net_cap))
+        tcp_listen_cap = net.TCPListenCap(net.TCPCap(net_cap))
+        udp_connect_cap = net.UDPConnectCap(net.UDPCap(net_cap))
+        udp_listen_cap = net.UDPListenCap(net.UDPCap(net_cap))
+        address = "127.0.0.1\x00x"
+        dns_error = "Unable to run DNS query: name contains a NUL byte"
+        expected = [
+            "lookup_a: " + dns_error,
+            "lookup_aaaa: " + dns_error,
+            "TCPConnection: " + dns_error,
+            "UDPConnection: " + dns_error + "  " + dns_error,
+            "TLSConnection address: Address contains a NUL byte",
+            "TLSConnection protocol: ALPN protocol contains a NUL byte",
+            "TLSConnection server_name: Server name contains a NUL byte",
+            "TCPListener: Address contains a NUL byte",
+            "TLSListener address: Address contains a NUL byte",
+            "TLSListener protocol: ALPN protocol contains a NUL byte",
+            "UDPListener: Address contains a NUL byte",
+        ]
+
+        def _finish(failure: ?str):
+            if done:
+                return
+            done = True
+            if failure is None:
+                t.success()
+            else:
+                t.failure(AssertionError(failure))
+
+        def _check():
+            if sorted(errors) != sorted(expected):
+                _finish("Unexpected net errors: " + str(sorted(errors)))
+            else:
+                _finish(None)
+
+        def _record(label: str, error: str):
+            errors.append(label + ": " + error)
+            # One error for each of the 12 strs with a NUL below
+            if len(errors) == 12:
+                after 0.3: _check()
+
+        def _on_resolve(result: list[str]):
+            _record("lookup", "resolved " + str(result))
+
+        def _on_lookup_a_error(name: str, error: str):
+            _record("lookup_a", error)
+
+        def _on_lookup_aaaa_error(name: str, error: str):
+            _record("lookup_aaaa", error)
+
+        def _on_tcp_connect(c: net.TCPConnection):
+            _record("TCPConnection", "connected")
+
+        def _on_tcp_receive(c: net.TCPConnection, data: bytes):
+            pass
+
+        def _on_tcp_error(c: net.TCPConnection, error: str):
+            _record("TCPConnection", error)
+
+        def _on_udp_connect(c: net.UDPConnection):
+            _record("UDPConnection", "connected")
+
+        def _on_udp_receive(c: net.UDPConnection, data: bytes, address: str, port: int):
+            pass
+
+        def _on_udp_error(c: net.UDPConnection, error: str):
+            _record("UDPConnection", error)
+
+        def _on_tls_connect(c: net.TLSConnection):
+            _record("TLSConnection", "connected")
+
+        def _on_tls_receive(c: net.TLSConnection, data: bytes):
+            pass
+
+        def _on_tls_address_error(c: net.TLSConnection, error: str):
+            _record("TLSConnection address", error)
+
+        def _on_tls_protocol_error(c: net.TLSConnection, error: str):
+            _record("TLSConnection protocol", error)
+
+        def _on_tls_server_name_error(c: net.TLSConnection, error: str):
+            _record("TLSConnection server_name", error)
+
+        def _on_tcp_listen(l: net.TCPListener, error: ?str):
+            _record("TCPListener", error if error is not None else "listening")
+
+        def _on_tcp_accept(c: net.TCPListenConnection):
+            pass
+
+        def _on_tls_address_listen(l: net.TLSListener, error: ?str):
+            _record("TLSListener address", error if error is not None else "listening")
+
+        def _on_tls_protocol_listen(l: net.TLSListener, error: ?str):
+            _record("TLSListener protocol", error if error is not None else "listening")
+
+        def _on_tls_accept(c: net.TLSListenConnection):
+            pass
+
+        def _on_udp_listen(l: net.UDPListener, error: ?str):
+            _record("UDPListener", error if error is not None else "listening")
+
+        def _on_udp_listener_receive(l: net.UDPListener, data: bytes, address: str, port: int):
+            pass
+
+        def _on_udp_listener_error(l: net.UDPListener, error: str):
+            _record("UDPListener", error)
+
+        def _on_sender_listen(l: net.UDPListener, error: ?str):
+            if error is not None:
+                _finish("UDP listen failed: " + error)
+                return
+            port = l.endpoint().port
+            expected.append("UDPListener.send: Failed to send UDP datagram to 127.0.0.1:" + str(port) + ": address contains a NUL byte")
+            l.send(b"x", address, port)
+
+        def _on_sender_receive(l: net.UDPListener, data: bytes, address: str, port: int):
+            _record("UDPListener.send", "received")
+
+        def _on_sender_error(l: net.UDPListener, error: str):
+            _record("UDPListener.send", error)
+
+        net.lookup_a(dns_cap, "localhost\x00x", _on_resolve, _on_lookup_a_error)
+        net.lookup_aaaa(dns_cap, "localhost\x00x", _on_resolve, _on_lookup_aaaa_error)
+        net.TCPConnection(tcp_connect_cap, address, 1, _on_tcp_connect, _on_tcp_receive, _on_tcp_error)
+        net.UDPConnection(udp_connect_cap, address, 1, _on_udp_connect, _on_udp_receive, _on_udp_error)
+        net.TLSConnection(tcp_connect_cap, address, 1, _on_tls_connect, _on_tls_receive, _on_tls_address_error)
+        net.TLSConnection(tcp_connect_cap, "127.0.0.1", 1, _on_tls_connect, _on_tls_receive, _on_tls_protocol_error, protocols=["h2\x00x"])
+        net.TLSConnection(tcp_connect_cap, "127.0.0.1", 1, _on_tls_connect, _on_tls_receive, _on_tls_server_name_error, server_name="localhost\x00x")
+        net.TCPListener(tcp_listen_cap, address, 0, _on_tcp_listen, _on_tcp_accept)
+        net.TLSListener(tcp_listen_cap, address, 0, certs.SERVER_CERT_PEM, certs.SERVER_KEY_PEM, _on_tls_address_listen, _on_tls_accept)
+        net.TLSListener(tcp_listen_cap, "127.0.0.1", 0, certs.SERVER_CERT_PEM, certs.SERVER_KEY_PEM, _on_tls_protocol_listen, _on_tls_accept, protocols=["h2\x00x"])
+        net.UDPListener(udp_listen_cap, address, 0, _on_udp_listen, _on_udp_listener_receive, _on_udp_listener_error)
+        net.UDPListener(udp_listen_cap, "127.0.0.1", 0, _on_sender_listen, _on_sender_receive, _on_sender_error)
+        after 2.0: _finish("timeout, net errors so far: " + str(sorted(errors)))

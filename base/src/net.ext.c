@@ -27,6 +27,10 @@ void netQ___ext_init__() {
     // NOP
 }
 
+// For a str that holds an address already checked to have no NUL in it
+static struct B_ValueError netQ_address_nul_error =
+    STATIC_EXCEPTION(B_ValueError, "address contains a NUL byte");
+
 // Longest address string: an IPv6 address with a zone (fe80::1%eth0)
 #define NET_ADDRSTRLEN (INET6_ADDRSTRLEN + UV_IF_NAMESIZE)
 // ...with a port: [fe80::1%eth0]:65535
@@ -71,26 +75,26 @@ static int parse_ip6(const char *address, int port, struct sockaddr_in6 *addr6) 
 }
 
 
+// A str with a NUL in it is no address, but inet_pton, which takes a C string,
+// would read the part before the NUL as one
 bool netQ_is_ipv4 (B_str address) {
+    const char *addr = actStrToCString(address, NULL);
     struct sockaddr_in sa;
-    if (inet_pton(AF_INET, (const char *)fromB_str(address), &(sa.sin_addr)) == 0) {
-        return false;
-    } else {
-        return true;
-    }
+    return addr != NULL && inet_pton(AF_INET, addr, &(sa.sin_addr)) == 1;
 }
 
 bool netQ_is_ipv6 (B_str address) {
+    const char *addr = actStrToCString(address, NULL);
     struct sockaddr_in6 sa;
-    return parse_ip6((const char *)fromB_str(address), 0, &sa) == 0;
+    return addr != NULL && parse_ip6(addr, 0, &sa) == 0;
 }
 
-// Holds GC pointers (callback closures, hostname bytes) but is referenced only
-// from the libc-allocated uv request while a lookup is in flight, so it must
-// be GC_malloc_uncollectable: GC-scanned (keeping the closures alive) with an
+// Holds GC pointers (callback closures, the name) but is referenced only from
+// the libc-allocated uv request while a lookup is in flight, so it must be
+// GC_malloc_uncollectable: GC-scanned (keeping the closures alive) with an
 // explicit lifetime ending in the resolve callback.
 struct dns_cb_data {
-    char* hostname;
+    B_str name;
     $action on_resolve;
     $action2 on_error;
 };
@@ -102,6 +106,16 @@ static B_NoneType net_lookup_address(B_str name,
                                      int socktype,
                                      int protocol,
                                      uv_getaddrinfo_cb cb) {
+    // getaddrinfo takes the name as a C string, which ends at a NUL byte, so
+    // a name with a NUL in it is reported rather than the part before the NUL
+    // looked up
+    const char *hostname = actStrToCString(name, NULL);
+    if (hostname == NULL) {
+        $action2 f = ($action2)on_error;
+        f->$class->__asyn__(f, name, actStrFromCString("Unable to run DNS query: name contains a NUL byte"));
+        return B_None;
+    }
+
     // libuv copies node/service/hints synchronously into its own request
     // buffer, so hints can live on the stack.
     struct addrinfo hints = {0};
@@ -122,7 +136,7 @@ static B_NoneType net_lookup_address(B_str name,
         f->$class->__asyn__(f, name, actStrFromCString("Unable to run DNS query: out of memory"));
         return B_None;
     }
-    cb_data->hostname = (char *)fromB_str(name);
+    cb_data->name = name;
     cb_data->on_resolve = on_resolve;
     cb_data->on_error = ($action2)on_error;
 
@@ -138,7 +152,7 @@ static B_NoneType net_lookup_address(B_str name,
     }
     req->data = cb_data;
 
-    int r = uv_getaddrinfo(get_uv_loop(), req, cb, (const char *)fromB_str(name), NULL, &hints);
+    int r = uv_getaddrinfo(get_uv_loop(), req, cb, hostname, NULL, &hints);
     if (r != 0) {
         char errmsg[1024] = "Unable to run DNS query: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
@@ -161,7 +175,7 @@ static void _lookup_a__on_resolve (uv_getaddrinfo_t *req, int status, struct add
         char errmsg[1024] = "DNS lookup error: ";
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         $action2 f = ($action2)cb_data->on_error;
-        f->$class->__asyn__(f, actStrFromCStringCopy(cb_data->hostname), actStrFromCStringCopy(errmsg));
+        f->$class->__asyn__(f, cb_data->name, actStrFromCStringCopy(errmsg));
 
         uv_freeaddrinfo(dns_res);
         GC_free(cb_data);
@@ -196,7 +210,7 @@ static void _lookup_aaaa__on_resolve (uv_getaddrinfo_t *req, int status, struct 
         char errmsg[1024] = "DNS lookup error: ";
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         $action2 f = ($action2)cb_data->on_error;
-        f->$class->__asyn__(f, actStrFromCStringCopy(cb_data->hostname), actStrFromCStringCopy(errmsg));
+        f->$class->__asyn__(f, cb_data->name, actStrFromCStringCopy(errmsg));
 
         uv_freeaddrinfo(dns_res);
         GC_free(cb_data);
@@ -287,10 +301,24 @@ static void format_addr_port(char *buf, size_t buf_len, const char *address, int
     }
 }
 
-// Parses an IPv4 or IPv6 address, see parse_ip6 for zones
+// The message for a listener address that is not an IPv4 or IPv6 address
+static void invalid_address_message(char *buf, size_t buf_len, B_str address) {
+    const char *addr = actStrToCString(address, NULL);
+    if (addr == NULL) {
+        snprintf(buf, buf_len, "Address contains a NUL byte");
+    } else {
+        snprintf(buf, buf_len, "Address is not an IPv4 or IPv6 address: %s", addr);
+    }
+}
+
+// Parses an IPv4 or IPv6 address, see parse_ip6 for zones. A str with a NUL
+// in it is no address.
 static int make_sockaddr(B_str address, int64_t port, struct sockaddr_storage *dest) {
     // TODO: port should be uint16 at the Acton API boundary.
-    const char *addr = (const char *)fromB_str(address);
+    const char *addr = actStrToCString(address, NULL);
+    if (addr == NULL) {
+        return UV_EINVAL;
+    }
     struct sockaddr_in addr4;
     struct sockaddr_in6 addr6;
     if (uv_ip4_addr(addr, (int)port, &addr4) == 0) {
@@ -557,7 +585,7 @@ $R netQ_UDPConnectionD__pin_affinityG_local (netQ_UDPConnection self, $Cont c$co
 }
 
 $R netQ_UDPConnectionD__connect4G_local (netQ_UDPConnection self, $Cont c$cont, B_str ip_address) {
-    log_debug("UDP connecting over IPv4 to %s", fromB_str(ip_address));
+    log_debug("UDP connecting over IPv4 to %.*s", (int)ip_address->nbytes, (const char *)ip_address->str);
     int r = udp_connection_start(self, ip_address, AF_INET);
     if (r != 0) {
         char errmsg[1024] = "Error in UDP setup over IPv4: ";
@@ -569,7 +597,7 @@ $R netQ_UDPConnectionD__connect4G_local (netQ_UDPConnection self, $Cont c$cont, 
 }
 
 $R netQ_UDPConnectionD__connect6G_local (netQ_UDPConnection self, $Cont c$cont, B_str ip_address) {
-    log_debug("UDP connecting over IPv6 to %s", fromB_str(ip_address));
+    log_debug("UDP connecting over IPv6 to %.*s", (int)ip_address->nbytes, (const char *)ip_address->str);
     int r = udp_connection_start(self, ip_address, AF_INET6);
     if (r != 0) {
         char errmsg[1024] = "Error in UDP setup over IPv6: ";
@@ -586,8 +614,9 @@ $R netQ_UDPConnectionD_writeG_local (netQ_UDPConnection self, $Cont c$cont, B_by
         return $R_CONT(c$cont, B_None);
     }
 
+    // The address connected to, which has no NUL in it
     char dest[NET_ADDRPORTSTRLEN];
-    format_addr_port(dest, sizeof(dest), (const char *)fromB_str(self->_remote_address), self->port);
+    format_addr_port(dest, sizeof(dest), actStrToCString(self->_remote_address, &netQ_address_nul_error), self->port);
     uv_udp_send_t *req = (uv_udp_send_t *)malloc(sizeof(uv_udp_send_t));
     struct udp_send_req_state *state = udp_send_req_state_new(data, ($WORD)self, false, dest);
     if (req == NULL || state == NULL) {
@@ -645,10 +674,11 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
     int r = any ? make_unspecified_sockaddr(AF_INET6, self->port, &bind_addr)
                 : make_sockaddr(self->address, self->port, &bind_addr);
     if (r != 0) {
-        B_str errmsg = $FORMAT("Address is not an IPv4 or IPv6 address: %s", fromB_str(self->address));
-        log_warn((const char *)fromB_str(errmsg));
+        char errmsg[1024];
+        invalid_address_message(errmsg, sizeof(errmsg), self->address);
+        log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_listen;
-        f->$class->__asyn__(f, self, errmsg);
+        f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         return $R_CONT(c$cont, B_None);
     }
 
@@ -788,7 +818,7 @@ static void udp_listener_on_resolve(uv_getaddrinfo_t *req, int status, struct ad
 
 // Resolves a host name to an address of the listener socket's family, then
 // sends the datagram there
-static void udp_listener_resolve_and_send(netQ_UDPListener self, uv_udp_t *udp, B_bytes data, B_str address, int64_t port, const char *dest_name) {
+static void udp_listener_resolve_and_send(netQ_UDPListener self, uv_udp_t *udp, B_bytes data, const char *host, int64_t port, const char *dest_name) {
     struct sockaddr_storage sockname;
     int namelen = sizeof(sockname);
     int r = uv_udp_getsockname(udp, (struct sockaddr *)&sockname, &namelen);
@@ -821,7 +851,7 @@ static void udp_listener_resolve_and_send(netQ_UDPListener self, uv_udp_t *udp, 
     state->port = port;
     snprintf(state->dest_name, sizeof(state->dest_name), "%s", dest_name);
     req->data = state;
-    r = uv_getaddrinfo(get_uv_loop(), req, udp_listener_on_resolve, (const char *)fromB_str(address), NULL, &hints);
+    r = uv_getaddrinfo(get_uv_loop(), req, udp_listener_on_resolve, host, NULL, &hints);
     if (r != 0) {
         GC_free(state);
         free(req);
@@ -837,8 +867,15 @@ $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes d
         return $R_CONT(c$cont, B_None);
     }
 
-    const char *addr = (const char *)fromB_str(address);
     char dest_name[NET_DESTSTRLEN];
+    const char *addr = actStrToCString(address, NULL);
+    if (addr == NULL) {
+        // A str with a NUL in it is no address or host name. As a C string
+        // its data ends at that NUL, which names the destination.
+        format_addr_port(dest_name, sizeof(dest_name), (const char *)address->str, port);
+        udp_listener_send_error(self, dest_name, "address contains a NUL byte");
+        return $R_CONT(c$cont, B_None);
+    }
     format_addr_port(dest_name, sizeof(dest_name), addr, port);
 
     struct sockaddr_storage dest;
@@ -846,7 +883,7 @@ $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes d
         // The socket is IPv6 when its bind address is (has a colon). Linux
         // takes an IPv4 destination on it as is, macOS refuses that
         // (EINVAL); both take it as an IPv4-mapped address.
-        if (dest.ss_family == AF_INET && strchr((const char *)fromB_str(self->address), ':') != NULL) {
+        if (dest.ss_family == AF_INET && memchr(self->address->str, ':', self->address->nbytes) != NULL) {
             map_ipv4_to_ipv6(&dest);
         }
         udp_listener_send_to(self, udp, data, (const struct sockaddr *)&dest, dest_name);
@@ -854,7 +891,7 @@ $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes d
         // A malformed IPv6 address or zone is no host name
         udp_listener_send_error(self, dest_name, "invalid address");
     } else {
-        udp_listener_resolve_and_send(self, udp, data, address, port, dest_name);
+        udp_listener_resolve_and_send(self, udp, data, addr, port, dest_name);
     }
     return $R_CONT(c$cont, B_None);
 }
@@ -944,7 +981,7 @@ static int tcp_listen(uv_tcp_t *server, B_str address, int64_t port, uv_connecti
     int r = any ? make_unspecified_sockaddr(AF_INET6, port, &addr)
                 : make_sockaddr(address, port, &addr);
     if (r != 0) {
-        snprintf(errmsg, errmsg_len, "Address is not an IPv4 or IPv6 address: %s", (const char *)fromB_str(address));
+        invalid_address_message(errmsg, errmsg_len, address);
         return r;
     }
     r = uv_tcp_bind(server, (const struct sockaddr *)&addr, 0);
@@ -1048,7 +1085,7 @@ void on_connect6(uv_connect_t *connect_req, int status) {
 }
 
 static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, int64_t family) {
-    log_debug("TCP connecting over IPv%lld to %s", (long long)family, fromB_str(ip_address));
+    log_debug("TCP connecting over IPv%lld to %.*s", (long long)family, (int)ip_address->nbytes, (const char *)ip_address->str);
     void **sock = family == 4 ? &self->_sock4 : &self->_sock6;
     *sock = NULL;
 
@@ -1669,7 +1706,8 @@ static void tls_alpn_free(int count, char **protocols) {
 }
 
 // Copies a list of ALPN protocol names into libc memory, which tlsuv keeps
-// referring to
+// referring to. tlsuv takes the names as C strings, so a name with a NUL in it
+// is UV_EINVAL.
 static int tls_alpn_new(B_list protocols, int *count, char ***out) {
     *count = 0;
     *out = NULL;
@@ -1682,7 +1720,12 @@ static int tls_alpn_new(B_list protocols, int *count, char ***out) {
         return UV_ENOMEM;
     }
     for (int i = 0; i < n; i++) {
-        alpn[i] = strdup((const char *)fromB_str(protocols->data[i]));
+        const char *name = actStrToCString(protocols->data[i], NULL);
+        if (name == NULL) {
+            tls_alpn_free(n, alpn);
+            return UV_EINVAL;
+        }
+        alpn[i] = strdup(name);
         if (alpn[i] == NULL) {
             tls_alpn_free(n, alpn);
             return UV_ENOMEM;
@@ -1691,6 +1734,10 @@ static int tls_alpn_new(B_list protocols, int *count, char ***out) {
     *count = n;
     *out = alpn;
     return 0;
+}
+
+static const char *tls_alpn_error(int r) {
+    return r == UV_EINVAL ? "ALPN protocol contains a NUL byte" : "Failed to allocate TLS ALPN protocol list";
 }
 
 // Creates a TLS context that trusts the CA certificates in ca_pem, or the
@@ -2524,9 +2571,10 @@ $R netQ_TLSListenerD__initG_local (netQ_TLSListener self, $Cont c$cont) {
     if (owner->handshake_timeout_ms == 0 && self->handshake_timeout > 0.0) {
         owner->handshake_timeout_ms = 1;
     }
-    if (tls_alpn_new(self->protocols, &owner->alpn_count, &owner->alpn_protocols) != 0) {
+    int r = tls_alpn_new(self->protocols, &owner->alpn_count, &owner->alpn_protocols);
+    if (r != 0) {
         tls_owner_release(owner);
-        tls_listener_report_listen_error(self, "Failed to allocate TLS ALPN protocol list");
+        tls_listener_report_listen_error(self, tls_alpn_error(r));
         return $R_CONT(c$cont, B_None);
     }
 
@@ -2545,7 +2593,7 @@ $R netQ_TLSListenerD__initG_local (netQ_TLSListener self, $Cont c$cont) {
         return $R_CONT(c$cont, B_None);
     }
 
-    int r = uv_tcp_init(get_uv_loop(), server);
+    r = uv_tcp_init(get_uv_loop(), server);
     if (r != 0) {
         snprintf(errmsg, sizeof(errmsg), "Failed to initialize TLS listener server handle: %s", uv_strerror(r));
         free(server_state);
@@ -3046,6 +3094,23 @@ static void tls_client_report_error(netQ_TLSConnection self, int64_t err, const 
 
 $R netQ_TLSConnectionD__connect_tlsG_local (netQ_TLSConnection self, $Cont c$cont) {
     char errmsg[1024];
+    // The address and server name go to tlsuv as C strings, which end at a NUL
+    // byte. Both are converted before anything is set up, so that one with a
+    // NUL in it is reported like a failed connect.
+    const char *address = actStrToCString(self->address, NULL);
+    if (address == NULL) {
+        tls_client_report_error(self, UV_EINVAL, "Address contains a NUL byte");
+        return $R_CONT(c$cont, B_None);
+    }
+    const char *server_name = NULL;
+    if (self->server_name != NULL) {
+        server_name = actStrToCString(self->server_name, NULL);
+        if (server_name == NULL) {
+            tls_client_report_error(self, UV_EINVAL, "Server name contains a NUL byte");
+            return $R_CONT(c$cont, B_None);
+        }
+    }
+
     // A context of our own for a private CA or a client certificate, else
     // tlsuv's default context
     struct tls_owner *owner = NULL;
@@ -3106,7 +3171,7 @@ $R netQ_TLSConnectionD__connect_tlsG_local (netQ_TLSConnection self, $Cont c$con
         tls_client_state_free(state);
         free(stream);
         free(connect_req);
-        tls_client_report_error(self, r, "Failed to allocate TLS ALPN protocol list");
+        tls_client_report_error(self, r, tls_alpn_error(r));
         return $R_CONT(c$cont, B_None);
     }
     if (state->alpn_count > 0) {
@@ -3120,7 +3185,7 @@ $R netQ_TLSConnectionD__connect_tlsG_local (netQ_TLSConnection self, $Cont c$con
     // pointer to an already-torn-down stream.
     ACTON_STORE(self, self->_stream, stream);
 
-    r = tlsuv_stream_connect(connect_req, stream, (const char *)fromB_str(self->address), (int)self->port, tls_on_connect);
+    r = tlsuv_stream_connect(connect_req, stream, address, (int)self->port, tls_on_connect);
     if (r != 0) {
         snprintf(errmsg, sizeof(errmsg), "Failed to start TLS TCP connect: %s", uv_strerror(r));
         self->_stream = NULL;
@@ -3136,9 +3201,8 @@ $R netQ_TLSConnectionD__connect_tlsG_local (netQ_TLSConnection self, $Cont c$con
     // tlsuv_stream_connect sets the connect address as the name for SNI and
     // certificate verification, which the TLS engine takes only once TCP is
     // connected, so it can be replaced here
-    if (self->server_name != NULL) {
-        const char *name = (const char *)fromB_str(self->server_name);
-        tlsuv_stream_set_hostname(stream, name[0] != '\0' ? name : NULL);
+    if (server_name != NULL) {
+        tlsuv_stream_set_hostname(stream, server_name[0] != '\0' ? server_name : NULL);
     }
 
     return $R_CONT(c$cont, B_None);
