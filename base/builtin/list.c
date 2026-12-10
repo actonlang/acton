@@ -803,7 +803,7 @@ B_str B_ShowD_listD___repr__(B_ShowD_list witness, B_list self) {
 
 B_str B_ilist_str(B_ilist self, B_Show elements) {
     B_str contents = B_list_base_str((B_list_base)self, elements);
-    return $FORMAT("ilist(%s)", contents->str);
+    return $FORMAT_len("ilist(%s)", 9, contents);
 }
 
 

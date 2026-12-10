@@ -1,0 +1,40 @@
+# The str and repr of idict, ilist and iset keep all of their elements'
+# reprs, also when one has a NUL byte in it
+
+class NulRepr(object):
+    def __init__(self, value: int):
+        self.value = value
+
+extension NulRepr(Hashable):
+    def __eq__(self, other):
+        return self.value == other.value
+
+    def hash(self, h):
+        h.update(b"nul")
+
+extension NulRepr(Show):
+    def __str__(self) -> str:
+        return "a\x00b"
+
+    def __repr__(self) -> str:
+        return "a\x00b"
+
+def check(failures: list[str], what: str, value: str, expected: str) -> None:
+    if value != expected:
+        failures.append(what + " is " + repr(value) + ", expected " + repr(expected))
+
+actor main(env):
+    proc def __startup__():
+        failures: list[str] = []
+        l = ilist([NulRepr(1)])
+        check(failures, "repr of ilist", repr(l), "ilist([a\x00b])")
+        check(failures, "str of ilist", str(l), "ilist([a\x00b])")
+        d = idict([(1, NulRepr(1))])
+        check(failures, "repr of idict", repr(d), "idict({{1:a\x00b}})")
+        check(failures, "str of idict", str(d), "idict({{1:a\x00b}})")
+        s = iset([NulRepr(1)])
+        check(failures, "repr of iset", repr(s), "iset({{a\x00b}})")
+        check(failures, "str of iset", str(s), "iset({{a\x00b}})")
+        for failure in failures:
+            print(failure)
+        env.exit(1 if len(failures) > 0 else 0)
