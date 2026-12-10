@@ -289,7 +289,7 @@ static int start_stdin(uv_loop_t *loop) {
     return 0;
 }
 
-$R B_StdioD__on_stdin_bytesG_local (B_Stdio self, $Cont c$cont, $action cb) {
+$R B_StdioD__install_stdin_bytesG_local (B_Stdio self, $Cont c$cont, $action cb) {
     stdin_cb = cb;
     if (stdin_reading)
         return $R_CONT(c$cont, B_None);

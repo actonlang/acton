@@ -547,7 +547,7 @@ static int udp_connection_start(netQ_UDPConnection self, B_str ip_address, int f
     ACTON_STORE(self, self->_local_address, actStrFromCStringCopy(local_address));
     self->_local_port = local_port;
     ACTON_STORE(self, self->_remote_address, ip_address);
-    self->$class->_on_udp_ready(self);
+    self->$class->_udp_connected(self);
     return 0;
 }
 
@@ -563,7 +563,7 @@ $R netQ_UDPConnectionD__connect4G_local (netQ_UDPConnection self, $Cont c$cont, 
         char errmsg[1024] = "Error in UDP setup over IPv4: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_warn(errmsg);
-        self->$class->_on_udp_error(self, (int64_t)r, actStrFromCStringCopy(errmsg));
+        self->$class->_udp_failed(self, (int64_t)r, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(c$cont, B_None);
 }
@@ -575,7 +575,7 @@ $R netQ_UDPConnectionD__connect6G_local (netQ_UDPConnection self, $Cont c$cont, 
         char errmsg[1024] = "Error in UDP setup over IPv6: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_warn(errmsg);
-        self->$class->_on_udp_error(self, (int64_t)r, actStrFromCStringCopy(errmsg));
+        self->$class->_udp_failed(self, (int64_t)r, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(c$cont, B_None);
 }
@@ -1029,13 +1029,13 @@ static void tcp_connection_on_connect(uv_connect_t *connect_req, int status, int
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_warn(errmsg);
         tcp_close_handle((uv_handle_t *)socket);
-        self->$class->_on_tcp_error(self, family, socket, (int64_t)status, actStrFromCStringCopy(errmsg));
+        self->$class->_tcp_failed(self, family, socket, (int64_t)status, actStrFromCStringCopy(errmsg));
         return;
     }
     if (family == 4) {
-        self->$class->_on_connect4(self, socket);
+        self->$class->_connected4(self, socket);
     } else {
-        self->$class->_on_connect6(self, socket);
+        self->$class->_connected6(self, socket);
     }
 }
 
@@ -1076,7 +1076,7 @@ static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, in
         if (socket != NULL) {
             tcp_close_handle((uv_handle_t *)socket);
         }
-        self->$class->_on_tcp_error(self, family, *sock, (int64_t)r, actStrFromCStringCopy(errmsg));
+        self->$class->_tcp_failed(self, family, *sock, (int64_t)r, actStrFromCStringCopy(errmsg));
     }
 }
 
@@ -2820,7 +2820,7 @@ void tls_on_receive(uv_stream_t *stream, ssize_t nread, const uv_buf_t* buf) {
         int64_t attempt = state->attempt;
         tls_close((tlsuv_stream_t *)stream);
         if (self->on_error != NULL) {
-            self->$class->_on_tls_error(self, attempt, -1LL, (int64_t)nread, actStrFromCStringCopy(errmsg));
+            self->$class->_tls_failed(self, attempt, -1LL, (int64_t)nread, actStrFromCStringCopy(errmsg));
         }
     }
 }
@@ -2839,7 +2839,7 @@ void tls_write_cb(uv_write_t *wreq, int status) {
         }
         netQ_TLSConnection self = state != NULL ? state->actor : NULL;
         if (self != NULL && self->on_error != NULL) {
-            self->$class->_on_tls_error(self, state->attempt, -1LL, (int64_t)status, actStrFromCStringCopy(errmsg));
+            self->$class->_tls_failed(self, state->attempt, -1LL, (int64_t)status, actStrFromCStringCopy(errmsg));
         }
         tls_close((tlsuv_stream_t *)wreq->handle);
     }
@@ -2973,7 +2973,7 @@ static void tls_on_connect(uv_connect_t *creq, int status) {
         int64_t attempt = state->attempt;
         tls_close(stream);
         if (self->on_error != NULL) {
-            self->$class->_on_tls_error(self, attempt, -1LL, (int64_t)status, actStrFromCStringCopy(errmsg));
+            self->$class->_tls_failed(self, attempt, -1LL, (int64_t)status, actStrFromCStringCopy(errmsg));
         }
         free(creq);
         return;
@@ -2989,7 +2989,7 @@ static void tls_on_connect(uv_connect_t *creq, int status) {
         int64_t attempt = state->attempt;
         tls_close(stream);
         if (self->on_error != NULL) {
-            self->$class->_on_tls_error(self, attempt, -1LL, (int64_t)r, actStrFromCStringCopy(errmsg));
+            self->$class->_tls_failed(self, attempt, -1LL, (int64_t)r, actStrFromCStringCopy(errmsg));
         }
         free(creq);
         return;
@@ -3007,7 +3007,7 @@ static void tls_on_connect(uv_connect_t *creq, int status) {
     ACTON_STORE(self, self->_alpn, tls_alpn(stream));
     ACTON_STORE(self, self->_tls_version, tls_version(stream));
     if (self->on_connect != NULL) {
-        self->$class->_on_tls_connect(self, state->attempt);
+        self->$class->_tls_connected(self, state->attempt);
     } else {
         tls_close(stream);
     }
@@ -3040,7 +3040,7 @@ void tlsuv_logger(int level, const char *file, unsigned int line, const char *ms
 static void tls_client_report_error(netQ_TLSConnection self, int64_t err, const char *errmsg) {
     log_warn("%s", errmsg);
     if (self->on_error != NULL) {
-        self->$class->_on_tls_error(self, self->_attempt, -1LL, err, actStrFromCStringCopy(errmsg));
+        self->$class->_tls_failed(self, self->_attempt, -1LL, err, actStrFromCStringCopy(errmsg));
     }
 }
 
