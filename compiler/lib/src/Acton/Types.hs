@@ -1272,8 +1272,8 @@ instance InfEnv Decl where
                                              when (not $ null nterms) $ err2 (dom nterms) "Method/attribute not in listed protocols:"
                                              when (not $ null sigs) $ err2 sigs "Extension with new methods/attributes not supported"
                                              when (not (null asigs || notImplBody b)) $ err3 l (dom asigs) "Protocol method/attribute lacks implementation:"
-                                             let te1 = unSig $ selfSubst n q asigs
-                                                 fwds = selfSubst n q $ nubBy (\a b -> fst a == fst b) $ reverse fsigs
+                                             let te1 = unSig $ selfSubstCon c asigs
+                                                 fwds = selfSubstCon c $ nubBy (\a b -> fst a == fst b) $ reverse fsigs
                                                  te2 = te ++ te1 ++ unSig fwds
                                                  b2 = addImpl te1 b1 ++ map fwdDef fwds
                                              return ([], [(extensionName us c, NExt q c ps te2 [] ddoc)], Extension l q c us b2 ddoc)
@@ -1281,10 +1281,10 @@ instance InfEnv Decl where
             env1                        = define (toSigs te') $ reserve (assigned b) $ tydefineVars (stripQual q') $ setInClass env
             witsearch                   = findWitness env (tCon c) u
             u                           = head us
-            ps                          = selfSubst n q $ protocolAncestry env us -- TODO: check that ps doesn't contradict any previous extension mro for c
+            ps                          = selfSubstCon c $ protocolAncestry env us -- TODO: check that ps doesn't contradict any previous extension mro for c
             finals                      = [ (a, p) | (_,p) <- tail ps, hasWitness env (tCon c) p, a <- conAttrs env (tcname p) ]
             te'                         = parentTEnv env ps
-            q'                          = selfQuant n q
+            q'                          = selfQuantCon c q
             -- A final slot is already implemented by an earlier witness for its protocol.
             -- It becomes a method that calls the slot through that protocol, which the type
             -- checker resolves to the covering witness like any other call.
@@ -2213,9 +2213,8 @@ instance Check Decl where
             n                           = tcname c
             n'                          = extensionName us c
             NExt _ _ ps te _ _          = findName n' env
-            te'                         = selfSubst n q te
-            q'                          = selfQuant n q
-            tc                          = TC n (map tVar $ qbound q)
+            te'                         = selfSubstCon c te
+            q'                          = selfQuantCon c q
 
     checkEnv' env x                     = do (cs,x') <- checkEnv env x
                                              return (cs, [x'])

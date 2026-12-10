@@ -1,6 +1,20 @@
 from std.fixedarray import FixedArray, dot, filled
 
 
+protocol LengthTag:
+    length_tag: () -> int
+
+
+extension FixedArray[4, float](LengthTag):
+    def length_tag(self) -> int:
+        return len(self)
+
+
+extension FixedArray[8, float](LengthTag):
+    def length_tag(self) -> int:
+        return len(self)
+
+
 def zeros[N]() -> FixedArray[N, float]:
     return FixedArray()
 

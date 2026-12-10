@@ -673,11 +673,11 @@ defineTVars q env           = foldr f env (unalias env q)
           where (c,ps)      = case us of u:us' | not $ isProto env (tcname u) -> (u,us'); _ -> (cValue,us)
                 ni          = (tvname tv, NTVar (tvkind tv) c ps)
 
-selfSubst n q               = vsubst [(tvSelf, tCon tc)]
-  where tc                  = TC n (map tVar $ qbound q)
+selfSubst n q               = selfSubstCon (TC n (map tVar $ qbound q))
+selfSubstCon tc             = vsubst [(tvSelf, tCon tc)]
 
-selfQuant n q               = QBind tvSelf [tc] : q
-  where tc                  = TC n (map tVar $ qbound q)
+selfQuant n q               = selfQuantCon (TC n (map tVar $ qbound q)) q
+selfQuantCon tc q           = QBind tvSelf [tc] : q
 
 setMod                      :: ModName -> EnvF x -> EnvF x
 setMod m env                = env{ thismod = Just m }

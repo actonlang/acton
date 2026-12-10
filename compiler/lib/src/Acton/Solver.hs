@@ -773,7 +773,7 @@ reduce' eq c@(Sel _ env w (TCon _ tc) n _)
   | Just t <- tExpand env tc                = reduce' eq c{ type1 = t }
   | otherwise                               = tyerr n "Attribute not found"
   where attrSearch                          = findAttr env tc n
-        protoSearch                         = findProtoByAttr env (tcname tc) n `mplus` showBoolAttr n
+        protoSearch                         = findProtoByTypeAttr env tc n `mplus` showBoolAttr n
 
 
 reduce' eq c@(Sel info env w t1@(TTuple _ _ TUni{}) n t2)
@@ -913,7 +913,7 @@ findWitness env t p         = filter match $ candidates t
         eqhead (TFX _ fx) (TFX _ fx')   = fx == fx'
         eqhead (TVar _ v) (TVar _ v')   = v == v'
         eqhead _          _             = False
-        match w                         = tcname (proto w) == tcname p && eqhead t (wtype w)
+        match w                         = tcname (proto w) == tcname p && eqhead t (wtype w) && matchesLengthWitness env t w
         candidates (TCon _ c)           = witsByTName env (tcname c)
         candidates (TVar _ v)           = witsByTName env (NoQ $ tvname v)
         candidates _                    = witsByPName env (tcname p)
@@ -940,10 +940,26 @@ showBoolAttr n
   | n == boolKW            = Just pBoolProtocol
   | otherwise              = Nothing
 
-findProtoByAttr env cn n    = case filter hasAttr $ witsByTName env cn of
+findProtoByAttr env cn      = protoByAttr env (witsByTName env cn)
+
+findProtoByTypeAttr env c   = protoByAttr env $
+                                filter (matchesLengthWitness env (tCon c)) (witsByTName env (tcname c))
+
+protoByAttr env wits n      = case filter hasAttr wits of
                                 [] -> Nothing
                                 ws -> Just $ schematic' $ proto (last ws)   -- newest matching witness
   where hasAttr w           = n `elem` conAttrs env (tcname $ proto w)
+
+-- A closed extension with a literal length applies only to its concrete type.
+-- Do not infer the length of an abstract receiver from the available witness.
+matchesLengthWitness env t (WClass [] pat@(TCon _ c) _ _ _ _)
+  | any isLength (tcargs c) = canonical t == canonical pat
+  where isLength TLength{}  = True
+        isLength _          = False
+        canonical x         = case expanded env x of
+                                TCon l tc -> TCon l tc{ tcargs = map canonical (tcargs tc) }
+                                y         -> y
+matchesLengthWitness _ _ _  = True
 
 hasWitness                  :: Env -> Type -> PCon -> Bool
 hasWitness env TUni{} p     = True
