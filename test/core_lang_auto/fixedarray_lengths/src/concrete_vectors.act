@@ -18,6 +18,20 @@ def check_index_error(value: FixedArray[8, float], index: int) -> None:
     assert False
 
 
+def counted_range_control() -> int:
+    total = 0
+    lane = -1
+    for lane in range(8):
+        if lane == 1:
+            lane = 30
+            continue
+        if lane == 5:
+            break
+        total = 10 * total + lane
+        lane = 99
+    return 1000 * total + lane
+
+
 def check_concrete_vectors() -> None:
     zero = from_eight()
     assert zero.mask_le(0.0) == 255
@@ -37,3 +51,4 @@ def check_concrete_vectors() -> None:
     offset: FixedArray[8, float] = filled(-1.0)
     assert list(lhs * rhs + offset) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     assert list(value - zero) == list(value)
+    assert counted_range_control() == 234005
