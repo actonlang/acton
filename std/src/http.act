@@ -774,7 +774,7 @@ actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, l
         # Dispatch any requests that arrived before the callbacks were installed
         _dispatch()
 
-    def on_conn_receive(conn_obj, data: bytes) -> None:
+    def conn_received(conn_obj, data: bytes) -> None:
         if close_after != 0 or _bad_input:
             # No further requests are processed on a connection that is closing
             return
@@ -852,7 +852,7 @@ actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, l
         else:
             _log.notice("No on_request callback set", None)
 
-    def on_conn_error(conn, error):
+    def conn_failed(conn, error):
         # TODO: the conn should really be in here, but type error!?
         _log.trace(f"There was an error: {str(error)} from: {str("")}", None)
 
@@ -907,7 +907,7 @@ actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> N
         # Dispatch any requests that arrived before the callbacks were installed
         _dispatch()
 
-    def on_conn_receive(conn_obj, data: bytes) -> None:
+    def conn_received(conn_obj, data: bytes) -> None:
         if close_after != 0 or _bad_input:
             # No further requests are processed on a connection that is closing
             return
@@ -985,7 +985,7 @@ actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> N
         else:
             _log.notice("No on_request callback set", None)
 
-    def on_conn_error(conn, error):
+    def conn_failed(conn, error):
         # TODO: the conn should really be in here, but type error!?
         _log.trace(f"There was an error: {str(error)} from: {str("")}", None)
 
@@ -1017,18 +1017,18 @@ actor Listener(cap: net.TCPListenCap, address: str, port: int, on_accept: action
     """
     _log = logging.Logger(log_handler)
 
-    def on_conn_listen(listener: net.TCPListener, error: ?str):
+    def listened(listener: net.TCPListener, error: ?str):
         if error is not None:
             _log.notice("There was an error with the listener socket", {"error": error})
         if on_listen is not None:
             on_listen(self, error)
 
-    def on_listener_accept(conn):
+    def accepted(conn):
         s = Server(conn, on_accept, log_handler, compress)
         on_accept(s)
-        conn.cb_install(s.on_conn_receive, s.on_conn_error, None)
+        conn.cb_install(s.conn_received, s.conn_failed, None)
 
-    var _listener = net.TCPListener(cap, address, port, on_conn_listen, on_listener_accept)
+    var _listener = net.TCPListener(cap, address, port, listened, accepted)
 
     action def close() -> None:
         """Stop listening"""
@@ -1054,18 +1054,18 @@ actor TLSListener(cap: net.TCPListenCap, address: str, port: int, cert_pem: byte
     """
     _log = logging.Logger(log_handler)
 
-    def on_conn_listen(listener: net.TLSListener, error: ?str):
+    def listened(listener: net.TLSListener, error: ?str):
         if error is not None:
             _log.notice("There was an error with the listener socket", {"error": error})
         if on_listen is not None:
             on_listen(self, error)
 
-    def on_listener_accept(conn):
+    def accepted(conn):
         s = TLSServer(conn, on_accept, log_handler, compress)
         on_accept(s)
-        conn.cb_install(s.on_conn_receive, s.on_conn_error, None)
+        conn.cb_install(s.conn_received, s.conn_failed, None)
 
-    var _listener = net.TLSListener(cap, address, port, cert_pem, key_pem, on_conn_listen, on_listener_accept)
+    var _listener = net.TLSListener(cap, address, port, cert_pem, key_pem, listened, accepted)
 
     action def close() -> None:
         """Stop listening
