@@ -27,22 +27,22 @@ accessing the outside world.
 import net
 
 actor main(env):
-    def on_connect(c):
-        c.close(on_close)
+    def connected(c):
+        c.close(closed)
 
-    def on_close(c):
+    def closed(c):
         env.exit(0)
 
-    def on_receive(c, data):
+    def received(c, data):
         pass
 
-    def on_error(c, msg):
+    def failed(c, msg):
         print("Client ERR", msg)
 
     proc def __startup__():
         connect_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(env.cap)))
         client = net.TCPConnection(connect_cap, env.argv[1], int(env.argv[2]),
-            on_connect, on_receive, on_error)
+            connected, received, failed)
 ```
 
 That structure matters because it lets the program choose how much

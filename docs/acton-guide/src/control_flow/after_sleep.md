@@ -76,7 +76,7 @@ def tick():
     sample()
     after 1: tick()         # every second, on a steady schedule
 
-def on_error(error):
+def connect_failed(error):
     after now 5: connect()  # wait five seconds, then try again
 ```
 

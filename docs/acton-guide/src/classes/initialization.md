@@ -18,7 +18,7 @@ required field is assigned.</p>
 
 - pass `self` to another function
 - call a method on `self`
-- capture a bound method such as `self.on_event`
+- capture a bound method such as `self.notified`
 - return `self`
 - store `self` somewhere that outlives the constructor
 
@@ -123,10 +123,10 @@ class Handler(object):
     data: int
 
     def __init__(self):
-        self.callback = Callback(self.on_event)
+        self.callback = Callback(self.notified)
         self.data = 42
 
-    def on_event(self):
+    def notified(self):
         pass
 ```
 

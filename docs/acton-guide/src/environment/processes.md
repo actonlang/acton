@@ -10,17 +10,17 @@ called instead if the program cannot be started.
 
 ```python
 actor main(env):
-    def on_exit(p, exit_code, term_signal, stdout_buf, stderr_buf):
+    def exited(p, exit_code, term_signal, stdout_buf, stderr_buf):
         print("Exit code:", exit_code)
         print("Output:", stdout_buf.decode())
         env.exit(0)
 
-    def on_error(p, error):
+    def failed(p, error):
         print("Could not run the program:", error)
         env.exit(1)
 
     proc def __startup__():
-        env.process.run(["echo", "hello"], on_exit, on_error)
+        env.process.run(["echo", "hello"], exited, failed)
 ```
 
 `env.process.spawn` starts a program and calls `on_stdout` and
@@ -30,24 +30,24 @@ stream is closed. `spawn` returns the `Process`, which takes input with
 
 ```python
 actor main(env):
-    def on_stdout(p, data):
+    def stdout_received(p, data):
         if data is not None:
             print("Output:", data.decode())
 
-    def on_stderr(p, data):
+    def stderr_received(p, data):
         if data is not None:
             print("Error output:", data.decode())
 
-    def on_exit(p, exit_code, term_signal):
+    def exited(p, exit_code, term_signal):
         print("Exit code:", exit_code)
         env.exit(0)
 
-    def on_error(p, error):
+    def failed(p, error):
         print("Could not run the program:", error)
         env.exit(1)
 
     proc def __startup__():
-        p = env.process.spawn(["cat"], on_stdout, on_stderr, on_exit, on_error)
+        p = env.process.spawn(["cat"], stdout_received, stderr_received, exited, failed)
         p.write(b"hello\n")
         p.done_writing()
 ```
@@ -85,15 +85,15 @@ can ask questions.
 
 ```python
 actor main(env):
-    def on_exit(p, exit_code, term_signal, stdout_buf, stderr_buf):
+    def exited(p, exit_code, term_signal, stdout_buf, stderr_buf):
         env.exit(exit_code)
 
-    def on_error(p, error):
+    def failed(p, error):
         print("Could not run the program:", error)
         env.exit(1)
 
     proc def __startup__():
-        env.process.run(["npm", "init"], on_exit, on_error,
+        env.process.run(["npm", "init"], exited, failed,
                         inherit_stdin=True, inherit_stdout=True,
                         inherit_stderr=True)
 ```
