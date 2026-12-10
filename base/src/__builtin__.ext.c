@@ -291,19 +291,17 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
         options->env = NULL;
     } else {
         char **env = (char **)acton_calloc((self->new_env->numelements + 1), sizeof(char *));
-        B_IteratorD_dict_items iter = $NEW(B_IteratorD_dict_items, self->new_env);
-        B_tuple item;
-
-        for (int i = 0; i < self->new_env->numelements; i++) {
-            $WORD next;
-            iter->$class->__next__(iter, &next);
-            item = (B_tuple)next;
-            char *key = (char *)fromB_str((B_str)item->components[0]);
-            char *value = (char *)fromB_str((B_str)item->components[1]);
+        struct B_IteratorD_dict_items items;
+        $dictD_U_items_init(&items, self->new_env);
+        $WORD k, v;
+        int i = 0;
+        while ($dictD_U__next_item(&items, &k, &v)) {
+            char *key = (char *)fromB_str((B_str)k);
+            char *value = (char *)fromB_str((B_str)v);
             size_t env_size = strlen(key) + strlen(value) + 2;
             char *env_var = acton_malloc(env_size);
             snprintf(env_var, env_size, "%s=%s", key, value);
-            env[i] = env_var;
+            env[i++] = env_var;
         }
         env[self->new_env->numelements] = NULL;
         options->env = env;

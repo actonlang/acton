@@ -1,0 +1,43 @@
+# Returns the items of d in the order that $dictD_U__next_item reads them.
+def items(d: dict[str, int]) -> list[(str, int)]:
+    NotImplemented
+
+def check(ok: bool, message: str):
+    if not ok:
+        raise ValueError(message)
+
+actor main(env):
+    proc def __startup__():
+        empty: dict[str, int] = {}
+        check(items(empty) == [], "an empty dict has no items")
+
+        # A two-item dict uses the small table layout without hashes.
+        small = {"b": 2, "a": 1}
+        check(items(small) == [("b", 2), ("a", 1)], "small dict items are read in order")
+
+        d: dict[str, int] = {}
+        for i in range(10):
+            d["k" + str(i)] = i
+        del d["k0"]
+        d.pop("k3")
+        d["k5"] = 50
+        d["k0"] = 0
+        check(items(d) == [("k1", 1), ("k2", 2), ("k4", 4), ("k5", 50), ("k6", 6),
+                           ("k7", 7), ("k8", 8), ("k9", 9), ("k0", 0)],
+              "deleted items are skipped, an update keeps its position and an insert appends")
+        d.popitem()
+        check(items(d) == [("k1", 1), ("k2", 2), ("k4", 4), ("k5", 50), ("k6", 6),
+                           ("k7", 7), ("k8", 8), ("k9", 9)],
+              "popitem removes the last item")
+
+        # Popping most items compacts the table.
+        big: dict[str, int] = {}
+        for i in range(100):
+            big["k" + str(i)] = i
+        for i in range(97):
+            big.pop("k" + str(i))
+        check(items(big) == [("k97", 97), ("k98", 98), ("k99", 99)],
+              "a compacted table keeps the remaining items in order")
+
+        print("dict next item checks passed")
+        env.exit(0)

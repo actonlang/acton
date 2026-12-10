@@ -866,7 +866,7 @@ struct B_IteratorD_dict_valuesG_class B_IteratorD_dict_valuesG_methods = {"B_Ite
 };
 
 // items iterator
-static bool B_IteratorD_dict_items_next(B_IteratorD_dict_items self, $WORD *out) {
+bool $dictD_U__next_item(B_IteratorD_dict_items self, $WORD *key, $WORD *value) {
     int i = self->nxt;
     $table table = self->data->table;
     if (!table)
@@ -876,12 +876,21 @@ static bool B_IteratorD_dict_items_next(B_IteratorD_dict_items self, $WORD *out)
         $entry_t entry = &TB_ENTRIES(table)[i];
         if (entry->value != DELETED) {
             self->nxt = i + 1;
-            *out = $NEWTUPLE(2, entry->key, entry->value);
+            *key = entry->key;
+            *value = entry->value;
             return true;
         }
         i++;
     }
     return false;
+}
+
+static bool B_IteratorD_dict_items_next(B_IteratorD_dict_items self, $WORD *out) {
+    $WORD key, value;
+    if (!$dictD_U__next_item(self, &key, &value))
+        return false;
+    *out = $NEWTUPLE(2, key, value);
+    return true;
 }
  
 B_IteratorD_dict_items B_IteratorD_dict_itemsG_new(B_dict dict) {

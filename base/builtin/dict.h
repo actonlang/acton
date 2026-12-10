@@ -125,6 +125,10 @@ extern struct B_IteratorD_dict_itemsG_class  B_IteratorD_dict_itemsG_methods;
 B_IteratorD_dict_items B_IteratorD_dict_itemsG_new(B_dict);
 B_Iterator $dictD_U_items_init(B_IteratorD_dict_items iter, $WORD src);
 
+// Sets *key and *value from the next item and returns true, or returns false
+// after the last item. __next__ returns the same item as a new tuple.
+bool $dictD_U__next_item(B_IteratorD_dict_items self, $WORD *key, $WORD *value);
+
 
 // Shared operations used directly by generated code and by protocol wrappers.
 bool B_dict_base_contains(B_dict_base, $WORD);
