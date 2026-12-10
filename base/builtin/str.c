@@ -571,8 +571,11 @@ unsigned char *fromB_str(B_str str) {
 }
 
 const char *actStrToCString(B_str s, B_ValueError nul_error) {
-    if (memchr(s->str, 0, s->nbytes))
+    if (memchr(s->str, 0, s->nbytes)) {
+        if (nul_error == NULL)
+            return NULL;
         RAISE_EXC(nul_error);
+    }
     char *res = (char *)alloc_data(s->nbytes + 1);
     memcpy(res, s->str, s->nbytes);
     res[s->nbytes] = '\0';

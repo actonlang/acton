@@ -32,7 +32,8 @@ B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars);
 
 // A NUL-terminated copy of s, for a C API that takes a C string. Such an API
 // takes a NUL as the end of the string, so if s contains one this raises
-// nul_error instead.
+// nul_error instead, or returns NULL when nul_error is NULL, for a caller that
+// reports the error in another way.
 const char *actStrToCString(B_str s, B_ValueError nul_error);
 
 // Destructor; recover the internal string.
