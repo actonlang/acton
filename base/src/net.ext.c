@@ -1515,7 +1515,7 @@ static void tcp_listen_conn_close(netQ_TCPListenConnection self) {
 }
 
 $R netQ_TCPListenConnectionD_closeG_local (netQ_TCPListenConnection self, $Cont c$cont) {
-    log_debug("Closing TCP connection, affinity=%d", self->$affinity);
+    log_debug("Closing TCP connection, affinity=%" PRId64, self->$affinity);
     tcp_listen_conn_close(self);
     return $R_CONT(c$cont, B_None);
 }

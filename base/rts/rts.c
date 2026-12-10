@@ -1467,7 +1467,7 @@ bool next_timeout(time_t *due) {
 bool handle_timeout(time_t now) {
     B_Msg m = DEQ_timed(now);
     if (m) {
-        rtsd_printf("## Dequeued timed msg with baseline %ld (now is %ld)", m->$baseline, now);
+        rtsd_printf("## Dequeued timed msg with baseline %" PRId64 " (now is %" PRId64 ")", (int64_t)m->$baseline, (int64_t)now);
         if (ENQ_msg(m, m->$to)) {
             int32_t wtid = ENQ_ready(m->$to, stamp_us(now_ns()));
             wake_wt(wtid);
@@ -1601,7 +1601,7 @@ void print_msg(B_Msg m) {
     rtsd_printf("     to: %p", m->$to);
     rtsd_printf("     cont: %p", m->$cont);
     rtsd_printf("     waiting: %p", m->$waiting);
-    rtsd_printf("     baseline: %ld", m->$baseline);
+    rtsd_printf("     baseline: %" PRId64, (int64_t)m->$baseline);
     rtsd_printf("     value: %p", m->value);
     rtsd_printf("     globkey: %" PRId64, m->$globkey);
 }
