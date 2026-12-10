@@ -34,6 +34,8 @@ import Acton.Subst
 import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
 import qualified Acton.Boxing as B
+import qualified Acton.WitnessSharing as W
+import Data.Functor.Identity (Identity(..))
 import Control.Monad (guard)
 import Control.Monad.State.Lazy
 import Prelude hiding ((<>))
@@ -205,6 +207,8 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       closureAdapterDocsX = [],
                                                       stackIteratorsX = [], iteratorWitnessesX = [],
                                                       moduleWitnessesX = Map.empty,
+                                                      unboxedCallWitnessesX = Map.empty,
+                                                      unboxedModuleWitnessesX = Map.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing,
@@ -247,6 +251,8 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , stackIteratorsX :: [(Name, StackIteratorSpec)]
                                            , iteratorWitnessesX :: [(Name, Expr)]
                                            , moduleWitnessesX :: Map.Map QName Expr
+                                           , unboxedCallWitnessesX :: Map.Map Name Expr
+                                           , unboxedModuleWitnessesX :: Map.Map QName Expr
                                            , optionalLocalsX :: Map.Map Name Type -- tagged local -> scalar payload type
                                            , optionalParamsX :: Map.Map Name Type -- private initializer parameters
                                            , plainClassX :: Bool
@@ -715,9 +721,19 @@ definedInC env n b                  = any hasNotImpl [ b' | Decl _ ds <- b, Def{
 hasConstructor env n b              = initKW `notElem` abstr && (null abstr || hasNotImpl b)
   where abstr                       = abstractAttrs env (NoQ n)
 
-methodDefStub env (Def _ n q p KwdNIL (Just t) _ d fx _)
-                                    = t3 <+> genTopName env n <> parens (genPosPar env n d t1 p) <> semi
-  where methnm n@(Derived c n0)
+methodDefStub env def@(Def _ n q p KwdNIL (Just t) b d fx _)
+                                    = t3 <+> genTopName env n <> parens (genPosPar env n d t1 p) <> semi $+$
+                                      rawStub
+  where rawStub = case unboxedMethodParams env n p of
+                    Just (recv, recvType, rawType, rawParams)
+                      | inlineFixedArrayWorker env recv recvType rawParams b ->
+                          declFunctionWithABI env (text "static inline __attribute__((always_inline))")
+                              (unboxedMethodSymbol (genTopName env n)) (Just rawType) def{pos=rawParams}
+                      | otherwise ->
+                          t3 <+> unboxedMethodSymbol (genTopName env n) <>
+                          parens (genPosPar env n d rawType rawParams) <> semi
+                    Nothing -> empty
+        methnm n@(Derived c n0)
           | n0 == suffixNewact      = n
           | otherwise               = n0
         methnm n0                   = n0
@@ -924,7 +940,11 @@ cModuleParts supportInclude env srcbase srcText emitLines (Module m imps _ stmts
             text "#line" <+> pretty (offsetToLine startOffset) <+> doubleQuotes (text actFile)
         envWithFields               = modX (shareClosureFields envDecl stmts) $ \x -> x
                                         { moduleWitnessesX = Map.mapMaybe unique $ Map.fromListWith (++)
-                                            [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n] }
+                                            [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n],
+                                          unboxedModuleWitnessesX = Map.fromList
+                                            [(GName m n,e) | Assign _ [PVar _ n _] e <- stmts, isWitness n,
+                                                 Map.lookup n moduleWrites == Just 1] }
+        moduleWrites                = Map.fromListWith (+) [(n,1 :: Int) | n <- assigned stmts, isWitness n]
         unique [e]                  = Just e
         unique _                    = Nothing
         adapterDocs                 = vcat (closureAdapterDocsX $ envX envWithFields)
@@ -1008,7 +1028,27 @@ declDecl env Typedef{}              = empty
 
 declFunction env symbol            = declFunctionWithStorage env empty symbol
 
-declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d fx ddoc)
+declFunctionWithStorage env storage symbol def@Def{dname=n,pos=p,dbody=b,deco=d}
+  | Just spec <- unboxedMethodParams env n p
+                                    = original $+$ worker spec
+  where original                     = declFunctionWithABI env storage symbol Nothing def
+        rawSymbol                    = unboxedMethodSymbol symbol
+        worker (recv, t, rt, rawParams)
+          | inlineFixedArrayWorker env recv t rawParams b
+                                    = empty
+          | usesRawReceiverOnly recv t b
+                                    = declFunctionWithABI env storage rawSymbol (Just rt) def{pos=rawParams}
+          | otherwise               = storage <+> repType env (restype rt) <+> rawSymbol <>
+                                      parens (genPosPar env n d rt rawParams) <+> char '{' $+$
+                                      nest 4 (text "return" <+> symbol <>
+                                              parens (commaSep (arg recv t) (bound rawParams)) <> semi) $+$
+                                      char '}'
+        arg recv t n | n == recv     = genBoxed env t (gen env n)
+                     | otherwise    = gen env n
+declFunctionWithStorage env storage symbol def
+                                    = declFunctionWithABI env storage symbol Nothing def
+
+declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d fx ddoc)
   | hasNotImpl b                    = storage <+> t3 <+> symbol <+> parens (genPosPar env n d t1 p) <> semi $+$
                                       text "/*" $+$ 
                                       decl $+$
@@ -1018,7 +1058,8 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
           |n0 == suffixNewact        = n
           |otherwise                = n0
         methnm n0                   = n0
-        t1                          = case methodType n of
+        t1                          = fromMaybe defaultType abi
+        defaultType                 = case methodType n of
                                          Just t' -> t'
                                          Nothing -> error "Internal error: CodeGen.declDecl"
         methodType n@(Derived c n0)
@@ -1044,8 +1085,12 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
         env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else stackIteratorLocals env3 b,
                                                          optionalLocalsX = optionalParamsX x `Map.union` Map.fromList
                                                            [ (v,s) | (v,NVar vt) <- envOf b, Just s <- [optionalScalar vt], v `notElem` bound p ] }
-        env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ]
+        env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = witnessBindings
+                                                         , unboxedCallWitnessesX = Map.fromList [(v,e) | (v,e) <- witnessBindings,
+                                                               Map.lookup v witnessWrites == Just 1, v `notElem` bound p]
                                                          , functionParamsX = HashSet.fromList (bound p) }
+        witnessBindings             = [(v,e) | Assign _ [PVar _ v _] e <- b, isWitness v]
+        witnessWrites               = Map.fromListWith (+) [(v,1 :: Int) | v <- assigned b, isWitness v]
         env2                        = setFreshSelf freshSelfName $ setMaybeOut mbMaybeOut $ setRet t2 $ ldefine (envOf p) $ defineTVars q env
         freshSelfName
           | plainClassX (envX env),
@@ -1065,6 +1110,49 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
         emit                        = getLineEmit env
 
 
+
+-- Add a second ABI for concrete, synchronous methods on a generated
+-- witness class. The table and its ordinary boxed entry are untouched.
+unboxedProtocolMethod env tc n
+  | TC qn@(GName m Derived{}) [] <- tc,
+    m /= mBuiltin, m /= mPrim,
+    NClass [] _ attrs _ <- findQName qn env,
+    Just (NDef (TSchema _ [] _) NoDec _) <- findAttrInfoIn n attrs,
+    TFun l fx (TRow rl k label t def rest) kw result <- B.rtypeOf env tc n,
+    fx == fxPure,
+    t == tFixed8,
+    not (isMaybeOutFunction n (B.rtypeOf env tc n))
+                                    = Just (t, TFun l fx (TRow rl k label (TUnboxed NoLoc t) def rest) kw result)
+unboxedProtocolMethod _ _ _          = Nothing
+
+unboxedMethodParams env (Derived c n) (PosPar wit wt wd (PosPar recv (Just t) Nothing rest))
+  | Just m <- thismod env,
+    isWitness wit,
+    Just (receiver, rt) <- unboxedProtocolMethod env (TC (GName m c) []) n,
+    t == receiver                   = Just (recv, t, rt, PosPar wit wt wd (PosPar recv (Just (TUnboxed NoLoc t)) Nothing rest))
+unboxedMethodParams _ _ _            = Nothing
+
+unboxedMethodSymbol symbol          = symbol <> text "_unboxed_receiver"
+
+-- Export the inline body only when it needs no private module definitions.
+-- The boxed method remains available through the protocol table.
+inlineFixedArrayWorker env n t params body
+                                    = thismod env == Just mFixedArray8 &&
+                                      usesRawReceiverOnly n t body &&
+                                      all headerName (freeQ body `diffQ` (bound params ++ assigned body))
+  where headerName (GName m _)      = m `elem` [mBuiltin, mPrim, mFixedArray]
+        headerName q@(NoQ x)
+          | x == name "range"       = unalias env q == qnRange
+        headerName _                = False
+
+-- The boxed body uses an explicit UnBox for raw reads of this parameter.
+-- If it also needs the object itself, route the raw entry through the boxed
+-- implementation with one box, preserving object identity within that call.
+usesRawReceiverOnly n t body        = n `notElem` assigned body && n `notElem` free (suite body)
+  where suite                       = map (runIdentity . W.walkStmt (Identity . expr) (Identity . suite))
+        expr (UnBox t' (Var _ (NoQ x)))
+          | x == n, t' == t         = eNone
+        expr e                      = runIdentity $ W.walkExpr (Identity . expr) e
 
 -- Only the typed body and a tiny restore wrapper remain class-specific. The
 -- latter supplies the class when deserializing NULL: the
@@ -1940,17 +2028,22 @@ builtinIteratorWitness env seen e
                                     = Just (nstr n)
   | otherwise                       = Nothing
 
-witnessConstructor env seen (Var _ (NoQ n))
+witnessConstructor env = witnessConstructorThrough True env
+
+witnessConstructorThrough fields env seen (Var _ (NoQ n))
   | n `notElem` seen,
-    Just e <- lookup n (iteratorWitnessesX $ envX env)
-                                    = witnessConstructor env (n:seen) e
-witnessConstructor env seen (Var _ (NoQ n))
+    Just e <- localBinding
+                                    = witnessConstructorThrough fields env (n:seen) e
+  where localBinding
+          | fields                  = lookup n (iteratorWitnessesX $ envX env)
+          | otherwise               = Map.lookup n (unboxedCallWitnessesX $ envX env)
+witnessConstructorThrough fields env seen (Var _ (NoQ n))
   | isGlobal env n, Just mn <- thismod env
-                                    = witnessConstructor env seen (eQVar $ GName mn n)
-witnessConstructor env seen (Var _ q@(GName mn n))
+                                    = witnessConstructorThrough fields env seen (eQVar $ GName mn n)
+witnessConstructorThrough fields env seen (Var _ q@(GName mn n))
   | n `notElem` seen,
-    Just e <- Map.lookup q (moduleWitnessesX $ envX env)
-                                    = witnessConstructor env (n:seen) (qualify e)
+    Just e <- Map.lookup q (if fields then moduleWitnessesX (envX env) else unboxedModuleWitnessesX (envX env))
+                                    = witnessConstructorThrough fields env (n:seen) (qualify e)
   where -- Aliases in a module initializer refer to module globals even when
         -- a function parameter happens to shadow their original spelling.
         qualify (Var l (NoQ n))     = Var l (GName mn n)
@@ -1961,19 +2054,19 @@ witnessConstructor env seen (Var _ q@(GName mn n))
           | Var _ q <- stripTApp f, q == primCAST
                                     = Call l f (PosArg (qualify e) PosNil) KwdNil
         qualify e                  = e
-witnessConstructor env seen (Paren _ e)
-                                    = witnessConstructor env seen e
-witnessConstructor env seen (Box _ e)
-                                    = witnessConstructor env seen e
-witnessConstructor env seen (Dot _ e _)
-                                    = witnessConstructor env seen e
-witnessConstructor env seen (Call _ f (PosArg e PosNil) KwdNil)
+witnessConstructorThrough fields env seen (Paren _ e)
+                                    = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env seen (Box _ e)
+                                    = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env seen (Dot _ e _)
+  | fields                          = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env seen (Call _ f (PosArg e PosNil) KwdNil)
   | Var _ q <- stripTApp f, q == primCAST
-                                    = witnessConstructor env seen e
-witnessConstructor env _ (Call _ f _ KwdNil)
+                                    = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env _ (Call _ f _ KwdNil)
   | Var _ q <- stripTApp f,
     q'@GName{} <- unalias env q     = Just q'
-witnessConstructor _ _ _           = Nothing
+witnessConstructorThrough _ _ _ _           = Nothing
 
 -- Only Normalizer's private for-loop temporaries qualify. A user-visible
 -- iterator may escape even when its creation and use happen in one function.
@@ -3452,6 +3545,13 @@ needsWriteBarrier env r t v
   | otherwise                       = True
 
 
+genEnter env [] e n p@(PosArg (Box t _) _)
+  | t == tFixed8,
+    Just qn@(GName m c) <- witnessConstructorThrough False env [] e,
+    Just (_, TFun _ _ row _ _) <- unboxedProtocolMethod env (TC qn []) n
+                                    = unboxedMethodSymbol (gen env (GName m (methodname c n))) <>
+                                      parens (parens (gen env (tCon (TC qn []))) <> gen env e <>
+                                              comma' (genCallPosArgs env row p))
 genEnter env ts e n p
   | costly e                        = parens (lbrace <+> (gen env t <+> gen env tmpV <+> equals <+> gen env e <> semi $+$
                                                           genEnter env1 ts (eVar tmpV) n p <> semi) <+> rbrace)

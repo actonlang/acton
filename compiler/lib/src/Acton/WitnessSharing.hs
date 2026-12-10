@@ -34,6 +34,7 @@ module Acton.WitnessSharing
     , buildRegistry, buildFunctionRegistry
     , shareWitnesses, shareFunction, constructorHeads, witnessConstructors
     , poolWitnesses, poolModule, sharingStats
+    , walkStmt, walkExpr
     ) where
 
 import Control.Monad (foldM, forM, forM_, when)
