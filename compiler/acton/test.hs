@@ -4955,6 +4955,20 @@ rtsTests =
               assertEqual ("RTS wthreads " ++ n ++ " error cmdErr")
                           ("ERROR: --rts-wthreads requires a whole number of at least 1, got '" ++ n ++ "'.\n") cmdErr
 
+  ,   testCase "unhandled exception in an actor is printed whole" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/unhandled_exception_nul.act"
+          (returnCode, _cmdOut, cmdErr) <- runThing "" "../../test/rts/unhandled_exception_nul.act"
+          assertEqual ("exit status, stderr:\n" ++ cmdErr) ExitSuccess returnCode
+          assertBool ("the exception's str with its NUL, stderr:\n" ++ cmdErr)
+                     ("]:\n  ValueError: a\0b\n" `isInfixOf` cmdErr)
+
+  ,   testCase "unhandled exception at startup is printed whole" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/startup_exception_nul.act"
+          (returnCode, _cmdOut, cmdErr) <- runThing "" "../../test/rts/startup_exception_nul.act"
+          assertEqual ("exit status, stderr:\n" ++ cmdErr) (ExitFailure 1) returnCode
+          assertEqual "the exception's str with its NUL"
+                      "Unhandled exception during actor construction at startup:\n  ValueError: a\0b\n" cmdErr
+
   ,   testCase "hardware counters use an RTS option" $ do
           testBuildThing "" ExitSuccess False "../../test/rts/perf.act"
           exe <- canonicalizePath "../../test/rts/perf"

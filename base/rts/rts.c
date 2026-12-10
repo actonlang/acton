@@ -1887,6 +1887,41 @@ static void publish_bootstrap(struct ConstructionContext *ctx) {
     FLUSH_outgoing_local(root_actor, ctx->baseline, stamp_us(now_ns()));
 }
 
+// Prints a line to stderr: a header that fmt and the arguments after it make,
+// like printf, and then the str of an unhandled exception. The str is written
+// by its length, so that a NUL in it does not end it, and the line in one
+// write, so that output from other threads does not come in between.
+static void print_unhandled_exception(B_BaseException exception, const char *fmt, ...) {
+    B_str msg = B_exception_str(exception);
+    va_list ap;
+    va_start(ap, fmt);
+    int header_len = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    char *buf = NULL;
+    size_t len = 0;
+    if (header_len >= 0) {
+        len = (size_t)header_len + (size_t)msg->nbytes + 1;
+        buf = malloc(len);
+    }
+    if (buf == NULL) {
+        va_start(ap, fmt);
+        vfprintf(stderr, fmt, ap);
+        va_end(ap);
+        fwrite(msg->str, 1, (size_t)msg->nbytes, stderr);
+        fputc('\n', stderr);
+        return;
+    }
+    // vsnprintf ends the header with a NUL, which the str or the newline
+    // then overwrites
+    va_start(ap, fmt);
+    vsnprintf(buf, (size_t)header_len + 1, fmt, ap);
+    va_end(ap);
+    memcpy(buf + header_len, msg->str, (size_t)msg->nbytes);
+    buf[len - 1] = '\n';
+    fwrite(buf, 1, len, stderr);
+    free(buf);
+}
+
 void BOOTSTRAP(int argc, char *argv[]) {
     B_list args = B_listG_new(NULL,NULL);
     B_SequenceD_list wit = B_SequenceD_listG_witness;
@@ -1923,8 +1958,7 @@ void BOOTSTRAP(int argc, char *argv[]) {
         B_BaseException exception = $POP();
         if (wctx->construction)
             $ConstructionAbort(NULL, exception);
-        fprintf(stderr, "Unhandled exception during actor construction at startup:\n  %s\n",
-                fromB_str(B_exception_str(exception)));
+        print_unhandled_exception(exception, "Unhandled exception during actor construction at startup:\n  ");
         exit(EXIT_FAILURE);
     }
 }
@@ -2688,7 +2722,7 @@ void wt_work_cb(uv_check_t *ev) {
                 // the waiting actor. Thus we only print Unhandled exception in
                 // the originating actor when there is no one waiting for us.
                 if (!b)
-                    fprintf(stderr, "Unhandled exception in actor: %s[%" PRId64 "]:\n  %s\n", unmangle_name(current->$class->$GCINFO), current->$globkey, fromB_str(B_exception_str(ex)));
+                    print_unhandled_exception(ex, "Unhandled exception in actor: %s[%" PRId64 "]:\n  ", unmangle_name(current->$class->$GCINFO), current->$globkey);
                 while (b) {
                     B_Msg bm = b->B_Msg;
                     bm->$cont = &$Fail$instance;
