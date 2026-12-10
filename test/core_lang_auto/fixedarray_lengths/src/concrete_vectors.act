@@ -1,9 +1,13 @@
 from std.fixedarray import FixedArray, filled
-from std.fixedarray8 import from_eight
+from std.fixedarray8 import Vec8Escape, from_eight
 
 
 def capture_last(value: FixedArray[8, float]) -> () -> float:
     return lambda: value[7]
+
+
+def through_witness[V(Vec8Escape)](value: V, limit: float) -> int:
+    return value.mask_le(limit)
 
 
 def read_lane(value: FixedArray[8, float], index: int) -> float:
@@ -38,6 +42,7 @@ def check_concrete_vectors() -> None:
     value = from_eight(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
     assert value.any_le(1.0) and not value.any_le(0.0)
     assert value.mask_le(4.0) == 240
+    assert through_witness(value, 4.0) == 240
     assert capture_last(value)() == 8.0
     late = from_eight(9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 1.0)
     assert late.any_le(4.0) and late.mask_le(4.0) == 1
