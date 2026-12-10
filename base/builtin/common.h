@@ -16,9 +16,6 @@ int64_t $checked_int_from_u64(uint64_t value, int64_t max, const char *type_name
 uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_name);
 
 
-// void B_printobj(char *mess,$WORD obj);
-
-
 #define $NEW($T, ...)       ({ $T $t = acton_malloc(sizeof(struct $T)); \
                                $t->$class = &$T ## G_methods; \
                                $t->$class->__init__($t, ##__VA_ARGS__); \
