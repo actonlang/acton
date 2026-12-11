@@ -1,17 +1,16 @@
 """Compute eight independent output columns with FixedArray[8, float]."""
 
-from std.fixedarray import FixedArray
-from std.fixedarray8 import from_eight
+from std.fixedarray import FixedArray, from_iterable
 from sized_matrix import matrix, row_view, column_view, dot_view, prod_dot_views
 
 
 def _splat(value: float) -> FixedArray[8, float]:
-    return from_eight(value, value, value, value, value, value, value, value)
+    return from_iterable([value, value, value, value, value, value, value, value])
 
 
 def _load8(data: array[float], start: int) -> FixedArray[8, float]:
-    return from_eight(data[start], data[start + 1], data[start + 2], data[start + 3],
-                      data[start + 4], data[start + 5], data[start + 6], data[start + 7])
+    return from_iterable([data[start], data[start + 1], data[start + 2], data[start + 3],
+                          data[start + 4], data[start + 5], data[start + 6], data[start + 7]])
 
 
 mut def _store8(data: array[float], start: int, values: FixedArray[8, float]):
@@ -34,7 +33,7 @@ def prod_columns8[M, N, K](lhs: matrix[M, N, float],
     for i in range(lhs._rows):
         left_start = i * lhs._row_stride
         for j in range(0, full_columns, 8):
-            sums = from_eight()
+            sums = _splat(0.0)
             left = left_start
             right = j
             # Each lane visits the inner dimension in the scalar dot order.

@@ -721,17 +721,13 @@ definedInC env n b                  = any hasNotImpl [ b' | Decl _ ds <- b, Def{
 hasConstructor env n b              = initKW `notElem` abstr && (null abstr || hasNotImpl b)
   where abstr                       = abstractAttrs env (NoQ n)
 
-methodDefStub env def@(Def _ n q p KwdNIL (Just t) b d fx _)
+methodDefStub env (Def _ n q p KwdNIL (Just t) _ d fx _)
                                     = t3 <+> genTopName env n <> parens (genPosPar env n d t1 p) <> semi $+$
                                       rawStub
   where rawStub = case unboxedMethodParams env n p of
-                    Just (recv, recvType, rawType, rawParams)
-                      | inlineFixedArrayWorker env recv recvType rawParams b ->
-                          declFunctionWithABI env (text "static inline __attribute__((always_inline))")
-                              (unboxedMethodSymbol (genTopName env n)) (Just rawType) def{pos=rawParams}
-                      | otherwise ->
-                          t3 <+> unboxedMethodSymbol (genTopName env n) <>
-                          parens (genPosPar env n d rawType rawParams) <> semi
+                    Just (_, _, rawType, rawParams) ->
+                        t3 <+> unboxedMethodSymbol (genTopName env n) <>
+                        parens (genPosPar env n d rawType rawParams) <> semi
                     Nothing -> empty
         methnm n@(Derived c n0)
           | n0 == suffixNewact      = n
@@ -1034,8 +1030,6 @@ declFunctionWithStorage env storage symbol def@Def{dname=n,pos=p,dbody=b,deco=d}
   where original                     = declFunctionWithABI env storage symbol Nothing def
         rawSymbol                    = unboxedMethodSymbol symbol
         worker (recv, t, rt, rawParams)
-          | inlineFixedArrayWorker env recv t rawParams b
-                                    = empty
           | usesRawReceiverOnly recv t b
                                     = declFunctionWithABI env storage rawSymbol (Just rt) def{pos=rawParams}
           | otherwise               = storage <+> repType env (restype rt) <+> rawSymbol <>
@@ -1133,17 +1127,6 @@ unboxedMethodParams env (Derived c n) (PosPar wit wt wd (PosPar recv (Just t) No
 unboxedMethodParams _ _ _            = Nothing
 
 unboxedMethodSymbol symbol          = symbol <> text "_unboxed_receiver"
-
--- Export the inline body only when it needs no private module definitions.
--- The boxed method remains available through the protocol table.
-inlineFixedArrayWorker env n t params body
-                                    = thismod env == Just mFixedArray8 &&
-                                      usesRawReceiverOnly n t body &&
-                                      all headerName (freeQ body `diffQ` (bound params ++ assigned body))
-  where headerName (GName m _)      = m `elem` [mBuiltin, mPrim, mFixedArray]
-        headerName q@(NoQ x)
-          | x == name "range"       = unalias env q == qnRange
-        headerName _                = False
 
 -- The boxed body uses an explicit UnBox for raw reads of this parameter.
 -- If it also needs the object itself, route the raw entry through the boxed

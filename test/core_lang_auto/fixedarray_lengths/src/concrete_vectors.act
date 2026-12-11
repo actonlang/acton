@@ -1,13 +1,21 @@
-from std.fixedarray import FixedArray, filled
-from std.fixedarray8 import Vec8Escape, from_eight
+from std.fixedarray import FixedArray, filled, from_iterable
+
+
+protocol LaneAccess:
+    lane: (index: int) -> float
+
+
+extension FixedArray[8, float](LaneAccess):
+    def lane(self, index: int) -> float:
+        return self[index]
 
 
 def capture_last(value: FixedArray[8, float]) -> () -> float:
     return lambda: value[7]
 
 
-def through_witness[V(Vec8Escape)](value: V, limit: float) -> int:
-    return value.mask_le(limit)
+def lane_through_witness[V(LaneAccess)](value: V, index: int) -> float:
+    return value.lane(index)
 
 
 def read_lane(value: FixedArray[8, float], index: int) -> float:
@@ -20,6 +28,22 @@ def check_index_error(value: FixedArray[8, float], index: int) -> None:
     except IndexError:
         return
     assert False
+
+
+def check_literal_lengths() -> None:
+    try:
+        short: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+    except ValueError:
+        pass
+    else:
+        assert False
+
+    try:
+        long: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+    except ValueError:
+        pass
+    else:
+        assert False
 
 
 def counted_range_control() -> int:
@@ -68,20 +92,15 @@ def check_division_lanes(a: FixedArray[8, float], b: FixedArray[8, float]) -> No
 
 
 def check_concrete_vectors() -> None:
-    zero = from_eight()
-    assert zero.mask_le(0.0) == 255
-    value = from_eight(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
-    assert value.any_le(1.0) and not value.any_le(0.0)
-    assert value.mask_le(4.0) == 240
-    assert through_witness(value, 4.0) == 240
+    zero: FixedArray[8, float] = from_iterable([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    value: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    assert value.lane(0) == 1.0
+    assert lane_through_witness(value, 7) == 8.0
     assert capture_last(value)() == 8.0
-    late = from_eight(9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 1.0)
-    assert late.any_le(4.0) and late.mask_le(4.0) == 1
-    partial = from_eight(7.0, a7=8.0)
-    assert partial.mask_le(0.0) == 126
 
     check_index_error(value, -1)
     check_index_error(value, 8)
+    check_literal_lengths()
     lhs: FixedArray[8, float] = filled(1.000000007450580596923828125)
     rhs: FixedArray[8, float] = filled(0.999999992549419403076171875)
     offset: FixedArray[8, float] = filled(-1.0)
@@ -90,10 +109,10 @@ def check_concrete_vectors() -> None:
     assert counted_range_control() == 234005
 
     check_division_lanes(
-        from_eight(1.0, -1.0, 1.0, -1.0, 0.0, -0.0, 0.0, -0.0),
-        from_eight(0.0, 0.0, -0.0, -0.0, 0.0, 0.0, -0.0, -0.0),
+        from_iterable([1.0, -1.0, 1.0, -1.0, 0.0, -0.0, 0.0, -0.0]),
+        from_iterable([0.0, 0.0, -0.0, -0.0, 0.0, 0.0, -0.0, -0.0]),
     )
     check_division_lanes(
-        from_eight(1.0, -2.0, 3.0, -4.0, 0.0, -0.0, 0.0, -0.0),
-        from_eight(3.0, 5.0, -7.0, -11.0, 2.0, 2.0, -2.0, -2.0),
+        from_iterable([1.0, -2.0, 3.0, -4.0, 0.0, -0.0, 0.0, -0.0]),
+        from_iterable([3.0, 5.0, -7.0, -11.0, 2.0, 2.0, -2.0, -2.0]),
     )
