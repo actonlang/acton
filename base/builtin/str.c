@@ -34,15 +34,15 @@ int64_t zig_str_skip_chars(const unsigned char *p, int64_t n, int64_t k);
 
 static struct B_ValueError B_str_invalid_utf8_error =
     STATIC_EXCEPTION(B_ValueError, "Unicode decode error");
-static struct B_ValueError B_str_invalid_center_fill_error =
+struct B_ValueError B_str_invalid_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill string not single char");
-static struct B_ValueError B_str_expandtabs_too_long_error =
+struct B_ValueError B_str_expandtabs_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "expandtabs: result too long");
 struct B_ValueError B_str_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "result too long");
-static struct B_ValueError B_str_invalid_ljust_fill_error =
+struct B_ValueError B_str_invalid_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "ljust: fill str not single char");
-static struct B_ValueError B_str_invalid_rjust_fill_error =
+struct B_ValueError B_str_invalid_rjust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "rjust: fill string not single char");
 struct B_ValueError B_str_empty_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split: separator is empty string");
@@ -354,11 +354,8 @@ struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
     [127] = {&B_strG_methods, 1, 1, ascii_char_data[127]}
 };
 
-static B_str space_str = &ascii_char_strs[(unsigned char)' '];
 
-static struct B_str whitespace_struct = {&B_strG_methods,6,6,(unsigned char *)" \t\n\r\x0b\x0c"};
 
-static B_str whitespace_str = &whitespace_struct;
 
 static struct B_bytes null_bytes_struct = {&B_bytesG_methods,0,&nul};
 
@@ -892,43 +889,6 @@ static int64_t expandtabs_bytes(unsigned char *in, int64_t nbytes, int64_t tabsi
     return len;
 }
 
-// Tab expansion for str, the same as for bytes except that columns count
-// characters: a character takes one column whatever its UTF-8 length.
-// Returns the length of the result in bytes, sets *nchars to its length in
-// characters and, unless out is NULL, writes the result to out.
-static int64_t expandtabs_str(unsigned char *in, int64_t nbytes, int64_t tabsize, unsigned char *out, int64_t *nchars) {
-    int64_t len = 0;
-    int64_t chars = 0;
-    int64_t col = 0;
-    unsigned char *p = in;
-    unsigned char *end = in + nbytes;
-    while (p < end) {
-        if (*p == '\t') {
-            int64_t n = tabsize - col % tabsize;
-            if (n > MAX_STR_LEN - len)
-                RAISE_EXC(&B_str_expandtabs_too_long_error);
-            if (out)
-                memset(out + len, ' ', n);
-            len += n;
-            chars += n;
-            col += n;
-            p++;
-        } else {
-            int n = byte_length2(*p);
-            if (n > MAX_STR_LEN - len)
-                RAISE_EXC(&B_str_expandtabs_too_long_error);
-            if (out)
-                memcpy(out + len, p, n);
-            len += n;
-            chars++;
-            col = *p == '\n' || *p == '\r' ? 0 : col + 1;
-            p += n;
-        }
-    }
-    *nchars = chars;
-    return len;
-}
-
 void escape_str(unsigned char *out, unsigned char *in, int64_t outlen, int64_t inlen, int max_esc, bool esc_squote, bool esc_dquote, bool esc_braces, bool esc_triple_dquote) {
     unsigned char *hexdigits = (unsigned char *)"0123456789abcdef";
     unsigned char *p = out;
@@ -1129,59 +1089,10 @@ B_str B_strD_capitalize(B_str s) {
     return str_transform(s,utf8proc_totitle,utf8proc_tolower);
 }
 
-B_str B_strD_center(B_str s, int64_t width, B_str fill) {
-    if (!fill)
-        fill = space_str;
-    if (fill->nchars != 1) {
-        RAISE_EXC(&B_str_invalid_center_fill_error);
-    }
-    if (width <= s->nchars) {
-        return s;
-    }
-    int64_t pad = width - s->nchars;
-    int64_t padleft = pad / 2; // Below we make use of the fact padright >= padleft.
-    int64_t padright = pad - padleft;
-    int64_t fillbytes = fill->nbytes;
-    int64_t sbytes = s->nbytes;
-    // pad is checked on its own first, so pad * fillbytes can't overflow
-    check_result_len(pad);
-    check_result_len(sbytes + pad * fillbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, sbytes + pad * fillbytes);
-    unsigned char *c = fill->str;
-    unsigned char *p = res->str;
-    p += padleft * fillbytes + sbytes;
-    for (int64_t i = 0; i < padright; i++) {
-        for (int64_t j = 0; j < fillbytes; j++)
-            p[j] = c[j];
-        p += fillbytes;
-    }
-    p -= padright * fillbytes;
-    memcpy(res->str, p, padleft * fillbytes);
-    p -= sbytes;
-    memcpy(p, s->str, sbytes);
-    return res;
-}
-
-
 B_bytes B_strD_encode(B_str s) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res,s->nbytes);
     memcpy(res->str,s->str,s->nbytes);
-    return res;
-}
-
-B_str B_strD_expandtabs(B_str s, B_int tabsize){
-    if (s->nchars == 0) {
-        return null_str;
-    }
-    int64_t tabsz = tabsize ? fromB_int(tabsize) : 8;
-    tabsz = tabsz <= 0 ? 1 : tabsz;
-    int64_t nchars;
-    int64_t nbytes = expandtabs_str(s->str, s->nbytes, tabsz, NULL, &nchars);
-    B_str res;
-    NEW_UNFILLED_STR(res,nchars,nbytes);
-    expandtabs_str(s->str, s->nbytes, tabsz, res->str, &nchars);
     return res;
 }
 
@@ -1353,134 +1264,12 @@ B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
     return (B_list_base)list_wit->$class->__fromiter__(list_wit, wit, iter);
 }
 
-B_str B_strD_ljust(B_str s, int64_t width, B_str fill) {
-    if (!fill) fill = space_str;
-    if (fill->nchars != 1) {
-        RAISE_EXC(&B_str_invalid_ljust_fill_error);
-    }
-    if (width <= s->nchars) {
-        return s;
-    }
-    int64_t pad = width - s->nchars;
-    // pad is checked on its own first, so pad * fill->nbytes can't overflow
-    check_result_len(pad);
-    int64_t nbytes = s->nbytes + pad * fill->nbytes;
-    check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, nbytes);
-    unsigned char *c = fill->str;
-    unsigned char *p = res->str + s->nbytes;
-    for (int64_t i = 0; i < pad; i++) {
-        for (int64_t j = 0; j < fill->nbytes; j++)
-            *p++ = c[j];
-    }
-    memcpy(res->str, s->str, s->nbytes);
-    return res;
-}
-
 B_str B_strD_lower(B_str s) {
     return str_transform(s,utf8proc_tolower,utf8proc_tolower);
 }
 
-
-B_str B_strD_lstrip(B_str s, B_str cs) {
-    if (s->nchars == 0) return s;
-    if (cs==NULL) cs = whitespace_str;
-    unsigned char *p = s->str;
-    int64_t i, k;
-    for (i = 0; i < s->nchars; i++) {
-        unsigned char *q = cs->str;
-        for (k = 0; k < cs->nchars; k++) {
-            if (equal_bytes(p,q,byte_length2(*q)))
-                break;
-            else
-                q +=  byte_length2(*q);
-        }
-        if (k == cs->nchars) break;
-        p +=  byte_length2(*p);
-    }
-    B_str res;
-    NEW_UNFILLED_STR(res,s->nchars-i,s->str+s->nbytes-p);
-    memcpy(res->str,p,res->nbytes);
-    return res;
-}
-
-B_str B_strD_rjust(B_str s, int64_t width, B_str fill) {
-    if (!fill) fill = space_str;
-    if (fill->nchars != 1) {
-        RAISE_EXC(&B_str_invalid_rjust_fill_error);
-    }
-    if (width <= s->nchars) {
-        return s;
-    }
-    int64_t pad = width - s->nchars;
-    // pad is checked on its own first, so pad * fill->nbytes can't overflow
-    check_result_len(pad);
-    int64_t nbytes = s->nbytes + pad * fill->nbytes;
-    check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, nbytes);
-    unsigned char *c = fill->str;
-    unsigned char *p = res->str;
-    for (int64_t i = 0; i < pad; i++) {
-        for (int64_t j = 0; j < fill->nbytes; j++)
-            *p++ = c[j];
-    }
-    memcpy(p, s->str, s->nbytes);
-    return res;
-}
-
-B_str B_strD_rstrip(B_str s, B_str cs) {
-    if (s->nchars == 0) return s;
-    if (cs==NULL) cs = whitespace_str;
-    unsigned char *end = s->str + s->nbytes;   // exclusive end of the result
-    int64_t i, k;
-    for (i = 0; i < s->nchars; i++) {
-        unsigned char *p = skip_chars(s, end, -1); // last char before end
-        unsigned char *q = cs->str;
-        for (k = 0; k < cs->nchars; k++) {
-            if (equal_bytes(p,q,byte_length2(*q)))
-                break;
-            else
-                q += byte_length2(*q);
-        }
-        if (k == cs->nchars) break;
-        end = p;
-    }
-    B_str res;
-    NEW_UNFILLED_STR(res,s->nchars-i,end-s->str);
-    memcpy(res->str,s->str,res->nbytes);
-    return res;
-}
-
-B_str B_strD_strip(B_str s, B_str cs) {
-    return B_strD_lstrip(B_strD_rstrip(s,cs),cs);
-}
-
 B_str B_strD_upper(B_str s) {
     return str_transform(s,utf8proc_toupper,utf8proc_toupper);
-}
-
-B_str B_strD_zfill(B_str s, int64_t width) {
-    if (width < s->nchars)
-        return s;
-    int64_t fill = width - s->nchars;
-    // fill is checked on its own first, so the sum can't overflow
-    check_result_len(fill);
-    check_result_len(s->nbytes + fill);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, s->nbytes + fill);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    int64_t hassign = s->nbytes > 0 && (*p == '+' || *p == '-');
-    if (hassign) {
-        *q = *p;
-        q++;
-    }
-    for (int64_t i = 0; i < fill; i++)
-        *q++ = '0';
-    memcpy(res->str + hassign + fill, s->str + hassign, s->nbytes - hassign);
-    return res;
 }
 
 

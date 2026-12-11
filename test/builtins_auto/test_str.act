@@ -29,6 +29,77 @@ def test_str_expandtabs_large():
     print("str expandtabs of large inputs: {len(wide)} {len(many)}")
     return wide == "x" * 100 and many == "é" * 5000 + " "
 
+def expandtabs_plain(s: str, tab: int) -> str:
+    # A tab moves to the next tab stop, and \n and \r to the first column
+    res: list[str] = []
+    col = 0
+    for c in s:
+        if c == "\t":
+            n = tab - col % tab
+            res.append(" " * n)
+            col += n
+        else:
+            res.append(c)
+            col = 0 if c == "\n" or c == "\r" else col + 1
+    return "".join(res)
+
+def test_str_expandtabs_columns():
+    # Tabs after chars of each length, line breaks and other tabs
+    texts = ["\t", "a\tb", "ab\t\tc", "é€\t𝄞\tx", "abc\rd\te", "a\nb\tc\r\n\td",
+             "\x0b\t\x0c\t\x1c\t", "col1\tcolumn two\té\t\n\tend", "x" * 20 + "\t" + "é" * 17 + "\t"]
+    for text in texts:
+        for tab in range(1, 10):
+            if text.expandtabs(tab) != expandtabs_plain(text, tab):
+                print("expandtabs({tab}) of {repr(text)}: {repr(text.expandtabs(tab))}")
+                return False
+    # A tab or line break after runs of each length, alone and before others
+    for c in ["\t", "\n", "\r", "\t\n\t", "\r\t"]:
+        for k in range(0, 48):
+            for text in ["x" * k + c + "y" * (47 - k), "é" * k + c + "ab\t", "\t" + "€" * k + c]:
+                if text.expandtabs(4) != expandtabs_plain(text, 4):
+                    print("expandtabs(4) of {repr(text)}: {repr(text.expandtabs(4))}")
+                    return False
+    print("str expandtabs columns: {repr(texts[4].expandtabs(4))}")
+    return "no tab at all".expandtabs(4) == "no tab at all" and "a\tb".expandtabs(-3) == "a b"
+
+def test_str_pad_lengths():
+    # Every pad up to well past the 16 bytes that are set without a call,
+    # with fill chars of each UTF-8 length
+    for s in ["", "a", "ab", "é€", "𝄞x"]:
+        for f in [" ", "-", "é", "€", "𝄞"]:
+            for w in range(len(s) - 2, len(s) + 40):
+                n = w - len(s) if w > len(s) else 0
+                if (s.ljust(w, f) != s + f * n or s.rjust(w, f) != f * n + s
+                        or s.center(w, f) != f * (n // 2) + s + f * (n - n // 2)):
+                    print("pads of {repr(s)} with {repr(f)} to {w}: {repr(s.ljust(w, f))} {repr(s.rjust(w, f))} {repr(s.center(w, f))}")
+                    return False
+                if len(s.ljust(w, f)) != len(s) + n or len(s.center(w, f)) != len(s) + n:
+                    return False
+    print("str pads: {repr("é".center(6, "€"))}")
+    return "abc".center(8) == "  abc   " and "abc".ljust(5) == "abc  " and "abc".rjust(5) == "  abc"
+
+def test_str_zfill_signs():
+    for s in ["", "-", "+", "1", "-1", "+é", "--1", "é", "1-"]:
+        for w in range(0, 25):
+            n = w - len(s) if w > len(s) else 0
+            sign = s[0] if len(s) > 0 and (s[0] == "-" or s[0] == "+") else ""
+            want = sign + "0" * n + s[len(sign):]
+            if s.zfill(w) != want or len(s.zfill(w)) != len(want):
+                print("zfill({w}) of {repr(s)}: {repr(s.zfill(w))}, not {repr(want)}")
+                return False
+    print("str zfill: {"-42".zfill(6)} {"+é".zfill(4)}")
+    return "-42".zfill(6) == "-00042"
+
+def test_str_strip_sets():
+    # Chars of each UTF-8 length to strip, in sets of ASCII and other chars
+    print("str strip with sets: {repr("€é ab é€".strip("é€ "))}")
+    return ("€é ab é€".strip("é€ ") == "ab" and "€é ab é€".lstrip("é€") == " ab é€"
+            and "€é ab é€".rstrip("é€") == "€é ab " and "𝄞a𝄞".strip("𝄞") == "a"
+            and "é".strip("e") == "é" and "é".strip("é") == "" and "aé".rstrip("\u00e9") == "a"
+            and " ab ".strip("") == " ab " and "abc".strip("cba") == "" and len("éaé".strip("é")) == 1
+            and "\x0b\x0c ab \t\n\r".strip() == "ab"
+            and "x" * 40 + "é" * 40 == ("€" * 3 + "x" * 40 + "é" * 40 + " ").strip(" €"))
+
 def test_str_case_utf8_length():
     # Case mapping can change the UTF-8 length of a character
     print("str case mapping with length changes: {"ɐı".upper()} {"ɐBC".capitalize()}")
@@ -495,6 +566,10 @@ def test_decode_invalid_utf8_mid():
 tests = {
     "test_str_find": test_str_find,
     "test_str_expandtabs_chars": test_str_expandtabs_chars,
+    "test_str_expandtabs_columns": test_str_expandtabs_columns,
+    "test_str_pad_lengths": test_str_pad_lengths,
+    "test_str_zfill_signs": test_str_zfill_signs,
+    "test_str_strip_sets": test_str_strip_sets,
     "test_str_expandtabs_large": test_str_expandtabs_large,
     "test_str_case_utf8_length": test_str_case_utf8_length,
     "test_str_upper_large": test_str_upper_large,
