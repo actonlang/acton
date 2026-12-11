@@ -29,8 +29,10 @@ parseCmdLine        = do
     -- The help of acton build lists the steps of the Build.act in the
     -- current directory, which is read only when help is asked for.
     args  <- getArgs
-    steps <- if any (`elem` ["-h", "--help"]) args then buildActSteps else return []
-    customExecParser cmdLinePrefs (info (cmdLineParserWith steps <**> helper) descr)
+    steps <- case args of
+      "build":_ | any (`elem` ["-h", "--help"]) args -> buildActSteps
+      _ -> return []
+    customExecParser (cmdLinePrefs args) (info (cmdLineParserWith steps <**> helper) descr)
 
 -- | The steps of the Build.act in the current directory, each with its
 -- description: the generators.  None when there is no Build.act or it does
@@ -46,9 +48,11 @@ buildActSteps = do
       Left (_ :: SomeException) -> []
       _ -> []
 
--- Keep global options available between options of nested commands.
-cmdLinePrefs :: ParserPrefs
-cmdLinePrefs = prefs subparserInline
+-- Inline subparsers keep global options available inside nested commands, but
+-- ignore noIntersperse. Run must stop parsing options at the source file name.
+cmdLinePrefs :: [String] -> ParserPrefs
+cmdLinePrefs ("run":_) = prefs noBacktrack
+cmdLinePrefs _         = prefs subparserInline
 
 data CmdLineOptions = CompileOpt [String] GlobalOptions CompileOptions
                     | CmdOpt GlobalOptions Command
@@ -93,6 +97,7 @@ defaultGlobalOptions = GlobalOptions
 
 data Command        = New NewOptions
                     | Build BuildOptions
+                    | Run RunOptions
                     | Install InstallOptions
                     | Uninstall UninstallOptions
                     | Sig SigOptions
@@ -154,7 +159,8 @@ data CompileOptions   = CompileOptions {
                          cpu         :: String,
                          test        :: Bool,
                          searchpath  :: [String],
-                         dep_overrides :: [(String,String)]
+                         dep_overrides :: [(String,String)],
+                         standalone  :: Bool -- internal: run a program independently of any project
                      } deriving Show
 
 -- | The compile options of a command line without flags.  Internal helpers
@@ -197,6 +203,7 @@ defaultCompileOptions = CompileOptions
     , test                    = False
     , searchpath              = []
     , dep_overrides           = []
+    , standalone              = False
     }
 
 -- | Whether a dump flag is set, from --parse through --cgen.  A dump takes
@@ -207,6 +214,12 @@ altOutput opts = any ($ opts) [parse, parse_ast, kinds, types, escape_analysis, 
 data BuildOptions = BuildOptions
     { buildCompile :: CompileOptions
     , buildFiles   :: [String]
+    } deriving Show
+
+data RunOptions = RunOptions
+    { runCompile :: CompileOptions
+    , runFile    :: FilePath
+    , runArgs    :: [String]
     } deriving Show
 
 data InstallOptions = InstallOptions
@@ -334,6 +347,8 @@ cmdLineParserWith steps = hsubparser
                         (  command "new"     (info (CmdOpt <$> globalOptions <*> (New <$> newOptions)) (progDesc "Create a new Acton project"))
                         <> command "build"   (info (CmdOpt <$> globalOptions <*> (Build <$> buildOptions))
                                                    (progDesc "Build an Acton project, or run the named steps of its Build.act" <> footerDoc (stepsHelp steps)))
+                        <> command "run"     (info (CmdOpt <$> globalOptions <*> (Run <$> runOptions))
+                             (progDesc "Compile and run a standalone program in a private temporary directory" <> noIntersperse))
                         <> command "install" (info (CmdOpt <$> globalOptions <*> (Install <$> installOptions)) (progDesc "Install an Acton application package"))
                         <> command "uninstall" (info (CmdOpt <$> globalOptions <*> (Uninstall <$> uninstallOptions)) (progDesc "Uninstall an Acton application package"))
                         <> command "sig"     (info (CmdOpt <$> globalOptions <*> (Sig <$> sigOptions)) (progDesc "Show inferred type signatures"))
@@ -420,6 +435,18 @@ stepsHelp []    = Nothing
 stepsHelp steps = Just (vsep (map pretty ("Steps in Build.act:" : [ "  " ++ pad name ++ maybe "" ("  " ++) description | (name, description) <- steps ])))
   where pad name = name ++ replicate (maximum (map (length . fst) steps) - length name) ' '
 
+runOptions :: Parser RunOptions
+runOptions = RunOptions
+        <$> (mkOptions <$> optimizeOption
+                       <*> strOption (long "root" <> metavar "ACTOR" <> value "main" <> help "Root actor (default: main)")
+                       <*> strOption (long "syspath" <> metavar "TARGETDIR" <> value "" <> help "Set syspath")
+                       <*> many (strOption (long "searchpath" <> metavar "DIR" <> help "Add search path")))
+        <*> argument str (metavar "FILE" <> help "Acton source file, with or without .act; following arguments go to the program")
+        <*> many (argument str (metavar "ARG..."))
+  where
+    mkOptions optimization root' sys search = defaultCompileOptions
+        { optimize = optimization, root = root', syspath = sys, searchpath = search, standalone = True }
+
 installOptions :: Parser InstallOptions
 installOptions = InstallOptions
     <$> argument str (metavar "NAME" <> help "Name of application package")
@@ -499,6 +526,7 @@ compileOptionsWith optimization = CompileOptions
                (long "dep"
                 <> metavar "NAME=PATH"
                 <> help "Override dependency NAME with local PATH"))
+        <*> pure False
 
 pkgSubcommands :: Parser Command
 pkgSubcommands = hsubparser

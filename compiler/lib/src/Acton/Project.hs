@@ -113,7 +113,7 @@ import Data.Time.Clock (UTCTime)
 import Data.Word (Word32, Word64)
 import System.Directory
 import System.Directory.Recursive (getFilesRecursive)
-import System.Environment (getExecutablePath, lookupEnv)
+import System.Environment (getExecutablePath)
 import System.FileLock (FileLock, SharedExclusive(Exclusive), tryLockFile, unlockFile, withFileLock)
 import System.FilePath.Posix
 import System.Random (randomRIO)
@@ -218,18 +218,12 @@ moduleTypesDir :: FilePath -> A.ModName -> FilePath
 moduleTypesDir path mn =
   joinPath [path, joinPath $ init $ A.modPath mn]
 
--- | Whether 'path' holds Build.act and a src/ directory. Always False when
--- ACTON_RUNACTON is set, so that bin/runacton builds every file as a
--- scratch build.
+-- | Whether 'path' holds Build.act and a src/ directory.
 isActonProjectRoot :: FilePath -> IO Bool
 isActonProjectRoot path = do
-    runacton <- lookupEnv "ACTON_RUNACTON"
-    if isJust runacton
-      then return False
-      else do
-        hasBuildAct <- doesFileExist (projectBuildAct path)
-        hasSrcDir <- doesDirectoryExist (projectSrcDir path)
-        return (hasBuildAct && hasSrcDir)
+    hasBuildAct <- doesFileExist (projectBuildAct path)
+    hasSrcDir <- doesDirectoryExist (projectSrcDir path)
+    return (hasBuildAct && hasSrcDir)
 
 -- | The nearest directory at or above 'path' that is an Acton project root,
 -- Nothing when there is none up to the filesystem root.
@@ -271,8 +265,8 @@ scratchBuildSpec projRoot =
 -- Paths --------------------------------------------------------------------------------------------
 
 -- | The directories of a project's build.  A project root holds Build.act
--- and src/.  A scratch build builds a source file outside any project, with
--- the --tempdir directory as its root.
+-- and src/.  A scratch build uses --tempdir as its root, independently of
+-- any surrounding project when running a standalone program.
 data Paths = Paths
   { searchPath :: [FilePath]    -- projTypes, dependency types, --searchpath, then the system types
   , sysPath    :: FilePath      -- --syspath, or the parent of the acton executable's directory
@@ -280,11 +274,12 @@ data Paths = Paths
   , projPath   :: FilePath      -- the project root, or the --tempdir directory of a scratch build
   , projOut    :: FilePath      -- out under projPath
   , projTypes  :: FilePath      -- types under projOut
-  , binDir     :: FilePath      -- bin under projOut, or the source file's directory for a scratch build
+  , binDir     :: FilePath      -- bin under projOut, or the source directory when retaining a scratch executable
   , srcDir     :: FilePath      -- src under projPath, or the source file's directory for a scratch build
   , derived    :: Data.Set.Set A.ModName    -- the modules whose source is under projectDerivedSrcDir, as derivedModuleNames gives them
   , isTmp      :: Bool          -- a scratch build
   , projName   :: String        -- the name in Build.act, empty for a scratch build
+  , runSource  :: Maybe FilePath -- the original source file for acton run, possibly extensionless
   }
 
 -- | One project of a multi-project build, identified by its absolute root
@@ -307,13 +302,16 @@ data ProjCtx = ProjCtx
 -- outside any project builds as a scratch build, and its module has no
 -- prefix.  The dependencies' types directories are those
 -- collectDepTypePaths reads from the Build.act files, which leaves out
--- dependencies fetched by hash that are not fetched yet.  Creates the
+-- dependencies fetched by hash that are not fetched yet.  A standalone
+-- program always builds as scratch, even inside a project.  Creates the
 -- module's output directories.
 findPaths               :: FilePath -> C.CompileOptions -> IO (Paths, A.ModName)
 findPaths actFile opts  = do execDir <- takeDirectory <$> getExecutablePath
                              sysPath <- canonicalizePath (if null $ C.syspath opts then execDir ++ "/.." else C.syspath opts)
                              absSrcFile <- canonicalizePath actFile
-                             (isTmp, projPath, dirInSrc) <- analyze (takeDirectory absSrcFile) []
+                             (isTmp, projPath, dirInSrc) <- if C.standalone opts
+                                 then analyze "/" []
+                                 else analyze (takeDirectory absSrcFile) []
                              let srcDir  = if isTmp then takeDirectory absSrcFile else projectSrcDir projPath
                                  projOut = projectOutDir projPath
                              depOverrides <- normalizeDepOverrides projPath (C.dep_overrides opts)
@@ -325,11 +323,12 @@ findPaths actFile opts  = do execDir <- takeDirectory <$> getExecutablePath
                                                , projPath   = projPath
                                                , projOut    = projOut
                                                , projTypes  = projectTypesDir projPath
-                                               , binDir     = if isTmp then srcDir else projectBinDir projPath
+                                               , binDir     = if isTmp && not (C.standalone opts) then srcDir else projectBinDir projPath
                                                , srcDir     = srcDir
                                                , derived    = derived
                                                , isTmp      = isTmp
                                                , projName   = projName
+                                               , runSource  = if C.standalone opts then Just absSrcFile else Nothing
                                                }
                                  mn    = projectModName projName (dirInSrc ++ [takeBaseName actFile])
                              createModuleDirectories paths mn
@@ -370,6 +369,7 @@ projectPaths opts projMap ctx =
           , derived    = projDerived ctx
           , isTmp      = False
           , projName   = BuildSpec.specName (projBuildSpec ctx)
+          , runSource  = Nothing
           }
   where root = projRoot ctx
 
@@ -393,8 +393,11 @@ createModuleDirectories paths mn = do
 
 -- | The source file of a module: under the project's src dir, or under
 -- its derived source dir for a derived module.
+-- The original filename is preserved for acton run.
 srcFile                 :: Paths -> A.ModName -> FilePath
-srcFile paths mn        = srcBase paths mn ++ ".act"
+srcFile paths mn        = case runSource paths of
+                           Just file | mn == A.modName [takeBaseName file] -> file
+                           _ -> srcBase paths mn ++ ".act"
 
 -- | The path of a module's source file without the extension.  Used to
 -- derive the .act path or related per-module files.

@@ -958,7 +958,7 @@ assertSampleProvenance events = forM_ (eventsOf "sample" events) $ \sample -> do
     assertEqual "one measured loop body" (Just (Aeson.Number 1)) (KM.lookup "loop_iterations" raw)
 
 parseOptions :: [String] -> O.ParserResult C.CmdLineOptions
-parseOptions = O.execParserPure C.cmdLinePrefs (O.info (C.cmdLineParser O.<**> O.helper) mempty)
+parseOptions args = O.execParserPure (C.cmdLinePrefs args) (O.info (C.cmdLineParser O.<**> O.helper) mempty) args
 
 parseScale :: [String] -> IO (C.GlobalOptions, C.TestOptions)
 parseScale args = case parseOptions (["test", "scale"] ++ args) of

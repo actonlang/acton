@@ -1,6 +1,6 @@
 # Program Arguments
 
-Program arguments are available as the attribute `argv` on the `env` actor. `env.argv` is a list where the first element contains the name of the shell command and the second element being the first proper argument.
+Program arguments are available as `env.argv`. The first element is the executable's path, and the second is the first program argument. With `acton run` or `runacton`, the executable is in a private temporary directory.
 
 We can rewrite our program to print a user supplied name to greet rather than the world.
 
@@ -12,13 +12,16 @@ actor main(env):
         env.exit(0)
 ```
 
-Compile and run, with argument:
+Compile and run with an argument:
 ```sh
-acton hello.act
-./hello Johan
+acton run hello.act Johan
 ```
 
 Output:
 ```sh
 Hello Johan!
 ```
+
+Put compiler options before the source file, for example `acton run --fast hello.act Johan`. Arguments after the source file are passed unchanged to the program. Quote arguments containing spaces: `acton run hello.act "Johan Nordlander"`.
+
+With a [shebang](shebang.md), use `./hello.act Johan` or `./hello Johan` if the source is extensionless.
