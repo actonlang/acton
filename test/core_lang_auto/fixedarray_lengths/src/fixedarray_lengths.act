@@ -4,6 +4,7 @@ from hoisting import check_hoisting
 from concrete_vectors import check_concrete_vectors
 from sized_matrix import matrix, transpose, prod, prod_dot_views
 from sized_matrix import vector_view, row_view, column_view, dot_view
+from matrix_columns8 import prod_columns8
 
 
 def motion_example() -> None:
@@ -133,12 +134,60 @@ def matrix_example() -> None:
     assert list(prod_dot_views(empty_left, empty_right)._data) == zeros
 
 
+def check_matrix_columns8() -> None:
+    # A transposed left operand and nine right-hand columns exercise the
+    # strided left loads, the eight-lane block, and the scalar tail.
+    left_storage: matrix[3, 2, float] = matrix()
+    for k in range(3):
+        for i in range(2):
+            left_storage[k, i] = float(i * 3 + k + 1)
+    lhs: matrix[2, 3, float] = transpose(left_storage)
+    rhs: matrix[3, 9, float] = matrix()
+    for k in range(3):
+        for j in range(9):
+            rhs[k, j] = float(k + j + 1)
+    result: matrix[2, 9, float] = prod_columns8(lhs, rhs)
+    assert list(result._data) == [14.0, 20.0, 26.0, 32.0, 38.0, 44.0, 50.0, 56.0, 62.0,
+                                  32.0, 47.0, 62.0, 77.0, 92.0, 107.0, 122.0, 137.0, 152.0]
+    assert list(result._data) == list(prod_dot_views(lhs, rhs)._data)
+
+    right_storage: matrix[9, 3, float] = matrix()
+    for j in range(9):
+        for k in range(3):
+            right_storage[j, k] = rhs[k, j]
+    assert list(prod_columns8(lhs, transpose(right_storage))._data) == list(result._data)
+
+    # A fused multiply-add would leave a nonzero result in the vector block.
+    rounding_left: matrix[1, 2, float] = matrix()
+    rounding_left[0, 0] = 1.0
+    rounding_left[0, 1] = 1.000000007450580596923828125
+    rounding_right: matrix[2, 8, float] = matrix()
+    for j in range(8):
+        rounding_right[0, j] = -1.0
+        rounding_right[1, j] = 0.999999992549419403076171875
+    assert list(prod_columns8(rounding_left, rounding_right)._data) == [0.0 for j in range(8)]
+
+    # Reordering the accumulation could retain the 1.0 that rounds away.
+    cancel_left: matrix[1, 3, float] = matrix(1.0)
+    cancel_right: matrix[3, 8, float] = matrix()
+    for j in range(8):
+        cancel_right[0, j] = 9007199254740992.0
+        cancel_right[1, j] = 1.0
+        cancel_right[2, j] = -9007199254740992.0
+    assert list(prod_columns8(cancel_left, cancel_right)._data) == [0.0 for j in range(8)]
+
+    empty_left: matrix[2, 0, float] = matrix()
+    empty_right: matrix[0, 9, float] = matrix()
+    assert list(prod_columns8(empty_left, empty_right)._data) == [0.0 for j in range(18)]
+
+
 actor main(env):
     proc def __startup__():
         motion_example()
         filter_example()
         long_dot_example()
         matrix_example()
+        check_matrix_columns8()
         check_hoisting()
         check_concrete_vectors()
         assert make_eight()[7] == 0.0
