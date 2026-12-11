@@ -1,0 +1,5 @@
+from fixedarray_lengths.sized_matrix import matrix, row_view, column_view, dot_view
+
+
+def mismatched_dot(lhs: matrix[2, 3, float], rhs: matrix[4, 5, float]) -> float:
+    return dot_view(row_view(lhs, 0), column_view(rhs, 0))
