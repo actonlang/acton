@@ -142,7 +142,7 @@ fixedArrayWitnessOf env (Call _ f p KwdNil)
                                     = Just protocol
   where matches q protocol         = inFixedArray q (Derived protocol (noq qnFixedArray))
         fixedEight                  = (tcon tFixed8){tcname = NoQ (noq qnFixedArray)}
-        inFixedArray q ctor          = q == GName mFixedArray ctor ||
+        inFixedArray q ctor          = q == GName mFixedArray ctor || q == QName mFixedArray ctor ||
                                       (thismod env == Just mFixedArray && q == NoQ ctor)
         floatWitness protocol e     = case e of
             Var _ (NoQ n) -> matchesFloat protocol (lookupStaticWitness env n)
@@ -150,15 +150,27 @@ fixedArrayWitnessOf env (Call _ f p KwdNil)
         matchesFloat protocol w     = fmap (tcname . swBaseClass) w == Just (gBuiltin (Derived protocol nFloat))
 fixedArrayWitnessOf _ _             = Nothing
 
--- Lower the library factory after ordinary calls and defaults are resolved.
-fixed8FactoryArgs env e@(Call _ f p KwdNil)
-  | Var _ q <- stripHashTApp f,
-    noq q == name "from_eight",
-    GName m _ <- unalias env q, m == mFixedArray8,
-    unalias env (typeOf env e) == tFixed8,
-    let args = posargs p,
-    length args == 8                = Just args
-fixed8FactoryArgs _ _               = Nothing
+-- The literal's length and the builtin witnesses make the generic
+-- constructor's length check and element conversion unnecessary.
+fixed8LiteralArgs env (Call _ (TApp _ (Var _ q) [TLength _ 8, element, iterable]) p KwdNil)
+  | noq q == name "from_iterable",
+    unalias env q == GName mFixedArray (name "from_iterable"),
+    element == tFloat, iterable == tList tFloat,
+    [elemW, iterW, Int _ 8 _, List _ elems] <- posargs p,
+    length elems == 8,
+    Just ew <- knownWitness elemW,
+    tcname (swBaseClass ew) == gBuiltin (Derived nArrayElement nFloat),
+    null (swObjectPath ew),
+    Just iw <- knownWitness iterW,
+    tcname (swBaseClass iw) == gBuiltin (Derived nSequence nList),
+    [Internal Witness protocol _] <- swObjectPath iw,
+    protocol == nameText nCollection
+                                    = traverse ordinaryElem elems
+  where knownWitness (Var _ (NoQ n)) = lookupStaticWitness env n
+        knownWitness e               = staticWitnessOf env e
+        ordinaryElem (Elem e)       = Just e
+        ordinaryElem _              = Nothing
+fixed8LiteralArgs _ _               = Nothing
 
 setShowBoolWitness n q env          = modX env $ \x -> x{ showBoolWitnessesX =
                                         maybe (M.delete n) (M.insert n) q (showBoolWitnessesX x) }
@@ -430,6 +442,10 @@ rawOtherBuiltinMethod _ attr _
                     ltKW, leKW, gtKW, geKW, name "hash",
                     name "__abs__", name "__and__", name "__ceil__", name "__complex__", name "__divmod__", name "__float__", name "__floor__", name "__floordiv__", name "__index__", name "__int__", name "__invert__", name "__lshift__", name "__mod__", name "__neg__", name "__or__", name "__pos__", name "__pow__", name "__round__", name "__rshift__", name "__sub__", name "__truediv__", name "__trunc__", name "__xor__", name "conjugate", name "denominator", name "imag", name "numerator", name "real"]
                                     = Nothing
+rawOtherBuiltinMethod env attr [recv, _]
+  | attr == getitemKW,
+    unalias env (boxedRepType (typeOf env recv)) == tFixed8
+                                    = Just $ eQVar primFixed8Index
 rawOtherBuiltinMethod env attr es@(recv:_)
                                     = case (unalias env (typeOf env recv), attr, es) of
                                         (TCon _ (TC q ts), n, [_])
@@ -457,9 +473,6 @@ rawOtherBuiltinMethod env attr es@(recv:_)
                                           | q == qnArray, t == tFloat, n == getitemKW
                                             -> Just $ eQVar primUArrayGetFloat
                                         (TCon _ (TC q [size,t]), n, [_, _])
-                                          | q == qnFixedArray, t == tFloat, n == getitemKW
-                                            , TLength _ 8 <- size
-                                            -> Just $ eQVar primFixed8Index
                                           | q == qnFixedArray, t == tFloat, n == getitemKW
                                             -> Just $ tApp (eQVar primUFixedArrayGetFloat) [size]
                                         (TCon _ (TC q [t]), n, [_, _, _])
@@ -1206,7 +1219,7 @@ instance Boxing Expr where
                                            Just c -> return (ws,c)
                                            Nothing -> error "Internal error: raw builtin generic method lost during boxing"
     boxing env e@Call{}
-      | Just args <- fixed8FactoryArgs env e
+      | Just args <- fixed8LiteralArgs env e
                                     = do (ws,p') <- boxing env (posarg args)
                                          let worker = eQVar primFixed8Make
                                              TFun _ _ row _ result = rtypeOfFun env worker

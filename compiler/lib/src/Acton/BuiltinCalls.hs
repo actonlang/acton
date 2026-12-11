@@ -610,7 +610,6 @@ scUArrayGetInt      = monotype $ tFun fxPure (posRow (tArray tInt) (posRow tInt 
 scUArrayGetFloat    = monotype $ tFun fxPure (posRow (tArray tFloat) (posRow tInt posNil)) kwdNil tFloat
 
 mFixedArray         = ModName [name "std", name "fixedarray"]
-mFixedArray8        = ModName [name "std", name "fixedarray8"]
 qnFixedArray        = GName mFixedArray (name "FixedArray")
 tFixed8             = tCon (TC qnFixedArray [TLength NoLoc 8,tFloat])
 fixed8Schema args result = monotype $ tFun fxPure (foldr posRow posNil args) kwdNil result

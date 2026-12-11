@@ -2,22 +2,33 @@
 # Render rows with worker actors and hash the packed PBM bitmap.
 
 import std.crypto.hash.md5 as md5
-from std.fixedarray import FixedArray
-from std.fixedarray8 import from_eight
+from std.fixedarray import FixedArray, from_iterable
 
 def splat(value: float) -> FixedArray[8, float]:
-    return from_eight(value, value, value, value, value, value, value, value)
+    return from_iterable([value, value, value, value, value, value, value, value])
 
 def load_vec8(values: array[float], start: int) -> FixedArray[8, float]:
-    return from_eight(values[start], values[start + 1], values[start + 2], values[start + 3],
-                      values[start + 4], values[start + 5], values[start + 6], values[start + 7])
+    return from_iterable([values[start], values[start + 1], values[start + 2], values[start + 3],
+                          values[start + 4], values[start + 5], values[start + 6], values[start + 7]])
+
+pure def any_lane_le(value: FixedArray[8, float], limit: float) -> bool:
+    for i in range(8):
+        if value[i] <= limit:
+            return True
+    return False
+
+pure def row_mask(value: FixedArray[8, float], limit: float) -> int:
+    mask = 0
+    for i in range(8):
+        mask = (mask << 1) | (1 if value[i] <= limit else 0)
+    return mask
 
 def mbrot8(cr: FixedArray[8, float], ci: FixedArray[8, float]) -> int:
-    zr = from_eight()
-    zi = from_eight()
-    tr = from_eight()
-    ti = from_eight()
-    magnitude = from_eight()
+    zr = splat(0.0)
+    zi = splat(0.0)
+    tr = splat(0.0)
+    ti = splat(0.0)
+    magnitude = splat(0.0)
     block = 0
     while block < 10:
         step = 0
@@ -28,10 +39,10 @@ def mbrot8(cr: FixedArray[8, float], ci: FixedArray[8, float]) -> int:
             ti = zi * zi
             step += 1
         magnitude = tr + ti
-        if not magnitude.any_le(4.0):
+        if not any_lane_le(magnitude, 4.0):
             return 0
         block += 1
-    return magnitude.mask_le(4.0)
+    return row_mask(magnitude, 4.0)
 
 mut def bitmap_row(size: int, ci: float, real: array[float], row: array[int]) -> bytes:
     ci8 = splat(ci)
