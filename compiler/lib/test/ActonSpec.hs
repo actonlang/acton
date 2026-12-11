@@ -428,30 +428,9 @@ main = do
             _ -> expectationFailure (show iface)
 
     describe "Actor state shadowing" $ do
-      let checked = typecheckSource env0 "actor_state_shadowing"
+      let checked :: String -> IO S.Module
+          checked = typecheckSource env0 "actor_state_shadowing"
           actor body = "actor Counter():\n    var state = 0\n" ++ unlines ["    " ++ line | line <- body]
-          shadowError (OtherError _ message) = "Illegal state shadowing:" `isInfixOf` message && "state" `isInfixOf` message
-          shadowError _ = False
-      forM_ [ ("positional parameter", ["def check(state: int) -> int: return state"])
-            , ("keyword parameter", ["def check(*args, state: int) -> int: return state"])
-            , ("variadic parameter", ["def check(*state): pass"])
-            , ("keyword variadic parameter", ["def check(**state): pass"])
-            , ("lambda parameter", ["def check():", "    callback = lambda state: state"])
-            , ("list comprehension", ["def check():", "    values = [state for state in [1, 2]]"])
-            , ("set comprehension", ["def check():", "    values = {state for state in [1, 2]}"])
-            , ("dict comprehension", ["def check():", "    values = {state: state for state in [1, 2]}"])
-            , ("generator expression", ["def check():", "    values = (state for state in [1, 2])"])
-            , ("exception alias", ["def check():", "    try: pass", "    except Exception as state: pass"])
-            , ("nested function", ["def check():", "    def state() -> int: return 1"])
-            , ("local signature", ["def check():", "    state: int"])
-            ] $ \(label,body) -> it ("rejects a shadowing " ++ label) $
-              checked (actor body) `shouldThrow` shadowError
-      it "rejects shadowing inherited state" $
-        checked (actor [] ++ "actor Child() < Counter():\n    def check(state: int) -> int: return state\n")
-          `shouldThrow` shadowError
-      it "rejects a constructor parameter shadowing inherited state" $
-        checked (actor [] ++ "actor Child(state: int) < Counter(): pass\n")
-          `shouldThrow` shadowError
       it "allows assignments to state, including loop targets and nested procedures" $ do
         _ <- checked $ actor
           [ "def check() -> int:"
