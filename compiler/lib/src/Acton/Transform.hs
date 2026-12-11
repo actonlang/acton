@@ -271,15 +271,15 @@ instance Transform Expr where
     trans env (YieldFrom l e)           = YieldFrom l (trans env e)
     trans env (Tuple l p k)             = Tuple l (trans env p) (trans env k)
     trans env (List l es)               = List l (trans env es)
-    trans env (ListComp l e c)          = ListComp l (trans env1 e) (trans env1 c)
+    trans env (ListComp l e c)          = ListComp l (trans env1 e) (trans env c)
       where env1                        = bindscope (bound c) env
     trans env (Dict l as)               = Dict l (trans env as)
-    trans env (DictComp l a c)          = DictComp l (trans env1 a) (trans env1 c)
+    trans env (DictComp l a c)          = DictComp l (trans env1 a) (trans env c)
       where env1                        = bindscope (bound c) env
     trans env (Set l es)                = Set l (trans env es)
-    trans env (SetComp l e c)           = SetComp l (trans env1 e) (trans env1 c)
+    trans env (SetComp l e c)           = SetComp l (trans env1 e) (trans env c)
       where env1                        = bindscope (bound c) env
-    trans env (GeneratorExpr l e c)     = GeneratorExpr l (trans env1 e) (trans env1 c)
+    trans env (GeneratorExpr l e c)     = GeneratorExpr l (trans env1 e) (trans env c)
       where env1                        = bindscope (bound c) env
 --    trans env (Paren l e)               = Paren l (trans env e)
     trans env (Paren l e)               = trans env e
@@ -390,8 +390,11 @@ instance Transform KwdArg where
 instance Transform OpArg where
     trans env (OpArg op e)              = OpArg op (trans env e)
 
+-- A clause's source is outside the scope of its own pattern, and the
+-- following clauses are inside it.
 instance Transform Comp where
-    trans env (CompFor l p e c)         = CompFor l p (trans env e) (trans env c)
+    trans env (CompFor l p e c)         = CompFor l p (trans env e) (trans env1 c)
+      where env1                        = bindscope (bound p) env
     trans env (CompIf l e c)            = CompIf l (trans env e) (trans env c)
     trans env NoComp                    = NoComp
 

@@ -9,6 +9,10 @@
   dicts of 4 items allocates nothing instead of 256 KB, and takes a third of
   the time. Loops in comprehensions, loops in functions that wait for another
   actor, and loops that bind the whole item still make a tuple.
+- Compile a generator or comprehension inside another one whose first source
+  uses a name that both bind, as in
+  `sum(sum(x for x in range(x)) for x in range(4))`. The compiler stopped
+  with `NameNotFound`.
 - Link Acton programs, libraries and `actondb` without libc++. Acton itself
   has no C++ code since the `snappy` module was removed, so Zig no longer
   builds libc++ and libc++abi for every new build configuration. A Zig

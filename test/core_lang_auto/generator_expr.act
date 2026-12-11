@@ -265,6 +265,10 @@ def check() -> int:
     list_pairs = [[1, 2], [3, 4]]
     if sum(a + b for [a,b] in list_pairs) != 10:
         return 42
+    # A nested generator's first iterable is in the scope of the enclosing
+    # clause, even when both clauses bind the same name.
+    if sum(sum(x for x in range(x)) for x in range(4)) != 4:
+        return 46
 
     # Named plans also pass through eager literal and statement structure.
     literal_values = (i * i for i in range(4))
