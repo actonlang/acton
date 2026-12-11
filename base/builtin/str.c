@@ -1335,16 +1335,7 @@ bool B_ContainerD_bytearrayD___contains__(B_ContainerD_bytearray wit, B_bytearra
 }
 
 bool B_bytearray_contains(B_bytearray self, int64_t n) {
-    if (n < 0 || n > 255)
-        return false;
-    bool res = false;
-    for (int64_t i=0; i < self->nbytes; i++) {
-        if (self->str[i] == (unsigned char)n) {
-            res = true;
-            break;
-        }
-    }
-    return res;
+    return n >= 0 && n <= 255 && memchr(self->str, (int)n, self->nbytes) != NULL;
 }
 
 bool B_ContainerD_bytearrayD___containsnot__(B_ContainerD_bytearray wit, B_bytearray self, B_int n) {
@@ -1777,12 +1768,7 @@ bool B_OrdD_bytesD___eq__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 bool B_bytes_eq(B_bytes a, B_bytes b) {
     if (a == b)
         return true;
-    if (a->nbytes != b->nbytes)
-        return false;
-    for (int64_t i=0; i < a->nbytes; i++)
-        if (a->str[i] != b->str[i])
-            return false;
-    return true;
+    return a->nbytes == b->nbytes && memcmp(a->str, b->str, a->nbytes) == 0;
 }
 
 bool B_OrdD_bytesD___ne__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
@@ -1794,14 +1780,9 @@ bool B_OrdD_bytesD___lt__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 }
 
 bool B_bytes_lt(B_bytes a, B_bytes b) {
-    int64_t minl = a->nbytes<b->nbytes ? a->nbytes : b->nbytes;
-    int64_t i=0;
-    while (i<minl && a->str[i]==b->str[i]) i++;
-    if (i==a->nbytes)
-        return i<b->nbytes;
-    if (i==b->nbytes)
-        return false;
-    return a->str[i]<b->str[i];
+    int64_t minl = a->nbytes < b->nbytes ? a->nbytes : b->nbytes;
+    int c = memcmp(a->str, b->str, minl);
+    return c < 0 || (c == 0 && a->nbytes < b->nbytes);
 }
 
 bool B_OrdD_bytesD___le__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
@@ -1890,16 +1871,7 @@ bool B_ContainerD_bytesD___contains__(B_ContainerD_bytes wit, B_bytes str, B_int
 }
 
 bool B_bytes_contains(B_bytes str, int64_t n) {
-    if (n < 0 || n > 255)
-        return false;
-    bool res = false;
-    for (int64_t i=0; i < str->nbytes; i++) {
-        if (str->str[i] == (unsigned char)n) {
-            res = true;
-            break;
-        }
-    }
-    return res;
+    return n >= 0 && n <= 255 && memchr(str->str, (int)n, str->nbytes) != NULL;
 }
 
 bool B_ContainerD_bytesD___containsnot__(B_ContainerD_bytes wit, B_bytes str, B_int n) {

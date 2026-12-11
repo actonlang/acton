@@ -529,6 +529,29 @@ def test_bytearray_startswith_longer_prefix():
     print("bytearray(b'foo').startswith(bytearray(b'foobar')): {result}")
     return result == False
 
+def test_bytearray_compare_as_bytes():
+    # == and the order give what they give for bytes
+    x = b"x" * 1000
+    texts = [b"", b"\x00", b"\x7f", b"\x80", b"\xff", b"a", b"ab", b"a\xff", x, x + b"\x00", x[:-1] + b"\x80"]
+    for a in texts:
+        for b in texts:
+            p = bytearray(a)
+            q = bytearray(b)
+            if [p == q, p != q, p < q, p <= q, p > q, p >= q] != [a == b, a != b, a < b, a <= b, a > b, a >= b]:
+                print("bytearray comparison of {a[:4]}... ({len(a)}) and {b[:4]}... ({len(b)}) differs")
+                return False
+    return True
+
+def test_bytearray_contains_every_byte():
+    x = b"x" * 1000
+    for c in range(256):
+        b = bytearray(bytes([c]))
+        if ((c in bytearray(b"")) or c not in b or (c in bytearray(x)) != (c == 120) or c not in bytearray(x + bytes([c]))
+            or (c in bytearray(b"ab\x00\xff")) != (c == 97 or c == 98 or c == 0 or c == 255)):
+            print("bytearray membership of {c} differs")
+            return False
+    return not (-1 in bytearray(b"\xff")) and not (256 in bytearray(b"\x00"))
+
 def test_bytearray_compare_nul():
     # NUL is an ordinary byte, comparisons must look at all bytes
     a = bytearray(bytes([97, 0, 98]))
@@ -752,6 +775,8 @@ tests = {
     "test_bytearray_startswith_single_char": test_bytearray_startswith_single_char,
     "test_bytearray_startswith_longer_prefix": test_bytearray_startswith_longer_prefix,
     "test_bytearray_compare_nul": test_bytearray_compare_nul,
+    "test_bytearray_compare_as_bytes": test_bytearray_compare_as_bytes,
+    "test_bytearray_contains_every_byte": test_bytearray_contains_every_byte,
     "test_bytearray_endswith_nul": test_bytearray_endswith_nul,
     "test_bytearray_hex": test_bytearray_hex,
     "test_bytearray_hex_exact_length": test_bytearray_hex_exact_length,

@@ -62,6 +62,40 @@ def test_bytes_search_many_matches():
             and len(h.split(b"\x80\xff")) == 1001 and h.split(b"\x80\xff")[999] == b"\x00"
             and b"aaaa".count(b"aa") == 2 and b"aaaaa".replace(b"aa", b"b") == b"bba")
 
+def bytes_lt(a: bytes, b: bytes) -> bool:
+    for i in range(min([len(a), len(b)])):
+        if a[i] != b[i]:
+            return a[i] < b[i]
+    return len(a) < len(b)
+
+def test_bytes_compare_every_pair():
+    # == and the order against a comparison byte by byte, with NUL, bytes
+    # above 0x7f, prefixes and long texts that differ only at the end
+    x = b"x" * 1000
+    texts = [b"", b"\x00", b"\x00\x00", b"\x7f", b"\x80", b"\xff", b"a", b"ab", b"a\xff", b"b",
+             x, x + b"\x00", x[:-1] + b"y", x[:-1] + b"\x80", x + b"\xff"]
+    for a in texts:
+        for b in texts:
+            lt = bytes_lt(a, b)
+            gt = bytes_lt(b, a)
+            eq = not lt and not gt
+            if ((a == b) != eq or (a != b) == eq or (a < b) != lt or (a > b) != gt
+                or (a <= b) != (lt or eq) or (a >= b) != (gt or eq)):
+                print("bytes comparison of {a[:4]}... ({len(a)}) and {b[:4]}... ({len(b)}) differs")
+                return False
+    return True
+
+def test_bytes_contains_every_byte():
+    # Every byte in texts of 0, 1, 4 and 1001 bytes, the last one at the end
+    x = b"x" * 1000
+    for c in range(256):
+        b = bytes([c])
+        if ((c in b"") or c not in b or (c in x) != (c == 120) or c not in x + b
+            or (c in b"ab\x00\xff") != (c == 97 or c == 98 or c == 0 or c == 255)):
+            print("bytes membership of {c} differs")
+            return False
+    return True
+
 def test_bytes_contains_range():
     # No byte equals an int outside 0..255
     b = bytes([255, 0, 65])
@@ -787,6 +821,8 @@ tests = {
     "test_bytes_split_sep": test_bytes_split_sep,
     "test_bytes_search_many_matches": test_bytes_search_many_matches,
     "test_bytes_contains_range": test_bytes_contains_range,
+    "test_bytes_compare_every_pair": test_bytes_compare_every_pair,
+    "test_bytes_contains_every_byte": test_bytes_contains_every_byte,
     "test_bytes_values_out_of_range": test_bytes_values_out_of_range,
     "test_bytes_istitle": test_bytes_istitle,
     "test_bytes_replace_negative_count": test_bytes_replace_negative_count,
