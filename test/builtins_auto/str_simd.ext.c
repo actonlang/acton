@@ -341,3 +341,125 @@ B_str str_simdQ_char_walk_mismatch() {
     free(l);
     return m ? m : actStrFromCString("");
 }
+
+// The line breaks of splitlines: \n, \v, \f, \r and the separators 0x1c to
+// 0x1e
+static int is_line_break(unsigned char c) {
+    return (c >= 0x0a && c <= 0x0d) || (c >= 0x1c && c <= 0x1e);
+}
+
+// The white space of split in ASCII: \t, \n, \v, \f, \r, the separators 0x1c
+// to 0x1f and space
+static int is_ascii_space(unsigned char c) {
+    return (c >= 0x09 && c <= 0x0d) || (c >= 0x1c && c <= 0x20);
+}
+
+// Whether item k of lst is the str of the ASCII bytes p[0..n)
+static int item_is(B_list lst, int64_t k, const unsigned char *p, int64_t n) {
+    if (k >= lst->length)
+        return 0;
+    B_str x = (B_str)lst->data[k];
+    return x->nbytes == n && x->nchars == n && memcmp(x->str, p, n) == 0;
+}
+
+// A description of an input where a str method and a plain loop find a
+// different item k
+static B_str item_mismatch(const char *what, const unsigned char *s, int64_t n, int64_t k) {
+    char buf[300];
+    int c = snprintf(buf, sizeof buf, "%s %lld of %lld bytes differs:", what, (long long)k, (long long)n);
+    for (int64_t i = 0; i < n && c < (int)sizeof buf - 8; i++)
+        c += snprintf(buf + c, sizeof buf - c, " %02x", s[i]);
+    return actStrFromCStringCopy(buf);
+}
+
+// NULL if splitlines, with and without the line breaks, and split at white
+// space find in the str of the ASCII bytes s[0..n) the lines and words that
+// plain loops find, both where s is and at the end of a page
+static B_str check_lines_words(const unsigned char *s, int64_t n) {
+    for (int at_end = 0; at_end < (n <= 4096 ? 2 : 1); at_end++) {
+        struct B_str str = {&B_strG_methods, n, n, at_end ? at_page_end(s, n) : (unsigned char *)s};
+        for (int keep = 0; keep < 2; keep++) {
+            const char *what = keep ? "line with its break" : "line";
+            B_list lines = B_strD_splitlines(&str, keep ? B_True : B_False);
+            int64_t k = 0;
+            int64_t b = 0;
+            for (int64_t i = 0; i < n;) {
+                if (!is_line_break(s[i])) {
+                    i++;
+                    continue;
+                }
+                // \r\n ends a line as one
+                int64_t brk = s[i] == '\r' && i + 1 < n && s[i + 1] == '\n' ? 2 : 1;
+                if (!item_is(lines, k, s + b, (keep ? i + brk : i) - b))
+                    return item_mismatch(what, s, n, k);
+                k++;
+                i += brk;
+                b = i;
+            }
+            if (b < n && !item_is(lines, k++, s + b, n - b))
+                return item_mismatch(what, s, n, k - 1);
+            if (lines->length != k)
+                return mismatch("line count", s, n, lines->length, k);
+        }
+        B_list words = B_strD_split(&str, NULL, NULL);
+        int64_t k = 0;
+        for (int64_t i = 0; i < n;) {
+            while (i < n && is_ascii_space(s[i]))
+                i++;
+            if (i == n)
+                break;
+            int64_t b = i;
+            while (i < n && !is_ascii_space(s[i]))
+                i++;
+            if (!item_is(words, k, s + b, i - b))
+                return item_mismatch("word", s, n, k);
+            k++;
+        }
+        if (words->length != k)
+            return mismatch("word count", s, n, words->length, k);
+    }
+    return NULL;
+}
+
+B_str str_simdQ_lines_words_mismatch() {
+    // Plain chars, each line break, white space that breaks no line and
+    // other control chars
+    static const unsigned char some[] = {'a', 'b', '\n', '\r', 0x0b, 0x0c, 0x1c, 0x1d, 0x1e,
+                                         ' ', '\t', 0x1f, 0x00, 0x08, 0x0e, 0x1b, 0x7f};
+    unsigned char s[300];
+    B_str m;
+    // Every length first, then random ones, with a few kinds of bytes or all
+    // of them, everywhere or now and then among plain chars
+    for (int round = 0; round < 20000; round++) {
+        int64_t n = round < 300 ? round : rng() % 300;
+        int kinds = 1 + rng() % sizeof some;
+        int sparse = rng() % 2;
+        for (int64_t i = 0; i < n; i++)
+            s[i] = sparse && rng() % 16 ? 'a' : some[rng() % kinds];
+        if ((m = check_lines_words(s, n)))
+            return m;
+    }
+    // Each ASCII byte at each place in the blocks of 16 and 64 bytes
+    for (int c = 0; c < 128; c++) {
+        for (int64_t at = 0; at < 70; at++) {
+            int64_t n = at + 1 + rng() % 20;
+            memset(s, 'x', n);
+            s[at] = c;
+            if ((m = check_lines_words(s, n)))
+                return m;
+        }
+    }
+    // A lane of the word count holds 255 rounds of 16 bytes: words of one
+    // byte, and random bytes
+    int64_t n = 3 * 255 * 16 + 77;
+    unsigned char *l = malloc(n);
+    for (int64_t i = 0; i < n; i++)
+        l[i] = i % 2 ? ' ' : 'a';
+    m = check_lines_words(l, n);
+    for (int64_t i = 0; i < n; i++)
+        l[i] = some[rng() % sizeof some];
+    if (m == NULL)
+        m = check_lines_words(l, n);
+    free(l);
+    return m ? m : actStrFromCString("");
+}

@@ -164,14 +164,16 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 // Internal auxiliary function /////////////////////////////////////////////
 
 // For the str methods in str.zig: the one-char strs of the ASCII chars, the
-// empty str, the exceptions they raise and the tuples that they cannot make
-// with $NEWTUPLE
+// empty str, the exceptions they raise, the tuples that they cannot make
+// with $NEWTUPLE and the parts of a join
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
 extern struct B_ValueError B_str_too_long_error;
+extern struct B_ValueError B_str_empty_separator_error;
 _Noreturn void str_raise_index_error(int64_t i);
 _Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
 B_tuple str_tuple3($WORD a, $WORD b, $WORD c);
+B_list_base str_join_parts(B_Iterable wit, $WORD iter);
 
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);

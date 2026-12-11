@@ -11,6 +11,9 @@ def utf8_chars_mismatch() -> str:
 def char_walk_mismatch() -> str:
     NotImplemented
 
+def lines_words_mismatch() -> str:
+    NotImplemented
+
 def check_count():
     m = count_byte_mismatch()
     assert m == "", m
@@ -101,12 +104,39 @@ def check_walk():
             assert part == s
             assert len(part) == n
 
+def check_lines_words():
+    m = lines_words_mismatch()
+    assert m == "", m
+    # Lines and words of chars that are not ASCII, long enough for blocks of
+    # 16 and 64 bytes, between line breaks and white space of each kind
+    for unit in ["é", "€", "😀", "aé"]:
+        for n in [1, 15, 16, 17, 63, 64, 65, 200]:
+            w = unit * n
+            assert "\n".join([w, w, w]).splitlines() == [w, w, w]
+            assert (w + "\r" + w + "\x1e" + w + "\r\n").splitlines(True) == [w + "\r", w + "\x1e", w + "\r\n"]
+            assert (w + "\u2028" + w).splitlines() == [w + "\u2028" + w]
+            assert (" " + w + "\t\u3000" + w + "\u2028" + w + "\u0085").split() == [w, w, w]
+            assert (w + " " + w + "  " + w + " ").split(None, 1) == [w, w + "  " + w + " "]
+    # A split with a separator makes its list after it has found 32 pieces,
+    # with room for those and for the count of the rest
+    for k in [1, 2, 31, 32, 33, 34, 64, 65, 1000]:
+        pieces = ["p{i}é" for i in range(k)]
+        for sep in [",", ", ", "é,"]:
+            text = sep.join(pieces)
+            assert text.split(sep) == pieces
+            for maxsplit in [0, 1, 31, 32, 33, 100]:
+                want = pieces if maxsplit >= k - 1 else pieces[:maxsplit] + [sep.join(pieces[maxsplit:])]
+                assert text.split(sep, maxsplit) == want
+    assert ",,,".split(",") == ["", "", "", ""]
+    assert "a,b,".split(",", 32) == ["a", "b", ""]
+
 actor main(env):
     proc def __startup__():
         try:
             check_count()
             check_decode()
             check_walk()
+            check_lines_words()
             env.exit(0)
         except Exception as e:
             print(e)

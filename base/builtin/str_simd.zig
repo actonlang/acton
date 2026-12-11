@@ -1,6 +1,7 @@
-// Vector loops for the str, bytes and bytearray methods in str.c. Each takes a
-// pointer and a length. The vectors are 16 bytes, the width of NEON and of the
-// SSE in x86_64_v2, which the default targets of every platform have.
+// Vector loops for the str, bytes and bytearray methods in str.c and str.zig.
+// Each takes a pointer and a length. The vectors are 16 bytes, the width of
+// NEON and of the SSE in x86_64_v2, which the default targets of every
+// platform have.
 //
 // The helpers are inline, as a Debug build, which compiles this file without
 // optimization, would otherwise call them for every block.
@@ -81,6 +82,78 @@ inline fn before(prev: V, cur: V, comptime k: i32) V {
         break :blk a;
     };
     return @shuffle(u8, prev, cur, m);
+}
+
+// The lanes of v that are line breaks: \n, \v, \f, \r and the separators
+// 0x1c to 0x1e
+inline fn lineBreaks(v: V) @Vector(16, bool) {
+    return ((v -% splat(0x0a)) < splat(4)) | ((v -% splat(0x1c)) < splat(3));
+}
+
+/// Whether b is a line break: \n, \v, \f, \r or one of the separators 0x1c
+/// to 0x1e. These are the line breaks of splitlines, which unlike Python's
+/// does not break at U+0085, U+2028 and U+2029.
+pub inline fn isLineBreak(b: u8) bool {
+    return (b -% 0x0a) < 4 or (b -% 0x1c) < 3;
+}
+
+/// The offset of the first line break in p[0..len), or len if there is none
+pub inline fn findLineBreak(p: [*]const u8, len: usize) usize {
+    var i: usize = 0;
+    while (len - i >= 16) : (i += 16) {
+        const b = lineBreaks(load(p, i));
+        if (@reduce(.Or, b)) {
+            const bits: u16 = @bitCast(b);
+            return i + @ctz(bits);
+        }
+    }
+    while (i < len) : (i += 1) {
+        if (isLineBreak(p[i]))
+            return i;
+    }
+    return len;
+}
+
+// The lanes of v that are ASCII white space: \t, \n, \v, \f, \r, the
+// separators 0x1c to 0x1f and space
+inline fn asciiSpaces(v: V) @Vector(16, bool) {
+    return ((v -% splat(0x09)) < splat(5)) | ((v -% splat(0x1c)) < splat(5));
+}
+
+/// Whether b is ASCII white space: \t, \n, \v, \f, \r, one of the separators
+/// 0x1c to 0x1f or space
+pub inline fn isAsciiSpace(b: u8) bool {
+    return (b -% 0x09) < 5 or (b -% 0x1c) < 5;
+}
+
+/// The number of words in p[0..len), the runs of bytes that are not ASCII
+/// white space
+pub inline fn asciiWords(p: [*]const u8, len: usize) u64 {
+    var total: u64 = 0;
+    // 0xff in the lanes of the block before that are white space. There is
+    // white space before the first block, so a word at the start counts.
+    var prev = splat(0xff);
+    var i: usize = 0;
+    // A word starts at a byte that is not white space after one that is. A
+    // lane counts one by subtracting 0xff, as in countMasked.
+    while (len - i >= 16) {
+        const rounds = @min((len - i) / 16, 255);
+        var a = splat(0);
+        for (0..rounds) |_| {
+            const ws = mask(asciiSpaces(load(p, i)));
+            a -%= ~ws & before(prev, ws, 1);
+            prev = ws;
+            i += 16;
+        }
+        total += sum(a);
+    }
+    var space = prev[15] != 0;
+    while (i < len) : (i += 1) {
+        const ws = isAsciiSpace(p[i]);
+        total += @intFromBool(space and !ws);
+        space = ws;
+    }
+    return total;
 }
 
 // The continuation bytes, 0x80 to 0xbf, are the bytes below -64 as i8

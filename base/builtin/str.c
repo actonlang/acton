@@ -44,7 +44,7 @@ static struct B_ValueError B_str_invalid_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "ljust: fill str not single char");
 static struct B_ValueError B_str_invalid_rjust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "rjust: fill string not single char");
-static struct B_ValueError B_str_empty_separator_error =
+struct B_ValueError B_str_empty_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split: separator is empty string");
 static struct B_MemoryError B_str_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
@@ -720,16 +720,6 @@ static int isspace_codepoint(int codepoint) {
     return (cat == UTF8PROC_CATEGORY_ZS || (bidi >= UTF8PROC_BIDI_CLASS_B && bidi <= UTF8PROC_BIDI_CLASS_WS));
 }
 
-static int islinebreak_codepoint(int codepoint) {
-    // category not useful; all the seven codepoints we handle are in category Other, control.
-    return (codepoint >= 0x0a && codepoint <= 0x0d) ||
-        (codepoint >= 0x1c && codepoint <= 0x1e);
-    // For now we ignore the three codepoints below which are counted as linebreaks by
-    // Python's splitlines for strings.
-    //  || codepoint == 0x85 || codepoint == 0x2028 ||codepoint == 0x2029;
-
-}
-
 // A pattern prepared for the Boyer-Moore-Horspool algorithm. The skip table
 // depends only on the pattern, so a search for every occurrence builds it
 // once with bmh_init and hands it to each bmh_search. A pattern of one byte
@@ -1353,7 +1343,7 @@ bool B_strD_isupper(B_str s) {
 // fill it.  General iterables therefore have to be materialized.  A builtin
 // list or ilist already provides stable contiguous storage for both passes,
 // so borrowing it avoids constructing an identical temporary list.
-static B_list_base join_parts(B_Iterable wit, $WORD iter) {
+B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
     if (iter &&
         (wit == (B_Iterable)B_CollectionD_SequenceD_listG_witness ||
          wit == (B_Iterable)B_CollectionD_ISequenceD_ilistG_witness))
@@ -1361,40 +1351,6 @@ static B_list_base join_parts(B_Iterable wit, $WORD iter) {
 
     B_CollectionD_SequenceD_list list_wit = B_CollectionD_SequenceD_listG_witness;
     return (B_list_base)list_wit->$class->__fromiter__(list_wit, wit, iter);
-}
-
-B_str B_strD_join(B_str s, B_Iterable wit, $WORD iter) {
-    int64_t totchars = 0;
-    int64_t totbytes = 0;
-    B_list_base lst = join_parts(wit, iter);
-    B_str nxt;
-    int64_t len = lst->length;
-    if (len == 0)
-        return null_str;
-    if (len == 1)
-        return (B_str)lst->data[0];
-    // The total is checked as it grows by a part and a separator, so it
-    // can't overflow before it is checked
-    for (int64_t i = 0; i < len; i++) {
-        nxt = (B_str)lst->data[i];
-        totchars += nxt->nchars + (i > 0 ? s->nchars : 0);
-        totbytes += nxt->nbytes + (i > 0 ? s->nbytes : 0);
-        check_result_len(totbytes);
-    }
-    B_str res;
-    NEW_UNFILLED_STR(res, totchars, totbytes);
-    nxt = (B_str)lst->data[0];
-    unsigned char *p = res->str;
-    memcpy(p, nxt->str, nxt->nbytes);
-    p += nxt->nbytes;
-    for (int64_t i = 1; i < len; i++) {
-        nxt = (B_str)lst->data[i];
-        memcpy(p, s->str, s->nbytes);
-        p += s->nbytes;
-        memcpy(p, nxt->str, nxt->nbytes);
-        p += nxt->nbytes;
-    }
-    return res;
 }
 
 B_str B_strD_ljust(B_str s, int64_t width, B_str fill) {
@@ -1471,134 +1427,6 @@ B_str B_strD_rjust(B_str s, int64_t width, B_str fill) {
             *p++ = c[j];
     }
     memcpy(p, s->str, s->nbytes);
-    return res;
-}
-
-B_list B_strD_split(B_str s, B_str sep, B_int maxsplit) {
-    B_list res = $NEW(B_list,NULL,NULL);
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (maxsplit == NULL || fromB_int(maxsplit) < 0) maxsplit = toB_int(INT64_MAX);
-    int64_t remaining = s->nchars;
-    if (sep == NULL) {
-        unsigned char *p = s->str;
-        int nbytes, codepoint;
-        int64_t wordlength;
-        if (remaining==0) {
-            return res;
-        }
-        wordlength = 0;
-        int inword = 0;
-        unsigned char *q;
-        while (remaining > 0) {
-            nbytes = utf8proc_iterate(p,-1,&codepoint);
-            if (!isspace_codepoint(codepoint)) {
-                if (!inword) {
-                    inword = 1;
-                    q = p;
-                    wordlength = 1;
-                    if (res->length == fromB_int(maxsplit))
-                        break; // we have now removed leading whitespace in remainder
-                } else
-                    wordlength++;
-            } else {
-                if (inword) {
-                    inword = 0;
-                    B_str word;
-                    NEW_UNFILLED_STR(word,wordlength,p-q);
-                    memcpy(word->str,q,p-q);
-                    wit->$class->append(wit,res,word);
-                    wordlength = 0;
-                }
-            }
-            remaining--;
-            p += nbytes;
-        }
-        // this if statement should be simplified; almost code duplication.
-        if (remaining == 0) {
-            if (inword) {
-                B_str word;
-                NEW_UNFILLED_STR(word,wordlength,p-q);
-                memcpy(word->str,q,p-q);
-                wit->$class->append(wit,res,word);
-            }
-        } else {
-            B_str word;
-            p = s->str+s->nbytes;
-            NEW_UNFILLED_STR(word,remaining,p-q);
-            memcpy(word->str,q,p-q);
-            wit->$class->append(wit,res,word);
-        }
-        // $WORD w = list_getitem(res,0);
-        return res;
-    } else { // separator given
-        if (sep->nchars==0) {
-            RAISE_EXC(&B_str_empty_separator_error);
-        }
-        // Search for each separator from the end of the previous one and
-        // copy every piece once
-        int isascii = s->nchars == s->nbytes;
-        int64_t maxs = fromB_int(maxsplit);
-        unsigned char *p = s->str;
-        int64_t rest = s->nbytes;
-        int64_t n;
-        struct bmh_pattern pat;
-        bmh_init(&pat, sep->str, sep->nbytes);
-        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
-            int64_t nchars = isascii ? n : zig_str_char_starts(p, n);
-            B_str word;
-            NEW_UNFILLED_STR(word,nchars,n);
-            memcpy(word->str,p,n);
-            wit->$class->append(wit,res,word);
-            p += n + sep->nbytes;
-            rest -= n + sep->nbytes;
-        }
-        int64_t nchars = isascii ? rest : zig_str_char_starts(p, rest);
-        B_str word;
-        NEW_UNFILLED_STR(word,nchars,rest);
-        memcpy(word->str,p,rest);
-        wit->$class->append(wit,res,word);
-        return res;
-    }
-}
-
-B_list B_strD_splitlines(B_str s, B_bool keepends) {
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (!keepends)
-        keepends = B_False;
-    B_list res = $NEW(B_list,NULL,NULL);
-    unsigned char *p = s->str;
-    unsigned char *q = p;
-    int nbytes, codepoint;
-    int64_t linelength;
-    if (s->nbytes==0) {
-        return res;
-    }
-    linelength = 0;
-    while (p < s->str + s->nbytes) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (!islinebreak_codepoint(codepoint)) {
-            linelength++;
-            p += nbytes;
-        } else {
-            // all the codepoints we count as linebreaks are ascii bytes, i.e. nbytes = 1.
-            B_str line;
-            int winend = *p=='\r' && p+1 < s->str + s->nbytes && *(p+1)=='\n';
-            int64_t size = p-q + (keepends->val ? 1 + winend : 0);
-            NEW_UNFILLED_STR(line,linelength + (keepends->val ? 1 + winend : 0),size);
-            memcpy(line->str,q,size);
-            p += 1 + winend;
-            q = p;
-            wit->$class->append(wit,res,line);
-            linelength = 0;
-        }
-    }
-    if (q < p) {
-        B_str line;
-        NEW_UNFILLED_STR(line,linelength,p-q);
-        memcpy(line->str,q,p-q);
-        wit->$class->append(wit,res,line);
-    }
     return res;
 }
 
@@ -2295,7 +2123,7 @@ bool B_bytearrayD_isupper(B_bytearray s) {
 
 B_bytearray B_bytearrayD_join(B_bytearray s, B_Iterable wit, $WORD iter) {
     int64_t totbytes = 0;
-    B_list_base lst = join_parts(wit, iter);
+    B_list_base lst = str_join_parts(wit, iter);
     B_bytearray nxt;
     int64_t len = lst->length;
     // The total is checked as it grows by a part and a separator, so it
@@ -3476,7 +3304,7 @@ bool B_bytesD_isupper(B_bytes s) {
 
 B_bytes B_bytesD_join(B_bytes s, B_Iterable wit, $WORD iter) {
     int64_t totbytes = 0;
-    B_list_base lst = join_parts(wit, iter);
+    B_list_base lst = str_join_parts(wit, iter);
     B_bytes nxt;
     int64_t len = lst->length;
     if (len == 0)

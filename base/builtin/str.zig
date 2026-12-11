@@ -36,6 +36,27 @@ const Int = extern struct {
     val: i64,
 };
 
+// struct B_bool in bool.h
+const Bool = extern struct {
+    class: *Class,
+    val: bool,
+};
+
+// struct B_list_base in list.h, which B_list shares
+const List = extern struct {
+    class: *Class,
+    data: ?[*]*anyopaque,
+    length: i64,
+    capacity: i64,
+};
+
+// The start of utf8proc_property_t in utf8proc.h
+const Utf8procProperty = extern struct {
+    category: i16,
+    combining_class: i16,
+    bidi_class: i16,
+};
+
 // MAX_STR_LEN in str.h
 const max_str_len: i64 = std.math.maxInt(i64) / 8;
 
@@ -44,6 +65,7 @@ extern var ascii_char_strs: [128]Str;
 extern var null_struct: Str;
 
 extern var B_str_too_long_error: Exception;
+extern var B_str_empty_separator_error: Exception;
 extern var B_ShowD_strG_witness: *anyopaque;
 
 extern fn @"$RAISE"(e: *Exception) noreturn;
@@ -53,6 +75,10 @@ extern fn normalize_slice(slc: *Slice, len: i64, slen: *i64, start: *i64, stop: 
 extern fn str_raise_index_error(i: i64) noreturn;
 extern fn str_raise_key_error(show: *anyopaque, key: *anyopaque, message: [*:0]const u8) noreturn;
 extern fn memchr(p: [*]const u8, c: c_int, n: usize) ?[*]const u8;
+extern fn B_listD_new(capacity: i64) *List;
+extern fn B_list_base_append(lst: *List, elem: *anyopaque) ?*anyopaque;
+extern fn str_join_parts(wit: ?*anyopaque, iter: ?*anyopaque) *List;
+extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
 
 // The bytes of s
 inline fn data(s: *const Str) []u8 {
@@ -62,6 +88,14 @@ inline fn data(s: *const Str) []u8 {
 // A new str of nchars chars in nbytes bytes, which the caller fills in
 inline fn newStr(nchars: i64, nbytes: usize) *Str {
     return actStrUnfilled(nchars, @intCast(nbytes));
+}
+
+// MAX_LIST_LEN in list.h
+const max_list_len: u64 = std.math.maxInt(i64) / 8;
+
+// A new empty list with room for n items
+inline fn newList(n: u64) *List {
+    return B_listD_new(@intCast(@min(n, max_list_len)));
 }
 
 // The number of bytes of the char that starts with byte c
@@ -115,6 +149,50 @@ inline fn charAt(s: *const Str, b: usize) *Str {
     const res = newStr(1, n);
     @memcpy(res.str[0..n], s.str[b..][0..n]);
     return res;
+}
+
+// The chars of s from offset b to offset e, both offsets of chars in s or its
+// length. All of s is s itself, and no chars the empty str.
+inline fn substr(s: *Str, b: usize, e: usize) *Str {
+    if (b == 0 and e == data(s).len)
+        return s;
+    if (b == e)
+        return &null_struct;
+    const res = newStr(charsBetween(s, b, e), e - b);
+    @memcpy(res.str[0 .. e - b], s.str[b..e]);
+    return res;
+}
+
+// The bits that a continuation byte adds to a code point
+inline fn contBits(c: u8) i32 {
+    return c & 0x3f;
+}
+
+// The code point of the char of n bytes at p, in valid UTF-8
+inline fn decode(p: [*]const u8, n: usize) i32 {
+    const c: i32 = p[0];
+    return switch (n) {
+        1 => c,
+        2 => ((c & 0x1f) << 6) | contBits(p[1]),
+        3 => ((c & 0x0f) << 12) | (contBits(p[1]) << 6) | contBits(p[2]),
+        else => ((c & 0x07) << 18) | (contBits(p[1]) << 12) | (contBits(p[2]) << 6) | contBits(p[3]),
+    };
+}
+
+// utf8proc_category_t and utf8proc_bidi_class_t in utf8proc.h
+const utf8proc_category_zs = 23;
+const utf8proc_bidi_class_b = 16;
+const utf8proc_bidi_class_ws = 18;
+
+// Whether the char of n bytes at p is white space: a space separator, or a
+// paragraph separator, segment separator or white space in the classes of
+// bidirectional text, as isspace_codepoint in str.c decides it
+inline fn isSpace(p: [*]const u8, n: usize) bool {
+    if (n == 1)
+        return simd.isAsciiSpace(p[0]);
+    const prop = utf8proc_get_property(decode(p, n));
+    return prop.category == utf8proc_category_zs or
+        (prop.bidi_class >= utf8proc_bidi_class_b and prop.bidi_class <= utf8proc_bidi_class_ws);
 }
 
 // The part of s that find, count and the other search methods search, in
@@ -185,6 +263,21 @@ const Bmh = struct {
         return self.searchWindows(text);
     }
 
+    // The number of occurrences of the pattern in text that do not overlap,
+    // for a pattern that is not empty
+    fn count(self: *const Bmh, text: []const u8) usize {
+        const m = self.pat.len;
+        if (m == 1)
+            return simd.countByte(text.ptr, text.len, self.pat[0]);
+        var n: usize = 0;
+        var t = text;
+        while (self.search(t)) |i| {
+            n += 1;
+            t = t[i + m ..];
+        }
+        return n;
+    }
+
     // The search for a pattern of two bytes or more in a text that is not
     // shorter. The last byte of the window decides if the rest is compared,
     // and how far the window moves.
@@ -249,17 +342,9 @@ fn count(text: []const u8, pat: []const u8) usize {
         return 0;
     if (pat.len == 0)
         return text.len + 1;
-    if (pat.len == 1)
-        return simd.countByte(text.ptr, text.len, pat[0]);
     var b: Bmh = undefined;
     b.init(pat);
-    var n: usize = 0;
-    var t = text;
-    while (b.search(t)) |i| {
-        n += 1;
-        t = t[i + pat.len ..];
-    }
-    return n;
+    return b.count(text);
 }
 
 export fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
@@ -418,7 +503,9 @@ export fn B_strD_replace(s: *Str, old: *Str, new: *Str, count_arg: ?*Int) callco
         limit = std.math.maxInt(i64);
     if (limit == 0)
         return s;
-    const found: i64 = if (old.nbytes == 0) s.nchars + 1 else @intCast(count(data(s), data(old)));
+    var pat: Bmh = undefined;
+    pat.init(data(old));
+    const found: i64 = if (old.nbytes == 0) s.nchars + 1 else @intCast(pat.count(data(s)));
     const c = @min(limit, found);
     if (c == 0)
         return s;
@@ -431,8 +518,6 @@ export fn B_strD_replace(s: *Str, old: *Str, new: *Str, count_arg: ?*Int) callco
     const res = newStr(s.nchars + c * (new.nchars - old.nchars), @intCast(s.nbytes + c * growth));
     const src = data(s);
     const out = data(res);
-    var pat: Bmh = undefined;
-    pat.init(data(old));
     var p: usize = 0;
     var q: usize = 0;
     for (0..@intCast(c)) |i| {
@@ -447,5 +532,144 @@ export fn B_strD_replace(s: *Str, old: *Str, new: *Str, count_arg: ?*Int) callco
         q += data(new).len;
     }
     @memcpy(out[q..], src[p..]);
+    return res;
+}
+
+// The words of s, the runs of chars that are not white space. After maxs
+// words the rest of s, from the start of the next word, is the last one. In
+// an ASCII str every byte is a char.
+fn splitWhitespace(comptime ascii: bool, s: *Str, maxs: i64) *List {
+    const p = s.str;
+    const len = data(s).len;
+    // Room for the words that ASCII white space separates, which are all the
+    // words of an ASCII str, but no more than maxs words and the rest
+    const ascii_words: i64 = @intCast(simd.asciiWords(p, len));
+    const res = newList(@intCast(if (ascii_words <= maxs) ascii_words else maxs + 1));
+    var words: i64 = 0;
+    var i: usize = 0;
+    while (true) {
+        while (i < len) {
+            const n = if (ascii) 1 else byteLength(p[i]);
+            if (!isSpace(p + i, n))
+                break;
+            i += n;
+        }
+        if (i == len)
+            break;
+        if (words == maxs) {
+            _ = B_list_base_append(res, substr(s, i, len));
+            break;
+        }
+        const b = i;
+        while (i < len) {
+            const n = if (ascii) 1 else byteLength(p[i]);
+            if (isSpace(p + i, n))
+                break;
+            i += n;
+        }
+        _ = B_list_base_append(res, substr(s, b, i));
+        words += 1;
+    }
+    return res;
+}
+
+export fn B_strD_split(s: *Str, sep: ?*Str, maxsplit: ?*Int) callconv(.c) *List {
+    // A negative maxsplit, like none, splits at every separator
+    var maxs: i64 = if (maxsplit) |m| m.val else std.math.maxInt(i64);
+    if (maxs < 0)
+        maxs = std.math.maxInt(i64);
+    const sp = sep orelse return if (s.nchars == s.nbytes)
+        splitWhitespace(true, s, maxs)
+    else
+        splitWhitespace(false, s, maxs);
+    if (sp.nchars == 0)
+        @"$RAISE"(&B_str_empty_separator_error);
+    // Search for each separator from the end of the previous one and copy
+    // every piece once. The first pieces wait on the stack, where the
+    // collector sees them, until the list is made: with room for every piece
+    // when they are few, or for the count of the rest when there are more.
+    const text = data(s);
+    const seplen = data(sp).len;
+    var pat: Bmh = undefined;
+    pat.init(data(sp));
+    var first: [32]*Str = undefined;
+    var n: usize = 0;
+    var b: usize = 0;
+    while (n < first.len and n < maxs) {
+        const k = pat.search(text[b..]) orelse break;
+        first[n] = substr(s, b, b + k);
+        n += 1;
+        b += k + seplen;
+    }
+    var more: usize = 0;
+    if (n == first.len and maxs > n)
+        more = @min(pat.count(text[b..]), @as(usize, @intCast(maxs)) - n);
+    const res = newList(n + more + 1);
+    for (first[0..n]) |piece|
+        _ = B_list_base_append(res, piece);
+    for (0..more) |_| {
+        const k = pat.search(text[b..]).?;
+        _ = B_list_base_append(res, substr(s, b, b + k));
+        b += k + seplen;
+    }
+    _ = B_list_base_append(res, substr(s, b, text.len));
+    return res;
+}
+
+export fn B_strD_splitlines(s: *Str, keepends: ?*Bool) callconv(.c) *List {
+    const keep = if (keepends) |k| k.val else false;
+    const text = data(s);
+    if (text.len == 0)
+        return B_listD_new(0);
+    // Every \n ends a line, alone or after \r. The list is made with room for
+    // as many lines as there are \n, and one more if the last line has none.
+    const res = newList(simd.countByte(text.ptr, text.len, '\n') + @intFromBool(text[text.len - 1] != '\n'));
+    // The start of the line
+    var b: usize = 0;
+    while (b < text.len) {
+        const i = b + simd.findLineBreak(text.ptr + b, text.len - b);
+        if (i == text.len) {
+            _ = B_list_base_append(res, substr(s, b, i));
+            break;
+        }
+        // The line breaks are ASCII, one byte each. \r\n ends a line as one.
+        const brk: usize = if (text[i] == '\r' and i + 1 < text.len and text[i + 1] == '\n') 2 else 1;
+        _ = B_list_base_append(res, substr(s, b, if (keep) i + brk else i));
+        b = i + brk;
+    }
+    return res;
+}
+
+export fn B_strD_join(s: *Str, wit: ?*anyopaque, iter: ?*anyopaque) callconv(.c) *Str {
+    // Joining needs two passes over its parts: one to size the result and
+    // one to fill it
+    const lst = str_join_parts(wit, iter);
+    const n: usize = @intCast(lst.length);
+    if (n == 0)
+        return &null_struct;
+    const parts: []const *Str = @ptrCast(lst.data.?[0..n]);
+    if (n == 1)
+        return parts[0];
+    // The total is checked as it grows by a part and a separator, so it
+    // can't overflow before it is checked
+    var nchars: i64 = parts[0].nchars;
+    var nbytes: i64 = parts[0].nbytes;
+    for (parts[1..]) |part| {
+        nchars += s.nchars + part.nchars;
+        nbytes += s.nbytes + part.nbytes;
+        if (nbytes > max_str_len)
+            @"$RAISE"(&B_str_too_long_error);
+    }
+    const res = newStr(nchars, @intCast(nbytes));
+    const out = data(res);
+    const sep = data(s);
+    @memcpy(out[0..data(parts[0]).len], data(parts[0]));
+    var q = data(parts[0]).len;
+    for (parts[1..]) |part| {
+        @memcpy(out[q..][0..sep.len], sep);
+        q += sep.len;
+        @memcpy(out[q..][0..data(part).len], data(part));
+        q += data(part).len;
+    }
     return res;
 }
