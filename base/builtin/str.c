@@ -26,6 +26,9 @@
 
 #include "utf8proc.h"
 
+// Vector loops in str_simd.zig
+int64_t zig_str_count_byte(const unsigned char *p, int64_t n, unsigned char c);
+
 static struct B_ValueError B_str_invalid_utf8_error =
     STATIC_EXCEPTION(B_ValueError, "Unicode decode error");
 static struct B_ValueError B_str_invalid_center_fill_error =
@@ -809,6 +812,10 @@ static int64_t bmh(unsigned char *text, unsigned char *pattern, int64_t tbytes, 
 static int64_t bmh_count(unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
     if (pbytes > tbytes) return 0;
     if (pbytes == 0) return tbytes + 1;
+    // A pattern of one byte is counted 16 bytes at a time, except in a text
+    // shorter than that, where memchr costs less than a call to the vector loop
+    if (pbytes == 1 && tbytes >= 16)
+        return zig_str_count_byte(text, tbytes, pattern[0]);
     int64_t res = 0;
     if (pbytes == 1) {
         // memchr finds the next match, and the matches right after it are

@@ -1,0 +1,38 @@
+# The vector loops of str_simd.zig against plain loops in C, on inputs of every
+# length up to 300 bytes, random inputs and inputs that end where an unreadable
+# page starts. Each check returns "", or the first input where they differ.
+
+def count_byte_mismatch() -> str:
+    NotImplemented
+
+def check_count():
+    m = count_byte_mismatch()
+    assert m == "", m
+    # Lengths around the blocks of 16 and 64 bytes, and runs longer than the
+    # 255 rounds of 64 bytes that a lane of the count holds
+    lengths: list[int] = [0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 16320, 16321, 49040]
+    for n in lengths:
+        s = "ab" * n + "a"
+        assert s.count("a") == n + 1
+        assert s.count("b") == n
+        assert s.count("c") == 0
+        b = s.encode()
+        assert b.count(b"a") == n + 1
+        assert b.count(b"b") == n
+        assert bytearray(b).count(bytearray(b"b")) == n
+        assert s.count("a", 1) == n
+        assert s.count("b", 0, len(s) - 2) == (n - 1 if n > 0 else 0)
+    # A part of a str that is not ASCII
+    e = "é," * 100
+    assert e.count(",") == 100
+    assert e.count(",", 10, 20) == 5
+    assert e.count("é", 11) == 94
+
+actor main(env):
+    proc def __startup__():
+        try:
+            check_count()
+            env.exit(0)
+        except Exception as e:
+            print(e)
+            env.exit(1)
