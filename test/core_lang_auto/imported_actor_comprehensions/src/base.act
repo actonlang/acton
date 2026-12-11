@@ -1,5 +1,5 @@
-# These eager comprehension helpers must not become actor methods or add
-# captured fields missing from the imported interface of a child actor.
+# These eager comprehensions must not become actor methods or add captured
+# fields missing from the imported interface of a child actor.
 actor Counters(names: list[str]):
     octets = [n for n in names]
     unique = {n for n in names}
@@ -10,7 +10,7 @@ actor Counters(names: list[str]):
     generated = list(n for n in names)
 
     # Keep a real parameter capture and a compatible virtual slot: a layout
-    # mismatch can otherwise silently dispatch compfun to this method.
+    # mismatch can otherwise silently dispatch a call to this method.
     pure def originals() -> list[str]:
         return ["wrong method"] + names
 

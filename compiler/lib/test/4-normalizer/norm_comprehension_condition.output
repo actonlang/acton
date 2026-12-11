@@ -6,23 +6,21 @@ pure def check (l : __builtin__.list[__builtin__.int]) -> __builtin__.bool:
     W_check_6: __builtin__.Iterable[__builtin__.list[__builtin__.int], __builtin__.int] = __builtin__.SequenceD_list@[__builtin__.int]().W_Collection
     W_check_21: __builtin__.Eq[__builtin__.list[__builtin__.int]] = __builtin__.EqD_list@[__builtin__.int](W_check_26)
     if W_check_21.__ne__(let:
-                             pure def N_compfun () -> __builtin__.list[__builtin__.int]:
-                                 W_N_1w: __builtin__.Sequence[__builtin__.list[__builtin__.int], __builtin__.int] = __builtin__.SequenceD_list@[__builtin__.int]()
-                                 N_2res: __builtin__.list[__builtin__.int] = []
-                                 N_3iter: __builtin__.Iterator[__builtin__.int] = W_check_6.__iter__(l)
-                                 while True:
-                                     if True:
-                                         pass
-                                     else:
-                                         break
-                                     N_4maybe: __builtin__.maybe[__builtin__.int] = N_3iter.__next__()
-                                     if isinstance(N_4maybe, __builtin__.just):
-                                         x: __builtin__.int = $CAST@[__builtin__.maybe[__builtin__.int], __builtin__.just[__builtin__.int]](N_4maybe).val
-                                         W_N_1w.append(N_2res, x)
-                                     else:
-                                         break
-                                 return N_2res
-                         in N_compfun(), [W_check_18.__fromatom__(1), W_check_18.__fromatom__(2), W_check_18.__fromatom__(3)]):
+                             W_N_w: __builtin__.Sequence[__builtin__.list[__builtin__.int], __builtin__.int] = __builtin__.SequenceD_list@[__builtin__.int]()
+                             N_1res: __builtin__.list[__builtin__.int] = []
+                             N_3iter: __builtin__.Iterator[__builtin__.int] = W_check_6.__iter__(l)
+                             while True:
+                                 if True:
+                                     pass
+                                 else:
+                                     break
+                                 N_4maybe: __builtin__.maybe[__builtin__.int] = N_3iter.__next__()
+                                 if isinstance(N_4maybe, __builtin__.just):
+                                     N_2gen: __builtin__.int = $CAST@[__builtin__.maybe[__builtin__.int], __builtin__.just[__builtin__.int]](N_4maybe).val
+                                     W_N_w.append(N_1res, N_2gen)
+                                 else:
+                                     break
+                         in N_1res, [W_check_18.__fromatom__(1), W_check_18.__fromatom__(2), W_check_18.__fromatom__(3)]):
         return False
     return True
 
@@ -37,23 +35,21 @@ actor main (env : __builtin__.Env) < __builtin__.Actor(), __builtin__.value:
         W_main_35: __builtin__.Eq[__builtin__.list[__builtin__.int]] = __builtin__.EqD_list@[__builtin__.int](W_main_67)
         W_main_16: __builtin__.Iterable[__builtin__.list[__builtin__.int], __builtin__.int] = __builtin__.SequenceD_list@[__builtin__.int]().W_Collection
         if W_main_35.__eq__(let:
-                                pure def N_7compfun () -> __builtin__.list[__builtin__.int]:
-                                    W_N_8w: __builtin__.Sequence[__builtin__.list[__builtin__.int], __builtin__.int] = __builtin__.SequenceD_list@[__builtin__.int]()
-                                    N_9res: __builtin__.list[__builtin__.int] = []
-                                    N_10iter: __builtin__.Iterator[__builtin__.int] = W_main_16.__iter__([W_main_46.__fromatom__(1), W_main_46.__fromatom__(2)])
-                                    while True:
-                                        if True:
-                                            pass
-                                        else:
-                                            break
-                                        N_11maybe: __builtin__.maybe[__builtin__.int] = N_10iter.__next__()
-                                        if isinstance(N_11maybe, __builtin__.just):
-                                            x: __builtin__.int = $CAST@[__builtin__.maybe[__builtin__.int], __builtin__.just[__builtin__.int]](N_11maybe).val
-                                            W_N_8w.append(N_9res, W_main_24.__mul__(x, W_main_46.__fromatom__(2)))
-                                        else:
-                                            break
-                                    return N_9res
-                            in N_7compfun(), [W_main_46.__fromatom__(2), W_main_46.__fromatom__(4)]):
+                                W_N_7w: __builtin__.Sequence[__builtin__.list[__builtin__.int], __builtin__.int] = __builtin__.SequenceD_list@[__builtin__.int]()
+                                N_8res: __builtin__.list[__builtin__.int] = []
+                                N_10iter: __builtin__.Iterator[__builtin__.int] = W_main_16.__iter__([W_main_46.__fromatom__(1), W_main_46.__fromatom__(2)])
+                                while True:
+                                    if True:
+                                        pass
+                                    else:
+                                        break
+                                    N_11maybe: __builtin__.maybe[__builtin__.int] = N_10iter.__next__()
+                                    if isinstance(N_11maybe, __builtin__.just):
+                                        N_9gen: __builtin__.int = $CAST@[__builtin__.maybe[__builtin__.int], __builtin__.just[__builtin__.int]](N_11maybe).val
+                                        W_N_7w.append(N_8res, W_main_24.__mul__(N_9gen, W_main_46.__fromatom__(2)))
+                                    else:
+                                        break
+                            in N_8res, [W_main_46.__fromatom__(2), W_main_46.__fromatom__(4)]):
             (async env.exit)(W_main_46.__fromatom__(0))
         (async env.exit)(W_main_46.__fromatom__(1))
         return None

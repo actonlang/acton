@@ -5839,7 +5839,7 @@ main = do
       testNorm env0 ["deact"]
       testNorm env0 ["norm_comprehension_condition"]
       testCodeGenContains env0 "normalizer_static_witnesses"
-        [ "B_SequenceD_listG_witness", "B_dict_base_setitem(" ]
+        [ "B_list_base_append(", "B_dict_base_setitem(" ]
       testCodeGenDoesNotContain env0 "normalizer_static_witnesses"
         [ "B_SequenceD_listG_new(", "B_MappingD_dict" ]
 

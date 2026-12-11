@@ -7,8 +7,15 @@
   `for k, v in d.items():`, with a target of names or `_`, each name gets its
   part of the item directly. A loop that adds up the keys and values of 2,000
   dicts of 4 items allocates nothing instead of 256 KB, and takes a third of
-  the time. Loops in comprehensions, loops in functions that wait for another
-  actor, and loops that bind the whole item still make a tuple.
+  the time. Loops in functions that wait for another actor, and loops that
+  bind the whole item, still make a tuple.
+- Build a list, set or dict comprehension as a loop in the function that
+  contains it, without a helper function, so its iterator over a builtin
+  collection is on the stack. This includes `list`, `set` and `dict` of a
+  generator. A comprehension over `d.items()` with a target of names or `_`
+  reads each item without a tuple. `[k for k, v in d.items() if v >= 0]`
+  over 2,000 dicts of 4 items allocates 160 KB instead of 481 KB, and takes
+  41% less time.
 - Compile a generator or comprehension inside another one whose first source
   uses a name that both bind, as in
   `sum(sum(x for x in range(x)) for x in range(4))`. The compiler stopped

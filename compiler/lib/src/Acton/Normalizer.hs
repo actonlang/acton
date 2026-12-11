@@ -421,40 +421,40 @@ normSuite' env (s : ss)             = do s' <- norm' env s
                                          ss' <- normSuite' (advanceLocalEnv s env) ss
                                          return (s' ++ ss')
 
--- Keep the helper at the comprehension's lexical position. Its free variables
--- are ordinary captures, including enclosing lambda and constructor parameters.
-normComp env comp                   = do f <- newName "compfun"
-                                         w' <- newName "w"
+-- Build the collection with the nested loops of a fused plan in the enclosing
+-- function, as the generator consumers below do. Each loop then uses the
+-- function's own witnesses, so Boxing and CodeGen see its source as they see
+-- the source of an ordinary for-loop.
+normComp env comp                   = do w' <- newName "w"
                                          let w = Internal Witness (nameText w') 0
                                          r <- newName "res"
-                                         let fx = fxOf env comp
-                                             (bindings,tr,e0,stmt) = transComp env w r comp
-                                             body = bindings ++
-                                                    [sAssign (pVar r tr) e0,stmt,sReturn (eVar r)]
-                                         defs <- norm' env (sDef f PosNIL tr body fx)
-                                         return $ eLet defs (eCall (eVar f) [])
+                                         let (bindings,tr,e0,result,co,add) = transComp env w r comp
+                                         plan <- iteratorPlan result co
+                                         let env1 = define (iteratorPlanEnv plan) env
+                                             loops = consumeIteratorPlan plan (\e -> [sExpr (add e)])
+                                         norm env1 $ eLet (bindings ++ sAssign (pVar r tr) e0 : loops) (eVar r)
 
   where transComp env w r (ListComp _ (Elem e) co)
-                                    = ([sAssign (pVar w tw) w1], tr, e0, compStmt co e1)
+                                    = ([sAssign (pVar w tw) w1], tr, e0, e, co, add)
           where env1                = define (envOf co) env
                 te                  = typeOf env1 e
                 tr                  = tList te
                 tw                  = tSequenceW tr te
                 e0                  = List NoLoc []
-                e1                  = eCall (eDot (eVar w) appendKW) [eVar r, e]
+                add e'              = eCall (eDot (eVar w) appendKW) [eVar r, e']
                 w1                  = eCall (tApp (eQVar witSequenceList) [te]) []
         transComp env w r (SetComp _ (Elem annot_e) co)
-                                    = ([sAssign (pVar w tw) w1], tr, e0, compStmt co e1)
+                                    = ([sAssign (pVar w tw) w1], tr, e0, e, co, add)
           where env1                = define (envOf co) env
                 te                  = typeOf env1 annot_e
                 tr                  = tSet te
                 tw                  = tSetW tr te
                 (w0, e)             = unAnnot (tHashableW te) annot_e
                 e0                  = eCall (tApp (eQVar primMkSet) [te]) [w0, Set NoLoc []]
-                e1                  = eCall (eDot (eVar w) (name "add")) [eVar r, e]
+                add e'              = eCall (eDot (eVar w) (name "add")) [eVar r, e']
                 w1                  = eCall (tApp (eQVar witSetSet) [te]) [w0]
         transComp env w r (DictComp _ (Assoc annot_k v) co)
-                                    = ([], tr, e0, compStmt co e1)
+                                    = ([], tr, e0, eTuple [k,v], co, add)
           where env1                = define (envOf co) env
                 tk                  = typeOf env1 annot_k
                 tv                  = typeOf env1 v
@@ -465,11 +465,11 @@ normComp env comp                   = do f <- newName "compfun"
                 -- Its stored Hashable is sufficient; no Mapping or key Show
                 -- evidence is needed for this operation.
                 Just worker         = hashContainerWorker qnDict setitemKW 3
-                e1                  = eCall (tApp (eQVar $ bwName worker) [tk,tv]) [eVar r,k,v]
-
-        compStmt (CompFor l p e c) x = For l p e [compStmt c x] []
-        compStmt (CompIf l e c) x   = If l [Branch e [compStmt c x]] []
-        compStmt (NoComp) x         = sExpr x
+                -- The plan carries the key and the value as one tuple
+                -- expression, which is never evaluated as a tuple.
+                add (Tuple _ (PosArg k' (PosArg v' PosNil)) KwdNil)
+                                    = eCall (tApp (eQVar $ bwName worker) [tk,tv]) [eVar r,k',v']
+                add e'              = error ("normComp: expected key/value pair, got " ++ prstr e')
 
 
 normPat                             :: NormEnv -> Pattern -> NormM (Pattern,Suite)
