@@ -621,9 +621,13 @@ reserve xs env
   where badSelf             = if inAct env then xs `intersect` [selfKW] else []
         te                  = [ (x, NReserved) | x <- uniqueNames xs ]
 
--- Temporarily allow state shadowing until downstream actor migrations land.
+-- Reserving a local must not hide actor state. Assignments to existing state
+-- do not reserve its name; they retain the NSVar binding instead.
 noshadow                    :: EnvF x -> [Name] -> Bool
-noshadow _ _                 = True
+noshadow env ns
+  | null clashes            = True
+  | otherwise               = err2 clashes "Illegal state shadowing:"
+  where clashes             = ns `intersect` stateScope env
 
 reserveClosed               :: [Name] -> EnvF x -> EnvF x
 reserveClosed xs env
