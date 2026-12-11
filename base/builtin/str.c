@@ -586,41 +586,6 @@ static int byte_length2(unsigned char c) {
         return 4;
 }
 
-typedef utf8proc_int32_t (*transform)(utf8proc_int32_t codepoint);
-
-// Mapping codepoint transforms over an entire string: first for the first
-// character and rest for the others. Used by upper, lower and capitalize.
-// A transform can change the UTF-8 length of a character, so the first pass
-// computes the length of the result and the second one writes it.
-static B_str str_transform(B_str s, transform first, transform rest) {
-    if (s->nchars == 0) {
-        return null_str;
-    }
-    unsigned char tmp[4];
-    utf8proc_int32_t cp;
-    int64_t nbytes = 0;
-    bool changed = false;
-    unsigned char *p = s->str;
-    for (int64_t i = 0; i < s->nchars; i++) {
-        p += utf8proc_iterate(p, -1, &cp);
-        utf8proc_int32_t mapped = i == 0 ? first(cp) : rest(cp);
-        changed |= mapped != cp;
-        nbytes += utf8proc_encode_char(mapped, tmp);
-    }
-    if (!changed)
-        return s;
-    check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, s->nchars, nbytes);
-    p = s->str;
-    unsigned char *up = res->str;
-    for (int64_t i = 0; i < s->nchars; i++) {
-        p += utf8proc_iterate(p, -1, &cp);
-        up += utf8proc_encode_char(i == 0 ? first(cp) : rest(cp), up);
-    }
-    return res;
-}
-
 // Find char position in text from byte position.
 // Assume that i is first byte of a char in text.
 int64_t $char_no(B_str text, int64_t i) {
@@ -709,12 +674,6 @@ int equal_bytes(unsigned char *p, unsigned char *q, int64_t len) {
         if (p[i] != q[i]) break;
     }
     return i==len;
-}
-
-static int isspace_codepoint(int codepoint) {
-    int cat = utf8proc_get_property(codepoint)->category;
-    int bidi = utf8proc_get_property(codepoint)->bidi_class;
-    return (cat == UTF8PROC_CATEGORY_ZS || (bidi >= UTF8PROC_BIDI_CLASS_B && bidi <= UTF8PROC_BIDI_CLASS_WS));
 }
 
 // A pattern prepared for the Boyer-Moore-Horspool algorithm. The skip table
@@ -1085,169 +1044,11 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
 
 // str-specific methods ////////////////////////////////////////////////////////
 
-B_str B_strD_capitalize(B_str s) {
-    return str_transform(s,utf8proc_totitle,utf8proc_tolower);
-}
-
 B_bytes B_strD_encode(B_str s) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res,s->nbytes);
     memcpy(res->str,s->str,s->nbytes);
     return res;
-}
-
-bool B_strD_isalnum(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if ((cat <  UTF8PROC_CATEGORY_LU || cat >  UTF8PROC_CATEGORY_LO) && cat != UTF8PROC_CATEGORY_ND)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_isalpha(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat <  UTF8PROC_CATEGORY_LU || cat >  UTF8PROC_CATEGORY_LO)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_isascii(B_str s) {
-    unsigned char *p = s->str;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        if (*p > 127)
-            return false;
-        p++;
-    }
-    return true;
-}
-
-bool B_strD_isdecimal(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat != UTF8PROC_CATEGORY_ND)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_islower(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    bool has_cased = false;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat == UTF8PROC_CATEGORY_LT|| cat == UTF8PROC_CATEGORY_LU)
-            return false;
-        if (cat == UTF8PROC_CATEGORY_LL)
-            has_cased = true;
-        p += nbytes;
-    }
-    return has_cased;
-}
-
-bool B_strD_isprintable(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat >= UTF8PROC_CATEGORY_ZS && codepoint != 0x20)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_isspace(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        if (!isspace_codepoint(codepoint))
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_istitle(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    int hascased = false;
-    bool incasedrun = false;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LT ) {
-            hascased = true;
-            if (incasedrun)
-                return false;
-            incasedrun = true;
-        } else if (cat == UTF8PROC_CATEGORY_LL) {
-            hascased = true;
-            if (!incasedrun)
-                return false;
-        } else
-            incasedrun = false;
-        p += nbytes;
-    }
-    return hascased;
-}
-
-bool B_strD_isupper(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    int hascased = false;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat == UTF8PROC_CATEGORY_LL)
-            return false;
-        if (cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LT)
-            hascased = true;
-        p += nbytes;
-    }
-    return hascased;
 }
 
 // Joining needs two passes over its input: one to size the result and one to
@@ -1262,14 +1063,6 @@ B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
 
     B_CollectionD_SequenceD_list list_wit = B_CollectionD_SequenceD_listG_witness;
     return (B_list_base)list_wit->$class->__fromiter__(list_wit, wit, iter);
-}
-
-B_str B_strD_lower(B_str s) {
-    return str_transform(s,utf8proc_tolower,utf8proc_tolower);
-}
-
-B_str B_strD_upper(B_str s) {
-    return str_transform(s,utf8proc_toupper,utf8proc_toupper);
 }
 
 

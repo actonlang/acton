@@ -115,6 +115,64 @@ def test_str_literal_chars():
             and len("\xc3\xa9") == 1 and "\xc3\xa9" == "é" and len("a\x00b") == 3
             and len("") == 0 and len("x") == 1)
 
+def swap_ascii(s: str, lo: int) -> str:
+    # s with the ASCII letters from chr(lo) to chr(lo + 25) turned to the
+    # other case
+    res: list[str] = []
+    for c in s:
+        o = ord(c)
+        res.append(chr(o ^ 32) if o >= lo and o < lo + 26 else c)
+    return "".join(res)
+
+def test_str_case_blocks():
+    # ASCII strs of each length with letters of both cases and the chars
+    # around the letters, and a letter to change at each place, for the
+    # blocks of 16 bytes that upper and lower change at once
+    for n in range(0, 40):
+        s = ("aZ@[`{{zA m" * 4)[:n]
+        if s.upper() != swap_ascii(s, 97) or s.lower() != swap_ascii(s, 65):
+            print("upper and lower of {repr(s)}: {repr(s.upper())} {repr(s.lower())}")
+            return False
+        if n > 0 and s.capitalize() != swap_ascii(s[0], 97) + swap_ascii(s[1:], 65):
+            print("capitalize of {repr(s)}: {repr(s.capitalize())}")
+            return False
+        for k in range(n):
+            up = "Q" * k + "q" + "Q" * (n - k - 1)
+            low = "q" * k + "Q" + "q" * (n - k - 1)
+            if up.upper() != "Q" * n or low.lower() != "q" * n or (up + "é").upper() != "Q" * n + "É":
+                print("upper and lower with a change at {k} of {n}: {repr(up.upper())} {repr(low.lower())}")
+                return False
+    print("str case blocks: {repr(("aZ@[`{{zA m" * 2).upper())}")
+    return (("Q" * 20).upper() == "Q" * 20 and "𐐨".upper() == "𐐀" and "𐐀".lower() == "𐐨"
+            and "K".lower() == "k" and "ſ".upper() == "S" and "éa".capitalize() == "Éa")
+
+def test_str_classes_ascii():
+    # Every ASCII char alone and next to a char that is not ASCII, which is
+    # in the class or not, so that it decides the result
+    for o in range(128):
+        c = chr(o)
+        alpha = (o >= 65 and o <= 90) or (o >= 97 and o <= 122)
+        decimal = o >= 48 and o <= 57
+        space = (o >= 9 and o <= 13) or (o >= 28 and o <= 32)
+        printable = o >= 32 and o <= 126
+        upper = o >= 65 and o <= 90
+        lower = o >= 97 and o <= 122
+        if (c.isalpha() != alpha or c.isdecimal() != decimal or c.isalnum() != (alpha or decimal)
+                or c.isspace() != space or c.isprintable() != printable or c.isupper() != upper
+                or c.islower() != lower or c.istitle() != upper or not c.isascii()):
+            print("classes of chr({o}) wrong")
+            return False
+        if ((c + "é").isalpha() != alpha or ("١" + c).isdecimal() != decimal
+                or (c + "١").isalnum() != (alpha or decimal) or (c + "\u3000").isspace() != space
+                or ("é" + c).isprintable() != printable or ("É" + c).isupper() != (not lower)
+                or (c + "é").islower() != (not upper) or (c + "é").isascii()):
+            print("classes of chr({o}) next to a char that is not ASCII wrong")
+            return False
+    print("str classes: {"١٢".isdecimal()} {"½".isdecimal()} {"Ⅻ".isalpha()} {"ǅa".istitle()}")
+    return ("١٢".isdecimal() and not "½".isdecimal() and not "Ⅻ".isalpha() and "日本".isalpha()
+            and "ǅa".istitle() and "Éa Éb".istitle() and not "aÉ".istitle() and "é".islower()
+            and "\u3000\u2028".isspace() and not "\u200b".isspace() and not "ab\u0085".isprintable())
+
 def test_str_upper_large():
     # upper builds its result on the heap, not in a stack array of four bytes
     # per character
@@ -566,6 +624,8 @@ def test_decode_invalid_utf8_mid():
 tests = {
     "test_str_find": test_str_find,
     "test_str_expandtabs_chars": test_str_expandtabs_chars,
+    "test_str_case_blocks": test_str_case_blocks,
+    "test_str_classes_ascii": test_str_classes_ascii,
     "test_str_expandtabs_columns": test_str_expandtabs_columns,
     "test_str_pad_lengths": test_str_pad_lengths,
     "test_str_zfill_signs": test_str_zfill_signs,

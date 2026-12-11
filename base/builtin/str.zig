@@ -83,6 +83,9 @@ extern fn B_listD_new(capacity: i64) *List;
 extern fn B_list_base_append(lst: *List, elem: *anyopaque) ?*anyopaque;
 extern fn str_join_parts(wit: ?*anyopaque, iter: ?*anyopaque) *List;
 extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
+extern fn utf8proc_toupper(cp: i32) i32;
+extern fn utf8proc_tolower(cp: i32) i32;
+extern fn utf8proc_totitle(cp: i32) i32;
 
 // The bytes of s
 inline fn data(s: *const Str) []u8 {
@@ -189,13 +192,18 @@ inline fn decode(p: [*]const u8, n: usize) i32 {
 }
 
 // utf8proc_category_t and utf8proc_bidi_class_t in utf8proc.h
+const utf8proc_category_lu = 1;
+const utf8proc_category_ll = 2;
+const utf8proc_category_lt = 3;
+const utf8proc_category_lo = 5;
+const utf8proc_category_nd = 9;
 const utf8proc_category_zs = 23;
 const utf8proc_bidi_class_b = 16;
 const utf8proc_bidi_class_ws = 18;
 
 // Whether the char of n bytes at p is white space: a space separator, or a
 // paragraph separator, segment separator or white space in the classes of
-// bidirectional text, as isspace_codepoint in str.c decides it
+// bidirectional text
 inline fn isSpace(p: [*]const u8, n: usize) bool {
     if (n == 1)
         return simd.isAsciiSpace(p[0]);
@@ -955,4 +963,320 @@ export fn B_strD_expandtabs(s: *Str, tabsize: ?*Int) callconv(.c) *Str {
     const res = newStr(size.nchars, size.nbytes);
     _ = expandTabs(true, s, tab, data(res));
     return res;
+}
+
+// The case mappings of utf8proc, which map a char to one char
+const CaseMap = enum { upper, lower, title };
+
+inline fn mapCase(comptime m: CaseMap, cp: i32) i32 {
+    return switch (m) {
+        .upper => utf8proc_toupper(cp),
+        .lower => utf8proc_tolower(cp),
+        .title => utf8proc_totitle(cp),
+    };
+}
+
+// The first ASCII letter that m changes: 'a' for upper and title case, 'A'
+// for lower case. m changes the 26 letters from it and no other ASCII char.
+inline fn changesFrom(comptime m: CaseMap) u8 {
+    return if (m == .lower) 'A' else 'a';
+}
+
+inline fn mapAscii(comptime m: CaseMap, c: u8) u8 {
+    return if (simd.isLetterFrom(c, changesFrom(m))) c ^ 0x20 else c;
+}
+
+// The number of bytes of code point cp in UTF-8
+inline fn encodedLength(cp: i32) usize {
+    if (cp < 0x80)
+        return 1;
+    if (cp < 0x800)
+        return 2;
+    if (cp < 0x10000)
+        return 3;
+    return 4;
+}
+
+// Writes code point cp in UTF-8 at out and returns the number of bytes
+inline fn encode(cp: i32, out: [*]u8) usize {
+    const c: u32 = @intCast(cp);
+    if (c < 0x80) {
+        out[0] = @intCast(c);
+        return 1;
+    }
+    if (c < 0x800) {
+        out[0] = @intCast(0xc0 | (c >> 6));
+        out[1] = @intCast(0x80 | (c & 0x3f));
+        return 2;
+    }
+    if (c < 0x10000) {
+        out[0] = @intCast(0xe0 | (c >> 12));
+        out[1] = @intCast(0x80 | ((c >> 6) & 0x3f));
+        out[2] = @intCast(0x80 | (c & 0x3f));
+        return 3;
+    }
+    out[0] = @intCast(0xf0 | (c >> 18));
+    out[1] = @intCast(0x80 | ((c >> 12) & 0x3f));
+    out[2] = @intCast(0x80 | ((c >> 6) & 0x3f));
+    out[3] = @intCast(0x80 | (c & 0x3f));
+    return 4;
+}
+
+const Mapped = struct { nbytes: usize, changed: bool };
+
+// The chars of s from offset b on, mapped by m: the number of bytes they take
+// and whether any of them changes, and when write is true the chars, written
+// at out
+inline fn mapRest(comptime write: bool, comptime m: CaseMap, s: *const Str, b: usize, out: [*]u8) Mapped {
+    const p = s.str;
+    const len = data(s).len;
+    var i = b;
+    var o: usize = 0;
+    var changed = false;
+    while (i < len) {
+        const c = p[i];
+        if (c < 0x80) {
+            const d = mapAscii(m, c);
+            if (write) {
+                out[o] = d;
+            } else {
+                changed = changed or d != c;
+            }
+            i += 1;
+            o += 1;
+            continue;
+        }
+        const n = byteLength(c);
+        const cp = decode(p + i, n);
+        const d = mapCase(m, cp);
+        if (write) {
+            o += encode(d, out + o);
+        } else {
+            changed = changed or d != cp;
+            o += encodedLength(d);
+        }
+        i += n;
+    }
+    return .{ .nbytes = o, .changed = changed };
+}
+
+// s with its first char mapped by first and the others by rest, or s itself
+// when no char changes. A mapping can change the number of bytes of a char,
+// so the result is measured before it is written.
+inline fn mapChars(s: *Str, comptime first: CaseMap, comptime rest: CaseMap) *Str {
+    const p = s.str;
+    const len = data(s).len;
+    if (len == 0)
+        return s;
+    // The chars before offset k map by first
+    const k: usize = if (first == rest) 0 else byteLength(p[0]);
+    const lo = changesFrom(rest);
+    if (s.nchars == s.nbytes) {
+        // An ASCII str keeps its length. Its letters change in blocks.
+        const c = if (k == 0) p[0] else mapAscii(first, p[0]);
+        if (c == p[0] and simd.findLetter(p + k, len - k, lo) == len - k)
+            return s;
+        const res = newStr(s.nchars, len);
+        res.str[0] = c;
+        simd.swapLetters(res.str + k, p + k, len - k, lo);
+        return res;
+    }
+    var size = Mapped{ .nbytes = 0, .changed = false };
+    var cp: i32 = 0;
+    var d: i32 = 0;
+    if (k > 0) {
+        cp = decode(p, k);
+        d = mapCase(first, cp);
+        size = .{ .nbytes = encodedLength(d), .changed = d != cp };
+    }
+    const r = mapRest(false, rest, s, k, undefined);
+    if (!size.changed and !r.changed)
+        return s;
+    const nbytes = size.nbytes + r.nbytes;
+    if (nbytes > max_str_len)
+        @"$RAISE"(&B_str_too_long_error);
+    const res = newStr(s.nchars, nbytes);
+    const o = if (k > 0) encode(d, res.str) else 0;
+    _ = mapRest(true, rest, s, k, res.str + o);
+    return res;
+}
+
+export fn B_strD_upper(s: *Str) callconv(.c) *Str {
+    return mapChars(s, .upper, .upper);
+}
+
+export fn B_strD_lower(s: *Str) callconv(.c) *Str {
+    return mapChars(s, .lower, .lower);
+}
+
+export fn B_strD_capitalize(s: *Str) callconv(.c) *Str {
+    return mapChars(s, .title, .lower);
+}
+
+// The category of the char of n bytes at p, which is not ASCII
+inline fn category(p: [*]const u8, n: usize) i16 {
+    return utf8proc_get_property(decode(p, n)).category;
+}
+
+// The classes of chars that isalnum, isalpha, isdecimal, isprintable and
+// isspace test every char of a str for
+const CharClass = enum { alnum, alpha, decimal, printable, space };
+
+// Whether the ASCII char c is in class
+inline fn asciiInClass(comptime class: CharClass, c: u8) bool {
+    return switch (class) {
+        .alnum => simd.isLetterFrom(c | 0x20, 'a') or c -% '0' < 10,
+        .alpha => simd.isLetterFrom(c | 0x20, 'a'),
+        .decimal => c -% '0' < 10,
+        // Space to ~: space, the one separator that is printable, and the
+        // letters, digits, punctuation and symbols, but no control char
+        .printable => c -% ' ' < 0x5f,
+        .space => simd.isAsciiSpace(c),
+    };
+}
+
+// Whether the char of n bytes at p is in class
+inline fn inClass(comptime class: CharClass, p: [*]const u8, n: usize) bool {
+    if (n == 1)
+        return asciiInClass(class, p[0]);
+    if (class == .space)
+        return isSpace(p, n);
+    const cat = category(p, n);
+    return switch (class) {
+        .alnum => (cat >= utf8proc_category_lu and cat <= utf8proc_category_lo) or cat == utf8proc_category_nd,
+        .alpha => cat >= utf8proc_category_lu and cat <= utf8proc_category_lo,
+        .decimal => cat == utf8proc_category_nd,
+        // The categories before the separators: letters, marks, numbers,
+        // punctuation, symbols and unassigned code points
+        .printable => cat < utf8proc_category_zs,
+        .space => unreachable,
+    };
+}
+
+// Whether s has chars and every one of them is in class
+inline fn allInClass(comptime class: CharClass, s: *const Str) bool {
+    const text = data(s);
+    if (text.len == 0)
+        return false;
+    if (s.nchars == s.nbytes) {
+        for (text) |c| {
+            if (!asciiInClass(class, c))
+                return false;
+        }
+        return true;
+    }
+    var i: usize = 0;
+    while (i < text.len) {
+        const n = byteLength(text[i]);
+        if (!inClass(class, s.str + i, n))
+            return false;
+        i += n;
+    }
+    return true;
+}
+
+export fn B_strD_isalnum(s: *Str) callconv(.c) bool {
+    return allInClass(.alnum, s);
+}
+
+export fn B_strD_isalpha(s: *Str) callconv(.c) bool {
+    return allInClass(.alpha, s);
+}
+
+export fn B_strD_isdecimal(s: *Str) callconv(.c) bool {
+    return allInClass(.decimal, s);
+}
+
+export fn B_strD_isprintable(s: *Str) callconv(.c) bool {
+    return allInClass(.printable, s);
+}
+
+export fn B_strD_isspace(s: *Str) callconv(.c) bool {
+    return allInClass(.space, s);
+}
+
+export fn B_strD_isascii(s: *Str) callconv(.c) bool {
+    // A char that is not ASCII takes more than one byte
+    return s.nchars == s.nbytes;
+}
+
+// The case of a char: upper case or title case, lower case, or neither
+const Case = enum { upper, lower, none };
+
+inline fn caseOf(p: [*]const u8, n: usize) Case {
+    if (n == 1) {
+        if (simd.isLetterFrom(p[0], 'A'))
+            return .upper;
+        if (simd.isLetterFrom(p[0], 'a'))
+            return .lower;
+        return .none;
+    }
+    const cat = category(p, n);
+    if (cat == utf8proc_category_lu or cat == utf8proc_category_lt)
+        return .upper;
+    if (cat == utf8proc_category_ll)
+        return .lower;
+    return .none;
+}
+
+export fn B_strD_islower(s: *Str) callconv(.c) bool {
+    // A lower case letter and no upper case or title case one
+    const text = data(s);
+    var cased = false;
+    var i: usize = 0;
+    while (i < text.len) {
+        const n = byteLength(text[i]);
+        switch (caseOf(s.str + i, n)) {
+            .upper => return false,
+            .lower => cased = true,
+            .none => {},
+        }
+        i += n;
+    }
+    return cased;
+}
+
+export fn B_strD_isupper(s: *Str) callconv(.c) bool {
+    // An upper case or title case letter and no lower case one
+    const text = data(s);
+    var cased = false;
+    var i: usize = 0;
+    while (i < text.len) {
+        const n = byteLength(text[i]);
+        switch (caseOf(s.str + i, n)) {
+            .upper => cased = true,
+            .lower => return false,
+            .none => {},
+        }
+        i += n;
+    }
+    return cased;
+}
+
+export fn B_strD_istitle(s: *Str) callconv(.c) bool {
+    // A cased letter, and every run of them starts with its only upper case
+    // or title case letter
+    const text = data(s);
+    var cased = false;
+    var in_run = false;
+    var i: usize = 0;
+    while (i < text.len) {
+        const n = byteLength(text[i]);
+        switch (caseOf(s.str + i, n)) {
+            .upper => {
+                if (in_run)
+                    return false;
+                cased = true;
+                in_run = true;
+            },
+            .lower => {
+                if (!in_run)
+                    return false;
+                cased = true;
+            },
+            .none => in_run = false,
+        }
+        i += n;
+    }
+    return cased;
 }

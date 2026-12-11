@@ -114,6 +114,65 @@ pub inline fn findLineBreak(p: [*]const u8, len: usize) usize {
     return len;
 }
 
+// The lanes of v that hold an ASCII letter of the case whose letters start
+// at lo: 'a' for lower case, 'A' for upper case
+inline fn lettersFrom(v: V, comptime lo: u8) @Vector(16, bool) {
+    return (v -% splat(lo)) < splat(26);
+}
+
+/// Whether b is an ASCII letter of the case whose letters start at lo: 'a'
+/// for lower case, 'A' for upper case
+pub inline fn isLetterFrom(b: u8, comptime lo: u8) bool {
+    return b -% lo < 26;
+}
+
+/// The offset of the first ASCII letter in p[0..len) of the case whose
+/// letters start at lo, or len if there is none
+pub inline fn findLetter(p: [*]const u8, len: usize, comptime lo: u8) usize {
+    if (len < 16) {
+        for (0..len) |i| {
+            if (isLetterFrom(p[i], lo))
+                return i;
+        }
+        return len;
+    }
+    var i: usize = 0;
+    while (true) : (i += 16) {
+        // The last block overlaps the one before, which had no letter
+        if (len - i < 16)
+            i = len - 16;
+        const b = lettersFrom(load(p, i), lo);
+        if (@reduce(.Or, b)) {
+            const bits: u16 = @bitCast(b);
+            return i + @ctz(bits);
+        }
+        if (i == len - 16)
+            return len;
+    }
+}
+
+/// Writes p[0..len) to out, with the ASCII letters of the case whose letters
+/// start at lo turned to the other case. out and p do not overlap.
+pub inline fn swapLetters(out: [*]u8, p: [*]const u8, len: usize, comptime lo: u8) void {
+    if (len < 16) {
+        for (0..len) |i| {
+            const c = p[i];
+            out[i] = if (isLetterFrom(c, lo)) c ^ 0x20 else c;
+        }
+        return;
+    }
+    var i: usize = 0;
+    while (true) : (i += 16) {
+        // The last block overlaps the one before and writes its bytes again
+        if (len - i < 16)
+            i = len - 16;
+        const v = load(p, i);
+        out[i..][0..16].* = v ^ (mask(lettersFrom(v, lo)) & splat(0x20));
+        if (i == len - 16)
+            return;
+    }
+}
+
 // The lanes of v that are ASCII white space: \t, \n, \v, \f, \r, the
 // separators 0x1c to 0x1f and space
 inline fn asciiSpaces(v: V) @Vector(16, bool) {
