@@ -54,13 +54,6 @@ uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_n
     return value;
 }
 
-/*
-void B_printobj(char *mess,$WORD obj) {
-    B_value obj1 = (B_value)obj;
-    printf("%s %s\n",mess,B_valueD___str__(obj1)->str);
-}
-*/
-
 char *unmangle_name(char *input) {
     // Check for NULL input
     if (input == NULL) {

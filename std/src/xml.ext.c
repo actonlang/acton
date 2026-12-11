@@ -234,16 +234,12 @@ stdQ_xmlQ_Node stdQ_xmlQ_decode(B_str data) {
         // Support CDATA sections larger than libxml2's default 10 MB limit.
         // XML_PARSE_HUGE raises the limit to 1 GB.
         xmlCtxtUseOptions(ctxt, XML_PARSE_NOERROR | XML_PARSE_NO_GLOBAL_ERROR | XML_PARSE_HUGE);
-        // Parse the str's bytes where they are instead of copying them: str
-        // memory never changes and ends in a NUL byte. libxml2 keeps the only
-        // pointer to it in memory the GC doesn't scan, so data must stay
-        // reachable until parsing is done.
-        xmlParserInputFlags flags = XML_INPUT_BUF_STATIC;
-        if (data->str[data->nbytes] == 0)
-            flags |= XML_INPUT_BUF_ZERO_TERMINATED;
-        xmlParserInputPtr input = xmlNewInputFromMemory(NULL, data->str, data->nbytes, flags);
+        // libxml2 parses from a copy of the str's bytes with a NUL after them,
+        // which it makes here and frees with the input. Without the copy
+        // (XML_INPUT_BUF_STATIC) it reads the bytes in pieces as it parses,
+        // which makes a small document's parse about a tenth slower.
+        xmlParserInputPtr input = xmlNewInputFromMemory(NULL, data->str, data->nbytes, 0);
         doc = xmlCtxtParseDocument(ctxt, input);
-        GC_reachable_here(data);
         if (!doc) {
             const xmlError *err = xmlCtxtGetLastError(ctxt);
             if (!err || !err->message)

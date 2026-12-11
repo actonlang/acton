@@ -1,0 +1,18 @@
+# An exception that nothing handles is printed with all of its str, also when
+# that has a NUL byte in it
+
+actor Raiser():
+    def fail():
+        raise ValueError("a\x00b")
+
+    def ping():
+        pass
+
+actor main(env):
+    proc def __startup__():
+        r = Raiser()
+        r.fail()
+        # Messages to r run in order, and the exception of fail is printed
+        # before r takes the next one
+        await async r.ping()
+        env.exit(0)

@@ -1765,7 +1765,7 @@ B_list B_strD_splitlines(B_str s, B_bool keepends) {
         } else {
             // all the codepoints we count as linebreaks are ascii bytes, i.e. nbytes = 1.
             B_str line;
-            int winend = *p=='\r' && *(p+1)=='\n';
+            int winend = *p=='\r' && p+1 < s->str + s->nbytes && *(p+1)=='\n';
             int64_t size = p-q + (keepends->val ? 1 + winend : 0);
             NEW_UNFILLED_STR(line,linelength + (keepends->val ? 1 + winend : 0),size);
             memcpy(line->str,q,size);

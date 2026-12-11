@@ -917,28 +917,35 @@ int64_t set_str0(zz_ptr a, unsigned char *nstr, unsigned char base, int64_t part
 }
 
 
+// The byte at i of a string of n bytes, or 0 at and past its end: 0 is no
+// space, sign, prefix or digit, so it ends every scan in set_str
+static inline unsigned char byte_at(const unsigned char *s, int64_t n, int64_t i) {
+    return i < n ? s[i] : 0;
+}
+
 // nbytes is the length of nstr. A str can contain NUL, so the digits must
 // run to the end of the data, not just to a NUL.
 int64_t set_str(zz_ptr a, unsigned char *nstr, int64_t nbytes, B_int intbase) {
     int64_t pre = 0;
     int sgn = 1;
-    while(isspace(nstr[pre])) pre++;   // should leading spaces be allowed?
-    if(nstr[pre]=='+')
+    while(isspace(byte_at(nstr, nbytes, pre))) pre++;   // should leading spaces be allowed?
+    if(byte_at(nstr, nbytes, pre)=='+')
         pre++;
-    else if (nstr[pre]=='-') {
+    else if (byte_at(nstr, nbytes, pre)=='-') {
         sgn = -1;
         pre++;
     }
     int64_t len = 0;
     int64_t pre_len = pre;
     unsigned char basefromstr = 0;
-    if (nstr[pre]=='0') {
-        pre++; 
-        if (nstr[pre]=='x' || nstr[pre]=='X') {
+    if (byte_at(nstr, nbytes, pre)=='0') {
+        pre++;
+        unsigned char c = byte_at(nstr, nbytes, pre);
+        if (c=='x' || c=='X') {
             basefromstr = 16; pre++; pre_len += 2;
-        } else if (nstr[pre]=='o' || nstr[pre]=='O') {
+        } else if (c=='o' || c=='O') {
             basefromstr = 8; pre++; pre_len += 2;
-        } else if (nstr[pre]=='b' || nstr[pre]=='B') {
+        } else if (c=='b' || c=='B') {
             basefromstr = 2; pre++; pre_len += 2;
         } else
             len++;
@@ -966,13 +973,13 @@ int64_t set_str(zz_ptr a, unsigned char *nstr, int64_t nbytes, B_int intbase) {
         RAISE(B_ValueError, actStrFromCStringCopy(errmsg));
     } else
         base = basefromstr; // which is equal to basefrompar
-    while (digvalue[nstr[pre]] < base) {
+    while (digvalue[byte_at(nstr, nbytes, pre)] < base) {
         len++;
         pre++;
     }
     if (len == 0 || pre != nbytes) {
         char errmsg[1024];
-        snprintf(errmsg, sizeof(errmsg), "integer type constructor: string \"%s\" cannot be interpreted as an int in base %d", nstr,base);
+        snprintf(errmsg, sizeof(errmsg), "integer type constructor: string \"%.*s\" cannot be interpreted as an int in base %d", (int)(nbytes < 512 ? nbytes : 512), nstr, base);
         RAISE(B_ValueError, actStrFromCStringCopy(errmsg));
     }
     nstr += pre_len;

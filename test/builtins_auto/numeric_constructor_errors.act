@@ -55,9 +55,21 @@ actor main(env):
             check_invalid_int_str("12" + chr(0) + "34")
             check_invalid_int_str("12" + chr(0))
             check_invalid_int_str("")
+            # Spaces, a sign or a base prefix up to the end of the str is no
+            # number
+            check_invalid_int_str("  ")
+            check_invalid_int_str("-")
+            check_invalid_int_str("+")
+            check_invalid_int_str("0x")
+            check_invalid_int_str(" -0b")
             check_invalid_float_str("")
+            check_invalid_float_str(" ")
             check_invalid_float_str("abc")
             check_invalid_float_str("1.5" + chr(0) + "5")
+            # Short and long strs, around 64 bytes
+            check_invalid_float_str("1." + "0" * 61 + "x")
+            check_invalid_float_str("1." + "0" * 100 + "x")
+            check_invalid_float_str("1." + "0" * 100 + chr(0))
             check_base_requires_str(5.0)
             check_base_requires_str(5)
             expect_value_error(lambda: int(5.0, 16))
@@ -70,9 +82,15 @@ actor main(env):
             expect_value_error(lambda: u16(padded))
             expect_value_error(lambda: u8(padded))
             assert int("123") == 123
+            assert int("0") == 0
+            assert int(" -7") == -7
+            assert int("0x1f") == 31
             assert int("10", 2) == 2
             assert bigint("123") == bigint(123)
             assert float("1.5") == 1.5
+            assert float("1." + "0" * 61) == 1.0
+            assert float("1." + "0" * 62) == 1.0
+            assert float(" " * 70 + "2.5") == 2.5
             env.exit(0)
         except Exception as e:
             print(e)

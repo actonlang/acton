@@ -423,6 +423,16 @@ def test_str_splitlines():
     print("'foo\\r\\nbar\\r\\nbaz'.splitlines(): {crlf_result}")
     return result == ["foo", "bar", "baz"] and crlf_result == ["foo", "bar", "baz"]
 
+def test_str_splitlines_cr_at_end():
+    # A \r at the end of the str has no \n after it
+    result = "foo\r".splitlines()
+    print("'foo\\r'.splitlines(): {result}")
+    kept = "foo\r".splitlines(True)
+    print("'foo\\r'.splitlines(True): {kept}")
+    crlf_kept = "foo\r\n".splitlines(True)
+    print("'foo\\r\\n'.splitlines(True): {crlf_kept}")
+    return result == ["foo"] and kept == ["foo\r"] and crlf_kept == ["foo\r\n"]
+
 def test_bytes_hex():
     b = b'\xde\xad\xbe\xef'
     result = b.hex()
@@ -543,6 +553,7 @@ tests = {
     "test_str_startswith_single_char": test_str_startswith_single_char,
     "test_str_startswith_longer_prefix": test_str_startswith_longer_prefix,
     "test_str_splitlines": test_str_splitlines,
+    "test_str_splitlines_cr_at_end": test_str_splitlines_cr_at_end,
     "test_bytes_hex": test_bytes_hex,
     "test_bytes_from_hex": test_bytes_from_hex,
     "test_helloworld": test_helloworld,

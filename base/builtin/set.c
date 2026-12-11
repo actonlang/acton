@@ -942,7 +942,7 @@ B_str B_ShowD_setD___repr__(B_ShowD_set witness, B_set self) {
 
 B_str B_iset_str(B_iset self, B_Show elements) {
     B_str contents = B_set_table_str(&self->data, elements);
-    return $FORMAT("iset(%s)", contents->str);
+    return $FORMAT_len("iset(%s)", 8, contents);
 }
 
 

@@ -1133,7 +1133,7 @@ B_str B_ShowD_dictD___repr__(B_ShowD_dict witness, B_dict self) {
 
 B_str B_idict_str(B_idict self, B_Show keys, B_Show values) {
     B_str contents = B_dict_base_str((B_dict_base)self, keys, values);
-    return $FORMAT("idict(%s)", contents->str);
+    return $FORMAT_len("idict(%s)", 9, contents);
 }
 
 

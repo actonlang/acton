@@ -1,0 +1,8 @@
+# An exception in the construction of the root actor is printed with all of
+# its str, also when that has a NUL byte in it
+
+def fail() -> int:
+    raise ValueError("a\x00b")
+
+actor main(env):
+    x = fail()
