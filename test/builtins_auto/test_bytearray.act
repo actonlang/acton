@@ -179,6 +179,19 @@ def test_bytearray_negative_bounds():
             and bytearray(b"ab").endswith(bytearray(b"b"), -1)
             and not bytearray(b"ab").endswith(bytearray(b"ab"), -1))
 
+def test_bytearray_end_before_start():
+    # There is nothing between an end and a later start, not even an empty
+    # bytearray
+    s = bytearray(b"abcabc")
+    e = bytearray(b"")
+    bc = bytearray(b"bc")
+    print("bytearray with end before start: {s.startswith(e, 2, 1)} {s.endswith(e, 2, 1)} {s.find(e, 2, 1)} {s.count(e, 2, 1)}")
+    return (not s.startswith(e, 2, 1) and not s.endswith(e, 2, 1)
+            and s.find(e, 2, 1) == -1 and s.rfind(e, 2, 1) == -1 and s.count(e, 2, 1) == 0
+            and not s.startswith(e, 7) and not s.startswith(e, -1, -2)
+            and s.startswith(e, 2, 2) and s.endswith(e, 2, 2) and s.count(e, 2, 2) == 1
+            and s.startswith(e, 6) and not s.startswith(bc, 1, 2) and s.startswith(bc, 1, 3))
+
 def bytearray_too_long(f: () -> bytearray) -> bool:
     try:
         r = f()
@@ -595,6 +608,7 @@ tests = {
     "test_bytearray_istitle": test_bytearray_istitle,
     "test_bytearray_replace_negative_count": test_bytearray_replace_negative_count,
     "test_bytearray_negative_bounds": test_bytearray_negative_bounds,
+    "test_bytearray_end_before_start": test_bytearray_end_before_start,
     "test_bytearray_sizes_too_long": test_bytearray_sizes_too_long,
     "test_bytearray_sizes_out_of_memory": test_bytearray_sizes_out_of_memory,
     "test_empty_bytearray_capitalize": test_empty_bytearray_capitalize,

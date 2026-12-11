@@ -2013,16 +2013,9 @@ B_list B_bytearrayD_splitlines(B_bytearray s, B_bool keepends) {
 bool B_bytearrayD_startswith(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
     int64_t st = start;
     int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return false;
-    unsigned char *p = s->str + st;
-    if (sub->nbytes > 0 && p+sub->nbytes > s->str+s->nbytes) return false;
-    unsigned char *q = sub->str;
-    for (int64_t i=0; i<sub->nbytes; i++) {
-        if (p >= s->str + en || *p++ != *q++) {
-            return false;
-        }
-    }
-    return true;
+    if (fix_start_end(s->nbytes, &st, &en) < 0) return false;
+    // With end before start there is no prefix, not even an empty one
+    return en - st >= sub->nbytes && memcmp(s->str + st, sub->str, sub->nbytes) == 0;
 }
 
 
@@ -3217,16 +3210,9 @@ B_list B_bytesD_splitlines(B_bytes s, B_bool keepends) {
 bool B_bytesD_startswith(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
     int64_t st = start;
     int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return false;
-    unsigned char *p = s->str + st;
-    if (sub->nbytes > 0 && p+sub->nbytes > s->str+s->nbytes) return false;
-    unsigned char *q = sub->str;
-    for (int64_t i=0; i<sub->nbytes; i++) {
-        if (p >= s->str + en || *p++ != *q++) {
-            return false;
-        }
-    }
-    return true;
+    if (fix_start_end(s->nbytes, &st, &en) < 0) return false;
+    // With end before start there is no prefix, not even an empty one
+    return en - st >= sub->nbytes && memcmp(s->str + st, sub->str, sub->nbytes) == 0;
 }
 
 
