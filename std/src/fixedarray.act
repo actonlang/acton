@@ -26,12 +26,12 @@ pure def from_iterable[N, A(ArrayElement)](values: Iterable[A]) -> FixedArray[N,
     return FixedArray(values=iter(values))
 
 
-extension FixedArray[N: Length, A(ArrayElement)](IIndexed[int, A]):
+extension FixedArray[N, A(ArrayElement)](IIndexed[int, A]):
     def __getitem__(self, index):
         return self._at(index)
 
 
-extension FixedArray[N: Length, A(ArrayElement)](Collection[A]):
+extension FixedArray[N, A(ArrayElement)](Collection[A]):
     def __iter__(self):
         return self._iterator()
 
@@ -42,7 +42,7 @@ extension FixedArray[N: Length, A(ArrayElement)](Collection[A]):
         NotImplemented
 
 
-extension FixedArray[N: Length, A(ArrayElement, Eq)](Eq):
+extension FixedArray[N, A(ArrayElement, Eq)](Eq):
     def __eq__(a, b):
         for i in range(len(a)):
             if a[i] != b[i]:
@@ -54,7 +54,7 @@ def _format[N, A(ArrayElement, Show)](values: FixedArray[N, A]) -> str:
     return "FixedArray({repr(list(values))})"
 
 
-extension FixedArray[N: Length, A(ArrayElement, Show)](Show):
+extension FixedArray[N, A(ArrayElement, Show)](Show):
     def __str__(self):
         return _format(self)
 
@@ -62,7 +62,7 @@ extension FixedArray[N: Length, A(ArrayElement, Show)](Show):
         return _format(self)
 
 
-extension FixedArray[N: Length, A(ArrayElement, Times[A])](Times[FixedArray[N, A]]):
+extension FixedArray[N, A(ArrayElement, Times[A])](Times[FixedArray[N, A]]):
     def __zero__() -> FixedArray[N, A]:
         return filled(Plus.__zero__())
 
@@ -73,7 +73,7 @@ extension FixedArray[N: Length, A(ArrayElement, Times[A])](Times[FixedArray[N, A
         return from_iterable(a[i] * b[i] for i in range(len(a)))
 
 
-extension FixedArray[N: Length, A(ArrayElement, Minus)](Minus):
+extension FixedArray[N, A(ArrayElement, Minus)](Minus):
     def __sub__(a, b) -> FixedArray[N, A]:
         return from_iterable(a[i] - b[i] for i in range(len(a)))
 
