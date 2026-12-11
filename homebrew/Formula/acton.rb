@@ -67,11 +67,6 @@ class Acton < Formula
   end
 
   test do
-    # On macOS, brew test puts the SDK include directory in CPATH. clang, which
-    # zig runs, then finds the SDK C headers before the libc++ headers, and
-    # libc++, which zig builds for every program, does not compile.
-    ENV.delete "CPATH"
-
     testapp = (testpath/"hello.act")
     testapp.write <<~EOS
       #!/usr/bin/env runacton
