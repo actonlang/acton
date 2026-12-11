@@ -251,6 +251,27 @@ def test_bytearray_pads_as_bytes():
             return False
     return True
 
+def test_bytearray_case_as_bytes():
+    # Case mapping, the classes, hex, slices and * give a bytearray what they
+    # give bytes, and always in a new bytearray
+    for s in [b"", b"abc", b"ABC", b"Hello World", b"a1 \t\xff", b"\xc1" * 20 + b"z", b"12", b" \n"]:
+        a = bytearray(s)
+        if (a.upper() != bytearray(s.upper()) or a.lower() != bytearray(s.lower())
+            or a.capitalize() != bytearray(s.capitalize())
+            or [a.isalnum(), a.isalpha(), a.isascii(), a.isdigit(), a.islower(), a.isspace(), a.istitle(), a.isupper()]
+               != [s.isalnum(), s.isalpha(), s.isascii(), s.isdigit(), s.islower(), s.isspace(), s.istitle(), s.isupper()]
+            or a.hex() != s.hex() or bytearray.from_hex(a.hex()) != a
+            or a[1:] != bytearray(s[1:]) or a[::-2] != bytearray(s[::-2]) or a * 3 != bytearray(s * 3)):
+            print("bytearray {a} differs from bytes")
+            return False
+        results = [a.upper(), a.lower(), a.capitalize(), a[:], a[::1], a * 1]
+        for r in results:
+            r.append(33)
+        if a != bytearray(s):
+            print("bytearray {a} changed with the results of its methods")
+            return False
+    return True
+
 def test_bytearray_new_results():
     # The result is a new bytearray also when it has the bytes of the
     # bytearray itself, or none
@@ -685,6 +706,7 @@ tests = {
     "test_bytearray_search_as_bytes": test_bytearray_search_as_bytes,
     "test_bytearray_new_results": test_bytearray_new_results,
     "test_bytearray_pads_as_bytes": test_bytearray_pads_as_bytes,
+    "test_bytearray_case_as_bytes": test_bytearray_case_as_bytes,
     "test_bytearray_sizes_too_long": test_bytearray_sizes_too_long,
     "test_bytearray_sizes_out_of_memory": test_bytearray_sizes_out_of_memory,
     "test_empty_bytearray_capitalize": test_empty_bytearray_capitalize,

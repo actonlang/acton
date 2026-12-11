@@ -1,7 +1,7 @@
 // Vector loops for the str, bytes and bytearray methods in str.c and str.zig.
 // Each takes a pointer and a length. The vectors are 16 bytes, the width of
 // NEON and of the SSE in x86_64_v2, which the default targets of every
-// platform have.
+// platform have, and some loops take 8 to 15 bytes as two vectors of 8.
 //
 // The helpers are inline, as a Debug build, which compiles this file without
 // optimization, would otherwise call them for every block.
@@ -18,6 +18,11 @@ inline fn load(p: [*]const u8, i: usize) V {
 }
 
 inline fn splat(c: u8) V {
+    return @splat(c);
+}
+
+// A vector of n lanes that are all c
+inline fn splatN(comptime n: usize, c: u8) @Vector(n, u8) {
     return @splat(c);
 }
 
@@ -62,6 +67,20 @@ inline fn countMasked(p: [*]const u8, len: usize, m: u8, c: u8) u64 {
         total += @intFromBool((p[i] & m) == c);
     }
     return total;
+}
+
+/// Whether every byte in p[0..len) is ASCII
+pub inline fn isAscii(p: [*]const u8, len: usize) bool {
+    var i: usize = 0;
+    while (len - i >= 16) : (i += 16) {
+        if (@reduce(.Or, load(p, i) >= splat(0x80)))
+            return false;
+    }
+    while (i < len) : (i += 1) {
+        if (p[i] >= 0x80)
+            return false;
+    }
+    return true;
 }
 
 /// The number of bytes in p[0..len) that are c
@@ -121,8 +140,14 @@ pub inline fn findLineBreak(p: [*]const u8, len: usize, comptime k: Kind) usize 
 
 // The lanes of v that hold an ASCII letter of the case whose letters start
 // at lo: 'a' for lower case, 'A' for upper case
-inline fn lettersFrom(v: V, comptime lo: u8) @Vector(16, bool) {
-    return (v -% splat(lo)) < splat(26);
+inline fn lettersFrom(comptime n: usize, v: @Vector(n, u8), comptime lo: u8) @Vector(n, bool) {
+    return (v -% splatN(n, lo)) < splatN(n, 26);
+}
+
+// v with the ASCII letters of the case whose letters start at lo turned to
+// the other case
+inline fn swapped(comptime n: usize, v: @Vector(n, u8), comptime lo: u8) @Vector(n, u8) {
+    return v ^ @select(u8, lettersFrom(n, v, lo), splatN(n, 0x20), splatN(n, 0));
 }
 
 /// Whether b is an ASCII letter of the case whose letters start at lo: 'a'
@@ -131,59 +156,187 @@ pub inline fn isLetterFrom(b: u8, comptime lo: u8) bool {
     return b -% lo < 26;
 }
 
-/// The offset of the first ASCII letter in p[0..len) of the case whose
-/// letters start at lo, or len if there is none
-pub inline fn findLetter(p: [*]const u8, len: usize, comptime lo: u8) usize {
-    if (len < 16) {
+/// Whether p[0..len) has an ASCII letter of the case whose letters start at
+/// lo: 'a' for lower case, 'A' for upper case
+pub inline fn hasLetter(p: [*]const u8, len: usize, comptime lo: u8) bool {
+    if (len < 8) {
         for (0..len) |i| {
             if (isLetterFrom(p[i], lo))
-                return i;
+                return true;
         }
-        return len;
+        return false;
     }
+    // The last block overlaps the one before
+    if (len < 16)
+        return @reduce(.Or, lettersFrom(8, p[0..8].*, lo) | lettersFrom(8, p[len - 8 ..][0..8].*, lo));
     var i: usize = 0;
+    // Four blocks of 16 bytes at a time, reduced as one, which costs less
+    // than a reduction of 64 lanes
+    while (len - i > 64) : (i += 64) {
+        const b = lettersFrom(16, load(p, i), lo) | lettersFrom(16, load(p, i + 16), lo) |
+            lettersFrom(16, load(p, i + 32), lo) | lettersFrom(16, load(p, i + 48), lo);
+        if (@reduce(.Or, b))
+            return true;
+    }
     while (true) : (i += 16) {
-        // The last block overlaps the one before, which had no letter
+        // The last block overlaps the one before
         if (len - i < 16)
             i = len - 16;
-        const b = lettersFrom(load(p, i), lo);
-        if (@reduce(.Or, b)) {
-            const bits: u16 = @bitCast(b);
-            return i + @ctz(bits);
-        }
+        if (@reduce(.Or, lettersFrom(16, load(p, i), lo)))
+            return true;
         if (i == len - 16)
-            return len;
+            return false;
     }
 }
 
 /// Writes p[0..len) to out, with the ASCII letters of the case whose letters
 /// start at lo turned to the other case. out and p do not overlap.
 pub inline fn swapLetters(out: [*]u8, p: [*]const u8, len: usize, comptime lo: u8) void {
-    if (len < 16) {
+    if (len < 8) {
         for (0..len) |i| {
             const c = p[i];
             out[i] = if (isLetterFrom(c, lo)) c ^ 0x20 else c;
         }
         return;
     }
+    // The last block overlaps the one before and writes its bytes again
+    if (len < 16) {
+        out[0..8].* = swapped(8, p[0..8].*, lo);
+        out[len - 8 ..][0..8].* = swapped(8, p[len - 8 ..][0..8].*, lo);
+        return;
+    }
     var i: usize = 0;
+    while (len - i > 64) : (i += 64)
+        out[i..][0..64].* = swapped(64, p[i..][0..64].*, lo);
     while (true) : (i += 16) {
         // The last block overlaps the one before and writes its bytes again
         if (len - i < 16)
             i = len - 16;
-        const v = load(p, i);
-        out[i..][0..16].* = v ^ (mask(lettersFrom(v, lo)) & splat(0x20));
+        out[i..][0..16].* = swapped(16, load(p, i), lo);
         if (i == len - 16)
             return;
     }
 }
 
+const hex_digits = "0123456789abcdef";
+
+// The lower case hex digits of the values 0 to 15 in the lanes of v
+inline fn hexDigits(comptime n: usize, v: @Vector(n, u8)) @Vector(n, u8) {
+    return v + @select(u8, v < splatN(n, 10), splatN(n, '0'), splatN(n, 'a' - 10));
+}
+
+// The shuffle mask that takes the lanes of two vectors of n lanes in turn:
+// lane 0 of the first, lane 0 of the second, lane 1 of the first and so on
+fn alternate(comptime n: usize) [2 * n]i32 {
+    var m: [2 * n]i32 = undefined;
+    for (0..n) |j| {
+        // A negative element ~x selects lane x of the second vector
+        m[2 * j] = @intCast(j);
+        m[2 * j + 1] = ~@as(i32, @intCast(j));
+    }
+    return m;
+}
+
+// Writes the two hex digits of each of the n bytes at p to out
+inline fn hexBlock(comptime n: usize, out: [*]u8, p: [*]const u8) void {
+    const v: @Vector(n, u8) = p[0..n].*;
+    const hi = hexDigits(n, v >> @as(@Vector(n, u3), @splat(4)));
+    const lo = hexDigits(n, v & splatN(n, 0xf));
+    out[0 .. 2 * n].* = @shuffle(u8, hi, lo, alternate(n));
+}
+
+/// Writes the two lower case hex digits of each byte of p[0..len) to
+/// out[0..2 * len), the high one first
+pub inline fn hexEncode(out: [*]u8, p: [*]const u8, len: usize) void {
+    if (len < 8) {
+        for (0..len) |i| {
+            out[2 * i] = hex_digits[p[i] >> 4];
+            out[2 * i + 1] = hex_digits[p[i] & 0xf];
+        }
+        return;
+    }
+    // The last block overlaps the one before and writes its digits again
+    if (len < 16) {
+        hexBlock(8, out, p);
+        hexBlock(8, out + 2 * (len - 8), p + len - 8);
+        return;
+    }
+    var i: usize = 0;
+    while (len - i > 16) : (i += 16)
+        hexBlock(16, out + 2 * i, p + i);
+    hexBlock(16, out + 2 * (len - 16), p + len - 16);
+}
+
+// The value of the hex digit c, of either case, or 0xff if c is not one
+inline fn hexValue(c: u8) u8 {
+    const d = c -% '0';
+    if (d < 10)
+        return d;
+    const l = (c | 0x20) -% 'a';
+    return if (l < 6) l + 10 else 0xff;
+}
+
+// The values of the hex digits in the lanes of v, as hexValue has them
+inline fn hexValues(comptime n: usize, v: @Vector(n, u8)) @Vector(n, u8) {
+    const d = v -% splatN(n, '0');
+    // Bit 5 turns the upper case letters to lower case and no other byte to
+    // a lower case letter
+    const l = (v | splatN(n, 0x20)) -% splatN(n, 'a');
+    const letter = @select(u8, l < splatN(n, 6), l +% splatN(n, 10), splatN(n, 0xff));
+    return @select(u8, d < splatN(n, 10), d, letter);
+}
+
+// The shuffle mask that takes every second lane of a vector, from lane first
+// on, for a vector of n lanes
+fn everySecond(comptime n: usize, comptime first: i32) [n]i32 {
+    var m: [n]i32 = undefined;
+    for (0..n) |j|
+        m[j] = 2 * @as(i32, @intCast(j)) + first;
+    return m;
+}
+
+// Decodes the 2 * n hex digits at p into the n bytes at out, and returns
+// false if a char is not a hex digit
+inline fn hexDecodeBlock(comptime n: usize, out: [*]u8, p: [*]const u8) bool {
+    const v = hexValues(2 * n, p[0 .. 2 * n].*);
+    if (@reduce(.Or, v > splatN(2 * n, 0xf)))
+        return false;
+    const hi = @shuffle(u8, v, undefined, everySecond(n, 0));
+    const lo = @shuffle(u8, v, undefined, everySecond(n, 1));
+    out[0..n].* = (hi << @as(@Vector(n, u3), @splat(4))) | lo;
+    return true;
+}
+
+/// Decodes the hex digits of p[0..2 * len), of either case and the high one
+/// first, into out[0..len), and returns false if a char is not a hex digit
+pub inline fn hexDecode(out: [*]u8, p: [*]const u8, len: usize) bool {
+    if (len < 8) {
+        for (0..len) |i| {
+            const hi = hexValue(p[2 * i]);
+            const lo = hexValue(p[2 * i + 1]);
+            if ((hi | lo) > 0xf)
+                return false;
+            out[i] = (hi << 4) | lo;
+        }
+        return true;
+    }
+    // The last block overlaps the one before and writes its bytes again
+    if (len < 16)
+        return hexDecodeBlock(8, out, p) and hexDecodeBlock(8, out + len - 8, p + 2 * (len - 8));
+    var i: usize = 0;
+    while (len - i > 16) : (i += 16) {
+        if (!hexDecodeBlock(16, out + i, p + 2 * i))
+            return false;
+    }
+    return hexDecodeBlock(16, out + len - 16, p + 2 * (len - 16));
+}
+
 // The lanes of v that are ASCII white space, as isAsciiSpace has them
-inline fn asciiSpaces(v: V, comptime k: Kind) @Vector(16, bool) {
-    const spaces = (v -% splat(0x09)) < splat(5);
+inline fn asciiSpaces(comptime n: usize, v: @Vector(n, u8), comptime k: Kind) @Vector(n, bool) {
+    const spaces = (v -% splatN(n, 0x09)) < splatN(n, 5);
     return switch (k) {
-        .str => spaces | ((v -% splat(0x1c)) < splat(5)),
-        .bytes => spaces | (v == splat(' ')),
+        .str => spaces | ((v -% splatN(n, 0x1c)) < splatN(n, 5)),
+        .bytes => spaces | (v == splatN(n, ' ')),
     };
 }
 
@@ -194,6 +347,63 @@ pub inline fn isAsciiSpace(b: u8, comptime k: Kind) bool {
         .str => (b -% 0x1c) < 5,
         .bytes => b == ' ',
     };
+}
+
+/// The classes of chars that isalnum, isalpha, isdecimal, isdigit,
+/// isprintable and isspace test every char for
+pub const CharClass = enum { alnum, alpha, decimal, printable, space };
+
+/// Whether the byte b is an ASCII char in class, with the white space of k
+pub inline fn byteInClass(b: u8, comptime class: CharClass, comptime k: Kind) bool {
+    return switch (class) {
+        .alnum => isLetterFrom(b | 0x20, 'a') or b -% '0' < 10,
+        .alpha => isLetterFrom(b | 0x20, 'a'),
+        .decimal => b -% '0' < 10,
+        // Space to ~: space, the one separator that is printable, and the
+        // letters, digits, punctuation and symbols, but no control char
+        .printable => b -% ' ' < 0x5f,
+        .space => isAsciiSpace(b, k),
+    };
+}
+
+// The lanes of v that byteInClass has in class
+inline fn inClassLanes(comptime n: usize, v: @Vector(n, u8), comptime class: CharClass, comptime k: Kind) @Vector(n, bool) {
+    return switch (class) {
+        .alnum => lettersFrom(n, v | splatN(n, 0x20), 'a') | ((v -% splatN(n, '0')) < splatN(n, 10)),
+        .alpha => lettersFrom(n, v | splatN(n, 0x20), 'a'),
+        .decimal => (v -% splatN(n, '0')) < splatN(n, 10),
+        .printable => (v -% splatN(n, ' ')) < splatN(n, 0x5f),
+        .space => asciiSpaces(n, v, k),
+    };
+}
+
+/// Whether every byte of p[0..len) is an ASCII char in class, with the white
+/// space of k
+pub inline fn allInClass(p: [*]const u8, len: usize, comptime class: CharClass, comptime k: Kind) bool {
+    if (len < 8) {
+        for (0..len) |i| {
+            if (!byteInClass(p[i], class, k))
+                return false;
+        }
+        return true;
+    }
+    // The last block overlaps the one before
+    if (len < 16)
+        return @reduce(.And, inClassLanes(8, p[0..8].*, class, k) & inClassLanes(8, p[len - 8 ..][0..8].*, class, k));
+    var i: usize = 0;
+    // Four blocks of 16 bytes at a time, reduced as one, which costs less
+    // than a reduction of 64 lanes
+    while (len - i > 64) : (i += 64) {
+        const b = inClassLanes(16, load(p, i), class, k) & inClassLanes(16, load(p, i + 16), class, k) &
+            inClassLanes(16, load(p, i + 32), class, k) & inClassLanes(16, load(p, i + 48), class, k);
+        if (!@reduce(.And, b))
+            return false;
+    }
+    while (len - i > 16) : (i += 16) {
+        if (!@reduce(.And, inClassLanes(16, load(p, i), class, k)))
+            return false;
+    }
+    return @reduce(.And, inClassLanes(16, load(p, len - 16), class, k));
 }
 
 /// The number of words in p[0..len), the runs of bytes that are not ASCII
@@ -210,7 +420,7 @@ pub inline fn asciiWords(p: [*]const u8, len: usize, comptime k: Kind) u64 {
         const rounds = @min((len - i) / 16, 255);
         var a = splat(0);
         for (0..rounds) |_| {
-            const ws = mask(asciiSpaces(load(p, i), k));
+            const ws = mask(asciiSpaces(16, load(p, i), k));
             a -%= ~ws & before(prev, ws, 1);
             prev = ws;
             i += 16;

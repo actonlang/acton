@@ -14,6 +14,9 @@ def char_walk_mismatch() -> str:
 def lines_words_mismatch() -> str:
     NotImplemented
 
+def ascii_methods_mismatch() -> str:
+    NotImplemented
+
 def check_count():
     m = count_byte_mismatch()
     assert m == "", m
@@ -130,6 +133,23 @@ def check_lines_words():
     assert ",,,".split(",") == ["", "", "", ""]
     assert "a,b,".split(",", 32) == ["a", "b", ""]
 
+def check_ascii_methods():
+    m = ascii_methods_mismatch()
+    assert m == "", m
+    # A char that is not a hex digit in each block of 8 and 16 bytes and in
+    # the bytes after the blocks
+    for n in [1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 100]:
+        h = bytes(range(n)).hex()
+        assert bytes.from_hex(h) == bytes(range(n))
+        for at in range(2 * n):
+            for c in ["g", "G", "/", ":", "@", "`", " ", "é"]:
+                bad = h[:at] + c + h[at + 1:]
+                try:
+                    b = bytes.from_hex(bad)
+                    assert False, "from_hex of {bad} gave {b}"
+                except ValueError as e:
+                    assert ("even length" if c == "é" else "invalid hex") in str(e), str(e)
+
 actor main(env):
     proc def __startup__():
         try:
@@ -137,6 +157,7 @@ actor main(env):
             check_decode()
             check_walk()
             check_lines_words()
+            check_ascii_methods()
             env.exit(0)
         except Exception as e:
             print(e)

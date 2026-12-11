@@ -672,6 +672,107 @@ def test_bytes_serialize():
             return False
     return True
 
+def test_bytes_classes_every_byte():
+    # Each byte, alone and next to letters and digits, against the ASCII
+    # classes. A byte that is not ASCII is in none of them.
+    spaces = [9, 10, 11, 12, 13, 32]
+    for c in range(256):
+        b = bytes([c])
+        upper = c >= 65 and c <= 90
+        lower = c >= 97 and c <= 122
+        digit = c >= 48 and c <= 57
+        if (b.isalpha() != (upper or lower) or b.isalnum() != (upper or lower or digit) or b.isdigit() != digit
+            or b.isspace() != (c in spaces) or b.isupper() != upper or b.islower() != lower
+            or b.istitle() != upper or b.isascii() != (c < 128)
+            or (b"a" + b + b"a").isalpha() != (upper or lower) or (b"1" + b + b"1").isdigit() != digit
+            or (b" " + b + b"\t").isspace() != (c in spaces) or (b"a" + b).islower() != (not upper)
+            or (b"A" + b).isupper() != (not lower) or (b"A" + b).istitle() != (not upper)
+            or (b"a" * 20 + b).isascii() != (c < 128)
+            or (b"a" * 7 + b + b"a" * 30).isascii() != (c < 128)):
+            print("bytes classes of {b} differ")
+            return False
+        # The same in blocks of 8, 16 and 64 bytes
+        if ((b"a" * 9 + b + b"a" * 70).isalpha() != (upper or lower) or (b"1" * 70 + b).isdigit() != digit
+            or (b"Z" * 3 + b + b"Z" * 7).isalnum() != (upper or lower or digit)
+            or (b" " * 12 + b).isspace() != (c in spaces) or (b"a" * 70 + b).islower() != (not upper)
+            or (b + b"A" * 70).isupper() != (not lower)):
+            print("bytes classes of {b} in longer bytes differ")
+            return False
+        want_upper = bytes([c - 32]) if lower else b
+        want_lower = bytes([c + 32]) if upper else b
+        if (b.upper() != want_upper or b.lower() != want_lower or b.capitalize() != want_upper
+            or (b"x" + b).capitalize() != b"X" + want_lower or (b + b"X").capitalize() != want_upper + b"x"
+            or (b"1" * 70 + b + b"1" * 30).upper() != b"1" * 70 + want_upper + b"1" * 30):
+            print("bytes case mapping of {b} differs")
+            return False
+    return True
+
+def test_bytes_case_lengths():
+    # A letter at every place of texts up to well past the 16 bytes of a
+    # vector, among bytes that are not ASCII
+    for n in range(1, 40):
+        for k in range(n):
+            s = bytes([97 if j == k else 0xc1 for j in range(n)])
+            u = s.upper()
+            if u != s[:k] + b"A" + s[k + 1:] or s.lower() != s or u.lower() != s:
+                print("bytes case of {s}: {u} {s.lower()}")
+                return False
+            if s.capitalize() != (b"A" + s[1:] if k == 0 else s) or u.capitalize() != s.capitalize():
+                print("bytes capitalize of {s}: {s.capitalize()}")
+                return False
+            if s.isascii() != (n == 1) or not (s * 2).upper().isupper() or s.islower() == u.islower():
+                print("bytes classes of {s} differ")
+                return False
+    return True
+
+def from_hex_error(h: str) -> str:
+    try:
+        r = bytes.from_hex(h)
+        return "no error, got {r}"
+    except ValueError as e:
+        if "even length" in str(e):
+            return "odd"
+        if "invalid hex" in str(e):
+            return "invalid"
+        return str(e)
+
+def test_bytes_from_hex_digits():
+    # Digits of both cases are valid, and an odd length is reported before an
+    # invalid digit
+    for c in range(128):
+        h = chr(c) + "0"
+        hexdigit = (c >= 48 and c <= 57) or (c >= 65 and c <= 70) or (c >= 97 and c <= 102)
+        if (from_hex_error(h) == "invalid") == hexdigit or from_hex_error("0" + h) != "odd":
+            print("bytes.from_hex of {repr(h)}: {from_hex_error(h)} {from_hex_error("0" + h)}")
+            return False
+    print("bytes.from_hex errors: {from_hex_error("é")} {from_hex_error("aé")}")
+    return (bytes.from_hex("DeadBeef") == b"\xde\xad\xbe\xef" and bytes.from_hex("0aF0") == b"\n\xf0"
+            and from_hex_error("é") == "invalid" and from_hex_error("aé") == "odd" and from_hex_error("1 ") == "invalid"
+            and bytes.from_hex(bytes(range(256)).hex()) == bytes(range(256)))
+
+def test_bytes_slice_steps():
+    # Every start, stop and step of a short text, against the slices of a
+    # list of its bytes
+    s = b"\x00a\xffbc\x80d"
+    n = len(s)
+    lst = [x for x in s]
+    for start in range(-n - 2, n + 3):
+        for stop in range(-n - 2, n + 3):
+            for st in [1, 2, 3, -1, -2, -3, n + 5, -n - 5]:
+                if s[start:stop:st] != bytes(lst[start:stop:st]):
+                    print("bytes slice {start}:{stop}:{st} of {s}: {s[start:stop:st]}")
+                    return False
+    return s[::-1] == b"d\x80cb\xffa\x00" and s[:] == s and s[::9223372036854775807] == b"\x00"
+
+def test_bytes_mul_lengths():
+    for n in range(-2, 70):
+        for s in [b"", b"-", b"ab", b"\xffxyz"]:
+            lst = [x for x in s]
+            if s * n != bytes(lst * n):
+                print("bytes {s} * {n}: {s * n}")
+                return False
+    return True
+
 def test_bytes_from_hex():
     result = bytes.from_hex("deadbeef").hex()
     print("bytes.from_hex('deadbeef').hex(): {result}")
@@ -756,6 +857,11 @@ tests = {
     "test_bytes_pad_lengths": test_bytes_pad_lengths,
     "test_bytes_zfill_signs": test_bytes_zfill_signs,
     "test_bytes_expandtabs_columns": test_bytes_expandtabs_columns,
+    "test_bytes_classes_every_byte": test_bytes_classes_every_byte,
+    "test_bytes_case_lengths": test_bytes_case_lengths,
+    "test_bytes_from_hex_digits": test_bytes_from_hex_digits,
+    "test_bytes_slice_steps": test_bytes_slice_steps,
+    "test_bytes_mul_lengths": test_bytes_mul_lengths,
 }
 
 actor main(env):

@@ -49,9 +49,9 @@ static struct B_MemoryError B_str_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 struct B_ValueError B_str_invalid_bytearray_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill bytearray not single char");
-static struct B_ValueError B_str_odd_hex_length_error =
+struct B_ValueError B_str_odd_hex_length_error =
     STATIC_EXCEPTION(B_ValueError, "from_hex: hex string must have even length");
-static struct B_ValueError B_str_invalid_hex_error =
+struct B_ValueError B_str_invalid_hex_error =
     STATIC_EXCEPTION(B_ValueError, "from_hex: invalid hex character");
 struct B_ValueError B_str_invalid_bytearray_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "bytearray ljust: fill array not single char");
@@ -358,8 +358,6 @@ struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
 
 struct B_bytes null_bytes_struct = {&B_bytesG_methods,0,&nul};
 
-static B_bytes null_bytes = &null_bytes_struct;
-
 // Allocate the data of a str, bytes or bytearray. Its length can be up to
 // MAX_STR_LEN, far more than there is memory for.
 static unsigned char *alloc_data(size_t nbytes) {
@@ -664,16 +662,6 @@ struct byte_counts byte_count(unsigned char *s, int64_t len) {
             res.non_ascii++;
     }
     return res;
-}
-
-// bytes and bytearray have no encoding, so case mapping only changes the
-// ASCII letters. ctype toupper/tolower would depend on the C locale.
-static unsigned char ascii_toupper(unsigned char c) {
-    return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
-}
-
-static unsigned char ascii_tolower(unsigned char c) {
-    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
 }
 
 void escape_str(unsigned char *out, unsigned char *in, int64_t outlen, int64_t inlen, int max_esc, bool esc_squote, bool esc_dquote, bool esc_braces, bool esc_triple_dquote) {
@@ -1246,209 +1234,8 @@ B_bytearray B_bytearrayD___deserialize__(B_bytearray res, $Serial$state state) {
 
 // bytearray methods
 
-B_bytearray B_bytearrayD_capitalize(B_bytearray s) {
-    if (s->nbytes==0) {
-        return toB_bytearray("");
-    }
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes);
-    res->str[0] = ascii_toupper(s->str[0]);
-    for (int64_t i=1; i<s->nbytes; i++)
-        res->str[i] = ascii_tolower(s->str[i]);
-    return res;
-}
-
 B_str B_bytearrayD_decode(B_bytearray s) {
     return actStrFromCStringLengthCopy((const char *)s->str, s->nbytes);
-}
-
-B_bytearray B_bytearrayD_from_hex(B_str s) {
-    // Each byte is represented by 2 hex chars
-    int64_t strlen = s->nbytes;  // Changed from len to nbytes
-    if (strlen % 2 != 0) {
-        RAISE_EXC(&B_str_odd_hex_length_error);
-    }
-
-    int64_t bytelen = strlen / 2;
-    char *result = (char *)alloc_data(bytelen);
-
-    for (int64_t i = 0; i < strlen; i += 2) {
-        char high = s->str[i];
-        char low = s->str[i + 1];
-
-        // Convert hex chars to values 0-15
-        int high_val, low_val;
-
-        // Handle high nibble
-        if (high >= '0' && high <= '9')
-            high_val = high - '0';
-        else if (high >= 'a' && high <= 'f')
-            high_val = high - 'a' + 10;
-        else if (high >= 'A' && high <= 'F')
-            high_val = high - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Handle low nibble
-        if (low >= '0' && low <= '9')
-            low_val = low - '0';
-        else if (low >= 'a' && low <= 'f')
-            low_val = low - 'a' + 10;
-        else if (low >= 'A' && low <= 'F')
-            low_val = low - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Combine into byte
-        result[i/2] = (high_val << 4) | low_val;
-    }
-
-    return actBytearrayFromCStringLengthNoCopy(result, bytelen);
-}
-
-// Shared by bytes.hex and bytearray.hex. The result is built by length; the
-// hex digits are ASCII, so it has as many chars as bytes.
-static B_str hex_from_bytes(unsigned char *data, int64_t nbytes) {
-    if (nbytes == 0)
-        return null_str;
-    // Each byte becomes 2 hex chars, so output length is 2 * number of bytes
-    int64_t len = nbytes * 2;
-    check_result_len(len);
-    B_str res;
-    NEW_UNFILLED_STR(res, len, len);
-
-    // Hex digit lookup table
-    const char hex_digits[] = "0123456789abcdef";
-
-    // Convert each byte to two hex digits
-    for (int64_t i = 0; i < nbytes; i++) {
-        unsigned char byte = data[i];
-        res->str[i*2] = hex_digits[byte >> 4];     // High nibble
-        res->str[i*2 + 1] = hex_digits[byte & 0xf]; // Low nibble
-    }
-    return res;
-}
-
-B_str B_bytearrayD_hex(B_bytearray s) {
-    return hex_from_bytes(s->str, s->nbytes);
-}
-
-
-bool B_bytearrayD_isalnum(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < '0' || c > 'z' || (c > '9' && c < 'A') || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_isalpha(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < 'A' || c > 'z' || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_isascii(B_bytearray s) {
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c > 0x7f)
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_isdigit(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c<'0' || c > '9')
-            return false;
-    }
-    return true;
-}
-
-
-bool B_bytearrayD_islower(B_bytearray s) {
-    bool has_lower = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'A' && c <= 'Z')
-            return false;
-        if (c >= 'a' && c <= 'z')
-            has_lower = true;
-    }
-    return has_lower;
-}
-
-bool B_bytearrayD_isspace(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c !=' ' && c != '\t' && c != '\n' && c != '\r' && c != '\x0b' && c != '\f')
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_istitle(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    bool incasedrun = false;
-    bool cased = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >='A' && c <= 'Z') {
-            if (incasedrun)
-                return false;
-            incasedrun = true;
-            cased = true;
-        } else if (c >='a' && c <= 'z') {
-            if (!incasedrun)
-                return false;
-        } else
-            incasedrun = false;
-    }
-    return cased;
-}
-
-bool B_bytearrayD_isupper(B_bytearray s) {
-    bool has_upper = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'a' && c <= 'z')
-            return false;
-        if (c >= 'A' && c <= 'Z')
-            has_upper = true;
-    }
-    return has_upper;
-}
-
-B_bytearray B_bytearrayD_lower(B_bytearray s) {
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes);
-    for (int64_t i=0; i< s->nbytes; i++)
-        res->str[i] = ascii_tolower(s->str[i]);
-    return res;
-}
-
-B_bytearray B_bytearrayD_upper(B_bytearray s) {
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes);
-    for (int64_t i=0; i< s->nbytes; i++)
-        res->str[i] = ascii_toupper(s->str[i]);
-    return res;
 }
 
 // Ord
@@ -1664,20 +1451,6 @@ B_bytearray B_SequenceD_bytearrayD___getslice__(B_SequenceD_bytearray wit, B_byt
     return B_bytearray_getslice(self, slc);
 }
 
-B_bytearray B_bytearray_getslice(B_bytearray self, B_slice slc) {
-    int64_t len = self->nbytes;
-    int64_t start, stop, step, slen;
-    normalize_slice(slc, len, &slen, &start, &stop, &step);
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,slen);
-    int64_t t = start;
-    for (int64_t i=0; i<slen; i++) {
-        res->str[i] = self->str[t];
-        t += step;
-    }
-    return res;
-}
-
 B_NoneType B_SequenceD_bytearrayD___setslice__(B_SequenceD_bytearray wit, B_bytearray self, B_Iterable wit2, B_slice slc, $WORD iter) {
     return B_bytearray_setslice(self, wit2, slc, iter);
 }
@@ -1846,22 +1619,6 @@ B_bytearray B_TimesD_SequenceD_bytearrayD___mul__(B_TimesD_SequenceD_bytearray w
     return B_bytearray_mul(a, n->val);
 }
 
-B_bytearray B_bytearray_mul(B_bytearray a, int64_t n) {
-    int64_t nval = n;
-    if (nval <= 0 || a->nbytes == 0)
-        return toB_bytearray("");
-    // The count times the length could overflow, so the count is checked
-    // against how many copies fit instead
-    if (nval > MAX_STR_LEN / a->nbytes)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = a->nbytes * nval;
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, nbytes);
-    for (int64_t i = 0; i < nval; i++)
-        memcpy(res->str + i * a->nbytes, a->str, a->nbytes);
-    return res;
-}
-
 B_bytearray B_TimesD_SequenceD_bytearrayD___iadd__(B_TimesD_SequenceD_bytearray wit, B_bytearray a, B_bytearray b) {
     return B_bytearray_iadd(a, b);
 }
@@ -2004,189 +1761,8 @@ B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
     return res;
 }
 
-typedef unsigned char (*byte_transform)(unsigned char c);
-
-// Maps the first byte of s with first and the other bytes with rest. Copies
-// only when some byte changes.
-static B_bytes bytes_transform(B_bytes s, byte_transform first, byte_transform rest) {
-    int64_t i = 0;
-    while (i < s->nbytes && (i == 0 ? first : rest)(s->str[i]) == s->str[i])
-        i++;
-    if (i == s->nbytes)
-        return s;
-    // The bytes before the first changed one are copied as they are
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, s->nbytes);
-    memcpy(res->str, s->str, i);
-    for (; i < s->nbytes; i++)
-        res->str[i] = (i == 0 ? first : rest)(s->str[i]);
-    return res;
-}
-
-B_bytes B_bytesD_capitalize(B_bytes s) {
-    return bytes_transform(s, ascii_toupper, ascii_tolower);
-}
-
 B_str B_bytesD_decode(B_bytes s) {
     return actStrFromCStringLengthCopy((const char *)s->str, s->nbytes);
-}
-
-B_bytes B_bytesD_from_hex(B_str s) {
-    if (s->nbytes == 0)
-        return null_bytes;
-    // Each byte is represented by 2 hex chars
-    int64_t strlen = s->nbytes;  // Changed from len to nbytes
-    if (strlen % 2 != 0) {
-        RAISE_EXC(&B_str_odd_hex_length_error);
-    }
-
-    int64_t bytelen = strlen / 2;
-    char *result = (char *)alloc_data(bytelen);
-
-    for (int64_t i = 0; i < strlen; i += 2) {
-        char high = s->str[i];
-        char low = s->str[i + 1];
-
-        // Convert hex chars to values 0-15
-        int high_val, low_val;
-
-        // Handle high nibble
-        if (high >= '0' && high <= '9')
-            high_val = high - '0';
-        else if (high >= 'a' && high <= 'f')
-            high_val = high - 'a' + 10;
-        else if (high >= 'A' && high <= 'F')
-            high_val = high - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Handle low nibble
-        if (low >= '0' && low <= '9')
-            low_val = low - '0';
-        else if (low >= 'a' && low <= 'f')
-            low_val = low - 'a' + 10;
-        else if (low >= 'A' && low <= 'F')
-            low_val = low - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Combine into byte
-        result[i/2] = (high_val << 4) | low_val;
-    }
-
-    return actBytesFromCStringLength(result, bytelen);
-}
-
-B_str B_bytesD_hex(B_bytes s) {
-    return hex_from_bytes(s->str, s->nbytes);
-}
-
-bool B_bytesD_isalnum(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < '0' || c > 'z' || (c > '9' && c < 'A') || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_isalpha(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < 'A' || c > 'z' || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_isascii(B_bytes s) {
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c > 0x7f)
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_isdigit(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c<'0' || c > '9')
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_islower(B_bytes s) {
-    bool has_lower = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'A' && c <= 'Z')
-            return false;
-        if (c >= 'a' && c <= 'z')
-            has_lower = true;
-    }
-    return has_lower;
-}
-
-bool B_bytesD_isspace(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c !=' ' && c != '\t' && c != '\n' && c != '\r' && c != '\x0b' && c != '\f')
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_istitle(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    bool incasedrun = false;
-    bool cased = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >='A' && c <= 'Z') {
-            if (incasedrun)
-                return false;
-            incasedrun = true;
-            cased = true;
-        } else if (c >='a' && c <= 'z') {
-            if (!incasedrun)
-                return false;
-        } else
-            incasedrun = false;
-    }
-    return cased;
-}
-
-bool B_bytesD_isupper(B_bytes s) {
-    bool has_upper = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'a' && c <= 'z')
-            return false;
-        if (c >= 'A' && c <= 'Z')
-            has_upper = true;
-    }
-    return has_upper;
-}
-
-B_bytes B_bytesD_lower(B_bytes s) {
-    return bytes_transform(s, ascii_tolower, ascii_tolower);
-}
-
-B_bytes B_bytesD_upper(B_bytes s) {
-    return bytes_transform(s, ascii_toupper, ascii_toupper);
 }
 
 // protocol methods ///////////////////////////////////////////////////
@@ -2347,20 +1923,6 @@ B_bytes B_ISliceableD_bytesD___getslice__(B_ISliceableD_bytes wit, B_bytes str, 
     return B_bytes_getslice(str, slc);
 }
 
-B_bytes B_bytes_getslice(B_bytes str, B_slice slc) {
-    int64_t start, stop, step, slen;
-    normalize_slice(slc, str->nbytes, &slen, &start, &stop, &step);
-    //slice notation has been eliminated and default values applied
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res,slen);
-    int64_t t = start;
-    for (int64_t i=0; i<slen; i++) {
-        res->str[i] = str->str[t];
-        t += step;
-    }
-    return res;
-}
-
 // Times
 
 
@@ -2388,22 +1950,6 @@ B_bytes B_bytes_zero(void) {
 
 B_bytes B_TimesD_bytesD___mul__(B_TimesD_bytes wit, B_bytes a, B_int n) {
     return B_bytes_mul(a, n->val);
-}
-
-B_bytes B_bytes_mul(B_bytes a, int64_t n) {
-    int64_t nval = n;
-    if (nval <= 0 || a->nbytes == 0)
-        return actBytesFromCStringCopy("");
-    // The count times the length could overflow, so the count is checked
-    // against how many copies fit instead
-    if (nval > MAX_STR_LEN / a->nbytes)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = a->nbytes * nval;
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, nbytes);
-    for (int64_t i = 0; i < nval; i++)
-        memcpy(res->str + i * a->nbytes, a->str, a->nbytes);
-    return res;
 }
 
 // Hashable

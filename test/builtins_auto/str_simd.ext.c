@@ -505,3 +505,174 @@ B_str str_simdQ_lines_words_mismatch() {
     free(l);
     return m ? m : actStrFromCString("");
 }
+
+// The bytes of s[0..n) mapped as upper (m 0), lower (m 1) or capitalize
+// (m 2) map them, written to out
+static void map_case(unsigned char *out, const unsigned char *s, int64_t n, int m) {
+    for (int64_t i = 0; i < n; i++) {
+        unsigned char c = s[i];
+        int up = m == 0 || (m == 2 && i == 0);
+        out[i] = up ? (c >= 'a' && c <= 'z' ? c - 32 : c) : (c >= 'A' && c <= 'Z' ? c + 32 : c);
+    }
+}
+
+// The first offset where a[0..n) and b[0..n) differ, or n
+static int64_t first_difference(const unsigned char *a, const unsigned char *b, int64_t n) {
+    int64_t i = 0;
+    while (i < n && a[i] == b[i])
+        i++;
+    return i;
+}
+
+// The classes of isalnum (0), isalpha (1), isdigit and isdecimal (2),
+// isprintable (3) and isspace of bytes (4) and of a str (5), and the ASCII
+// letters of islower (6) and isupper (7)
+static int in_class(int class, unsigned char c) {
+    int letter = (unsigned)((c | 0x20) - 'a') < 26;
+    int digit = (unsigned)(c - '0') < 10;
+    int space = (c >= 0x09 && c <= 0x0d) || c == ' ';
+    switch (class) {
+    case 0: return letter || digit;
+    case 1: return letter;
+    case 2: return digit;
+    case 3: return c >= 0x20 && c <= 0x7e;
+    case 4: return space;
+    case 5: return space || (c >= 0x1c && c <= 0x1f);
+    case 6: return c >= 'a' && c <= 'z';
+    default: return c >= 'A' && c <= 'Z';
+    }
+}
+
+// Whether s[0..n) has bytes and all of them are in class
+static int all_in(const unsigned char *s, int64_t n, int class) {
+    for (int64_t i = 0; i < n; i++) {
+        if (!in_class(class, s[i]))
+            return 0;
+    }
+    return n > 0;
+}
+
+// Whether s[0..n) has a byte in class
+static int any_in(const unsigned char *s, int64_t n, int class) {
+    for (int64_t i = 0; i < n; i++) {
+        if (in_class(class, s[i]))
+            return 1;
+    }
+    return 0;
+}
+
+// NULL if the is* methods of bytes, and of a str when s[0..n) is ASCII, but
+// istitle, give what plain loops give for s at p
+static B_str check_classes(const unsigned char *s, unsigned char *p, int64_t n, int ascii) {
+    struct B_bytes bytes = {&B_bytesG_methods, n, p};
+    struct B_bytearray bytearray = {&B_bytearrayG_methods, n, p, n};
+    struct B_str str = {&B_strG_methods, n, n, p};
+    int lower = any_in(s, n, 6) && !any_in(s, n, 7);
+    int upper = any_in(s, n, 7) && !any_in(s, n, 6);
+    int64_t got[] = {B_bytesD_isalnum(&bytes), B_bytesD_isalpha(&bytes), B_bytesD_isdigit(&bytes),
+                     B_bytesD_isspace(&bytes), B_bytesD_islower(&bytes), B_bytesD_isupper(&bytes),
+                     B_bytearrayD_isalnum(&bytearray), B_bytearrayD_isspace(&bytearray)};
+    int64_t want[] = {all_in(s, n, 0), all_in(s, n, 1), all_in(s, n, 2), all_in(s, n, 4), lower, upper,
+                      all_in(s, n, 0), all_in(s, n, 4)};
+    for (int k = 0; k < 8; k++) {
+        if (got[k] != want[k])
+            return mismatch("class of bytes", s, n, k, want[k]);
+    }
+    if (!ascii)
+        return NULL;
+    int64_t sgot[] = {B_strD_isalnum(&str), B_strD_isalpha(&str), B_strD_isdecimal(&str), B_strD_isprintable(&str),
+                      B_strD_isspace(&str), B_strD_islower(&str), B_strD_isupper(&str)};
+    int64_t swant[] = {all_in(s, n, 0), all_in(s, n, 1), all_in(s, n, 2), all_in(s, n, 3), all_in(s, n, 5),
+                       lower, upper};
+    for (int k = 0; k < 7; k++) {
+        if (sgot[k] != swant[k])
+            return mismatch("class of str", s, n, k, swant[k]);
+    }
+    return NULL;
+}
+
+// NULL if upper, lower, capitalize, the is* methods but istitle, hex and
+// from_hex of bytes and upper, lower, capitalize and the is* methods of a
+// str, when s[0..n) is ASCII, give what plain loops give, both where s is and
+// at the end of a page
+static B_str check_ascii_methods(const unsigned char *s, int64_t n) {
+    static const char *names[] = {"upper", "lower", "capitalize"};
+    unsigned char want[600];
+    unsigned char digits[600];
+    int ascii = 1;
+    for (int64_t i = 0; i < n; i++)
+        ascii = ascii && s[i] < 0x80;
+    // The hex digits of s, in upper case where a byte of s is odd
+    for (int64_t i = 0; i < n; i++) {
+        const char *d = s[i] % 2 ? "0123456789ABCDEF" : "0123456789abcdef";
+        digits[2 * i] = d[s[i] >> 4];
+        digits[2 * i + 1] = d[s[i] & 0xf];
+    }
+    for (int at_end = 0; at_end < 2; at_end++) {
+        unsigned char *p = at_end ? at_page_end(s, n) : (unsigned char *)s;
+        struct B_bytes bytes = {&B_bytesG_methods, n, p};
+        struct B_str str = {&B_strG_methods, n, n, p};
+        for (int m = 0; m < 3; m++) {
+            map_case(want, s, n, m);
+            B_bytes got = m == 0 ? B_bytesD_upper(&bytes) : m == 1 ? B_bytesD_lower(&bytes) : B_bytesD_capitalize(&bytes);
+            if (got->nbytes != n || first_difference(got->str, want, n) < n)
+                return mismatch(names[m], s, n, first_difference(got->str, want, n), n);
+            if (!ascii)
+                continue;
+            B_str sgot = m == 0 ? B_strD_upper(&str) : m == 1 ? B_strD_lower(&str) : B_strD_capitalize(&str);
+            if (sgot->nbytes != n || first_difference(sgot->str, want, n) < n)
+                return mismatch(names[m], s, n, first_difference(sgot->str, want, n), n);
+        }
+        if (B_bytesD_isascii(&bytes) != ascii)
+            return mismatch("isascii", s, n, B_bytesD_isascii(&bytes), ascii);
+        B_str c = check_classes(s, p, n, ascii);
+        if (c)
+            return c;
+        B_str h = B_bytesD_hex(&bytes);
+        for (int64_t i = 0; i < 2 * n; i++)
+            want[i] = digits[i] | (digits[i] >= 'A' ? 0x20 : 0);
+        if (h->nbytes != 2 * n || first_difference(h->str, want, 2 * n) < 2 * n)
+            return mismatch("hex", s, n, first_difference(h->str, want, 2 * n), 2 * n);
+        unsigned char *q = at_end ? at_page_end(digits, 2 * n) : digits;
+        struct B_str hs = {&B_strG_methods, 2 * n, 2 * n, q};
+        B_bytes b = B_bytesD_from_hex(&hs);
+        if (b->nbytes != n || first_difference(b->str, s, n) < n)
+            return mismatch("from_hex", s, n, first_difference(b->str, s, n), n);
+    }
+    return NULL;
+}
+
+B_str str_simdQ_ascii_methods_mismatch() {
+    // Bytes next to the letters and digits, and white space
+    static const unsigned char some[] = {'a', 'A', 'z', 'Z', '@', '[', '`', '{', '0', '9', '/', ':',
+                                         ' ', '\t', '\r', 0x0b, 0x1c, 0x1f, 0x7e, 0x7f, 0x80, 0xff};
+    unsigned char s[300];
+    B_str m;
+    // Every length first, then random ones, of any bytes, or of a few kinds
+    // of bytes everywhere or now and then among letters, digits or spaces
+    for (int round = 0; round < 5000; round++) {
+        int64_t n = round < 300 ? round : rng() % 300;
+        int any = rng() % 4 == 0;
+        int kinds = 1 + rng() % sizeof some;
+        int sparse = rng() % 2;
+        unsigned char plain = "aA1 "[rng() % 4];
+        for (int64_t i = 0; i < n; i++) {
+            unsigned char c = rng();
+            s[i] = any ? c : sparse && rng() % 16 ? plain : some[c % kinds];
+        }
+        if ((m = check_ascii_methods(s, n)))
+            return m;
+    }
+    // Each byte at each place in the blocks of 8, 16 and 64 bytes, among
+    // letters of either case, digits or spaces
+    for (int c = 0; c < 256; c++) {
+        for (int64_t at = 0; at < 140; at += at < 40 ? 1 : 7) {
+            int64_t n = at + 1 + rng() % 80;
+            memset(s, "aA1 "[rng() % 4], n);
+            s[at] = c;
+            if ((m = check_ascii_methods(s, n)))
+                return m;
+        }
+    }
+    return actStrFromCString("");
+}

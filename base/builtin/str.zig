@@ -90,6 +90,8 @@ extern var B_str_invalid_bytes_center_fill_error: Exception;
 extern var B_str_invalid_bytes_ljust_fill_error: Exception;
 extern var B_str_invalid_bytearray_center_fill_error: Exception;
 extern var B_str_invalid_bytearray_ljust_fill_error: Exception;
+extern var B_str_odd_hex_length_error: Exception;
+extern var B_str_invalid_hex_error: Exception;
 extern var B_str_empty_bytes_separator_error: Exception;
 extern var B_str_empty_bytearray_separator_error: Exception;
 extern var B_ShowD_strG_witness: *anyopaque;
@@ -437,46 +439,6 @@ export fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
     return charAt(s, skipChars(s, 0, ix));
 }
 
-export fn B_str_getslice(s: *Str, slc: *Slice) callconv(.c) *Str {
-    var slen: i64 = undefined;
-    var start: i64 = undefined;
-    var stop: i64 = undefined;
-    var step: i64 = undefined;
-    normalize_slice(slc, s.nchars, &slen, &start, &stop, &step);
-    if (slen == 0)
-        return &null_struct;
-    const p = s.str;
-    var t = skipChars(s, 0, start);
-    if (step == 1) {
-        // A contiguous run of chars, copied in one go
-        const e = skipChars(s, t, slen);
-        const res = unfilled(Str, slen, e - t);
-        @memcpy(res.str[0 .. e - t], p[t..e]);
-        return res;
-    }
-    // The first pass computes the length of the result in bytes and the
-    // second one copies the chars. Neither steps beyond the last char of the
-    // slice.
-    const n: usize = @intCast(slen);
-    var nbytes: usize = 0;
-    var u = t;
-    for (0..n) |j| {
-        nbytes += byteLength(p[u]);
-        if (j < n - 1)
-            u = skipChars(s, u, step);
-    }
-    const res = unfilled(Str, slen, nbytes);
-    var q: usize = 0;
-    for (0..n) |j| {
-        const len = byteLength(p[t]);
-        @memcpy(res.str[q..][0..len], p[t..][0..len]);
-        q += len;
-        if (j < n - 1)
-            t = skipChars(s, t, step);
-    }
-    return res;
-}
-
 export fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
     return search(data(s), data(sub)) != null;
 }
@@ -524,8 +486,13 @@ const whitespace: CharSet = blk: {
 
 // setBytes for more than 16 bytes, with stores of 16 bytes, the last one
 // overlapping the one before. A call of memset costs more for the short runs
-// of pads, and the loop stays out of the callers.
+// of pads, but less for runs of more than 256 bytes. The loop stays out of
+// the callers.
 noinline fn setLong(out: []u8, c: u8) void {
+    if (out.len > 256) {
+        @memset(out, c);
+        return;
+    }
     const w: @Vector(16, u8) = @splat(c);
     const p = out.ptr;
     var i: usize = 0;
@@ -580,6 +547,170 @@ inline fn fillWith(out: []u8, fill: []const u8) void {
     if (fill.len == 1)
         return setBytes(out, fill[0]);
     fillChars(out, fill);
+}
+
+// The case mappings of utf8proc, which map a char to one char
+const CaseMap = enum { upper, lower, title };
+
+inline fn mapCase(comptime m: CaseMap, cp: i32) i32 {
+    return switch (m) {
+        .upper => utf8proc_toupper(cp),
+        .lower => utf8proc_tolower(cp),
+        .title => utf8proc_totitle(cp),
+    };
+}
+
+// The first ASCII letter that m changes: 'a' for upper and title case, 'A'
+// for lower case. m changes the 26 letters from it and no other ASCII char.
+inline fn changesFrom(comptime m: CaseMap) u8 {
+    return if (m == .lower) 'A' else 'a';
+}
+
+inline fn mapAscii(comptime m: CaseMap, c: u8) u8 {
+    return if (simd.isLetterFrom(c, changesFrom(m))) c ^ 0x20 else c;
+}
+
+// The number of bytes of code point cp in UTF-8
+inline fn encodedLength(cp: i32) usize {
+    if (cp < 0x80)
+        return 1;
+    if (cp < 0x800)
+        return 2;
+    if (cp < 0x10000)
+        return 3;
+    return 4;
+}
+
+// Writes code point cp in UTF-8 at out and returns the number of bytes
+inline fn encode(cp: i32, out: [*]u8) usize {
+    const c: u32 = @intCast(cp);
+    if (c < 0x80) {
+        out[0] = @intCast(c);
+        return 1;
+    }
+    if (c < 0x800) {
+        out[0] = @intCast(0xc0 | (c >> 6));
+        out[1] = @intCast(0x80 | (c & 0x3f));
+        return 2;
+    }
+    if (c < 0x10000) {
+        out[0] = @intCast(0xe0 | (c >> 12));
+        out[1] = @intCast(0x80 | ((c >> 6) & 0x3f));
+        out[2] = @intCast(0x80 | (c & 0x3f));
+        return 3;
+    }
+    out[0] = @intCast(0xf0 | (c >> 18));
+    out[1] = @intCast(0x80 | ((c >> 12) & 0x3f));
+    out[2] = @intCast(0x80 | ((c >> 6) & 0x3f));
+    out[3] = @intCast(0x80 | (c & 0x3f));
+    return 4;
+}
+
+const Mapped = struct { nbytes: usize, changed: bool };
+
+// The chars of s from offset b on, mapped by m: the number of bytes they take
+// and whether any of them changes, and when write is true the chars, written
+// at out
+inline fn mapRest(comptime write: bool, comptime m: CaseMap, s: *const Str, b: usize, out: [*]u8) Mapped {
+    const p = s.str;
+    const len = data(s).len;
+    var i = b;
+    var o: usize = 0;
+    var changed = false;
+    while (i < len) {
+        const c = p[i];
+        if (c < 0x80) {
+            const d = mapAscii(m, c);
+            if (write) {
+                out[o] = d;
+            } else {
+                changed = changed or d != c;
+            }
+            i += 1;
+            o += 1;
+            continue;
+        }
+        const n = byteLength(c);
+        const cp = decode(p + i, n);
+        const d = mapCase(m, cp);
+        if (write) {
+            o += encode(d, out + o);
+        } else {
+            changed = changed or d != cp;
+            o += encodedLength(d);
+        }
+        i += n;
+    }
+    return .{ .nbytes = o, .changed = changed };
+}
+
+// s with its first char mapped by first and the others by rest, or s itself
+// when no char changes. k is the offset of the first char that rest maps. A
+// mapping can change the number of bytes of a char, so the result is measured
+// before it is written.
+fn mapUtf8(s: *Str, k: usize, comptime first: CaseMap, comptime rest: CaseMap) *Str {
+    var size = Mapped{ .nbytes = 0, .changed = false };
+    var cp: i32 = 0;
+    var d: i32 = 0;
+    if (k > 0) {
+        cp = decode(s.str, k);
+        d = mapCase(first, cp);
+        size = .{ .nbytes = encodedLength(d), .changed = d != cp };
+    }
+    const r = mapRest(false, rest, s, k, undefined);
+    if (!size.changed and !r.changed)
+        return s;
+    const nbytes = size.nbytes + r.nbytes;
+    if (nbytes > max_str_len)
+        @"$RAISE"(&B_str_too_long_error);
+    const res = unfilled(Str, s.nchars, nbytes);
+    const o = if (k > 0) encode(d, res.str) else 0;
+    _ = mapRest(true, rest, s, k, res.str + o);
+    return res;
+}
+
+// The category of the char of n bytes at p, which is not ASCII
+inline fn category(p: [*]const u8, n: usize) i16 {
+    return utf8proc_get_property(decode(p, n)).category;
+}
+
+const CharClass = simd.CharClass;
+
+// Whether the char of n bytes at p in a str is in class
+inline fn inClass(comptime class: CharClass, p: [*]const u8, n: usize) bool {
+    if (n == 1)
+        return simd.byteInClass(p[0], class, .str);
+    if (class == .space)
+        return isSpace(.str, p, n);
+    const cat = category(p, n);
+    return switch (class) {
+        .alnum => (cat >= utf8proc_category_lu and cat <= utf8proc_category_lo) or cat == utf8proc_category_nd,
+        .alpha => cat >= utf8proc_category_lu and cat <= utf8proc_category_lo,
+        .decimal => cat == utf8proc_category_nd,
+        // The categories before the separators: letters, marks, numbers,
+        // punctuation, symbols and unassigned code points
+        .printable => cat < utf8proc_category_zs,
+        .space => unreachable,
+    };
+}
+
+// The case of a char: upper case or title case, lower case, or neither
+const Case = enum { upper, lower, none };
+
+inline fn caseOf(p: [*]const u8, n: usize) Case {
+    if (n == 1) {
+        if (simd.isLetterFrom(p[0], 'A'))
+            return .upper;
+        if (simd.isLetterFrom(p[0], 'a'))
+            return .lower;
+        return .none;
+    }
+    const cat = category(p, n);
+    if (cat == utf8proc_category_lu or cat == utf8proc_category_lt)
+        return .upper;
+    if (cat == utf8proc_category_ll)
+        return .lower;
+    return .none;
 }
 
 // The methods that str, bytes and bytearray have in common, written once and
@@ -1086,358 +1217,278 @@ fn Methods(comptime T: type) type {
             _ = expandTabs(true, s, tab, data(res));
             return res;
         }
-    };
-}
 
-// The case mappings of utf8proc, which map a char to one char
-const CaseMap = enum { upper, lower, title };
-
-inline fn mapCase(comptime m: CaseMap, cp: i32) i32 {
-    return switch (m) {
-        .upper => utf8proc_toupper(cp),
-        .lower => utf8proc_tolower(cp),
-        .title => utf8proc_totitle(cp),
-    };
-}
-
-// The first ASCII letter that m changes: 'a' for upper and title case, 'A'
-// for lower case. m changes the 26 letters from it and no other ASCII char.
-inline fn changesFrom(comptime m: CaseMap) u8 {
-    return if (m == .lower) 'A' else 'a';
-}
-
-inline fn mapAscii(comptime m: CaseMap, c: u8) u8 {
-    return if (simd.isLetterFrom(c, changesFrom(m))) c ^ 0x20 else c;
-}
-
-// The number of bytes of code point cp in UTF-8
-inline fn encodedLength(cp: i32) usize {
-    if (cp < 0x80)
-        return 1;
-    if (cp < 0x800)
-        return 2;
-    if (cp < 0x10000)
-        return 3;
-    return 4;
-}
-
-// Writes code point cp in UTF-8 at out and returns the number of bytes
-inline fn encode(cp: i32, out: [*]u8) usize {
-    const c: u32 = @intCast(cp);
-    if (c < 0x80) {
-        out[0] = @intCast(c);
-        return 1;
-    }
-    if (c < 0x800) {
-        out[0] = @intCast(0xc0 | (c >> 6));
-        out[1] = @intCast(0x80 | (c & 0x3f));
-        return 2;
-    }
-    if (c < 0x10000) {
-        out[0] = @intCast(0xe0 | (c >> 12));
-        out[1] = @intCast(0x80 | ((c >> 6) & 0x3f));
-        out[2] = @intCast(0x80 | (c & 0x3f));
-        return 3;
-    }
-    out[0] = @intCast(0xf0 | (c >> 18));
-    out[1] = @intCast(0x80 | ((c >> 12) & 0x3f));
-    out[2] = @intCast(0x80 | ((c >> 6) & 0x3f));
-    out[3] = @intCast(0x80 | (c & 0x3f));
-    return 4;
-}
-
-const Mapped = struct { nbytes: usize, changed: bool };
-
-// The chars of s from offset b on, mapped by m: the number of bytes they take
-// and whether any of them changes, and when write is true the chars, written
-// at out
-inline fn mapRest(comptime write: bool, comptime m: CaseMap, s: *const Str, b: usize, out: [*]u8) Mapped {
-    const p = s.str;
-    const len = data(s).len;
-    var i = b;
-    var o: usize = 0;
-    var changed = false;
-    while (i < len) {
-        const c = p[i];
-        if (c < 0x80) {
-            const d = mapAscii(m, c);
-            if (write) {
-                out[o] = d;
-            } else {
-                changed = changed or d != c;
-            }
-            i += 1;
-            o += 1;
-            continue;
+        // s with its first char mapped by first and the others by rest
+        inline fn mapped(s: *T, comptime first: CaseMap, comptime rest: CaseMap) *T {
+            const p = s.str;
+            const len = data(s).len;
+            if (len == 0)
+                return whole(s);
+            // The chars before offset k map by first
+            const k: usize = if (first == rest) 0 else charLength(p[0]);
+            if (T == Str and !oneByteChars(s))
+                return mapUtf8(s, k, first, rest);
+            // The ASCII letters change in blocks, and no other char of one
+            // byte does. A str or bytes where none changes is the result.
+            const lo = changesFrom(rest);
+            const c = if (k == 0) p[0] else mapAscii(first, p[0]);
+            if (T != Bytearray and c == p[0] and !simd.hasLetter(p + k, len - k, lo))
+                return s;
+            const res = unfilled(T, length(s), len);
+            res.str[0] = c;
+            simd.swapLetters(res.str + k, p + k, len - k, lo);
+            return res;
         }
-        const n = byteLength(c);
-        const cp = decode(p + i, n);
-        const d = mapCase(m, cp);
-        if (write) {
-            o += encode(d, out + o);
-        } else {
-            changed = changed or d != cp;
-            o += encodedLength(d);
+
+        pub fn upper(s: *T) callconv(.c) *T {
+            return mapped(s, .upper, .upper);
         }
-        i += n;
-    }
-    return .{ .nbytes = o, .changed = changed };
-}
 
-// s with its first char mapped by first and the others by rest, or s itself
-// when no char changes. A mapping can change the number of bytes of a char,
-// so the result is measured before it is written.
-inline fn mapChars(s: *Str, comptime first: CaseMap, comptime rest: CaseMap) *Str {
-    const p = s.str;
-    const len = data(s).len;
-    if (len == 0)
-        return s;
-    // The chars before offset k map by first
-    const k: usize = if (first == rest) 0 else byteLength(p[0]);
-    const lo = changesFrom(rest);
-    if (s.nchars == s.nbytes) {
-        // An ASCII str keeps its length. Its letters change in blocks.
-        const c = if (k == 0) p[0] else mapAscii(first, p[0]);
-        if (c == p[0] and simd.findLetter(p + k, len - k, lo) == len - k)
-            return s;
-        const res = unfilled(Str, s.nchars, len);
-        res.str[0] = c;
-        simd.swapLetters(res.str + k, p + k, len - k, lo);
-        return res;
-    }
-    var size = Mapped{ .nbytes = 0, .changed = false };
-    var cp: i32 = 0;
-    var d: i32 = 0;
-    if (k > 0) {
-        cp = decode(p, k);
-        d = mapCase(first, cp);
-        size = .{ .nbytes = encodedLength(d), .changed = d != cp };
-    }
-    const r = mapRest(false, rest, s, k, undefined);
-    if (!size.changed and !r.changed)
-        return s;
-    const nbytes = size.nbytes + r.nbytes;
-    if (nbytes > max_str_len)
-        @"$RAISE"(&B_str_too_long_error);
-    const res = unfilled(Str, s.nchars, nbytes);
-    const o = if (k > 0) encode(d, res.str) else 0;
-    _ = mapRest(true, rest, s, k, res.str + o);
-    return res;
-}
+        pub fn lower(s: *T) callconv(.c) *T {
+            return mapped(s, .lower, .lower);
+        }
 
-export fn B_strD_upper(s: *Str) callconv(.c) *Str {
-    return mapChars(s, .upper, .upper);
-}
+        pub fn capitalize(s: *T) callconv(.c) *T {
+            return mapped(s, .title, .lower);
+        }
 
-export fn B_strD_lower(s: *Str) callconv(.c) *Str {
-    return mapChars(s, .lower, .lower);
-}
-
-export fn B_strD_capitalize(s: *Str) callconv(.c) *Str {
-    return mapChars(s, .title, .lower);
-}
-
-// The category of the char of n bytes at p, which is not ASCII
-inline fn category(p: [*]const u8, n: usize) i16 {
-    return utf8proc_get_property(decode(p, n)).category;
-}
-
-// The classes of chars that isalnum, isalpha, isdecimal, isprintable and
-// isspace test every char of a str for
-const CharClass = enum { alnum, alpha, decimal, printable, space };
-
-// Whether the ASCII char c is in class
-inline fn asciiInClass(comptime class: CharClass, c: u8) bool {
-    return switch (class) {
-        .alnum => simd.isLetterFrom(c | 0x20, 'a') or c -% '0' < 10,
-        .alpha => simd.isLetterFrom(c | 0x20, 'a'),
-        .decimal => c -% '0' < 10,
-        // Space to ~: space, the one separator that is printable, and the
-        // letters, digits, punctuation and symbols, but no control char
-        .printable => c -% ' ' < 0x5f,
-        .space => simd.isAsciiSpace(c, .str),
-    };
-}
-
-// Whether the char of n bytes at p is in class
-inline fn inClass(comptime class: CharClass, p: [*]const u8, n: usize) bool {
-    if (n == 1)
-        return asciiInClass(class, p[0]);
-    if (class == .space)
-        return isSpace(.str, p, n);
-    const cat = category(p, n);
-    return switch (class) {
-        .alnum => (cat >= utf8proc_category_lu and cat <= utf8proc_category_lo) or cat == utf8proc_category_nd,
-        .alpha => cat >= utf8proc_category_lu and cat <= utf8proc_category_lo,
-        .decimal => cat == utf8proc_category_nd,
-        // The categories before the separators: letters, marks, numbers,
-        // punctuation, symbols and unassigned code points
-        .printable => cat < utf8proc_category_zs,
-        .space => unreachable,
-    };
-}
-
-// Whether s has chars and every one of them is in class
-inline fn allInClass(comptime class: CharClass, s: *const Str) bool {
-    const text = data(s);
-    if (text.len == 0)
-        return false;
-    if (s.nchars == s.nbytes) {
-        for (text) |c| {
-            if (!asciiInClass(class, c))
+        // Whether s has chars and every one of them is in class
+        inline fn allInClass(comptime class: CharClass, s: *const T) bool {
+            const text = data(s);
+            if (text.len == 0)
                 return false;
+            // In bytes a byte that is not ASCII is in no class
+            if (oneByteChars(s))
+                return simd.allInClass(s.str, text.len, class, kind);
+            var i: usize = 0;
+            while (i < text.len) {
+                const n = byteLength(text[i]);
+                if (!inClass(class, s.str + i, n))
+                    return false;
+                i += n;
+            }
+            return true;
         }
-        return true;
-    }
-    var i: usize = 0;
-    while (i < text.len) {
-        const n = byteLength(text[i]);
-        if (!inClass(class, s.str + i, n))
-            return false;
-        i += n;
-    }
-    return true;
+
+        pub fn isalnum(s: *T) callconv(.c) bool {
+            return allInClass(.alnum, s);
+        }
+
+        pub fn isalpha(s: *T) callconv(.c) bool {
+            return allInClass(.alpha, s);
+        }
+
+        pub fn isspace(s: *T) callconv(.c) bool {
+            return allInClass(.space, s);
+        }
+
+        pub fn isascii(s: *T) callconv(.c) bool {
+            // A char of a str that is not ASCII takes more than one byte
+            return if (T == Str) oneByteChars(s) else simd.isAscii(s.str, data(s).len);
+        }
+
+        pub fn islower(s: *T) callconv(.c) bool {
+            // A lower case letter and no upper case or title case one
+            const text = data(s);
+            if (oneByteChars(s))
+                return !simd.hasLetter(s.str, text.len, 'A') and simd.hasLetter(s.str, text.len, 'a');
+            var cased = false;
+            var i: usize = 0;
+            while (i < text.len) {
+                const n = charLength(text[i]);
+                switch (caseOf(s.str + i, n)) {
+                    .upper => return false,
+                    .lower => cased = true,
+                    .none => {},
+                }
+                i += n;
+            }
+            return cased;
+        }
+
+        pub fn isupper(s: *T) callconv(.c) bool {
+            // An upper case or title case letter and no lower case one
+            const text = data(s);
+            if (oneByteChars(s))
+                return !simd.hasLetter(s.str, text.len, 'a') and simd.hasLetter(s.str, text.len, 'A');
+            var cased = false;
+            var i: usize = 0;
+            while (i < text.len) {
+                const n = charLength(text[i]);
+                switch (caseOf(s.str + i, n)) {
+                    .upper => cased = true,
+                    .lower => return false,
+                    .none => {},
+                }
+                i += n;
+            }
+            return cased;
+        }
+
+        pub fn istitle(s: *T) callconv(.c) bool {
+            // A cased letter, and every run of them starts with its only
+            // upper case or title case letter
+            const text = data(s);
+            var cased = false;
+            var in_run = false;
+            var i: usize = 0;
+            while (i < text.len) {
+                const n = charLength(text[i]);
+                switch (caseOf(s.str + i, n)) {
+                    .upper => {
+                        if (in_run)
+                            return false;
+                        cased = true;
+                        in_run = true;
+                    },
+                    .lower => {
+                        if (!in_run)
+                            return false;
+                        cased = true;
+                    },
+                    .none => in_run = false,
+                }
+                i += n;
+            }
+            return cased;
+        }
+    };
 }
 
-export fn B_strD_isalnum(s: *Str) callconv(.c) bool {
-    return allInClass(.alnum, s);
-}
-
-export fn B_strD_isalpha(s: *Str) callconv(.c) bool {
-    return allInClass(.alpha, s);
-}
-
+// The methods of str that bytes and bytearray do not have
 export fn B_strD_isdecimal(s: *Str) callconv(.c) bool {
-    return allInClass(.decimal, s);
+    return Methods(Str).allInClass(.decimal, s);
 }
 
 export fn B_strD_isprintable(s: *Str) callconv(.c) bool {
-    return allInClass(.printable, s);
+    return Methods(Str).allInClass(.printable, s);
 }
 
-export fn B_strD_isspace(s: *Str) callconv(.c) bool {
-    return allInClass(.space, s);
-}
-
-export fn B_strD_isascii(s: *Str) callconv(.c) bool {
-    // A char that is not ASCII takes more than one byte
-    return s.nchars == s.nbytes;
-}
-
-// The case of a char: upper case or title case, lower case, or neither
-const Case = enum { upper, lower, none };
-
-inline fn caseOf(p: [*]const u8, n: usize) Case {
-    if (n == 1) {
-        if (simd.isLetterFrom(p[0], 'A'))
-            return .upper;
-        if (simd.isLetterFrom(p[0], 'a'))
-            return .lower;
-        return .none;
-    }
-    const cat = category(p, n);
-    if (cat == utf8proc_category_lu or cat == utf8proc_category_lt)
-        return .upper;
-    if (cat == utf8proc_category_ll)
-        return .lower;
-    return .none;
-}
-
-export fn B_strD_islower(s: *Str) callconv(.c) bool {
-    // A lower case letter and no upper case or title case one
-    const text = data(s);
-    var cased = false;
-    var i: usize = 0;
-    while (i < text.len) {
-        const n = byteLength(text[i]);
-        switch (caseOf(s.str + i, n)) {
-            .upper => return false,
-            .lower => cased = true,
-            .none => {},
+// The methods of bytes and bytearray that str does not have, exported as
+// those of Methods are
+fn ByteMethods(comptime T: type) type {
+    return struct {
+        pub fn isdigit(s: *T) callconv(.c) bool {
+            return Methods(T).allInClass(.decimal, s);
         }
-        i += n;
-    }
-    return cased;
-}
 
-export fn B_strD_isupper(s: *Str) callconv(.c) bool {
-    // An upper case or title case letter and no lower case one
-    const text = data(s);
-    var cased = false;
-    var i: usize = 0;
-    while (i < text.len) {
-        const n = byteLength(text[i]);
-        switch (caseOf(s.str + i, n)) {
-            .upper => cased = true,
-            .lower => return false,
-            .none => {},
+        pub fn hex(s: *T) callconv(.c) *Str {
+            const text = data(s);
+            if (text.len == 0)
+                return &null_struct;
+            if (text.len > max_str_len / 2)
+                @"$RAISE"(&B_str_too_long_error);
+            const n = 2 * text.len;
+            const res = unfilled(Str, @intCast(n), n);
+            simd.hexEncode(res.str, s.str, text.len);
+            return res;
         }
-        i += n;
-    }
-    return cased;
-}
 
-export fn B_strD_istitle(s: *Str) callconv(.c) bool {
-    // A cased letter, and every run of them starts with its only upper case
-    // or title case letter
-    const text = data(s);
-    var cased = false;
-    var in_run = false;
-    var i: usize = 0;
-    while (i < text.len) {
-        const n = byteLength(text[i]);
-        switch (caseOf(s.str + i, n)) {
-            .upper => {
-                if (in_run)
-                    return false;
-                cased = true;
-                in_run = true;
-            },
-            .lower => {
-                if (!in_run)
-                    return false;
-                cased = true;
-            },
-            .none => in_run = false,
+        pub fn from_hex(s: *Str) callconv(.c) *T {
+            const text = data(s);
+            if (text.len % 2 != 0)
+                @"$RAISE"(&B_str_odd_hex_length_error);
+            if (text.len == 0)
+                return empty(T);
+            const n = text.len / 2;
+            const res = unfilled(T, @intCast(n), n);
+            if (!simd.hexDecode(res.str, s.str, n))
+                @"$RAISE"(&B_str_invalid_hex_error);
+            return res;
         }
-        i += n;
-    }
-    return cased;
+    };
 }
 
-export fn B_str_mul(s: *Str, n: i64) callconv(.c) *Str {
-    if (n <= 0 or s.nbytes == 0)
-        return &null_struct;
-    if (n == 1)
-        return s;
-    // n times the length could overflow, so n is checked against how many
-    // copies fit instead
-    if (n > @divTrunc(max_str_len, s.nbytes))
-        @"$RAISE"(&B_str_too_long_error);
-    const text = data(s);
-    const nbytes = text.len * @as(usize, @intCast(n));
-    const res = unfilled(Str, s.nchars * n, nbytes);
-    const out = res.str[0..nbytes];
-    if (text.len == 1) {
-        @memset(out, text[0]);
-        return res;
-    }
-    // One copy, then the copies so far copied again, which doubles them
-    // until the rest takes fewer
-    @memcpy(out[0..text.len], text);
-    var done = text.len;
-    while (done < nbytes) {
-        const k = @min(done, nbytes - done);
-        @memcpy(out[done..][0..k], out[0..k]);
-        done += k;
-    }
-    return res;
+// The functions that the compiler calls for a slice or a product of a str,
+// bytes or bytearray, exported as B_str_getslice, B_bytes_getslice and so on
+fn Operators(comptime T: type) type {
+    return struct {
+        pub fn getslice(s: *T, slc: *Slice) callconv(.c) *T {
+            var slen: i64 = undefined;
+            var start: i64 = undefined;
+            var stop: i64 = undefined;
+            var step: i64 = undefined;
+            normalize_slice(slc, length(s), &slen, &start, &stop, &step);
+            if (slen == 0)
+                return empty(T);
+            const p = s.str;
+            var t = skipChars(s, 0, start);
+            // A contiguous run of chars, copied in one go
+            if (step == 1)
+                return partOf(s, t, skipChars(s, t, slen), slen);
+            const n: usize = @intCast(slen);
+            if (oneByteChars(s)) {
+                const res = unfilled(T, slen, n);
+                for (data(res), 0..) |*c, j|
+                    c.* = p[@intCast(start + @as(i64, @intCast(j)) * step)];
+                return res;
+            }
+            // The first pass computes the length of the result in bytes and
+            // the second one copies the chars. Neither steps beyond the last
+            // char of the slice.
+            var nbytes: usize = 0;
+            var u = t;
+            for (0..n) |j| {
+                nbytes += byteLength(p[u]);
+                if (j < n - 1)
+                    u = skipChars(s, u, step);
+            }
+            const res = unfilled(T, slen, nbytes);
+            var q: usize = 0;
+            for (0..n) |j| {
+                const len = byteLength(p[t]);
+                @memcpy(res.str[q..][0..len], p[t..][0..len]);
+                q += len;
+                if (j < n - 1)
+                    t = skipChars(s, t, step);
+            }
+            return res;
+        }
+
+        pub fn mul(s: *T, n: i64) callconv(.c) *T {
+            if (n <= 0 or s.nbytes == 0)
+                return empty(T);
+            if (n == 1)
+                return whole(s);
+            // n times the length could overflow, so n is checked against how
+            // many copies fit instead
+            if (n > @divTrunc(max_str_len, s.nbytes))
+                @"$RAISE"(&B_str_too_long_error);
+            const text = data(s);
+            const nbytes = text.len * @as(usize, @intCast(n));
+            const res = unfilled(T, length(s) * n, nbytes);
+            const out = data(res);
+            if (text.len == 1) {
+                setBytes(out, text[0]);
+                return res;
+            }
+            // One copy, then the copies so far copied again, which doubles
+            // them until the rest takes fewer
+            @memcpy(out[0..text.len], text);
+            var done = text.len;
+            while (done < nbytes) {
+                const k = @min(done, nbytes - done);
+                @memcpy(out[done..][0..k], out[0..k]);
+                done += k;
+            }
+            return res;
+        }
+    };
+}
+
+// Exports every pub fn of methods by its name after prefix
+fn exportAll(comptime methods: type, comptime prefix: []const u8) void {
+    for (@typeInfo(methods).@"struct".decl_names) |name|
+        @export(&@field(methods, name), .{ .name = prefix ++ name });
 }
 
 comptime {
-    for (.{ .{ Str, "B_strD_" }, .{ Bytes, "B_bytesD_" }, .{ Bytearray, "B_bytearrayD_" } }) |t| {
-        const methods = Methods(t[0]);
-        for (@typeInfo(methods).@"struct".decl_names) |name|
-            @export(&@field(methods, name), .{ .name = t[1] ++ name });
-    }
+    exportAll(Methods(Str), "B_strD_");
+    exportAll(Methods(Bytes), "B_bytesD_");
+    exportAll(Methods(Bytearray), "B_bytearrayD_");
+    exportAll(ByteMethods(Bytes), "B_bytesD_");
+    exportAll(ByteMethods(Bytearray), "B_bytearrayD_");
+    exportAll(Operators(Str), "B_str_");
+    exportAll(Operators(Bytes), "B_bytes_");
+    exportAll(Operators(Bytearray), "B_bytearray_");
 }
