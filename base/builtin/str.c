@@ -764,38 +764,87 @@ static int islinebreak_codepoint(int codepoint) {
 
 }
 
-// The Boyer-Moore-Horspool algorithm for searching for pattern in text.
-// Empty and single-byte patterns need no skip table.
-// Other very short patterns may benefit from brute force instead.
+// A pattern prepared for the Boyer-Moore-Horspool algorithm. The skip table
+// depends only on the pattern, so a search for every occurrence builds it
+// once with bmh_init and hands it to each bmh_search. A pattern of one byte
+// is found with memchr and needs no table.
+struct bmh_pattern {
+    unsigned char *str;
+    int64_t nbytes;
+    int64_t skip[256];
+};
+
+static void bmh_init(struct bmh_pattern *pat, unsigned char *str, int64_t nbytes) {
+    pat->str = str;
+    pat->nbytes = nbytes;
+    if (nbytes < 2)
+        return;
+    for (int i = 0; i < 256; i++)
+        pat->skip[i] = nbytes;
+    for (int64_t i = 0; i < nbytes - 1; i++)
+        pat->skip[str[i]] = nbytes - i - 1;
+}
+
 // Returns byte position in text where first occurrence of pattern starts,
 // or -1 if it does not occur.
 // Start search from the left end of text.
-int64_t bmh( unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
-    if (pbytes>tbytes) return -1;
+static int64_t bmh_search(struct bmh_pattern *pat, unsigned char *text, int64_t tbytes) {
+    unsigned char *pattern = pat->str;
+    int64_t pbytes = pat->nbytes;
+    if (pbytes > tbytes) return -1;
     if (pbytes == 0) return 0;
     if (pbytes == 1) {
-        unsigned char *p = memchr(text, pattern[0], tbytes);
-        return p ? p - text : -1;
+        unsigned char *found = memchr(text, pattern[0], tbytes);
+        return found ? found - text : -1;
     }
-    int64_t skip[256];
-    for (int i=0; i<256; i++) skip[i] = pbytes;
-    for (int64_t i=0; i<pbytes-1; i++)
-        skip[(int)pattern[i]] = pbytes-i-1;
-    int64_t k = pbytes-1;
-    int64_t i, j;
-    while (k<tbytes) {
-        j = pbytes-1;
-        i = k;
-        while (j >=0 && text[i] == pattern[j]) {
-            j--; i--;
-        }
-        if (j==-1) return i+1;
-        k += skip[(int)text[k]];
+    // The last byte of the window decides if the rest is compared, and how
+    // far the window moves
+    unsigned char last = pattern[pbytes - 1];
+    for (int64_t k = pbytes - 1; k < tbytes; k += pat->skip[text[k]]) {
+        if (text[k] == last && memcmp(text + k - pbytes + 1, pattern, pbytes - 1) == 0)
+            return k - pbytes + 1;
     }
     return -1;
 }
 
-// Start search from the right end of text.
+// A single search for pattern in text
+static int64_t bmh(unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
+    struct bmh_pattern pat;
+    bmh_init(&pat, pattern, pbytes);
+    return bmh_search(&pat, text, tbytes);
+}
+
+// Counts the occurrences of pattern in text that do not overlap. The empty
+// pattern occurs before every byte and at the end of text.
+static int64_t bmh_count(unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
+    if (pbytes > tbytes) return 0;
+    if (pbytes == 0) return tbytes + 1;
+    int64_t res = 0;
+    if (pbytes == 1) {
+        // memchr finds the next match, and the matches right after it are
+        // counted without another call
+        unsigned char *end = text + tbytes;
+        while ((text = memchr(text, pattern[0], end - text))) {
+            while (text < end && *text == pattern[0]) {
+                res++;
+                text++;
+            }
+        }
+        return res;
+    }
+    struct bmh_pattern pat;
+    bmh_init(&pat, pattern, pbytes);
+    int64_t n;
+    while ((n = bmh_search(&pat, text, tbytes)) >= 0) {
+        res++;
+        text += n + pbytes;
+        tbytes -= n + pbytes;
+    }
+    return res;
+}
+
+// Like bmh, but finds the last occurrence: start search from the right end
+// of text.
 static int64_t rbmh( unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
     if (pbytes>tbytes) return -1;
     int64_t skip[256];
@@ -1055,7 +1104,9 @@ B_str B_str_repr(B_str s) {
         unsigned char *p = s->str;
         int64_t remaining = s->nbytes;
         int64_t pos;
-        while ((pos = bmh(p, (unsigned char*)"\"\"\"", remaining, 3)) >= 0) {
+        struct bmh_pattern pat;
+        bmh_init(&pat, (unsigned char *)"\"\"\"", 3);
+        while ((pos = bmh_search(&pat, p, remaining)) >= 0) {
             escape_triple_bytes += 3;  // Each quote needs a backslash: """ -> \"\"\"
             p += pos + 3;
             remaining = s->nbytes - (p - s->str);
@@ -1164,14 +1215,7 @@ int64_t B_strD_count(B_str s, B_str sub, int64_t start, int64_t end) {
     }
     unsigned char *p = skip_chars(s->str,st,isascii);
     unsigned char *q = skip_chars(p,en-st,isascii);
-    int64_t res = 0;
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    while (n>=0) {
-        res++;
-        p += n + (sub->nbytes>0 ? sub->nbytes : 1);
-        n = bmh(p,sub->str,q-p,sub->nbytes);
-    }
-    return res;
+    return bmh_count(p, sub->str, q - p, sub->nbytes);
 }
 
 B_bytes B_strD_encode(B_str s) {
@@ -1521,14 +1565,15 @@ B_str B_strD_replace(B_str s, B_str old, B_str new, B_int count) {
     NEW_UNFILLED_STR(res, nchars, nbytes);
     unsigned char *p = s->str;
     unsigned char *q = res->str;
-    unsigned char *pold = old->str;
     unsigned char *pnew = new->str;
     int64_t plen = s->nbytes;
     int64_t n;
+    struct bmh_pattern pat;
+    bmh_init(&pat, old->str, old->nbytes);
     for (int64_t i = 0; i < c0; i++) {
         // An empty old string occurs before every character: step over one
         // character, not one byte
-        n = i > 0 && old->nbytes == 0 ? byte_length2(*p) : bmh(p, pold, plen, old->nbytes);
+        n = i > 0 && old->nbytes == 0 ? byte_length2(*p) : bmh_search(&pat, p, plen);
         if (n > 0) {
             memcpy(q, p, n);
             p += n; q += n;
@@ -1675,7 +1720,9 @@ B_list B_strD_split(B_str s, B_str sep, B_int maxsplit) {
         unsigned char *p = s->str;
         int64_t rest = s->nbytes;
         int64_t n;
-        while (res->length < maxs && (n = bmh(p,sep->str,rest,sep->nbytes)) >= 0) {
+        struct bmh_pattern pat;
+        bmh_init(&pat, sep->str, sep->nbytes);
+        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
             int64_t nchars = isascii ? n : count_chars(p, n);
             B_str word;
             NEW_UNFILLED_STR(word,nchars,n);
@@ -2269,14 +2316,7 @@ int64_t B_bytearrayD_count(B_bytearray s, B_bytearray sub, int64_t start, int64_
     int64_t enval = en;
     unsigned char *p = &s->str[stval];
     unsigned char *q = &p[enval-stval];
-    int64_t res = 0;
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    while (n>=0) {
-        res++;
-        p += n + (sub->nbytes>0 ? sub->nbytes : 1);
-        n = bmh(p,sub->str,q-p,sub->nbytes);
-    }
-    return res;
+    return bmh_count(p, sub->str, q - p, sub->nbytes);
 }
 
 B_str B_bytearrayD_decode(B_bytearray s) {
@@ -2614,12 +2654,13 @@ B_bytearray B_bytearrayD_replace(B_bytearray s, B_bytearray old, B_bytearray new
     NEW_UNFILLED_BYTEARRAY(res, nbytes);
     unsigned char *p = s->str;
     unsigned char *q = res->str;
-    unsigned char *pold = old->str;
     unsigned char *pnew = new->str;
     int64_t plen = s->nbytes;
     int64_t n;
+    struct bmh_pattern pat;
+    bmh_init(&pat, old->str, old->nbytes);
     for (int64_t i = 0; i < c0; i++) {
-        n = i > 0 && old->nbytes == 0 ? 1 : bmh(p, pold, plen, old->nbytes);
+        n = i > 0 && old->nbytes == 0 ? 1 : bmh_search(&pat, p, plen);
         if (n > 0) {
             memcpy(q, p, n);
             p += n; q += n;
@@ -2765,7 +2806,9 @@ B_list B_bytearrayD_split(B_bytearray s, B_bytearray sep, B_int maxsplit) {
         unsigned char *p = s->str;
         int64_t rest = s->nbytes;
         int64_t n;
-        while (res->length < maxs && (n = bmh(p,sep->str,rest,sep->nbytes)) >= 0) {
+        struct bmh_pattern pat;
+        bmh_init(&pat, sep->str, sep->nbytes);
+        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
             B_bytearray word;
             NEW_UNFILLED_BYTEARRAY(word,n);
             memcpy(word->str,p,n);
@@ -3474,14 +3517,7 @@ int64_t B_bytesD_count(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
     int64_t stval = st;
     unsigned char *p = &s->str[stval];
     unsigned char *q = &p[en-stval];
-    int64_t res = 0;
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    while (n>=0) {
-        res++;
-        p += n + (sub->nbytes>0 ? sub->nbytes : 1);
-        n = bmh(p,sub->str,q-p,sub->nbytes);
-    }
-    return res;
+    return bmh_count(p, sub->str, q - p, sub->nbytes);
 }
 
 B_str B_bytesD_decode(B_bytes s) {
@@ -3822,12 +3858,13 @@ B_bytes B_bytesD_replace(B_bytes s, B_bytes old, B_bytes new, B_int count) {
     NEW_UNFILLED_BYTES(res, nbytes);
     unsigned char *p = s->str;
     unsigned char *q = res->str;
-    unsigned char *pold = old->str;
     unsigned char *pnew = new->str;
     int64_t plen = s->nbytes;
     int64_t n;
+    struct bmh_pattern pat;
+    bmh_init(&pat, old->str, old->nbytes);
     for (int64_t i = 0; i < c0; i++) {
-        n = i > 0 && old->nbytes == 0 ? 1 : bmh(p, pold, plen, old->nbytes);
+        n = i > 0 && old->nbytes == 0 ? 1 : bmh_search(&pat, p, plen);
         if (n > 0) {
             memcpy(q, p, n);
             p += n; q += n;
@@ -3973,7 +4010,9 @@ B_list B_bytesD_split(B_bytes s, B_bytes sep, B_int maxsplit) {
         unsigned char *p = s->str;
         int64_t rest = s->nbytes;
         int64_t n;
-        while (res->length < maxs && (n = bmh(p,sep->str,rest,sep->nbytes)) >= 0) {
+        struct bmh_pattern pat;
+        bmh_init(&pat, sep->str, sep->nbytes);
+        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
             B_bytes word;
             NEW_UNFILLED_BYTES(word,n);
             memcpy(word->str,p,n);
