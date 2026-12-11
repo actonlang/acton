@@ -5,6 +5,9 @@
 def count_byte_mismatch() -> str:
     NotImplemented
 
+def utf8_chars_mismatch() -> str:
+    NotImplemented
+
 def check_count():
     m = count_byte_mismatch()
     assert m == "", m
@@ -28,10 +31,38 @@ def check_count():
     assert e.count(",", 10, 20) == 5
     assert e.count("é", 11) == 94
 
+def check_decode():
+    m = utf8_chars_mismatch()
+    assert m == "", m
+    # Valid text of chars of each length, long enough for blocks of 64 bytes
+    for unit in ["a", "é", "€", "😀", "abcdefgé"]:
+        for n in [1, 15, 16, 17, 63, 64, 65, 200]:
+            s = unit * n
+            b = s.encode()
+            assert b.decode() == s
+            assert len(b.decode()) == len(unit) * n
+            assert len(bytearray(b).decode()) == len(unit) * n
+    # Each kind of invalid UTF-8 at each place of a block of 64 bytes, after
+    # ASCII and after other chars
+    bad: list[bytes] = [b"\x80", b"\xc0\x80", b"\xc3", b"\xe2\x82", b"\xf0\x9f\x98",
+                        b"\xe1\xc2\x80", b"\xe0\x9f\xbf", b"\xed\xa0\x80",
+                        b"\xf0\x8f\xbf\xbf", b"\xf4\x90\x80\x80", b"\xff"]
+    for seq in bad:
+        for k in range(70):
+            for prefix in [b"x" * k, ("é" * k).encode()]:
+                data = prefix + seq + b"y" * 20
+                rejected = False
+                try:
+                    data.decode()
+                except ValueError:
+                    rejected = True
+                assert rejected
+
 actor main(env):
     proc def __startup__():
         try:
             check_count()
+            check_decode()
             env.exit(0)
         except Exception as e:
             print(e)

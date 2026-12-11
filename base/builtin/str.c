@@ -28,6 +28,7 @@
 
 // Vector loops in str_simd.zig
 int64_t zig_str_count_byte(const unsigned char *p, int64_t n, unsigned char c);
+int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
 
 static struct B_ValueError B_str_invalid_utf8_error =
     STATIC_EXCEPTION(B_ValueError, "Unicode decode error");
@@ -488,35 +489,15 @@ static struct bytes_buffer bytes_from_iter(B_Iterable wit, $WORD iterable) {
 
 // Conversion to and from C strings
 
-// Count Unicode characters within the supplied byte range, including NUL.
-static int64_t str_count_chars(const char *str, int64_t nbytes) {
-    const unsigned char *p = (const unsigned char *)str;
-    const unsigned char *end = p + nbytes;
-    int64_t nchars = nbytes;
-    while (p < end) {
-        if (*p < 0x80) {
-            p++;
-        } else {
-            int cp;
-            int size = utf8proc_iterate(p, end - p, &cp);
-            if (size < 0) {
-                RAISE_EXC(&B_str_invalid_utf8_error);
-                return 0;
-            }
-            p += size;
-            nchars -= size - 1;
-        }
-    }
-    return nchars;
-}
-
 static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
     if (nbytes == 0)
         return null_str;
     if (nbytes == 1 && (unsigned char)str[0] < ASCII_CHAR_TABLE_SIZE)
         return &ascii_char_strs[(unsigned char)str[0]];
 
-    int64_t nchars = str_count_chars(str, nbytes);
+    int64_t nchars = zig_str_utf8_chars((const unsigned char *)str, nbytes);
+    if (nchars < 0)
+        RAISE_EXC(&B_str_invalid_utf8_error);
     B_str res;
     if (copy) {
         NEW_UNFILLED_STR(res, nchars, nbytes);

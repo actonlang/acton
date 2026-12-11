@@ -6,6 +6,7 @@
 // optimization, would otherwise call them for every block.
 
 const V = @Vector(16, u8);
+const VI = @Vector(16, i8);
 
 inline fn load(p: [*]const u8, i: usize) V {
     return p[i..][0..16].*;
@@ -57,4 +58,137 @@ export fn zig_str_count_byte(ptr: ?[*]const u8, n: i64, c: u8) callconv(.c) i64 
         total += @intFromBool(p[i] == c);
     }
     return @intCast(total);
+}
+
+// The lanes of cur moved k lanes up, with the last k lanes of prev below them
+inline fn before(prev: V, cur: V, comptime k: i32) V {
+    const m = comptime blk: {
+        var a: [16]i32 = undefined;
+        for (0..16) |j| {
+            const src: i32 = @as(i32, @intCast(j)) - k;
+            // A negative element ~x selects lane x of the second vector
+            a[j] = if (src < 0) 16 + src else ~src;
+        }
+        break :blk a;
+    };
+    return @shuffle(u8, prev, cur, m);
+}
+
+// The continuation bytes, 0x80 to 0xbf, are the bytes below -64 as i8
+inline fn isCont(v: V) @Vector(16, bool) {
+    return @as(VI, @bitCast(v)) < @as(VI, @splat(-64));
+}
+
+// The number of continuation bytes in the blocks of the tuple vs
+inline fn contBytes(vs: anytype) u64 {
+    var a = splat(0);
+    inline for (vs) |v| a -%= mask(isCont(v));
+    return sum(a);
+}
+
+// 0xff in the lanes of block cur, after block prev, whose bytes break the
+// rules of utf8proc_iterate
+inline fn utf8Errors(prev: V, cur: V) V {
+    const p1 = before(prev, cur, 1);
+    const p2 = before(prev, cur, 2);
+    const p3 = before(prev, cur, 3);
+    // A continuation byte belongs where a lead byte is one lane back, a lead
+    // byte of 3 or 4 bytes two lanes back or a lead byte of 4 bytes three
+    // lanes back, and nowhere else
+    const need = (p1 >= splat(0xc0)) | (p2 >= splat(0xe0)) | (p3 >= splat(0xf0));
+    var err = need != isCont(cur);
+    // No char starts with 0xc0 or 0xc1, which would make a char below 0x80,
+    // or with 0xf5 or above
+    err = err | ((cur & splat(0xfe)) == splat(0xc0)) | (cur >= splat(0xf5));
+    // The byte after 0xe0 is 0xa0 or above, else the char is below 0x800, and
+    // after 0xed it is below 0xa0, else the char is a surrogate. After 0xf0
+    // it is 0x90 or above, else the char is below 0x10000, and after 0xf4 it
+    // is below 0x90, else the char is above 0x10ffff.
+    err = err | (p1 == @select(u8, cur < splat(0xa0), splat(0xe0), splat(0xed)));
+    err = err | (p1 == @select(u8, cur < splat(0x90), splat(0xf0), splat(0xf4)));
+    return mask(err);
+}
+
+// Whether every byte of v is ASCII, below 0x80
+inline fn ascii(v: V) bool {
+    return !@reduce(.Or, v >= splat(0x80));
+}
+
+// Nonzero lanes if block v ends in a char that needs more bytes: a lead byte
+// in the last lane, a lead byte of 3 or 4 bytes in the lane before it or a
+// lead byte of 4 bytes in the lane before that
+inline fn incomplete(v: V) V {
+    const limit: V = .{ 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0xef, 0xdf, 0xbf };
+    return v -| limit;
+}
+
+// Whether p[0..r) is ASCII, for r below 16, from two loads that may overlap
+inline fn asciiTail(p: [*]const u8, r: usize) bool {
+    if (r >= 8) {
+        const a = @as(*align(1) const u64, @ptrCast(p)).*;
+        const b = @as(*align(1) const u64, @ptrCast(p + r - 8)).*;
+        return (a | b) & 0x8080808080808080 == 0;
+    }
+    if (r >= 4) {
+        const a = @as(*align(1) const u32, @ptrCast(p)).*;
+        const b = @as(*align(1) const u32, @ptrCast(p + r - 4)).*;
+        return (a | b) & 0x80808080 == 0;
+    }
+    if (r == 0)
+        return true;
+    return (p[0] | p[r / 2] | p[r - 1]) & 0x80 == 0;
+}
+
+/// The number of chars in p[0..n), or -1 if p[0..n) breaks the rules of
+/// utf8proc_iterate. NUL is a char like any other.
+export fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    const len: usize = @intCast(n);
+    var i: usize = 0;
+    // The block before, or zeros after a block of ASCII
+    var prev = splat(0);
+    var err = splat(0);
+    // The number of continuation bytes, which belong to the char before them
+    var conts: u64 = 0;
+    while (len - i >= 64) : (i += 64) {
+        const v0 = load(p, i);
+        const v1 = load(p, i + 16);
+        const v2 = load(p, i + 32);
+        const v3 = load(p, i + 48);
+        if (ascii(v0 | v1 | v2 | v3)) {
+            // No char of the block before continues into an ASCII block
+            err |= incomplete(prev);
+            prev = splat(0);
+            continue;
+        }
+        err |= utf8Errors(prev, v0) | utf8Errors(v0, v1) | utf8Errors(v1, v2) | utf8Errors(v2, v3);
+        conts += contBytes(.{ v0, v1, v2, v3 });
+        prev = v3;
+    }
+    while (len - i >= 16) : (i += 16) {
+        const v = load(p, i);
+        if (ascii(v)) {
+            err |= incomplete(prev);
+            prev = splat(0);
+            continue;
+        }
+        err |= utf8Errors(prev, v);
+        conts += contBytes(.{v});
+        prev = v;
+    }
+    const r = len - i;
+    if (asciiTail(p + i, r)) {
+        err |= incomplete(prev);
+    } else {
+        // Zeros after the rest, which are ASCII, so a char that needs more
+        // bytes than are left breaks the rules
+        var buf: [16]u8 = @splat(0);
+        @memcpy(buf[0..r], p[i..len]);
+        const v: V = buf;
+        err |= utf8Errors(prev, v);
+        conts += contBytes(.{v});
+    }
+    if (@reduce(.Max, err) != 0)
+        return -1;
+    return @intCast(len - conts);
 }

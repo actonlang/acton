@@ -4,8 +4,12 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+// base links utf8proc as a static library and installs its header
+#include "utf8proc.h"
+
 // The vector loops of str_simd.zig
 int64_t zig_str_count_byte(const unsigned char *p, int64_t n, unsigned char c);
+int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
 
 void str_simdQ___ext_init__() {
 }
@@ -88,4 +92,163 @@ B_str str_simdQ_count_byte_mismatch() {
     B_str res = got == want ? actStrFromCString("") : mismatch("count of a long input", l, n, got, want);
     free(l);
     return res;
+}
+
+// The number of chars in s[0..n) by utf8proc_iterate, or -1 where it finds
+// invalid UTF-8
+static int64_t utf8_chars(const unsigned char *s, int64_t n) {
+    int64_t nchars = 0;
+    for (int64_t i = 0; i < n; nchars++) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t size = utf8proc_iterate(s + i, n - i, &cp);
+        if (size < 0)
+            return -1;
+        i += size;
+    }
+    return nchars;
+}
+
+// NULL if the vector loop counts the chars of s[0..n) as utf8proc_iterate
+// does, both where s is and at the end of a page
+static B_str check_utf8(const unsigned char *s, int64_t n) {
+    int64_t want = utf8_chars(s, n);
+    int64_t got = zig_str_utf8_chars(s, n);
+    if (got != want)
+        return mismatch("char count", s, n, got, want);
+    got = zig_str_utf8_chars(at_page_end(s, n), n);
+    if (got != want)
+        return mismatch("char count at a page end", s, n, got, want);
+    return NULL;
+}
+
+// Random valid UTF-8 of at most max bytes. Kinds 0 to 3 are chars of 1 to 4
+// bytes, kind 4 a mix of them and kind 5 ASCII with a few other chars.
+static int64_t random_utf8(unsigned char *s, int64_t max, int kind) {
+    int64_t n = 0;
+    while (1) {
+        int bytes = kind < 4 ? kind + 1 : kind == 4 ? 1 + rng() % 4 : rng() % 32 ? 1 : 2 + rng() % 3;
+        utf8proc_int32_t cp;
+        if (bytes == 1)
+            cp = rng() % 0x80;
+        else if (bytes == 2)
+            cp = 0x80 + rng() % (0x800 - 0x80);
+        else if (bytes == 3)
+            do cp = 0x800 + rng() % (0x10000 - 0x800); while (cp >= 0xd800 && cp < 0xe000);
+        else
+            cp = 0x10000 + rng() % (0x110000 - 0x10000);
+        unsigned char c[4];
+        utf8proc_ssize_t size = utf8proc_encode_char(cp, c);
+        if (n + size > max)
+            return n;
+        memcpy(s + n, c, size);
+        n += size;
+    }
+}
+
+// s[0..n) with one change, which most often makes it invalid: a byte
+// replaced, a bit flipped, a byte added or removed, or the end cut off.
+// Returns the new length.
+static int64_t mutate(unsigned char *s, int64_t n) {
+    int64_t at = n > 0 ? rng() % n : 0;
+    switch (n > 0 ? rng() % 5 : 2) {
+    case 0:
+        s[at] = rng();
+        return n;
+    case 1:
+        s[at] ^= 1 << rng() % 8;
+        return n;
+    case 2:
+        memmove(s + at + 1, s + at, n - at);
+        s[at] = rng();
+        return n + 1;
+    case 3:
+        memmove(s + at, s + at + 1, n - at - 1);
+        return n - 1;
+    default:
+        return at;
+    }
+}
+
+B_str str_simdQ_utf8_chars_mismatch() {
+    unsigned char s[512];
+    B_str m;
+    // Every input of 1 or 2 bytes
+    for (int a = 0; a < 256; a++) {
+        s[0] = a;
+        if ((m = check_utf8(s, 1)))
+            return m;
+        for (int b = 0; b < 256; b++) {
+            s[1] = b;
+            if ((m = check_utf8(s, 2)))
+                return m;
+        }
+    }
+    // Every input of 3 or 4 bytes from the bytes at the edges of the rules
+    static const unsigned char edge[] = {
+        0x00, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf,
+        0xe0, 0xe1, 0xec, 0xed, 0xee, 0xef, 0xf0, 0xf1, 0xf3, 0xf4, 0xf5, 0xff,
+    };
+    int ne = sizeof edge;
+    for (int x = 0; x < ne * ne * ne * ne; x++) {
+        for (int i = 0, k = x; i < 4; i++, k /= ne)
+            s[i] = edge[k % ne];
+        if ((m = check_utf8(s, 4)))
+            return m;
+        if (x < ne * ne * ne && (m = check_utf8(s, 3)))
+            return m;
+    }
+    // Valid chars at the limits of each length, and each kind of invalid UTF-8
+    static const char *seqs[] = {
+        "\xc2\x80", "\xdf\xbf", "\xe0\xa0\x80", "\xed\x9f\xbf", "\xee\x80\x80",
+        "\xef\xbf\xbf", "\xf0\x90\x80\x80", "\xf4\x8f\xbf\xbf",
+        // A continuation byte without a lead byte
+        "\x80", "\xbf", "\xc2\x80\x80",
+        // A char cut short, or with a lead byte where a continuation byte belongs
+        "\xc2", "\xe1\x80", "\xf1\x80\x80", "\xe1\xc2\x80",
+        // A char in more bytes than it needs
+        "\xc0\x80", "\xc1\xbf", "\xe0\x9f\xbf", "\xf0\x8f\xbf\xbf",
+        // A surrogate
+        "\xed\xa0\x80", "\xed\xbf\xbf",
+        // Above 0x10ffff
+        "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xff",
+    };
+    // Each of them at each place in the blocks of 16 and 64 bytes, after
+    // chars of each length and before nothing, ASCII or other chars
+    static const char *fills[] = {"x", "\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80"};
+    for (size_t q = 0; q < sizeof seqs / sizeof seqs[0]; q++) {
+        int64_t qn = strlen(seqs[q]);
+        for (size_t f = 0; f < sizeof fills / sizeof fills[0]; f++) {
+            int64_t fn = strlen(fills[f]);
+            for (int64_t k = 0; k <= 100; k++) {
+                for (int after = 0; after < 3; after++) {
+                    int64_t n = 0;
+                    while (n + fn <= k) {
+                        memcpy(s + n, fills[f], fn);
+                        n += fn;
+                    }
+                    while (n < k)
+                        s[n++] = 'x';
+                    memcpy(s + n, seqs[q], qn);
+                    n += qn;
+                    for (int i = 0; i < 40 && after > 0; i += 2) {
+                        s[n++] = after == 1 ? 'y' : 0xc3;
+                        s[n++] = after == 1 ? 'y' : 0xa9;
+                    }
+                    if ((m = check_utf8(s, n)))
+                        return m;
+                }
+            }
+        }
+    }
+    // Random valid text of each kind, of every length up to 300 bytes first,
+    // and the same text with one change
+    for (int round = 0; round < 20000; round++) {
+        int64_t n = random_utf8(s, round < 300 ? round : rng() % 300, round % 6);
+        if ((m = check_utf8(s, n)))
+            return m;
+        n = mutate(s, n);
+        if ((m = check_utf8(s, n)))
+            return m;
+    }
+    return actStrFromCString("");
 }
