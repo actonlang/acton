@@ -173,6 +173,20 @@ def test_str_classes_ascii():
             and "ǅa".istitle() and "Éa Éb".istitle() and not "aÉ".istitle() and "é".islower()
             and "\u3000\u2028".isspace() and not "\u200b".isspace() and not "ab\u0085".isprintable())
 
+def test_str_mul_counts():
+    # Every count up to 40 of strs of one to three chars of each UTF-8 length,
+    # as one copy, copies made by doubling those before and the rest
+    for s in ["a", "é", "€", "𝄞", "ab", "aé", "€𝄞x"]:
+        want = ""
+        for n in range(0, 41):
+            m = s * n
+            if m != want or len(m) != n * len(s):
+                print("{repr(s)} * {n}: {repr(m)}")
+                return False
+            want += s
+    print("str mul counts: {"aé" * 3}")
+    return "ab" * -1 == "" and "" * 5 == "" and "ab" * 1 == "ab"
+
 def test_str_upper_large():
     # upper builds its result on the heap, not in a stack array of four bytes
     # per character
@@ -625,6 +639,7 @@ tests = {
     "test_str_find": test_str_find,
     "test_str_expandtabs_chars": test_str_expandtabs_chars,
     "test_str_case_blocks": test_str_case_blocks,
+    "test_str_mul_counts": test_str_mul_counts,
     "test_str_classes_ascii": test_str_classes_ascii,
     "test_str_expandtabs_columns": test_str_expandtabs_columns,
     "test_str_pad_lengths": test_str_pad_lengths,

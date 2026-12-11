@@ -1280,3 +1280,32 @@ export fn B_strD_istitle(s: *Str) callconv(.c) bool {
     }
     return cased;
 }
+
+export fn B_str_mul(s: *Str, n: i64) callconv(.c) *Str {
+    if (n <= 0 or s.nbytes == 0)
+        return &null_struct;
+    if (n == 1)
+        return s;
+    // n times the length could overflow, so n is checked against how many
+    // copies fit instead
+    if (n > @divTrunc(max_str_len, s.nbytes))
+        @"$RAISE"(&B_str_too_long_error);
+    const text = data(s);
+    const nbytes = text.len * @as(usize, @intCast(n));
+    const res = newStr(s.nchars * n, nbytes);
+    const out = res.str[0..nbytes];
+    if (text.len == 1) {
+        @memset(out, text[0]);
+        return res;
+    }
+    // One copy, then the copies so far copied again, which doubles them
+    // until the rest takes fewer
+    @memcpy(out[0..text.len], text);
+    var done = text.len;
+    while (done < nbytes) {
+        const k = @min(done, nbytes - done);
+        @memcpy(out[done..][0..k], out[0..k]);
+        done += k;
+    }
+    return res;
+}

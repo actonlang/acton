@@ -1150,22 +1150,6 @@ B_str B_TimesD_strD___mul__(B_TimesD_str wit, B_str a, B_int n) {
     return B_str_mul(a, n->val);
 }
 
-B_str B_str_mul(B_str a, int64_t n) {
-    int64_t nval = n;
-    if (nval <= 0 || a->nbytes == 0)
-        return null_str;
-    // The count times the length could overflow, so the count is checked
-    // against how many copies fit instead
-    if (nval > MAX_STR_LEN / a->nbytes)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = a->nbytes * nval;
-    B_str res;
-    NEW_UNFILLED_STR(res, a->nchars * nval, nbytes);
-    for (int64_t i = 0; i < nval; i++)
-        memcpy(res->str + i * a->nbytes, a->str, a->nbytes);
-    return res;
-}
-
 // Collection ///////////////////////////////////////////////////////////////////////////////////////
 
 
