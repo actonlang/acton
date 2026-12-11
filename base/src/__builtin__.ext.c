@@ -250,6 +250,19 @@ $R B_ProcessD_aidG_local(B_Process self, $Cont c$cont) {
     return $R_CONT(c$cont, toB_int(self->$globkey));
 }
 
+// A process that cannot be started is reported through on_error like a failed
+// spawn, with the command name up to any NUL byte in it
+static $R process_start_error(B_Process self, $Cont c$cont, const char *reason) {
+    B_str name = self->cmd->data[0];
+    int n = (int)strnlen((const char *)name->str, name->nbytes < 512 ? (size_t)name->nbytes : 512);
+    char errmsg[1024];
+    snprintf(errmsg, sizeof(errmsg), "Failed to spawn process '%.*s': %s", n, (const char *)name->str, reason);
+    log_warn("%s", errmsg);
+    $action2 f = ($action2)self->on_error;
+    f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
+    return $R_CONT(c$cont, B_None);
+}
+
 $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
     pin_actor_affinity();
 
@@ -261,6 +274,49 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
         return $R_CONT(c$cont, B_None);
     }
 
+    // The command, working directory and environment go to uv_spawn as C
+    // strings, which end at a NUL byte. They are all converted before anything
+    // is set up, so that one with a NUL in it is reported like a failed spawn
+    // and leaves no half-made process.
+    char **args = (char **)acton_malloc((self->cmd->length + 1) * sizeof(char *));
+    for (int64_t i = 0; i < self->cmd->length; i++) {
+        args[i] = (char *)actStrToCString(self->cmd->data[i], NULL);
+        if (!args[i])
+            return process_start_error(self, c$cont, "argument contains a NUL byte");
+    }
+    args[self->cmd->length] = NULL;
+
+    const char *cwd = NULL;
+    if (self->workdir != B_None) {
+        cwd = actStrToCString(self->workdir, NULL);
+        if (!cwd)
+            return process_start_error(self, c$cont, "working directory contains a NUL byte");
+    }
+
+    char **env = NULL;
+    if (self->new_env != B_None) {
+        env = (char **)acton_calloc((self->new_env->numelements + 1), sizeof(char *));
+        B_IteratorD_dict_items iter = $NEW(B_IteratorD_dict_items, self->new_env);
+        B_tuple item;
+
+        for (int64_t i = 0; i < self->new_env->numelements; i++) {
+            $WORD next;
+            iter->$class->__next__(iter, &next);
+            item = (B_tuple)next;
+            const char *key = actStrToCString((B_str)item->components[0], NULL);
+            if (!key)
+                return process_start_error(self, c$cont, "environment variable name contains a NUL byte");
+            const char *value = actStrToCString((B_str)item->components[1], NULL);
+            if (!value)
+                return process_start_error(self, c$cont, "environment variable value contains a NUL byte");
+            size_t env_size = strlen(key) + strlen(value) + 2;
+            char *env_var = acton_malloc(env_size);
+            snprintf(env_var, env_size, "%s=%s", key, value);
+            env[i] = env_var;
+        }
+        env[self->new_env->numelements] = NULL;
+    }
+
     // libuv writes into the uv pipes inside process_data and into req
     struct child_process_data *process_data = acton_malloc_rescanned(sizeof(struct child_process_data));
     process_data->process = self;
@@ -270,44 +326,13 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
     process_data->terminate_slot = NULL;
 
     uv_process_options_t *options = acton_calloc(1, sizeof(uv_process_options_t));
+    options->cwd = cwd;
+    options->env = env;
 
     uv_process_t *req = acton_malloc_rescanned(sizeof(uv_process_t));
     ACTON_STORE(self, self->_p, req);
 
     req->data = process_data;
-
-    char **args = (char **)acton_malloc((self->cmd->length + 1) * sizeof(char *));
-
-    for (int i = 0; i < self->cmd->length; i++) {
-        args[i] = (char *)fromB_str(self->cmd->data[i]);
-    }
-    args[self->cmd->length] = NULL;
-
-    if (self->workdir != B_None) {
-        options->cwd = (const char *)fromB_str(self->workdir);
-    }
-
-    if (self->new_env == B_None) {
-        options->env = NULL;
-    } else {
-        char **env = (char **)acton_calloc((self->new_env->numelements + 1), sizeof(char *));
-        B_IteratorD_dict_items iter = $NEW(B_IteratorD_dict_items, self->new_env);
-        B_tuple item;
-
-        for (int i = 0; i < self->new_env->numelements; i++) {
-            $WORD next;
-            iter->$class->__next__(iter, &next);
-            item = (B_tuple)next;
-            char *key = (char *)fromB_str((B_str)item->components[0]);
-            char *value = (char *)fromB_str((B_str)item->components[1]);
-            size_t env_size = strlen(key) + strlen(value) + 2;
-            char *env_var = acton_malloc(env_size);
-            snprintf(env_var, env_size, "%s=%s", key, value);
-            env[i] = env_var;
-        }
-        env[self->new_env->numelements] = NULL;
-        options->env = env;
-    }
 
     uv_stdio_container_t process_stdio[3];
     options->stdio = process_stdio;

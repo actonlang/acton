@@ -216,3 +216,63 @@ actor _test_RunProcessEmptyCommand(t: testing.EnvT):
 
         after 0: _start()
         after 5.0: _watchdog()
+
+
+actor _test_ProcessNulInStrs(t: testing.EnvT):
+    """A NUL byte in the command, working directory or environment is reported
+    through on_error like a failed spawn, instead of the part before the NUL
+    being used"""
+    var done = False
+    var errors: list[str] = []
+    var process_refs: list[Process] = []
+
+    proc def __startup__():
+        nul = "\x00"
+        expected = sorted([
+            "Failed to spawn process 'echo': argument contains a NUL byte",
+            "Failed to spawn process 'ec': argument contains a NUL byte",
+            "Failed to spawn process 'echo': working directory contains a NUL byte",
+            "Failed to spawn process 'echo': environment variable name contains a NUL byte",
+            "Failed to spawn process 'echo': environment variable value contains a NUL byte",
+        ])
+
+        def _finish(failure: ?str):
+            if done:
+                return
+            done = True
+            if failure is None:
+                t.success()
+            else:
+                t.failure(AssertionError(failure))
+
+        def _check():
+            if sorted(errors) != expected:
+                _finish("Unexpected process errors: " + str(sorted(errors)))
+            else:
+                _finish(None)
+
+        def _on_stdout(p, data):
+            pass
+
+        def _on_stderr(p, data):
+            pass
+
+        def _on_exit(p, exit_code, term_signal):
+            _finish("A process with a NUL byte in its command or environment ran")
+
+        def _on_error(p, error):
+            if p.pid() is not None:
+                _finish("Failed process unexpectedly has a PID")
+            errors.append(error)
+            if len(errors) == len(expected):
+                after 0.2: _check()
+
+        def _spawn(cmd: list[str], workdir: ?str, env: ?dict[str, str]):
+            process_refs.append(t.env.process.spawn(cmd, _on_stdout, _on_stderr, _on_exit, _on_error, workdir=workdir, env=env))
+
+        _spawn(["echo", "a" + nul + "b"], None, None)
+        _spawn(["ec" + nul + "ho"], None, None)
+        _spawn(["echo"], "/" + nul + "x", None)
+        _spawn(["echo"], None, {"A" + nul + "B": "1"})
+        _spawn(["echo"], None, {"A": "1" + nul + "2"})
+        after 2.0: _finish("timeout waiting for process errors: " + str(sorted(errors)))
