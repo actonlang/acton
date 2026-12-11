@@ -86,6 +86,10 @@ extern var B_str_invalid_center_fill_error: Exception;
 extern var B_str_invalid_ljust_fill_error: Exception;
 extern var B_str_invalid_rjust_fill_error: Exception;
 extern var B_str_expandtabs_too_long_error: Exception;
+extern var B_str_invalid_bytes_center_fill_error: Exception;
+extern var B_str_invalid_bytes_ljust_fill_error: Exception;
+extern var B_str_invalid_bytearray_center_fill_error: Exception;
+extern var B_str_invalid_bytearray_ljust_fill_error: Exception;
 extern var B_str_empty_bytes_separator_error: Exception;
 extern var B_str_empty_bytearray_separator_error: Exception;
 extern var B_ShowD_strG_witness: *anyopaque;
@@ -477,6 +481,107 @@ export fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
     return search(data(s), data(sub)) != null;
 }
 
+// The chars that strip, lstrip and rstrip remove: the ones of one byte in a
+// set of bits, and the others, which only a str has, by comparison with the
+// chars of the str that gives them
+const CharSet = struct {
+    bits: [2]u128,
+    // The chars of the str, when some of them take more than one byte
+    others: []const u8,
+
+    fn init(cs: anytype) CharSet {
+        var set = CharSet{ .bits = .{ 0, 0 }, .others = &.{} };
+        for (data(cs)) |c|
+            set.bits[c >> 7] |= @as(u128, 1) << @intCast(c & 0x7f);
+        if (!oneByteChars(cs))
+            set.others = data(cs);
+        return set;
+    }
+
+    // Whether the char of n bytes at p is in the set
+    inline fn has(self: *const CharSet, p: [*]const u8, n: usize) bool {
+        if (n == 1)
+            return (self.bits[p[0] >> 7] >> @intCast(p[0] & 0x7f)) & 1 != 0;
+        const o = self.others;
+        var i: usize = 0;
+        while (i < o.len) {
+            const m = byteLength(o[i]);
+            if (m == n and std.mem.eql(u8, o[i..][0..m], p[0..n]))
+                return true;
+            i += m;
+        }
+        return false;
+    }
+};
+
+// What strip, lstrip and rstrip remove when they are given no chars
+const whitespace: CharSet = blk: {
+    var set = CharSet{ .bits = .{ 0, 0 }, .others = &.{} };
+    for (" \t\n\r\x0b\x0c") |c|
+        set.bits[0] |= @as(u128, 1) << c;
+    break :blk set;
+};
+
+// setBytes for more than 16 bytes, with stores of 16 bytes, the last one
+// overlapping the one before. A call of memset costs more for the short runs
+// of pads, and the loop stays out of the callers.
+noinline fn setLong(out: []u8, c: u8) void {
+    const w: @Vector(16, u8) = @splat(c);
+    const p = out.ptr;
+    var i: usize = 0;
+    while (out.len - i > 16) : (i += 16)
+        @as(*align(1) @Vector(16, u8), @ptrCast(p + i)).* = w;
+    @as(*align(1) @Vector(16, u8), @ptrCast(p + out.len - 16)).* = w;
+}
+
+// Sets the bytes of out to c
+inline fn setBytes(out: []u8, c: u8) void {
+    const n = out.len;
+    if (n > 16)
+        return setLong(out, c);
+    // Two stores that overlap set from one to two times their size. Each
+    // byte of v is c, so the byte order does not matter.
+    const v = @as(u64, c) * 0x0101010101010101;
+    const p = out.ptr;
+    if (n >= 8) {
+        @as(*align(1) u64, @ptrCast(p)).* = v;
+        @as(*align(1) u64, @ptrCast(p + n - 8)).* = v;
+    } else if (n >= 4) {
+        @as(*align(1) u32, @ptrCast(p)).* = @truncate(v);
+        @as(*align(1) u32, @ptrCast(p + n - 4)).* = @truncate(v);
+    } else if (n >= 2) {
+        @as(*align(1) u16, @ptrCast(p)).* = @truncate(v);
+        @as(*align(1) u16, @ptrCast(p + n - 2)).* = @truncate(v);
+    } else if (n == 1) {
+        p[0] = c;
+    }
+}
+
+// Fills out with copies of the m bytes of fill
+inline fn fillCopies(comptime m: usize, out: []u8, fill: []const u8) void {
+    const f = fill[0..m].*;
+    var i: usize = 0;
+    while (i < out.len) : (i += m)
+        out[i..][0..m].* = f;
+}
+
+// fillWith for a char of two bytes or more. Its loops stay out of the
+// callers, which have less to save and restore for the fill of one byte.
+noinline fn fillChars(out: []u8, fill: []const u8) void {
+    switch (fill.len) {
+        2 => fillCopies(2, out, fill),
+        3 => fillCopies(3, out, fill),
+        else => fillCopies(4, out, fill),
+    }
+}
+
+// Fills out with copies of the char fill, which fit in it exactly
+inline fn fillWith(out: []u8, fill: []const u8) void {
+    if (fill.len == 1)
+        return setBytes(out, fill[0]);
+    fillChars(out, fill);
+}
+
 // The methods that str, bytes and bytearray have in common, written once and
 // compiled for each of the types T. Every pub fn is exported for each type by
 // the name it has in C: find as B_strD_find, B_bytesD_find and
@@ -489,12 +594,18 @@ fn Methods(comptime T: type) type {
         const errors = switch (T) {
             Str => .{
                 .separator = &B_str_empty_separator_error,
+                .center = &B_str_invalid_center_fill_error,
+                .ljust = &B_str_invalid_ljust_fill_error,
             },
             Bytes => .{
                 .separator = &B_str_empty_bytes_separator_error,
+                .center = &B_str_invalid_bytes_center_fill_error,
+                .ljust = &B_str_invalid_bytes_ljust_fill_error,
             },
             Bytearray => .{
                 .separator = &B_str_empty_bytearray_separator_error,
+                .center = &B_str_invalid_bytearray_center_fill_error,
+                .ljust = &B_str_invalid_bytearray_ljust_fill_error,
             },
             else => unreachable,
         };
@@ -631,9 +742,7 @@ fn Methods(comptime T: type) type {
             for (0..@intCast(c)) |i| {
                 // An empty old occurs before every char: step over one char,
                 // not one byte
-                const n = if (i == 0 or old.nbytes > 0)
-                    pat.search(src[p..]).?
-                else if (T == Str) byteLength(src[p]) else 1;
+                const n = if (i == 0 or old.nbytes > 0) pat.search(src[p..]).? else charLength(src[p]);
                 @memcpy(out[q..][0..n], src[p..][0..n]);
                 p += n;
                 q += n;
@@ -789,277 +898,195 @@ fn Methods(comptime T: type) type {
             }
             return res;
         }
+
+        // The number of bytes of the char that starts with byte c
+        inline fn charLength(c: u8) usize {
+            return if (T == Str) byteLength(c) else 1;
+        }
+
+        inline fn stripSet(cs: ?*T) CharSet {
+            return if (cs) |c| CharSet.init(c) else whitespace;
+        }
+
+        // The offset in s of the first char from offset b on that is not in
+        // set, or e if every char before e is
+        inline fn stripStart(s: *const T, b: usize, e: usize, set: *const CharSet) usize {
+            var i = b;
+            while (i < e) {
+                const n = charLength(s.str[i]);
+                if (!set.has(s.str + i, n))
+                    break;
+                i += n;
+            }
+            return i;
+        }
+
+        // The offset in s after the last char before offset e that is not in
+        // set, or b if every char from b on is
+        inline fn stripEnd(s: *const T, b: usize, e: usize, set: *const CharSet) usize {
+            var i = e;
+            while (i > b) {
+                // The start of the char before i
+                var c = i - 1;
+                if (T == Str) {
+                    while (s.str[c] >> 6 == 2)
+                        c -= 1;
+                }
+                if (!set.has(s.str + c, i - c))
+                    break;
+                i = c;
+            }
+            return i;
+        }
+
+        // The chars of s from offset b to offset e, which are usually near
+        // the ends of s, so that the chars outside them are counted
+        inline fn stripped(s: *T, b: usize, e: usize) *T {
+            return partOf(s, b, e, length(s) - charsBetween(s, 0, b) - charsBetween(s, e, data(s).len));
+        }
+
+        pub fn lstrip(s: *T, cs: ?*T) callconv(.c) *T {
+            const set = stripSet(cs);
+            const len = data(s).len;
+            return stripped(s, stripStart(s, 0, len, &set), len);
+        }
+
+        pub fn rstrip(s: *T, cs: ?*T) callconv(.c) *T {
+            const set = stripSet(cs);
+            return stripped(s, 0, stripEnd(s, 0, data(s).len, &set));
+        }
+
+        pub fn strip(s: *T, cs: ?*T) callconv(.c) *T {
+            const set = stripSet(cs);
+            const e = stripEnd(s, 0, data(s).len, &set);
+            return stripped(s, stripStart(s, 0, e, &set), e);
+        }
+
+        // The fill char of center, ljust and rjust: space, or the one char
+        // of fill
+        inline fn fillChar(fill: ?*T, err: *Exception) []const u8 {
+            const f = fill orelse return " ";
+            if (length(f) != 1)
+                @"$RAISE"(err);
+            return data(f);
+        }
+
+        // s with copies of the char f around it, to width chars, left of
+        // them before s. width is more than the chars of s.
+        fn pad(s: *T, width: i64, f: []const u8, left: i64) *T {
+            const n = width - length(s);
+            const size: i64 = @intCast(f.len);
+            // n is checked on its own first, so n times the bytes of f can't
+            // overflow
+            if (n > max_str_len or s.nbytes + n * size > max_str_len)
+                @"$RAISE"(&B_str_too_long_error);
+            const res = unfilled(T, width, @intCast(s.nbytes + n * size));
+            const out = data(res);
+            const b: usize = @intCast(left * size);
+            const e = b + data(s).len;
+            fillWith(out[0..b], f);
+            @memcpy(out[b..e], data(s));
+            fillWith(out[e..], f);
+            return res;
+        }
+
+        pub fn center(s: *T, width: i64, fill: ?*T) callconv(.c) *T {
+            const f = fillChar(fill, errors.center);
+            if (width <= length(s))
+                return whole(s);
+            // An odd fill char more goes after s
+            return pad(s, width, f, @divTrunc(width - length(s), 2));
+        }
+
+        pub fn ljust(s: *T, width: i64, fill: ?*T) callconv(.c) *T {
+            const f = fillChar(fill, errors.ljust);
+            if (width <= length(s))
+                return whole(s);
+            return pad(s, width, f, 0);
+        }
+
+        pub fn rjust(s: *T, width: i64, fill: ?*T) callconv(.c) *T {
+            const f = fillChar(fill, &B_str_invalid_rjust_fill_error);
+            if (width <= length(s))
+                return whole(s);
+            return pad(s, width, f, width - length(s));
+        }
+
+        pub fn zfill(s: *T, width: i64) callconv(.c) *T {
+            if (width <= length(s))
+                return whole(s);
+            const n = width - length(s);
+            // n is checked on its own first, so the sum can't overflow
+            if (n > max_str_len or s.nbytes + n > max_str_len)
+                @"$RAISE"(&B_str_too_long_error);
+            const res = unfilled(T, width, @intCast(s.nbytes + n));
+            const out = data(res);
+            const text = data(s);
+            // A sign stays in front of the zeros
+            const sign: usize = @intFromBool(text.len > 0 and (text[0] == '+' or text[0] == '-'));
+            const zeros: usize = @intCast(n);
+            if (sign == 1)
+                out[0] = text[0];
+            setBytes(out[sign..][0..zeros], '0');
+            @memcpy(out[sign + zeros ..], text[sign..]);
+            return res;
+        }
+
+        const Size = struct { nbytes: usize, nchars: i64 };
+
+        // The size of the tab expansion of s, with a tab stop every tab
+        // columns, and when write is true the expansion in out. A tab moves
+        // to the next tab stop, and \n and \r to the first column. The
+        // chars between them are copied in runs.
+        fn expandTabs(comptime write: bool, s: *const T, tab: i64, out: []u8) Size {
+            const text = data(s);
+            var len: usize = 0;
+            var chars: i64 = 0;
+            var col: i64 = 0;
+            var i: usize = 0;
+            while (true) {
+                var k = i;
+                while (k < text.len) : (k += 1) {
+                    const c = s.str[k];
+                    if (c == '\t' or c == '\n' or c == '\r')
+                        break;
+                }
+                if (k - i > max_str_len - @as(i64, @intCast(len)))
+                    @"$RAISE"(&B_str_expandtabs_too_long_error);
+                if (write)
+                    @memcpy(out[len..][0 .. k - i], text[i..k]);
+                const run = charsBetween(s, i, k);
+                len += k - i;
+                chars += run;
+                col += run;
+                if (k == text.len)
+                    break;
+                // A tab or a line break
+                const n = if (text[k] == '\t') tab - @rem(col, tab) else 1;
+                if (n > max_str_len - @as(i64, @intCast(len)))
+                    @"$RAISE"(&B_str_expandtabs_too_long_error);
+                if (write)
+                    setBytes(out[len..][0..@intCast(n)], if (text[k] == '\t') ' ' else text[k]);
+                len += @intCast(n);
+                chars += n;
+                col = if (text[k] == '\t') col + n else 0;
+                i = k + 1;
+            }
+            return .{ .nbytes = len, .nchars = chars };
+        }
+
+        pub fn expandtabs(s: *T, tabsize: ?*Int) callconv(.c) *T {
+            // Without tabs s is its own expansion
+            _ = findByte(data(s), '\t') orelse return whole(s);
+            var tab: i64 = if (tabsize) |t| t.val else 8;
+            if (tab <= 0)
+                tab = 1;
+            const size = expandTabs(false, s, tab, &.{});
+            const res = unfilled(T, size.nchars, size.nbytes);
+            _ = expandTabs(true, s, tab, data(res));
+            return res;
+        }
     };
-}
-
-// The chars that strip, lstrip and rstrip remove: the ASCII chars in a set of
-// 128 bits, and the others by comparison with the chars of the str that
-// gives them
-const CharSet = struct {
-    ascii: u128,
-    // The chars of the str, when some of them are not ASCII
-    others: []const u8,
-
-    fn init(cs: *const Str) CharSet {
-        var set = CharSet{ .ascii = 0, .others = &.{} };
-        for (data(cs)) |c| {
-            if (c < 0x80)
-                set.ascii |= @as(u128, 1) << @intCast(c);
-        }
-        if (cs.nchars != cs.nbytes)
-            set.others = data(cs);
-        return set;
-    }
-
-    // Whether the char of n bytes at p is in the set
-    inline fn has(self: *const CharSet, p: [*]const u8, n: usize) bool {
-        if (n == 1)
-            return (self.ascii >> @intCast(p[0])) & 1 != 0;
-        const o = self.others;
-        var i: usize = 0;
-        while (i < o.len) {
-            const m = byteLength(o[i]);
-            if (m == n and std.mem.eql(u8, o[i..][0..m], p[0..n]))
-                return true;
-            i += m;
-        }
-        return false;
-    }
-};
-
-// What strip, lstrip and rstrip remove when they are given no chars
-const whitespace: CharSet = blk: {
-    var set = CharSet{ .ascii = 0, .others = &.{} };
-    for (" \t\n\r\x0b\x0c") |c|
-        set.ascii |= @as(u128, 1) << c;
-    break :blk set;
-};
-
-inline fn stripSet(cs: ?*Str) CharSet {
-    return if (cs) |c| CharSet.init(c) else whitespace;
-}
-
-// The offset in s of the first char from offset b on that is not in set, or
-// e if every char before e is
-inline fn stripStart(s: *const Str, b: usize, e: usize, set: *const CharSet) usize {
-    var i = b;
-    while (i < e) {
-        const n = byteLength(s.str[i]);
-        if (!set.has(s.str + i, n))
-            break;
-        i += n;
-    }
-    return i;
-}
-
-// The offset in s after the last char before offset e that is not in set,
-// or b if every char from b on is
-inline fn stripEnd(s: *const Str, b: usize, e: usize, set: *const CharSet) usize {
-    var i = e;
-    while (i > b) {
-        // The start of the char before i
-        var c = i - 1;
-        while (s.str[c] >> 6 == 2)
-            c -= 1;
-        if (!set.has(s.str + c, i - c))
-            break;
-        i = c;
-    }
-    return i;
-}
-
-// The chars of s from offset b to offset e, as part. b and e are usually
-// near the ends of s, so the chars outside them are counted.
-inline fn stripped(s: *Str, b: usize, e: usize) *Str {
-    return partOf(s, b, e, s.nchars - charsBetween(s, 0, b) - charsBetween(s, e, data(s).len));
-}
-
-export fn B_strD_lstrip(s: *Str, cs: ?*Str) callconv(.c) *Str {
-    const set = stripSet(cs);
-    const len = data(s).len;
-    return stripped(s, stripStart(s, 0, len, &set), len);
-}
-
-export fn B_strD_rstrip(s: *Str, cs: ?*Str) callconv(.c) *Str {
-    const set = stripSet(cs);
-    return stripped(s, 0, stripEnd(s, 0, data(s).len, &set));
-}
-
-export fn B_strD_strip(s: *Str, cs: ?*Str) callconv(.c) *Str {
-    const set = stripSet(cs);
-    const e = stripEnd(s, 0, data(s).len, &set);
-    return stripped(s, stripStart(s, 0, e, &set), e);
-}
-
-// Sets the bytes of out to c. A few stores set a short out, as a call of
-// memset costs more.
-inline fn setBytes(out: []u8, c: u8) void {
-    const n = out.len;
-    if (n > 16)
-        return @memset(out, c);
-    // Two stores that overlap set from one to two times their size. Each
-    // byte of v is c, so the byte order does not matter.
-    const v = @as(u64, c) * 0x0101010101010101;
-    const p = out.ptr;
-    if (n >= 8) {
-        @as(*align(1) u64, @ptrCast(p)).* = v;
-        @as(*align(1) u64, @ptrCast(p + n - 8)).* = v;
-    } else if (n >= 4) {
-        @as(*align(1) u32, @ptrCast(p)).* = @truncate(v);
-        @as(*align(1) u32, @ptrCast(p + n - 4)).* = @truncate(v);
-    } else if (n >= 2) {
-        @as(*align(1) u16, @ptrCast(p)).* = @truncate(v);
-        @as(*align(1) u16, @ptrCast(p + n - 2)).* = @truncate(v);
-    } else if (n == 1) {
-        p[0] = c;
-    }
-}
-
-// Fills out with copies of the m bytes of fill
-inline fn fillCopies(comptime m: usize, out: []u8, fill: []const u8) void {
-    const f = fill[0..m].*;
-    var i: usize = 0;
-    while (i < out.len) : (i += m)
-        out[i..][0..m].* = f;
-}
-
-// fillWith for a char of two bytes or more. Its loops stay out of the
-// callers, which have less to save and restore for the fill of one byte.
-noinline fn fillChars(out: []u8, fill: []const u8) void {
-    switch (fill.len) {
-        2 => fillCopies(2, out, fill),
-        3 => fillCopies(3, out, fill),
-        else => fillCopies(4, out, fill),
-    }
-}
-
-// Fills out with copies of the char fill, which fit in it exactly
-inline fn fillWith(out: []u8, fill: []const u8) void {
-    if (fill.len == 1)
-        return setBytes(out, fill[0]);
-    fillChars(out, fill);
-}
-
-// The fill char of center, ljust and rjust: space, or the one char of fill
-inline fn fillChar(fill: ?*Str, err: *Exception) *const Str {
-    const f = fill orelse return &ascii_char_strs[' '];
-    if (f.nchars != 1)
-        @"$RAISE"(err);
-    return f;
-}
-
-// s with copies of the char f around it, to width chars, left of them before
-// s. width is more than the chars of s.
-fn pad(s: *Str, width: i64, f: *const Str, left: i64) *Str {
-    const n = width - s.nchars;
-    // n is checked on its own first, so n times the bytes of f can't overflow
-    if (n > max_str_len or s.nbytes + n * f.nbytes > max_str_len)
-        @"$RAISE"(&B_str_too_long_error);
-    const res = unfilled(Str, width, @intCast(s.nbytes + n * f.nbytes));
-    const out = data(res);
-    const b: usize = @intCast(left * f.nbytes);
-    const e = b + data(s).len;
-    fillWith(out[0..b], data(f));
-    @memcpy(out[b..e], data(s));
-    fillWith(out[e..], data(f));
-    return res;
-}
-
-export fn B_strD_center(s: *Str, width: i64, fill: ?*Str) callconv(.c) *Str {
-    const f = fillChar(fill, &B_str_invalid_center_fill_error);
-    if (width <= s.nchars)
-        return s;
-    // An odd fill char more goes after s
-    return pad(s, width, f, @divTrunc(width - s.nchars, 2));
-}
-
-export fn B_strD_ljust(s: *Str, width: i64, fill: ?*Str) callconv(.c) *Str {
-    const f = fillChar(fill, &B_str_invalid_ljust_fill_error);
-    if (width <= s.nchars)
-        return s;
-    return pad(s, width, f, 0);
-}
-
-export fn B_strD_rjust(s: *Str, width: i64, fill: ?*Str) callconv(.c) *Str {
-    const f = fillChar(fill, &B_str_invalid_rjust_fill_error);
-    if (width <= s.nchars)
-        return s;
-    return pad(s, width, f, width - s.nchars);
-}
-
-export fn B_strD_zfill(s: *Str, width: i64) callconv(.c) *Str {
-    if (width <= s.nchars)
-        return s;
-    const n = width - s.nchars;
-    // n is checked on its own first, so the sum can't overflow
-    if (n > max_str_len or s.nbytes + n > max_str_len)
-        @"$RAISE"(&B_str_too_long_error);
-    const res = unfilled(Str, width, @intCast(s.nbytes + n));
-    const out = data(res);
-    const text = data(s);
-    // A sign stays in front of the zeros
-    const sign: usize = @intFromBool(text.len > 0 and (text[0] == '+' or text[0] == '-'));
-    const zeros: usize = @intCast(n);
-    if (sign == 1)
-        out[0] = text[0];
-    setBytes(out[sign..][0..zeros], '0');
-    @memcpy(out[sign + zeros ..], text[sign..]);
-    return res;
-}
-
-const Size = struct { nbytes: usize, nchars: i64 };
-
-// The size of the tab expansion of s, with a tab stop every tab columns, and
-// when write is true the expansion in out. A tab moves to the next tab stop,
-// and \n and \r to the first column. The chars between them are copied in
-// runs.
-fn expandTabs(comptime write: bool, s: *const Str, tab: i64, out: []u8) Size {
-    const text = data(s);
-    var len: usize = 0;
-    var chars: i64 = 0;
-    var col: i64 = 0;
-    var i: usize = 0;
-    while (true) {
-        var k = i;
-        while (k < text.len) : (k += 1) {
-            const c = s.str[k];
-            if (c == '\t' or c == '\n' or c == '\r')
-                break;
-        }
-        if (k - i > max_str_len - @as(i64, @intCast(len)))
-            @"$RAISE"(&B_str_expandtabs_too_long_error);
-        if (write)
-            @memcpy(out[len..][0 .. k - i], text[i..k]);
-        const run = charsBetween(s, i, k);
-        len += k - i;
-        chars += run;
-        col += run;
-        if (k == text.len)
-            break;
-        // A tab or a line break
-        const n = if (text[k] == '\t') tab - @rem(col, tab) else 1;
-        if (n > max_str_len - @as(i64, @intCast(len)))
-            @"$RAISE"(&B_str_expandtabs_too_long_error);
-        if (write)
-            setBytes(out[len..][0..@intCast(n)], if (text[k] == '\t') ' ' else text[k]);
-        len += @intCast(n);
-        chars += n;
-        col = if (text[k] == '\t') col + n else 0;
-        i = k + 1;
-    }
-    return .{ .nbytes = len, .nchars = chars };
-}
-
-export fn B_strD_expandtabs(s: *Str, tabsize: ?*Int) callconv(.c) *Str {
-    // A str without tabs is its own expansion
-    _ = findByte(data(s), '\t') orelse return s;
-    var tab: i64 = if (tabsize) |t| t.val else 8;
-    if (tab <= 0)
-        tab = 1;
-    const size = expandTabs(false, s, tab, &.{});
-    const res = unfilled(Str, size.nchars, size.nbytes);
-    _ = expandTabs(true, s, tab, data(res));
-    return res;
 }
 
 // The case mappings of utf8proc, which map a char to one char

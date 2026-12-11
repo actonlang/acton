@@ -97,7 +97,8 @@ def test_str_strip_sets():
             and "€é ab é€".rstrip("é€") == "€é ab " and "𝄞a𝄞".strip("𝄞") == "a"
             and "é".strip("e") == "é" and "é".strip("é") == "" and "aé".rstrip("\u00e9") == "a"
             and " ab ".strip("") == " ab " and "abc".strip("cba") == "" and len("éaé".strip("é")) == 1
-            and "\x0b\x0c ab \t\n\r".strip() == "ab"
+            and "\x0b\x0c ab \t\n\r".strip() == "ab" and "éé€".rstrip("€é") == "" and " \t".rstrip() == ""
+            and "ab".lstrip("ba") == ""
             and "x" * 40 + "é" * 40 == ("€" * 3 + "x" * 40 + "é" * 40 + " ").strip(" €"))
 
 def test_str_case_utf8_length():

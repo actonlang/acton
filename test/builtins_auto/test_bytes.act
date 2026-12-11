@@ -556,6 +556,102 @@ def test_bytes_expandtabs_wide():
     print("bytes expandtabs(1000000) without tabs: {len(result)} bytes")
     return result == b"x" * 100
 
+def plain_strip(s: bytes, cs: list[int], left: bool, right: bool) -> bytes:
+    # s without the bytes of cs at its start if left and at its end if right
+    b = 0
+    e = len(s)
+    while left and b < e and s[b] in cs:
+        b += 1
+    while right and e > b and s[e - 1] in cs:
+        e -= 1
+    return s[b:e]
+
+def test_bytes_strip_sets():
+    # Every byte, alone and in sets with others, and the ASCII white space
+    # that strip removes by default
+    spaces = [9, 10, 11, 12, 13, 32]
+    for c in range(256):
+        for s in [bytes([c, 97, c, 98, c, c]), bytes([c, c, c])]:
+            for cs in [[c], [c, 120, 255], [0, c], spaces]:
+                b = bytes(cs)
+                if (s.strip(b) != plain_strip(s, cs, True, True) or s.lstrip(b) != plain_strip(s, cs, True, False)
+                    or s.rstrip(b) != plain_strip(s, cs, False, True)):
+                    print("bytes strip of {s} with {b}: {s.strip(b)} {s.lstrip(b)} {s.rstrip(b)}")
+                    return False
+        s = bytes([c, 97, c, 98, c, c])
+        if (s.strip() != plain_strip(s, spaces, True, True) or s.lstrip(None) != plain_strip(s, spaces, True, False)
+            or s.rstrip() != plain_strip(s, spaces, False, True)):
+            print("bytes strip of {s}: {s.strip()} {s.lstrip()} {s.rstrip()}")
+            return False
+    print("bytes strip of separators and high bytes: {b"\x1c a\x85\xa0 ".strip()}")
+    return b"\x1c a\x85\xa0 ".strip() == b"\x1c a\x85\xa0" and b"aaa".strip(b"a") == b"" and b"ab".strip(b"") == b"ab"
+
+def bytes_bad_fill(f: () -> bytes) -> bool:
+    try:
+        r = f()
+        print("got {r} instead of ValueError for a fill that is not one byte")
+        return False
+    except ValueError:
+        return True
+
+def test_bytes_pad_lengths():
+    # Every pad up to well past the 16 bytes that are set without a call. The
+    # odd byte of a center goes after the bytes.
+    for s in [b"", b"a", b"ab", b"\xff\x00"]:
+        for f in [b" ", b"-", b"\xff", b"\x00"]:
+            for w in range(len(s) - 2, len(s) + 40):
+                n = w - len(s) if w > len(s) else 0
+                if (s.ljust(w, f) != s + f * n or s.rjust(w, f) != f * n + s
+                        or s.center(w, f) != f * (n // 2) + s + f * (n - n // 2)):
+                    print("bytes pads of {s} with {f} to {w}: {s.ljust(w, f)} {s.rjust(w, f)} {s.center(w, f)}")
+                    return False
+    # The fill has to be one byte, also when no fill is needed
+    for f in [b"", b"--"]:
+        for w in [0, 10]:
+            if not (bytes_bad_fill(lambda: b"ab".center(w, f)) and bytes_bad_fill(lambda: b"ab".ljust(w, f))
+                    and bytes_bad_fill(lambda: b"ab".rjust(w, f))):
+                return False
+    print("bytes pads: {b"abc".center(8)} {b"abc".rjust(5, b"\xff")}")
+    return b"abc".center(8) == b"  abc   " and b"abc".ljust(5) == b"abc  " and b"abc".rjust(5) == b"  abc"
+
+def test_bytes_zfill_signs():
+    for s in [b"", b"-", b"+", b"1", b"-1", b"+\xff", b"--1", b"\xff", b"1-"]:
+        for w in range(0, 25):
+            n = w - len(s) if w > len(s) else 0
+            sign = s[:1] if len(s) > 0 and (s[0] == 45 or s[0] == 43) else b""
+            want = sign + b"0" * n + s[len(sign):]
+            if s.zfill(w) != want:
+                print("bytes zfill({w}) of {s}: {s.zfill(w)}, not {want}")
+                return False
+    print("bytes zfill: {b"-42".zfill(6)} {b"+\xff".zfill(4)}")
+    return b"-42".zfill(6) == b"-00042"
+
+def bytes_expandtabs_plain(s: bytes, tab: int) -> bytes:
+    # The tab expansion of s, a byte at a time
+    res = b""
+    col = 0
+    for c in s:
+        if c == 9:
+            n = tab - col % tab
+            res += b" " * n
+            col += n
+        else:
+            res += bytes([c])
+            col = 0 if c == 10 or c == 13 else col + 1
+    return res
+
+def test_bytes_expandtabs_columns():
+    # A tab or line break after runs of each length, alone and before others.
+    # Every byte takes one column.
+    for c in [b"\t", b"\n", b"\r", b"\t\n\t", b"\r\t", b"\t\t"]:
+        for k in range(0, 40):
+            for text in [b"x" * k + c + b"y" * (39 - k), b"\xff" * k + c + b"ab\t", b"\t" + b"\xc3\xa9" * k + c]:
+                if text.expandtabs(4) != bytes_expandtabs_plain(text, 4):
+                    print("bytes expandtabs(4) of {text}: {text.expandtabs(4)}")
+                    return False
+    print("bytes expandtabs columns: {b"a\tbc\td".expandtabs(4)}")
+    return b"a\tbc\td".expandtabs(4) == b"a   bc  d" and b"\xc3\xa9\t".expandtabs(4) == b"\xc3\xa9  "
+
 def test_bytes_splitlines_trailing_cr():
     result = b"a\rb\r".splitlines(True)
     print("b'a\\rb\\r'.splitlines(True): {result}")
@@ -656,6 +752,10 @@ tests = {
     "test_bytes_expandtabs_high_bytes": test_bytes_expandtabs_high_bytes,
     "test_bytes_expandtabs_default": test_bytes_expandtabs_default,
     "test_bytes_expandtabs_wide": test_bytes_expandtabs_wide,
+    "test_bytes_strip_sets": test_bytes_strip_sets,
+    "test_bytes_pad_lengths": test_bytes_pad_lengths,
+    "test_bytes_zfill_signs": test_bytes_zfill_signs,
+    "test_bytes_expandtabs_columns": test_bytes_expandtabs_columns,
 }
 
 actor main(env):

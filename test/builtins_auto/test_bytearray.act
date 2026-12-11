@@ -223,6 +223,34 @@ def test_bytearray_search_as_bytes():
             return False
     return True
 
+def test_bytearray_pads_as_bytes():
+    # strip, the pads and expandtabs give a bytearray what they give bytes,
+    # and always in a new bytearray
+    for s in [b"", b" a\t", b"\xff-1\xff", b"+\t\n\ra\x0b\x0c ", b"ab\tc\rd\te"]:
+        a = bytearray(s)
+        for cs in [b"", b" ", b"\xff", b"\t\n"]:
+            x = bytearray(cs)
+            if (a.strip(x) != bytearray(s.strip(cs)) or a.lstrip(x) != bytearray(s.lstrip(cs))
+                or a.rstrip(x) != bytearray(s.rstrip(cs))):
+                print("bytearray strip of {a} with {x} differs from that of bytes")
+                return False
+        for w in [-1, 0, len(s), len(s) + 1, len(s) + 7]:
+            if (a.center(w) != bytearray(s.center(w)) or a.ljust(w, bytearray(b"\xff")) != bytearray(s.ljust(w, b"\xff"))
+                or a.rjust(w) != bytearray(s.rjust(w)) or a.zfill(w) != bytearray(s.zfill(w))):
+                print("bytearray pads of {a} to {w} differ from those of bytes")
+                return False
+        if a.expandtabs() != bytearray(s.expandtabs()) or a.expandtabs(3) != bytearray(s.expandtabs(3)):
+            print("bytearray expandtabs of {a} differs from that of bytes")
+            return False
+        results = [a.strip(), a.lstrip(bytearray(b"x")), a.rstrip(), a.center(0), a.ljust(len(s)), a.rjust(-1),
+                   a.zfill(len(s)), a.zfill(0), a.expandtabs(), a.expandtabs(4)]
+        for r in results:
+            r.append(33)
+        if a != bytearray(s):
+            print("bytearray {a} changed with the results of its methods")
+            return False
+    return True
+
 def test_bytearray_new_results():
     # The result is a new bytearray also when it has the bytes of the
     # bytearray itself, or none
@@ -656,6 +684,7 @@ tests = {
     "test_bytearray_end_before_start": test_bytearray_end_before_start,
     "test_bytearray_search_as_bytes": test_bytearray_search_as_bytes,
     "test_bytearray_new_results": test_bytearray_new_results,
+    "test_bytearray_pads_as_bytes": test_bytearray_pads_as_bytes,
     "test_bytearray_sizes_too_long": test_bytearray_sizes_too_long,
     "test_bytearray_sizes_out_of_memory": test_bytearray_sizes_out_of_memory,
     "test_empty_bytearray_capitalize": test_empty_bytearray_capitalize,
