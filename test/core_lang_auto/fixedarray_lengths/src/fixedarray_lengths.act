@@ -2,6 +2,8 @@ from std.fixedarray import FixedArray, dot, filled, from_iterable
 from fixedarray_api import advance, make, weighted_sum, zeros
 from hoisting import check_hoisting
 from concrete_vectors import check_concrete_vectors
+from sized_matrix import matrix, transpose, prod, prod_dot_views
+from sized_matrix import vector_view, row_view, column_view, dot_view
 
 
 def motion_example() -> None:
@@ -86,11 +88,57 @@ def check_wrong_length(values: list[float]) -> None:
     assert False
 
 
+def matrix_example() -> None:
+    a: matrix[2, 3, int] = matrix()
+    for i in range(2):
+        for j in range(3):
+            a[i, j] = i * 3 + j + 1
+    b: matrix[3, 4, int] = matrix(1)
+    p: matrix[2, 4, int] = prod(a, b)
+    assert p.shape() == (2, 4)
+    assert list(p._data) == [6, 6, 6, 6, 15, 15, 15, 15]
+    t: matrix[3, 2, int] = transpose(a)
+    assert t[2, 1] == 6
+    t[2, 1] = 7
+    assert a[1, 2] == 7
+
+    x: matrix[2, 3, float] = matrix()
+    for i in range(2):
+        for j in range(3):
+            x[i, j] = float(i * 3 + j + 1)
+    y_storage: matrix[4, 3, float] = matrix()
+    for i in range(4):
+        for j in range(3):
+            y_storage[i, j] = float(i * 3 + j + 1)
+    y: matrix[3, 4, float] = transpose(y_storage)
+    expected = [14.0, 32.0, 50.0, 68.0, 32.0, 77.0, 122.0, 167.0]
+    assert list(prod(x, y)._data) == expected
+    product: matrix[2, 4, float] = prod_dot_views(x, y)
+    assert list(product._data) == expected
+    assert list(prod_dot_views(y, y_storage)._data) == list(prod(y, y_storage)._data)
+
+    left: vector_view[3, float] = row_view(x, 0)
+    right: vector_view[3, float] = column_view(y, 0)
+    assert dot_view(left, right) == 14.0
+    x[0, 0] = 2.0
+    assert left[0] == 2.0
+    y_storage[0, 0] = 2.0
+    assert right[0] == 2.0
+    assert dot_view(left, right) == 17.0
+
+    empty_left: matrix[2, 0, float] = matrix()
+    empty_right: matrix[0, 3, float] = matrix()
+    zeros = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert list(prod(empty_left, empty_right)._data) == zeros
+    assert list(prod_dot_views(empty_left, empty_right)._data) == zeros
+
+
 actor main(env):
     proc def __startup__():
         motion_example()
         filter_example()
         long_dot_example()
+        matrix_example()
         check_hoisting()
         check_concrete_vectors()
         assert make_eight()[7] == 0.0
