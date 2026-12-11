@@ -78,6 +78,11 @@ extension FixedArray[N, A(ArrayElement, Minus)](Minus):
         return from_iterable(a[i] - b[i] for i in range(len(a)))
 
 
+extension FixedArray[8, float](Div[FixedArray[8, float]]):
+    def __truediv__(a, b) -> FixedArray[8, float]:
+        return from_iterable(a[i] / b[i] for i in range(8))
+
+
 def dot[N](a: FixedArray[N, float], b: FixedArray[N, float]) -> float:
     """Return the scalar dot product, accumulating in index order."""
     total = 0.0

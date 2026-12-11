@@ -27,3 +27,9 @@ acton_vec8 B_vec8_mul(acton_vec8 a, acton_vec8 b) {
 #pragma clang fp contract(off) reassociate(off)
     return a * b;
 }
+
+static inline __attribute__((always_inline))
+acton_vec8 B_vec8_div(acton_vec8 a, acton_vec8 b) {
+#pragma clang fp contract(off) reassociate(off)
+    return a / b;
+}

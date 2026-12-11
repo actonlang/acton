@@ -36,6 +36,37 @@ def counted_range_control() -> int:
     return 1000 * total + lane
 
 
+def vector_divide(a: FixedArray[8, float], b: FixedArray[8, float]) -> FixedArray[8, float]:
+    return a / b
+
+
+def divide_through_witness[V(Div[V])](a: V, b: V) -> V:
+    return a / b
+
+
+def scalar_divide(a: float, b: float) -> float:
+    return a / b
+
+
+def assert_float_result(actual: float, expected: float) -> None:
+    if expected != expected:
+        assert actual != actual
+    else:
+        assert actual == expected
+        if expected == 0.0:
+            # Reciprocals distinguish positive and negative zero.
+            assert scalar_divide(1.0, actual) == scalar_divide(1.0, expected)
+
+
+def check_division_lanes(a: FixedArray[8, float], b: FixedArray[8, float]) -> None:
+    vector = vector_divide(a, b)
+    fallback: FixedArray[8, float] = divide_through_witness(a, b)
+    for i in range(8):
+        expected = scalar_divide(a[i], b[i])
+        assert_float_result(vector[i], expected)
+        assert_float_result(fallback[i], expected)
+
+
 def check_concrete_vectors() -> None:
     zero = from_eight()
     assert zero.mask_le(0.0) == 255
@@ -57,3 +88,12 @@ def check_concrete_vectors() -> None:
     assert list(lhs * rhs + offset) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     assert list(value - zero) == list(value)
     assert counted_range_control() == 234005
+
+    check_division_lanes(
+        from_eight(1.0, -1.0, 1.0, -1.0, 0.0, -0.0, 0.0, -0.0),
+        from_eight(0.0, 0.0, -0.0, -0.0, 0.0, 0.0, -0.0, -0.0),
+    )
+    check_division_lanes(
+        from_eight(1.0, -2.0, 3.0, -4.0, 0.0, -0.0, 0.0, -0.0),
+        from_eight(3.0, 5.0, -7.0, -11.0, 2.0, 2.0, -2.0, -2.0),
+    )
