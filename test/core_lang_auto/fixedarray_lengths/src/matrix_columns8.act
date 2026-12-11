@@ -1,0 +1,53 @@
+"""Compute eight independent output columns with FixedArray[8, float]."""
+
+from std.fixedarray import FixedArray
+from std.fixedarray8 import from_eight
+from sized_matrix import matrix, row_view, column_view, dot_view, prod_dot_views
+
+
+def _splat(value: float) -> FixedArray[8, float]:
+    return from_eight(value, value, value, value, value, value, value, value)
+
+
+def _load8(data: array[float], start: int) -> FixedArray[8, float]:
+    return from_eight(data[start], data[start + 1], data[start + 2], data[start + 3],
+                      data[start + 4], data[start + 5], data[start + 6], data[start + 7])
+
+
+mut def _store8(data: array[float], start: int, values: FixedArray[8, float]):
+    for lane in range(8):
+        value: float = values[lane]
+        data[start + lane] = value
+
+
+def prod_columns8[M, N, K](lhs: matrix[M, N, float],
+                           rhs: matrix[N, K, float]) -> matrix[M, K, float]:
+    nc = rhs._columns
+    if rhs._column_stride != 1 or nc < 8:
+        return prod_dot_views(lhs, rhs)
+
+    result: matrix[M, K, float] = matrix()
+    full_columns = nc - nc % 8
+    left_data = lhs._data
+    right_data = rhs._data
+    output = result._data
+    for i in range(lhs._rows):
+        left_start = i * lhs._row_stride
+        for j in range(0, full_columns, 8):
+            sums = from_eight()
+            left = left_start
+            right = j
+            # Each lane visits the inner dimension in the scalar dot order.
+            for k in range(lhs._columns):
+                sums = sums + _splat(left_data[left]) * _load8(right_data, right)
+                left += lhs._column_stride
+                right += rhs._row_stride
+            _store8(output, i * nc + j, sums)
+
+    if full_columns < nc:
+        tail = [column_view(rhs, j) for j in range(full_columns, nc)]
+        for i in range(lhs._rows):
+            row = row_view(lhs, i)
+            for j in range(len(tail)):
+                output[i * nc + full_columns + j] = dot_view(row, tail[j])
+    return result
