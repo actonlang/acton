@@ -131,14 +131,19 @@ fixedArrayWitnessOf env (Call _ f p KwdNil)
   | Var _ q <- stripHashTApp f,
     matches q nIIndexed            = Just nIIndexed
   | Var _ q <- stripHashTApp f,
+    p == PosNil,
+    inFixedArray q (extensionName [pDiv tFixed8] fixedEight)
+                                    = Just nDiv
+  | Var _ q <- stripHashTApp f,
     Just protocol <- listToMaybe [p | p <- [nTimes,nMinus], matches q p],
     [element, arithmetic, _] <- posargs p,
     floatWitness (name "ArrayElement") element,
     floatWitness (name "RealFloat") arithmetic
                                     = Just protocol
-  where matches q protocol         = q == GName mFixedArray ctor ||
+  where matches q protocol         = inFixedArray q (Derived protocol (noq qnFixedArray))
+        fixedEight                  = (tcon tFixed8){tcname = NoQ (noq qnFixedArray)}
+        inFixedArray q ctor          = q == GName mFixedArray ctor ||
                                       (thismod env == Just mFixedArray && q == NoQ ctor)
-          where ctor                = Derived protocol (noq qnFixedArray)
         floatWitness protocol e     = case e of
             Var _ (NoQ n) -> matchesFloat protocol (lookupStaticWitness env n)
             _             -> matchesFloat protocol (staticWitnessOf env e)
@@ -1274,7 +1279,7 @@ instance Boxing Expr where
                                                    || fixedArrayWitnessOf env (eQVar w) `elem` [Just nTimes, Just nMinus]
       boxingBinop w attr es@[x1, x2] ts _ _ _
         | t == tFixed8,
-          Just protocol <- lookup attr [(addKW,nTimes),(mulKW,nTimes),(subKW,nMinus)],
+          Just protocol <- lookup attr [(addKW,nTimes),(mulKW,nTimes),(subKW,nMinus),(truedivKW,nDiv)],
           fixedArrayWitnessOf env (eQVar w) == Just protocol
                                     = return (HashSet.empty, rawBinop)
         | t /= tFixed8, isUnboxable t

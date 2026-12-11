@@ -3822,7 +3822,7 @@ instance Gen Expr where
          | op `elem` [And, Or]       = parens (genRawExprAs env tBool e1 <> binPretty op <> genRawExprAs env tBool e2)
     gen env (BinOp _ e1 op e2)
             | boxedRepType t == tFixed8,
-              Just fn <- lookup op [(Plus,"B_vec8_add"), (Minus,"B_vec8_sub"), (Mult,"B_vec8_mul")]
+              Just fn <- lookup op [(Plus,"B_vec8_add"), (Minus,"B_vec8_sub"), (Mult,"B_vec8_mul"), (Div,"B_vec8_div")]
                                     = text fn <> parens (genRawExpr env e1 <> comma <+> genRawExpr env e2)
             | boxedRepType t == tU1,
               Just d <- genU1RawBinOp env op e1 e2
