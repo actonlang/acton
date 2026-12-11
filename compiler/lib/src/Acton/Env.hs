@@ -617,9 +617,13 @@ lookupName n env            = M.lookup n (hnames env)
 reserve                     :: [Name] -> EnvF x -> EnvF x
 reserve xs env
   | not $ null badSelf      = selfParamError (loc $ head badSelf)
-  | otherwise               = addActiveNames te env
+  | noshadow env xs         = addActiveNames te env
   where badSelf             = if inAct env then xs `intersect` [selfKW] else []
         te                  = [ (x, NReserved) | x <- uniqueNames xs ]
+
+-- Temporarily allow state shadowing until downstream actor migrations land.
+noshadow                    :: EnvF x -> [Name] -> Bool
+noshadow _ _                 = True
 
 reserveClosed               :: [Name] -> EnvF x -> EnvF x
 reserveClosed xs env
@@ -1054,9 +1058,23 @@ directAttrs                 = attributes' f
   where f wp _ n            = if null (catRight wp) then Just n else Nothing
 
 abstractAttrs               :: EnvF x -> QName -> [Name]
-abstractAttrs env n         = attributes' f env n
-  where f _ (NSig _ dec _) n  = if dec == Property then Nothing else Just n
+abstractAttrs env n
+  -- The external actor interface hides private requirements, and value's
+  -- class initializer is not an actor requirement. Use the internal ancestry.
+  | NAct _ _ us te _ <- findQName n env
+                            = let members = reverse $ actorInternalEnv (actorParentEnv env us ++ te)
+                              in [x | x <- nub (dom members), Just NSig{} <- [lookup x members]]
+  | otherwise               = attributes' f env n
+  where f _ (NSig _ dec _) n = if dec == Property then Nothing else Just n
         f _ _ _             = Nothing
+
+-- Omitted parameters make an actor manifestly abstract. A parameterized
+-- actor is abstract while any effective member still lacks an implementation.
+abstractActor               :: EnvF x -> QName -> Bool
+abstractActor env n         = case findQName n env of
+                                NAct _ (ActorParams a _ _) _ _ _ ->
+                                    a == Abstract || not (null $ abstractAttrs env n)
+                                _ -> False
 
 closedAttr                  :: EnvF x -> TCon -> Name -> Bool
 closedAttr env tc n         = maybe False isClosed (findAttrInfo' env (tcname tc) n)

@@ -30,7 +30,7 @@ import Control.Monad.State.Strict
 
 deactorize                          :: Env0 -> Module -> IO (Module, Env0)
 deactorize env0 (Module m imps mdoc b)
-                                    = return (Module m imps mdoc (runDeactM $ deactSuite env b), convertModules deactSources conv env0)
+                                    = return (Module m imps mdoc (runDeactM $ deactSuite env b), convertModules deactSources (conv env0) env0)
   where env                         = deactEnv m env0
         deactSources (Derived n s)
           | s == suffixNewact       = [n]
@@ -53,8 +53,10 @@ deactEnv                            :: ModName -> Env0 -> DeactEnv
 deactEnv m env0                     = setX env0 DeactX{ captureModuleX = m, wrappedX = [], stvarsX = [], localsX = [], capturesX = [], sampledX = [] }
 
 defineAndShadow                     :: TEnv -> DeactEnv -> DeactEnv
-defineAndShadow te env              = modX (define te env) $ \x -> x{ wrappedX = wrapped env \\ ns, localsX = locals env \\ ns, capturesX = capturesX x `exclude` ns }
-  where ns                          = dom te
+defineAndShadow te env              = shadowNames (dom te) $ define te env
+
+shadowNames                         :: [Name] -> DeactEnv -> DeactEnv
+shadowNames ns env                  = modX env $ \x -> x{ wrappedX = wrapped env \\ ns, localsX = locals env \\ ns, capturesX = capturesX x `exclude` ns }
 
 
 wrapped env                         = wrappedX $ envX env
@@ -122,7 +124,8 @@ instance Deact Stmt where
             t                       = tFun fxProc posNil kwdNil t2
             prim                    = if now then primAFTER_NOWf else primAFTERf
     deact env (Decl l ds)           = do ds1 <- deact env1 ds
-                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams Concrete p _) _ _ _ _ <- ds ]
+                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams _ p _) _ _ _ _ <- ds,
+                                                                                              not (abstractActor env1 $ NoQ n) ]
       where env1                    = define (envOf ds) env
     deact env (Signature l ns t d)  = return $ Signature l ns t d
     deact env s                     = error ("deact unexpected stmt: " ++ prstr s)
@@ -216,7 +219,10 @@ instance Deact Decl where
     deact env (Def l n q p KwdNIL (Just t) b d fx ddoc)
                                     = do b <- deactSuite env1 b
                                          return $ Def l n q p KwdNIL (Just t) b d fx ddoc
-      where env1                    = defineAndShadow (envOf p ++ (envOf b `exclude` stvars env)) $ defineTVars q env
+      -- envOf omits bindings inside normalized loops. They still shadow actor
+      -- constants, whereas assignments to mutable state must retain self.
+      where env1                    = shadowNames (assigned b \\ stvars env) $
+                                      defineAndShadow (envOf p ++ (envOf b `exclude` stvars env)) $ defineTVars q env
 
     deact env (Class l n q u b ddoc)
                                     = Class l n q u <$> deactSuite env1 b <*> pure ddoc
@@ -476,8 +482,8 @@ actorRuntimeEnv                    = [ (initKW,              NDef (monotype $ tF
 
 -- Convert types and environments -----------------------------------------------------------------------
 
-conv m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
-                                      [(newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) | a == Concrete]
+conv env m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
+                                      [(newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) | not (abstractActor env $ GName m n)]
   where representation
           | m == mBuiltin && n == nActor = actorClass
           | otherwise = NClass q us (convActorEnv p k te') doc
@@ -491,7 +497,7 @@ conv m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
                 storage (Derived p suffix) | suffix == suffixNativeCapture = p
                 storage p = p
         t                           = tCon $ TC (GName m n) (map tVar $ qbound q)
-conv m ni                           = [ni]
+conv _ _ ni                         = [ni]
 
 convActorMembers :: TEnv -> TEnv
 convActorMembers te = implementations ++ wrappers

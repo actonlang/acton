@@ -88,9 +88,12 @@ stored or passed as a callback.
 
 ## Abstract actors
 
-Omit the constructor parameter list to declare an abstract actor. In
-particular, `actor Example:` is abstract, while `actor Example():` is
-concrete even though it takes no arguments.
+An actor is abstract while any required attribute or method lacks an
+implementation. It can provide shared initialization and method implementations
+for its descendants, but cannot be instantiated itself. Omitting the
+constructor parameter list makes an actor unconditionally abstract, even if it
+implements every member. Thus `actor Example():` can be instantiated when it is
+complete, while `actor Example:` cannot.
 
 An abstract actor can declare required attributes and method signatures,
 and provide default method implementations. In the example, `CounterView`
@@ -102,10 +105,31 @@ An abstract child may leave requirements unimplemented; a concrete child
 must implement every remaining requirement before it can be instantiated.
 Abstract actors themselves cannot be instantiated.
 
-Abstract actors have no constructor arguments and cannot contain attribute
-initializations. They can inherit other abstract actors, but cannot
-inherit concrete actors. Use a bare base name such as `CounterView`, rather
-than `CounterView()`, when inheriting an abstract actor.
+Abstract actors may initialize constants and state variables, and may inherit
+abstract or concrete actors. Initializers run for each concrete descendant's
+instance, in ancestor-first order, just as for concrete parents:
+
+```acton
+actor Accumulator(initial: int):
+    var total = initial
+    apply: action(int) -> int
+
+    def add(amount: int) -> int:
+        total = apply(amount)
+        return total
+
+actor Sum(initial: int) < Accumulator(initial):
+    def apply(amount: int) -> int:
+        return total + amount
+```
+
+`Accumulator` is abstract because `apply` has no implementation. `Sum(0)`
+initializes its inherited `total` to zero and supplies `apply`.
+
+Use a constructor application such as `Accumulator(initial)` for a parent
+with initializer parameters, even when that parent is abstract. A parent
+declared without a parameter list still uses a bare base name such as
+`CounterView`.
 
 ## Type parameters
 
@@ -114,8 +138,8 @@ the parent's type arguments before its constructor arguments. For example,
 a parent declared as `actor GenericParent[T](x: T):` can be selected with
 `< GenericParent[int](item)` in the child's declaration.
 
-The same type-argument syntax applies to abstract bases, without a
-constructor call. Protocol bounds on type parameters work as they do for
+The same type-argument syntax applies to abstract bases. A base declared without
+a parameter list takes no constructor call. Protocol bounds on type parameters work as they do for
 classes: the child's declared bounds must justify the parent's bounds.
 
 ## Initialization and startup

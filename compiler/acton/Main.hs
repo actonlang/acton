@@ -2468,14 +2468,16 @@ selectRootActor env paths explicitRoot binTask = do
               Nothing -> throwProjectError ("Root module " ++ prstr mn ++ " not found")
       InterfaceFiles.readInterfaceDBNameInfoMaybe db n
     case entry of
-      Just (n', i) -> case rootActorProblem (simp (setMod m env)) i of
-        Nothing -> return (Right (Just binTask))
-        Just problem
-          | explicitRoot || isActor i -> do
-              src <- readFile (srcFile paths m)
-              return (Left (Diag.actErrToDiagnostic "Compilation error" (moduleDisplayFile paths m) src (A.nloc n')
-                              ("Cannot use " ++ A.nstr n ++ " as the root actor: " ++ problem)))
-          | otherwise -> return (Right Nothing)
+      Just (n', i) -> do
+        scope <- Acton.Env.getImps (searchPath paths) env [A.Import NoLoc [A.ModuleItem m Nothing]]
+        case rootActorProblem scope (A.GName m n) of
+          Nothing -> return (Right (Just binTask))
+          Just problem
+            | explicitRoot || isActor i -> do
+                src <- readFile (srcFile paths m)
+                return (Left (Diag.actErrToDiagnostic "Compilation error" (moduleDisplayFile paths m) src (A.nloc n')
+                                ("Cannot use " ++ A.nstr n ++ " as the root actor: " ++ problem)))
+            | otherwise -> return (Right Nothing)
       Nothing
         | explicitRoot -> throwProjectError ("Cannot use " ++ prstr (A.GName mn n) ++ " as the root actor: module "
                                              ++ prstr mn ++ " does not define " ++ A.nstr n)

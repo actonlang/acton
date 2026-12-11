@@ -427,6 +427,29 @@ main = do
               length actual `shouldBe` (if bounds == "Actor" || bounds == "Eq" then 1 else 2)
             _ -> expectationFailure (show iface)
 
+    describe "Actor state shadowing" $ do
+      let checked :: String -> IO S.Module
+          checked = typecheckSource env0 "actor_state_shadowing"
+          actor body = "actor Counter():\n    var state = 0\n" ++ unlines ["    " ++ line | line <- body]
+      it "allows assignments to state, including loop targets and nested procedures" $ do
+        _ <- checked $ actor
+          [ "def check() -> int:"
+          , "    state = 1"
+          , "    for state in [2, 3]: pass"
+          , "    def update(): state = 4"
+          , "    update()"
+          , "    return state"
+          ]
+        return ()
+      it "allows shadowing constructor parameters and ordinary locals" $ do
+        _ <- checked $ unlines
+          [ "actor Counter(value: int):"
+          , "    value = value"
+          , "    def check(value: int) -> int:"
+          , "        return (lambda value: value)(value)"
+          ]
+        return ()
+
     describe "Actor member inheritance" $ do
       let declarations = unlines
             [ "actor Parent():"
@@ -575,6 +598,79 @@ main = do
         (deacted,_) <- Acton.Deactorizer.deactorize normEnv normalized
         [S.dname d | S.Decl _ ds <- S.mbody deacted, d <- ds]
           `shouldSatisfy` notElem (Names.newactName $ S.name "Base")
+      it "infers abstractness without losing initializer parameters or state" $ do
+        (typed,env) <- checked $ unlines
+          [ "actor Base(seed: int):"
+          , "    var value = seed"
+          , "    read: action() -> int"
+          , "actor Middle(seed: int) < Base(seed + 1): pass"
+          , "actor Child(seed: int) < Middle(seed):"
+          , "    def read() -> int: return value"
+          ]
+        forM_ ["Base","Middle"] $ \n -> Acton.Env.abstractActor env (S.GName (S.modname typed) $ S.name n) `shouldBe` True
+        Acton.Env.abstractActor env (S.GName (S.modname typed) $ S.name "Child") `shouldBe` False
+        (normalized,normEnv) <- Acton.Normalizer.normalize env typed
+        (deacted,deactEnv) <- Acton.Deactorizer.deactorize normEnv normalized
+        let names = [S.dname d | S.Decl _ ds <- S.mbody deacted, d <- ds]
+            Just convertedModule = Acton.Env.lookupModuleInfo (S.modname typed) deactEnv
+        forM_ ["Base","Middle"] $ \n -> do
+          Names.newactName (S.name n) `shouldSatisfy` (`notElem` names)
+          Acton.Env.moduleLookupName convertedModule (Names.newactName $ S.name n) `shouldBe` Nothing
+        Names.newactName (S.name "Child") `shouldSatisfy` (`elem` names)
+        Acton.Env.moduleLookupName convertedModule (Names.newactName $ S.name "Child") `shouldSatisfy` isJust
+      forM_ [ ("state initializers", "actor Base:\n    var value = 7\nactor Child() < Base: pass\n")
+            , ("constant initializers", "actor Base:\n    value = 7\nactor Child() < Base: pass\n")
+            , ("a parameterized parent", "actor Parent(seed: int):\n    var value = seed\nactor Base < Parent(7): pass\nactor Child() < Base: pass\n")
+            , ("unimplemented methods", "actor Base:\n    read: () -> int\nactor Child() < Base: pass\n")
+            , ("unimplemented attributes", "actor Base:\n    value: int\nactor Child() < Base: pass\n")
+            ] $ \(label,source) -> it ("allows abstract actors with " ++ label) $ do
+              (typed,_) <- checked source
+              E.evaluate (rnf typed)
+      forM_ [ ("a method", "read: () -> int")
+            , ("a private method", "_read: () -> int")
+            , ("an attribute", "value: int")
+            ] $ \(label,member) -> it ("rejects instantiating an actor missing " ++ label) $
+              checked ("actor Base(seed: int):\n    " ++ member ++ "\nactor Child() < Base(7): pass\nactor Use():\n    instance = Child()\n")
+                `shouldThrow` (\e -> case e of OtherError _ message -> "Abstract attributes prevent instantiation" `isInfixOf` message; _ -> False)
+      it "excludes incomplete actors from roots and actor test wrappers" $ do
+        (typed,env) <- checked $ unlines
+          [ "import testing"
+          , "actor Base(seed: int):"
+          , "    read: () -> int"
+          , "actor Missing(env: Env) < Base(7): pass"
+          , "actor Ready(env: Env) < Base(7):"
+          , "    pure def read() -> int: return 7"
+          , "actor _test_incomplete(t: testing.EnvT):"
+          , "    read: () -> int"
+          ]
+        Compile.rootActorProblem env (S.GName (S.modname typed) $ S.name "Missing") `shouldBe` Just "it is abstract"
+        Compile.rootEligible env (S.GName (S.modname typed) $ S.name "Ready") `shouldBe` True
+        [S.dname d | S.Decl _ ds <- S.mbody typed, d@S.Def{} <- ds]
+          `shouldSatisfy` notElem (S.name "_test_incomplete_wrapper")
+      it "preserves cycle-safe forwarding through a parameterized abstract parent" $ do
+        (typed,_) <- checked $ unlines
+          [ "actor Base(link: Actor):"
+          , "    var owner = link"
+          , "    read: action() -> Actor"
+          , "actor Child() < Base(self):"
+          , "    def read() -> Actor: return owner"
+          ]
+        M.lookup (S.GName (S.modname typed) $ S.name "Child") (Init.selfSafety $ Init.analyzeModule typed)
+          `shouldBe` Just True
+      it "rejects initializer reads of requirements only initialized by the descendant" $ do
+        (typed,_) <- checked $ unlines
+          [ "actor Base:"
+          , "    required: int"
+          , "    copied = required"
+          , "actor Child() < Base:"
+          , "    required = 7"
+          ]
+        M.lookup (S.GName (S.modname typed) $ S.name "Child") (Init.selfSafety $ Init.analyzeModule typed)
+          `shouldBe` Just False
+      forM_ [ ("method", "actor Parent():\n    pure def read(x: int) -> int: return x\nactor Child() < Parent():\n    read: (str) -> int\n")
+            , ("attribute", "actor Parent:\n    value: int\nactor Child() < Parent:\n    value: str\n")
+            ] $ \(label,source) -> it ("rejects an incompatible inherited " ++ label ++ " requirement") $
+              checked source `shouldThrow` (\e -> case e of IllegalSigOverride{} -> True; _ -> False)
       it "keeps the native startup default on the abstract built-in Actor" $ do
         (_,env) <- checked "actor Child(): pass\n"
         case Acton.Env.findQName Builtin.qnActor env of
@@ -582,14 +678,9 @@ main = do
             lookup (S.name "__startup__") members `shouldSatisfy` (\i -> case i of Just I.NDef{} -> True; _ -> False)
           _ -> expectationFailure "Expected an abstract Actor with a startup implementation"
       forM_ [ ("instantiation", "actor Base: pass\nactor Child():\n    instance = Base()\n")
-            , ("abstract attribute initializers", "actor Base:\n    value = 1\n")
-            , ("abstract state initializers", "actor Base:\n    var value = 1\n")
-            , ("concrete parents of abstract actors", "actor Parent(): pass\nactor Base < Parent(): pass\n")
             , ("arguments to abstract parents", "actor Base: pass\nactor Child() < Base(): pass\n")
-            , ("missing methods", "actor Base:\n    read: () -> int\nactor Child() < Base: pass\n")
             , ("a field replacing an abstract method", "actor Base:\n    read: () -> int\nactor Child() < Base:\n    read = lambda: 7\n")
             , ("mutable implementations of immutable attributes", "actor Base:\n    value: int\nactor Child() < Base:\n    var value = 7\n")
-            , ("missing attributes", "actor Base:\n    value: int\nactor Child() < Base: pass\n")
             ] $ \(label,source) -> it ("rejects " ++ label) $
               checked source `shouldThrow` (\e -> case e of OtherError{} -> True; _ -> False)
       it "allows a shared signature to describe a default method and an abstract requirement" $ do

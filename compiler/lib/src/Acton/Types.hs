@@ -892,7 +892,7 @@ instance InfEnv Stmt where
                                                      cs1++cs2, [], After l now e1' e2')
 
     infEnv env (Signature l ns sc@(TSchema _ q t) dec)
-      | not $ null bad                  = illegalSigOverride (head bad)
+      | noshadow env ns && not (null bad) = illegalSigOverride (head bad)
       | otherwise                       = return ([], [(n, NSig sc dec' Nothing) | n <- ns], Signature l ns sc dec)
       where
         redefs                          = [ (n,i) | n <- ns, let i = findName n env, i /= NReserved ]
@@ -904,9 +904,11 @@ instance InfEnv Stmt where
     infEnv env (Data l _ _)             = notYet l "data syntax"
 
     infEnv env (Decl l ds)
-      | inDecl env && nodup ds          = do (cs1,te1,ds1) <- infEnv env ds
+      | inDecl env && nodup ds && noshadow env (bound ds)
+                                        = do (cs1,te1,ds1) <- infEnv env ds
                                              return (cs1, te1, Decl l ds1)
-      | nodup ds                        = do --traceM ("######## decls: " ++ prstrs (declnames ds))
+      | nodup ds && noshadow env (bound ds)
+                                        = do --traceM ("######## decls: " ++ prstrs (declnames ds))
                                              (_,te1,ds1) <- infEnv (setInDecl env) ds
                                              (cs2,ds2) <- checkEnv (tydefine te1 env) ds1
                                              --traceM ("-------- done: " ++ prstrs (declnames ds))
@@ -1121,13 +1123,9 @@ instance InfEnv Decl where
         nodup (p,k)                     = do let d = original
                                              case findName n env of
                                               NReserved -> do
-                                                 when (a == Abstract && any initializes b) $
-                                                     err1 n "Abstract actors cannot initialize attributes:"
                                                  case findQName (tcname $ snd $ head as) env of
-                                                     NAct _ (ActorParams Concrete _ _) _ _ _ | a == Abstract ->
-                                                         err1 n "Abstract actors cannot inherit concrete actors:"
                                                      NAct _ (ActorParams Abstract _ _) _ _ _ | Just e <- ini ->
-                                                         err1 e "Abstract actor bases do not take constructor arguments:"
+                                                         err1 e "Actor bases without a parameter list do not take constructor arguments:"
                                                      _ -> return ()
                                                  te <- infActorEnv env (actorParentEnv env as) b
                                                  let captures = [(nativeCaptureName x,NVar tWild) | hasNotImpl b, x <- bound (p,k)]
@@ -1138,9 +1136,6 @@ instance InfEnv Decl where
                                               _ ->
                                                  illegalRedef n
       where (as,ps)                     = actorAncestry env n us
-            initializes Assign{} = True
-            initializes VarAssign{} = True
-            initializes _ = False
             nativeBase c = any nativeCapture (actorMembers env c)
             nativeCapture (Derived _ suffix,_) = suffix == suffixNativeCapture
             nativeCapture _ = False
@@ -1500,6 +1495,11 @@ actorOverrideConstraints env inherited local = fmap concat $ forM local $ \(n,i)
     case lookup n (reverse inherited) of
         Nothing -> return []
         Just NDef{} | NDef{} <- i -> return []
+        Just previous | NSig sc dec _ <- i -> do
+            -- Reasserted requirements must respect the inherited contract,
+            -- just as signatures in class bodies do.
+            _ <- infEnv (define (toSigs [(n,previous)]) env) (Signature (loc n) [n] sc dec)
+            return []
         Just (NVar t0) | NVar t <- i -> invariant n t t0
         Just (NSVar t0) | NSVar t <- i -> invariant n t t0
         Just (NSig sc dec _) | isProp dec sc, NVar t <- i -> invariant n t (sctype sc)
@@ -2077,7 +2077,7 @@ instance Check Decl where
                                              let body = bindWits eq1 ++ b'
                                              (cs1,def) <- matchDefAssumption env cs0 (Def l n q p' k' (Just t) body dec fx' ddoc)
                                              return (cs1, def)
-      where env1                        = reserve (bound (p,k) ++ assigned b \\ stateScope env) $ tydefineVars q env
+      where env1                        = reserve (bound (p,k) ++ (assigned b \\ stateScope env)) $ tydefineVars q env
             fx'                         = fxUnwrap env fx
 
     checkEnv env (Actor l n q (ActorParams a p k) us ini b ddoc)
@@ -2091,11 +2091,7 @@ instance Check Decl where
                                              (csSuper,super) <- inferActorInitializer (define te2 $ define te1 env1) as ini
                                              (csr,requirements') <- checkEnv env1 requirements
                                              (csb,te,b') <- infActorBody env1 (te1++te2) implementations
-                                             inheritedChecks <- actorOverrideConstraints env1 inherited (nTerms te)
-                                             let members = nTerms te ++ envOf requirements' ++ reverse inherited
-                                                 missing = [x | x <- nub (dom members), Just NSig{} <- [lookup x members]]
-                                             when (a == Concrete && not (hasNotImpl b) && not (null missing)) $
-                                                 err3 (loc n) missing "Abstract attributes prevent a concrete actor definition:"
+                                             inheritedChecks <- actorOverrideConstraints env1 inherited (nTerms te ++ envOf requirements')
                                              -- At this point, each name defined in b has the type given by its annotations
                                              -- and possible type signatures. Now check that these types are no less general
                                              -- than the recursion assumption on actor n itself (which is distinct from any
@@ -2235,7 +2231,8 @@ instance InfEnv Except where
     infEnv env (ExceptAll l)            = return ([], [], ExceptAll l)
     infEnv env (Except l x)             = return ([Cast (locinfo l 69) env t tException], [], Except l x)
       where t                           = tCon (TC (unalias env x) [])
-    infEnv env (ExceptAs l x n)         = return ([Cast (locinfo l 70) env t tException], [(n, NVar t)], ExceptAs l x n)
+    infEnv env (ExceptAs l x n)
+      | noshadow env [n]               = return ([Cast (locinfo l 70) env t tException], [(n, NVar t)], ExceptAs l x n)
       where t                           = tCon (TC (unalias env x) [])
 
 instance Infer Expr where
@@ -2266,6 +2263,8 @@ instance Infer Expr where
                                                         return (cs0++cs1, t', app t' (tApp x (ts++tvs)) $ protoWitsOf (cs0++cs1))
                                             NAct q (ActorParams a p k) us _ _ -> do
                                                 when (a == Abstract) (err1 n "Abstract actor cannot be instantiated:")
+                                                let ns = abstractAttrs env n
+                                                when (not $ null ns) (err3 (loc n) ns "Abstract attributes prevent instantiation:")
                                                 (cs,tvs,t) <- instantiate env (tSchema q (tFun fxCom p k (tCon0 (unalias env n) q)))
                                                 return (cs, t, app t (tApp x tvs) $ protoWitsOf cs)
                                             NSig _ _ _ -> nameReserved n
@@ -3040,7 +3039,7 @@ testDicts                               = [ ("__unit_tests",        "UnitTest"),
 
 testStmts env m ss                      = (stmts, tests)
   where assocs                          = testFuns (define te env) m (ss++ss')
-        (te, ss')                       = genTestActorWrappers ss
+        (te, ss')                       = genTestActorWrappers env ss
         stmts                           = ss' ++
                                           [ dictAssign n cl assoc | ((n,cl), assoc) <- testDicts `zip` assocs ] ++
                                           [ testActor ]
@@ -3120,8 +3119,8 @@ testFuns env modName ss = tF ss [] [] [] [] []
 isTestName n                             = take 6 (nstr n) == "_test_"
 
 -- Generate wrapper functions for test actors
-genTestActorWrappers :: Suite -> (TEnv, Suite)
-genTestActorWrappers ss =
+genTestActorWrappers :: Env0 -> Suite -> (TEnv, Suite)
+genTestActorWrappers env ss =
     let testActors = findTestActors ss
         existingFunctions = collectFunctionNames ss
         wrappers = mapMaybe (genWrapper existingFunctions) testActors
@@ -3139,7 +3138,8 @@ genTestActorWrappers ss =
         go actors (_ : rest) = go actors rest
 
     isTestActor (Actor _ n _ (ActorParams Concrete ppar kpar) us _ _ _) =
-        checkTestActorParams ppar kpar || (isTestName n && ppar == PosNIL && kpar == KwdNIL)
+        not (abstractActor env $ NoQ n) &&
+        (checkTestActorParams ppar kpar || (isTestName n && ppar == PosNIL && kpar == KwdNIL))
     isTestActor _ = False
 
     checkTestActorParams PosNIL (KwdPar _ (Just t) _ KwdNIL) =

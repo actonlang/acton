@@ -1,0 +1,7 @@
+[error Compilation error]: Cannot use main as the root actor: it is abstract
+     +--> abstract_actor.act@4:7-4:11
+     |
+   4 | actor main(env: Env) < Required(1):
+     :       ^--- 
+     :       `- Cannot use main as the root actor: it is abstract
+-----+

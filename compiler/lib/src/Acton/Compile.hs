@@ -3197,7 +3197,8 @@ hashPass env source parsed checked = do
     implItems   = Hashing.topLevelItems (checkedModule checked)
     infos       = M.fromList iface                      -- every local name
     locations   = nameLocations srcItems `M.union` nameLocations implItems
-    roots       = [ n | (n, i) <- iface, rootEligible i ]
+    roots       = [ n | (n, _) <- iface, rootEligible rootScope (A.NoQ n) ]
+    rootScope   = define iface (checkedTypeEnv checked)
     -- Progress steps: source items, impl items, interface names (hashes),
     -- interface names (dependencies), impl items (dependencies), and the
     -- final step.
@@ -3218,15 +3219,16 @@ nameLocations items = M.fromList [ (n, A.dloc d) | Hashing.TLDecl n d <- items ]
 -- | Whether a name is an actor that can be a program's root: one without
 -- type parameters, with an empty positional row and a keyword row of one
 -- parameter, whose type is Env or None.
-rootEligible :: I.NameInfo -> Bool
-rootEligible = isNothing . rootActorProblem id
+rootEligible :: Acton.Env.Env0 -> A.QName -> Bool
+rootEligible env = isNothing . rootActorProblem env
 
 -- | Why a name cannot be a program's root, or Nothing when it can (see
--- rootEligible). The explanation prints types through display.
-rootActorProblem :: (A.Type -> A.Type) -> I.NameInfo -> Maybe String
-rootActorProblem _ (I.NAct _ (A.ActorParams A.Abstract _ _) _ _ _) = Just "it is abstract"
-rootActorProblem display (I.NAct q (A.ActorParams A.Concrete p k) us _ _)
-                                    = case (p,k) of
+-- rootEligible), including unimplemented inherited members.
+rootActorProblem :: Acton.Env.Env0 -> A.QName -> Maybe String
+rootActorProblem env n = case Acton.Env.findQName n env of
+    I.NAct q (A.ActorParams _ p k) us _ _
+      | Acton.Env.abstractActor env n -> Just "it is abstract"
+      | otherwise                  -> case (p,k) of
                                         (A.TNil{}, A.TRow _ _ x t _ A.TNil{})
                                           | prstr t `notElem` envTypes ->
                                               Just ("its parameter " ++ A.nstr x ++ " has type " ++ prstr (display t) ++
@@ -3235,9 +3237,10 @@ rootActorProblem display (I.NAct q (A.ActorParams A.Concrete p k) us _ _)
                                           | otherwise -> Nothing
                                         (A.TNil{}, A.TNil{}) -> Just ("it takes no parameters" ++ oneEnv)
                                         _ -> Just ("it takes the parameters (" ++ render (prettyFunRow (display p) (display k)) ++ ")" ++ oneEnv)
-  where envTypes = ["Env", "None", "__builtin__.Env", "__builtin__.None"]
+    _ -> Just "it is not an actor"
+  where display = simp $ case n of A.GName m _ -> setMod m env; A.QName m _ -> setMod m env; _ -> env
+        envTypes = ["Env", "None", "__builtin__.Env", "__builtin__.None"]
         oneEnv = ", but the root actor takes one parameter, of type Env"
-rootActorProblem _ _ = Just "it is not an actor"
 
 -- | Write a checked and hashed module's .tydb, with the imports of its
 -- source as written and what each names, reporting its progress.

@@ -1,4 +1,4 @@
-from provider import Middle, DefaultOnly, Field
+from provider import Middle, DefaultOnly, Field, StatefulMiddle, Initialized
 
 actor Concrete(x: int) < Middle[int]:
     value = x
@@ -21,10 +21,23 @@ actor Flag() < Field[bool]:
     pure def own() -> bool:
         return value
 
+actor Counter(seed: int) < StatefulMiddle(seed * 2):
+    def compute(amount: int) -> int:
+        return value + amount
+
+    pure def own_seed() -> int:
+        return seed
+
+actor InitializedChild() < Initialized:
+    pass
+
 actor main(env):
     instance = Concrete(7)
     default_child = DefaultChild()
     flag = Flag()
+    first = Counter(3)
+    second = Counter(10)
+    initialized = InitializedChild()
 
     def __startup__():
         assert instance.value == 7
@@ -37,4 +50,12 @@ actor main(env):
         assert flag.get()
         assert flag.own()
         assert flag.marker == 37
+        assert first.base_seed() == 7
+        assert first.middle_seed() == 6
+        assert first.own_seed() == 3
+        assert first.process(5) == 12
+        assert first.snapshot() == (12, 101, [12])
+        assert second.snapshot() == (21, 100, [])
+        assert initialized.process(5) == 11
+        assert initialized.snapshot() == (11, 101, [11])
         env.exit(0)
