@@ -211,12 +211,10 @@ export fn zig_str_char_starts(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
     return n - @as(i64, @intCast(countMasked(p, @intCast(n), 0xc0, 0x80)));
 }
 
-/// The offset in p[0..n) of the char k chars after the char at p, or n if
-/// p[0..n) holds k chars or fewer
-export fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64 {
-    const p = ptr orelse return 0;
-    const len: usize = @intCast(n);
-    var left: u64 = @intCast(k);
+/// The offset in p[0..len) of the char k chars after the char at p, or len
+/// if p[0..len) holds k chars or fewer
+pub inline fn skipChars(p: [*]const u8, len: usize, k: u64) usize {
+    var left = k;
     var i: usize = 0;
     // Pass the blocks of 64 bytes, and then of 16, in which no more chars
     // start than are left to skip
@@ -235,9 +233,14 @@ export fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64
     while (i < len) : (i += 1) {
         if (!isContByte(p[i])) {
             if (left == 0)
-                return @intCast(i);
+                return i;
             left -= 1;
         }
     }
-    return @intCast(len);
+    return len;
+}
+
+export fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    return @intCast(skipChars(p, @intCast(n), @intCast(k)));
 }

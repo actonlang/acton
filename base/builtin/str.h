@@ -159,6 +159,13 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 
 // Internal auxiliary function /////////////////////////////////////////////
 
+// For the str methods in str.zig: the one-char strs of the ASCII chars, the
+// empty str and the raises of str.c
+extern struct B_str ascii_char_strs[128];
+extern struct B_str null_struct;
+_Noreturn void str_raise_index_error(int64_t i);
+_Noreturn void str_raise_allocation_failed(void);
+
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);
 

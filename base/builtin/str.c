@@ -89,7 +89,7 @@ static struct B_MemoryError B_str_format_allocation_failed_error =
 
 static unsigned char nul = 0;
 
-static struct B_str null_struct = {&B_strG_methods,0,0,&nul};
+struct B_str null_struct = {&B_strG_methods,0,0,&nul};
 
 static B_str null_str = &null_struct;
 // Prebuilt immutable one-byte ASCII strings used by indexing and iteration.
@@ -223,7 +223,7 @@ static unsigned char ascii_char_data[ASCII_CHAR_TABLE_SIZE][2] = {
     [126] = {126, 0},
     [127] = {127, 0}
 };
-static struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
+struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
     [0] = {&B_strG_methods, 1, 1, ascii_char_data[0]},
     [1] = {&B_strG_methods, 1, 1, ascii_char_data[1]},
     [2] = {&B_strG_methods, 1, 1, ascii_char_data[2]},
@@ -650,17 +650,14 @@ int64_t $byte_no(B_str text, int64_t i) {
     return skip_chars(text, text->str, i) - text->str;
 }
 
-// Handles negative indices in getitem etc (slice notation)
-static int64_t get_index(int64_t i, int64_t nchars) {
-    if (i >= 0) {
-        if (i<nchars)
-            return i;
-    } else {
-        if (i >= -nchars)
-            return nchars+i;
-    }
+void str_raise_index_error(int64_t i) {
     RAISE(B_IndexError, i, actStrFromCString("index outside str"));
-    return 0;
+    __builtin_unreachable();
+}
+
+void str_raise_allocation_failed(void) {
+    RAISE_EXC(&B_str_allocation_failed_error);
+    __builtin_unreachable();
 }
 
 
@@ -2013,13 +2010,6 @@ B_Iterator B_str_iter(B_str s) {
 
 // IIndexed //////////////////////////////////////////////////////////////////////////
 
-B_str B_str_getitem(B_str s, int64_t i) {
-    unsigned char *p = s->str;
-    int64_t ix = get_index(i, s->nchars);
-    p = skip_chars(s, p, ix);
-    return mk_char(p);
-}
-
 B_str B_ISliceableD_strD___getitem__ (B_ISliceableD_str wit, B_str s, B_int i) {
     return B_str_getitem(s, i->val);
 }
@@ -2028,45 +2018,6 @@ B_str B_ISliceableD_strD___getitem__ (B_ISliceableD_str wit, B_str s, B_int i) {
 
 B_str B_ISliceableD_strD___getslice__(B_ISliceableD_str wit, B_str s, B_slice slc) {
     return B_str_getslice(s, slc);
-}
-
-B_str B_str_getslice(B_str s, B_slice slc) {
-    int64_t nchars = s->nchars;
-    int64_t nbytes = 0;
-    int64_t start, stop, step, slen;
-    normalize_slice(slc, nchars, &slen, &start, &stop, &step);
-    if (slen == 0) {
-        return null_str;
-    }
-    //slice notation have been eliminated and default values applied.
-    unsigned char *t = skip_chars(s, s->str, start);
-    B_str res;
-    if (step == 1) {
-        // A contiguous run of characters, copied in one go
-        unsigned char *e = skip_chars(s, t, slen);
-        NEW_UNFILLED_STR(res,slen,e-t);
-        memcpy(res->str,t,e-t);
-        return res;
-    }
-    // The first pass computes the length of the result in bytes and the
-    // second one copies the characters. Neither steps beyond the last
-    // character of the slice.
-    unsigned char *u = t;
-    for (int64_t i=0; i<slen; i++) {
-        nbytes += byte_length2(*u);
-        if (i < slen-1)
-            u = skip_chars(s, u, step);
-    }
-    NEW_UNFILLED_STR(res,slen,nbytes);
-    unsigned char *p = res->str;
-    for (int64_t i=0; i<slen; i++) {
-        int bytes = byte_length2(*t);
-        memcpy(p,t,bytes);
-        p += bytes;
-        if (i < slen-1)
-            t = skip_chars(s, t, step);
-    }
-    return res;
 }
 
 // End of str implementation ////////////////////////////////////////////////////
