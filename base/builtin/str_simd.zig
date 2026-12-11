@@ -25,11 +25,10 @@ inline fn sum(v: V) u64 {
     return @reduce(.Add, @as(@Vector(16, u16), v));
 }
 
-/// The number of bytes in p[0..n) that are c
-export fn zig_str_count_byte(ptr: ?[*]const u8, n: i64, c: u8) callconv(.c) i64 {
-    const p = ptr orelse return 0;
-    const len: usize = @intCast(n);
-    const needle = splat(c);
+// The number of bytes b in p[0..len) where b & m is c
+inline fn countMasked(p: [*]const u8, len: usize, m: u8, c: u8) u64 {
+    const vm = splat(m);
+    const vc = splat(c);
     var total: u64 = 0;
     var i: usize = 0;
     // A lane counts a match by subtracting 0xff, which adds 1. It gains at
@@ -41,23 +40,29 @@ export fn zig_str_count_byte(ptr: ?[*]const u8, n: i64, c: u8) callconv(.c) i64 
         var a2 = splat(0);
         var a3 = splat(0);
         for (0..rounds) |_| {
-            a0 -%= mask(load(p, i) == needle);
-            a1 -%= mask(load(p, i + 16) == needle);
-            a2 -%= mask(load(p, i + 32) == needle);
-            a3 -%= mask(load(p, i + 48) == needle);
+            a0 -%= mask((load(p, i) & vm) == vc);
+            a1 -%= mask((load(p, i + 16) & vm) == vc);
+            a2 -%= mask((load(p, i + 32) & vm) == vc);
+            a3 -%= mask((load(p, i + 48) & vm) == vc);
             i += 64;
         }
         total += sum(a0) + sum(a1) + sum(a2) + sum(a3);
     }
     var a = splat(0);
     while (len - i >= 16) : (i += 16) {
-        a -%= mask(load(p, i) == needle);
+        a -%= mask((load(p, i) & vm) == vc);
     }
     total += sum(a);
     while (i < len) : (i += 1) {
-        total += @intFromBool(p[i] == c);
+        total += @intFromBool((p[i] & m) == c);
     }
-    return @intCast(total);
+    return total;
+}
+
+/// The number of bytes in p[0..n) that are c
+export fn zig_str_count_byte(ptr: ?[*]const u8, n: i64, c: u8) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    return @intCast(countMasked(p, @intCast(n), 0xff, c));
 }
 
 // The lanes of cur moved k lanes up, with the last k lanes of prev below them
@@ -77,6 +82,11 @@ inline fn before(prev: V, cur: V, comptime k: i32) V {
 // The continuation bytes, 0x80 to 0xbf, are the bytes below -64 as i8
 inline fn isCont(v: V) @Vector(16, bool) {
     return @as(VI, @bitCast(v)) < @as(VI, @splat(-64));
+}
+
+// isCont for one byte
+inline fn isContByte(b: u8) bool {
+    return @as(i8, @bitCast(b)) < -64;
 }
 
 // The number of continuation bytes in the blocks of the tuple vs
@@ -191,4 +201,43 @@ export fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
     if (@reduce(.Max, err) != 0)
         return -1;
     return @intCast(len - conts);
+}
+
+/// The number of chars that start in p[0..n): the bytes that are not
+/// continuation bytes
+export fn zig_str_char_starts(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    // The continuation bytes are the bytes b where b & 0xc0 is 0x80
+    return n - @as(i64, @intCast(countMasked(p, @intCast(n), 0xc0, 0x80)));
+}
+
+/// The offset in p[0..n) of the char k chars after the char at p, or n if
+/// p[0..n) holds k chars or fewer
+export fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    const len: usize = @intCast(n);
+    var left: u64 = @intCast(k);
+    var i: usize = 0;
+    // Pass the blocks of 64 bytes, and then of 16, in which no more chars
+    // start than are left to skip
+    while (len - i >= 64) : (i += 64) {
+        const starts = 64 - contBytes(.{ load(p, i), load(p, i + 16), load(p, i + 32), load(p, i + 48) });
+        if (starts > left)
+            break;
+        left -= starts;
+    }
+    while (len - i >= 16) : (i += 16) {
+        const starts = 16 - contBytes(.{load(p, i)});
+        if (starts > left)
+            break;
+        left -= starts;
+    }
+    while (i < len) : (i += 1) {
+        if (!isContByte(p[i])) {
+            if (left == 0)
+                return @intCast(i);
+            left -= 1;
+        }
+    }
+    return @intCast(len);
 }

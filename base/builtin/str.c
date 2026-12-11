@@ -29,6 +29,8 @@
 // Vector loops in str_simd.zig
 int64_t zig_str_count_byte(const unsigned char *p, int64_t n, unsigned char c);
 int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
+int64_t zig_str_char_starts(const unsigned char *p, int64_t n);
+int64_t zig_str_skip_chars(const unsigned char *p, int64_t n, int64_t k);
 
 static struct B_ValueError B_str_invalid_utf8_error =
     STATIC_EXCEPTION(B_ValueError, "Unicode decode error");
@@ -577,14 +579,6 @@ static int byte_length2(unsigned char c) {
         return 4;
 }
 
-// #chars in a byte range of valid UTF-8: the bytes that start a char
-static int64_t count_chars(unsigned char *p, int64_t nbytes) {
-    int64_t n = 0;
-    for (int64_t i = 0; i < nbytes; i++)
-        n += (p[i] & 0xc0) != 0x80;
-    return n;
-}
-
 typedef utf8proc_int32_t (*transform)(utf8proc_int32_t codepoint);
 
 // Mapping codepoint transforms over an entire string: first for the first
@@ -625,43 +619,35 @@ static B_str str_transform(B_str s, transform first, transform rest) {
 int64_t $char_no(B_str text, int64_t i) {
     if (text->nbytes == text->nchars) // ASCII string
         return i;
-    int64_t res = 0;
-    int64_t k=0;
-    unsigned char *t = text->str;
-    while (k<i) {
-        k += byte_length2(t[k]);
-        res++;
-    }
-    return res;
+    return zig_str_char_starts(text->str, i);
 }
 
-static unsigned char *skip_chars(unsigned char* start, int64_t n, int isascii) {
-    unsigned char *res = start;
-    if (isascii)
-        return start+n;
-    if (n >= 0) {
-        for (int64_t i=0; i<n; i++)
-            res += byte_length2(*res);
-    } else {
-        for (int64_t i= 0; i<-n; i++) {
-            res--;
-            while (*res >> 6 == 2) res--;
+// The char n chars after p in s, or before p if n is negative. p is the start
+// of a char in s or the end of s, and so is the result.
+static unsigned char *skip_chars(B_str s, unsigned char *p, int64_t n) {
+    if (s->nchars == s->nbytes) // ASCII string
+        return p + n;
+    if (n < 0) {
+        for (int64_t i = 0; i < -n; i++) {
+            p--;
+            while (*p >> 6 == 2) p--;
         }
+        return p;
     }
-    return res;
+    // A walk of a few chars costs less than a call to the vector loop
+    if (n < 8) {
+        for (int64_t i = 0; i < n; i++)
+            p += byte_length2(*p);
+        return p;
+    }
+    return p + zig_str_skip_chars(p, s->str + s->nbytes - p, n);
 }
 
 
 // Find byte position in text from char position.
 // Assume i is a valid char index in text
 int64_t $byte_no(B_str text, int64_t i) {
-    if (text->nbytes == text->nchars) // ASCII string
-        return i;
-    int64_t res = 0;
-    unsigned char *t = text->str;
-    for (int64_t k=0; k<i; k++)
-        res += byte_length2(t[res]);
-    return res;
+    return skip_chars(text, text->str, i) - text->str;
 }
 
 // Handles negative indices in getitem etc (slice notation)
@@ -1183,7 +1169,6 @@ B_str B_strD_center(B_str s, int64_t width, B_str fill) {
 
 
 int64_t B_strD_count(B_str s, B_str sub, int64_t start, int64_t end) {
-    int isascii = s->nchars == s->nbytes;
     int64_t st = start;
     int64_t en = end;
     if (fix_start_end(s->nchars,&st,&en) < 0) return 0;
@@ -1192,8 +1177,8 @@ int64_t B_strD_count(B_str s, B_str sub, int64_t start, int64_t end) {
         int64_t n = en - st;
         return n < 0 ? 0 : n + 1;
     }
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    unsigned char *q = skip_chars(p,en-st,isascii);
+    unsigned char *p = skip_chars(s, s->str, st);
+    unsigned char *q = skip_chars(s, p, en - st);
     return bmh_count(p, sub->str, q - p, sub->nbytes);
 }
 
@@ -1209,8 +1194,7 @@ bool B_strD_endswith(B_str s, B_str sub, int64_t start, int64_t end) {
     int64_t en = end;
     if (fix_start_end(s->nchars,&st,&en) < 0) return false;
     if (en-st < sub->nchars) return false;
-    int isascii = s->nchars==s->nbytes;
-    unsigned char *q = skip_chars(s->str+s->nbytes,en-s->nchars,isascii);
+    unsigned char *q = skip_chars(s, s->str + s->nbytes, en - s->nchars);
     if (q-s->str < sub->nbytes) return false;
     return memcmp(q-sub->nbytes, sub->str, sub->nbytes) == 0;
 }
@@ -1230,12 +1214,11 @@ B_str B_strD_expandtabs(B_str s, B_int tabsize){
 }
 
 int64_t B_strD_find(B_str s, B_str sub, int64_t start, int64_t end) {
-    int isascii = s->nchars == s->nbytes;
     int64_t st = start;
     int64_t en = end;
     if (fix_start_end(s->nchars,&st,&en) < 0) return -1;
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    unsigned char *q = skip_chars(p,en-st,isascii);
+    unsigned char *p = skip_chars(s, s->str, st);
+    unsigned char *q = skip_chars(s, p, en - st);
     int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
     if (n<0) return -1;
     return $char_no(s,n+p-s->str);
@@ -1569,12 +1552,11 @@ B_str B_strD_replace(B_str s, B_str old, B_str new, B_int count) {
 
 
 int64_t B_strD_rfind(B_str s, B_str sub, int64_t start, int64_t end) {
-    int isascii = s->nchars == s->nbytes;
     int64_t st = start;
     int64_t en = end;
     if (fix_start_end(s->nchars,&st,&en) < 0) return -1;
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    unsigned char *q = skip_chars(p,en-st,isascii);
+    unsigned char *p = skip_chars(s, s->str, st);
+    unsigned char *q = skip_chars(s, p, en - st);
     int64_t n = rbmh(p, sub->str, q-p, sub->nbytes);
     if (n<0) return -1;
     return $char_no(s,n+p-s->str);
@@ -1702,7 +1684,7 @@ B_list B_strD_split(B_str s, B_str sep, B_int maxsplit) {
         struct bmh_pattern pat;
         bmh_init(&pat, sep->str, sep->nbytes);
         while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
-            int64_t nchars = isascii ? n : count_chars(p, n);
+            int64_t nchars = isascii ? n : zig_str_char_starts(p, n);
             B_str word;
             NEW_UNFILLED_STR(word,nchars,n);
             memcpy(word->str,p,n);
@@ -1710,7 +1692,7 @@ B_list B_strD_split(B_str s, B_str sep, B_int maxsplit) {
             p += n + sep->nbytes;
             rest -= n + sep->nbytes;
         }
-        int64_t nchars = isascii ? rest : count_chars(p, rest);
+        int64_t nchars = isascii ? rest : zig_str_char_starts(p, rest);
         B_str word;
         NEW_UNFILLED_STR(word,nchars,rest);
         memcpy(word->str,p,rest);
@@ -1766,7 +1748,7 @@ B_str B_strD_rstrip(B_str s, B_str cs) {
     unsigned char *end = s->str + s->nbytes;   // exclusive end of the result
     int64_t i, k;
     for (i = 0; i < s->nchars; i++) {
-        unsigned char *p = skip_chars(end,-1,0); // last char before end
+        unsigned char *p = skip_chars(s, end, -1); // last char before end
         unsigned char *q = cs->str;
         for (k = 0; k < cs->nchars; k++) {
             if (equal_bytes(p,q,byte_length2(*q)))
@@ -1788,8 +1770,7 @@ bool B_strD_startswith(B_str s, B_str sub, int64_t start, int64_t end) {
     int64_t en = end;
     if (fix_start_end(s->nchars,&st,&en) < 0) return false;
     if (en-st < sub->nchars) return false;
-    int isascii = s->nchars==s->nbytes;
-    unsigned char *p = skip_chars(s->str,st,isascii);
+    unsigned char *p = skip_chars(s, s->str, st);
     if (s->str+s->nbytes-p < sub->nbytes) return false;
     return memcmp(p, sub->str, sub->nbytes) == 0;
 }
@@ -2035,7 +2016,7 @@ B_Iterator B_str_iter(B_str s) {
 B_str B_str_getitem(B_str s, int64_t i) {
     unsigned char *p = s->str;
     int64_t ix = get_index(i, s->nchars);
-    p = skip_chars(p,ix,s->nchars == s->nbytes);
+    p = skip_chars(s, p, ix);
     return mk_char(p);
 }
 
@@ -2050,7 +2031,6 @@ B_str B_ISliceableD_strD___getslice__(B_ISliceableD_str wit, B_str s, B_slice sl
 }
 
 B_str B_str_getslice(B_str s, B_slice slc) {
-    int isascii = s->nchars == s->nbytes;
     int64_t nchars = s->nchars;
     int64_t nbytes = 0;
     int64_t start, stop, step, slen;
@@ -2059,11 +2039,11 @@ B_str B_str_getslice(B_str s, B_slice slc) {
         return null_str;
     }
     //slice notation have been eliminated and default values applied.
-    unsigned char *t = skip_chars(s->str,start,isascii);
+    unsigned char *t = skip_chars(s, s->str, start);
     B_str res;
     if (step == 1) {
         // A contiguous run of characters, copied in one go
-        unsigned char *e = skip_chars(t,slen,isascii);
+        unsigned char *e = skip_chars(s, t, slen);
         NEW_UNFILLED_STR(res,slen,e-t);
         memcpy(res->str,t,e-t);
         return res;
@@ -2075,7 +2055,7 @@ B_str B_str_getslice(B_str s, B_slice slc) {
     for (int64_t i=0; i<slen; i++) {
         nbytes += byte_length2(*u);
         if (i < slen-1)
-            u = skip_chars(u,step,isascii);
+            u = skip_chars(s, u, step);
     }
     NEW_UNFILLED_STR(res,slen,nbytes);
     unsigned char *p = res->str;
@@ -2084,7 +2064,7 @@ B_str B_str_getslice(B_str s, B_slice slc) {
         memcpy(p,t,bytes);
         p += bytes;
         if (i < slen-1)
-            t = skip_chars(t,step,isascii);
+            t = skip_chars(s, t, step);
     }
     return res;
 }
@@ -4568,7 +4548,7 @@ static void format_str(struct format_buf *b, B_str s, bool left, int width, int 
     int64_t nchars = s->nchars;
     int64_t nbytes = s->nbytes;
     if (prec >= 0 && prec < nchars) {
-        nbytes = skip_chars(s->str, prec, s->nchars == s->nbytes) - s->str;
+        nbytes = skip_chars(s, s->str, prec) - s->str;
         nchars = prec;
     }
     if (!left)

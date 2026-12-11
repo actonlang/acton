@@ -10,6 +10,8 @@
 // The vector loops of str_simd.zig
 int64_t zig_str_count_byte(const unsigned char *p, int64_t n, unsigned char c);
 int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
+int64_t zig_str_char_starts(const unsigned char *p, int64_t n);
+int64_t zig_str_skip_chars(const unsigned char *p, int64_t n, int64_t k);
 
 void str_simdQ___ext_init__() {
 }
@@ -251,4 +253,91 @@ B_str str_simdQ_utf8_chars_mismatch() {
             return m;
     }
     return actStrFromCString("");
+}
+
+// The number of bytes in s[0..n) that start a char
+static int64_t char_starts(const unsigned char *s, int64_t n) {
+    int64_t k = 0;
+    for (int64_t i = 0; i < n; i++)
+        k += (s[i] & 0xc0) != 0x80;
+    return k;
+}
+
+// The offset of the char k chars after the char at s, or n if s[0..n) holds
+// k chars or fewer
+static int64_t skip_chars(const unsigned char *s, int64_t n, int64_t k) {
+    for (int64_t i = 0; i < n; i++) {
+        if ((s[i] & 0xc0) != 0x80) {
+            if (k == 0)
+                return i;
+            k--;
+        }
+    }
+    return n;
+}
+
+// NULL if the vector loops count the chars of s[0..n) and skip k chars of it
+// as the plain loops do, both where s is and at the end of a page
+static B_str check_walk(const unsigned char *s, int64_t n, int64_t k) {
+    const unsigned char *e = n <= 4096 ? at_page_end(s, n) : s;
+    int64_t want = char_starts(s, n);
+    int64_t got = zig_str_char_starts(s, n);
+    if (got == want)
+        got = zig_str_char_starts(e, n);
+    if (got != want)
+        return mismatch("char starts", s, n, got, want);
+    want = skip_chars(s, n, k);
+    got = zig_str_skip_chars(s, n, k);
+    if (got == want)
+        got = zig_str_skip_chars(e, n, k);
+    if (got != want) {
+        char what[40];
+        snprintf(what, sizeof what, "skip of %lld chars", (long long)k);
+        return mismatch(what, s, n, got, want);
+    }
+    return NULL;
+}
+
+B_str str_simdQ_char_walk_mismatch() {
+    unsigned char s[1200];
+    B_str m;
+    // Random valid text of each kind and of every length up to 300 bytes,
+    // skipped by each number of chars up to one past its end
+    for (int64_t n0 = 0; n0 < 300; n0++) {
+        int64_t n = random_utf8(s, n0, n0 % 6);
+        int64_t chars = char_starts(s, n);
+        for (int64_t k = 0; k <= chars + 1; k++)
+            if ((m = check_walk(s, n, k)))
+                return m;
+    }
+    // Longer random text, skipped by a few chars, by all of them and by a
+    // random number of them
+    for (int round = 0; round < 3000; round++) {
+        int64_t n = random_utf8(s, rng() % 1200, round % 6);
+        int64_t chars = char_starts(s, n);
+        int64_t ks[] = {0, 1, 15, 16, 17, chars - 1, chars, chars + 1, rng() % (chars + 1)};
+        for (size_t i = 0; i < sizeof ks / sizeof ks[0]; i++)
+            if (ks[i] >= 0 && (m = check_walk(s, n, ks[i])))
+                return m;
+    }
+    // Any bytes, for the count of char starts
+    for (int round = 0; round < 3000; round++) {
+        int64_t n = rng() % 300;
+        for (int64_t i = 0; i < n; i++)
+            s[i] = rng();
+        if ((m = check_walk(s, n, 0)))
+            return m;
+    }
+    // A lane of the count holds 255 rounds of 64 bytes
+    int64_t n = 3 * 255 * 64 + 78;
+    unsigned char *l = malloc(n);
+    for (int64_t i = 0; i < n; i += 2) {
+        l[i] = 0xc3;
+        l[i + 1] = 0xa9;
+    }
+    m = check_walk(l, n, n / 2 - 7);
+    if (m == NULL)
+        m = check_walk(l, n, n / 2);
+    free(l);
+    return m ? m : actStrFromCString("");
 }

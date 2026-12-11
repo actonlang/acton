@@ -8,6 +8,9 @@ def count_byte_mismatch() -> str:
 def utf8_chars_mismatch() -> str:
     NotImplemented
 
+def char_walk_mismatch() -> str:
+    NotImplemented
+
 def check_count():
     m = count_byte_mismatch()
     assert m == "", m
@@ -58,11 +61,52 @@ def check_decode():
                     rejected = True
                 assert rejected
 
+def check_walk():
+    m = char_walk_mismatch()
+    assert m == "", m
+    # Long strs of chars of each length, indexed, sliced and searched at
+    # places around the blocks of 16 and 64 bytes
+    for unit in ["é", "€", "😀", "aé"]:
+        chars: list[str] = []
+        for i in range(300):
+            for c in unit:
+                chars.append(c)
+        chars.append("x")
+        s = "".join(chars)
+        n = len(chars)
+        assert len(s) == n
+        places: list[int] = [0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 127, 128, 129, 255, 256, n - 2, n - 1]
+        for i in places:
+            assert s[i] == chars[i]
+            assert s[i - n] == chars[i]
+            assert s[i:] == "".join(chars[i:])
+            assert s[:i] == "".join(chars[:i])
+            assert s[i:i + 20] == "".join(chars[i:i + 20])
+            assert s[i::17] == "".join(chars[i::17])
+            assert s[i::8] == "".join(chars[i::8])
+            assert s[i::2] == "".join(chars[i::2])
+            assert s[i::-3] == "".join(chars[i::-3])
+            assert s.find("x", i) == n - 1
+            assert s.find(chars[i], i) == i
+            assert s.rfind(chars[i], 0, i + 1) == i
+            assert s.count("x", i) == 1
+            assert s.count("x", 0, i) == 0
+            assert s.startswith(chars[i], i)
+            assert s.endswith(chars[i], 0, i + 1)
+        assert "%.20s" % s == "".join(chars[:20])
+        assert "%.100s" % s == "".join(chars[:100])
+        parts = ",".join([s, s, s]).split(",")
+        assert len(parts) == 3
+        for part in parts:
+            assert part == s
+            assert len(part) == n
+
 actor main(env):
     proc def __startup__():
         try:
             check_count()
             check_decode()
+            check_walk()
             env.exit(0)
         except Exception as e:
             print(e)
