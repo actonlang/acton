@@ -1,0 +1,14 @@
+def positive_keys(d: dict[str, int]) -> list[str]:
+    return [k for k, v in d.items() if v > 0]
+
+def swapped(d: dict[str, int]) -> dict[int, str]:
+    return {v: k for k, v in d.items()}
+
+def sizes(d: dict[str, int]) -> set[int]:
+    return {len(k) + v for k, v in d.items()}
+
+def total(d: dict[str, int]) -> int:
+    return sum(len(k) + v for k, v in d.items())
+
+def has_negative(d: dict[str, int]) -> bool:
+    return any(v < 0 for _, v in d.items())

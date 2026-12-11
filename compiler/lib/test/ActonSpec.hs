@@ -6062,6 +6062,17 @@ main = do
         , "->components["
         , "->$class->__next__("
         ]
+      testCodeGenContains env0 "dict_items_comprehension"
+        [ "struct B_IteratorD_dict_items "
+        , "gen_sourceG_iterator_storage"
+        , "$dictD_U__next_item((B_IteratorD_dict_items)"
+        ]
+      testCodeGenDoesNotContain env0 "dict_items_comprehension"
+        [ "$NEWTUPLE(2"
+        , "->components["
+        , "->$class->__next__("
+        , "compfun"
+        ]
       testCodeGenContains env0 "dict_items_loop_tuple"
         [ "$dictD_U__next_item((B_IteratorD_dict_items)"
         , "$NEWTUPLE(2"

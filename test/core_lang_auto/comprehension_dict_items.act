@@ -1,0 +1,147 @@
+# Comprehensions and generator consumers over the items of a dict read the
+# key and the value of each item without a tuple. These checks also cover
+# the scope of comprehension names, filtered and nested clauses, a
+# comprehension in a loop condition, in a lambda and in try, a generator
+# bound to a name, a generator that escapes its function, idicts, and
+# comprehensions in a function that is converted to continuation-passing
+# style.
+
+actor Lengths():
+    def add(k: str, v: int) -> int:
+        return len(k) + v
+
+def positive_keys(d: dict[str, int]) -> list[str]:
+    return [k for k, v in d.items() if v > 0]
+
+def swapped(d: dict[str, int]) -> dict[int, str]:
+    return {v: k for k, v in d.items()}
+
+def sizes(d: dict[str, int]) -> set[int]:
+    return {len(k) + v for k, v in d.items()}
+
+def values_only(d: dict[str, int]) -> list[int]:
+    return [v for _, v in d.items()]
+
+def whole_items(d: dict[str, int]) -> list[(str, int)]:
+    return [item for item in d.items()]
+
+def weighted(d: dict[int, float]) -> list[float]:
+    return [float(k) * v for k, v in d.items()]
+
+def pairs(d: dict[str, int], e: dict[str, int]) -> list[(str, str)]:
+    return [(a, b) for a, x in d.items() if x > 1 for b, _ in e.items()]
+
+def outer_name_kept(d: dict[str, int]) -> (str, list[str]):
+    k = "outer"
+    keys = [k for k, _ in d.items()]
+    return (k, keys)
+
+def nested_same_name() -> list[list[int]]:
+    return [[x for x in range(x)] for x in range(3)]
+
+def drain(d: dict[str, int]) -> int:
+    rounds = 0
+    while [k for k, v in d.items() if v < 3] != []:
+        low = [k for k, v in d.items() if v < 3]
+        for k in low:
+            d[k] = d[k] + 1
+        rounds += 1
+    return rounds
+
+def adder(offset: int):
+    return lambda d: [v + offset for _, v in d.items()]
+
+def parse_all(d: dict[str, str]) -> list[int]:
+    try:
+        return [int(v) for _, v in d.items()]
+    except ValueError:
+        return []
+
+def folds(d: dict[str, int]) -> (int, bool, bool, int, int):
+    return (sum(len(k) + v for k, v in d.items()),
+            any(v > 40 for _, v in d.items()),
+            all(v >= 0 for _, v in d.items()),
+            max((v for _, v in d.items()), -1),
+            min((len(k) for k, _ in d.items()), 100))
+
+def bound_generator(d: dict[str, int]) -> int:
+    g = (v for _, v in d.items())
+    return sum(g)
+
+def escaping(d: dict[str, int]) -> Iterator[int]:
+    return (v for _, v in d.items())
+
+def generator_loop(d: dict[str, int]) -> int:
+    total = 0
+    for v in (v for _, v in d.items() if v % 2 == 0):
+        total += v
+    return total
+
+def idict_keys(d: idict[str, int]) -> list[str]:
+    return [k for k, v in d.items() if v > 1]
+
+actor main(env):
+    lengths = Lengths()
+
+    proc def __startup__():
+        failures: list[str] = []
+
+        d: dict[str, int] = {}
+        for i in range(10):
+            d["k" + str(i)] = i
+        del d["k0"]
+        d["k5"] = 50
+        d["k0"] = 0
+        keys = ["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k0"]
+        values = [1, 2, 3, 4, 50, 6, 7, 8, 9, 0]
+        items = [("k1", 1), ("k2", 2), ("k3", 3), ("k4", 4), ("k5", 50),
+                 ("k6", 6), ("k7", 7), ("k8", 8), ("k9", 9), ("k0", 0)]
+
+        if positive_keys(d) != keys[:-1]:
+            failures.append("list: " + str(positive_keys(d)))
+        empty: dict[str, int] = {}
+        if positive_keys(empty) != []:
+            failures.append("empty dict")
+        if list(swapped(d).keys()) != values or list(swapped(d).values()) != keys:
+            failures.append("dict: " + str(swapped(d)))
+        if sizes(d) != {3, 4, 5, 6, 52, 8, 9, 10, 11, 2}:
+            failures.append("set: " + str(sizes(d)))
+        if values_only(d) != values:
+            failures.append("wildcard key: " + str(values_only(d)))
+        if whole_items(d) != items:
+            failures.append("whole item: " + str(whole_items(d)))
+        if weighted({1: 0.5, 2: 1.5, 4: 0.25}) != [0.5, 3.0, 1.0]:
+            failures.append("unboxed key and value")
+        if pairs({"a": 1, "b": 2, "c": 3}, {"x": 0, "y": 0}) != [("b", "x"), ("b", "y"), ("c", "x"), ("c", "y")]:
+            failures.append("filtered and nested clauses")
+        if outer_name_kept({"a": 1, "b": 2}) != ("outer", ["a", "b"]):
+            failures.append("outer name: " + str(outer_name_kept({"a": 1, "b": 2})))
+        if nested_same_name() != [[], [0], [0, 1]]:
+            failures.append("nested same name: " + str(nested_same_name()))
+        if drain({"a": 0, "b": 2}) != 3:
+            failures.append("loop condition")
+        if adder(10)({"a": 1, "b": 2}) != [11, 12]:
+            failures.append("lambda")
+        if parse_all({"a": "1", "b": "2"}) != [1, 2] or parse_all({"a": "1", "b": "x"}) != []:
+            failures.append("comprehension in try")
+        if folds(d) != (110, True, True, 50, 2):
+            failures.append("folds: " + str(folds(d)))
+        if bound_generator(d) != 90:
+            failures.append("bound generator")
+        if list(escaping(d)) != values:
+            failures.append("escaping generator")
+        if generator_loop(d) != 70:
+            failures.append("generator loop")
+        if idict_keys(idict([("a", 1), ("bb", 2), ("c", 3)])) != ["bb", "c"]:
+            failures.append("idict")
+
+        if [k for k, _ in d.items()] != keys:
+            failures.append("continuation-passing function")
+        totals = [lengths.add(k, v) for k, v in d.items()]
+        if sum(totals) != 110:
+            failures.append("actor call in comprehension: " + str(totals))
+
+        if failures != []:
+            print("Failed:", failures)
+            env.exit(1)
+        env.exit(0)

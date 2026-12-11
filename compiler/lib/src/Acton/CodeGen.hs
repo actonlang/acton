@@ -203,7 +203,8 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       sharedClosuresX = Map.empty,
                                                       closureAdaptersX = Map.empty,
                                                       closureAdapterDocsX = [],
-                                                      stackIteratorsX = [], iteratorWitnessesX = [],
+                                                      stackIteratorsX = [], stackIteratorCopiesX = [],
+                                                      iteratorWitnessesX = [],
                                                       moduleWitnessesX = Map.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
@@ -247,6 +248,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , closureAdaptersX :: Map.Map (Name, Name) Name
                                            , closureAdapterDocsX :: [Doc]
                                            , stackIteratorsX :: [(Name, StackIteratorSpec)]
+                                           , stackIteratorCopiesX :: [Name] -- share another local's storage
                                            , iteratorWitnessesX :: [(Name, Expr)]
                                            , moduleWitnessesX :: Map.Map QName Expr
                                            , optionalLocalsX :: Map.Map Name Type -- tagged local -> scalar payload type
@@ -1035,7 +1037,8 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
                                       storage <+> t3 <+> symbol <+> parens (genPosPar (setVolVars vs env) n d t1 p) <+> char '{' $+$
                                       nest 4 (stackIteratorDecls env1 $+$ ss') $+$
                                       char '}'
-        env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else stackIteratorLocals env3 b,
+        (stackIts,stackCopies)      = if t2 == tR then ([],[]) else stackIteratorLocals env3 b
+        env1                        = modX env3 $ \x -> x{ stackIteratorsX = stackIts, stackIteratorCopiesX = stackCopies,
                                                          optionalLocalsX = optionalParamsX x `Map.union` Map.fromList
                                                            [ (v,s) | (v,NVar vt) <- envOf b, Just s <- [optionalScalar vt], v `notElem` bound p ] }
         env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ] }
@@ -1794,6 +1797,9 @@ genRawRangeNew env args             = text "$rangeD_U_new" <> parens (genRawRang
 isNormalizedForIterator (Internal NormPass t _) = t == packText "iter"
 isNormalizedForIterator _          = False
 
+isNormalizedGeneratorSource (Internal NormPass t _) = t == packText "gen_source"
+isNormalizedGeneratorSource _      = False
+
 -- These native constructors only initialize a small iterator over their source.
 -- Matching the resolved builtin name also excludes user-defined __iter__ calls.
 -- Reversed iterators and combinators have additional construction semantics.
@@ -1908,24 +1914,47 @@ witnessConstructor env _ (Call _ f _ KwdNil)
     q'@GName{} <- unalias env q     = Just q'
 witnessConstructor _ _ _           = Nothing
 
--- Only Normalizer's private for-loop temporaries qualify. A user-visible
--- iterator may escape even when its creation and use happen in one function.
+-- Only Normalizer's private temporaries qualify: a for-loop iterator, and a
+-- generator's first source when every use copies it into such an iterator,
+-- directly or through another source temporary. A user-visible iterator may
+-- escape even when its creation and use happen in one function.
 -- Declaring backing storage at function scope keeps hoisted and conditional
 -- initializations alive for every use. CPS functions are excluded above: an
 -- iterator saved in a continuation can outlive the current C activation.
-stackIteratorLocals env             = Data.List.nubBy (\(n,_) (m,_) -> n == m) . concatMap collect
-  where collect (Assign _ [PVar _ n (Just t)] e)
-          | isNormalizedForIterator n,
-            Just (spec, _, _) <- builtinIteratorSource env t e
-                                    = [(n,spec)]
-        collect (If _ bs els)        = concat [ stackIteratorLocals env b | Branch _ b <- bs ] ++ stackIteratorLocals env els
-        collect (While _ _ b els)    = stackIteratorLocals env b ++ stackIteratorLocals env els
+-- The second list holds the copies, which use their source's storage.
+stackIteratorLocals env b           = (Data.List.nubBy (\(n,_) (m,_) -> n == m) (owned ++ copied), map fst copied)
+  where assigns                     = concatMap collect b
+        collect s@Assign{}          = [s]
+        collect (If _ bs els)       = concat [ concatMap collect ss | Branch _ ss <- bs ] ++ concatMap collect els
+        collect (While _ _ ss els)  = concatMap collect ss ++ concatMap collect els
         collect _                   = []
+        sources                     = [ (n,spec) | Assign _ [PVar _ n (Just t)] e <- assigns,
+                                                   isNormalizedForIterator n || isNormalizedGeneratorSource n,
+                                                   Just (spec, _, _) <- [builtinIteratorSource env t e] ]
+        generated                   = [ (n,spec,copies) | (n,spec) <- sources, isNormalizedGeneratorSource n,
+                                                          Just copies <- [copiesOf spec n] ]
+        owned                       = [ s | s@(n,_) <- sources, isNormalizedForIterator n ] ++
+                                      [ (n,spec) | (n,spec,_) <- generated ]
+        copied                      = concat [ copies | (_,_,copies) <- generated ]
+        copiesOf spec n
+          | length (filter (== n) (free b)) == length targets
+                                    = concat <$> mapM follow targets
+          | otherwise               = Nothing
+          where targets             = [ m | Assign _ [PVar _ m _] e <- assigns, copyOf e == Just n ]
+                follow m
+                  | isNormalizedForIterator m = Just [(m,spec)]
+                  | isNormalizedGeneratorSource m = ((m,spec) :) <$> copiesOf spec m
+                  | otherwise       = Nothing
+        copyOf (Var _ (NoQ n))      = Just n
+        copyOf (Paren _ e)          = copyOf e
+        copyOf (Box _ e)            = copyOf e
+        copyOf _                    = Nothing
 
 stackIteratorStorage n             = Derived n (globalName "iterator_storage")
 
 stackIteratorDecls env              = vcat [ text "struct" <+> text ctype <+> gen env (stackIteratorStorage n) <> semi
-                                          | (n,(ctype,_)) <- stackIteratorsX (envX env) ]
+                                          | (n,(ctype,_)) <- stackIteratorsX (envX env),
+                                            n `notElem` stackIteratorCopiesX (envX env) ]
 
 genStackIterator env n t (_,init) wits src
                                     = vcat [ text "(void)" <> parens (staticWitnessValue env wit) <> semi | wit <- wits ] $+$

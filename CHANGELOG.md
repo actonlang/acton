@@ -16,6 +16,13 @@
   reads each item without a tuple. `[k for k, v in d.items() if v >= 0]`
   over 2,000 dicts of 4 items allocates 160 KB instead of 481 KB, and takes
   41% less time.
+- Keep the iterator of a generator on the stack when a for-loop, `sum`,
+  `any`, `all`, `max` or `min` consumes it directly, for a list, a dict, a
+  set and the other builtin collections.
+  `sum(len(k) + v for k, v in d.items())` over 2,000 dicts of 4 items
+  allocates nothing instead of 320 KB, and takes 70% less time. A
+  comprehension or generator in a lambda, or in a function that waits for
+  another actor, still allocates its iterator.
 - Compile a generator or comprehension inside another one whose first source
   uses a name that both bind, as in
   `sum(sum(x for x in range(x)) for x in range(4))`. The compiler stopped
