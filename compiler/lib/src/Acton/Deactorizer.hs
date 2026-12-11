@@ -53,8 +53,10 @@ deactEnv                            :: ModName -> Env0 -> DeactEnv
 deactEnv m env0                     = setX env0 DeactX{ captureModuleX = m, wrappedX = [], stvarsX = [], localsX = [], capturesX = [], sampledX = [] }
 
 defineAndShadow                     :: TEnv -> DeactEnv -> DeactEnv
-defineAndShadow te env              = modX (define te env) $ \x -> x{ wrappedX = wrapped env \\ ns, localsX = locals env \\ ns, capturesX = capturesX x `exclude` ns }
-  where ns                          = dom te
+defineAndShadow te env              = shadowNames (dom te) $ define te env
+
+shadowNames                         :: [Name] -> DeactEnv -> DeactEnv
+shadowNames ns env                  = modX env $ \x -> x{ wrappedX = wrapped env \\ ns, localsX = locals env \\ ns, capturesX = capturesX x `exclude` ns }
 
 
 wrapped env                         = wrappedX $ envX env
@@ -217,7 +219,10 @@ instance Deact Decl where
     deact env (Def l n q p KwdNIL (Just t) b d fx ddoc)
                                     = do b <- deactSuite env1 b
                                          return $ Def l n q p KwdNIL (Just t) b d fx ddoc
-      where env1                    = defineAndShadow (envOf p ++ (envOf b `exclude` stvars env)) $ defineTVars q env
+      -- envOf omits bindings inside normalized loops. They still shadow actor
+      -- constants, whereas assignments to mutable state must retain self.
+      where env1                    = shadowNames (assigned b \\ stvars env) $
+                                      defineAndShadow (envOf p ++ (envOf b `exclude` stvars env)) $ defineTVars q env
 
     deact env (Class l n q u b ddoc)
                                     = Class l n q u <$> deactSuite env1 b <*> pure ddoc

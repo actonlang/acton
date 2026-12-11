@@ -1,0 +1,37 @@
+# Comprehension bindings must shadow actor constants without overwriting them,
+# including when the constants and methods come from a parent actor.
+actor Parent:
+    label = "parent"
+    var calls = 0
+
+    def check():
+        pairs = {label: size for label, size in [("local", 1)]}
+        assert pairs == {"local": 1}
+        assert label == "parent"
+        assert [label for label in ["list"]] == ["list"]
+        assert label == "parent"
+        assert {label for label in ["set"]} == {"set"}
+        assert label == "parent"
+        assert list(label for label in ["generator"]) == ["generator"]
+        assert label == "parent"
+        calls += 1
+        return calls
+
+    def loop():
+        seen: list[str] = []
+        for label in ["loop"]:
+            seen.append(label)
+        return seen
+
+actor Child() < Parent:
+    pass
+
+actor main(env):
+    child = Child()
+
+    def __startup__():
+        assert child.check() == 1
+        assert child.check() == 2
+        assert child.loop() == ["loop"]
+        assert child.label == "parent"
+        env.exit(0)
