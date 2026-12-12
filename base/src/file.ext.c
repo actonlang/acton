@@ -85,7 +85,7 @@ $R fileQ_FSD_copyfileG_local (fileQ_FS self, $Cont C_cont, B_str src, B_str dst)
         char errmsg[1024] = "Error copying file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -100,7 +100,7 @@ $R fileQ_FSD_cwdG_local (fileQ_FS self, $Cont C_cont) {
     if (r < 0) {
         char errmsg[1024] = "Error getting cwd: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(C_cont, actStrFromCStringCopy(cwd));
@@ -114,7 +114,7 @@ $R fileQ_FSD_exepathG_local (fileQ_FS self, $Cont C_cont) {
     if (r < 0) {
         char errmsg[1024] = "Error getting exepath: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(C_cont, actStrFromCStringCopy(exepath));
@@ -128,7 +128,7 @@ $R fileQ_FSD_homedirG_local (fileQ_FS self, $Cont C_cont) {
     if (r < 0) {
         char errmsg[1024] = "Error getting homedir: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     return $R_CONT(C_cont, actStrFromCStringCopy(homedir));
@@ -142,7 +142,7 @@ $R fileQ_FSD_mkdirG_local (fileQ_FS self, $Cont C_cont, B_str filename) {
         char errmsg[1024] = "Error creating directory: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -167,7 +167,7 @@ $R fileQ_FSD_mktmpdirG_local (fileQ_FS self, $Cont C_cont, B_str prefix) {
         if (r < 0) {
             char errmsg[1024] = "Error getting temporary directory: ";
             uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-            log_warn(errmsg);
+            log_warn("%s", errmsg);
             RAISE(B_OSError, actStrFromCStringCopy(errmsg));
         }
         break;
@@ -183,7 +183,7 @@ $R fileQ_FSD_mktmpdirG_local (fileQ_FS self, $Cont C_cont, B_str prefix) {
         char errmsg[1024] = "Error creating temporary directory: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
 
@@ -204,7 +204,7 @@ $R fileQ_FSD_listdirG_local (fileQ_FS self, $Cont C_cont, B_str path) {
         char errmsg[1024] = "Error listing directory: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_dirent_t ent;
@@ -223,7 +223,7 @@ $R fileQ_FSD_lstatG_local (fileQ_FS self, $Cont C_cont, B_str filename) {
         char errmsg[1024] = "Error getting file stat: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_stat_t *stat = (uv_stat_t *)req.ptr;
@@ -257,7 +257,7 @@ $R fileQ_FSD_rmdirG_local (fileQ_FS self, $Cont C_cont, B_str dirname) {
         char errmsg[1024] = "Error removing directory: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -272,7 +272,7 @@ $R fileQ_FSD_removeG_local (fileQ_FS self, $Cont C_cont, B_str filename) {
         char errmsg[1024] = "Error removing file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -290,7 +290,7 @@ $R fileQ_FSD_renameG_local (fileQ_FS self, $Cont C_cont, B_str src, B_str dst) {
         char errmsg[1024] = "Error renaming file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -308,7 +308,7 @@ $R fileQ_FSD_statG_local (fileQ_FS self, $Cont C_cont, B_str filename) {
         char errmsg[1024] = "Error getting file stat: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_stat_t *stat = (uv_stat_t *)req.ptr;
@@ -349,7 +349,7 @@ $R fileQ_FSD_tmpdirG_local (fileQ_FS self, $Cont C_cont) {
         if (r < 0) {
             char errmsg[1024] = "Error getting temporary directory: ";
             uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-            log_warn(errmsg);
+            log_warn("%s", errmsg);
             RAISE(B_OSError, actStrFromCStringCopy(errmsg));
         }
         return $R_CONT(C_cont, actStrFromCString(buffer));
@@ -367,7 +367,7 @@ $R fileQ_ReadFileD__open_fileG_local (fileQ_ReadFile self, $Cont c$cont) {
         char errmsg[1024] = "Error opening file for reading: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
 
     }
@@ -384,7 +384,7 @@ $R fileQ_ReadFileD__lock_fileG_local (fileQ_ReadFile self, $Cont c$cont) {
     if (r < 0) {
         char errmsg[1024] = "Error locking file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
 #endif
@@ -398,7 +398,7 @@ $R fileQ_ReadFileD_closeG_local (fileQ_ReadFile self, $Cont c$cont) {
         char errmsg[1024] = "Error closing file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -423,7 +423,7 @@ $R fileQ_ReadFileD_readG_local (fileQ_ReadFile self, $Cont c$cont) {
         char errmsg[1024] = "Error reading from file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -442,7 +442,7 @@ $R fileQ_WriteFileD__open_fileG_local (fileQ_WriteFile self, $Cont c$cont) {
         char errmsg[1024] = "Error opening file for writing: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
 
     }
@@ -459,7 +459,7 @@ $R fileQ_WriteFileD__lock_fileG_local (fileQ_WriteFile self, $Cont c$cont) {
     if (r < 0) {
         char errmsg[1024] = "Error locking file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
 #endif
@@ -474,7 +474,7 @@ $R fileQ_WriteFileD_closeG_local (fileQ_WriteFile self, $Cont c$cont) {
         char errmsg[1024] = "Error closing file: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         uv_fs_req_cleanup(&req);
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
         RAISE(B_OSError, actStrFromCStringCopy(errmsg));
     }
     uv_fs_req_cleanup(&req);
@@ -496,7 +496,7 @@ $R fileQ_WriteFileD_writeG_local (fileQ_WriteFile self, $Cont c$cont, B_bytes da
         if (r < 0) {
             char errmsg[1024] = "Error writing to file: ";
             uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
-            log_warn(errmsg);
+            log_warn("%s", errmsg);
             RAISE(B_OSError, actStrFromCStringCopy(errmsg));
         }
         p += r;

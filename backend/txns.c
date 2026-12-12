@@ -334,7 +334,7 @@ int is_write_invalidated(txn_write * tw, txn_state * rts, int * schema_status, d
             if(status == DB_ERR_NO_TABLE || status == DB_ERR_NO_QUEUE)
             {
 #if (VERBOSE_TXNS > 0)
-                log_debug("read_queue(%ld) invalidating txn", tw->queue_id);
+                log_debug("read_queue(%" PRId64 ") invalidating txn", (int64_t) tw->queue_id);
 #endif
                 *schema_status = 1;
             }
@@ -356,7 +356,7 @@ int is_write_invalidated(txn_write * tw, txn_state * rts, int * schema_status, d
             if(db_search(&tw->queue_id, tw->table_key, db) == NULL)
             {
 #if (VERBOSE_TXNS > 0)
-                log_debug("Query type %d (%ld) invalidating txn", tw->query_type, tw->queue_id);
+                log_debug("Query type %d (%" PRId64 ") invalidating txn", tw->query_type, (int64_t) tw->queue_id);
 #endif
                 *schema_status = 1;
                 return 1;
