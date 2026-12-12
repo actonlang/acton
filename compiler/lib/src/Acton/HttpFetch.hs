@@ -1,5 +1,4 @@
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 -- | Proxy-aware HTTP, shared by every network path in the compiler: dependency
 --   archive downloads (via Acton.ArchiveDownload) and the package-command
 --   metadata calls (the GitHub API and the package index).
@@ -20,7 +19,8 @@ module Acton.HttpFetch
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (SomeAsyncException, SomeException, bracket, displayException, fromException, throwIO, try)
+import Control.Exception (SomeException, bracket, displayException, finally, fromException)
+import Control.Monad (void)
 import Data.Char (isSpace, toLower)
 import Data.List (intercalate, isPrefixOf)
 import Data.Maybe (isJust, listToMaybe)
@@ -34,20 +34,13 @@ import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as BL
 
+import Utils (trySync)
+
 -- | The one proxy-aware Manager. http-client's proxyEnvironment reads
 --   http(s)_proxy / no_proxy from the environment and CONNECT-tunnels https.
 newProxyManager :: IO HTTP.Manager
 newProxyManager =
   HTTP.newManager (HTTP.managerSetProxy (HTTP.proxyEnvironment Nothing) tlsManagerSettings)
-
--- | Re-throw async exceptions (Ctrl-C, timeout/concurrent-fetch cancellation)
---   instead of swallowing them into a proxy diagnostic. Matches the rethrow-async
---   convention used elsewhere (see InterfaceFiles.tyCacheMiss). Call it first in
---   any handler that catches SomeException from a network call.
-rethrowAsync :: SomeException -> IO ()
-rethrowAsync ex
-  | Just (_ :: SomeAsyncException) <- fromException ex = throwIO ex
-  | otherwise                                          = return ()
 
 -- | Is this an http(s) URL (as opposed to file:// or a local path)?
 isHttpUrl :: String -> Bool
@@ -74,7 +67,7 @@ retryableStatus s = s == 403 || s == 429 || s >= 500
 --   retrying a misconfigured proxy for minutes.
 httpGetBytes :: HTTP.Manager -> [Header] -> String -> IO (Either String BL.ByteString)
 httpGetBytes manager extraHeaders url = do
-    parsed <- try (HTTP.parseRequest url) :: IO (Either SomeException HTTP.Request)
+    parsed <- trySync (HTTP.parseRequest url)
     case parsed of
       Left ex -> return (Left ("Invalid URL: " ++ displayException ex))
       Right req0 -> do
@@ -83,10 +76,9 @@ httpGetBytes manager extraHeaders url = do
         go req 1 retryBaseDelay
   where
     go req attempt delay = do
-      res <- try (HTTP.httpLbs req manager) :: IO (Either SomeException (HTTP.Response BL.ByteString))
+      res <- trySync (HTTP.httpLbs req manager)
       case res of
         Left ex -> do
-          rethrowAsync ex
           env <- readProxyEnv
           return (Left (describeFetchException env ex))
         Right response -> do
@@ -111,36 +103,33 @@ httpGetBytes manager extraHeaders url = do
 --   diagnostic.
 downloadToFile :: HTTP.Manager -> String -> FilePath -> IO (Either String ([Header], BS.ByteString))
 downloadToFile manager url dest = do
-  parsed <- try (HTTP.parseRequest url) :: IO (Either SomeException HTTP.Request)
+  parsed <- trySync (HTTP.parseRequest url)
   case parsed of
     Left ex -> return (Left ("Invalid URL: " ++ displayException ex))
     Right req -> go req 1 retryBaseDelay
   where
     go req attempt delay = do
-      opened <- try (HTTP.responseOpen req manager) :: IO (Either SomeException (HTTP.Response HTTP.BodyReader))
+      opened <- trySync (HTTP.responseOpen req manager)
       case opened of
         Left ex -> do
-          rethrowAsync ex
           env <- readProxyEnv
           return (Left (describeFetchException env ex))
         Right response -> do
           let code = statusCode (HTTP.responseStatus response)
           if code >= 200 && code < 300
-            then do
-              streamRes <- try (bracket (openBinaryFile dest WriteMode) hClose (streamBodyToFile (HTTP.responseBody response))) :: IO (Either SomeException BS.ByteString)
-              _ <- try (HTTP.responseClose response) :: IO (Either SomeException ())
-              case streamRes of
-                Left ex -> do
-                  rethrowAsync ex
-                  return (Left ("Unable to save downloaded file: " ++ displayException ex))
-                Right sniffBytes ->
-                  return (Right (HTTP.responseHeaders response, sniffBytes))
+            then save response `finally` close response
             else do
-              _ <- try (HTTP.responseClose response) :: IO (Either SomeException ())
+              close response
               if retryableStatus code && attempt < retryMaxAttempts
                 then do threadDelay delay
                         go req (attempt + 1) (min retryMaxDelay (delay * 2))
                 else return (Left ("HTTP error " ++ show code))
+    save response = do
+      saved <- trySync (bracket (openBinaryFile dest WriteMode) hClose (streamBodyToFile (HTTP.responseBody response)))
+      return $ case saved of
+        Left ex          -> Left ("Unable to save downloaded file: " ++ displayException ex)
+        Right sniffBytes -> Right (HTTP.responseHeaders response, sniffBytes)
+    close response = void (trySync (HTTP.responseClose response))
 
 streamBodyToFile :: HTTP.BodyReader -> Handle -> IO BS.ByteString
 streamBodyToFile bodyReader outHandle =
