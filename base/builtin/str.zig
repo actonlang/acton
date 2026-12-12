@@ -874,9 +874,13 @@ fn Methods(comptime T: type) type {
                 // An empty old occurs before every char: step over one char,
                 // not one byte
                 const n = if (i == 0 or old.nbytes > 0) pat.search(src[p..]).? else charLength(src[p]);
-                @memcpy(out[q..][0..n], src[p..][0..n]);
-                p += n;
-                q += n;
+                // Matches often follow each other, and a call of memcpy that
+                // copies nothing still costs as much as the rest of the round
+                if (n > 0) {
+                    @memcpy(out[q..][0..n], src[p..][0..n]);
+                    p += n;
+                    q += n;
+                }
                 @memcpy(out[q..][0..data(new).len], data(new));
                 p += data(old).len;
                 q += data(new).len;
