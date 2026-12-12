@@ -670,7 +670,7 @@ B_Actor B_ActorD___deserialize__(B_Actor res, $Serial$state state) {
     res->$outgoing = NULL;
     res->$newborns = NULL;
     ACTON_STORE(res, res->$waitsfor, $step_deserialize(state));
-    res->$consume_hd = (long)$val_deserialize(state);
+    res->$consume_hd = (int64_t)$val_deserialize(state);
     ACTON_STORE(res, res->$catcher, $step_deserialize(state));
     atomic_store_explicit(&res->B_Msg_lock, 0, memory_order_relaxed);
     if (res->$affinity > 0)
@@ -1330,7 +1330,7 @@ _Noreturn B_value $RAISE(B_BaseException e) {
 #ifdef ACTON_DB
 void create_all_actor_queues() {
     for(snode_t * node = HEAD(db->actors); node!=NULL; node=NEXT(node)) {
-        create_db_queue((long) node->key);
+        create_db_queue((int64_t)node->key);
     }
 }
 
@@ -1559,7 +1559,7 @@ $ROW extract_row($WORD *blob, size_t blob_size) {
     $ROW fst = GC_malloc(sizeof(struct $ROW) + head->blob_size*sizeof($WORD));
     $ROW row = fst;
     while (!rts_exit) {
-        long size = 1 + head->blob_size;
+        int64_t size = 1 + head->blob_size;
         memcpy(&row->class_id, blob, size*sizeof($WORD));
         blob += size;
         words_left -= size;
@@ -1778,8 +1778,8 @@ $WORD try_globkey($WORD obj) {
     return 0;
 }
 
-long $total_rowsize($ROW r) {           // In words
-    long size = 0;
+int64_t $total_rowsize($ROW r) {        // In words
+    int64_t size = 0;
     while (r) {
         size += 1 + r->blob_size;       // Two ints == one $WORD
         r = r->next;
@@ -1795,7 +1795,7 @@ void insert_row(int64_t key, size_t total, $ROW row, $WORD table, uuid_t *txnid)
     int row_no = 0;
     while (row) {
         //printf("   # row %d: class %d, blob_size %d\n", row_no, row->class_id, row->blob_size);
-        long size = 1 + row->blob_size;
+        int64_t size = 1 + row->blob_size;
         memcpy(p, &row->class_id, size*sizeof($WORD));
         row_no++;
         p += size;
