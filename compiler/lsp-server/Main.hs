@@ -4,7 +4,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeOperators #-}
 
-import Control.Exception (AsyncException, IOException, SomeException, displayException, evaluate, finally, fromException, throwIO, try)
+import Control.Exception (IOException, displayException, evaluate, finally, fromException, try)
 import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Monad (forM, forM_, forever, void, when)
@@ -277,7 +277,7 @@ loadCompletionStateFor path = do
   case mstate of
     Just state -> return (Just state)
     Nothing -> do
-      res <- (try (loadDiskCompletionState path) :: IO (Either SomeException CompletionState))
+      res <- trySync (loadDiskCompletionState path)
       case res of
         Right state -> do
           cacheCompletionState path state
@@ -907,15 +907,7 @@ completionKindCode kind =
     Completion.CompletionKeyword -> 5
 
 tryLspIO :: IO a -> IO (Maybe a)
-tryLspIO action = do
-  res <- try action
-  case res of
-    Left err
-      | Just (_ :: AsyncException) <- fromException err ->
-          throwIO err
-      | otherwise ->
-          return Nothing
-    Right value -> return (Just value)
+tryLspIO action = either (const Nothing) Just <$> trySync action
 
 signatureHelpFor :: FilePath -> LSP.Position -> LspM () (SignatureHelp |? Null)
 signatureHelpFor path pos = do

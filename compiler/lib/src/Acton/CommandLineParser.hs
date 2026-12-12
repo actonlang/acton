@@ -4,7 +4,7 @@ module Acton.CommandLineParser where
 
 import Options.Applicative
 import Options.Applicative.Help.Pretty (Doc, pretty, vsep)
-import Control.Exception (SomeException, try)
+import Utils (trySync)
 import Data.Char (toLower)
 import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Map as M
@@ -41,11 +41,10 @@ parseCmdLine        = do
 buildActSteps :: IO [(String, Maybe String)]
 buildActSteps = do
     exists <- doesFileExist "Build.act"
-    content <- if exists then try (readFile "Build.act" >>= \text -> length text `seq` return text) else return (Right "")
+    content <- if exists then trySync (readFile "Build.act" >>= \text -> length text `seq` return text) else return (Right "")
     return $ case content of
       Right text | exists, Right (spec, _, _) <- BuildSpec.parseBuildAct text
         -> [ (name, BuildSpec.generatorDescription g) | (name, g) <- M.toList (BuildSpec.generators spec) ]
-      Left (_ :: SomeException) -> []
       _ -> []
 
 -- Inline subparsers keep global options available inside nested commands, but

@@ -15,7 +15,7 @@ module TerminalSize
   , termRenderedRowsTotal
   ) where
 
-import Control.Exception (SomeException, try)
+import Utils (trySync)
 import Control.Monad (when)
 import Data.Char.WCWidth (wcwidth)
 import Data.IORef
@@ -84,8 +84,7 @@ initTermSize enabled = do
           , tsDirtyRef = dirtyRef
           }
     when enabled $ do
-      _ <- try (installHandler (fromIntegral c_SIGWINCH) (Catch (writeIORef dirtyRef True)) Nothing)
-             :: IO (Either SomeException Handler)
+      _ <- trySync (installHandler (fromIntegral c_SIGWINCH) (Catch (writeIORef dirtyRef True)) Nothing)
       _ <- termSizeSync ts
       return ()
     return ts

@@ -29,7 +29,8 @@ import qualified Acton.CommandLineParser as C
 import Acton.Project (actonCacheRoot, loadBuildSpec, projectBinDir, throwProjectError, zigExecutable, zigGlobalCacheDir)
 import Acton.ZigFetch (fetchZigPackage)
 
-import Control.Exception (IOException, SomeException, try, displayException, evaluate)
+import Control.Exception (IOException, try, displayException, evaluate)
+import Utils (trySync)
 import Control.Monad (filterM, forM, forM_, unless, when)
 import Data.Char (isHexDigit, isSpace)
 import Data.Foldable (toList)
@@ -665,7 +666,7 @@ compileTerms terms =
 
 compileRegex :: String -> IO TDFA.Regex
 compileRegex pattern = do
-    res <- try (evaluate (TDFA.makeRegex ("^" ++ pattern) :: TDFA.Regex)) :: IO (Either SomeException TDFA.Regex)
+    res <- trySync (evaluate (TDFA.makeRegex ("^" ++ pattern) :: TDFA.Regex))
     case res of
       Left err -> throwProjectError ("ERROR: Invalid regex '" ++ pattern ++ "': " ++ displayException err)
       Right re -> return re
@@ -934,7 +935,7 @@ zigFetchLocalHash zigExe target = do
 
 runProcessChecked :: Maybe FilePath -> FilePath -> [String] -> IO ()
 runProcessChecked cwdOpt exe args = do
-    res <- try (readCreateProcessWithExitCode command "") :: IO (Either SomeException (ExitCode, String, String))
+    res <- trySync (readCreateProcessWithExitCode command "")
     case res of
       Left err ->
         throwProjectError ("ERROR: Failed to run " ++ unwords (exe:args) ++ ": " ++ displayException err)
