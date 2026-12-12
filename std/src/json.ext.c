@@ -290,7 +290,8 @@ static B_value stdQ_jsonQ_decode_root(B_str data, yyjson_type root_type) {
         doc = yyjson_read_opts((char *)fromB_str(data), data->nbytes, YYJSON_READ_BIGNUM_AS_RAW, NULL, &err);
         if (!doc) {
             char errmsg[1024];
-            snprintf(errmsg, sizeof(errmsg), "JSON parsing error: %s (%u) at position %ld", err.msg, err.code, err.pos);
+            snprintf(errmsg, sizeof(errmsg), "JSON parsing error: %s (%u) at position %" PRIu64,
+                     err.msg, err.code, (uint64_t)err.pos);
             RAISE(B_ValueError, actStrFromCStringCopy(errmsg));
         }
         yyjson_val *root = yyjson_doc_get_root(doc);
