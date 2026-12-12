@@ -31,7 +31,7 @@ void $register_force(int classid, $WORD meths) {
 void $register($WORD meths) {
     B_SequenceD_list wit = B_SequenceD_listG_witness;    
     wit->$class->append(wit,G_methods,meths);
-    (($SerializableG_class)meths)->$class_id = G_methods->length-1;
+    (($SerializableG_class)meths)->$class_id = (int)(G_methods->length - 1);
     //printf("$register class %s at index %d\n", (($SerializableG_class)meths)->$GCINFO, G_methods->length-1);
 }
 

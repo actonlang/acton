@@ -10,22 +10,22 @@ typedef struct B_list_base *B_list_base;
 struct __attribute__((__may_alias__)) B_list_base {
   $SuperG_class $class;
   $WORD *data;
-  int length;
-  int capacity;
+  int64_t length;
+  int64_t capacity;
 };
 
 struct B_list {
   struct B_listG_class *$class;
   $WORD *data;
-  int length;
-  int capacity;
+  int64_t length;
+  int64_t capacity;
 };
 
 struct B_ilist {
   struct B_ilistG_class *$class;
   $WORD *data;
-  int length;
-  int capacity;
+  int64_t length;
+  int64_t capacity;
 };
 
 _Static_assert(sizeof(struct B_list_base) == sizeof(struct B_list),
@@ -67,7 +67,7 @@ struct B_IteratorD_list {
   struct B_IteratorD_listG_class *$class;
   $WORD src;
   B_list_base data;
-  int nxt;
+  int64_t nxt;
 };
 
 extern struct  B_IteratorD_listG_class  B_IteratorD_listG_methods;
@@ -75,12 +75,12 @@ B_IteratorD_list B_IteratorD_listG_new(B_list);
 B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src);
 
 //convenience functions used at various places.
-B_list B_listD_new(int capacity);
+B_list B_listD_new(int64_t capacity);
 B_list B_listD_copy(B_list lst);
-B_ilist B_ilistD_new(int capacity);
+B_ilist B_ilistD_new(int64_t capacity);
 
 // Shared operations called directly by generated code and protocol wrappers.
-B_list_base B_list_base_new(int capacity, $SuperG_class cls);
+B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls);
 B_NoneType B_list_base_append(B_list_base lst, $WORD elem);
 $WORD B_list_base_getitem(B_list_base lst, int64_t n);
 B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val);
@@ -96,7 +96,7 @@ B_NoneType B_list_base_delslice(B_list_base lst, B_slice slc);
 B_NoneType B_list_base_setslice(B_list_base lst, B_Iterable wit, B_slice slc, $WORD src);
 
 static inline int64_t B_list_base_len(B_list_base lst) {
-    return (int64_t)lst->length;
+    return lst->length;
 }
 
 // Retain the receiver result without adding an out-of-line adapter call.

@@ -30,10 +30,10 @@ static struct B_ValueError B_list_invalid_iterator_source_error =
 // Generic list implementation /////////////////////////////////////////////////////////////////////
 
 // For now, expansion doubles capacity.
-static void B_list_base_expand(B_list_base lst, int n) {
+static void B_list_base_expand(B_list_base lst, int64_t n) {
     if (lst->capacity >= lst->length + n)
         return;
-    int newcapacity = lst->capacity == 0 ? 1 : lst->capacity;
+    int64_t newcapacity = lst->capacity == 0 ? 1 : lst->capacity;
     while (newcapacity < lst->length + n)
         newcapacity <<= 1;
     $WORD *newptr = lst->data == NULL
@@ -48,7 +48,7 @@ static void B_list_base_expand(B_list_base lst, int n) {
 
 static void B_list_base_shrink(B_list_base lst) {
     if (lst->capacity > 20 && 2 * lst->length < lst->capacity) {
-        int newcapacity = lst->length;
+        int64_t newcapacity = lst->length;
         $WORD *old = lst->data;
         assert(old != NULL);
         // The new array is filled while only a local holds it
@@ -60,7 +60,7 @@ static void B_list_base_shrink(B_list_base lst) {
     }
 }
 
-B_list_base B_list_base_new(int capacity, $SuperG_class cls) {
+B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls) {
     if (capacity < 0) {
         fprintf(stderr, "Internal error list_new: negative capacity");
         exit(-1);
@@ -105,7 +105,7 @@ static bool B_list_base_bool(B_list_base self) {
 
 B_str B_list_base_str(B_list_base self, B_Show show) {
     B_list parts = B_listD_new(self->length);
-    for (int i = 0; i < self->length; i++) {
+    for (int64_t i = 0; i < self->length; i++) {
         B_value elem = (B_value)self->data[i];
         // __repr__ allocates, and the array of parts is reached through
         // parts, so each store has a barrier.
@@ -120,14 +120,14 @@ B_str B_list_base_str(B_list_base self, B_Show show) {
 static void B_list_base_serialize(B_list_base self, int class_id, $Serial$state state) {
     B_int prevkey = (B_int)B_dictD_get(state->done, self, NULL);
     if (prevkey) {
-        long pk = fromB_int(prevkey);
+        int64_t pk = fromB_int(prevkey);
         $val_serialize(-class_id, &pk, state);
         return;
     }
     B_dictD_setitem(state->done, self, toB_int(state->row_no));
-    long len = (long)self->length;
+    int64_t len = self->length;
     $val_serialize(class_id, &len, state);
-    for (int i = 0; i < self->length; i++)
+    for (int64_t i = 0; i < self->length; i++)
         $step_serialize(self->data[i], state);
 }
 
@@ -136,9 +136,9 @@ static B_list_base B_list_base_deserialize(B_list_base res, $SuperG_class cls, $
     state->row = row->next;
     state->row_no++;
     if (row->class_id < 0)
-        return (B_list_base)B_dictD_get(state->done, toB_int((long)row->blob[0]), NULL);
+        return (B_list_base)B_dictD_get(state->done, toB_int((int64_t)row->blob[0]), NULL);
 
-    int len = (int)(long)row->blob[0];
+    int64_t len = (int64_t)row->blob[0];
     if (!res)
         res = B_list_base_new(len, cls);
     else
@@ -153,7 +153,7 @@ static B_list_base B_list_base_deserialize(B_list_base res, $SuperG_class cls, $
         res->data = data;
         ACTON_WBAR(res, &res->data, data);
     }
-    for (int i = 0; i < len; i++) {
+    for (int64_t i = 0; i < len; i++) {
         $WORD v = $step_deserialize(state);
         $WORD *data = res->data;
         ACTON_STORE_ELEM(data, i, v);
@@ -183,7 +183,7 @@ static B_NoneType B_list_base_clear(B_list_base lst) {
 B_NoneType B_list_base_extend(B_list_base lst, B_list_base other) {
     if (other->length == 0)
         return B_None;
-    int otherlen = other->length;
+    int64_t otherlen = other->length;
     B_list_base_expand(lst, otherlen);
     ACTON_WBAR_RANGE(lst->data, lst->data + lst->length, otherlen * sizeof($WORD));
     memcpy(lst->data + lst->length, other->data, otherlen * sizeof($WORD));
@@ -192,9 +192,9 @@ B_NoneType B_list_base_extend(B_list_base lst, B_list_base other) {
 }
 
 static $WORD B_list_base_pop(B_list_base lst, B_int i) {
-    int len = lst->length;
-    long ix = i ? fromB_int(i) : len - 1;
-    long ix0 = ix < 0 ? len + ix : ix;
+    int64_t len = lst->length;
+    int64_t ix = i ? fromB_int(i) : len - 1;
+    int64_t ix0 = ix < 0 ? len + ix : ix;
     if (ix0 < 0 || ix0 >= len)
         RAISE(B_IndexError, ix0, actStrFromCString("pop: index outside list"));
     $WORD res = lst->data[ix0];
@@ -214,7 +214,7 @@ static int64_t B_list_base_index(B_list_base self, B_Eq eqwit, B_Show showwit, $
         RAISE_EXC(&B_list_negative_start_error);
     if (strt > self->length)
         RAISE_EXC(&B_list_start_too_large_error);
-    int stp = self->length;
+    int64_t stp = self->length;
     if (stop) {
         stp = fromB_int(stop);
         if (stp <= strt)
@@ -222,7 +222,7 @@ static int64_t B_list_base_index(B_list_base self, B_Eq eqwit, B_Show showwit, $
     }
     if (stp > self->length)
         stp = self->length;
-    for (int i = strt; i < stp; i++) {
+    for (int64_t i = strt; i < stp; i++) {
         if (eqwit->$class->__eq__(eqwit, val, self->data[i]))
             return i;
     }
@@ -232,7 +232,7 @@ static int64_t B_list_base_index(B_list_base self, B_Eq eqwit, B_Show showwit, $
 
 static int64_t B_list_base_count(B_list_base self, B_Eq eqwit, $WORD val) {
     int64_t count = 0;
-    for (int i = 0; i < self->length; i++) {
+    for (int64_t i = 0; i < self->length; i++) {
         if (eqwit->$class->__eq__(eqwit, val, self->data[i]))
             count++;
     }
@@ -244,7 +244,7 @@ static bool B_list_base_eq(B_list_base a, B_list_base b, B_Eq eqwit) {
         return true;
     if (a->length != b->length)
         return false;
-    for (int i = 0; i < a->length; i++) {
+    for (int64_t i = 0; i < a->length; i++) {
         if (eqwit->$class->__ne__(eqwit, a->data[i], b->data[i]))
             return false;
     }
@@ -252,8 +252,8 @@ static bool B_list_base_eq(B_list_base a, B_list_base b, B_Eq eqwit) {
 }
 
 static bool B_list_base_lt(B_list_base a, B_list_base b, B_Ord ordwit) {
-    int minlen = a->length < b->length ? a->length : b->length;
-    int i = 0;
+    int64_t minlen = a->length < b->length ? a->length : b->length;
+    int64_t i = 0;
     while (i < minlen && ordwit->$class->__eq__(ordwit, a->data[i], b->data[i]))
         i++;
     if (i == a->length)
@@ -264,7 +264,7 @@ static bool B_list_base_lt(B_list_base a, B_list_base b, B_Ord ordwit) {
 }
 
 B_list_base B_list_base_add(B_list_base lst, B_list_base other, $SuperG_class cls) {
-    int reslen = lst->length + other->length;
+    int64_t reslen = lst->length + other->length;
     B_list_base res = B_list_base_new(reslen, cls);
     // The new array is reached through res
     ACTON_WBAR_RANGE(res->data, res->data, reslen * sizeof($WORD));
@@ -291,7 +291,7 @@ B_list_base B_list_base_mul(B_list_base lst, int64_t count, $SuperG_class cls) {
 // Repeat the elements of lst n times in lst, or remove them if n <= 0. Only
 // the added copies are written.
 void B_list_base_imul(B_list_base lst, int64_t count) {
-    int len = lst->length;
+    int64_t len = lst->length;
     if (count <= 0) {
         B_list_base_clear(lst);
         return;
@@ -302,15 +302,15 @@ void B_list_base_imul(B_list_base lst, int64_t count) {
     // against how many copies fit instead
     if (count > INT_MAX / len)
         RAISE_EXC(&B_list_too_long_error);
-    B_list_base_expand(lst, (int)(len * (count - 1)));
+    B_list_base_expand(lst, len * (count - 1));
     ACTON_WBAR_RANGE(lst->data, lst->data + len, len * (count - 1) * sizeof($WORD));
     for (int64_t i = 1; i < count; i++)
         memcpy(lst->data + i * len, lst->data, len * sizeof($WORD));
-    lst->length = (int)(len * count);
+    lst->length = len * count;
 }
 
 $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
-    int len = lst->length;
+    int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
         RAISE(B_IndexError, ix0, actStrFromCString("getitem: index outside list"));
@@ -318,7 +318,7 @@ $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
 }
 
 B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val) {
-    int len = lst->length;
+    int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
         RAISE(B_IndexError, ix0, actStrFromCString("setitem: index outside list"));
@@ -328,7 +328,7 @@ B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val) {
 }
 
 B_NoneType B_list_base_delitem(B_list_base lst, int64_t n) {
-    int len = lst->length;
+    int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
         return B_None;
@@ -361,9 +361,9 @@ B_NoneType B_list_base_setslice(B_list_base lst, B_Iterable wit, B_slice slc, $W
     if (step != 1 && other->length != slen)
         RAISE_EXC(&B_list_invalid_slice_error);
 
-    int copy = other->length <= slen ? other->length : slen;
-    int pos = start;
-    for (int i = 0; i < copy; i++) {
+    int64_t copy = other->length <= slen ? other->length : slen;
+    int64_t pos = start;
+    for (int64_t i = 0; i < copy; i++) {
         $WORD v = other->data[i];
         $WORD *data = lst->data;
         ACTON_STORE_ELEM(data, pos, v);
@@ -380,15 +380,15 @@ B_NoneType B_list_base_setslice(B_list_base lst, B_Iterable wit, B_slice slc, $W
                 (lst->length - start - slen) * sizeof($WORD));
         lst->length -= slen - other->length;
     } else {
-        int increment = other->length - slen;
+        int64_t increment = other->length - slen;
         B_list_base_expand(lst, increment);
-        int rest = lst->length - start - copy;
+        int64_t rest = lst->length - start - copy;
         // The moved elements and the new ones
         ACTON_WBAR_RANGE(lst->data, lst->data + start + copy,
                          (rest + increment) * sizeof($WORD));
         memmove(lst->data + start + copy + increment, lst->data + start + copy,
                 rest * sizeof($WORD));
-        for (int i = copy; i < other->length; i++)
+        for (int64_t i = copy; i < other->length; i++)
             lst->data[start + i] = other->data[i];
         lst->length += increment;
     }
@@ -419,7 +419,7 @@ B_NoneType B_list_base_delslice(B_list_base lst, B_slice slc) {
 
 B_NoneType B_list_base_reverse(B_list_base lst) {
     ACTON_WBAR_RANGE(lst->data, lst->data, lst->length * sizeof($WORD));
-    for (int i = 0; i < lst->length / 2; i++) {
+    for (int64_t i = 0; i < lst->length / 2; i++) {
         $WORD tmp = lst->data[i];
         lst->data[i] = lst->data[lst->length - 1 - i];
         lst->data[lst->length - 1 - i] = tmp;
@@ -428,7 +428,7 @@ B_NoneType B_list_base_reverse(B_list_base lst) {
 }
 
 B_NoneType B_list_base_insert(B_list_base lst, int64_t n, $WORD elem) {
-    int len = lst->length;
+    int64_t len = lst->length;
     B_list_base_expand(lst, 1);
     int64_t ix0 = n < 0 ? (len + n < 0 ? 0 : len + n) : (n < len ? n : len);
     // The moved elements and the new one
@@ -440,7 +440,7 @@ B_NoneType B_list_base_insert(B_list_base lst, int64_t n, $WORD elem) {
 }
 
 static bool B_list_base_contains(B_list_base lst, B_Eq eqwit, $WORD elem) {
-    for (int i = 0; i < lst->length; i++) {
+    for (int64_t i = 0; i < lst->length; i++) {
         if (eqwit->$class->__eq__(eqwit, elem, lst->data[i]))
             return true;
     }
@@ -449,11 +449,11 @@ static bool B_list_base_contains(B_list_base lst, B_Eq eqwit, $WORD elem) {
 
 // list and ilist object methods ///////////////////////////////////////////////////////////////////
 
-B_list B_listD_new(int capacity) {
+B_list B_listD_new(int64_t capacity) {
     return (B_list)B_list_base_new(capacity, ($SuperG_class)&B_listG_methods);
 }
 
-B_ilist B_ilistD_new(int capacity) {
+B_ilist B_ilistD_new(int64_t capacity) {
     return (B_ilist)B_list_base_new(capacity, ($SuperG_class)&B_ilistG_methods);
 }
 

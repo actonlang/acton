@@ -1,0 +1,66 @@
+def index_value_error(f: () -> int) -> bool:
+    try:
+        i = f()
+        print("got index {i} instead of ValueError")
+        return False
+    except ValueError:
+        return True
+
+def test_list_index_big_positions():
+    # The start and stop positions of index are whole ints, not cut to their
+    # low 32 bits: a start past the end of the list raises ValueError and a
+    # stop past the end searches to the end
+    l = [1, 2, 3]
+    print("list index with positions beyond 2**32")
+    return (index_value_error(lambda: l.index(1, 2**32)) and index_value_error(lambda: l.index(1, -2**32))
+            and index_value_error(lambda: l.index(1, 2**32, 2**32 + 1))
+            and l.index(3, 0, 2**32 + 1) == 2 and l.index(1, 0, 2**32) == 0)
+
+def test_list_pop_big_index():
+    # An index outside the list raises IndexError and leaves the list as it was
+    l = [1, 2, 3]
+    print("list pop with indices beyond 2**32")
+    try:
+        x = l.pop(2**32)
+        print("pop(2**32) gave {x} instead of IndexError")
+        return False
+    except IndexError:
+        pass
+    try:
+        x = l.pop(-2**32)
+        print("pop(-2**32) gave {x} instead of IndexError")
+        return False
+    except IndexError:
+        pass
+    return l == [1, 2, 3] and l.pop(-3) == 1 and l == [2, 3]
+
+tests = {
+    "test_list_index_big_positions": test_list_index_big_positions,
+    "test_list_pop_big_index": test_list_pop_big_index,
+}
+
+def run_test(name: str, t: () -> bool) -> bool:
+    print("== test: " + name)
+    try:
+        if t():
+            return True
+    except Exception as e:
+        print("unexpected exception: {e}")
+    print("-- FAILED test: " + name)
+    return False
+
+actor main(env):
+    proc def __startup__():
+        failed = []
+        for name, t in tests.items():
+            if not run_test(name, t):
+                failed.append(name)
+            print()
+        if len(failed) == 0:
+            print("All {len(tests)} tests OK!")
+            env.exit(0)
+        else:
+            print("\n{len(failed)} of {len(tests)} tests failed:")
+            for name in failed:
+                print(" - {name}")
+            env.exit(1)

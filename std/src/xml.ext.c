@@ -297,7 +297,7 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
     if (has_children) {
         B_list children = B_listD_new(node->children->length);
         children->length = node->children->length;
-        for (int i = 0; i < node->children->length; i++) {
+        for (int64_t i = 0; i < node->children->length; i++) {
             stdQ_xmlQ_Node ch = (stdQ_xmlQ_Node)node->children->data[i];
             // The call allocates, and the array of children is reached
             // through children, so each store has a barrier.
@@ -421,7 +421,7 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
 static B_str stdQ_xmlQ_encode_nsdefs(B_list nsdefs) {
     int64_t res_bytes = 0;
     int64_t res_chars = 0;
-    for (int i=0; i<nsdefs->length;i++) {
+    for (int64_t i = 0; i < nsdefs->length; i++) {
         B_tuple nsdef = nsdefs->data[i];
         B_str prefix = (B_str)nsdef->components[0];
         B_str href = (B_str)nsdef->components[1];
@@ -435,7 +435,7 @@ static B_str stdQ_xmlQ_encode_nsdefs(B_list nsdefs) {
     B_str res;
     NEW_UNFILLED_STR(res, res_chars, res_bytes);
     unsigned char *p = res->str;
-    for (int i=0; i<nsdefs->length; i++) {
+    for (int64_t i = 0; i < nsdefs->length; i++) {
         B_tuple nsdef = nsdefs->data[i];
         *p++ = ' ';
         B_str prefix = (B_str)nsdef->components[0];
@@ -458,7 +458,7 @@ static B_str stdQ_xmlQ_encode_nsdefs(B_list nsdefs) {
 static B_str stdQ_xmlQ_encode_attrs(B_list attrs) {
     int64_t res_bytes = 0;
     int64_t res_chars = 0;
-    for (int i=0; i < attrs->length; i++) {
+    for (int64_t i = 0; i < attrs->length; i++) {
         B_tuple attr = attrs->data[i];
         B_str key = (B_str)attr->components[0];
         B_str value = (B_str)attr->components[1];
@@ -473,7 +473,7 @@ static B_str stdQ_xmlQ_encode_attrs(B_list attrs) {
     NEW_UNFILLED_STR(res, res_chars, res_bytes);
 
     unsigned char *p = res->str;
-    for (int i=0; i < attrs->length; i++) {
+    for (int64_t i = 0; i < attrs->length; i++) {
         B_tuple attr = attrs->data[i];
         B_str key = (B_str)attr->components[0];
         B_str value = (B_str)attr->components[1];

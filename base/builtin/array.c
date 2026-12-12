@@ -4,8 +4,6 @@ static struct B_ValueError B_array_negative_length_error =
     STATIC_EXCEPTION(B_ValueError, "array length must be non-negative");
 static struct B_MemoryError B_array_too_large_error =
     STATIC_EXCEPTION(B_MemoryError, "array is too large");
-static struct B_MemoryError B_array_representation_too_large_error =
-    STATIC_EXCEPTION(B_MemoryError, "array is too large to represent");
 static struct B_MemoryError B_array_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 static struct B_ValueError B_array_serialization_too_large_error =
@@ -78,12 +76,9 @@ bool B_array_bool(B_array self) {
 }
 
 B_str B_array_str(B_array self, B_Show show) {
-    if (self->length > INT_MAX)
-        RAISE_EXC(&B_array_representation_too_large_error);
-
     // $FORMAT allocates, and the array of parts is reached through parts,
     // so each store has a barrier.
-    B_list parts = B_listD_new((int)self->length);
+    B_list parts = B_listD_new(self->length);
     if (self->kind == B_ARRAY_INT) {
         int64_t *data = self->data;
         bool native = !show || show->$class == (struct B_ShowG_class *)&B_ShowD_intG_methods;
