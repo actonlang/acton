@@ -2,49 +2,369 @@
 
 ## Unreleased
 
+### Language
+- Customize value formatting and truth tests through builtin `Show` and
+  `Bool` protocols. Conversions, f-strings, `print()`, and conditions use the
+  selected implementation. Rendering containers, tuples, and optional values
+  preserves element formatting, including through variadic wrappers.
+  Subclasses inherit defaults or explicit ancestor extensions. Non-boolean
+  `and`/`or` still short-circuit and return an operand. [#3449]
+- Inherit actor state and methods from a single parent with
+  `actor Child(x: int) < Parent(x):`. Parent initialization runs on the same
+  actor before the child's bindings. Inherited methods dispatch to child
+  overrides; `Parent.method(...)` calls an ancestor implementation on the
+  current actor without an explicit `self`. Omit the constructor parameter
+  list to declare an abstract actor, which can provide defaults and require
+  members that concrete descendants must implement. Parent constructor
+  parameters do not enter the child's scope. The builtin `Actor` type can
+  hold any actor and supplies the default no-op startup. [#3484] [#3497]
+- Share initialized constants and mutable state through abstract actors,
+  including actors with constructor parameters and abstract actors that inherit
+  concrete parents. Initialization runs for each descendant instance in
+  ancestor-first order. An actor with required members left unimplemented
+  remains abstract even with a constructor parameter list and cannot be
+  instantiated or selected as the program's root. [#3531]
+- Implement protocols for actor types with explicit `extension` declarations.
+  Generic code can use their public methods, protocol defaults, and action
+  callbacks while preserving actor state privacy and effect restrictions.
+  Use actor types, including abstract ancestors, in `isinstance` checks and
+  conditions that narrow a value's type. Protocols remain unsupported as
+  `isinstance` targets. [#3501]
+- Initialize actor members from constructor parameters with the same name,
+  such as `name = name` or `var name = name`. The initializer reads the
+  parameter; later initializers and methods use the member. These bindings
+  can implement inherited abstract requirements. [#3520]
+- Reject parameters and other new bindings that shadow an actor's mutable
+  state, including inherited state. Rename colliding method or lambda
+  parameters, comprehension variables, exception aliases, and local
+  declarations. Assignments to existing state and shadowing of constructor
+  parameters or local variables remain valid. [#3535]
+- Pass `com` actor factories through constructor parameters whose types are
+  inferred without spurious pure-effect errors. Actor interfaces preserve
+  explicit method effects and inherited effects on overrides, including pure
+  methods imported from other modules. [#3519]
+- Write defaults in function type annotations, such as
+  `f: (int = 3) -> int` or `f: (x: int = 3) -> int`, and call `f()`.
+  Printed signatures can be used as source, and callbacks, callable aliases,
+  and returned functions retain declared defaults. Defaults keep names from
+  their declaration scope across modules and cached builds. Class and actor
+  overrides retain inherited defaults unless they replace them; calls use
+  the receiver's static type to select the default. [#3524]
+- Keep C pointers in Acton values with the builtin `cptr` type, or `?cptr`
+  when the pointer may be absent. Only modules with C extensions can name
+  these types; other modules can store, pass, and compare values received
+  from them. C code sees a raw `void *`, with `NULL` for `None`. A pointer
+  into garbage-collected memory keeps that memory alive, including in
+  containers, generic code, and messages. The type supplies address equality
+  but no arithmetic, integer conversion, hashing, or ordering. [#3509]
+- Deliver results from action lambdas such as
+  `f: action() -> int = lambda: 42` correctly instead of leaving callers
+  waiting. Allow action lambdas to call actor methods with multiple pure
+  argument computations without spurious effect errors. [#3474] [#3477]
+- Reject construction of a class whose body is `NotImplemented` unless it
+  declares or inherits an initializer. The compiler no longer treats an
+  abstract `__init__` as implemented merely because other methods are
+  supplied in C. [#3505]
+- Assign comparison results directly, as in `x = a == b`. The compiler
+  now infers `bool` instead of misreading `==` as chained assignments and
+  reporting incompatible types. Standalone comparisons such as `a == 1`
+  now give a syntax error. [#3514]
+
 ### Compiler & Build
 - Link Acton programs, libraries and `actondb` without libc++. Acton itself
   has no C++ code since the `snappy` module was removed, so Zig no longer
   builds libc++ and libc++abi for every new build configuration. A Zig
   dependency with C++ code still gets libc++, because its `build.zig` asks
-  for libc++ to compile its own library.
+  for libc++ to compile its own library. [#3515]
+- Speed up numeric code using `array[float]` and `std.math.sqrt`. Float
+  array reads and writes can be inlined, and direct `sqrt` calls avoid the
+  library wrapper. Recognized fixed-stride loops over complete rows of an
+  array can check bounds once before the loop instead of for every access;
+  other cases keep checked indexing and `IndexError` behavior. [#3523]
+- Prevent internal compiler crashes when calling values whose function type
+  is named by a type alias. [#3524]
+- Rebuild the compiler when its Haskell boot interfaces (`.hs-boot`) change,
+  preventing stale compiler executables during source development. [#3524]
+- Fix crashes and incorrect method dispatch when inheriting an actor from
+  another module whose initializers use list, set, or dict comprehensions.
+  Comprehensions in parent-constructor arguments, lambdas, and generic code
+  keep their enclosing variables and protocol implementations. Loop and
+  comprehension bindings can shadow actor constants without overwriting
+  them, including in inherited methods. [#3513] [#3531]
+- Generate only the derived modules that a build needs. Single-file builds
+  run the entries reached through imports; dependency entries that nothing
+  imports do not run or check their input paths. Full-project builds still
+  run every entry of their own project. Imports from newly generated modules
+  and generator functions also bring needed dependency modules up to date.
+  [#3498]
+- Reduce allocation for optional scalar fields, locals, and concrete
+  constructor arguments by storing their values directly instead of allocating
+  scalar boxes. This covers `?int`, `?float`, `?bool`, and optional fixed-width
+  integers. Object fields share presence bits, keeping `None` distinct from
+  zero and `False`. Generic storage, closure captures, native-backed fields,
+  and ordinary function and protocol arguments and results retain their boxed
+  representation; serialization keeps its existing format. [#3470]
+- Recheck unchanged modules when adding or removing local modules or
+  dependencies changes which module an import names. Avoid recompiling
+  explicit dependency imports such as `yang.lib` on every build when a local
+  `yang` module exists alongside them. Report missing imports at the import
+  instead of failing later during native compilation. Cached module
+  interfaces are rebuilt once to record imports as written. [#3488]
+- Explain why `acton build --verbose` recompiles a module instead of reusing
+  its cached module interface (`.tydb`). Distinguish missing or unreadable
+  caches, compiler changes, embedded-file problems, source changes, and
+  imports that now resolve to another module. [#3461]
+- Prevent incorrect runtime type checks and crashes in optimized builds by
+  disabling strict-aliasing assumptions for generated C, the runtime, native
+  implementations, and the database backend. [#3481]
+- Reduce generated closure code by removing redundant invocation methods and
+  forwarding adapters. [#3475]
+- Use direct native calls for formatting and truth tests on concrete builtin
+  types while preserving supplied `Show` and `Bool` implementations in
+  generic code. [#3449]
 
-### Runtime
+### CLI & Project Workflow
+- Compile and run standalone programs with `acton run hello.act args...`,
+  including source files without a `.act` extension. Build products stay in
+  a private temporary directory and are removed after the program exits or
+  compilation fails. Arguments after the source file, including `--help`,
+  pass to the program unchanged, and its output and exit status pass through
+  to the caller. Programs keep the caller's working directory, can import
+  sibling `.act` modules, and ignore a surrounding project's `Build.act`.
+  `runacton` shebang scripts use the same behavior and no longer leave an
+  executable beside the source; use `acton hello.act` to keep one. [#3525]
+- Run named file generators with `acton build webui`, using a `generators`
+  table in `Build.act` to name an actor, inputs, and outputs. The actor can
+  run tools such as `npm` and produce committed assets for a derived module
+  to embed. Ordinary builds never run generators, so a clone uses those
+  assets without needing the generator's tools. Help and shell completion
+  list the available names. Requested generators run in input/output
+  dependency order, stop on failure, and check that declared output paths
+  contain files. [#3510]
+- Restart watch builds promptly after an edit by cancelling superseded
+  parsing and type checking, including long checks that previously blocked
+  later builds. [#3441]
+- Avoid full watch builds for events on unchanged `Build.act` files in the
+  project or local dependencies. Build and test watches also report unexpected
+  failures, such as being unable to start Zig, instead of silently waiting
+  for another change. Failed changes remain pending for the next build.
+  [#3493] [#3462]
+
+### Editor & LSP
+- Keep language-server diagnostics responsive during long type checks by
+  cancelling superseded parsing and checking work when an edit arrives.
+  Show unexpected compilation failures instead of silently ending the
+  progress report. [#3441]
+
+### Standard Library
+- Use builtin `flatdict[K, V]` for a mutable mapping without insertion-order
+  guarantees. It supports the usual mapping operations, key, value, and item
+  iterators, and serialization of maps and iterators. Call `reserve(n)` to
+  preallocate room for at least `n` live entries; deletion retains that
+  reserved capacity. [#3518]
+- Preallocate ordered dictionaries with `dict.reserve(n)`, preserving the
+  order of existing entries and reclaiming deleted slots when needed.
+  Dictionary insertions and deletions also avoid repeated table probes, and
+  `int` and `u64` keys use faster hashing on supported targets without
+  changing their hash values. [#3518]
+- Speed up `count`, `replace`, and `split` on `str`, `bytes`, and
+  `bytearray` when a pattern has many matches by reusing the search setup
+  throughout each call. String `repr()` also reuses its triple-quote search
+  setup. [#3527]
+- Report embedded NUL bytes in process command arguments, working directories,
+  and environment variables through the existing error callback instead of
+  silently using the prefix before the NUL. Networking does the same for
+  addresses, DNS names, TLS server names, and ALPN protocol names, using its
+  error or listen callback; `net.is_ipv4()` and `net.is_ipv6()` return `False`
+  for such addresses. [#3530]
+- Preserve embedded NUL bytes in custom element representations when
+  formatting `ilist`, `idict`, and `iset` with `str()` or `repr()`. Native
+  string readers also respect the recorded byte length during numeric
+  conversion, line splitting, and XML decoding. [#3533]
 - Start a child process on the program's own stdin, stdout or stderr with
   `inherit_stdin`, `inherit_stdout` and `inherit_stderr` on
   `env.process.spawn` and `env.process.run`. A command that a generator
   runs, such as `npm`, then prints as it runs, in colour on a terminal, and
-  can ask questions. Without them a child gets pipes, as before.
+  can ask questions. Without them a child gets pipes, as before. [#3516]
+  For each inherited output stream, `spawn` calls its callback with `None`
+  after startup and `run` passes `b""` to its exit callback. With inherited
+  stdin, `write()` and `done_writing()` do nothing.
+- Listen on all host addresses by passing `""` to `net.TCPListener`,
+  `net.TLSListener`, or `net.UDPListener`. A single listener accepts IPv4
+  and IPv6, falling back to IPv4 on hosts without IPv6. Explicit addresses
+  such as `"::"` keep their existing behavior. [#3522]
+- Read the client's address and port from `remote_address` and `remote_port`
+  on `std.http.Request` in HTTP and HTTPS handlers. Request equality includes
+  both fields. Calls to `Request(...)` and `request_from_message(...)` now
+  require both values as additional arguments. [#3495]
+- Use `std.re.Pattern` after database restore or deserialization: the first
+  match recompiles its native code safely even when several actors share
+  the pattern. Streaming MD5, SHA-256, and Wyhash hashers preserve their
+  accumulated state and can continue hashing after restore. [#3509]
+- Detect connections lost when an application resumes from its actor database.
+  `net.TCPListenConnection`, `net.TLSListenConnection`, and `net.TLSConnection`
+  now report `"resume"` through `on_error`, allowing owners to discard or
+  recreate them. Accepted connections restored before callbacks were installed
+  report it when `cb_install()` runs. Later writes and closes treat the old
+  connection as closed instead of using stale socket or TLS handles. [#3502]
+- Preserve custom exception rendering through parent-typed catches, actor
+  replies, and serialization. `KeyError` retains the key's rendering
+  implementation and formats it when displayed, preserving custom details
+  without eagerly rendering the key. [#3449]
+
+### Runtime
+- Print complete unhandled exception messages, including text after embedded
+  NUL bytes, both during startup construction and in running actors. [#3533]
 - Read stdin when it is a regular file or a character device, as in
   `./prog < file` and `./prog < /dev/null`, which delivered nothing before.
   The reader follows what stdin is: a terminal, a pipe or Unix socket, a TCP
-  socket, or a file. A failure to read stdin is logged.
+  socket, or a file. A failure to read stdin is logged. [#3508]
 - Pass `None` to the handler of `env.stdio.stdin_install()` once stdin has
   ended: at the end of a file or a pipe, on Ctrl-D in a terminal, or when
   reading fails. A program that reads all of its input can finish there.
   Installing a handler after the end starts reading again, so in a terminal
-  it gets the input typed after Ctrl-D.
+  it gets the input typed after Ctrl-D. [#3508]
 - Pass the text after bytes that are not valid UTF-8 on to the text handler
   of `env.stdio.stdin_install()`, and give each run of invalid bytes to
   `on_error` once. The invalid bytes used to stay in the decoder, where every
   later input failed on them again and no more text arrived. An input that
-  ends inside a character no longer gives the handler an empty string.
+  ends inside a character no longer gives the handler an empty string. [#3508]
 - Open `/dev/null` on stdin, stdout or stderr when a program starts with it
   closed, as in `./prog <&-`. A closed stdin used to read from a file of the
   runtime system, and with stdout and stderr closed every program aborted at
-  exit.
+  exit. [#3511]
+- Run environment and root initialization synchronously in one construction
+  transaction, saving initialized actors and buffered messages before making
+  startup and construction output runnable. Failed construction discards that
+  output. [#3484]
+- Allow unreachable objects to be collected by clearing stale pointers left
+  by startup CPU discovery and signal-handler setup, recycled collector mark
+  stacks, and completed heap walks. Such pointers could keep objects later
+  allocated at those addresses alive. [#3478] [#3487] [#3491]
+- Keep generational collection progressing even with very small pause targets,
+  preventing stalled collection and heap growth. Exiting threads wait for
+  marking already in progress instead of being held up by a continuous stream
+  of new collections. Blocks containing only freed objects return to the
+  allocator for reuse, including those used for libuv allocations. [#3487]
+
+### Documentation
+- Document standalone programs with `acton run`, extensionless shebang
+  scripts, argument forwarding, and temporary build cleanup. [#3525]
+- Document callback naming: use `on_` for callback parameters and
+  past-tense names for handler functions, as in `on_connect=connected`.
+  Update guide examples to follow this convention. [#3526]
+- Update guide examples to put executable startup work in
+  `proc def __startup__()`, and clarify what runs during actor initialization
+  and startup. [#3512]
+- Document named file generators and how their committed output can be
+  embedded by derived modules. Show how generator commands can inherit
+  standard streams for live output and interactive prompts. [#3510] [#3516]
+- Document actor inheritance, abstract requirements, constructor scope,
+  initialized abstract actors, and inherited initialization and startup
+  behavior. [#3497] [#3531]
+- Explain C-pointer storage and restore behavior, generating only needed
+  derived modules, and how incremental builds resolve imports after local
+  module or dependency changes. [#3509] [#3498] [#3488]
+
+### Testing & CI
+- Add a contiguous-array n-body benchmark alongside the object-based
+  version, with regression tests for float-array indexing and `std.math.sqrt`.
+  [#3523]
+- Fix the Homebrew formula's installation test by moving executable work
+  into `__startup__`, allowing package checks to compile its test program.
+  Run the check with Homebrew's standard include-path environment now that
+  the test no longer builds libc++. [#3517] [#3528]
+- Retry failed cases once in the main GitHub Actions test suite after a
+  complete first pass, rerunning only failed cases and required sequential
+  predecessors. Write-barrier checker failures remain final on the first
+  attempt. Scheduler tests allow for busy CI hosts, check that work-stealing
+  replies arrive before the long job finishes, and limit each scheduler-test
+  process to one minute. [#3490]
+- Let slow `acton test stress` runs finish after the time budget ends, giving
+  runs still in progress at least five seconds plus twice the slowest run
+  seen so far. Runs exceeding that allowance still report `Test timeout`.
+  [#3506]
+- Prevent intermittent crashes in `acton test stress` with multiple workers
+  by processing progress, timeout, and completion callbacks in the test runner
+  actor, avoiding concurrent updates to its state. [#3485]
+- Check Fleet Manager's generated specifications, run its tests, and build
+  its release binaries with the newly built Acton package. Application checks
+  follow their normal branches again after the `Show`/`Bool` migration.
+  [#3483] [#3496]
+- Save nightly Linux compile-cache snapshots immediately after the build,
+  excluding temporary test artifacts so restored caches leave disk space for
+  tests. Stabilize watch subprocess tests and refresh Linux CI caches after
+  builtin interface changes. [#3494] [#3462] [#3484]
+- Create release tags from the release branch's commit, allowing a release
+  to exclude newer commits already merged into `main`. [#3504]
 
 ### Compatibility Notes
+- Recreate persistent actor databases when upgrading. New builtin
+  serialization classes shift the IDs assigned to application classes, so
+  serialized application objects from older builds cannot be reused either.
+  [#3449] [#3509] [#3518]
+- Default arguments exposed by public functions, methods, constructors, or
+  callable type aliases may no longer refer to private names. Make names
+  used in exported defaults public, or keep the callable private. [#3524]
+- Move custom `__str__` and `__repr__` methods into `extension MyType(Show)`
+  and `__bool__` into `extension MyType(Bool)`. A `Show` extension must supply
+  both methods. Classes using inherited defaults need no new declarations.
+  Place extensions before callers that should use them; later extensions do
+  not change implementations already selected in earlier declaration groups.
+  [#3449]
+- Rendering and truth tests now select implementations from static types and
+  available protocol arguments. Values widened to `value` use its default
+  representation, and every value except `None` is true under its default
+  truth policy, including numeric zero and empty containers. Carry `Show` and
+  `Bool` bounds through generic APIs, such as `def truth[A(Bool)](x: A)`, to
+  preserve callers' implementations. Missing bounds can silently select
+  defaults even when the code compiles. [#3449]
+- Indexing and Mapping protocols now require `Show` for keys. Review generic
+  indexing helpers, custom exception renderers, and assertion wrappers for
+  the bounds needed to preserve custom rendering. Explicitly annotated
+  variadic print wrappers need a row bound, for example
+  `emit: [P(Show)] => (*P) -> None`. [#3449]
+- Structured logging keeps its `dict[str, ?value]` payload API and builtin
+  scalar and container formatting. Unknown user classes use the default
+  representation because the payload no longer carries their individual
+  `Show` implementations. [#3449]
+- C extensions: ordinary class method tables no longer contain `__str__`,
+  `__repr__`, or `__bool__` slots. Use `Show`/`Bool` protocol arguments or
+  appropriate native helpers instead. Regenerate dependent modules and
+  rebuild native extensions with the matching compiler and runtime. [#3449]
+- C extensions: access compiler-owned optional scalar fields through the
+  generated `G_optional_get_`, `G_optional_box_`, and `G_optional_set_` helpers
+  for each class and field instead of assuming a boxed pointer slot. [#3470]
+- C extensions: replace the removed `$Actor` runtime type, `$ActorG_methods`
+  table, and `$ActorD_` method names with `B_Actor`, `B_ActorG_methods`, and
+  `B_ActorD_` respectively. [#3484]
+- C extensions: invoke `proc`, `mut`, and `pure` closures through `__call__`
+  instead of the removed `__exec__` slot. Action closures now expose only
+  `__asyn__`, which returns a `B_Msg` without taking a continuation. Update
+  hand-written closure method tables to match. [#3475]
+- Keep pointers that may be restored from a database or deserialized in
+  `?cptr` fields: restore clears pointers to `NULL`, so an optional pointer
+  becomes `None`, while a non-optional `cptr` can become `NULL` against its
+  type. Reopen or report lost resources on resume or next use. C code storing
+  GC pointers in these fields must use the write barrier, for example
+  `ACTON_STORE`; a `cptr` does not free C-owned memory. [#3509]
+- An actor declared without constructor parentheses, such as `actor Name:`,
+  is now abstract and cannot be instantiated. Write `actor Name():` for a
+  concrete actor with no parameters. The builtin `Actor` is also abstract;
+  replace `Actor()` with an instance of a concrete actor. A child's
+  `__startup__` override replaces its parent's startup; call
+  `Parent.__startup__()` from the override if the parent's work is needed.
+  [#3497]
 - Stdin handlers take `?str` or `?bytes` and get `None` at the end of stdin.
   A handler of `env.stdio.stdin_install()` that takes `str` or `bytes` no
   longer type-checks. Earlier versions accept a handler that takes `?str` or
-  `?bytes` too, so code can change its handlers first.
+  `?bytes` too, so code can change its handlers first. [#3508]
 - `std.http.Server` and `TLSServer` name their connection handlers
   `conn_received` and `conn_failed`, which were `on_conn_receive` and
   `on_conn_error`. Code that gives them to its own connection with
   `cb_install` needs the new names. `Listener` and `TLSListener` name their
   handlers `listened` and `accepted`, which were `on_conn_listen` and
-  `on_listener_accept`.
+  `on_listener_accept`. [#3526]
 
 ## [0.32.0] - 2026-11-26
 
@@ -6582,6 +6902,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3438]: https://github.com/actonlang/acton/pull/3438
 [#3439]: https://github.com/actonlang/acton/pull/3439
 [#3440]: https://github.com/actonlang/acton/pull/3440
+[#3441]: https://github.com/actonlang/acton/pull/3441
 [#3442]: https://github.com/actonlang/acton/pull/3442
 [#3443]: https://github.com/actonlang/acton/pull/3443
 [#3444]: https://github.com/actonlang/acton/pull/3444
@@ -6589,6 +6910,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3446]: https://github.com/actonlang/acton/pull/3446
 [#3447]: https://github.com/actonlang/acton/pull/3447
 [#3448]: https://github.com/actonlang/acton/pull/3448
+[#3449]: https://github.com/actonlang/acton/pull/3449
 [#3450]: https://github.com/actonlang/acton/pull/3450
 [#3451]: https://github.com/actonlang/acton/pull/3451
 [#3452]: https://github.com/actonlang/acton/pull/3452
@@ -6598,12 +6920,62 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3457]: https://github.com/actonlang/acton/pull/3457
 [#3458]: https://github.com/actonlang/acton/pull/3458
 [#3459]: https://github.com/actonlang/acton/pull/3459
+[#3461]: https://github.com/actonlang/acton/pull/3461
+[#3462]: https://github.com/actonlang/acton/pull/3462
 [#3463]: https://github.com/actonlang/acton/pull/3463
 [#3466]: https://github.com/actonlang/acton/pull/3466
 [#3467]: https://github.com/actonlang/acton/pull/3467
 [#3468]: https://github.com/actonlang/acton/pull/3468
 [#3469]: https://github.com/actonlang/acton/pull/3469
+[#3470]: https://github.com/actonlang/acton/pull/3470
 [#3471]: https://github.com/actonlang/acton/pull/3471
+[#3474]: https://github.com/actonlang/acton/pull/3474
+[#3475]: https://github.com/actonlang/acton/pull/3475
+[#3477]: https://github.com/actonlang/acton/pull/3477
+[#3478]: https://github.com/actonlang/acton/pull/3478
+[#3481]: https://github.com/actonlang/acton/pull/3481
+[#3483]: https://github.com/actonlang/acton/pull/3483
+[#3484]: https://github.com/actonlang/acton/pull/3484
+[#3485]: https://github.com/actonlang/acton/pull/3485
+[#3487]: https://github.com/actonlang/acton/pull/3487
+[#3488]: https://github.com/actonlang/acton/pull/3488
+[#3490]: https://github.com/actonlang/acton/pull/3490
+[#3491]: https://github.com/actonlang/acton/pull/3491
+[#3493]: https://github.com/actonlang/acton/pull/3493
+[#3494]: https://github.com/actonlang/acton/pull/3494
+[#3495]: https://github.com/actonlang/acton/pull/3495
+[#3496]: https://github.com/actonlang/acton/pull/3496
+[#3497]: https://github.com/actonlang/acton/pull/3497
+[#3498]: https://github.com/actonlang/acton/pull/3498
+[#3501]: https://github.com/actonlang/acton/pull/3501
+[#3502]: https://github.com/actonlang/acton/pull/3502
+[#3504]: https://github.com/actonlang/acton/pull/3504
+[#3505]: https://github.com/actonlang/acton/pull/3505
+[#3506]: https://github.com/actonlang/acton/pull/3506
+[#3508]: https://github.com/actonlang/acton/pull/3508
+[#3509]: https://github.com/actonlang/acton/pull/3509
+[#3510]: https://github.com/actonlang/acton/pull/3510
+[#3511]: https://github.com/actonlang/acton/pull/3511
+[#3512]: https://github.com/actonlang/acton/pull/3512
+[#3513]: https://github.com/actonlang/acton/pull/3513
+[#3514]: https://github.com/actonlang/acton/pull/3514
+[#3515]: https://github.com/actonlang/acton/pull/3515
+[#3516]: https://github.com/actonlang/acton/pull/3516
+[#3517]: https://github.com/actonlang/acton/pull/3517
+[#3518]: https://github.com/actonlang/acton/pull/3518
+[#3519]: https://github.com/actonlang/acton/pull/3519
+[#3520]: https://github.com/actonlang/acton/pull/3520
+[#3522]: https://github.com/actonlang/acton/pull/3522
+[#3523]: https://github.com/actonlang/acton/pull/3523
+[#3524]: https://github.com/actonlang/acton/pull/3524
+[#3525]: https://github.com/actonlang/acton/pull/3525
+[#3526]: https://github.com/actonlang/acton/pull/3526
+[#3527]: https://github.com/actonlang/acton/pull/3527
+[#3528]: https://github.com/actonlang/acton/pull/3528
+[#3530]: https://github.com/actonlang/acton/pull/3530
+[#3531]: https://github.com/actonlang/acton/pull/3531
+[#3533]: https://github.com/actonlang/acton/pull/3533
+[#3535]: https://github.com/actonlang/acton/pull/3535
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
