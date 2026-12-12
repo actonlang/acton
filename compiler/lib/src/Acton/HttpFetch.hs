@@ -20,13 +20,12 @@ module Acton.HttpFetch
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (IOException, SomeAsyncException, SomeException, displayException, fromException, throwIO, try)
+import Control.Exception (SomeAsyncException, SomeException, bracket, displayException, fromException, throwIO, try)
 import Data.Char (isSpace, toLower)
 import Data.List (intercalate, isPrefixOf)
 import Data.Maybe (isJust, listToMaybe)
-import System.Directory (getTemporaryDirectory, removeFile)
 import System.Environment (getEnvironment)
-import System.IO (Handle, hClose, openBinaryTempFile)
+import System.IO (Handle, IOMode(..), hClose, openBinaryFile)
 import qualified Network.HTTP.Client as HTTP
 import Network.HTTP.Client.TLS (tlsManagerSettings)
 import Network.HTTP.Types.Header (Header)
@@ -106,12 +105,12 @@ httpGetBytes manager extraHeaders url = do
           detail  = if null clipped then "" else ": " ++ clipped ++ suffix
       in "HTTP " ++ show status ++ detail
 
--- | Stream a URL to a fresh temporary file. Returns the temp path, the response
---   headers, and the first bytes of the body (for callers that sniff content,
---   e.g. archive-type detection). Proxy-aware; a connection failure yields a
---   clean proxy diagnostic.
-downloadToFile :: HTTP.Manager -> String -> IO (Either String (FilePath, [Header], BS.ByteString))
-downloadToFile manager url = do
+-- | Stream a URL to a file. Returns the response headers and the first bytes
+--   of the body (for callers that sniff content, e.g. archive-type
+--   detection). Proxy-aware; a connection failure yields a clean proxy
+--   diagnostic.
+downloadToFile :: HTTP.Manager -> String -> FilePath -> IO (Either String ([Header], BS.ByteString))
+downloadToFile manager url dest = do
   parsed <- try (HTTP.parseRequest url) :: IO (Either SomeException HTTP.Request)
   case parsed of
     Left ex -> return (Left ("Invalid URL: " ++ displayException ex))
@@ -128,18 +127,14 @@ downloadToFile manager url = do
           let code = statusCode (HTTP.responseStatus response)
           if code >= 200 && code < 300
             then do
-              tmpDir <- getTemporaryDirectory
-              (tmpPath, tmpHandle) <- openBinaryTempFile tmpDir "acton-fetch"
-              streamRes <- try (streamBodyToFile (HTTP.responseBody response) tmpHandle) :: IO (Either SomeException BS.ByteString)
-              _ <- try (hClose tmpHandle) :: IO (Either IOException ())
+              streamRes <- try (bracket (openBinaryFile dest WriteMode) hClose (streamBodyToFile (HTTP.responseBody response))) :: IO (Either SomeException BS.ByteString)
               _ <- try (HTTP.responseClose response) :: IO (Either SomeException ())
               case streamRes of
                 Left ex -> do
-                  _ <- try (removeFile tmpPath) :: IO (Either IOException ())
                   rethrowAsync ex
                   return (Left ("Unable to save downloaded file: " ++ displayException ex))
                 Right sniffBytes ->
-                  return (Right (tmpPath, HTTP.responseHeaders response, sniffBytes))
+                  return (Right (HTTP.responseHeaders response, sniffBytes))
             else do
               _ <- try (HTTP.responseClose response) :: IO (Either SomeException ())
               if retryableStatus code && attempt < retryMaxAttempts

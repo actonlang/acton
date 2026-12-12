@@ -22,7 +22,7 @@ module PkgCommands
 
 import Prelude hiding (readFile, writeFile)
 
-import Acton.ArchiveDownload (downloadArchive)
+import Acton.ArchiveDownload (withDownloadedArchive)
 import Acton.HttpFetch (httpGetBytes, isHttpUrl, newProxyManager)
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Acton.CommandLineParser as C
@@ -920,14 +920,8 @@ readIndexFile path = do
 --   (local paths) go straight to zig fetch.
 zigFetchHash :: FilePath -> String -> IO (Either String String)
 zigFetchHash zigExe depUrl
-  | isHttpUrl depUrl = do
-      dl <- downloadArchive depUrl
-      case dl of
-        Left err -> return (Left ("Error fetching " ++ err))
-        Right localFile -> do
-          res <- zigFetchLocalHash zigExe localFile
-          _ <- try (removeFile localFile) :: IO (Either IOException ())
-          return res
+  | isHttpUrl depUrl =
+      either (Left . ("Error fetching " ++)) id <$> withDownloadedArchive depUrl (zigFetchLocalHash zigExe)
   | otherwise = zigFetchLocalHash zigExe depUrl
 
 -- | Run `zig fetch` on a local archive (or non-http target) and return its hash.
