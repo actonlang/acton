@@ -47,7 +47,7 @@ void B_tupleD___serialize__(B_tuple self, $Serial$state state) {
         return;
     }
     B_dictD_setitem(state->done, self, toB_int(state->row_no));
-    long len = (long)self->size;
+    int64_t len = self->size;
     $val_serialize(TUPLE_ID,&len,state);
     for (int i=0; i<self->size; i++) {
         $step_serialize(self->components[i],state);
@@ -59,9 +59,9 @@ B_tuple B_tupleD___deserialize__(B_tuple self, $Serial$state state) {
     state->row = this->next;
     state->row_no++;
     if (this->class_id < 0) {
-        return (B_tuple)B_dictD_get(state->done, toB_int((long)this->blob[0]), NULL);
+        return (B_tuple)B_dictD_get(state->done, toB_int((int64_t)this->blob[0]), NULL);
     } else {
-        int len = (int)(long)this->blob[0];
+        int len = (int)(int64_t)this->blob[0];
         B_tuple res = acton_malloc(sizeof(struct B_tuple) + len*sizeof($WORD));
         B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
         res->$class = &B_tupleG_methods;

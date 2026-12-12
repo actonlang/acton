@@ -42,7 +42,7 @@ void B_boolD___serialize__(B_bool self, $Serial$state state) {
 }
 
 B_bool B_boolD___deserialize__(B_bool self, $Serial$state state) {
-    return toB_bool((long)$val_deserialize(state));
+    return toB_bool((bool)(uintptr_t)$val_deserialize(state));
 }
 
 bool B_boolG_new(B_Bool witness, $WORD s) {
