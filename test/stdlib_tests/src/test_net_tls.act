@@ -124,8 +124,8 @@ actor TLSClientServerProbe(t: testing.EnvT, protocols: list[str]=[]):
             _close_server_conn()
             t.error(Exception(msg))
 
-        def _start_client(port: int):
-            conn = net.TLSConnection(conn_cap, "127.0.0.1", port, _on_client_connect, _on_client_receive, _on_client_error, _on_client_remote_close, False, protocols)
+        def _start_client(server_port: int):
+            conn = net.TLSConnection(conn_cap, "127.0.0.1", server_port, _on_client_connect, _on_client_receive, _on_client_error, _on_client_remote_close, False, protocols)
             if client_refs:
                 client_refs[0] = conn
             else:
@@ -302,8 +302,8 @@ actor _TLSQueuedWriteRoundtrip(t: testing.EnvT):
         _close_server_conn()
         t.error(Exception(msg))
 
-    def _start_client(port: int):
-        conn = net.TLSConnection(conn_cap, "127.0.0.1", port, _on_client_connect, _on_client_receive, _on_client_error, _on_client_remote_close, False)
+    def _start_client(server_port: int):
+        conn = net.TLSConnection(conn_cap, "127.0.0.1", server_port, _on_client_connect, _on_client_receive, _on_client_error, _on_client_remote_close, False)
         if client_refs:
             client_refs[0] = conn
         else:
