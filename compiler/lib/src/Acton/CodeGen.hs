@@ -524,6 +524,14 @@ shareClosureAdapters env stmts      = modX env $ \x -> x{ closureAdaptersX=metho
 closureProps env n q                = [ (i,sctype sc) | (i,NSig sc Property _) <- fullAttrEnv env tc ]
   where tc                          = TC (NoQ n) (map tVar $ qbound q)
 
+-- The instance attributes of class n, in the order of the members of its
+-- instance struct, each with the type that the class declaring it gives it,
+-- which is what the objects of n store in it (see B.fieldType)
+declaredProps env n                 = case findQName (NoQ n) env of
+                                        NClass q _ _ _ -> props (TC (NoQ n) (map tVar $ qbound q))
+                                        _              -> error ("Internal error: declaredProps of " ++ prstr n ++ ", which is no class")
+  where props tc                    = [ (i, B.fieldType env tc i) | (i, NSig _ Property _) <- fullAttrEnv env tc ]
+
 closureFieldId t
   | B.isUnboxable t                 = class_id t
   | otherwise                       = "$CLOSURE_REF"
@@ -666,7 +674,7 @@ decl env (Class _ n q a b ddoc)
                                       optionalFields $+$ inst_struct
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
-        props                       = [ (i,B.fieldType env tc i) | (i, NSig sc Property _) <- fullAttrEnv env tc ]
+        props                       = declaredProps env n
         (optionalFields,properties) = optionalFieldDecls env n a props nativeLayout property
         property i t
           | i == name "_exception_show", isExceptionClass env tc
@@ -984,7 +992,7 @@ declDecl env (Class _ n q as b ddoc)
   where b'                          = vsubst [(tvSelf, tCon c)] b
         c                           = TC (NoQ n) (map tVar $ qbound q)
         env1                        = setInClass (defineTVars q env)
-        props                       = [ (n,B.fieldType env c n) | (n, NSig sc Property _) <- fullAttrEnv env c ]
+        props                       = declaredProps env n
         sup_c                       = filter ((`elem` special_repr) . tcname) as
         special_repr                = [qnActor] -- To be extended...
         cDefinedClass               = inBuiltin env && definedInC env n b
@@ -1187,7 +1195,7 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
         create                      = gen env self <+> text "=" <+> gen env primDNEW <> parens (genTopName env n <> comma <+> gen env st) <> semi
         alloc                       = gen env self <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                       gen env self <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
-                                      optionalMaskInit env n c (gen env self)
+                                      optionalMaskInit env n (gen env self)
         super_step | [c] <- sup_c   = deserializeSup env (tcname c) <> parens (parens (gen env $ tcname c) <> gen env self <> comma <+> gen env st) <> semi
                    | otherwise      = empty
         super_attrs                 = [ i | c <- sup_c, i <- conAttrs env (tcname c) ]
@@ -1214,9 +1222,9 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
 -- NULL. Reading an un-vivified optional field yields B_None, which the
 -- caller treats as absent.
 genGetAttr env cname                = case findQName (NoQ cname) env of
-                                        NClass q _ _ _ -> body (TC (NoQ cname) (map tVar $ qbound q))
-                                        _              -> retNone
-  where body c                      = vcat [ branch n t | (n, NSig sc Property _) <- fullAttrEnv env c, let t = B.fieldType env c n ] $+$ retNone
+                                        NClass{} -> body
+                                        _        -> retNone
+  where body                        = vcat [ branch n t | (n,t) <- declaredProps env cname ] $+$ retNone
         retNone                     = text "return" <+> gen env eNone <> semi
         self                        = name "self"
         branch n t                  = (text "if" <+> parens (nameEq n) <+> char '{') $+$
@@ -2168,7 +2176,7 @@ optionalHelper s op                = text ("B_optional_" ++ nstr (noq $ tcname $
 -- An object's optional payloads share presence words. Each declaring class
 -- owns its words; subclasses copy the inherited declarations in offset order.
 -- The small header macros carry that physical layout across module boundaries,
--- including generic fields instantiated as optional scalars.
+-- including the boxes of generic fields, whatever type a subclass gives them.
 -- Native-backed classes and closure captures retain their boxed field layout.
 optionalFieldCandidate t
   | isOptionalScalar t                 = True
@@ -2252,11 +2260,10 @@ optionalFieldDecls env n parents props native property
           | otherwise               = macro (optionalInitName env q) (text "($receiver)")
                                       (text "do {" <+> hsep [field "init" i <> text "($receiver);" | (i,_) <- candidates] <+> text "} while (0)")
 
-optionalMaskInit env n tc receiver
-  | not (isClosureName n), any (optionalFieldCandidate . snd) props
+optionalMaskInit env n receiver
+  | not (isClosureName n), any (optionalFieldCandidate . snd) (declaredProps env n)
                                     = optionalInitName env (NoQ n) <> parens receiver <> semi
   | otherwise                       = empty
-  where props                       = [(i,B.fieldType env tc i) | (i,NSig sc Property _) <- fullAttrEnv env tc]
 
 optionalReceiverClass env e
   | TCon _ (TC q _) <- typeOf env e,
@@ -2982,10 +2989,7 @@ instCast env ts e@(Var _ x)
 instCast env ts e                   = parens . (parens (gen env t) <>)
   where t                           = B.matchTypes (typeInstOf env ts e) (typeInstOf env (map (\_ -> tWild) ts) e)  -- to cast to the general type
 
-targetType env (Dot _ e n)          = B.fieldType env tc n
-  where tc                          = case typeOf env e of
-                                         TCon _ tc -> tc
-                                         TVar _ tv -> findTVBound env tv
+targetType env tg@Dot{}             = B.targetType env tg
 targetType env e                    = typeOf env e                  -- Must be a Var with a monomorphic type since it is assignable
 
 isUnboxedRep :: Type -> Bool
@@ -2997,7 +3001,7 @@ boxedRepType (TUnboxed _ t)         = t
 boxedRepType t                      = t
 
 unboxedField :: GenEnv -> Expr -> Name -> Bool
-unboxedField env e n                = maybe False (isUnboxedRep . sctype . fst) (fieldAttr env e n)
+unboxedField env e n                = isJust (B.unboxedFieldType env e n)
 
 unboxedVar :: GenEnv -> QName -> Bool
 unboxedVar env n
@@ -3012,12 +3016,6 @@ unboxedVar env n                    = case findQName n env of
         isGlobalVar (NoQ n)         = isGlobal env n || isAlias n env
         isGlobalVar GName{}         = True
         isGlobalVar QName{}         = True
-
-fieldAttr :: GenEnv -> Expr -> Name -> Maybe (TSchema, Maybe Deco)
-fieldAttr env e n                   = case typeOf env e of
-                                        TCon _ tc -> Just (monotype $ B.fieldType env tc n, Just Property)
-                                        TVar _ tv -> Just (monotype $ B.fieldType env (findTVBound env tv) n, Just Property)
-                                        _         -> Nothing
 
 dotCast env ent ts (Var _ x) n
   | GName m _ <- x, m == mPrim      = id
@@ -3183,7 +3181,7 @@ declCon env n q b
   | hasConstructor env n b          = (gen env tRes <+> newcon env n <> parens (gen env pars) <+> char '{') $+$
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->" <> gen env1 classKW <+> equals <+> char '&' <> methodtable env1 n <> semi $+$
-                                              optionalMaskInit env n tc (gen env tmpV) $+$
+                                              optionalMaskInit env n (gen env tmpV) $+$
                                               exceptionInit $+$
                                               altcall $+$
                                               initcall) $+$
@@ -3217,7 +3215,7 @@ declCon env n q b
                                       parens (optionalConstructorPars env r) <+> lbrace $+$
                                       nest 4 (gen env tObj <+> gen env tmpV <+> equals <+> acton_malloc env (gname env n) <> semi $+$
                                               gen env tmpV <> text "->$class = &" <> methodtable env n <> semi $+$
-                                              optionalMaskInit env n tc (gen env tmpV) $+$
+                                              optionalMaskInit env n (gen env tmpV) $+$
                                               exceptionInit $+$
                                               optionalAlt $+$
                                               genTopName env (methodname n initKW) <> text "_optional" <>
