@@ -26,7 +26,7 @@ struct $Serial$state {
     char *$GCINFO;
     B_dict done;
     $WORD (*globmap)($WORD);
-    long row_no;
+    int64_t row_no;
     $ROW row;
     $ROW fst; //not used in deserialization
 };
@@ -68,7 +68,7 @@ $WORD $closure_deserialize($WORD self, const struct $ClosureLayout *layout, $Ser
 
 // top-level functions for serialization of an object ////////////////////////////////////////////////
 
-long $total_rowsize($ROW);
+int64_t $total_rowsize($ROW);
 
 $ROW $serialize($Serializable s, $WORD (*globmap)($WORD));
 $ROW $glob_serialize($Serializable s, $WORD (*globmap)($WORD));
