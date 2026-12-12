@@ -28,23 +28,25 @@ def test_list_repeat_out_of_memory():
     print("list repetitions of 2**60 - 1 elements")
     return list_out_of_memory(lambda: [1] * (2**60 - 1)) and list_out_of_memory(lambda: [1, 2] * (2**59 - 1))
 
-def index_value_error(f: () -> int) -> bool:
+def index_key_error(f: () -> int) -> bool:
     try:
         i = f()
-        print("got index {i} instead of ValueError")
+        print("got index {i} instead of KeyError")
         return False
-    except ValueError:
+    except KeyError:
         return True
 
 def test_list_index_big_positions():
     # The start and stop positions of index are whole ints, not cut to their
-    # low 32 bits: a start past the end of the list raises ValueError and a
-    # stop past the end searches to the end
+    # low 32 bits: a start past the end of the list finds nothing, a start
+    # before the beginning searches from the beginning, a stop past the end
+    # searches to the end and a stop before the beginning finds nothing
     l = [1, 2, 3]
     print("list index with positions beyond 2**32")
-    return (index_value_error(lambda: l.index(1, 2**32)) and index_value_error(lambda: l.index(1, -2**32))
-            and index_value_error(lambda: l.index(1, 2**32, 2**32 + 1))
-            and l.index(3, 0, 2**32 + 1) == 2 and l.index(1, 0, 2**32) == 0)
+    return (index_key_error(lambda: l.index(1, 2**32)) and index_key_error(lambda: l.index(1, 2**32, 2**32 + 1))
+            and l.index(1, -2**32 + 1) == 0
+            and l.index(3, 0, 2**32 + 1) == 2 and l.index(1, 0, 2**32) == 0
+            and index_key_error(lambda: l.index(3, 0, -2**32 + 3)))
 
 def test_list_pop_big_index():
     # An index outside the list raises IndexError and leaves the list as it was
