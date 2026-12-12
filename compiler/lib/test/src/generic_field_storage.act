@@ -1,0 +1,48 @@
+# A field that a generic class declares with a type parameter is a $WORD that
+# holds a box, in the declaring class and in every subclass, whatever type a
+# subclass gives the parameter. IntHolder, OptHolder and Flags lay out item, a
+# and b as Holder and Pair do, store boxes in them and unbox what they read, as
+# the inherited methods Holder.set and Pair.second do. IntHolder.__init__
+# passes a box to Holder.__init__, which takes item as a $WORD.
+
+class Holder[T](object):
+    item: T
+
+    def __init__(self, item: T):
+        self.item = item
+
+    def set(self, x: T):
+        self.item = x
+
+class IntHolder(Holder[int]):
+    def __init__(self, item: int):
+        Holder.__init__(self, item)
+
+    def read(self) -> int:
+        return self.item
+
+    def bump(self):
+        self.item += 1
+
+class OptHolder(Holder[?int]):
+    def __init__(self, item: ?int):
+        self.item = item
+
+class Pair[A, B](object):
+    a: A
+    b: B
+
+    def __init__(self, a: A, b: B):
+        self.a = a
+        self.b = b
+
+    def second(self) -> B:
+        return self.b
+
+class Flags(Pair[bool, bool]):
+    def __init__(self):
+        self.a = True
+        self.b = False
+
+    def both(self) -> bool:
+        return self.a and self.b

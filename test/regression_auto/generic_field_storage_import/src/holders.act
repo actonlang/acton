@@ -1,0 +1,30 @@
+# Generic classes whose fields hold boxes, and a subclass that instantiates
+# one with int. generic_field_storage_import.act subclasses them from another
+# module.
+
+class Holder[T](object):
+    item: T
+
+    def __init__(self, item: T):
+        self.item = item
+
+    def set(self, x: T):
+        self.item = x
+
+    def get(self) -> T:
+        return self.item
+
+class Pair[A, B](object):
+    a: A
+    b: B
+
+    def __init__(self, a: A, b: B):
+        self.a = a
+        self.b = b
+
+    def second(self) -> B:
+        return self.b
+
+class IntHolder(Holder[int]):
+    def __init__(self, item: int):
+        Holder.__init__(self, item)
