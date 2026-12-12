@@ -278,14 +278,20 @@ srcSpanAt (Loc l r) src = sp
 -- waits on its blackhole, and afterwards sees every CAF the warm-up
 -- evaluated; the chunk workers are started after it.  A parse error in the
 -- sample would leave CAFs cold, so test_lib checks that the sample parses.
+--
+-- A failed warm-up leaves some CAFs cold but must not fail the compiler, so
+-- its exception is dropped.  An exception thrown out of the evaluation of a
+-- CAF is kept in it and thrown again at every later evaluation.  A cancel
+-- that reached the warm-up would reach the handler as well, which throws it
+-- again: every later parse in the process would be cancelled.  So the
+-- warm-up runs uninterruptibly, and a cancel arrives when it ends.  GHC
+-- delivers that cancel the way it delivers any asynchronous exception, which
+-- suspends the CAF's evaluation instead of keeping the exception, and the
+-- next thread that evaluates the CAF resumes it.
 
 -- | Evaluated before any parse; see Note [Parser warm-up].
 parserWarmUp :: ()
-parserWarmUp = unsafePerformIO $ do
-    -- A failed warm-up leaves some CAFs cold but must not fail the compiler,
-    -- and an asynchronous exception must still reach the thread.
-    _ <- trySync runParserWarmUp
-    return ()
+parserWarmUp = unsafePerformIO (Control.Exception.uninterruptibleMask_ (void (trySync runParserWarmUp)))
 {-# NOINLINE parserWarmUp #-}
 
 warmUpParser :: IO ()
