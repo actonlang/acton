@@ -24,16 +24,16 @@ static struct B_ValueError B_dict_invalid_reservation_error =
 // types //////////////////////////////////////////////////////////////////////////////////////
 
 typedef struct $entry_struct {
-    long hash;
+    uint64_t hash;
     $WORD key;
     $WORD value;  // deleted entry has value DELETED
 } *$entry_t;
 
 struct $table_struct {
     char *$GCINFO;
-    long tb_size;        // size of dk_indices array; must be power of 2
-    long tb_usable;      // nr of unused entries in tb_entries (deleted entries are counted as used)
-    long tb_nentries;    // nr of used entries in tb_entries
+    int64_t tb_size;     // size of dk_indices array; must be power of 2
+    int64_t tb_usable;   // nr of unused entries in tb_entries (deleted entries are counted as used)
+    int64_t tb_nentries; // nr of used entries in tb_entries
     int  tb_indices[];   // array of indices
     // after this follows tb_entries array;
 };
@@ -52,8 +52,8 @@ struct $table_struct {
 /*
   Internal routine used when rebuilding the index for a table.
 %*/
-static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newtable, $entry_t ep, long n) {
-    long mask = newtable->tb_size - 1;
+static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newtable, $entry_t ep, int64_t n) {
+    uint64_t mask = newtable->tb_size - 1;
     for (int ix = 0; ix < n; ix++, ep++) {
         uint64_t hash;
         if (oldtable->tb_size > INIT_SIZE)
@@ -62,8 +62,8 @@ static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newta
             hash = B_hash(dict->hashwit, ep->key);
             ep->hash = hash;
         }
-        unsigned long i = (unsigned long)hash & mask;
-        for (unsigned long perturb = hash; newtable->tb_indices[i] != DKIX_EMPTY;) {
+        uint64_t i = hash & mask;
+        for (uint64_t perturb = hash; newtable->tb_indices[i] != DKIX_EMPTY;) {
             perturb >>= PERTURB_SHIFT;
             i = mask & (i*5 + perturb + 1);
         }
@@ -77,9 +77,9 @@ static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newta
   actually be smaller than the old one.
 */
 
-static void B_dict_rebuild(B_dict_base d, long newsize) {
+static void B_dict_rebuild(B_dict_base d, int64_t newsize) {
     $table oldtable = d->table;
-    long numelements = d->numelements;
+    int64_t numelements = d->numelements;
     uint64_t entries = 2 * (uint64_t)newsize / 3;
     size_t header_bytes = offsetof(struct $table_struct, tb_indices);
     if (entries > INT_MAX || (uint64_t)newsize > (SIZE_MAX - header_bytes) / sizeof(int))
@@ -92,7 +92,7 @@ static void B_dict_rebuild(B_dict_base d, long newsize) {
     if (!newtable)
         RAISE_EXC(&B_dict_allocation_failed_error);
     newtable->tb_size = newsize;
-    newtable->tb_usable = (long)entries - numelements;
+    newtable->tb_usable = (int64_t)entries - numelements;
     newtable->tb_nentries = numelements;
     memset(newtable->tb_indices, 0xff, index_bytes);
     $entry_t newentries = TB_ENTRIES(newtable);
@@ -116,9 +116,9 @@ static void B_dict_rebuild(B_dict_base d, long newsize) {
     ACTON_WBAR(d, &d->table, newtable);
 }
 
-static long B_dict_bucket_count(uint64_t minimum, long size) {
+static int64_t B_dict_bucket_count(uint64_t minimum, int64_t size) {
     while ((uint64_t)size < minimum) {
-        if (size > LONG_MAX / 2)
+        if (size > INT64_MAX / 2)
             RAISE_EXC(&B_dict_allocation_failed_error);
         size *= 2;
     }
@@ -132,10 +132,10 @@ static void B_dict_resize(B_dict_base d) {
 
 // Search index of hash table from offset of entry table
 // Only called when the dict is a hashtable (i.e. table->tb_size > INIT_SIZE)
-static int B_dict_lookup_index($table table, uint64_t hash, int index) {
-    unsigned long mask =  (table->tb_size)-1;
-    unsigned long perturb = hash;
-    unsigned long i = (unsigned long)hash & mask;
+static int64_t B_dict_lookup_index($table table, uint64_t hash, int index) {
+    uint64_t mask = (table->tb_size)-1;
+    uint64_t perturb = hash;
+    uint64_t i = hash & mask;
 
     for (;;) {
         int ix = table->tb_indices[i];
@@ -155,7 +155,7 @@ static int B_dict_lookup_index($table table, uint64_t hash, int index) {
 // For a hash table hit, also return its bucket if requested. For insertion,
 // return the first reusable bucket on a miss, or the append index for a small table.
 static inline int B_dict_probe(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res,
-                               long *bucket, bool inserting) {
+                               int64_t *bucket, bool inserting) {
     B_Hashable hashwit = dict->hashwit;
     $table table = dict->table;
     if (!table) {
@@ -178,15 +178,15 @@ static inline int B_dict_probe(B_dict_base dict, uint64_t hash, $WORD key, $WORD
         //printf("failed linear search\n");
         return DKIX_EMPTY;
     } else {
-        unsigned long mask = (table->tb_size)-1, i = (unsigned long)hash & mask, perturb = hash;
-        long first_dummy = DKIX_EMPTY;
+        uint64_t mask = (table->tb_size)-1, i = hash & mask, perturb = hash;
+        int64_t first_dummy = DKIX_EMPTY;
         int ix;
         for(;;) {
             ix = table->tb_indices[i];
             // printf("ix = %d\n",ix);
             if (ix == DKIX_EMPTY) {
                 if (inserting)
-                    *bucket = first_dummy == DKIX_EMPTY ? (long)i : first_dummy;
+                    *bucket = first_dummy == DKIX_EMPTY ? (int64_t)i : first_dummy;
                 *res = NULL;
                 return ix;
             }
@@ -218,13 +218,13 @@ static int B_dict_lookup(B_dict_base dict, uint64_t hash, $WORD key, $WORD *res)
 //  Internal function to find slot in index array for an item from its hash
 //  when it is known that the key is not present in the dict.
   
-static long find_empty_slot($table table, uint64_t hash) {
+static int64_t find_empty_slot($table table, uint64_t hash) {
     if (table->tb_size==INIT_SIZE)
         return table->tb_nentries;
-    const unsigned long mask = table->tb_size-1;
-    unsigned long i = (unsigned long)hash & mask;
+    const uint64_t mask = table->tb_size-1;
+    uint64_t i = hash & mask;
     int ix = table->tb_indices[i];
-    for (unsigned long perturb = hash; ix >= 0;) {
+    for (uint64_t perturb = hash; ix >= 0;) {
         perturb >>= PERTURB_SHIFT;
         i = (i*5 + perturb + 1) & mask;
         ix = table->tb_indices[i];
@@ -233,7 +233,7 @@ static long find_empty_slot($table table, uint64_t hash) {
 }
 
 // The bucket may be reused, but the entry always goes at the end for iteration.
-static inline void B_dict_append(B_dict_base dict, long bucket, uint64_t hash,
+static inline void B_dict_append(B_dict_base dict, int64_t bucket, uint64_t hash,
                                  $WORD key, $WORD value) {
     $table table = dict->table;
     $entry_t ep = &TB_ENTRIES(table)[table->tb_nentries];
@@ -254,7 +254,7 @@ static void B_dict_insert(B_dict_base dict, uint64_t hash, $WORD key, $WORD valu
     if (dict->table->tb_size == 2*INIT_SIZE)
         hash = B_hash(dict->hashwit, key);
     $WORD old_value;
-    long bucket;
+    int64_t bucket;
     int ix = B_dict_probe(dict, hash, key, &old_value, &bucket, true);
     if (ix == DKIX_EMPTY) {
         B_dict_append(dict, bucket, hash, key, value);
@@ -343,7 +343,7 @@ B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values) {
 
 static void B_dict_base_serialize_payload(B_dict_base self, int class_id,
                                           $Serial$state state) {
-    long tb_size = self->table ? self->table->tb_size : 0;
+    int64_t tb_size = self->table ? self->table->tb_size : 0;
     int blobsize = 4 + (tb_size + 1) * sizeof(int) / sizeof($WORD);
     $ROW row = $add_header(class_id, blobsize, state);
     row->blob[0] = ($WORD)self->numelements;
@@ -373,7 +373,7 @@ static void B_dict_base_serialize_payload(B_dict_base self, int class_id,
 static void B_dict_base_serialize(B_dict_base self, int class_id, $Serial$state state) {
     B_int prevkey = (B_int)B_dictD_get(state->done, self, NULL);
     if (prevkey) {
-        long pk = fromB_int(prevkey);
+        int64_t pk = fromB_int(prevkey);
         $val_serialize(-class_id, &pk, state);
         return;
     }
@@ -384,19 +384,19 @@ static void B_dict_base_serialize(B_dict_base self, int class_id, $Serial$state 
 static void B_dict_base_deserialize_payload(B_dict_base res, $ROW row,
                                             $Serial$state state) {
     ACTON_STORE(res, res->hashwit, (B_Hashable)$step_deserialize(state));
-    res->numelements = (long)row->blob[0];
-    long tb_size = (long)row->blob[1];
+    res->numelements = (int64_t)row->blob[0];
+    int64_t tb_size = (int64_t)row->blob[1];
     if (tb_size == 0) {
         res->table = NULL;
         return;
     }
     // The table is filled while only a local holds it, then stored into
     // res, which the --db restore may have allocated in an earlier pass
-    $table table = acton_malloc(sizeof(char *) + 3 * sizeof(long) + tb_size * sizeof(int)
+    $table table = acton_malloc(offsetof(struct $table_struct, tb_indices) + tb_size * sizeof(int)
                                 + (2 * tb_size / 3) * sizeof(struct $entry_struct));
     table->tb_size = tb_size;
-    table->tb_usable = (long)row->blob[2];
-    table->tb_nentries = (long)row->blob[3];
+    table->tb_usable = (int64_t)row->blob[2];
+    table->tb_nentries = (int64_t)row->blob[3];
     memcpy(table->tb_indices, &row->blob[4], tb_size * sizeof(int));
     for (int i = 0; i < table->tb_nentries; i++) {
         $entry_t entry = &TB_ENTRIES(table)[i];
@@ -421,7 +421,7 @@ static B_dict_base B_dict_base_deserialize(B_dict_base res, $SuperG_class cls,
     state->row = row->next;
     state->row_no++;
     if (row->class_id < 0)
-        return (B_dict_base)B_dictD_get(state->done, toB_int((long)row->blob[0]), NULL);
+        return (B_dict_base)B_dictD_get(state->done, toB_int((int64_t)row->blob[0]), NULL);
 
     if (!res)
         res = acton_malloc(sizeof(struct B_dict_base));
@@ -455,7 +455,7 @@ B_NoneType B_dictD_reserve(B_dict self, int64_t n) {
     // Round up at a two-thirds load. Rebuild at the current size if
     // reclaiming deleted entries will give the requested insertion budget.
     uint64_t minimum = ((uint64_t)n * 3 + 1) / 2;
-    long size = B_dict_bucket_count(minimum, table ? table->tb_size : INIT_SIZE);
+    int64_t size = B_dict_bucket_count(minimum, table ? table->tb_size : INIT_SIZE);
     B_dict_rebuild((B_dict_base)self, size);
     return B_None;
 }
@@ -703,7 +703,7 @@ bool B_dict_base_contains(B_dict_base dict, $WORD key) {
     if (dict->numelements == 0)
         return false;
     $WORD res;
-    long h = 0;
+    uint64_t h = 0;
     if (dict->table->tb_size > INIT_SIZE)
         h = B_hash(dict->hashwit, key);
     return B_dict_lookup(dict, h, key, &res) >= 0;
@@ -743,7 +743,7 @@ $WORD B_dict_base_pop(B_dict_base dict, $WORD key, $WORD deflt) {
     if (table->tb_size > INIT_SIZE)
         hash = B_hash(dict->hashwit, key);
     $WORD res;
-    long bucket;
+    int64_t bucket;
     int ix = B_dict_probe(dict, hash, key, &res, &bucket, false);
     if (ix < 0)
         return deflt;
@@ -1017,7 +1017,7 @@ B_tuple B_dict_base_popitem(B_dict_base dict) {
         if (entry->value != DELETED) {
             if (table->tb_size > INIT_SIZE) {
                 uint64_t hash = B_hash(dict->hashwit, entry->key);
-                int i = B_dict_lookup_index(table, hash, ix);
+                int64_t i = B_dict_lookup_index(table, hash, ix);
                 table->tb_indices[i] = DKIX_DUMMY;
             }
             dict->numelements--;
@@ -1037,7 +1037,7 @@ $WORD B_dict_base_setdefault(B_dict_base dict, $WORD key, $WORD deflt) {
     if (!deflt) deflt = B_None;
     uint64_t hash = B_hash(dict->hashwit, key);
     $WORD value;
-    long bucket;
+    int64_t bucket;
     int ix = B_dict_probe(dict, hash, key, &value, &bucket, true);
     if (ix >= 0)
         return value;
