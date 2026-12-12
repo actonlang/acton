@@ -4,7 +4,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeOperators #-}
 
-import Control.Exception (IOException, displayException, evaluate, finally, fromException, try)
+import Control.Exception (IOException, displayException, evaluate, finally, fromException, mask_, try)
 import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Monad (forM, forM_, forever, void, when)
@@ -223,12 +223,15 @@ lookupUri path = do
   m <- readIORef uriByPathRef
   return (fromMaybe (filePathToUri path) (HM.lookup path m))
 
+-- | Take the long-running compiler lock of a project root unless the server
+-- holds it. The lock is taken and recorded masked, so a cancel of the run
+-- leaves none that releaseBackgroundCompilerLocks does not release.
 ensureBackgroundCompilerLock :: FilePath -> IO Bool
 ensureBackgroundCompilerLock projRoot = do
   locks <- readIORef backgroundCompilerLocksRef
   case HM.lookup projRoot locks of
     Just _ -> return True
-    Nothing -> do
+    Nothing -> mask_ $ do
       mlock <- Project.tryBackgroundCompilerLock projRoot
       case mlock of
         Nothing -> return False
