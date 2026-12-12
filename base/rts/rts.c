@@ -670,7 +670,7 @@ B_Actor B_ActorD___deserialize__(B_Actor res, $Serial$state state) {
     res->$outgoing = NULL;
     res->$newborns = NULL;
     ACTON_STORE(res, res->$waitsfor, $step_deserialize(state));
-    res->$consume_hd = (long)$val_deserialize(state);
+    res->$consume_hd = (int64_t)$val_deserialize(state);
     ACTON_STORE(res, res->$catcher, $step_deserialize(state));
     atomic_store_explicit(&res->B_Msg_lock, 0, memory_order_relaxed);
     if (res->$affinity > 0)
@@ -1330,7 +1330,7 @@ _Noreturn B_value $RAISE(B_BaseException e) {
 #ifdef ACTON_DB
 void create_all_actor_queues() {
     for(snode_t * node = HEAD(db->actors); node!=NULL; node=NEXT(node)) {
-        create_db_queue((long) node->key);
+        create_db_queue((int64_t)node->key);
     }
 }
 
@@ -1467,7 +1467,8 @@ bool next_timeout(time_t *due) {
 bool handle_timeout(time_t now) {
     B_Msg m = DEQ_timed(now);
     if (m) {
-        rtsd_printf("## Dequeued timed msg with baseline %ld (now is %ld)", m->$baseline, now);
+        rtsd_printf("## Dequeued timed msg with baseline %" PRId64 " (now is %" PRId64 ")",
+                    (int64_t)m->$baseline, (int64_t)now);
         if (ENQ_msg(m, m->$to)) {
             int32_t wtid = ENQ_ready(m->$to, stamp_us(now_ns()));
             wake_wt(wtid);
@@ -1559,7 +1560,7 @@ $ROW extract_row($WORD *blob, size_t blob_size) {
     $ROW fst = GC_malloc(sizeof(struct $ROW) + head->blob_size*sizeof($WORD));
     $ROW row = fst;
     while (!rts_exit) {
-        long size = 1 + head->blob_size;
+        int64_t size = 1 + head->blob_size;
         memcpy(&row->class_id, blob, size*sizeof($WORD));
         blob += size;
         words_left -= size;
@@ -1601,7 +1602,7 @@ void print_msg(B_Msg m) {
     rtsd_printf("     to: %p", m->$to);
     rtsd_printf("     cont: %p", m->$cont);
     rtsd_printf("     waiting: %p", m->$waiting);
-    rtsd_printf("     baseline: %ld", m->$baseline);
+    rtsd_printf("     baseline: %" PRId64, (int64_t)m->$baseline);
     rtsd_printf("     value: %p", m->value);
     rtsd_printf("     globkey: %" PRId64, m->$globkey);
 }
@@ -1612,7 +1613,7 @@ void print_actor(B_Actor a) {
     rtsd_printf("     msg: %p", a->B_Msg);
     rtsd_printf("     outgoing: %p", a->$outgoing);
     rtsd_printf("     waitsfor: %p", a->$waitsfor);
-    rtsd_printf("     consume_hd: %ld", (long)a->$consume_hd);
+    rtsd_printf("     consume_hd: %" PRId64, a->$consume_hd);
     rtsd_printf("     catcher: %p", a->$catcher);
     rtsd_printf("     globkey: %" PRId64, a->$globkey);
 }
@@ -1778,8 +1779,8 @@ $WORD try_globkey($WORD obj) {
     return 0;
 }
 
-long $total_rowsize($ROW r) {           // In words
-    long size = 0;
+int64_t $total_rowsize($ROW r) {        // In words
+    int64_t size = 0;
     while (r) {
         size += 1 + r->blob_size;       // Two ints == one $WORD
         r = r->next;
@@ -1795,7 +1796,7 @@ void insert_row(int64_t key, size_t total, $ROW row, $WORD table, uuid_t *txnid)
     int row_no = 0;
     while (row) {
         //printf("   # row %d: class %d, blob_size %d\n", row_no, row->class_id, row->blob_size);
-        long size = 1 + row->blob_size;
+        int64_t size = 1 + row->blob_size;
         memcpy(p, &row->class_id, size*sizeof($WORD));
         row_no++;
         p += size;
@@ -1811,7 +1812,7 @@ void insert_row(int64_t key, size_t total, $ROW row, $WORD table, uuid_t *txnid)
             len += snprintf(b+len, sizeof(b)-len, "%" PRIu64 " ", (uint64_t)(uintptr_t)blob[i]);
         if (len < sizeof(b))
             snprintf(b+len, sizeof(b)-len, ".");
-        log_debug("## Built blob, size: %ld, blob: %s", total, b);
+        log_debug("## Built blob, size: %" PRIu64 ", blob: %s", (uint64_t)total, b);
     }
 #endif
 
@@ -1821,7 +1822,7 @@ void insert_row(int64_t key, size_t total, $ROW row, $WORD table, uuid_t *txnid)
     int ret = 0, minority_status = 0;
     while(!rts_exit) {
         ret = remote_insert_in_txn(column, 2, 1, 1, blob, total*sizeof($WORD), table, &minority_status, txnid, db);
-        rtsd_printf("   # insert to table %ld, row %" PRId64 ", returns %d", (long)table, key, ret);
+        rtsd_printf("   # insert to table %" PRId64 ", row %" PRId64 ", returns %d", (int64_t)table, key, ret);
         if(!handle_status_and_schema_mismatch(ret, minority_status, 0))
             break;
     }
@@ -3214,7 +3215,7 @@ const char* actors_to_json () {
 
 #ifdef ACTON_THREADS
 void *$mon_log_loop(void *period) {
-    log_info("Starting monitor log, with %ld second(s) period, to: %s", (long)period, mon_log_path);
+    log_info("Starting monitor log, with %d second(s) period, to: %s", (int)(intptr_t)period, mon_log_path);
 
 #if defined(IS_MACOS)
     pthread_setname_np("Monitor Log");
@@ -3241,7 +3242,7 @@ void *$mon_log_loop(void *period) {
         pthread_mutex_lock(&rts_exit_lock);
         struct timespec ts;
         clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_sec += (long)period;
+        ts.tv_sec += (intptr_t)period;
         pthread_cond_timedwait(&rts_exit_signal, &rts_exit_lock, &ts);
         pthread_mutex_unlock(&rts_exit_lock);
     }
@@ -3315,7 +3316,7 @@ void *$mon_socket_loop() {
                 if (memcmp(str, "actors", len) == 0) {
                     const char *json = actors_to_json();
                     char *send_buf = GC_malloc_atomic(strlen(json)+14); // 14 = maximum digits for length is 9 (999999999) + : + ; + \0
-                    sprintf(send_buf, "%lu:%s,", strlen(json), json);
+                    sprintf(send_buf, "%" PRIu64 ":%s,", (uint64_t)strlen(json), json);
                     int send_res = send(client_sock, send_buf, strlen(send_buf), 0);
                     //free((void *)json);
                     //free((void *)send_buf);
@@ -3329,7 +3330,7 @@ void *$mon_socket_loop() {
                 if (memcmp(str, "membership", len) == 0) {
                     const char *json = db_membership_to_json();
                     char *send_buf = GC_malloc_atomic(strlen(json)+14); // 14 = maximum digits for length is 9 (999999999) + : + ; + \0
-                    sprintf(send_buf, "%lu:%s,", strlen(json), json);
+                    sprintf(send_buf, "%" PRIu64 ":%s,", (uint64_t)strlen(json), json);
                     int send_res = send(client_sock, send_buf, strlen(send_buf), 0);
                     //free((void *)json);
                     //free((void *)send_buf);
@@ -3343,7 +3344,7 @@ void *$mon_socket_loop() {
                 if (memcmp(str, "WTS", len) == 0) {
                     const char *json = stats_to_json();
                     char *send_buf = GC_malloc_atomic(strlen(json)+14); // 14 = maximum digits for length is 9 (999999999) + : + ; + \0
-                    sprintf(send_buf, "%lu:%s,", strlen(json), json);
+                    sprintf(send_buf, "%" PRIu64 ":%s,", (uint64_t)strlen(json), json);
                     int send_res = send(client_sock, send_buf, strlen(send_buf), 0);
                     //free((void *)json);
                     //free((void *)send_buf);

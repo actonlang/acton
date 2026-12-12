@@ -10,7 +10,7 @@
 #include "../rts/io.h"
 #include "../rts/log.h"
 
-unsigned long time__incarnation = 0;
+uint64_t time__incarnation = 0;
 // Clock data
 int time__realclock_status = 0;
 #ifdef _WIN32
@@ -19,9 +19,9 @@ struct timex time__realclock_tx = {0};
 #endif
 
 // Reduce UUID to 64 bits. Good enough for our purposes.
-unsigned long time__uuid_to_ulong(const char* uuid) {
-    unsigned long result = 0;
-    unsigned long value;
+uint64_t time__uuid_to_u64(const char* uuid) {
+    uint64_t result = 0;
+    uint64_t value;
     int i;
 
     for (i = 0; i < 16; i++) {
@@ -72,8 +72,8 @@ void timeQ___ext_init__() {
         size_t nread = fread(buf, 1, sizeof(buf), boot_id);
         if (nread > 0) {
             // Convert the contents to an integer.
-            time__incarnation = time__uuid_to_ulong(buf);
-            log_debug("Using Linux boot-id for clock incarnation id: %lu", time__incarnation);
+            time__incarnation = time__uuid_to_u64(buf);
+            log_debug("Using Linux boot-id for clock incarnation id: %" PRIu64, time__incarnation);
         }
         fclose(boot_id);
     }
@@ -83,7 +83,7 @@ void timeQ___ext_init__() {
         // We failed to read the boot ID or don't have one on this platform, so
         // we just use a random value.
         time__incarnation = rand();
-        log_debug("Using random value for clock incarnation id: %lu", time__incarnation);
+        log_debug("Using random value for clock incarnation id: %" PRIu64, time__incarnation);
     }
 
     // Schedule background work to get clock data. Fetching this data using

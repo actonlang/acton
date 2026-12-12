@@ -127,6 +127,11 @@ def _test_dict():
     testing.assertTrue(roundtrips({"nums": [1, 2, 3], "more": [4, 5, 6]}), "dict")
 
 
+def _test_shared_dict():
+    shared = {"a": 1, "b": 2, "c": 3}
+    testing.assertTrue(roundtrips([shared, shared]), "shared dict")
+
+
 def _test_set():
     testing.assertTrue(roundtrips({1, 2, 3}), "set")
     with_tombstone = {1, 2, 3}

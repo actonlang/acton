@@ -152,7 +152,7 @@ $WORD $step_deserialize($Serial$state state) {
             else
                 return B_dictD_get(state->done, toB_int(key), NULL);
         } else {
-            long key = state->row_no - 1;
+            int64_t key = state->row_no - 1;
             $WORD res = $GET_METHODS(this->class_id)->__deserialize__(NULL, state);
             // Classes with recursive fields register before restoring them.
             // Scalar decoders return a value without doing so, but the

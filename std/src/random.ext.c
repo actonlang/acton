@@ -22,26 +22,22 @@ void stdQ_randomQ___ext_init__() {
 // the time, which is prolly good enough for now. In a future, we could cook up
 // something better.
 
-long stdQ_randomQ_randlong (long min, long max) {
+int64_t stdQ_randomQ_randint(int64_t min, int64_t max) {
     // ensure we have a valid range where min is smaller than max
     if (min > max) {
         RAISE_EXC(&stdQ_randomQ_invalid_range_error);
     }
     // upper end of the range we want when "based to 0"
-    long range = max - min;
+    int64_t range = max - min;
     // chop off all values that would cause skew, leaving only things within the
     // range that maps up to a multiple of the specified range
-    long end = RAND_MAX / range;
+    int64_t end = RAND_MAX / range;
     // new end
     end *= range;
     // run rand() until we get a value below end
-    long r;
+    int64_t r;
     // spin getting new values until we find one in range
     while ((r = rand()) >= end);
     // normalize back to the requested range
     return min + r%range;
-}
-
-int64_t stdQ_randomQ_randint(int64_t min, int64_t max) {
-    return stdQ_randomQ_randlong(min,max);
 }

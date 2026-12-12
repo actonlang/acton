@@ -12,21 +12,21 @@ typedef struct B_dict_base *B_dict_base;
 struct __attribute__((__may_alias__)) B_dict_base {
     $SuperG_class $class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    long numelements;
+    int64_t numelements;
     $table table;
 };
 
 struct B_dict {
     struct B_dictG_class *$class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    long numelements;               // nr of elements in dictionary
+    int64_t numelements;            // nr of elements in dictionary
     $table table;                   // the hashtable
 };
 
 struct B_idict {
     struct B_idictG_class *$class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    long numelements;
+    int64_t numelements;
     $table table;
 };
 
