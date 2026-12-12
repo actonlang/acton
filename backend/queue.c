@@ -548,7 +548,7 @@ int read_queue(WORD consumer_id, WORD shard_id, WORD app_id, WORD table_key, WOR
     if(cs->private_read_head > no_entries - 1)
     {
         log_debug("BACKEND: ERROR Subscriber %" PRId64 " trying to read from queue %" PRId64 " , prev_read_head=%" PRId64 ", no_entries=%" PRId64 "",
-                        (int64_t) cs->consumer_id, queue_id, cs->private_read_head, no_entries);
+                        (int64_t) cs->consumer_id, (int64_t) queue_id, cs->private_read_head, no_entries);
 
         assert(0);
     }
@@ -588,7 +588,7 @@ int read_queue(WORD consumer_id, WORD shard_id, WORD app_id, WORD table_key, WOR
 
 #if (VERBOSITY > 0)
     log_debug("BACKEND: Subscriber %" PRId64 " read %" PRId64 " queue entries from queue %" PRId64 ", new_read_head=%" PRId64 "",
-                    (int64_t) cs->consumer_id, no_results, queue_id, cs->private_read_head);
+                    (int64_t) cs->consumer_id, no_results, (int64_t) queue_id, cs->private_read_head);
 #endif
 
     *entries_read = (int) no_results;
@@ -861,7 +861,7 @@ int _subscribe_group(WORD consumer_id, WORD shard_id, WORD app_id, WORD group_id
         ret = add_listener_to_group(found_group, consumer_id, shard_id, app_id,
                                callback, sockfd, fastrandstate);
 
-        log_debug("BACKEND: Bucket %d not found, adding it as %p", group_id, found_group);
+        log_debug("BACKEND: Bucket %" PRId64 " not found, adding it as %p", (int64_t) group_id, found_group);
 
         add_bucket(db->queue_groups, found_group, &get_group_state_key, &get_group_state_live_field, fastrandstate);
     }

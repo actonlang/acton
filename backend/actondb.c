@@ -77,7 +77,7 @@ int no_queue_cols = 1;                  // 2;
 
 
 void error(char *msg) {
-  log_error(msg);
+  log_error("%s", msg);
 }
 
 #define SERVER_VERBOSITY 1

@@ -461,7 +461,7 @@ $R B_ProcessD_writeG_local(B_Process self, $Cont c$cont, B_bytes data) {
     if (r != 0) {
         char errmsg[1024] = "Error writing to stdin of process: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg) - strlen(errmsg));
-        log_warn(errmsg);
+        log_warn("%s", errmsg);
     }
 
     return $R_CONT(c$cont, B_None);
