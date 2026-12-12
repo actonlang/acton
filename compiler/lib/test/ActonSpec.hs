@@ -3058,6 +3058,24 @@ main = do
         _ <- wait nextCompile
         timeout 1000000 (takeMVar newStarted) `shouldReturn` Just ()
 
+    describe "Project locks" $ do
+      -- A cancel at any point of lockDependencies must leave every lock it
+      -- took to withDependencyLocks to release.
+      it "leaves no dependency lock taken after a cancel" $
+        withSystemTempDirectory "acton-locks" $ \tmp -> do
+          let dirs = [ tmp </> show n | n <- [1 .. 64 :: Int] ]
+              lockAll = Project.withDependencyLocks $ \locks -> do
+                Project.lockDependencies locks (\_ -> return ()) dirs
+                threadDelay 10000000
+              free dir = either (\(_ :: E.IOException) -> False) (const True)
+                           <$> E.try (Project.withProjectLockOnWait dir (E.throwIO (userError "busy")) (return ()))
+          mapM_ (createDirectoryIfMissing True) dirs
+          forM_ [0, 25 .. 2500] $ \delay -> do
+            build <- async lockAll
+            threadDelay delay
+            cancel build
+            mapM free dirs `shouldReturn` map (const True) dirs
+
     describe "ExtSource" $ do
       it "finds the file references of C code by text" $ do
         let code = B8.pack $ unlines
