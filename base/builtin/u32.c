@@ -64,11 +64,11 @@ bool B_u32_bool(B_u32 n) {
 }
 
 B_str B_u32_str(B_u32 n) {
-    return $FORMAT("%lu", n->val);
+    return $FORMAT("%" PRIu32, n->val);
 }
 
 B_str B_u32_repr(B_u32 n) {
-    return $FORMAT("%lu", n->val);
+    return $FORMAT("%" PRIu32, n->val);
 }
 
 B_u32 toB_u32(uint32_t i) {

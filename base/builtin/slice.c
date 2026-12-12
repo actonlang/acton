@@ -110,7 +110,7 @@ bool B_slice_bool(B_slice s) {
 }
 
 B_str B_slice_str(B_slice s) {
-    return $FORMAT("Slice [%ld:%ld:%ld]", *s->start, *s->stop, *s->step);
+    return $FORMAT("Slice [%" PRId64 ":%" PRId64 ":%" PRId64 "]", *s->start, *s->stop, *s->step);
 }
 
 B_str B_slice_repr(B_slice s) {
