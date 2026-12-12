@@ -109,6 +109,15 @@ def _test_random2():
         r = std.random.randint(1293862, 97309358)
         testing.assertTrue(r >= 1293862 and r <= 97309358, "std.random.randint() returned a value outside of the range")
 
+def _test_random_large_values():
+    """Test std.random.randint() with bounds that do not fit in 32 bits.
+    """
+    low = 2**40
+    high = 2**40 + 1000
+    for i in range(1000):
+        r = std.random.randint(low, high)
+        testing.assertTrue(r >= low and r <= high, "std.random.randint() returned a value outside of the range")
+
 def _test_randstr():
     a = std.random.randstr(8)
     testing.assertEqual(8, len(a))
