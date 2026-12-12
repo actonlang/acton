@@ -1,0 +1,33 @@
+from std.fixedarray import FixedArray, dot, filled
+
+
+protocol LengthTag:
+    length_tag: () -> int
+
+
+extension FixedArray[4, float](LengthTag):
+    def length_tag(self) -> int:
+        return len(self)
+
+
+extension FixedArray[8, float](LengthTag):
+    def length_tag(self) -> int:
+        return len(self)
+
+
+def zeros[N]() -> FixedArray[N, float]:
+    return FixedArray()
+
+
+def make():
+    return zeros()
+
+
+def advance[N](position: FixedArray[N, float], velocity: FixedArray[N, float],
+               seconds: float) -> FixedArray[N, float]:
+    elapsed: FixedArray[N, float] = filled(seconds)
+    return position + velocity * elapsed
+
+
+def weighted_sum[N](samples: FixedArray[N, float], weights: FixedArray[N, float]) -> float:
+    return dot(samples, weights)

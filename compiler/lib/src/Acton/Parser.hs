@@ -3004,7 +3004,9 @@ tvar :: Parser S.TVar
 tvar = S.TV S.KWild <$> try tvarname
 
 qbind :: Parser S.QBind
-qbind = S.QBind <$> tvar <*> optbounds
+qbind = do v <- tvar
+           k <- optional (colon *> rword "Length" *> pure S.KLength)
+           S.QBind (maybe v (\kind -> v{S.tvkind = kind}) k) <$> optbounds
 
 optbounds :: Parser [S.TCon]
 optbounds = do bounds <- optional (parens (optional ((:) <$> tcon <*> commaList tcon)))
@@ -3039,5 +3041,6 @@ ttype    =  addLoc (
         <|> parens (return (S.TTuple NoLoc S.posNil S.kwdNil))
         <|> try (S.TVar NoLoc <$> tvar)
         <|> rword "_" *> return (S.TWild NoLoc)
+        <|> S.TLength NoLoc <$> lexeme L.decimal
         <|> S.TCon NoLoc <$> tcon)
         <?> "type"

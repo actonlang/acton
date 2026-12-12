@@ -1,0 +1,8 @@
+class FixedArray[N: Length, A]:
+    pass
+
+def weighted_sum[N](samples: FixedArray[N, float], weights: FixedArray[N, float]) -> float:
+    return 0.0
+
+def mismatched(samples: FixedArray[4, float], weights: FixedArray[8, float]) -> float:
+    return weighted_sum(samples, weights)

@@ -457,6 +457,7 @@ instance Pretty QBinds where
     pretty q                        = brackets (commaList q)
 
 instance Pretty QBind where
+    pretty (QBind v []) | tvkind v == KLength = pretty v <> colon <+> text "Length"
     pretty (QBind v [])             = pretty v
     pretty (QBind v cs)             = pretty v <> parens (commaList cs)
 
@@ -530,6 +531,7 @@ instance Pretty Type where
     pretty r@TNil{rkind=KRow}       = parens empty
     pretty (TFX _ fx)               = pretty fx
     pretty (TUnboxed _ t)           = text "UNBOXED" <+> pretty t
+    pretty (TLength _ n)           = pretty n
 
 prettyFXnoPure (TFX _ FXPure)       = empty
 prettyFXnoPure t                    = pretty t
@@ -550,3 +552,4 @@ instance Pretty Kind where
     pretty (KFun ks k)              = brackets (commaSep pretty ks) <+> text "=>" <+> pretty k
     pretty (KUni i)                 = text "K_" <> pretty i
     pretty KWild                    = text "_"
+    pretty KLength                  = text "length"

@@ -571,6 +571,7 @@ feedType t sink = case t of
   A.TStar _ k row     -> feedTag 120 sink >> feedKind k sink >> feedType row sink
   A.TFX _ fx          -> feedTag 121 sink >> feedFX fx sink
   A.TUnboxed _ ty     -> feedTag 122 sink >> feedType ty sink
+  A.TLength _ n       -> feedTag 125 sink >> feedInteger n sink
 
 feedDefaultSpec :: A.DefaultSpec -> HashFeed
 feedDefaultSpec (A.DfltExpr e v) sink = feedTag 124 sink >> feedExpr e sink >> feedExpr v sink
@@ -603,6 +604,7 @@ feedKind k sink = case k of
   A.KFun ks r -> feedTag 145 sink >> feedList feedKind ks sink >> feedKind r sink
   A.KUni i    -> feedTag 146 sink >> feedInt i sink
   A.KWild     -> feedTag 147 sink
+  A.KLength   -> feedTag 148 sink
 
 feedPosPar :: A.PosPar -> HashFeed
 feedPosPar p sink = case p of
@@ -1033,6 +1035,7 @@ foldDepsType add t acc = case t of
   A.TStar _ _ row     -> foldDepsType add row acc
   A.TFX{}             -> acc
   A.TUnboxed _ ty     -> foldDepsType add ty acc
+  A.TLength{}          -> acc
 
 -- Defaults are copied into the caller, so their definition-site references
 -- are part of the public dependency surface. The qualified expansion template
@@ -1461,6 +1464,7 @@ implItemSplitDeps mn env localNames item =
       A.TStar _ _ row    -> splitTypeDirect bound row acc
       A.TFX{}            -> acc
       A.TUnboxed _ ty    -> splitTypeDirect bound ty acc
+      A.TLength{}         -> acc
 
 -- | Split deps into locals and external qualified names for hashing.
 splitDeps :: A.ModName

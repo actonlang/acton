@@ -34,7 +34,7 @@ import Control.DeepSeq
 import Prelude hiding((<>))
 
 version :: [Int]
-version = [0,54]
+version = [0,55]
 
 data Module     = Module        { modname::ModName, imps::[Import], mdoc::Maybe String, mbody::Suite } deriving (Eq,Show,Generic,NFData)
 
@@ -273,7 +273,7 @@ data Comparison = Eq|NEq|LtGt|Lt|Gt|GE|LE|In|NotIn|Is|IsNot deriving (Show,Eq,Re
 
 data Deco       = NoDec | Property | Static deriving (Eq,Show,Read,Generic,NFData)
 
-data Kind       = KType | KProto | KFX | PRow | KRow | KFun [Kind] Kind | KUni Int | KWild deriving (Eq,Ord,Show,Read,Generic,NFData)
+data Kind       = KType | KProto | KFX | PRow | KRow | KFun [Kind] Kind | KUni Int | KWild | KLength deriving (Eq,Ord,Show,Read,Generic,NFData)
 
 data TSchema    = TSchema { scloc::SrcLoc, scbind::QBinds, sctype::Type } deriving (Show,Read,Generic,NFData)
 
@@ -320,6 +320,7 @@ data Type       = TUni      { tloc::SrcLoc, uvar::TUni }
                 | TStar     { tloc::SrcLoc, rkind::Kind, rtail::TRow }
                 | TFX       { tloc::SrcLoc, tfx::FX }
                 | TUnboxed  { tloc::SrcLoc, utp::Type }
+                | TLength   { tloc::SrcLoc, lengthValue::Integer }
                 deriving (Show,Read,Generic,NFData)
 
 type TFX        = Type
@@ -572,6 +573,7 @@ instance Leaves Type where
     leaves t@TVar{}         = [t]
     leaves t@TUni{}         = [t]
     leaves t@TFX{}          = [t]
+    leaves t@TLength{}      = [t]
     leaves (TFun _ x p k t) = leaves [x,p,k,t]
     leaves (TTuple _ p k)   = leaves [p,k]
     leaves (TOpt _ t)       = leaves t
@@ -936,6 +938,7 @@ instance Eq Type where
     TStar _ k1 r1       == TStar _ k2 r2        = k1 == k2 && r1 == r2
     TFX _ fx1           == TFX _ fx2            = fx1 == fx2
     TUnboxed _ t1       == TUnboxed _ t2        = t1 == t2
+    TLength _ n1        == TLength _ n2         = n1 == n2
     _                   == _                    = False
 
 -- Show & Read ----------------

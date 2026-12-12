@@ -681,11 +681,11 @@ defineTVars q env           = foldr f env (unalias env q)
           where (c,ps)      = case us of u:us' | not $ isProto env (tcname u) -> (u,us'); _ -> (cValue,us)
                 ni          = (tvname tv, NTVar (tvkind tv) c ps)
 
-selfSubst n q               = vsubst [(tvSelf, tCon tc)]
-  where tc                  = TC n (map tVar $ qbound q)
+selfSubst n q               = selfSubstCon (TC n (map tVar $ qbound q))
+selfSubstCon tc             = vsubst [(tvSelf, tCon tc)]
 
-selfQuant n q               = QBind tvSelf [tc] : q
-  where tc                  = TC n (map tVar $ qbound q)
+selfQuant n q               = selfQuantCon (TC n (map tVar $ qbound q)) q
+selfQuantCon tc q           = QBind tvSelf [tc] : q
 
 setMod                      :: ModName -> EnvF x -> EnvF x
 setMod m env                = env{ thismod = Just m }
@@ -811,6 +811,7 @@ kindOf env TFun{}           = KType
 kindOf env TTuple{}         = KType
 kindOf env TOpt{}           = KType
 kindOf env TNone{}          = KType
+kindOf env TLength{}        = KLength
 kindOf env TWild{}          = KWild
 kindOf env r@TNil{}         = rkind r
 kindOf env r@TRow{}         = rkind r
@@ -1244,9 +1245,16 @@ mro env us                              = merge [] $ map lin us' ++ [us']
 -- castable predicate
 ----------------------------------------------------------------------------------------------------------------------
 
+isLengthSingleton :: Type -> Bool
+isLengthSingleton (TVar _ v) = tvkind v == KLength
+isLengthSingleton TLength{}  = True
+isLengthSingleton _          = False
+
 castable                                    :: EnvF x -> Type -> Type -> Bool
 castable env (TWild _) t2                   = True
 castable env t1 (TWild _)                   = True
+castable _ t1 t2
+  | t2 == tInt, isLengthSingleton t1       = True
 
 castable env (TCon _ c1) (TCon _ c2)
   | tcname c1 == tcname c2,
@@ -1268,6 +1276,7 @@ castable env (TTuple _ p1 k1) (TTuple _ p2 k2)
 castable env (TOpt _ t1) (TOpt _ t2)        = castable env t1 t2
 castable env (TNone _) (TOpt _ t)           = True
 castable env (TNone _) (TNone _)            = True
+castable env (TLength _ n) (TLength _ m)    = n == m
 
 castable env (TFX _ fx1) (TFX _ fx2)        = castEffect fx1 fx2
 

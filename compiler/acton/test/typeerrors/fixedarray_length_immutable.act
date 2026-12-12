@@ -1,0 +1,4 @@
+from std.fixedarray import FixedArray
+
+def overwrite(array: FixedArray[3, int]) -> None:
+    array[0] = 4

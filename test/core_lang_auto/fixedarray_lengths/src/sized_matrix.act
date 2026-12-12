@@ -1,0 +1,142 @@
+class vector_view[N: Length, A(ArrayElement)](object):
+    """Share N elements of an array at a fixed stride."""
+
+    _data: array[A]
+    _length: int
+    _offset: int
+    _stride: int
+
+    def __init__(self, length: N, data: array[A], offset: int, stride: int):
+        size: int = length
+        if offset < 0 or stride < 0:
+            raise ValueError("view offset and stride must be non-negative")
+        if size > 1 and stride > (9223372036854775807 - offset) // (size - 1):
+            raise ValueError("vector view is too large")
+        self._data = data
+        self._length = size
+        self._offset = offset
+        self._stride = stride
+
+
+extension vector_view[N, A(ArrayElement)](IIndexed[int, A]):
+    def __getitem__(self, index: int) -> A:
+        if index < 0 or index >= self._length:
+            raise IndexError(index, "vector view index out of range")
+        return self._data[self._offset + index * self._stride]
+
+
+class matrix[R: Length, C: Length, A(ArrayElement)](object):
+    """A shape-checked matrix with flat, shared backing storage."""
+
+    _data: array[A]
+    _rows: int
+    _columns: int
+    _row_stride: int
+    _column_stride: int
+
+    def __init__(self, rows: R, columns: C, initial: ?A = None,
+                 transpose_of: ?matrix[C, R, A] = None):
+        nr: int = rows
+        nc: int = columns
+        if nr > 0 and nc > 9223372036854775807 // nr:
+            raise MemoryError("matrix is too large")
+        count = nr * nc
+        self._rows = nr
+        self._columns = nc
+        if transpose_of is not None:
+            self._data = transpose_of._data
+            self._row_stride = transpose_of._column_stride
+            self._column_stride = transpose_of._row_stride
+        else:
+            self._data = array(count, initial)
+            self._row_stride = nc
+            self._column_stride = 1
+
+    def shape(self) -> (int, int):
+        return (self._rows, self._columns)
+
+    def _index(self, row: int, column: int) -> int:
+        if row < 0 or row >= self._rows:
+            raise IndexError(row, "matrix row index out of range")
+        if column < 0 or column >= self._columns:
+            raise IndexError(column, "matrix column index out of range")
+        return row * self._row_stride + column * self._column_stride
+
+
+extension matrix[R, C, A(ArrayElement)](MutIndexed[(int, int), A]):
+    def __getitem__(self, index: (int, int)) -> A:
+        row, column = index
+        return self._data[self._index(row, column)]
+
+    def __setitem__(self, index: (int, int), value: A):
+        row, column = index
+        self._data[self._index(row, column)] = value
+
+
+def transpose[R, C, A(ArrayElement)](values: matrix[R, C, A]) -> matrix[C, R, A]:
+    return matrix(transpose_of=values)
+
+
+def row_view[R, C, A(ArrayElement)](values: matrix[R, C, A], row: int) -> vector_view[C, A]:
+    if row < 0 or row >= values._rows:
+        raise IndexError(row, "matrix row index out of range")
+    return vector_view(values._data, row * values._row_stride, values._column_stride)
+
+
+def column_view[R, C, A(ArrayElement)](values: matrix[R, C, A], column: int) -> vector_view[R, A]:
+    if column < 0 or column >= values._columns:
+        raise IndexError(column, "matrix column index out of range")
+    return vector_view(values._data, column * values._column_stride, values._row_stride)
+
+
+def dot_view[N](lhs: vector_view[N, float], rhs: vector_view[N, float]) -> float:
+    """Accumulate in index order using the views' original storage."""
+    left_data = lhs._data
+    right_data = rhs._data
+    left = lhs._offset
+    right = rhs._offset
+    ls = lhs._stride
+    rs = rhs._stride
+    total = 0.0
+    for k in range(lhs._length):
+        total += left_data[left] * right_data[right]
+        left += ls
+        right += rs
+    return total
+
+
+def prod[M, N, K, A(ArrayElement, Times[A])](lhs: matrix[M, N, A],
+                                           rhs: matrix[N, K, A]) -> matrix[M, K, A]:
+    result: matrix[M, K, A] = matrix()
+    left_data = lhs._data
+    right_data = rhs._data
+    output = result._data
+    nr = lhs._rows
+    nk = lhs._columns
+    nc = rhs._columns
+    ls = lhs._column_stride
+    rs = rhs._row_stride
+    for i in range(nr):
+        left_start = i * lhs._row_stride
+        for j in range(nc):
+            left = left_start
+            right = j * rhs._column_stride
+            total: A = Plus.__zero__()
+            for k in range(nk):
+                total = total + left_data[left] * right_data[right]
+                left += ls
+                right += rs
+            output[i * nc + j] = total
+    return result
+
+
+def prod_dot_views[M, N, K](lhs: matrix[M, N, float],
+                          rhs: matrix[N, K, float]) -> matrix[M, K, float]:
+    result: matrix[M, K, float] = matrix()
+    nc = rhs._columns
+    columns = [column_view(rhs, j) for j in range(nc)]
+    for i in range(lhs._rows):
+        left = row_view(lhs, i)
+        for j in range(nc):
+            result._data[i * nc + j] = dot_view(left, columns[j])
+    return result

@@ -79,6 +79,7 @@ deriveMod n0 (n:m)                  = deriveMod (Derived n0 n) m
 
 deriveT (TVar _ v)                  = tvname v
 deriveT (TCon _ c)                  = deriveQ (tcname c)
+deriveT (TLength _ n)               = Derived (globalName "length") (name $ show n)
 
 witAttr qn                          = Internal Witness (nameText $ deriveQ qn) 0
 

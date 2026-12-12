@@ -1,0 +1,6 @@
+name = "fixedarray_matrix_mismatch"
+fingerprint = 0x0a32e13b6e67ef25
+
+dependencies = {
+    "fixedarray_lengths": (path="../fixedarray_lengths")
+}

@@ -1,0 +1,118 @@
+from std.fixedarray import FixedArray, filled, from_iterable
+
+
+protocol LaneAccess:
+    lane: (index: int) -> float
+
+
+extension FixedArray[8, float](LaneAccess):
+    def lane(self, index: int) -> float:
+        return self[index]
+
+
+def capture_last(value: FixedArray[8, float]) -> () -> float:
+    return lambda: value[7]
+
+
+def lane_through_witness[V(LaneAccess)](value: V, index: int) -> float:
+    return value.lane(index)
+
+
+def read_lane(value: FixedArray[8, float], index: int) -> float:
+    return value[index]
+
+
+def check_index_error(value: FixedArray[8, float], index: int) -> None:
+    try:
+        _lane = read_lane(value, index)
+    except IndexError:
+        return
+    assert False
+
+
+def check_literal_lengths() -> None:
+    try:
+        short: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+    except ValueError:
+        pass
+    else:
+        assert False
+
+    try:
+        long: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+    except ValueError:
+        pass
+    else:
+        assert False
+
+
+def counted_range_control() -> int:
+    total = 0
+    lane = -1
+    for lane in range(8):
+        if lane == 1:
+            lane = 30
+            continue
+        if lane == 5:
+            break
+        total = 10 * total + lane
+        lane = 99
+    return 1000 * total + lane
+
+
+def vector_divide(a: FixedArray[8, float], b: FixedArray[8, float]) -> FixedArray[8, float]:
+    return a / b
+
+
+def divide_through_witness[V(Div[V])](a: V, b: V) -> V:
+    return a / b
+
+
+def scalar_divide(a: float, b: float) -> float:
+    return a / b
+
+
+def assert_float_result(actual: float, expected: float) -> None:
+    if expected != expected:
+        assert actual != actual
+    else:
+        assert actual == expected
+        if expected == 0.0:
+            # Reciprocals distinguish positive and negative zero.
+            assert scalar_divide(1.0, actual) == scalar_divide(1.0, expected)
+
+
+def check_division_lanes(a: FixedArray[8, float], b: FixedArray[8, float]) -> None:
+    vector = vector_divide(a, b)
+    fallback: FixedArray[8, float] = divide_through_witness(a, b)
+    for i in range(8):
+        expected = scalar_divide(a[i], b[i])
+        assert_float_result(vector[i], expected)
+        assert_float_result(fallback[i], expected)
+
+
+def check_concrete_vectors() -> None:
+    zero: FixedArray[8, float] = from_iterable([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    value: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    assert value.lane(0) == 1.0
+    assert lane_through_witness(value, 7) == 8.0
+    assert capture_last(value)() == 8.0
+
+    check_index_error(value, -1)
+    check_index_error(value, 8)
+    check_literal_lengths()
+    lhs: FixedArray[8, float] = filled(1.000000007450580596923828125)
+    rhs: FixedArray[8, float] = filled(0.999999992549419403076171875)
+    offset: FixedArray[8, float] = filled(-1.0)
+    assert list(lhs * rhs + offset) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert list(value - zero) == list(value)
+    assert counted_range_control() == 234005
+
+    check_division_lanes(
+        from_iterable([1.0, -1.0, 1.0, -1.0, 0.0, -0.0, 0.0, -0.0]),
+        from_iterable([0.0, 0.0, -0.0, -0.0, 0.0, 0.0, -0.0, -0.0]),
+    )
+    check_division_lanes(
+        from_iterable([1.0, -2.0, 3.0, -4.0, 0.0, -0.0, 0.0, -0.0]),
+        from_iterable([3.0, 5.0, -7.0, -11.0, 2.0, 2.0, -2.0, -2.0]),
+    )

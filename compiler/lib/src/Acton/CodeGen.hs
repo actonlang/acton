@@ -34,6 +34,8 @@ import Acton.Subst
 import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
 import qualified Acton.Boxing as B
+import qualified Acton.WitnessSharing as W
+import Data.Functor.Identity (Identity(..))
 import Control.Monad (guard)
 import Control.Monad.State.Lazy
 import Prelude hiding ((<>))
@@ -205,9 +207,12 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       closureAdapterDocsX = [],
                                                       stackIteratorsX = [], iteratorWitnessesX = [],
                                                       moduleWitnessesX = Map.empty,
+                                                      unboxedCallWitnessesX = Map.empty,
+                                                      unboxedModuleWitnessesX = Map.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
-                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing }
+                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing,
+                                                      functionParamsX = HashSet.empty }
 
 type GenEnv                         = EnvF GenX
 
@@ -246,11 +251,14 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , stackIteratorsX :: [(Name, StackIteratorSpec)]
                                            , iteratorWitnessesX :: [(Name, Expr)]
                                            , moduleWitnessesX :: Map.Map QName Expr
+                                           , unboxedCallWitnessesX :: Map.Map Name Expr
+                                           , unboxedModuleWitnessesX :: Map.Map QName Expr
                                            , optionalLocalsX :: Map.Map Name Type -- tagged local -> scalar payload type
                                            , optionalParamsX :: Map.Map Name Type -- private initializer parameters
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , rowArrayX :: Maybe Name
+                                           , functionParamsX :: HashSet.HashSet Name
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }
@@ -540,6 +548,7 @@ shareClosureLayouts env stmts       = modX env $ \x -> x{ sharedClosuresX = Map.
                                        Internal LLiftPass s _ <- [n], s `elem` map packText ["Cont", "proc", "action"],
                                        let props = closureProps (defineTVars q env) n q,
                                        not (null props),
+                                       all ((/= tFixed8) . snd) props,
                                        all ((== "$CLOSURE_REF") . closureFieldId . snd) props,
                                        let captures = concat [ drop 1 (bound p) | Decl _ ds <- b,
                                                                Def{dname=i,pos=p} <- ds, i == initKW ],
@@ -603,6 +612,7 @@ shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owner
   where (_,owners)                  = Data.List.foldl' add (Map.empty, Map.empty)
                                         [ (n, closureProps (defineTVars q env) n q)
                                           | Decl _ ds <- stmts, Class _ n q _ _ _ <- ds, isClosureName n,
+                                            all ((/= tFixed8) . snd) (closureProps (defineTVars q env) n q),
                                             isNothing (sharedClosureSpec env (NoQ n)) ]
         add tables (_,[])           = tables
         add (shapes,owners) (n,props) = (Map.insert key owner shapes, Map.insert n owner owners)
@@ -712,8 +722,14 @@ hasConstructor env n b              = initKW `notElem` abstr && (null abstr || h
   where abstr                       = abstractAttrs env (NoQ n)
 
 methodDefStub env (Def _ n q p KwdNIL (Just t) _ d fx _)
-                                    = t3 <+> genTopName env n <> parens (genPosPar env n d t1 p) <> semi
-  where methnm n@(Derived c n0)
+                                    = t3 <+> genTopName env n <> parens (genPosPar env n d t1 p) <> semi $+$
+                                      rawStub
+  where rawStub = case unboxedMethodParams env n p of
+                    Just (_, _, rawType, rawParams) ->
+                        t3 <+> unboxedMethodSymbol (genTopName env n) <>
+                        parens (genPosPar env n d rawType rawParams) <> semi
+                    Nothing -> empty
+        methnm n@(Derived c n0)
           | n0 == suffixNewact      = n
           | otherwise               = n0
         methnm n0                   = n0
@@ -920,7 +936,11 @@ cModuleParts supportInclude env srcbase srcText emitLines (Module m imps _ stmts
             text "#line" <+> pretty (offsetToLine startOffset) <+> doubleQuotes (text actFile)
         envWithFields               = modX (shareClosureFields envDecl stmts) $ \x -> x
                                         { moduleWitnessesX = Map.mapMaybe unique $ Map.fromListWith (++)
-                                            [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n] }
+                                            [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n],
+                                          unboxedModuleWitnessesX = Map.fromList
+                                            [(GName m n,e) | Assign _ [PVar _ n _] e <- stmts, isWitness n,
+                                                 Map.lookup n moduleWrites == Just 1] }
+        moduleWrites                = Map.fromListWith (+) [(n,1 :: Int) | n <- assigned stmts, isWitness n]
         unique [e]                  = Just e
         unique _                    = Nothing
         adapterDocs                 = vcat (closureAdapterDocsX $ envX envWithFields)
@@ -976,8 +996,7 @@ declDecl env (Class _ n q as b ddoc)
                                       text "struct" <+> classname env n <+> methodtable env n <> semi
     | otherwise                     = optionalInitializer (setPlainClass (null sup_c) env1) n b' $+$
                                       vcat [ method d | Decl _ ds <- b', d@Def{} <- ds ] $+$
-                                      declSerialize env1 n c props sup_c $+$
-                                      declDeserialize env1 n c props sup_c $+$
+                                      serialization $+$
                                       declCleanup env1 n sup_c $+$
                                       declCon env1 n q b $+$
                                       text "struct" <+> classname env n <+> methodtable env n <> semi
@@ -988,6 +1007,12 @@ declDecl env (Class _ n q as b ddoc)
         sup_c                       = filter ((`elem` special_repr) . tcname) as
         special_repr                = [qnActor] -- To be extended...
         cDefinedClass               = inBuiltin env && definedInC env n b
+        serialization
+          | definedInC env n b      = text "#ifndef" <+> genTopName env n <> text "G_CUSTOM_SERIALIZATION" $+$
+                                      defaultSerialization $+$ text "#endif"
+          | otherwise              = defaultSerialization
+        defaultSerialization       = declSerialize env1 n c props sup_c $+$
+                                      declDeserialize env1 n c props sup_c
         method d
           | dname d == initKW,
             Just _ <- optionalInitializerDef b',
@@ -999,7 +1024,25 @@ declDecl env Typedef{}              = empty
 
 declFunction env symbol            = declFunctionWithStorage env empty symbol
 
-declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d fx ddoc)
+declFunctionWithStorage env storage symbol def@Def{dname=n,pos=p,dbody=b,deco=d}
+  | Just spec <- unboxedMethodParams env n p
+                                    = original $+$ worker spec
+  where original                     = declFunctionWithABI env storage symbol Nothing def
+        rawSymbol                    = unboxedMethodSymbol symbol
+        worker (recv, t, rt, rawParams)
+          | usesRawReceiverOnly recv t b
+                                    = declFunctionWithABI env storage rawSymbol (Just rt) def{pos=rawParams}
+          | otherwise               = storage <+> repType env (restype rt) <+> rawSymbol <>
+                                      parens (genPosPar env n d rt rawParams) <+> char '{' $+$
+                                      nest 4 (text "return" <+> symbol <>
+                                              parens (commaSep (arg recv t) (bound rawParams)) <> semi) $+$
+                                      char '}'
+        arg recv t n | n == recv     = genBoxed env t (gen env n)
+                     | otherwise    = gen env n
+declFunctionWithStorage env storage symbol def
+                                    = declFunctionWithABI env storage symbol Nothing def
+
+declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d fx ddoc)
   | hasNotImpl b                    = storage <+> t3 <+> symbol <+> parens (genPosPar env n d t1 p) <> semi $+$
                                       text "/*" $+$ 
                                       decl $+$
@@ -1009,7 +1052,8 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
           |n0 == suffixNewact        = n
           |otherwise                = n0
         methnm n0                   = n0
-        t1                          = case methodType n of
+        t1                          = fromMaybe defaultType abi
+        defaultType                 = case methodType n of
                                          Just t' -> t'
                                          Nothing -> error "Internal error: CodeGen.declDecl"
         methodType n@(Derived c n0)
@@ -1035,7 +1079,12 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
         env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else stackIteratorLocals env3 b,
                                                          optionalLocalsX = optionalParamsX x `Map.union` Map.fromList
                                                            [ (v,s) | (v,NVar vt) <- envOf b, Just s <- [optionalScalar vt], v `notElem` bound p ] }
-        env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ] }
+        env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = witnessBindings
+                                                         , unboxedCallWitnessesX = Map.fromList [(v,e) | (v,e) <- witnessBindings,
+                                                               Map.lookup v witnessWrites == Just 1, v `notElem` bound p]
+                                                         , functionParamsX = HashSet.fromList (bound p) }
+        witnessBindings             = [(v,e) | Assign _ [PVar _ v _] e <- b, isWitness v]
+        witnessWrites               = Map.fromListWith (+) [(v,1 :: Int) | v <- assigned b, isWitness v]
         env2                        = setFreshSelf freshSelfName $ setMaybeOut mbMaybeOut $ setRet t2 $ ldefine (envOf p) $ defineTVars q env
         freshSelfName
           | plainClassX (envX env),
@@ -1055,6 +1104,38 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
         emit                        = getLineEmit env
 
 
+
+-- Add a second ABI for concrete, synchronous methods on a generated
+-- witness class. The table and its ordinary boxed entry are untouched.
+unboxedProtocolMethod env tc n
+  | TC qn@(GName m Derived{}) [] <- tc,
+    m /= mBuiltin, m /= mPrim,
+    NClass [] _ attrs _ <- findQName qn env,
+    Just (NDef (TSchema _ [] _) NoDec _) <- findAttrInfoIn n attrs,
+    TFun l fx (TRow rl k label t def rest) kw result <- B.rtypeOf env tc n,
+    fx == fxPure,
+    t == tFixed8,
+    not (isMaybeOutFunction n (B.rtypeOf env tc n))
+                                    = Just (t, TFun l fx (TRow rl k label (TUnboxed NoLoc t) def rest) kw result)
+unboxedProtocolMethod _ _ _          = Nothing
+
+unboxedMethodParams env (Derived c n) (PosPar wit wt wd (PosPar recv (Just t) Nothing rest))
+  | Just m <- thismod env,
+    isWitness wit,
+    Just (receiver, rt) <- unboxedProtocolMethod env (TC (GName m c) []) n,
+    t == receiver                   = Just (recv, t, rt, PosPar wit wt wd (PosPar recv (Just (TUnboxed NoLoc t)) Nothing rest))
+unboxedMethodParams _ _ _            = Nothing
+
+unboxedMethodSymbol symbol          = symbol <> text "_unboxed_receiver"
+
+-- The boxed body uses an explicit UnBox for raw reads of this parameter.
+-- If it also needs the object itself, route the raw entry through the boxed
+-- implementation with one box, preserving object identity within that call.
+usesRawReceiverOnly n t body        = n `notElem` assigned body && n `notElem` free (suite body)
+  where suite                       = map (runIdentity . W.walkStmt (Identity . expr) (Identity . suite))
+        expr (UnBox t' (Var _ (NoQ x)))
+          | x == n, t' == t         = eNone
+        expr e                      = runIdentity $ W.walkExpr (Identity . expr) e
 
 -- Only the typed body and a tiny restore wrapper remain class-specific. The
 -- latter supplies the class when deserializing NULL: the
@@ -1101,7 +1182,11 @@ declClosure env n q b               = vcat [ declDecl env d{ dname = methodname 
         layoutName                  = genTopName env (Derived n (name "layout"))
         (fieldsOwner,ownerCaptures)  = Map.findWithDefault (n, map fst props) n (closureFieldsX $ envX env)
         fieldsName                  = genTopName env (Derived fieldsOwner (name "fields"))
-        layout                      = (if null props || fieldsOwner /= n then empty else
+        -- The compact closure codec uses word-sized temporaries. Use the
+        -- existing per-field boxing codec when a capture is an eight-lane value.
+        hasVectorCapture            = any ((== tFixed8) . snd) props
+        layout | hasVectorCapture   = empty
+               | otherwise          = (if null props || fieldsOwner /= n then empty else
                                         text "static const struct $ClosureField" <+> fieldsName <> text "[] = {" $+$
                                         nest 4 (vcat [ field i t <> comma | (i,t) <- props ]) $+$ text "};") $+$
                                       -- No runtime check or extra object state is needed.
@@ -1125,9 +1210,13 @@ declClosure env n q b               = vcat [ declDecl env d{ dname = methodname 
         st                          = name "state"
         pars                        = PosPar self (Just $ tCon tc) Nothing $ PosPar st (Just tSerialstate) Nothing PosNIL
         codecArgs                   = hsep $ punctuate comma [gen env self, char '&' <> layoutName, gen env st]
-        serializer                  = text "void" <+> genTopName env (methodname n serializeKW) <> parens (gen env pars) <+> char '{' $+$
+        serializer
+          | hasVectorCapture        = declSerialize env n tc props []
+          | otherwise               = text "void" <+> genTopName env (methodname n serializeKW) <> parens (gen env pars) <+> char '{' $+$
                                       nest 4 (text "$closure_serialize" <> parens codecArgs <> semi) $+$ char '}'
-        deserializer                = gen env (tCon tc) <+> genTopName env (methodname n deserializeKW) <> parens (gen env pars) <+> char '{' $+$
+        deserializer
+          | hasVectorCapture        = declDeserialize env n tc props []
+          | otherwise               = gen env (tCon tc) <+> genTopName env (methodname n deserializeKW) <> parens (gen env pars) <+> char '{' $+$
                                       nest 4 (text "return" <+> text "$closure_deserialize" <> parens codecArgs <> semi) $+$ char '}'
         TFun _ _ r _ _              = sctype $ fst $ schemaOf env (eVar n)
         conPars                     = pPar paramNames r
@@ -1168,6 +1257,8 @@ declSerialize env n c props sup_c   = (text "void" <+> genTopName env (methodnam
         step (i,t)
           | isOptionalScalar t         = gen env primStepSerialize <> parens (optionalFieldName env (NoQ n) "box" i <>
                                         parens (gen env self) <> comma <+> gen env st) <> semi
+          | t == tFixed8            = gen env primStepSerialize <>
+                                      parens (genBoxed env t (gen env self <> text "->" <> gen env i) <> comma <+> gen env st) <> semi
           | B.isUnboxable t         = gen env primValSerialize <> parens (text (class_id t) <> comma <+> text "&" <> gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi
           | otherwise               = gen env primStepSerialize <> parens (gen env self <> text "->" <> gen env i <> comma <+> gen env st) <> semi 
 
@@ -1197,6 +1288,8 @@ declDeserialize env n c props sup_c = (gen env (tCon c) <+> genTopName env (meth
            -- A pointer comes back NULL whatever its row holds
            | t `elem` B.pointerTypes = gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       gen env self <> text "->" <> gen env i <+> text "= NULL" <> semi
+           | t == tFixed8           = gen env self <> text "->" <> gen env i <+> equals <+>
+                                      genUnboxed env t (gen env primStepDeserialize <> parens (gen env st)) <> semi
            | B.isUnboxable t        = gen env tmpV <+> text "=" <+> gen env primValDeserialize <> parens (gen env st) <> semi $+$
                                       text "memcpy" <> parens (text "&" <> gen env self <> text "->" <> gen env i <> comma <+> text "&" <> gen env tmpV <> comma <+> text "sizeof" <> parens (gen env self <> text "->" <> gen env i)) <> semi
            -- The --db restore fills objects that an earlier pass allocated
@@ -1627,6 +1720,21 @@ genRowAccess env f p = do
 
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
+genSuite env (initIter : loop : ss)
+  | Just plan <- countedRangeLoop env initIter loop ss
+                                    = emitLoop plan
+  where (cs,vs)                     = genSuite env ss
+        counter n                   = gen env (Derived n (globalName "counter"))
+        header n count              = text "for" <+> parens
+                                        (text "int64_t" <+> counter n <+> text "= 0;" <+>
+                                         counter n <+> text "<" <+> integer count <> text "LL;" <+>
+                                         text "++" <> counter n)
+        emitLoop (count, n, payload, consumerEnv, consumer) =
+          let (bodyDoc, bodyVols)   = genSuite (setVolVars vs consumerEnv) consumer
+              value                = text "$MaybeI64" <+> gen env payload <+> equals <+>
+                                     braces (text "true," <+> counter n) <> semi
+              forLoop              = header n count <+> lbrace $+$ nest 4 (value $+$ bodyDoc) $+$ rbrace
+          in ((getLineEmit env (sloc loop) $+$ forLoop) $+$ cs, bodyVols ++ filterDefined env vs)
 genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss
@@ -1636,6 +1744,41 @@ genSuite env (s:ss)
           (cs,vs)                   = genSuite env1 ss
           (c,vs')                   = genStmt (setVolVars vs env) s
           emit                      = getLineEmit env
+
+-- The normalized form of a for-loop exhausts its private iterator in the
+-- else branch of the tag test. For a known nonnegative, unit-step range
+-- starting at zero, a counted C loop has exactly the same control flow.
+-- Its body still consumes the original raw payload and binds its own target.
+countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
+    (While _ cond loopBody@[If _ [Branch entry [Pass _]] [Break _],
+                            next, If _ [Branch test consumer] [Break _]] []) following
+  | ret env /= tR,
+    isNormalizedForIterator iter,
+    not (iter `HashSet.member` localDefined env),
+    Bool _ True <- stripBoxing cond,
+    Bool _ True <- stripBoxing entry,
+    Just range <- rangeIterSource env t source,
+    Just (RawRangeArgs start stop step) <- rawRangeArgs env range,
+    maybe True ((== Just 0) . literal) start,
+    maybe True ((== Just 1) . literal) step,
+    Just count <- literal stop, count >= 0, count <= toInteger (maxBound :: Int64),
+    Just (payload, Var _ (NoQ iter'), MaybeLocal elemT (PayloadRaw rawT)) <- nextMaybeLocal iterEnv next,
+    iter == iter', elemT == tInt, rawT == tInt,
+    IsInstance _ (Var _ (NoQ tested)) ctor <- stripBoxing test,
+    tested == payload, unalias consumerEnv ctor == qnJust,
+    iter `notElem` (free consumer ++ free following),
+    payload `notElem` free following,
+    -- Keep the existing guarded storage hoist for generic FixedArray reads.
+    maybe True (Data.Set.null . snd) (fixedArrayLoopPlan (functionParamsX $ envX env) loopBody)
+                                    = Just (count, iter, payload, consumerEnv, consumer)
+  where iterEnv                     = genEnvAfter env initIter
+        consumerEnv                 = genEnvAfter iterEnv next
+        literal (Int _ n _)         = Just n
+        literal (Paren _ e)         = literal e
+        literal (Box _ e)           = literal e
+        literal (UnBox _ e)         = literal e
+        literal _                   = Nothing
+countedRangeLoop _ _ _ _            = Nothing
 
 -- Extend both the ordinary name environment and CodeGen's representation
 -- facts after a statement, so production and consumption may be separated.
@@ -1868,17 +2011,22 @@ builtinIteratorWitness env seen e
                                     = Just (nstr n)
   | otherwise                       = Nothing
 
-witnessConstructor env seen (Var _ (NoQ n))
+witnessConstructor env = witnessConstructorThrough True env
+
+witnessConstructorThrough fields env seen (Var _ (NoQ n))
   | n `notElem` seen,
-    Just e <- lookup n (iteratorWitnessesX $ envX env)
-                                    = witnessConstructor env (n:seen) e
-witnessConstructor env seen (Var _ (NoQ n))
+    Just e <- localBinding
+                                    = witnessConstructorThrough fields env (n:seen) e
+  where localBinding
+          | fields                  = lookup n (iteratorWitnessesX $ envX env)
+          | otherwise               = Map.lookup n (unboxedCallWitnessesX $ envX env)
+witnessConstructorThrough fields env seen (Var _ (NoQ n))
   | isGlobal env n, Just mn <- thismod env
-                                    = witnessConstructor env seen (eQVar $ GName mn n)
-witnessConstructor env seen (Var _ q@(GName mn n))
+                                    = witnessConstructorThrough fields env seen (eQVar $ GName mn n)
+witnessConstructorThrough fields env seen (Var _ q@(GName mn n))
   | n `notElem` seen,
-    Just e <- Map.lookup q (moduleWitnessesX $ envX env)
-                                    = witnessConstructor env (n:seen) (qualify e)
+    Just e <- Map.lookup q (if fields then moduleWitnessesX (envX env) else unboxedModuleWitnessesX (envX env))
+                                    = witnessConstructorThrough fields env (n:seen) (qualify e)
   where -- Aliases in a module initializer refer to module globals even when
         -- a function parameter happens to shadow their original spelling.
         qualify (Var l (NoQ n))     = Var l (GName mn n)
@@ -1889,19 +2037,19 @@ witnessConstructor env seen (Var _ q@(GName mn n))
           | Var _ q <- stripTApp f, q == primCAST
                                     = Call l f (PosArg (qualify e) PosNil) KwdNil
         qualify e                  = e
-witnessConstructor env seen (Paren _ e)
-                                    = witnessConstructor env seen e
-witnessConstructor env seen (Box _ e)
-                                    = witnessConstructor env seen e
-witnessConstructor env seen (Dot _ e _)
-                                    = witnessConstructor env seen e
-witnessConstructor env seen (Call _ f (PosArg e PosNil) KwdNil)
+witnessConstructorThrough fields env seen (Paren _ e)
+                                    = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env seen (Box _ e)
+                                    = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env seen (Dot _ e _)
+  | fields                          = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env seen (Call _ f (PosArg e PosNil) KwdNil)
   | Var _ q <- stripTApp f, q == primCAST
-                                    = witnessConstructor env seen e
-witnessConstructor env _ (Call _ f _ KwdNil)
+                                    = witnessConstructorThrough fields env seen e
+witnessConstructorThrough fields env _ (Call _ f _ KwdNil)
   | Var _ q <- stripTApp f,
     q'@GName{} <- unalias env q     = Just q'
-witnessConstructor _ _ _           = Nothing
+witnessConstructorThrough _ _ _ _           = Nothing
 
 -- Only Normalizer's private for-loop temporaries qualify. A user-visible
 -- iterator may escape even when its creation and use happen in one function.
@@ -2437,6 +2585,85 @@ assignRHS env n t e
                                         _            -> genExp env t e
   | otherwise                       = genExp env t e
 
+-- A failed preflight runs the original loop: moving a throwing wrapper
+-- check could otherwise change the behavior of an empty or conditional loop.
+genHoistedFixedArrayLoop :: GenEnv -> Expr -> Suite -> Maybe (Doc, [Name])
+genHoistedFixedArrayLoop env condition body = do
+    (fastBody, receiverSet) <- fixedArrayLoopPlan (functionParamsX $ envX env) body
+    guard (not $ Data.Set.null receiverSet)
+    let receivers = Data.Set.toList receiverSet
+        storageNames = map fixedArrayStorageName receivers
+        envWithStorage = ldefine [(n, NVar (tArray tFloat)) | n <- storageNames] env
+        bindings = vcat [ text "B_array" <+> gen env slot <+> equals <+>
+                          text "$fixedarrayD_U_try_storage" <> parens (gen env (eVar receiver)) <> semi
+                        | (receiver, slot) <- zip receivers storageNames ]
+        ready = hsep (punctuate (text " &&") (map (gen env) storageNames))
+        (fast, fastVols) = genBranch envWithStorage "while" (Branch condition fastBody)
+        (slow, slowVols) = genBranch env "while" (Branch condition body)
+        paths = (text "if" <+> parens ready <+> lbrace) $+$ nest 4 fast $+$
+                (rbrace <+> text "else" <+> lbrace) $+$ nest 4 slow $+$ rbrace
+    return (lbrace $+$ nest 4 (bindings $+$ paths) $+$ rbrace, fastVols ++ slowVols)
+
+fixedArrayStorageName n = Derived n (Internal BoxPass (packText "fixed_storage") 0)
+
+-- Accept a subset of the boxed loop IR whose writes we can enumerate.
+-- A receiver must be a plain parameter and cannot be assigned in the loop.
+fixedArrayLoopPlan :: HashSet.HashSet Name -> Suite -> Maybe (Suite, Data.Set.Set Name)
+fixedArrayLoopPlan params body = runStateT (mapM rewriteStmt body) Data.Set.empty
+  where
+    rewriteStmt s@Assign{} = do
+        guard (all (not . inParams) (bound (patterns s)))
+        e <- rewriteExpr (expr s)
+        return s{expr=e}
+    rewriteStmt s@MutAssign{} = rewriteUpdate s
+    rewriteStmt s@AugAssign{} = rewriteUpdate s
+    rewriteStmt (If l bs els) = If l <$> mapM rewriteBranch bs <*> mapM rewriteStmt els
+    rewriteStmt (Expr l e) = Expr l <$> rewriteExpr e
+    rewriteStmt (Return l e) = Return l <$> mapM rewriteExpr e
+    rewriteStmt s@Break{} = return s
+    rewriteStmt s@Continue{} = return s
+    rewriteStmt s@Pass{} = return s
+    rewriteStmt _ = lift Nothing
+
+    rewriteUpdate s = do
+        case stripBoxing (target s) of
+            Var _ (NoQ n) | not (inParams n) -> return ()
+            _ -> lift Nothing
+        e <- rewriteExpr (expr s)
+        return s{expr=e}
+
+    rewriteBranch (Branch e ss) = Branch <$> rewriteExpr e <*> mapM rewriteStmt ss
+
+    rewriteExpr (Call _ f (PosArg (Var _ (NoQ n)) (PosArg index PosNil)) KwdNil)
+      | Var _ q <- stripTApp f, q == primUFixedArrayGetFloat, inParams n = do
+        modify (Data.Set.insert n)
+        index' <- rewriteExpr index
+        return $ eCallV primUArrayGetFloat [eVar (fixedArrayStorageName n), index']
+    rewriteExpr (Call l f p KwdNil) = Call l <$> rewriteExpr f <*> rewriteArgs p <*> pure KwdNil
+    rewriteExpr (TApp l f ts) = TApp l <$> rewriteExpr f <*> pure ts
+    rewriteExpr (BinOp l a op b) = BinOp l <$> rewriteExpr a <*> pure op <*> rewriteExpr b
+    rewriteExpr (CompOp l e ops) = CompOp l <$> rewriteExpr e <*> mapM rewriteOpArg ops
+    rewriteExpr (Cond l a e b) = Cond l <$> rewriteExpr a <*> rewriteExpr e <*> rewriteExpr b
+    rewriteExpr (UnOp l op e) = UnOp l op <$> rewriteExpr e
+    rewriteExpr (Paren l e) = Paren l <$> rewriteExpr e
+    rewriteExpr (Box t e) = Box t <$> rewriteExpr e
+    rewriteExpr (UnBox t e) = UnBox t <$> rewriteExpr e
+    rewriteExpr (Dot l e n) = Dot l <$> rewriteExpr e <*> pure n
+    rewriteExpr (IsInstance l e q) = IsInstance l <$> rewriteExpr e <*> pure q
+    rewriteExpr e@Var{} = return e
+    rewriteExpr e@Int{} = return e
+    rewriteExpr e@Float{} = return e
+    rewriteExpr e@Bool{} = return e
+    rewriteExpr e@None{} = return e
+    rewriteExpr _ = lift Nothing
+
+    rewriteOpArg (OpArg op e) = OpArg op <$> rewriteExpr e
+    rewriteArgs PosNil = return PosNil
+    rewriteArgs (PosArg e p) = PosArg <$> rewriteExpr e <*> rewriteArgs p
+    rewriteArgs _ = lift Nothing
+
+    inParams n = n `HashSet.member` params
+
 instance Gen Stmt where
     genV env s | isNotImpl s        = (text "//" <+> text "NotImplemented", [])
     genV env (Expr _ Strings{})     = (semi, [])
@@ -2493,7 +2720,11 @@ instance Gen Stmt where
        where (b',v1)                = genBranch env "if" b
              (bs',v2)               = unzip (map (genBranch env "else if") bs)
              (b2',v3)               = genElse env b2
-    genV env (While _ e b [])       = genBranch env "while" (Branch e b)
+    genV env (While _ e b [])
+      | Bool _ True <- stripBoxing e,
+        Just hoisted <- genHoistedFixedArrayLoop env e b
+                                    = hoisted
+      | otherwise                   = genBranch env "while" (Branch e b)
     genV env _                      = (empty, [])
 
 genBranch env kw (Branch e b)       = ((text kw <+> parens(genBool env (B.unbox t e)) <+> char '{') $+$ nest 4 b' $+$ char '}', vs)
@@ -2693,7 +2924,8 @@ boxedExpr env _                     = False
 
 -- Some builtin class constructors, such as int/u64/i16, are written as class
 -- calls in Acton but return the raw C value for their unboxable result type.
-rawClassConstructor env c f         = callIsClass env f && B.isUnboxable (boxedRepType (typeOf env c))
+rawClassConstructor env c f         = callIsClass env f && t /= tFixed8 && B.isUnboxable t
+  where t                            = boxedRepType (typeOf env c)
 
 -- Class calls normally return boxed objects.  Non-class calls are classified by
 -- their callable return type.
@@ -3296,6 +3528,13 @@ needsWriteBarrier env r t v
   | otherwise                       = True
 
 
+genEnter env [] e n p@(PosArg (Box t _) _)
+  | t == tFixed8,
+    Just qn@(GName m c) <- witnessConstructorThrough False env [] e,
+    Just (_, TFun _ _ row _ _) <- unboxedProtocolMethod env (TC qn []) n
+                                    = unboxedMethodSymbol (gen env (GName m (methodname c n))) <>
+                                      parens (parens (gen env (tCon (TC qn []))) <> gen env e <>
+                                              comma' (genCallPosArgs env row p))
 genEnter env ts e n p
   | costly e                        = parens (lbrace <+> (gen env t <+> gen env tmpV <+> equals <+> gen env e <> semi $+$
                                                           genEnter env1 ts (eVar tmpV) n p <> semi) <+> rbrace)
@@ -3371,11 +3610,13 @@ genBoxed env t e                    = text ("toB_" ++ boxName (boxedRepType t)) 
 -- The builtin class whose box holds a raw value; both pointers box as cptr
 boxName t
   | t `elem` B.pointerTypes         = "cptr"
+  | t == tFixed8                    = "FixedArray8Float"
   | otherwise                       = render (pretty (noq (tcname (tcon t))))
 
 -- The raw value of a box; fromB_cptr gives NULL for None
 genUnboxed env t d                  = case boxedRepType t of
                                         t' | t' `elem` B.pointerTypes -> text "fromB_cptr" <> parens d
+                                           | t' == tFixed8            -> text "fromB_FixedArray8Float" <> parens (parens (gen env t') <> d)
                                            | otherwise                -> parens (parens (gen env t') <> d) <> text "->val"
 
 -- Native builtin calls use typed implementations or shared storage views. Each actual
@@ -3563,6 +3804,9 @@ instance Gen Expr where
     gen env (BinOp _ e1 op e2)
          | op `elem` [And, Or]       = parens (genRawExprAs env tBool e1 <> binPretty op <> genRawExprAs env tBool e2)
     gen env (BinOp _ e1 op e2)
+            | boxedRepType t == tFixed8,
+              Just fn <- lookup op [(Plus,"B_vec8_add"), (Minus,"B_vec8_sub"), (Mult,"B_vec8_mul"), (Div,"B_vec8_div")]
+                                    = text fn <> parens (genRawExpr env e1 <> comma <+> genRawExpr env e2)
             | boxedRepType t == tU1,
               Just d <- genU1RawBinOp env op e1 e2
                                     = d
@@ -3795,6 +4039,7 @@ instance Gen Type where
     gen env (TUnboxed _ t)          = text (unboxed_c_type t)
 
 unboxed_c_type t
+    | t == tFixed8 = "acton_vec8"
     | t == tInt = "int64_t"
     | t == tU64 = "uint64_t"
     | t == tI32 = "int32_t"
