@@ -45,7 +45,7 @@ struct B_ValueError B_str_invalid_rjust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "rjust: fill string not single char");
 struct B_ValueError B_str_empty_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split: separator is empty string");
-static struct B_MemoryError B_str_allocation_failed_error =
+struct B_MemoryError B_str_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 struct B_ValueError B_str_invalid_bytearray_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill bytearray not single char");
@@ -368,7 +368,8 @@ static unsigned char *alloc_data(size_t nbytes) {
 }
 
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
-// an ordinary byte.
+// an ordinary byte. unfilled in str.zig makes str, bytes and bytearray objects
+// as these macros do: keep the two in step.
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert((nbtes) >= (nchrs));                 \
     nm = acton_malloc(sizeof(struct B_str));    \
@@ -376,16 +377,6 @@ static unsigned char *alloc_data(size_t nbytes) {
     (nm)->nchars = (nchrs);                     \
     (nm)->nbytes = (nbtes);                     \
     (nm)->str = alloc_data(nbtes)
-
-B_str actStrUnfilled(int64_t nchars, int64_t nbytes) {
-    B_str res;
-    NEW_UNFILLED_STR(res, nchars, nbytes);
-    return res;
-}
-
-B_tuple str_tuple3($WORD a, $WORD b, $WORD c) {
-    return $NEWTUPLE(3, a, b, c);
-}
 
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
     nm = acton_malloc(sizeof(struct B_bytearray)); \
@@ -399,18 +390,6 @@ B_tuple str_tuple3($WORD a, $WORD b, $WORD c) {
     (nm)->$class = &B_bytesG_methods;           \
     (nm)->nbytes = (nbtes);                     \
     (nm)->str = alloc_data(nbtes)
-
-B_bytes actBytesUnfilled(int64_t nbytes) {
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, nbytes);
-    return res;
-}
-
-B_bytearray actBytearrayUnfilled(int64_t nbytes) {
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, nbytes);
-    return res;
-}
 
 // The length of a result is computed in 64 bits and checked with this before
 // allocating it. The terms added up are lengths, which are at most

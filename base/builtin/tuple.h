@@ -16,6 +16,8 @@ struct B_tuple {
 extern struct B_tupleG_class B_tupleG_methods;
 B_tuple B_tupleG_new(int,...);
 
+// tuple3 in str.zig makes tuples of three as $NEWTUPLE does: keep the two in
+// step
 #define $NEWTUPLE(B_len, ...)  ({ B_tuple $t = acton_malloc(sizeof(struct B_tuple)+B_len*sizeof($WORD)); \
             $t->$class = &B_tupleG_methods;                               \
             $t->$class->__init__($t, B_len, __VA_ARGS__);                \

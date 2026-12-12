@@ -1,7 +1,7 @@
 // str, bytes and bytearray methods written in Zig, so that the vector loops of
 // str_simd.zig are inlined into them. The structs and functions of the C
-// runtime that they use are declared here. New objects come from functions of
-// str.c, which allocate them as the rest of the runtime does.
+// runtime that they use are declared here. unfilled and tuple3 allocate new
+// objects as the macros of str.c and tuple.h do.
 //
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
 // that, so no defer or errdefer may wait in a function that can raise.
@@ -11,7 +11,13 @@ const simd = @import("str_simd.zig");
 
 const Class = opaque {};
 const Exception = opaque {};
-const Tuple = opaque {};
+
+// struct B_tuple in tuple.h, whose components follow size
+const Tuple = extern struct {
+    class: *Class,
+    size: c_int,
+    components: [0]*anyopaque,
+};
 
 // struct B_str in str.h
 const Str = extern struct {
@@ -94,15 +100,20 @@ extern var B_str_odd_hex_length_error: Exception;
 extern var B_str_invalid_hex_error: Exception;
 extern var B_str_empty_bytes_separator_error: Exception;
 extern var B_str_empty_bytearray_separator_error: Exception;
+extern var B_str_allocation_failed_error: Exception;
 extern var B_ShowD_strG_witness: *anyopaque;
 extern var B_ShowD_bytesG_witness: *anyopaque;
 extern var B_ShowD_bytearrayG_witness: *anyopaque;
 
+// The classes of the objects that the methods make
+extern var B_strG_methods: Class;
+extern var B_bytesG_methods: Class;
+extern var B_bytearrayG_methods: Class;
+extern var B_tupleG_methods: Class;
+
 extern fn @"$RAISE"(e: *Exception) noreturn;
-extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
-extern fn actBytesUnfilled(nbytes: i64) *Bytes;
-extern fn actBytearrayUnfilled(nbytes: i64) *Bytearray;
-extern fn str_tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple;
+extern fn acton_malloc(size: usize) ?*anyopaque;
+extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
 extern fn normalize_slice(slc: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
 extern fn str_raise_index_error(i: i64) noreturn;
 extern fn str_raise_key_error(show: *anyopaque, key: *anyopaque, message: [*:0]const u8) noreturn;
@@ -131,14 +142,49 @@ inline fn length(s: anytype) i64 {
     return if (@TypeOf(s.*) == Str) s.nchars else s.nbytes;
 }
 
-// A new T of nchars chars in nbytes bytes, which the caller fills in
+// The data of a new str, bytes or bytearray, nbytes long with nothing after
+// it, as alloc_data in str.c allocates it. alloc_data accepts a NULL for 0
+// bytes, but the allocators Acton uses return NULL only when memory runs out,
+// and the data pointer of the Zig types is never NULL.
+inline fn allocData(nbytes: usize) [*]u8 {
+    const p = acton_malloc_atomic(nbytes) orelse @"$RAISE"(&B_str_allocation_failed_error);
+    return @ptrCast(p);
+}
+
+// A new T of nchars chars in nbytes bytes, which the caller fills in. It is
+// made as NEW_UNFILLED_STR, NEW_UNFILLED_BYTES and NEW_UNFILLED_BYTEARRAY in
+// str.c make it: keep the two in step.
 inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
-    return switch (T) {
-        Str => actStrUnfilled(nchars, @intCast(nbytes)),
-        Bytes => actBytesUnfilled(@intCast(nbytes)),
-        Bytearray => actBytearrayUnfilled(@intCast(nbytes)),
+    const res: *T = @ptrCast(@alignCast(acton_malloc(@sizeOf(T)).?));
+    switch (T) {
+        Str => {
+            std.debug.assert(nbytes >= nchars);
+            res.class = &B_strG_methods;
+            res.nchars = nchars;
+        },
+        Bytes => res.class = &B_bytesG_methods,
+        Bytearray => {
+            res.class = &B_bytearrayG_methods;
+            res.capacity = @intCast(nbytes);
+        },
         else => comptime unreachable,
-    };
+    }
+    res.nbytes = @intCast(nbytes);
+    res.str = allocData(nbytes);
+    return res;
+}
+
+// A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it: keep the
+// two in step
+inline fn tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple {
+    const t: *Tuple = @ptrCast(@alignCast(acton_malloc(@sizeOf(Tuple) + 3 * @sizeOf(*anyopaque)).?));
+    t.class = &B_tupleG_methods;
+    t.size = 3;
+    const components: [*]*anyopaque = &t.components;
+    components[0] = a;
+    components[1] = b;
+    components[2] = c;
+    return t;
 }
 
 // The empty str or bytes, or a new empty bytearray, which can grow
@@ -832,18 +878,18 @@ fn Methods(comptime T: type) type {
             const left = partOf(s, 0, b, n);
             const mid = whole(sep);
             const right = partOf(s, b + data(sep).len, data(s).len, length(s) - n - length(sep));
-            return str_tuple3(left, mid, right);
+            return tuple3(left, mid, right);
         }
 
         pub fn partition(s: *T, sep: *T) callconv(.c) *Tuple {
             const b = search(data(s), data(sep)) orelse
-                return str_tuple3(whole(s), empty(T), empty(T));
+                return tuple3(whole(s), empty(T), empty(T));
             return partitionAt(s, sep, b);
         }
 
         pub fn rpartition(s: *T, sep: *T) callconv(.c) *Tuple {
             const b = rsearch(data(s), data(sep)) orelse
-                return str_tuple3(empty(T), empty(T), whole(s));
+                return tuple3(empty(T), empty(T), whole(s));
             return partitionAt(s, sep, b);
         }
 
