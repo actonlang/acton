@@ -1,3 +1,33 @@
+def list_too_long(f: () -> list[int]) -> bool:
+    try:
+        r = f()
+        print("got a list of {len(r)} elements instead of ValueError")
+        return False
+    except ValueError:
+        return True
+
+def test_list_repeat_too_long():
+    # A repetition longer than 2**60 - 1 elements, the longest a list can be,
+    # raises ValueError instead of its length overflowing
+    print("list repetitions longer than 2**60 - 1 elements")
+    return (list_too_long(lambda: [1] * 2**60) and list_too_long(lambda: [1, 2] * 2**59)
+            and list_too_long(lambda: [1, 2] * 2**62)
+            and [] * 2**62 == [] and [1, 2] * 3 == [1, 2, 1, 2, 1, 2] and [1] * 0 == [] and [1] * -1 == [])
+
+def list_out_of_memory(f: () -> list[int]) -> bool:
+    try:
+        r = f()
+        print("got a list of {len(r)} elements instead of MemoryError")
+        return False
+    except MemoryError:
+        return True
+
+def test_list_repeat_out_of_memory():
+    # A repetition of 2**60 - 1 elements fits a list but not in memory, and
+    # raises MemoryError
+    print("list repetitions of 2**60 - 1 elements")
+    return list_out_of_memory(lambda: [1] * (2**60 - 1)) and list_out_of_memory(lambda: [1, 2] * (2**59 - 1))
+
 def index_value_error(f: () -> int) -> bool:
     try:
         i = f()
@@ -35,6 +65,8 @@ def test_list_pop_big_index():
     return l == [1, 2, 3] and l.pop(-3) == 1 and l == [2, 3]
 
 tests = {
+    "test_list_repeat_too_long": test_list_repeat_too_long,
+    "test_list_repeat_out_of_memory": test_list_repeat_out_of_memory,
     "test_list_index_big_positions": test_list_index_big_positions,
     "test_list_pop_big_index": test_list_pop_big_index,
 }

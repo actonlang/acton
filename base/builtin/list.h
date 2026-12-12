@@ -7,6 +7,12 @@
  */
 typedef struct B_list_base *B_list_base;
 
+// The longest list, in elements. The data of a list then takes at most
+// INT64_MAX bytes, so its size in bytes, the length times sizeof($WORD), never
+// overflows, and neither does the sum of two lengths or a doubled capacity. It
+// is far more than any machine has memory for.
+#define MAX_LIST_LEN (INT64_MAX / (int64_t)sizeof($WORD))
+
 struct __attribute__((__may_alias__)) B_list_base {
   $SuperG_class $class;
   $WORD *data;

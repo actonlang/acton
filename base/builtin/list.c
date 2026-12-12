@@ -29,13 +29,25 @@ static struct B_ValueError B_list_invalid_iterator_source_error =
 
 // Generic list implementation /////////////////////////////////////////////////////////////////////
 
+// The length of a result is computed in 64 bits and checked with this before
+// the result is allocated
+static void check_list_len(int64_t n) {
+    if (n > MAX_LIST_LEN)
+        RAISE_EXC(&B_list_too_long_error);
+}
+
 // For now, expansion doubles capacity.
 static void B_list_base_expand(B_list_base lst, int64_t n) {
-    if (lst->capacity >= lst->length + n)
+    int64_t needed = lst->length + n;
+    if (lst->capacity >= needed)
         return;
+    check_list_len(needed);
     int64_t newcapacity = lst->capacity == 0 ? 1 : lst->capacity;
-    while (newcapacity < lst->length + n)
+    while (newcapacity < needed)
         newcapacity <<= 1;
+    // Doubling can pass the limit on lengths
+    if (newcapacity > MAX_LIST_LEN)
+        newcapacity = MAX_LIST_LEN;
     $WORD *newptr = lst->data == NULL
         ? acton_malloc(newcapacity * sizeof($WORD))
         : acton_realloc(lst->data, newcapacity * sizeof($WORD));
@@ -53,6 +65,10 @@ static void B_list_base_shrink(B_list_base lst) {
         assert(old != NULL);
         // The new array is filled while only a local holds it
         $WORD *newptr = acton_malloc(newcapacity * sizeof($WORD));
+        // Shrinking only saves memory, so a list keeps its larger data if
+        // the smaller allocation fails
+        if (newptr == NULL)
+            return;
         memcpy(newptr, old, newcapacity * sizeof($WORD));
         lst->data = newptr;
         ACTON_WBAR(lst, &lst->data, newptr);
@@ -139,6 +155,7 @@ static B_list_base B_list_base_deserialize(B_list_base res, $SuperG_class cls, $
         return (B_list_base)B_dictD_get(state->done, toB_int((int64_t)row->blob[0]), NULL);
 
     int64_t len = (int64_t)row->blob[0];
+    check_list_len(len);
     if (!res)
         res = B_list_base_new(len, cls);
     else
@@ -150,6 +167,8 @@ static B_list_base B_list_base_deserialize(B_list_base res, $SuperG_class cls, $
     // array is reached through res, so every store has a barrier.
     if (len > 0 && res->data == NULL) {
         $WORD *data = acton_malloc(len * sizeof($WORD));
+        if (data == NULL)
+            RAISE_EXC(&B_list_allocation_failed_error);
         res->data = data;
         ACTON_WBAR(res, &res->data, data);
     }
@@ -265,6 +284,7 @@ static bool B_list_base_lt(B_list_base a, B_list_base b, B_Ord ordwit) {
 
 B_list_base B_list_base_add(B_list_base lst, B_list_base other, $SuperG_class cls) {
     int64_t reslen = lst->length + other->length;
+    check_list_len(reslen);
     B_list_base res = B_list_base_new(reslen, cls);
     // The new array is reached through res
     ACTON_WBAR_RANGE(res->data, res->data, reslen * sizeof($WORD));
@@ -279,12 +299,17 @@ B_list_base B_list_base_add(B_list_base lst, B_list_base other, $SuperG_class cl
 B_list_base B_list_base_mul(B_list_base lst, int64_t count, $SuperG_class cls) {
     if (lst->length == 0 || count <= 0)
         return B_list_base_new(0, cls);
-    B_list_base res = B_list_base_new(lst->length * count, cls);
+    // The count times the length could overflow, so the count is checked
+    // against how many copies fit instead
+    if (count > MAX_LIST_LEN / lst->length)
+        RAISE_EXC(&B_list_too_long_error);
+    int64_t reslen = lst->length * count;
+    B_list_base res = B_list_base_new(reslen, cls);
     // The new array is reached through res
-    ACTON_WBAR_RANGE(res->data, res->data, lst->length * count * sizeof($WORD));
+    ACTON_WBAR_RANGE(res->data, res->data, reslen * sizeof($WORD));
     for (int64_t i = 0; i < count; i++)
         memcpy(res->data + i * lst->length, lst->data, lst->length * sizeof($WORD));
-    res->length = lst->length * count;
+    res->length = reslen;
     return res;
 }
 
@@ -300,7 +325,7 @@ void B_list_base_imul(B_list_base lst, int64_t count) {
         return;
     // The count times the length could overflow, so the count is checked
     // against how many copies fit instead
-    if (count > INT_MAX / len)
+    if (count > MAX_LIST_LEN / len)
         RAISE_EXC(&B_list_too_long_error);
     B_list_base_expand(lst, len * (count - 1));
     ACTON_WBAR_RANGE(lst->data, lst->data + len, len * (count - 1) * sizeof($WORD));
