@@ -26,32 +26,36 @@ def test_list_index_empty():
     except KeyError as e:
         pass
 
-def test_list_index_errs():
-    l = [1, 2, 3]
+def not_found(f: () -> int) -> bool:
     try:
-        l.index(1, -1)
-    except ValueError:
-        try:
-            l.index(1, 4)
-        except ValueError:
-            try:
-                l.index(1, 1, -1)
-            except ValueError:
-                try:
-                    l.index(1, 1, 0)
-                except ValueError:
-                    try:
-                        l.index(1, 1, 1)
-                    except ValueError:
-                        return
-    raise testing.NotRaisesError("expected ValueError for l.index(...)")
-    return
+        f()
+    except KeyError:
+        return True
+    return False
+
+def test_list_index_slice_positions():
+    # start and stop work as in slice notation: a negative position counts
+    # from the end and a position past either end is cut to the list
+    l = [1, 2, 3]
+    if l.index(3, -1) != 2:
+        raise testing.NotEqualError(2, l.index(3, -1))
+    if l.index(1, -4) != 0:
+        raise testing.NotEqualError(0, l.index(1, -4))
+    if l.index(2, 0, -1) != 1:
+        raise testing.NotEqualError(1, l.index(2, 0, -1))
+    if l.index(3, 1, 4) != 2:
+        raise testing.NotEqualError(2, l.index(3, 1, 4))
+    # A value outside the range is not found, and an empty range finds nothing
+    if not (not_found(lambda: l.index(3, 0, -1)) and not_found(lambda: l.index(1, 3))
+            and not_found(lambda: l.index(1, 4)) and not_found(lambda: l.index(1, 1, 1))
+            and not_found(lambda: l.index(2, 2, 1)) and not_found(lambda: l.index(1, 0, -4))):
+        raise testing.NotRaisesError("expected KeyError for l.index(...)")
 
 def check() -> bool:
     try:
         test_list_index()
         test_list_index_empty()
-        test_list_index_errs()
+        test_list_index_slice_positions()
     except Exception as e:
         print("Unexpected exception", e)
         return False

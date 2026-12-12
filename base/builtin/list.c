@@ -16,12 +16,6 @@ static struct B_MemoryError B_list_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 static struct B_ValueError B_list_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "result too long");
-static struct B_ValueError B_list_negative_start_error =
-    STATIC_EXCEPTION(B_ValueError, "start position must be >= 0");
-static struct B_ValueError B_list_start_too_large_error =
-    STATIC_EXCEPTION(B_ValueError, "start position must not exceed list length");
-static struct B_ValueError B_list_stop_before_start_error =
-    STATIC_EXCEPTION(B_ValueError, "stop position must be higher than start position");
 static struct B_ValueError B_list_invalid_slice_error =
     STATIC_EXCEPTION(B_ValueError, "setslice: illegal slice");
 static struct B_ValueError B_list_invalid_iterator_source_error =
@@ -227,20 +221,18 @@ static $WORD B_list_base_pop(B_list_base lst, B_int i) {
     return res;
 }
 
+// start and stop work as in slice notation: a negative position counts from
+// the end of the list, and a position past either end is cut to the list.
 static int64_t B_list_base_index(B_list_base self, B_Eq eqwit, B_Show showwit, $WORD val, int64_t start, B_int stop) {
-    int64_t strt = start;
+    int64_t len = self->length;
+    int64_t strt = start < 0 ? start + len : start;
     if (strt < 0)
-        RAISE_EXC(&B_list_negative_start_error);
-    if (strt > self->length)
-        RAISE_EXC(&B_list_start_too_large_error);
-    int64_t stp = self->length;
-    if (stop) {
-        stp = fromB_int(stop);
-        if (stp <= strt)
-            RAISE_EXC(&B_list_stop_before_start_error);
-    }
-    if (stp > self->length)
-        stp = self->length;
+        strt = 0;
+    int64_t stp = stop ? fromB_int(stop) : len;
+    if (stp < 0)
+        stp += len;
+    if (stp > len)
+        stp = len;
     for (int64_t i = strt; i < stp; i++) {
         if (eqwit->$class->__eq__(eqwit, val, self->data[i]))
             return i;
