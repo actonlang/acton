@@ -218,8 +218,8 @@ def test_empty_str_index():
     try:
         "".index("a")
         return False
-    except ValueError:
-        return True
+    except KeyError as e:
+        return str(e) == "KeyError: index: substring not found, key: a"
 
 def test_empty_str_isalnum():
     result = "".isalnum()
@@ -315,7 +315,7 @@ def test_empty_str_rindex():
     try:
         "".rindex("a")
         return False
-    except ValueError:
+    except KeyError:
         return True
 
 def test_empty_str_rjust():
