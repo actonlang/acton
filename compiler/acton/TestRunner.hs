@@ -46,6 +46,7 @@ import System.FileLock (SharedExclusive(Exclusive), withFileLock)
 import System.Process
 import System.Random (randomRIO)
 import ProcessUtil (stopProcessGroup)
+import Utils (trySync)
 import Text.Printf
 import qualified Data.Aeson as Aeson
 import qualified Data.Aeson.Types as AesonTypes
@@ -896,7 +897,7 @@ compileTestNameRegexes patterns =
   where
     compileRegex pattern = do
       let anchored = "^" ++ pattern ++ "$"
-      res <- try (evaluate (TDFA.makeRegex anchored :: TDFA.Regex)) :: IO (Either SomeException TDFA.Regex)
+      res <- trySync (evaluate (TDFA.makeRegex anchored :: TDFA.Regex))
       case res of
         Left err -> printErrorAndExit ("ERROR: Invalid regex '" ++ pattern ++ "': " ++ displayException err)
         Right re -> return re
@@ -1634,8 +1635,8 @@ readSnapshotMeta path = do
     if not exists
       then return Nothing
       else do
-        sizeE <- (try :: IO a -> IO (Either SomeException a)) $ getFileSize path
-        timeE <- (try :: IO a -> IO (Either SomeException a)) $ getModificationTime path
+        sizeE <- trySync (getFileSize path)
+        timeE <- trySync (getModificationTime path)
         case (sizeE, timeE) of
           (Right size, Right mtime) -> return (Just (size, mtime))
           _ -> return Nothing

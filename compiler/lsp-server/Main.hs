@@ -43,6 +43,7 @@ import qualified Acton.SourceProvider as Source
 import qualified Acton.Syntax as S
 import qualified InterfaceFiles
 import qualified Paths_lsp_server_acton
+import Utils (trySync)
 
 import Error.Diagnose (Diagnostic)
 import Error.Diagnose.Diagnostic (reportsOf)
@@ -396,7 +397,7 @@ prepareLspCompilePlan
   -> FilePath
   -> LspM () (Either String (PlanOrigin, Compile.CompilePlan))
 prepareLspCompilePlan sp gopts opts lockDependencies path = do
-  planE <- liftIO ((try $ do
+  planE <- liftIO (trySync $ do
     ctx0 <- Compile.prepareCompileContext opts [path]
     let ctx = ctx0 { Compile.ccLockDependencies = lockDependencies }
     path' <- Project.normalizePathSafe path
@@ -410,7 +411,7 @@ prepareLspCompilePlan sp gopts opts lockDependencies path = do
               Just plan -> return (PlanFromCache, plan)
               Nothing -> freshPlan ctx
       _ -> freshPlan ctx
-    ) :: IO (Either SomeException (PlanOrigin, Compile.CompilePlan)))
+    )
   case planE of
     Left err ->
       case fromException err of
