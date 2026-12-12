@@ -1,0 +1,50 @@
+# The RTS tests in compiler/acton/test.hs run this program, which ends in a
+# segmentation fault for the crash handler to report. The first argument
+# picks where the fault happens:
+#   actor    in an actor
+#   busy     in an actor, while other actors allocate
+#   gc-lock  in an actor that holds the allocator lock of the collector
+#   many     in eight actors at the same time
+
+def write_null() -> None:
+    NotImplemented
+
+def write_null_holding_gc_lock() -> None:
+    NotImplemented
+
+actor Crasher():
+    def crash(holding_gc_lock: bool):
+        if holding_gc_lock:
+            write_null_holding_gc_lock()
+        else:
+            write_null()
+
+actor Allocator():
+    def work():
+        items = []
+        for i in range(1000):
+            items.append(str(i))
+        after 0: work()
+
+    proc def __startup__():
+        after 0: work()
+
+actor main(env: Env):
+    proc def __startup__():
+        mode = env.argv[1] if len(env.argv) > 1 else ""
+        if mode == "actor":
+            Crasher().crash(False)
+        elif mode == "busy":
+            for i in range(8):
+                Allocator()
+            c = Crasher()
+            after 0.2: c.crash(False)
+        elif mode == "gc-lock":
+            Crasher().crash(True)
+        elif mode == "many":
+            crashers = [Crasher() for i in range(8)]
+            for c in crashers:
+                c.crash(False)
+        else:
+            print("unknown mode " + mode)
+            env.exit(1)
