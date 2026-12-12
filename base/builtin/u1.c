@@ -79,11 +79,11 @@ bool B_u1_bool(B_u1 n) {
 }
 
 B_str B_u1_str(B_u1 n) {
-    return $FORMAT("%c", (unsigned char)n->val);
+    return $FORMAT("%u", (unsigned)n->val);
 }
 
 B_str B_u1_repr(B_u1 n) {
-    return $FORMAT("%c", (unsigned char)n->val);
+    return $FORMAT("%u", (unsigned)n->val);
 }
 
 B_u1 toB_u1(uint8_t i) {
