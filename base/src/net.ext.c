@@ -1707,10 +1707,14 @@ static void tls_alpn_free(int count, char **protocols) {
 
 // Copies a list of ALPN protocol names into libc memory, which tlsuv keeps
 // referring to. tlsuv takes the names as C strings, so a name with a NUL in it
-// is UV_EINVAL.
+// is UV_EINVAL, and their number as an int, so more than INT_MAX names is
+// UV_E2BIG.
 static int tls_alpn_new(B_list protocols, int *count, char ***out) {
     *count = 0;
     *out = NULL;
+    if (protocols->length > INT_MAX) {
+        return UV_E2BIG;
+    }
     int n = (int)protocols->length;
     if (n == 0) {
         return 0;
@@ -1737,7 +1741,11 @@ static int tls_alpn_new(B_list protocols, int *count, char ***out) {
 }
 
 static const char *tls_alpn_error(int r) {
-    return r == UV_EINVAL ? "ALPN protocol contains a NUL byte" : "Failed to allocate TLS ALPN protocol list";
+    if (r == UV_EINVAL)
+        return "ALPN protocol contains a NUL byte";
+    if (r == UV_E2BIG)
+        return "Too many ALPN protocols";
+    return "Failed to allocate TLS ALPN protocol list";
 }
 
 // Creates a TLS context that trusts the CA certificates in ca_pem, or the

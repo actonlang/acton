@@ -72,7 +72,7 @@ def check_list_imul(fail: list[str]):
         fail.append("empty list *= 5")
     try:
         big = [1, 2]
-        big *= 2**40
+        big *= 2**62
         fail.append("list *= huge did not raise")
     except ValueError:
         pass
