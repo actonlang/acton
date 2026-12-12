@@ -56,6 +56,9 @@ actor main(env):
   names. Add a subject to the callback: `client_closed`.
 - A callback that does only one thing can have the name of that thing:
   `on_stdin=interact`.
+- A base class can call a method that each subclass implements. That
+  method works like a parameter, so its name starts with `on_`:
+  `on_request`.
 
 ## Actors and classes
 
