@@ -38,7 +38,7 @@ static struct B_ValueError B_str_invalid_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill string not single char");
 static struct B_ValueError B_str_expandtabs_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "expandtabs: result too long");
-static struct B_ValueError B_str_too_long_error =
+struct B_ValueError B_str_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "result too long");
 static struct B_ValueError B_str_invalid_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "ljust: fill str not single char");
@@ -401,6 +401,16 @@ static unsigned char *alloc_data(size_t nbytes) {
     (nm)->nbytes = (nbtes);                     \
     (nm)->str = alloc_data(nbtes)
 
+B_str actStrUnfilled(int64_t nchars, int64_t nbytes) {
+    B_str res;
+    NEW_UNFILLED_STR(res, nchars, nbytes);
+    return res;
+}
+
+B_tuple str_tuple3($WORD a, $WORD b, $WORD c) {
+    return $NEWTUPLE(3, a, b, c);
+}
+
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
     nm = acton_malloc(sizeof(struct B_bytearray)); \
     (nm)->$class = &B_bytearrayG_methods;       \
@@ -655,11 +665,10 @@ void str_raise_index_error(int64_t i) {
     __builtin_unreachable();
 }
 
-void str_raise_allocation_failed(void) {
-    RAISE_EXC(&B_str_allocation_failed_error);
+void str_raise_key_error(B_Show show, $WORD key, const char *message) {
+    RAISE(B_KeyError, show, key, actStrFromCString(message));
     __builtin_unreachable();
 }
-
 
 // Eliminates slice notation in find, index, count and other methods. As for
 // slice indices, a negative index counts from the end, so -1 is the last
@@ -1165,35 +1174,11 @@ B_str B_strD_center(B_str s, int64_t width, B_str fill) {
 }
 
 
-int64_t B_strD_count(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return 0;
-    if (sub->nbytes == 0) {
-        // The empty string occurs before every character and at the end
-        int64_t n = en - st;
-        return n < 0 ? 0 : n + 1;
-    }
-    unsigned char *p = skip_chars(s, s->str, st);
-    unsigned char *q = skip_chars(s, p, en - st);
-    return bmh_count(p, sub->str, q - p, sub->nbytes);
-}
-
 B_bytes B_strD_encode(B_str s) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res,s->nbytes);
     memcpy(res->str,s->str,s->nbytes);
     return res;
-}
-
-bool B_strD_endswith(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return false;
-    if (en-st < sub->nchars) return false;
-    unsigned char *q = skip_chars(s, s->str + s->nbytes, en - s->nchars);
-    if (q-s->str < sub->nbytes) return false;
-    return memcmp(q-sub->nbytes, sub->str, sub->nbytes) == 0;
 }
 
 B_str B_strD_expandtabs(B_str s, B_int tabsize){
@@ -1208,25 +1193,6 @@ B_str B_strD_expandtabs(B_str s, B_int tabsize){
     NEW_UNFILLED_STR(res,nchars,nbytes);
     expandtabs_str(s->str, s->nbytes, tabsz, res->str, &nchars);
     return res;
-}
-
-int64_t B_strD_find(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return -1;
-    unsigned char *p = skip_chars(s, s->str, st);
-    unsigned char *q = skip_chars(s, p, en - st);
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return $char_no(s,n+p-s->str);
-}
-
-int64_t B_strD_index(B_str s, B_str sub, int64_t start, int64_t end) {
-   int64_t n = B_strD_find(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_strG_witness, sub, actStrFromCString("index: substring not found"));
-    }
-    return n;
 }
 
 bool B_strD_isalnum(B_str s) {
@@ -1483,91 +1449,6 @@ B_str B_strD_lstrip(B_str s, B_str cs) {
     return res;
 }
 
-B_tuple B_strD_partition(B_str s, B_str sep) {
-    int64_t n = B_strD_find(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,s,null_str,null_str);
-    } else {
-        int64_t nb = bmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_str ls;
-        NEW_UNFILLED_STR(ls,n,nb);
-        memcpy(ls->str,s->str,nb);
-        B_str rs;
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        NEW_UNFILLED_STR(rs,s->nchars-n-sep->nchars,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return $NEWTUPLE(3,ls,sep,rs);
-    }
-}
-
-B_str B_strD_replace(B_str s, B_str old, B_str new, B_int count) {
-    // A negative count, like no count, replaces every occurrence
-    int64_t limit = count == NULL ? INT64_MAX : fromB_int(count);
-    if (limit < 0)
-        limit = INT64_MAX;
-    if (limit == 0)
-        return s;
-    int64_t c = B_strD_count(s, old, 0, INT64_MAX);
-    int64_t c0 = limit < c ? limit : c;
-    if (c0 == 0) {
-        return s;
-    }
-    // The result can be far longer than the input. The count times the
-    // growth of each replacement could overflow, so the count is checked
-    // against how many replacements fit instead.
-    int64_t growth = new->nbytes - old->nbytes;
-    if (growth > 0 && c0 > (MAX_STR_LEN - s->nbytes) / growth)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = s->nbytes + c0 * growth;
-    int64_t nchars = s->nchars + c0 * (new->nchars - old->nchars);
-    B_str res;
-    NEW_UNFILLED_STR(res, nchars, nbytes);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    unsigned char *pnew = new->str;
-    int64_t plen = s->nbytes;
-    int64_t n;
-    struct bmh_pattern pat;
-    bmh_init(&pat, old->str, old->nbytes);
-    for (int64_t i = 0; i < c0; i++) {
-        // An empty old string occurs before every character: step over one
-        // character, not one byte
-        n = i > 0 && old->nbytes == 0 ? byte_length2(*p) : bmh_search(&pat, p, plen);
-        if (n > 0) {
-            memcpy(q, p, n);
-            p += n; q += n;
-        }
-        memcpy(q, pnew, new->nbytes);
-        p += old->nbytes;
-        q += new->nbytes;
-        plen -= n + old->nbytes;
-    }
-    if (plen > 0)
-        memcpy(q, p, plen);
-    return res;
-}
-
-
-int64_t B_strD_rfind(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return -1;
-    unsigned char *p = skip_chars(s, s->str, st);
-    unsigned char *q = skip_chars(s, p, en - st);
-    int64_t n = rbmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return $char_no(s,n+p-s->str);
-}
-
-
-int64_t B_strD_rindex(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t n = B_strD_rfind(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_strG_witness, sub, actStrFromCString("rindex: substring not found"));
-    };
-    return n;
-}
-
 B_str B_strD_rjust(B_str s, int64_t width, B_str fill) {
     if (!fill) fill = space_str;
     if (fill->nchars != 1) {
@@ -1592,24 +1473,6 @@ B_str B_strD_rjust(B_str s, int64_t width, B_str fill) {
     memcpy(p, s->str, s->nbytes);
     return res;
 }
-
-B_tuple B_strD_rpartition(B_str s, B_str sep) {
-    int64_t n = B_strD_rfind(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,null_str,null_str,s);
-    } else {
-        int64_t nb = rbmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_str ls;
-        NEW_UNFILLED_STR(ls,n,nb);
-        memcpy(ls->str,s->str,nb);
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        B_str rs;
-        NEW_UNFILLED_STR(rs,s->nchars-n-sep->nchars,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return  $NEWTUPLE(3,ls,sep,rs);
-    }
-}
-
 
 B_list B_strD_split(B_str s, B_str sep, B_int maxsplit) {
     B_list res = $NEW(B_list,NULL,NULL);
@@ -1762,17 +1625,6 @@ B_str B_strD_rstrip(B_str s, B_str cs) {
     return res;
 }
 
-bool B_strD_startswith(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return false;
-    if (en-st < sub->nchars) return false;
-    unsigned char *p = skip_chars(s, s->str, st);
-    if (s->str+s->nbytes-p < sub->nbytes) return false;
-    return memcmp(p, sub->str, sub->nbytes) == 0;
-}
-
-
 B_str B_strD_strip(B_str s, B_str cs) {
     return B_strD_lstrip(B_strD_rstrip(s,cs),cs);
 }
@@ -1924,10 +1776,6 @@ int64_t B_ContainerD_strD___len__ (B_ContainerD_str wit, B_str s){
 
 bool B_ContainerD_strD___contains__(B_ContainerD_str wit, B_str s, B_str sub) {
     return B_str_contains(s, sub);
-}
-
-bool B_str_contains(B_str s, B_str sub) {
-    return bmh(s->str,sub->str,s->nbytes,sub->nbytes) >= 0;
 }
 
 bool B_ContainerD_strD___containsnot__(B_ContainerD_str wit, B_str s, B_str sub) {

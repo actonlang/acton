@@ -59,10 +59,14 @@ inline fn countMasked(p: [*]const u8, len: usize, m: u8, c: u8) u64 {
     return total;
 }
 
-/// The number of bytes in p[0..n) that are c
+/// The number of bytes in p[0..len) that are c
+pub inline fn countByte(p: [*]const u8, len: usize, c: u8) u64 {
+    return countMasked(p, len, 0xff, c);
+}
+
 export fn zig_str_count_byte(ptr: ?[*]const u8, n: i64, c: u8) callconv(.c) i64 {
     const p = ptr orelse return 0;
-    return @intCast(countMasked(p, @intCast(n), 0xff, c));
+    return @intCast(countByte(p, @intCast(n), c));
 }
 
 // The lanes of cur moved k lanes up, with the last k lanes of prev below them
@@ -203,12 +207,16 @@ export fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
     return @intCast(len - conts);
 }
 
-/// The number of chars that start in p[0..n): the bytes that are not
+/// The number of chars that start in p[0..len): the bytes that are not
 /// continuation bytes
+pub inline fn charStarts(p: [*]const u8, len: usize) u64 {
+    // The continuation bytes are the bytes b where b & 0xc0 is 0x80
+    return len - countMasked(p, len, 0xc0, 0x80);
+}
+
 export fn zig_str_char_starts(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
     const p = ptr orelse return 0;
-    // The continuation bytes are the bytes b where b & 0xc0 is 0x80
-    return n - @as(i64, @intCast(countMasked(p, @intCast(n), 0xc0, 0x80)));
+    return @intCast(charStarts(p, @intCast(n)));
 }
 
 /// The offset in p[0..len) of the char k chars after the char at p, or len

@@ -23,6 +23,10 @@ B_str actStrFromCStringCopy(const char *str);
 B_str actStrFromCStringLength(const char *str, int64_t nbytes);
 B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes);
 
+// A str of nchars chars in nbytes bytes, whose data the caller writes before
+// it uses the value.
+B_str actStrUnfilled(int64_t nchars, int64_t nbytes);
+
 // The str of a str literal, for generated code: nbytes of valid UTF-8 that
 // decode to nchars characters, in static storage. The compiler has decoded
 // the literal so no additional checks or counts are needed. Like
@@ -160,11 +164,14 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 // Internal auxiliary function /////////////////////////////////////////////
 
 // For the str methods in str.zig: the one-char strs of the ASCII chars, the
-// empty str and the raises of str.c
+// empty str, the exceptions they raise and the tuples that they cannot make
+// with $NEWTUPLE
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
+extern struct B_ValueError B_str_too_long_error;
 _Noreturn void str_raise_index_error(int64_t i);
-_Noreturn void str_raise_allocation_failed(void);
+_Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
+B_tuple str_tuple3($WORD a, $WORD b, $WORD c);
 
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);
