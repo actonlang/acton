@@ -1,0 +1,23 @@
+actor main(env):
+    proc def __startup__():
+
+        def check(got: str, want: str):
+            if got != want:
+                print("got", repr(got), "want", repr(want))
+                env.exit(1)
+
+        check(str(u1(0)), "0")
+        check(str(u1(1)), "1")
+        check(repr(u1(1)), "1")
+        check(str(u8(0)), "0")
+        check(str(u8(65)), "65")
+        check(repr(u8(65)), "65")
+        check(str(u8(255)), "255")
+        check(f"{u8(65)}", "65")
+        check(str(u16(65535)), "65535")
+        check(str(u32(4294967295)), "4294967295")
+        check(str(u64(18446744073709551615)), "18446744073709551615")
+        check(str(i8(-128)), "-128")
+        check(str(i16(-32768)), "-32768")
+        check(str(i32(-2147483648)), "-2147483648")
+        env.exit(0)
