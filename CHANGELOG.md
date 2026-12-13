@@ -8,11 +8,14 @@
   builds libc++ and libc++abi for every new build configuration. A Zig
   dependency with C++ code still gets libc++, because its `build.zig` asks
   for libc++ to compile its own library.
-- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.4`. It fixes
+- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.5`. It fixes
   builds of projects with 19 to 24 packages, which could fail with
   "evaluation exceeded 1200 backwards branches", depending on where Acton and
   the project are installed. Zig's build runner sorts the packages of a build
-  at compile time, and the branch quota for that sort was too small.
+  at compile time, and the branch quota for that sort was too small. It also
+  fixes `acton build --fast` for Windows, which failed to link because
+  symbols of Zig's own libc, such as `wmemcpy`, were left undefined. Zig now
+  builds that libc for Windows without link-time optimization.
 
 ### Runtime
 - Start a child process on the program's own stdin, stdout or stderr with
