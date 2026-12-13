@@ -34,7 +34,7 @@ import qualified Acton.Env as Env
 import qualified Acton.NameInfo as I
 import qualified Acton.Parser as P
 import qualified Acton.Syntax as S
-import Utils (prstr)
+import Utils (prstr, trySync)
 
 data CompletionKind
   = CompletionField
@@ -142,7 +142,7 @@ data ScanState = ScanState
 
 memberCompletions :: Env.Env0 -> [FilePath] -> S.ModName -> FilePath -> String -> Int -> IO [Completion]
 memberCompletions baseEnv searchPath modName fileName src cursor = do
-  res <- E.try $ do
+  res <- trySync $ do
     case memberContextAt src cursor of
       Nothing -> return []
       Just req -> do
@@ -151,7 +151,7 @@ memberCompletions baseEnv searchPath modName fileName src cursor = do
             comps = completeMember env ctx req
         E.evaluate (forceCompletions comps)
   case res of
-    Left (_ :: E.SomeException) -> return []
+    Left _ -> return []
     Right comps -> return comps
 
 memberCompletionsWithEnv :: Env.Env0 -> String -> Int -> [Completion]
@@ -164,7 +164,7 @@ memberCompletionsWithEnv env src cursor =
 
 argumentCompletions :: Env.Env0 -> [FilePath] -> S.ModName -> FilePath -> String -> Int -> IO [Completion]
 argumentCompletions baseEnv searchPath modName fileName src cursor = do
-  res <- E.try $ do
+  res <- trySync $ do
     case argumentContextAt src cursor of
       Nothing -> return []
       Just req -> do
@@ -173,7 +173,7 @@ argumentCompletions baseEnv searchPath modName fileName src cursor = do
             comps = completeArguments env ctx req
         E.evaluate (forceCompletions comps)
   case res of
-    Left (_ :: E.SomeException) -> return []
+    Left _ -> return []
     Right comps -> return comps
 
 argumentCompletionsWithEnv :: Env.Env0 -> String -> Int -> [Completion]
@@ -186,7 +186,7 @@ argumentCompletionsWithEnv env src cursor =
 
 callSignatures :: Env.Env0 -> [FilePath] -> S.ModName -> FilePath -> String -> Int -> IO [CallSignature]
 callSignatures baseEnv searchPath modName fileName src cursor = do
-  res <- E.try $ do
+  res <- trySync $ do
     case callContextAt src cursor of
       Nothing -> return []
       Just req -> do
@@ -195,7 +195,7 @@ callSignatures baseEnv searchPath modName fileName src cursor = do
             sigs = maybe [] (:[]) (callSignature env ctx req)
         E.evaluate (forceSignatures sigs)
   case res of
-    Left (_ :: E.SomeException) -> return []
+    Left _ -> return []
     Right sigs -> return sigs
 
 callSignaturesWithEnv :: Env.Env0 -> String -> Int -> [CallSignature]
@@ -208,7 +208,7 @@ callSignaturesWithEnv env src cursor =
 
 hoverInfo :: Env.Env0 -> [FilePath] -> S.ModName -> FilePath -> String -> Int -> IO (Maybe HoverInfo)
 hoverInfo baseEnv searchPath modName fileName src cursor = do
-  res <- E.try $ do
+  res <- trySync $ do
     case hoverTargetAt src cursor of
       Nothing -> return Nothing
       Just parts -> do
@@ -217,7 +217,7 @@ hoverInfo baseEnv searchPath modName fileName src cursor = do
             info = hoverInfoForParts env ctx parts
         E.evaluate (forceMaybeHover info)
   case res of
-    Left (_ :: E.SomeException) -> return Nothing
+    Left _ -> return Nothing
     Right info -> return info
 
 hoverInfoWithEnv :: Env.Env0 -> String -> Int -> Maybe HoverInfo
@@ -583,8 +583,7 @@ keywordParameterRows row =
 
 completionEnv :: [FilePath] -> Env.Env0 -> S.ModName -> [S.Import] -> IO Env.Env0
 completionEnv searchPath baseEnv modName imps =
-  Env.mkEnv searchPath baseEnv mod `E.catch` \(_ :: E.SomeException) ->
-    shallowCompletionEnv searchPath baseEnv imps
+  trySync (Env.mkEnv searchPath baseEnv mod) >>= either (const (shallowCompletionEnv searchPath baseEnv imps)) return
   where
     mod = S.Module modName imps Nothing []
 
@@ -634,8 +633,7 @@ readModuleInterface searchPath m = do
   case mty of
     Nothing -> return Nothing
     Just ty -> do
-      res <- (Just <$> IF.readFile ty) `E.catch` \(_ :: E.SomeException) ->
-        return Nothing
+      res <- either (const Nothing) Just <$> trySync (IF.readFile ty)
       case res of
         Just IF.StoredModule{ IF.storedInterface = I.NModule imps te mdoc } ->
           return (Just (imps, te, mdoc))
@@ -900,9 +898,9 @@ parseTypeText env raw = Env.unalias env <$> P.parseTypeMaybe raw
 
 parseImports :: FilePath -> String -> IO [S.Import]
 parseImports fileName src = do
-  res <- E.try (P.parseModuleHeader fileName src)
+  res <- trySync (P.parseModuleHeader fileName src)
   case res of
-    Left (_ :: E.SomeException) -> return []
+    Left _ -> return []
     Right (imps, _) -> return imps
 
 scanSourceContext :: String -> Int -> SourceContext

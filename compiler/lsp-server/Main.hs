@@ -4,7 +4,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeOperators #-}
 
-import Control.Exception (AsyncException, IOException, SomeException, displayException, evaluate, finally, fromException, throwIO, try)
+import Control.Exception (IOException, displayException, evaluate, finally, fromException, mask_, try)
 import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Monad (forM, forM_, forever, void, when)
@@ -43,6 +43,7 @@ import qualified Acton.SourceProvider as Source
 import qualified Acton.Syntax as S
 import qualified InterfaceFiles
 import qualified Paths_lsp_server_acton
+import Utils (trySync)
 
 import Error.Diagnose (Diagnostic)
 import Error.Diagnose.Diagnostic (reportsOf)
@@ -222,12 +223,15 @@ lookupUri path = do
   m <- readIORef uriByPathRef
   return (fromMaybe (filePathToUri path) (HM.lookup path m))
 
+-- | Take the long-running compiler lock of a project root unless the server
+-- holds it. The lock is taken and recorded masked, so a cancel of the run
+-- leaves none that releaseBackgroundCompilerLocks does not release.
 ensureBackgroundCompilerLock :: FilePath -> IO Bool
 ensureBackgroundCompilerLock projRoot = do
   locks <- readIORef backgroundCompilerLocksRef
   case HM.lookup projRoot locks of
     Just _ -> return True
-    Nothing -> do
+    Nothing -> mask_ $ do
       mlock <- Project.tryBackgroundCompilerLock projRoot
       case mlock of
         Nothing -> return False
@@ -276,7 +280,7 @@ loadCompletionStateFor path = do
   case mstate of
     Just state -> return (Just state)
     Nothing -> do
-      res <- (try (loadDiskCompletionState path) :: IO (Either SomeException CompletionState))
+      res <- trySync (loadDiskCompletionState path)
       case res of
         Right state -> do
           cacheCompletionState path state
@@ -396,7 +400,7 @@ prepareLspCompilePlan
   -> FilePath
   -> LspM () (Either String (PlanOrigin, Compile.CompilePlan))
 prepareLspCompilePlan sp gopts opts lockDependencies path = do
-  planE <- liftIO ((try $ do
+  planE <- liftIO (trySync $ do
     ctx0 <- Compile.prepareCompileContext opts [path]
     let ctx = ctx0 { Compile.ccLockDependencies = lockDependencies }
     path' <- Project.normalizePathSafe path
@@ -410,7 +414,7 @@ prepareLspCompilePlan sp gopts opts lockDependencies path = do
               Just plan -> return (PlanFromCache, plan)
               Nothing -> freshPlan ctx
       _ -> freshPlan ctx
-    ) :: IO (Either SomeException (PlanOrigin, Compile.CompilePlan)))
+    )
   case planE of
     Left err ->
       case fromException err of
@@ -906,15 +910,7 @@ completionKindCode kind =
     Completion.CompletionKeyword -> 5
 
 tryLspIO :: IO a -> IO (Maybe a)
-tryLspIO action = do
-  res <- try action
-  case res of
-    Left err
-      | Just (_ :: AsyncException) <- fromException err ->
-          throwIO err
-      | otherwise ->
-          return Nothing
-    Right value -> return (Just value)
+tryLspIO action = either (const Nothing) Just <$> trySync action
 
 signatureHelpFor :: FilePath -> LSP.Position -> LspM () (SignatureHelp |? Null)
 signatureHelpFor path pos = do

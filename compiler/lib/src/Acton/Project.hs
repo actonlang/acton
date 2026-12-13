@@ -100,7 +100,7 @@ import Acton.Syntax (modNameToString)
 import qualified InterfaceFiles
 import Utils (readFileUtf8, trySync)
 
-import Control.Exception (Exception(..), IOException, catch, finally, throwIO, try)
+import Control.Exception (Exception(..), IOException, bracket, catch, finally, mask_, throwIO, try)
 import Control.Monad
 import Data.Bits (shiftL, shiftR, (.|.))
 import Data.Char (isAlpha, isDigit)
@@ -1120,11 +1120,8 @@ releaseBackgroundCompilerLock (BackgroundCompilerLock lock lockPath) = do
 -- root and release the lock afterwards. Run 'busy' instead when another
 -- process holds the lock.
 withBackgroundCompilerLock :: FilePath -> IO a -> IO a -> IO a
-withBackgroundCompilerLock projDir busy action = do
-    mlock <- tryBackgroundCompilerLock projDir
-    case mlock of
-      Nothing   -> busy
-      Just lock -> action `finally` releaseBackgroundCompilerLock lock
+withBackgroundCompilerLock projDir busy action =
+    bracket (tryBackgroundCompilerLock projDir) (mapM_ releaseBackgroundCompilerLock) (maybe busy (const action))
 
 -- | Path to the single per-project compiler work lock.
 projectLockPath :: FilePath -> FilePath
@@ -1136,14 +1133,13 @@ projectLockPath projDir =
 -- If the lock is not immediately available, run the callback once before
 -- blocking until the lock can be acquired.
 withProjectLockOnWait :: FilePath -> IO () -> IO a -> IO a
-withProjectLockOnWait projDir onWait action = do
-    let lockPath = projectLockPath projDir
-    mlock <- tryLockFile lockPath Exclusive
-    case mlock of
-      Just lock -> action `finally` unlockFile lock
-      Nothing -> do
-        onWait
-        withFileLock lockPath Exclusive (\_ -> action)
+withProjectLockOnWait projDir onWait action =
+    bracket (tryLockFile lockPath Exclusive) (mapM_ unlockFile) $ \mlock ->
+      case mlock of
+        Just _  -> action
+        Nothing -> onWait >> withFileLock lockPath Exclusive (\_ -> action)
+  where
+    lockPath = projectLockPath projDir
 
 -- | Run an action while holding the single per-project compiler work lock.
 withProjectLock :: FilePath -> IO a -> IO a
@@ -1178,7 +1174,9 @@ withDependencyLocks action = do
 -- and since a build holds its root project's lock first and projects do
 -- not depend on each other in a cycle, two builds never wait for each
 -- other.  A directory whose lock file cannot be created, such as a
--- read-only one, which no build can write either, is not locked.
+-- read-only one, which no build can write either, is not locked.  The
+-- locks are taken, and kept or released, masked, so a cancel leaves none
+-- that withDependencyLocks does not release.
 lockDependencies :: DependencyLocks -> (FilePath -> IO ()) -> [FilePath] -> IO ()
 lockDependencies (DependencyLocks held) onWait dirs = do
     current <- readIORef held
@@ -1186,14 +1184,15 @@ lockDependencies (DependencyLocks held) onWait dirs = do
   where
     acquire []     = return ()
     acquire wanted = do
-      result <- tryEach wanted []
-      case result of
-        Right taken -> modifyIORef' held (M.union (M.fromList taken))
-        Left (busy, taken) -> do
-          mapM_ (unlockFile . snd) taken
-          onWait busy
-          withFileLock (projectLockPath busy) Exclusive (\_ -> return ())
-          acquire wanted
+      busy <- mask_ $ do
+        result <- tryEach wanted []
+        case result of
+          Right taken       -> Nothing <$ modifyIORef' held (M.union (M.fromList taken))
+          Left (dir, taken) -> Just dir <$ mapM_ (unlockFile . snd) taken
+      forM_ busy $ \dir -> do
+        onWait dir
+        withFileLock (projectLockPath dir) Exclusive (\_ -> return ())
+        acquire wanted
     tryEach [] taken = return (Right taken)
     tryEach (dir : rest) taken = do
       lock <- tryIO (tryLockFile (projectLockPath dir) Exclusive)

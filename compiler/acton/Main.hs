@@ -1360,7 +1360,7 @@ printSigInterface paths mn mName tyFile = do
     exists <- InterfaceFiles.interfaceExists tyFile
     unless exists $
       printErrorAndExit ("Type interface not found for " ++ modNameToString mn)
-    tyRes <- (try :: IO a -> IO (Either SomeException a)) $ InterfaceFiles.readModuleIface tyFile
+    tyRes <- trySync (InterfaceFiles.readModuleIface tyFile)
     case tyRes of
       Left err ->
         printErrorAndExit ("Could not read type interface for " ++ modNameToString mn ++ ": " ++ show err)
@@ -1789,7 +1789,7 @@ overlayChangedPaths sp mPaths = do
           }
   where
     readOverlay path = do
-      res <- (try :: IO a -> IO (Either SomeException a)) (Source.spReadFile sp path)
+      res <- trySync (Source.spReadFile sp path)
       case res of
         Left _ -> return Nothing
         Right snap ->
@@ -2526,7 +2526,7 @@ writeRootC env gopts opts paths binTask = do
     if C.only_build opts && existing
       then return (Just binTask)
       else do
-        res <- (try :: IO a -> IO (Either SomeException a)) $ do
+        res <- trySync $ do
           c <- Acton.CodeGen.genRoot env qn
           createDirectoryIfMissing True (takeDirectory rootFile)
           writeFileIfChanged rootFile c

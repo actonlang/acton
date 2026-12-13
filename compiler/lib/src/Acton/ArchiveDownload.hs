@@ -1,10 +1,10 @@
 -- | Archive download: the archive-specific layer on top of Acton.HttpFetch.
 --   Downloads a URL to a local file (proxy-aware, via HttpFetch.downloadToFile)
 --   and names it with a suffix reflecting the archive type, so `zig fetch` can
---   identify the format. Shared by dependency fetching (Acton.Compile) and the
+--   identify the format. Shared by dependency fetching (Acton.Fetch) and the
 --   package commands (PkgCommands.zigFetchHash).
 module Acton.ArchiveDownload
-  ( downloadArchive
+  ( withDownloadedArchive
   ) where
 
 import Acton.HttpFetch (downloadToFile, newProxyManager)
@@ -13,32 +13,35 @@ import Control.Exception (IOException, displayException, try)
 import Data.Char (isSpace, toLower)
 import Data.List (isSuffixOf)
 import Data.Word (Word8)
-import System.Directory (removeFile, renameFile)
+import System.Directory (renameFile)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Network.HTTP.Types.Header (Header, hContentDisposition, hContentType)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as B
 
--- | Download an http(s) archive URL to a temporary local file named with a
---   suffix that reflects its type. Returns the local file path, or a diagnostic.
-downloadArchive :: String -> IO (Either String FilePath)
-downloadArchive url = do
-  manager <- newProxyManager
-  res <- downloadToFile manager url
-  case res of
-    Left err -> return (Left err)
-    Right (tmpPath, headers, sniff) ->
-      case archiveSuffix url headers sniff of
-        Nothing -> do
-          _ <- try (removeFile tmpPath) :: IO (Either IOException ())
-          return (Left "Could not determine archive type from URL path, response headers, or file bytes")
-        Just suffix -> do
-          let finalPath = tmpPath ++ suffix
-          moveRes <- try (renameFile tmpPath finalPath) :: IO (Either IOException ())
-          case moveRes of
-            Left ex -> do
-              _ <- try (removeFile tmpPath) :: IO (Either IOException ())
-              return (Left ("Unable to finalize downloaded archive path: " ++ displayException ex))
-            Right _ -> return (Right finalPath)
+-- | Download an http(s) archive URL into a fresh temporary directory, to a
+--   file named with a suffix that reflects its type, and run an action on
+--   that file. The directory is removed when the action ends, whatever ends
+--   it. Returns the result of the action, or a diagnostic when the download
+--   fails.
+withDownloadedArchive :: String -> (FilePath -> IO a) -> IO (Either String a)
+withDownloadedArchive url action =
+  withSystemTempDirectory "acton-fetch" $ \dir -> do
+    manager <- newProxyManager
+    let download = dir </> "download"
+    res <- downloadToFile manager url download
+    case res of
+      Left err -> return (Left err)
+      Right (headers, sniff) ->
+        case archiveSuffix url headers sniff of
+          Nothing -> return (Left "Could not determine archive type from URL path, response headers, or file bytes")
+          Just suffix -> do
+            let archive = dir </> ("archive" ++ suffix)
+            moveRes <- try (renameFile download archive) :: IO (Either IOException ())
+            case moveRes of
+              Left ex -> return (Left ("Unable to finalize downloaded archive path: " ++ displayException ex))
+              Right _ -> Right <$> action archive
 
 -- | Pick an archive suffix from the URL path, then the response headers, then the
 --   leading bytes -- in that order of preference.

@@ -40,9 +40,9 @@ import qualified Acton.Hashing as Hashing
 import qualified Acton.Project as Project
 import qualified Acton.Syntax as A
 import qualified InterfaceFiles
-import Utils (prstr)
+import Utils (prstr, trySync)
 
-import Control.Exception (IOException, SomeException, try)
+import Control.Exception (IOException, try)
 import Control.Monad (forM)
 import Data.Binary (encode)
 import qualified Crypto.Hash.SHA256 as SHA256
@@ -360,7 +360,7 @@ readTestCache path ctx = do
     if not exists
       then return (emptyTestCache ctx)
       else do
-        res <- (try :: IO a -> IO (Either SomeException a)) $ BL.readFile path
+        res <- trySync (BL.readFile path)
         case res of
           Left _ -> return (emptyTestCache ctx)
           Right bs ->
@@ -519,7 +519,7 @@ readModuleNameHashesByModName paths mn = do
     case mty of
       Nothing -> return M.empty
       Just tyFile ->
-        either (const M.empty) nameMap <$> (try :: IO a -> IO (Either SomeException a)) (InterfaceFiles.readNameHashes tyFile)
+        either (const M.empty) nameMap <$> trySync (InterfaceFiles.readNameHashes tyFile)
   where
     nameMap nameHashes = M.fromList [ (A.nstr (InterfaceFiles.nhName nh), nh) | nh <- nameHashes ]
 

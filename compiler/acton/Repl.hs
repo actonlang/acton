@@ -35,6 +35,7 @@ import Acton.Project (ProjectError(..), findProjectDir, projectBinDir, projectBu
 import qualified Acton.Fingerprint as Fingerprint
 import qualified PkgCommands
 import FileUtil (readFile, writeFile, writeFileChanged, writeFileIfChanged)
+import Utils (trySync)
 
 import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar
@@ -531,7 +532,7 @@ ensureReplBuildAct ctx st =
 
 compileReplFiles :: ReplContext -> C.CompileOptions -> [FilePath] -> IO Bool
 compileReplFiles ctx opts srcFiles = do
-    res <- try (hooksCompileFiles (replHooks ctx) (replGopts ctx) opts (replRoot ctx) srcFiles) :: IO (Either SomeException Bool)
+    res <- trySync (hooksCompileFiles (replHooks ctx) (replGopts ctx) opts (replRoot ctx) srcFiles)
     case res of
       Left err ->
         case fromException err of
@@ -672,11 +673,11 @@ replHasEmbed src = do
 
 parseReplModule :: String -> IO (Either SomeException A.Module)
 parseReplModule src =
-    try (Acton.Parser.parseModule (A.modName [replEvalModuleName]) "repl_input.act" src Nothing)
+    trySync (Acton.Parser.parseModule (A.modName [replEvalModuleName]) "repl_input.act" src Nothing)
 
 parseReplExpr :: String -> IO (Either SomeException A.Expr)
 parseReplExpr src =
-    try (Acton.Parser.parseExpression "repl_input.act" src)
+    trySync (Acton.Parser.parseExpression "repl_input.act" src)
 
 replAllDecls :: A.Suite -> Bool
 replAllDecls ss = not (null ss) && all replIsDeclStmt ss

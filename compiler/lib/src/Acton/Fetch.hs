@@ -8,7 +8,7 @@ module Acton.Fetch
 
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Acton.CommandLineParser as C
-import Acton.ArchiveDownload (downloadArchive)
+import Acton.ArchiveDownload (withDownloadedArchive)
 import Acton.HttpFetch (isHttpUrl, proxyEnvReportLines, readProxyEnv)
 import Acton.Project ( Paths(..), RootPins, depCacheDir, depCacheEntry, existingDependencyDir, loadOverriddenSpec, localPath
                      , localZigPath, normalizePathSafe, rootPins, selectDepAndWarn, throwProjectError, zigExecutable
@@ -17,7 +17,7 @@ import Acton.ZigFetch (fetchZigPackage)
 import qualified Acton.Zon as Zon
 
 import Control.Concurrent.Async (mapConcurrently)
-import Control.Exception (IOException, bracketOnError, catch, throwIO, try)
+import Control.Exception (IOException, bracketOnError, catch, throwIO)
 import Control.Monad
 import Data.Either (lefts)
 import Data.IORef
@@ -214,14 +214,7 @@ fetchMissing env kind name url h = do
 -- directory, goes to zig fetch as it is.
 zigFetch :: FetchEnv -> String -> IO (Either String String)
 zigFetch env source
-  | isHttpUrl source = do
-      downloaded <- downloadArchive source
-      case downloaded of
-        Left err      -> return (Left err)
-        Right archive -> do
-          fetched <- fetchZigPackage (zigExe env) (globalCache env) archive
-          _ <- try (removeFile archive) :: IO (Either IOException ())
-          return fetched
+  | isHttpUrl source = join <$> withDownloadedArchive source (fetchZigPackage (zigExe env) (globalCache env))
   | otherwise = fetchZigPackage (zigExe env) (globalCache env) source
 
 -- | Copy the Acton package 'name', fetched by hash, from the Zig global
