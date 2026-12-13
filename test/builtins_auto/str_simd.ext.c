@@ -11,6 +11,7 @@
 int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
 int64_t zig_str_char_starts(const unsigned char *p, int64_t n);
 int64_t zig_str_skip_chars(const unsigned char *p, int64_t n, int64_t k);
+int64_t zig_str_skip_chars_back(const unsigned char *p, int64_t end, int64_t k);
 
 void str_simdQ___ext_init__() {
 }
@@ -40,6 +41,22 @@ static unsigned char *at_page_end(const unsigned char *s, int64_t n) {
     unsigned char *p = page_end - n;
     memcpy(p, s, n);
     return p;
+}
+
+// The start of a readable page that an unreadable page comes before, so that
+// a loop that reads before the start of its input crashes
+static unsigned char *page_start;
+
+static unsigned char *at_page_start(const unsigned char *s, int64_t n) {
+    if (page_start == NULL) {
+        long size = sysconf(_SC_PAGESIZE);
+        unsigned char *m = mmap(NULL, 2 * size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (m == MAP_FAILED || mprotect(m, size, PROT_NONE) != 0)
+            $RAISE((B_BaseException)B_ValueErrorG_new(actStrFromCString("no page for the inputs")));
+        page_start = m + size;
+    }
+    memcpy(page_start, s, n);
+    return page_start;
 }
 
 // A description of an input where a vector loop and a plain loop differ
@@ -283,8 +300,21 @@ static int64_t skip_chars(const unsigned char *s, int64_t n, int64_t k) {
     return n;
 }
 
+// The offset of the char k chars before the end of s[0..n), or 0 if s[0..n)
+// holds k chars or fewer
+static int64_t skip_chars_back(const unsigned char *s, int64_t n, int64_t k) {
+    int64_t i = n;
+    while (k > 0 && i > 0) {
+        i--;
+        if ((s[i] & 0xc0) != 0x80)
+            k--;
+    }
+    return i;
+}
+
 // NULL if the vector loops count the chars of s[0..n) and skip k chars of it
-// as the plain loops do, both where s is and at the end of a page
+// from its start and from its end as the plain loops do, both where s is and
+// at the end or the start of a page
 static B_str check_walk(const unsigned char *s, int64_t n, int64_t k) {
     const unsigned char *e = n <= 4096 ? at_page_end(s, n) : s;
     int64_t want = char_starts(s, n);
@@ -300,6 +330,15 @@ static B_str check_walk(const unsigned char *s, int64_t n, int64_t k) {
     if (got != want) {
         char what[40];
         snprintf(what, sizeof what, "skip of %lld chars", (long long)k);
+        return mismatch(what, s, n, got, want);
+    }
+    want = skip_chars_back(s, n, k);
+    got = zig_str_skip_chars_back(s, n, k);
+    if (got == want && n <= 4096)
+        got = zig_str_skip_chars_back(at_page_start(s, n), n, k);
+    if (got != want) {
+        char what[40];
+        snprintf(what, sizeof what, "skip back of %lld chars", (long long)k);
         return mismatch(what, s, n, got, want);
     }
     return NULL;

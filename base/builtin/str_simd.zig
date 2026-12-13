@@ -620,3 +620,43 @@ export fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64
     const p = ptr orelse return 0;
     return @intCast(skipChars(p, @intCast(n), @intCast(k)));
 }
+
+/// The offset in p[0..end) of the char k chars before the char or the end
+/// at offset end, or 0 if p[0..end) holds k chars or fewer
+pub inline fn skipCharsBack(p: [*]const u8, end: usize, k: u64) usize {
+    var left = k;
+    var i = end;
+    // Pass the blocks of 64 bytes, then of 16 and then the words of 8 before
+    // offset i in which fewer chars start than are left to skip, as in
+    // skipChars. The char the walk ends at starts in the first block that
+    // does not pass, or before all of them.
+    while (left > 16 and i >= 64) : (i -= 64) {
+        const starts = 64 - contBytes(.{ load(p, i - 64), load(p, i - 48), load(p, i - 32), load(p, i - 16) });
+        if (starts >= left)
+            break;
+        left -= starts;
+    }
+    while (left > 4 and i >= 16) : (i -= 16) {
+        const starts = 16 - contBytes(.{load(p, i - 16)});
+        if (starts >= left)
+            break;
+        left -= starts;
+    }
+    while (left > 2 and i >= 8) : (i -= 8) {
+        const starts = 8 - wordContBytes(p[i - 8 ..][0..8].*);
+        if (starts >= left)
+            break;
+        left -= starts;
+    }
+    while (left > 0 and i > 0) {
+        i -= 1;
+        if (!isContByte(p[i]))
+            left -= 1;
+    }
+    return i;
+}
+
+export fn zig_str_skip_chars_back(ptr: ?[*]const u8, end: i64, k: i64) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    return @intCast(skipCharsBack(p, @intCast(end), @intCast(k)));
+}

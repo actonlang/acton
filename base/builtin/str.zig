@@ -239,6 +239,16 @@ inline fn skipChars(s: anytype, b: usize, n: i64) usize {
     return i + simd.skipChars(p + i, data(s).len - i, @intCast(n));
 }
 
+// The offset in s of the char n chars before offset b, which is the offset
+// of a char in s or the length of s, as the result is, for walks back that
+// can be long. The loops of getslice walk back with skipChars instead: with
+// the vector walk inlined into them, their walks of a few chars slowed.
+inline fn skipCharsBack(s: anytype, b: usize, n: u64) usize {
+    if (oneByteChars(s))
+        return b - n;
+    return simd.skipCharsBack(s.str, b, n);
+}
+
 // The number of chars in s from offset b to offset e, both offsets of chars
 // in s or its length
 inline fn charsBetween(s: anytype, b: usize, e: usize) i64 {
@@ -866,7 +876,7 @@ fn Methods(comptime T: type) type {
             const r = searchRange(s, start, end) orelse return false;
             if (r.end - r.start < length(sub))
                 return false;
-            const e = skipChars(s, data(s).len, r.end - length(s));
+            const e = if (r.end == length(s)) data(s).len else skipCharsBack(s, data(s).len, @intCast(length(s) - r.end));
             const n = data(sub).len;
             return e >= n and std.mem.eql(u8, s.str[e - n .. e], data(sub));
         }
