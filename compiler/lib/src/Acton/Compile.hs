@@ -477,7 +477,7 @@ import Control.Concurrent.MVar
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.STM (TChan, TVar, atomically, check, modifyTVar', newTChanIO, newTVarIO, readTChan, readTVar, readTVarIO, writeTChan, writeTVar)
 import Control.DeepSeq (NFData, force, rnf)
-import Control.Exception (Exception, Handler(..), SomeException, catch, catches, displayException, evaluate, finally, handle, interruptible, mask_, throwIO, try)
+import Control.Exception (Exception, Handler(..), SomeException, catch, catches, displayException, evaluate, finally, fromException, handle, interruptible, mask_, throwIO, try)
 import Control.Monad
 import Data.Bifunctor (bimap, first)
 import Data.Binary (encode)
@@ -901,15 +901,21 @@ compileParallelism gopts
 -- check passes where they are, and reaches a stage that is committing only
 -- where it blocks (startReady). After the delay the run starts only if
 -- startCompile numbered no newer generation in the meantime. Nothing waits
--- for the run's result, so an exception that ends the run, other than a
--- cancel, goes to onFailure while the generation is current.
+-- for the run's result, so an exception that ends the run, other than the
+-- AsyncCancelled of its cancel, goes to onFailure while the generation is
+-- current. That includes an asynchronous exception such as a stack
+-- overflow, which the RTS throws into a stage thread and waitAny throws
+-- again in the run.
 startCompile :: CompileScheduler -> Int -> (SomeException -> IO ()) -> (Generation -> IO ()) -> IO Generation
 startCompile sched delay onFailure run = modifyMVar (schedulerRun sched) $ \previous -> do
   number <- atomicModifyIORef' (schedulerCounter sched) (\newest -> (newest + 1, newest + 1))
   let gen = Generation number (schedulerCounter sched)
+      ended e
+        | isJust (fromException e :: Maybe AsyncCancelled) = throwIO e
+        | otherwise                                         = whenCurrent gen (onFailure e)
   mapM_ cancel previous
   thread <- async (do when (delay > 0) (threadDelay delay)
-                      whenCurrent gen (trySync (run gen) >>= either (whenCurrent gen . onFailure) return))
+                      whenCurrent gen (try (run gen) >>= either ended return))
   return (Just thread, gen)
 
 -- | Cancel the newest generation's run and wait for its finalizer.

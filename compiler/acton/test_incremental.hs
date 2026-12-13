@@ -32,7 +32,7 @@ import           Data.Time.Clock        (addUTCTime, getCurrentTime)
 import           Data.Time.Clock.POSIX  (posixSecondsToUTCTime)
 import           System.Directory       (setModificationTime)
 import qualified Control.Exception as E
-import           Control.Concurrent     (newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar, yield)
+import           Control.Concurrent     (newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay, tryPutMVar, yield)
 import           Error.Diagnose (TabSize(..), WithUnicode(..), prettyDiagnostic)
 import           Prettyprinter (unAnnotate)
 
@@ -5189,7 +5189,11 @@ p92_new_generation_stops_type_check =
     assertBool "startCompile waited for the held type check to end" (not held)
 
 -- Nothing waits for a run, so the exception that ends it goes to the
--- failure handler.  A run that a newer generation cancels reports nothing.
+-- failure handler.  So does an asynchronous exception that is not a
+-- cancel, such as the stack overflow of a stage thread, which waitAny
+-- throws again in the run.  A run that a newer generation cancels reports
+-- nothing, and neither does a run that stopCompile cancels while its
+-- generation is still current.
 p93_run_exception_reaches_failure_handler :: TestTree
 p93_run_exception_reaches_failure_handler =
   testCase "93-an exception that ends a run reaches the failure handler" $ do
@@ -5199,15 +5203,20 @@ p93_run_exception_reaches_failure_handler =
     let onFailure e = do
           atomicModifyIORef' failures (\fs -> (fs ++ [E.displayException e], ()))
           void (tryPutMVar reported ())
-    _ <- Compile.startCompile sched 0 onFailure (\_ -> E.throwIO (userError "run failed"))
-    failed <- timeout (10 * 1000000) (readMVar reported)
-    assertBool "expected the failed run to reach the failure handler" (isJust failed)
-    running <- newEmptyMVar
-    _ <- Compile.startCompile sched 0 onFailure (\_ -> putMVar running () >> threadDelay maxBound)
-    readMVar running
-    _ <- Compile.startCompile sched 0 onFailure (\_ -> return ())
+        ended how run = do
+          _ <- Compile.startCompile sched 0 onFailure run
+          reached <- timeout (10 * 1000000) (takeMVar reported)
+          assertBool ("expected the run that " ++ how ++ " to reach the failure handler") (isJust reached)
+        running = do
+          started <- newEmptyMVar
+          _ <- Compile.startCompile sched 0 onFailure (\_ -> putMVar started () >> threadDelay maxBound)
+          readMVar started
+    ended "failed" (\_ -> E.throwIO (userError "run failed"))
+    ended "overflowed its stack" (\_ -> E.throwIO E.StackOverflow)
+    running
+    running
     Compile.stopCompile sched
-    assertEqual "only the failed run reaches the failure handler" ["user error (run failed)"] =<< readIORef failures
+    assertEqual "only the runs that ended reach the failure handler" ["user error (run failed)", "stack overflow"] =<< readIORef failures
 
 -- Compile events -------------------------------------------------------------
 
