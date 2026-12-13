@@ -8,6 +8,11 @@
   builds libc++ and libc++abi for every new build configuration. A Zig
   dependency with C++ code still gets libc++, because its `build.zig` asks
   for libc++ to compile its own library.
+- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.4`. It fixes
+  builds of projects with 19 to 24 packages, which could fail with
+  "evaluation exceeded 1200 backwards branches", depending on where Acton and
+  the project are installed. Zig's build runner sorts the packages of a build
+  at compile time, and the branch quota for that sort was too small.
 
 ### Runtime
 - Start a child process on the program's own stdin, stdout or stderr with

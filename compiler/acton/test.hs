@@ -1809,6 +1809,30 @@ compilerTests =
             staleCExists <- doesFileExist (midProj </> "out" </> "types" </> "mid" </> "stale.c")
             assertBool "expected stale dependency C output to exist" staleCExists
             assertBuildOk "build of app with transitive dep override" =<< runBuild appProj
+
+  , testCase "Zig sorts 24 StaticStringMap keys that come longest first" $ do
+        -- zig build keeps the packages of a build in a StaticStringMap that it
+        -- makes at comptime. It sorts up to 24 keys with an insertion sort,
+        -- which has to swap every pair of keys in this order.
+        withSystemTempDirectory "acton-zig-keys" $ \tmp -> do
+            zigExe <- canonicalizePath "../../dist/zig/zig"
+            env0 <- getEnvironment
+            let src = tmp </> "keys.zig"
+                zigEnv = ("ZIG_GLOBAL_CACHE_DIR", tmp </> "zig-global-cache")
+                         : filter ((/= "ZIG_GLOBAL_CACHE_DIR") . fst) env0
+            writeFile src $ unlines $
+              [ "const std = @import(\"std\");"
+              , "const map = std.StaticStringMap(void).initComptime(.{"
+              ] ++
+              [ "    .{\"" ++ replicate n 'x' ++ "\"}," | n <- [24, 23 .. 1 :: Int] ] ++
+              [ "});"
+              , "comptime {"
+              , "    _ = map;"
+              , "}"
+              ]
+            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode
+              (proc zigExe ["build-obj", "-fno-emit-bin", src]) { cwd = Just tmp, env = Just zigEnv } ""
+            assertEqual ("zig should make the map:\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
 {-
   , testCase "build.zig.zon name matches Build.act" $ do
         let prefix = "acton-long-project-name-12345678901234567890-"
