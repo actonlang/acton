@@ -526,16 +526,19 @@ explicit byte length when the input can contain NUL characters:
 | --- | --- | --- |
 | `actStrFromCString(s)` | NUL-terminated UTF-8 | Shared |
 | `actStrFromCStringCopy(s)` | NUL-terminated UTF-8 | Copied |
-| `actStrFromCStringLength(s, n)` | `n` UTF-8 bytes, followed by a NUL terminator | Shared |
-| `actStrFromCStringLengthCopy(s, n)` | `n` UTF-8 bytes; no terminator required | Copied |
+| `actStrFromCStringLength(s, n)` | `n` UTF-8 bytes | Shared |
+| `actStrFromCStringLengthCopy(s, n)` | `n` UTF-8 bytes | Copied |
 
 Shared input must remain immutable and alive for as long as the returned string
 exists. String literals and completed buffers allocated with
 `acton_malloc_atomic()` are suitable. Use `Copy` for stack buffers, buffers that
 will be modified or freed, and memory owned by a C library that may release it.
-The length excludes the final terminator; NUL bytes within that length remain
-part of the Acton string. Empty strings and one-byte ASCII strings may reuse
-immutable singleton values.
+NUL bytes within the length are part of the Acton string. Empty strings and
+one-byte ASCII strings may reuse immutable singleton values.
+
+The data of an Acton string is `nbytes` long, with no NUL after it. For a C
+API that takes a C string, `actStrToCString(s, nul_error)` returns a
+NUL-terminated copy and raises `nul_error` if `s` contains a NUL.
 
 For bytes, `actBytesFromCString(s)` borrows a NUL-terminated buffer up to its
 first NUL. Use `actBytesFromCStringLength(s, n)` for binary data. It borrows

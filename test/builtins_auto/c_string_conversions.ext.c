@@ -29,17 +29,17 @@ bool c_string_conversionsQ_check_strings() {
     char temporary[] = "before";
     B_str copied = actStrFromCStringCopy(temporary);
     temporary[0] = 'X';
-    CHECK(copied->nbytes == 6 && memcmp(copied->str, "before", 7) == 0);
+    CHECK(copied->nbytes == 6 && memcmp(copied->str, "before", 6) == 0);
 
     // LengthCopy accepts an input without a terminator.
     char slice[] = {'A', '\xc3', '\xa5', 0, 'B'};
     copied = actStrFromCStringLengthCopy(slice, sizeof(slice));
     slice[0] = 'X';
     CHECK(copied->nbytes == 5 && copied->nchars == 4);
-    CHECK(memcmp(copied->str, text, 6) == 0);
+    CHECK(memcmp(copied->str, text, 5) == 0);
 
     B_str empty = actStrFromCString("");
-    CHECK(empty->nbytes == 0 && empty->nchars == 0 && empty->str[0] == 0);
+    CHECK(empty->nbytes == 0 && empty->nchars == 0);
     CHECK(empty == actStrFromCStringCopy(""));
     CHECK(empty == actStrFromCStringLength("", 0));
     CHECK(empty == actStrFromLiteral("", 0, 0));
@@ -52,7 +52,7 @@ bool c_string_conversionsQ_check_strings() {
         one[1] = 0;
         B_str character = actStrFromCStringLength(one, 1);
         CHECK(character->nbytes == 1 && character->nchars == 1);
-        CHECK(character->str[0] == code && character->str[1] == 0);
+        CHECK(character->str[0] == code);
         CHECK(character == actStrFromCStringLengthCopy(one, 1));
         CHECK(character == actStrFromLiteral(one, 1, 1));
         if (code != 0) {

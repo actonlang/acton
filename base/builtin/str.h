@@ -9,15 +9,14 @@ struct B_str {
     struct B_strG_class *$class;
     int64_t nbytes;          // length of str in bytes
     int64_t nchars;          // length of str in Unicode chars
-    unsigned char *str;      // str is UTF-8 encoded.
+    unsigned char *str;      // nbytes bytes of UTF-8, not NUL-terminated
 };
 
 // Decode UTF-8, raising ValueError for invalid input. The Length variants
-// preserve embedded NUL and take a byte count, excluding the final terminator.
-// Without Copy, the input must remain immutable and alive for the result's
-// lifetime: use static storage or retained Acton GC storage, never a stack
-// buffer or memory that will be freed. Length also requires str[nbytes] == 0.
-// Copy accepts temporary buffers; LengthCopy does not require a terminator.
+// take a byte count and keep NUL bytes. Without Copy, the input must remain
+// immutable and alive for the result's lifetime: use static storage or
+// retained Acton GC storage, never a stack buffer or memory that will be
+// freed. Copy accepts temporary buffers.
 // Empty strings and one-byte ASCII strings may reuse immutable singletons.
 B_str actStrFromCString(const char *str);
 B_str actStrFromCStringCopy(const char *str);
@@ -25,9 +24,9 @@ B_str actStrFromCStringLength(const char *str, int64_t nbytes);
 B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes);
 
 // The str of a str literal, for generated code: nbytes of valid UTF-8 that
-// decode to nchars characters, in static storage and followed by a NUL. The
-// compiler has decoded the literal so no additional checks or counts are
-// needed. Like actStrFromCString it keeps no copy.
+// decode to nchars characters, in static storage. The compiler has decoded
+// the literal so no additional checks or counts are needed. Like
+// actStrFromCString it keeps no copy.
 B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars);
 
 // A NUL-terminated copy of s, for a C API that takes a C string. Such an API
@@ -35,9 +34,6 @@ B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars);
 // nul_error instead, or returns NULL when nul_error is NULL, for a caller that
 // reports the error in another way.
 const char *actStrToCString(B_str s, B_ValueError nul_error);
-
-// Destructor; recover the internal string.
-unsigned char *fromB_str(B_str str);
 
 B_str $FORMAT(const char *format, ...);
 

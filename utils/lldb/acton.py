@@ -504,59 +504,48 @@ def _expr_opts() -> lldb.SBExpressionOptions:
     return opts
 
 
-def _read_cstring(valobj: lldb.SBValue, char_ptr_val: lldb.SBValue, max_len: int = 2048) -> Optional[str]:
+def _read_B_str(str_val: lldb.SBValue, max_len: int = 2048) -> Optional[str]:
+    """Decodes str_val, a B_str, by its nbytes and str fields: str data has no
+    NUL after it. Reads at most max_len bytes."""
     try:
-        if not char_ptr_val or not char_ptr_val.IsValid():
+        if not str_val or not str_val.IsValid() or str_val.GetError().Fail():
             return None
-        addr = char_ptr_val.GetValueAsUnsigned()
-        if not addr:
-            return None
-        process = valobj.GetTarget().GetProcess()
-        err = lldb.SBError()
-        s = process.ReadCStringFromMemory(addr, max_len, err)
-        if (err.Success() or not err.Fail()) and s is not None:
-            return s
-        return None
-    except Exception:
-        return None
-
-
-def sum_B_str(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
-    """Summary for B_str values: print quoted UTF-8 string."""
-    try:
-        ty = valobj.GetTypeName() or ""
-        ptr = valobj.GetValue() or ""
-        # Prefer calling fromB_str to get a C string pointer
-        if ptr.startswith("0x"):
-            expr = f"(char*)fromB_str(({ty}){ptr})"
-            sev = valobj.EvaluateExpression(expr, _expr_opts())
-            s = _read_cstring(valobj, sev)
-            if s is not None:
-                s = s.replace('\\', r'\\').replace('"', r'\"')
-                return f'"{s}"'
-        # Fallback: read fields directly
-        base = valobj.Dereference() if valobj.TypeIsPointerType() else valobj
+        base = str_val.Dereference() if str_val.TypeIsPointerType() else str_val
         if not base or not base.IsValid():
             return None
         nb = base.GetChildMemberWithName("nbytes")
         sp = base.GetChildMemberWithName("str")
-        if nb and nb.IsValid() and sp and sp.IsValid():
-            nbytes = nb.GetValueAsUnsigned()
-            addr = sp.GetValueAsUnsigned()
-            if nbytes and addr:
-                process = valobj.GetTarget().GetProcess()
-                err = lldb.SBError()
-                data = process.ReadMemory(addr, int(nbytes), err)
-                if (err.Success() or not err.Fail()) and data is not None:
-                    try:
-                        s = data.decode('utf-8', errors='replace')
-                        s = s.replace('\\', r'\\').replace('"', r'\"')
-                        return f'"{s}"'
-                    except Exception:
-                        return None
-        return None
+        if not (nb and nb.IsValid() and sp and sp.IsValid()):
+            return None
+        nbytes = nb.GetValueAsUnsigned()
+        if nbytes == 0:
+            return ""
+        addr = sp.GetValueAsUnsigned()
+        if not addr:
+            return None
+        err = lldb.SBError()
+        data = str_val.GetProcess().ReadMemory(addr, min(int(nbytes), max_len), err)
+        if err.Fail() or data is None:
+            return None
+        s = data.decode('utf-8', errors='replace')
+        return s if nbytes <= max_len else s + "..."
     except Exception:
         return None
+
+
+def _quote_str(s: str) -> str:
+    """s in double quotes, with backslash, quote and NUL escaped: lldb ends a
+    summary at a NUL."""
+    s = s.replace('\\', r'\\').replace('"', r'\"').replace('\x00', r'\x00')
+    return f'"{s}"'
+
+
+def sum_B_str(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
+    """Summary for B_str values: print quoted UTF-8 string."""
+    s = _read_B_str(valobj)
+    if s is None:
+        return None
+    return _quote_str(s)
 
 
 def _summary_via___str__(valobj: lldb.SBValue) -> Optional[str]:
@@ -565,9 +554,9 @@ def _summary_via___str__(valobj: lldb.SBValue) -> Optional[str]:
         if not ptr.startswith("0x"):
             return None
         # Dynamically dispatch via vtable: ((B_value)ptr)->$class->__str__((B_value)ptr)
-        expr = f"(char*)fromB_str(((B_value){ptr})->$class->__str__(((B_value){ptr})))"
+        expr = f"(B_str)((B_value){ptr})->$class->__str__(((B_value){ptr}))"
         sev = valobj.EvaluateExpression(expr, _expr_opts())
-        return _read_cstring(valobj, sev)
+        return _read_B_str(sev)
     except Exception:
         return None
 
@@ -597,7 +586,7 @@ def _summary_via_gcinfo(valobj: lldb.SBValue) -> Optional[str]:
 
 
 def sum_B_value(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
-    """Generic summary for Acton boxed values: use __str__ → fromB_str."""
+    """Generic summary for Acton boxed values: use __str__."""
     # Strings handled by sum_B_str; here we handle everything else
     try:
         ty = (valobj.GetTypeName() or "").strip()
@@ -629,58 +618,58 @@ def sum_B_value(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
                 except Exception:
                     pass
                 # Fallback via __str__ helper
-                expr = f"(char*)fromB_str(B_intD___str__((B_int){ptr}))"
+                expr = f"(B_str)B_intD___str__((B_int){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_i64" in ty:
-                expr = f"(char*)fromB_str(B_i64D___str__((B_i64){ptr}))"
+                expr = f"(B_str)B_i64D___str__((B_i64){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_i32" in ty:
-                expr = f"(char*)fromB_str(B_i32D___str__((B_i32){ptr}))"
+                expr = f"(B_str)B_i32D___str__((B_i32){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_i16" in ty:
-                expr = f"(char*)fromB_str(B_i16D___str__((B_i16){ptr}))"
+                expr = f"(B_str)B_i16D___str__((B_i16){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_u64" in ty:
-                expr = f"(char*)fromB_str(B_u64D___str__((B_u64){ptr}))"
+                expr = f"(B_str)B_u64D___str__((B_u64){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_u32" in ty:
-                expr = f"(char*)fromB_str(B_u32D___str__((B_u32){ptr}))"
+                expr = f"(B_str)B_u32D___str__((B_u32){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_u16" in ty:
-                expr = f"(char*)fromB_str(B_u16D___str__((B_u16){ptr}))"
+                expr = f"(B_str)B_u16D___str__((B_u16){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_float" in ty:
-                expr = f"(char*)fromB_str(B_floatD___str__((B_float){ptr}))"
+                expr = f"(B_str)B_floatD___str__((B_float){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
             elif "B_bool" in ty:
                 # fromB_bool -> C int, but we keep unified path via __str__ to get "True"/"False"
-                expr = f"(char*)fromB_str(B_boolD___str__((B_bool){ptr}))"
+                expr = f"(B_str)B_boolD___str__((B_bool){ptr})"
                 sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_cstring(valobj, sev)
+                s = _read_B_str(sev)
                 if s is not None:
                     return s
         # Generic: try dynamic __str__ (may fail with unusual toolchains)
@@ -971,30 +960,14 @@ def _acton_value_summary(val: lldb.SBValue, exe_ctx: lldb.SBExecutionContext) ->
                 if fval is not None:
                     return str(fval)
 
-        # Special-case B_str: read bytes directly to avoid null-termination issues
+        # str values by their length: str data has no NUL after it
         if "B_str" in tyname:
-            base = val.Dereference() if val.TypeIsPointerType() else val
-            if not base or not base.IsValid():
-                return None
-            nb = base.GetChildMemberWithName("nbytes")
-            sp = base.GetChildMemberWithName("str")
-            if nb and nb.IsValid() and sp and sp.IsValid():
-                nbytes = nb.GetValueAsUnsigned()
-                addr = sp.GetValueAsUnsigned()
-                if nbytes and addr:
-                    err = lldb.SBError()
-                    data = process.ReadMemory(addr, int(nbytes), err)
-                    if err.Success() and data is not None:
-                        try:
-                            s = data.decode('utf-8', errors='replace')
-                            # Quote string values for clarity
-                            s = s.replace('\\', r'\\').replace('"', r'\"')
-                            return f'"{s}"'
-                        except Exception:
-                            return None
+            sv = _read_B_str(val)
+            if sv is not None:
+                return _quote_str(sv)
             # Fall through to generic path if direct read fails
-        # Generic path: get char* from __str__ quickly and read C-string
-        cexpr = f"(char*)fromB_str(B_valueD___str__((B_value){ptr}))"
+        # Generic path: the str of __str__
+        cexpr = f"(B_str)B_valueD___str__((B_value){ptr})"
         opts = lldb.SBExpressionOptions()
         opts.SetIgnoreBreakpoints(True)
         opts.SetUnwindOnError(True)
@@ -1002,12 +975,9 @@ def _acton_value_summary(val: lldb.SBValue, exe_ctx: lldb.SBExecutionContext) ->
         opts.SetLanguage(lldb.eLanguageTypeC)
         cev = frame.EvaluateExpression(cexpr, opts)
         if cev and cev.IsValid():
-            caddr = cev.GetValueAsUnsigned()
-            if caddr:
-                e3 = lldb.SBError()
-                cstr = process.ReadCStringFromMemory(caddr, 512, e3)
-                if (e3.Success() or not e3.Fail()) and cstr is not None:
-                    return cstr
+            cstr = _read_B_str(cev, 512)
+            if cstr is not None:
+                return cstr
 
         # Last-resort fallback for objects (actors/classes): use $class->$GCINFO
         try:
