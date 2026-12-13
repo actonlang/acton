@@ -7,7 +7,7 @@ typedef struct cptr_fieldsQ_L_1proc *cptr_fieldsQ_L_1proc;
 typedef struct cptr_fieldsQ_L_2proc *cptr_fieldsQ_L_2proc;
 typedef struct $Proc0_R1 *cptr_fieldsQ_L_3proc;
 struct cptr_fieldsQ_L_1procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_L_1proc, cptr_fieldsQ_Conn, $WORD);
@@ -21,7 +21,7 @@ struct cptr_fieldsQ_L_1proc {
     $WORD h;
 };
 struct cptr_fieldsQ_L_2procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_L_2proc, cptr_fieldsQ_Conn, $WORD);
@@ -401,7 +401,7 @@ void cptr_fieldsQ___init__ () {
     cptr_fieldsQ_done$ = 1;
     cptr_fieldsQ___ext_init__ ();
     {
-        cptr_fieldsQ_HandleG_methods.$GCINFO = "cptr_fieldsQ_Handle";
+        cptr_fieldsQ_HandleG_methods.$name = "cptr_fieldsQ_Handle";
         cptr_fieldsQ_HandleG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         cptr_fieldsQ_HandleG_methods.__get_attr__ = (B_value (*) (cptr_fieldsQ_Handle, B_str))cptr_fieldsQ_HandleD___get_attr__;
         cptr_fieldsQ_HandleG_methods.G_init = (B_NoneType (*) (cptr_fieldsQ_Handle))cptr_fieldsQ_HandleG_init;
@@ -413,7 +413,7 @@ void cptr_fieldsQ___init__ () {
         $register(&cptr_fieldsQ_HandleG_methods);
     }
     {
-        cptr_fieldsQ_L_1procG_methods.$GCINFO = "cptr_fieldsQ_L_1proc";
+        cptr_fieldsQ_L_1procG_methods.$name = "cptr_fieldsQ_L_1proc";
         cptr_fieldsQ_L_1procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         cptr_fieldsQ_L_1procG_methods.__init__ = NULL;
         cptr_fieldsQ_L_1procG_methods.__call__ = ($R (*) (cptr_fieldsQ_L_1proc, $Cont))cptr_fieldsQ_L_1procD___call__;
@@ -422,7 +422,7 @@ void cptr_fieldsQ___init__ () {
         $register(&cptr_fieldsQ_L_1procG_methods);
     }
     {
-        cptr_fieldsQ_L_2procG_methods.$GCINFO = "cptr_fieldsQ_L_2proc";
+        cptr_fieldsQ_L_2procG_methods.$name = "cptr_fieldsQ_L_2proc";
         cptr_fieldsQ_L_2procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         cptr_fieldsQ_L_2procG_methods.__init__ = NULL;
         cptr_fieldsQ_L_2procG_methods.__call__ = ($R (*) (cptr_fieldsQ_L_2proc, $Cont))cptr_fieldsQ_L_2procD___call__;
@@ -432,7 +432,7 @@ void cptr_fieldsQ___init__ () {
     }
     $proc0_class_init(&cptr_fieldsQ_L_3procG_methods, "cptr_fieldsQ_L_3proc", &$Proc0_R1_shape, cptr_fieldsQ_L_3procD___call__, cptr_fieldsQ_L_3procD___deserialize__);
     {
-        cptr_fieldsQ_ConnG_methods.$GCINFO = "cptr_fieldsQ_Conn";
+        cptr_fieldsQ_ConnG_methods.$name = "cptr_fieldsQ_Conn";
         cptr_fieldsQ_ConnG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         cptr_fieldsQ_ConnG_methods.__resume__ = (B_NoneType (*) (cptr_fieldsQ_Conn))B_ActorG_methods.__resume__;
         cptr_fieldsQ_ConnG_methods.__cleanup__ = (B_NoneType (*) (cptr_fieldsQ_Conn))B_ActorG_methods.__cleanup__;

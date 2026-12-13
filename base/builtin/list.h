@@ -60,7 +60,7 @@ extern struct B_CollectionD_SequenceD_list *B_CollectionD_SequenceD_listG_witnes
 typedef struct B_IteratorD_list *B_IteratorD_list; ;
 
 struct B_IteratorD_listG_class {
-  char *$GCINFO;
+  char *$name;
   int $class_id;
   $SuperG_class $superclass;
   void (*__init__)(B_IteratorD_list, B_list);

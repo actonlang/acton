@@ -13,7 +13,7 @@ typedef struct generic_field_storageQ_OptHolder *generic_field_storageQ_OptHolde
 typedef struct generic_field_storageQ_Pair *generic_field_storageQ_Pair;
 typedef struct generic_field_storageQ_Flags *generic_field_storageQ_Flags;
 struct generic_field_storageQ_HolderG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_Holder, $WORD);
@@ -34,7 +34,7 @@ struct generic_field_storageQ_Holder {
     $WORD item;
 };
 struct generic_field_storageQ_IntHolderG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_IntHolder, int64_t);
@@ -65,7 +65,7 @@ struct generic_field_storageQ_IntHolder {
     generic_field_storageQ_IntHolderG_optional_layout_item
 };
 struct generic_field_storageQ_OptHolderG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_OptHolder, B_int);
@@ -94,7 +94,7 @@ struct generic_field_storageQ_OptHolder {
     generic_field_storageQ_OptHolderG_optional_layout_item
 };
 struct generic_field_storageQ_PairG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_Pair, $WORD, $WORD);
@@ -121,7 +121,7 @@ struct generic_field_storageQ_Pair {
     $WORD b;
 };
 struct generic_field_storageQ_FlagsG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_Flags);

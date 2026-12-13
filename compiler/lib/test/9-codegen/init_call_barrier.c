@@ -241,7 +241,7 @@ void init_call_barrierQ___init__ () {
     $cont_class_init(&init_call_barrierQ_L_5ContG_methods, "init_call_barrierQ_L_5Cont", &$Cont_R1_shape, init_call_barrierQ_L_5ContD___call__, init_call_barrierQ_L_5ContD___deserialize__);
     $cont_class_init(&init_call_barrierQ_L_6ContG_methods, "init_call_barrierQ_L_6Cont", &$Cont_R2_shape, init_call_barrierQ_L_6ContD___call__, init_call_barrierQ_L_6ContD___deserialize__);
     {
-        init_call_barrierQ_BaseG_methods.$GCINFO = "init_call_barrierQ_Base";
+        init_call_barrierQ_BaseG_methods.$name = "init_call_barrierQ_Base";
         init_call_barrierQ_BaseG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         init_call_barrierQ_BaseG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Base, B_str))init_call_barrierQ_BaseD___get_attr__;
         init_call_barrierQ_BaseG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Base))init_call_barrierQ_BaseG_init;
@@ -251,7 +251,7 @@ void init_call_barrierQ___init__ () {
         $register(&init_call_barrierQ_BaseG_methods);
     }
     {
-        init_call_barrierQ_DerivedG_methods.$GCINFO = "init_call_barrierQ_Derived";
+        init_call_barrierQ_DerivedG_methods.$name = "init_call_barrierQ_Derived";
         init_call_barrierQ_DerivedG_methods.$superclass = ($SuperG_class)&init_call_barrierQ_BaseG_methods;
         init_call_barrierQ_DerivedG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Derived, B_str))init_call_barrierQ_DerivedD___get_attr__;
         init_call_barrierQ_DerivedG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Derived))init_call_barrierQ_DerivedG_init;
@@ -261,7 +261,7 @@ void init_call_barrierQ___init__ () {
         $register(&init_call_barrierQ_DerivedG_methods);
     }
     {
-        init_call_barrierQ_LaterG_methods.$GCINFO = "init_call_barrierQ_Later";
+        init_call_barrierQ_LaterG_methods.$name = "init_call_barrierQ_Later";
         init_call_barrierQ_LaterG_methods.$superclass = ($SuperG_class)&init_call_barrierQ_BaseG_methods;
         init_call_barrierQ_LaterG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Later, B_str))init_call_barrierQ_LaterD___get_attr__;
         init_call_barrierQ_LaterG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Later))init_call_barrierQ_LaterG_init;
@@ -271,7 +271,7 @@ void init_call_barrierQ___init__ () {
         $register(&init_call_barrierQ_LaterG_methods);
     }
     {
-        init_call_barrierQ_RenewG_methods.$GCINFO = "init_call_barrierQ_Renew";
+        init_call_barrierQ_RenewG_methods.$name = "init_call_barrierQ_Renew";
         init_call_barrierQ_RenewG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         init_call_barrierQ_RenewG_methods.__get_attr__ = (B_value (*) (init_call_barrierQ_Renew, B_str))init_call_barrierQ_RenewD___get_attr__;
         init_call_barrierQ_RenewG_methods.G_init = (B_NoneType (*) (init_call_barrierQ_Renew))init_call_barrierQ_RenewG_init;

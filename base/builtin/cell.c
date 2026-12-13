@@ -42,7 +42,7 @@ $Cell $CellG_new($WORD G_1) {
 }
 
 struct $CellG_class $CellG_methods = {
-    .$GCINFO            = "$Cell",
+    .$name              = "$Cell",
     .$superclass        = ($SuperG_class)&B_ExceptionG_methods,
     .__init__           = $CellD___init__,
     .__serialize__      = $CellD___serialize__,

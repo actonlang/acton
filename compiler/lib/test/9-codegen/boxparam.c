@@ -106,7 +106,7 @@ void boxparamQ___init__ () {
     if (boxparamQ_done$) return;
     boxparamQ_done$ = 1;
     {
-        boxparamQ_BaseG_methods.$GCINFO = "boxparamQ_Base";
+        boxparamQ_BaseG_methods.$name = "boxparamQ_Base";
         boxparamQ_BaseG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         boxparamQ_BaseG_methods.__get_attr__ = (B_value (*) (boxparamQ_Base, B_str))boxparamQ_BaseD___get_attr__;
         boxparamQ_BaseG_methods.G_init = (B_NoneType (*) (boxparamQ_Base))boxparamQ_BaseG_init;
@@ -119,7 +119,7 @@ void boxparamQ___init__ () {
         $register(&boxparamQ_BaseG_methods);
     }
     {
-        boxparamQ_DerivG_methods.$GCINFO = "boxparamQ_Deriv";
+        boxparamQ_DerivG_methods.$name = "boxparamQ_Deriv";
         boxparamQ_DerivG_methods.$superclass = ($SuperG_class)&boxparamQ_BaseG_methods;
         boxparamQ_DerivG_methods.__init__ = (B_NoneType (*) (boxparamQ_Deriv))boxparamQ_DerivD___init__;
         boxparamQ_DerivG_methods.__get_attr__ = (B_value (*) (boxparamQ_Deriv, B_str))boxparamQ_DerivD___get_attr__;

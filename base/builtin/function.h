@@ -1,7 +1,7 @@
 #pragma once
 
 struct $ContG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($Cont);
@@ -20,7 +20,7 @@ $Cont $ContD___deserialize__($Cont, $Serial$state);
 
 
 struct $procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($proc);
@@ -35,7 +35,7 @@ extern struct $procG_class $procG_methods;
 
 
 struct $actionG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action);
@@ -50,7 +50,7 @@ extern struct $actionG_class $actionG_methods;
 
 
 struct $mutG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($mut);
@@ -66,7 +66,7 @@ extern struct $mutG_class $mutG_methods;
 
 
 struct $pureG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($pure);
@@ -85,7 +85,7 @@ extern struct $pureG_class $pureG_methods;
 struct $action2;
 typedef struct $action2 *$action2;
 struct $action2G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action2);
@@ -100,7 +100,7 @@ struct $action2 {
 struct $action3;
 typedef struct $action3 *$action3;
 struct $action3G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action3);
@@ -299,7 +299,7 @@ static inline $Cont $Cont_R8_new(struct $ContClass *cls,
 // Their table has the ordinary Proc prefix and invocation slot. Keep a
 // separate descriptor: the shape follows a different table size than in Cont.
 struct $Proc0G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($proc);
@@ -395,7 +395,7 @@ void $action_r1_serialize($action self, $Serial$state state);
 $action $action_r1_restore(const void *methods, $action self, $Serial$state state);
 
 struct $Action0G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action);
@@ -408,7 +408,7 @@ void $action0_class_init(struct $Action0G_class *methods, char *name,
                          $action (*restore)($action, $Serial$state));
 
 struct $Action1G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action);
@@ -421,7 +421,7 @@ void $action1_class_init(struct $Action1G_class *methods, char *name,
                          $action (*restore)($action, $Serial$state));
 
 struct $Action2G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action);
@@ -434,7 +434,7 @@ void $action2_class_init(struct $Action2G_class *methods, char *name,
                          $action (*restore)($action, $Serial$state));
 
 struct $Action3G_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($action);

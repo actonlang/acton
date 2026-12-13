@@ -167,7 +167,7 @@ extern struct $ConstContG_class $ConstContG_methods;
 
 /*       Defined in builtin/__builtin__.h with wrong type for __init__
 struct B_MsgG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_Msg, B_Actor, $Cont, time_t, $WORD);
@@ -208,7 +208,7 @@ struct B_Actor {
 };
 
 struct $CatcherG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($Catcher, $Cont);
@@ -224,7 +224,7 @@ struct $Catcher {
 
 
 struct $ConstContG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($ConstCont, $WORD, $Cont);

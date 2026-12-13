@@ -55,7 +55,7 @@ _Static_assert(offsetof(struct B_dict_base, hashwit) == offsetof(struct B_idict,
 typedef struct B_IteratorD_dict *B_IteratorD_dict;
 
 struct B_IteratorD_dictG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_dict, B_dict);
@@ -80,7 +80,7 @@ B_Iterator $dictD_U_keys_init(B_IteratorD_dict iter, $WORD src);
 typedef struct B_IteratorD_dict_values *B_IteratorD_dict_values;
 
 struct B_IteratorD_dict_valuesG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_dict_values, B_dict);
@@ -105,7 +105,7 @@ B_Iterator $dictD_U_values_init(B_IteratorD_dict_values iter, $WORD src);
 typedef struct B_IteratorD_dict_items *B_IteratorD_dict_items;
 
 struct B_IteratorD_dict_itemsG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_dict_items, B_dict);

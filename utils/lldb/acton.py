@@ -341,7 +341,7 @@ def cmd_locals(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutio
         return False
 
     printed = 0
-    def _label_from_gcinfo(v: lldb.SBValue) -> Optional[str]:
+    def _label_from_class_name(v: lldb.SBValue) -> Optional[str]:
         try:
             base = v.Dereference() if v.TypeIsPointerType() else v
             if not base or not base.IsValid():
@@ -350,10 +350,10 @@ def cmd_locals(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutio
             if not cls or not cls.IsValid():
                 return None
             cls_d = cls.Dereference() if cls.TypeIsPointerType() else cls
-            gc = cls_d.GetChildMemberWithName("$GCINFO")
-            if not gc or not gc.IsValid():
+            name_val = cls_d.GetChildMemberWithName("$name")
+            if not name_val or not name_val.IsValid():
                 return None
-            addr = gc.GetValueAsUnsigned()
+            addr = name_val.GetValueAsUnsigned()
             if not addr:
                 return None
             proc = v.GetTarget().GetProcess()
@@ -374,7 +374,7 @@ def cmd_locals(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutio
         dname = demangle_acton(name) if demangle_on else name
         type_name = maybe_demangle(v.GetTypeName() or "")
         if not type_name or type_name in ("$WORD", "WORD"):
-            lbl = _label_from_gcinfo(v)
+            lbl = _label_from_class_name(v)
             if lbl:
                 type_name = lbl
 
@@ -561,7 +561,7 @@ def _summary_via___str__(valobj: lldb.SBValue) -> Optional[str]:
         return None
 
 
-def _summary_via_gcinfo(valobj: lldb.SBValue) -> Optional[str]:
+def _summary_via_class_name(valobj: lldb.SBValue) -> Optional[str]:
     try:
         base = valobj.Dereference() if valobj.TypeIsPointerType() else valobj
         if not base or not base.IsValid():
@@ -569,15 +569,15 @@ def _summary_via_gcinfo(valobj: lldb.SBValue) -> Optional[str]:
         cls = base.GetChildMemberWithName("$class")
         if cls and cls.IsValid():
             cls_d = cls.Dereference() if cls.TypeIsPointerType() else cls
-            gc = cls_d.GetChildMemberWithName("$GCINFO")
-            if gc and gc.IsValid():
-                gaddr = gc.GetValueAsUnsigned()
-                if gaddr:
+            name_val = cls_d.GetChildMemberWithName("$name")
+            if name_val and name_val.IsValid():
+                name_addr = name_val.GetValueAsUnsigned()
+                if name_addr:
                     process = valobj.GetTarget().GetProcess()
                     err = lldb.SBError()
-                    gstr = process.ReadCStringFromMemory(gaddr, 256, err)
-                    if (err.Success() or not err.Fail()) and gstr:
-                        label = maybe_demangle(gstr)
+                    name_str = process.ReadCStringFromMemory(name_addr, 256, err)
+                    if (err.Success() or not err.Fail()) and name_str:
+                        label = maybe_demangle(name_str)
                         ptr = valobj.GetValue() or "?"
                         return f"<{label} object at {ptr}>"
         return None
@@ -676,7 +676,7 @@ def sum_B_value(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
         s = _summary_via___str__(valobj)
         if s is not None:
             return s
-        return _summary_via_gcinfo(valobj)
+        return _summary_via_class_name(valobj)
     except Exception:
         return None
 
@@ -687,7 +687,7 @@ def sum_user_value(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
         s = _summary_via___str__(valobj)
         if s is not None:
             return s
-        return _summary_via_gcinfo(valobj)
+        return _summary_via_class_name(valobj)
     except Exception:
         return None
 
@@ -721,7 +721,7 @@ def sum_WORD(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
         s = _summary_via___str__(valobj)
         if s:
             return s
-        return _summary_via_gcinfo(valobj) or ""
+        return _summary_via_class_name(valobj) or ""
     except Exception:
         return ""
 
@@ -979,21 +979,21 @@ def _acton_value_summary(val: lldb.SBValue, exe_ctx: lldb.SBExecutionContext) ->
             if cstr is not None:
                 return cstr
 
-        # Last-resort fallback for objects (actors/classes): use $class->$GCINFO
+        # Last-resort fallback for objects (actors/classes): use $class->$name
         try:
             base = val.Dereference() if val.TypeIsPointerType() else val
             if base and base.IsValid():
                 cls = base.GetChildMemberWithName("$class")
                 if cls and cls.IsValid():
                     cls_d = cls.Dereference() if cls.TypeIsPointerType() else cls
-                    gc = cls_d.GetChildMemberWithName("$GCINFO")
-                    if gc and gc.IsValid():
-                        gaddr = gc.GetValueAsUnsigned()
-                        if gaddr:
-                            gerr = lldb.SBError()
-                            gstr = process.ReadCStringFromMemory(gaddr, 256, gerr)
-                            if (gerr.Success() or not gerr.Fail()) and gstr:
-                                label = maybe_demangle(gstr)
+                    name_val = cls_d.GetChildMemberWithName("$name")
+                    if name_val and name_val.IsValid():
+                        name_addr = name_val.GetValueAsUnsigned()
+                        if name_addr:
+                            name_err = lldb.SBError()
+                            name_str = process.ReadCStringFromMemory(name_addr, 256, name_err)
+                            if (name_err.Success() or not name_err.Fail()) and name_str:
+                                label = maybe_demangle(name_str)
                                 return f"<{label} object at {ptr}>"
         except Exception:
             pass

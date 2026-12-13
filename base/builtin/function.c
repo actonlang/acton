@@ -83,7 +83,7 @@ void $cont_class_init(struct $ContClass *cls, char *name,
                       $Cont (*restore)($Cont, $Serial$state)) {
     cls->shape = shape;
     cls->methods = (struct $ContG_class) {
-        .$GCINFO = name,
+        .$name = name,
         .$class_id = UNASSIGNED,
         .$superclass = ($SuperG_class)&$ContG_methods,
         .__init__ = NULL,
@@ -211,7 +211,7 @@ void $proc0_class_init(struct $Proc0Class *cls, char *name,
                        $proc (*restore)($proc, $Serial$state)) {
     cls->shape = shape;
     cls->methods = (struct $Proc0G_class) {
-        .$GCINFO = name,
+        .$name = name,
         .$class_id = UNASSIGNED,
         .$superclass = ($SuperG_class)&$procG_methods,
         .__init__ = NULL,
@@ -303,7 +303,7 @@ void $action0_class_init(struct $Action0G_class *methods, char *name,
                          B_Msg (*asyn)($action),
                          $action (*restore)($action, $Serial$state)) {
     *methods = (struct $Action0G_class) {
-        .$GCINFO = name,
+        .$name = name,
         .$class_id = UNASSIGNED,
         .$superclass = ($SuperG_class)&$actionG_methods,
         .__init__ = NULL,
@@ -320,7 +320,7 @@ void $action1_class_init(struct $Action1G_class *methods, char *name,
                          B_Msg (*asyn)($action, $WORD),
                          $action (*restore)($action, $Serial$state)) {
     *methods = (struct $Action1G_class) {
-        .$GCINFO = name,
+        .$name = name,
         .$class_id = UNASSIGNED,
         .$superclass = ($SuperG_class)&$actionG_methods,
         .__init__ = NULL,
@@ -337,7 +337,7 @@ void $action2_class_init(struct $Action2G_class *methods, char *name,
                          B_Msg (*asyn)($action, $WORD, $WORD),
                          $action (*restore)($action, $Serial$state)) {
     *methods = (struct $Action2G_class) {
-        .$GCINFO = name,
+        .$name = name,
         .$class_id = UNASSIGNED,
         .$superclass = ($SuperG_class)&$actionG_methods,
         .__init__ = NULL,
@@ -354,7 +354,7 @@ void $action3_class_init(struct $Action3G_class *methods, char *name,
                          B_Msg (*asyn)($action, $WORD, $WORD, $WORD),
                          $action (*restore)($action, $Serial$state)) {
     *methods = (struct $Action3G_class) {
-        .$GCINFO = name,
+        .$name = name,
         .$class_id = UNASSIGNED,
         .$superclass = ($SuperG_class)&$actionG_methods,
         .__init__ = NULL,

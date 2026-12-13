@@ -38,16 +38,16 @@ B_NoneType B_objectD___init__ (B_object self) {
 */
 B_str B_valueD___str__(B_value self) {
     if (!self) return B_None_str;
-    return $FORMAT("<%s object at %p>", unmangle_name(self->$class->$GCINFO), self);
+    return $FORMAT("<%s object at %p>", unmangle_name(self->$class->$name), self);
 }
 
 B_str B_valueD___repr__(B_value self) {
     if (!self) return B_None_str;
-    return $FORMAT("<%s object at %p>", unmangle_name(self->$class->$GCINFO), self);
+    return $FORMAT("<%s object at %p>", unmangle_name(self->$class->$name), self);
 }
 
 B_str B_objectD___str__(B_object self) {
-    return $FORMAT("<%s object at %p>", unmangle_name(self->$class->$GCINFO), self);
+    return $FORMAT("<%s object at %p>", unmangle_name(self->$class->$name), self);
 }
 
 bool B_valueD___bool__(B_value self) {

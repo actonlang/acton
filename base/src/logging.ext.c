@@ -8,7 +8,7 @@ int64_t loggingQ_MessageD__get_actor_id (loggingQ_Message self) {
 
 B_str loggingQ_MessageD__get_actor_class (loggingQ_Message self) {
     B_Actor actor_self = GET_SELF();
-    return actStrFromCString(unmangle_name(actor_self->$class->$GCINFO));
+    return actStrFromCString(unmangle_name(actor_self->$class->$name));
 }
 
 // Structured logging deliberately accepts erased values. This local policy
@@ -17,7 +17,7 @@ B_str loggingQ_MessageD__get_actor_class (loggingQ_Message self) {
 // synchronously by the container formatters, never stored or serialized.
 static B_str logging_repr(B_Show witness, B_value value);
 static struct B_ShowG_class logging_show_methods = {
-    .$GCINFO = "logging builtin rendering",
+    .$name = "logging builtin rendering",
     .$class_id = UNASSIGNED,
     .__str__ = logging_repr,
     .__repr__ = logging_repr

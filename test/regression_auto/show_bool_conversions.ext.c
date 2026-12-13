@@ -5,7 +5,7 @@ void show_bool_conversionsQ___ext_init__(void) {}
 B_str show_bool_conversionsQ_derived_string(void) {
     static struct B_strG_class methods;
     methods = B_strG_methods;
-    methods.$GCINFO = "derived_string";
+    methods.$name = "derived_string";
     methods.$superclass = ($SuperG_class)&B_strG_methods;
     B_str result = actStrFromCString("derived");
     result->$class = &methods;

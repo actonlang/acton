@@ -180,7 +180,7 @@ $R closure_serializationQ_layout_snapshot($Cont cont, int64_t arity, $WORD value
     };
     if (arity >= 1 && arity <= 8) {
         if (!shared || ((struct $ContClass *)cont->$class)->shape != shapes[arity])
-            $RAISE((B_BaseException)B_ValueErrorG_new($FORMAT("Expected shared R%lld, got %s", (long long)arity, cont->$class->$GCINFO)));
+            $RAISE((B_BaseException)B_ValueErrorG_new($FORMAT("Expected shared R%lld, got %s", (long long)arity, cont->$class->$name)));
     } else if (shared) {
         $RAISE((B_BaseException)B_ValueErrorG_new(actStrFromCString("Expected ordinary Cont fallback")));
     }

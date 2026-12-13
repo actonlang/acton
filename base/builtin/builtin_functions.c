@@ -435,7 +435,7 @@ static B_str $ShowOptD___repr__($ShowOpt self, $WORD value) {
 }
 
 struct $ShowOptG_class $ShowOptG_methods = {
-    .$GCINFO = "$ShowOpt",
+    .$name = "$ShowOpt",
     .$class_id = UNASSIGNED,
     .__init__ = $ShowOptD___init__,
     .__serialize__ = $ShowOptD_serialize,
@@ -469,7 +469,7 @@ static bool $BoolOptD___bool__($BoolOpt self, $WORD value) {
 }
 
 struct $BoolOptG_class $BoolOptG_methods = {
-    .$GCINFO = "$BoolOpt",
+    .$name = "$BoolOpt",
     .$class_id = UNASSIGNED,
     .__init__ = $BoolOptD___init__,
     .__serialize__ = $BoolOptD_serialize,
@@ -501,7 +501,7 @@ static B_str $ShowTupleD___str__($ShowTuple self, $WORD value) {
 }
 
 struct $ShowTupleG_class $ShowTupleG_methods = {
-    .$GCINFO = "$ShowTuple",
+    .$name = "$ShowTuple",
     .$class_id = UNASSIGNED,
     .__init__ = $ShowTupleD___init__,
     .__serialize__ = $ShowTupleD_serialize,
@@ -562,7 +562,7 @@ static $BoolTuple $BoolTupleD_deserialize($BoolTuple self, $Serial$state state) 
 }
 
 struct $BoolTupleG_class $BoolTupleG_methods = {
-    .$GCINFO = "$BoolTuple",
+    .$name = "$BoolTuple",
     .$class_id = UNASSIGNED,
     .__init__ = $BoolTupleD___init__,
     .__serialize__ = (void (*)($BoolTuple, $Serial$state))$statelessWitness_serialize,
@@ -591,7 +591,7 @@ static B_Show $wShowNoneD_deserialize(B_Show self, $Serial$state state) {
 }
 
 struct B_ShowG_class $wShowNoneG_class = {
-    .$GCINFO = "$wShowNone",
+    .$name = "$wShowNone",
     .$class_id = UNASSIGNED,
     .__init__ = (B_NoneType (*)(B_Show))$default__init__,
     .__serialize__ = (void (*)(B_Show, $Serial$state))$statelessWitness_serialize,
@@ -610,7 +610,7 @@ static B_Bool $wBoolNoneD_deserialize(B_Bool self, $Serial$state state) {
 }
 
 struct B_BoolG_class $wBoolNoneG_class = {
-    .$GCINFO = "$wBoolNone",
+    .$name = "$wBoolNone",
     .$class_id = UNASSIGNED,
     .__init__ = (B_NoneType (*)(B_Bool))$default__init__,
     .__serialize__ = (void (*)(B_Bool, $Serial$state))$statelessWitness_serialize,

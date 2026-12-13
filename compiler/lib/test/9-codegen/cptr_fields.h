@@ -5,7 +5,7 @@
 struct cptr_fieldsQ_Handle;
 typedef struct cptr_fieldsQ_Handle *cptr_fieldsQ_Handle;
 struct cptr_fieldsQ_HandleG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_Handle, $WORD);
@@ -50,7 +50,7 @@ bool cptr_fieldsQ_truth ($WORD);
 struct cptr_fieldsQ_Conn;
 typedef struct cptr_fieldsQ_Conn *cptr_fieldsQ_Conn;
 struct cptr_fieldsQ_ConnG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_Conn);

@@ -2095,7 +2095,7 @@ B_str B_strD_join_par(char lpar, B_list elems, char rpar) {
 }
 
 B_str $default__str__(B_value self) {
-    return $FORMAT("<%s object at %p>", self->$class->$GCINFO, self);
+    return $FORMAT("<%s object at %p>", self->$class->$name, self);
 }
 
 

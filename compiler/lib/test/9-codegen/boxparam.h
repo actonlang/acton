@@ -7,7 +7,7 @@ struct boxparamQ_Deriv;
 typedef struct boxparamQ_Base *boxparamQ_Base;
 typedef struct boxparamQ_Deriv *boxparamQ_Deriv;
 struct boxparamQ_BaseG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (boxparamQ_Base);
@@ -23,7 +23,7 @@ struct boxparamQ_Base {
     struct boxparamQ_BaseG_class *$class;
 };
 struct boxparamQ_DerivG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (boxparamQ_Deriv);

@@ -12,7 +12,7 @@ typedef struct init_call_barrierQ_Derived *init_call_barrierQ_Derived;
 typedef struct init_call_barrierQ_Later *init_call_barrierQ_Later;
 typedef struct init_call_barrierQ_Renew *init_call_barrierQ_Renew;
 struct init_call_barrierQ_BaseG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     $R (*__init__) (init_call_barrierQ_Base, $Cont);
@@ -26,7 +26,7 @@ struct init_call_barrierQ_Base {
     B_list items;
 };
 struct init_call_barrierQ_DerivedG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     $R (*__init__) (init_call_barrierQ_Derived, $Cont);
@@ -40,7 +40,7 @@ struct init_call_barrierQ_Derived {
     B_list items;
 };
 struct init_call_barrierQ_LaterG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     $R (*__init__) (init_call_barrierQ_Later, $Cont);
@@ -54,7 +54,7 @@ struct init_call_barrierQ_Later {
     B_list items;
 };
 struct init_call_barrierQ_RenewG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (init_call_barrierQ_Base);

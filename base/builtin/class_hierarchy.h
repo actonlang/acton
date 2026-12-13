@@ -4,7 +4,7 @@
 
 
 struct $SuperG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
 };
@@ -19,7 +19,7 @@ typedef struct $InitializableG_class *$InitializableG_class;
 typedef struct $Initializable  *$Initializable;
 
 struct $InitializableG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;                   // = NULL
     B_NoneType (*__init__)($Initializable);
@@ -36,7 +36,7 @@ $Initializable $InitializableG_new();
 // Serializable //////////////////////////////////////////////////////
 
 struct $SerializableG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;                   // = InitializableG_methods
     B_NoneType (*__init__)($Serializable);
