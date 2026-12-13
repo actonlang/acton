@@ -118,6 +118,116 @@ def test_bytes_end_before_start():
             and s.startswith(e, 2, 2) and s.endswith(e, 2, 2) and s.count(e, 2, 2) == 1
             and s.startswith(e, 6) and not s.startswith(b"bc", 1, 2) and s.startswith(b"bc", 1, 3))
 
+def occurs(s: bytes, sub: bytes, at: int) -> bool:
+    return s[at:at + len(sub)] == sub
+
+def places(s: bytes, sub: bytes) -> list[int]:
+    # Where sub, which is not empty, occurs in s without overlap, from the left
+    res = []
+    i = 0
+    while i + len(sub) <= len(s):
+        if occurs(s, sub, i):
+            res.append(i)
+            i += len(sub)
+        else:
+            i += 1
+    return res
+
+def test_bytes_search_every_text():
+    # Every text of up to 7 bytes of two values, and every separator of up to
+    # 3, against searches that compare slices
+    for n in range(8):
+        for bits in range(2**n):
+            s = bytes([254 + bits // 2**k % 2 for k in range(n)])
+            for m in range(1, 4):
+                for bits2 in range(2**m):
+                    sub = bytes([254 + bits2 // 2**k % 2 for k in range(m)])
+                    at = places(s, sub)
+                    every = [i for i in range(n - m + 1) if occurs(s, sub, i)]
+                    first = every[0] if len(every) > 0 else -1
+                    last = every[len(every) - 1] if len(every) > 0 else -1
+                    # The pieces between the places, and what replace puts there
+                    parts = []
+                    b = 0
+                    for i in at:
+                        parts.append(s[b:i])
+                        b = i + m
+                    parts.append(s[b:])
+                    one = [s] if len(at) == 0 else [s[:at[0]], s[at[0] + m:]]
+                    if (s.find(sub) != first or s.rfind(sub) != last or s.count(sub) != len(at)
+                        or s.split(sub) != parts or s.split(sub, 1) != one or sub.join(parts) != s
+                        or s.replace(sub, b"new") != b"new".join(parts) or s.replace(sub, b"", 1) != b"".join(one)
+                        or s.startswith(sub) != (0 in every) or s.endswith(sub) != (n - m in every)):
+                        print("bytes searches for {sub} in {s} differ")
+                        return False
+                    # The searches between the second byte and the last one
+                    t = s[1:n - 1]
+                    inner = [i + 1 for i in range(len(t) - m + 1) if occurs(t, sub, i)]
+                    if (s.find(sub, 1, n - 1) != (inner[0] if len(inner) > 0 else -1)
+                        or s.rfind(sub, 1, n - 1) != (inner[len(inner) - 1] if len(inner) > 0 else -1)
+                        or s.count(sub, 1, n - 1) != len(places(t, sub))):
+                        print("bytes searches for {sub} in {s} from 1 to {n - 1} differ")
+                        return False
+                    if len(every) > 0:
+                        p = s.partition(sub)
+                        r = s.rpartition(sub)
+                        if (p.0 != s[:first] or p.1 != sub or p.2 != s[first + m:]
+                            or r.0 != s[:last] or r.1 != sub or r.2 != s[last + m:]):
+                            print("bytes partition of {s} at {sub} differs: {p} {r}")
+                            return False
+    p = b"abc".partition(b"x")
+    r = b"abc".rpartition(b"x")
+    return (p.0 == b"abc" and p.1 == b"" and p.2 == b""
+            and r.0 == b"" and r.1 == b"" and r.2 == b"abc")
+
+def test_bytes_split_whitespace():
+    # Only the ASCII white space separates words, not the separators 0x1c to
+    # 0x1f and the bytes above 0x7f that split a str
+    spaces = [9, 10, 11, 12, 13, 32]
+    for c in range(256):
+        b = bytes([c])
+        s = b + b"a" + b + b"b" + b + b
+        want = [b"a", b"b"] if c in spaces else [s]
+        want1 = [b"a", b"b" + b + b] if c in spaces else [s]
+        if s.split() != want or s.split(None, 1) != want1:
+            print("bytes split of {s}: {s.split()} {s.split(None, 1)}")
+            return False
+    return (b"".split() == [] and b" \t ".split() == [] and b" a b ".split(None, 0) == [b"a b "]
+            and b" a  b  c ".split(None, 2) == [b"a", b"b", b"c "])
+
+def test_bytes_splitlines_breaks():
+    # Only \n, \r and \r\n end a line
+    for c in range(256):
+        b = bytes([c])
+        s = b"a" + b + b"b" + b
+        brk = c == 10 or c == 13
+        want = [b"a", b"b"] if brk else [s]
+        keep = [b"a" + b, b"b" + b] if brk else [s]
+        if s.splitlines() != want or s.splitlines(False) != want or s.splitlines(True) != keep:
+            print("bytes splitlines of {s}: {s.splitlines()} {s.splitlines(True)}")
+            return False
+    s = b"a\r\nb\n\rc\r\r\n"
+    print("bytes splitlines with line breaks of each kind: {s.splitlines(True)}")
+    return (s.splitlines() == [b"a", b"b", b"", b"c", b""]
+            and s.splitlines(True) == [b"a\r\n", b"b\n", b"\r", b"c\r", b"\r\n"])
+
+def test_bytes_split_many_pieces():
+    # split makes its list after it has found 32 pieces, with room for those
+    # and for the count of the rest
+    for n in [1, 2, 31, 32, 33, 34, 64, 65, 1000]:
+        pieces = [str(i).encode() for i in range(n)]
+        for sep in [b",", b", ", b"\xff\x00\xff"]:
+            s = sep.join(pieces)
+            if s.split(sep) != pieces:
+                print("bytes split into {n} pieces at {sep} differs")
+                return False
+            for maxs in [0, 1, 31, 32, 33, 100]:
+                want = pieces if maxs >= n - 1 else pieces[:maxs] + [sep.join(pieces[maxs:])]
+                if s.split(sep, maxs) != want:
+                    print("bytes split into {n} pieces at {sep}, at most {maxs} times, differs")
+                    return False
+    return True
+
 def bytes_too_long(f: () -> bytes) -> bool:
     try:
         r = f()
@@ -485,6 +595,10 @@ tests = {
     "test_bytes_replace_negative_count": test_bytes_replace_negative_count,
     "test_bytes_negative_bounds": test_bytes_negative_bounds,
     "test_bytes_end_before_start": test_bytes_end_before_start,
+    "test_bytes_search_every_text": test_bytes_search_every_text,
+    "test_bytes_split_whitespace": test_bytes_split_whitespace,
+    "test_bytes_splitlines_breaks": test_bytes_splitlines_breaks,
+    "test_bytes_split_many_pieces": test_bytes_split_many_pieces,
     "test_bytes_sizes_too_long": test_bytes_sizes_too_long,
     "test_bytes_sizes_out_of_memory": test_bytes_sizes_out_of_memory,
     "test_empty_bytes_capitalize": test_empty_bytes_capitalize,

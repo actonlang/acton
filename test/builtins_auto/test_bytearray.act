@@ -192,6 +192,51 @@ def test_bytearray_end_before_start():
             and s.startswith(e, 2, 2) and s.endswith(e, 2, 2) and s.count(e, 2, 2) == 1
             and s.startswith(e, 6) and not s.startswith(bc, 1, 2) and s.startswith(bc, 1, 3))
 
+def test_bytearray_search_as_bytes():
+    # The search and split methods find in a bytearray what they find in bytes
+    texts = [b"", b"a", b"abcabc", b"a b\tc\r\nd\x1ce\x0b f", b"\xff\x00\xff\xff\n\x80", b"ab" * 40, b"a,b,," * 20]
+    subs = [b"", b"a", b"b", b"ab", b"ba", b",", b",,", b"\xff", b"\n", b" ", b"abcabcd"]
+    for s in texts:
+        a = bytearray(s)
+        for sub in subs:
+            x = bytearray(sub)
+            p = a.partition(x)
+            q = s.partition(sub)
+            r = a.rpartition(x)
+            t = s.rpartition(sub)
+            same = (a.find(x) == s.find(sub) and a.rfind(x) == s.rfind(sub) and a.count(x) == s.count(sub)
+                    and a.find(x, 1, -1) == s.find(sub, 1, -1) and a.rfind(x, 1, -1) == s.rfind(sub, 1, -1)
+                    and a.startswith(x, 1) == s.startswith(sub, 1) and a.endswith(x, 0, -1) == s.endswith(sub, 0, -1)
+                    and a.replace(x, bytearray(b"--")) == bytearray(s.replace(sub, b"--"))
+                    and a.replace(x, bytearray(b""), 2) == bytearray(s.replace(sub, b"", 2))
+                    and p.0 == bytearray(q.0) and p.1 == bytearray(q.1) and p.2 == bytearray(q.2)
+                    and r.0 == bytearray(t.0) and r.1 == bytearray(t.1) and r.2 == bytearray(t.2))
+            if not same or (len(sub) > 0 and (a.split(x) != [bytearray(y) for y in s.split(sub)]
+                                              or a.split(x, 1) != [bytearray(y) for y in s.split(sub, 1)]
+                                              or x.join(a.split(x)) != a)):
+                print("bytearray searches for {x} in {a} differ from those of bytes")
+                return False
+        if (a.split() != [bytearray(y) for y in s.split()] or a.split(None, 1) != [bytearray(y) for y in s.split(None, 1)]
+            or a.splitlines() != [bytearray(y) for y in s.splitlines()]
+            or a.splitlines(True) != [bytearray(y) for y in s.splitlines(True)]):
+            print("bytearray split of {a} differs from that of bytes")
+            return False
+    return True
+
+def test_bytearray_new_results():
+    # The result is a new bytearray also when it has the bytes of the
+    # bytearray itself, or none
+    a = bytearray(b"abc")
+    none = bytearray(b"")
+    x = bytearray(b"x")
+    results = [a.replace(x, none), a.replace(a, a, 0), a.split(x)[0], a.split()[0], a.splitlines()[0],
+               x.join([a]), x.join([]), none.join([]), none.replace(x, a), none.partition(x).0, none.partition(x).1]
+    for r in results:
+        r.append(33)
+    print("bytearrays after changing the results of their methods: {a} {none} {x}")
+    return (a == bytearray(b"abc") and none == bytearray(b"") and x == bytearray(b"x")
+            and x.join([]) == bytearray(b"") and results[10] == bytearray(b"!"))
+
 def bytearray_too_long(f: () -> bytearray) -> bool:
     try:
         r = f()
@@ -609,6 +654,8 @@ tests = {
     "test_bytearray_replace_negative_count": test_bytearray_replace_negative_count,
     "test_bytearray_negative_bounds": test_bytearray_negative_bounds,
     "test_bytearray_end_before_start": test_bytearray_end_before_start,
+    "test_bytearray_search_as_bytes": test_bytearray_search_as_bytes,
+    "test_bytearray_new_results": test_bytearray_new_results,
     "test_bytearray_sizes_too_long": test_bytearray_sizes_too_long,
     "test_bytearray_sizes_out_of_memory": test_bytearray_sizes_out_of_memory,
     "test_empty_bytearray_capitalize": test_empty_bytearray_capitalize,

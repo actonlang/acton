@@ -9,6 +9,10 @@
 const V = @Vector(16, u8);
 const VI = @Vector(16, i8);
 
+/// Which line breaks and ASCII white space a text has: those of a str, or the
+/// fewer ones of bytes and bytearray
+pub const Kind = enum { str, bytes };
+
 inline fn load(p: [*]const u8, i: usize) V {
     return p[i..][0..16].*;
 }
@@ -65,11 +69,6 @@ pub inline fn countByte(p: [*]const u8, len: usize, c: u8) u64 {
     return countMasked(p, len, 0xff, c);
 }
 
-export fn zig_str_count_byte(ptr: ?[*]const u8, n: i64, c: u8) callconv(.c) i64 {
-    const p = ptr orelse return 0;
-    return @intCast(countByte(p, @intCast(n), c));
-}
-
 // The lanes of cur moved k lanes up, with the last k lanes of prev below them
 inline fn before(prev: V, cur: V, comptime k: i32) V {
     const m = comptime blk: {
@@ -84,31 +83,37 @@ inline fn before(prev: V, cur: V, comptime k: i32) V {
     return @shuffle(u8, prev, cur, m);
 }
 
-// The lanes of v that are line breaks: \n, \v, \f, \r and the separators
-// 0x1c to 0x1e
-inline fn lineBreaks(v: V) @Vector(16, bool) {
-    return ((v -% splat(0x0a)) < splat(4)) | ((v -% splat(0x1c)) < splat(3));
+// The lanes of v that are line breaks, as isLineBreak has them
+inline fn lineBreaks(v: V, comptime k: Kind) @Vector(16, bool) {
+    return switch (k) {
+        .str => ((v -% splat(0x0a)) < splat(4)) | ((v -% splat(0x1c)) < splat(3)),
+        .bytes => (v == splat('\n')) | (v == splat('\r')),
+    };
 }
 
-/// Whether b is a line break: \n, \v, \f, \r or one of the separators 0x1c
-/// to 0x1e. These are the line breaks of splitlines, which unlike Python's
-/// does not break at U+0085, U+2028 and U+2029.
-pub inline fn isLineBreak(b: u8) bool {
-    return (b -% 0x0a) < 4 or (b -% 0x1c) < 3;
+/// Whether b is a line break: in bytes \n or \r, and in a str also \v, \f or
+/// one of the separators 0x1c to 0x1e. These are the line breaks of
+/// splitlines, which unlike Python's does not break a str at U+0085, U+2028
+/// and U+2029.
+pub inline fn isLineBreak(b: u8, comptime k: Kind) bool {
+    return switch (k) {
+        .str => (b -% 0x0a) < 4 or (b -% 0x1c) < 3,
+        .bytes => b == '\n' or b == '\r',
+    };
 }
 
 /// The offset of the first line break in p[0..len), or len if there is none
-pub inline fn findLineBreak(p: [*]const u8, len: usize) usize {
+pub inline fn findLineBreak(p: [*]const u8, len: usize, comptime k: Kind) usize {
     var i: usize = 0;
     while (len - i >= 16) : (i += 16) {
-        const b = lineBreaks(load(p, i));
+        const b = lineBreaks(load(p, i), k);
         if (@reduce(.Or, b)) {
             const bits: u16 = @bitCast(b);
             return i + @ctz(bits);
         }
     }
     while (i < len) : (i += 1) {
-        if (isLineBreak(p[i]))
+        if (isLineBreak(p[i], k))
             return i;
     }
     return len;
@@ -173,21 +178,27 @@ pub inline fn swapLetters(out: [*]u8, p: [*]const u8, len: usize, comptime lo: u
     }
 }
 
-// The lanes of v that are ASCII white space: \t, \n, \v, \f, \r, the
-// separators 0x1c to 0x1f and space
-inline fn asciiSpaces(v: V) @Vector(16, bool) {
-    return ((v -% splat(0x09)) < splat(5)) | ((v -% splat(0x1c)) < splat(5));
+// The lanes of v that are ASCII white space, as isAsciiSpace has them
+inline fn asciiSpaces(v: V, comptime k: Kind) @Vector(16, bool) {
+    const spaces = (v -% splat(0x09)) < splat(5);
+    return switch (k) {
+        .str => spaces | ((v -% splat(0x1c)) < splat(5)),
+        .bytes => spaces | (v == splat(' ')),
+    };
 }
 
-/// Whether b is ASCII white space: \t, \n, \v, \f, \r, one of the separators
-/// 0x1c to 0x1f or space
-pub inline fn isAsciiSpace(b: u8) bool {
-    return (b -% 0x09) < 5 or (b -% 0x1c) < 5;
+/// Whether b is ASCII white space: \t, \n, \v, \f, \r or space, and in a str
+/// also one of the separators 0x1c to 0x1f
+pub inline fn isAsciiSpace(b: u8, comptime k: Kind) bool {
+    return (b -% 0x09) < 5 or switch (k) {
+        .str => (b -% 0x1c) < 5,
+        .bytes => b == ' ',
+    };
 }
 
 /// The number of words in p[0..len), the runs of bytes that are not ASCII
 /// white space
-pub inline fn asciiWords(p: [*]const u8, len: usize) u64 {
+pub inline fn asciiWords(p: [*]const u8, len: usize, comptime k: Kind) u64 {
     var total: u64 = 0;
     // 0xff in the lanes of the block before that are white space. There is
     // white space before the first block, so a word at the start counts.
@@ -199,7 +210,7 @@ pub inline fn asciiWords(p: [*]const u8, len: usize) u64 {
         const rounds = @min((len - i) / 16, 255);
         var a = splat(0);
         for (0..rounds) |_| {
-            const ws = mask(asciiSpaces(load(p, i)));
+            const ws = mask(asciiSpaces(load(p, i), k));
             a -%= ~ws & before(prev, ws, 1);
             prev = ws;
             i += 16;
@@ -208,7 +219,7 @@ pub inline fn asciiWords(p: [*]const u8, len: usize) u64 {
     }
     var space = prev[15] != 0;
     while (i < len) : (i += 1) {
-        const ws = isAsciiSpace(p[i]);
+        const ws = isAsciiSpace(p[i], k);
         total += @intFromBool(space and !ws);
         space = ws;
     }

@@ -8,7 +8,6 @@
 #include "utf8proc.h"
 
 // The vector loops of str_simd.zig
-int64_t zig_str_count_byte(const unsigned char *p, int64_t n, unsigned char c);
 int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
 int64_t zig_str_char_starts(const unsigned char *p, int64_t n);
 int64_t zig_str_skip_chars(const unsigned char *p, int64_t n, int64_t k);
@@ -60,6 +59,14 @@ static int64_t count_byte(const unsigned char *s, int64_t n, unsigned char c) {
     return k;
 }
 
+// The number of bytes c in s[0..n) by count of bytes, which counts one byte
+// in a vector loop
+static int64_t bytes_count(unsigned char *s, int64_t n, unsigned char c) {
+    struct B_bytes b = {&B_bytesG_methods, n, s};
+    struct B_bytes sub = {&B_bytesG_methods, 1, &c};
+    return B_bytesD_count(&b, &sub, 0, n);
+}
+
 B_str str_simdQ_count_byte_mismatch() {
     static const unsigned char some[] = {'A', ',', 0, 0xff};
     unsigned char s[300];
@@ -72,10 +79,10 @@ B_str str_simdQ_count_byte_mismatch() {
             s[i] = some[rng() % kinds];
         unsigned char c = rng() % 2 ? some[rng() % 4] : rng();
         int64_t want = count_byte(s, n, c);
-        int64_t got = zig_str_count_byte(s, n, c);
+        int64_t got = bytes_count(s, n, c);
         if (got != want)
             return mismatch("count", s, n, got, want);
-        got = zig_str_count_byte(at_page_end(s, n), n, c);
+        got = bytes_count(at_page_end(s, n), n, c);
         if (got != want)
             return mismatch("count at a page end", s, n, got, want);
     }
@@ -83,12 +90,12 @@ B_str str_simdQ_count_byte_mismatch() {
     int64_t n = 3 * 255 * 64 + 77;
     unsigned char *l = malloc(n);
     memset(l, 'A', n);
-    int64_t got = zig_str_count_byte(l, n, 'A');
+    int64_t got = bytes_count(l, n, 'A');
     int64_t want = n;
     if (got == want) {
         for (int64_t i = 0; i < n; i++)
             l[i] = rng() % 2 ? 'A' : 'B';
-        got = zig_str_count_byte(l, n, 'A');
+        got = bytes_count(l, n, 'A');
         want = count_byte(l, n, 'A');
     }
     B_str res = got == want ? actStrFromCString("") : mismatch("count of a long input", l, n, got, want);
@@ -342,83 +349,118 @@ B_str str_simdQ_char_walk_mismatch() {
     return m ? m : actStrFromCString("");
 }
 
-// The line breaks of splitlines: \n, \v, \f, \r and the separators 0x1c to
-// 0x1e
-static int is_line_break(unsigned char c) {
-    return (c >= 0x0a && c <= 0x0d) || (c >= 0x1c && c <= 0x1e);
+// The types that splitlines and split are methods of
+enum type { STR, BYTES, BYTEARRAY };
+
+// The line breaks of splitlines: \n and \r, and in a str also \v, \f and the
+// separators 0x1c to 0x1e
+static int is_line_break(enum type t, unsigned char c) {
+    return c == '\n' || c == '\r' || (t == STR && (c == 0x0b || c == 0x0c || (c >= 0x1c && c <= 0x1e)));
 }
 
-// The white space of split in ASCII: \t, \n, \v, \f, \r, the separators 0x1c
-// to 0x1f and space
-static int is_ascii_space(unsigned char c) {
-    return (c >= 0x09 && c <= 0x0d) || (c >= 0x1c && c <= 0x20);
+// The white space of split in ASCII: \t, \n, \v, \f, \r and space, and in a
+// str also the separators 0x1c to 0x1f
+static int is_ascii_space(enum type t, unsigned char c) {
+    return (c >= 0x09 && c <= 0x0d) || c == ' ' || (t == STR && c >= 0x1c && c <= 0x1f);
 }
 
-// Whether item k of lst is the str of the ASCII bytes p[0..n)
-static int item_is(B_list lst, int64_t k, const unsigned char *p, int64_t n) {
+// Whether item k of lst, a list of type t, holds the bytes p[0..n), which
+// are ASCII if it is a str
+static int item_is(enum type t, B_list lst, int64_t k, const unsigned char *p, int64_t n) {
     if (k >= lst->length)
         return 0;
-    B_str x = (B_str)lst->data[k];
-    return x->nbytes == n && x->nchars == n && memcmp(x->str, p, n) == 0;
+    if (t == STR) {
+        B_str x = (B_str)lst->data[k];
+        return x->nbytes == n && x->nchars == n && memcmp(x->str, p, n) == 0;
+    }
+    if (t == BYTES) {
+        B_bytes x = (B_bytes)lst->data[k];
+        return x->nbytes == n && memcmp(x->str, p, n) == 0;
+    }
+    B_bytearray x = (B_bytearray)lst->data[k];
+    return x->nbytes == n && memcmp(x->str, p, n) == 0;
 }
 
-// A description of an input where a str method and a plain loop find a
+// A description of an input where a method of type t and a plain loop find a
 // different item k
-static B_str item_mismatch(const char *what, const unsigned char *s, int64_t n, int64_t k) {
+static B_str item_mismatch(enum type t, const char *what, const unsigned char *s, int64_t n, int64_t k) {
+    static const char *types[] = {"str", "bytes", "bytearray"};
     char buf[300];
-    int c = snprintf(buf, sizeof buf, "%s %lld of %lld bytes differs:", what, (long long)k, (long long)n);
+    int c = snprintf(buf, sizeof buf, "%s %lld in a %s of %lld bytes differs:",
+                     what, (long long)k, types[t], (long long)n);
     for (int64_t i = 0; i < n && c < (int)sizeof buf - 8; i++)
         c += snprintf(buf + c, sizeof buf - c, " %02x", s[i]);
     return actStrFromCStringCopy(buf);
 }
 
 // NULL if splitlines, with and without the line breaks, and split at white
-// space find in the str of the ASCII bytes s[0..n) the lines and words that
-// plain loops find, both where s is and at the end of a page
-static B_str check_lines_words(const unsigned char *s, int64_t n) {
+// space find in the str, bytes or bytearray of the bytes s[0..n) the lines
+// and words that plain loops find, both where s is and at the end of a page
+static B_str check_lines_words(enum type t, const unsigned char *s, int64_t n) {
     for (int at_end = 0; at_end < (n <= 4096 ? 2 : 1); at_end++) {
-        struct B_str str = {&B_strG_methods, n, n, at_end ? at_page_end(s, n) : (unsigned char *)s};
+        unsigned char *p = at_end ? at_page_end(s, n) : (unsigned char *)s;
+        struct B_str str = {&B_strG_methods, n, n, p};
+        struct B_bytes bytes = {&B_bytesG_methods, n, p};
+        struct B_bytearray bytearray = {&B_bytearrayG_methods, n, p, n};
         for (int keep = 0; keep < 2; keep++) {
             const char *what = keep ? "line with its break" : "line";
-            B_list lines = B_strD_splitlines(&str, keep ? B_True : B_False);
+            B_bool keepends = keep ? B_True : B_False;
+            B_list lines = t == STR ? B_strD_splitlines(&str, keepends)
+                : t == BYTES ? B_bytesD_splitlines(&bytes, keepends) : B_bytearrayD_splitlines(&bytearray, keepends);
             int64_t k = 0;
             int64_t b = 0;
             for (int64_t i = 0; i < n;) {
-                if (!is_line_break(s[i])) {
+                if (!is_line_break(t, s[i])) {
                     i++;
                     continue;
                 }
                 // \r\n ends a line as one
                 int64_t brk = s[i] == '\r' && i + 1 < n && s[i + 1] == '\n' ? 2 : 1;
-                if (!item_is(lines, k, s + b, (keep ? i + brk : i) - b))
-                    return item_mismatch(what, s, n, k);
+                if (!item_is(t, lines, k, s + b, (keep ? i + brk : i) - b))
+                    return item_mismatch(t, what, s, n, k);
                 k++;
                 i += brk;
                 b = i;
             }
-            if (b < n && !item_is(lines, k++, s + b, n - b))
-                return item_mismatch(what, s, n, k - 1);
+            if (b < n && !item_is(t, lines, k++, s + b, n - b))
+                return item_mismatch(t, what, s, n, k - 1);
             if (lines->length != k)
                 return mismatch("line count", s, n, lines->length, k);
         }
-        B_list words = B_strD_split(&str, NULL, NULL);
+        B_list words = t == STR ? B_strD_split(&str, NULL, NULL)
+            : t == BYTES ? B_bytesD_split(&bytes, NULL, NULL) : B_bytearrayD_split(&bytearray, NULL, NULL);
         int64_t k = 0;
         for (int64_t i = 0; i < n;) {
-            while (i < n && is_ascii_space(s[i]))
+            while (i < n && is_ascii_space(t, s[i]))
                 i++;
             if (i == n)
                 break;
             int64_t b = i;
-            while (i < n && !is_ascii_space(s[i]))
+            while (i < n && !is_ascii_space(t, s[i]))
                 i++;
-            if (!item_is(words, k, s + b, i - b))
-                return item_mismatch("word", s, n, k);
+            if (!item_is(t, words, k, s + b, i - b))
+                return item_mismatch(t, "word", s, n, k);
             k++;
         }
         if (words->length != k)
             return mismatch("word count", s, n, words->length, k);
     }
     return NULL;
+}
+
+// The check of the ASCII bytes s[0..n) in each type, and then of the same
+// bytes with the high bit set in about one of eight, which only bytes and
+// bytearray can hold
+static B_str check_types(unsigned char *s, int64_t n) {
+    B_str m = check_lines_words(STR, s, n);
+    for (int high = 0; high < 2 && m == NULL; high++) {
+        for (int64_t i = 0; i < n && high; i++)
+            s[i] |= rng() % 8 ? 0 : 0x80;
+        m = check_lines_words(BYTES, s, n);
+        if (m == NULL)
+            m = check_lines_words(BYTEARRAY, s, n);
+    }
+    return m;
 }
 
 B_str str_simdQ_lines_words_mismatch() {
@@ -436,7 +478,7 @@ B_str str_simdQ_lines_words_mismatch() {
         int sparse = rng() % 2;
         for (int64_t i = 0; i < n; i++)
             s[i] = sparse && rng() % 16 ? 'a' : some[rng() % kinds];
-        if ((m = check_lines_words(s, n)))
+        if ((m = check_types(s, n)))
             return m;
     }
     // Each ASCII byte at each place in the blocks of 16 and 64 bytes
@@ -445,7 +487,7 @@ B_str str_simdQ_lines_words_mismatch() {
             int64_t n = at + 1 + rng() % 20;
             memset(s, 'x', n);
             s[at] = c;
-            if ((m = check_lines_words(s, n)))
+            if ((m = check_types(s, n)))
                 return m;
         }
     }
@@ -455,11 +497,11 @@ B_str str_simdQ_lines_words_mismatch() {
     unsigned char *l = malloc(n);
     for (int64_t i = 0; i < n; i++)
         l[i] = i % 2 ? ' ' : 'a';
-    m = check_lines_words(l, n);
+    m = check_types(l, n);
     for (int64_t i = 0; i < n; i++)
         l[i] = some[rng() % sizeof some];
     if (m == NULL)
-        m = check_lines_words(l, n);
+        m = check_types(l, n);
     free(l);
     return m ? m : actStrFromCString("");
 }

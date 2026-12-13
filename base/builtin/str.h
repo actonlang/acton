@@ -163,17 +163,23 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 
 // Internal auxiliary function /////////////////////////////////////////////
 
-// For the str methods in str.zig: the one-char strs of the ASCII chars, the
-// empty str, the exceptions they raise, the tuples that they cannot make
-// with $NEWTUPLE and the parts of a join
+// For the methods in str.zig: the one-char strs of the ASCII chars, the empty
+// str and bytes, the exceptions they raise, new bytes and bytearrays whose
+// data they write, the tuples that they cannot make with $NEWTUPLE and the
+// parts of a join
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
+extern struct B_bytes null_bytes_struct;
 extern struct B_ValueError B_str_too_long_error;
 extern struct B_ValueError B_str_empty_separator_error;
 extern struct B_ValueError B_str_invalid_center_fill_error;
 extern struct B_ValueError B_str_invalid_ljust_fill_error;
 extern struct B_ValueError B_str_invalid_rjust_fill_error;
 extern struct B_ValueError B_str_expandtabs_too_long_error;
+extern struct B_ValueError B_str_empty_bytes_separator_error;
+extern struct B_ValueError B_str_empty_bytearray_separator_error;
+B_bytes actBytesUnfilled(int64_t nbytes);
+B_bytearray actBytearrayUnfilled(int64_t nbytes);
 _Noreturn void str_raise_index_error(int64_t i);
 _Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
 B_tuple str_tuple3($WORD a, $WORD b, $WORD c);
