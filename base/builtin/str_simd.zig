@@ -453,6 +453,13 @@ inline fn contBytes(vs: anytype) u64 {
     return sum(a);
 }
 
+// The number of continuation bytes in a word of 8 bytes, counted without
+// vectors: the bytes whose top bit is set and the bit below it is not
+inline fn wordContBytes(b: [8]u8) u64 {
+    const w: u64 = @bitCast(b);
+    return @popCount(w & ~(w << 1) & 0x8080808080808080);
+}
+
 // 0xff in the lanes of block cur, after block prev, whose bytes break the
 // rules of utf8proc_iterate
 inline fn utf8Errors(prev: V, cur: V) V {
@@ -577,16 +584,24 @@ export fn zig_str_char_starts(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
 pub inline fn skipChars(p: [*]const u8, len: usize, k: u64) usize {
     var left = k;
     var i: usize = 0;
-    // Pass the blocks of 64 bytes, and then of 16, in which no more chars
-    // start than are left to skip
-    while (len - i >= 64) : (i += 64) {
+    // Pass the blocks of 64 bytes, then of 16 and then the words of 8 in
+    // which no more chars start than are left to skip. In n bytes of UTF-8
+    // at least (n - 3) / 4 chars start, rounded up: 16 in 64 bytes, 4 in 16
+    // and 2 in 8. A block of a size is only tried while that many are left.
+    while (left >= 16 and len - i >= 64) : (i += 64) {
         const starts = 64 - contBytes(.{ load(p, i), load(p, i + 16), load(p, i + 32), load(p, i + 48) });
         if (starts > left)
             break;
         left -= starts;
     }
-    while (len - i >= 16) : (i += 16) {
+    while (left >= 4 and len - i >= 16) : (i += 16) {
         const starts = 16 - contBytes(.{load(p, i)});
+        if (starts > left)
+            break;
+        left -= starts;
+    }
+    while (left >= 2 and len - i >= 8) : (i += 8) {
+        const starts = 8 - wordContBytes(p[i..][0..8].*);
         if (starts > left)
             break;
         left -= starts;
