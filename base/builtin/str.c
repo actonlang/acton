@@ -30,16 +30,12 @@ static struct B_ValueError B_str_invalid_utf8_error =
     STATIC_EXCEPTION(B_ValueError, "Unicode decode error");
 static struct B_ValueError B_str_invalid_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill string not single char");
-static struct B_ValueError B_str_substring_not_found_error =
-    STATIC_EXCEPTION(B_ValueError, "index: substring not found");
 static struct B_ValueError B_str_expandtabs_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "expandtabs: result too long");
 static struct B_ValueError B_str_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "result too long");
 static struct B_ValueError B_str_invalid_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "ljust: fill str not single char");
-static struct B_ValueError B_str_rsubstring_not_found_error =
-    STATIC_EXCEPTION(B_ValueError, "rindex: substring not found");
 static struct B_ValueError B_str_invalid_rjust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "rjust: fill string not single char");
 static struct B_ValueError B_str_empty_separator_error =
@@ -54,8 +50,6 @@ static struct B_ValueError B_str_invalid_hex_error =
     STATIC_EXCEPTION(B_ValueError, "from_hex: invalid hex character");
 static struct B_ValueError B_str_invalid_bytearray_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "bytearray ljust: fill array not single char");
-static struct B_ValueError B_str_bytearray_rsubstring_not_found_error =
-    STATIC_EXCEPTION(B_ValueError, "rindex for bytearray: substring not found");
 static struct B_ValueError B_str_empty_bytearray_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split for bytearray: separator is empty string");
 static struct B_ValueError B_str_invalid_bytearray_value_error =
@@ -74,8 +68,6 @@ static struct B_ValueError B_str_invalid_bytes_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill bytes not single char");
 static struct B_ValueError B_str_invalid_bytes_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "bytes ljust: fill array not single char");
-static struct B_ValueError B_str_bytes_rsubstring_not_found_error =
-    STATIC_EXCEPTION(B_ValueError, "rindex for bytes: substring not found");
 static struct B_ValueError B_str_empty_bytes_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split for bytes: separator is empty string");
 static struct B_ValueError B_str_invalid_code_point_error =
@@ -1264,7 +1256,7 @@ int64_t B_strD_find(B_str s, B_str sub, int64_t start, int64_t end) {
 int64_t B_strD_index(B_str s, B_str sub, int64_t start, int64_t end) {
    int64_t n = B_strD_find(s,sub,start,end);
     if (n<0) {
-        RAISE_EXC(&B_str_substring_not_found_error);
+        RAISE(B_KeyError, (B_Show)B_ShowD_strG_witness, sub, actStrFromCString("index: substring not found"));
     }
     return n;
 }
@@ -1604,7 +1596,7 @@ int64_t B_strD_rfind(B_str s, B_str sub, int64_t start, int64_t end) {
 int64_t B_strD_rindex(B_str s, B_str sub, int64_t start, int64_t end) {
     int64_t n = B_strD_rfind(s,sub,start,end);
     if (n<0) {
-        RAISE_EXC(&B_str_rsubstring_not_found_error);
+        RAISE(B_KeyError, (B_Show)B_ShowD_strG_witness, sub, actStrFromCString("rindex: substring not found"));
     };
     return n;
 }
@@ -2430,7 +2422,7 @@ B_str B_bytearrayD_hex(B_bytearray s) {
 int64_t B_bytearrayD_index(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
     int64_t n = B_bytearrayD_find(s,sub,start,end);
     if (n<0) {
-        RAISE_EXC(&B_str_substring_not_found_error);
+        RAISE(B_KeyError, (B_Show)B_ShowD_bytearrayG_witness, sub, actStrFromCString("index: substring not found"));
     }
     return n;
 }
@@ -2690,7 +2682,7 @@ int64_t B_bytearrayD_rfind(B_bytearray s, B_bytearray sub, int64_t start, int64_
 int64_t B_bytearrayD_rindex(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
     int64_t n = B_bytearrayD_rfind(s,sub,start,end);
     if (n<0) {
-        RAISE_EXC(&B_str_bytearray_rsubstring_not_found_error);
+        RAISE(B_KeyError, (B_Show)B_ShowD_bytearrayG_witness, sub, actStrFromCString("rindex for bytearray: substring not found"));
     };
     return n;
 }
@@ -3612,7 +3604,7 @@ B_str B_bytesD_hex(B_bytes s) {
 int64_t B_bytesD_index(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
     int64_t n = B_bytesD_find(s,sub,start,end);
     if (n<0) {
-        RAISE_EXC(&B_str_substring_not_found_error);
+        RAISE(B_KeyError, (B_Show)B_ShowD_bytesG_witness, sub, actStrFromCString("index: substring not found"));
     }
     return n;
 }
@@ -3894,7 +3886,7 @@ int64_t B_bytesD_rfind(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
 int64_t B_bytesD_rindex(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
     int64_t n = B_bytesD_rfind(s,sub,start,end);
     if (n<0) {
-        RAISE_EXC(&B_str_bytes_rsubstring_not_found_error);
+        RAISE(B_KeyError, (B_Show)B_ShowD_bytesG_witness, sub, actStrFromCString("rindex for bytes: substring not found"));
     };
     return n;
 }

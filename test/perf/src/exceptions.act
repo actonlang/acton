@@ -6,13 +6,12 @@ import testing
 # instance.
 def _test_fixed_builtin_exception(t: testing.SyncT):
     text = "abc"
-    missing = "z"
     caught = 0
     repeats = 0
     for _ in t.loop():
         repeats += 1
         try:
-            text.index(missing)
+            ord(text)
         except ValueError:
             caught += 1
     testing.assertEqual(caught, repeats)

@@ -181,7 +181,7 @@ def test_empty_bytes_index():
     try:
         b"".index(b"a")
         return False
-    except ValueError:
+    except KeyError:
         return True
 
 def test_empty_bytes_isalnum():
@@ -269,7 +269,7 @@ def test_empty_bytes_rindex():
     try:
         b"".rindex(b"a")
         return False
-    except ValueError:
+    except KeyError:
         return True
 
 def test_empty_bytes_rjust():

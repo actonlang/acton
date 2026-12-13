@@ -256,7 +256,7 @@ def test_empty_bytearray_index():
     try:
         bytearray(b"").index(bytearray(b"a"))
         return False
-    except ValueError:
+    except KeyError:
         return True
 
 def test_empty_bytearray_isalnum():
@@ -344,7 +344,7 @@ def test_empty_bytearray_rindex():
     try:
         bytearray(b"").rindex(bytearray(b"a"))
         return False
-    except ValueError:
+    except KeyError:
         return True
 
 def test_empty_bytearray_rjust():
