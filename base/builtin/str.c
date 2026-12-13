@@ -26,31 +26,36 @@
 
 #include "utf8proc.h"
 
+// Vector loops in str_simd.zig
+int64_t zig_str_utf8_chars(const unsigned char *p, int64_t n);
+int64_t zig_str_char_starts(const unsigned char *p, int64_t n);
+int64_t zig_str_skip_chars(const unsigned char *p, int64_t n, int64_t k);
+
 static struct B_ValueError B_str_invalid_utf8_error =
     STATIC_EXCEPTION(B_ValueError, "Unicode decode error");
-static struct B_ValueError B_str_invalid_center_fill_error =
+struct B_ValueError B_str_invalid_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill string not single char");
-static struct B_ValueError B_str_expandtabs_too_long_error =
+struct B_ValueError B_str_expandtabs_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "expandtabs: result too long");
-static struct B_ValueError B_str_too_long_error =
+struct B_ValueError B_str_too_long_error =
     STATIC_EXCEPTION(B_ValueError, "result too long");
-static struct B_ValueError B_str_invalid_ljust_fill_error =
+struct B_ValueError B_str_invalid_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "ljust: fill str not single char");
-static struct B_ValueError B_str_invalid_rjust_fill_error =
+struct B_ValueError B_str_invalid_rjust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "rjust: fill string not single char");
-static struct B_ValueError B_str_empty_separator_error =
+struct B_ValueError B_str_empty_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split: separator is empty string");
-static struct B_MemoryError B_str_allocation_failed_error =
+struct B_MemoryError B_str_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
-static struct B_ValueError B_str_invalid_bytearray_center_fill_error =
+struct B_ValueError B_str_invalid_bytearray_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill bytearray not single char");
-static struct B_ValueError B_str_odd_hex_length_error =
+struct B_ValueError B_str_odd_hex_length_error =
     STATIC_EXCEPTION(B_ValueError, "from_hex: hex string must have even length");
-static struct B_ValueError B_str_invalid_hex_error =
+struct B_ValueError B_str_invalid_hex_error =
     STATIC_EXCEPTION(B_ValueError, "from_hex: invalid hex character");
-static struct B_ValueError B_str_invalid_bytearray_ljust_fill_error =
+struct B_ValueError B_str_invalid_bytearray_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "bytearray ljust: fill array not single char");
-static struct B_ValueError B_str_empty_bytearray_separator_error =
+struct B_ValueError B_str_empty_bytearray_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split for bytearray: separator is empty string");
 static struct B_ValueError B_str_invalid_bytearray_value_error =
     STATIC_EXCEPTION(B_ValueError, "setitem for bytearray: value outside [0..255]");
@@ -64,11 +69,11 @@ static struct B_ValueError B_str_invalid_bytes_value_error =
     STATIC_EXCEPTION(B_ValueError, "bytes constructor: element outside [0..255]");
 static struct B_ValueError B_str_negative_collection_length_error =
     STATIC_EXCEPTION(B_ValueError, "collection length must be non-negative");
-static struct B_ValueError B_str_invalid_bytes_center_fill_error =
+struct B_ValueError B_str_invalid_bytes_center_fill_error =
     STATIC_EXCEPTION(B_ValueError, "center: fill bytes not single char");
-static struct B_ValueError B_str_invalid_bytes_ljust_fill_error =
+struct B_ValueError B_str_invalid_bytes_ljust_fill_error =
     STATIC_EXCEPTION(B_ValueError, "bytes ljust: fill array not single char");
-static struct B_ValueError B_str_empty_bytes_separator_error =
+struct B_ValueError B_str_empty_bytes_separator_error =
     STATIC_EXCEPTION(B_ValueError, "split for bytes: separator is empty string");
 static struct B_ValueError B_str_invalid_code_point_error =
     STATIC_EXCEPTION(B_ValueError, "chr: argument is not a valid Unicode code point");
@@ -83,7 +88,7 @@ static struct B_MemoryError B_str_format_allocation_failed_error =
 
 static unsigned char nul = 0;
 
-static struct B_str null_struct = {&B_strG_methods,0,0,&nul};
+struct B_str null_struct = {&B_strG_methods,0,0,&nul};
 
 static B_str null_str = &null_struct;
 // Prebuilt immutable one-byte ASCII strings used by indexing and iteration.
@@ -217,7 +222,7 @@ static unsigned char ascii_char_data[ASCII_CHAR_TABLE_SIZE][2] = {
     [126] = {126, 0},
     [127] = {127, 0}
 };
-static struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
+struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
     [0] = {&B_strG_methods, 1, 1, ascii_char_data[0]},
     [1] = {&B_strG_methods, 1, 1, ascii_char_data[1]},
     [2] = {&B_strG_methods, 1, 1, ascii_char_data[2]},
@@ -348,33 +353,10 @@ static struct B_str ascii_char_strs[ASCII_CHAR_TABLE_SIZE] = {
     [127] = {&B_strG_methods, 1, 1, ascii_char_data[127]}
 };
 
-static B_str space_str = &ascii_char_strs[(unsigned char)' '];
 
-static struct B_str whitespace_struct = {&B_strG_methods,6,6,(unsigned char *)" \t\n\r\x0b\x0c"};
 
-static B_str whitespace_str = &whitespace_struct;
 
-static struct B_bytes null_bytes_struct = {&B_bytesG_methods,0,&nul};
-
-static B_bytes null_bytes = &null_bytes_struct;
-
-static struct B_bytes space_bytes_struct = {&B_bytesG_methods,1,(unsigned char *)" "};
-
-static B_bytes space_bytes = &space_bytes_struct;
-
-static struct B_bytes whitespace_bytes_struct = {&B_bytesG_methods,6,(unsigned char *)" \t\n\r\x0b\x0c"};
-
-static B_bytes whitespace_bytes = &whitespace_bytes_struct;
-
-// We avoid returning the bytearray singleton from bytearray methods, this is
-// just used internally as a default value for the fill character.
-static struct B_bytearray space_bytearray_struct = {&B_bytearrayG_methods,1,(unsigned char *)" ",1};
-
-static B_bytearray space_bytearray = &space_bytearray_struct;
-
-static struct B_bytearray whitespace_bytearray_struct = {&B_bytearrayG_methods,6,(unsigned char *)" \t\n\r\x0b\x0c",6};
-
-static B_bytearray whitespace_bytearray = &whitespace_bytearray_struct;
+struct B_bytes null_bytes_struct = {&B_bytesG_methods,0,&nul};
 
 // Allocate the data of a str, bytes or bytearray. Its length can be up to
 // MAX_STR_LEN, far more than there is memory for.
@@ -386,7 +368,8 @@ static unsigned char *alloc_data(size_t nbytes) {
 }
 
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
-// an ordinary byte.
+// an ordinary byte. unfilled in str.zig makes str, bytes and bytearray objects
+// as these macros do: keep the two in step.
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert((nbtes) >= (nchrs));                 \
     nm = acton_malloc(sizeof(struct B_str));    \
@@ -485,35 +468,15 @@ static struct bytes_buffer bytes_from_iter(B_Iterable wit, $WORD iterable) {
 
 // Conversion to and from C strings
 
-// Count Unicode characters within the supplied byte range, including NUL.
-static int64_t str_count_chars(const char *str, int64_t nbytes) {
-    const unsigned char *p = (const unsigned char *)str;
-    const unsigned char *end = p + nbytes;
-    int64_t nchars = nbytes;
-    while (p < end) {
-        if (*p < 0x80) {
-            p++;
-        } else {
-            int cp;
-            int size = utf8proc_iterate(p, end - p, &cp);
-            if (size < 0) {
-                RAISE_EXC(&B_str_invalid_utf8_error);
-                return 0;
-            }
-            p += size;
-            nchars -= size - 1;
-        }
-    }
-    return nchars;
-}
-
 static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
     if (nbytes == 0)
         return null_str;
     if (nbytes == 1 && (unsigned char)str[0] < ASCII_CHAR_TABLE_SIZE)
         return &ascii_char_strs[(unsigned char)str[0]];
 
-    int64_t nchars = str_count_chars(str, nbytes);
+    int64_t nchars = zig_str_utf8_chars((const unsigned char *)str, nbytes);
+    if (nchars < 0)
+        RAISE_EXC(&B_str_invalid_utf8_error);
     B_str res;
     if (copy) {
         NEW_UNFILLED_STR(res, nchars, nbytes);
@@ -593,128 +556,50 @@ static int byte_length2(unsigned char c) {
         return 4;
 }
 
-// #chars in a byte range of valid UTF-8: the bytes that start a char
-static int64_t count_chars(unsigned char *p, int64_t nbytes) {
-    int64_t n = 0;
-    for (int64_t i = 0; i < nbytes; i++)
-        n += (p[i] & 0xc0) != 0x80;
-    return n;
-}
-
-typedef utf8proc_int32_t (*transform)(utf8proc_int32_t codepoint);
-
-// Mapping codepoint transforms over an entire string: first for the first
-// character and rest for the others. Used by upper, lower and capitalize.
-// A transform can change the UTF-8 length of a character, so the first pass
-// computes the length of the result and the second one writes it.
-static B_str str_transform(B_str s, transform first, transform rest) {
-    if (s->nchars == 0) {
-        return null_str;
-    }
-    unsigned char tmp[4];
-    utf8proc_int32_t cp;
-    int64_t nbytes = 0;
-    bool changed = false;
-    unsigned char *p = s->str;
-    for (int64_t i = 0; i < s->nchars; i++) {
-        p += utf8proc_iterate(p, -1, &cp);
-        utf8proc_int32_t mapped = i == 0 ? first(cp) : rest(cp);
-        changed |= mapped != cp;
-        nbytes += utf8proc_encode_char(mapped, tmp);
-    }
-    if (!changed)
-        return s;
-    check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, s->nchars, nbytes);
-    p = s->str;
-    unsigned char *up = res->str;
-    for (int64_t i = 0; i < s->nchars; i++) {
-        p += utf8proc_iterate(p, -1, &cp);
-        up += utf8proc_encode_char(i == 0 ? first(cp) : rest(cp), up);
-    }
-    return res;
-}
-
 // Find char position in text from byte position.
 // Assume that i is first byte of a char in text.
 int64_t $char_no(B_str text, int64_t i) {
     if (text->nbytes == text->nchars) // ASCII string
         return i;
-    int64_t res = 0;
-    int64_t k=0;
-    unsigned char *t = text->str;
-    while (k<i) {
-        k += byte_length2(t[k]);
-        res++;
-    }
-    return res;
+    return zig_str_char_starts(text->str, i);
 }
 
-static unsigned char *skip_chars(unsigned char* start, int64_t n, int isascii) {
-    unsigned char *res = start;
-    if (isascii)
-        return start+n;
-    if (n >= 0) {
-        for (int64_t i=0; i<n; i++)
-            res += byte_length2(*res);
-    } else {
-        for (int64_t i= 0; i<-n; i++) {
-            res--;
-            while (*res >> 6 == 2) res--;
+// The char n chars after p in s, or before p if n is negative. p is the start
+// of a char in s or the end of s, and so is the result.
+static unsigned char *skip_chars(B_str s, unsigned char *p, int64_t n) {
+    if (s->nchars == s->nbytes) // ASCII string
+        return p + n;
+    if (n < 0) {
+        for (int64_t i = 0; i < -n; i++) {
+            p--;
+            while (*p >> 6 == 2) p--;
         }
+        return p;
     }
-    return res;
+    // A walk of a few chars costs less than a call to the vector loop
+    if (n < 8) {
+        for (int64_t i = 0; i < n; i++)
+            p += byte_length2(*p);
+        return p;
+    }
+    return p + zig_str_skip_chars(p, s->str + s->nbytes - p, n);
 }
 
 
 // Find byte position in text from char position.
 // Assume i is a valid char index in text
 int64_t $byte_no(B_str text, int64_t i) {
-    if (text->nbytes == text->nchars) // ASCII string
-        return i;
-    int64_t res = 0;
-    unsigned char *t = text->str;
-    for (int64_t k=0; k<i; k++)
-        res += byte_length2(t[res]);
-    return res;
+    return skip_chars(text, text->str, i) - text->str;
 }
 
-// Handles negative indices in getitem etc (slice notation)
-static int64_t get_index(int64_t i, int64_t nchars) {
-    if (i >= 0) {
-        if (i<nchars)
-            return i;
-    } else {
-        if (i >= -nchars)
-            return nchars+i;
-    }
+void str_raise_index_error(int64_t i) {
     RAISE(B_IndexError, i, actStrFromCString("index outside str"));
-    return 0;
+    __builtin_unreachable();
 }
 
-
-// Eliminates slice notation in find, index, count and other methods. As for
-// slice indices, a negative index counts from the end, so -1 is the last
-// position, and indices outside the string are clamped to it. Returns -1 if
-// start is beyond the end. Omitted arguments have already been expanded to 0
-// and INT64_MAX by the compiler; the latter is clamped to nchars below.
-static int fix_start_end(int64_t nchars, int64_t *start, int64_t *end) {
-    int64_t st = *start;
-    if (st > nchars) {
-        return -1;
-    }
-    if (st < 0)
-        st += nchars;
-    *start = st < 0 ? 0 : st;
-
-    int64_t en = *end;
-    if (en > nchars)
-        en = nchars;
-    else if (en < 0)
-        en += nchars;
-    *end = en < 0 ? 0 : en;
-    return 0;
+void str_raise_key_error(B_Show show, $WORD key, const char *message) {
+    RAISE(B_KeyError, show, key, actStrFromCString(message));
+    __builtin_unreachable();
 }
 
 // Builds a new one-char string starting at p.
@@ -728,131 +613,6 @@ static B_str mk_char(unsigned char *p) {
     for (int64_t i=0; i<res->nbytes; i++)
         res->str[i] = p[i];
     return res;
-}
-
-int equal_bytes(unsigned char *p, unsigned char *q, int64_t len) {
-    int64_t i;
-    for (i=0; i<len; i++) {
-        if (p[i] != q[i]) break;
-    }
-    return i==len;
-}
-
-static int isspace_codepoint(int codepoint) {
-    int cat = utf8proc_get_property(codepoint)->category;
-    int bidi = utf8proc_get_property(codepoint)->bidi_class;
-    return (cat == UTF8PROC_CATEGORY_ZS || (bidi >= UTF8PROC_BIDI_CLASS_B && bidi <= UTF8PROC_BIDI_CLASS_WS));
-}
-
-static int islinebreak_codepoint(int codepoint) {
-    // category not useful; all the seven codepoints we handle are in category Other, control.
-    return (codepoint >= 0x0a && codepoint <= 0x0d) ||
-        (codepoint >= 0x1c && codepoint <= 0x1e);
-    // For now we ignore the three codepoints below which are counted as linebreaks by
-    // Python's splitlines for strings.
-    //  || codepoint == 0x85 || codepoint == 0x2028 ||codepoint == 0x2029;
-
-}
-
-// A pattern prepared for the Boyer-Moore-Horspool algorithm. The skip table
-// depends only on the pattern, so a search for every occurrence builds it
-// once with bmh_init and hands it to each bmh_search. A pattern of one byte
-// is found with memchr and needs no table.
-struct bmh_pattern {
-    unsigned char *str;
-    int64_t nbytes;
-    int64_t skip[256];
-};
-
-static void bmh_init(struct bmh_pattern *pat, unsigned char *str, int64_t nbytes) {
-    pat->str = str;
-    pat->nbytes = nbytes;
-    if (nbytes < 2)
-        return;
-    for (int i = 0; i < 256; i++)
-        pat->skip[i] = nbytes;
-    for (int64_t i = 0; i < nbytes - 1; i++)
-        pat->skip[str[i]] = nbytes - i - 1;
-}
-
-// Returns byte position in text where first occurrence of pattern starts,
-// or -1 if it does not occur.
-// Start search from the left end of text.
-static int64_t bmh_search(struct bmh_pattern *pat, unsigned char *text, int64_t tbytes) {
-    unsigned char *pattern = pat->str;
-    int64_t pbytes = pat->nbytes;
-    if (pbytes > tbytes) return -1;
-    if (pbytes == 0) return 0;
-    if (pbytes == 1) {
-        unsigned char *found = memchr(text, pattern[0], tbytes);
-        return found ? found - text : -1;
-    }
-    // The last byte of the window decides if the rest is compared, and how
-    // far the window moves
-    unsigned char last = pattern[pbytes - 1];
-    for (int64_t k = pbytes - 1; k < tbytes; k += pat->skip[text[k]]) {
-        if (text[k] == last && memcmp(text + k - pbytes + 1, pattern, pbytes - 1) == 0)
-            return k - pbytes + 1;
-    }
-    return -1;
-}
-
-// A single search for pattern in text
-static int64_t bmh(unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
-    struct bmh_pattern pat;
-    bmh_init(&pat, pattern, pbytes);
-    return bmh_search(&pat, text, tbytes);
-}
-
-// Counts the occurrences of pattern in text that do not overlap. The empty
-// pattern occurs before every byte and at the end of text.
-static int64_t bmh_count(unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
-    if (pbytes > tbytes) return 0;
-    if (pbytes == 0) return tbytes + 1;
-    int64_t res = 0;
-    if (pbytes == 1) {
-        // memchr finds the next match, and the matches right after it are
-        // counted without another call
-        unsigned char *end = text + tbytes;
-        while ((text = memchr(text, pattern[0], end - text))) {
-            while (text < end && *text == pattern[0]) {
-                res++;
-                text++;
-            }
-        }
-        return res;
-    }
-    struct bmh_pattern pat;
-    bmh_init(&pat, pattern, pbytes);
-    int64_t n;
-    while ((n = bmh_search(&pat, text, tbytes)) >= 0) {
-        res++;
-        text += n + pbytes;
-        tbytes -= n + pbytes;
-    }
-    return res;
-}
-
-// Like bmh, but finds the last occurrence: start search from the right end
-// of text.
-static int64_t rbmh( unsigned char *text, unsigned char *pattern, int64_t tbytes, int64_t pbytes) {
-    if (pbytes>tbytes) return -1;
-    int64_t skip[256];
-    for (int i=0; i<256; i++) skip[i] = pbytes;
-    for (int64_t i=pbytes-1; i>0; i--)
-        skip[(int)pattern[i]] = i;
-    int64_t k = tbytes - pbytes;
-    int64_t i, j;
-    while (k >= 0) {
-        j = 0;
-        i = k;
-        while (j < pbytes && text[i] == pattern[j]) {
-            j++; i++;
-        }
-        if (j==pbytes) return i-pbytes;
-        k -= skip[(int)text[k]];
-    }
-    return -1;
 }
 
 struct byte_counts {
@@ -881,82 +641,6 @@ struct byte_counts byte_count(unsigned char *s, int64_t len) {
             res.non_ascii++;
     }
     return res;
-}
-
-// bytes and bytearray have no encoding, so case mapping only changes the
-// ASCII letters. ctype toupper/tolower would depend on the C locale.
-static unsigned char ascii_toupper(unsigned char c) {
-    return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
-}
-
-static unsigned char ascii_tolower(unsigned char c) {
-    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
-}
-
-// Tab expansion for bytes and bytearray. Every byte other than tab, newline
-// and carriage return takes one column; newline and carriage return reset
-// the column. Returns the length of the result and, unless out is NULL,
-// writes the result to out.
-static int64_t expandtabs_bytes(unsigned char *in, int64_t nbytes, int64_t tabsize, unsigned char *out) {
-    int64_t len = 0;
-    int64_t col = 0;
-    for (int64_t i = 0; i < nbytes; i++) {
-        unsigned char c = in[i];
-        if (c == '\t') {
-            int64_t n = tabsize - col % tabsize;
-            if (n > MAX_STR_LEN - len)
-                RAISE_EXC(&B_str_expandtabs_too_long_error);
-            if (out)
-                memset(out + len, ' ', n);
-            len += n;
-            col += n;
-        } else {
-            if (len == MAX_STR_LEN)
-                RAISE_EXC(&B_str_expandtabs_too_long_error);
-            if (out)
-                out[len] = c;
-            len++;
-            col = c == '\n' || c == '\r' ? 0 : col + 1;
-        }
-    }
-    return len;
-}
-
-// Tab expansion for str, the same as for bytes except that columns count
-// characters: a character takes one column whatever its UTF-8 length.
-// Returns the length of the result in bytes, sets *nchars to its length in
-// characters and, unless out is NULL, writes the result to out.
-static int64_t expandtabs_str(unsigned char *in, int64_t nbytes, int64_t tabsize, unsigned char *out, int64_t *nchars) {
-    int64_t len = 0;
-    int64_t chars = 0;
-    int64_t col = 0;
-    unsigned char *p = in;
-    unsigned char *end = in + nbytes;
-    while (p < end) {
-        if (*p == '\t') {
-            int64_t n = tabsize - col % tabsize;
-            if (n > MAX_STR_LEN - len)
-                RAISE_EXC(&B_str_expandtabs_too_long_error);
-            if (out)
-                memset(out + len, ' ', n);
-            len += n;
-            chars += n;
-            col += n;
-            p++;
-        } else {
-            int n = byte_length2(*p);
-            if (n > MAX_STR_LEN - len)
-                RAISE_EXC(&B_str_expandtabs_too_long_error);
-            if (out)
-                memcpy(out + len, p, n);
-            len += n;
-            chars++;
-            col = *p == '\n' || *p == '\r' ? 0 : col + 1;
-            p += n;
-        }
-    }
-    *nchars = chars;
-    return len;
 }
 
 void escape_str(unsigned char *out, unsigned char *in, int64_t outlen, int64_t inlen, int max_esc, bool esc_squote, bool esc_dquote, bool esc_braces, bool esc_triple_dquote) {
@@ -1092,14 +776,11 @@ B_str B_str_repr(B_str s) {
     int64_t escape_triple_bytes = 0;
     if (use_triple_quotes) {
         unsigned char *p = s->str;
-        int64_t remaining = s->nbytes;
-        int64_t pos;
-        struct bmh_pattern pat;
-        bmh_init(&pat, (unsigned char *)"\"\"\"", 3);
-        while ((pos = bmh_search(&pat, p, remaining)) >= 0) {
-            escape_triple_bytes += 3;  // Each quote needs a backslash: """ -> \"\"\"
-            p += pos + 3;
-            remaining = s->nbytes - (p - s->str);
+        for (int64_t i = 0; i + 2 < s->nbytes; i++) {
+            if (p[i] == '"' && p[i + 1] == '"' && p[i + 2] == '"') {
+                escape_triple_bytes += 3;  // Each quote needs a backslash: """ -> \"\"\"
+                i += 2;
+            }
         }
     }
 
@@ -1155,60 +836,6 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
 
 // str-specific methods ////////////////////////////////////////////////////////
 
-B_str B_strD_capitalize(B_str s) {
-    return str_transform(s,utf8proc_totitle,utf8proc_tolower);
-}
-
-B_str B_strD_center(B_str s, int64_t width, B_str fill) {
-    if (!fill)
-        fill = space_str;
-    if (fill->nchars != 1) {
-        RAISE_EXC(&B_str_invalid_center_fill_error);
-    }
-    if (width <= s->nchars) {
-        return s;
-    }
-    int64_t pad = width - s->nchars;
-    int64_t padleft = pad / 2; // Below we make use of the fact padright >= padleft.
-    int64_t padright = pad - padleft;
-    int64_t fillbytes = fill->nbytes;
-    int64_t sbytes = s->nbytes;
-    // pad is checked on its own first, so pad * fillbytes can't overflow
-    check_result_len(pad);
-    check_result_len(sbytes + pad * fillbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, sbytes + pad * fillbytes);
-    unsigned char *c = fill->str;
-    unsigned char *p = res->str;
-    p += padleft * fillbytes + sbytes;
-    for (int64_t i = 0; i < padright; i++) {
-        for (int64_t j = 0; j < fillbytes; j++)
-            p[j] = c[j];
-        p += fillbytes;
-    }
-    p -= padright * fillbytes;
-    memcpy(res->str, p, padleft * fillbytes);
-    p -= sbytes;
-    memcpy(p, s->str, sbytes);
-    return res;
-}
-
-
-int64_t B_strD_count(B_str s, B_str sub, int64_t start, int64_t end) {
-    int isascii = s->nchars == s->nbytes;
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return 0;
-    if (sub->nbytes == 0) {
-        // The empty string occurs before every character and at the end
-        int64_t n = en - st;
-        return n < 0 ? 0 : n + 1;
-    }
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    unsigned char *q = skip_chars(p,en-st,isascii);
-    return bmh_count(p, sub->str, q - p, sub->nbytes);
-}
-
 B_bytes B_strD_encode(B_str s) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res,s->nbytes);
@@ -1216,210 +843,11 @@ B_bytes B_strD_encode(B_str s) {
     return res;
 }
 
-bool B_strD_endswith(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return false;
-    if (en-st < sub->nchars) return false;
-    int isascii = s->nchars==s->nbytes;
-    unsigned char *q = skip_chars(s->str+s->nbytes,en-s->nchars,isascii);
-    if (q-s->str < sub->nbytes) return false;
-    return memcmp(q-sub->nbytes, sub->str, sub->nbytes) == 0;
-}
-
-B_str B_strD_expandtabs(B_str s, B_int tabsize){
-    if (s->nchars == 0) {
-        return null_str;
-    }
-    int64_t tabsz = tabsize ? fromB_int(tabsize) : 8;
-    tabsz = tabsz <= 0 ? 1 : tabsz;
-    int64_t nchars;
-    int64_t nbytes = expandtabs_str(s->str, s->nbytes, tabsz, NULL, &nchars);
-    B_str res;
-    NEW_UNFILLED_STR(res,nchars,nbytes);
-    expandtabs_str(s->str, s->nbytes, tabsz, res->str, &nchars);
-    return res;
-}
-
-int64_t B_strD_find(B_str s, B_str sub, int64_t start, int64_t end) {
-    int isascii = s->nchars == s->nbytes;
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return -1;
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    unsigned char *q = skip_chars(p,en-st,isascii);
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return $char_no(s,n+p-s->str);
-}
-
-int64_t B_strD_index(B_str s, B_str sub, int64_t start, int64_t end) {
-   int64_t n = B_strD_find(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_strG_witness, sub, actStrFromCString("index: substring not found"));
-    }
-    return n;
-}
-
-bool B_strD_isalnum(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if ((cat <  UTF8PROC_CATEGORY_LU || cat >  UTF8PROC_CATEGORY_LO) && cat != UTF8PROC_CATEGORY_ND)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_isalpha(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat <  UTF8PROC_CATEGORY_LU || cat >  UTF8PROC_CATEGORY_LO)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_isascii(B_str s) {
-    unsigned char *p = s->str;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        if (*p > 127)
-            return false;
-        p++;
-    }
-    return true;
-}
-
-bool B_strD_isdecimal(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat != UTF8PROC_CATEGORY_ND)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_islower(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    bool has_cased = false;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat == UTF8PROC_CATEGORY_LT|| cat == UTF8PROC_CATEGORY_LU)
-            return false;
-        if (cat == UTF8PROC_CATEGORY_LL)
-            has_cased = true;
-        p += nbytes;
-    }
-    return has_cased;
-}
-
-bool B_strD_isprintable(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat >= UTF8PROC_CATEGORY_ZS && codepoint != 0x20)
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_isspace(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        if (!isspace_codepoint(codepoint))
-            return false;
-        p += nbytes;
-    }
-    return true;
-}
-
-bool B_strD_istitle(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    int hascased = false;
-    bool incasedrun = false;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LT ) {
-            hascased = true;
-            if (incasedrun)
-                return false;
-            incasedrun = true;
-        } else if (cat == UTF8PROC_CATEGORY_LL) {
-            hascased = true;
-            if (!incasedrun)
-                return false;
-        } else
-            incasedrun = false;
-        p += nbytes;
-    }
-    return hascased;
-}
-
-bool B_strD_isupper(B_str s) {
-    unsigned char *p = s->str;
-    int codepoint;
-    int nbytes;
-    int hascased = false;
-    if (s->nchars == 0)
-        return false;
-    for (int64_t i=0; i < s->nchars; i++) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (cat == UTF8PROC_CATEGORY_LL)
-            return false;
-        if (cat == UTF8PROC_CATEGORY_LU || cat == UTF8PROC_CATEGORY_LT)
-            hascased = true;
-        p += nbytes;
-    }
-    return hascased;
-}
-
 // Joining needs two passes over its input: one to size the result and one to
 // fill it.  General iterables therefore have to be materialized.  A builtin
 // list or ilist already provides stable contiguous storage for both passes,
 // so borrowing it avoids constructing an identical temporary list.
-static B_list_base join_parts(B_Iterable wit, $WORD iter) {
+B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
     if (iter &&
         (wit == (B_Iterable)B_CollectionD_SequenceD_listG_witness ||
          wit == (B_Iterable)B_CollectionD_ISequenceD_ilistG_witness))
@@ -1427,414 +855,6 @@ static B_list_base join_parts(B_Iterable wit, $WORD iter) {
 
     B_CollectionD_SequenceD_list list_wit = B_CollectionD_SequenceD_listG_witness;
     return (B_list_base)list_wit->$class->__fromiter__(list_wit, wit, iter);
-}
-
-B_str B_strD_join(B_str s, B_Iterable wit, $WORD iter) {
-    int64_t totchars = 0;
-    int64_t totbytes = 0;
-    B_list_base lst = join_parts(wit, iter);
-    B_str nxt;
-    int64_t len = lst->length;
-    if (len == 0)
-        return null_str;
-    if (len == 1)
-        return (B_str)lst->data[0];
-    // The total is checked as it grows by a part and a separator, so it
-    // can't overflow before it is checked
-    for (int64_t i = 0; i < len; i++) {
-        nxt = (B_str)lst->data[i];
-        totchars += nxt->nchars + (i > 0 ? s->nchars : 0);
-        totbytes += nxt->nbytes + (i > 0 ? s->nbytes : 0);
-        check_result_len(totbytes);
-    }
-    B_str res;
-    NEW_UNFILLED_STR(res, totchars, totbytes);
-    nxt = (B_str)lst->data[0];
-    unsigned char *p = res->str;
-    memcpy(p, nxt->str, nxt->nbytes);
-    p += nxt->nbytes;
-    for (int64_t i = 1; i < len; i++) {
-        nxt = (B_str)lst->data[i];
-        memcpy(p, s->str, s->nbytes);
-        p += s->nbytes;
-        memcpy(p, nxt->str, nxt->nbytes);
-        p += nxt->nbytes;
-    }
-    return res;
-}
-
-B_str B_strD_ljust(B_str s, int64_t width, B_str fill) {
-    if (!fill) fill = space_str;
-    if (fill->nchars != 1) {
-        RAISE_EXC(&B_str_invalid_ljust_fill_error);
-    }
-    if (width <= s->nchars) {
-        return s;
-    }
-    int64_t pad = width - s->nchars;
-    // pad is checked on its own first, so pad * fill->nbytes can't overflow
-    check_result_len(pad);
-    int64_t nbytes = s->nbytes + pad * fill->nbytes;
-    check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, nbytes);
-    unsigned char *c = fill->str;
-    unsigned char *p = res->str + s->nbytes;
-    for (int64_t i = 0; i < pad; i++) {
-        for (int64_t j = 0; j < fill->nbytes; j++)
-            *p++ = c[j];
-    }
-    memcpy(res->str, s->str, s->nbytes);
-    return res;
-}
-
-B_str B_strD_lower(B_str s) {
-    return str_transform(s,utf8proc_tolower,utf8proc_tolower);
-}
-
-
-B_str B_strD_lstrip(B_str s, B_str cs) {
-    if (s->nchars == 0) return s;
-    if (cs==NULL) cs = whitespace_str;
-    unsigned char *p = s->str;
-    int64_t i, k;
-    for (i = 0; i < s->nchars; i++) {
-        unsigned char *q = cs->str;
-        for (k = 0; k < cs->nchars; k++) {
-            if (equal_bytes(p,q,byte_length2(*q)))
-                break;
-            else
-                q +=  byte_length2(*q);
-        }
-        if (k == cs->nchars) break;
-        p +=  byte_length2(*p);
-    }
-    B_str res;
-    NEW_UNFILLED_STR(res,s->nchars-i,s->str+s->nbytes-p);
-    memcpy(res->str,p,res->nbytes);
-    return res;
-}
-
-B_tuple B_strD_partition(B_str s, B_str sep) {
-    int64_t n = B_strD_find(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,s,null_str,null_str);
-    } else {
-        int64_t nb = bmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_str ls;
-        NEW_UNFILLED_STR(ls,n,nb);
-        memcpy(ls->str,s->str,nb);
-        B_str rs;
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        NEW_UNFILLED_STR(rs,s->nchars-n-sep->nchars,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return $NEWTUPLE(3,ls,sep,rs);
-    }
-}
-
-B_str B_strD_replace(B_str s, B_str old, B_str new, B_int count) {
-    // A negative count, like no count, replaces every occurrence
-    int64_t limit = count == NULL ? INT64_MAX : fromB_int(count);
-    if (limit < 0)
-        limit = INT64_MAX;
-    if (limit == 0)
-        return s;
-    int64_t c = B_strD_count(s, old, 0, INT64_MAX);
-    int64_t c0 = limit < c ? limit : c;
-    if (c0 == 0) {
-        return s;
-    }
-    // The result can be far longer than the input. The count times the
-    // growth of each replacement could overflow, so the count is checked
-    // against how many replacements fit instead.
-    int64_t growth = new->nbytes - old->nbytes;
-    if (growth > 0 && c0 > (MAX_STR_LEN - s->nbytes) / growth)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = s->nbytes + c0 * growth;
-    int64_t nchars = s->nchars + c0 * (new->nchars - old->nchars);
-    B_str res;
-    NEW_UNFILLED_STR(res, nchars, nbytes);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    unsigned char *pnew = new->str;
-    int64_t plen = s->nbytes;
-    int64_t n;
-    struct bmh_pattern pat;
-    bmh_init(&pat, old->str, old->nbytes);
-    for (int64_t i = 0; i < c0; i++) {
-        // An empty old string occurs before every character: step over one
-        // character, not one byte
-        n = i > 0 && old->nbytes == 0 ? byte_length2(*p) : bmh_search(&pat, p, plen);
-        if (n > 0) {
-            memcpy(q, p, n);
-            p += n; q += n;
-        }
-        memcpy(q, pnew, new->nbytes);
-        p += old->nbytes;
-        q += new->nbytes;
-        plen -= n + old->nbytes;
-    }
-    if (plen > 0)
-        memcpy(q, p, plen);
-    return res;
-}
-
-
-int64_t B_strD_rfind(B_str s, B_str sub, int64_t start, int64_t end) {
-    int isascii = s->nchars == s->nbytes;
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return -1;
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    unsigned char *q = skip_chars(p,en-st,isascii);
-    int64_t n = rbmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return $char_no(s,n+p-s->str);
-}
-
-
-int64_t B_strD_rindex(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t n = B_strD_rfind(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_strG_witness, sub, actStrFromCString("rindex: substring not found"));
-    };
-    return n;
-}
-
-B_str B_strD_rjust(B_str s, int64_t width, B_str fill) {
-    if (!fill) fill = space_str;
-    if (fill->nchars != 1) {
-        RAISE_EXC(&B_str_invalid_rjust_fill_error);
-    }
-    if (width <= s->nchars) {
-        return s;
-    }
-    int64_t pad = width - s->nchars;
-    // pad is checked on its own first, so pad * fill->nbytes can't overflow
-    check_result_len(pad);
-    int64_t nbytes = s->nbytes + pad * fill->nbytes;
-    check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, nbytes);
-    unsigned char *c = fill->str;
-    unsigned char *p = res->str;
-    for (int64_t i = 0; i < pad; i++) {
-        for (int64_t j = 0; j < fill->nbytes; j++)
-            *p++ = c[j];
-    }
-    memcpy(p, s->str, s->nbytes);
-    return res;
-}
-
-B_tuple B_strD_rpartition(B_str s, B_str sep) {
-    int64_t n = B_strD_rfind(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,null_str,null_str,s);
-    } else {
-        int64_t nb = rbmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_str ls;
-        NEW_UNFILLED_STR(ls,n,nb);
-        memcpy(ls->str,s->str,nb);
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        B_str rs;
-        NEW_UNFILLED_STR(rs,s->nchars-n-sep->nchars,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return  $NEWTUPLE(3,ls,sep,rs);
-    }
-}
-
-
-B_list B_strD_split(B_str s, B_str sep, B_int maxsplit) {
-    B_list res = $NEW(B_list,NULL,NULL);
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (maxsplit == NULL || fromB_int(maxsplit) < 0) maxsplit = toB_int(INT64_MAX);
-    int64_t remaining = s->nchars;
-    if (sep == NULL) {
-        unsigned char *p = s->str;
-        int nbytes, codepoint;
-        int64_t wordlength;
-        if (remaining==0) {
-            return res;
-        }
-        wordlength = 0;
-        int inword = 0;
-        unsigned char *q;
-        while (remaining > 0) {
-            nbytes = utf8proc_iterate(p,-1,&codepoint);
-            if (!isspace_codepoint(codepoint)) {
-                if (!inword) {
-                    inword = 1;
-                    q = p;
-                    wordlength = 1;
-                    if (res->length == fromB_int(maxsplit))
-                        break; // we have now removed leading whitespace in remainder
-                } else
-                    wordlength++;
-            } else {
-                if (inword) {
-                    inword = 0;
-                    B_str word;
-                    NEW_UNFILLED_STR(word,wordlength,p-q);
-                    memcpy(word->str,q,p-q);
-                    wit->$class->append(wit,res,word);
-                    wordlength = 0;
-                }
-            }
-            remaining--;
-            p += nbytes;
-        }
-        // this if statement should be simplified; almost code duplication.
-        if (remaining == 0) {
-            if (inword) {
-                B_str word;
-                NEW_UNFILLED_STR(word,wordlength,p-q);
-                memcpy(word->str,q,p-q);
-                wit->$class->append(wit,res,word);
-            }
-        } else {
-            B_str word;
-            p = s->str+s->nbytes;
-            NEW_UNFILLED_STR(word,remaining,p-q);
-            memcpy(word->str,q,p-q);
-            wit->$class->append(wit,res,word);
-        }
-        // $WORD w = list_getitem(res,0);
-        return res;
-    } else { // separator given
-        if (sep->nchars==0) {
-            RAISE_EXC(&B_str_empty_separator_error);
-        }
-        // Search for each separator from the end of the previous one and
-        // copy every piece once
-        int isascii = s->nchars == s->nbytes;
-        int64_t maxs = fromB_int(maxsplit);
-        unsigned char *p = s->str;
-        int64_t rest = s->nbytes;
-        int64_t n;
-        struct bmh_pattern pat;
-        bmh_init(&pat, sep->str, sep->nbytes);
-        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
-            int64_t nchars = isascii ? n : count_chars(p, n);
-            B_str word;
-            NEW_UNFILLED_STR(word,nchars,n);
-            memcpy(word->str,p,n);
-            wit->$class->append(wit,res,word);
-            p += n + sep->nbytes;
-            rest -= n + sep->nbytes;
-        }
-        int64_t nchars = isascii ? rest : count_chars(p, rest);
-        B_str word;
-        NEW_UNFILLED_STR(word,nchars,rest);
-        memcpy(word->str,p,rest);
-        wit->$class->append(wit,res,word);
-        return res;
-    }
-}
-
-B_list B_strD_splitlines(B_str s, B_bool keepends) {
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (!keepends)
-        keepends = B_False;
-    B_list res = $NEW(B_list,NULL,NULL);
-    unsigned char *p = s->str;
-    unsigned char *q = p;
-    int nbytes, codepoint;
-    int64_t linelength;
-    if (s->nbytes==0) {
-        return res;
-    }
-    linelength = 0;
-    while (p < s->str + s->nbytes) {
-        nbytes = utf8proc_iterate(p,-1,&codepoint);
-        utf8proc_category_t cat = utf8proc_category(codepoint);
-        if (!islinebreak_codepoint(codepoint)) {
-            linelength++;
-            p += nbytes;
-        } else {
-            // all the codepoints we count as linebreaks are ascii bytes, i.e. nbytes = 1.
-            B_str line;
-            int winend = *p=='\r' && p+1 < s->str + s->nbytes && *(p+1)=='\n';
-            int64_t size = p-q + (keepends->val ? 1 + winend : 0);
-            NEW_UNFILLED_STR(line,linelength + (keepends->val ? 1 + winend : 0),size);
-            memcpy(line->str,q,size);
-            p += 1 + winend;
-            q = p;
-            wit->$class->append(wit,res,line);
-            linelength = 0;
-        }
-    }
-    if (q < p) {
-        B_str line;
-        NEW_UNFILLED_STR(line,linelength,p-q);
-        memcpy(line->str,q,p-q);
-        wit->$class->append(wit,res,line);
-    }
-    return res;
-}
-
-B_str B_strD_rstrip(B_str s, B_str cs) {
-    if (s->nchars == 0) return s;
-    if (cs==NULL) cs = whitespace_str;
-    unsigned char *end = s->str + s->nbytes;   // exclusive end of the result
-    int64_t i, k;
-    for (i = 0; i < s->nchars; i++) {
-        unsigned char *p = skip_chars(end,-1,0); // last char before end
-        unsigned char *q = cs->str;
-        for (k = 0; k < cs->nchars; k++) {
-            if (equal_bytes(p,q,byte_length2(*q)))
-                break;
-            else
-                q += byte_length2(*q);
-        }
-        if (k == cs->nchars) break;
-        end = p;
-    }
-    B_str res;
-    NEW_UNFILLED_STR(res,s->nchars-i,end-s->str);
-    memcpy(res->str,s->str,res->nbytes);
-    return res;
-}
-
-bool B_strD_startswith(B_str s, B_str sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nchars,&st,&en) < 0) return false;
-    if (en-st < sub->nchars) return false;
-    int isascii = s->nchars==s->nbytes;
-    unsigned char *p = skip_chars(s->str,st,isascii);
-    if (s->str+s->nbytes-p < sub->nbytes) return false;
-    return memcmp(p, sub->str, sub->nbytes) == 0;
-}
-
-
-B_str B_strD_strip(B_str s, B_str cs) {
-    return B_strD_lstrip(B_strD_rstrip(s,cs),cs);
-}
-
-B_str B_strD_upper(B_str s) {
-    return str_transform(s,utf8proc_toupper,utf8proc_toupper);
-}
-
-B_str B_strD_zfill(B_str s, int64_t width) {
-    if (width < s->nchars)
-        return s;
-    int64_t fill = width - s->nchars;
-    // fill is checked on its own first, so the sum can't overflow
-    check_result_len(fill);
-    check_result_len(s->nbytes + fill);
-    B_str res;
-    NEW_UNFILLED_STR(res, width, s->nbytes + fill);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    int64_t hassign = s->nbytes > 0 && (*p == '+' || *p == '-');
-    if (hassign) {
-        *q = *p;
-        q++;
-    }
-    for (int64_t i = 0; i < fill; i++)
-        *q++ = '0';
-    memcpy(res->str + hassign + fill, s->str + hassign, s->nbytes - hassign);
-    return res;
 }
 
 
@@ -1922,22 +942,6 @@ B_str B_TimesD_strD___mul__(B_TimesD_str wit, B_str a, B_int n) {
     return B_str_mul(a, n->val);
 }
 
-B_str B_str_mul(B_str a, int64_t n) {
-    int64_t nval = n;
-    if (nval <= 0 || a->nbytes == 0)
-        return null_str;
-    // The count times the length could overflow, so the count is checked
-    // against how many copies fit instead
-    if (nval > MAX_STR_LEN / a->nbytes)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = a->nbytes * nval;
-    B_str res;
-    NEW_UNFILLED_STR(res, a->nchars * nval, nbytes);
-    for (int64_t i = 0; i < nval; i++)
-        memcpy(res->str + i * a->nbytes, a->str, a->nbytes);
-    return res;
-}
-
 // Collection ///////////////////////////////////////////////////////////////////////////////////////
 
 
@@ -1958,10 +962,6 @@ int64_t B_ContainerD_strD___len__ (B_ContainerD_str wit, B_str s){
 
 bool B_ContainerD_strD___contains__(B_ContainerD_str wit, B_str s, B_str sub) {
     return B_str_contains(s, sub);
-}
-
-bool B_str_contains(B_str s, B_str sub) {
-    return bmh(s->str,sub->str,s->nbytes,sub->nbytes) >= 0;
 }
 
 bool B_ContainerD_strD___containsnot__(B_ContainerD_str wit, B_str s, B_str sub) {
@@ -2044,13 +1044,6 @@ B_Iterator B_str_iter(B_str s) {
 
 // IIndexed //////////////////////////////////////////////////////////////////////////
 
-B_str B_str_getitem(B_str s, int64_t i) {
-    unsigned char *p = s->str;
-    int64_t ix = get_index(i, s->nchars);
-    p = skip_chars(p,ix,s->nchars == s->nbytes);
-    return mk_char(p);
-}
-
 B_str B_ISliceableD_strD___getitem__ (B_ISliceableD_str wit, B_str s, B_int i) {
     return B_str_getitem(s, i->val);
 }
@@ -2059,46 +1052,6 @@ B_str B_ISliceableD_strD___getitem__ (B_ISliceableD_str wit, B_str s, B_int i) {
 
 B_str B_ISliceableD_strD___getslice__(B_ISliceableD_str wit, B_str s, B_slice slc) {
     return B_str_getslice(s, slc);
-}
-
-B_str B_str_getslice(B_str s, B_slice slc) {
-    int isascii = s->nchars == s->nbytes;
-    int64_t nchars = s->nchars;
-    int64_t nbytes = 0;
-    int64_t start, stop, step, slen;
-    normalize_slice(slc, nchars, &slen, &start, &stop, &step);
-    if (slen == 0) {
-        return null_str;
-    }
-    //slice notation have been eliminated and default values applied.
-    unsigned char *t = skip_chars(s->str,start,isascii);
-    B_str res;
-    if (step == 1) {
-        // A contiguous run of characters, copied in one go
-        unsigned char *e = skip_chars(t,slen,isascii);
-        NEW_UNFILLED_STR(res,slen,e-t);
-        memcpy(res->str,t,e-t);
-        return res;
-    }
-    // The first pass computes the length of the result in bytes and the
-    // second one copies the characters. Neither steps beyond the last
-    // character of the slice.
-    unsigned char *u = t;
-    for (int64_t i=0; i<slen; i++) {
-        nbytes += byte_length2(*u);
-        if (i < slen-1)
-            u = skip_chars(u,step,isascii);
-    }
-    NEW_UNFILLED_STR(res,slen,nbytes);
-    unsigned char *p = res->str;
-    for (int64_t i=0; i<slen; i++) {
-        int bytes = byte_length2(*t);
-        memcpy(p,t,bytes);
-        p += bytes;
-        if (i < slen-1)
-            t = skip_chars(t,step,isascii);
-    }
-    return res;
 }
 
 // End of str implementation ////////////////////////////////////////////////////
@@ -2260,643 +1213,9 @@ B_bytearray B_bytearrayD___deserialize__(B_bytearray res, $Serial$state state) {
 
 // bytearray methods
 
-B_bytearray B_bytearrayD_capitalize(B_bytearray s) {
-    if (s->nbytes==0) {
-        return toB_bytearray("");
-    }
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes);
-    res->str[0] = ascii_toupper(s->str[0]);
-    for (int64_t i=1; i<s->nbytes; i++)
-        res->str[i] = ascii_tolower(s->str[i]);
-    return res;
-}
-
-B_bytearray B_bytearrayD_center(B_bytearray s, int64_t width, B_bytearray fill) {
-    if (!fill) fill = space_bytearray;
-    if (fill->nbytes != 1) {
-        RAISE_EXC(&B_str_invalid_bytearray_center_fill_error);
-    }
-    if (width <= s->nbytes) {
-        return B_bytearrayD_copy(s);
-    }
-    check_result_len(width);
-    int64_t pad = width - s->nbytes;
-    int64_t padleft = pad / 2;
-    int64_t padright = pad - padleft;
-    int64_t sbytes = s->nbytes;
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, width);
-    unsigned char c = fill->str[0];
-    unsigned char *p = res->str;
-    p += padleft + sbytes;
-    for (int64_t i = 0; i < padright; i++) {
-        p[i] = c;
-    }
-    memcpy(res->str, p, padleft);
-    p -= sbytes;
-    memcpy(p, s->str, sbytes);
-    return res;
-}
-
-int64_t B_bytearrayD_count(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return 0;
-    int64_t stval = st;
-    int64_t enval = en;
-    unsigned char *p = &s->str[stval];
-    unsigned char *q = &p[enval-stval];
-    return bmh_count(p, sub->str, q - p, sub->nbytes);
-}
-
 B_str B_bytearrayD_decode(B_bytearray s) {
     return actStrFromCStringLengthCopy((const char *)s->str, s->nbytes);
 }
-
-bool B_bytearrayD_endswith(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return false;
-    int64_t stval = st;
-    int64_t enval = en;
-    if (enval-stval < sub->nbytes) return false;
-    return memcmp(&s->str[enval-sub->nbytes],sub->str,sub->nbytes)==0;
-}
-
-B_bytearray B_bytearrayD_expandtabs(B_bytearray s, B_int tabsz){
-    int64_t tabsize = tabsz ? fromB_int(tabsz) : 8;
-    tabsize = tabsize <= 0 ? 1 : tabsize;
-    int64_t len = expandtabs_bytes(s->str, s->nbytes, tabsize, NULL);
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,len);
-    expandtabs_bytes(s->str, s->nbytes, tabsize, res->str);
-    return res;
-}
-
-int64_t B_bytearrayD_find(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return -1;
-    unsigned char *p = &s->str[st];
-    unsigned char *q = &s->str[en];
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return n+p-s->str;
-}
-
-B_bytearray B_bytearrayD_from_hex(B_str s) {
-    // Each byte is represented by 2 hex chars
-    int64_t strlen = s->nbytes;  // Changed from len to nbytes
-    if (strlen % 2 != 0) {
-        RAISE_EXC(&B_str_odd_hex_length_error);
-    }
-
-    int64_t bytelen = strlen / 2;
-    char *result = (char *)alloc_data(bytelen);
-
-    for (int64_t i = 0; i < strlen; i += 2) {
-        char high = s->str[i];
-        char low = s->str[i + 1];
-
-        // Convert hex chars to values 0-15
-        int high_val, low_val;
-
-        // Handle high nibble
-        if (high >= '0' && high <= '9')
-            high_val = high - '0';
-        else if (high >= 'a' && high <= 'f')
-            high_val = high - 'a' + 10;
-        else if (high >= 'A' && high <= 'F')
-            high_val = high - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Handle low nibble
-        if (low >= '0' && low <= '9')
-            low_val = low - '0';
-        else if (low >= 'a' && low <= 'f')
-            low_val = low - 'a' + 10;
-        else if (low >= 'A' && low <= 'F')
-            low_val = low - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Combine into byte
-        result[i/2] = (high_val << 4) | low_val;
-    }
-
-    return actBytearrayFromCStringLengthNoCopy(result, bytelen);
-}
-
-// Shared by bytes.hex and bytearray.hex. The result is built by length; the
-// hex digits are ASCII, so it has as many chars as bytes.
-static B_str hex_from_bytes(unsigned char *data, int64_t nbytes) {
-    if (nbytes == 0)
-        return null_str;
-    // Each byte becomes 2 hex chars, so output length is 2 * number of bytes
-    int64_t len = nbytes * 2;
-    check_result_len(len);
-    B_str res;
-    NEW_UNFILLED_STR(res, len, len);
-
-    // Hex digit lookup table
-    const char hex_digits[] = "0123456789abcdef";
-
-    // Convert each byte to two hex digits
-    for (int64_t i = 0; i < nbytes; i++) {
-        unsigned char byte = data[i];
-        res->str[i*2] = hex_digits[byte >> 4];     // High nibble
-        res->str[i*2 + 1] = hex_digits[byte & 0xf]; // Low nibble
-    }
-    return res;
-}
-
-B_str B_bytearrayD_hex(B_bytearray s) {
-    return hex_from_bytes(s->str, s->nbytes);
-}
-
-
-int64_t B_bytearrayD_index(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t n = B_bytearrayD_find(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_bytearrayG_witness, sub, actStrFromCString("index: substring not found"));
-    }
-    return n;
-}
-
-bool B_bytearrayD_isalnum(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < '0' || c > 'z' || (c > '9' && c < 'A') || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_isalpha(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < 'A' || c > 'z' || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_isascii(B_bytearray s) {
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c > 0x7f)
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_isdigit(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c<'0' || c > '9')
-            return false;
-    }
-    return true;
-}
-
-
-bool B_bytearrayD_islower(B_bytearray s) {
-    bool has_lower = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'A' && c <= 'Z')
-            return false;
-        if (c >= 'a' && c <= 'z')
-            has_lower = true;
-    }
-    return has_lower;
-}
-
-bool B_bytearrayD_isspace(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c !=' ' && c != '\t' && c != '\n' && c != '\r' && c != '\x0b' && c != '\f')
-            return false;
-    }
-    return true;
-}
-
-bool B_bytearrayD_istitle(B_bytearray s) {
-    if (s->nbytes==0)
-        return false;
-    bool incasedrun = false;
-    bool cased = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >='A' && c <= 'Z') {
-            if (incasedrun)
-                return false;
-            incasedrun = true;
-            cased = true;
-        } else if (c >='a' && c <= 'z') {
-            if (!incasedrun)
-                return false;
-        } else
-            incasedrun = false;
-    }
-    return cased;
-}
-
-bool B_bytearrayD_isupper(B_bytearray s) {
-    bool has_upper = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'a' && c <= 'z')
-            return false;
-        if (c >= 'A' && c <= 'Z')
-            has_upper = true;
-    }
-    return has_upper;
-}
-
-B_bytearray B_bytearrayD_join(B_bytearray s, B_Iterable wit, $WORD iter) {
-    int64_t totbytes = 0;
-    B_list_base lst = join_parts(wit, iter);
-    B_bytearray nxt;
-    int64_t len = lst->length;
-    // The total is checked as it grows by a part and a separator, so it
-    // can't overflow before it is checked
-    for (int64_t i = 0; i < len; i++) {
-        nxt = (B_bytearray)lst->data[i];
-        totbytes += nxt->nbytes + (i > 0 ? s->nbytes : 0);
-        check_result_len(totbytes);
-    }
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, totbytes);
-    if (len > 0) {
-        nxt = (B_bytearray)lst->data[0];
-        unsigned char *p = res->str;
-        memcpy(p, nxt->str, nxt->nbytes);
-        p += nxt->nbytes;
-        for (int64_t i = 1; i < len; i++) {
-            nxt = (B_bytearray)lst->data[i];
-            memcpy(p, s->str, s->nbytes);
-            p += s->nbytes;
-            memcpy(p, nxt->str, nxt->nbytes);
-            p += nxt->nbytes;
-        }
-    }
-    return res;
-}
-
-B_bytearray B_bytearrayD_ljust(B_bytearray s, int64_t width, B_bytearray fill) {
-    if (!fill)
-        fill = space_bytearray;
-    if (fill->nbytes != 1) {
-        RAISE_EXC(&B_str_invalid_bytearray_ljust_fill_error);
-    }
-    if (width <= s->nbytes) {
-        return B_bytearrayD_copy(s);
-    }
-    check_result_len(width);
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, width);
-    memcpy(res->str, s->str, s->nbytes);
-    unsigned char c = fill->str[0];
-    for (int64_t i = s->nbytes; i < width; i++) {
-        res->str[i] = c;
-    }
-    return res;
-}
-
-B_bytearray B_bytearrayD_lower(B_bytearray s) {
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes);
-    for (int64_t i=0; i< s->nbytes; i++)
-        res->str[i] = ascii_tolower(s->str[i]);
-    return res;
-}
-
-B_bytearray B_bytearrayD_lstrip(B_bytearray s, B_bytearray cs) {
-    if (!cs)
-        cs = whitespace_bytearray;
-    int64_t nstrip = 0;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        int found = 0;
-        for (int64_t j=0; j<cs->nbytes; j++)
-            if (c == cs->str[j]) {
-                found = 1;
-                break;
-            }
-        if (!found)
-            break;
-        nstrip++;
-    }
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes-nstrip);
-    memcpy(res->str,s->str+nstrip,res->nbytes);
-    return res;
-}
-
-
-B_tuple B_bytearrayD_partition(B_bytearray s, B_bytearray sep) {
-    int64_t n = B_bytearrayD_find(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,B_bytearrayD_copy(s),toB_bytearray(""),toB_bytearray(""));
-    } else {
-        int64_t nb = bmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_bytearray ls;
-        NEW_UNFILLED_BYTEARRAY(ls,nb);
-        memcpy(ls->str,s->str,nb);
-        B_bytearray rs;
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        NEW_UNFILLED_BYTEARRAY(rs,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return $NEWTUPLE(3,ls,B_bytearrayD_copy(sep),rs);
-    }
-}
-
-
-B_bytearray B_bytearrayD_replace(B_bytearray s, B_bytearray old, B_bytearray new, B_int count) {
-    // A negative count, like no count, replaces every occurrence
-    if (count == NULL || fromB_int(count) < 0)
-        count = toB_int(INT64_MAX);
-    int64_t c = B_bytearrayD_count(s, old, 0, INT64_MAX);
-    int64_t c0 = fromB_int(count) < c ? fromB_int(count) : c;
-    if (c0 == 0) {
-        return B_bytearrayD_copy(s);
-    }
-    // The result can be far longer than the input. The count times the
-    // growth of each replacement could overflow, so the count is checked
-    // against how many replacements fit instead.
-    int64_t growth = new->nbytes - old->nbytes;
-    if (growth > 0 && c0 > (MAX_STR_LEN - s->nbytes) / growth)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = s->nbytes + c0 * growth;
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, nbytes);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    unsigned char *pnew = new->str;
-    int64_t plen = s->nbytes;
-    int64_t n;
-    struct bmh_pattern pat;
-    bmh_init(&pat, old->str, old->nbytes);
-    for (int64_t i = 0; i < c0; i++) {
-        n = i > 0 && old->nbytes == 0 ? 1 : bmh_search(&pat, p, plen);
-        if (n > 0) {
-            memcpy(q, p, n);
-            p += n; q += n;
-        }
-        memcpy(q, pnew, new->nbytes);
-        p += old->nbytes;
-        q += new->nbytes;
-        plen -= n + old->nbytes;
-    }
-    if (plen > 0)
-        memcpy(q, p, plen);
-    return res;
-}
-
-
-int64_t B_bytearrayD_rfind(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return -1;
-    unsigned char *p = &s->str[st];
-    unsigned char *q = &s->str[en];
-    int64_t n = rbmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return n+p-s->str;
-}
-
-
-int64_t B_bytearrayD_rindex(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t n = B_bytearrayD_rfind(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_bytearrayG_witness, sub, actStrFromCString("rindex for bytearray: substring not found"));
-    };
-    return n;
-}
-
-B_bytearray B_bytearrayD_rjust(B_bytearray s, int64_t width, B_bytearray fill) {
-    if (!fill)
-        fill = space_bytearray;
-    if (fill->nbytes != 1) {
-        RAISE_EXC(&B_str_invalid_rjust_fill_error);
-    }
-    if (width <= s->nbytes) {
-        return B_bytearrayD_copy(s);
-    }
-    check_result_len(width);
-    int64_t pad = width - s->nbytes;
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, width);
-    unsigned char c = fill->str[0];
-    for (int64_t i = 0; i < pad; i++) {
-        res->str[i] = c;
-    }
-    memcpy(&res->str[pad], s->str, s->nbytes);
-    return res;
-}
-
-B_tuple B_bytearrayD_rpartition(B_bytearray s, B_bytearray sep) {
-    int64_t n = B_bytearrayD_rfind(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,toB_bytearray(""),toB_bytearray(""),B_bytearrayD_copy(s));
-    } else {
-        int64_t nb = rbmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_bytearray ls;
-        NEW_UNFILLED_BYTEARRAY(ls,nb);
-        memcpy(ls->str,s->str,nb);
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        B_bytearray rs;
-        NEW_UNFILLED_BYTEARRAY(rs,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return  $NEWTUPLE(3,ls,B_bytearrayD_copy(sep),rs);
-    }
-}
-
-B_bytearray B_bytearrayD_rstrip(B_bytearray s, B_bytearray cs) {
-    if (!cs)
-        cs = whitespace_bytearray;
-    int64_t nstrip = 0;
-    for (int64_t i=s->nbytes-1; i>=0; i--) {
-        unsigned char c = s->str[i];
-        int found = 0;
-        for (int64_t j=0; j<cs->nbytes; j++)
-            if (c == cs->str[j]) {
-                found = 1;
-                break;
-            }
-        if (!found)
-            break;
-        nstrip++;
-    }
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes-nstrip);
-    memcpy(res->str,s->str,res->nbytes);
-    return res;
-}
-
-B_list B_bytearrayD_split(B_bytearray s, B_bytearray sep, B_int maxsplit) {
-    B_list res = $NEW(B_list,NULL,NULL);
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (maxsplit == NULL || fromB_int(maxsplit) < 0) maxsplit = toB_int(INT64_MAX);
-    if (sep == NULL) {
-        unsigned char *p = s->str;
-        if (s->nbytes==0) {
-            return res;
-        }
-        int inword = 0;
-        unsigned char *q;
-        while (p < s->str + s->nbytes) {
-            if  (*p !=' ' && *p != '\t' && *p != '\n' && *p != '\r' && *p != '\x0b' && *p != '\f') {
-                if (!inword) {
-                    inword = 1;
-                    q = p;
-                    if (res->length == fromB_int(maxsplit))
-                        break; // we have now removed leading whitespace in remainder
-                }
-            } else {
-                if (inword) {
-                    inword = 0;
-                    B_bytearray word;
-                    NEW_UNFILLED_BYTEARRAY(word,p-q);
-                    memcpy(word->str,q,p-q);
-                    wit->$class->append(wit,res,word);
-                }
-            }
-            p++;
-        }
-        // The loop ends inside a word either at the end of s or when maxsplit
-        // pieces are done. Either way the last piece runs from q to the end.
-        if (inword) {
-            B_bytearray word;
-            p = s->str+s->nbytes;
-            NEW_UNFILLED_BYTEARRAY(word,p-q);
-            memcpy(word->str,q,p-q);
-            wit->$class->append(wit,res,word);
-        }
-        return res;
-    } else { // separator given
-        if (sep->nbytes==0) {
-            RAISE_EXC(&B_str_empty_bytearray_separator_error);
-        }
-        // Search for each separator from the end of the previous one and
-        // copy every piece once
-        int64_t maxs = fromB_int(maxsplit);
-        unsigned char *p = s->str;
-        int64_t rest = s->nbytes;
-        int64_t n;
-        struct bmh_pattern pat;
-        bmh_init(&pat, sep->str, sep->nbytes);
-        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
-            B_bytearray word;
-            NEW_UNFILLED_BYTEARRAY(word,n);
-            memcpy(word->str,p,n);
-            wit->$class->append(wit,res,word);
-            p += n + sep->nbytes;
-            rest -= n + sep->nbytes;
-        }
-        B_bytearray word;
-        NEW_UNFILLED_BYTEARRAY(word,rest);
-        memcpy(word->str,p,rest);
-        wit->$class->append(wit,res,word);
-        return res;
-    }
-}
-
-B_list B_bytearrayD_splitlines(B_bytearray s, B_bool keepends) {
-    if (!keepends)
-        keepends = B_False;
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    B_list res = $NEW(B_list,NULL,NULL);
-    if (s->nbytes==0) {
-        return res;
-    }
-    int winend;
-    unsigned char *p = s->str;
-    unsigned char *q = p;
-    while (p < s->str + s->nbytes) {
-        if (*p != '\n' && *p != '\r') {
-            p++;
-        } else {
-            B_bytearray line;
-            winend = *p=='\r' && p+1 < s->str + s->nbytes && *(p+1)=='\n';
-            int64_t size = p-q + (keepends->val ? 1 + winend : 0);
-            NEW_UNFILLED_BYTEARRAY(line,size);
-            memcpy(line->str,q,size);
-            p+= 1 + winend;
-            q = p;
-            wit->$class->append(wit,res,line);
-        }
-    }
-    if (q < p) {
-        B_bytearray line;
-        NEW_UNFILLED_BYTEARRAY(line,p-q);
-        memcpy(line->str,q,p-q);
-        wit->$class->append(wit,res,line);
-    }
-    return res;
-}
-
-bool B_bytearrayD_startswith(B_bytearray s, B_bytearray sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return false;
-    unsigned char *p = s->str + st;
-    if (sub->nbytes > 0 && p+sub->nbytes > s->str+s->nbytes) return false;
-    unsigned char *q = sub->str;
-    for (int64_t i=0; i<sub->nbytes; i++) {
-        if (p >= s->str + en || *p++ != *q++) {
-            return false;
-        }
-    }
-    return true;
-}
-
-
-B_bytearray B_bytearrayD_strip(B_bytearray s, B_bytearray cs) {
-    return B_bytearrayD_lstrip(B_bytearrayD_rstrip(s,cs),cs);
-}
-
-B_bytearray B_bytearrayD_upper(B_bytearray s) {
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,s->nbytes);
-    for (int64_t i=0; i< s->nbytes; i++)
-        res->str[i] = ascii_toupper(s->str[i]);
-    return res;
-}
-
-B_bytearray B_bytearrayD_zfill(B_bytearray s, int64_t width) {
-    if (width < s->nbytes)
-        return B_bytearrayD_copy(s);
-    check_result_len(width);
-    int64_t fill = width - s->nbytes;
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, width);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    int64_t hassign = s->nbytes > 0 && (*p == '+' || *p == '-');
-    if (hassign) {
-        *q = *p;
-        q++;
-    }
-    for (int64_t i = 0; i < fill; i++)
-        *q++ = '0';
-    memcpy(res->str + hassign + fill, s->str + hassign, s->nbytes - hassign);
-    return res;
-}
-
 
 // Ord
 
@@ -2995,16 +1314,7 @@ bool B_ContainerD_bytearrayD___contains__(B_ContainerD_bytearray wit, B_bytearra
 }
 
 bool B_bytearray_contains(B_bytearray self, int64_t n) {
-    if (n < 0 || n > 255)
-        return false;
-    bool res = false;
-    for (int64_t i=0; i < self->nbytes; i++) {
-        if (self->str[i] == (unsigned char)n) {
-            res = true;
-            break;
-        }
-    }
-    return res;
+    return n >= 0 && n <= 255 && memchr(self->str, (int)n, self->nbytes) != NULL;
 }
 
 bool B_ContainerD_bytearrayD___containsnot__(B_ContainerD_bytearray wit, B_bytearray self, B_int n) {
@@ -3109,20 +1419,6 @@ B_Iterator B_bytearray_reversed(B_bytearray self) {
 
 B_bytearray B_SequenceD_bytearrayD___getslice__(B_SequenceD_bytearray wit, B_bytearray self, B_slice slc) {
     return B_bytearray_getslice(self, slc);
-}
-
-B_bytearray B_bytearray_getslice(B_bytearray self, B_slice slc) {
-    int64_t len = self->nbytes;
-    int64_t start, stop, step, slen;
-    normalize_slice(slc, len, &slen, &start, &stop, &step);
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res,slen);
-    int64_t t = start;
-    for (int64_t i=0; i<slen; i++) {
-        res->str[i] = self->str[t];
-        t += step;
-    }
-    return res;
 }
 
 B_NoneType B_SequenceD_bytearrayD___setslice__(B_SequenceD_bytearray wit, B_bytearray self, B_Iterable wit2, B_slice slc, $WORD iter) {
@@ -3293,22 +1589,6 @@ B_bytearray B_TimesD_SequenceD_bytearrayD___mul__(B_TimesD_SequenceD_bytearray w
     return B_bytearray_mul(a, n->val);
 }
 
-B_bytearray B_bytearray_mul(B_bytearray a, int64_t n) {
-    int64_t nval = n;
-    if (nval <= 0 || a->nbytes == 0)
-        return toB_bytearray("");
-    // The count times the length could overflow, so the count is checked
-    // against how many copies fit instead
-    if (nval > MAX_STR_LEN / a->nbytes)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = a->nbytes * nval;
-    B_bytearray res;
-    NEW_UNFILLED_BYTEARRAY(res, nbytes);
-    for (int64_t i = 0; i < nval; i++)
-        memcpy(res->str + i * a->nbytes, a->str, a->nbytes);
-    return res;
-}
-
 B_bytearray B_TimesD_SequenceD_bytearrayD___iadd__(B_TimesD_SequenceD_bytearray wit, B_bytearray a, B_bytearray b) {
     return B_bytearray_iadd(a, b);
 }
@@ -3451,650 +1731,8 @@ B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
     return res;
 }
 
-typedef unsigned char (*byte_transform)(unsigned char c);
-
-// Maps the first byte of s with first and the other bytes with rest. Copies
-// only when some byte changes.
-static B_bytes bytes_transform(B_bytes s, byte_transform first, byte_transform rest) {
-    int64_t i = 0;
-    while (i < s->nbytes && (i == 0 ? first : rest)(s->str[i]) == s->str[i])
-        i++;
-    if (i == s->nbytes)
-        return s;
-    // The bytes before the first changed one are copied as they are
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, s->nbytes);
-    memcpy(res->str, s->str, i);
-    for (; i < s->nbytes; i++)
-        res->str[i] = (i == 0 ? first : rest)(s->str[i]);
-    return res;
-}
-
-B_bytes B_bytesD_capitalize(B_bytes s) {
-    return bytes_transform(s, ascii_toupper, ascii_tolower);
-}
-
-B_bytes B_bytesD_center(B_bytes s, int64_t width, B_bytes fill) {
-    if (!fill) fill = actBytesFromCStringCopy(" ");
-    if (fill->nbytes != 1) {
-        RAISE_EXC(&B_str_invalid_bytes_center_fill_error);
-    }
-    if (width <= s->nbytes) {
-        return s;
-    }
-    check_result_len(width);
-    int64_t pad = width - s->nbytes;
-    int64_t padleft = pad / 2;
-    int64_t padright = pad - padleft;
-    int64_t sbytes = s->nbytes;
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, width);
-    unsigned char c = fill->str[0];
-    unsigned char *p = res->str;
-    p += padleft + sbytes;
-    for (int64_t i = 0; i < padright; i++) {
-        p[i] = c;
-    }
-    memcpy(res->str, p, padleft);
-    p -= sbytes;
-    memcpy(p, s->str, sbytes);
-    return res;
-}
-
-int64_t B_bytesD_count(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return 0;
-    int64_t stval = st;
-    unsigned char *p = &s->str[stval];
-    unsigned char *q = &p[en-stval];
-    return bmh_count(p, sub->str, q - p, sub->nbytes);
-}
-
 B_str B_bytesD_decode(B_bytes s) {
     return actStrFromCStringLengthCopy((const char *)s->str, s->nbytes);
-}
-
-bool B_bytesD_endswith(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return false;
-    int64_t stval = st;
-    int64_t enval = en;
-    if (enval-stval < sub->nbytes) return false;
-    return memcmp(&s->str[enval-sub->nbytes],sub->str,sub->nbytes)==0;
-}
-
-B_bytes B_bytesD_expandtabs(B_bytes s, B_int tabsz){
-    if (s->nbytes == 0) {
-        return null_bytes;
-    }
-    int64_t tabsize = tabsz ? fromB_int(tabsz) : 8;
-    tabsize = tabsize <= 0 ? 1 : tabsize;
-    int64_t len = expandtabs_bytes(s->str, s->nbytes, tabsize, NULL);
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res,len);
-    expandtabs_bytes(s->str, s->nbytes, tabsize, res->str);
-    return res;
-}
-
-int64_t B_bytesD_find(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return -1;
-    unsigned char *p = &s->str[st];
-    unsigned char *q = &s->str[en];
-    int64_t n = bmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return n+p-s->str;
-}
-
-B_bytes B_bytesD_from_hex(B_str s) {
-    if (s->nbytes == 0)
-        return null_bytes;
-    // Each byte is represented by 2 hex chars
-    int64_t strlen = s->nbytes;  // Changed from len to nbytes
-    if (strlen % 2 != 0) {
-        RAISE_EXC(&B_str_odd_hex_length_error);
-    }
-
-    int64_t bytelen = strlen / 2;
-    char *result = (char *)alloc_data(bytelen);
-
-    for (int64_t i = 0; i < strlen; i += 2) {
-        char high = s->str[i];
-        char low = s->str[i + 1];
-
-        // Convert hex chars to values 0-15
-        int high_val, low_val;
-
-        // Handle high nibble
-        if (high >= '0' && high <= '9')
-            high_val = high - '0';
-        else if (high >= 'a' && high <= 'f')
-            high_val = high - 'a' + 10;
-        else if (high >= 'A' && high <= 'F')
-            high_val = high - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Handle low nibble
-        if (low >= '0' && low <= '9')
-            low_val = low - '0';
-        else if (low >= 'a' && low <= 'f')
-            low_val = low - 'a' + 10;
-        else if (low >= 'A' && low <= 'F')
-            low_val = low - 'A' + 10;
-        else {
-            RAISE_EXC(&B_str_invalid_hex_error);
-        }
-
-        // Combine into byte
-        result[i/2] = (high_val << 4) | low_val;
-    }
-
-    return actBytesFromCStringLength(result, bytelen);
-}
-
-B_str B_bytesD_hex(B_bytes s) {
-    return hex_from_bytes(s->str, s->nbytes);
-}
-
-int64_t B_bytesD_index(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t n = B_bytesD_find(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_bytesG_witness, sub, actStrFromCString("index: substring not found"));
-    }
-    return n;
-}
-
-bool B_bytesD_isalnum(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < '0' || c > 'z' || (c > '9' && c < 'A') || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_isalpha(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c < 'A' || c > 'z' || (c > 'Z' && c < 'a'))
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_isascii(B_bytes s) {
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c > 0x7f)
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_isdigit(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c<'0' || c > '9')
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_islower(B_bytes s) {
-    bool has_lower = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'A' && c <= 'Z')
-            return false;
-        if (c >= 'a' && c <= 'z')
-            has_lower = true;
-    }
-    return has_lower;
-}
-
-bool B_bytesD_isspace(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c !=' ' && c != '\t' && c != '\n' && c != '\r' && c != '\x0b' && c != '\f')
-            return false;
-    }
-    return true;
-}
-
-bool B_bytesD_istitle(B_bytes s) {
-    if (s->nbytes==0)
-        return false;
-    bool incasedrun = false;
-    bool cased = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >='A' && c <= 'Z') {
-            if (incasedrun)
-                return false;
-            incasedrun = true;
-            cased = true;
-        } else if (c >='a' && c <= 'z') {
-            if (!incasedrun)
-                return false;
-        } else
-            incasedrun = false;
-    }
-    return cased;
-}
-
-bool B_bytesD_isupper(B_bytes s) {
-    bool has_upper = false;
-    for (int64_t i=0; i < s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        if (c >= 'a' && c <= 'z')
-            return false;
-        if (c >= 'A' && c <= 'Z')
-            has_upper = true;
-    }
-    return has_upper;
-}
-
-B_bytes B_bytesD_join(B_bytes s, B_Iterable wit, $WORD iter) {
-    int64_t totbytes = 0;
-    B_list_base lst = join_parts(wit, iter);
-    B_bytes nxt;
-    int64_t len = lst->length;
-    if (len == 0)
-        return null_bytes;
-    if (len == 1)
-        return (B_bytes)lst->data[0];
-    // The total is checked as it grows by a part and a separator, so it
-    // can't overflow before it is checked
-    for (int64_t i = 0; i < len; i++) {
-        nxt = (B_bytes)lst->data[i];
-        totbytes += nxt->nbytes + (i > 0 ? s->nbytes : 0);
-        check_result_len(totbytes);
-    }
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, totbytes);
-    nxt = (B_bytes)lst->data[0];
-    unsigned char *p = res->str;
-    memcpy(p, nxt->str, nxt->nbytes);
-    p += nxt->nbytes;
-    for (int64_t i = 1; i < len; i++) {
-        nxt = (B_bytes)lst->data[i];
-        memcpy(p, s->str, s->nbytes);
-        p += s->nbytes;
-        memcpy(p, nxt->str, nxt->nbytes);
-        p += nxt->nbytes;
-    }
-    return res;
-}
-
-B_bytes B_bytesD_ljust(B_bytes s, int64_t width, B_bytes fill) {
-    if (!fill)
-        fill = space_bytes;
-    if (fill->nbytes != 1) {
-        RAISE_EXC(&B_str_invalid_bytes_ljust_fill_error);
-    }
-    if (width <= s->nbytes) {
-        return s;
-    }
-    check_result_len(width);
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, width);
-    memcpy(res->str, s->str, s->nbytes);
-    unsigned char c = fill->str[0];
-    for (int64_t i = s->nbytes; i < width; i++) {
-        res->str[i] = c;
-    }
-    return res;
-}
-
-B_bytes B_bytesD_lower(B_bytes s) {
-    return bytes_transform(s, ascii_tolower, ascii_tolower);
-}
-
-B_bytes B_bytesD_lstrip(B_bytes s, B_bytes cs) {
-    if (!cs)
-        cs = whitespace_bytes;
-    int64_t nstrip = 0;
-    for (int64_t i=0; i<s->nbytes; i++) {
-        unsigned char c = s->str[i];
-        int found = 0;
-        for (int64_t j=0; j<cs->nbytes; j++)
-            if (c == cs->str[j]) {
-                found = 1;
-                break;
-            }
-        if (!found)
-            break;
-        nstrip++;
-    }
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res,s->nbytes-nstrip);
-    memcpy(res->str,s->str+nstrip,res->nbytes);
-    return res;
-}
-
-
-B_tuple B_bytesD_partition(B_bytes s, B_bytes sep) {
-    int64_t n = B_bytesD_find(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,s,actBytesFromCStringCopy(""),actBytesFromCStringCopy(""));
-    } else {
-        int64_t nb = bmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_bytes ls;
-        NEW_UNFILLED_BYTES(ls,nb);
-        memcpy(ls->str,s->str,nb);
-        B_bytes rs;
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        NEW_UNFILLED_BYTES(rs,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return $NEWTUPLE(3,ls,sep,rs);
-    }
-}
-
-
-B_bytes B_bytesD_removeprefix(B_bytes s, B_bytes prefix) {
-    int64_t bytes_to_remove;
-    if (prefix->nbytes > s->nbytes || memcmp(s->str,prefix->str,prefix->nbytes))
-        bytes_to_remove = 0;
-    else
-        bytes_to_remove = prefix->nbytes;
-    B_bytes res;
-    int64_t resbytes = s->nbytes - bytes_to_remove;
-    NEW_UNFILLED_BYTES(res,resbytes);
-    memcpy(res->str,s->str+bytes_to_remove,resbytes);
-    return res;
-}
-
-B_bytes B_bytesD_removesuffix(B_bytes s, B_bytes suffix) {
-    int64_t bytes_to_remove;
-    if (suffix->nbytes > s->nbytes || memcmp(s->str+s->nbytes-suffix->nbytes,suffix->str,suffix->nbytes))
-        bytes_to_remove = 0;
-    else
-        bytes_to_remove = suffix->nbytes;
-    B_bytes res;
-    int64_t resbytes = s->nbytes - bytes_to_remove;
-    NEW_UNFILLED_BYTES(res,resbytes);
-    memcpy(res->str,s->str,resbytes);
-    return res;
-}
-B_bytes B_bytesD_replace(B_bytes s, B_bytes old, B_bytes new, B_int count) {
-    // A negative count, like no count, replaces every occurrence
-    if (count == NULL || fromB_int(count) < 0)
-        count = toB_int(INT64_MAX);
-    int64_t c = B_bytesD_count(s, old, 0, INT64_MAX);
-    int64_t c0 = fromB_int(count) < c ? fromB_int(count) : c;
-    if (c0 == 0) {
-        return s;
-    }
-    // The result can be far longer than the input. The count times the
-    // growth of each replacement could overflow, so the count is checked
-    // against how many replacements fit instead.
-    int64_t growth = new->nbytes - old->nbytes;
-    if (growth > 0 && c0 > (MAX_STR_LEN - s->nbytes) / growth)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = s->nbytes + c0 * growth;
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, nbytes);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    unsigned char *pnew = new->str;
-    int64_t plen = s->nbytes;
-    int64_t n;
-    struct bmh_pattern pat;
-    bmh_init(&pat, old->str, old->nbytes);
-    for (int64_t i = 0; i < c0; i++) {
-        n = i > 0 && old->nbytes == 0 ? 1 : bmh_search(&pat, p, plen);
-        if (n > 0) {
-            memcpy(q, p, n);
-            p += n; q += n;
-        }
-        memcpy(q, pnew, new->nbytes);
-        p += old->nbytes;
-        q += new->nbytes;
-        plen -= n + old->nbytes;
-    }
-    if (plen > 0)
-        memcpy(q, p, plen);
-    return res;
-}
-
-
-int64_t B_bytesD_rfind(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return -1;
-    unsigned char *p = &s->str[st];
-    unsigned char *q = &s->str[en];
-    int64_t n = rbmh(p, sub->str, q-p, sub->nbytes);
-    if (n<0) return -1;
-    return n+p-s->str;
-}
-
-
-int64_t B_bytesD_rindex(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t n = B_bytesD_rfind(s,sub,start,end);
-    if (n<0) {
-        RAISE(B_KeyError, (B_Show)B_ShowD_bytesG_witness, sub, actStrFromCString("rindex for bytes: substring not found"));
-    };
-    return n;
-}
-
-B_bytes B_bytesD_rjust(B_bytes s, int64_t width, B_bytes fill) {
-    if (!fill)
-        fill = space_bytes;
-    if (fill->nbytes != 1) {
-        RAISE_EXC(&B_str_invalid_rjust_fill_error);
-    }
-    if (width <= s->nbytes) {
-        return s;
-    }
-    check_result_len(width);
-    int64_t pad = width - s->nbytes;
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, width);
-    unsigned char c = fill->str[0];
-    for (int64_t i = 0; i < pad; i++) {
-        res->str[i] = c;
-    }
-    memcpy(&res->str[pad], s->str, s->nbytes);
-    return res;
-}
-
-B_tuple B_bytesD_rpartition(B_bytes s, B_bytes sep) {
-    int64_t n = B_bytesD_rfind(s,sep,0,INT64_MAX);
-    if (n<0) {
-        return $NEWTUPLE(3,actBytesFromCStringCopy(""),actBytesFromCStringCopy(""),s);
-    } else {
-        int64_t nb = rbmh(s->str, sep->str, s->nbytes, sep->nbytes);
-        B_bytes ls;
-        NEW_UNFILLED_BYTES(ls,nb);
-        memcpy(ls->str,s->str,nb);
-        int64_t nbr = s->nbytes - sep->nbytes - nb;
-        B_bytes rs;
-        NEW_UNFILLED_BYTES(rs,nbr);
-        memcpy(rs->str,s->str+nb+sep->nbytes,nbr);
-        return  $NEWTUPLE(3,ls,sep,rs);
-    }
-}
-
-B_bytes B_bytesD_rstrip(B_bytes s, B_bytes cs) {
-    if (!cs)
-        cs = whitespace_bytes;
-    int64_t nstrip = 0;
-    for (int64_t i=s->nbytes-1; i>=0; i--) {
-        unsigned char c = s->str[i];
-        int found = 0;
-        for (int64_t j=0; j<cs->nbytes; j++)
-            if (c == cs->str[j]) {
-                found = 1;
-                break;
-            }
-        if (!found)
-            break;
-        nstrip++;
-    }
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res,s->nbytes-nstrip);
-    memcpy(res->str,s->str,res->nbytes);
-    return res;
-}
-
-B_list B_bytesD_split(B_bytes s, B_bytes sep, B_int maxsplit) {
-    B_list res = $NEW(B_list,NULL,NULL);
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (maxsplit == NULL || fromB_int(maxsplit) < 0) maxsplit = toB_int(INT64_MAX);
-    if (sep == NULL) {
-        unsigned char *p = s->str;
-        if (s->nbytes==0) {
-            return res;
-        }
-        int inword = 0;
-        unsigned char *q;
-        while (p < s->str + s->nbytes) {
-            if  (*p !=' ' && *p != '\t' && *p != '\n' && *p != '\r' && *p != '\x0b' && *p != '\f') {
-                if (!inword) {
-                    inword = 1;
-                    q = p;
-                    if (res->length == fromB_int(maxsplit))
-                        break; // we have now removed leading whitespace in remainder
-                }
-            } else {
-                if (inword) {
-                    inword = 0;
-                    B_bytes word;
-                    NEW_UNFILLED_BYTES(word,p-q);
-                    memcpy(word->str,q,p-q);
-                    wit->$class->append(wit,res,word);
-                }
-            }
-            p++;
-        }
-        // The loop ends inside a word either at the end of s or when maxsplit
-        // pieces are done. Either way the last piece runs from q to the end.
-        if (inword) {
-            B_bytes word;
-            p = s->str+s->nbytes;
-            NEW_UNFILLED_BYTES(word,p-q);
-            memcpy(word->str,q,p-q);
-            wit->$class->append(wit,res,word);
-        }
-        return res;
-    } else { // separator given
-        if (sep->nbytes==0) {
-            RAISE_EXC(&B_str_empty_bytes_separator_error);
-        }
-        // Search for each separator from the end of the previous one and
-        // copy every piece once
-        int64_t maxs = fromB_int(maxsplit);
-        unsigned char *p = s->str;
-        int64_t rest = s->nbytes;
-        int64_t n;
-        struct bmh_pattern pat;
-        bmh_init(&pat, sep->str, sep->nbytes);
-        while (res->length < maxs && (n = bmh_search(&pat, p, rest)) >= 0) {
-            B_bytes word;
-            NEW_UNFILLED_BYTES(word,n);
-            memcpy(word->str,p,n);
-            wit->$class->append(wit,res,word);
-            p += n + sep->nbytes;
-            rest -= n + sep->nbytes;
-        }
-        B_bytes word;
-        NEW_UNFILLED_BYTES(word,rest);
-        memcpy(word->str,p,rest);
-        wit->$class->append(wit,res,word);
-        return res;
-    }
-}
-
-B_list B_bytesD_splitlines(B_bytes s, B_bool keepends) {
-    if (!keepends)
-        keepends = B_False;
-    B_list res = $NEW(B_list,NULL,NULL);
-    B_SequenceD_list wit = B_SequenceD_listG_witness;
-    if (s->nbytes==0) {
-        return res;
-    }
-    int winend;
-    unsigned char *p = s->str;
-    unsigned char *q = p;
-    while (p < s->str + s->nbytes) {
-        if (*p != '\n' && *p != '\r') {
-            p++;
-        } else {
-            B_bytes line;
-            winend = *p=='\r' && p+1 < s->str + s->nbytes && *(p+1)=='\n';
-            int64_t size = p-q + (keepends->val ? 1 + winend : 0);
-            NEW_UNFILLED_BYTES(line,size);
-            memcpy(line->str,q,size);
-            p+= 1 + winend;
-            q = p;
-            wit->$class->append(wit,res,line);
-        }
-    }
-    if (q < p) {
-        B_bytes line;
-        NEW_UNFILLED_BYTES(line,p-q);
-        memcpy(line->str,q,p-q);
-        wit->$class->append(wit,res,line);
-    }
-    return res;
-}
-
-bool B_bytesD_startswith(B_bytes s, B_bytes sub, int64_t start, int64_t end) {
-    int64_t st = start;
-    int64_t en = end;
-    if (fix_start_end(s->nbytes,&st,&en) < 0) return false;
-    unsigned char *p = s->str + st;
-    if (sub->nbytes > 0 && p+sub->nbytes > s->str+s->nbytes) return false;
-    unsigned char *q = sub->str;
-    for (int64_t i=0; i<sub->nbytes; i++) {
-        if (p >= s->str + en || *p++ != *q++) {
-            return false;
-        }
-    }
-    return true;
-}
-
-
-B_bytes B_bytesD_strip(B_bytes s, B_bytes cs) {
-    return B_bytesD_lstrip(B_bytesD_rstrip(s,cs),cs);
-}
-
-B_bytes B_bytesD_upper(B_bytes s) {
-    return bytes_transform(s, ascii_toupper, ascii_toupper);
-}
-
-B_bytes B_bytesD_zfill(B_bytes s, int64_t width) {
-    if (width < s->nbytes)
-        return s;
-    check_result_len(width);
-    int64_t fill = width - s->nbytes;
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, width);
-    unsigned char *p = s->str;
-    unsigned char *q = res->str;
-    int64_t hassign = s->nbytes > 0 && (*p == '+' || *p == '-');
-    if (hassign) {
-        *q = *p;
-        q++;
-    }
-    for (int64_t i = 0; i < fill; i++)
-        *q++ = '0';
-    memcpy(res->str + hassign + fill, s->str + hassign, s->nbytes - hassign);
-    return res;
 }
 
 // protocol methods ///////////////////////////////////////////////////
@@ -4109,12 +1747,7 @@ bool B_OrdD_bytesD___eq__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 bool B_bytes_eq(B_bytes a, B_bytes b) {
     if (a == b)
         return true;
-    if (a->nbytes != b->nbytes)
-        return false;
-    for (int64_t i=0; i < a->nbytes; i++)
-        if (a->str[i] != b->str[i])
-            return false;
-    return true;
+    return a->nbytes == b->nbytes && memcmp(a->str, b->str, a->nbytes) == 0;
 }
 
 bool B_OrdD_bytesD___ne__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
@@ -4126,14 +1759,9 @@ bool B_OrdD_bytesD___lt__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 }
 
 bool B_bytes_lt(B_bytes a, B_bytes b) {
-    int64_t minl = a->nbytes<b->nbytes ? a->nbytes : b->nbytes;
-    int64_t i=0;
-    while (i<minl && a->str[i]==b->str[i]) i++;
-    if (i==a->nbytes)
-        return i<b->nbytes;
-    if (i==b->nbytes)
-        return false;
-    return a->str[i]<b->str[i];
+    int64_t minl = a->nbytes < b->nbytes ? a->nbytes : b->nbytes;
+    int c = memcmp(a->str, b->str, minl);
+    return c < 0 || (c == 0 && a->nbytes < b->nbytes);
 }
 
 bool B_OrdD_bytesD___le__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
@@ -4222,16 +1850,7 @@ bool B_ContainerD_bytesD___contains__(B_ContainerD_bytes wit, B_bytes str, B_int
 }
 
 bool B_bytes_contains(B_bytes str, int64_t n) {
-    if (n < 0 || n > 255)
-        return false;
-    bool res = false;
-    for (int64_t i=0; i < str->nbytes; i++) {
-        if (str->str[i] == (unsigned char)n) {
-            res = true;
-            break;
-        }
-    }
-    return res;
+    return n >= 0 && n <= 255 && memchr(str->str, (int)n, str->nbytes) != NULL;
 }
 
 bool B_ContainerD_bytesD___containsnot__(B_ContainerD_bytes wit, B_bytes str, B_int n) {
@@ -4253,20 +1872,6 @@ B_int B_ISliceableD_bytesD___getitem__ (B_ISliceableD_bytes wit, B_bytes str, B_
 
 B_bytes B_ISliceableD_bytesD___getslice__(B_ISliceableD_bytes wit, B_bytes str, B_slice slc) {
     return B_bytes_getslice(str, slc);
-}
-
-B_bytes B_bytes_getslice(B_bytes str, B_slice slc) {
-    int64_t start, stop, step, slen;
-    normalize_slice(slc, str->nbytes, &slen, &start, &stop, &step);
-    //slice notation has been eliminated and default values applied
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res,slen);
-    int64_t t = start;
-    for (int64_t i=0; i<slen; i++) {
-        res->str[i] = str->str[t];
-        t += step;
-    }
-    return res;
 }
 
 // Times
@@ -4296,22 +1901,6 @@ B_bytes B_bytes_zero(void) {
 
 B_bytes B_TimesD_bytesD___mul__(B_TimesD_bytes wit, B_bytes a, B_int n) {
     return B_bytes_mul(a, n->val);
-}
-
-B_bytes B_bytes_mul(B_bytes a, int64_t n) {
-    int64_t nval = n;
-    if (nval <= 0 || a->nbytes == 0)
-        return actBytesFromCStringCopy("");
-    // The count times the length could overflow, so the count is checked
-    // against how many copies fit instead
-    if (nval > MAX_STR_LEN / a->nbytes)
-        RAISE_EXC(&B_str_too_long_error);
-    int64_t nbytes = a->nbytes * nval;
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, nbytes);
-    for (int64_t i = 0; i < nval; i++)
-        memcpy(res->str + i * a->nbytes, a->str, a->nbytes);
-    return res;
 }
 
 // Hashable
@@ -4580,7 +2169,7 @@ static void format_str(struct format_buf *b, B_str s, bool left, int width, int 
     int64_t nchars = s->nchars;
     int64_t nbytes = s->nbytes;
     if (prec >= 0 && prec < nchars) {
-        nbytes = skip_chars(s->str, prec, s->nchars == s->nbytes) - s->str;
+        nbytes = skip_chars(s, s->str, prec) - s->str;
         nchars = prec;
     }
     if (!left)

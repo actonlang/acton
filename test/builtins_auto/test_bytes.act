@@ -62,6 +62,40 @@ def test_bytes_search_many_matches():
             and len(h.split(b"\x80\xff")) == 1001 and h.split(b"\x80\xff")[999] == b"\x00"
             and b"aaaa".count(b"aa") == 2 and b"aaaaa".replace(b"aa", b"b") == b"bba")
 
+def bytes_lt(a: bytes, b: bytes) -> bool:
+    for i in range(min([len(a), len(b)])):
+        if a[i] != b[i]:
+            return a[i] < b[i]
+    return len(a) < len(b)
+
+def test_bytes_compare_every_pair():
+    # == and the order against a comparison byte by byte, with NUL, bytes
+    # above 0x7f, prefixes and long texts that differ only at the end
+    x = b"x" * 1000
+    texts = [b"", b"\x00", b"\x00\x00", b"\x7f", b"\x80", b"\xff", b"a", b"ab", b"a\xff", b"b",
+             x, x + b"\x00", x[:-1] + b"y", x[:-1] + b"\x80", x + b"\xff"]
+    for a in texts:
+        for b in texts:
+            lt = bytes_lt(a, b)
+            gt = bytes_lt(b, a)
+            eq = not lt and not gt
+            if ((a == b) != eq or (a != b) == eq or (a < b) != lt or (a > b) != gt
+                or (a <= b) != (lt or eq) or (a >= b) != (gt or eq)):
+                print("bytes comparison of {a[:4]}... ({len(a)}) and {b[:4]}... ({len(b)}) differs")
+                return False
+    return True
+
+def test_bytes_contains_every_byte():
+    # Every byte in texts of 0, 1, 4 and 1001 bytes, the last one at the end
+    x = b"x" * 1000
+    for c in range(256):
+        b = bytes([c])
+        if ((c in b"") or c not in b or (c in x) != (c == 120) or c not in x + b
+            or (c in b"ab\x00\xff") != (c == 97 or c == 98 or c == 0 or c == 255)):
+            print("bytes membership of {c} differs")
+            return False
+    return True
+
 def test_bytes_contains_range():
     # No byte equals an int outside 0..255
     b = bytes([255, 0, 65])
@@ -106,6 +140,127 @@ def test_bytes_negative_bounds():
             and s.find(b"c", -2) == 5 and s.find(b"c", -4, -1) == 2 and s.rfind(b"a", -6, -3) == 0
             and s.startswith(b"ca", -4) and s.endswith(b"ab", 0, -1) and not s.endswith(b"c", 0, -1)
             and b"ab".endswith(b"b", -1) and b"ab".endswith(b"ab", -2) and not b"ab".endswith(b"ab", -1))
+
+def test_bytes_end_before_start():
+    # There is nothing between an end and a later start, not even empty bytes
+    s = b"abcabc"
+    e = b""
+    print("bytes with end before start: {s.startswith(e, 2, 1)} {s.endswith(e, 2, 1)} {s.find(e, 2, 1)} {s.count(e, 2, 1)}")
+    return (not s.startswith(e, 2, 1) and not s.endswith(e, 2, 1)
+            and s.find(e, 2, 1) == -1 and s.rfind(e, 2, 1) == -1 and s.count(e, 2, 1) == 0
+            and not s.startswith(e, 7) and not s.startswith(e, -1, -2)
+            and s.startswith(e, 2, 2) and s.endswith(e, 2, 2) and s.count(e, 2, 2) == 1
+            and s.startswith(e, 6) and not s.startswith(b"bc", 1, 2) and s.startswith(b"bc", 1, 3))
+
+def occurs(s: bytes, sub: bytes, at: int) -> bool:
+    return s[at:at + len(sub)] == sub
+
+def places(s: bytes, sub: bytes) -> list[int]:
+    # Where sub, which is not empty, occurs in s without overlap, from the left
+    res = []
+    i = 0
+    while i + len(sub) <= len(s):
+        if occurs(s, sub, i):
+            res.append(i)
+            i += len(sub)
+        else:
+            i += 1
+    return res
+
+def test_bytes_search_every_text():
+    # Every text of up to 7 bytes of two values, and every separator of up to
+    # 3, against searches that compare slices
+    for n in range(8):
+        for bits in range(2**n):
+            s = bytes([254 + bits // 2**k % 2 for k in range(n)])
+            for m in range(1, 4):
+                for bits2 in range(2**m):
+                    sub = bytes([254 + bits2 // 2**k % 2 for k in range(m)])
+                    at = places(s, sub)
+                    every = [i for i in range(n - m + 1) if occurs(s, sub, i)]
+                    first = every[0] if len(every) > 0 else -1
+                    last = every[len(every) - 1] if len(every) > 0 else -1
+                    # The pieces between the places, and what replace puts there
+                    parts = []
+                    b = 0
+                    for i in at:
+                        parts.append(s[b:i])
+                        b = i + m
+                    parts.append(s[b:])
+                    one = [s] if len(at) == 0 else [s[:at[0]], s[at[0] + m:]]
+                    if (s.find(sub) != first or s.rfind(sub) != last or s.count(sub) != len(at)
+                        or s.split(sub) != parts or s.split(sub, 1) != one or sub.join(parts) != s
+                        or s.replace(sub, b"new") != b"new".join(parts) or s.replace(sub, b"", 1) != b"".join(one)
+                        or s.startswith(sub) != (0 in every) or s.endswith(sub) != (n - m in every)):
+                        print("bytes searches for {sub} in {s} differ")
+                        return False
+                    # The searches between the second byte and the last one
+                    t = s[1:n - 1]
+                    inner = [i + 1 for i in range(len(t) - m + 1) if occurs(t, sub, i)]
+                    if (s.find(sub, 1, n - 1) != (inner[0] if len(inner) > 0 else -1)
+                        or s.rfind(sub, 1, n - 1) != (inner[len(inner) - 1] if len(inner) > 0 else -1)
+                        or s.count(sub, 1, n - 1) != len(places(t, sub))):
+                        print("bytes searches for {sub} in {s} from 1 to {n - 1} differ")
+                        return False
+                    if len(every) > 0:
+                        p = s.partition(sub)
+                        r = s.rpartition(sub)
+                        if (p.0 != s[:first] or p.1 != sub or p.2 != s[first + m:]
+                            or r.0 != s[:last] or r.1 != sub or r.2 != s[last + m:]):
+                            print("bytes partition of {s} at {sub} differs: {p} {r}")
+                            return False
+    p = b"abc".partition(b"x")
+    r = b"abc".rpartition(b"x")
+    return (p.0 == b"abc" and p.1 == b"" and p.2 == b""
+            and r.0 == b"" and r.1 == b"" and r.2 == b"abc")
+
+def test_bytes_split_whitespace():
+    # Only the ASCII white space separates words, not the separators 0x1c to
+    # 0x1f and the bytes above 0x7f that split a str
+    spaces = [9, 10, 11, 12, 13, 32]
+    for c in range(256):
+        b = bytes([c])
+        s = b + b"a" + b + b"b" + b + b
+        want = [b"a", b"b"] if c in spaces else [s]
+        want1 = [b"a", b"b" + b + b] if c in spaces else [s]
+        if s.split() != want or s.split(None, 1) != want1:
+            print("bytes split of {s}: {s.split()} {s.split(None, 1)}")
+            return False
+    return (b"".split() == [] and b" \t ".split() == [] and b" a b ".split(None, 0) == [b"a b "]
+            and b" a  b  c ".split(None, 2) == [b"a", b"b", b"c "])
+
+def test_bytes_splitlines_breaks():
+    # Only \n, \r and \r\n end a line
+    for c in range(256):
+        b = bytes([c])
+        s = b"a" + b + b"b" + b
+        brk = c == 10 or c == 13
+        want = [b"a", b"b"] if brk else [s]
+        keep = [b"a" + b, b"b" + b] if brk else [s]
+        if s.splitlines() != want or s.splitlines(False) != want or s.splitlines(True) != keep:
+            print("bytes splitlines of {s}: {s.splitlines()} {s.splitlines(True)}")
+            return False
+    s = b"a\r\nb\n\rc\r\r\n"
+    print("bytes splitlines with line breaks of each kind: {s.splitlines(True)}")
+    return (s.splitlines() == [b"a", b"b", b"", b"c", b""]
+            and s.splitlines(True) == [b"a\r\n", b"b\n", b"\r", b"c\r", b"\r\n"])
+
+def test_bytes_split_many_pieces():
+    # split makes its list after it has found 32 pieces, with room for those
+    # and for the count of the rest
+    for n in [1, 2, 31, 32, 33, 34, 64, 65, 1000]:
+        pieces = [str(i).encode() for i in range(n)]
+        for sep in [b",", b", ", b"\xff\x00\xff"]:
+            s = sep.join(pieces)
+            if s.split(sep) != pieces:
+                print("bytes split into {n} pieces at {sep} differs")
+                return False
+            for maxs in [0, 1, 31, 32, 33, 100]:
+                want = pieces if maxs >= n - 1 else pieces[:maxs] + [sep.join(pieces[maxs:])]
+                if s.split(sep, maxs) != want:
+                    print("bytes split into {n} pieces at {sep}, at most {maxs} times, differs")
+                    return False
+    return True
 
 def bytes_too_long(f: () -> bytes) -> bool:
     try:
@@ -435,6 +590,102 @@ def test_bytes_expandtabs_wide():
     print("bytes expandtabs(1000000) without tabs: {len(result)} bytes")
     return result == b"x" * 100
 
+def plain_strip(s: bytes, cs: list[int], left: bool, right: bool) -> bytes:
+    # s without the bytes of cs at its start if left and at its end if right
+    b = 0
+    e = len(s)
+    while left and b < e and s[b] in cs:
+        b += 1
+    while right and e > b and s[e - 1] in cs:
+        e -= 1
+    return s[b:e]
+
+def test_bytes_strip_sets():
+    # Every byte, alone and in sets with others, and the ASCII white space
+    # that strip removes by default
+    spaces = [9, 10, 11, 12, 13, 32]
+    for c in range(256):
+        for s in [bytes([c, 97, c, 98, c, c]), bytes([c, c, c])]:
+            for cs in [[c], [c, 120, 255], [0, c], spaces]:
+                b = bytes(cs)
+                if (s.strip(b) != plain_strip(s, cs, True, True) or s.lstrip(b) != plain_strip(s, cs, True, False)
+                    or s.rstrip(b) != plain_strip(s, cs, False, True)):
+                    print("bytes strip of {s} with {b}: {s.strip(b)} {s.lstrip(b)} {s.rstrip(b)}")
+                    return False
+        s = bytes([c, 97, c, 98, c, c])
+        if (s.strip() != plain_strip(s, spaces, True, True) or s.lstrip(None) != plain_strip(s, spaces, True, False)
+            or s.rstrip() != plain_strip(s, spaces, False, True)):
+            print("bytes strip of {s}: {s.strip()} {s.lstrip()} {s.rstrip()}")
+            return False
+    print("bytes strip of separators and high bytes: {b"\x1c a\x85\xa0 ".strip()}")
+    return b"\x1c a\x85\xa0 ".strip() == b"\x1c a\x85\xa0" and b"aaa".strip(b"a") == b"" and b"ab".strip(b"") == b"ab"
+
+def bytes_bad_fill(f: () -> bytes) -> bool:
+    try:
+        r = f()
+        print("got {r} instead of ValueError for a fill that is not one byte")
+        return False
+    except ValueError:
+        return True
+
+def test_bytes_pad_lengths():
+    # Every pad up to well past the 16 bytes that are set without a call. The
+    # odd byte of a center goes after the bytes.
+    for s in [b"", b"a", b"ab", b"\xff\x00"]:
+        for f in [b" ", b"-", b"\xff", b"\x00"]:
+            for w in range(len(s) - 2, len(s) + 40):
+                n = w - len(s) if w > len(s) else 0
+                if (s.ljust(w, f) != s + f * n or s.rjust(w, f) != f * n + s
+                        or s.center(w, f) != f * (n // 2) + s + f * (n - n // 2)):
+                    print("bytes pads of {s} with {f} to {w}: {s.ljust(w, f)} {s.rjust(w, f)} {s.center(w, f)}")
+                    return False
+    # The fill has to be one byte, also when no fill is needed
+    for f in [b"", b"--"]:
+        for w in [0, 10]:
+            if not (bytes_bad_fill(lambda: b"ab".center(w, f)) and bytes_bad_fill(lambda: b"ab".ljust(w, f))
+                    and bytes_bad_fill(lambda: b"ab".rjust(w, f))):
+                return False
+    print("bytes pads: {b"abc".center(8)} {b"abc".rjust(5, b"\xff")}")
+    return b"abc".center(8) == b"  abc   " and b"abc".ljust(5) == b"abc  " and b"abc".rjust(5) == b"  abc"
+
+def test_bytes_zfill_signs():
+    for s in [b"", b"-", b"+", b"1", b"-1", b"+\xff", b"--1", b"\xff", b"1-"]:
+        for w in range(0, 25):
+            n = w - len(s) if w > len(s) else 0
+            sign = s[:1] if len(s) > 0 and (s[0] == 45 or s[0] == 43) else b""
+            want = sign + b"0" * n + s[len(sign):]
+            if s.zfill(w) != want:
+                print("bytes zfill({w}) of {s}: {s.zfill(w)}, not {want}")
+                return False
+    print("bytes zfill: {b"-42".zfill(6)} {b"+\xff".zfill(4)}")
+    return b"-42".zfill(6) == b"-00042"
+
+def bytes_expandtabs_plain(s: bytes, tab: int) -> bytes:
+    # The tab expansion of s, a byte at a time
+    res = b""
+    col = 0
+    for c in s:
+        if c == 9:
+            n = tab - col % tab
+            res += b" " * n
+            col += n
+        else:
+            res += bytes([c])
+            col = 0 if c == 10 or c == 13 else col + 1
+    return res
+
+def test_bytes_expandtabs_columns():
+    # A tab or line break after runs of each length, alone and before others.
+    # Every byte takes one column.
+    for c in [b"\t", b"\n", b"\r", b"\t\n\t", b"\r\t", b"\t\t"]:
+        for k in range(0, 40):
+            for text in [b"x" * k + c + b"y" * (39 - k), b"\xff" * k + c + b"ab\t", b"\t" + b"\xc3\xa9" * k + c]:
+                if text.expandtabs(4) != bytes_expandtabs_plain(text, 4):
+                    print("bytes expandtabs(4) of {text}: {text.expandtabs(4)}")
+                    return False
+    print("bytes expandtabs columns: {b"a\tbc\td".expandtabs(4)}")
+    return b"a\tbc\td".expandtabs(4) == b"a   bc  d" and b"\xc3\xa9\t".expandtabs(4) == b"\xc3\xa9  "
+
 def test_bytes_splitlines_trailing_cr():
     result = b"a\rb\r".splitlines(True)
     print("b'a\\rb\\r'.splitlines(True): {result}")
@@ -455,6 +706,107 @@ def test_bytes_serialize():
             return False
     return True
 
+def test_bytes_classes_every_byte():
+    # Each byte, alone and next to letters and digits, against the ASCII
+    # classes. A byte that is not ASCII is in none of them.
+    spaces = [9, 10, 11, 12, 13, 32]
+    for c in range(256):
+        b = bytes([c])
+        upper = c >= 65 and c <= 90
+        lower = c >= 97 and c <= 122
+        digit = c >= 48 and c <= 57
+        if (b.isalpha() != (upper or lower) or b.isalnum() != (upper or lower or digit) or b.isdigit() != digit
+            or b.isspace() != (c in spaces) or b.isupper() != upper or b.islower() != lower
+            or b.istitle() != upper or b.isascii() != (c < 128)
+            or (b"a" + b + b"a").isalpha() != (upper or lower) or (b"1" + b + b"1").isdigit() != digit
+            or (b" " + b + b"\t").isspace() != (c in spaces) or (b"a" + b).islower() != (not upper)
+            or (b"A" + b).isupper() != (not lower) or (b"A" + b).istitle() != (not upper)
+            or (b"a" * 20 + b).isascii() != (c < 128)
+            or (b"a" * 7 + b + b"a" * 30).isascii() != (c < 128)):
+            print("bytes classes of {b} differ")
+            return False
+        # The same in blocks of 8, 16 and 64 bytes
+        if ((b"a" * 9 + b + b"a" * 70).isalpha() != (upper or lower) or (b"1" * 70 + b).isdigit() != digit
+            or (b"Z" * 3 + b + b"Z" * 7).isalnum() != (upper or lower or digit)
+            or (b" " * 12 + b).isspace() != (c in spaces) or (b"a" * 70 + b).islower() != (not upper)
+            or (b + b"A" * 70).isupper() != (not lower)):
+            print("bytes classes of {b} in longer bytes differ")
+            return False
+        want_upper = bytes([c - 32]) if lower else b
+        want_lower = bytes([c + 32]) if upper else b
+        if (b.upper() != want_upper or b.lower() != want_lower or b.capitalize() != want_upper
+            or (b"x" + b).capitalize() != b"X" + want_lower or (b + b"X").capitalize() != want_upper + b"x"
+            or (b"1" * 70 + b + b"1" * 30).upper() != b"1" * 70 + want_upper + b"1" * 30):
+            print("bytes case mapping of {b} differs")
+            return False
+    return True
+
+def test_bytes_case_lengths():
+    # A letter at every place of texts up to well past the 16 bytes of a
+    # vector, among bytes that are not ASCII
+    for n in range(1, 40):
+        for k in range(n):
+            s = bytes([97 if j == k else 0xc1 for j in range(n)])
+            u = s.upper()
+            if u != s[:k] + b"A" + s[k + 1:] or s.lower() != s or u.lower() != s:
+                print("bytes case of {s}: {u} {s.lower()}")
+                return False
+            if s.capitalize() != (b"A" + s[1:] if k == 0 else s) or u.capitalize() != s.capitalize():
+                print("bytes capitalize of {s}: {s.capitalize()}")
+                return False
+            if s.isascii() != (n == 1) or not (s * 2).upper().isupper() or s.islower() == u.islower():
+                print("bytes classes of {s} differ")
+                return False
+    return True
+
+def from_hex_error(h: str) -> str:
+    try:
+        r = bytes.from_hex(h)
+        return "no error, got {r}"
+    except ValueError as e:
+        if "even length" in str(e):
+            return "odd"
+        if "invalid hex" in str(e):
+            return "invalid"
+        return str(e)
+
+def test_bytes_from_hex_digits():
+    # Digits of both cases are valid, and an odd length is reported before an
+    # invalid digit
+    for c in range(128):
+        h = chr(c) + "0"
+        hexdigit = (c >= 48 and c <= 57) or (c >= 65 and c <= 70) or (c >= 97 and c <= 102)
+        if (from_hex_error(h) == "invalid") == hexdigit or from_hex_error("0" + h) != "odd":
+            print("bytes.from_hex of {repr(h)}: {from_hex_error(h)} {from_hex_error("0" + h)}")
+            return False
+    print("bytes.from_hex errors: {from_hex_error("é")} {from_hex_error("aé")}")
+    return (bytes.from_hex("DeadBeef") == b"\xde\xad\xbe\xef" and bytes.from_hex("0aF0") == b"\n\xf0"
+            and from_hex_error("é") == "invalid" and from_hex_error("aé") == "odd" and from_hex_error("1 ") == "invalid"
+            and bytes.from_hex(bytes(range(256)).hex()) == bytes(range(256)))
+
+def test_bytes_slice_steps():
+    # Every start, stop and step of a short text, against the slices of a
+    # list of its bytes
+    s = b"\x00a\xffbc\x80d"
+    n = len(s)
+    lst = [x for x in s]
+    for start in range(-n - 2, n + 3):
+        for stop in range(-n - 2, n + 3):
+            for st in [1, 2, 3, -1, -2, -3, n + 5, -n - 5]:
+                if s[start:stop:st] != bytes(lst[start:stop:st]):
+                    print("bytes slice {start}:{stop}:{st} of {s}: {s[start:stop:st]}")
+                    return False
+    return s[::-1] == b"d\x80cb\xffa\x00" and s[:] == s and s[::9223372036854775807] == b"\x00"
+
+def test_bytes_mul_lengths():
+    for n in range(-2, 70):
+        for s in [b"", b"-", b"ab", b"\xffxyz"]:
+            lst = [x for x in s]
+            if s * n != bytes(lst * n):
+                print("bytes {s} * {n}: {s * n}")
+                return False
+    return True
+
 def test_bytes_from_hex():
     result = bytes.from_hex("deadbeef").hex()
     print("bytes.from_hex('deadbeef').hex(): {result}")
@@ -469,10 +821,17 @@ tests = {
     "test_bytes_split_sep": test_bytes_split_sep,
     "test_bytes_search_many_matches": test_bytes_search_many_matches,
     "test_bytes_contains_range": test_bytes_contains_range,
+    "test_bytes_compare_every_pair": test_bytes_compare_every_pair,
+    "test_bytes_contains_every_byte": test_bytes_contains_every_byte,
     "test_bytes_values_out_of_range": test_bytes_values_out_of_range,
     "test_bytes_istitle": test_bytes_istitle,
     "test_bytes_replace_negative_count": test_bytes_replace_negative_count,
     "test_bytes_negative_bounds": test_bytes_negative_bounds,
+    "test_bytes_end_before_start": test_bytes_end_before_start,
+    "test_bytes_search_every_text": test_bytes_search_every_text,
+    "test_bytes_split_whitespace": test_bytes_split_whitespace,
+    "test_bytes_splitlines_breaks": test_bytes_splitlines_breaks,
+    "test_bytes_split_many_pieces": test_bytes_split_many_pieces,
     "test_bytes_sizes_too_long": test_bytes_sizes_too_long,
     "test_bytes_sizes_out_of_memory": test_bytes_sizes_out_of_memory,
     "test_empty_bytes_capitalize": test_empty_bytes_capitalize,
@@ -530,6 +889,15 @@ tests = {
     "test_bytes_expandtabs_high_bytes": test_bytes_expandtabs_high_bytes,
     "test_bytes_expandtabs_default": test_bytes_expandtabs_default,
     "test_bytes_expandtabs_wide": test_bytes_expandtabs_wide,
+    "test_bytes_strip_sets": test_bytes_strip_sets,
+    "test_bytes_pad_lengths": test_bytes_pad_lengths,
+    "test_bytes_zfill_signs": test_bytes_zfill_signs,
+    "test_bytes_expandtabs_columns": test_bytes_expandtabs_columns,
+    "test_bytes_classes_every_byte": test_bytes_classes_every_byte,
+    "test_bytes_case_lengths": test_bytes_case_lengths,
+    "test_bytes_from_hex_digits": test_bytes_from_hex_digits,
+    "test_bytes_slice_steps": test_bytes_slice_steps,
+    "test_bytes_mul_lengths": test_bytes_mul_lengths,
 }
 
 actor main(env):

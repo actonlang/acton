@@ -159,6 +159,30 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 
 // Internal auxiliary function /////////////////////////////////////////////
 
+// For the methods in str.zig: the one-char strs of the ASCII chars, the empty
+// str and bytes, the exceptions they raise and the parts of a join
+extern struct B_str ascii_char_strs[128];
+extern struct B_str null_struct;
+extern struct B_bytes null_bytes_struct;
+extern struct B_MemoryError B_str_allocation_failed_error;
+extern struct B_ValueError B_str_too_long_error;
+extern struct B_ValueError B_str_empty_separator_error;
+extern struct B_ValueError B_str_invalid_center_fill_error;
+extern struct B_ValueError B_str_invalid_ljust_fill_error;
+extern struct B_ValueError B_str_invalid_rjust_fill_error;
+extern struct B_ValueError B_str_invalid_bytes_center_fill_error;
+extern struct B_ValueError B_str_invalid_bytes_ljust_fill_error;
+extern struct B_ValueError B_str_invalid_bytearray_center_fill_error;
+extern struct B_ValueError B_str_invalid_bytearray_ljust_fill_error;
+extern struct B_ValueError B_str_odd_hex_length_error;
+extern struct B_ValueError B_str_invalid_hex_error;
+extern struct B_ValueError B_str_expandtabs_too_long_error;
+extern struct B_ValueError B_str_empty_bytes_separator_error;
+extern struct B_ValueError B_str_empty_bytearray_separator_error;
+_Noreturn void str_raise_index_error(int64_t i);
+_Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
+B_list_base str_join_parts(B_Iterable wit, $WORD iter);
+
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);
 

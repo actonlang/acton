@@ -29,6 +29,78 @@ def test_str_expandtabs_large():
     print("str expandtabs of large inputs: {len(wide)} {len(many)}")
     return wide == "x" * 100 and many == "é" * 5000 + " "
 
+def expandtabs_plain(s: str, tab: int) -> str:
+    # A tab moves to the next tab stop, and \n and \r to the first column
+    res: list[str] = []
+    col = 0
+    for c in s:
+        if c == "\t":
+            n = tab - col % tab
+            res.append(" " * n)
+            col += n
+        else:
+            res.append(c)
+            col = 0 if c == "\n" or c == "\r" else col + 1
+    return "".join(res)
+
+def test_str_expandtabs_columns():
+    # Tabs after chars of each length, line breaks and other tabs
+    texts = ["\t", "a\tb", "ab\t\tc", "é€\t𝄞\tx", "abc\rd\te", "a\nb\tc\r\n\td",
+             "\x0b\t\x0c\t\x1c\t", "col1\tcolumn two\té\t\n\tend", "x" * 20 + "\t" + "é" * 17 + "\t"]
+    for text in texts:
+        for tab in range(1, 10):
+            if text.expandtabs(tab) != expandtabs_plain(text, tab):
+                print("expandtabs({tab}) of {repr(text)}: {repr(text.expandtabs(tab))}")
+                return False
+    # A tab or line break after runs of each length, alone and before others
+    for c in ["\t", "\n", "\r", "\t\n\t", "\r\t"]:
+        for k in range(0, 48):
+            for text in ["x" * k + c + "y" * (47 - k), "é" * k + c + "ab\t", "\t" + "€" * k + c]:
+                if text.expandtabs(4) != expandtabs_plain(text, 4):
+                    print("expandtabs(4) of {repr(text)}: {repr(text.expandtabs(4))}")
+                    return False
+    print("str expandtabs columns: {repr(texts[4].expandtabs(4))}")
+    return "no tab at all".expandtabs(4) == "no tab at all" and "a\tb".expandtabs(-3) == "a b"
+
+def test_str_pad_lengths():
+    # Every pad up to well past the 16 bytes that are set without a call,
+    # with fill chars of each UTF-8 length
+    for s in ["", "a", "ab", "é€", "𝄞x"]:
+        for f in [" ", "-", "é", "€", "𝄞"]:
+            for w in range(len(s) - 2, len(s) + 40):
+                n = w - len(s) if w > len(s) else 0
+                if (s.ljust(w, f) != s + f * n or s.rjust(w, f) != f * n + s
+                        or s.center(w, f) != f * (n // 2) + s + f * (n - n // 2)):
+                    print("pads of {repr(s)} with {repr(f)} to {w}: {repr(s.ljust(w, f))} {repr(s.rjust(w, f))} {repr(s.center(w, f))}")
+                    return False
+                if len(s.ljust(w, f)) != len(s) + n or len(s.center(w, f)) != len(s) + n:
+                    return False
+    print("str pads: {repr("é".center(6, "€"))}")
+    return "abc".center(8) == "  abc   " and "abc".ljust(5) == "abc  " and "abc".rjust(5) == "  abc"
+
+def test_str_zfill_signs():
+    for s in ["", "-", "+", "1", "-1", "+é", "--1", "é", "1-"]:
+        for w in range(0, 25):
+            n = w - len(s) if w > len(s) else 0
+            sign = s[0] if len(s) > 0 and (s[0] == "-" or s[0] == "+") else ""
+            want = sign + "0" * n + s[len(sign):]
+            if s.zfill(w) != want or len(s.zfill(w)) != len(want):
+                print("zfill({w}) of {repr(s)}: {repr(s.zfill(w))}, not {repr(want)}")
+                return False
+    print("str zfill: {"-42".zfill(6)} {"+é".zfill(4)}")
+    return "-42".zfill(6) == "-00042"
+
+def test_str_strip_sets():
+    # Chars of each UTF-8 length to strip, in sets of ASCII and other chars
+    print("str strip with sets: {repr("€é ab é€".strip("é€ "))}")
+    return ("€é ab é€".strip("é€ ") == "ab" and "€é ab é€".lstrip("é€") == " ab é€"
+            and "€é ab é€".rstrip("é€") == "€é ab " and "𝄞a𝄞".strip("𝄞") == "a"
+            and "é".strip("e") == "é" and "é".strip("é") == "" and "aé".rstrip("\u00e9") == "a"
+            and " ab ".strip("") == " ab " and "abc".strip("cba") == "" and len("éaé".strip("é")) == 1
+            and "\x0b\x0c ab \t\n\r".strip() == "ab" and "éé€".rstrip("€é") == "" and " \t".rstrip() == ""
+            and "ab".lstrip("ba") == ""
+            and "x" * 40 + "é" * 40 == ("€" * 3 + "x" * 40 + "é" * 40 + " ").strip(" €"))
+
 def test_str_case_utf8_length():
     # Case mapping can change the UTF-8 length of a character
     print("str case mapping with length changes: {"ɐı".upper()} {"ɐBC".capitalize()}")
@@ -43,6 +115,78 @@ def test_str_literal_chars():
     return (len("é") == 1 and len(jp) == 2 and jp[1] == "本" and jp[-1] == "\u672c"
             and len("\xc3\xa9") == 1 and "\xc3\xa9" == "é" and len("a\x00b") == 3
             and len("") == 0 and len("x") == 1)
+
+def swap_ascii(s: str, lo: int) -> str:
+    # s with the ASCII letters from chr(lo) to chr(lo + 25) turned to the
+    # other case
+    res: list[str] = []
+    for c in s:
+        o = ord(c)
+        res.append(chr(o ^ 32) if o >= lo and o < lo + 26 else c)
+    return "".join(res)
+
+def test_str_case_blocks():
+    # ASCII strs of each length with letters of both cases and the chars
+    # around the letters, and a letter to change at each place, for the
+    # blocks of 16 bytes that upper and lower change at once
+    for n in range(0, 40):
+        s = ("aZ@[`{{zA m" * 4)[:n]
+        if s.upper() != swap_ascii(s, 97) or s.lower() != swap_ascii(s, 65):
+            print("upper and lower of {repr(s)}: {repr(s.upper())} {repr(s.lower())}")
+            return False
+        if n > 0 and s.capitalize() != swap_ascii(s[0], 97) + swap_ascii(s[1:], 65):
+            print("capitalize of {repr(s)}: {repr(s.capitalize())}")
+            return False
+        for k in range(n):
+            up = "Q" * k + "q" + "Q" * (n - k - 1)
+            low = "q" * k + "Q" + "q" * (n - k - 1)
+            if up.upper() != "Q" * n or low.lower() != "q" * n or (up + "é").upper() != "Q" * n + "É":
+                print("upper and lower with a change at {k} of {n}: {repr(up.upper())} {repr(low.lower())}")
+                return False
+    print("str case blocks: {repr(("aZ@[`{{zA m" * 2).upper())}")
+    return (("Q" * 20).upper() == "Q" * 20 and "𐐨".upper() == "𐐀" and "𐐀".lower() == "𐐨"
+            and "K".lower() == "k" and "ſ".upper() == "S" and "éa".capitalize() == "Éa")
+
+def test_str_classes_ascii():
+    # Every ASCII char alone and next to a char that is not ASCII, which is
+    # in the class or not, so that it decides the result
+    for o in range(128):
+        c = chr(o)
+        alpha = (o >= 65 and o <= 90) or (o >= 97 and o <= 122)
+        decimal = o >= 48 and o <= 57
+        space = (o >= 9 and o <= 13) or (o >= 28 and o <= 32)
+        printable = o >= 32 and o <= 126
+        upper = o >= 65 and o <= 90
+        lower = o >= 97 and o <= 122
+        if (c.isalpha() != alpha or c.isdecimal() != decimal or c.isalnum() != (alpha or decimal)
+                or c.isspace() != space or c.isprintable() != printable or c.isupper() != upper
+                or c.islower() != lower or c.istitle() != upper or not c.isascii()):
+            print("classes of chr({o}) wrong")
+            return False
+        if ((c + "é").isalpha() != alpha or ("١" + c).isdecimal() != decimal
+                or (c + "١").isalnum() != (alpha or decimal) or (c + "\u3000").isspace() != space
+                or ("é" + c).isprintable() != printable or ("É" + c).isupper() != (not lower)
+                or (c + "é").islower() != (not upper) or (c + "é").isascii()):
+            print("classes of chr({o}) next to a char that is not ASCII wrong")
+            return False
+    print("str classes: {"١٢".isdecimal()} {"½".isdecimal()} {"Ⅻ".isalpha()} {"ǅa".istitle()}")
+    return ("١٢".isdecimal() and not "½".isdecimal() and not "Ⅻ".isalpha() and "日本".isalpha()
+            and "ǅa".istitle() and "Éa Éb".istitle() and not "aÉ".istitle() and "é".islower()
+            and "\u3000\u2028".isspace() and not "\u200b".isspace() and not "ab\u0085".isprintable())
+
+def test_str_mul_counts():
+    # Every count up to 40 of strs of one to three chars of each UTF-8 length,
+    # as one copy, copies made by doubling those before and the rest
+    for s in ["a", "é", "€", "𝄞", "ab", "aé", "€𝄞x"]:
+        want = ""
+        for n in range(0, 41):
+            m = s * n
+            if m != want or len(m) != n * len(s):
+                print("{repr(s)} * {n}: {repr(m)}")
+                return False
+            want += s
+    print("str mul counts: {"aé" * 3}")
+    return "ab" * -1 == "" and "" * 5 == "" and "ab" * 1 == "ab"
 
 def test_str_upper_large():
     # upper builds its result on the heap, not in a stack array of four bytes
@@ -92,6 +236,29 @@ def test_str_search_many_matches():
             and "aaaa".count("aa") == 2 and "aaaaa".replace("aa", "b") == "bba"
             and "é€é€é".count("€é") == 2 and "é€é€é".split("€") == ["é", "é", "é"]
             and "𝄞a𝄞".replace("𝄞", "b") == "bab")
+
+def test_str_search_from_start():
+    # find and rfind give the position of a match in the str, not in the part
+    # that they search
+    s = "abcabc"
+    u = "é€é€é"
+    print("str searches from a start: {s.rfind("a", 1)} {u.rfind("é", 1, -1)} {u.find("€", 2)}")
+    return (s.find("a", 1) == 3 and s.rfind("a", 1) == 3 and s.rfind("b", 2, 5) == 4
+            and s.rfind("c", 1, -1) == 2 and u.rfind("é", 1, -1) == 2 and u.find("€", 2) == 3
+            and u.rfind("€", 1) == 3 and s.rindex("b", 2) == 4)
+
+def test_str_join_length():
+    # A join has the chars of its parts and of a separator between each two
+    for sep in ["", ",", "é", ", ", "€𝄞"]:
+        for parts in [[], ["a"], ["a", "b"], ["é", "", "ab", "€"], ["", ""]]:
+            s = sep.join(parts)
+            t = ""
+            for i in range(len(parts)):
+                t += (sep if i > 0 else "") + parts[i]
+            if s != t or len(s) != len(t):
+                print("str join of {parts} with {repr(sep)}: {repr(s)} of {len(s)} chars")
+                return False
+    return True
 
 def test_str_empty_substring():
     # The empty string occurs before every character and at the end
@@ -495,6 +662,13 @@ def test_decode_invalid_utf8_mid():
 tests = {
     "test_str_find": test_str_find,
     "test_str_expandtabs_chars": test_str_expandtabs_chars,
+    "test_str_case_blocks": test_str_case_blocks,
+    "test_str_mul_counts": test_str_mul_counts,
+    "test_str_classes_ascii": test_str_classes_ascii,
+    "test_str_expandtabs_columns": test_str_expandtabs_columns,
+    "test_str_pad_lengths": test_str_pad_lengths,
+    "test_str_zfill_signs": test_str_zfill_signs,
+    "test_str_strip_sets": test_str_strip_sets,
     "test_str_expandtabs_large": test_str_expandtabs_large,
     "test_str_case_utf8_length": test_str_case_utf8_length,
     "test_str_upper_large": test_str_upper_large,
@@ -507,6 +681,8 @@ tests = {
     "test_chr_surrogates": test_chr_surrogates,
     "test_str_replace_negative_count": test_str_replace_negative_count,
     "test_str_negative_bounds": test_str_negative_bounds,
+    "test_str_search_from_start": test_str_search_from_start,
+    "test_str_join_length": test_str_join_length,
     "test_str_sizes_too_long": test_str_sizes_too_long,
     "test_str_sizes_out_of_memory": test_str_sizes_out_of_memory,
     "test_empty_str_capitalize": test_empty_str_capitalize,

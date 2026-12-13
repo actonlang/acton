@@ -44,6 +44,10 @@ pub fn build(b: *std.Build) void {
     }
     const buildroot_path = b.root.joinString(b.allocator, "") catch unreachable;
     const optimize = b.standardOptimizeOption(.{});
+    // A Debug build compiles base's own Zig and C optimized, with the safety
+    // checks kept. Unoptimized Zig vector code is many times slower than the
+    // C it replaced.
+    const base_optimize: @TypeOf(optimize) = if (optimize == .debug) .safe else optimize;
     const target = b.standardTargetOptions(.{});
     // Must match the collector options in backend/build.zig, so that both
     // resolve to the same libgc. The collector has parallel markers and
@@ -473,7 +477,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("__root.zig"),
             .target = target,
-            .optimize = optimize,
+            .optimize = base_optimize,
         }),
     });
     if (enable_lto) libActon.lto = .thin;

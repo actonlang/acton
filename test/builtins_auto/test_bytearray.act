@@ -179,6 +179,113 @@ def test_bytearray_negative_bounds():
             and bytearray(b"ab").endswith(bytearray(b"b"), -1)
             and not bytearray(b"ab").endswith(bytearray(b"ab"), -1))
 
+def test_bytearray_end_before_start():
+    # There is nothing between an end and a later start, not even an empty
+    # bytearray
+    s = bytearray(b"abcabc")
+    e = bytearray(b"")
+    bc = bytearray(b"bc")
+    print("bytearray with end before start: {s.startswith(e, 2, 1)} {s.endswith(e, 2, 1)} {s.find(e, 2, 1)} {s.count(e, 2, 1)}")
+    return (not s.startswith(e, 2, 1) and not s.endswith(e, 2, 1)
+            and s.find(e, 2, 1) == -1 and s.rfind(e, 2, 1) == -1 and s.count(e, 2, 1) == 0
+            and not s.startswith(e, 7) and not s.startswith(e, -1, -2)
+            and s.startswith(e, 2, 2) and s.endswith(e, 2, 2) and s.count(e, 2, 2) == 1
+            and s.startswith(e, 6) and not s.startswith(bc, 1, 2) and s.startswith(bc, 1, 3))
+
+def test_bytearray_search_as_bytes():
+    # The search and split methods find in a bytearray what they find in bytes
+    texts = [b"", b"a", b"abcabc", b"a b\tc\r\nd\x1ce\x0b f", b"\xff\x00\xff\xff\n\x80", b"ab" * 40, b"a,b,," * 20]
+    subs = [b"", b"a", b"b", b"ab", b"ba", b",", b",,", b"\xff", b"\n", b" ", b"abcabcd"]
+    for s in texts:
+        a = bytearray(s)
+        for sub in subs:
+            x = bytearray(sub)
+            p = a.partition(x)
+            q = s.partition(sub)
+            r = a.rpartition(x)
+            t = s.rpartition(sub)
+            same = (a.find(x) == s.find(sub) and a.rfind(x) == s.rfind(sub) and a.count(x) == s.count(sub)
+                    and a.find(x, 1, -1) == s.find(sub, 1, -1) and a.rfind(x, 1, -1) == s.rfind(sub, 1, -1)
+                    and a.startswith(x, 1) == s.startswith(sub, 1) and a.endswith(x, 0, -1) == s.endswith(sub, 0, -1)
+                    and a.replace(x, bytearray(b"--")) == bytearray(s.replace(sub, b"--"))
+                    and a.replace(x, bytearray(b""), 2) == bytearray(s.replace(sub, b"", 2))
+                    and p.0 == bytearray(q.0) and p.1 == bytearray(q.1) and p.2 == bytearray(q.2)
+                    and r.0 == bytearray(t.0) and r.1 == bytearray(t.1) and r.2 == bytearray(t.2))
+            if not same or (len(sub) > 0 and (a.split(x) != [bytearray(y) for y in s.split(sub)]
+                                              or a.split(x, 1) != [bytearray(y) for y in s.split(sub, 1)]
+                                              or x.join(a.split(x)) != a)):
+                print("bytearray searches for {x} in {a} differ from those of bytes")
+                return False
+        if (a.split() != [bytearray(y) for y in s.split()] or a.split(None, 1) != [bytearray(y) for y in s.split(None, 1)]
+            or a.splitlines() != [bytearray(y) for y in s.splitlines()]
+            or a.splitlines(True) != [bytearray(y) for y in s.splitlines(True)]):
+            print("bytearray split of {a} differs from that of bytes")
+            return False
+    return True
+
+def test_bytearray_pads_as_bytes():
+    # strip, the pads and expandtabs give a bytearray what they give bytes,
+    # and always in a new bytearray
+    for s in [b"", b" a\t", b"\xff-1\xff", b"+\t\n\ra\x0b\x0c ", b"ab\tc\rd\te"]:
+        a = bytearray(s)
+        for cs in [b"", b" ", b"\xff", b"\t\n"]:
+            x = bytearray(cs)
+            if (a.strip(x) != bytearray(s.strip(cs)) or a.lstrip(x) != bytearray(s.lstrip(cs))
+                or a.rstrip(x) != bytearray(s.rstrip(cs))):
+                print("bytearray strip of {a} with {x} differs from that of bytes")
+                return False
+        for w in [-1, 0, len(s), len(s) + 1, len(s) + 7]:
+            if (a.center(w) != bytearray(s.center(w)) or a.ljust(w, bytearray(b"\xff")) != bytearray(s.ljust(w, b"\xff"))
+                or a.rjust(w) != bytearray(s.rjust(w)) or a.zfill(w) != bytearray(s.zfill(w))):
+                print("bytearray pads of {a} to {w} differ from those of bytes")
+                return False
+        if a.expandtabs() != bytearray(s.expandtabs()) or a.expandtabs(3) != bytearray(s.expandtabs(3)):
+            print("bytearray expandtabs of {a} differs from that of bytes")
+            return False
+        results = [a.strip(), a.lstrip(bytearray(b"x")), a.rstrip(), a.center(0), a.ljust(len(s)), a.rjust(-1),
+                   a.zfill(len(s)), a.zfill(0), a.expandtabs(), a.expandtabs(4)]
+        for r in results:
+            r.append(33)
+        if a != bytearray(s):
+            print("bytearray {a} changed with the results of its methods")
+            return False
+    return True
+
+def test_bytearray_case_as_bytes():
+    # Case mapping, the classes, hex, slices and * give a bytearray what they
+    # give bytes, and always in a new bytearray
+    for s in [b"", b"abc", b"ABC", b"Hello World", b"a1 \t\xff", b"\xc1" * 20 + b"z", b"12", b" \n"]:
+        a = bytearray(s)
+        if (a.upper() != bytearray(s.upper()) or a.lower() != bytearray(s.lower())
+            or a.capitalize() != bytearray(s.capitalize())
+            or [a.isalnum(), a.isalpha(), a.isascii(), a.isdigit(), a.islower(), a.isspace(), a.istitle(), a.isupper()]
+               != [s.isalnum(), s.isalpha(), s.isascii(), s.isdigit(), s.islower(), s.isspace(), s.istitle(), s.isupper()]
+            or a.hex() != s.hex() or bytearray.from_hex(a.hex()) != a
+            or a[1:] != bytearray(s[1:]) or a[::-2] != bytearray(s[::-2]) or a * 3 != bytearray(s * 3)):
+            print("bytearray {a} differs from bytes")
+            return False
+        results = [a.upper(), a.lower(), a.capitalize(), a[:], a[::1], a * 1]
+        for r in results:
+            r.append(33)
+        if a != bytearray(s):
+            print("bytearray {a} changed with the results of its methods")
+            return False
+    return True
+
+def test_bytearray_new_results():
+    # The result is a new bytearray also when it has the bytes of the
+    # bytearray itself, or none
+    a = bytearray(b"abc")
+    none = bytearray(b"")
+    x = bytearray(b"x")
+    results = [a.replace(x, none), a.replace(a, a, 0), a.split(x)[0], a.split()[0], a.splitlines()[0],
+               x.join([a]), x.join([]), none.join([]), none.replace(x, a), none.partition(x).0, none.partition(x).1]
+    for r in results:
+        r.append(33)
+    print("bytearrays after changing the results of their methods: {a} {none} {x}")
+    return (a == bytearray(b"abc") and none == bytearray(b"") and x == bytearray(b"x")
+            and x.join([]) == bytearray(b"") and results[10] == bytearray(b"!"))
+
 def bytearray_too_long(f: () -> bytearray) -> bool:
     try:
         r = f()
@@ -422,6 +529,29 @@ def test_bytearray_startswith_longer_prefix():
     print("bytearray(b'foo').startswith(bytearray(b'foobar')): {result}")
     return result == False
 
+def test_bytearray_compare_as_bytes():
+    # == and the order give what they give for bytes
+    x = b"x" * 1000
+    texts = [b"", b"\x00", b"\x7f", b"\x80", b"\xff", b"a", b"ab", b"a\xff", x, x + b"\x00", x[:-1] + b"\x80"]
+    for a in texts:
+        for b in texts:
+            p = bytearray(a)
+            q = bytearray(b)
+            if [p == q, p != q, p < q, p <= q, p > q, p >= q] != [a == b, a != b, a < b, a <= b, a > b, a >= b]:
+                print("bytearray comparison of {a[:4]}... ({len(a)}) and {b[:4]}... ({len(b)}) differs")
+                return False
+    return True
+
+def test_bytearray_contains_every_byte():
+    x = b"x" * 1000
+    for c in range(256):
+        b = bytearray(bytes([c]))
+        if ((c in bytearray(b"")) or c not in b or (c in bytearray(x)) != (c == 120) or c not in bytearray(x + bytes([c]))
+            or (c in bytearray(b"ab\x00\xff")) != (c == 97 or c == 98 or c == 0 or c == 255)):
+            print("bytearray membership of {c} differs")
+            return False
+    return not (-1 in bytearray(b"\xff")) and not (256 in bytearray(b"\x00"))
+
 def test_bytearray_compare_nul():
     # NUL is an ordinary byte, comparisons must look at all bytes
     a = bytearray(bytes([97, 0, 98]))
@@ -595,6 +725,11 @@ tests = {
     "test_bytearray_istitle": test_bytearray_istitle,
     "test_bytearray_replace_negative_count": test_bytearray_replace_negative_count,
     "test_bytearray_negative_bounds": test_bytearray_negative_bounds,
+    "test_bytearray_end_before_start": test_bytearray_end_before_start,
+    "test_bytearray_search_as_bytes": test_bytearray_search_as_bytes,
+    "test_bytearray_new_results": test_bytearray_new_results,
+    "test_bytearray_pads_as_bytes": test_bytearray_pads_as_bytes,
+    "test_bytearray_case_as_bytes": test_bytearray_case_as_bytes,
     "test_bytearray_sizes_too_long": test_bytearray_sizes_too_long,
     "test_bytearray_sizes_out_of_memory": test_bytearray_sizes_out_of_memory,
     "test_empty_bytearray_capitalize": test_empty_bytearray_capitalize,
@@ -640,6 +775,8 @@ tests = {
     "test_bytearray_startswith_single_char": test_bytearray_startswith_single_char,
     "test_bytearray_startswith_longer_prefix": test_bytearray_startswith_longer_prefix,
     "test_bytearray_compare_nul": test_bytearray_compare_nul,
+    "test_bytearray_compare_as_bytes": test_bytearray_compare_as_bytes,
+    "test_bytearray_contains_every_byte": test_bytearray_contains_every_byte,
     "test_bytearray_endswith_nul": test_bytearray_endswith_nul,
     "test_bytearray_hex": test_bytearray_hex,
     "test_bytearray_hex_exact_length": test_bytearray_hex_exact_length,

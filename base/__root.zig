@@ -3,6 +3,11 @@ const std = @import("std");
 const acton = @import("acton.zig");
 const gc = @import("rts/gc.zig");
 
+comptime {
+    _ = @import("builtin/str.zig");
+    _ = @import("builtin/str_simd.zig");
+}
+
 // Both base64 functions build their result with acton.new_bytes so that it
 // looks exactly like bytes built by the C runtime, with a real (non-dangling)
 // buffer even when the output is empty.
