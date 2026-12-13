@@ -968,6 +968,8 @@ jobs:
       # Cross-compile helloworld for each target. --db on targets that support it;
       # Windows has no RTS thread support, so those use --no-threads (per
       # AGENTS.md), which is the Windows build mode we actually ship.
+      # The Windows targets are also built with --fast, which links with
+      # link-time optimization.
       - name: "Cross-compile helloworld for all targets"
         id: cross_compile
         run: |
@@ -983,6 +985,8 @@ jobs:
           build x86_64-linux-musl --db
           build x86_64-windows-gnu --no-threads
           cp out/bin/helloworld.exe "$RUNNER_TEMP/acton-windows-hello/x86_64/helloworld.exe"
+          build aarch64-windows-gnu --no-threads --fast
+          build x86_64-windows-gnu --no-threads --fast
       - name: "Upload x86_64 Windows helloworld executable"
         if: matrix.arch == 'amd64'
         uses: actions/upload-artifact@v7
