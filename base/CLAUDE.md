@@ -104,9 +104,9 @@ typedef struct {
 #### Numeric Types
 - `int.zig` - The fixed-width ints `int` (64 bits), `i32`, `i16`, `i8`,
   `u64`, `u32`, `u16`, `u8` and `u1`, written once for every type with Zig
-  comptime. `int.h` has their box structs and the box functions and `/`,
-  `//` and `%` macros that generated C inlines; `int.c` their
-  ZeroDivisionErrors and the C helpers `int.zig` calls
+  comptime. `int.h` has what C inlines: their box structs, the box
+  functions and the `/`, `//` and `%` functions, written out for each type,
+  and checks of the C layouts that `int.zig` mirrors. There is no `int.c`
 - `bigint.c/h` - Arbitrary precision integers
 - `float.c/h` - 64-bit floating point
 - `complex.c/h` - Complex numbers

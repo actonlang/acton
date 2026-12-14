@@ -1,10 +1,17 @@
 // The fixed-width int types int, i32, i16, i8, u64, u32, u16, u8 and u1,
 // written once for every type: their constructors, __init__, serialization,
-// str and repr, the protocol witness methods, x_pow and the shared boxes of the
-// small ints. Generic code calls the witness methods; concrete code does the
-// arithmetic inline and calls x_pow and the x_DIV, x_FLOORDIV and x_MOD macros
-// of int.h, which give the same results. int.h has the box structs and the
-// box functions, which generated C inlines.
+// str and repr, the protocol witness methods, x_pow, their ZeroDivisionErrors
+// and the shared boxes of the small ints. Generic code calls the witness
+// methods; concrete code does the arithmetic inline and calls x_pow and the
+// x_DIV, x_FLOORDIV and x_MOD functions of int.h, which give the same results.
+// Two cases differ: a shift by the width or more, or by a negative count, is
+// undefined inline, and int() of a u64 of 2^63 and up raises ValueError
+// inline where __int__ and __index__ wrap.
+//
+// int.h is what C sees of these types: the box structs, the box functions
+// and x_DIV, x_FLOORDIV and x_MOD, which generated C inlines, the
+// declarations of what this file exports, and checks of the C layouts this
+// file mirrors.
 //
 // T is the Acton type as a Zig int type, S the type its box and the C
 // functions hold it in (u8 for u1). Arithmetic is done in T, so it wraps at
@@ -16,15 +23,42 @@
 const std = @import("std");
 const str = @import("str.zig");
 
+const IntType = struct {
+    T: type,
+    // In Acton and in the names of its C functions
+    name: [:0]const u8,
+    // Its class id in registration.h
+    serial_id: c_int,
+};
+
+const types = [_]IntType{
+    .{ .T = i64, .name = "int", .serial_id = 2 },
+    .{ .T = i32, .name = "i32", .serial_id = 56 },
+    .{ .T = i16, .name = "i16", .serial_id = 55 },
+    .{ .T = i8, .name = "i8", .serial_id = 54 },
+    .{ .T = u64, .name = "u64", .serial_id = 62 },
+    .{ .T = u32, .name = "u32", .serial_id = 61 },
+    .{ .T = u16, .name = "u16", .serial_id = 60 },
+    .{ .T = u8, .name = "u8", .serial_id = 59 },
+    .{ .T = u1, .name = "u1", .serial_id = 58 },
+};
+
+fn Storage(comptime T: type) type {
+    const info = @typeInfo(T).int;
+    return @Int(info.signedness, @max(8, std.math.ceilPowerOfTwo(u16, info.bits) catch unreachable));
+}
+
+fn isSigned(comptime T: type) bool {
+    return @typeInfo(T).int.signedness == .signed;
+}
+
+// The ints from small_min to small_max share static boxes. int.h has the
+// same bounds.
+const small_min = -5;
+const small_max = 256;
+
 const Class = opaque {};
 const Exception = opaque {};
-
-// struct B_tuple in tuple.h, whose components follow size
-const Tuple = extern struct {
-    class: *Class,
-    size: c_int,
-    components: [0]*anyopaque,
-};
 
 // struct B_<name> in int.h, which holds its value in S
 fn Box(comptime S: type) type {
@@ -34,15 +68,25 @@ fn Box(comptime S: type) type {
     };
 }
 
-// struct B_int in int.h
 const Int = Box(i64);
+
+// The C structs below are mirrored here; int.h checks their layouts.
+
+// struct B_tuple in tuple.h, whose components follow size
+const Tuple = extern struct {
+    class: *Class,
+    size: c_int,
+    components: [0]*anyopaque,
+};
 
 // struct B_bigint in bigint.h, whose val is a zz_struct of bsdnt
 const Bigint = extern struct {
     class: *Class,
-    n: [*]u64,
-    size: i64,
-    alloc: i64,
+    val: extern struct {
+        n: [*]u64,
+        size: i64,
+        alloc: i64,
+    },
 };
 
 // struct B_hasher in hasher.h
@@ -51,29 +95,59 @@ const Hasher = extern struct {
     wyhash: *std.hash.Wyhash,
 };
 
-extern var B_tupleG_methods: Class;
-extern var B_intG_methods: Class;
+// struct B_complex in complx.h, whose val is a complex double
+const Complex = extern struct {
+    class: *Class,
+    re: f64,
+    im: f64,
+};
+
+// struct B_ZeroDivisionError and struct B_ValueError in __builtin__.h
+const ExceptionObject = extern struct {
+    class: *Class,
+    // A B_str
+    error_message: *anyopaque,
+    // _Atomic(B_value) in C
+    exception_show: ?*anyopaque,
+};
+
+// The start of the method table of a witness of Real or Integral, as struct
+// B_RealG_class and struct B_IntegralG_class in __builtin__.h start
+const ProtocolClass = extern struct {
+    name: ?[*:0]u8,
+    class_id: c_int,
+    superclass: ?*anyopaque,
+    // __init__, __serialize__, __deserialize__, __add__, __iadd__, __zero__,
+    // __mul__ and __imul__
+    before: [8]?*const anyopaque,
+    __fromatom__: *const fn (*Witness, *anyopaque) callconv(.c) *anyopaque,
+};
+
+const Witness = extern struct {
+    class: *const ProtocolClass,
+};
 
 // The start of acton__allocator_t in rts/common.h
 const Allocator = extern struct {
     malloc: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc_atomic: *const fn (usize) callconv(.c) ?*anyopaque,
 };
+
 extern var acton__allocator: Allocator;
+extern var B_tupleG_methods: Class;
+extern var B_intG_methods: Class;
+extern var B_complexG_methods: Class;
+extern var B_ZeroDivisionErrorG_methods: Class;
+extern var B_ShowD_BaseExceptionG_instance: Class;
 
 extern fn @"$RAISE"(e: *Exception) noreturn;
 extern fn acton_malloc(size: usize) ?*anyopaque;
 extern fn toB_float(x: f64) *anyopaque;
 extern fn B_bigintG_new(a: *anyopaque, base: ?*anyopaque) *Bigint;
+extern fn B_ValueErrorG_new(message: *anyopaque) *ExceptionObject;
+extern fn get_str(n: *anyopaque) [*:0]const u8;
 extern fn @"$val_serialize"(class_id: c_int, val: *const anyopaque, state: *anyopaque) void;
 extern fn @"$val_deserialize"(state: *anyopaque) usize;
-
-// C helpers in int.c
-extern fn int_complex(x: f64) *anyopaque;
-extern fn int_real_fromatom(wit: *anyopaque, a: *anyopaque) *anyopaque;
-extern fn int_integral_fromatom(wit: *anyopaque, a: *anyopaque) *anyopaque;
-extern fn int_raise_negative_exponent(name: [*:0]const u8, e: i64) noreturn;
-extern fn int_raise_out_of_range(name: [*:0]const u8, b: *Bigint) noreturn;
 
 // $NEWTUPLE in tuple.h makes tuples the same way: keep the two in step
 fn tuple2(a: *anyopaque, b: *anyopaque) *Tuple {
@@ -86,9 +160,28 @@ fn tuple2(a: *anyopaque, b: *anyopaque) *Tuple {
     return t;
 }
 
-// B_INT_SMALL_MIN and B_INT_SMALL_MAX in int.h
-const small_min = -5;
-const small_max = 256;
+// toB_complex in complex.c makes complex boxes the same way: keep the two in
+// step
+fn complex(x: f64) *Complex {
+    const c: *Complex = @ptrCast(@alignCast(acton__allocator.malloc_atomic(@sizeOf(Complex)).?));
+    c.class = &B_complexG_methods;
+    c.re = x;
+    c.im = 0;
+    return c;
+}
+
+fn fromatom(wit: *Witness, a: *anyopaque) *anyopaque {
+    return wit.class.__fromatom__(wit, a);
+}
+
+// Raises ValueError with a message of the ASCII parts, as RAISE in common.h
+// raises it
+fn raiseValueError(parts: []const []const u8) noreturn {
+    const e = B_ValueErrorG_new(str.asciiStr(parts));
+    // No write barrier: e is new and the witness is static (rts/wbar.h)
+    @atomicStore(?*anyopaque, &e.exception_show, &B_ShowD_BaseExceptionG_instance, .seq_cst);
+    @"$RAISE"(@ptrCast(e));
+}
 
 // The shared boxes of the ints from small_min to small_max, which toB_int
 // and box return and nothing writes
@@ -106,18 +199,12 @@ const pow10: [20]u64 = blk: {
     break :blk t;
 };
 
-fn Storage(comptime T: type) type {
-    const info = @typeInfo(T).int;
-    return @Int(info.signedness, @max(8, std.math.ceilPowerOfTwo(u16, info.bits) catch unreachable));
-}
-
-fn isSigned(comptime T: type) bool {
-    return @typeInfo(T).int.signedness == .signed;
-}
-
 // Wraps like the other operators; raises ValueError for a negative exponent
 fn pow(comptime T: type, comptime name: [:0]const u8, a: T, e: T) T {
-    if (isSigned(T) and e < 0) int_raise_negative_exponent(name, e);
+    if (isSigned(T) and e < 0) {
+        var buf: [20]u8 = undefined;
+        raiseValueError(&.{ name ++ ".__pow__: negative exponent ", std.fmt.bufPrint(&buf, "{d}", .{e}) catch unreachable });
+    }
     var r: T = 1;
     var b = a;
     var k: u64 = @intCast(e);
@@ -128,18 +215,39 @@ fn pow(comptime T: type, comptime name: [:0]const u8, a: T, e: T) T {
     return r;
 }
 
-// T, named name in Acton, with the class id serial_id in registration.h
-fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_int) type {
+fn Fixed(comptime t: IntType) type {
+    const T = t.T;
+    const name = t.name;
     const S = Storage(T);
     const signed = isSigned(T);
     const bits = @bitSizeOf(T);
     const B = Box(S);
     const class = @extern(*Class, .{ .name = "B_" ++ name ++ "G_methods" });
-    const truediv_zero_error = @extern(*Exception, .{ .name = "B_" ++ name ++ "_truediv_zero_error" });
-    const floordiv_zero_error = @extern(*Exception, .{ .name = "B_" ++ name ++ "_floordiv_zero_error" });
-    const mod_zero_error = @extern(*Exception, .{ .name = "B_" ++ name ++ "_mod_zero_error" });
 
     return struct {
+        // B_<name>_truediv_zero_error and the others, as STATIC_EXCEPTION in
+        // exceptions.h makes them
+        const Errors = struct {
+            var truediv_message = str.staticStr(name ++ " truediv: division by zero");
+            var floordiv_message = str.staticStr(name ++ " floordiv: division by zero");
+            var mod_message = str.staticStr(name ++ " mod: division by zero");
+            var truediv: ExceptionObject = .{
+                .class = &B_ZeroDivisionErrorG_methods,
+                .error_message = &truediv_message,
+                .exception_show = &B_ShowD_BaseExceptionG_instance,
+            };
+            var floordiv: ExceptionObject = .{
+                .class = &B_ZeroDivisionErrorG_methods,
+                .error_message = &floordiv_message,
+                .exception_show = &B_ShowD_BaseExceptionG_instance,
+            };
+            var mod: ExceptionObject = .{
+                .class = &B_ZeroDivisionErrorG_methods,
+                .error_message = &mod_message,
+                .exception_show = &B_ShowD_BaseExceptionG_instance,
+            };
+        };
+
         inline fn v(x: *B) T {
             return @truncate(x.val);
         }
@@ -162,13 +270,13 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
         // x // y and x % y truncate like C. MIN // -1 wraps to MIN and
         // MIN % -1 is 0, where the division would overflow.
         fn floordiv(x: T, y: T) T {
-            if (y == 0) @"$RAISE"(floordiv_zero_error);
+            if (y == 0) @"$RAISE"(@ptrCast(&Errors.floordiv));
             if (signed and y == -1) return 0 -% x;
             return @divTrunc(x, y);
         }
 
         fn mod(x: T, y: T) T {
-            if (y == 0) @"$RAISE"(mod_zero_error);
+            if (y == 0) @"$RAISE"(@ptrCast(&Errors.mod));
             if (signed and y == -1) return 0;
             return @rem(x, y);
         }
@@ -177,20 +285,20 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
         // is out of range.
         fn new(a: *anyopaque, base: ?*anyopaque) callconv(.c) S {
             const b = B_bigintG_new(a, base);
-            const n: u64 = if (b.size == 0) 0 else b.n[0];
-            if (b.size == 0 or b.size == 1) {
+            const n: u64 = if (b.val.size == 0) 0 else b.val.n[0];
+            if (b.val.size == 0 or b.val.size == 1) {
                 if (n <= std.math.maxInt(T)) return @intCast(n);
-            } else if (signed and b.size == -1) {
+            } else if (signed and b.val.size == -1) {
                 if (n <= @abs(@as(i128, std.math.minInt(T)))) return @intCast(-@as(i128, n));
             }
-            int_raise_out_of_range(name, b);
+            raiseValueError(&.{ name ++ "(): value ", std.mem.span(get_str(&b.val)), " out of range for type " ++ name });
         }
 
         // B_<name>_str and B_<name>_repr, which are the same
         fn text(x: *B) callconv(.c) *anyopaque {
             // int's minimum and u64's maximum have 20 chars
             var buf: [20]u8 = undefined;
-            return str.asciiStr(std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable);
+            return str.asciiStr(&.{std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable});
         }
 
         // B_<name>D_: the methods of the class
@@ -204,7 +312,7 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
             }
 
             pub fn __serialize__(self: *B, state: *anyopaque) callconv(.c) void {
-                @"$val_serialize"(serial_id, &self.val, state);
+                @"$val_serialize"(t.serial_id, &self.val, state);
             }
 
             // The value comes back in the low bits of a word
@@ -256,7 +364,7 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
             }
 
             pub fn __complex__(_: ?*anyopaque, a: *B) callconv(.c) *anyopaque {
-                return int_complex(@floatFromInt(v(a)));
+                return complex(@floatFromInt(v(a)));
             }
 
             pub fn __pow__(_: ?*anyopaque, a: *B, b: *B) callconv(.c) *B {
@@ -271,17 +379,17 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
                 return a;
             }
 
-            pub fn real(_: ?*anyopaque, a: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_real_fromatom(wit, a);
+            pub fn real(_: ?*anyopaque, a: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, a);
             }
 
-            pub fn imag(_: ?*anyopaque, _: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_real_fromatom(wit, box(0));
+            pub fn imag(_: ?*anyopaque, _: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, box(0));
             }
 
             // abs(MIN) wraps to MIN
-            pub fn __abs__(_: ?*anyopaque, a: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_real_fromatom(wit, box(@bitCast(@abs(v(a)))));
+            pub fn __abs__(_: ?*anyopaque, a: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, box(@bitCast(@abs(v(a)))));
             }
 
             pub fn conjugate(_: ?*anyopaque, a: *B) callconv(.c) *B {
@@ -292,16 +400,16 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
                 return @floatFromInt(v(a));
             }
 
-            pub fn __trunc__(_: ?*anyopaque, a: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_integral_fromatom(wit, a);
+            pub fn __trunc__(_: ?*anyopaque, a: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, a);
             }
 
-            pub fn __floor__(_: ?*anyopaque, a: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_integral_fromatom(wit, a);
+            pub fn __floor__(_: ?*anyopaque, a: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, a);
             }
 
-            pub fn __ceil__(_: ?*anyopaque, a: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_integral_fromatom(wit, a);
+            pub fn __ceil__(_: ?*anyopaque, a: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, a);
             }
 
             // Rounds to a multiple of 10^-ndigits, a half towards zero, on
@@ -321,12 +429,12 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
                 return box(if (signed and x < 0) 0 -% r else r);
             }
 
-            pub fn numerator(_: ?*anyopaque, a: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_integral_fromatom(wit, a);
+            pub fn numerator(_: ?*anyopaque, a: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, a);
             }
 
-            pub fn denominator(_: ?*anyopaque, _: *B, wit: *anyopaque) callconv(.c) *anyopaque {
-                return int_integral_fromatom(wit, box(1));
+            pub fn denominator(_: ?*anyopaque, _: *B, wit: *Witness) callconv(.c) *anyopaque {
+                return fromatom(wit, box(1));
             }
 
             // u64 values of 2^63 and up wrap to negative ints
@@ -392,7 +500,7 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
         // B_DivD_<name>
         const Div = struct {
             pub fn __truediv__(_: ?*anyopaque, a: *B, b: *B) callconv(.c) *anyopaque {
-                if (v(b) == 0) @"$RAISE"(truediv_zero_error);
+                if (v(b) == 0) @"$RAISE"(@ptrCast(&Errors.truediv));
                 const x: f64 = @floatFromInt(v(a));
                 const y: f64 = @floatFromInt(v(b));
                 return toB_float(x / y);
@@ -432,6 +540,9 @@ fn Fixed(comptime T: type, comptime name: [:0]const u8, comptime serial_id: c_in
             @export(&text, .{ .name = "B_" ++ name ++ "_str" });
             @export(&text, .{ .name = "B_" ++ name ++ "_repr" });
             @export(&powExport, .{ .name = name ++ "_pow" });
+            @export(&Errors.truediv, .{ .name = "B_" ++ name ++ "_truediv_zero_error" });
+            @export(&Errors.floordiv, .{ .name = "B_" ++ name ++ "_floordiv_zero_error" });
+            @export(&Errors.mod, .{ .name = "B_" ++ name ++ "_mod_zero_error" });
         }
     };
 }
@@ -443,13 +554,5 @@ fn exportStruct(comptime methods: type, comptime prefix: []const u8) void {
 }
 
 comptime {
-    Fixed(i64, "int", 2).exportAll();
-    Fixed(i32, "i32", 56).exportAll();
-    Fixed(i16, "i16", 55).exportAll();
-    Fixed(i8, "i8", 54).exportAll();
-    Fixed(u64, "u64", 62).exportAll();
-    Fixed(u32, "u32", 61).exportAll();
-    Fixed(u16, "u16", 60).exportAll();
-    Fixed(u8, "u8", 59).exportAll();
-    Fixed(u1, "u1", 58).exportAll();
+    for (types) |t| Fixed(t).exportAll();
 }

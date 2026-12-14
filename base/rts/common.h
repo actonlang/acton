@@ -28,8 +28,8 @@ typedef struct {
 } acton__allocator_t;
 
 // The allocator that acton_malloc and the others call. builtin/int.zig calls
-// malloc_atomic through it for the int boxes: LTO inlines acton_malloc_atomic
-// into C callers but cannot see Zig code.
+// malloc_atomic through it for the boxes it makes: LTO inlines
+// acton_malloc_atomic into C callers but cannot see Zig code.
 extern acton__allocator_t acton__allocator;
 
 void acton_init_malloc();

@@ -25,7 +25,6 @@
 #include "none.c"
 #include "cell.c"
 // #include "atom.c"
-#include "int.c"
 #include "cptr.c"
 #include "bigint.c"
 #include "float.c"

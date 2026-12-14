@@ -1,7 +1,9 @@
 # The methods of the fixed-width int types that only generic code calls
 # (round, abs, real, numerator, a literal through __fromatom__, / and the
 # rest) give the values of bigint arithmetic, wrapped to the width of the
-# type. fixed_int_witness.act checks the operators that also run inline.
+# type. So do << and >> by any count: by the width or more, or by a negative
+# count, every bit is shifted out. fixed_int_witness.act checks the
+# operators that also run inline.
 
 def g_round[T(Integral)](x: T, n: ?int) -> T:
     return round(x, n)
@@ -47,6 +49,12 @@ def g_one[T(Integral)](x: T) -> T:
 
 def g_truediv[T(Div[float])](a: T, b: T) -> float:
     return a / b
+
+def g_lshift[T(Integral)](x: T, n: int) -> T:
+    return x << n
+
+def g_rshift[T(Integral)](x: T, n: int) -> T:
+    return x >> n
 
 def wrap(v: bigint, bits: int, signed: bool) -> bigint:
     m = bigint(1) << bits
@@ -94,6 +102,15 @@ def check[T(Integral, Div[float])](name: str, bits: int, signed: bool, xs: list[
         expect(what + " index", bigint(g_index(x)), wrap(bx, 64, True))
         if g_float(x) != float(bx):
             raise ValueError(what + " float is " + str(g_float(x)) + ", expected " + str(float(bx)))
+        for n in [-1000, -65, -64, -1, 0, 1, bits - 1, bits, bits + 1, 63, 64, 65, 1000]:
+            if n < 0 or n >= bits:
+                expect(what + " << " + str(n), big(g_lshift(x, n)), bigint(0))
+                expect(what + " >> " + str(n), big(g_rshift(x, n)), bigint(-1 if bx < 0 else 0))
+            else:
+                expect(what + " << " + str(n), big(g_lshift(x, n)), wrap(bx << n, bits, signed))
+                # bigint >> rounds towards zero; >> of the fixed-width ints is
+                # arithmetic and rounds down, as // does
+                expect(what + " >> " + str(n), big(g_rshift(x, n)), bx // (bigint(1) << n))
         for y in xs:
             by = big(y)
             if by == 0:
