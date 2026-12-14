@@ -1,0 +1,94 @@
+# The constructors of the fixed-width int types: a str becomes the value
+# when it is in the range of the type and raises ValueError otherwise. Also
+# str, repr and bool of the result, and other bases.
+
+def show(s: str, r: str, b: bool) -> str:
+    return s + " " + r + " " + str(b)
+
+# T(x) shown as "str repr bool", or the ValueError it raises
+def conv(name: str, x: str) -> str:
+    try:
+        if name == "int":
+            v = int(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "i32":
+            v = i32(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "i16":
+            v = i16(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "i8":
+            v = i8(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "u64":
+            v = u64(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "u32":
+            v = u32(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "u16":
+            v = u16(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "u8":
+            v = u8(x)
+            return show(str(v), repr(v), bool(v))
+        elif name == "u1":
+            v = u1(x)
+            return show(str(v), repr(v), bool(v))
+        raise ValueError("no type " + name)
+    except ValueError as e:
+        return "ValueError " + e.error_message
+
+def check(name: str, bits: int, signed: bool, xs: list[str]):
+    hi = (bigint(1) << (bits - 1 if signed else bits)) - 1
+    lo = -(bigint(1) << (bits - 1)) if signed else bigint(0)
+    for x in xs:
+        v = bigint(x)
+        if lo <= v and v <= hi:
+            want = show(str(v), str(v), v != 0)
+        else:
+            want = "ValueError " + name + "(): value " + str(v) + " out of range for type " + name
+        got = conv(name, x)
+        if got != want:
+            raise ValueError(name + "(\"" + x + "\") gives " + got + ", expected " + want)
+
+def expect(what: str, got: str, want: str):
+    if got != want:
+        raise ValueError(what + " is " + got + ", expected " + want)
+
+actor main(env):
+    proc def __startup__():
+        try:
+            xs = ["0", "-0", "1", "-1", "2", "127", "128", "-128", "-129", "255", "256",
+                  "32767", "32768", "-32768", "-32769", "65535", "65536",
+                  "2147483647", "2147483648", "-2147483648", "-2147483649",
+                  "4294967295", "4294967296",
+                  "9223372036854775807", "9223372036854775808",
+                  "-9223372036854775808", "-9223372036854775809",
+                  "18446744073709551615", "18446744073709551616",
+                  "-18446744073709551616", "340282366920938463463374607431768211456"]
+            check("int", 64, True, xs)
+            check("i32", 32, True, xs)
+            check("i16", 16, True, xs)
+            check("i8", 8, True, xs)
+            check("u64", 64, False, xs)
+            check("u32", 32, False, xs)
+            check("u16", 16, False, xs)
+            check("u8", 8, False, xs)
+            check("u1", 1, False, xs)
+
+            expect("i16(\"ff\", 16)", str(i16("ff", 16)), "255")
+            expect("i8(\"-80\", 16)", str(i8("-80", 16)), "-128")
+            expect("i32(\"-80000000\", 16)", str(i32("-80000000", 16)), "-2147483648")
+            expect("u8(\"377\", 8)", str(u8("377", 8)), "255")
+            expect("u64(\"ffffffffffffffff\", 16)", str(u64("ffffffffffffffff", 16)), "18446744073709551615")
+            expect("u1(\"1\", 2)", str(u1("1", 2)), "1")
+            try:
+                u8("400", 8)
+                raise ValueError("u8(\"400\", 8) did not raise")
+            except ValueError as e:
+                expect("u8(\"400\", 8) error", e.error_message, "u8(): value 256 out of range for type u8")
+            env.exit(0)
+        except Exception as e:
+            print(e)
+            env.exit(1)

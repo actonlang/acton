@@ -174,6 +174,13 @@ inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
     return res;
 }
 
+// A new str of the ASCII chars of s
+pub fn asciiStr(s: []const u8) *Str {
+    const res = unfilled(Str, @intCast(s.len), s.len);
+    @memcpy(res.str[0..s.len], s);
+    return res;
+}
+
 // A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it: keep the
 // two in step
 inline fn tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple {

@@ -17,6 +17,21 @@ typedef void (*acton_free_func)(void* ptr);
 typedef char *(*acton_strdup_func)(const char* s);
 typedef char *(*acton_strndup_func)(const char* s, size_t n);
 
+typedef struct {
+    acton_malloc_func malloc;
+    acton_malloc_func malloc_atomic;
+    acton_realloc_func realloc;
+    acton_calloc_func calloc;
+    acton_free_func free;
+    acton_strdup_func strdup;
+    acton_strndup_func strndup;
+} acton__allocator_t;
+
+// The allocator that acton_malloc and the others call. builtin/int.zig calls
+// malloc_atomic through it for the int boxes: LTO inlines acton_malloc_atomic
+// into C callers but cannot see Zig code.
+extern acton__allocator_t acton__allocator;
+
 void acton_init_malloc();
 
 // malloc_func, malloc_atomic_func, calloc_func, strdup_func and strndup_func

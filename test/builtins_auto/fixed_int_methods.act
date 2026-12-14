@@ -1,0 +1,136 @@
+# The methods of the fixed-width int types that only generic code calls
+# (round, abs, real, numerator, a literal through __fromatom__, / and the
+# rest) give the values of bigint arithmetic, wrapped to the width of the
+# type. fixed_int_witness.act checks the operators that also run inline.
+
+def g_round[T(Integral)](x: T, n: ?int) -> T:
+    return round(x, n)
+
+def g_abs[T(Integral)](x: T) -> T:
+    return abs(x)
+
+def g_real[T(Integral)](x: T) -> T:
+    return x.real()
+
+def g_imag[T(Integral)](x: T) -> T:
+    return x.imag()
+
+def g_conjugate[T(Integral)](x: T) -> T:
+    return x.conjugate()
+
+def g_trunc[T(Integral)](x: T) -> T:
+    return x.__trunc__()
+
+def g_floor[T(Integral)](x: T) -> T:
+    return x.__floor__()
+
+def g_ceil[T(Integral)](x: T) -> T:
+    return x.__ceil__()
+
+def g_numerator[T(Integral)](x: T) -> T:
+    return x.numerator()
+
+def g_denominator[T(Integral)](x: T) -> T:
+    return x.denominator()
+
+def g_float[T(Integral)](x: T) -> float:
+    return x.__float__()
+
+def g_int[T(Integral)](x: T) -> int:
+    return x.__int__()
+
+def g_index[T(Integral)](x: T) -> int:
+    return x.__index__()
+
+def g_one[T(Integral)](x: T) -> T:
+    return 1
+
+def g_truediv[T(Div[float])](a: T, b: T) -> float:
+    return a / b
+
+def wrap(v: bigint, bits: int, signed: bool) -> bigint:
+    m = bigint(1) << bits
+    r = v % m
+    if signed and r >= m >> 1:
+        r -= m
+    return r
+
+# Rounds the magnitude to a multiple of 10^-n, a half towards zero
+def expected_round(x: bigint, n: int, bits: int, signed: bool) -> bigint:
+    if n >= 0:
+        return x
+    p = bigint(10) ** bigint(-n)
+    m: bigint = abs(x)
+    q = m // p
+    if m % p * 2 > p:
+        q += 1
+    r = q * p
+    return wrap(-r if x < 0 else r, bits, signed)
+
+def expect(what: str, got: bigint, want: bigint):
+    if got != want:
+        raise ValueError(what + " is " + str(got) + ", expected " + str(want))
+
+def check[T(Integral, Div[float])](name: str, bits: int, signed: bool, xs: list[T], big: (T) -> bigint):
+    for x in xs:
+        bx = big(x)
+        what = name + "(" + str(bx) + ")"
+        expect(what + " round", big(g_round(x, None)), bx)
+        for n in [0, 1, 3, -1, -2, -3, -4, -5, -9, -10, -18, -19, -20, -25, -100]:
+            expect(what + " round " + str(n), big(g_round(x, n)), expected_round(bx, n, bits, signed))
+        a: bigint = abs(bx)
+        expect(what + " abs", big(g_abs(x)), wrap(a, bits, signed))
+        expect(what + " real", big(g_real(x)), bx)
+        expect(what + " imag", big(g_imag(x)), bigint(0))
+        expect(what + " conjugate", big(g_conjugate(x)), bx)
+        expect(what + " trunc", big(g_trunc(x)), bx)
+        expect(what + " floor", big(g_floor(x)), bx)
+        expect(what + " ceil", big(g_ceil(x)), bx)
+        expect(what + " numerator", big(g_numerator(x)), bx)
+        expect(what + " denominator", big(g_denominator(x)), bigint(1))
+        expect(what + " one", big(g_one(x)), bigint(1))
+        # int and index wrap a u64 of 2^63 and up
+        expect(what + " int", bigint(g_int(x)), wrap(bx, 64, True))
+        expect(what + " index", bigint(g_index(x)), wrap(bx, 64, True))
+        if g_float(x) != float(bx):
+            raise ValueError(what + " float is " + str(g_float(x)) + ", expected " + str(float(bx)))
+        for y in xs:
+            by = big(y)
+            if by == 0:
+                try:
+                    g_truediv(x, y)
+                    raise ValueError(what + " / 0 did not raise")
+                except ZeroDivisionError:
+                    pass
+            elif g_truediv(x, y) != float(bx) / float(by):
+                raise ValueError(what + " / " + str(by) + " is " + str(g_truediv(x, y)))
+
+actor main(env):
+    proc def __startup__():
+        try:
+            v64: list[int] = [0, 1, -1, 5, -5, 14, 15, 16, -15, -16, 25, -25, 149, 150, 151, -151,
+                              3037000499, -3037000499, 9223372036854775807, -9223372036854775807, -9223372036854775808]
+            check("int", 64, True, v64, lambda x: bigint(x))
+            v32: list[i32] = [0, 1, -1, 5, -5, 14, 15, 16, -15, -16, 25, -25, 149, 150, 151, -151,
+                              46340, -46341, 2147483647, -2147483647, -2147483648]
+            check("i32", 32, True, v32, lambda x: bigint(x))
+            v16: list[i16] = [0, 1, -1, 5, -5, 14, 15, 16, -15, -16, 25, -25, 149, 150, 151, -151,
+                              32765, 32767, -32767, -32768]
+            check("i16", 16, True, v16, lambda x: bigint(x))
+            v8: list[i8] = [0, 1, -1, 5, -5, 14, 15, 16, -15, -16, 25, -25, 120, 125, 127, -125, -127, -128]
+            check("i8", 8, True, v8, lambda x: bigint(x))
+            vu64: list[u64] = [0, 1, 5, 14, 15, 16, 25, 149, 150, 151, 4294967295, 9223372036854775807,
+                               9223372036854775808, 18446744073709551614, 18446744073709551615]
+            check("u64", 64, False, vu64, lambda x: bigint(x))
+            vu32: list[u32] = [0, 1, 5, 14, 15, 16, 25, 149, 150, 151, 65535, 2147483648, 4294967295]
+            check("u32", 32, False, vu32, lambda x: bigint(x))
+            vu16: list[u16] = [0, 1, 5, 14, 15, 16, 25, 149, 150, 151, 32768, 65530, 65535]
+            check("u16", 16, False, vu16, lambda x: bigint(x))
+            vu8: list[u8] = [0, 1, 5, 14, 15, 16, 25, 149, 150, 151, 250, 255]
+            check("u8", 8, False, vu8, lambda x: bigint(x))
+            vu1: list[u1] = [0, 1]
+            check("u1", 1, False, vu1, lambda x: bigint(x))
+            env.exit(0)
+        except Exception as e:
+            print(e)
+            env.exit(1)
