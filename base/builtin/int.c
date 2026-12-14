@@ -23,8 +23,13 @@ struct B_ZeroDivisionError B_int_mod_zero_error =
 
 // Auxiliary //////////////////////////////////////////////////////////////////////////////
 
-// only called with e>=0.
+// Raises ValueError for a negative exponent.
 int64_t int_pow(int64_t a, int64_t e) {
+    if (e < 0) {
+        char errmsg[64];
+        snprintf(errmsg, sizeof(errmsg), "int.__pow__: negative exponent %" PRId64, e);
+        RAISE(B_ValueError, actStrFromCStringCopy(errmsg));
+    }
     if (e == 0) return 1;
     if (e == 1) return a;
     if (e%2 == 0) return int_pow(a*a,e/2);
@@ -391,11 +396,6 @@ B_int B_IntegralD_intD___mul__(B_IntegralD_int wit,  B_int a, B_int b) {
 B_int B_IntegralD_intD___pow__(B_IntegralD_int wit,  B_int a, B_int b) {
     int64_t aval = a->val;
     int64_t bval = b->val;
-    if ( bval < 0) {
-        char errmsg[1024];
-        snprintf(errmsg, sizeof(errmsg), "int.__pow__: negative exponent %" PRId64 " ",bval);
-        RAISE(B_ValueError, actStrFromCStringCopy(errmsg));
-    }
     return toB_int(int_pow(aval,bval));
 }
 
@@ -470,19 +470,15 @@ int64_t B_IntegralD_intD___index__(B_IntegralD_int wit, B_int n) {
 }
 
 B_tuple B_IntegralD_intD___divmod__(B_IntegralD_int wit, B_int a, B_int b) {
-    int64_t n = a->val;
-    int64_t d = b->val;
-    return $NEWTUPLE(2, toB_int(n/d), toB_int(n%d));
+    return $NEWTUPLE(2, toB_int(int_FLOORDIV(a->val, b->val)), toB_int(int_MOD(a->val, b->val)));
 }
 
 B_int B_IntegralD_intD___floordiv__(B_IntegralD_int wit, B_int a, B_int b) {
-    if (b->val == 0)
-        RAISE_EXC(&B_int_zero_division_error);
-    return toB_int(a->val / b->val);
+    return toB_int(int_FLOORDIV(a->val, b->val));
 }
 
 B_int B_IntegralD_intD___mod__(B_IntegralD_int wit, B_int a, B_int b) {
-    return toB_int(a->val % b->val);
+    return toB_int(int_MOD(a->val, b->val));
 }
 
 B_int B_IntegralD_intD___lshift__(B_IntegralD_int wit,  B_int a, int64_t b) {

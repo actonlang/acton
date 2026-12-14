@@ -18,8 +18,10 @@ extern struct B_ZeroDivisionError B_int_floordiv_zero_error;
 extern struct B_ZeroDivisionError B_int_mod_zero_error;
 
 #define int_DIV(a,b)       ( {if (b==0) RAISE_EXC(&B_int_truediv_zero_error); (double)a/(double)b;} )
-#define int_FLOORDIV(a,b)  ( {if (b==0) RAISE_EXC(&B_int_floordiv_zero_error);  a/b;} )
-#define int_MOD(a,b)       ( {if (b==0) RAISE_EXC(&B_int_mod_zero_error); a%b;} )
+// INT64_MIN // -1 wraps to INT64_MIN like the other operators and INT64_MIN % -1 is 0,
+// where x86-64 idiv would trap.
+#define int_FLOORDIV(a,b)  ( {if (b==0) RAISE_EXC(&B_int_floordiv_zero_error); (b) == -1 ? -(a) : (a)/(b);} )
+#define int_MOD(a,b)       ( {if (b==0) RAISE_EXC(&B_int_mod_zero_error); (b) == -1 ? 0 : (a)%(b);} )
 
 // Witness-free formatting and truth workers.
 bool B_int_bool(B_int self);
