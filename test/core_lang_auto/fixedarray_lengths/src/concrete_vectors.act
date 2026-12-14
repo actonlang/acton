@@ -46,6 +46,61 @@ def check_literal_lengths() -> None:
         assert False
 
 
+def load_eight(xs: array[float], start: int) -> FixedArray[8, float]:
+    return from_iterable([xs[start], xs[start + 1], xs[start + 2], xs[start + 3],
+                          xs[start + 4], xs[start + 5], xs[start + 6], xs[start + 7]])
+
+
+def load_permuted(xs: array[float], start: int) -> FixedArray[8, float]:
+    return from_iterable([xs[start], xs[start + 1], xs[start + 2], xs[start + 6],
+                          xs[start + 4], xs[start + 5], xs[start + 3], xs[start + 7]])
+
+
+def load_mixed(xs: array[float], ys: array[float], start: int) -> FixedArray[8, float]:
+    return from_iterable([xs[start], xs[start + 1], xs[start + 2], xs[start + 3],
+                          xs[start + 4], ys[start + 5], xs[start + 6], xs[start + 7]])
+
+
+def check_load_error(xs: array[float], start: int, expected: int) -> None:
+    try:
+        _value = load_eight(xs, start)
+    except IndexError as err:
+        assert err.index == expected
+        return
+    assert False
+
+
+def check_array_loads() -> None:
+    xs: array[float] = array(9)
+    for i in range(9):
+        xs[i] = float(i)
+    for start in range(2):
+        v = load_eight(xs, start)
+        for i in range(8):
+            assert v[i] == float(start + i)
+
+    # Report the first invalid index, even for a partially valid span.
+    check_load_error(xs, -1, -1)
+    check_load_error(xs, 2, 9)
+    check_load_error(xs, 9, 9)
+    check_load_error(xs, 10, 10)
+    check_load_error(xs, 9223372036854775807, 9223372036854775807)
+    for n in range(8):
+        short: array[float] = array(n)
+        check_load_error(short, 0, n)
+
+    ys: array[float] = array(9, -1.0)
+    assert list(load_permuted(xs, 1)) == [1.0, 2.0, 3.0, 7.0, 5.0, 6.0, 4.0, 8.0]
+    assert list(load_mixed(xs, ys, 1)) == [1.0, 2.0, 3.0, 4.0, 5.0, -1.0, 7.0, 8.0]
+    try:
+        small: array[float] = array(6)
+        _value = load_mixed(xs, small, 1)
+    except IndexError as err:
+        assert err.index == 6
+    else:
+        assert False
+
+
 def counted_range_control() -> int:
     total = 0
     lane = -1
@@ -101,6 +156,7 @@ def check_concrete_vectors() -> None:
     check_index_error(value, -1)
     check_index_error(value, 8)
     check_literal_lengths()
+    check_array_loads()
     lhs: FixedArray[8, float] = filled(1.000000007450580596923828125)
     rhs: FixedArray[8, float] = filled(0.999999992549419403076171875)
     offset: FixedArray[8, float] = filled(-1.0)

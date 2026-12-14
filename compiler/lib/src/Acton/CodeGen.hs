@@ -1737,6 +1737,24 @@ genRowAccess env f p = do
           Just (slot <+> equals <+> genRawExprAs env tFloat value)
       _ -> Nothing
 
+-- Eight consecutive float reads in a FixedArray literal can share one range
+-- check. Require local variables so no effectful expression is elided.
+genFloatLoad8 :: GenEnv -> PosArg -> Maybe Doc
+genFloatLoad8 env p = do
+    lanes@((a, i) : _) <- mapM lane (posargs p)
+    arr <- rowLocal a
+    start <- rowLocal i
+    guard (all ((== Just arr) . rowLocal . fst) lanes)
+    offsets <- mapM (rowOffset . snd) lanes
+    guard (offsets == [(start, k) | k <- [0..7]])
+    return $ text "$arrayD_U_load8_float" <> parens (gen env a <> comma <+> genRawExprAs env tInt i)
+  where
+    lane e = do
+        Call _ f (PosArg a (PosArg i PosNil)) KwdNil <- pure (rowUnwrap e)
+        Var _ q <- pure (stripTApp f)
+        guard (q == primUArrayGetFloat)
+        return (a, i)
+
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
 genSuite env (initIter : loop : ss)
@@ -3795,6 +3813,8 @@ instance Gen Expr where
       | n == primExceptionShow      = text "$exceptionShow" <> parens
                                         (parens (text "B_Show") <> gen env w <> comma <+> parens (text "B_BaseException") <> gen env e)
     gen env (Call _ f p KwdNil)
+      | Var _ q <- stripTApp f, q == primFixed8Make,
+        Just load <- genFloatLoad8 env p = load
       | Just access <- genRowAccess env f p = access
     gen env c@(Call _ f p KwdNil)
       | Var _ q <- stripTApp f,

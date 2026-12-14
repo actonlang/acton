@@ -63,6 +63,17 @@ double $arrayD_U__getitem_float(B_array self, int64_t index) {
 }
 
 static inline
+acton_vec8 $arrayD_U_load8_float(B_array self, int64_t start) {
+    // Test the whole span without forming start + 7, even on invalid input.
+    // A partial span fails at the first unreadable element.
+    if (start < 0 || start > self->length - 8)
+        B_array_index_error(start < 0 || start >= self->length ? start : self->length);
+    acton_vec8 lanes;
+    __builtin_memcpy(&lanes, (const double *)self->data + start, sizeof lanes);
+    return lanes;
+}
+
+static inline
 B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
     index = B_array_checked_index(self, index);
     ((double *)self->data)[index] = value;
