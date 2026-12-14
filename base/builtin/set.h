@@ -86,7 +86,7 @@ static inline __attribute__((always_inline)) B_set_base B_set_base_ixor(B_set_ba
 typedef struct B_IteratorD_set *B_IteratorD_set; ;
 
 struct B_IteratorD_setG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_set, B_set);

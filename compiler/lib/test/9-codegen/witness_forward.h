@@ -15,7 +15,7 @@ typedef struct witness_forwardQ_Thing *witness_forwardQ_Thing;
 typedef struct witness_forwardQ_PBD_Thing *witness_forwardQ_PBD_Thing;
 typedef struct witness_forwardQ_PCD_Thing *witness_forwardQ_PCD_Thing;
 struct witness_forwardQ_PAG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PA);
@@ -28,7 +28,7 @@ struct witness_forwardQ_PA {
     struct witness_forwardQ_PAG_class *$class;
 };
 struct witness_forwardQ_PBG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PB);
@@ -42,7 +42,7 @@ struct witness_forwardQ_PB {
     struct witness_forwardQ_PBG_class *$class;
 };
 struct witness_forwardQ_PCG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PC);
@@ -56,7 +56,7 @@ struct witness_forwardQ_PC {
     struct witness_forwardQ_PCG_class *$class;
 };
 struct witness_forwardQ_ThingG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_Thing, int64_t);
@@ -70,7 +70,7 @@ struct witness_forwardQ_Thing {
     int64_t n;
 };
 struct witness_forwardQ_PBD_ThingG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PBD_Thing);
@@ -84,7 +84,7 @@ struct witness_forwardQ_PBD_Thing {
     struct witness_forwardQ_PBD_ThingG_class *$class;
 };
 struct witness_forwardQ_PCD_ThingG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PCD_Thing);

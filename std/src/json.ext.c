@@ -111,10 +111,10 @@ static yyjson_mut_val *stdQ_jsonQ_encode_value(yyjson_mut_doc *doc, B_value v, B
                     B_str message = B_TimesD_strD___add__(B_TimesD_strG_witness,
                         actStrFromCString("stdQ_jsonQ_encode_dict: for key "), key);
                     RAISE(B_ValueError, B_TimesD_strD___add__(B_TimesD_strG_witness,
-                        message, $FORMAT(" unknown type: %s", v->$class->$GCINFO)));
+                        message, $FORMAT(" unknown type: %s", v->$class->$name)));
                 } else {
                     RAISE(B_ValueError,
-                        $FORMAT("stdQ_jsonQ_encode_list: unknown type: %s", v->$class->$GCINFO));
+                        $FORMAT("stdQ_jsonQ_encode_list: unknown type: %s", v->$class->$name));
                 }
                 return NULL;
         }

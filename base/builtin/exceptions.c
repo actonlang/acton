@@ -122,7 +122,7 @@ $SEQ $SEQG_new() {
     return &$SEQ_exception;
 }
 struct $SEQG_class $SEQG_methods = {
-    .$GCINFO            = "$SEQ",
+    .$name              = "$SEQ",
     .$superclass        = ($SuperG_class)&B_ExceptionG_methods,
     .__init__           = $SEQD___init__,
     .__serialize__      = (void (*) ($SEQ, $Serial$state))B_BaseExceptionD___serialize__,
@@ -148,7 +148,7 @@ $BRK $BRKG_new() {
     return &$BRK_exception;
 }
 struct $BRKG_class $BRKG_methods = {
-    .$GCINFO            = "$BRK",
+    .$name              = "$BRK",
     .$superclass        = ($SuperG_class)&B_ExceptionG_methods,
     .__init__           = (B_NoneType (*) ($BRK))$SEQD___init__,
     .__serialize__      = (void (*) ($BRK, $Serial$state))B_BaseExceptionD___serialize__,
@@ -174,7 +174,7 @@ $CNT $CNTG_new() {
     return &$CNT_exception;
 }
 struct $CNTG_class $CNTG_methods = {
-    .$GCINFO            = "$CNT",
+    .$name              = "$CNT",
     .$superclass        = ($SuperG_class)&B_ExceptionG_methods,
     .__init__           = (B_NoneType (*) ($CNT))$SEQD___init__,
     .__serialize__      = (void (*) ($CNT, $Serial$state))B_BaseExceptionD___serialize__,
@@ -212,7 +212,7 @@ $RET $RETG_new(B_value G_1) {
     return $tmp;
 }
 struct $RETG_class $RETG_methods = {
-    .$GCINFO            = "$RET",
+    .$name              = "$RET",
     .$superclass        = ($SuperG_class)&B_ExceptionG_methods,
     .__init__           = $RETD___init__,
     .__serialize__      = $RETD___serialize__,

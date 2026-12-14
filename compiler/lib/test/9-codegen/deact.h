@@ -9,7 +9,7 @@ typedef struct deactQ_Apa *deactQ_Apa;
 typedef struct deactQ_Bepa *deactQ_Bepa;
 typedef struct deactQ_main *deactQ_main;
 struct deactQ_ApaG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_Apa);
@@ -41,7 +41,7 @@ struct deactQ_Apa {
     $int64 $globkey;
 };
 struct deactQ_BepaG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_Bepa);
@@ -69,7 +69,7 @@ struct deactQ_Bepa {
     $int64 $globkey;
 };
 struct deactQ_mainG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_main, B_Env);

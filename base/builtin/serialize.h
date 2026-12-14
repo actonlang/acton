@@ -23,7 +23,7 @@ struct $ROWLISTHEADER {
 //typedef struct $Serial$state *$Serial$state;
 
 struct $Serial$state {
-    char *$GCINFO;
+    char *$name;
     B_dict done;
     $WORD (*globmap)($WORD);
     int64_t row_no;
@@ -89,7 +89,7 @@ $Serializable $deserialize_file(char *file);
 typedef struct B_HashableD_WORD *B_HashableD_WORD;
 
 struct B_HashableD_WORDG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class superclass;
     void (*__init__)(B_HashableD_WORD);

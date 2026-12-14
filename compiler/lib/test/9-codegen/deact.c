@@ -23,7 +23,7 @@ typedef struct $Proc0_R1 *deactQ_L_22proc;
 $R deactQ_L_1C_2cont ($action, $Cont, int64_t);
 $R deactQ_L_3C_4cont (B_Show, $Cont, B_NoneType);
 struct deactQ_L_9procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_9proc, deactQ_Apa, int64_t);
@@ -37,7 +37,7 @@ struct deactQ_L_9proc {
     int64_t i;
 };
 struct deactQ_L_11procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_11proc, deactQ_Bepa, int64_t);
@@ -52,7 +52,7 @@ struct deactQ_L_11proc {
 };
 $R deactQ_L_13myproc (B_Show, deactQ_main, $Cont, int64_t);
 struct deactQ_L_19procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_19proc, int64_t, B_Show, deactQ_main);
@@ -67,7 +67,7 @@ struct deactQ_L_19proc {
     deactQ_main self;
 };
 struct deactQ_L_20actionG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (deactQ_L_20action, B_Show, deactQ_main);
@@ -668,7 +668,7 @@ void deactQ___init__ () {
     $proc0_class_init(&deactQ_L_7procG_methods, "deactQ_L_7proc", &$Proc0_R2_shape, deactQ_L_7procD___call__, deactQ_L_7procD___deserialize__);
     $proc0_class_init(&deactQ_L_8procG_methods, "deactQ_L_8proc", &$Proc0_R2_shape, deactQ_L_8procD___call__, deactQ_L_8procD___deserialize__);
     {
-        deactQ_L_9procG_methods.$GCINFO = "deactQ_L_9proc";
+        deactQ_L_9procG_methods.$name = "deactQ_L_9proc";
         deactQ_L_9procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         deactQ_L_9procG_methods.__init__ = NULL;
         deactQ_L_9procG_methods.__call__ = ($R (*) (deactQ_L_9proc, $Cont))deactQ_L_9procD___call__;
@@ -678,7 +678,7 @@ void deactQ___init__ () {
     }
     $proc0_class_init(&deactQ_L_10procG_methods, "deactQ_L_10proc", &$Proc0_R1_shape, deactQ_L_10procD___call__, deactQ_L_10procD___deserialize__);
     {
-        deactQ_L_11procG_methods.$GCINFO = "deactQ_L_11proc";
+        deactQ_L_11procG_methods.$name = "deactQ_L_11proc";
         deactQ_L_11procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         deactQ_L_11procG_methods.__init__ = NULL;
         deactQ_L_11procG_methods.__call__ = ($R (*) (deactQ_L_11proc, $Cont))deactQ_L_11procD___call__;
@@ -690,7 +690,7 @@ void deactQ___init__ () {
     $action1_class_init(&deactQ_L_15actionG_methods, "deactQ_L_15action", deactQ_L_15actionD___asyn__, deactQ_L_15actionD___deserialize__);
     $action1_class_init(&deactQ_L_17actionG_methods, "deactQ_L_17action", deactQ_L_17actionD___asyn__, deactQ_L_17actionD___deserialize__);
     {
-        deactQ_L_19procG_methods.$GCINFO = "deactQ_L_19proc";
+        deactQ_L_19procG_methods.$name = "deactQ_L_19proc";
         deactQ_L_19procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         deactQ_L_19procG_methods.__init__ = NULL;
         deactQ_L_19procG_methods.__call__ = ($R (*) (deactQ_L_19proc, $Cont))deactQ_L_19procD___call__;
@@ -699,7 +699,7 @@ void deactQ___init__ () {
         $register(&deactQ_L_19procG_methods);
     }
     {
-        deactQ_L_20actionG_methods.$GCINFO = "deactQ_L_20action";
+        deactQ_L_20actionG_methods.$name = "deactQ_L_20action";
         deactQ_L_20actionG_methods.$superclass = ($SuperG_class)&$actionG_methods;
         deactQ_L_20actionG_methods.__init__ = NULL;
         deactQ_L_20actionG_methods.__asyn__ = (B_Msg (*) (deactQ_L_20action, B_int))deactQ_L_20actionD___asyn__;
@@ -710,7 +710,7 @@ void deactQ___init__ () {
     $cont_class_init(&deactQ_L_21ContG_methods, "deactQ_L_21Cont", &$Cont_R5_shape, deactQ_L_21ContD___call__, deactQ_L_21ContD___deserialize__);
     $proc0_class_init(&deactQ_L_22procG_methods, "deactQ_L_22proc", &$Proc0_R1_shape, deactQ_L_22procD___call__, deactQ_L_22procD___deserialize__);
     {
-        deactQ_ApaG_methods.$GCINFO = "deactQ_Apa";
+        deactQ_ApaG_methods.$name = "deactQ_Apa";
         deactQ_ApaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         deactQ_ApaG_methods.__resume__ = (B_NoneType (*) (deactQ_Apa))B_ActorG_methods.__resume__;
         deactQ_ApaG_methods.__cleanup__ = (B_NoneType (*) (deactQ_Apa))B_ActorG_methods.__cleanup__;
@@ -728,7 +728,7 @@ void deactQ___init__ () {
         $register(&deactQ_ApaG_methods);
     }
     {
-        deactQ_BepaG_methods.$GCINFO = "deactQ_Bepa";
+        deactQ_BepaG_methods.$name = "deactQ_Bepa";
         deactQ_BepaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         deactQ_BepaG_methods.__resume__ = (B_NoneType (*) (deactQ_Bepa))B_ActorG_methods.__resume__;
         deactQ_BepaG_methods.__cleanup__ = (B_NoneType (*) (deactQ_Bepa))B_ActorG_methods.__cleanup__;
@@ -742,7 +742,7 @@ void deactQ___init__ () {
         $register(&deactQ_BepaG_methods);
     }
     {
-        deactQ_mainG_methods.$GCINFO = "deactQ_main";
+        deactQ_mainG_methods.$name = "deactQ_main";
         deactQ_mainG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         deactQ_mainG_methods.__resume__ = (B_NoneType (*) (deactQ_main))B_ActorG_methods.__resume__;
         deactQ_mainG_methods.__cleanup__ = (B_NoneType (*) (deactQ_main))B_ActorG_methods.__cleanup__;

@@ -292,13 +292,13 @@ int get_wtid() {
 void pin_actor_affinity() {
     B_Actor a = GET_SELF();
     int64_t i = get_wctx()->id;
-    log_debug("Pinning affinity for %s actor %" PRId64 " to current WT %" PRId64, a->$class->$GCINFO, a->$globkey, i);
+    log_debug("Pinning affinity for %s actor %" PRId64 " to current WT %" PRId64, a->$class->$name, a->$globkey, i);
     a->$affinity = i;
 }
 
 void set_actor_affinity(int wthread_id) {
     B_Actor a = GET_SELF();
-    log_debug("Setting affinity for %s actor %" PRId64 " to WT %d", a->$class->$GCINFO, a->$globkey, wthread_id);
+    log_debug("Setting affinity for %s actor %" PRId64 " to WT %d", a->$class->$name, a->$globkey, wthread_id);
     a->$affinity = wthread_id;
 }
 #else // ACTON_THREADS
@@ -637,7 +637,7 @@ void $ActorHeaderInit(B_Actor a) {
     atomic_store_explicit(&a->B_Msg_lock, 0, memory_order_relaxed);
     a->$globkey = get_next_key();
     a->$affinity = SHARED_RQ;
-    rtsd_printf("# New Actor %" PRId64 " at %p of class %s", a->$globkey, a, a->$class->$GCINFO);
+    rtsd_printf("# New Actor %" PRId64 " at %p of class %s", a->$globkey, a, a->$class->$name);
 }
 
 B_NoneType B_ActorD___init__(B_Actor self) {
@@ -1653,7 +1653,7 @@ void deserialize_system(snode_t *actors_start) {
             B_Msg msg = (B_Msg)$GET_METHODS(head->class_id)->__deserialize__(NULL, NULL);
             msg->$globkey = key;
             B_dictD_setitem(globdict, to$int(key), msg);
-            rtsd_printf("# Allocated Msg %p = %" PRId64 " of class %s = %d", msg, msg->$globkey, msg->$class->$GCINFO, msg->$class->$class_id);
+            rtsd_printf("# Allocated Msg %p = %" PRId64 " of class %s = %d", msg, msg->$globkey, msg->$class->$name, msg->$class->$class_id);
             if (key < min_key)
                 min_key = key;
         }
@@ -1670,7 +1670,7 @@ void deserialize_system(snode_t *actors_start) {
             B_Actor act = (B_Actor)$GET_METHODS(head->class_id)->__deserialize__(NULL, NULL);
             act->$globkey = key;
             B_dictD_setitem(globdict, to$int(key), act);
-            rtsd_printf("# Allocated Actor %p = %" PRId64 " of class %s = %d", act, act->$globkey, act->$class->$GCINFO, act->$class->$class_id);
+            rtsd_printf("# Allocated Actor %p = %" PRId64 " of class %s = %d", act, act->$globkey, act->$class->$name, act->$class->$class_id);
             if (key < min_key)
                 min_key = key;
         }
@@ -1688,7 +1688,7 @@ void deserialize_system(snode_t *actors_start) {
             int blob_size = r2->last_blob_size;
             $ROW row = extract_row(blob, blob_size);
             B_Msg msg = (B_Msg)B_dictD_get(globdict, to$int(key), NULL);
-            rtsd_printf("####### Deserializing msg %p = %" PRId64 " of class %s = %d", msg, msg->$globkey, msg->$class->$GCINFO, msg->$class->$class_id);
+            rtsd_printf("####### Deserializing msg %p = %" PRId64 " of class %s = %d", msg, msg->$globkey, msg->$class->$name, msg->$class->$class_id);
             print_rows(row);
             $glob_deserialize(($Serializable)msg, row, try_globdict);
             print_msg(msg);
@@ -1705,7 +1705,7 @@ void deserialize_system(snode_t *actors_start) {
             int blob_size = r2->last_blob_size;
             $ROW row = extract_row(blob, blob_size);
             B_Actor act = (B_Actor)B_dictD_get(globdict, to$int(key), NULL);
-            rtsd_printf("####### Deserializing actor %p = %" PRId64 " of class %s = %d", act, act->$globkey, act->$class->$GCINFO, act->$class->$class_id);
+            rtsd_printf("####### Deserializing actor %p = %" PRId64 " of class %s = %d", act, act->$globkey, act->$class->$name, act->$class->$class_id);
             print_rows(row);
             $glob_deserialize(($Serializable)act, row, try_globdict);
 
@@ -1742,7 +1742,7 @@ void deserialize_system(snode_t *actors_start) {
         db_row_t* r = (db_row_t*) node->value;
         int64_t key = (int64_t)r->key;
         B_Actor act = (B_Actor)B_dictD_get(globdict, to$int(key), NULL);
-        rtsd_printf("####### Resuming actor %p = %" PRId64 " of class %s = %d", act, act->$globkey, act->$class->$GCINFO, act->$class->$class_id);
+        rtsd_printf("####### Resuming actor %p = %" PRId64 " of class %s = %d", act, act->$globkey, act->$class->$name, act->$class->$class_id);
         act->$class->__resume__(act);
     }
 
@@ -2633,7 +2633,7 @@ void wt_work_cb(uv_check_t *ev) {
         // The first continuation in each call pushes jump0, which then stays
         // at the bottom of the frame stack until the loop polls again.
         if (wctx->jump_top == &wctx->jump0 || $PUSH(&wctx->jump0)) {   // Normal path
-            rtsd_printf("## Running actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+            rtsd_printf("## Running actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
             r = cont->$class->__call__(cont, val);
             assert(wctx->jump_top == &wctx->jump0);     // the continuation popped every try it pushed
 
@@ -2659,7 +2659,7 @@ void wt_work_cb(uv_check_t *ev) {
             assert(wctx->jump_top == &wctx->jump0);
             assert(wctx->jump0.xval != NULL);
             B_BaseException ex = wctx->jump0.xval;
-            rtsd_printf("## (%" PRId64 ") Actor %" PRId64 " : %s longjmp exception: %s", wctx->id, current->$globkey, current->$class->$GCINFO, ex->$class->$GCINFO);
+            rtsd_printf("## (%" PRId64 ") Actor %" PRId64 " : %s longjmp exception: %s", wctx->id, current->$globkey, current->$class->$name, ex->$class->$name);
             r = $R_FAIL(ex);
         }
         // The continuation has returned, and this worker runs no actor code
@@ -2687,10 +2687,10 @@ void wt_work_cb(uv_check_t *ev) {
                 b->$waitsfor = NULL;
                 B_Actor c = b->$next;
                 ENQ_ready(b, end_us);
-                rtsd_printf("## Waking up actor %" PRId64 " : %s", b->$globkey, b->$class->$GCINFO);
+                rtsd_printf("## Waking up actor %" PRId64 " : %s", b->$globkey, b->$class->$name);
                 b = c;
             }
-            rtsd_printf("## DONE actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+            rtsd_printf("## DONE actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
             if (DEQ_msg(current)) {
                 more = true;
             }
@@ -2699,7 +2699,7 @@ void wt_work_cb(uv_check_t *ev) {
         case $RCONT: {
             ACTON_STORE(m, m->$cont, r.cont);
             ACTON_STORE(m, m->value, r.value);
-            rtsd_printf("## CONT actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+            rtsd_printf("## CONT actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
             more = true;
             break;
         }
@@ -2711,7 +2711,7 @@ void wt_work_cb(uv_check_t *ev) {
                 $Cont k = c->$cont;
                 ACTON_STORE(m, m->$cont, k);
                 m->value = B_False;             // False signals the exceptional branch
-                rtsd_printf("## FAIL/handle actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+                rtsd_printf("## FAIL/handle actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
                 more = true;
             } else {                            // An unhandled exception
                 save_actor_state(current, m, end_us);
@@ -2724,7 +2724,7 @@ void wt_work_cb(uv_check_t *ev) {
                 // the waiting actor. Thus we only print Unhandled exception in
                 // the originating actor when there is no one waiting for us.
                 if (!b)
-                    print_unhandled_exception(ex, "Unhandled exception in actor: %s[%" PRId64 "]:\n  ", unmangle_name(current->$class->$GCINFO), current->$globkey);
+                    print_unhandled_exception(ex, "Unhandled exception in actor: %s[%" PRId64 "]:\n  ", unmangle_name(current->$class->$name), current->$globkey);
                 while (b) {
                     B_Msg bm = b->B_Msg;
                     bm->$cont = &$Fail$instance;
@@ -2733,13 +2733,13 @@ void wt_work_cb(uv_check_t *ev) {
                     b->$waitsfor = NULL;
                     B_Actor c = b->$next;
                     ENQ_ready(b, end_us);
-                    rtsd_printf("## Propagating exception to actor %" PRId64 " : %s", b->$globkey, b->$class->$GCINFO);
+                    rtsd_printf("## Propagating exception to actor %" PRId64 " : %s", b->$globkey, b->$class->$name);
                     b = c;
                 }
                 if (DEQ_msg(current)) {
                     more = true;
                 }
-                rtsd_printf("## Done handling failed actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+                rtsd_printf("## Done handling failed actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
             }
             break;
         }
@@ -2783,15 +2783,15 @@ void wt_work_cb(uv_check_t *ev) {
             bool added_waiting = ADD_waiting(current, x);
 
             if (added_waiting) {      // x->cont is a proper $Cont: x is still being processed so current was added to x->waiting
-                rtsd_printf("## AWAIT actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+                rtsd_printf("## AWAIT actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
             } else if (EXCEPTIONAL(x)) {        // x->cont == MARK_EXCEPTION: x->value holds the raised exception, current is not in x->waiting
-                rtsd_printf("## AWAIT/fail actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+                rtsd_printf("## AWAIT/fail actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
                 m->$cont = &$Fail$instance;
                 $WORD v = x->value;
                 ACTON_STORE(m, m->value, v);
                 more = true;
             } else {                            // x->cont == MARK_RESULT: x->value holds the final response, current is not in x->waiting
-                rtsd_printf("## AWAIT/wakeup actor %" PRId64 " : %s", current->$globkey, current->$class->$GCINFO);
+                rtsd_printf("## AWAIT/wakeup actor %" PRId64 " : %s", current->$globkey, current->$class->$name);
                 $WORD v = x->value;
                 ACTON_STORE(m, m->value, v);
                 more = true;

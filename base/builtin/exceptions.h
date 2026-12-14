@@ -147,7 +147,7 @@ typedef struct $CNT *$CNT;
 typedef struct $RET *$RET;
 
 struct $SEQG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($SEQ);
@@ -160,7 +160,7 @@ struct $SEQ {
     _Atomic(B_value) _exception_show;
 };
 struct $BRKG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($BRK);
@@ -173,7 +173,7 @@ struct $BRK {
     _Atomic(B_value) _exception_show;
 };
 struct $CNTG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($CNT);
@@ -186,7 +186,7 @@ struct $CNT {
     _Atomic(B_value) _exception_show;
 };
 struct $RETG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($RET, B_value);

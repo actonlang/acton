@@ -25,7 +25,7 @@ typedef struct $Proc0_R1 *linesQ_L_26proc;
 $R linesQ_L_1C_2cont ($action, $Cont, int64_t);
 $R linesQ_L_3C_4cont (B_Show, $Cont, B_NoneType);
 struct linesQ_L_9procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_9proc, linesQ_Apa, int64_t);
@@ -39,7 +39,7 @@ struct linesQ_L_9proc {
     int64_t i;
 };
 struct linesQ_L_11procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_11proc, linesQ_Bepa, int64_t);
@@ -54,7 +54,7 @@ struct linesQ_L_11proc {
 };
 $R linesQ_L_13myproc (B_Show, linesQ_main, $Cont, int64_t);
 struct linesQ_L_19procG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_19proc, int64_t, B_Show, linesQ_main);
@@ -69,7 +69,7 @@ struct linesQ_L_19proc {
     linesQ_main self;
 };
 struct linesQ_L_20actionG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_L_20action, B_Show, linesQ_main);
@@ -860,7 +860,7 @@ void linesQ___init__ () {
     $proc0_class_init(&linesQ_L_7procG_methods, "linesQ_L_7proc", &$Proc0_R2_shape, linesQ_L_7procD___call__, linesQ_L_7procD___deserialize__);
     $proc0_class_init(&linesQ_L_8procG_methods, "linesQ_L_8proc", &$Proc0_R2_shape, linesQ_L_8procD___call__, linesQ_L_8procD___deserialize__);
     {
-        linesQ_L_9procG_methods.$GCINFO = "linesQ_L_9proc";
+        linesQ_L_9procG_methods.$name = "linesQ_L_9proc";
         linesQ_L_9procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         linesQ_L_9procG_methods.__init__ = NULL;
         linesQ_L_9procG_methods.__call__ = ($R (*) (linesQ_L_9proc, $Cont))linesQ_L_9procD___call__;
@@ -870,7 +870,7 @@ void linesQ___init__ () {
     }
     $proc0_class_init(&linesQ_L_10procG_methods, "linesQ_L_10proc", &$Proc0_R1_shape, linesQ_L_10procD___call__, linesQ_L_10procD___deserialize__);
     {
-        linesQ_L_11procG_methods.$GCINFO = "linesQ_L_11proc";
+        linesQ_L_11procG_methods.$name = "linesQ_L_11proc";
         linesQ_L_11procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         linesQ_L_11procG_methods.__init__ = NULL;
         linesQ_L_11procG_methods.__call__ = ($R (*) (linesQ_L_11proc, $Cont))linesQ_L_11procD___call__;
@@ -882,7 +882,7 @@ void linesQ___init__ () {
     $action1_class_init(&linesQ_L_15actionG_methods, "linesQ_L_15action", linesQ_L_15actionD___asyn__, linesQ_L_15actionD___deserialize__);
     $action1_class_init(&linesQ_L_17actionG_methods, "linesQ_L_17action", linesQ_L_17actionD___asyn__, linesQ_L_17actionD___deserialize__);
     {
-        linesQ_L_19procG_methods.$GCINFO = "linesQ_L_19proc";
+        linesQ_L_19procG_methods.$name = "linesQ_L_19proc";
         linesQ_L_19procG_methods.$superclass = ($SuperG_class)&$procG_methods;
         linesQ_L_19procG_methods.__init__ = NULL;
         linesQ_L_19procG_methods.__call__ = ($R (*) (linesQ_L_19proc, $Cont))linesQ_L_19procD___call__;
@@ -891,7 +891,7 @@ void linesQ___init__ () {
         $register(&linesQ_L_19procG_methods);
     }
     {
-        linesQ_L_20actionG_methods.$GCINFO = "linesQ_L_20action";
+        linesQ_L_20actionG_methods.$name = "linesQ_L_20action";
         linesQ_L_20actionG_methods.$superclass = ($SuperG_class)&$actionG_methods;
         linesQ_L_20actionG_methods.__init__ = NULL;
         linesQ_L_20actionG_methods.__asyn__ = (B_Msg (*) (linesQ_L_20action, B_int))linesQ_L_20actionD___asyn__;
@@ -904,7 +904,7 @@ void linesQ___init__ () {
     $cont_class_init(&linesQ_L_25ContG_methods, "linesQ_L_25Cont", &$Cont_R8_shape, linesQ_L_25ContD___call__, linesQ_L_25ContD___deserialize__);
     $proc0_class_init(&linesQ_L_26procG_methods, "linesQ_L_26proc", &$Proc0_R1_shape, linesQ_L_26procD___call__, linesQ_L_26procD___deserialize__);
     {
-        linesQ_ApaG_methods.$GCINFO = "linesQ_Apa";
+        linesQ_ApaG_methods.$name = "linesQ_Apa";
         linesQ_ApaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         linesQ_ApaG_methods.__resume__ = (B_NoneType (*) (linesQ_Apa))B_ActorG_methods.__resume__;
         linesQ_ApaG_methods.__cleanup__ = (B_NoneType (*) (linesQ_Apa))B_ActorG_methods.__cleanup__;
@@ -922,7 +922,7 @@ void linesQ___init__ () {
         $register(&linesQ_ApaG_methods);
     }
     {
-        linesQ_BepaG_methods.$GCINFO = "linesQ_Bepa";
+        linesQ_BepaG_methods.$name = "linesQ_Bepa";
         linesQ_BepaG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         linesQ_BepaG_methods.__resume__ = (B_NoneType (*) (linesQ_Bepa))B_ActorG_methods.__resume__;
         linesQ_BepaG_methods.__cleanup__ = (B_NoneType (*) (linesQ_Bepa))B_ActorG_methods.__cleanup__;
@@ -936,7 +936,7 @@ void linesQ___init__ () {
         $register(&linesQ_BepaG_methods);
     }
     {
-        linesQ_mainG_methods.$GCINFO = "linesQ_main";
+        linesQ_mainG_methods.$name = "linesQ_main";
         linesQ_mainG_methods.$superclass = ($SuperG_class)&B_ActorG_methods;
         linesQ_mainG_methods.__resume__ = (B_NoneType (*) (linesQ_main))B_ActorG_methods.__resume__;
         linesQ_mainG_methods.__cleanup__ = (B_NoneType (*) (linesQ_main))B_ActorG_methods.__cleanup__;

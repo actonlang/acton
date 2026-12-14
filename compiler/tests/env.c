@@ -26,7 +26,7 @@ struct Connection {
     $WORD __impl__;
 };
 struct ConnectionD___class__ {
-    char *$GCINFO;
+    char *$name;
     B_Msg (*deliver)(ConnectionD___class__, $WORD, B_str);
     B_Msg (*close)(ConnectionD___class__, $WORD);
     B_Msg (*receive_on)(ConnectionD___class__, $WORD, $function, $function);
@@ -51,7 +51,7 @@ struct Env {
     $WORD __impl__;
 };
 struct EnvD___class__ {
-    char *$GCINFO;
+    char *$name;
     B_Msg (*open)(EnvD___class__, $WORD, B_str, B_int, $function);
 };
 
@@ -90,7 +90,7 @@ B_Msg TrueConnection$receive_on (ConnectionD___class__ cls, $WORD __impl__, $fun
 }
 
 struct ConnectionD___class__ Connection___TrueConnection = {
-    .$GCINFO    = "Connection",
+    .$name      = "Connection",
     .deliver    = TrueConnection$deliver,
     .close      = TrueConnection$close,
     .receive_on = TrueConnection$receive_on
@@ -111,7 +111,7 @@ B_Msg TrueEnv$open(EnvD___class__ cls, $WORD __impl__, B_str address, B_int port
 }
 
 struct EnvD___class__ Env___TrueEnv = {
-    .$GCINFO    = "Env",
+    .$name      = "Env",
     .open       = TrueEnv$open
 };
 

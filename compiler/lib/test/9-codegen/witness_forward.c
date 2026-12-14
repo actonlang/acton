@@ -186,7 +186,7 @@ void witness_forwardQ___init__ () {
     if (witness_forwardQ_done$) return;
     witness_forwardQ_done$ = 1;
     {
-        witness_forwardQ_PAG_methods.$GCINFO = "witness_forwardQ_PA";
+        witness_forwardQ_PAG_methods.$name = "witness_forwardQ_PA";
         witness_forwardQ_PAG_methods.$superclass = ($SuperG_class)&B_valueG_methods;
         witness_forwardQ_PAG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PA))witness_forwardQ_PAD___init__;
         witness_forwardQ_PAG_methods.__serialize__ = witness_forwardQ_PAD___serialize__;
@@ -194,7 +194,7 @@ void witness_forwardQ___init__ () {
         $register(&witness_forwardQ_PAG_methods);
     }
     {
-        witness_forwardQ_PBG_methods.$GCINFO = "witness_forwardQ_PB";
+        witness_forwardQ_PBG_methods.$name = "witness_forwardQ_PB";
         witness_forwardQ_PBG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PAG_methods;
         witness_forwardQ_PBG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PB))witness_forwardQ_PBD___init__;
         witness_forwardQ_PBG_methods.__serialize__ = witness_forwardQ_PBD___serialize__;
@@ -202,7 +202,7 @@ void witness_forwardQ___init__ () {
         $register(&witness_forwardQ_PBG_methods);
     }
     {
-        witness_forwardQ_PCG_methods.$GCINFO = "witness_forwardQ_PC";
+        witness_forwardQ_PCG_methods.$name = "witness_forwardQ_PC";
         witness_forwardQ_PCG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PAG_methods;
         witness_forwardQ_PCG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PC))witness_forwardQ_PCD___init__;
         witness_forwardQ_PCG_methods.__serialize__ = witness_forwardQ_PCD___serialize__;
@@ -210,7 +210,7 @@ void witness_forwardQ___init__ () {
         $register(&witness_forwardQ_PCG_methods);
     }
     {
-        witness_forwardQ_ThingG_methods.$GCINFO = "witness_forwardQ_Thing";
+        witness_forwardQ_ThingG_methods.$name = "witness_forwardQ_Thing";
         witness_forwardQ_ThingG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         witness_forwardQ_ThingG_methods.__get_attr__ = (B_value (*) (witness_forwardQ_Thing, B_str))witness_forwardQ_ThingD___get_attr__;
         witness_forwardQ_ThingG_methods.G_init = (B_NoneType (*) (witness_forwardQ_Thing))witness_forwardQ_ThingG_init;
@@ -220,7 +220,7 @@ void witness_forwardQ___init__ () {
         $register(&witness_forwardQ_ThingG_methods);
     }
     {
-        witness_forwardQ_PBD_ThingG_methods.$GCINFO = "witness_forwardQ_PBD_Thing";
+        witness_forwardQ_PBD_ThingG_methods.$name = "witness_forwardQ_PBD_Thing";
         witness_forwardQ_PBD_ThingG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PBG_methods;
         witness_forwardQ_PBD_ThingG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PBD_Thing))witness_forwardQ_PBD_ThingD___init__;
         witness_forwardQ_PBD_ThingG_methods.same = (bool (*) (witness_forwardQ_PBD_Thing, witness_forwardQ_Thing, witness_forwardQ_Thing))witness_forwardQ_PBD_ThingD_same;
@@ -231,7 +231,7 @@ void witness_forwardQ___init__ () {
         $register(&witness_forwardQ_PBD_ThingG_methods);
     }
     {
-        witness_forwardQ_PCD_ThingG_methods.$GCINFO = "witness_forwardQ_PCD_Thing";
+        witness_forwardQ_PCD_ThingG_methods.$name = "witness_forwardQ_PCD_Thing";
         witness_forwardQ_PCD_ThingG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PCG_methods;
         witness_forwardQ_PCD_ThingG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PCD_Thing))witness_forwardQ_PCD_ThingD___init__;
         witness_forwardQ_PCD_ThingG_methods.gamma = (int64_t (*) (witness_forwardQ_PCD_Thing, witness_forwardQ_Thing))witness_forwardQ_PCD_ThingD_gamma;

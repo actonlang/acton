@@ -1,5 +1,5 @@
 struct B_NoneTypeG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_NoneType);

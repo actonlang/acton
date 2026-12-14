@@ -30,7 +30,7 @@ typedef struct $entry_struct {
 } *$entry_t;
 
 struct $table_struct {
-    char *$GCINFO;
+    char *$name;
     int64_t tb_size;     // size of dk_indices array; must be power of 2
     int64_t tb_usable;   // nr of unused entries in tb_entries (deleted entries are counted as used)
     int64_t tb_nentries; // nr of used entries in tb_entries

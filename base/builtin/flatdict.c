@@ -370,7 +370,7 @@ static B_Iterator B_flatdict_iter_deserialize(B_Iterator self, $Serial$state sta
 }
 
 struct B_IteratorG_class B_flatdict_iterator_methods = {
-    .$GCINFO = "B_flatdict_iterator",
+    .$name = "B_flatdict_iterator",
     .$class_id = UNASSIGNED,
     .$superclass = ($SuperG_class)&B_IteratorG_methods,
     .__serialize__ = B_flatdict_iter_serialize,

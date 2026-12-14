@@ -267,7 +267,7 @@ void generic_field_storageQ___init__ () {
     if (generic_field_storageQ_done$) return;
     generic_field_storageQ_done$ = 1;
     {
-        generic_field_storageQ_HolderG_methods.$GCINFO = "generic_field_storageQ_Holder";
+        generic_field_storageQ_HolderG_methods.$name = "generic_field_storageQ_Holder";
         generic_field_storageQ_HolderG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         generic_field_storageQ_HolderG_methods.__get_attr__ = (B_value (*) (generic_field_storageQ_Holder, B_str))generic_field_storageQ_HolderD___get_attr__;
         generic_field_storageQ_HolderG_methods.G_init = (B_NoneType (*) (generic_field_storageQ_Holder))generic_field_storageQ_HolderG_init;
@@ -278,7 +278,7 @@ void generic_field_storageQ___init__ () {
         $register(&generic_field_storageQ_HolderG_methods);
     }
     {
-        generic_field_storageQ_IntHolderG_methods.$GCINFO = "generic_field_storageQ_IntHolder";
+        generic_field_storageQ_IntHolderG_methods.$name = "generic_field_storageQ_IntHolder";
         generic_field_storageQ_IntHolderG_methods.$superclass = ($SuperG_class)&generic_field_storageQ_HolderG_methods;
         generic_field_storageQ_IntHolderG_methods.set = (B_NoneType (*) (generic_field_storageQ_IntHolder, B_int))generic_field_storageQ_HolderG_methods.set;
         generic_field_storageQ_IntHolderG_methods.__get_attr__ = (B_value (*) (generic_field_storageQ_IntHolder, B_str))generic_field_storageQ_IntHolderD___get_attr__;
@@ -291,7 +291,7 @@ void generic_field_storageQ___init__ () {
         $register(&generic_field_storageQ_IntHolderG_methods);
     }
     {
-        generic_field_storageQ_OptHolderG_methods.$GCINFO = "generic_field_storageQ_OptHolder";
+        generic_field_storageQ_OptHolderG_methods.$name = "generic_field_storageQ_OptHolder";
         generic_field_storageQ_OptHolderG_methods.$superclass = ($SuperG_class)&generic_field_storageQ_HolderG_methods;
         generic_field_storageQ_OptHolderG_methods.set = (B_NoneType (*) (generic_field_storageQ_OptHolder, B_int))generic_field_storageQ_HolderG_methods.set;
         generic_field_storageQ_OptHolderG_methods.__get_attr__ = (B_value (*) (generic_field_storageQ_OptHolder, B_str))generic_field_storageQ_OptHolderD___get_attr__;
@@ -302,7 +302,7 @@ void generic_field_storageQ___init__ () {
         $register(&generic_field_storageQ_OptHolderG_methods);
     }
     {
-        generic_field_storageQ_PairG_methods.$GCINFO = "generic_field_storageQ_Pair";
+        generic_field_storageQ_PairG_methods.$name = "generic_field_storageQ_Pair";
         generic_field_storageQ_PairG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         generic_field_storageQ_PairG_methods.__get_attr__ = (B_value (*) (generic_field_storageQ_Pair, B_str))generic_field_storageQ_PairD___get_attr__;
         generic_field_storageQ_PairG_methods.G_init = (B_NoneType (*) (generic_field_storageQ_Pair))generic_field_storageQ_PairG_init;
@@ -313,7 +313,7 @@ void generic_field_storageQ___init__ () {
         $register(&generic_field_storageQ_PairG_methods);
     }
     {
-        generic_field_storageQ_FlagsG_methods.$GCINFO = "generic_field_storageQ_Flags";
+        generic_field_storageQ_FlagsG_methods.$name = "generic_field_storageQ_Flags";
         generic_field_storageQ_FlagsG_methods.$superclass = ($SuperG_class)&generic_field_storageQ_PairG_methods;
         generic_field_storageQ_FlagsG_methods.second = (B_bool (*) (generic_field_storageQ_Flags))generic_field_storageQ_PairG_methods.second;
         generic_field_storageQ_FlagsG_methods.__get_attr__ = (B_value (*) (generic_field_storageQ_Flags, B_str))generic_field_storageQ_FlagsD___get_attr__;

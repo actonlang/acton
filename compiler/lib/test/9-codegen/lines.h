@@ -9,7 +9,7 @@ typedef struct linesQ_Apa *linesQ_Apa;
 typedef struct linesQ_Bepa *linesQ_Bepa;
 typedef struct linesQ_main *linesQ_main;
 struct linesQ_ApaG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_Apa);
@@ -44,7 +44,7 @@ struct linesQ_Apa {
     int64_t y;
 };
 struct linesQ_BepaG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_Bepa);
@@ -72,7 +72,7 @@ struct linesQ_Bepa {
     $int64 $globkey;
 };
 struct linesQ_mainG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_main, B_Env);

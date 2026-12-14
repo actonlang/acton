@@ -13,7 +13,7 @@ B_list serialize_continuationsQ_round_trip_failures() {
         $ROW row = $serialize(($Serializable)conts[i], NULL);
         $Cont c = ($Cont)$deserialize(row, NULL);
         if (c->$class != conts[i]->$class)
-            wit->$class->append(wit, res, $FORMAT("%s came back as %s", conts[i]->$class->$GCINFO, c->$class->$GCINFO));
+            wit->$class->append(wit, res, $FORMAT("%s came back as %s", conts[i]->$class->$name, c->$class->$name));
     }
     return res;
 }

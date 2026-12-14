@@ -12,7 +12,7 @@ struct B_bitset {
 typedef struct B_IteratorD_bitset *B_IteratorD_bitset;
 
 struct B_IteratorD_bitsetG_class {
-    char *$GCINFO;
+    char *$name;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_bitset, B_bitset);

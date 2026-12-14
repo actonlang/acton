@@ -10,12 +10,12 @@ void B___ext_init__() {
 }
 
 B_str B_BaseExceptionD__name (B_BaseException self) {
-    return actStrFromCString(unmangle_name(self->$class->$GCINFO));
+    return actStrFromCString(unmangle_name(self->$class->$name));
 }
 
 B_str B_type(B_value a) {
     if (a)
-        return actStrFromCString(unmangle_name(a->$class->$GCINFO));
+        return actStrFromCString(unmangle_name(a->$class->$name));
     return B_None_str;
 }
 

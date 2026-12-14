@@ -789,9 +789,9 @@ exposeMsg' t                        = t
 
 varsig env n t                      = storageType env t <+> gen env n
 
-stdprefix env                       = [gcinfo env, classid env, superlink env]
+stdprefix env                       = [classnamefield env, classid env, superlink env]
 
-gcinfo env                          = text "char" <+> text "*" <> gen env gcinfoKW <> semi
+classnamefield env                  = text "char" <+> text "*" <> gen env classnameKW <> semi
 
 classid env                         = text "int" <+> gen env classidKW <> semi
 
@@ -832,7 +832,7 @@ serializeSup env c                  = methodtable' env c <> dot <> gen env seria
 deserializeSup env c                = methodtable' env c <> dot <> gen env deserializeKW
 
 classKW                             = primKW "class"
-gcinfoKW                            = primKW "GCINFO"
+classnameKW                         = primKW "name"
 classidKW                           = primKW "class_id"
 superclassKW                        = primKW "superclass"
 componentsKW                        = name "components"
@@ -1297,7 +1297,7 @@ initGlobalDoc env (Assign _ [PVar _ n (Just t)] e)
 initGlobalDoc env s                 = genStmt1 env s $+$
                                       vcat [ genTopName env n <+> equals <+> gen env n <> semi | (n,_) <- excludeDefined env (envOf s) ]
 
-initClassBase env c q as hasCDef    = methodtable env c <> dot <> gen env gcinfoKW <+> equals <+> doubleQuotes (genTopName env c) <> semi $+$
+initClassBase env c q as hasCDef    = methodtable env c <> dot <> gen env classnameKW <+> equals <+> doubleQuotes (genTopName env c) <> semi $+$
                                       methodtable env c <> dot <> gen env superclassKW <+> equals <+> super <> semi $+$
                                       vcat [ inherit c' n | (c',n) <- inheritedAttrs env (NoQ c) ]
   where tc                          = TC (NoQ c) [ tVar v | QBind v _ <- q ]
