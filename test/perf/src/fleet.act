@@ -562,10 +562,8 @@ actor _test_load(t: testing.AsyncT):
     store = Store()
     log = Log()
     fleet = Fleet(store, log)
-    # Binding the result makes this a synchronous call: every device exists
-    # before the first body
-    created = fleet.create(t.scale())
     iterations = t.loop()
+    var created = 0
 
     def loaded(n: int):
         if n != created:
@@ -581,6 +579,9 @@ actor _test_load(t: testing.AsyncT):
             t.success()
 
     proc def __startup__():
+        # Binding the result makes this a synchronous call: every device
+        # exists before the first body
+        created = fleet.create(t.scale())
         run()
 
 
@@ -590,8 +591,8 @@ actor _test_upgrade(t: testing.AsyncT):
     log = Log()
     fleet = Fleet(store, log)
     size = fleet_size(t.scale())
-    created = fleet.create(size)
     iterations = t.loop()
+    var created = 0
     var first = 0
     var expected = 0
 
@@ -619,5 +620,6 @@ actor _test_upgrade(t: testing.AsyncT):
             t.success()
 
     proc def __startup__():
+        created = fleet.create(size)
         store.subscribe(fleet)
         fleet.connect(loaded)

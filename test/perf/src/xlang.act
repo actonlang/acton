@@ -44,7 +44,7 @@ BINARIES = {"acton": "out/bin/.test_scheduling", "go": "xlang/go/xlang-go",
 
 # The Go and Tokio ports mirror this version of src/scheduling.act. When
 # that file changes, check the ports and then update the digest.
-SCHEDULING_MD5 = "c0addd0f76259bec173640e4c736c691"
+SCHEDULING_MD5 = "9119f8373b54a0de49442d8eba11bdf0"
 
 
 def obj(v: ?value) -> dict[str, ?value]:
@@ -543,7 +543,6 @@ actor main(env: Env):
     wcap = file.WriteFileCap(fcap)
     fs = file.FS(fcap)
 
-    var args = std.argparse.Args()
     var out: ?file.WriteFile = None
     var child: ?RunProcess = None
     var pending: ?proc(int, str, str) -> None = None
@@ -600,7 +599,7 @@ actor main(env: Env):
     def command_error(p: Process, message: str):
         fail(OSError(message))
 
-    proc def run(cmd: list[str], workdir: ?str, done: proc(int, str, str) -> None) -> None:
+    proc def _run(cmd: list[str], workdir: ?str, done: proc(int, str, str) -> None) -> None:
         pending = done
         child = env.process.run(cmd, command_done, command_error, workdir, None)
 
@@ -634,18 +633,18 @@ actor main(env: Env):
     proc def machine(rep: int) -> None:
         host = {"kind": "host", "rep": rep, "time": str(time.now()), "uname": uname, "label": label,
                 "scheduling_md5": digest}
-        run(["uptime"], None, got_uptime)
+        _run(["uptime"], None, got_uptime)
 
     proc def got_uptime(code: int, stdout: str, stderr: str) -> None:
         host["uptime"] = stdout.strip()
         if on_linux:
-            run(["ps", "-eo", "pcpu,pid,comm", "--sort=-pcpu"], None, got_top)
+            _run(["ps", "-eo", "pcpu,pid,comm", "--sort=-pcpu"], None, got_top)
         else:
-            run(["ps", "-Ao", "pcpu,pid,comm", "-r"], None, got_top)
+            _run(["ps", "-Ao", "pcpu,pid,comm", "-r"], None, got_top)
 
     proc def got_top(code: int, stdout: str, stderr: str) -> None:
         host["top"] = [line.strip() for line in stdout.splitlines()[:8]]
-        run(["git", "rev-parse", "HEAD"], None, got_commit)
+        _run(["git", "rev-parse", "HEAD"], None, got_commit)
 
     proc def got_commit(code: int, stdout: str, stderr: str) -> None:
         if code == 0:
@@ -673,7 +672,7 @@ actor main(env: Env):
         binary = paths["acton"]
         # The test/perf project directory, as `acton test perf` runs it
         project = "/".join(binary.split("/")[:-3])
-        run([binary] + perf_args + ["--rts-wthreads", str(threads), "test", "_test_" + test + "_wrapper",
+        _run([binary] + perf_args + ["--rts-wthreads", str(threads), "test", "_test_" + test + "_wrapper",
              "perf", "--scale", str(scale), "--time", str(time_ms)], project if project != "" else None, acton_done)
 
     proc def acton_done(code: int, stdout: str, stderr: str) -> None:
@@ -715,15 +714,15 @@ actor main(env: Env):
             # The ports enable and disable the counters around their samples
             await async env.vars.setenv("XLANG_PERF_CTL", ctl)
             await async env.vars.setenv("XLANG_PERF_ACK", ack)
-            run(["mkfifo", ctl, ack], None, fifos_made)
+            _run(["mkfifo", ctl, ack], None, fifos_made)
         else:
             perf_csv = ""
-            run(cmd, None, port_done)
+            _run(cmd, None, port_done)
 
     proc def fifos_made(code: int, stdout: str, stderr: str) -> None:
         if code != 0:
             raise OSError("mkfifo failed: " + stderr)
-        run(perf_cmd, None, port_done)
+        _run(perf_cmd, None, port_done)
 
     proc def port_done(code: int, stdout: str, stderr: str) -> None:
         rec = record()
@@ -799,7 +798,7 @@ actor main(env: Env):
         except Exception:
             print("xlang: warning: cannot read " + source + " to check the ports against it", err=True)
         out = file.WriteFile(wcap, output, append=True)
-        run(["uname", "-srm"], None, start)
+        _run(["uname", "-srm"], None, start)
 
     proc def cmd_build(a: std.argparse.Args) -> None:
         compiler = a.get_str("compiler")
@@ -834,7 +833,7 @@ actor main(env: Env):
             return
         cmd, directory = builds.pop(0)
         print("$ " + (" ".join(cmd) if directory == "." else "(cd " + directory + " && " + " ".join(cmd) + ")"))
-        run(cmd, directory, next_build)
+        _run(cmd, directory, next_build)
 
     proc def cmd_page(a: std.argparse.Args) -> None:
         machines = []
