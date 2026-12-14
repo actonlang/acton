@@ -2709,6 +2709,11 @@ $R netQ_TLSListenConnectionD_writeG_local (netQ_TLSListenConnection self, $Cont 
     if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
+    // tlsuv's mbedtls engine fails a zero-length write, and there is nothing
+    // to send
+    if (data->nbytes == 0)
+        return $R_CONT(c$cont, B_None);
+
     uv_write_t *wreq = (uv_write_t *)malloc(sizeof(uv_write_t));
     if (wreq == NULL) {
         if (self->on_error != NULL) {
@@ -2966,6 +2971,11 @@ $R netQ_TLSConnectionD_writeG_local (netQ_TLSConnection self, $Cont c$cont, B_by
         }
         return $R_CONT(c$cont, B_None);
     }
+
+    // tlsuv's mbedtls engine fails a zero-length write, and there is nothing
+    // to send
+    if (data->nbytes == 0)
+        return $R_CONT(c$cont, B_None);
 
     uv_write_t *wreq = (uv_write_t *)malloc(sizeof(uv_write_t));
     if (wreq == NULL) {
