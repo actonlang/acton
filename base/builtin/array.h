@@ -80,6 +80,22 @@ B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
     return B_None;
 }
 
+// Preserve the checked loop's writes up to the first failing lane.
+static __attribute__((cold, noinline, unused))
+void B_array_store8_partial(B_array self, int64_t start, acton_vec8 lanes) {
+    for (int64_t k = 0; k < 8; ++k)
+        $arrayD_U__setitem_float(self, start + k, lanes[k]);
+}
+
+static inline
+void $arrayD_U_store8_float(B_array self, int64_t start, acton_vec8 lanes) {
+    if (start < 0 || start > self->length - 8) {
+        B_array_store8_partial(self, start, lanes);
+        return;
+    }
+    __builtin_memcpy((double *)self->data + start, &lanes, sizeof lanes);
+}
+
 // Checked generic access for native library code using a known element type.
 $WORD B_arrayD___getitem__(B_array self, int64_t index);
 B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);

@@ -1755,6 +1755,30 @@ genFloatLoad8 env p = do
         guard (q == primUArrayGetFloat)
         return (a, i)
 
+-- Match a range(8) loop that copies vec[lane] to arr[start + lane].
+-- Both bindings must be private to the loop, and the inputs must be
+-- parameters so evaluating them once cannot skip any side effects.
+genFloatStore8 :: GenEnv -> Name -> GenEnv -> Suite -> Suite -> Maybe Doc
+genFloatStore8 env payload consumerEnv [bindLane, bindValue, Expr _ store] following = do
+    (lane, _, source) <- rowBinding bindLane
+    guard (maybeJustValueExpr consumerEnv source == Just payload)
+    (value, _, rhs) <- rowBinding bindValue
+    let loopLocal n = not (n `HashSet.member` localDefined env) && n `notElem` free following
+    guard (loopLocal lane && loopLocal value)
+    Call _ readFn (PosArg vec (PosArg k PosNil)) KwdNil <- pure (rowUnwrap rhs)
+    Var _ getLane <- pure (stripTApp readFn)
+    guard (getLane == primFixed8Index && rowLocal k == Just lane)
+    Call _ writeFn (PosArg arr (PosArg ix (PosArg x PosNil))) KwdNil <- pure (rowUnwrap store)
+    Var _ setItem <- pure (stripTApp writeFn)
+    guard (setItem == primUArraySetFloat && rowLocal x == Just value)
+    BinOp _ start Plus offset <- pure (rowUnwrap ix)
+    guard (rowLocal offset == Just lane)
+    inputs <- mapM rowLocal [arr, start, vec]
+    guard (all (`HashSet.member` functionParamsX (envX env)) inputs)
+    return $ text "$arrayD_U_store8_float" <> parens (gen env arr <> comma <+>
+              genRawExprAs env tInt start <> comma <+> genRawExprAs env tFixed8 vec) <> semi
+genFloatStore8 _ _ _ _ _ = Nothing
+
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
 genSuite env (initIter : loop : ss)
@@ -1766,6 +1790,9 @@ genSuite env (initIter : loop : ss)
                                         (text "int64_t" <+> counter n <+> text "= 0;" <+>
                                          counter n <+> text "<" <+> integer count <> text "LL;" <+>
                                          text "++" <> counter n)
+        emitLoop (8, _, payload, consumerEnv, consumer)
+          | Just store <- genFloatStore8 env payload consumerEnv consumer ss =
+              (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
         emitLoop (count, n, payload, consumerEnv, consumer) =
           let (bodyDoc, bodyVols)   = genSuite (setVolVars vs consumerEnv) consumer
               value                = text "$MaybeI64" <+> gen env payload <+> equals <+>
@@ -1785,7 +1812,8 @@ genSuite env (s:ss)
 -- The normalized form of a for-loop exhausts its private iterator in the
 -- else branch of the tag test. For a known nonnegative, unit-step range
 -- starting at zero, a counted C loop has exactly the same control flow.
--- Its body still consumes the original raw payload and binds its own target.
+-- Except for a recognized vector store, its body consumes the original
+-- raw payload and binds its own target.
 countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
     (While _ cond loopBody@[If _ [Branch entry [Pass _]] [Break _],
                             next, If _ [Branch test consumer] [Break _]] []) following
