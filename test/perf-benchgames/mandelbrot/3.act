@@ -6,7 +6,7 @@ from std.fixedarray import FixedArray, from_iterable
 def splat(value: float) -> FixedArray[8, float]:
     return from_iterable([value, value, value, value, value, value, value, value])
 
-def load_vec8(values: list[float], start: int) -> FixedArray[8, float]:
+def load_vec8(values: array[float], start: int) -> FixedArray[8, float]:
     return from_iterable([values[start], values[start + 1], values[start + 2], values[start + 3],
                           values[start + 4], values[start + 5], values[start + 6], values[start + 7]])
 
@@ -43,7 +43,7 @@ def mbrot8(cr: FixedArray[8, float], ci: FixedArray[8, float]) -> int:
         block += 1
     return row_mask(magnitude, 4.0)
 
-mut def bitmap_row(size: int, ci: float, real: list[float], row: array[int]) -> bytes:
+mut def bitmap_row(size: int, ci: float, real: array[float], row: array[int]) -> bytes:
     ci8 = splat(ci)
     for x in range(0, size, 8):
         row[x // 8] = mbrot8(load_vec8(real, x), ci8)
@@ -54,7 +54,9 @@ actor main(env):
         size = int(env.argv[1]) if len(env.argv) > 1 else 200
         size = (size + 7) // 8 * 8
         inv = 2.0 / float(size)
-        real = [float(x) * inv for x in range(size)]
+        real: array[float] = array(size)
+        for x in range(size):
+            real[x] = float(x) * inv
         imaginary = [float(y) * inv for y in range(size)]
         # Separate passes preserve the reference's rounding at the axis boundary.
         for i in range(size):
