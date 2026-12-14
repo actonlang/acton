@@ -16,7 +16,7 @@ export ZIG_GLOBAL_CACHE_DIR
 
 ACTON=$(TD)/dist/bin/acton
 ACTONC=dist/bin/actonc
-ZIG_VERSION:=0.18.0-dev.1240+acton.5
+ZIG_VERSION:=0.18.0-dev.1240+acton.6
 ZIG=$(TD)/dist/zig/zig
 CURL:=curl --fail --location --retry 5 --retry-delay 2 --retry-max-time 120 --retry-connrefused
 AR=$(ZIG) ar

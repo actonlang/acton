@@ -76,14 +76,18 @@
   builds libc++ and libc++abi for every new build configuration. A Zig
   dependency with C++ code still gets libc++, because its `build.zig` asks
   for libc++ to compile its own library. [#3515]
-- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.5`. It fixes
+- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.6`. It fixes
   builds of projects with 19 to 24 packages, which could fail with
   "evaluation exceeded 1200 backwards branches", depending on where Acton and
   the project are installed. Zig's build runner sorts the packages of a build
   at compile time, and the branch quota for that sort was too small. It also
   fixes `acton build --fast` for Windows, which failed to link because
   symbols of Zig's own libc, such as `wmemcpy`, were left undefined. Zig now
-  builds that libc for Windows without link-time optimization. [#3545] [#3547]
+  builds that libc for Windows without link-time optimization. Programs now
+  use Zig's new `memcmp` and `bcmp` on every target. They compare many bytes
+  per instruction and need no loop up to 256 bytes. Before, `bcmp`, and
+  `memcmp` with musl, compared one byte at a time, and glibc, macOS and
+  Windows programs used the C library's `memcmp`. [#3545] [#3547] [#3551]
 - Keep text operations fast in debug builds by compiling Acton's base
   library with optimization and safety checks (`ReleaseSafe`). Application
   code and other dependencies remain in Debug mode. [#3546]
@@ -7058,6 +7062,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3545]: https://github.com/actonlang/acton/pull/3545
 [#3546]: https://github.com/actonlang/acton/pull/3546
 [#3547]: https://github.com/actonlang/acton/pull/3547
+[#3551]: https://github.com/actonlang/acton/pull/3551
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
