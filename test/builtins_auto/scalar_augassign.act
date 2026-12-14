@@ -1,0 +1,142 @@
+# x **= e, x //= y and x %= y on unboxed scalars give what x ** e, x // y and
+# x % y give, including ZeroDivisionError for a zero divisor and ValueError
+# for a negative exponent. Locals and actor attributes take different paths
+# through the compiler, so both are checked.
+
+def expect(what: str, raised: bool, should_raise: bool, same: bool):
+    if raised != should_raise:
+        raise ValueError(what + (" raised" if raised else " did not raise"))
+    if not raised and not same:
+        raise ValueError(what + " differs from the binary operator")
+
+def check_int(a: int, b: int, e: int):
+    what = "int a=" + str(a) + " b=" + str(b) + " e=" + str(e)
+    p = a
+    raised = False
+    try:
+        p **= e
+    except ValueError:
+        raised = True
+    expect(what + " **=", raised, e < 0, raised or p == a ** e)
+    q = a
+    r = a
+    raised = False
+    try:
+        q //= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " //=", raised, b == 0, raised or q == a // b)
+    raised = False
+    try:
+        r %= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " %=", raised, b == 0, raised or r == a % b)
+
+def check_i16(a: i16, b: i16, e: i16):
+    what = "i16 a=" + str(a) + " b=" + str(b) + " e=" + str(e)
+    p = a
+    raised = False
+    try:
+        p **= e
+    except ValueError:
+        raised = True
+    expect(what + " **=", raised, e < 0, raised or p == a ** e)
+    q = a
+    r = a
+    raised = False
+    try:
+        q //= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " //=", raised, b == 0, raised or q == a // b)
+    raised = False
+    try:
+        r %= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " %=", raised, b == 0, raised or r == a % b)
+
+def check_u8(a: u8, b: u8, e: u8):
+    what = "u8 a=" + str(a) + " b=" + str(b) + " e=" + str(e)
+    p = a
+    p **= e
+    expect(what + " **=", False, False, p == a ** e)
+    q = a
+    r = a
+    raised = False
+    try:
+        q //= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " //=", raised, b == 0, raised or q == a // b)
+    raised = False
+    try:
+        r %= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " %=", raised, b == 0, raised or r == a % b)
+
+def check_u1(a: u1, b: u1):
+    what = "u1 a=" + str(a) + " b=" + str(b)
+    p = a
+    p **= b
+    expect(what + " **=", False, False, p == a ** b)
+    q = a
+    r = a
+    raised = False
+    try:
+        q //= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " //=", raised, b == 0, raised or q == a // b)
+    raised = False
+    try:
+        r %= b
+    except ZeroDivisionError:
+        raised = True
+    expect(what + " %=", raised, b == 0, raised or r == a % b)
+
+actor main(env):
+    var n: int = 7
+    var f: float = 1.5
+
+    proc def check_attributes():
+        n **= 3
+        n //= 2
+        n %= 100
+        expect("attribute **= //= %=", False, False, n == 71)
+        raised = False
+        try:
+            n //= 0
+        except ZeroDivisionError:
+            raised = True
+        expect("attribute //= 0", raised, True, True)
+        raised = False
+        try:
+            n %= 0
+        except ZeroDivisionError:
+            raised = True
+        expect("attribute %= 0", raised, True, True)
+        f **= 2.0
+        expect("float attribute **=", False, False, f == 2.25)
+
+    proc def __startup__():
+        try:
+            for a in [0, 1, -1, 7, -7, 9223372036854775807, -9223372036854775807 - 1]:
+                for b in [0, 1, -1, 2, -3, 7]:
+                    for e in [-1, 0, 1, 2, 5]:
+                        check_int(a, b, e)
+                        check_i16(i16(a % 32768), i16(b), i16(e))
+                        check_u8(u8(a & 255), u8(b & 255), u8(e & 255))
+            for a in [u1(0), u1(1)]:
+                for b in [u1(0), u1(1)]:
+                    check_u1(a, b)
+            x = 1.5
+            x **= 2.0
+            expect("float **=", False, False, x == 2.25)
+            check_attributes()
+            env.exit(0)
+        except Exception as e:
+            print(e)
+            env.exit(1)

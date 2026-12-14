@@ -2458,11 +2458,18 @@ instance Gen Stmt where
 
       where t                       = typeOf env p
     genV env (AugAssign _ tg op e)
-      | boxedRepType (targetType env tg) == tU1,
+      | boxedRepType t == tU1,
         Just d <- genU1RawAugOp env op tg e
                                     = (genTarget env tg <+> equals <+> d <> semi, [])
-    genV env (AugAssign _ tg op e)  = (genTarget env tg <+> augPretty op <+> genExp env t e <> semi, [])
+      -- The same C helpers as the BinOp case: ** has no C operator, // and % check for zero.
+      | Just f <- augHelper op      = (genTarget env tg <+> equals <+> text (tstr ++ '_' : f) <> parens (genTarget env tg <> comma <+> genRawExpr env e) <> semi, [])
+      | otherwise                   = (genTarget env tg <+> augPretty op <+> genExp env t e <> semi, [])
       where t                       = targetType env tg
+            tstr                    = nstr (noq (tcname (tcon (boxedRepType t))))
+            augHelper PowA          = Just "pow"
+            augHelper ModA          = Just "MOD"
+            augHelper EuDivA        = Just "FLOORDIV"
+            augHelper _             = Nothing
     genV env (MutAssign _ tg e)
       | Var _ (NoQ n) <- tg, optionalLocal env n
                                     = (gen env n <+> equals <+> genOptionalRaw env (optionalLocalScalar env n) e <> semi, [])
@@ -3680,9 +3687,6 @@ genU1RawUnOp env op e               = parens (pretty op <+> gen env e)
 genU1RawAugOp env PlusA tg e        = Just $ genU1Norm (genU1RawAug2 env "+" tg e)
 genU1RawAugOp env MinusA tg e       = Just $ genU1Norm (genU1RawAug2 env "-" tg e)
 genU1RawAugOp env MultA tg e        = Just $ genU1Norm (genU1RawAug2 env "*" tg e)
-genU1RawAugOp env PowA tg e         = Just $ text "u1_pow" <> parens (genTarget env tg <> comma <+> genRawExpr env e)
-genU1RawAugOp env ModA tg e         = Just $ text "u1_MOD" <> parens (genTarget env tg <> comma <+> genRawExpr env e)
-genU1RawAugOp env EuDivA tg e       = Just $ text "u1_FLOORDIV" <> parens (genTarget env tg <> comma <+> genRawExpr env e)
 genU1RawAugOp env BOrA tg e         = Just $ genU1Norm (genU1RawAug2 env "|" tg e)
 genU1RawAugOp env BXorA tg e        = Just $ genU1Norm (genU1RawAug2 env "^" tg e)
 genU1RawAugOp env BAndA tg e        = Just $ genU1Norm (genU1RawAug2 env "&" tg e)
@@ -3712,7 +3716,6 @@ binPretty Or                        = text "||"
 binPretty EuDiv                     = text "/"
 binPretty op                        = pretty op
 
-augPretty EuDivA                    = text "/="
 augPretty op                        = pretty op
 
 -- After the Normalizer, each sval fragment is a C string literal token: the
