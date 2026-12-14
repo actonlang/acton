@@ -78,13 +78,15 @@ import System.Directory (canonicalizePath, createDirectoryIfMissing, createDirec
 import System.IO (IOMode(ReadWriteMode), hSetFileSize, withFile)
 import System.IO.Temp (withSystemTempDirectory)
 import GHC.IO.Encoding (getFileSystemEncoding)
+import System.Exit (ExitCode(..))
 import System.Posix.Files (createNamedPipe, fileSize, nullFileMode, ownerModes, setFileMode, setFileSize)
+import System.Posix.Signals (raiseSignal, sigTERM)
 import qualified System.IO.Unsafe
 import System.Timeout (timeout)
-import Control.Monad (forM_, when, foldM, replicateM)
+import Control.Monad (forM_, void, when, foldM, replicateM)
 import qualified Control.Exception as E
 import Control.DeepSeq (rnf)
-import Utils (SrcLoc(..), GeneralError(..), loc, prstr)
+import Utils (SrcLoc(..), GeneralError(..), exitOnSigTerm, loc, prstr, trySync)
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Char8 as B8
@@ -3075,6 +3077,13 @@ main = do
             threadDelay delay
             cancel build
             mapM free dirs `shouldReturn` map (const True) dirs
+
+    describe "SIGTERM" $ do
+      -- Under exitOnSigTerm a SIGTERM ends the action as a cancel would, so
+      -- trySync passes it on, and the process exits with status 143.
+      it "goes through trySync and exits with status 143" $ do
+        ended <- E.try (exitOnSigTerm (void (trySync (raiseSignal sigTERM >> threadDelay 10000000))))
+        ended `shouldBe` (Left (ExitFailure 143) :: Either ExitCode ())
 
     describe "ExtSource" $ do
       it "finds the file references of C code by text" $ do

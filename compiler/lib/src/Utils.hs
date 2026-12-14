@@ -20,6 +20,8 @@ import Data.Maybe
 import qualified Data.Map as Map
 import qualified Data.Binary
 import Data.Persist (Persist)
+import Control.Concurrent (modifyMVar_, myThreadId, newMVar, throwTo)
+import Control.Monad (when)
 import qualified Control.Exception
 import Data.Typeable
 import GHC.Generics (Generic)
@@ -31,7 +33,9 @@ import System.Directory (renameFile, removeFile)
 import System.Clock (Clock(Monotonic), TimeSpec, getTime)
 import System.FilePath (takeDirectory, takeFileName)
 import System.IO (IOMode(ReadMode), openFile, openTempFile, hGetContents, hSetEncoding, utf8, hPutStr, hClose)
+import System.Exit (ExitCode(ExitFailure), exitWith)
 import System.IO.Error (catchIOError)
+import System.Posix.Signals (Handler(CatchOnce), installHandler, sigTERM)
 
 data SrcLoc                     = Loc Int Int | NoLoc deriving (Eq,Ord,Show,Read,Generic,NFData)
 
@@ -223,6 +227,33 @@ trySync m                       = do r <- Control.Exception.try m
 -- handler that catches every exception must rethrow these.
 isAsyncException                :: Control.Exception.SomeException -> Bool
 isAsyncException err            = isJust (Control.Exception.fromException err :: Maybe Control.Exception.SomeAsyncException)
+
+-- | What a SIGTERM throws to the thread that runs exitOnSigTerm. It is an
+-- asynchronous exception, so trySync passes it on, as it does a cancel.
+data SigTerm                    = SigTerm deriving Show
+
+instance Control.Exception.Exception SigTerm where
+    toException                 = Control.Exception.asyncExceptionToException
+    fromException               = Control.Exception.asyncExceptionFromException
+
+-- | Run an action that a SIGTERM ends as a cancel would, and then exit with
+-- status 143, which a shell reports for a process that SIGTERM ended. The
+-- handler takes one signal: a second SIGTERM ends the process at once. The
+-- RTS runs the handler in a thread of its own, which can start after the
+-- release of the bracket has put the previous handler back. The handler and
+-- that release share a lock, and the handler throws only if the release has
+-- not taken it yet, so no SigTerm reaches the thread after exitOnSigTerm has
+-- returned. A SIGTERM whose handler starts that late is lost.
+exitOnSigTerm                   :: IO a -> IO a
+exitOnSigTerm action            = do
+    owner <- myThreadId
+    open <- newMVar True
+    let onSigTerm               = modifyMVar_ open (\o -> False <$ when o (throwTo owner SigTerm))
+        close previous          = installHandler sigTERM previous Nothing >> modifyMVar_ open (const (return False))
+    Control.Exception.bracket (installHandler sigTERM (CatchOnce onSigTerm) Nothing)
+                              close
+                              (const action)
+      `Control.Exception.catch` \SigTerm -> exitWith (ExitFailure 143)
 
 -- | Run an action and measure its duration on the monotonic clock.
 timed                           :: IO a -> IO (a, TimeSpec)

@@ -62,7 +62,7 @@ import Control.Exception (throw,catch,finally,IOException,try,SomeException,from
 import qualified Control.Concurrent.Async as Async
 import ProcessUtil (stopProcessGroup)
 import PerfScaling (validateScalingOptions, printScaleRecording, readScaleRecording)
-import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay, throwTo)
+import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.Chan (Chan, newChan, writeChan, readChan)
 import Control.Monad
 import Data.Bits
@@ -104,7 +104,7 @@ import System.Info
 import System.Posix.Files
 import System.Posix.IO (createPipe, setFdOption, closeFd, FdOption(..))
 import System.Posix.Resource
-import System.Posix.Signals (installHandler, signalProcess, sigTERM, sigKILL, Handler(CatchOnce))
+import System.Posix.Signals (signalProcess, sigKILL)
 import System.Process hiding (createPipe)
 import System.Timeout (timeout)
 import qualified System.FSNotify as FS
@@ -210,9 +210,7 @@ runFile gopts opts fname =
 -- | Keep program build products private until the child has exited, then remove them.
 runProgram :: C.GlobalOptions -> C.RunOptions -> IO ()
 runProgram gopts ropts = do
-    owner <- myThreadId
-    status <- bracket (installHandler sigTERM (CatchOnce (throwTo owner (ExitFailure 143))) Nothing)
-                      (\previous -> void (installHandler sigTERM previous Nothing)) $ \_ ->
+    status <- exitOnSigTerm $
       withSystemTempDirectory "acton-run" $ \tmp -> do
         let opts = (C.runCompile ropts) { C.tempdir = tmp }
             gopts' = gopts { C.quiet = C.quiet gopts || not (C.verbose gopts) }
@@ -714,11 +712,7 @@ data CliWatchContext = CliWatchContext
   }
 
 withCompileWatchContext :: C.GlobalOptions -> (CliWatchContext -> IO a) -> IO a
-withCompileWatchContext gopts action = do
-    owner <- myThreadId
-    bracket (installHandler sigTERM (CatchOnce (throwTo owner (ExitFailure 143))) Nothing)
-            (\previous -> void (installHandler sigTERM previous Nothing)) $ \_ ->
-      bracket create cleanup action
+withCompileWatchContext gopts action = exitOnSigTerm (bracket create cleanup action)
   where
     create = CliWatchContext <$> newCompileScheduler gopts <*> initProgressUI gopts <*> newProgressState <*> newChan <*> newIORef (0, Just [])
     cleanup ctx = do
