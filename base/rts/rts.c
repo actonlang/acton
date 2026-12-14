@@ -49,8 +49,10 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <spawn.h>
 #endif
 #ifdef __APPLE__
 #include <mach/mach_time.h>
@@ -3387,110 +3389,309 @@ void terminate_child_processes(void);
 
 
 #ifndef _WIN32
-// Keep path resolution out of crash signal handlers.
+// The crash handler prints a backtrace of every thread, which a debugger
+// gets by attaching to the crashed program. While the debugger is attached,
+// the program is stopped and cannot end a debugger that does not finish. A
+// helper process can: the program's own file, started with
+// BACKTRACE_HELPER_OPTION, runs the debugger and ends it after
+// BACKTRACE_DEBUGGER_SECONDS. The crash handler starts the helper with
+// posix_spawn(), which runs no atfork handlers. fork() runs those of the
+// collector, which take its allocator lock, and the crashed thread may hold
+// that lock.
+#define BACKTRACE_HELPER_OPTION "--rts-backtrace-helper"
+#define BACKTRACE_DEBUGGER_SECONDS 30
+// A crashed program ends this long after the crash also when its crash
+// handler is stuck, for example in a write to a pipe that nobody reads
+#define CRASH_HANDLER_SECONDS 45
+
+extern char **environ;
+
+// The path and identity of the program's file at startup, since path
+// resolution is not safe in a signal handler. The crash handler starts the
+// file at the path only if it is still the same file. Another program at the
+// path may not know BACKTRACE_HELPER_OPTION and would run as itself, with the
+// helper's arguments as its own.
 static char crash_exe_path[512] = {0};
-static void capture_exe_path() {
+static struct stat crash_exe_stat;
+static bool crash_exe_known = false;
+
+// Attributes for posix_spawn() in the crash handlers: the child starts with
+// every signal unblocked and at its default action. They and the file actions
+// are made at startup, since their init functions allocate memory on macOS.
+static posix_spawnattr_t crash_spawn_attr;
+// stdin from /dev/null and stdout to stderr, for the helper
+static posix_spawn_file_actions_t crash_spawn_actions;
+
+// The signals that a thread in a crash handler leaves unblocked: faults, so
+// that a fault in the handler ends the program instead of running the
+// faulting instruction again forever, requests to end the program, and the
+// alarm that ends it after CRASH_HANDLER_SECONDS
+static sigset_t crash_mask;
+
+// The thread that handles a crash, 0 before a crash, and its signal
+static _Atomic uintptr_t crash_thread = 0;
+static _Atomic int crash_signal = 0;
+
+static int init_crash_handlers() {
     size_t name_len = sizeof(crash_exe_path) - 1;
     if (uv_exepath(crash_exe_path, &name_len) != 0)
         name_len = 0;
     crash_exe_path[name_len] = 0;
-}
-static void get_exe_path(char *name_buf, size_t buf_size) {
-    strncpy(name_buf, crash_exe_path, buf_size - 1);
-    name_buf[buf_size - 1] = 0;
+    crash_exe_known = name_len > 0 && stat(crash_exe_path, &crash_exe_stat) == 0;
+
+    sigfillset(&crash_mask);
+    int unblocked[] = { SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, SIGSYS, SIGTRAP,
+                        SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGALRM };
+    for (size_t i = 0; i < sizeof(unblocked) / sizeof(unblocked[0]); i++)
+        sigdelset(&crash_mask, unblocked[i]);
+
+    sigset_t none, all;
+    sigemptyset(&none);
+    sigfillset(&all);
+    sigdelset(&all, SIGKILL);
+    sigdelset(&all, SIGSTOP);
+    int err;
+    if ((err = posix_spawnattr_init(&crash_spawn_attr))
+        || (err = posix_spawnattr_setflags(&crash_spawn_attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        || (err = posix_spawnattr_setsigmask(&crash_spawn_attr, &none))
+        || (err = posix_spawnattr_setsigdefault(&crash_spawn_attr, &all))
+        || (err = posix_spawn_file_actions_init(&crash_spawn_actions))
+        || (err = posix_spawn_file_actions_addopen(&crash_spawn_actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        || (err = posix_spawn_file_actions_adddup2(&crash_spawn_actions, STDERR_FILENO, STDOUT_FILENO)))
+        return err;
+    return 0;
 }
 
-void print_trace() {
-    char pid_buf[30];
-    sprintf(pid_buf, "%d", getpid());
-    char name_buf[512];
-    get_exe_path(name_buf, sizeof(name_buf));
+// The rest of the crash handling runs in signal handlers and uses only
+// functions that are safe there. It writes to stderr without stdio, since the
+// crashed thread may hold the lock of stderr.
+static void crash_write(const char *s) {
+    size_t len = strlen(s);
+    while (len > 0) {
+        ssize_t n = write(STDERR_FILENO, s, len);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            return;
+        s += n;
+        len -= (size_t)n;
+    }
+}
+
+// Put the digits of n in base 10 or 16 at the end of buf, which holds 24
+// bytes, and return where they start
+static char *format_uint(char buf[24], uint64_t n, unsigned base) {
+    char *p = buf + 23;
+    *p = 0;
+    do {
+        *--p = "0123456789abcdef"[n % base];
+        n /= base;
+    } while (n);
+    return p;
+}
+
+static void write_crash_reason(const char *before, int signum) {
+    if (signum != SIGILL && signum != SIGSEGV)
+        return;
+    crash_write(before);
+    crash_write(signum == SIGILL ? "ERROR: illegal instruction\n" : "ERROR: segmentation fault\n");
+}
+
+// End the program with signum at its default action, which dumps core where
+// enabled and gives the exit status of a crash. Every crash handler is
+// restored first, which gives macOS its crash report and keeps an abort from
+// coming back to one.
+static void crash_exit(int signum) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = SIG_DFL;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGABRT, &sa, NULL);
+    sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGSEGV, &sa, NULL);
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, signum);
+    pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+    raise(signum);
+    _exit(128 + signum);
+}
+
+static void crash_alarm_handler(int signum) {
+    crash_exit(atomic_load(&crash_signal));
+}
+
+// Start to handle a crash. The first thread to crash goes on. A fault in its
+// crash handler ends the program at once, and other threads that crash wait
+// for the first one to end the program.
+static void begin_crash(int signum) {
+    pthread_sigmask(SIG_SETMASK, &crash_mask, NULL);
+    uintptr_t self = (uintptr_t)pthread_self();
+    uintptr_t first = 0;
+    if (!atomic_compare_exchange_strong(&crash_thread, &first, self)) {
+        if (first == self)
+            crash_exit(signum);
+        for (;;)
+            pause();
+    }
+    atomic_store(&crash_signal, signum);
+    // The handlers of the requests to end the program start a shutdown that
+    // waits for the crashed thread. Let the requests end the program at once,
+    // unless it ignores them.
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = SIG_DFL;
+    sigemptyset(&sa.sa_mask);
+    int requests[] = { SIGHUP, SIGINT, SIGQUIT, SIGTERM };
+    for (size_t i = 0; i < sizeof(requests) / sizeof(requests[0]); i++) {
+        struct sigaction old;
+        if (sigaction(requests[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN)
+            sigaction(requests[i], &sa, NULL);
+    }
+    restore_stdin_attr();
+    terminate_child_processes();
+}
+
+// Print a backtrace of every thread, from the helper
+static void print_trace() {
+    if (!crash_exe_known) {
+        crash_write("Unable to get detailed backtrace: the path of the program is unknown\n");
+        return;
+    }
+    struct stat st;
+    if (stat(crash_exe_path, &st) != 0
+        || st.st_dev != crash_exe_stat.st_dev || st.st_ino != crash_exe_stat.st_ino
+        || st.st_size != crash_exe_stat.st_size || st.st_mtime != crash_exe_stat.st_mtime) {
+        crash_write("Unable to get detailed backtrace: ");
+        crash_write(crash_exe_path);
+        crash_write(" has changed since the program started\n");
+        return;
+    }
 #ifdef __linux__
+    // Let the debugger, which is not an ancestor of this process, attach
     prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
 #endif
-    int child_pid = fork();
-    if (!child_pid) {
-        dup2(2, 1); // redirect output to stderr
-        execlp("lldb", "lldb", "-p", pid_buf, "--batch", "-o", "thread backtrace all", "-o", "exit", "--one-line-on-crash", "exit", name_buf, NULL);
-        execlp("gdb", "gdb", "--quiet", "--batch", "-n", "-ex", "set confirm off", "-ex", "set pagination off", "-ex", "set debuginfod enabled off", "-ex", "thread", "-ex", "thread apply all backtrace full", name_buf, pid_buf, NULL);
-        fprintf(stderr, "Unable to get detailed backtrace using lldb or gdb\n");
-        _exit(127); /* If lldb/gdb failed to start */
-    } else {
-        waitpid(child_pid, NULL, 0);
+    char pid_buf[24];
+    char *argv[] = { crash_exe_path, (char *)BACKTRACE_HELPER_OPTION, format_uint(pid_buf, (uint64_t)getpid(), 10), NULL };
+    pid_t helper;
+    if (posix_spawn(&helper, crash_exe_path, &crash_spawn_actions, &crash_spawn_attr, argv, environ) != 0) {
+        crash_write("Unable to get detailed backtrace: unable to start ");
+        crash_write(crash_exe_path);
+        crash_write("\n");
+        return;
     }
+    while (waitpid(helper, NULL, 0) == -1 && errno == EINTR)
+        ;
 }
 
 void launch_debugger(int signum) {
-    restore_stdin_attr();
-    fprintf(stderr, "\nERROR: This is the automatic debug launcher for %s\n", appname);
-    if (signum == SIGILL)
-        fprintf(stderr, "\nERROR: illegal instruction\n");
-    if (signum == SIGSEGV)
-        fprintf(stderr, "\nERROR: segmentation fault\n");
-    fprintf(stderr, "Starting interactive debugger...\n");
-    char pid_buf[30];
-    sprintf(pid_buf, "%d", getpid());
-    char name_buf[512];
-    get_exe_path(name_buf, sizeof(name_buf));
+    begin_crash(signum);
+    crash_write("\nERROR: This is the automatic debug launcher for ");
+    crash_write(appname);
+    crash_write("\n");
+    write_crash_reason("\n", signum);
+    crash_write("Starting interactive debugger...\n");
 #ifdef __linux__
     prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
 #endif
-    int child_pid = fork();
-    if (!child_pid) {
-        char findthread[40] = "thread find ";
-        sprintf(findthread + strlen(findthread), "%p", (void *)pthread_self());
-        execlp("gdb", "gdb", "--quiet", "-n", "-ex", "set confirm off", "-ex", findthread, name_buf, pid_buf, NULL);
-        fprintf(stderr, "Unable to get detailed backtrace using lldb or gdb");
-        _exit(127); /* If lldb/gdb failed to start */
+    char pid_buf[24], thread_buf[24];
+    char findthread[40] = "thread find 0x";
+    const char *thread = format_uint(thread_buf, (uintptr_t)pthread_self(), 16);
+    memcpy(findthread + strlen(findthread), thread, strlen(thread) + 1);
+    char *argv[] = { "gdb", "--quiet", "-n", "-ex", "set confirm off", "-ex", findthread, crash_exe_path,
+                     format_uint(pid_buf, (uint64_t)getpid(), 10), NULL };
+    pid_t debugger;
+    if (posix_spawnp(&debugger, "gdb", NULL, &crash_spawn_attr, argv, environ) == 0) {
+        while (waitpid(debugger, NULL, 0) == -1 && errno == EINTR)
+            ;
     } else {
-        waitpid(child_pid, NULL, 0);
-        exit(0);
+        crash_write("Unable to get detailed backtrace using lldb or gdb\n");
     }
+    crash_exit(signum);
 }
 
 void crash_handler(int signum) {
-    restore_stdin_attr();
-    fprintf(stderr, "\nERROR: This is the automatic crash handler for %s\n", appname);
-    if (signum == SIGILL)
-        fprintf(stderr, "ERROR: illegal instruction\n");
-    if (signum == SIGSEGV)
-        fprintf(stderr, "ERROR: segmentation fault\n");
-    fprintf(stderr, "NOTE: this is likely a bug in acton, please report this at:\n");
-    fprintf(stderr, "NOTE: https://github.com/actonlang/acton/issues/new\n");
-    fprintf(stderr, "NOTE: include the backtrace printed below between -- 8< -- lines\n");
+    begin_crash(signum);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = crash_alarm_handler;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGALRM, &sa, NULL);
+    alarm(CRASH_HANDLER_SECONDS);
 
-    fprintf(stderr, "\n-- 8< --------- BACKTRACE --------------------\n");
+    crash_write("\nERROR: This is the automatic crash handler for ");
+    crash_write(appname);
+    crash_write("\n");
+    write_crash_reason("", signum);
+    crash_write("NOTE: this is likely a bug in acton, please report this at:\n");
+    crash_write("NOTE: https://github.com/actonlang/acton/issues/new\n");
+    crash_write("NOTE: include the backtrace printed below between -- 8< -- lines\n");
+
+    crash_write("\n-- 8< --------- BACKTRACE --------------------\n");
     print_trace();
-    fprintf(stderr, "\n-- 8< --------- END BACKTRACE ----------------\n");
+    crash_write("\n-- 8< --------- END BACKTRACE ----------------\n");
 
-    if (signum == SIGILL)
-        fprintf(stderr, "\nERROR: illegal instruction\n");
-    if (signum == SIGSEGV)
-        fprintf(stderr, "\nERROR: segmentation fault\n");
-    fprintf(stderr, "NOTE: this is likely a bug in acton, please report this at:\n");
-    fprintf(stderr, "NOTE: https://github.com/actonlang/acton/issues/new\n");
-    fprintf(stderr, "NOTE: include the backtrace printed above between -- 8< -- lines\n");
+    write_crash_reason("\n", signum);
+    crash_write("NOTE: this is likely a bug in acton, please report this at:\n");
+    crash_write("NOTE: https://github.com/actonlang/acton/issues/new\n");
+    crash_write("NOTE: include the backtrace printed above between -- 8< -- lines\n");
 
-    terminate_child_processes();
+    crash_exit(signum);
+}
 
-    // Restore every crash handler before re-raising the original signal.
-    sa_abrt.sa_handler = SIG_DFL;
-    if (sigaction(SIGABRT, &sa_abrt, NULL) == -1) {
-        log_fatal("Failed to restore signal handler for SIGABRT: %s", strerror(errno));
-        exit(1);
+static uint64_t helper_clock_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
+
+// The helper process, which the crash handler starts as
+//   <program> BACKTRACE_HELPER_OPTION <process ID of the crashed program>
+// main() calls it before anything else. It is an ordinary process, with one
+// thread and without the collector.
+static int backtrace_helper(int argc, char **argv) {
+    char *end = NULL;
+    long crashed = argc == 3 ? strtol(argv[2], &end, 10) : 0;
+    // Only the crashed program starts the helper, as its child
+    if (crashed <= 1 || *end != 0 || crashed != getppid())
+        return 1;
+    pid_t debugger = fork();
+    if (debugger == -1) {
+        fprintf(stderr, "Unable to get detailed backtrace: %s\n", strerror(errno));
+        return 1;
     }
-    sa_ill.sa_handler = SIG_DFL;
-    if (sigaction(SIGILL, &sa_ill, NULL) == -1) {
-        log_fatal("Failed to restore signal handler for SIGILL: %s", strerror(errno));
-        exit(1);
+    if (debugger == 0) {
+        execlp("lldb", "lldb", "-p", argv[2], "--batch", "-o", "thread backtrace all", "-o", "exit", "--one-line-on-crash", "exit", argv[0], NULL);
+        execlp("gdb", "gdb", "--quiet", "--batch", "-n", "-ex", "set confirm off", "-ex", "set pagination off", "-ex", "set debuginfod enabled off", "-ex", "thread", "-ex", "thread apply all backtrace full", argv[0], argv[2], NULL);
+        fprintf(stderr, "Unable to get detailed backtrace using lldb or gdb\n");
+        _exit(127); /* If lldb/gdb failed to start */
     }
-    sa_segv.sa_handler = SIG_DFL;
-    if (sigaction(SIGSEGV, &sa_segv, NULL) == -1) {
-        log_fatal("Failed to restore signal handler for SIGSEGV: %s", strerror(errno));
-        exit(1);
+    uint64_t deadline = helper_clock_ms() + BACKTRACE_DEBUGGER_SECONDS * 1000;
+    while (waitpid(debugger, NULL, WNOHANG) == 0) {
+        // When the crashed program has ended, this process has another parent
+        if (getppid() != crashed) {
+            kill(debugger, SIGKILL);
+            return 0;
+        }
+        if (helper_clock_ms() >= deadline) {
+            kill(debugger, SIGKILL);
+            waitpid(debugger, NULL, 0);
+            fprintf(stderr, "\nStopped the debugger after %d seconds\n", BACKTRACE_DEBUGGER_SECONDS);
+            break;
+        }
+        struct timespec pause_time = { 0, 10 * 1000 * 1000 };
+        nanosleep(&pause_time, NULL);
     }
-    // Kill ourselves with original signal sent to us
-    kill(getpid(), signum);
+#ifdef __linux__
+    // A debugger that ends right after it attached leaves the SIGSTOP of the
+    // attach to the program, which then stops for good. SIGCONT discards the
+    // SIGSTOP or ends the stop. On macOS, debugserver attaches for lldb,
+    // detaches when lldb has ended, and then lets the program run. A SIGCONT
+    // that comes before it has detached can leave the program stopped.
+    if (getppid() == crashed)
+        kill(crashed, SIGCONT);
+#endif
+    return 0;
 }
 
 void sigint_handler(int signum) {
@@ -3762,6 +3963,8 @@ static void open_closed_stdio(void) {
 
 int main(int argc, char **argv) {
 #ifndef _WIN32
+    if (argc > 1 && strcmp(argv[1], BACKTRACE_HELPER_OPTION) == 0)
+        return backtrace_helper(argc, argv);
     open_closed_stdio();
 #endif
 #ifdef ACTON_THREADS
@@ -4041,21 +4244,15 @@ int main(int argc, char **argv) {
     setlinebuf(stdout);
 
     // Signal handling
-    sigfillset(&sa_abrt.sa_mask);
     sigfillset(&sa_hup.sa_mask);
-    sigfillset(&sa_ill.sa_mask);
     sigfillset(&sa_int.sa_mask);
     sigfillset(&sa_pipe.sa_mask);
     sigfillset(&sa_quit.sa_mask);
-    sigfillset(&sa_segv.sa_mask);
     sigfillset(&sa_term.sa_mask);
-    sa_abrt.sa_flags = SA_RESTART;
     sa_hup.sa_flags = SA_RESTART;
-    sa_ill.sa_flags = SA_RESTART;
     sa_int.sa_flags = SA_RESTART;
     sa_pipe.sa_flags = SA_RESTART;
     sa_quit.sa_flags = SA_RESTART;
-    sa_segv.sa_flags = SA_RESTART;
     sa_term.sa_flags = SA_RESTART;
 
     // Ignore SIGPIPE, like we get if the other end talking to us on the Monitor
@@ -4108,21 +4305,25 @@ int main(int argc, char **argv) {
     self_actor = NULL;
 #endif
 
-#ifndef _WIN32
-    capture_exe_path();
-    if (interactive_backtrace) {
-        sa_abrt.sa_handler = &launch_debugger;
-        sa_ill.sa_handler = &launch_debugger;
-        sa_segv.sa_handler = &launch_debugger;
-    } else {
-        sa_abrt.sa_handler = &crash_handler;
-        sa_ill.sa_handler = &crash_handler;
-        sa_segv.sa_handler = &crash_handler;
-    }
-#endif
-
     if (auto_backtrace) {
 #ifndef _WIN32
+        int err = init_crash_handlers();
+        if (err) {
+            log_fatal("Failed to prepare the crash handlers: %s", strerror(err));
+            exit(1);
+        }
+        void (*handler)(int) = interactive_backtrace ? &launch_debugger : &crash_handler;
+        sa_abrt.sa_handler = handler;
+        sa_ill.sa_handler = handler;
+        sa_segv.sa_handler = handler;
+        // A fault in a crash handler must not be blocked: on macOS a blocked
+        // fault runs the faulting instruction again forever
+        sa_abrt.sa_mask = crash_mask;
+        sa_ill.sa_mask = crash_mask;
+        sa_segv.sa_mask = crash_mask;
+        sa_abrt.sa_flags = SA_NODEFER;
+        sa_ill.sa_flags = SA_NODEFER;
+        sa_segv.sa_flags = SA_NODEFER;
         if (sigaction(SIGABRT, &sa_abrt, NULL) == -1) {
             log_fatal("Failed to install signal handler for SIGABRT: %s", strerror(errno));
             exit(1);

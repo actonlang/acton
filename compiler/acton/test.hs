@@ -4997,6 +4997,71 @@ childProcessExitTests = testGroup "child processes at exit" $
                 assertEqual ("child signal after " ++ what) expected got
   ]
 
+-- test/rts/crash_handler ends in a segmentation fault, in a place that its
+-- argument picks. The crash handler starts a helper process, which runs lldb
+-- or gdb from PATH to print a backtrace. Here PATH starts with a directory
+-- with a fake lldb, which prints its arguments and then exits or hangs, or
+-- PATH has neither lldb nor gdb.
+crashHandlerTests = testGroup "crash handler" $
+  if System.Info.os `notElem` ["darwin", "linux"] then [] else
+  [ testCase "a crash prints one report and ends the program" $ do
+      testBuildThing "" ExitSuccess False "../../test/rts/crash_handler.act"
+      withSystemTempDirectory "crash-handler" $ \dir -> do
+        exits <- fakeLldb dir "exits" ""
+        hangs <- fakeLldb dir "hangs" "exec sleep 1000\n"
+        let lldbArgs pid = "fake lldb -p " ++ show pid ++ " --batch"
+        forM_ [ ("in an actor", "actor", exits, 20, \pid -> [lldbArgs pid])
+              , ("while other actors allocate", "busy", exits, 20, \pid -> [lldbArgs pid])
+              , ("while the allocator lock of the collector is held", "gc-lock", exits, 20, \pid -> [lldbArgs pid])
+              , ("in eight actors at once", "many", exits, 20, \pid -> [lldbArgs pid])
+              , ("without lldb or gdb", "actor", "/nonexistent", 20,
+                 const ["Unable to get detailed backtrace using lldb or gdb"])
+              , ("with a debugger that does not finish", "actor", hangs, 60,
+                 \pid -> [lldbArgs pid, "Stopped the debugger after 30 seconds"])
+              ] $ \(what, mode, path, secs, expected) -> do
+          (pid, code, err) <- runCrash dir mode path secs
+          let backtrace = takeWhile (not . isPrefixOf "-- 8< --------- END BACKTRACE") $ drop 1 $
+                            dropWhile (not . isPrefixOf "-- 8< --------- BACKTRACE") $ lines err
+              context = " " ++ what ++ "\nstderr:\n" ++ err
+          assertEqual ("exit code" ++ context) (ExitFailure (-11)) code
+          assertEqual ("reports" ++ context) 1
+            (length (filter (isPrefixOf "ERROR: This is the automatic crash handler for ") (lines err)))
+          forM_ (expected pid) $ \line ->
+            assertBool ("backtrace" ++ context) (any (isPrefixOf line) backtrace)
+          assertBool ("end of the report" ++ context)
+            ("NOTE: include the backtrace printed above between -- 8< -- lines\n" `isSuffixOf` err)
+  ]
+  where
+    fakeLldb dir name rest = do
+      let binDir = dir </> name
+          lldb = binDir </> "lldb"
+      createDirectory binDir
+      writeFile lldb ("#!/bin/sh\necho \"fake lldb $*\"\n" ++ rest)
+      PF.setFileMode lldb 0o755
+      return (binDir ++ ":/usr/bin:/bin")
+    runCrash dir mode path secs = do
+      exe <- canonicalizePath "../../test/rts/crash_handler"
+      env0 <- getEnvironment
+      let env = ("PATH", path) : filter ((/= "PATH") . fst) env0
+          errPath = dir </> "stderr"
+      hIn <- IO.openFile "/dev/null" IO.ReadMode
+      hOut <- IO.openFile "/dev/null" IO.WriteMode
+      hErr <- IO.openFile errPath IO.WriteMode
+      -- SIGSEGV dumps core by default, and a core of an Acton program is
+      -- several GB. The program leads a process group of its own, which the
+      -- helper and the debugger join.
+      (_, _, _, ph) <- createProcess (proc "/bin/sh" ["-c", "ulimit -c 0 && exec \"$@\"", "sh", exe, mode])
+          { env = Just env, std_in = UseHandle hIn, std_out = UseHandle hOut, std_err = UseHandle hErr
+          , new_session = True }
+      Just pid <- getPid ph
+      -- Remove the process group also when the program does not exit
+      code <- flip finally (PS.signalProcessGroup PS.sigKILL pid
+                              `catch` \(_ :: IOException) -> return ()) $ do
+        r <- System.Timeout.timeout (secs*1000000) (waitForProcess ph)
+        maybe (assertFailure ("the program " ++ mode ++ " did not exit within " ++ show secs ++ " s")) return r
+      err <- readFile errPath
+      length err `seq` return (pid, code, err)
+
 -- test/rts/spawn_inherit starts sh on its own stdin, stdout and stderr
 childProcessInheritTests = testGroup "child processes on inherited stdio" $
   if System.Info.os `notElem` ["darwin", "linux"] then [] else
@@ -5043,6 +5108,7 @@ rtsTests =
   ,   stdioTerminalTests
   ,   childProcessExitTests
   ,   childProcessInheritTests
+  ,   crashHandlerTests
 
   ,   testCase "arg parsing: --rts-verbose --rts-wthreads 7 foo --bar" $ do
           testBuildAndRun "" "--rts-verbose --rts-wthreads 7 foo --bar" ExitSuccess False "../../test/rts/argv2.act"
