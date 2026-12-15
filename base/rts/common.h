@@ -18,6 +18,11 @@ typedef char *(*acton_strdup_func)(const char* s);
 typedef char *(*acton_strndup_func)(const char* s, size_t n);
 
 typedef struct {
+    // Cleared memory for acton_malloc. acton_replace_allocator derives it
+    // from calloc_func: GC_malloc itself with the collector, so that
+    // acton_malloc is one indirect tail call that passes its argument on as
+    // it is
+    acton_malloc_func malloc_cleared;
     acton_malloc_func malloc;
     acton_malloc_func malloc_atomic;
     acton_realloc_func realloc;

@@ -512,4 +512,4 @@ _Static_assert(offsetof(struct B_ValueError, error_message) == 8, "int.zig: Exce
 _Static_assert(offsetof(struct B_ValueError, _exception_show) == 16, "int.zig: ExceptionObject");
 _Static_assert(offsetof(struct B_RealG_class, __fromatom__) == 88, "int.zig: ProtocolClass");
 _Static_assert(offsetof(struct B_IntegralG_class, __fromatom__) == 88, "int.zig: ProtocolClass");
-_Static_assert(offsetof(acton__allocator_t, malloc_atomic) == 8, "int.zig: Allocator");
+_Static_assert(offsetof(acton__allocator_t, malloc_atomic) == 16, "int.zig: Allocator");

@@ -129,6 +129,7 @@ const Witness = extern struct {
 
 // The start of acton__allocator_t in rts/common.h
 const Allocator = extern struct {
+    malloc_cleared: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc_atomic: *const fn (usize) callconv(.c) ?*anyopaque,
 };

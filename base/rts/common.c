@@ -26,7 +26,10 @@ char *strndup( const char *s1, size_t n)
 };
 #endif
 
+static void *acton_calloc1(size_t size);
+
 acton__allocator_t acton__allocator = {
+    acton_calloc1,
     malloc,
     malloc,
     realloc,
@@ -35,6 +38,12 @@ acton__allocator_t acton__allocator = {
     strdup,
     strndup
 };
+
+// Cleared memory from the calloc of the table, for acton_malloc while the
+// table does not hold the collector's functions
+static void *acton_calloc1(size_t size) {
+    return acton__allocator.calloc(1, size);
+}
 
 void acton_noop_free(void *ptr) {
 }
@@ -208,6 +217,7 @@ int acton_replace_allocator(acton_malloc_func malloc_func,
     acton__allocator.free = free_func;
     acton__allocator.strdup = strdup_func;
     acton__allocator.strndup = strndup_func;
+    acton__allocator.malloc_cleared = calloc_func != GC_calloc ? acton_calloc1 : GC_malloc;
 
     // bsdnt only allocates limb arrays and digit strings, never pointers
     bsdnt_replace_allocator(acton__allocator.malloc_atomic,
@@ -218,7 +228,7 @@ int acton_replace_allocator(acton_malloc_func malloc_func,
 }
 
 void* acton_malloc(size_t size) {
-    return acton__allocator.calloc(1, size);
+    return acton__allocator.malloc_cleared(size);
 }
 
 void* acton_malloc_atomic(size_t size) {
