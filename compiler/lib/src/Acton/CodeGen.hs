@@ -2399,7 +2399,7 @@ genScalarInstance env (Call _ f (PosArg e PosNil) KwdNil) c
                                     = genScalarInstance env e c
 genScalarInstance env e c
   | Just s <- optionalScalar t      = Just $ answer s (genOptionalRaw env s e) (\d -> parens d <> text ".present")
-  | B.isUnboxable t                 = Just $ answer t (genRawExprAs env t e) (\d -> discard d (text "true"))
+  | t `elem` B.scalarTypes          = Just $ answer t (genRawExprAs env t e) (\d -> discard d (text "true"))
   | otherwise                       = Nothing
   where t                           = boxedRepType (typeOf env e)
         q                           = unalias env c

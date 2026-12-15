@@ -135,8 +135,14 @@ actor main(env):
         check(errors, not is_null(g), "a cptr is NULL in C")
         check(errors, is_null_default(), "the default None is not NULL in C")
 
-        # is not None narrows a ?cptr to a cptr
+        # A ?cptr stores NULL for None, without a scalar presence bit.
         q = maybe(True)
+        check(errors, isinstance(q, cptr), "a present ?cptr is not a cptr")
+        check(errors, isinstance(q, value), "a present ?cptr is not a value")
+        check(errors, not isinstance(none, cptr), "None is a cptr")
+        check(errors, not isinstance(none, value), "None is a value")
+
+        # is not None narrows a ?cptr to a cptr
         if q is not None:
             check(errors, size(q) == 64, "size of a narrowed ?cptr")
         else:
