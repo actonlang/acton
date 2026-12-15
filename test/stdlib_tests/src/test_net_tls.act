@@ -595,6 +595,124 @@ actor _TLSListenerDropKeepsAcceptedConnection(t: testing.EnvT):
         _watchdog()
 
 
+actor TLSWritesProbe(t: testing.EnvT, writes: list[bytes]):
+    """The client writes `writes` in order, then the server writes them back.
+    Each side must receive their concatenation, and neither may report an
+    error. The server starts reading only once the client's writes returned,
+    so a client write larger than the socket buffers is still queued in tlsuv
+    when the next write comes."""
+    listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
+    conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
+    expected = b"".join(writes)
+    var listener: ?net.TLSListener = None
+    var client: ?net.TLSConnection = None
+    var server_conn: ?net.TLSListenConnection = None
+    var client_connected = False
+    var started = False
+    var server_recv: list[bytes] = []
+    var server_recv_len = 0
+    var client_recv: list[bytes] = []
+    var client_recv_len = 0
+    var done = False
+
+    def finish(error: ?str):
+        if done:
+            return
+        done = True
+        if client is not None:
+            client.close(lambda c: None)
+        if server_conn is not None:
+            server_conn.close()
+        if listener is not None:
+            listener.close()
+        if error is not None:
+            t.failure(AssertionError(error))
+        else:
+            t.success()
+
+    def _start_writes():
+        if started or not client_connected or server_conn is None:
+            return
+        started = True
+        if client is not None:
+            for data in writes:
+                await async client.write(data)
+        if server_conn is not None:
+            server_conn.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+
+    def _on_listen(l: net.TLSListener, err: ?str):
+        if err is not None:
+            finish("TLS listen failed: " + err)
+            return
+        listener = l
+        client = net.TLSConnection(conn_cap, "127.0.0.1", l.endpoint().port, _on_client_connect, _on_client_receive, _on_client_error, _on_client_remote_close, False)
+
+    def _on_accept(c: net.TLSListenConnection):
+        server_conn = c
+        _start_writes()
+
+    def _on_client_connect(c: net.TLSConnection):
+        client = c
+        client_connected = True
+        _start_writes()
+
+    def _on_server_receive(c: net.TLSListenConnection, data: bytes):
+        server_recv.append(data)
+        server_recv_len += len(data)
+        if server_recv_len < len(expected):
+            return
+        if b"".join(server_recv) != expected:
+            finish("TLS server received %d bytes, not the %d written" % (server_recv_len, len(expected)))
+            return
+        for d in writes:
+            c.write(d)
+
+    def _on_client_receive(c: net.TLSConnection, data: bytes):
+        client_recv.append(data)
+        client_recv_len += len(data)
+        if client_recv_len < len(expected):
+            return
+        if b"".join(client_recv) != expected:
+            finish("TLS client received %d bytes, not the %d written" % (client_recv_len, len(expected)))
+            return
+        finish(None)
+
+    def _on_client_error(c: net.TLSConnection, msg: str):
+        finish("TLS client error: " + msg)
+
+    def _on_client_remote_close(c: net.TLSConnection):
+        finish("TLS server closed the connection")
+
+    def _on_server_error(c: net.TLSListenConnection, msg: str):
+        finish("TLS server error: " + msg)
+
+    def _on_server_close(c: net.TLSListenConnection):
+        finish("TLS client closed the connection")
+
+    proc def __startup__():
+        t.timeout(15.0)
+        net.TLSListener(listen_cap, "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), _on_listen, _on_accept)
+
+
+actor _TLSEmptyWrite(t: testing.EnvT):
+    """An empty TLS write reports no error"""
+    proc def __startup__():
+        TLSWritesProbe(t, [b"", b"PING"])
+
+
+actor _TLSEmptyWriteBetweenWrites(t: testing.EnvT):
+    """An empty TLS write between two writes reports no error"""
+    proc def __startup__():
+        TLSWritesProbe(t, [b"PING", b"", b"PONG"])
+
+
+actor _TLSEmptyWriteWhileQueued(t: testing.EnvT):
+    """An empty TLS write while a large write waits in the queue reports no
+    error and leaves the queued data intact"""
+    proc def __startup__():
+        TLSWritesProbe(t, [b"Q" * (1024 * 1024), b"", b"PING"])
+
+
 actor _TLSImmediateConnectError(t: testing.EnvT):
     """Immediate TLS connect setup errors must surface via on_error"""
     TIMEOUT_S = 10.0
