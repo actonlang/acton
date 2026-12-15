@@ -182,19 +182,15 @@ int64_t B_IntegralD_u32D___index__(B_IntegralD_u32 wit, B_u32 n) {
 }
 
 B_tuple B_IntegralD_u32D___divmod__(B_IntegralD_u32 wit, B_u32 a, B_u32 b) {
-    uint32_t n = a->val;
-    uint32_t d = b->val;
-    return $NEWTUPLE(2, toB_u32(n/d), toB_u32(n%d));
+    return $NEWTUPLE(2, toB_u32(u32_FLOORDIV(a->val, b->val)), toB_u32(u32_MOD(a->val, b->val)));
 }
 
 B_u32 B_IntegralD_u32D___floordiv__(B_IntegralD_u32 wit, B_u32 a, B_u32 b) {
-    if (b->val == 0)
-        RAISE_EXC(&B_u32_zero_division_error);
-    return toB_u32(a->val / b->val);
+    return toB_u32(u32_FLOORDIV(a->val, b->val));
 }
 
 B_u32 B_IntegralD_u32D___mod__(B_IntegralD_u32 wit, B_u32 a, B_u32 b) {
-    return toB_u32(a->val % b->val);
+    return toB_u32(u32_MOD(a->val, b->val));
 }
 
 B_u32 B_IntegralD_u32D___lshift__(B_IntegralD_u32 wit,  B_u32 a, int64_t b) {

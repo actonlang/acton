@@ -1,0 +1,168 @@
+# Each operator on the fixed-width int types must give the same result in
+# concrete code, which the compiler turns into unboxed C arithmetic, and in
+# generic code, which calls the protocol witness methods. That includes the
+# exceptions: ZeroDivisionError for // % divmod and ValueError for a
+# negative exponent.
+#
+# Shift counts stay below the width of the type.
+
+def raised[A](f: () -> A) -> str:
+    try:
+        f()
+    except ZeroDivisionError:
+        return "ZeroDivisionError"
+    except ValueError:
+        return "ValueError"
+    return ""
+
+def generic_ops[T(Integral, Ord)](a: T, b: T, s: int) -> list[T]:
+    return [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s]
+
+def generic_cmp[T(Integral, Ord)](a: T, b: T) -> list[bool]:
+    return [a < b, a <= b, a > b, a >= b, a == b, a != b]
+
+def generic_floordiv[T(Integral)](a: T, b: T) -> T:
+    return a // b
+
+def generic_mod[T(Integral)](a: T, b: T) -> T:
+    return a % b
+
+def generic_pow[T(Integral)](a: T, b: T) -> T:
+    return a ** b
+
+def generic_divmod[T(Integral)](a: T, b: T) -> (T, T):
+    return divmod(a, b)
+
+def compare[T(Integral, Ord)](name: str, a: T, b: T, e: T, s: int, ops: list[T], cmp: list[bool], floordiv: () -> T, mod: () -> T, pow: () -> T) -> None:
+    what = name + " a=" + str(a.__int__()) + " b=" + str(b.__int__()) + " e=" + str(e.__int__()) + " s=" + str(s)
+    if ops != generic_ops(a, b, s):
+        raise ValueError(what + ": + - * neg pos ~ & | ^ << >> differ")
+    if cmp != generic_cmp(a, b):
+        raise ValueError(what + ": comparisons differ")
+    r = raised(floordiv)
+    if r != raised(lambda: generic_floordiv(a, b)):
+        raise ValueError(what + ": // raised " + r + " inline only")
+    if r != raised(lambda: generic_divmod(a, b)):
+        raise ValueError(what + ": // raised " + r + ", divmod did not")
+    if r == "":
+        q = floordiv()
+        if q != generic_floordiv(a, b):
+            raise ValueError(what + ": // differs")
+        m = mod()
+        if m != generic_mod(a, b):
+            raise ValueError(what + ": % differs")
+        qm = generic_divmod(a, b)
+        if q != qm.0 or m != qm.1:
+            raise ValueError(what + ": divmod differs from // and %")
+    r = raised(mod)
+    if r != raised(lambda: generic_mod(a, b)):
+        raise ValueError(what + ": % raised " + r + " inline only")
+    r = raised(pow)
+    if r != raised(lambda: generic_pow(a, e)):
+        raise ValueError(what + ": ** raised " + r + " inline only")
+    if r == "" and pow() != generic_pow(a, e):
+        raise ValueError(what + ": ** differs")
+
+def check_int(a: int, b: int, e: int, s: int):
+    compare("int", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_i32(a: i32, b: i32, e: i32, s: int):
+    compare("i32", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_i16(a: i16, b: i16, e: i16, s: int):
+    compare("i16", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_i8(a: i8, b: i8, e: i8, s: int):
+    compare("i8", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_u64(a: u64, b: u64, e: u64, s: int):
+    compare("u64", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_u32(a: u32, b: u32, e: u32, s: int):
+    compare("u32", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_u16(a: u16, b: u16, e: u16, s: int):
+    compare("u16", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_u8(a: u8, b: u8, e: u8, s: int):
+    compare("u8", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+def check_u1(a: u1, b: u1, e: u1, s: int):
+    compare("u1", a, b, e, s,
+            [a + b, a - b, a * b, -a, +a, ~a, a & b, a | b, a ^ b, a << s, a >> s],
+            [a < b, a <= b, a > b, a >= b, a == b, a != b],
+            lambda: a // b, lambda: a % b, lambda: a ** e)
+
+# Every pair of edge values with every exponent, then random pairs. conv
+# turns 64 random bits into a value of the type.
+def run[T(Integral, Ord)](bits: int, edges: list[T], exps: list[T], conv: (u64) -> T, check: (T, T, T, int) -> None) -> None:
+    for a in edges:
+        for b in edges:
+            for i in range(len(exps)):
+                check(a, b, exps[i], i % bits)
+    x = u64(0x9e3779b97f4a7c15)
+    for i in range(3000):
+        x = x * 6364136223846793005 + 1442695040888963407
+        a = conv(x)
+        x = x * 6364136223846793005 + 1442695040888963407
+        check(a, conv(x), exps[i % len(exps)], i % bits)
+
+def signed(x: u64, bits: int) -> int:
+    return int(bigint(x >> (64 - bits)) - (bigint(1) << (bits - 1)))
+
+actor main(env):
+    proc def __startup__():
+        try:
+            run(64, [0, 1, -1, 2, -2, 7, -7, 3037000499, -3037000499, 9223372036854775807, -9223372036854775807, -9223372036854775808],
+                [-2, -1, 0, 1, 2, 3, 7, 13, 63, 64],
+                lambda x: signed(x, 64), check_int)
+            run(32, [0, 1, -1, 2, -2, 7, -7, 46340, -46341, 2147483647, -2147483647, -2147483648],
+                [-2, -1, 0, 1, 2, 3, 7, 13, 31, 32],
+                lambda x: i32(signed(x, 32)), check_i32)
+            run(16, [0, 1, -1, 2, -2, 7, -7, 181, -182, 32767, -32767, -32768],
+                [-2, -1, 0, 1, 2, 3, 7, 13, 15, 16],
+                lambda x: i16(signed(x, 16)), check_i16)
+            run(8, [0, 1, -1, 2, -2, 7, -7, 11, -12, 127, -127, -128],
+                [-2, -1, 0, 1, 2, 3, 7, 13, 15, 16],
+                lambda x: i8(signed(x, 8)), check_i8)
+            run(64, [0, 1, 2, 7, 4294967295, 4294967296, 9223372036854775807, 9223372036854775808, 18446744073709551614, 18446744073709551615],
+                [0, 1, 2, 3, 7, 13, 63, 64, 9223372036854775808, 18446744073709551615],
+                lambda x: x, check_u64)
+            run(32, [0, 1, 2, 7, 65535, 65536, 2147483647, 2147483648, 4294967294, 4294967295],
+                [0, 1, 2, 3, 7, 13, 31, 32, 2147483648, 4294967295],
+                lambda x: u32(x >> 32), check_u32)
+            run(16, [0, 1, 2, 7, 255, 256, 32767, 32768, 65534, 65535],
+                [0, 1, 2, 3, 7, 13, 15, 16, 32768, 65535],
+                lambda x: u16(x >> 48), check_u16)
+            run(8, [0, 1, 2, 7, 15, 16, 127, 128, 254, 255],
+                [0, 1, 2, 3, 7, 13, 15, 16, 128, 255],
+                lambda x: u8(x >> 56), check_u8)
+            run(1, [0, 1], [0, 1], lambda x: u1(x >> 63), check_u1)
+            env.exit(0)
+        except Exception as e:
+            print(e)
+            env.exit(1)

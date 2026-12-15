@@ -110,7 +110,7 @@ B_u8 B_IntegralD_u8D___mul__(B_IntegralD_u8 wit,  B_u8 a, B_u8 b) {
 B_u8 B_IntegralD_u8D___pow__(B_IntegralD_u8 wit,  B_u8 a, B_u8 b) {
     uint8_t aval = a->val;
     uint8_t bval = b->val;
-    return toB_u8(int_pow(aval,bval));
+    return toB_u8(u8_pow(aval,bval));
 }
 
 B_u8 B_IntegralD_u8D___neg__(B_IntegralD_u8 wit,  B_u8 a) {
@@ -182,19 +182,15 @@ int64_t B_IntegralD_u8D___index__(B_IntegralD_u8 wit, B_u8 n) {
 }
 
 B_tuple B_IntegralD_u8D___divmod__(B_IntegralD_u8 wit, B_u8 a, B_u8 b) {
-    uint8_t n = a->val;
-    uint8_t d = b->val;
-    return $NEWTUPLE(2, toB_u8(n/d), toB_u8(n%d));
+    return $NEWTUPLE(2, toB_u8(u8_FLOORDIV(a->val, b->val)), toB_u8(u8_MOD(a->val, b->val)));
 }
 
 B_u8 B_IntegralD_u8D___floordiv__(B_IntegralD_u8 wit, B_u8 a, B_u8 b) {
-    if (b->val == 0)
-        RAISE_EXC(&B_u8_zero_division_error);
-    return toB_u8(a->val / b->val);
+    return toB_u8(u8_FLOORDIV(a->val, b->val));
 }
 
 B_u8 B_IntegralD_u8D___mod__(B_IntegralD_u8 wit, B_u8 a, B_u8 b) {
-    return toB_u8(a->val % b->val);
+    return toB_u8(u8_MOD(a->val, b->val));
 }
 
 B_u8 B_IntegralD_u8D___lshift__(B_IntegralD_u8 wit,  B_u8 a, int64_t b) {
