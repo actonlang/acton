@@ -1,6 +1,16 @@
 /* Acton impl hash: test-hash */
 #include "rts/common.h"
 #include "out/types/deact.h"
+static const struct B_str deactQ_str$0 = {&B_strG_methods, 3, 3, (unsigned char *)"Apa"};
+static const struct B_str deactQ_str$1 = {&B_strG_methods, 6, 6, (unsigned char *)"myproc"};
+static const struct B_str deactQ_str$2 = {&B_strG_methods, 3, 3, (unsigned char *)"r ="};
+static const struct B_str deactQ_str$3 = {&B_strG_methods, 4, 4, (unsigned char *)"main"};
+static const struct B_str deactQ_str$4 = {&B_strG_methods, 5, 5, (unsigned char *)"setup"};
+static const struct B_str deactQ_str$5 = {&B_strG_methods, 7, 7, (unsigned char *)"compute"};
+static const struct B_str deactQ_str$6 = {&B_strG_methods, 6, 6, (unsigned char *)"notice"};
+static const struct B_str deactQ_str$7 = {&B_strG_methods, 8, 8, (unsigned char *)"callback"};
+static const struct B_str deactQ_str$8 = {&B_strG_methods, 4, 4, (unsigned char *)"Bepa"};
+static const struct B_str deactQ_str$9 = {&B_strG_methods, 5, 5, (unsigned char *)"-----"};
 struct deactQ_L_9proc;
 struct deactQ_L_11proc;
 struct deactQ_L_19proc;
@@ -158,7 +168,7 @@ $Cont deactQ_L_2ContD___deserialize__($Cont self, $Serial$state state) {
 struct $ContClass deactQ_L_2ContG_methods;
 $R deactQ_L_3C_4cont (B_Show W_Apa_191, $Cont C_cont, B_NoneType C_5res) {
     #line 16 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_191, $NEWTUPLE(1, actStrFromLiteral("Apa", 3, 3)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_191, $NEWTUPLE(1, ((B_str)&deactQ_str$0)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     return $R_CONT(C_cont, B_None);
 }
 $R deactQ_L_4ContD___call__($Cont $closure, $WORD $result) {
@@ -276,7 +286,7 @@ struct $Proc0Class deactQ_L_12procG_methods;
 #line 28 "test/src/deact.act"
 $R deactQ_L_13myproc (B_Show W_Apa_455, deactQ_main self, $Cont C_cont, int64_t i) {
     #line 29 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_455, $NEWTUPLE(2, actStrFromLiteral("myproc", 6, 6), toB_int(i)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_455, $NEWTUPLE(2, ((B_str)&deactQ_str$1), toB_int(i)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     #line 30 "test/src/deact.act"
     if (i == 2LL) {
         #line 31 "test/src/deact.act"
@@ -363,11 +373,11 @@ $R deactQ_L_18C_6cont (B_Show W_Apa_455, deactQ_Apa a, deactQ_main self, B_Show 
     #line 38 "test/src/deact.act"
     int64_t r = C_7res;
     #line 39 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_455, $NEWTUPLE(2, actStrFromLiteral("r =", 3, 3), toB_int(r)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_455, $NEWTUPLE(2, ((B_str)&deactQ_str$2), toB_int(r)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     #line 40 "test/src/deact.act"
     ((B_Msg (*) ($WORD, $action))((deactQ_Apa)(a))->$class->compute)(a, (($action)deactQ_L_20actionG_new(W_Apa_455, self)));
     #line 41 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_397, $NEWTUPLE(1, actStrFromLiteral("main", 4, 4)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_397, $NEWTUPLE(1, ((B_str)&deactQ_str$3)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     return $R_CONT(C_cont, B_None);
 }
 $R deactQ_L_21ContD___call__($Cont $closure, $WORD $result) {
@@ -404,7 +414,7 @@ $R deactQ_ApaD_setupG_local (deactQ_Apa self, $Cont C_cont, $action cb) {
     B_Show W_Apa_52 = (B_Show)B_ShowD_strG_witness;
     B_Show W_Apa_10 = ((B_Show)deactQ_W_349module);
     #line 3 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_10, $NEWTUPLE(1, actStrFromLiteral("setup", 5, 5)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_10, $NEWTUPLE(1, ((B_str)&deactQ_str$4)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     #line 4 "test/src/deact.act"
     ((B_Msg (*) ($WORD, B_int))(($action)(cb))->$class->__asyn__)(cb, toB_int(0LL));
     return $R_CONT(C_cont, B_None);
@@ -414,7 +424,7 @@ $R deactQ_ApaD_computeG_local (deactQ_Apa self, $Cont C_cont, $action cb) {
     B_Show W_Apa_128 = (B_Show)B_ShowD_strG_witness;
     B_Show W_Apa_55 = ((B_Show)deactQ_W_349module);
     #line 6 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_55, $NEWTUPLE(1, actStrFromLiteral("compute", 7, 7)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_55, $NEWTUPLE(1, ((B_str)&deactQ_str$5)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     $action N_function = cb;
     return $AWAIT((($Cont)((deactQ_L_2Cont)$Cont_R2_new(&deactQ_L_2ContG_methods, cb, C_cont))), ((B_Msg)((B_Msg (*) ($WORD, B_int))(($action)(N_function))->$class->__asyn__)(N_function, toB_int(1LL))));
 }
@@ -423,7 +433,7 @@ $R deactQ_ApaD_noticeG_local (deactQ_Apa self, $Cont C_cont, int64_t i) {
     B_Show W_Apa_164 = (B_Show)B_ShowD_strG_witness;
     B_Show W_Apa_131 = ((B_Show)deactQ_W_349module);
     #line 11 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_131, $NEWTUPLE(1, actStrFromLiteral("notice", 6, 6)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_131, $NEWTUPLE(1, ((B_str)&deactQ_str$6)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     int64_t N_2tmp = (((int64_t)(i + 1LL)));
     return $R_CONT(C_cont, toB_int(N_2tmp));
 }
@@ -482,7 +492,7 @@ $R deactQ_BepaD_callbackG_local (deactQ_Bepa self, $Cont C_cont, int64_t i) {
     B_Show W_Apa_274 = (B_Show)B_ShowD_strG_witness;
     B_Show W_Apa_239 = ((B_Show)deactQ_W_445module);
     #line 20 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_239, $NEWTUPLE(2, actStrFromLiteral("callback", 8, 8), toB_int(i)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_239, $NEWTUPLE(2, ((B_str)&deactQ_str$7), toB_int(i)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     int64_t N_5tmp = (((int64_t)(i + 1LL)));
     return $R_CONT(C_cont, toB_int(N_5tmp));
 }
@@ -491,7 +501,7 @@ $R deactQ_BepaD___startup__G_local (deactQ_Bepa self, $Cont C_cont) {
     B_Show W_Apa_304 = (B_Show)B_ShowD_strG_witness;
     B_Show W_Apa_278 = ((B_Show)deactQ_W_349module);
     #line 24 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_278, $NEWTUPLE(1, actStrFromLiteral("Bepa", 4, 4)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_278, $NEWTUPLE(1, ((B_str)&deactQ_str$8)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     return $R_CONT(C_cont, B_None);
 }
 B_Msg deactQ_BepaD_callback (deactQ_Bepa self, int64_t i) {
@@ -543,7 +553,7 @@ $R deactQ_mainD___startup__G_local (deactQ_main self, $Cont C_cont) {
     #line 34 "test/src/deact.act"
     deactQ_Bepa b = deactQ_BepaG_newact();
     #line 35 "test/src/deact.act"
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_397, $NEWTUPLE(1, actStrFromLiteral("-----", 5, 5)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_397, $NEWTUPLE(1, ((B_str)&deactQ_str$9)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     #line 36 "test/src/deact.act"
     ((B_Msg (*) ($WORD, $action))((deactQ_Apa)(a))->$class->setup)(a, (($action)((deactQ_L_15action)$Action_R1_new(&deactQ_L_15actionG_methods, a))));
     #line 37 "test/src/deact.act"

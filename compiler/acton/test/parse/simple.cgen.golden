@@ -1,6 +1,7 @@
 /* Acton impl hash: <hash> */
 #include "rts/common.h"
 #include "out/types/simple.h"
+static const struct B_str simpleQ_str$0 = {&B_strG_methods, 12, 12, (unsigned char *)"Hello parse!"};
 extern B_ShowD_str simpleQ_W_2module;
 extern $ShowTuple simpleQ_W_3module;
 B_ShowD_str simpleQ_W_2module;
@@ -8,7 +9,7 @@ $ShowTuple simpleQ_W_3module;
 B_NoneType simpleQ_main () {
     B_Show W_main_22 = (B_Show)B_ShowD_strG_witness;
     B_Show W_main_3 = ((B_Show)simpleQ_W_3module);
-    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_main_3, $NEWTUPLE(1, actStrFromLiteral("Hello parse!", 12, 12)), actStrFromLiteral(" ", 1, 1), actStrFromLiteral("\n", 1, 1), false, false);
+    ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_main_3, $NEWTUPLE(1, ((B_str)&simpleQ_str$0)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     return B_None;
 }
 static void simpleQ___init__$g0 () {

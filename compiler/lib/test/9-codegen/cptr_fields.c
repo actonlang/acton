@@ -1,6 +1,7 @@
 /* Acton impl hash: test-hash */
 #include "rts/common.h"
 #include "out/types/cptr_fields.h"
+static const struct B_str cptr_fieldsQ_str$0 = {&B_strG_methods, 15, 15, (unsigned char *)"after the store"};
 struct cptr_fieldsQ_L_1proc;
 struct cptr_fieldsQ_L_2proc;
 typedef struct cptr_fieldsQ_L_1proc *cptr_fieldsQ_L_1proc;
@@ -219,7 +220,7 @@ $WORD cptr_fieldsQ_kept ($WORD p) {
             #line 61 "test/src/cptr_fields.act"
             q = p;
             #line 62 "test/src/cptr_fields.act"
-            $RAISE(((B_BaseException)$exceptionShow((B_Show)((B_Show)((B_Show)B_ShowD_ExceptionG_new())), (B_BaseException)B_ValueErrorG_new(actStrFromLiteral("after the store", 15, 15)))));
+            $RAISE(((B_BaseException)$exceptionShow((B_Show)((B_Show)((B_Show)B_ShowD_ExceptionG_new())), (B_BaseException)B_ValueErrorG_new(((B_str)&cptr_fieldsQ_str$0)))));
             __builtin_unreachable();
             $DROP();
         }

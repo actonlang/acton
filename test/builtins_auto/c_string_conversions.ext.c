@@ -16,10 +16,6 @@ bool c_string_conversionsQ_check_strings() {
     B_str bounded = actStrFromCStringLength(text, 5);
     CHECK(bounded->str == (unsigned char *)text);
     CHECK(bounded->nbytes == 5 && bounded->nchars == 4);
-    // A literal shares its storage and takes the counts it is given
-    B_str literal = actStrFromLiteral(text, 5, 4);
-    CHECK(literal->str == (unsigned char *)text);
-    CHECK(literal->nbytes == 5 && literal->nchars == 4);
 
     char *managed = acton_malloc_atomic(7);
     memcpy(managed, "shared", 7);
@@ -42,7 +38,6 @@ bool c_string_conversionsQ_check_strings() {
     CHECK(empty->nbytes == 0 && empty->nchars == 0);
     CHECK(empty == actStrFromCStringCopy(""));
     CHECK(empty == actStrFromCStringLength("", 0));
-    CHECK(empty == actStrFromLiteral("", 0, 0));
     CHECK(empty == actStrFromCStringLengthCopy(text, 0));
 
     // The constructors share immutable ASCII singletons.
@@ -54,7 +49,6 @@ bool c_string_conversionsQ_check_strings() {
         CHECK(character->nbytes == 1 && character->nchars == 1);
         CHECK(character->str[0] == code);
         CHECK(character == actStrFromCStringLengthCopy(one, 1));
-        CHECK(character == actStrFromLiteral(one, 1, 1));
         if (code != 0) {
             CHECK(character == actStrFromCString(one));
             CHECK(character == actStrFromCStringCopy(one));
