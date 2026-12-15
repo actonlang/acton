@@ -18,6 +18,7 @@ import Control.Applicative ((<|>))
 import TerminalSize (queryTermSize, termFitAnsiRight, termVisibleLength)
 import Control.Concurrent (threadDelay)
 import Control.Exception
+import Utils (isAsyncException)
 import Control.Monad
 import Data.Char (chr, isAscii, isAlphaNum, isPrint)
 import Data.Bits (bit, (.|.))
@@ -463,7 +464,7 @@ runScalingStudy useColor gopts opts directory host tests baseline runSample = do
                 Left ex | Just (ScalingStopped reason) <- fromException ex ->
                             finish reason (if reason `elem` ["time limit reached", "memory limit reached", "available memory reserve reached"] then 0 else 2)
                         | Just UserInterrupt <- fromException ex -> finish "interrupted" 130
-                        | Just async <- (fromException ex :: Maybe SomeAsyncException) -> throwIO async
+                        | isAsyncException ex -> throwIO ex
                         | otherwise -> finish (displayException (ex :: SomeException)) 1
               return (code, case outcome of Right () -> True; _ -> False)
           if finished then do

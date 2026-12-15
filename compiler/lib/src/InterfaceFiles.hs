@@ -1793,7 +1793,6 @@ readTyMaybe readTy f = (Just <$> readTy f) `E.catch` tyCacheMiss
 
 tyCacheMiss :: E.SomeException -> IO (Maybe a)
 tyCacheMiss err
-  | Just (_ :: E.SomeAsyncException) <- E.fromException err = E.throwIO err
   | isTyCacheMiss err = return Nothing
   | otherwise = E.throwIO err
 

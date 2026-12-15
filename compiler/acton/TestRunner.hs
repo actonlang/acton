@@ -46,7 +46,7 @@ import System.FileLock (SharedExclusive(Exclusive), withFileLock)
 import System.Process
 import System.Random (randomRIO)
 import ProcessUtil (stopProcessGroup)
-import Utils (trySync)
+import Utils (isAsyncException, trySync)
 import Text.Printf
 import qualified Data.Aeson as Aeson
 import qualified Data.Aeson.Types as AesonTypes
@@ -60,7 +60,7 @@ import qualified Data.Text.IO as TIO
 import qualified Data.Text.Encoding as TE
 import Data.Text.Encoding.Error (lenientDecode)
 import Data.Time.Clock (UTCTime, getCurrentTime)
-import Control.Exception (IOException, SomeException, SomeAsyncException, AsyncException(..), displayException, evaluate, bracket_, catch, mask, onException, try, fromException, throwIO, finally)
+import Control.Exception (IOException, SomeException, AsyncException(..), displayException, evaluate, bracket_, catch, mask, onException, try, fromException, throwIO, finally)
 import TerminalSize (termFitAnsiRight)
 import qualified Text.Regex.TDFA as TDFA
 import Data.Version (showVersion)
@@ -682,9 +682,9 @@ runProjectTests useColorOut gopts opts paths topts mode modules maxParallel = do
                                                  :: IO (Either SomeException ())
                                     writeChan eventChan (TestEventDone res)
                                     case finishE of
-                                      Left finishEx | isJust (fromException finishEx :: Maybe SomeAsyncException) -> throwIO finishEx
+                                      Left finishEx | isAsyncException finishEx -> throwIO finishEx
                                       _ -> return ()
-                                    when (isJust (fromException ex :: Maybe SomeAsyncException)) $
+                                    when (isAsyncException ex) $
                                       throwIO ex
                               atomicModifyIORef' workers (\ws -> (worker : ws, ()))
                             return (Just (running + 1, results))
