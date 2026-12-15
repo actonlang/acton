@@ -259,12 +259,11 @@ actor _test_pipeline(t: testing.AsyncT):
         else:
             t.success()
 
-    var stage: ?Stage = None
-    first = stage
-
     proc def __startup__():
+        stage: ?Stage = None
         for i in range(STAGES):
             stage = Stage(stage, sink)
+        first = stage
         run()
 
 

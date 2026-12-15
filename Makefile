@@ -601,8 +601,12 @@ test-db:
 test-examples:
 	cd compiler && stack test acton --ta '-p "Examples"'
 
-test-benchgames:
+# Also builds the test/perf project, which nothing else compiles, so its
+# benchmarks keep up with the language. It only builds: some of its
+# benchmarks fail on timing, which loaded CI machines may not meet.
+test-benchgames: dist/bin/acton dist/std
 	cd compiler && stack test acton:test_acton --ta '-p "Benchmark programs"'
+	cd test/perf && "$(ACTON)" build
 
 test-lang:
 	cd compiler && stack test acton --ta '-p "Core language"'
