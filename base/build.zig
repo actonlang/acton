@@ -288,9 +288,13 @@ pub fn build(b: *std.Build) void {
     });
     gc_config.root_module.addIncludePath(dep_libgc.path("include"));
 
+    // A Debug build compiles the TLS stack optimized too. Unoptimized,
+    // mbedtls encrypts and decrypts a few MB/s. tlsuv links mbedtls and
+    // libuv itself, so all three get the same mode, or each would be built
+    // twice.
     const dep_libmbedtls = b.dependency("libmbedtls", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libnetstring = b.dependency("libnetstring", .{
@@ -300,7 +304,7 @@ pub fn build(b: *std.Build) void {
 
     const dep_libtlsuv = b.dependency("libtlsuv", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
         .http = false,
         .keychain = false,
     });
@@ -318,7 +322,7 @@ pub fn build(b: *std.Build) void {
 
     const dep_libuv = b.dependency("libuv", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libyyjson = b.dependency("libyyjson", .{
