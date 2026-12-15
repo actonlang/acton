@@ -1785,20 +1785,17 @@ genSuite env (initIter : loop : ss)
   | Just plan <- countedRangeLoop env initIter loop ss
                                     = emitLoop plan
   where (cs,vs)                     = genSuite env ss
-        counter n                   = gen env (Derived n (globalName "counter"))
-        header n count              = text "for" <+> parens
-                                        (text "int64_t" <+> counter n <+> text "= 0;" <+>
-                                         counter n <+> text "<" <+> integer count <> text "LL;" <+>
-                                         text "++" <> counter n)
-        emitLoop (8, _, payload, consumerEnv, consumer)
-          | Just store <- genFloatStore8 env payload consumerEnv consumer ss =
+        emitLoop (start, stop, stride, n, payload, consumerEnv, consumer)
+          | startAtZero, stride == 1, rowInt stop == Just 8,
+            Just store <- genFloatStore8 env payload consumerEnv consumer ss =
               (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
-        emitLoop (count, n, payload, consumerEnv, consumer) =
-          let (bodyDoc, bodyVols)   = genSuite (setVolVars vs consumerEnv) consumer
-              value                = text "$MaybeI64" <+> gen env payload <+> equals <+>
-                                     braces (text "true," <+> counter n) <> semi
-              forLoop              = header n count <+> lbrace $+$ nest 4 (value $+$ bodyDoc) $+$ rbrace
-          in ((getLineEmit env (sloc loop) $+$ forLoop) $+$ cs, bodyVols ++ filterDefined env vs)
+          | otherwise = ((getLineEmit env (sloc loop) $+$ forLoop) $+$ cs, bodyVols ++ filterDefined env vs)
+          where startAtZero         = maybe True ((== Just 0) . rowInt) start
+                (header, item)      = genRangeCounter env n (if startAtZero then Nothing else start) stop stride
+                (bodyDoc, bodyVols) = genSuite (setVolVars vs consumerEnv) consumer
+                value               = text "$MaybeI64" <+> gen env payload <+> equals <+>
+                                      braces (text "true," <+> item) <> semi
+                forLoop             = header <+> lbrace $+$ nest 4 (value $+$ bodyDoc) $+$ rbrace
 genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss
@@ -1809,9 +1806,45 @@ genSuite env (s:ss)
           (c,vs')                   = genStmt (setVolVars vs env) s
           emit                      = getLineEmit env
 
--- The normalized form of a for-loop exhausts its private iterator in the
--- else branch of the tag test. For a known nonnegative, unit-step range
--- starting at zero, a counted C loop has exactly the same control flow.
+-- Evaluate the bounds once, even if the body changes a variable in them.
+-- For range(stop) the counter itself is the next value. Its last increment
+-- can reach INT64_MAX but never exceeds it.
+genRangeCounter :: GenEnv -> Name -> Maybe Expr -> Expr -> Integer -> (Doc, Doc)
+genRangeCounter env iter start stop stride
+  | Nothing <- start, stride == 1 =
+      case rowInt stop of
+        Just k | k >= 0, k <= toInteger (maxBound :: Int64) ->
+            (header "int64_t" (integer k <> text "LL"), counter)
+        _ -> (limitDecl $+$ header "int64_t" limit, counter)
+  | otherwise = (bounds $+$ header "uint64_t" trips, current)
+  where
+    local suffix = gen env (Derived iter (globalName suffix))
+    counter = local "counter"
+    first = local "first"
+    limit = local "limit"
+    distance = local "distance"
+    trips = local "trips"
+    step = integer stride <> text "ULL"
+    header ty end = text "for" <+> parens
+        (text ty <+> counter <+> text "= 0;" <+> counter <+> text "<" <+> end <> semi <+>
+         text "++" <> counter)
+    decl ty v e = text ty <+> v <+> equals <+> e <> semi
+    limitDecl = decl "const int64_t" limit (genRawExprAs env tInt stop)
+    -- A positive span can exceed INT64_MAX. Count in unsigned arithmetic
+    -- and form only the values actually visited, never last + stride.
+    bounds = decl "const int64_t" first (maybe (text "0LL") (genRawExprAs env tInt) start)
+         $+$ limitDecl
+         $+$ decl "const uint64_t" distance
+                (first <+> text "<" <+> limit <+> text "? (uint64_t)" <> limit
+                 <+> text "- (uint64_t)" <> first <+> text ": 0")
+         $+$ decl "const uint64_t" trips
+                (distance <+> text "/" <+> step <+> text "+" <+>
+                 parens (distance <+> text "%" <+> step <+> text "!= 0"))
+    current = text "(int64_t)" <> parens (text "(uint64_t)" <> first <+>
+                               text "+" <+> counter <+> text "*" <+> step)
+
+-- Only replace the normalized loop over a private range with a known
+-- positive step. Other steps retain the runtime's direction and zero checks.
 -- Except for a recognized vector store, its body consumes the original
 -- raw payload and binds its own target.
 countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
@@ -1824,9 +1857,8 @@ countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
     Bool _ True <- stripBoxing entry,
     Just range <- rangeIterSource env t source,
     Just (RawRangeArgs start stop step) <- rawRangeArgs env range,
-    maybe True ((== Just 0) . literal) start,
-    maybe True ((== Just 1) . literal) step,
-    Just count <- literal stop, count >= 0, count <= toInteger (maxBound :: Int64),
+    Just stride <- maybe (Just 1) rowInt step,
+    stride > 0, stride <= toInteger (maxBound :: Int64),
     Just (payload, Var _ (NoQ iter'), MaybeLocal elemT (PayloadRaw rawT)) <- nextMaybeLocal iterEnv next,
     iter == iter', elemT == tInt, rawT == tInt,
     IsInstance _ (Var _ (NoQ tested)) ctor <- stripBoxing test,
@@ -1835,14 +1867,9 @@ countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
     payload `notElem` free following,
     -- Keep the existing guarded storage hoist for generic FixedArray reads.
     maybe True (Data.Set.null . snd) (fixedArrayLoopPlan (functionParamsX $ envX env) loopBody)
-                                    = Just (count, iter, payload, consumerEnv, consumer)
+                                    = Just (start, stop, stride, iter, payload, consumerEnv, consumer)
   where iterEnv                     = genEnvAfter env initIter
         consumerEnv                 = genEnvAfter iterEnv next
-        literal (Int _ n _)         = Just n
-        literal (Paren _ e)         = literal e
-        literal (Box _ e)           = literal e
-        literal (UnBox _ e)         = literal e
-        literal _                   = Nothing
 countedRangeLoop _ _ _ _            = Nothing
 
 -- Extend both the ordinary name environment and CodeGen's representation
