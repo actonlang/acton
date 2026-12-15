@@ -1,0 +1,33 @@
+# These uses of int retain the original box, including its dynamic class.
+class Tagged(int):
+    def __init__(self, val: atom, base: ?int = None):
+        self.val = int(val, base)
+
+class Slot[A](object):
+    def __init__(self, item: A):
+        self.item = item
+
+def is_tagged(x: ?int) -> bool:
+    return isinstance(x, Tagged)
+
+actor main(env):
+    def __startup__():
+        t = Tagged(42)
+        xs: list[int] = [t, 42]
+        a: Slot[int] = Slot(t)
+        b: Slot[?int] = Slot(t)
+
+        errors = []
+        if not is_tagged(t):
+            errors.append("?int parameter lost its subclass")
+        if is_tagged(42) or is_tagged(None):
+            errors.append("plain int or None matched Tagged")
+        if [isinstance(xs[0], Tagged), isinstance(xs[1], Tagged)] != [True, False]:
+            errors.append("incorrect subclass test on list[int] elements")
+        if not isinstance(a.item, Tagged):
+            errors.append("Slot[int] field lost its subclass")
+        if not isinstance(b.item, Tagged):
+            errors.append("Slot[?int] field lost its subclass")
+        for error in errors:
+            print(error)
+        env.exit(1 if len(errors) > 0 else 0)
