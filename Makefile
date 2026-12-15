@@ -54,10 +54,6 @@ export DEB_DIST=tip
 export CONTAINER_TAG?=tip
 endif
 
-ifdef CPEDANTIC
-CPEDANTIC=--cpedantic
-endif
-
 PROFILE ?= 0
 ACTON_STACK_BUILD_OPTS := $(STACK_OPTS)
 ifeq ($(PROFILE),1)

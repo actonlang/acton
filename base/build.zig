@@ -54,7 +54,6 @@ pub fn build(b: *std.Build) void {
     // thread-local allocation wherever it has threads.
     const gc_enable_threads = !target.result.cpu.arch.isWasm();
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
-    const cpedantic = b.option(bool, "cpedantic", "") orelse false;
     const use_db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
@@ -428,12 +427,8 @@ pub fn build(b: *std.Build) void {
     flags.append(b.allocator, "-Wno-error=parentheses-equality") catch unreachable;
     flags.append(b.allocator, "-Wno-parentheses-equality") catch unreachable;
     // Acton subtyping shares object layouts across distinct C struct pointers.
-    // Keep Clang 22's new error as a warning unless strict C checks are requested.
-    if (cpedantic) {
-        flags.append(b.allocator, "-Werror") catch unreachable;
-    } else {
-        flags.append(b.allocator, "-Wno-error=incompatible-pointer-types") catch unreachable;
-    }
+    // Keep Clang 22's new error as a warning.
+    flags.append(b.allocator, "-Wno-error=incompatible-pointer-types") catch unreachable;
 
     if (optimize == .debug) {
         print("Debug build\n", .{});

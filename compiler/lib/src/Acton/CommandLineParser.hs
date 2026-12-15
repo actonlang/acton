@@ -142,7 +142,6 @@ data CompileOptions   = CompileOptions {
                          cgen        :: Bool,
                          ccmd        :: Bool,
                          tydb        :: Bool,
-                         cpedantic   :: Bool,
                          dbg_no_lines:: Bool,
                          no_dbp      :: Bool,
                          optimize    :: OptimizeMode,
@@ -185,7 +184,6 @@ defaultCompileOptions = CompileOptions
     , cgen                    = False
     , ccmd                    = False
     , tydb                    = False
-    , cpedantic               = False
     , dbg_no_lines            = False
     , no_dbp                  = False
     , optimize                = Debug
@@ -505,7 +503,6 @@ compileOptionsWith optimization = CompileOptions
         <*> switch (long "cgen"         <> help "Show the generated .c code")
         <*> switch (long "ccmd"         <> help "Show CC / LD commands")
         <*> switch (long "tydb"         <> help "Write .tydb directory to src file directory")
-        <*> switch (long "cpedantic"    <> help "Pedantic C compilation with -Werror")
         <*> switch (long "dbg-no-lines" <> help "Disable emission of C #line directives (for debugging codegen)")
         <*> switch (long "no-dbp"      <> help "Disable deferred back passes")
         <*> optimization

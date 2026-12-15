@@ -1486,7 +1486,7 @@ checkBuildOptions opts = do
           Left (InvalidBuildOption key "this option is managed by the Acton compiler")
       | '\0' `elem` value = Left (InvalidBuildOption key "values cannot contain NUL characters")
       | otherwise = Right ()
-    reserved = ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads", "cpedantic"]
+    reserved = ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads"]
 
 -- | Whether a text has the form of the name of a build option or of a
 -- generator: ASCII letters, digits, underscores and hyphens, and first a
