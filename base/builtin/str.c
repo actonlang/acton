@@ -1312,14 +1312,14 @@ static const struct B_str bytearray_delitem_msg = {&B_strG_methods, sizeof bytea
 int64_t B_bytearray_getitem(B_bytearray self, int64_t ix) {
     int64_t ix0 = ix < 0 ? self->nbytes + ix : ix;
     if (ix0<0 || ix0 >= self->nbytes)
-        RAISE(B_IndexError, ix0, (B_str)&bytearray_getitem_msg);
+        B_IndexError_raise(ix0, (B_str)&bytearray_getitem_msg);
     return (int64_t)self->str[ix0];
 }
 
 B_NoneType B_bytearray_setitem(B_bytearray self, int64_t ix, int64_t val) {
     int64_t ix0 = ix < 0 ? self->nbytes + ix : ix;
     if (ix0<0 || ix0 >= self->nbytes)
-        RAISE(B_IndexError, ix0, (B_str)&bytearray_setitem_msg);
+        B_IndexError_raise(ix0, (B_str)&bytearray_setitem_msg);
     if (val<0 || val>255)
         RAISE_EXC(&B_str_invalid_bytearray_value_error);
     self->str[ix0] = (unsigned char)val;
@@ -1330,7 +1330,7 @@ B_NoneType B_bytearray_delitem(B_bytearray self, int64_t ix) {
     int64_t ix0 = ix < 0 ? self->nbytes + ix : ix;
     int64_t len = self->nbytes;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&bytearray_delitem_msg);
+        B_IndexError_raise(ix0, (B_str)&bytearray_delitem_msg);
     memmove(self->str + ix0,self->str + (ix0 + 1),len-(ix0+1));
     self->nbytes--;
     return B_None;
@@ -1848,7 +1848,7 @@ static const struct B_str bytes_getitem_msg = {&B_strG_methods, sizeof bytes_get
 int64_t B_bytes_getitem(B_bytes str, int64_t ix) {
     int64_t ix0 = ix < 0 ? str->nbytes + ix : ix;
     if (ix0<0 || ix0 >= str->nbytes)
-        RAISE(B_IndexError, ix0, (B_str)&bytes_getitem_msg);
+        B_IndexError_raise(ix0, (B_str)&bytes_getitem_msg);
     return (int64_t)str->str[ix0];
 }
 

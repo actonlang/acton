@@ -211,7 +211,7 @@ static $WORD B_list_base_pop(B_list_base lst, B_int i) {
     int64_t ix = i ? fromB_int(i) : len - 1;
     int64_t ix0 = ix < 0 ? len + ix : ix;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&list_pop_msg);
+        B_IndexError_raise(ix0, (B_str)&list_pop_msg);
     $WORD res = lst->data[ix0];
     // A move within the array: the bits are set before the first move, since
     // a step of a sliced collection can scan the array between two moves
@@ -340,7 +340,7 @@ $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&list_getitem_msg);
+        B_IndexError_raise(ix0, (B_str)&list_getitem_msg);
     return lst->data[ix0];
 }
 
@@ -348,7 +348,7 @@ B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&list_setitem_msg);
+        B_IndexError_raise(ix0, (B_str)&list_setitem_msg);
     $WORD *data = lst->data;
     ACTON_STORE_ELEM(data, ix0, val);
     return B_None;

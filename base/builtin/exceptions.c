@@ -94,6 +94,10 @@ B_str B_ShowD_ExceptionD___repr__(B_ShowD_Exception witness, B_Exception self) {
     return B_exception_repr((B_BaseException)self);
 }
 
+_Noreturn void B_IndexError_raise(int64_t ix, B_str msg) {
+    RAISE(B_IndexError, ix, msg);
+}
+
 B_DEFINE_SHOW(BaseException)
 B_DEFINE_SHOW(IndexError)
 B_DEFINE_SHOW(KeyError)

@@ -48,7 +48,7 @@ static const struct B_str bitarray_index_msg = {&B_strG_methods, sizeof bitarray
 
 static int64_t B_bitarray_checked_index(B_bitarray self, int64_t index) {
     if (index < 0 || index >= self->length)
-        RAISE(B_IndexError, index, (B_str)&bitarray_index_msg);
+        B_IndexError_raise(index, (B_str)&bitarray_index_msg);
     return index;
 }
 

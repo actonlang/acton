@@ -33,6 +33,12 @@ struct JumpBuf {
 };
 
 _Noreturn B_value $RAISE(B_BaseException e);
+// Raises IndexError for the index ix with the message msg. Out of line and
+// cold: a function that checks an index stays small enough to inline into
+// its callers only without the allocation of the exception, its __init__
+// and the store of its Show witness.
+__attribute__((noinline, cold))
+_Noreturn void B_IndexError_raise(int64_t ix, B_str msg);
 B_BaseException $exceptionShow(B_Show, B_BaseException);
 B_str B_exception_str(B_BaseException);
 B_str B_exception_repr(B_BaseException);
