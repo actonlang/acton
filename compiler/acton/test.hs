@@ -5,7 +5,8 @@ import Data.Bits ((.&.))
 import Data.Char (isAlphaNum, isSpace, toLower)
 import Data.List
 import Data.List.Split
-import Data.Maybe (catMaybes, maybeToList)
+import Data.Maybe (catMaybes, listToMaybe, maybeToList)
+import Data.IORef (modifyIORef, newIORef, readIORef)
 import Data.Ord
 import Data.Time.Clock.POSIX
 import qualified Data.Aeson as Ae
@@ -1219,6 +1220,80 @@ compilerTests =
           assertEqual ("acton repl should exit successfully: " ++ cmdErr) ExitSuccess returnCode
           assertBool ("repl should evaluate a call of a std module imported first: " ++ cmdOut ++ cmdErr)
             ("acton> 3\n" `isInfixOf` cmdOut)
+
+    , testCase "Ctrl-C stops the build of an input and keeps the session" $
+        -- With stdin on a terminal the REPL reads with haskeline, which turns
+        -- SIGINT into an Interrupt for the REPL thread. The REPL runs in a
+        -- session of its own, so the terminal is not its controlling
+        -- terminal and the test sends SIGINT itself. Zig is a script that
+        -- exits at once for the warm-up and the first input and then sleeps,
+        -- so each later input is still building when SIGINT comes. After the
+        -- first Ctrl-C the REPL goes on in the handler of it, and the second
+        -- Ctrl-C shows that one still reaches the REPL there.
+        withSystemTempDirectory "acton-repl-interrupt" $ \tmp -> do
+          actonExe <- canonicalizePath "../../dist/bin/acton"
+          let dist = takeDirectory (takeDirectory actonExe)
+              system = tmp </> "system"
+              calls = tmp </> "zig.calls"
+              pidFile = tmp </> "zig.pid"
+              quote path = "'" ++ path ++ "'"
+          mapM_ createDirectory [system, tmp </> "home"]
+          entries <- listDirectory dist
+          forM_ (filter (/= "zig") entries) $ \entry ->
+            PF.createSymbolicLink (dist </> entry) (system </> entry)
+          WatchTests.writeExecutable (system </> "zig/zig")
+            [ "echo call >> " ++ quote calls
+            , "if [ $(wc -l < " ++ quote calls ++ ") -gt 2 ]; then"
+            , "  echo $$ > " ++ quote (pidFile ++ ".new") ++ " && mv " ++ quote (pidFile ++ ".new") ++ " " ++ quote pidFile
+            , "  exec sleep 600"
+            , "fi"
+            ]
+          env0 <- getEnvironment
+          zigs <- newIORef []
+          let env = ("HOME", tmp </> "home") : filter ((/= "HOME") . fst) env0
+              within what check = do
+                let poll = check >>= maybe (threadDelay 50000 >> poll) return
+                r <- System.Timeout.timeout (120*1000000) poll
+                maybe (assertFailure ("timed out waiting for " ++ what)) return r
+              zigPid = do
+                there <- doesFileExist pidFile
+                if not there then return Nothing else do
+                  text <- BC.unpack <$> BS.readFile pidFile
+                  return (listToMaybe [ fromIntegral (n :: Int) | (n, _) <- reads text ])
+              gone pid = (PS.signalProcess PS.nullSignal pid >> return Nothing)
+                           `catch` \(_ :: IOException) -> return (Just ())
+              -- zig leads a process group of its own
+              killZigs = readIORef zigs >>= mapM_ (\pid ->
+                PS.signalProcessGroup PS.sigKILL pid `catch` \(_ :: IOException) -> return ())
+          (master, slave) <- PT.openPseudoTerminal
+          hIn <- PIO.dup slave >>= PIO.fdToHandle
+          (_, Just hOut, Just hErr, ph) <- createProcess
+            (proc actonExe ["repl", "--color", "never", "--syspath", system, "--tempdir", tmp </> "repl"])
+              { cwd = Just tmp, env = Just env, new_session = True
+              , std_in = UseHandle hIn, std_out = CreatePipe, std_err = CreatePipe }
+          let typeLine line = void (PIOB.fdWrite master (BC.pack (line ++ "\n")))
+              interrupt input = do
+                typeLine input
+                zig <- within ("the build of " ++ input) zigPid
+                modifyIORef zigs (zig :)
+                removeFile pidFile
+                Just pid <- getPid ph
+                PS.signalProcess PS.sigINT pid
+                within ("the end of the build of " ++ input) (gone zig)
+          (do mapM_ typeLine ["def answer() -> int:", "    return 42", ""]
+              interrupt "lost = 1"
+              interrupt "1 + 1"
+              typeLine ":show"
+              typeLine ":quit"
+              code <- waitWithin ph
+              out <- IO.hGetContents hOut
+              err <- IO.hGetContents hErr
+              assertEqual ("acton repl should exit successfully: " ++ err) ExitSuccess code
+              assertEqual "repl should print nothing on stderr for Ctrl-C" "" err
+              assertBool ("repl should keep the session: " ++ out) ("return 42" `isInfixOf` out)
+              assertBool ("repl should keep no interrupted input: " ++ out) (not ("lost" `isInfixOf` out)))
+            `onException` (terminateProcess ph >> waitForProcess ph)
+            `finally` (killZigs >> mapM_ PIO.closeFd [master, slave])
     ]
 
   , testCase "deps" $ do
