@@ -477,7 +477,7 @@ import Control.Concurrent.MVar
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.STM (TChan, TVar, atomically, check, modifyTVar', newTChanIO, newTVarIO, readTChan, readTVar, readTVarIO, writeTChan, writeTVar)
 import Control.DeepSeq (NFData, force, rnf)
-import Control.Exception (Exception, Handler(..), SomeException, catch, catches, displayException, evaluate, finally, fromException, handle, interruptible, mask_, throwIO, try)
+import Control.Exception (Exception, Handler(..), SomeException, catches, displayException, evaluate, finally, fromException, handle, interruptible, mask_, throwIO, try)
 import Control.Monad
 import Data.Bifunctor (bimap, first)
 import Data.Binary (encode)
@@ -496,7 +496,6 @@ import System.Directory
 import System.Environment (getExecutablePath)
 import System.FilePath.Posix
 import System.IO
-import System.IO.Error (isDoesNotExistError)
 import System.Posix.Files (FileStatus, deviceID, fileID, fileSize, getFileStatus, modificationTimeHiRes, statusChangeTimeHiRes)
 import Text.Show.Pretty (ppDoc)
 

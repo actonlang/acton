@@ -38,6 +38,7 @@ import FileUtil (readFile, writeFile, writeFileChanged, writeFileIfChanged)
 import Utils (trySync)
 
 import Control.Concurrent (forkIO)
+import Control.Concurrent.Async (wait, withAsyncWithUnmask)
 import Control.Concurrent.MVar
 import Control.Exception (IOException, SomeException, finally, fromException, try)
 import Control.Monad
@@ -300,6 +301,16 @@ renderReplBuildAct deps mproj =
               , BuildSpec.subdir = Nothing
               }
 
+-- | Do the work of an input, such as a parse, a compile or a run, in a
+-- thread of its own. haskeline throws the Interrupt of Ctrl-C to the REPL
+-- thread, and Interrupt is not an asynchronous exception, so a trySync in
+-- the work would take it for a failure of the work. Here it ends the wait,
+-- which cancels the work, and goes on to replHandleInterrupt. After a
+-- Ctrl-C the loop goes on in the handler, where asynchronous exceptions are
+-- masked, so the work unmasks them to stay cancellable while it computes.
+replWork :: MonadIO m => IO a -> m a
+replWork work = liftIO (withAsyncWithUnmask (\unmask -> unmask work) wait)
+
 replLoop :: MonadIO m => ReplShell m -> ReplContext -> ReplState -> m ()
 replLoop shell ctx st = do
     replHandleInterrupt shell (liftIO (putStrLn "") >> replLoop shell ctx st) $ do
@@ -335,7 +346,7 @@ handleReplInput shell ctx st raw =
       [":quit"] -> return ()
       [":help"] -> liftIO printReplHelp >> replLoop shell ctx st
       [":reset"] -> do
-        ok <- liftIO $ compileReplRunner ctx emptyReplState
+        ok <- replWork $ compileReplRunner ctx emptyReplState
         if ok
           then do
             liftIO $ putStrLn "Session reset."
@@ -352,13 +363,13 @@ handleReplInput shell ctx st raw =
             liftIO $ hPutStrLn stderr ("Unknown REPL command: " ++ trim raw)
             replLoop shell ctx st
         | otherwise -> do
-            embeds <- liftIO $ replHasEmbed raw
+            embeds <- replWork $ replHasEmbed raw
             if embeds
               then do
                 liftIO $ hPutStrLn stderr "embed is not available at the prompt. Write it in a module"
                 replLoop shell ctx st
               else do
-                input <- liftIO $ classifyReplInput st raw
+                input <- replWork $ classifyReplInput st raw
                 case input of
                   ReplTop top -> acceptReplTop shell ctx st raw top
                   ReplEvalInput eval -> runReplEval shell ctx st eval
@@ -404,14 +415,14 @@ printReplDeps st =
 
 addReplDep :: MonadIO m => ReplShell m -> ReplContext -> ReplState -> String -> m ()
 addReplDep shell ctx st depName = do
-    res <- liftIO (try (PkgCommands.resolveLibraryDependency depName) :: IO (Either ProjectError BuildSpec.PkgDep))
+    res <- replWork (try (PkgCommands.resolveLibraryDependency depName) :: IO (Either ProjectError BuildSpec.PkgDep))
     case res of
       Left (ProjectError msg) -> do
         liftIO $ hPutStrLn stderr msg
         replLoop shell ctx st
       Right dep -> do
         let st' = st { replDeps = M.insert depName dep (replDeps st) }
-        ok <- liftIO $ compileReplRunner ctx st'
+        ok <- replWork $ compileReplRunner ctx st'
         if ok
           then do
             liftIO $ putStrLn ("Added dependency " ++ depName)
@@ -425,7 +436,7 @@ removeReplDep shell ctx st depName =
     if M.member depName (replDeps st)
       then do
         let st' = st { replDeps = M.delete depName (replDeps st) }
-        ok <- liftIO $ compileReplRunner ctx st'
+        ok <- replWork $ compileReplRunner ctx st'
         if ok
           then do
             liftIO $ putStrLn ("Removed dependency " ++ depName)
@@ -440,7 +451,7 @@ removeReplDep shell ctx st depName =
 acceptReplTop :: MonadIO m => ReplShell m -> ReplContext -> ReplState -> String -> ReplTop -> m ()
 acceptReplTop shell ctx st src top = do
     let st' = addReplTop st top src
-    okRunner <- liftIO $
+    okRunner <- replWork $
       case top of
         ReplImport -> compileReplRunner ctx st'
         _ | replUseProject st' && not (replUseProject st) -> compileReplRunner ctx st'
@@ -452,10 +463,10 @@ acceptReplTop shell ctx st src top = do
       else case top of
         ReplImport -> replLoop shell ctx st'
         ReplReplay -> do
-          ok <- liftIO $ compileReplEval ctx st' ReplNoop
+          ok <- replWork $ compileReplEval ctx st' ReplNoop
           if ok
             then do
-              ran <- liftIO $ runReplBinary ctx
+              ran <- replWork $ runReplBinary ctx
               if ran
                 then replLoop shell ctx st'
                 else do
@@ -465,7 +476,7 @@ acceptReplTop shell ctx st src top = do
               liftIO $ hPutStrLn stderr "Input was not added to the session."
               replLoop shell ctx st
         _ -> do
-          ok <- liftIO $ compileReplSession ctx st'
+          ok <- replWork $ compileReplSession ctx st'
           if ok
             then replLoop shell ctx st'
             else do
@@ -474,8 +485,8 @@ acceptReplTop shell ctx st src top = do
 
 runReplEval :: MonadIO m => ReplShell m -> ReplContext -> ReplState -> ReplEval -> m ()
 runReplEval shell ctx st eval = do
-    ok <- liftIO $ compileReplEval ctx st eval
-    when ok (void (liftIO $ runReplBinary ctx))
+    ok <- replWork $ compileReplEval ctx st eval
+    when ok (void (replWork $ runReplBinary ctx))
     replLoop shell ctx st
 
 compileReplSession :: ReplContext -> ReplState -> IO Bool

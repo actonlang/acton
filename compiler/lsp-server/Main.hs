@@ -4,8 +4,9 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeOperators #-}
 
-import Control.Exception (IOException, displayException, evaluate, finally, fromException, mask_, try)
-import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
+import Control.Exception (IOException, displayException, evaluate, finally, fromException, mask, mask_, onException, try)
+import Control.Concurrent (ThreadId, forkIO, threadDelay)
+import Control.Concurrent.Async (withAsync)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Monad (forM, forM_, forever, void, when)
 import Control.Monad.IO.Class
@@ -87,7 +88,6 @@ data LspProgress = LspProgress
   { lspProgressToken :: ProgressToken
   , lspProgressQueue :: IORef (Seq T.Text)
   , lspProgressSignal :: MVar ()
-  , lspProgressWorker :: ThreadId
   }
 
 -- | Debounce delay (microseconds) before recompiling on edits.
@@ -482,33 +482,35 @@ progressToken :: Int -> FilePath -> ProgressToken
 progressToken gen path =
   ProgressToken (InR (T.pack ("acton-lsp-" ++ show gen ++ "-" ++ takeFileName path)))
 
-startLspProgress :: Int -> FilePath -> LspM () LspProgress
-startLspProgress gen path = do
-  env <- getLspEnv
-  queue <- liftIO $ newIORef Seq.empty
-  signal <- liftIO newEmptyMVar
-  let token = progressToken gen path
-      title = T.pack ("Acton: " ++ takeFileName path)
-      dequeue = atomicModifyIORef' queue $ \msgs ->
-        case Seq.viewl msgs of
-          EmptyL -> (msgs, Nothing)
-          msg :< rest -> (rest, Just msg)
-      drain = do
-        mmsg <- dequeue
-        case mmsg of
-          Nothing -> return ()
-          Just msg -> do
-            runLspT env $ progressReportToken token msg Nothing
-            threadDelay progressIntervalMicros
-            drain
-      loop = forever $ takeMVar signal >> drain
-  worker <- liftIO $ forkIO loop
-  let progress = LspProgress token queue signal worker
+newLspProgress :: Int -> FilePath -> IO LspProgress
+newLspProgress gen path =
+  LspProgress (progressToken gen path) <$> newIORef Seq.empty <*> newEmptyMVar
+
+-- | Send the queued messages of a progress, one per progressIntervalMicros.
+reportQueuedProgress :: LanguageContextEnv () -> LspProgress -> IO ()
+reportQueuedProgress env progress =
+    forever $ takeMVar (lspProgressSignal progress) >> drain
+  where
+    dequeue = atomicModifyIORef' (lspProgressQueue progress) $ \msgs ->
+      case Seq.viewl msgs of
+        EmptyL -> (msgs, Nothing)
+        msg :< rest -> (rest, Just msg)
+    drain = do
+      mmsg <- dequeue
+      case mmsg of
+        Nothing -> return ()
+        Just msg -> do
+          runLspT env $ progressReportToken (lspProgressToken progress) msg Nothing
+          threadDelay progressIntervalMicros
+          drain
+
+-- | Create the progress on the client and begin it.
+beginLspProgress :: LspProgress -> FilePath -> LspM () ()
+beginLspProgress progress path = do
   void $ sendRequest SMethod_WindowWorkDoneProgressCreate
-    (WorkDoneProgressCreateParams token)
+    (WorkDoneProgressCreateParams (lspProgressToken progress))
     (\_ -> pure ())
-  progressBegin progress title "Preparing diagnostics and completion"
-  return progress
+  progressBegin progress (T.pack ("Acton: " ++ takeFileName path)) "Preparing diagnostics and completion"
 
 progressBegin :: LspProgress -> T.Text -> T.Text -> LspM () ()
 progressBegin progress title msg =
@@ -552,15 +554,6 @@ progressEnd progress msg =
   sendNotification SMethod_Progress $
     ProgressParams (lspProgressToken progress) $
       toJSON (WorkDoneProgressEnd AString (Just msg))
-
-finishProgressOnce :: IORef Bool -> LspProgress -> T.Text -> LspM () ()
-finishProgressOnce finished progress msg = do
-  alreadyFinished <- liftIO $
-    atomicModifyIORef' finished $ \done -> (True, done)
-  when (not alreadyFinished) $ do
-    clearProgressQueue progress
-    liftIO $ killThread (lspProgressWorker progress)
-    progressEnd progress msg
 
 -- | The key's full module name, its project's name in front included.
 keyModuleName :: Compile.TaskKey -> String
@@ -671,14 +664,14 @@ reportToLsp rep =
 lspDiagnosticsFrom :: [Diagnostic String] -> [LSP.Diagnostic]
 lspDiagnosticsFrom diags = concatMap (map reportToLsp . reportsOf) diags
 
--- | Prepare a compile plan for a file, run it, and publish diagnostics.
+-- | Prepare a compile plan for a file, run it, and publish diagnostics. The
+-- progress begins under a mask and ends however the run ends, once the
+-- worker that sends its queued reports has stopped.
 runCompile :: Compile.Generation -> FilePath -> LspM () ()
 runCompile gen path = do
   env <- getLspEnv
-  progress <- startLspProgress (Compile.generationNumber gen) path
-  finished <- liftIO $ newIORef False
-  let finish = finishProgressOnce finished progress
-      body = do
+  progress <- liftIO $ newLspProgress (Compile.generationNumber gen) path
+  let body = do
         let gopts = lspGlobalOpts
             opts = lspCompileOpts
             sp = overlaySourceProvider overlaysRef
@@ -688,15 +681,17 @@ runCompile gen path = do
           then do
             progressReportImmediate progress "Running Acton front passes" Nothing
             ok <- planAndCompile gen rootProj path sp gopts opts progress
-            if ok
-              then finish "Acton ready"
-              else finish "Acton failed"
+            return (if ok then "Acton ready" else "Acton failed")
           else do
             progressReportImmediate progress "Waiting for another Acton compiler for this project" Nothing
             whenCurrentGen gen $ warnBackgroundCompilerLocked rootProj
-            finish "Acton blocked by another compiler"
-  liftIO $
-    runLspT env body `finally` runLspT env (finish "Acton stopped")
+            return "Acton blocked by another compiler"
+      end = runLspT env . progressEnd progress
+  liftIO $ mask $ \restore -> do
+    runLspT env (beginLspProgress progress path)
+    msg <- restore (withAsync (reportQueuedProgress env progress) (const (runLspT env body)))
+             `onException` end "Acton stopped"
+    end msg
 
 -- | Resolve the project root used for compile locking.
 resolveCompileRoot :: FilePath -> C.CompileOptions -> IO FilePath
