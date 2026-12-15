@@ -721,16 +721,23 @@ $WORD B_dict_base_get(B_dict_base dict, $WORD key, $WORD deflt) {
     return res;
 }
 
+// Constant messages, so that a raise allocates no message. They are ASCII,
+// so nchars is nbytes.
+static const char dict_empty_text[] = "getitem: empty dictionary";
+static const struct B_str dict_empty_msg = {&B_strG_methods, sizeof dict_empty_text - 1, sizeof dict_empty_text - 1, (unsigned char *)dict_empty_text};
+static const char dict_key_text[] = "getitem: key not in dictionary";
+static const struct B_str dict_key_msg = {&B_strG_methods, sizeof dict_key_text - 1, sizeof dict_key_text - 1, (unsigned char *)dict_key_text};
+
 $WORD B_dict_base_getitem(B_dict_base dict, $WORD key, B_Show show_key) {
     if (dict->numelements == 0)
-        RAISE(B_KeyError, show_key, key, actStrFromCString("getitem: empty dictionary"));
+        RAISE(B_KeyError, show_key, key, (B_str)&dict_empty_msg);
     uint64_t hash = 0;
     if (dict->table->tb_size > INIT_SIZE)
         hash = B_hash(dict->hashwit, key);
     $WORD res;
     int ix = B_dict_lookup(dict, hash, key, &res);
     if (ix < 0)
-        RAISE(B_KeyError, show_key, key, actStrFromCString("getitem: key not in dictionary"));
+        RAISE(B_KeyError, show_key, key, (B_str)&dict_key_msg);
     return res;
 }
 

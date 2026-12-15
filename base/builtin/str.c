@@ -592,8 +592,13 @@ int64_t $byte_no(B_str text, int64_t i) {
     return skip_chars(text, text->str, i) - text->str;
 }
 
+// Constant messages, so that a raise allocates no message. They are ASCII,
+// so nchars is nbytes.
+static const char str_index_text[] = "index outside str";
+static const struct B_str str_index_msg = {&B_strG_methods, sizeof str_index_text - 1, sizeof str_index_text - 1, (unsigned char *)str_index_text};
+
 void str_raise_index_error(int64_t i) {
-    RAISE(B_IndexError, i, actStrFromCString("index outside str"));
+    RAISE(B_IndexError, i, (B_str)&str_index_msg);
     __builtin_unreachable();
 }
 
@@ -1323,17 +1328,24 @@ bool B_ContainerD_bytearrayD___containsnot__(B_ContainerD_bytearray wit, B_bytea
 
 // Sequence
 
+static const char bytearray_getitem_text[] = "getitem: index outside bytearray";
+static const struct B_str bytearray_getitem_msg = {&B_strG_methods, sizeof bytearray_getitem_text - 1, sizeof bytearray_getitem_text - 1, (unsigned char *)bytearray_getitem_text};
+static const char bytearray_setitem_text[] = "setitem: index outside bytearray";
+static const struct B_str bytearray_setitem_msg = {&B_strG_methods, sizeof bytearray_setitem_text - 1, sizeof bytearray_setitem_text - 1, (unsigned char *)bytearray_setitem_text};
+static const char bytearray_delitem_text[] = "delitem: index outside bytearray";
+static const struct B_str bytearray_delitem_msg = {&B_strG_methods, sizeof bytearray_delitem_text - 1, sizeof bytearray_delitem_text - 1, (unsigned char *)bytearray_delitem_text};
+
 int64_t B_bytearray_getitem(B_bytearray self, int64_t ix) {
     int64_t ix0 = ix < 0 ? self->nbytes + ix : ix;
     if (ix0<0 || ix0 >= self->nbytes)
-        RAISE(B_IndexError, ix0, actStrFromCString("getitem: index outside bytearray"));
+        RAISE(B_IndexError, ix0, (B_str)&bytearray_getitem_msg);
     return (int64_t)self->str[ix0];
 }
 
 B_NoneType B_bytearray_setitem(B_bytearray self, int64_t ix, int64_t val) {
     int64_t ix0 = ix < 0 ? self->nbytes + ix : ix;
     if (ix0<0 || ix0 >= self->nbytes)
-        RAISE(B_IndexError, ix0, actStrFromCString("setitem: index outside bytearray"));
+        RAISE(B_IndexError, ix0, (B_str)&bytearray_setitem_msg);
     if (val<0 || val>255)
         RAISE_EXC(&B_str_invalid_bytearray_value_error);
     self->str[ix0] = (unsigned char)val;
@@ -1344,7 +1356,7 @@ B_NoneType B_bytearray_delitem(B_bytearray self, int64_t ix) {
     int64_t ix0 = ix < 0 ? self->nbytes + ix : ix;
     int64_t len = self->nbytes;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, actStrFromCString("delitem: index outside bytearray"));
+        RAISE(B_IndexError, ix0, (B_str)&bytearray_delitem_msg);
     memmove(self->str + ix0,self->str + (ix0 + 1),len-(ix0+1));
     self->nbytes--;
     return B_None;
@@ -1859,10 +1871,13 @@ bool B_ContainerD_bytesD___containsnot__(B_ContainerD_bytes wit, B_bytes str, B_
 
 // ISliceable
 
+static const char bytes_getitem_text[] = "getitem: index outside bytesarray";
+static const struct B_str bytes_getitem_msg = {&B_strG_methods, sizeof bytes_getitem_text - 1, sizeof bytes_getitem_text - 1, (unsigned char *)bytes_getitem_text};
+
 int64_t B_bytes_getitem(B_bytes str, int64_t ix) {
     int64_t ix0 = ix < 0 ? str->nbytes + ix : ix;
     if (ix0<0 || ix0 >= str->nbytes)
-        RAISE(B_IndexError, ix0, actStrFromCString("getitem: index outside bytesarray"));
+        RAISE(B_IndexError, ix0, (B_str)&bytes_getitem_msg);
     return (int64_t)str->str[ix0];
 }
 

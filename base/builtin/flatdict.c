@@ -464,10 +464,15 @@ $WORD B_MappingD_flatdictD_setdefault(B_MappingD_flatdict wit, B_flatdict self,
     return fallback;
 }
 
+// Constant messages, so that a raise allocates no message. They are ASCII,
+// so nchars is nbytes.
+static const char flatdict_key_text[] = "getitem: key not in flatdict";
+static const struct B_str flatdict_key_msg = {&B_strG_methods, sizeof flatdict_key_text - 1, sizeof flatdict_key_text - 1, (unsigned char *)flatdict_key_text};
+
 static $WORD B_flatdict_getitem(B_flatdict self, $WORD key, B_Show show_key) {
     B_flatdict_entry *entry = B_flatdict_find(self, key);
     if (!entry)
-        RAISE(B_KeyError, show_key, key, actStrFromCString("getitem: key not in flatdict"));
+        RAISE(B_KeyError, show_key, key, (B_str)&flatdict_key_msg);
     return entry->value;
 }
 

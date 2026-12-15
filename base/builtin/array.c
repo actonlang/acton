@@ -54,8 +54,13 @@ static void B_array_init_storage(B_array self, enum B_array_kind kind, int64_t l
     }
 }
 
+// Constant messages, so that a raise allocates no message. They are ASCII,
+// so nchars is nbytes.
+static const char array_index_text[] = "array index out of range";
+static const struct B_str array_index_msg = {&B_strG_methods, sizeof array_index_text - 1, sizeof array_index_text - 1, (unsigned char *)array_index_text};
+
 _Noreturn void B_array_index_error(int64_t index) {
-    RAISE(B_IndexError, index, actStrFromCString("array index out of range"));
+    RAISE(B_IndexError, index, (B_str)&array_index_msg);
 }
 
 B_array B_arrayG_new(B_ArrayElement wit, int64_t length, $WORD initial) {

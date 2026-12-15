@@ -41,10 +41,14 @@ static void B_bitarray_init_storage(B_bitarray self, int64_t length, bool initia
         self->data[word_count - 1] &= B_bitarray_tail_mask(length);
 }
 
+// Constant messages, so that a raise allocates no message. They are ASCII,
+// so nchars is nbytes.
+static const char bitarray_index_text[] = "bitarray index out of range";
+static const struct B_str bitarray_index_msg = {&B_strG_methods, sizeof bitarray_index_text - 1, sizeof bitarray_index_text - 1, (unsigned char *)bitarray_index_text};
+
 static int64_t B_bitarray_checked_index(B_bitarray self, int64_t index) {
     if (index < 0 || index >= self->length)
-        RAISE(B_IndexError, index,
-              actStrFromCString("bitarray index out of range"));
+        RAISE(B_IndexError, index, (B_str)&bitarray_index_msg);
     return index;
 }
 
