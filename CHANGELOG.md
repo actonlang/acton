@@ -160,7 +160,9 @@
   parsing and type checking, including long checks that previously blocked
   later builds. Cancellation and Ctrl-C pass through compiler and CLI
   error handlers, release project and dependency locks, and remove
-  temporary downloaded archives. [#3441] [#3543]
+  temporary downloaded archives. SIGTERM stops `acton run` and watch mode
+  with exit status 143 instead of being treated as a build failure.
+  [#3441] [#3543] [#3549]
 - Avoid full watch builds for events on unchanged `Build.act` files in the
   project or local dependencies. Build and test watches also report unexpected
   failures, such as being unable to start Zig, instead of silently waiting
@@ -172,7 +174,9 @@
   cancelling superseded parsing and checking work when an edit arrives.
   Show unexpected compilation failures instead of silently ending the
   progress report. Cancelling parser warm-up no longer causes every
-  later parse in the process to fail. [#3441] [#3543]
+  later parse in the process to fail. Report compiler stack overflows in
+  watch and language-server builds instead of treating them as cancelled work.
+  [#3441] [#3543] [#3549]
 
 ### Standard Library
 - Speed up text searches, character indexing, UTF-8 decoding, single-byte
@@ -260,6 +264,12 @@
   without eagerly rendering the key. [#3449]
 
 ### Runtime
+- Exit reliably after a crash on Linux and macOS, including crashes while
+  holding the garbage collector's allocator lock. Automatic backtraces
+  stop the debugger after 30 seconds and end the crashed program within
+  45 seconds; SIGTERM during crash handling ends it immediately. With
+  `--rts-bt-dbg`, quitting the interactive debugger now ends the program
+  with its original crash signal instead of exit status 0. [#3548]
 - Log file, network, TLS, and database error messages literally, including
   `%` characters, instead of treating them as format strings. This prevents
   invalid memory reads and crashes when logging addresses or other text
@@ -394,6 +404,9 @@
   `__repr__`, or `__bool__` slots. Use `Show`/`Bool` protocol arguments or
   appropriate native helpers instead. Regenerate dependent modules and
   rebuild native extensions with the matching compiler and runtime. [#3449]
+- C extensions: replace `$GCINFO` with `$name` when accessing a class's
+  name in its method table. The field's type and position are unchanged.
+  [#3552]
 - C extensions: string data is no longer NUL-terminated, and `fromB_str`
   has been removed. Read `B_str.str` with its `nbytes` length, or use
   `actStrToCString(s, nul_error)` for a NUL-terminated copy that rejects
@@ -7062,7 +7075,10 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3545]: https://github.com/actonlang/acton/pull/3545
 [#3546]: https://github.com/actonlang/acton/pull/3546
 [#3547]: https://github.com/actonlang/acton/pull/3547
+[#3548]: https://github.com/actonlang/acton/pull/3548
+[#3549]: https://github.com/actonlang/acton/pull/3549
 [#3551]: https://github.com/actonlang/acton/pull/3551
+[#3552]: https://github.com/actonlang/acton/pull/3552
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
