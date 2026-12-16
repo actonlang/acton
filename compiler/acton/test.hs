@@ -3329,6 +3329,7 @@ actonProjTests =
   , gcHeapGrowthBuildOptionTests
   , gcCollectorOptionTests
   , maxWthreadsBuildOptionTests
+  , zigBuildFailureTests
 
   , testCase "simple project" $ do
         testBuild "" ExitSuccess False "test/project/simple"
@@ -4487,6 +4488,76 @@ maxWthreadsBuildOptionTests = testGroup "max_wthreads"
       copyFile "test/project/max_wthreads/src/shared.act" (shared </> "src/lib.act")
       writeProject shared "shared" []
       action build run writeOptions
+
+-- Errors that zig finds in a project: the build fails with zig's errors,
+-- which name the cause, and does not report an internal compiler error.
+zigBuildFailureTests = testGroup "zig build failures"
+  [ testCase "a C error in an .ext.c file" $
+      withProject "ext_c_error" $ \proj _ build -> do
+        writeFile (proj </> "src/main.act") $ unlines
+          [ "def answer() -> int:"
+          , "    NotImplemented"
+          , ""
+          , "actor main(env):"
+          , "    proc def __startup__():"
+          , "        print(answer())"
+          , "        env.exit(0)"
+          ]
+        writeFile (proj </> "src/main.ext.c") $ unlines
+          [ "void ext_c_errorQ_mainQ___ext_init__() {}"
+          , ""
+          , "int64_t ext_c_errorQ_mainQ_answer() {"
+          , "    return 42"
+          , "}"
+          ]
+        result@(code, out, err) <- build
+        assertEqual (printed result) (ExitFailure 1) code
+        assertBool ("expected the C error\n" ++ printed result)
+          ("src/main.ext.c:4:14: error: expected ';' after return statement" `isInfixOf` out)
+        assertEqual (printed result) "acton: Zig build failed with exit code 1\n" err
+        assertNoIce result
+  , testCase "a build option that the build does not have" $
+      withProject "unknown_option" $ \_ writeBuildAct build -> do
+        writeBuildAct ["build_options = {\"gc_mod\": \"generational\"}"]
+        result@(code, out, err) <- build
+        assertEqual (printed result) (ExitFailure 1) code
+        assertBool ("expected the option to be named\n" ++ printed result)
+          ("\"gc_mod\"" `isInfixOf` (out ++ err))
+        assertNoIce result
+  , testCase "a zig dependency in a directory that does not exist" $
+      withProject "missing_zig_dep" $ \_ writeBuildAct build -> do
+        writeBuildAct ["zig_dependencies = {\"cfoo\": (path=\"../nowhere\", artifacts=[\"cfoo\"])}"]
+        result@(code, out, err) <- build
+        assertEqual (printed result) (ExitFailure 1) code
+        assertBool ("expected the directory to be named\n" ++ printed result)
+          ("nowhere\": FileNotFound" `isInfixOf` out)
+        assertEqual (printed result) "acton: Zig build failed with exit code 1\n" err
+        assertNoIce result
+  ]
+  where
+    printed (_, out, err) = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
+    assertNoIce result@(_, out, err) =
+      assertBool ("did not expect an internal compiler error\n" ++ printed result)
+        (not ("internal compiler error" `isInfixOf` (out ++ err)))
+    withProject name action = withSystemTempDirectory ("acton-" ++ name) $ \tmp -> do
+      acton <- canonicalizePath "../../dist/bin/acton"
+      let proj = tmp </> name
+          fingerprint = Fingerprint.formatFingerprint
+            (Fingerprint.updateFingerprintPrefix (Fingerprint.fingerprintPrefixForName name) 1)
+          writeBuildAct rest = writeFile (proj </> "Build.act") $ unlines $
+            [ "name = " ++ show name
+            , "fingerprint = " ++ fingerprint
+            ] ++ rest
+          build = readCreateProcessWithExitCode
+            (proc acton ["build", "--color", "never"]) { cwd = Just proj } ""
+      createDirectoryIfMissing True (proj </> "src")
+      writeBuildAct []
+      writeFile (proj </> "src/main.act") $ unlines
+        [ "actor main(env):"
+        , "    proc def __startup__():"
+        , "        env.exit(0)"
+        ]
+      action proj writeBuildAct build
 
 dependencyDeclarationTests =
   testGroup "dependency declarations"

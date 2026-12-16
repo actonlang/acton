@@ -86,7 +86,7 @@ import qualified Filesystem.Path.CurrentOS as Fsco
 import GHC.Conc (getNumCapabilities, getNumProcessors, setNumCapabilities, myThreadId, threadCapability)
 import Prettyprinter (unAnnotate)
 import Prettyprinter.Render.Text (hPutDoc)
-import Data.List (isPrefixOf, isSuffixOf, find, partition, foldl', nub, intercalate)
+import Data.List (isPrefixOf, isSuffixOf, find, partition, foldl', nub, intercalate, dropWhileEnd)
 import System.Clock
 import System.Directory
 import System.Directory.Recursive
@@ -428,13 +428,6 @@ safeLiveWidth width
 printVersion = putStrLn getVer
 
 getVer          = showVersion Paths_acton.version
-
-printIce errMsg = putStrLn(
-                        "ERROR: internal compiler error: " ++ errMsg ++
-                        "\nNOTE: this is likely a bug in acton, please report this at:" ++
-                        "\nNOTE: https://github.com/actonlang/acton/issues/new?template=ice.yaml" ++
-                        "\nNOTE: acton " ++ getVer
-                        )
 
 -- Create a project ---------------------------------------------------------------------------------------------
 
@@ -2620,8 +2613,8 @@ runZig gopts opts zigExe zigArgs plan wd mProgressUI = do
     -- The C compiler read the embedded files while zig ran. A file that is
     -- not the one that the build took it for fails the build, whatever zig
     -- returned. It is reported in place of a failure of zig: zig fails on a
-    -- file that got another size or went away, and that failure is reported
-    -- as an internal compiler error.
+    -- file that got another size or went away, and its errors do not say
+    -- that the file changed while the build ran.
     changed <- changedEmbeds plan
     case returnCode of
         _ | not (null changed) -> do
@@ -2635,11 +2628,14 @@ runZig gopts opts zigExe zigArgs plan wd mProgressUI = do
             -- Their durations overlap when Zig runs them in parallel.
             mapM_ logLine (dropWhile (not . isPrefixOf "Build Summary:") (lines zigStderr))
           return True
+        -- Zig fails on errors in the project, such as a C error in an
+        -- .ext.c file, a C dependency that does not build or a build option
+        -- that the build does not take. Its output names the cause.
         ExitFailure ret -> do
-          printIce ("compilation of generated Zig code failed, returned error code" ++ show ret)
-          putStrLn $ "zig stdout:\n" ++ zigStdout
-          putStrLn $ "zig stderr:\n" ++ zigStderr
-          unless (C.watch opts) System.Exit.exitFailure
+          let output = dropWhileEnd null (lines zigStdout ++ lines zigStderr)
+              msg = "Zig build failed with exit code " ++ show ret
+          unless (null output) $ logLine (intercalate "\n" output)
+          if C.watch opts then logLine msg else printErrorAndExit msg
           return False
 
 generateFingerprint :: String -> IO String
