@@ -32,7 +32,7 @@ def zig_safe_name(name: str) -> str:
 def check_build_option(name: str, value: str):
     if re.match(r"\A[a-zA-Z_][a-zA-Z0-9_-]*\z", name) is None:
         raise BuildSpecError(f"Invalid build option '{name}': names must start with an ASCII letter or underscore and contain only ASCII letters, digits, underscores or hyphens")
-    if name in ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads", "cpedantic"] or name.startswith("acton_"):
+    if name in ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads"] or name.startswith("acton_"):
         raise BuildSpecError(f"Invalid build option '{name}': this option is managed by the Acton compiler")
     if chr(0) in value:
         raise BuildSpecError(f"Invalid build option '{name}': values cannot contain NUL characters")

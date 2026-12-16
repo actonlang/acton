@@ -3023,7 +3023,6 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
                      ]
         featureArgs = concat [ if C.db opts then ["-Ddb"] else []
                              , if no_threads then ["-Dno_threads"] else []
-                             , if C.cpedantic opts then ["-Dcpedantic"] else []
                              ]
         buildOptionArgs = ["-D" ++ key ++ "=" ++ value | (key, value) <- M.toList (BuildSpec.build_options rootSpec)]
         zigArgs = baseArgs ++ prefixArgs ++ targetArgs ++ cpuArgs ++ optArgs ++ moduleArgs ++ featureArgs ++ buildOptionArgs

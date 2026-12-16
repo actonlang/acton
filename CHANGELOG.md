@@ -166,6 +166,8 @@
   failures, such as being unable to start Zig, instead of silently waiting
   for another change. Failed changes remain pending for the next build.
   [#3493] [#3462]
+- Remove the `--cpedantic` flag. Every build with it failed in `zig build`
+  with `invalid option: "cpedantic"`.
 
 ### Editor & LSP
 - Keep language-server diagnostics responsive during long type checks by
