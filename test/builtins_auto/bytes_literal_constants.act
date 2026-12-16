@@ -1,0 +1,100 @@
+# A bytes literal is a constant bytes of its module, which every literal with
+# its bytes shares. The expected values are built with bytes(...) from lists
+# of ints, which does not go through the code generated for literals.
+
+def b(codes: list[int]) -> bytes:
+    return bytes(codes)
+
+MAGIC = b"\x89PNG"
+PARTS = [b"head", b"tail", b"head"]
+
+def magic() -> bytes:
+    return b"\x89PNG"
+
+def tagged(tag: bytes=b"none") -> bytes:
+    return b"<" + tag + b">"
+
+def literals() -> list[bytes]:
+    return [b"", b"a", b"\x00", b"\xff", b"a\x00b", b"ab"]
+
+class Packet(object):
+    def __init__(self):
+        self.header = b"packet header"
+
+    def kind(self) -> bytes:
+        return b"packet header"
+
+actor Holder():
+    var data = b"actor state"
+
+    def get() -> bytes:
+        return data
+
+    def append(s: bytes) -> bytes:
+        data = data + s
+        return data
+
+    def label() -> bytes:
+        return b"actor method"
+
+def check():
+    assert MAGIC == b([137, 80, 78, 71])
+    assert magic() == MAGIC
+    assert PARTS[0] == b([104, 101, 97, 100]) and PARTS[2] == PARTS[0]
+    assert PARTS[1] == b([116, 97, 105, 108])
+
+    assert tagged() == b([60, 110, 111, 110, 101, 62])
+    assert tagged(b"x") == b([60, 120, 62])
+
+    expected = [b([]), b([97]), b([0]), b([255]), b([97, 0, 98]), b([97, 98])]
+    for i in range(3):
+        got = literals()
+        for j in range(len(expected)):
+            assert got[j] == expected[j]
+            assert len(got[j]) == len(expected[j])
+
+    packet = Packet()
+    assert packet.header == b([112, 97, 99, 107, 101, 116, 32, 104, 101, 97, 100, 101, 114])
+    assert packet.kind() == packet.header
+
+    # A closure and a nested function
+    f = lambda x: b"lambda " + x
+    assert f(b"y") == b([108, 97, 109, 98, 100, 97, 32, 121])
+    def nested(n: int) -> bytes:
+        return b"nested" * n
+    assert nested(2) == b([110, 101, 115, 116, 101, 100, 110, 101, 115, 116, 101, 100])
+
+    # A literal stays as it is when what was made from it changes
+    s = b"abc"
+    for i in range(100):
+        s += b"abc"
+    assert len(s) == 303
+    assert b"abc" == b([97, 98, 99])
+    ba = bytearray(b"mutable")
+    ba[0] = 77
+    assert bytes(ba) == b([77, 117, 116, 97, 98, 108, 101])
+    assert b"mutable" == b([109, 117, 116, 97, 98, 108, 101])
+    assert b"  padded  ".strip() == b([112, 97, 100, 100, 101, 100])
+    assert b"  padded  " == b([32, 32, 112, 97, 100, 100, 101, 100, 32, 32])
+    assert b"MiXeD".lower() == b([109, 105, 120, 101, 100])
+    assert b"MiXeD" == b([77, 105, 88, 101, 68])
+    assert b"caf\xc3\xa9".decode() == bytes([99, 97, 102, 195, 169]).decode()
+
+    d = {b"key": b"value", b"other": b"value"}
+    assert d[b"key"] == b([118, 97, 108, 117, 101]) and d[b"other"] == d[b"key"]
+    assert d[b([107, 101, 121])] == b"value"
+
+actor main(env):
+    proc def __startup__():
+        try:
+            check()
+            h = Holder()
+            assert h.get() == b([97, 99, 116, 111, 114, 32, 115, 116, 97, 116, 101])
+            assert h.append(b"!!") == b([97, 99, 116, 111, 114, 32, 115, 116, 97, 116, 101, 33, 33])
+            assert h.label() == b([97, 99, 116, 111, 114, 32, 109, 101, 116, 104, 111, 100])
+            h2 = Holder()
+            assert h2.get() == b([97, 99, 116, 111, 114, 32, 115, 116, 97, 116, 101])
+            env.exit(0)
+        except AssertionError as e:
+            print("bytes literal with the wrong value:", e)
+            env.exit(1)

@@ -507,19 +507,6 @@ B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes) {
     return str_from_c(str, nbytes, true);
 }
 
-B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars) {
-    if (nbytes == 0)
-        return null_str;
-    if (nbytes == 1 && (unsigned char)str[0] < ASCII_CHAR_TABLE_SIZE)
-        return &ascii_char_strs[(unsigned char)str[0]];
-    B_str res = acton_malloc(sizeof(struct B_str));
-    res->$class = &B_strG_methods;
-    res->nbytes = nbytes;
-    res->nchars = nchars;
-    res->str = (unsigned char *)str;
-    return res;
-}
-
 const char *actStrToCString(B_str s, B_ValueError nul_error) {
     if (memchr(s->str, 0, s->nbytes)) {
         if (nul_error == NULL)

@@ -1,0 +1,102 @@
+# A str literal of two or more bytes is a constant str of its module, which
+# every literal with its bytes shares. The expected values are built from
+# their UTF-8 bytes with bytes(...).decode(), which does not go through the
+# code generated for literals.
+
+def u(codes: list[int]) -> str:
+    return bytes(codes).decode()
+
+GREETING = "hello, world"
+WORDS = ["alpha", "beta", "alpha"]
+
+def greeting() -> str:
+    return "hello, world"
+
+def greet(name: str="nobody") -> str:
+    return "hi " + name
+
+def literals() -> list[str]:
+    return ["", "a", "\x00", "é", "a\x00b", "\U0001F600", "ab"]
+
+class Named(object):
+    def __init__(self):
+        self.name = "named object"
+
+    def kind(self) -> str:
+        return "named object"
+
+actor Holder():
+    var text = "actor state"
+
+    def get() -> str:
+        return text
+
+    def append(s: str) -> str:
+        text = text + s
+        return text
+
+    def label() -> str:
+        return "actor method"
+
+def check():
+    assert GREETING == u([104, 101, 108, 108, 111, 44, 32, 119, 111, 114, 108, 100])
+    assert greeting() == GREETING
+    assert WORDS[0] == u([97, 108, 112, 104, 97]) and WORDS[2] == WORDS[0]
+    assert WORDS[1] == u([98, 101, 116, 97])
+
+    assert greet() == u([104, 105, 32, 110, 111, 98, 111, 100, 121])
+    assert greet("you") == u([104, 105, 32, 121, 111, 117])
+
+    expected = [u([]), u([97]), u([0]), u([195, 169]), u([97, 0, 98]), u([240, 159, 152, 128]), u([97, 98])]
+    lens = [0, 1, 1, 1, 3, 1, 2]
+    for i in range(3):
+        got = literals()
+        for j in range(len(expected)):
+            assert got[j] == expected[j]
+            assert len(got[j]) == lens[j]
+            assert got[j].encode() == expected[j].encode()
+
+    named = Named()
+    assert named.name == u([110, 97, 109, 101, 100, 32, 111, 98, 106, 101, 99, 116])
+    assert named.kind() == named.name
+
+    # A closure and a nested function
+    f = lambda x: "lambda " + x
+    assert f("y") == u([108, 97, 109, 98, 100, 97, 32, 121])
+    def nested(n: int) -> str:
+        return "nested" * n
+    assert nested(2) == u([110, 101, 115, 116, 101, 100, 110, 101, 115, 116, 101, 100])
+
+    # A literal stays as it is when what was made from it changes
+    s = "abc"
+    for i in range(100):
+        s += "abc"
+    assert len(s) == 303
+    assert "abc" == u([97, 98, 99])
+    t = "  padded  "
+    assert t.strip() == u([112, 97, 100, 100, 101, 100])
+    assert "  padded  " == u([32, 32, 112, 97, 100, 100, 101, 100, 32, 32])
+    assert "MiXeD".lower() == u([109, 105, 120, 101, 100])
+    assert "MiXeD" == u([77, 105, 88, 101, 68])
+
+    d = {"key": "value", "other": "value"}
+    assert d["key"] == u([118, 97, 108, 117, 101]) and d["other"] == d["key"]
+    assert d[u([107, 101, 121])] == "value"
+    assert "%s and %s" % ("this", "that") == u([116, 104, 105, 115, 32, 97, 110, 100, 32, 116, 104, 97, 116])
+    n = 3
+    assert f"{n} times {"x"}" == u([51, 32, 116, 105, 109, 101, 115, 32, 120])
+
+actor main(env):
+    proc def __startup__():
+        try:
+            check()
+            h = Holder()
+            assert h.get() == u([97, 99, 116, 111, 114, 32, 115, 116, 97, 116, 101])
+            assert h.append("!!") == u([97, 99, 116, 111, 114, 32, 115, 116, 97, 116, 101, 33, 33])
+            assert h.label() == u([97, 99, 116, 111, 114, 32, 109, 101, 116, 104, 111, 100])
+            h2 = Holder()
+            assert h2.get() == u([97, 99, 116, 111, 114, 32, 115, 116, 97, 116, 101])
+            env.exit(0)
+        except AssertionError as e:
+            print("str literal with the wrong value:", e)
+            env.exit(1)

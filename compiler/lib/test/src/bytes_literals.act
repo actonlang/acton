@@ -1,0 +1,2 @@
+def literals() -> list[bytes]:
+    return [b"abc", b"\xff\x00", b"", b"a", b"abc"]

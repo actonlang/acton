@@ -6266,13 +6266,38 @@ main = do
         , "toB_float(((B_float)x)->val)"
         , "toB_i8(((B_i8)x)->val)"
         ]
-      -- A str literal carries the character count the compiler decoded, so the
-      -- runtime neither checks nor counts it
+      -- A str literal of two or more bytes points to a constant str of its
+      -- module, which carries the character count the compiler decoded and
+      -- serves every literal with the same bytes. The empty str and a str of
+      -- one ASCII byte are shared objects of the builtin str. The format of
+      -- the % operator is a C string.
       testCodeGenContains env0 "str_literal_chars"
-        [ "actStrFromLiteral(\"abc\", 3, 3)"
-        , "actStrFromLiteral(\"\\303\\251\", 2, 1)"
-        , "actStrFromLiteral(\"\\346\\227\\245\\346\\234\\254\", 6, 2)"
-        , "actStrFromLiteral(\"a\\000b\", 3, 3)"
+        [ "static const struct B_str str_literal_charsQ_str$0 = {&B_strG_methods, 3, 3, (unsigned char *)\"abc\"};"
+        , "static const struct B_str str_literal_charsQ_str$1 = {&B_strG_methods, 2, 1, (unsigned char *)\"\\303\\251\"};"
+        , "static const struct B_str str_literal_charsQ_str$2 = {&B_strG_methods, 6, 2, (unsigned char *)\"\\346\\227\\245\\346\\234\\254\"};"
+        , "static const struct B_str str_literal_charsQ_str$3 = {&B_strG_methods, 3, 3, (unsigned char *)\"a\\000b\"};"
+        , "static const struct B_str str_literal_charsQ_str$4 = {&B_strG_methods, 4, 4, (unsigned char *)\"many\"};"
+        , "((B_str)&str_literal_charsQ_str$1)"
+        , "(&null_struct)"
+        , "(&ascii_char_strs[97])"
+        , "$FORMAT_len(\"%ld of %s\", 9,"
+        ]
+      testCodeGenDoesNotContain env0 "str_literal_chars"
+        [ "str_literal_charsQ_str$5"
+        , "actStrFromLiteral"
+        ]
+      -- Every bytes literal, the empty one too, points to a constant bytes of
+      -- its module, which serves every literal with the same bytes.
+      testCodeGenContains env0 "bytes_literals"
+        [ "static const struct B_bytes bytes_literalsQ_bytes$0 = {&B_bytesG_methods, 3, (unsigned char *)\"abc\"};"
+        , "static const struct B_bytes bytes_literalsQ_bytes$1 = {&B_bytesG_methods, 2, (unsigned char *)\"\\377\\000\"};"
+        , "static const struct B_bytes bytes_literalsQ_bytes$2 = {&B_bytesG_methods, 0, (unsigned char *)\"\"};"
+        , "static const struct B_bytes bytes_literalsQ_bytes$3 = {&B_bytesG_methods, 1, (unsigned char *)\"a\"};"
+        , "((B_bytes)&bytes_literalsQ_bytes$0)"
+        ]
+      testCodeGenDoesNotContain env0 "bytes_literals"
+        [ "bytes_literalsQ_bytes$4"
+        , "actBytesFromCStringLength"
         ]
 
     describe "Test run context" $ do

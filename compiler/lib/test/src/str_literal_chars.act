@@ -1,2 +1,5 @@
 def literals() -> list[str]:
-    return ["abc", "é", "\u65e5\u672c", "\xc3\xa9", "\xc3" "\xa9", "a\x00b"]
+    return ["abc", "é", "日本", "\xc3\xa9", "\xc3" "\xa9", "a\x00b", "", "a"]
+
+def formatted(n: int) -> str:
+    return "%d of %s" % (n, "many")

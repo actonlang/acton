@@ -41,6 +41,7 @@ import System.FilePath.Posix
 import Numeric
 import Data.Bits (shiftR, (.&.))
 import qualified Data.ByteString as BS
+import Data.Containers.ListUtils (nubOrd)
 import Data.Char (intToDigit, isSpace, toUpper)
 import Data.Int (Int64)
 import Data.Word (Word8)
@@ -207,7 +208,8 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       moduleWitnessesX = Map.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
-                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing }
+                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing,
+                                                      literalConstsX = Map.empty }
 
 type GenEnv                         = EnvF GenX
 
@@ -251,6 +253,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , rowArrayX :: Maybe Name
+                                           , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }
@@ -847,7 +850,6 @@ primToBigInt                        = name "toB_bigint"
 primToBigInt2                       = name "toB_bigint2"
 primToFloat                         = name "to$float"
 primToStr                           = name "actStrFromCString"
-primStrLiteral                      = name "actStrFromLiteral"
 primToBytearray                     = name "to$bytearray"
 primToBytes                         = name "actBytesFromCStringLength"
 primFORMATLen                       = gPrim "FORMAT_len"
@@ -868,12 +870,13 @@ primNEWTUPLE0                       = gPrim "NEWTUPLE0"
 
 cModule env srcbase srcText emitLines m = fst $ cModuleParts Nothing env srcbase srcText emitLines m
 
-cModuleParts supportInclude env srcbase srcText emitLines (Module m imps _ stmts)
+cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmts)
                                     = (mainDoc,supportDoc)
   where split                       = isJust supportInclude
         mainDoc                     = (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
                                       text "#include \"rts/common.h\"" $+$
                                       include env (if inBuiltin env then "" else "out/types") m $+$
+                                      vcat [ literalConstDef n l | (l,n) <- literalConsts ] $+$
                                       -- The names the passes made up, which the header leaves out.
                                       hDecls isInternal envDecl stmts $+$
                                       ext_include $+$
@@ -896,6 +899,14 @@ cModuleParts supportInclude env srcbase srcText emitLines (Module m imps _ stmts
                                       text "static void" <+> supportInitName <> parens empty <+> char '{' $+$
                                       nest 4 (initTables envWithFields stmts) $+$ char '}'
         supportInitName             = genTopName env initKW <> text "$support"
+        -- A constant for each distinct str literal of the module that is not
+        -- a shared str (sharedStr) and for each distinct bytes literal,
+        -- numbered per kind in the order that the statements hold them.
+        lits                        = nubOrd (literals stmts)
+        literalConsts               = zip [ l | l@(StrLit bs) <- lits, isNothing (sharedStr bs) ] (constNames "str$") ++
+                                      zip [ l | l@BytesLit{} <- lits ] (constNames "bytes$")
+        constNames prefix           = [ gen env0 (GName m (name (prefix ++ show i))) | i <- [0 :: Int ..] ]
+        env                         = modX env0 $ \x -> x{ literalConstsX = Map.fromList literalConsts }
         closureDecl (Class _ n _ _ _ _) = isClosureName n
         closureDecl _               = False
         initImports                 = vcat [ initName env m <> parens empty <> semi | m <- modNames imps ]
@@ -3519,13 +3530,10 @@ instance Gen Expr where
     gen env (Bool _ True)           = gen env qnTrue
     gen env (Bool _ False)          = gen env qnFalse
     gen env (None _)                = gen env qnNone
-    gen env e@Strings{}             = gen env primStrLiteral <> parens (cLiteral bs <> comma <+> pretty (length bs) <> comma <+> pretty nchars)
-      where bs                      = literalTokenBytes (sval e)
-            -- The parser checks literals from source; this catches a literal
-            -- built by a later pass
-            nchars                  = fromMaybe (error ("CodeGen: str literal is not valid UTF-8: " ++ show (sval e))) (utf8Chars bs)
-    gen env e@BStrings{}            = gen env primToBytes <> parens (cLiteral bs <> comma <+> pretty (length bs))
-      where bs                      = literalTokenBytes (sval e)
+    gen env e@Strings{}             = parens (fromMaybe (parens (text "B_str") <> char '&' <> literalConst env (StrLit bs)) (sharedStr bs))
+      where bs                      = BS.pack (literalTokenBytes (sval e))
+    gen env e@BStrings{}            = parens (parens (text "B_bytes") <> char '&' <> literalConst env (BytesLit bs))
+      where bs                      = BS.pack (literalTokenBytes (sval e))
     -- The bytes value borrows the array of the module's data C file, so
     -- no content is copied.
     gen env (Embed _ p (Just (size,_)))
@@ -3778,6 +3786,118 @@ cLiteral bs                         = doubleQuotes (text (concatMap esc bs))
 -- A byte as an octal escape of three digits.
 octalEscape                         :: Word8 -> String
 octalEscape b                       = '\\' : [ intToDigit (fromIntegral (b `shiftR` s .&. 7)) | s <- [6, 3, 0] ]
+
+-- Str and bytes literals ---------------------------------------------------------------------------
+
+-- A str or bytes literal allocates nothing when it is evaluated. The empty
+-- str and the strs of one ASCII byte are the shared objects of the builtin
+-- str (see sharedStr), and every other literal points to a constant that the
+-- C file of its module defines at its top (cModuleParts). A constant serves
+-- every literal of its kind and bytes in the module. It may be read-only
+-- data, since nothing changes a str or bytes after it is made.
+
+-- | A str or bytes literal, by its bytes.
+data Literal                        = StrLit BS.ByteString | BytesLit BS.ByteString
+                                      deriving (Eq, Ord)
+
+-- | The constant of a literal of the module.
+literalConst                        :: GenEnv -> Literal -> Doc
+literalConst env l                  = fromMaybe (error ("CodeGen: no constant for the literal " ++ show bs))
+                                                (Map.lookup l (literalConstsX $ envX env))
+  where bs                          = case l of StrLit b -> b; BytesLit b -> b
+
+-- | The definition of the constant 'n' of a literal.
+literalConstDef                     :: Doc -> Literal -> Doc
+literalConstDef n (StrLit bs)       = strConstDef n bs
+literalConstDef n (BytesLit bs)     = text "static const struct B_bytes" <+> n <+> equals <+>
+                                      braces (commaSep id [ text "&B_bytesG_methods", pretty (BS.length bs),
+                                                            parens (text "unsigned char *") <> cLiteral (BS.unpack bs) ]) <> semi
+
+-- | The shared str object of the builtin str with the given bytes, for the
+-- empty str and the strs of one ASCII byte.
+sharedStr                           :: BS.ByteString -> Maybe Doc
+sharedStr bs                        = case BS.unpack bs of
+                                        []             -> Just (text "&null_struct")
+                                        [b] | b < 0x80 -> Just (text "&ascii_char_strs" <> brackets (text (show b)))
+                                        _              -> Nothing
+
+-- | The definition of the constant str 'n' with the bytes of a str literal.
+strConstDef                         :: Doc -> BS.ByteString -> Doc
+strConstDef n bs                    = text "static const struct B_str" <+> n <+> equals <+>
+                                      braces (commaSep id [ text "&B_strG_methods", pretty (BS.length bs), pretty nchars,
+                                                            parens (text "unsigned char *") <> cLiteral (BS.unpack bs) ]) <> semi
+  where -- The parser checks literals from source; this catches a literal
+        -- built by a later pass
+        nchars                      = fromMaybe (error ("CodeGen: str literal is not valid UTF-8: " ++ show bs)) (utf8Chars (BS.unpack bs))
+
+-- | Each str and bytes literal in a piece of syntax that its C makes a str or
+-- bytes of, in the order that the syntax holds them. The passes before
+-- CodeGen leave expressions only in the forms below. A str statement makes no
+-- C, and the format of a FORMAT call is a C string (genCall).
+class Literals a where
+    literals                        :: a -> [Literal]
+
+instance Literals a => Literals [a] where
+    literals                        = concatMap literals
+
+instance Literals a => Literals (Maybe a) where
+    literals                        = maybe [] literals
+
+instance Literals Stmt where
+    literals (Expr _ Strings{})     = []
+    literals (Expr _ e)             = literals e
+    literals (Assign _ _ e)         = literals e
+    literals (MutAssign _ t e)      = literals t ++ literals e
+    literals (AugAssign _ t _ e)    = literals t ++ literals e
+    literals (Return _ e)           = literals e
+    literals (If _ bs els)          = concat [ literals e ++ literals b | Branch e b <- bs ] ++ literals els
+    literals (While _ e b els)      = literals e ++ literals b ++ literals els
+    literals (Decl _ ds)            = literals ds
+    literals _                      = []
+
+instance Literals Decl where
+    literals d@Def{}                = literals (dbody d)
+    literals d@Class{}              = literals (dbody d)
+    literals _                      = []
+
+instance Literals Expr where
+    literals e@Strings{}            = [StrLit (BS.pack (literalTokenBytes (sval e)))]
+    literals e@BStrings{}           = [BytesLit (BS.pack (literalTokenBytes (sval e)))]
+    literals (Call _ (TApp _ (Var _ n) [_]) (PosArg Strings{} p@(PosArg _ PosNil)) _)
+      | n == primFORMAT             = literals p
+    literals (Call _ f p _)         = literals f ++ literals p
+    literals (Let _ ss e)           = literals ss ++ literals e
+    literals (TApp _ e _)           = literals e
+    literals (Async _ e)            = literals e
+    literals (IsInstance _ e _)     = literals e
+    literals (Dot _ e _)            = literals e
+    literals (DotI _ e _)           = literals e
+    literals (RestI _ e _)          = literals e
+    literals (Tuple _ p _)          = literals p
+    literals (List _ es)            = literals es
+    literals (Set _ es)             = literals es
+    literals (Dict _ as)            = literals as
+    literals (BinOp _ e _ e')       = literals e ++ literals e'
+    literals (CompOp _ e ops)       = literals e ++ concat [ literals e' | OpArg _ e' <- ops ]
+    literals (UnOp _ _ e)           = literals e
+    literals (Cond _ e c e')        = literals e ++ literals c ++ literals e'
+    literals (Paren _ e)            = literals e
+    literals (Box _ e)              = literals e
+    literals (UnBox _ e)            = literals e
+    literals _                      = []
+
+instance Literals PosArg where
+    literals (PosArg e p)           = literals e ++ literals p
+    literals (PosStar e)            = literals e
+    literals PosNil                 = []
+
+instance Literals Elem where
+    literals (Elem e)               = literals e
+    literals (Star e)               = literals e
+
+instance Literals Assoc where
+    literals (Assoc k v)            = literals k ++ literals v
+    literals (StarStar e)           = literals e
 
 genBool env (Paren _ e)             = genBool env e
 genBool env e

@@ -23,12 +23,6 @@ B_str actStrFromCStringCopy(const char *str);
 B_str actStrFromCStringLength(const char *str, int64_t nbytes);
 B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes);
 
-// The str of a str literal, for generated code: nbytes of valid UTF-8 that
-// decode to nchars characters, in static storage. The compiler has decoded
-// the literal so no additional checks or counts are needed. Like
-// actStrFromCString it keeps no copy.
-B_str actStrFromLiteral(const char *str, int64_t nbytes, int64_t nchars);
-
 // A NUL-terminated copy of s, for a C API that takes a C string. Such an API
 // takes a NUL as the end of the string, so if s contains one this raises
 // nul_error instead, or returns NULL when nul_error is NULL, for a caller that
@@ -160,7 +154,8 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 // Internal auxiliary function /////////////////////////////////////////////
 
 // For the methods in str.zig: the one-char strs of the ASCII chars, the empty
-// str and bytes, the exceptions they raise and the parts of a join
+// str and bytes, the exceptions they raise and the parts of a join. The str
+// literals of generated code point to the strs too.
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
 extern struct B_bytes null_bytes_struct;
