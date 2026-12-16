@@ -89,7 +89,12 @@ pub fn build(b: *std.Build) void {
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
-    const malloc = b.option(enum { libc, mimalloc }, "malloc", "Allocator for C malloc/free: libc, mimalloc") orelse .libc;
+    const malloc = b.option([]const u8, "malloc", "Allocator for C malloc/free: libc (default) or mimalloc") orelse "libc";
+    const use_mimalloc = std.mem.eql(u8, malloc, "mimalloc");
+    if (!use_mimalloc and !std.mem.eql(u8, malloc, "libc")) {
+        std.log.err("malloc must be libc or mimalloc", .{});
+        std.process.exit(1);
+    }
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
     const gc_mark_bit_per_object = b.option(bool, "gc_mark_bit_per_object", "Track GC marks per object") orelse false;
     const gc_mode = b.option([]const u8, "gc_mode", "Default GC mode, which the ACTON_GC_MODE environment variable overrides: ordinary (default) or generational") orelse "ordinary";
@@ -153,7 +158,7 @@ pub fn build(b: *std.Build) void {
 
     // Dependencies from Build.act
 
-    const mimalloc = if (malloc == .mimalloc) actonbase_dep.builder.dependency("mimalloc", .{
+    const mimalloc = if (use_mimalloc) actonbase_dep.builder.dependency("mimalloc", .{
         .target = target,
         .optimize = optimize,
     }).artifact("mimalloc") else null;

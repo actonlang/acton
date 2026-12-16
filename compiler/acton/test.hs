@@ -4534,6 +4534,7 @@ zigBuildFailureTests = testGroup "zig build failures"
               , ("max_wthreads", "abc", "must be an integer from 0 to 65535")
               , ("max_wthreads", "70000", "must be an integer from 0 to 65535")
               , ("max_wthreads", "3", "must be at least 4")
+              , ("malloc", "jemalloc", "must be libc or mimalloc")
               ] $ \(name, value, reason) -> do
           writeBuildAct ["build_options = {" ++ show name ++ ": " ++ show value ++ "}"]
           result@(code, _, err) <- build
