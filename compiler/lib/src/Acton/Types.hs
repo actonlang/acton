@@ -1253,7 +1253,7 @@ instance InfEnv Decl where
                                              return ([], [(extensionName us c, NExt q c ps te2 [] ddoc)], Extension l q c us b2 ddoc)
       where TC n ts                     = c
             env1                        = define (toSigs te') $ reserve (assigned b) $ tydefineVars (stripQual q') $ setInClass env
-            witsearch                   = findWitness env (tCon c) u
+            witsearch                   = overlappingWitnesses env q (tCon c) u
             u                           = head us
             ps                          = selfSubstCon c $ protocolAncestry env us -- TODO: check that ps doesn't contradict any previous extension mro for c
             finals                      = [ (a, p) | (_,p) <- tail ps, hasWitness env (tCon c) p, a <- conAttrs env (tcname p) ]

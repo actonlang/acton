@@ -7,12 +7,16 @@ protocol LengthTag:
 
 extension FixedArray[4, float](LengthTag):
     def length_tag(self) -> int:
-        return len(self)
+        return 4
 
 
 extension FixedArray[8, float](LengthTag):
     def length_tag(self) -> int:
-        return len(self)
+        return 8
+
+
+def check_local_length_tags(four: FixedArray[4, float], eight: FixedArray[8, float]) -> None:
+    assert four.length_tag() == 4 and eight.length_tag() == 8
 
 
 # The two dimensions get their kinds solely from length applications.

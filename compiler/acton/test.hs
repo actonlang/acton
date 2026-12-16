@@ -217,6 +217,37 @@ benchgameTests =
       assertEqual ("fasta " ++ n ++ " should exit with 0, stderr:\n" ++ cmdErr) ExitSuccess returnCode
       writeFile (wd </> (n ++ "_in")) cmdOut
 
+fixedArrayWitnessTests :: TestTree
+fixedArrayWitnessTests = testGroup "fixedarray extension matching"
+  [ reject "keeps a quantified length abstract" missing $
+      eight ++ ["def tag[N](x: FixedArray[N, float]) -> int:", "    return x.mark()"]
+  , reject "does not infer an unknown length from one extension" missing $
+      eight ++ ["def zeros[N]() -> FixedArray[N, float]:", "    return FixedArray()"
+               , "def tag() -> int:", "    return zeros().mark()"]
+  , reject "duplicate" overlap (eight ++ eight)
+  , reject "generic before concrete" overlap (floats ++ eight)
+  , reject "concrete before generic" overlap (eight ++ floats)
+  -- Neither pattern contains the other. Both apply at [4, float].
+  , reject "intersecting patterns" overlap (four ++ floats)
+  , reject "intersecting patterns reversed" overlap (floats ++ four)
+  ]
+  where
+    missing = "Attribute not found mark"
+    overlap = "Extension already exists"
+    eight = extension "FixedArray[8, float]"
+    floats = extension "FixedArray[N, float]"
+    four = extension "[A(ArrayElement)] => FixedArray[4, A]"
+    extension receiver = ["extension " ++ receiver ++ "(Marker):"
+                         , "    def mark(self) -> int:", "        return 1"]
+    reject label diagnostic decls = testCase label $
+      withSystemTempDirectory "acton-witness" $ \tmp -> do
+        let src = tmp </> "witness.act"
+        writeFile src $ unlines $
+          ["from std.fixedarray import FixedArray", "protocol Marker:", "    mark: () -> int"] ++ decls
+        (code, out, err) <- buildThing "--skip-build --color never" src
+        assertEqual (out ++ err) (ExitFailure 1) code
+        assertBool (out ++ err) (diagnostic `isInfixOf` (out ++ err))
+
 compilerTests =
   testGroup "compiler tests"
   [
@@ -446,6 +477,7 @@ compilerTests =
               (not ("B_len" `isInfixOf` c || "$class->append" `isInfixOf` c))
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
+  , fixedArrayWitnessTests
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"

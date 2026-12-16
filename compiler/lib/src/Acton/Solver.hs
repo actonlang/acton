@@ -907,16 +907,28 @@ solveMutAttr (wf,sc,dec) c@(Mut info env t1 n t2)
 -- are small and enumerated lazily, so we never force the whole, ever-growing
 -- proto-keyed list. Only the rare TFX goal falls back to the proto-keyed bucket.
 -- Imported witnesses are merged in lazily by witsByTName/witsByPName.
-findWitness                 :: Env -> Type -> PCon -> [Witness]
-findWitness env t p         = filter match $ candidates t
-  where eqhead (TCon _ c) (TCon _ c')   = tcname c == tcname c'
-        eqhead (TFX _ fx) (TFX _ fx')   = fx == fx'
-        eqhead (TVar _ v) (TVar _ v')   = v == v'
-        eqhead _          _             = False
-        match w                         = tcname (proto w) == tcname p && eqhead t (wtype w) && matchesLengthWitness env t w
-        candidates (TCon _ c)           = witsByTName env (tcname c)
+witnessCandidates           :: Env -> Type -> PCon -> [Witness]
+witnessCandidates env t p   = filter ((== tcname p) . tcname . proto) $ candidates t
+  where candidates (TCon _ c)           = witsByTName env (tcname c)
         candidates (TVar _ v)           = witsByTName env (NoQ $ tvname v)
         candidates _                    = witsByPName env (tcname p)
+
+findWitness                 :: Env -> Type -> PCon -> [Witness]
+findWitness env t p         = filter (matchesReceiver env t) $ witnessCandidates env t p
+
+-- Declaration overlap is symmetric. Instantiate both heads with fresh
+-- variables and try ordinary unification without changing the caller's state.
+overlappingWitnesses        :: Env -> QBinds -> Type -> PCon -> [Witness]
+overlappingWitnesses env q t p = filter overlaps $ witnessCandidates env t p
+  where overlaps w          = case runTypeMState mempty (check w) of
+                                Right _ -> True
+                                Left _  -> False
+        check w             = do lhs <- freshHead q t
+                                 rhs <- freshHead (binds w) (wtype w)
+                                 unify env (noinfo 7) lhs rhs
+        freshHead qs ty     = do let vs = qbound qs
+                                 ts <- newUnivars env (map tvkind vs)
+                                 return $ vsubst (vs `zip` ts) ty
 
 -- Follow the class MRO only for these two builtin protocols. Exact witnesses
 -- (including an explicit type-variable bound) are checked by the caller first.
@@ -943,23 +955,23 @@ showBoolAttr n
 findProtoByAttr env cn      = protoByAttr env (witsByTName env cn)
 
 findProtoByTypeAttr env c   = protoByAttr env $
-                                filter (matchesLengthWitness env (tCon c)) (witsByTName env (tcname c))
+                                filter (matchesReceiver env (tCon c)) (witsByTName env (tcname c))
 
 protoByAttr env wits n      = case filter hasAttr wits of
                                 [] -> Nothing
                                 ws -> Just $ schematic' $ proto (last ws)   -- newest matching witness
   where hasAttr w           = n `elem` conAttrs env (tcname $ proto w)
 
--- A closed extension with a literal length applies only to its concrete type.
--- Do not infer the length of an abstract receiver from the available witness.
-matchesLengthWitness env t (WClass [] pat@(TCon _ c) _ _ _ _)
-  | any isLength (tcargs c) = canonical t == canonical pat
-  where isLength TLength{}  = True
-        isLength _          = False
+-- Only the extension's variables can be instantiated. Rename them apart
+-- from the receiver's variables before matching the whole receiver type.
+matchesReceiver             :: Env -> Type -> Witness -> Bool
+matchesReceiver env t w     = isJust $ match (vsubst ren vs) (canonical t) (vsubst ren $ canonical pat)
+  where pat                 = wtype w
+        vs                  = qbound (binds w)
+        ren                 = tvarSupplyMap vs (vfree t ++ vfree pat)
         canonical x         = case expanded env x of
                                 TCon l tc -> TCon l tc{ tcargs = map canonical (tcargs tc) }
                                 y         -> y
-matchesLengthWitness _ _ _  = True
 
 hasWitness                  :: Env -> Type -> PCon -> Bool
 hasWitness env TUni{} p     = True

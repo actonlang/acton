@@ -332,10 +332,9 @@ addClosedWit x wit
   | otherwise                   = x
 
 hasWit                          :: TypeX -> Witness -> Bool
-hasWit x wit                     = any same $ case wtypeKey (wtype wit) of
-                                      Just n  -> witsByTNameX x n
-                                      Nothing -> witsByPNameX x (tcname $ proto wit)
-  where same w                   = tcname (proto w) == tcname (proto wit) && (schematic $ wtype w) == (schematic $ wtype wit)
+hasWit x wit                    = any (sameWitness wit) $ case wtypeKey (wtype wit) of
+                                                           Just n  -> witsByTNameX x n
+                                                           Nothing -> witsByPNameX x (tcname $ proto wit)
 
 -- Witness buckets are kept in insertion (oldest-first) order, the order in
 -- which consumers want to enumerate them, so queries need no reversal of the
@@ -389,9 +388,8 @@ queryQNames env qn
 uniqueWits                      :: Env -> [Witness] -> [Witness]
 uniqueWits env                  = reverse . foldl' add []
   where add ws w
-          | any (same w) ws     = ws
-          | otherwise           = w : ws
-        same w w'               = tcname (proto w) == tcname (proto w') && wtype w == wtype w'
+          | any (sameWitness w) ws = ws
+          | otherwise              = w : ws
 
 limitQuant                      :: TUni -> Env -> Env
 limitQuant (UV _ l _) env
@@ -747,10 +745,12 @@ unify' env info t1 t2                       = noUnify info t1 t2
 
 -- Asymmetric matching --------------------------------------------------------------------------------
 
+-- A metavariable in the receiver is not a wildcard. It can be captured
+-- by a pattern variable, but cannot select a concrete extension by itself.
 match vs (TWild _) t                        = Just []
 match vs t (TWild _)                        = Just []
-match vs (TUni _ _) t                       = Just []
-match vs t (TUni _ _)                       = Just []
+match vs (TUni _ a) (TUni _ b)
+  | a == b                                  = Just []
 match vs (TCon _ c1) (TCon _ c2)
   | tcname c1 == tcname c2                  = matches vs (tcargs c1) (tcargs c2)
 match vs (TFun _ fx1 p1 k1 t1) (TFun _ fx2 p2 k2 t2)
@@ -778,6 +778,8 @@ match vs t1 (TVar _ tv)
 match vs t1 t2                              = Nothing
 
 matches vs [] []                            = Just []
+matches vs [] _                             = Nothing
+matches vs _ []                             = Nothing
 matches vs (t:ts) (t':ts')                  = do s1 <- match vs t t'
                                                  s2 <- matches vs ts ts'
                                                  merge s1 s2
