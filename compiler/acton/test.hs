@@ -4411,10 +4411,10 @@ gcCollectorOptionTests = testGroup "GC collector options"
         -- The collector keeps these values in size_t, 32 bits on this target.
         ([("gc_bytes_per_marker", "4294967296")],
          ["--target", "x86-linux-musl", "--cpu", "baseline"],
-         "gc_bytes_per_marker must be at most 4294967295"),
+         "Invalid build option \"gc_bytes_per_marker\" in Build.act: must be at most 4294967295"),
         ([("gc_memory_limit", "4294967296")],
          ["--target", "x86-linux-musl", "--cpu", "baseline"],
-         "gc_memory_limit must be at most 4294967295")
+         "Invalid build option \"gc_memory_limit\" in Build.act: must be at most 4294967295")
       ]
     expectSuccess label (code, out, err) =
       assertEqual (label ++ "\nstdout:\n" ++ out ++ "\nstderr:\n" ++ err) ExitSuccess code
@@ -4516,14 +4516,31 @@ zigBuildFailureTests = testGroup "zig build failures"
           ("src/main.ext.c:4:14: error: expected ';' after return statement" `isInfixOf` out)
         assertEqual (printed result) "acton: Zig build failed with exit code 1\n" err
         assertNoIce result
-  , testCase "a build option that the build does not have" $
+  , testCase "build options that the build does not have" $
       withProject "unknown_option" $ \_ writeBuildAct build -> do
-        writeBuildAct ["build_options = {\"gc_mod\": \"generational\"}"]
+        writeBuildAct ["build_options = {\"gc_mod\": \"generational\", \"foo\": \"true\"}"]
         result@(code, out, err) <- build
         assertEqual (printed result) (ExitFailure 1) code
-        assertBool ("expected the option to be named\n" ++ printed result)
-          ("\"gc_mod\"" `isInfixOf` (out ++ err))
-        assertNoIce result
+        assertEqual (printed result)
+          (unlines [ "acton: Invalid build option \"foo\" in Build.act: there is no such option"
+                   , "Invalid build option \"gc_mod\" in Build.act: there is no such option, did you mean \"gc_mode\"?"
+                   ])
+          err
+        assertBool ("zig's list of options should not be shown\n" ++ printed result)
+          (not ("available option" `isInfixOf` out))
+  , testCase "build option values that the build does not take" $
+      withProject "bad_option_values" $ \_ writeBuildAct build ->
+        forM_ [ ("gc_use_mark_bits", "maybe", "must be true or false")
+              , ("max_wthreads", "abc", "must be an integer from 0 to 65535")
+              , ("max_wthreads", "70000", "must be an integer from 0 to 65535")
+              , ("max_wthreads", "3", "must be at least 4")
+              ] $ \(name, value, reason) -> do
+          writeBuildAct ["build_options = {" ++ show name ++ ": " ++ show value ++ "}"]
+          result@(code, _, err) <- build
+          assertEqual (printed result) (ExitFailure 1) code
+          assertEqual (printed result)
+            ("acton: Invalid build option " ++ show name ++ " in Build.act: " ++ reason ++ "\n")
+            err
   , testCase "a zig dependency in a directory that does not exist" $
       withProject "missing_zig_dep" $ \_ writeBuildAct build -> do
         writeBuildAct ["zig_dependencies = {\"cfoo\": (path=\"../nowhere\", artifacts=[\"cfoo\"])}"]

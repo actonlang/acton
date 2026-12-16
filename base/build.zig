@@ -98,7 +98,7 @@ pub fn build(b: *std.Build) void {
         std.process.exit(1);
     }
     if (gc_block_size > 32768 and gc_mark_bit_per_object) {
-        std.log.err("gc_block_size above 32768 is not supported with gc_mark_bit_per_object", .{});
+        std.log.err("gc_block_size must be at most 32768 with gc_mark_bit_per_object", .{});
         std.process.exit(1);
     }
     if (gc_initial_mark_stack_size != 0) {

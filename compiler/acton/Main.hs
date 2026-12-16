@@ -69,7 +69,7 @@ import Data.Bits
 import Data.Default.Class (def)
 import Data.List.Split
 import Data.IORef
-import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
+import Data.Maybe (catMaybes, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Monoid ((<>))
 import Data.Word (Word32)
 import Data.String.Utils (replace)
@@ -2557,7 +2557,7 @@ readProcessWithExitCodeCancelable cp onStart = mask $ \restore -> do
               err <- Async.wait errReader
               return (code, out, err)) `finally` stop
 
-runZig gopts opts zigExe zigArgs plan wd mProgressUI = do
+runZig gopts opts zigExe zigArgs buildOptions plan wd mProgressUI = do
     let display = showCommandForUser zigExe zigArgs
     iff (C.ccmd opts || C.verbose gopts) $ putStrLn ("zigCmd: " ++ display)
     env0 <- System.Environment.getEnvironment
@@ -2630,13 +2630,66 @@ runZig gopts opts zigExe zigArgs plan wd mProgressUI = do
           return True
         -- Zig fails on errors in the project, such as a C error in an
         -- .ext.c file, a C dependency that does not build or a build option
-        -- that the build does not take. Its output names the cause.
+        -- that the build does not take. Its output names the cause. Errors
+        -- in the build options of Build.act are told in the terms of
+        -- Build.act instead.
         ExitFailure ret -> do
           let output = dropWhileEnd null (lines zigStdout ++ lines zigStderr)
-              msg = "Zig build failed with exit code " ++ show ret
-          unless (null output) $ logLine (intercalate "\n" output)
+              (shown, msg) = case buildOptionErrors buildOptions output of
+                Just errs -> ([], intercalate "\n" errs)
+                Nothing   -> (output, "Zig build failed with exit code " ++ show ret)
+          unless (null shown) $ logLine (intercalate "\n" shown)
           if C.watch opts then logLine msg else printErrorAndExit msg
           return False
+
+-- | Zig's errors for the build options of Build.act, in the terms of
+-- Build.act, or Nothing if zig reports any other error. Zig names an option
+-- as -Dname, an integer type as u16, and after an option that it does not
+-- know it lists every option, also those that the compiler sets. The
+-- build.zig files start each error of their own checks with the name of
+-- the option.
+buildOptionErrors :: M.Map String String -> [String] -> Maybe [String]
+buildOptionErrors opts output =
+    case mapM optionError errors of
+      Just msgs@(_:_) -> Just msgs
+      _               -> Nothing
+  where
+    errors = [ e | Just e <- map (Data.List.stripPrefix "error: ") output
+                 , not ("configure command exited with code " `isPrefixOf` e) ]
+    settable = [ n | Just q <- map (Data.List.stripPrefix "info: available option: ") output
+                   , let n = unquote q
+                   , not (BuildSpec.reservedBuildOption n) ]
+    optionError e = case words e of
+      ["invalid", "option:", q] -> let n = unquote q in option n (unknown n)
+      ("expected" : ('-':'D':n) : "to" : "be" : "a" : "boolean;" : _) ->
+        option n "must be true or false"
+      ["expected", '-':'D':n, "to", "be", "an", "integer", "of", "type", t] ->
+        option n (integer t)
+      ['-':'D':n, "value", _, "cannot", "fit", "into", "type", t] ->
+        option n (integer t)
+      (n : _) -> option n (drop (length n + 1) e)
+      []      -> Nothing
+    option n reason
+      | M.member n opts = Just ("Invalid build option " ++ show n ++ " in Build.act: " ++ reason)
+      | otherwise       = Nothing
+    unquote q = takeWhile (/= '"') (drop 1 q)
+    unknown n = "there is no such option" ++ maybe "" (\s -> ", did you mean " ++ show s ++ "?") (closest n)
+    closest n = listToMaybe [ s | (d, s) <- Data.List.sortOn fst [ (editDistance n s, s) | s <- settable ]
+                                , d <= max 1 (length n `div` 3) ]
+    integer t = case t of
+      'u':bits | [(b, "")] <- (reads bits :: [(Integer, String)]) -> range 0 (2 ^ b - 1)
+      'i':bits | [(b, "")] <- (reads bits :: [(Integer, String)]), b > 0
+               -> range (negate (2 ^ (b - 1))) (2 ^ (b - 1) - 1)
+      _ -> "must be an integer of type " ++ t
+    range lo hi = "must be an integer from " ++ show (lo :: Integer) ++ " to " ++ show hi
+
+-- | The fewest insertions, deletions and substitutions of characters that
+-- turn one text into the other.
+editDistance :: String -> String -> Int
+editDistance a b = last (foldl' row [0 .. length a] (zip [1 ..] b))
+  where
+    row prev (i, c) = scanl step i (zip3 a prev (drop 1 prev))
+      where step left (x, diag, up) = minimum [left + 1, up + 1, diag + fromEnum (x /= c)]
 
 generateFingerprint :: String -> IO String
 generateFingerprint name = do
@@ -3024,7 +3077,7 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
         zigArgs = baseArgs ++ prefixArgs ++ targetArgs ++ cpuArgs ++ optArgs ++ moduleArgs ++ featureArgs ++ buildOptionArgs
 
     logTiming gopts opts (maybe putStrLn progressLogLine mProgressUI) "root and build file preparation" prepStart
-    success <- runZig gopts opts zigExe zigArgs plan (Just (projPath paths)) mProgressUI
+    success <- runZig gopts opts zigExe zigArgs (BuildSpec.build_options rootSpec) plan (Just (projPath paths)) mProgressUI
     -- Copy retained scratch executables beside their sources; acton run keeps them private.
     if (success && isTmp paths && binDir paths /= projectBinDir (projPath paths) && not (null realBinTasks))
       then do
