@@ -5,16 +5,25 @@ struct B_strG_class;
 // this much add up without overflowing an int64_t.
 #define MAX_STR_LEN (INT64_MAX / 8)
 
+// A str is a block, one object of its header and the bytes right behind it,
+// or a header whose bytes lie elsewhere: a view of a block, or bytes in
+// permanent storage. Only the latter has base, which holds the block or is
+// NULL for permanent storage; a block's header ends before it. A block and
+// a header over permanent storage are of the pointer-free kind, which the
+// collector does not scan, and a view is of the class kind, which it marks
+// by base (str_describe).
 struct B_str {
     struct B_strG_class *$class;
     int64_t nbytes;          // length of str in bytes
     int64_t nchars;          // length of str in Unicode chars
     unsigned char *str;      // nbytes bytes of UTF-8, not NUL-terminated
+    B_str base;              // the block that str lies in, or NULL
 };
 #define B_strG_GCFIELDS(F, X)  \
     F(struct B_str, nbytes, X) \
     F(struct B_str, nchars, X) \
-    F(struct B_str, str, X)
+    F(struct B_str, str, X)    \
+    F(struct B_str, base, X)
 ACTON_GC_CHECK_FIELDS(struct B_str, B_strG_GCFIELDS, 1);
 
 // Decode UTF-8, raising ValueError for invalid input. The Length variants
@@ -138,10 +147,13 @@ struct B_bytes {
     struct B_bytesG_class *$class;
     int64_t nbytes;
     unsigned char *str;      // nbytes bytes, not NUL-terminated
+    B_bytes base;            // as in a str: the block or NULL, in a
+                             // header whose bytes lie elsewhere
 };
 #define B_bytesG_GCFIELDS(F, X)  \
     F(struct B_bytes, nbytes, X) \
-    F(struct B_bytes, str, X)
+    F(struct B_bytes, str, X)    \
+    F(struct B_bytes, base, X)
 ACTON_GC_CHECK_FIELDS(struct B_bytes, B_bytesG_GCFIELDS, 1);
 
 // The unadorned constructors borrow the input, which must be permanent
@@ -218,6 +230,8 @@ extern struct B_ValueError B_str_empty_bytearray_separator_error;
 _Noreturn void str_raise_index_error(int64_t i);
 _Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
 B_list_base str_join_parts(B_Iterable wit, $WORD iter);
+void *str_new_view(const void *methods, size_t size);
+void str_describe(void);
 
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);
@@ -296,3 +310,7 @@ B_str B_bytes_repr(B_bytes self);
 bool B_bytearray_bool(B_bytearray self);
 B_str B_bytearray_str(B_bytearray self);
 B_str B_bytearray_repr(B_bytearray self);
+
+// str(x) of a str x: x itself when it is a block or static, else a copy
+// into a block of its own.
+B_str B_str_from_str(B_str result);

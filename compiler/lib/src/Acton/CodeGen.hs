@@ -4299,8 +4299,11 @@ genUnboxed env t d                  = case boxedRepType t of
 genBuiltinCall env call w (PosArg e PosNil)
   | OptionalShow ctype <- bwABI w =
       let native = text (bwCName w) <> parens (parens (text ctype) <> text "$show_value")
+          -- str's own formatter returns its input, which B_str_from_str
+          -- copies unless it is a block or static.
+          result = if bwType w == qnStr then text "B_str_from_str" <> parens native else native
       in text "({ $WORD $show_value =" <+> gen env e <> semi <+>
-         text "$show_value ?" <+> native <+> text ": B_None_str; })"
+         text "$show_value ?" <+> result <+> text ": B_None_str; })"
 genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <> parens (commaSep id args)
   where actuals = zip [0..] (posargs p)
         slices = [ (i,ds,d) | (i,e) <- actuals, Just i == builtinSliceArgument w,

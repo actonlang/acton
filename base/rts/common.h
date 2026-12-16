@@ -272,7 +272,10 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
     + (ACTON_GC_IS_POINTER(S, f) &&                                          \
        ACTON_GC_FIRST_WORD(S, f) >= ACTON_GC_BITMAP_WORDS)
 // Stores the descriptor of the objects of struct T into $GCdescr of the class
-// struct methods, from the pointer members of the field list FIELDS. Called
+// struct methods, from the pointer members of the field list FIELDS, unless
+// the class has a descriptor: one whose objects take forms that T does not
+// show, as str and bytes, gets its own from the extension initialization of
+// its module, which comes first (str_describe in builtin/str.c). Called
 // before the first object of the class is allocated from the collector. If
 // every pointer member lies in the first 62 words, the descriptor is a
 // constant: the bitmap descriptor of the pointer members, and for a struct
@@ -285,6 +288,8 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 // that bitmap.
 #define ACTON_GC_DESCRIBE(methods, T, FIELDS)                                \
     do {                                                                     \
+        if ((methods)->$GCdescr != 0)                                        \
+            break;                                                           \
         if ((0 FIELDS(ACTON_GC_COUNT_FAR_POINTER, 0)) == 0) {                \
             static const GC_word acton_gc_descr_ =                           \
                 (0 FIELDS(ACTON_GC_BITMAP_BIT, 0)) | GC_DS_BITMAP;           \

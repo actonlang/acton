@@ -16,7 +16,8 @@ extern fn actBytesUnfilled(nbytes: i64) *bytes;
 pub const bytes = extern struct {
     class: usize,
     nbytes: i64,              // length of str in bytes
-    str: [*]const u8            // nbytes bytes, not NUL-terminated
+    str: [*]const u8,           // nbytes bytes, not NUL-terminated
+    base: ?*bytes,            // as in struct B_bytes in builtin/str.h
 };
 
 // A new bytes value of nbytes bytes from actBytesUnfilled in builtin/str.c,
@@ -37,7 +38,8 @@ pub const str = extern struct {
     class: usize,
     nbytes: i64,              // length of str in bytes
     nchars: i64,              // length of str in Unicode chars
-    str: [*]const u8            // nbytes bytes of UTF-8, not NUL-terminated
+    str: [*]const u8,           // nbytes bytes of UTF-8, not NUL-terminated
+    base: ?*str,              // as in struct B_str in builtin/str.h
 };
 
 // This is the equivalent of the expanded macro in C:
@@ -78,7 +80,7 @@ test "str struct" {
     // type to get to the struct type, then check the size of the nbytes field
     try expect(@sizeOf(@FieldType(str, "nbytes")) == 8);
     try expect(@sizeOf(@FieldType(str, "nchars")) == 8);
-    try expect(@sizeOf(str) == 32); // 8 + 8 + 8 + 8
+    try expect(@sizeOf(str) == 40); // 8 + 8 + 8 + 8 + 8
 //    std.debug.print("size of str: {d}\n", .{ @sizeOf(str) });
 //    std.debug.print("size of B_str: {d}\n", .{ @sizeOf(B_str) });
 //    std.debug.print("size of imported c_acton.B_str: {d}\n", .{ @sizeOf(c_acton.B_str.*) });

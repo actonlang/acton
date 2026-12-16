@@ -7,6 +7,7 @@ static struct B_ValueError B_EnvVar_nul_value_error =
     STATIC_EXCEPTION(B_ValueError, "environment variable value contains a NUL byte");
 
 void B___ext_init__() {
+    str_describe();
 }
 
 B_str B_BaseExceptionD__name (B_BaseException self) {

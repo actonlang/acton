@@ -4507,28 +4507,28 @@ main = do
           testParseOutput "'hello world'" "\"hello world\""  -- single quotes convert to double
 
         describe "Basic interpolation" $ do
-          testParseOutput "\"hello {name}\"" "\"hello %s\" % str(name)"  -- default interpolation
-          testParseOutput "f\"hello {name}!\"" "\"hello %s!\" % str(name)"  -- with f-prefix
-          testParseOutput "'Value: {x}'" "\"Value: %s\" % str(x)"  -- single quotes work too
+          testParseOutput "\"hello {name}\"" "\"hello %s\" % Show.__str__(name)"  -- default interpolation
+          testParseOutput "f\"hello {name}!\"" "\"hello %s!\" % Show.__str__(name)"  -- with f-prefix
+          testParseOutput "'Value: {x}'" "\"Value: %s\" % Show.__str__(x)"  -- single quotes work too
 
         describe "Multiple interpolations" $ do
-          testParseOutput "f\"Hello {name}, your score is {score}\"" "\"Hello %s, your score is %s\" % (str(name), str(score))"
-          testParseOutput "\"First: {a}, Second: {b}, Third: {c}\"" "\"First: %s, Second: %s, Third: %s\" % (str(a), str(b), str(c))"
+          testParseOutput "f\"Hello {name}, your score is {score}\"" "\"Hello %s, your score is %s\" % (Show.__str__(name), Show.__str__(score))"
+          testParseOutput "\"First: {a}, Second: {b}, Third: {c}\"" "\"First: %s, Second: %s, Third: %s\" % (Show.__str__(a), Show.__str__(b), Show.__str__(c))"
 
         describe "Expressions in interpolation" $ do
-          testParseOutput "\"Sum: {a + b}\"" "\"Sum: %s\" % str(a + b)"  -- simple expression
-          testParseOutput "f\"Calculation: {a * b // 2}\"" "\"Calculation: %s\" % str(a * b // 2)"  -- complex expression
-          testParseOutput "f\"Result: {func({a: b})}\"" "\"Result: %s\" % str(func({a: b}))"  -- nested braces
+          testParseOutput "\"Sum: {a + b}\"" "\"Sum: %s\" % Show.__str__(a + b)"  -- simple expression
+          testParseOutput "f\"Calculation: {a * b // 2}\"" "\"Calculation: %s\" % Show.__str__(a * b // 2)"  -- complex expression
+          testParseOutput "f\"Result: {func({a: b})}\"" "\"Result: %s\" % Show.__str__(func({a: b}))"  -- nested braces
 
         describe "Formatting specifications" $ do
           -- Width
-          testParseOutput "f\"{num:5}\"" "\"%5s\" % str(num)"
-          testParseOutput "f\"{num:10}\"" "\"%10s\" % str(num)"
+          testParseOutput "f\"{num:5}\"" "\"%5s\" % Show.__str__(num)"
+          testParseOutput "f\"{num:10}\"" "\"%10s\" % Show.__str__(num)"
 
           -- Alignment
-          testParseOutput "f\"{name:<9}\"" "\"%-9s\" % str(name)"           -- left
-          testParseOutput "f\"{name:>10}\"" "\"%10s\" % str(name)"         -- right
-          testParseOutput "f\"{name:^10}\"" "\"%s\" % str(name).center(10)" -- center
+          testParseOutput "f\"{name:<9}\"" "\"%-9s\" % Show.__str__(name)"           -- left
+          testParseOutput "f\"{name:>10}\"" "\"%10s\" % Show.__str__(name)"         -- right
+          testParseOutput "f\"{name:^10}\"" "\"%s\" % Show.__str__(name).center(10)" -- center
 
           -- Zero padding
           testParseOutput "f\"{num:05}\"" "\"%05d\" % num"
@@ -4541,17 +4541,17 @@ main = do
           testParseOutput "f\"{pi:10.2f}\"" "\"%10.2f\" % pi"
 
           -- Combined formatting
-          testParseOutput "f\"{a:>10}:{b:^10}:{c:<10}\"" "\"%10s:%s:%-10s\" % (str(a), str(b).center(10), str(c))"
+          testParseOutput "f\"{a:>10}:{b:^10}:{c:<10}\"" "\"%10s:%s:%-10s\" % (Show.__str__(a), Show.__str__(b).center(10), Show.__str__(c))"
           testParseOutput "f\"{num:+08.2f}\"" "\"%08.2f\" % num"
 
           -- Spaces in format spec (various positions allowed)
-          testParseOutput "f\"{ num : 10 }\"" "\"%10s\" % str(num)"  -- spaces everywhere
+          testParseOutput "f\"{ num : 10 }\"" "\"%10s\" % Show.__str__(num)"  -- spaces everywhere
 
         describe "String quote variations" $ do
           -- Triple quotes support interpolation by default
-          testParseOutput "\"\"\"hello {name}!\"\"\"" "\"hello %s!\" % str(name)"  -- triple double quotes
-          testParseOutput "'''multi-line\n{value}'''" "\"multi-line\\\\n%s\" % str(value)"  -- triple single quotes
-          testParseOutput "f\"\"\"Name: {name}\nAge: {age}\"\"\"" "\"Name: %s\\\\nAge: %s\" % (str(name), str(age))"  -- f-prefix with multi-line
+          testParseOutput "\"\"\"hello {name}!\"\"\"" "\"hello %s!\" % Show.__str__(name)"  -- triple double quotes
+          testParseOutput "'''multi-line\n{value}'''" "\"multi-line\\\\n%s\" % Show.__str__(value)"  -- triple single quotes
+          testParseOutput "f\"\"\"Name: {name}\nAge: {age}\"\"\"" "\"Name: %s\\\\nAge: %s\" % (Show.__str__(name), Show.__str__(age))"  -- f-prefix with multi-line
           testParseOutput "\"\"\"Plain text without interpolation\"\"\"" "\"Plain text without interpolation\""  -- no braces = no interpolation
 
         describe "Triple quotes with 4-5 quotes (ending with quotes)" $ do
@@ -4568,10 +4568,10 @@ main = do
           testParseOutput "r'''''raw two singles'''" "\"''raw two singles\""  -- raw string with 5 quotes
 
           -- Interpolation with trailing quotes
-          testParseOutput "\"\"\"\"value: {x}\"\"\"" "\"\\\"value: %s\" % str(x)"  -- interpolation with trailing quote
-          testParseOutput "\"\"\"\"\"formatted {y}\"\"\"\"\"" "\"\\\"\\\"formatted %s\\\"\\\"\" % str(y)"  -- 2 quotes before and after
-          testParseOutput "f''''x = {x}'''" "\"'x = %s\" % str(x)"  -- f-string with 4 single quotes
-          testParseOutput "f'''''vals: {a}, {b}'''''" "\"''vals: %s, %s''\" % (str(a), str(b))"  -- f-string with 5 single quotes
+          testParseOutput "\"\"\"\"value: {x}\"\"\"" "\"\\\"value: %s\" % Show.__str__(x)"  -- interpolation with trailing quote
+          testParseOutput "\"\"\"\"\"formatted {y}\"\"\"\"\"" "\"\\\"\\\"formatted %s\\\"\\\"\" % Show.__str__(y)"  -- 2 quotes before and after
+          testParseOutput "f''''x = {x}'''" "\"'x = %s\" % Show.__str__(x)"  -- f-string with 4 single quotes
+          testParseOutput "f'''''vals: {a}, {b}'''''" "\"''vals: %s, %s''\" % (Show.__str__(a), Show.__str__(b))"  -- f-string with 5 single quotes
 
         describe "Triple quotes with 6+ quotes (error cases)" $ do
           -- Triple double quotes with 6+ quotes should fail
@@ -4596,41 +4596,41 @@ main = do
 
         describe "Special characters and escaping" $ do
           -- Escaped braces
-          testParseOutput "f\"something but {{{substituted}}}\"" "\"something but {%s}\" % str(substituted)"
+          testParseOutput "f\"something but {{{substituted}}}\"" "\"something but {%s}\" % Show.__str__(substituted)"
           testParseOutput "\"{{a}}\"" "\"{a}\""  -- Escaped braces should not trigger interpolation
           testParseOutput "\"{{\"" "\"{\""  -- Just escaped opening brace
           testParseOutput "\"}}\"" "\"}\""  -- Just escaped closing brace
           testParseOutput "f\"{{hello}}\"" "\"{hello}\""  -- f-string with escaped braces
-          testParseOutput "\"{{hello}} {world}\"" "\"{hello} %s\" % str(world)"  -- Mix of escaped and interpolated
+          testParseOutput "\"{{hello}} {world}\"" "\"{hello} %s\" % Show.__str__(world)"  -- Mix of escaped and interpolated
 
           -- Escaped quotes
           testParseOutput "f\"hello \\\"thing\\\"\"" "\"hello \\\"thing\\\"\""
           testParseOutput "f'hello \\'thing\\''" "\"hello 'thing'\""
-          testParseOutput "f\"Value: {x} with \\\"quotes\\\"\"" "\"Value: %s with \\\"quotes\\\"\" % str(x)"
+          testParseOutput "f\"Value: {x} with \\\"quotes\\\"\"" "\"Value: %s with \\\"quotes\\\"\" % Show.__str__(x)"
 
           -- Unicode
-          testParseOutput "f\"Hello, {name}! 你好!\"" "\"Hello, %s! \\20320\\22909!\" % str(name)"
+          testParseOutput "f\"Hello, {name}! 你好!\"" "\"Hello, %s! \\20320\\22909!\" % Show.__str__(name)"
 
         describe "Slice expressions in interpolation" $ do
           -- Basic slice patterns
-          testParseOutput "\"slice: {arr[1:3]}\"" "\"slice: %s\" % str(arr[1:3])"  -- basic range
-          testParseOutput "\"slice: {arr[:5]}\"" "\"slice: %s\" % str(arr[:5])"  -- from start
-          testParseOutput "\"slice: {arr[2:]}\"" "\"slice: %s\" % str(arr[2:])"  -- to end
+          testParseOutput "\"slice: {arr[1:3]}\"" "\"slice: %s\" % Show.__str__(arr[1:3])"  -- basic range
+          testParseOutput "\"slice: {arr[:5]}\"" "\"slice: %s\" % Show.__str__(arr[:5])"  -- from start
+          testParseOutput "\"slice: {arr[2:]}\"" "\"slice: %s\" % Show.__str__(arr[2:])"  -- to end
 
           -- Step parameter
-          testParseOutput "\"step: {arr[1:10:2]}\"" "\"step: %s\" % str(arr[1:10:2])"  -- with step
-          testParseOutput "\"reverse: {arr[::-1]}\"" "\"reverse: %s\" % str(arr[::-1])"  -- negative step
+          testParseOutput "\"step: {arr[1:10:2]}\"" "\"step: %s\" % Show.__str__(arr[1:10:2])"  -- with step
+          testParseOutput "\"reverse: {arr[::-1]}\"" "\"reverse: %s\" % Show.__str__(arr[::-1])"  -- negative step
 
           -- Complex expressions
-          testParseOutput "\"complex: {arr[i+1:j*2]}\"" "\"complex: %s\" % str(arr[i + 1:j * 2])"  -- expressions in slice
-          testParseOutput "\"nested: {matrix[i][j:k]}\"" "\"nested: %s\" % str(matrix[i][j:k])"  -- nested indexing
+          testParseOutput "\"complex: {arr[i+1:j*2]}\"" "\"complex: %s\" % Show.__str__(arr[i + 1:j * 2])"  -- expressions in slice
+          testParseOutput "\"nested: {matrix[i][j:k]}\"" "\"nested: %s\" % Show.__str__(matrix[i][j:k])"  -- nested indexing
 
         describe "Nested string interpolation" $ do
-          testParseOutput "\"outer {\"inner {x}\"}\"" "\"outer %s\" % str(\"inner %s\" % str(x))"
-          testParseOutput "\"outer {'inner {x}'}\"" "\"outer %s\" % str(\"inner %s\" % str(x))"
-          testParseOutput "'outer {\"inner {x}\"}'" "\"outer %s\" % str(\"inner %s\" % str(x))"
-          testParseOutput "\"level1 {\"level2 {\"level3 {x}\"}\"}\""  "\"level1 %s\" % str(\"level2 %s\" % str(\"level3 %s\" % str(x)))"
-          testParseOutput "\"outer {{literal}} {\"inner {x}\"}\"" "\"outer {literal} %s\" % str(\"inner %s\" % str(x))"
+          testParseOutput "\"outer {\"inner {x}\"}\"" "\"outer %s\" % Show.__str__(\"inner %s\" % Show.__str__(x))"
+          testParseOutput "\"outer {'inner {x}'}\"" "\"outer %s\" % Show.__str__(\"inner %s\" % Show.__str__(x))"
+          testParseOutput "'outer {\"inner {x}\"}'" "\"outer %s\" % Show.__str__(\"inner %s\" % Show.__str__(x))"
+          testParseOutput "\"level1 {\"level2 {\"level3 {x}\"}\"}\""  "\"level1 %s\" % Show.__str__(\"level2 %s\" % Show.__str__(\"level3 %s\" % Show.__str__(x)))"
+          testParseOutput "\"outer {{literal}} {\"inner {x}\"}\"" "\"outer {literal} %s\" % Show.__str__(\"inner %s\" % Show.__str__(x))"
 
         describe "Escape sequences" $ do
           -- Standard escapes (preserved during parsing)
@@ -4650,7 +4650,7 @@ main = do
           testParseOutput "\"\\0\" \"1\"" "\"\\\\0001\""  -- adjacent literals: 1 stays outside the escape
 
           -- Mixed with interpolation
-          testParseOutput "f\"Hello \\n{name}\\t!\"" "\"Hello \\\\n%s\\\\t!\" % str(name)"
+          testParseOutput "f\"Hello \\n{name}\\t!\"" "\"Hello \\\\n%s\\\\t!\" % Show.__str__(name)"
 
       -- ==== OTHER STRING LITERAL TESTS ====
       describe "Other String Literals" $ do

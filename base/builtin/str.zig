@@ -26,6 +26,9 @@ const Str = extern struct {
     nchars: i64,
     // nbytes bytes of UTF-8
     str: [*]u8,
+    // In a header whose bytes lie elsewhere, the block that they lie in, or
+    // null for permanent storage. A block's header ends before it.
+    base: ?*Str,
 };
 
 // struct B_bytes in str.h
@@ -33,6 +36,8 @@ const Bytes = extern struct {
     class: *Class,
     nbytes: i64,
     str: [*]u8,
+    // as in a Str
+    base: ?*Bytes,
 };
 
 // struct B_bytearray in str.h
@@ -114,6 +119,7 @@ extern var B_tupleG_methods: Class;
 extern fn @"$RAISE"(e: *Exception) noreturn;
 extern fn acton_malloc(size: usize) ?*anyopaque;
 extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
+extern fn str_new_view(methods: *const anyopaque, size: usize) *anyopaque;
 extern fn normalize_slice(slc: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
 extern fn str_raise_index_error(i: i64) noreturn;
 extern fn str_raise_key_error(show: *anyopaque, key: *anyopaque, message: [*:0]const u8) noreturn;
@@ -156,8 +162,36 @@ inline fn allocData(nbytes: usize) [*]u8 {
 const block_header = 32;
 
 comptime {
-    std.debug.assert(@sizeOf(Str) == block_header);
-    std.debug.assert(@sizeOf(Bytes) <= block_header);
+    std.debug.assert(@offsetOf(Str, "base") == block_header);
+    std.debug.assert(@offsetOf(Bytes, "base") < block_header);
+}
+
+// A slice of a str or bytes of at least this many bytes is a view, a header
+// of its own over the bytes of the value sliced, and a shorter one a copy
+const view_min = 128;
+
+// The block that holds the bytes of s, a str or bytes: s itself when they
+// follow its header, else its base, which is null for bytes in permanent
+// storage. A block has no base field, so it is read only when the bytes lie
+// elsewhere.
+inline fn blockOf(s: anytype) ?@TypeOf(s) {
+    if (s.str == @as([*]u8, @ptrCast(s)) + block_header)
+        return s;
+    return s.base;
+}
+
+// A view of the chars of s, a str or bytes, from offset b to offset e, which
+// hold nchars chars. Its base is s's block, so views never chain.
+inline fn viewOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
+    const T = @TypeOf(s.*);
+    const methods: *const Class = if (T == Str) &B_strG_methods else &B_bytesG_methods;
+    const res: *T = @ptrCast(@alignCast(str_new_view(methods, @sizeOf(T))));
+    if (T == Str)
+        res.nchars = nchars;
+    res.nbytes = @intCast(e - b);
+    res.str = s.str + b;
+    res.base = blockOf(s);
+    return res;
 }
 
 // A new T of nchars chars in nbytes bytes, which the caller fills in. It is
@@ -211,7 +245,7 @@ pub fn asciiStr(parts: []const []const u8) *Str {
 // STATIC_EXCEPTION in exceptions.h makes the str of its message
 pub fn staticStr(comptime s: []const u8) Str {
     for (s) |c| if (c >= 0x80) @compileError("not ASCII: " ++ s);
-    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .str = @constCast(s.ptr) };
+    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .str = @constCast(s.ptr), .base = null };
 }
 
 // A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it with
@@ -1548,9 +1582,14 @@ fn Operators(comptime T: type) type {
                 return empty(T);
             const p = s.str;
             var t = charOffset(s, start);
-            // A contiguous run of chars, copied in one go
-            if (step == 1)
-                return partOf(s, t, charOffsetAfter(s, t, start, start + slen), slen);
+            // A contiguous run of chars: of a str or bytes, from view_min
+            // bytes up, a view, and else a copy in one go
+            if (step == 1) {
+                const e = charOffsetAfter(s, t, start, start + slen);
+                if (T != Bytearray and e - t >= view_min and e - t < data(s).len)
+                    return viewOf(s, t, e, slen);
+                return partOf(s, t, e, slen);
+            }
             const n: usize = @intCast(slen);
             if (oneByteChars(s)) {
                 const res = unfilled(T, slen, n);

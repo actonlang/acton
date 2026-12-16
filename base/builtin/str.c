@@ -366,13 +366,13 @@ static unsigned char *alloc_data(size_t nbytes) {
 }
 
 // A str or bytes that str.c makes is one block: a header of BLOCK_HEADER
-// bytes with its data right behind it. The pointers in the header lead to
-// the class, which is static, and into the block itself, so the block is
-// pointer-free. A bytes header, 24 bytes, is padded to the size of a str
-// header, so that the data of both start at the same offset.
+// bytes with its data right behind it, and no base field. The pointers in
+// the header lead to the class, which is static, and into the block itself,
+// so the block is pointer-free. A bytes header, 24 bytes, is padded to the
+// size of a str header, so that the data of both start at the same offset.
 #define BLOCK_HEADER 32
-_Static_assert(sizeof(struct B_str) == BLOCK_HEADER, "a str header fills a block's header");
-_Static_assert(sizeof(struct B_bytes) <= BLOCK_HEADER, "a bytes header fits a block's header");
+_Static_assert(offsetof(struct B_str, base) == BLOCK_HEADER, "a str block's header ends before base");
+_Static_assert(offsetof(struct B_bytes, base) < BLOCK_HEADER, "a bytes header fits a block's header");
 
 // A block of class methods for a str or bytes of nbytes bytes, whose other
 // header fields the caller fills: from the pointer-free kind with $class
@@ -385,6 +385,39 @@ static void *alloc_block(const void *methods, int64_t nbytes) {
         RAISE_EXC(&B_str_allocation_failed_error);
     *(const void **)p = methods;
     return p;
+}
+
+// The block that holds the bytes of s: s itself when they follow its header,
+// else its base, which is NULL for bytes in permanent storage. A block has
+// no base field, so it is read only when the bytes lie elsewhere.
+static B_str str_block(B_str s) {
+    return s->str == (unsigned char *)s + BLOCK_HEADER ? s : s->base;
+}
+
+static B_bytes bytes_block(B_bytes b) {
+    return b->str == (unsigned char *)b + BLOCK_HEADER ? b : b->base;
+}
+
+// A view of class methods, size bytes from the class kind: $class stored
+// first, as acton_new stores it, and every other word zero. For viewOf in
+// str.zig, which cannot call acton_new.
+void *str_new_view(const void *methods, size_t size) {
+    return acton_new(size, methods, ACTON_GC_CLASS_KIND);
+}
+
+// Stores the descriptors of str and bytes, by which the collector marks a
+// view: base, the block that its bytes lie in, and not str, which points
+// into that block. The other forms are of the pointer-free kind, which the
+// collector does not scan. The extension initialization of __builtin__ calls
+// it before the module initialization describes the classes, which leaves a
+// descriptor that a class has as it is.
+void str_describe(void) {
+    GC_word str_bm[GC_BITMAP_SIZE(struct B_str)] = {0};
+    GC_set_bit(str_bm, offsetof(struct B_str, base) / sizeof(GC_word));
+    B_strG_methods.$GCdescr = acton_gc_descriptor(str_bm, GC_SIZEOF_IN_PTRS(struct B_str));
+    GC_word bytes_bm[GC_BITMAP_SIZE(struct B_bytes)] = {0};
+    GC_set_bit(bytes_bm, offsetof(struct B_bytes, base) / sizeof(GC_word));
+    B_bytesG_methods.$GCdescr = acton_gc_descriptor(bytes_bm, GC_SIZEOF_IN_PTRS(struct B_bytes));
 }
 
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
@@ -538,6 +571,7 @@ static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
         res->nbytes = nbytes;
         res->nchars = nchars;
         res->str = (unsigned char *)str;
+        res->base = NULL;
     }
     return res;
 }
@@ -780,8 +814,20 @@ void escape_str(unsigned char *out, unsigned char *in, int64_t outlen, int64_t i
 
 // General methods //////////////////////////////////////////////////////////////
 
+// str(x) of a str x: x itself when it is a block or its bytes lie in
+// permanent storage; else, for a view of a block, a copy into a block of
+// its own, which keeps no other value's bytes alive
+B_str B_str_from_str(B_str res) {
+    if (str_block(res) == res || res->base == NULL)
+        return res;
+    B_str copy;
+    NEW_UNFILLED_STR(copy, res->nchars, res->nbytes);
+    memcpy(copy->str, res->str, res->nbytes);
+    return copy;
+}
+
 B_str B_strG_new(B_Show witness, $WORD s) {
-    return s == B_None ? B_None_str : witness->$class->__str__(witness, s);
+    return B_str_from_str(s == B_None ? B_None_str : witness->$class->__str__(witness, s));
 }
 
 B_NoneType B_strD___init__(B_str self, B_Show witness, $WORD s) {
@@ -789,6 +835,7 @@ B_NoneType B_strD___init__(B_str self, B_Show witness, $WORD s) {
     self->nchars = res->nchars;
     self->nbytes = res->nbytes;
     self->str = res->str;
+    self->base = str_block(res);
     return B_None;
 }
 
@@ -1711,6 +1758,7 @@ B_bytes actBytesFromCStringLength(const char *str, int64_t len) {
     B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_PTRFREE);
     res->nbytes = len;
     res->str = (unsigned char *)str;
+    res->base = NULL;
     return res;
 }
 
@@ -1729,7 +1777,20 @@ char *fromB_bytes(B_bytes b) {
 
 // General methods //////////////////////////////////////////////////////////////
 
+// bytes(x) of a bytes x: x itself when it is a block or its bytes lie in
+// permanent storage, and a copy into a block of its own of a view of a
+// block, which keeps no other value's bytes alive. A new bytes of the values
+// of any other iterable.
 B_bytes B_bytesG_new(B_Iterable wit, $WORD iter) {
+    if (iter != NULL && ((B_bytes)iter)->$class == &B_bytesG_methods) {
+        B_bytes b = (B_bytes)iter;
+        if (bytes_block(b) == b || b->base == NULL)
+            return b;
+        B_bytes res;
+        NEW_UNFILLED_BYTES(res, b->nbytes);
+        memcpy(res->str, b->str, b->nbytes);
+        return res;
+    }
     return bytes_new_from_iter(wit, iter);
 }
 
@@ -1737,6 +1798,7 @@ B_NoneType B_bytesD___init__(B_bytes self, B_Iterable wit, $WORD iter) {
     B_bytes res = bytes_new_from_iter(wit, iter);
     self->nbytes = res->nbytes;
     self->str = res->str;
+    self->base = res;
     return B_None;
 }
 
