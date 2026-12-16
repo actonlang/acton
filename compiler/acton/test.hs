@@ -3659,7 +3659,7 @@ actonProjTests =
           let output = cmdOut ++ cmdErr
           assertEqual ("acton build should succeed\n" ++ output) ExitSuccess returnCode
           assertBool ("zig stderr should be shown\n" ++ output)
-            ("Acton Standard Library Builder" `isInfixOf` output)
+            ("info(verbose): " `isInfixOf` output)
           assertBool ("zig should not reject options passed to package deps\n" ++ output)
             (not ("invalid option" `isInfixOf` output))
   , testCase "transitive zig deps deduplicate by identity and split on collision" $ do

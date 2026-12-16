@@ -2,7 +2,6 @@
 // Performs the final build of the project by compiling the generated C code.
 
 const std = @import("std");
-const print = @import("std").debug.print;
 const ArrayList = std.ArrayList;
 
 pub const FilePath = struct {
@@ -126,8 +125,6 @@ pub fn build(b: *std.Build) void {
     // entry of its own.
     _ = b.option([]const u8, "acton_project_root", "Absolute project root, only keys the configure cache");
 
-    print("Acton Project Builder - building {s}\n", .{project_root});
-
     const actonbase_dep = b.dependency("base", .{
         .target = target,
         .optimize = optimize,
@@ -235,7 +232,6 @@ pub fn build(b: *std.Build) void {
     if (c_files.items.len == 0) {
         b.graph.poisonCache();
         const dummy_rel = "out/types/acton_empty.c";
-        const dummy_abs = joinPath(b.allocator, project_root, dummy_rel);
         project_dir.createDirPath(io, "out/types") catch |err| {
             std.log.err("Error creating out/types directory: {}", .{err});
             std.process.exit(1);
@@ -261,7 +257,6 @@ pub fn build(b: *std.Build) void {
             std.log.err("Error appending dummy C file path: {}", .{err});
             std.process.exit(1);
         };
-        std.log.info("No generated C sources; added dummy {s}", .{dummy_abs});
     }
 
     const libActonProject = b.addLibrary(.{
@@ -285,7 +280,6 @@ pub fn build(b: *std.Build) void {
     flags.append(b.allocator, file_prefix_map.items) catch unreachable;
 
     if (optimize == .debug) {
-        print("Debug build\n", .{});
         flags.appendSlice(b.allocator, &.{
             "-DDEV",
         }) catch |err| {
@@ -297,10 +291,7 @@ pub fn build(b: *std.Build) void {
     if (db)
         flags.appendSlice(b.allocator, &.{"-DACTON_DB",}) catch unreachable;
 
-    if (no_threads) {
-        print("No threads\n", .{});
-    } else {
-        print("Threads enabled\n", .{});
+    if (!no_threads) {
         flags.appendSlice(b.allocator, &.{
             "-DACTON_THREADS",
             b.fmt("-DACTON_MAX_WTHREADS={d}", .{max_wthreads}),
@@ -514,8 +505,6 @@ pub fn build(b: *std.Build) void {
             for (binname) |*ch| {
                 if (ch.* == '/') ch.* = '.';
             }
-
-            print("Building executable from: {s} -> {s}\n", .{entry.full_path, binname});
 
             const executable = b.addExecutable(.{
                 .name = binname,
