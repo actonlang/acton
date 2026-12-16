@@ -1,4 +1,4 @@
-class vector_view[N: Length, A(ArrayElement)](object):
+class vector_view[N, A(ArrayElement)](object):
     """Share N elements of an array at a fixed stride."""
 
     _data: array[A]
@@ -6,8 +6,8 @@ class vector_view[N: Length, A(ArrayElement)](object):
     _offset: int
     _stride: int
 
-    def __init__(self, length: N, data: array[A], offset: int, stride: int):
-        size: int = length
+    def __init__(self, data: array[A], offset: int, stride: int):
+        size = length[N]()
         if offset < 0 or stride < 0:
             raise ValueError("view offset and stride must be non-negative")
         if size > 1 and stride > (9223372036854775807 - offset) // (size - 1):
@@ -25,7 +25,7 @@ extension vector_view[N, A(ArrayElement)](IIndexed[int, A]):
         return self._data[self._offset + index * self._stride]
 
 
-class matrix[R: Length, C: Length, A(ArrayElement)](object):
+class matrix[R, C, A(ArrayElement)](object):
     """A shape-checked matrix with flat, shared backing storage."""
 
     _data: array[A]
@@ -34,10 +34,10 @@ class matrix[R: Length, C: Length, A(ArrayElement)](object):
     _row_stride: int
     _column_stride: int
 
-    def __init__(self, rows: R, columns: C, initial: ?A = None,
+    def __init__(self, initial: ?A = None,
                  transpose_of: ?matrix[C, R, A] = None):
-        nr: int = rows
-        nc: int = columns
+        nr = length[R]()
+        nc = length[C]()
         if nr > 0 and nc > 9223372036854775807 // nr:
             raise MemoryError("matrix is too large")
         count = nr * nc

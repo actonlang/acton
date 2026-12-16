@@ -17,6 +17,7 @@ module Acton.Printer (module Acton.Printer, module Pretty) where
 import Utils
 import Pretty
 import Acton.Syntax
+import Acton.Builtin (nLength)
 import Prelude hiding ((<>))
 
 
@@ -188,6 +189,8 @@ instance Pretty Expr where
     pretty (Call _ f (PosArg (GeneratorExpr _ e co) PosNil) KwdNil)
                                     = prettyAtom f <> parens (pretty e <+> pretty co)
     pretty (Call _ e ps ks)         = prettyAtom e <> parens (pretty (ps,ks))
+    pretty (TApp _ e@(Var _ (NoQ n)) [t])
+      | n == nLength               = pretty e <> brackets (pretty t)
     pretty (TApp _ e ts)            = pretty e <> text "@" <> brackets (commaSep pretty ts)
     pretty (Let _ ss e)             = text "let:" $+$ prettySuite ss $+$  text "in" <+> pretty e
     pretty (Async _ e)              = parens (text "async" <+> pretty e)
@@ -458,7 +461,6 @@ instance Pretty QBinds where
     pretty q                        = brackets (commaList q)
 
 instance Pretty QBind where
-    pretty (QBind v []) | tvkind v == KLength = pretty v <> colon <+> text "Length"
     pretty (QBind v [])             = pretty v
     pretty (QBind v cs)             = pretty v <> parens (commaList cs)
 

@@ -26,6 +26,7 @@ import Acton.Syntax
 import qualified Data.Text.Short as TS
 import Acton.Names
 import Acton.Builtin
+import Acton.Prim (scLengthValue)
 import Acton.Subst
 import Acton.NameInfo
 import Acton.Env
@@ -389,6 +390,11 @@ instance KCheck Expr where
     kchk env (BStrings l ss)        = return $ BStrings l ss
     kchk env e@Embed{}              = return e
     kchk env (Call l e ps ks)       = Call l <$> kchk env e <*> kchk env ps <*> kchk env ks
+    kchk env (TApp l e@(Var _ (NoQ n)) [t])
+      | n == nLength,
+        [QBind v _] <- scbind scLengthValue
+                                    = do t <- kexp (tvkind v) env t
+                                         return (TApp l e [t])
     kchk env (TApp l e ts)          = internal l "Unexpected TApp in kchk"
     kchk env (Let l ss e)           = Let l <$> kchk env ss <*> kchk env e
     kchk env (Async l e)            = Async l <$> kchk env e
@@ -588,9 +594,7 @@ kfx env (TVar _ tv)                 = variableFX tv
 kfx env t                           = kexp KFX env t
 
 kexp k env t                        = do (k',t') <- kinfer env t
-                                         actual <- ksubst False k'
-                                         -- A length in a term-type position denotes its singleton.
-                                         unless (k == KType && actual == KLength) $ kunify (loc t) actual k
+                                         kunify (loc t) k' k
                                          return t'
 
 ----------------------------------------------------------------------------------------------------------------------

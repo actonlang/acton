@@ -1,5 +1,5 @@
-class FixedArray[N: Length, A]:
-    pass
+from std.fixedarray import FixedArray
+
 
 def weighted_sum[N](samples: FixedArray[N, float], weights: FixedArray[N, float]) -> float:
     return 0.0

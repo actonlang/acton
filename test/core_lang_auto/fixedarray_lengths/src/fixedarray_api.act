@@ -15,6 +15,21 @@ extension FixedArray[8, float](LengthTag):
         return len(self)
 
 
+# The two dimensions get their kinds solely from length applications.
+class Dimensions[R, C](object):
+    columns: int
+
+    def __init__(self):
+        self.columns = length[C]()
+
+    def rows(self) -> int:
+        return length[R]()
+
+
+def capture_length[N](values: FixedArray[N, float]) -> () -> int:
+    return lambda: length[N]()
+
+
 def zeros[N]() -> FixedArray[N, float]:
     return FixedArray()
 

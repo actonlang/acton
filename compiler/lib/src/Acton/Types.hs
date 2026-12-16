@@ -1039,30 +1039,6 @@ matchingDec n sc dec dec'
   | dec == dec'                         = True
   | otherwise                           = decorationMismatch n sc dec
 
--- Keep named length witnesses for checking the body, but omit them from the
--- constructor type that callers see. The class binder fixes their ABI order.
-splitInitLengths :: PosPar -> KwdPar -> ([(TVar, Name)], PosPar, KwdPar)
-splitInitLengths p k = (posWits ++ kwdWits, visiblePos, visibleKwd)
-  where (posWits, visiblePos) = splitPos p
-        (kwdWits, visibleKwd) = splitKwd k
-        splitPos (PosPar n (Just (TVar _ v)) Nothing p)
-          | tvkind v == KLength = let (ws, rest) = splitPos p in ((v, n) : ws, rest)
-        splitPos (PosPar n t d p) = let (ws, rest) = splitPos p in (ws, PosPar n t d rest)
-        splitPos p = ([], p)
-        splitKwd (KwdPar n (Just (TVar _ v)) Nothing k)
-          | tvkind v == KLength = let (ws, rest) = splitKwd k in ((v, n) : ws, rest)
-        splitKwd (KwdPar n t d k) = let (ws, rest) = splitKwd k in (ws, KwdPar n t d rest)
-        splitKwd k = ([], k)
-
-constructorParams :: Env -> Name -> PosPar -> KwdPar -> ([(TVar, Name)], PosPar, KwdPar)
-constructorParams env n p k
-  | inClass env && n == initKW = splitInitLengths p k
-  | otherwise = ([], p, k)
-
-keepInitLengths :: [(TVar, Name)] -> PosPar -> PosPar
-keepInitLengths ws (PosPar self t d p) = PosPar self t d (wit2par [(n, tVar v) | (v, n) <- ws] p)
-keepInitLengths _ p = p
-
 matchDefAssumption env cs1 def@Def{dname=n, qbinds=q1}
   | (inClass env || inAct env) && not (null (lengthParams q0))
                                         = err (loc n) "Length parameters on functions are only supported on free functions"
@@ -1091,9 +1067,9 @@ matchDefAssumption env cs1 def@Def{dname=n, qbinds=q1}
                                              --traceM (render (nest 4 $ vcat $ map pretty $ Cast info env0 t1 t0 : cs))
                                              (cs',eq') <- markScoped env n q0 (tempGoal t1) (Cast info env0 t1 t0 : cs)
                                              cs' <- usubst cs'
-                                             return (cs', def{ qbinds = noqual env0 q0, pos = keepInitLengths named pos0, kwd = kwd0,
+                                             return (cs', def{ qbinds = noqual env0 q0, pos = pos0, kwd = kwd0,
                                                                dbody = bindWits (eq++eq') ++ dbody def, dfx = fx })
-           where (named, p, k)          = constructorParams env n (pos def) (kwd def)
+           where (p, k)                 = (pos def, kwd def)
                  t1                     = tFun (dfx def) (prowOf p) (krowOf k) (fromJust $ ann def)
                  (pos0,kwd0)            = qualDef env dec p k (qualWPar env q0 . wit2par (lengthParams q0))
                  sc1                    = TSchema NoLoc q1 t1
@@ -1132,18 +1108,17 @@ instance InfEnv Decl where
                                               NSig sc dec _ | t@TFun{} <- sctype sc, matchingDec n sc dec dec' -> do
                                                  --traceM ("\n## infEnv (sig) def " ++ prstr (n, NDef sc dec Nothing))
                                                  when (inClass env) $ lockSelf env l p k dec
-                                                 sc0 <- declareDefaults visiblePos visibleKwd sc
+                                                 sc0 <- declareDefaults p k sc
                                                  return ([], [(n, NDef (fxUnwrapSc env sc0) dec ddoc)], d{deco = dec})
                                               NReserved -> do
                                                  when (inClass env) $ lockSelf env l p k dec'
-                                                 t0 <- tFun (fxUnwrap env fx) (prowOf visiblePos) (krowOf visibleKwd) <$> maybe (newUnivar env) return a
+                                                 t0 <- tFun (fxUnwrap env fx) (prowOf p) (krowOf k) <$> maybe (newUnivar env) return a
                                                  let t = t0
                                                      sc = tSchema q (if inClass env then dropSelf t dec' else t)
                                                  --traceM ("\n## infEnv def " ++ prstr (n, NDef sc dec' Nothing))
                                                  return ([], [(n, NDef sc dec' ddoc)], d)
                                               _ ->
                                                  illegalRedef n
-      where (_, visiblePos, visibleKwd) = constructorParams env n p k
 
 
     infEnv env original@(Actor _ n q params us ini b fin ddoc)
@@ -2069,31 +2044,33 @@ infInitEnv env self (Expr l e : b)
                                              return (cs1++cs2, te, Expr l e' : b')
 infInitEnv env self b                   = infSuiteEnv env b
 
-abstractDefs env q b                    = qsigs ++ map absDef b
-  where qsigs                           = [ Signature NoLoc [n] (monotype $ proto2type (tVar v) p) Property | (v,p) <- quals env q, let n = tvarWit v p ]
+abstractDefs env q b                    = qsigs ++ lengthSigs ++ map absDef b
+  where -- Keep constructor-only lengths local. A later method can use a
+        -- class length directly, or forward it to another polymorphic call.
+        methods                         = [ d | Decl _ ds <- b, d@Def{} <- ds ]
+        later                           = [ dbody d | d <- methods, dname d /= initKW, deco d /= Static,
+                                                      primLengthValue `elem` freeQ (dbody d) ]
+        native                          = any (\d -> dname d == initKW && hasNotImpl (dbody d)) methods
+        stored                          = [ lengthParamName v | QBind v _ <- q, tvkind v == KLength,
+                                                                not native, v `elem` vfree later ]
+        lengthSigs                      = [ Signature NoLoc [lengthFieldName n] (monotype tInt) Property | n <- stored ]
+        qsigs                           = [ Signature NoLoc [n] (monotype $ proto2type (tVar v) p) Property | (v,p) <- quals env q, let n = tvarWit v p ]
         absDef (Decl l ds)              = Decl l (map absDef' ds)
         absDef (If l bs els)            = If l [ Branch e (map absDef ss) | Branch e ss <- bs ] (map absDef els)
         absDef stmt                     = stmt
         absDef' d@Def{}
-          | dname d == initKW,
-            let vars = map fst named,
-            nub vars /= vars || any (`notElem` lengthVars) vars =
-              err (loc d) "Each length witness must name a distinct length parameter of the class"
           | deco d == Static            = d{ pos = pos1 }
-          | dname d == initKW           = d{ pos = pos1, kwd = visibleKwd, dbody = qcopies ++ termsubst lengthAliases (dbody d) }
+          | dname d == initKW           = d{ pos = pos1, dbody = qcopies ++ dbody d }
           | otherwise                   = d{ dbody = bindWits qcopies' ++ dbody d }
           where nSelf                   = case pos d of PosPar nSelf _ _ _ -> nSelf
-                (named, visiblePos, visibleKwd) = constructorParams (setInClass env) (dname d) (pos d) (kwd d)
-                lengthVars              = [v | QBind v _ <- q, tvkind v == KLength]
-                -- Lower the user binder to the same parameter used for forwarding.
-                lengthAliases           = [(n, eVar (lengthParamName v)) | (v, n) <- named]
-                pos1                    = case visiblePos of
+                pos1                    = case pos d of
                                             PosPar nSelf t e p | deco d /= Static ->
                                                 PosPar nSelf t e $ outerParams p
                                             p -> outerParams p
                 outerParams p          = qualWPar env q $
                                           if dname d == initKW then wit2par (lengthParams q) p else p
                 qcopies                 = [ MutAssign NoLoc (eDot (eVar nSelf) n) (eVar n) | (v,p) <- quals env q, let n = tvarWit v p ]
+                                           ++ [ MutAssign NoLoc (eDot (eVar nSelf) (lengthFieldName n)) (eVar n) | n <- stored ]
                 qcopies'                = [ mkEqn env n (proto2type (tVar v) p) (eDot (eVar nSelf) n) | (v,p) <- quals env q, let n = tvarWit v p ]
         absDef' d                       = d
 
@@ -2739,6 +2716,16 @@ inferCallWith env operation l e ps ks = do
     requirement <- requireEffect env i fx
     return (requirement:cs,t,e')
 
+-- Read the same witness that the compiler forwards to polymorphic calls.
+-- Do this here so calls in lambda bodies also get the pure effect.
+lengthCall l t                         = return ([], locinfo l 837, fxPure, tInt, (eLengthValue t){eloc = l})
+
+inferCallEffect env _ l (TApp _ (Var _ (NoQ n)) [t]) PosNil KwdNil
+  | n == nLength, isJust (lookupName n env) = err l "The length operator is shadowed by a local binding"
+  | n == nLength                       = lengthCall l t
+inferCallEffect env _ l (Index _ (Var _ (NoQ n)) (Int il i _)) PosNil KwdNil
+  | n == nLength, Nothing <- lookupName n env, i >= 0
+                                        = lengthCall l (TLength il i)
 inferCallEffect env operation l e ps ks = do
     (cs1,t,e') <- infer env e{eloc = l}
     (cs1,t,e') <- case operation of

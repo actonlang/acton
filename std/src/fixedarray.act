@@ -1,9 +1,9 @@
 """Fixed-length arrays with immutable slots."""
 
-class FixedArray[N: Length, A(ArrayElement)](object):
+class FixedArray[N, A(ArrayElement)](object):
     """An array of N elements. The default constructor fills it with zeros."""
 
-    def __init__(self, length: N, initial: ?A = None, values: ?Iterator[A] = None) -> None:
+    def __init__(self, initial: ?A = None, values: ?Iterator[A] = None) -> None:
         NotImplemented
 
     def _at(self, index: int) -> A:
@@ -44,7 +44,7 @@ extension FixedArray[N, A(ArrayElement)](Collection[A]):
 
 extension FixedArray[N, A(ArrayElement, Eq)](Eq):
     def __eq__(a, b):
-        for i in range(len(a)):
+        for i in range(length[N]()):
             if a[i] != b[i]:
                 return False
         return True
@@ -86,6 +86,6 @@ extension FixedArray[8, float](Div[FixedArray[8, float]]):
 def dot[N](a: FixedArray[N, float], b: FixedArray[N, float]) -> float:
     """Return the scalar dot product, accumulating in index order."""
     total = 0.0
-    for i in range(len(a)):
+    for i in range(length[N]()):
         total += a[i] * b[i]
     return total

@@ -1,10 +1,25 @@
 from std.fixedarray import FixedArray, dot, filled, from_iterable
-from fixedarray_api import advance, make, weighted_sum, zeros
+from fixedarray_api import Dimensions, advance, capture_length, make, weighted_sum, zeros
 from hoisting import check_hoisting
 from concrete_vectors import check_concrete_vectors
 from sized_matrix import matrix, transpose, prod, prod_dot_views
 from sized_matrix import vector_view, row_view, column_view, dot_view
 from matrix_columns8 import prod_columns8
+
+
+def call_first(length: list[() -> int]) -> int:
+    # A local variable named length still supports ordinary indexing.
+    return length[0]()
+
+
+def check_lengths() -> None:
+    dims: Dimensions[3, 5] = Dimensions()
+    assert dims.rows() == 3 and dims.columns == 5
+    assert length[0]() == 0 and length[8]() == 8
+    xs: FixedArray[9, float] = zeros()
+    saved = capture_length(xs)
+    assert saved() == 9
+    assert call_first([saved]) == 9
 
 
 def motion_example() -> None:
@@ -183,6 +198,7 @@ def check_matrix_columns8() -> None:
 
 actor main(env):
     proc def __startup__():
+        check_lengths()
         motion_example()
         filter_example()
         long_dot_example()

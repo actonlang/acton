@@ -1,5 +1,5 @@
-class FixedArray[N: Length, A]:
-    pass
+from std.fixedarray import FixedArray
+
 
 def wrong_kind(a: FixedArray[float, float]) -> None:
     pass
