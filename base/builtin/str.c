@@ -365,15 +365,38 @@ static unsigned char *alloc_data(size_t nbytes) {
     return p;
 }
 
+// A str or bytes that str.c makes is one block: a header of BLOCK_HEADER
+// bytes with its data right behind it. The pointers in the header lead to
+// the class, which is static, and into the block itself, so the block is
+// pointer-free. A bytes header, 24 bytes, is padded to the size of a str
+// header, so that the data of both start at the same offset.
+#define BLOCK_HEADER 32
+_Static_assert(sizeof(struct B_str) == BLOCK_HEADER, "a str header fills a block's header");
+_Static_assert(sizeof(struct B_bytes) <= BLOCK_HEADER, "a bytes header fits a block's header");
+
+// A block of class methods for a str or bytes of nbytes bytes, whose other
+// header fields the caller fills: from the pointer-free kind with $class
+// stored first, as acton_new allocates it for GC_I_PTRFREE, but raising
+// MemoryError when the collector has no memory for it, which a long value
+// can meet
+static void *alloc_block(const void *methods, int64_t nbytes) {
+    void *p = acton_malloc_atomic(BLOCK_HEADER + (size_t)nbytes);
+    if (p == NULL)
+        RAISE_EXC(&B_str_allocation_failed_error);
+    *(const void **)p = methods;
+    return p;
+}
+
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
-// an ordinary byte. unfilled in str.zig makes str, bytes and bytearray objects
-// as these macros do: keep the two in step.
+// an ordinary byte. A str or bytes is one block, a bytearray a header and its
+// data, which can grow. unfilled in str.zig makes str, bytes and bytearray
+// objects as these macros do: keep the two in step.
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert((nbtes) >= (nchrs));                 \
-    nm = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL); \
+    nm = alloc_block(&B_strG_methods, nbtes);   \
     (nm)->nchars = (nchrs);                     \
     (nm)->nbytes = (nbtes);                     \
-    (nm)->str = alloc_data(nbtes)
+    (nm)->str = (unsigned char *)(nm) + BLOCK_HEADER
 
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
     nm = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL); \
@@ -382,9 +405,9 @@ static unsigned char *alloc_data(size_t nbytes) {
     (nm)->str = alloc_data(nbtes)
 
 #define NEW_UNFILLED_BYTES(nm, nbtes)           \
-    nm = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_NORMAL); \
+    nm = alloc_block(&B_bytesG_methods, nbtes); \
     (nm)->nbytes = (nbtes);                     \
-    (nm)->str = alloc_data(nbtes)
+    (nm)->str = (unsigned char *)(nm) + BLOCK_HEADER
 
 // The length of a result is computed in 64 bits and checked with this before
 // allocating it. The terms added up are lengths, which are at most
@@ -410,28 +433,40 @@ B_bytes actBytesUnfilled(int64_t len) {
     return res;
 }
 
-// Build the final pointer-free buffer directly. Collections supply an initial
-// capacity; the iterator determines the length. Unknown or underestimated sizes
-// grow geometrically, without retaining the boxed inputs in a temporary list.
+// Build the final pointer-free buffer directly: its data starts header bytes
+// into it, behind the header of a block for a bytes, and at its start for a
+// bytearray. Collections supply an initial capacity; the iterator determines
+// the length. Unknown or underestimated sizes grow geometrically, without
+// retaining the boxed inputs in a temporary list.
 struct bytes_buffer {
+    unsigned char *base;
     unsigned char *data;
     int64_t length;
     int64_t capacity;
 };
 
-static struct bytes_buffer bytes_from_iter(B_Iterable wit, $WORD iterable) {
-    struct bytes_buffer b = {NULL, 0, 0};
+static void bytes_buffer_resize(struct bytes_buffer *b, int64_t header, int64_t capacity) {
+    unsigned char *base = acton_realloc_atomic(b->base, header + capacity);
+    if (base == NULL && header + capacity > 0)
+        RAISE_EXC(&B_str_allocation_failed_error);
+    b->base = base;
+    b->data = base + header;
+    b->capacity = capacity;
+}
+
+static struct bytes_buffer bytes_from_iter(B_Iterable wit, $WORD iterable, int64_t header) {
+    struct bytes_buffer b = {NULL, NULL, 0, 0};
     if (!wit || !iterable) {
-        b.data = alloc_data(0);
+        bytes_buffer_resize(&b, header, 0);
         return b;
     }
 
     if ($ISINSTANCE0(iterable, B_array) &&
         ((B_array)iterable)->kind == B_ARRAY_INT) {
         B_array ar = (B_array)iterable;
-        b.length = b.capacity = ar->length;
-        check_result_len(b.length);
-        b.data = alloc_data(b.capacity);
+        check_result_len(ar->length);
+        bytes_buffer_resize(&b, header, ar->length);
+        b.length = ar->length;
         int64_t *values = ar->data;
         for (int64_t i = 0; i < b.length; i++) {
             int64_t n = values[i];
@@ -444,11 +479,11 @@ static struct bytes_buffer bytes_from_iter(B_Iterable wit, $WORD iterable) {
 
     if ($ISINSTANCE0(wit, B_Collection)) {
         B_Collection collection = (B_Collection)wit;
-        b.capacity = collection->$class->__len__(collection, iterable);
-        if (b.capacity < 0)
+        int64_t capacity = collection->$class->__len__(collection, iterable);
+        if (capacity < 0)
             RAISE_EXC(&B_str_negative_collection_length_error);
-        check_result_len(b.capacity);
-        b.data = alloc_data(b.capacity);
+        check_result_len(capacity);
+        bytes_buffer_resize(&b, header, capacity);
     }
 
     B_Iterator it = wit->$class->__iter__(wit, iterable);
@@ -462,17 +497,23 @@ static struct bytes_buffer bytes_from_iter(B_Iterable wit, $WORD iterable) {
         if (b.length == b.capacity) {
             int64_t capacity = b.capacity == 0 ? 16 :
                 b.capacity > MAX_STR_LEN / 2 ? MAX_STR_LEN : b.capacity * 2;
-            unsigned char *data = acton_realloc_atomic(b.data, capacity);
-            if (data == NULL)
-                RAISE_EXC(&B_str_allocation_failed_error);
-            b.data = data;
-            b.capacity = capacity;
+            bytes_buffer_resize(&b, header, capacity);
         }
         b.data[b.length++] = (unsigned char)n;
     }
-    if (b.data == NULL)
-        b.data = alloc_data(0);
+    if (b.base == NULL)
+        bytes_buffer_resize(&b, header, 0);
     return b;
+}
+
+// A new bytes of the values of iterable, a block that bytes_from_iter fills
+static B_bytes bytes_new_from_iter(B_Iterable wit, $WORD iterable) {
+    struct bytes_buffer b = bytes_from_iter(wit, iterable, BLOCK_HEADER);
+    B_bytes res = (B_bytes)b.base;
+    res->$class = &B_bytesG_methods;
+    res->nbytes = b.length;
+    res->str = b.data;
+    return res;
 }
 
 // Conversion to and from C strings
@@ -491,7 +532,9 @@ static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
         NEW_UNFILLED_STR(res, nchars, nbytes);
         memcpy(res->str, str, nbytes);
     } else {
-        res = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL);
+        // A borrowed header points only into permanent storage, so it holds
+        // nothing that the collector follows
+        res = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_PTRFREE);
         res->nbytes = nbytes;
         res->nchars = nchars;
         res->str = (unsigned char *)str;
@@ -828,14 +871,12 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
     $ROW this = state->row;
     state->row =this->next;
     state->row_no++;
-    B_str res = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL);
     int64_t nbytes;
     memcpy(&nbytes,this->blob,sizeof($WORD));
-    res->nbytes = nbytes;
     int64_t nchars;
     memcpy(&nchars,this->blob+1,sizeof($WORD));
-    res->nchars = nchars;
-    res->str = alloc_data(nbytes);
+    B_str res;
+    NEW_UNFILLED_STR(res, nchars, nbytes);
     memcpy(res->str,this->blob+2,nbytes);
     return res;
 }
@@ -1567,7 +1608,7 @@ B_bytearray B_CollectionD_SequenceD_bytearrayD___fromiter__(B_CollectionD_Sequen
 }
 
 B_bytearray B_bytearray_fromiter(B_Iterable wit2, $WORD iter) {
-    struct bytes_buffer b = bytes_from_iter(wit2, iter);
+    struct bytes_buffer b = bytes_from_iter(wit2, iter, 0);
     B_bytearray result = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
     result->nbytes = b.length;
     result->str = b.data;
@@ -1666,7 +1707,8 @@ B_bytes actBytesFromCStringCopy(const char *str) {
 }
 
 B_bytes actBytesFromCStringLength(const char *str, int64_t len) {
-    B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_NORMAL);
+    // As in str_from_c: a borrowed header holds nothing the collector follows
+    B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_PTRFREE);
     res->nbytes = len;
     res->str = (unsigned char *)str;
     return res;
@@ -1687,14 +1729,14 @@ char *fromB_bytes(B_bytes b) {
 
 // General methods //////////////////////////////////////////////////////////////
 
-B_bytes B_bytesG_new(B_Iterable iter, $WORD wit) {
-    return $NEW(B_bytes, iter, wit);
+B_bytes B_bytesG_new(B_Iterable wit, $WORD iter) {
+    return bytes_new_from_iter(wit, iter);
 }
 
 B_NoneType B_bytesD___init__(B_bytes self, B_Iterable wit, $WORD iter) {
-    struct bytes_buffer b = bytes_from_iter(wit, iter);
-    self->nbytes = b.length;
-    self->str = b.data;
+    B_bytes res = bytes_new_from_iter(wit, iter);
+    self->nbytes = res->nbytes;
+    self->str = res->str;
     return B_None;
 }
 
@@ -1738,11 +1780,10 @@ B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
     $ROW this = state->row;
     state->row =this->next;
     state->row_no++;
-    B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_NORMAL);
     int64_t nbytes;
     memcpy(&nbytes,this->blob,sizeof($WORD));
-    res->nbytes = nbytes;
-    res->str = alloc_data(nbytes);
+    B_bytes res;
+    NEW_UNFILLED_BYTES(res, nbytes);
     memcpy(res->str,this->blob+1,nbytes);
     return res;
 }

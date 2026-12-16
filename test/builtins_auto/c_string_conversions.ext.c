@@ -92,6 +92,16 @@ bool c_string_conversionsQ_check_bytes() {
 
 #undef CHECK
 
+// Whether a value is one block of the collector: its 32-byte header with
+// its bytes right behind it
+bool c_string_conversionsQ_is_block(B_str s) {
+    return GC_base(s) == (void *)s && s->str == (unsigned char *)s + 32;
+}
+
+bool c_string_conversionsQ_is_bytes_block(B_bytes b) {
+    return GC_base(b) == (void *)b && b->str == (unsigned char *)b + 32;
+}
+
 B_str c_string_conversionsQ_from_c(B_bytes data, int64_t mode) {
     // bytes do not promise the terminator needed by the C string
     // constructors. The borrowing ones, modes 0 and 2, take permanent

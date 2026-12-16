@@ -151,28 +151,47 @@ inline fn allocData(nbytes: usize) [*]u8 {
     return @ptrCast(p);
 }
 
+// The size of the header of a block, the one object of a str or bytes, whose
+// data follows it: BLOCK_HEADER in str.c
+const block_header = 32;
+
+comptime {
+    std.debug.assert(@sizeOf(Str) == block_header);
+    std.debug.assert(@sizeOf(Bytes) <= block_header);
+}
+
 // A new T of nchars chars in nbytes bytes, which the caller fills in. It is
 // made as NEW_UNFILLED_STR, NEW_UNFILLED_BYTES and NEW_UNFILLED_BYTEARRAY in
-// str.c make it with acton_new and GC_I_NORMAL: from acton_malloc, with class
-// stored before any other field. Keep the two in step.
+// str.c make it: a str or bytes as one block from the pointer-free kind, a
+// bytearray as a header from acton_malloc and its data, each with class
+// stored before any other field, as acton_new stores it. Keep the two in
+// step.
 inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
-    const res: *T = @ptrCast(@alignCast(acton_malloc(@sizeOf(T)).?));
     switch (T) {
-        Str => {
-            std.debug.assert(nbytes >= nchars);
-            res.class = &B_strG_methods;
-            res.nchars = nchars;
+        Str, Bytes => {
+            const block = allocData(block_header + nbytes);
+            const res: *T = @ptrCast(@alignCast(block));
+            if (T == Str) {
+                std.debug.assert(nbytes >= nchars);
+                res.class = &B_strG_methods;
+                res.nchars = nchars;
+            } else {
+                res.class = &B_bytesG_methods;
+            }
+            res.nbytes = @intCast(nbytes);
+            res.str = block + block_header;
+            return res;
         },
-        Bytes => res.class = &B_bytesG_methods,
         Bytearray => {
+            const res: *T = @ptrCast(@alignCast(acton_malloc(@sizeOf(T)).?));
             res.class = &B_bytearrayG_methods;
             res.capacity = @intCast(nbytes);
+            res.nbytes = @intCast(nbytes);
+            res.str = allocData(nbytes);
+            return res;
         },
         else => comptime unreachable,
     }
-    res.nbytes = @intCast(nbytes);
-    res.str = allocData(nbytes);
-    return res;
 }
 
 // A new str of the ASCII chars of parts, one after the other
