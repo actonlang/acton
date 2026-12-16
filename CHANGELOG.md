@@ -71,6 +71,13 @@
   now give a syntax error. [#3514]
 
 ### Compiler & Build
+- Evaluate `str` and `bytes` literals without allocating. Identical literals
+  share immutable storage within each module, reducing allocation in code
+  that repeatedly uses literal values. [#3561]
+- Avoid boxing scalar and optional scalar values for `isinstance` checks
+  when their types determine the result. For example, `isinstance(x, int)`
+  on a `?int` only checks whether it is present. Checks against subclasses
+  keep the runtime class test where needed. [#3492]
 - Link Acton programs, libraries and `actondb` without libc++. Acton itself
   has no C++ code since the `snappy` module was removed, so Zig no longer
   builds libc++ and libc++abi for every new build configuration. A Zig
@@ -88,9 +95,10 @@
   per instruction and need no loop up to 256 bytes. Before, `bcmp`, and
   `memcmp` with musl, compared one byte at a time, and glibc, macOS and
   Windows programs used the C library's `memcmp`. [#3545] [#3547] [#3551]
-- Keep text operations fast in debug builds by compiling Acton's base
-  library with optimization and safety checks (`ReleaseSafe`). Application
-  code and other dependencies remain in Debug mode. [#3546]
+- Keep text operations and TLS fast in debug builds by compiling Acton's
+  base library, mbedTLS, tlsuv, and libuv with optimization and safety checks
+  (`ReleaseSafe`). Application code and other dependencies remain in Debug
+  mode. [#3546] [#3553]
 - Speed up numeric code using `array[float]` and `std.math.sqrt`. Float
   array reads and writes can be inlined, and direct `sqrt` calls avoid the
   library wrapper. Recognized fixed-stride loops over complete rows of an
@@ -163,13 +171,16 @@
   temporary downloaded archives. SIGTERM stops `acton run` and watch mode
   with exit status 143 instead of being treated as a build failure.
   [#3441] [#3543] [#3549]
+- Cancel the current input's parsing, compilation, or execution with Ctrl-C
+  in `acton repl`, returning to the prompt with the previous session intact
+  instead of reporting `Interrupt` as an error. [#3557]
 - Avoid full watch builds for events on unchanged `Build.act` files in the
   project or local dependencies. Build and test watches also report unexpected
   failures, such as being unable to start Zig, instead of silently waiting
   for another change. Failed changes remain pending for the next build.
   [#3493] [#3462]
 - Remove the `--cpedantic` flag. Every build with it failed in `zig build`
-  with `invalid option: "cpedantic"`.
+  with `invalid option: "cpedantic"`. [#3559]
 
 ### Editor & LSP
 - Keep language-server diagnostics responsive during long type checks by
@@ -178,9 +189,19 @@
   progress report. Cancelling parser warm-up no longer causes every
   later parse in the process to fail. Report compiler stack overflows in
   watch and language-server builds instead of treating them as cancelled work.
-  [#3441] [#3543] [#3549]
+  End progress indicators when work is cancelled, including cancellation
+  while a progress report starts or finishes. [#3441] [#3543] [#3549] [#3557]
 
 ### Standard Library
+- Make fixed-width integer operations agree in generic and concrete code.
+  `//`, `%`, and `divmod` raise `ZeroDivisionError` for a zero divisor;
+  dividing the minimum signed value by `-1` wraps to that value instead of
+  trapping, with remainder zero. Negative exponents raise `ValueError`.
+  Augmented `**=`, `//=`, and `%=` use the same checks, and `**=` now compiles
+  correctly. Generic `round` handles the minimum signed value without
+  recursing forever; generic shifts by the type's width or more produce
+  zero or the sign fill. The types now share a Zig implementation.
+  [#3555] [#3558]
 - Speed up text searches, character indexing, UTF-8 decoding, single-byte
   counting, ASCII case conversion, and hexadecimal conversion across
   `str`, `bytes`, and `bytearray` with shared Zig implementations and
@@ -201,6 +222,8 @@
 - Reduce string memory use by allocating exactly the UTF-8 byte length,
   without an extra NUL terminator. The serialized string format remains
   unchanged. [#3539]
+- Reduce allocation when catching failed lookups and indexing in builtin
+  containers by reusing constant error messages. [#3560]
 - Use builtin `flatdict[K, V]` for a mutable mapping without insertion-order
   guarantees. It supports the usual mapping operations, key, value, and item
   iterators, and serialization of maps and iterators. Call `reserve(n)` to
@@ -246,6 +269,9 @@
   `net.TLSListener`, or `net.UDPListener`. A single listener accepts IPv4
   and IPv6, falling back to IPv4 on hosts without IPv6. Explicit addresses
   such as `"::"` keep their existing behavior. [#3522]
+- Treat empty writes on `net.TLSConnection` and `net.TLSListenConnection`
+  as no-ops instead of reporting "software caused connection abort" through
+  `on_error`, including when other writes are queued. [#3554]
 - Read the client's address and port from `remote_address` and `remote_port`
   on `std.http.Request` in HTTP and HTTPS handlers. Request equality includes
   both fields. Calls to `Request(...)` and `request_from_message(...)` now
@@ -335,6 +361,9 @@
   module or dependency changes. [#3509] [#3498] [#3488]
 
 ### Testing & CI
+- Restore builds of the `test/perf` benchmarks and build them as part of
+  `make test-benchgames` so CI catches future compiler incompatibilities.
+  Fix pipeline startup so the benchmark sends messages again. [#3550]
 - Restore `make test-syntaxerrors-accept` and `make test-goldens-accept` by
   running syntax-error golden updates through the compiler test suite, which
   supplies the required `Paths_acton` module. [#3400]
@@ -409,6 +438,11 @@
 - C extensions: replace `$GCINFO` with `$name` when accessing a class's
   name in its method table. The field's type and position are unchanged.
   [#3552]
+- C extensions: include `builtin/int.h` instead of the removed headers for
+  individual fixed-width integer types, such as `builtin/u64.h`. [#3558]
+- C extensions: replace the removed `actStrFromLiteral` helper with
+  `actStrFromCStringLength` for shared UTF-8 data with a known byte length.
+  Regenerate C sources with the matching compiler. [#3561]
 - C extensions: string data is no longer NUL-terminated, and `fromB_str`
   has been removed. Read `B_str.str` with its `nbytes` length, or use
   `actStrToCString(s, nul_error)` for a NUL-terminated copy that rejects
@@ -7029,6 +7063,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3488]: https://github.com/actonlang/acton/pull/3488
 [#3490]: https://github.com/actonlang/acton/pull/3490
 [#3491]: https://github.com/actonlang/acton/pull/3491
+[#3492]: https://github.com/actonlang/acton/pull/3492
 [#3493]: https://github.com/actonlang/acton/pull/3493
 [#3494]: https://github.com/actonlang/acton/pull/3494
 [#3495]: https://github.com/actonlang/acton/pull/3495
@@ -7079,8 +7114,17 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3547]: https://github.com/actonlang/acton/pull/3547
 [#3548]: https://github.com/actonlang/acton/pull/3548
 [#3549]: https://github.com/actonlang/acton/pull/3549
+[#3550]: https://github.com/actonlang/acton/pull/3550
 [#3551]: https://github.com/actonlang/acton/pull/3551
 [#3552]: https://github.com/actonlang/acton/pull/3552
+[#3553]: https://github.com/actonlang/acton/pull/3553
+[#3554]: https://github.com/actonlang/acton/pull/3554
+[#3555]: https://github.com/actonlang/acton/pull/3555
+[#3557]: https://github.com/actonlang/acton/pull/3557
+[#3558]: https://github.com/actonlang/acton/pull/3558
+[#3559]: https://github.com/actonlang/acton/pull/3559
+[#3560]: https://github.com/actonlang/acton/pull/3560
+[#3561]: https://github.com/actonlang/acton/pull/3561
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
