@@ -2388,6 +2388,28 @@ optionalPresence env (Call _ f p KwdNil)
 optionalPresence env (Box _ e)  = optionalPresence env e
 optionalPresence _ _           = Nothing
 
+-- For s or ?s, a test against the scalar class s or an ancestor only needs
+-- to check presence. A test against a subclass needs the runtime class.
+-- Optional parameters, list elements and generic fields can retain the
+-- original box. Look through casts inserted by narrowing.
+genScalarInstance env (Paren _ e) c = genScalarInstance env e c
+genScalarInstance env (Call _ f (PosArg e PosNil) KwdNil) c
+  | Var _ q <- stripTApp f, q == primCAST
+                                    = genScalarInstance env e c
+genScalarInstance env e c
+  | Just s <- optionalScalar t      = answer s (genOptionalRaw env s e) (\d -> parens d <> text ".present")
+  | t `elem` B.scalarTypes          = answer t (genRawExprAs env t e) (\d -> discard d (text "true"))
+  | otherwise                       = Nothing
+  where t                           = boxedRepType (typeOf env e)
+        q                           = unalias env c
+        answer s d yes
+          | sc == q || hasAncestor' env sc q
+                                    = Just (yes d)
+          | hasAncestor' env q sc   = Nothing
+          | otherwise               = Just (discard d (text "false"))
+          where sc                  = tcname (tcon s)
+        discard d r                 = parens (parens (text "void") <> parens d <> comma <+> r)
+
 genOptionalStore env q recv field value
                                     = optionalFieldName env q "set" field <> parens (recv <> comma <+> value) <> semi
 
@@ -3547,6 +3569,8 @@ instance Gen Expr where
     gen env (IsInstance _ e c)
       | Just d <- genMaybeInstance env e c
                                     = genBoxed env tBool d
+      | Just d <- genScalarInstance env e c
+                                    = genBoxed env tBool d
     gen env (IsInstance _ e c)      = gen env primISINSTANCE <> parens (gen env e <> comma <+> genQName env c)
     gen env e@(Dot _ _ _)
       | Just n <- maybeJustValueExpr env e
@@ -3632,6 +3656,8 @@ instance Gen Expr where
 
     gen env (UnBox _ (IsInstance _ e c))
       | Just d <- genMaybeInstance env e c
+                                    = d
+      | Just d <- genScalarInstance env e c
                                     = d
     gen env (UnBox _ (IsInstance _ e c))
                                     = gen env primISINSTANCE0 <> parens(gen env e <> comma <+> genQName env c)
