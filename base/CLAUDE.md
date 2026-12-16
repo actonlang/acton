@@ -102,11 +102,14 @@ typedef struct {
 ### Core Types
 
 #### Numeric Types
-- `int.c/h` - Arbitrary precision integers
+- `int.zig` - The fixed-width ints `int` (64 bits), `i32`, `i16`, `i8`,
+  `u64`, `u32`, `u16`, `u8` and `u1`, written once for every type with Zig
+  comptime. `int.h` has what C inlines: their box structs, the box
+  functions and the `/`, `//` and `%` functions, written out for each type,
+  and checks of the C layouts that `int.zig` mirrors. There is no `int.c`
+- `bigint.c/h` - Arbitrary precision integers
 - `float.c/h` - 64-bit floating point
 - `complex.c/h` - Complex numbers
-- `i16.c/h`, `i32.c/h`, `i64.c/h` - Fixed-size integers
-- `u16.c/h`, `u32.c/h`, `u64.c/h` - Unsigned integers
 
 #### Collections
 - `list.c/h` - Dynamic arrays

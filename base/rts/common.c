@@ -26,17 +26,7 @@ char *strndup( const char *s1, size_t n)
 };
 #endif
 
-typedef struct {
-    acton_malloc_func malloc;
-    acton_malloc_func malloc_atomic;
-    acton_realloc_func realloc;
-    acton_calloc_func calloc;
-    acton_free_func free;
-    acton_strdup_func strdup;
-    acton_strndup_func strndup;
-} acton__allocator_t;
-
-static acton__allocator_t acton__allocator = {
+acton__allocator_t acton__allocator = {
     malloc,
     malloc,
     realloc,

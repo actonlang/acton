@@ -174,6 +174,26 @@ inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
     return res;
 }
 
+// A new str of the ASCII chars of parts, one after the other
+pub fn asciiStr(parts: []const []const u8) *Str {
+    var n: usize = 0;
+    for (parts) |p| n += p.len;
+    const res = unfilled(Str, @intCast(n), n);
+    var i: usize = 0;
+    for (parts) |p| {
+        @memcpy(res.str[i..][0..p.len], p);
+        i += p.len;
+    }
+    return res;
+}
+
+// A str of the ASCII chars of s, for an object in static memory, as
+// STATIC_EXCEPTION in exceptions.h makes the str of its message
+pub fn staticStr(comptime s: []const u8) Str {
+    for (s) |c| if (c >= 0x80) @compileError("not ASCII: " ++ s);
+    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .str = @constCast(s.ptr) };
+}
+
 // A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it: keep the
 // two in step
 inline fn tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple {
