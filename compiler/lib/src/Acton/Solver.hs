@@ -962,17 +962,6 @@ protoByAttr env wits n      = case filter hasAttr wits of
                                 ws -> Just $ schematic' $ proto (last ws)   -- newest matching witness
   where hasAttr w           = n `elem` conAttrs env (tcname $ proto w)
 
--- Only the extension's variables can be instantiated. Rename them apart
--- from the receiver's variables before matching the whole receiver type.
-matchesReceiver             :: Env -> Type -> Witness -> Bool
-matchesReceiver env t w     = isJust $ match (vsubst ren vs) (canonical t) (vsubst ren $ canonical pat)
-  where pat                 = wtype w
-        vs                  = qbound (binds w)
-        ren                 = tvarSupplyMap vs (vfree t ++ vfree pat)
-        canonical x         = case expanded env x of
-                                TCon l tc -> TCon l tc{ tcargs = map canonical (tcargs tc) }
-                                y         -> y
-
 hasWitness                  :: Env -> Type -> PCon -> Bool
 hasWitness env TUni{} p     = True
 hasWitness env (TCon _ c) p

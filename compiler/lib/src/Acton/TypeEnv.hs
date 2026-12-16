@@ -312,10 +312,24 @@ tydefineVars q env              = modX env1 (\x -> foldl' addvarinfo x tvs)
         tvs                     = [ (TV k v, c, us) | (v, NTVar k c us) <- take (length q) (activeNames env0), let tv = TV k v ]
         wits                    = [ WInst [] (tVar tv) p (NoQ $ tvarWit tv u) wchain | (tv, _, us) <- tvs, u <- us, (wchain,p) <- findAncestry env u ]
 
+-- Only the extension's variables can be instantiated. Rename them apart
+-- from the receiver's variables before matching the whole receiver type.
+matchesReceiver             :: Env -> Type -> Witness -> Bool
+matchesReceiver env t w     = isJust $ match (vsubst ren vs) (canonical t) (vsubst ren $ canonical pat)
+  where pat                 = wtype w
+        vs                  = qbound (binds w)
+        ren                 = tvarSupplyMap vs (vfree t ++ vfree pat)
+        canonical x         = case expanded env x of
+                                TCon l tc -> TCon l tc{ tcargs = map canonical (tcargs tc) }
+                                y         -> y
+
 tydefineInst                    :: TCon -> [WTCon] -> Name -> Env -> Env
 tydefineInst c ps w env         = modX env (\x -> foldl' addActiveWit x wits)
-  where wits                    = [ wit | wit <- wits0, not (hasVisibleWit env wit) ]
-        wits0                   = [ WInst [] (tCon c) p (NoQ w) ws | (ws,p) <- ps ]
+  where -- An inherited protocol can already be supplied by a generic
+        -- extension whose receiver matches this particular instance.
+        wits                    = [ WInst [] (tCon c) p (NoQ w) ws | (ws,p) <- ps, not (covered p) ]
+        covered p               = any (\wit -> tcname (proto wit) == tcname p && matchesReceiver env (tCon c) wit)
+                                      (witsByTName env (tcname c))
 
 addActiveWit                    :: TypeX -> Witness -> TypeX
 addActiveWit x wit
@@ -332,9 +346,9 @@ addClosedWit x wit
   | otherwise                   = x
 
 hasWit                          :: TypeX -> Witness -> Bool
-hasWit x wit                    = any (sameWitness wit) $ case wtypeKey (wtype wit) of
-                                                           Just n  -> witsByTNameX x n
-                                                           Nothing -> witsByPNameX x (tcname $ proto wit)
+hasWit x wit                    = any (sameLocalWitness wit) $ case wtypeKey (wtype wit) of
+                                                                Just n  -> witsByTNameX x n
+                                                                Nothing -> witsByPNameX x (tcname $ proto wit)
 
 -- Witness buckets are kept in insertion (oldest-first) order, the order in
 -- which consumers want to enumerate them, so queries need no reversal of the
