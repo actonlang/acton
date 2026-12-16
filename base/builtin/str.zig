@@ -279,6 +279,33 @@ inline fn charsBetween(s: anytype, b: usize, e: usize) i64 {
     return @intCast(simd.charStarts(s.str + b, e - b));
 }
 
+// The offset in s of char i, 0 <= i <= length(s), counted from the nearer
+// end of s
+inline fn charOffset(s: anytype, i: i64) usize {
+    const n = length(s);
+    if (oneByteChars(s) or i <= n - i)
+        return skipChars(s, 0, i);
+    return skipCharsBack(s, data(s).len, @intCast(n - i));
+}
+
+// The offset in s of char j, i <= j <= length(s), given the offset b of char
+// i, counted from b or back from the end of s, whichever is nearer
+inline fn charOffsetAfter(s: anytype, b: usize, i: i64, j: i64) usize {
+    const n = length(s);
+    if (oneByteChars(s) or j - i <= n - j)
+        return skipChars(s, b, j - i);
+    return skipCharsBack(s, data(s).len, @intCast(n - j));
+}
+
+// The number of chars in s before offset b, the offset of a char in s or its
+// length, counted from the nearer end of s
+inline fn charIndex(s: anytype, b: usize) i64 {
+    const len = data(s).len;
+    if (b <= len - b)
+        return charsBetween(s, 0, b);
+    return length(s) - charsBetween(s, b, len);
+}
+
 // The str of the char at offset b in s
 inline fn charAt(s: *const Str, b: usize) *Str {
     const c = s.str[b];
@@ -385,9 +412,8 @@ inline fn searchRange(s: anytype, start: i64, end: i64) ?Range {
 // The offsets in s of the chars at r.start and r.end, r.start <= r.end. The
 // end is most often the end of s, which takes no walk.
 inline fn byteRange(s: anytype, r: Range) [2]usize {
-    const b = skipChars(s, 0, r.start);
-    const e = if (r.end == length(s)) data(s).len else skipChars(s, b, r.end - r.start);
-    return .{ b, e };
+    const b = charOffset(s, r.start);
+    return .{ b, charOffsetAfter(s, b, r.start, r.end) };
 }
 
 // The offset in text of the first byte c
@@ -514,7 +540,7 @@ export fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
     const ix = if (i < 0) i + s.nchars else i;
     if (ix < 0 or ix >= s.nchars)
         str_raise_index_error(i);
-    return charAt(s, skipChars(s, 0, ix));
+    return charAt(s, charOffset(s, ix));
 }
 
 export fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
@@ -837,13 +863,21 @@ fn Methods(comptime T: type) type {
             else => unreachable,
         };
 
+        // The index of the char at offset m in s, from b to e, the offsets
+        // of the chars at r.start and r.end, counted from the nearer of them
+        inline fn matchIndex(s: *T, r: Range, b: usize, e: usize, m: usize) i64 {
+            if (m - b <= e - m)
+                return r.start + charsBetween(s, b, m);
+            return r.end - charsBetween(s, m, e);
+        }
+
         pub fn find(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
             const r = searchRange(s, start, end) orelse return -1;
             if (r.end < r.start)
                 return -1;
             const b, const e = byteRange(s, r);
             const n = search(s.str[b..e], data(sub)) orelse return -1;
-            return r.start + charsBetween(s, b, b + n);
+            return matchIndex(s, r, b, e, b + n);
         }
 
         pub fn rfind(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
@@ -852,7 +886,7 @@ fn Methods(comptime T: type) type {
                 return -1;
             const b, const e = byteRange(s, r);
             const n = rsearch(s.str[b..e], data(sub)) orelse return -1;
-            return r.start + charsBetween(s, b, b + n);
+            return matchIndex(s, r, b, e, b + n);
         }
 
         pub fn index(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
@@ -889,7 +923,7 @@ fn Methods(comptime T: type) type {
             const r = searchRange(s, start, end) orelse return false;
             if (r.end - r.start < length(sub))
                 return false;
-            const b = skipChars(s, 0, r.start);
+            const b = charOffset(s, r.start);
             const n = data(sub).len;
             return data(s).len - b >= n and std.mem.eql(u8, s.str[b..][0..n], data(sub));
         }
@@ -906,7 +940,7 @@ fn Methods(comptime T: type) type {
         // The chars of s before the sep at offset b, sep and the chars after
         // it
         fn partitionAt(s: *T, sep: *T, b: usize) *Tuple {
-            const n = charsBetween(s, 0, b);
+            const n = charIndex(s, b);
             const left = partOf(s, 0, b, n);
             const mid = whole(sep);
             const right = partOf(s, b + data(sep).len, data(s).len, length(s) - n - length(sep));
@@ -1494,10 +1528,10 @@ fn Operators(comptime T: type) type {
             if (slen == 0)
                 return empty(T);
             const p = s.str;
-            var t = skipChars(s, 0, start);
+            var t = charOffset(s, start);
             // A contiguous run of chars, copied in one go
             if (step == 1)
-                return partOf(s, t, skipChars(s, t, slen), slen);
+                return partOf(s, t, charOffsetAfter(s, t, start, start + slen), slen);
             const n: usize = @intCast(slen);
             if (oneByteChars(s)) {
                 const res = unfilled(T, slen, n);

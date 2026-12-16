@@ -1,0 +1,135 @@
+# Character positions in non-ASCII str values, found by counting from the
+# nearer end, against a model: the list of the value's characters. The values
+# mix characters of 1 to 4 bytes in pseudo-random order, so that characters
+# start at every offset modulo 8 and both ends of the vector walks are used.
+
+CHARS = ["a", "å", "€", "🌍", "z", "é", "ࠀ", "\U0010ffff"]
+
+def chars_of(n: int, seed: int) -> list[str]:
+    res = []
+    x = seed
+    for _ in range(n):
+        x = (x * 1103515245 + 12345) % 2147483648
+        res.append(CHARS[(x // 65536) % len(CHARS)])
+    return res
+
+def check_index(chars: list[str], s: str) -> ?str:
+    n = len(chars)
+    if len(s) != n:
+        return "len " + str(len(s)) + " != " + str(n)
+    for i in range(n):
+        if s[i] != chars[i]:
+            return "s[" + str(i) + "]"
+        if s[i - n] != chars[i]:
+            return "s[" + str(i - n) + "]"
+    return None
+
+def check_slices(chars: list[str], s: str) -> ?str:
+    n = len(chars)
+    for a in range(n + 1):
+        for b in range(a, n + 1, 1 + n // 23):
+            if s[a:b] != "".join(chars[a:b]):
+                return "s[" + str(a) + ":" + str(b) + "]"
+        if s[a:] != "".join(chars[a:]):
+            return "s[" + str(a) + ":]"
+        if s[:a] != "".join(chars[:a]):
+            return "s[:" + str(a) + "]"
+        if a < n and s[a - n:] != "".join(chars[a:]):
+            return "s[" + str(a - n) + ":]"
+    return None
+
+def check_searches(chars: list[str], s: str) -> ?str:
+    n = len(chars)
+    for i in range(n):
+        c = chars[i]
+        first = -1
+        last = -1
+        for j in range(n):
+            if chars[j] == c:
+                if first < 0:
+                    first = j
+                last = j
+        if s.find(c) != first:
+            return "find " + str(i)
+        if s.rfind(c) != last:
+            return "rfind " + str(i)
+        expected_from = -1
+        for j in range(i, n):
+            if chars[j] == c:
+                expected_from = j
+                break
+        if s.find(c, i) != expected_from:
+            return "find " + str(i) + " from " + str(i)
+        expected_before = -1
+        for j in range(i):
+            if chars[j] == c:
+                expected_before = j
+        if s.rfind(c, 0, i) != expected_before:
+            return "rfind " + str(i) + " before " + str(i)
+        if not s.startswith(c, i):
+            return "startswith at " + str(i)
+        head, sep, tail = s.partition(c)
+        if head != "".join(chars[:first]) or sep != c or tail != "".join(chars[first + 1:]):
+            return "partition " + str(i)
+        rhead, rsep, rtail = s.rpartition(c)
+        if rhead != "".join(chars[:last]) or rsep != c or rtail != "".join(chars[last + 1:]):
+            return "rpartition " + str(i)
+    return None
+
+def check_empty_operands() -> ?str:
+    s = "".join(chars_of(40, 7))
+    b = s.encode()
+    if s + "" != s or "" + s != s or "" + "" != "":
+        return "str + empty"
+    if b + b"" != b or b"" + b != b or b"" + b"" != b"":
+        return "bytes + empty"
+    if len(s + "") != len(s) or len("" + s) != len(s):
+        return "len of str + empty"
+    if b * 0 != b"" or b * -1 != b"" or len(b * 0) != 0:
+        return "bytes * 0"
+    acc = ""
+    for c in chars_of(10, 3):
+        acc += c
+        acc += ""
+    if acc != "".join(chars_of(10, 3)):
+        return "str += empty"
+    return None
+
+def check_format() -> ?str:
+    s = "".join(chars_of(50, 11))
+    long = "".join(chars_of(5000, 13))
+    if f"<{s}>" != "<" + s + ">":
+        return "f-string of a str"
+    if f"{long}{long}" != long + long:
+        return "f-string of long strs"
+    if len(f"{long:>6000}") != 6000 or f"{long:>6000}"[1000:] != long:
+        return "width"
+    cut = "%.10s|%-9s|" % (long, s[:3])
+    if cut != long[:10] + "|" + s[:3] + "      |":
+        return "precision"
+    if f"{12345678:>20}" != " " * 12 + "12345678":
+        return "int width"
+    if f"{3.25:.3f}{1e300:.1f}"[:5] != "3.250" or len(f"{1e300:.1f}") != 303:
+        return "float"
+    if "%s-%r-%d" % (s, "x'y", 42) != s + "-" + repr("x'y") + "-42":
+        return "% operator"
+    if "%5s|%-5s|%.2s" % ("ab", "cd", "efgh") != "   ab|cd   |ef":
+        return "% widths"
+    return None
+
+actor main(env):
+    action def __startup__():
+        failures = []
+        for n in [0, 1, 2, 7, 8, 9, 15, 16, 17, 63, 64, 65, 130, 257]:
+            for seed in [1, 2, 3]:
+                chars = chars_of(n, seed)
+                s = "".join(chars)
+                for err in [check_index(chars, s), check_slices(chars, s), check_searches(chars, s)]:
+                    if err is not None:
+                        failures.append("n=" + str(n) + " seed=" + str(seed) + ": " + err)
+        for err in [check_empty_operands(), check_format()]:
+            if err is not None:
+                failures.append(err)
+        for f in failures:
+            print(f)
+        env.exit(1 if len(failures) > 0 else 0)
