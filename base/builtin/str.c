@@ -900,6 +900,11 @@ B_str B_TimesD_strD___add__ (B_TimesD_str wit, B_str s, B_str t) {
 }
 
 B_str B_str_add(B_str s, B_str t) {
+    // An empty operand adds nothing, and the result is the other operand
+    if (s->nbytes == 0)
+        return t;
+    if (t->nbytes == 0)
+        return s;
     int64_t nbytes = (int64_t)s->nbytes + t->nbytes;
     check_result_len(nbytes);
     B_str res;
@@ -1868,6 +1873,11 @@ B_bytes B_TimesD_bytesD___add__(B_TimesD_bytes wit, B_bytes s, B_bytes t) {
 }
 
 B_bytes B_bytes_add(B_bytes s, B_bytes t) {
+    // An empty operand adds nothing, and the result is the other operand
+    if (s->nbytes == 0)
+        return t;
+    if (t->nbytes == 0)
+        return s;
     int64_t nbytes = (int64_t)s->nbytes + t->nbytes;
     check_result_len(nbytes);
     B_bytes res;
@@ -1882,7 +1892,7 @@ B_bytes B_TimesD_bytesD___zero__(B_TimesD_bytes wit) {
 }
 
 B_bytes B_bytes_zero(void) {
-    return actBytesFromCStringCopy("");
+    return &null_bytes_struct;
 }
 
 B_bytes B_TimesD_bytesD___mul__(B_TimesD_bytes wit, B_bytes a, B_int n) {
