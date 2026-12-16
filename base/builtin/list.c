@@ -204,12 +204,17 @@ B_NoneType B_list_base_extend(B_list_base lst, B_list_base other) {
     return B_None;
 }
 
+// Constant messages, so that a raise allocates no message. They are ASCII,
+// so nchars is nbytes.
+static const char list_pop_text[] = "pop: index outside list";
+static const struct B_str list_pop_msg = {&B_strG_methods, sizeof list_pop_text - 1, sizeof list_pop_text - 1, (unsigned char *)list_pop_text};
+
 static $WORD B_list_base_pop(B_list_base lst, B_int i) {
     int64_t len = lst->length;
     int64_t ix = i ? fromB_int(i) : len - 1;
     int64_t ix0 = ix < 0 ? len + ix : ix;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, actStrFromCString("pop: index outside list"));
+        RAISE(B_IndexError, ix0, (B_str)&list_pop_msg);
     $WORD res = lst->data[ix0];
     // A move within the array: the bits are set before the first move, since
     // a step of a sliced collection can scan the array between two moves
@@ -223,6 +228,9 @@ static $WORD B_list_base_pop(B_list_base lst, B_int i) {
 
 // start and stop work as in slice notation: a negative position counts from
 // the end of the list, and a position past either end is cut to the list.
+static const char list_index_text[] = "element is not in list";
+static const struct B_str list_index_msg = {&B_strG_methods, sizeof list_index_text - 1, sizeof list_index_text - 1, (unsigned char *)list_index_text};
+
 static int64_t B_list_base_index(B_list_base self, B_Eq eqwit, B_Show showwit, $WORD val, int64_t start, B_int stop) {
     int64_t len = self->length;
     int64_t strt = start < 0 ? start + len : start;
@@ -237,7 +245,7 @@ static int64_t B_list_base_index(B_list_base self, B_Eq eqwit, B_Show showwit, $
         if (eqwit->$class->__eq__(eqwit, val, self->data[i]))
             return i;
     }
-    RAISE(B_KeyError, showwit, val, actStrFromCString("element is not in list"));
+    RAISE(B_KeyError, showwit, val, (B_str)&list_index_msg);
     return 0;
 }
 
@@ -326,11 +334,16 @@ void B_list_base_imul(B_list_base lst, int64_t count) {
     lst->length = len * count;
 }
 
+static const char list_getitem_text[] = "getitem: index outside list";
+static const struct B_str list_getitem_msg = {&B_strG_methods, sizeof list_getitem_text - 1, sizeof list_getitem_text - 1, (unsigned char *)list_getitem_text};
+static const char list_setitem_text[] = "setitem: index outside list";
+static const struct B_str list_setitem_msg = {&B_strG_methods, sizeof list_setitem_text - 1, sizeof list_setitem_text - 1, (unsigned char *)list_setitem_text};
+
 $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, actStrFromCString("getitem: index outside list"));
+        RAISE(B_IndexError, ix0, (B_str)&list_getitem_msg);
     return lst->data[ix0];
 }
 
@@ -338,7 +351,7 @@ B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, actStrFromCString("setitem: index outside list"));
+        RAISE(B_IndexError, ix0, (B_str)&list_setitem_msg);
     $WORD *data = lst->data;
     ACTON_STORE_ELEM(data, ix0, val);
     return B_None;

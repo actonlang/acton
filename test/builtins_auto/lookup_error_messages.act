@@ -1,0 +1,142 @@
+# The messages of the errors that lookups and indexing raise.
+
+def check(env, condition: bool, message: str) -> None:
+    if not condition:
+        print(message)
+        env.exit(1)
+
+def check_message(env, what: str, got: str, expected: str) -> None:
+    check(env, got == expected, what + ": wrong message: " + got)
+    check(env, len(got) == len(expected), what + ": wrong length: " + str(len(got)))
+
+def dict_empty() -> str:
+    d: dict[int, int] = {}
+    try:
+        x = d[1]
+        return "no exception " + str(x)
+    except KeyError as e:
+        return e.error_message
+
+def dict_key() -> str:
+    d: dict[int, int] = {1: 1}
+    try:
+        x = d[2]
+        return "no exception " + str(x)
+    except KeyError as e:
+        return e.error_message
+
+def flatdict_key() -> str:
+    d: flatdict[int, int] = flatdict()
+    try:
+        x = d[1]
+        return "no exception " + str(x)
+    except KeyError as e:
+        return e.error_message
+
+def list_pop() -> str:
+    l: list[int] = []
+    try:
+        x = l.pop()
+        return "no exception " + str(x)
+    except IndexError as e:
+        return e.error_message
+
+def list_index() -> str:
+    l: list[int] = [1, 2]
+    try:
+        x = l.index(3)
+        return "no exception " + str(x)
+    except KeyError as e:
+        return e.error_message
+
+def list_getitem() -> str:
+    l: list[int] = [1]
+    try:
+        x = l[5]
+        return "no exception " + str(x)
+    except IndexError as e:
+        return e.error_message
+
+def list_setitem() -> str:
+    l: list[int] = [1]
+    try:
+        l[5] = 2
+        return "no exception"
+    except IndexError as e:
+        return e.error_message
+
+def str_index() -> str:
+    s = "abc"
+    try:
+        x = s[10]
+        return "no exception " + x
+    except IndexError as e:
+        return e.error_message
+
+def bytearray_getitem() -> str:
+    b = bytearray(b"ab")
+    try:
+        x = b[5]
+        return "no exception " + str(x)
+    except IndexError as e:
+        return e.error_message
+
+def bytearray_setitem() -> str:
+    b = bytearray(b"ab")
+    try:
+        b[5] = 1
+        return "no exception"
+    except IndexError as e:
+        return e.error_message
+
+def bytearray_delitem() -> str:
+    b = bytearray(b"ab")
+    try:
+        del b[5]
+        return "no exception"
+    except IndexError as e:
+        return e.error_message
+
+def bytes_getitem() -> str:
+    b = b"ab"
+    try:
+        x = b[5]
+        return "no exception " + str(x)
+    except IndexError as e:
+        return e.error_message
+
+def array_index() -> str:
+    a: array[int] = array(4)
+    try:
+        x = a[10]
+        return "no exception " + str(x)
+    except IndexError as e:
+        return e.error_message
+
+def bitarray_index() -> str:
+    a: bitarray = bitarray(8)
+    try:
+        x = a[10]
+        return "no exception " + str(x)
+    except IndexError as e:
+        return e.error_message
+
+actor main(env):
+    proc def __startup__():
+        # Twice each, since the second raise uses the same message.
+        for i in range(2):
+            check_message(env, "dict empty", dict_empty(), "getitem: empty dictionary")
+            check_message(env, "dict key", dict_key(), "getitem: key not in dictionary")
+            check_message(env, "flatdict key", flatdict_key(), "getitem: key not in flatdict")
+            check_message(env, "list pop", list_pop(), "pop: index outside list")
+            check_message(env, "list index", list_index(), "element is not in list")
+            check_message(env, "list getitem", list_getitem(), "getitem: index outside list")
+            check_message(env, "list setitem", list_setitem(), "setitem: index outside list")
+            check_message(env, "str index", str_index(), "index outside str")
+            check_message(env, "bytearray getitem", bytearray_getitem(), "getitem: index outside bytearray")
+            check_message(env, "bytearray setitem", bytearray_setitem(), "setitem: index outside bytearray")
+            check_message(env, "bytearray delitem", bytearray_delitem(), "delitem: index outside bytearray")
+            check_message(env, "bytes getitem", bytes_getitem(), "getitem: index outside bytesarray")
+            check_message(env, "array index", array_index(), "array index out of range")
+            check_message(env, "bitarray index", bitarray_index(), "bitarray index out of range")
+        env.exit(0)
