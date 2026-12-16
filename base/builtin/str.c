@@ -2208,6 +2208,110 @@ static bool format_is(const char *set, char c) {
     return c != '\0' && strchr(set, c) != NULL;
 }
 
+// One conversion of a format, from its % to its letter
+struct format_conv {
+    // The spec handed to snprintf, with any * width or precision filled in,
+    // and its length so far
+    char spec[64];
+    int k;
+    bool left;
+    // A width or precision of -1 means that none was given
+    int width;
+    int prec;
+    const char *lenmod;
+    int nlenmod;
+    char conv;
+};
+
+// Read the conversion that starts after the % at p into c, with any * width
+// and precision from args, and return the offset in the format after it.
+static const char *format_parse(const char *p, const char *end, va_list *args, struct format_conv *c) {
+    c->k = 0;
+    c->spec[c->k++] = '%';
+    c->left = false;
+    while (p < end && format_is("#0- +", *p)) {
+        c->left |= *p == '-';
+        if (c->k < 16)
+            c->spec[c->k++] = *p;
+        p++;
+    }
+    if (p < end && *p == '*') {
+        c->width = va_arg(*args, int);
+        p++;
+        if (c->width < 0) {
+            if (c->width == INT_MIN)
+                RAISE_EXC(&B_str_invalid_format_error);
+            c->width = -c->width;
+            c->left = true;
+            c->spec[c->k++] = '-';
+        }
+    } else
+        c->width = format_count(&p, end);
+    c->prec = -1;
+    if (p < end && *p == '.') {
+        p++;
+        if (p < end && *p == '*') {
+            c->prec = va_arg(*args, int);
+            p++;
+        } else {
+            c->prec = format_count(&p, end);
+            if (c->prec < 0)
+                c->prec = 0;
+        }
+    }
+    c->lenmod = p;
+    while (p < end && format_is("hlL", *p))
+        p++;
+    c->nlenmod = p - c->lenmod < 3 ? p - c->lenmod : 3;
+    if (p == end)
+        RAISE_EXC(&B_str_invalid_format_error);
+    c->conv = *p++;
+    return p;
+}
+
+// The length of the result of $FORMAT_len for format and the arguments in
+// args, or more: exact for the literal text and the width of each conversion,
+// at least the length of a %s argument and an estimate for the others, which
+// the buffer grows past if it is short. An error in the format stops the
+// count; the formatting finds and raises it.
+static int64_t format_size(const char *format, int64_t nbytes, va_list *args) {
+    int64_t n = 0;
+    const char *p = format;
+    const char *end = format + nbytes;
+    while (p < end) {
+        const char *pct = memchr(p, '%', end - p);
+        if (pct == NULL) {
+            n += end - p;
+            break;
+        }
+        n += pct - p;
+        struct format_conv c;
+        p = format_parse(pct + 1, end, args, &c);
+        int64_t width = c.width > 0 ? c.width : 0;
+        int64_t prec = c.prec > 0 ? c.prec : 0;
+        if (c.conv == '%') {
+            n += 1;
+        } else if (format_is("sra", c.conv)) {
+            B_str s = va_arg(*args, B_str);
+            // repr() and ascii() add quotes, and escapes that the buffer
+            // grows for
+            n += s->nbytes + width + (c.conv == 's' ? 0 : 2);
+        } else if (format_is("diouxXc", c.conv)) {
+            (void)va_arg(*args, int64_t);
+            n += 24 + width + prec;
+        } else if (format_is("eEfFgG", c.conv)) {
+            (void)va_arg(*args, double);
+            n += 32 + width + prec;
+        } else
+            break;
+        // Each term is at most MAX_STR_LEN plus two widths, so the sum can't
+        // overflow before the first term past MAX_STR_LEN stops it
+        if (n > MAX_STR_LEN)
+            break;
+    }
+    return n;
+}
+
 // The formatting behind Acton's % operator and interpolated strings. Unlike
 // $FORMAT, the format is nbytes long rather than NUL-terminated, and a %s, %r
 // or %a argument is a B_str rather than a char *, so NUL bytes are kept in both.
@@ -2215,9 +2319,14 @@ static bool format_is(const char *set, char c) {
 // repr() and ascii() of the string. Each other conversion is handed to
 // snprintf on its own, with the length modifier the compiler has added (%ld).
 B_str $FORMAT_len(const char *format, int64_t nbytes, ...) {
-    va_list args;
+    va_list args, sizing;
     va_start(args, nbytes);
-    struct format_buf b = {(char *)alloc_data(nbytes + 16), 0, nbytes + 16};
+    va_copy(sizing, args);
+    int64_t size = format_size(format, nbytes, &sizing);
+    va_end(sizing);
+    // A result too long for a str raises as the buffer grows to it
+    int64_t cap = size <= MAX_STR_LEN ? size + 1 : nbytes + 16;
+    struct format_buf b = {(char *)alloc_data(cap), 0, cap};
     const char *p = format;
     const char *end = format + nbytes;
     while (p < end) {
@@ -2227,81 +2336,36 @@ B_str $FORMAT_len(const char *format, int64_t nbytes, ...) {
             break;
         }
         format_append(&b, p, pct - p);
-        p = pct + 1;
+        struct format_conv c;
+        p = format_parse(pct + 1, end, &args, &c);
 
-        // The spec handed to snprintf, with any * width or precision filled in.
-        char spec[64];
-        int k = 0;
-        spec[k++] = '%';
-        bool left = false;
-        while (p < end && format_is("#0- +", *p)) {
-            left |= *p == '-';
-            if (k < 16)
-                spec[k++] = *p;
-            p++;
-        }
-        int width;
-        if (p < end && *p == '*') {
-            width = va_arg(args, int);
-            p++;
-            if (width < 0) {
-                if (width == INT_MIN)
-                    RAISE_EXC(&B_str_invalid_format_error);
-                width = -width;
-                left = true;
-                spec[k++] = '-';
-            }
-        } else
-            width = format_count(&p, end);
-        int prec = -1;
-        if (p < end && *p == '.') {
-            p++;
-            if (p < end && *p == '*') {
-                prec = va_arg(args, int);
-                p++;
-            } else {
-                prec = format_count(&p, end);
-                if (prec < 0)
-                    prec = 0;
-            }
-        }
-        const char *lenmod = p;
-        while (p < end && format_is("hlL", *p))
-            p++;
-        int nlenmod = p - lenmod < 3 ? p - lenmod : 3;
-        if (p == end) {
-            va_end(args);
-            RAISE_EXC(&B_str_invalid_format_error);
-        }
-        char conv = *p++;
-
-        if (conv == '%') {
+        if (c.conv == '%') {
             format_append(&b, "%", 1);
-        } else if (format_is("sra", conv)) {
+        } else if (format_is("sra", c.conv)) {
             B_str s = va_arg(args, B_str);
-            if (conv == 'r')
+            if (c.conv == 'r')
                 s = B_str_repr(s);
-            else if (conv == 'a')
+            else if (c.conv == 'a')
                 s = B_ascii((B_Show)B_ShowD_strG_witness, s);
-            format_str(&b, s, left, width, prec);
+            format_str(&b, s, c.left, c.width, c.prec);
         } else {
-            if (width >= 0)
-                k += snprintf(spec + k, sizeof spec - k, "%d", width);
-            if (prec >= 0)
-                k += snprintf(spec + k, sizeof spec - k, ".%d", prec);
+            if (c.width >= 0)
+                c.k += snprintf(c.spec + c.k, sizeof c.spec - c.k, "%d", c.width);
+            if (c.prec >= 0)
+                c.k += snprintf(c.spec + c.k, sizeof c.spec - c.k, ".%d", c.prec);
             // The compiler passes every integer as an int64_t, which is a
             // long long on some platforms, so it is printed with ll
-            bool integer = format_is("diouxX", conv);
-            memcpy(spec + k, integer ? "ll" : lenmod, integer ? 2 : nlenmod);
-            k += integer ? 2 : nlenmod;
-            spec[k++] = conv;
-            spec[k] = '\0';
+            bool integer = format_is("diouxX", c.conv);
+            memcpy(c.spec + c.k, integer ? "ll" : c.lenmod, integer ? 2 : c.nlenmod);
+            c.k += integer ? 2 : c.nlenmod;
+            c.spec[c.k++] = c.conv;
+            c.spec[c.k] = '\0';
             if (integer)
-                format_printf(&b, spec, (long long)va_arg(args, int64_t));
-            else if (conv == 'c')
-                format_printf(&b, spec, (wint_t)va_arg(args, int64_t));
-            else if (format_is("eEfFgG", conv))
-                format_printf(&b, spec, va_arg(args, double));
+                format_printf(&b, c.spec, (long long)va_arg(args, int64_t));
+            else if (c.conv == 'c')
+                format_printf(&b, c.spec, (wint_t)va_arg(args, int64_t));
+            else if (format_is("eEfFgG", c.conv))
+                format_printf(&b, c.spec, va_arg(args, double));
             else {
                 va_end(args);
                 RAISE_EXC(&B_str_invalid_format_error);
