@@ -81,8 +81,6 @@ static struct B_ValueError B_str_invalid_ord_error =
     STATIC_EXCEPTION(B_ValueError, "ord: argument is not a single Unicode char");
 static struct B_ValueError B_str_invalid_format_error =
     STATIC_EXCEPTION(B_ValueError, "Invalid format string");
-static struct B_MemoryError B_str_format_allocation_failed_error =
-    STATIC_EXCEPTION(B_MemoryError, "Failed to allocate memory for formatted string");
 
 // Auxiliaries, some used for both str and bytearray implementations ////////////////////////////////////////////////////////
 
@@ -369,8 +367,7 @@ static unsigned char *alloc_data(size_t nbytes) {
 
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
 // an ordinary byte. unfilled in str.zig makes str, bytes and bytearray objects
-// and new_bytes in acton.zig bytes objects as these macros do: keep them in
-// step.
+// as these macros do: keep the two in step.
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert((nbtes) >= (nchrs));                 \
     nm = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL); \
@@ -397,6 +394,20 @@ static unsigned char *alloc_data(size_t nbytes) {
 static void check_result_len(int64_t nbytes) {
     if (nbytes > MAX_STR_LEN)
         RAISE_EXC(&B_str_too_long_error);
+}
+
+B_str actStrUnfilled(int64_t nchars, int64_t nbytes) {
+    check_result_len(nbytes);
+    B_str res;
+    NEW_UNFILLED_STR(res, nchars, nbytes);
+    return res;
+}
+
+B_bytes actBytesUnfilled(int64_t len) {
+    check_result_len(len);
+    B_bytes res;
+    NEW_UNFILLED_BYTES(res, len);
+    return res;
 }
 
 // Build the final pointer-free buffer directly. Collections supply an initial
@@ -485,6 +496,23 @@ static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
         res->nchars = nchars;
         res->str = (unsigned char *)str;
     }
+    return res;
+}
+
+// res, a value of str.c's own whose first nbytes bytes of data hold UTF-8
+// text, made the str of that text; the shared values for "" and one ASCII
+// char instead of res, as str_from_c gives them. Raises ValueError for
+// invalid UTF-8.
+static B_str str_filled(B_str res, int64_t nbytes) {
+    if (nbytes == 0)
+        return null_str;
+    if (nbytes == 1 && res->str[0] < ASCII_CHAR_TABLE_SIZE)
+        return &ascii_char_strs[res->str[0]];
+    int64_t nchars = zig_str_utf8_chars(res->str, nbytes);
+    if (nchars < 0)
+        RAISE_EXC(&B_str_invalid_utf8_error);
+    res->nbytes = nbytes;
+    res->nchars = nchars;
     return res;
 }
 
@@ -2109,21 +2137,19 @@ B_str $FORMAT(const char *format, ...) {
         RAISE_EXC(&B_str_invalid_format_error);
     }
 
-    char *buffer = (char *)acton_malloc_atomic(size + 1);
-    if (buffer == NULL) {
-        va_end(args);
-        RAISE_EXC(&B_str_format_allocation_failed_error);
-    }
-
-    vsnprintf(buffer, size + 1, format, args);
+    // vsnprintf writes a NUL after the text, for which the value gets one
+    // byte more than it keeps
+    B_str res;
+    NEW_UNFILLED_STR(res, 0, (int64_t)size + 1);
+    vsnprintf((char *)res->str, size + 1, format, args);
     va_end(args);
-
-    return actStrFromCString(buffer);
+    return str_filled(res, size);
 }
 
-// Output buffer for $FORMAT_len, grown as needed.
+// The result of $FORMAT_len as it is written: res, whose data of cap bytes
+// holds len bytes so far. A longer result is copied into a new value.
 struct format_buf {
-    char *data;
+    B_str res;
     int64_t len;
     int64_t cap;
 };
@@ -2138,16 +2164,16 @@ static void format_reserve(struct format_buf *b, int64_t n) {
     int64_t cap = b->cap * 2;
     if (cap < b->len + n + 1)
         cap = b->len + n + 1;
-    char *data = acton_realloc(b->data, cap);
-    if (data == NULL)
-        RAISE_EXC(&B_str_allocation_failed_error);
-    b->data = data;
+    B_str res;
+    NEW_UNFILLED_STR(res, 0, cap);
+    memcpy(res->str, b->res->str, b->len);
+    b->res = res;
     b->cap = cap;
 }
 
 static void format_append(struct format_buf *b, const char *s, int64_t n) {
     format_reserve(b, n);
-    memcpy(b->data + b->len, s, n);
+    memcpy(b->res->str + b->len, s, n);
     b->len += n;
 }
 
@@ -2155,7 +2181,7 @@ static void format_pad(struct format_buf *b, int64_t n) {
     if (n <= 0)
         return;
     format_reserve(b, n);
-    memset(b->data + b->len, ' ', n);
+    memset(b->res->str + b->len, ' ', n);
     b->len += n;
 }
 
@@ -2187,7 +2213,7 @@ static void format_printf(struct format_buf *b, const char *spec, ...) {
         RAISE_EXC(&B_str_invalid_format_error);
     }
     format_reserve(b, n);
-    vsnprintf(b->data + b->len, n + 1, spec, args);
+    vsnprintf((char *)b->res->str + b->len, n + 1, spec, args);
     va_end(args);
     b->len += n;
 }
@@ -2326,7 +2352,8 @@ B_str $FORMAT_len(const char *format, int64_t nbytes, ...) {
     va_end(sizing);
     // A result too long for a str raises as the buffer grows to it
     int64_t cap = size <= MAX_STR_LEN ? size + 1 : nbytes + 16;
-    struct format_buf b = {(char *)alloc_data(cap), 0, cap};
+    struct format_buf b = {NULL, 0, cap};
+    NEW_UNFILLED_STR(b.res, 0, cap);
     const char *p = format;
     const char *end = format + nbytes;
     while (p < end) {
@@ -2373,7 +2400,7 @@ B_str $FORMAT_len(const char *format, int64_t nbytes, ...) {
         }
     }
     va_end(args);
-    return actStrFromCStringLength(b.data, b.len);
+    return str_filled(b.res, b.len);
 }
 
 // Show/Bool protocol entry points.

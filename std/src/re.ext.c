@@ -280,7 +280,9 @@ stdQ_reQ_Match stdQ_reQ_PatternD__match (stdQ_reQ_Pattern self, B_str arg_text, 
     return result;
 }
 
-static void stdQ_reQ_append(unsigned char **buffer, int64_t *length, int64_t *capacity,
+// The replaced text is built in malloc memory, which the caller frees, and
+// copied into the result once it is complete.
+static void stdQ_reQ_append(unsigned char *volatile *buffer, int64_t *length, int64_t *capacity,
                        const unsigned char *text, int64_t size) {
     if (size > MAX_STR_LEN - *length)
         RAISE_EXC(&stdQ_reQ_result_too_long_error);
@@ -294,7 +296,7 @@ static void stdQ_reQ_append(unsigned char **buffer, int64_t *length, int64_t *ca
             }
             capacity_next *= 2;
         }
-        unsigned char *next = acton_realloc_atomic(*buffer, capacity_next);
+        unsigned char *next = realloc(*buffer, capacity_next);
         if (next == NULL)
             RAISE_EXC(&stdQ_reQ_allocation_failed_error);
         *buffer = next;
@@ -312,6 +314,7 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
     uint32_t capture_count;
     pcre2_pattern_info(re, PCRE2_INFO_CAPTURECOUNT, &capture_count);
     pcre2_match_data *volatile match_data = NULL;
+    unsigned char *volatile buffer = NULL;
     int64_t count = 0;
     struct JumpBuf frame;
     if ($PUSH(&frame)) {
@@ -320,7 +323,6 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
             RAISE_EXC(&stdQ_reQ_allocation_failed_error);
         PCRE2_SIZE pos = 0;
         PCRE2_SIZE copied = 0;
-        unsigned char *buffer = NULL;
         int64_t length = 0;
         int64_t capacity = 0;
         while (pos < text->nbytes) {
@@ -350,19 +352,21 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
                 *result = text;
             } else {
                 stdQ_reQ_append(&buffer, &length, &capacity, text->str + copied, text->nbytes - copied);
-                *result = actStrFromCStringLength((const char *)buffer, length);
+                *result = actStrFromCStringLengthCopy((const char *)buffer, length);
             }
         }
         $DROP();
     } else {
         B_BaseException ex = $POP();
         pcre2_match_data_free(match_data);
+        free(buffer);
         GC_reachable_here(self);
         GC_reachable_here(text);
         GC_reachable_here(replacement);
         $RAISE(ex);
     }
     pcre2_match_data_free(match_data);
+    free(buffer);
     GC_reachable_here(self);
     GC_reachable_here(text);
     GC_reachable_here(replacement);

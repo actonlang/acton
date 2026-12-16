@@ -230,7 +230,7 @@ B_bytes zlibQ_compress(B_bytes data) {
     int64_t input_left = data->nbytes;
     int64_t output_size = 64 * 1024;
     int64_t output_len = 0;
-    Bytef *output_buffer = acton_malloc_atomic(output_size);
+    Bytef *output_buffer = malloc(output_size);
     if (output_buffer == NULL) {
         deflateEnd(&stream);
         RAISE_EXC(&zlibQ_allocation_failed_error);
@@ -246,14 +246,17 @@ B_bytes zlibQ_compress(B_bytes data) {
         if (output_len == output_size) {
             if (output_size == MAX_STR_LEN) {
                 deflateEnd(&stream);
+                free(output_buffer);
                 RAISE_EXC(&zlibQ_output_too_long_error);
             }
             output_size = output_size > MAX_STR_LEN / 2 ? MAX_STR_LEN : output_size * 2;
-            output_buffer = acton_realloc(output_buffer, output_size);
-            if (output_buffer == NULL) {
+            Bytef *grown = realloc(output_buffer, output_size);
+            if (grown == NULL) {
                 deflateEnd(&stream);
+                free(output_buffer);
                 RAISE_EXC(&zlibQ_allocation_failed_error);
             }
+            output_buffer = grown;
         }
         int64_t output_left = output_size - output_len;
         uInt output_chunk = output_left > UINT_MAX ? UINT_MAX : (uInt)output_left;
@@ -267,20 +270,23 @@ B_bytes zlibQ_compress(B_bytes data) {
         }
         if (ret != Z_OK) {
             deflateEnd(&stream);
+            free(output_buffer);
             RAISE(B_ValueError, $FORMAT("Unable to compress data, error: %d", ret));
         }
     }
 
     deflateEnd(&stream);
-    return actBytesFromCStringLength((char *)output_buffer, output_len);
+    B_bytes res = actBytesFromCStringLengthCopy((char *)output_buffer, output_len);
+    free(output_buffer);
+    return res;
 }
 ```
 
-Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap, so we know we must use `acton_malloc` for any value that we return. Any other local variables within the function can use classic malloc, as long as we make sure to explicitly free it up. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Also note that in this particular case, we know that the returned bytes value itself is not going to contain any pointers, so by using `acton_malloc_atomic` we can get a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
+Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap. The output buffer is only a temporary: it comes from plain `malloc()`, which the GC never scans, and it is freed on every way out of the function, after `actBytesFromCStringLengthCopy` has copied the output into a new bytes value on the GC heap. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Memory on the GC heap that is not going to contain any pointers can come from `acton_malloc_atomic`, a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
 
 Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values, and the garbage collector does not scan the integer attributes of objects either. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
 
-`actBytesFromCStringLength((char *)output_buffer, output_len)` returns exactly the bytes zlib wrote, including any embedded NUL bytes.
+`actBytesFromCStringLengthCopy((char *)output_buffer, output_len)` copies exactly the bytes zlib wrote, including any embedded NUL bytes. The constructors without `Copy` borrow their input instead, which must then be permanent storage, see [Converting C buffers to Acton strings and bytes](#converting-c-buffers-to-acton-strings-and-bytes).
 
 Also note how we convert Zlib errors to Acton exceptions where necessary.
 
@@ -322,7 +328,7 @@ B_bytes zlibQ_decompress(B_bytes data) {
     int64_t input_left = data->nbytes;
     int64_t output_size = 64 * 1024;
     int64_t output_len = 0;
-    Bytef *output_buffer = acton_malloc_atomic(output_size);
+    Bytef *output_buffer = malloc(output_size);
     if (output_buffer == NULL) {
         inflateEnd(&stream);
         RAISE_EXC(&zlibQ_allocation_failed_error);
@@ -337,14 +343,17 @@ B_bytes zlibQ_decompress(B_bytes data) {
         if (output_len == output_size) {
             if (output_size == MAX_STR_LEN) {
                 inflateEnd(&stream);
+                free(output_buffer);
                 RAISE_EXC(&zlibQ_output_too_long_error);
             }
             output_size = output_size > MAX_STR_LEN / 2 ? MAX_STR_LEN : output_size * 2;
-            output_buffer = acton_realloc(output_buffer, output_size);
-            if (output_buffer == NULL) {
+            Bytef *grown = realloc(output_buffer, output_size);
+            if (grown == NULL) {
                 inflateEnd(&stream);
+                free(output_buffer);
                 RAISE_EXC(&zlibQ_allocation_failed_error);
             }
+            output_buffer = grown;
         }
         int64_t output_left = output_size - output_len;
         uInt output_chunk = output_left > UINT_MAX ? UINT_MAX : (uInt)output_left;
@@ -358,12 +367,15 @@ B_bytes zlibQ_decompress(B_bytes data) {
         }
         if (ret != Z_OK) {
             inflateEnd(&stream);
+            free(output_buffer);
             RAISE(B_ValueError, $FORMAT("Unable to decompress data, error: %d", ret));
         }
     }
 
     inflateEnd(&stream);
-    return actBytesFromCStringLength((char *)output_buffer, output_len);
+    B_bytes res = actBytesFromCStringLengthCopy((char *)output_buffer, output_len);
+    free(output_buffer);
+    return res;
 }
 ```
 
@@ -636,17 +648,29 @@ explicit byte length when the input can contain NUL characters:
 
 | Function | Input | Storage |
 | --- | --- | --- |
-| `actStrFromCString(s)` | NUL-terminated UTF-8 | Shared |
+| `actStrFromCString(s)` | NUL-terminated UTF-8 | Borrowed |
 | `actStrFromCStringCopy(s)` | NUL-terminated UTF-8 | Copied |
-| `actStrFromCStringLength(s, n)` | `n` UTF-8 bytes | Shared |
+| `actStrFromCStringLength(s, n)` | `n` UTF-8 bytes | Borrowed |
 | `actStrFromCStringLengthCopy(s, n)` | `n` UTF-8 bytes | Copied |
 
-Shared input must remain immutable and alive for as long as the returned string
-exists. String literals and completed buffers allocated with
-`acton_malloc_atomic()` are suitable. Use `Copy` for stack buffers, buffers that
-will be modified or freed, and memory owned by a C library that may release it.
-NUL bytes within the length are part of the Acton string. Empty strings and
-one-byte ASCII strings may reuse immutable singleton values.
+Borrowed input must be permanent storage that is never freed or changed, such
+as a string literal or a static table: other values made from the result can
+share it, so it has to outlive all of them. Memory from `acton_malloc()` and
+`acton_malloc_atomic()` does not qualify. Use `Copy` for it, for stack
+buffers, for buffers that will be modified or freed, and for memory owned by
+a C library that may release it. NUL bytes within the length are part of the
+Acton string. Empty strings and one-byte ASCII strings may reuse immutable
+singleton values.
+
+To build a result in place instead of copying it, `actStrUnfilled(nchars,
+nbytes)` and `actBytesUnfilled(n)` return a new value whose data the C code
+writes before anything else uses the value. The data of a str must be valid
+UTF-8 of exactly `nchars` characters:
+
+```c
+B_str greeting = actStrUnfilled(5, 6);
+memcpy(greeting->str, "h\xc3\xa9llo", 6);
+```
 
 The data of an Acton string is `nbytes` long, with no NUL after it. For a C
 API that takes a C string, `actStrToCString(s, nul_error)` returns a
@@ -655,7 +679,7 @@ NUL-terminated copy and raises `nul_error` if `s` contains a NUL.
 For bytes, `actBytesFromCString(s)` borrows a NUL-terminated buffer up to its
 first NUL. Use `actBytesFromCStringLength(s, n)` for binary data. It borrows
 exactly `n` bytes, including embedded NUL bytes, and accepts an unterminated
-buffer. Both require immutable storage that lives as long as the result.
+buffer. Both borrow, so the buffer must be permanent storage, as for strings.
 
 Use `actBytesFromCStringCopy(s)` or `actBytesFromCStringLengthCopy(s, n)` when
 the input can change or be freed. Both length variants take an `int64_t`.

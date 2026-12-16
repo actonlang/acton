@@ -352,7 +352,7 @@ $R fileQ_FSD_tmpdirG_local (fileQ_FS self, $Cont C_cont) {
             log_warn("%s", errmsg);
             RAISE(B_OSError, actStrFromCStringCopy(errmsg));
         }
-        return $R_CONT(C_cont, actStrFromCString(buffer));
+        return $R_CONT(C_cont, actStrFromCStringCopy(buffer));
     }
 }
 

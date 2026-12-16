@@ -9,14 +9,6 @@ static struct stdQ_xmlQ_XmlParseError stdQ_xmlQ_parse_error =
 static struct B_MemoryError stdQ_xmlQ_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 
-// TODO: The macro below is from builtin/str.c. We should not duplicate it...
-#define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
-    assert(nbtes >= nchrs);                     \
-    nm = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL); \
-    (nm)->nchars = nchrs;                       \
-    (nm)->nbytes = nbtes;                       \
-    (nm)->str = acton_malloc_atomic((nm)->nbytes)
-
 // Helper function to count extra bytes needed for XML escaping
 // Returns the number of extra bytes needed to replace the special character
 // with encoded entity (not total bytes)
@@ -90,13 +82,20 @@ static B_str collect_text_cdata_nodes(xmlNodePtr *cur_ptr) {
     // First pass: sum the length of all text/CDATA content and locate the
     // element node (or end of siblings) where collection stops.
     size_t text_len = 0;
+    int64_t text_chars = 0;
     xmlNodePtr cur = *cur_ptr;
     while (cur && cur->type != XML_ELEMENT_NODE) {
         switch (cur->type) {
             case XML_TEXT_NODE:
             case XML_CDATA_SECTION_NODE:
-                if (cur->content)
-                    text_len += strlen((char *)cur->content);
+                // libxml2 keeps content as UTF-8, whose chars are the bytes
+                // that are not continuation bytes
+                if (cur->content) {
+                    for (const xmlChar *c = cur->content; *c; c++) {
+                        text_len++;
+                        text_chars += (*c & 0xc0) != 0x80;
+                    }
+                }
                 break;
             case XML_COMMENT_NODE:
                 break;
@@ -114,10 +113,8 @@ static B_str collect_text_cdata_nodes(xmlNodePtr *cur_ptr) {
     }
 
     // Second pass: concatenate the text/CDATA content into a single string.
-    char *combined = acton_malloc_atomic(text_len + 1);
-    if (!combined)
-        RAISE_EXC(&stdQ_xmlQ_allocation_failed_error);
-    char *p = combined;
+    B_str res = actStrUnfilled(text_chars, (int64_t)text_len);
+    unsigned char *p = res->str;
     for (cur = *cur_ptr; cur != stop; cur = cur->next) {
         if ((cur->type == XML_TEXT_NODE || cur->type == XML_CDATA_SECTION_NODE) && cur->content) {
             size_t len = strlen((char *)cur->content);
@@ -125,10 +122,9 @@ static B_str collect_text_cdata_nodes(xmlNodePtr *cur_ptr) {
             p += len;
         }
     }
-    *p = '\0';
 
     *cur_ptr = stop;
-    return actStrFromCString(combined);
+    return res;
 }
 
 // Convert a libxml2 element node into an Acton xml.Node.
@@ -343,8 +339,7 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
                     (is_empty ? 3 : 5);
 
     // Build the result string
-    B_str res;
-    NEW_UNFILLED_STR(res, res_chars, res_bytes);
+    B_str res = actStrUnfilled(res_chars, res_bytes);
     unsigned char *p = res->str;
 
     // Write initial indentation
@@ -430,8 +425,7 @@ static B_str stdQ_xmlQ_encode_nsdefs(B_list nsdefs) {
         res_bytes += (prefix ? prefix->nbytes+1 : 0) + href->nbytes + href_extra + 9; // 9 = len(" xmlns" + "=" + '"' + '"')
         res_chars += (prefix ? prefix->nchars+1 : 0) + href->nchars + href_extra + 9;
     }
-    B_str res;
-    NEW_UNFILLED_STR(res, res_chars, res_bytes);
+    B_str res = actStrUnfilled(res_chars, res_bytes);
     unsigned char *p = res->str;
     for (int64_t i = 0; i < nsdefs->length; i++) {
         B_tuple nsdef = nsdefs->data[i];
@@ -467,8 +461,7 @@ static B_str stdQ_xmlQ_encode_attrs(B_list attrs) {
         res_bytes += key->nbytes + value->nbytes + extra_bytes + 4; // 4 = len(" " + "=" + "'" + "'")
         res_chars += key->nchars + value->nchars + extra_bytes + 4;
     }
-    B_str res;
-    NEW_UNFILLED_STR(res, res_chars, res_bytes);
+    B_str res = actStrUnfilled(res_chars, res_bytes);
 
     unsigned char *p = res->str;
     for (int64_t i = 0; i < attrs->length; i++) {

@@ -17,10 +17,10 @@ bool c_string_conversionsQ_check_strings() {
     CHECK(bounded->str == (unsigned char *)text);
     CHECK(bounded->nbytes == 5 && bounded->nchars == 4);
 
-    char *managed = acton_malloc_atomic(7);
-    memcpy(managed, "shared", 7);
-    CHECK(actStrFromCString(managed)->str == (unsigned char *)managed);
-    CHECK(actStrFromCStringLength(managed, 6)->str == (unsigned char *)managed);
+    B_str filled = actStrUnfilled(2, 3);
+    CHECK(filled->nbytes == 3 && filled->nchars == 2);
+    memcpy(filled->str, "A\xc3\xa5", 3);
+    CHECK(B_str_eq(filled, shared));
 
     char temporary[] = "before";
     B_str copied = actStrFromCStringCopy(temporary);
@@ -40,9 +40,11 @@ bool c_string_conversionsQ_check_strings() {
     CHECK(empty == actStrFromCStringLength("", 0));
     CHECK(empty == actStrFromCStringLengthCopy(text, 0));
 
-    // The constructors share immutable ASCII singletons.
+    // The constructors share immutable ASCII singletons. Each entry of the
+    // table is written once, before it is borrowed.
+    static char ascii[128][2];
     for (int code = 0; code < 128; code++) {
-        char *one = acton_malloc_atomic(2);
+        char *one = ascii[code];
         one[0] = code;
         one[1] = 0;
         B_str character = actStrFromCStringLength(one, 1);
@@ -79,20 +81,33 @@ bool c_string_conversionsQ_check_bytes() {
     CHECK(copied->nbytes == 0);
     copied = actBytesFromCStringLengthCopy("", 0);
     CHECK(copied->nbytes == 0);
+
+    B_bytes filled = actBytesUnfilled(3);
+    CHECK(filled->nbytes == 3);
+    memcpy(filled->str, "A\0B", 3);
+    CHECK(memcmp(filled->str, "A\0B", 3) == 0);
+    CHECK(actBytesUnfilled(0)->nbytes == 0);
     return true;
 }
 
 #undef CHECK
 
 B_str c_string_conversionsQ_from_c(B_bytes data, int64_t mode) {
-    // bytes do not promise the terminator needed by the C string constructors.
-    char *str = acton_malloc_atomic(data->nbytes + 1);
+    // bytes do not promise the terminator needed by the C string
+    // constructors. The borrowing ones, modes 0 and 2, take permanent
+    // storage, so their buffer is never freed.
+    char *str = malloc(data->nbytes + 1);
+    if (str == NULL)
+        $RAISE((B_BaseException)B_ValueErrorG_new(actStrFromCString("from_c: out of memory")));
     memcpy(str, data->str, data->nbytes);
     str[data->nbytes] = '\0';
+    B_str res;
     switch (mode) {
         case 0: return actStrFromCString(str);
-        case 1: return actStrFromCStringCopy(str);
+        case 1: res = actStrFromCStringCopy(str); break;
         case 2: return actStrFromCStringLength(str, data->nbytes);
-        default: return actStrFromCStringLengthCopy(str, data->nbytes);
+        default: res = actStrFromCStringLengthCopy(str, data->nbytes); break;
     }
+    free(str);
+    return res;
 }

@@ -27,22 +27,13 @@ static void aes_gcm_check_key(B_bytes key) {
         RAISE(B_ValueError, $FORMAT("AES-GCM key must be 16 or 32 bytes, got %lld", (long long)key->nbytes));
 }
 
-// The buffer holds no pointers, so it is allocated atomic. It is never empty,
-// since the Zig functions take the output pointers as non-null.
-static unsigned char *aes_gcm_alloc(int64_t len) {
-    unsigned char *buf = acton_malloc_atomic(len > 0 ? (size_t)len : 1);
-    if (buf == NULL)
-        RAISE(B_MemoryError, actStrFromCString("Out of memory in AES-GCM"));
-    return buf;
-}
-
 // generate_key and encrypt take the EnvRandom only as the capability to draw
 // random numbers. They fill keys and nonces from its generator directly rather
 // than call its methods, which a subclass could override.
 B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_generate_key(B_EnvRandom rand) {
-    unsigned char *key = aes_gcm_alloc(AES_GCM_KEY_SIZE);
-    B_EnvRandom_fill(key, AES_GCM_KEY_SIZE);
-    return actBytesFromCStringLength((const char *)key, AES_GCM_KEY_SIZE);
+    B_bytes key = actBytesUnfilled(AES_GCM_KEY_SIZE);
+    B_EnvRandom_fill(key->str, AES_GCM_KEY_SIZE);
+    return key;
 }
 
 B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_encrypt(B_EnvRandom rand, B_bytes key, B_bytes plaintext, B_bytes associated_data) {
@@ -52,7 +43,8 @@ B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_encrypt(B_EnvRandom rand, B_bytes key, B_byt
         RAISE(B_ValueError, actStrFromCString("AES-GCM plaintext must be at most 64 GiB"));
 
     int64_t out_len = AES_GCM_NONCE_SIZE + text_len + AES_GCM_TAG_SIZE;
-    unsigned char *out = aes_gcm_alloc(out_len);
+    B_bytes res = actBytesUnfilled(out_len);
+    unsigned char *out = res->str;
     unsigned char *nonce = out;
     unsigned char *c = out + AES_GCM_NONCE_SIZE;
     unsigned char *tag = c + text_len;
@@ -61,7 +53,7 @@ B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_encrypt(B_EnvRandom rand, B_bytes key, B_byt
                                     plaintext->str, (size_t)text_len,
                                     associated_data->str, (size_t)associated_data->nbytes,
                                     nonce, key->str, (size_t)key->nbytes);
-    return actBytesFromCStringLength((const char *)out, out_len);
+    return res;
 }
 
 B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_decrypt(B_bytes key, B_bytes ciphertext, B_bytes associated_data) {
@@ -75,10 +67,12 @@ B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_decrypt(B_bytes key, B_bytes ciphertext, B_b
     const unsigned char *nonce = ciphertext->str;
     const unsigned char *c = nonce + AES_GCM_NONCE_SIZE;
     const unsigned char *tag = c + text_len;
-    unsigned char *out = aes_gcm_alloc(text_len);
-    if (!zig_crypto_aead_aes_gcm_decrypt(out, c, (size_t)text_len, tag,
+    // The data of a value is never NULL, also when it is empty, as the Zig
+    // functions require of the output pointer
+    B_bytes res = actBytesUnfilled(text_len);
+    if (!zig_crypto_aead_aes_gcm_decrypt(res->str, c, (size_t)text_len, tag,
                                          associated_data->str, (size_t)associated_data->nbytes,
                                          nonce, key->str, (size_t)key->nbytes))
         RAISE(stdQ_cryptoQ_aeadQ_aes_gcmQ_DecryptionError, actStrFromCString("AES-GCM authentication failed"));
-    return actBytesFromCStringLength((const char *)out, text_len);
+    return res;
 }

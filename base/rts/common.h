@@ -111,10 +111,9 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
 // Always inlined: an out-of-line copy would store $class after a call that is
 // not a tail call, which costs a frame on every allocation.
 //
-// Zig code cannot call it, so unfilled and tuple3 in builtin/str.zig,
-// new_bytes in acton.zig and tuple2 in builtin/int.zig allocate as it does
-// for GC_I_NORMAL, and box and complex in builtin/int.zig as it does for
-// GC_I_PTRFREE: keep them in step.
+// Zig code cannot call it, so unfilled and tuple3 in builtin/str.zig and
+// tuple2 in builtin/int.zig allocate as it does for GC_I_NORMAL, and box and
+// complex in builtin/int.zig as it does for GC_I_PTRFREE: keep them in step.
 __attribute__((__always_inline__))
 static inline void *acton_new(size_t size, const void *methods, int kind) {
     void *p;

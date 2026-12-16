@@ -10,12 +10,12 @@ void B___ext_init__() {
 }
 
 B_str B_BaseExceptionD__name (B_BaseException self) {
-    return actStrFromCString(unmangle_name(self->$class->$name));
+    return actStrFromCStringCopy(unmangle_name(self->$class->$name));
 }
 
 B_str B_type(B_value a) {
     if (a)
-        return actStrFromCString(unmangle_name(a->$class->$name));
+        return actStrFromCStringCopy(unmangle_name(a->$class->$name));
     return B_None_str;
 }
 
@@ -95,12 +95,9 @@ uint64_t B_EnvRandomD_rand_u64 (B_EnvRandom self) {
 B_bytes B_EnvRandomD_rand_bytes (B_EnvRandom self, int64_t len) {
     if (len < 0)
         RAISE(B_ValueError, $FORMAT("rand_bytes: n must not be negative, got %lld", (long long)len));
-    // The buffer holds no pointers, so it is allocated atomic
-    char *buf = acton_malloc_atomic(len > 0 ? (size_t)len : 1);
-    if (buf == NULL)
-        RAISE(B_MemoryError, actStrFromCString("Out of memory in rand_bytes"));
-    B_EnvRandom_fill(buf, (size_t)len);
-    return actBytesFromCStringLength(buf, len);
+    B_bytes res = actBytesUnfilled(len);
+    B_EnvRandom_fill(res->str, (size_t)len);
+    return res;
 }
 
 // action def stdin_is_tty() -> bool:

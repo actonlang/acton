@@ -9,15 +9,14 @@ comptime {
     _ = @import("builtin/str_simd.zig");
 }
 
-// Both base64 functions build their result with acton.new_bytes so that it
-// looks exactly like bytes built by the C runtime, with a real (non-dangling)
-// buffer even when the output is empty.
+// Both base64 functions build their result with acton.new_bytes, which gives
+// it a real (non-dangling) buffer even when the output is empty.
 export fn stdQ_base64Q_encode(data: *acton.bytes) callconv(.c) *acton.bytes {
     const encoder = std.base64.standard.Encoder;
     // For possible Unicode input, bytes and chars may not be 1:1
     const data_len: usize = @intCast(data.nbytes);
     const out_len = encoder.calcSize(data_len);
-    const res = acton.new_bytes(data.class, out_len);
+    const res = acton.new_bytes(out_len);
     const buffer: []u8 = @constCast(res.str[0..out_len]);
     _ = encoder.encode(buffer, data.str[0..data_len]);
     return res;
@@ -33,7 +32,7 @@ export fn stdQ_base64Q_decode(data: *acton.bytes) callconv(.c) *acton.bytes {
         acton.raise_ValueError("Invalid base64 input data");
         unreachable; // raise above does longjmp so this is unreachable
     };
-    const res = acton.new_bytes(data.class, out_len);
+    const res = acton.new_bytes(out_len);
     const buffer: []u8 = @constCast(res.str[0..out_len]);
     // calcSizeForSlice only validates the length and trailing padding, so
     // decode can still fail on characters outside the alphabet or on
@@ -82,7 +81,7 @@ fn decompressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes 
         }
         unreachable; // raise above does longjmp so this is unreachable
     };
-    const res = acton.new_bytes(data.class, out.len);
+    const res = acton.new_bytes(out.len);
     @memcpy(@constCast(res.str[0..out.len]), out);
     return res;
 }
@@ -97,7 +96,7 @@ fn compressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes {
         }
         unreachable; // raise above does longjmp so this is unreachable
     };
-    const res = acton.new_bytes(data.class, out.len);
+    const res = acton.new_bytes(out.len);
     @memcpy(@constCast(res.str[0..out.len]), out);
     return res;
 }

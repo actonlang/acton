@@ -174,11 +174,11 @@ bool B_bigint_bool(B_bigint n) {
 }
 
 B_str B_bigint_str(B_bigint n) {
-    return actStrFromCString(get_str(&n->val));
+    return actStrFromCStringCopy(get_str(&n->val));
 }
 
 B_str B_bigint_repr(B_bigint n) {
-    return actStrFromCString(get_str(&n->val));
+    return actStrFromCStringCopy(get_str(&n->val));
 }
 
 /*

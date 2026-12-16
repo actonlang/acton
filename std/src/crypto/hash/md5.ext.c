@@ -10,20 +10,12 @@ void zig_crypto_hash_md5_finalize(void *hasher, unsigned char *out);
 
 void stdQ_cryptoQ_hashQ_md5Q___ext_init__() {}
 
-// The state of a hasher and a digest hold no pointers, so they are allocated
-// atomic, which also gives the state its alignment.
-static void *md5_alloc(size_t size) {
-    void *buf = acton_malloc_atomic(size);
-    if (buf == NULL)
-        RAISE(B_MemoryError, actStrFromCString("Out of memory in MD5"));
-    return buf;
-}
-
+// The data of a new bytes value is aligned as the collector aligns an
+// object, which the state of a hasher needs.
 B_bytes stdQ_cryptoQ_hashQ_md5Q__new_state () {
-    size_t size = zig_crypto_hash_md5_size();
-    void *state = md5_alloc(size);
-    zig_crypto_hash_md5_init(state);
-    return actBytesFromCStringLength(state, (int64_t)size);
+    B_bytes state = actBytesUnfilled((int64_t)zig_crypto_hash_md5_size());
+    zig_crypto_hash_md5_init(state->str);
+    return state;
 }
 
 B_NoneType stdQ_cryptoQ_hashQ_md5Q_HasherD_update (stdQ_cryptoQ_hashQ_md5Q_Hasher self, B_bytes data) {
@@ -32,7 +24,7 @@ B_NoneType stdQ_cryptoQ_hashQ_md5Q_HasherD_update (stdQ_cryptoQ_hashQ_md5Q_Hashe
 }
 
 B_bytes stdQ_cryptoQ_hashQ_md5Q_HasherD_finalize (stdQ_cryptoQ_hashQ_md5Q_Hasher self) {
-    unsigned char *digest = md5_alloc(MD5_DIGEST_SIZE);
-    zig_crypto_hash_md5_finalize(self->_state->str, digest);
-    return actBytesFromCStringLength((const char *)digest, MD5_DIGEST_SIZE);
+    B_bytes digest = actBytesUnfilled(MD5_DIGEST_SIZE);
+    zig_crypto_hash_md5_finalize(self->_state->str, digest->str);
+    return digest;
 }

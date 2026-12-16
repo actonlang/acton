@@ -18,15 +18,20 @@ struct B_str {
 ACTON_GC_CHECK_FIELDS(struct B_str, B_strG_GCFIELDS, 1);
 
 // Decode UTF-8, raising ValueError for invalid input. The Length variants
-// take a byte count and keep NUL bytes. Without Copy, the input must remain
-// immutable and alive for the result's lifetime: use static storage or
-// retained Acton GC storage, never a stack buffer or memory that will be
-// freed. Copy accepts temporary buffers.
+// take a byte count and keep NUL bytes. Without Copy, the result borrows the
+// input, which must be permanent storage that is never freed or changed,
+// such as a string literal or a static table: other values made from the
+// result can share it. Copy accepts any other input, collector memory
+// included.
 // Empty strings and one-byte ASCII strings may reuse immutable singletons.
 B_str actStrFromCString(const char *str);
 B_str actStrFromCStringCopy(const char *str);
 B_str actStrFromCStringLength(const char *str, int64_t nbytes);
 B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes);
+
+// A new str of nchars chars in nbytes bytes, whose bytes the caller writes,
+// as valid UTF-8, before anything else uses the value.
+B_str actStrUnfilled(int64_t nchars, int64_t nbytes);
 
 // A NUL-terminated copy of s, for a C API that takes a C string. Such an API
 // takes a NUL as the end of the string, so if s contains one this raises
@@ -139,13 +144,20 @@ struct B_bytes {
     F(struct B_bytes, str, X)
 ACTON_GC_CHECK_FIELDS(struct B_bytes, B_bytesG_GCFIELDS, 1);
 
-// The unadorned constructors borrow immutable storage that must live as long
-// as the result. Use Copy for temporary or mutable input. The Length variants
-// take an exact byte count, including embedded NUL bytes, without a terminator.
+// The unadorned constructors borrow the input, which must be permanent
+// storage that is never freed or changed, such as a string literal or a
+// static table: other values made from the result can share it. Copy
+// accepts any other input, collector memory included. The Length variants
+// take an exact byte count, including embedded NUL bytes, without a
+// terminator.
 B_bytes actBytesFromCString(const char *str);
 B_bytes actBytesFromCStringCopy(const char *str);
 B_bytes actBytesFromCStringLength(const char *str, int64_t len);
 B_bytes actBytesFromCStringLengthCopy(const char *str, int64_t len);
+
+// A new bytes of len bytes, which the caller writes before anything else
+// uses the value.
+B_bytes actBytesUnfilled(int64_t len);
 
 char *fromB_bytes(B_bytes b);
 
