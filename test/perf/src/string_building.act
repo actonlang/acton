@@ -1,0 +1,169 @@
+import std.re
+import testing
+
+
+# Building str values by appending, joining and adding. Scale is the number
+# of appends for the str_iadd cases, the number of keys for str_short_concat
+# and of names for prefix_names, and the result's size in bytes for the join
+# and one-shot cases. Pieces are prepared before t.loop(); each body builds
+# its value from them and reads it.
+
+def flat_str(s: str) -> str:
+    """s as one flat value on every build: decode copies into a new value"""
+    return s.encode().decode()
+
+def piece(size: int) -> str:
+    return flat_str(("abcdefghijklmnop" * (size // 16 + 1))[:size])
+
+def build(p: str, count: int) -> str:
+    s = ""
+    for _ in range(count):
+        s += p
+    return s
+
+def iadd(t: testing.SyncT, size: int):
+    p = piece(size)
+    count = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(build(p, count))
+    testing.assertEqual(total, repeats * count * size)
+
+
+def _test_str_iadd_1(t: testing.SyncT):
+    iadd(t, 1)
+
+def _test_str_iadd_16(t: testing.SyncT):
+    iadd(t, 16)
+
+def _test_str_iadd_1024(t: testing.SyncT):
+    iadd(t, 1024)
+
+def _test_str_iadd_then_eq(t: testing.SyncT):
+    p = piece(16)
+    count = t.scale()
+    expected = flat_str(build(p, count))
+    matches = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if build(p, count) == expected:
+            matches += 1
+    testing.assertEqual(matches, repeats)
+
+def _test_str_iadd_then_hash(t: testing.SyncT):
+    p = piece(16)
+    count = t.scale()
+    expected = hash(flat_str(build(p, count)))
+    matches = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if hash(build(p, count)) == expected:
+            matches += 1
+    testing.assertEqual(matches, repeats)
+
+def _test_str_iadd_then_encode(t: testing.SyncT):
+    p = piece(16)
+    count = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(build(p, count).encode())
+    testing.assertEqual(total, repeats * count * 16)
+
+def _test_str_iadd_then_find(t: testing.SyncT):
+    # The pieces hold no '#', so find reads the whole value.
+    p = piece(16)
+    count = t.scale()
+    misses = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if build(p, count).find("#") == -1:
+            misses += 1
+    testing.assertEqual(misses, repeats)
+
+def _test_str_iadd_then_regex(t: testing.SyncT):
+    p = piece(16)
+    count = t.scale()
+    pattern = std.re.compile(r"p#")
+    misses = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if pattern.match(build(p, count)) is None:
+            misses += 1
+    testing.assertEqual(misses, repeats)
+
+def _test_str_iadd_then_iterate(t: testing.SyncT):
+    p = piece(16)
+    count = t.scale()
+    chars = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for c in build(p, count):
+            chars += 1
+    testing.assertEqual(chars, repeats * count * 16)
+
+def _test_str_short_concat(t: testing.SyncT):
+    count = t.scale()
+    table: dict[str, int] = {}
+    for i in range(count):
+        table[flat_str("dev-" + str(i))] = i
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in range(count):
+            total += table["dev-" + str(i)]
+    testing.assertEqual(total, repeats * (count * (count - 1) // 2))
+
+def join_parts(t: testing.SyncT, count: int):
+    size = t.scale() // count
+    if size < 1:
+        size = 1
+    parts = [piece(size) for _ in range(count)]
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len("".join(parts))
+    testing.assertEqual(total, repeats * count * size)
+
+def _test_join_3_parts(t: testing.SyncT):
+    join_parts(t, 3)
+
+def _test_join_1000_parts(t: testing.SyncT):
+    join_parts(t, 1000)
+
+def _test_oneshot_concat(t: testing.SyncT):
+    # One + of two halves; allocated bytes per body show what a result costs.
+    size = t.scale()
+    left = piece(size // 2)
+    right = piece(size - size // 2)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(left + right)
+    testing.assertEqual(total, repeats * size)
+
+def _test_prefix_names(t: testing.SyncT):
+    # A 1 KiB prefix built by += from 16-byte pieces, then prefix + name.
+    prefix = build(piece(16), 64)
+    names = [flat_str("name-" + str(i)) for i in range(t.scale())]
+    expected = 0
+    for name in names:
+        expected += len(prefix) + len(name)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for name in names:
+            total += len(prefix + name)
+    testing.assertEqual(total, repeats * expected)

@@ -2,9 +2,13 @@ import testing
 
 
 # Scale is the input byte count for the replace cases. The key cases use
-# fixed inputs and the same two replacements as gdata.key_str_part.
+# fixed inputs and the same two replacements as gdata.key_str_part. A
+# replace case makes its input flat with str() before t.loop(), as + and *
+# can build a tree of nodes; its _tree twin keeps the input as built.
 
-def replace(t: testing.SyncT, text: str, old: str, new: str, expected: str, count: ?int=None):
+def replace(t: testing.SyncT, text: str, old: str, new: str, expected: str, count: ?int=None, tree: bool=False):
+    if not tree:
+        text = str(text)
     total = 0
     repeats = 0
     last = ""
@@ -39,35 +43,72 @@ def _test_replace_absent(t: testing.SyncT):
     text = "x" * t.scale()
     replace(t, text, ",", "\\,", text)
 
+def _test_replace_absent_tree(t: testing.SyncT):
+    text = "x" * t.scale()
+    replace(t, text, ",", "\\,", text, tree=True)
+
 def _test_replace_sparse(t: testing.SyncT):
     prefix = "x" * (t.scale() - 1)
     replace(t, prefix + ",", ",", "\\,", prefix + "\\,")
 
+def _test_replace_sparse_tree(t: testing.SyncT):
+    prefix = "x" * (t.scale() - 1)
+    replace(t, prefix + ",", ",", "\\,", prefix + "\\,", tree=True)
+
 def _test_replace_dense(t: testing.SyncT):
     replace(t, "," * t.scale(), ",", "\\,", "\\," * t.scale())
+
+def _test_replace_dense_tree(t: testing.SyncT):
+    replace(t, "," * t.scale(), ",", "\\,", "\\," * t.scale(), tree=True)
 
 def _test_replace_same_size(t: testing.SyncT):
     replace(t, "," * t.scale(), ",", ";", ";" * t.scale())
 
+def _test_replace_same_size_tree(t: testing.SyncT):
+    replace(t, "," * t.scale(), ",", ";", ";" * t.scale(), tree=True)
+
 def _test_replace_delete(t: testing.SyncT):
     replace(t, "," * t.scale(), ",", "", "")
+
+def _test_replace_delete_tree(t: testing.SyncT):
+    replace(t, "," * t.scale(), ",", "", "", tree=True)
 
 def _test_replace_count_one(t: testing.SyncT):
     size = t.scale()
     replace(t, "," * size, ",", "\\,", "\\," + "," * (size - 1), 1)
 
+def _test_replace_count_one_tree(t: testing.SyncT):
+    size = t.scale()
+    replace(t, "," * size, ",", "\\,", "\\," + "," * (size - 1), 1, tree=True)
+
 def _test_replace_count_zero(t: testing.SyncT):
     text = "," * t.scale()
     replace(t, text, ",", "\\,", text, 0)
+
+def _test_replace_count_zero_tree(t: testing.SyncT):
+    text = "," * t.scale()
+    replace(t, text, ",", "\\,", text, 0, tree=True)
 
 def _test_replace_unicode(t: testing.SyncT):
     size = t.scale() // 2
     replace(t, "å" * size, "å", "🌍", "🌍" * size)
 
+def _test_replace_unicode_tree(t: testing.SyncT):
+    size = t.scale() // 2
+    replace(t, "å" * size, "å", "🌍", "🌍" * size, tree=True)
+
 def _test_replace_long_pattern(t: testing.SyncT):
     text = "abcdefgh" * (t.scale() // 8)
     replace(t, text, "abcdefgh", "xyz", "xyz" * (t.scale() // 8))
 
+def _test_replace_long_pattern_tree(t: testing.SyncT):
+    text = "abcdefgh" * (t.scale() // 8)
+    replace(t, text, "abcdefgh", "xyz", "xyz" * (t.scale() // 8), tree=True)
+
 def _test_replace_long_pattern_absent(t: testing.SyncT):
     text = "x" * t.scale()
     replace(t, text, "abcdefgh", "xyz", text)
+
+def _test_replace_long_pattern_absent_tree(t: testing.SyncT):
+    text = "x" * t.scale()
+    replace(t, text, "abcdefgh", "xyz", text, tree=True)

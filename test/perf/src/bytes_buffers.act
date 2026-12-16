@@ -1,0 +1,168 @@
+import net
+import testing
+
+
+# Accumulating, consuming and writing bytes buffers. Scale is the buffer's
+# size in bytes. Pieces and buffers are prepared before t.loop().
+
+def flat_bytes(b: bytes) -> bytes:
+    """b as one flat value on every build: decode and encode copy it"""
+    return b.decode().encode()
+
+def chunk(size: int) -> bytes:
+    return flat_bytes((b"abcdefghijklmnop" * (size // 16 + 1))[:size])
+
+def accumulate(t: testing.SyncT, size: int):
+    # The shape of a reader that keeps everything it receives: buf += chunk.
+    c = chunk(size)
+    count = t.scale() // size
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        buf = b""
+        for _ in range(count):
+            buf += c
+        total += len(buf)
+    testing.assertEqual(total, repeats * count * size)
+
+def _test_accumulate_chunks_64B(t: testing.SyncT):
+    accumulate(t, 64)
+
+def _test_accumulate_chunks_4KiB(t: testing.SyncT):
+    accumulate(t, 4096)
+
+def _test_accumulate_chunks_64KiB(t: testing.SyncT):
+    accumulate(t, 65536)
+
+def _test_consume_tail(t: testing.SyncT):
+    # The shape of a reader that drops each message it has handled:
+    # buf = buf[n:] with 64-byte messages.
+    data = chunk(t.scale())
+    step = 64
+    steps = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        buf = data
+        while len(buf) > 0:
+            buf = buf[step:]
+            steps += 1
+    testing.assertEqual(steps, repeats * ((len(data) + step - 1) // step))
+
+
+actor TCPWrites(t: testing.EnvT, head: bytes, body: bytes):
+    """Per loop body, write head + body, or body when head is empty, to a
+    loopback TCP pair and wait until the peer has read every byte"""
+    cap = net.TCPCap(net.NetCap(t.env.cap))
+    iterations = t.loop()
+    var client: ?net.TCPConnection = None
+    var listener: ?net.TCPListener = None
+    var server: ?net.TCPListenConnection = None
+    var connected = False
+    var started = False
+    var done = False
+    var expected = 0
+    var received = 0
+
+    def on_close(c: net.TCPConnection):
+        pass
+
+    def finish(error: ?str):
+        if done:
+            return
+        done = True
+        s = server
+        if s is not None:
+            s.close()
+        l = listener
+        if l is not None:
+            l.close()
+        c = client
+        if c is not None:
+            c.close(on_close)
+        if error is not None:
+            t.failure(AssertionError(error))
+        else:
+            t.success()
+
+    def run():
+        while True:
+            c = next(iterations)
+            if isinstance(c, just):
+                data = head + body if len(head) > 0 else body
+                if len(data) > 0:
+                    received = 0
+                    expected = len(data)
+                    conn = client
+                    if conn is not None:
+                        conn.write(data)
+                    return
+            else:
+                finish(None)
+                return
+
+    def start():
+        if not started and connected and server is not None:
+            started = True
+            run()
+
+    def on_server_receive(s: net.TCPListenConnection, data: bytes):
+        received += len(data)
+        if received == expected:
+            run()
+        elif received > expected:
+            finish("peer read " + str(received) + " bytes, expected " + str(expected))
+
+    def on_server_error(s: net.TCPListenConnection, error: str):
+        finish("server error: " + error)
+
+    def on_accept(s: net.TCPListenConnection):
+        server = s
+        s.cb_install(on_server_receive, on_server_error)
+        start()
+
+    def on_connect(c: net.TCPConnection):
+        connected = True
+        start()
+
+    def on_client_receive(c: net.TCPConnection, data: bytes):
+        pass
+
+    def on_client_error(c: net.TCPConnection, error: str):
+        finish("client error: " + error)
+
+    def on_listen(l: net.TCPListener, error: ?str):
+        if error is not None:
+            finish("listen error: " + error)
+            return
+        port = l.endpoint().port
+        client = net.TCPConnection(net.TCPConnectCap(cap), "127.0.0.1", port, on_connect, on_client_receive, on_client_error)
+
+    action def __startup__():
+        listener = net.TCPListener(net.TCPListenCap(cap), "127.0.0.1", 0, on_listen, on_accept)
+
+
+def node_of(size: int, total: int) -> bytes:
+    """A value of total bytes built by + from pieces of size bytes"""
+    p = chunk(size)
+    v = b""
+    for _ in range(total // size):
+        v += p
+    return v
+
+actor _test_write_node_256B(t: testing.EnvT):
+    w = TCPWrites(t, b"", node_of(256, t.scale()))
+
+actor _test_write_node_1KiB(t: testing.EnvT):
+    w = TCPWrites(t, b"", node_of(1024, t.scale()))
+
+actor _test_write_node_4KiB(t: testing.EnvT):
+    w = TCPWrites(t, b"", node_of(4096, t.scale()))
+
+actor _test_write_node_64KiB(t: testing.EnvT):
+    w = TCPWrites(t, b"", node_of(65536, t.scale()))
+
+actor _test_large_concat(t: testing.EnvT):
+    # A 64-byte head added to a body of scale bytes in each body, then written.
+    w = TCPWrites(t, chunk(64), chunk(t.scale()))

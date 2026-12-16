@@ -1,0 +1,93 @@
+import testing
+
+
+# Slicing and indexing str values. Scale is the text's size in bytes for
+# consume_prefix and slice_index_unicode, and each parent's size in bytes
+# for small_slices_of_large. Text is prepared before t.loop().
+
+def flat_str(s: str) -> str:
+    """s as one flat value on every build: decode copies into a new value"""
+    return s.encode().decode()
+
+def ascii_text(size: int) -> str:
+    return flat_str(("abcdefghijklmnop" * (size // 16 + 1))[:size])
+
+def unicode_text(size: int) -> str:
+    # Eight-byte blocks of 2-, 2- and 4-byte characters, then whole characters.
+    return flat_str("åå🌍" * (size // 8) + "å" * ((size % 8) // 2) + "x" * (size % 2))
+
+def _test_consume_prefix(t: testing.SyncT):
+    # The shape of a parser that drops what it has read: rest = rest[k:].
+    text = ascii_text(t.scale())
+    step = 64
+    steps = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        rest = text
+        while len(rest) > 0:
+            rest = rest[step:]
+            steps += 1
+    testing.assertEqual(steps, repeats * ((len(text) + step - 1) // step))
+
+def _test_slice_index_unicode(t: testing.SyncT):
+    # 1,024 character indexes and 8-character slices at fixed pseudo-random
+    # offsets of non-ASCII text.
+    text = unicode_text(t.scale())
+    length = len(text)
+    offsets: list[int] = []
+    x = 12345
+    for _ in range(1024):
+        x = (x * 1103515245 + 12345) % 2147483648
+        offsets.append(x % length if length > 0 else 0)
+    total = 0
+    expected = 0
+    for i in offsets:
+        if length > 0:
+            expected += ord(text[i]) + len(text[i:i + 8])
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if length > 0:
+            for i in offsets:
+                total += ord(text[i]) + len(text[i:i + 8])
+    testing.assertEqual(total, repeats * expected)
+
+actor _test_small_slices_of_large(t: testing.EnvT):
+    """Keep a 128-byte and a 64-byte slice of each of 100 parents of scale
+    bytes, drop the parents, collect, and print the collector's occupied
+    heap against the kept bytes, before and after str() of each slice"""
+    iterations = t.loop()
+    parent_count = 100
+
+    def used() -> int:
+        t.env.rts.gc()
+        return int(t.env.rts.gc_stats().mem_usage)
+
+    def run():
+        size = t.scale()
+        base = used()
+        kept: list[str] = []
+        for i in range(parent_count):
+            parent = ascii_text(size)
+            kept.append(parent[:128])
+            kept.append(parent[size // 2:size // 2 + 64])
+        kept_bytes = 0
+        for s in kept:
+            kept_bytes += len(s)
+        as_sliced = used() - base
+        copies = [str(s) for s in kept]
+        kept = []
+        as_copied = used() - base
+        print("small_slices_of_large: kept " + str(kept_bytes) + " bytes; heap above the start: "
+                  + str(as_sliced) + " as sliced, " + str(as_copied) + " after str() of "
+                  + str(len(copies)) + " slices at scale " + str(size))
+
+    action def __startup__():
+        while True:
+            c = next(iterations)
+            if isinstance(c, just):
+                run()
+            else:
+                break
+        t.success()

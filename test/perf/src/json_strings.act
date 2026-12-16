@@ -6,9 +6,11 @@ import testing
 # construction and content checks are outside t.loop(); each body measures one
 # conversion and its output allocation. The fixtures contain no NUL, quotes,
 # backslashes or escaped characters, so their independently assembled JSON text
-# is also the exact encoded result.
+# is also the exact encoded result. The fixtures make their strings and text
+# flat with str(), as + and join can build a tree of nodes; a _tree twin
+# keeps them as built.
 
-def object_fixture(size: int, unicode: bool) -> (dict[str, ?value], str):
+def object_fixture(size: int, unicode: bool, tree: bool=False) -> (dict[str, ?value], str):
     # Distinct keys with a shared 128-character prefix, and 4096-character
     # values. Unicode uses 2-, 3- and 4-byte UTF-8 characters in keys and values.
     prefix = "åβ中🙂" * 32 if unicode else "abcdefghijklmnop" * 8
@@ -18,11 +20,17 @@ def object_fixture(size: int, unicode: bool) -> (dict[str, ?value], str):
     for i in range(size):
         key = prefix + ":" + str(i)
         item = payload + ":" + str(i)
+        if not tree:
+            key = str(key)
+            item = str(item)
         data[key] = item
         fields.append('"' + key + '":"' + item + '"')
-    return data, r"{" + ",".join(fields) + r"}"
+    source = r"{" + ",".join(fields) + r"}"
+    if not tree:
+        source = str(source)
+    return data, source
 
-def array_fixture(size: int) -> (list[?value], str):
+def array_fixture(size: int, tree: bool=False) -> (list[?value], str):
     # Each record repeats the same long ASCII and Unicode keys, while direct
     # string elements alternate long ASCII and Unicode text. Exercise nested
     # object conversion and the array's direct string path in a single batch.
@@ -35,13 +43,19 @@ def array_fixture(size: int) -> (list[?value], str):
     for i in range(size):
         ascii_item = ascii_payload + ":" + str(i)
         unicode_item = unicode_payload + ":" + str(i)
+        if not tree:
+            ascii_item = str(ascii_item)
+            unicode_item = str(unicode_item)
         record: dict[str, ?value] = {ascii_key: ascii_item, unicode_key: unicode_item}
         data.append(record)
         elements.append(r'{"' + ascii_key + '":"' + ascii_item + '","' + unicode_key + '":"' + unicode_item + r'"}')
         item = ascii_item if i % 2 == 0 else unicode_item
         data.append(item)
         elements.append('"' + item + '"')
-    return data, "[" + ",".join(elements) + "]"
+    source = "[" + ",".join(elements) + "]"
+    if not tree:
+        source = str(source)
+    return data, source
 
 def encode_object(t: testing.SyncT, data: dict[str, ?value], expected: str):
     count = 0
@@ -96,22 +110,46 @@ def _test_encode_object_ascii(t: testing.SyncT):
     data, source = object_fixture(t.scale(), False)
     encode_object(t, data, source)
 
+def _test_encode_object_ascii_tree(t: testing.SyncT):
+    data, source = object_fixture(t.scale(), False, tree=True)
+    encode_object(t, data, source)
+
 def _test_decode_object_ascii(t: testing.SyncT):
     data, source = object_fixture(t.scale(), False)
+    decode_object(t, source, len(data))
+
+def _test_decode_object_ascii_tree(t: testing.SyncT):
+    data, source = object_fixture(t.scale(), False, tree=True)
     decode_object(t, source, len(data))
 
 def _test_encode_object_unicode(t: testing.SyncT):
     data, source = object_fixture(t.scale(), True)
     encode_object(t, data, source)
 
+def _test_encode_object_unicode_tree(t: testing.SyncT):
+    data, source = object_fixture(t.scale(), True, tree=True)
+    encode_object(t, data, source)
+
 def _test_decode_object_unicode(t: testing.SyncT):
     data, source = object_fixture(t.scale(), True)
+    decode_object(t, source, len(data))
+
+def _test_decode_object_unicode_tree(t: testing.SyncT):
+    data, source = object_fixture(t.scale(), True, tree=True)
     decode_object(t, source, len(data))
 
 def _test_encode_array_records(t: testing.SyncT):
     data, source = array_fixture(t.scale())
     encode_array(t, data, source)
 
+def _test_encode_array_records_tree(t: testing.SyncT):
+    data, source = array_fixture(t.scale(), tree=True)
+    encode_array(t, data, source)
+
 def _test_decode_array_records(t: testing.SyncT):
     data, source = array_fixture(t.scale())
+    decode_array(t, source, len(data))
+
+def _test_decode_array_records_tree(t: testing.SyncT):
+    data, source = array_fixture(t.scale(), tree=True)
     decode_array(t, source, len(data))
