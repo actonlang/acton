@@ -1,0 +1,38 @@
+# Extensions of the same constructor can have disjoint receiver types.
+protocol ElementTag:
+    element_tag: () -> str
+
+extension list[int](ElementTag):
+    def element_tag(self) -> str:
+        return "int"
+
+extension list[str](ElementTag):
+    def element_tag(self) -> str:
+        return "str"
+
+def tag[T(ElementTag)](xs: T) -> str:
+    return xs.element_tag()
+
+
+protocol Count:
+    count_items: () -> int
+
+extension list[A](Count):
+    def count_items(self) -> int:
+        return len(self)
+
+# The A bound by the extension must be free to match list[A] here.
+def count_nested[A](rows: list[list[A]]) -> int:
+    return rows.count_items()
+
+
+type Item = int
+
+actor main(env):
+    proc def __startup__():
+        numbers: list[Item] = [1]
+        words: list[str] = ["one"]
+        assert numbers.element_tag() == "int" and words.element_tag() == "str"
+        assert tag(numbers) == "int" and tag(words) == "str"
+        assert count_nested([numbers, numbers]) == 2
+        env.exit(0)

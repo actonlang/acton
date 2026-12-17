@@ -1796,6 +1796,7 @@ prettySimplifiedType (TTuple _ posrow kwdrow) =
     parens (prettySimplifiedTupleArgs posrow kwdrow)
 prettySimplifiedType (TOpt _ t) = text "?" <> prettySimplifiedType t
 prettySimplifiedType (TNone _) = text "None"
+prettySimplifiedType (TLength _ n) = pretty n
 prettySimplifiedType (TWild _) = text "_"
 prettySimplifiedType (TNil _ _) = empty
 prettySimplifiedType (TRow _ _ label rtype d rtail) =

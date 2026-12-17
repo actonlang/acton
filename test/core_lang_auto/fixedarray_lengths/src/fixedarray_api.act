@@ -1,0 +1,52 @@
+from std.fixedarray import FixedArray, dot, filled
+
+
+protocol LengthTag:
+    length_tag: () -> int
+
+
+extension FixedArray[4, float](LengthTag):
+    def length_tag(self) -> int:
+        return 4
+
+
+extension FixedArray[8, float](LengthTag):
+    def length_tag(self) -> int:
+        return 8
+
+
+def check_local_length_tags(four: FixedArray[4, float], eight: FixedArray[8, float]) -> None:
+    assert four.length_tag() == 4 and eight.length_tag() == 8
+
+
+# The two dimensions get their kinds solely from length applications.
+class Dimensions[R, C](object):
+    columns: int
+
+    def __init__(self):
+        self.columns = length[C]()
+
+    def rows(self) -> int:
+        return length[R]()
+
+
+def capture_length[N](values: FixedArray[N, float]) -> () -> int:
+    return lambda: length[N]()
+
+
+def zeros[N]() -> FixedArray[N, float]:
+    return FixedArray()
+
+
+def make():
+    return zeros()
+
+
+def advance[N](position: FixedArray[N, float], velocity: FixedArray[N, float],
+               seconds: float) -> FixedArray[N, float]:
+    elapsed: FixedArray[N, float] = filled(seconds)
+    return position + velocity * elapsed
+
+
+def weighted_sum[N](samples: FixedArray[N, float], weights: FixedArray[N, float]) -> float:
+    return dot(samples, weights)

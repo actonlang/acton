@@ -1,0 +1,7 @@
+from std.fixedarray import FixedArray
+
+
+def zeros[N]() -> FixedArray[N, float]:
+    NotImplemented
+
+value = zeros()

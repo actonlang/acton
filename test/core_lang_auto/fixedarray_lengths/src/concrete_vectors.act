@@ -1,0 +1,240 @@
+from std.fixedarray import FixedArray, filled, from_iterable
+
+
+protocol LaneAccess:
+    lane: (index: int) -> float
+
+
+extension FixedArray[8, float](LaneAccess):
+    def lane(self, index: int) -> float:
+        return self[index]
+
+
+def capture_last(value: FixedArray[8, float]) -> () -> float:
+    return lambda: value[7]
+
+
+def lane_through_witness[V(LaneAccess)](value: V, index: int) -> float:
+    return value.lane(index)
+
+
+def read_lane(value: FixedArray[8, float], index: int) -> float:
+    return value[index]
+
+
+def check_index_error(value: FixedArray[8, float], index: int) -> None:
+    try:
+        _lane = read_lane(value, index)
+    except IndexError:
+        return
+    assert False
+
+
+def check_literal_lengths() -> None:
+    try:
+        short: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+    except ValueError:
+        pass
+    else:
+        assert False
+
+    try:
+        long: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+    except ValueError:
+        pass
+    else:
+        assert False
+
+
+def load_eight(xs: array[float], start: int) -> FixedArray[8, float]:
+    return from_iterable([xs[start], xs[start + 1], xs[start + 2], xs[start + 3],
+                          xs[start + 4], xs[start + 5], xs[start + 6], xs[start + 7]])
+
+
+def load_permuted(xs: array[float], start: int) -> FixedArray[8, float]:
+    return from_iterable([xs[start], xs[start + 1], xs[start + 2], xs[start + 6],
+                          xs[start + 4], xs[start + 5], xs[start + 3], xs[start + 7]])
+
+
+def load_mixed(xs: array[float], ys: array[float], start: int) -> FixedArray[8, float]:
+    return from_iterable([xs[start], xs[start + 1], xs[start + 2], xs[start + 3],
+                          xs[start + 4], ys[start + 5], xs[start + 6], xs[start + 7]])
+
+
+def check_load_error(xs: array[float], start: int, expected: int) -> None:
+    try:
+        _value = load_eight(xs, start)
+    except IndexError as err:
+        assert err.index == expected
+        return
+    assert False
+
+
+def check_array_loads() -> None:
+    xs: array[float] = array(9)
+    for i in range(9):
+        xs[i] = float(i)
+    for start in range(2):
+        v = load_eight(xs, start)
+        for i in range(8):
+            assert v[i] == float(start + i)
+
+    # Report the first invalid index, even for a partially valid span.
+    check_load_error(xs, -1, -1)
+    check_load_error(xs, 2, 9)
+    check_load_error(xs, 9, 9)
+    check_load_error(xs, 10, 10)
+    check_load_error(xs, 9223372036854775807, 9223372036854775807)
+    for n in range(8):
+        short: array[float] = array(n)
+        check_load_error(short, 0, n)
+
+    ys: array[float] = array(9, -1.0)
+    assert list(load_permuted(xs, 1)) == [1.0, 2.0, 3.0, 7.0, 5.0, 6.0, 4.0, 8.0]
+    assert list(load_mixed(xs, ys, 1)) == [1.0, 2.0, 3.0, 4.0, 5.0, -1.0, 7.0, 8.0]
+    try:
+        small: array[float] = array(6)
+        _value = load_mixed(xs, small, 1)
+    except IndexError as err:
+        assert err.index == 6
+    else:
+        assert False
+
+
+mut def store_eight(dst: array[float], start: int, values: FixedArray[8, float]):
+    for lane in range(8):
+        value: float = values[lane]
+        dst[start + lane] = value
+
+
+mut def store_reversed(dst: array[float], start: int, values: FixedArray[8, float]):
+    for lane in range(8):
+        value: float = values[7 - lane]
+        dst[start + lane] = value
+
+
+mut def store_seven(dst: array[float], start: int, values: FixedArray[8, float]):
+    for lane in range(7):
+        value: float = values[lane]
+        dst[start + lane] = value
+
+
+mut def store_strided(dst: array[float], start: int, values: FixedArray[8, float]):
+    for lane in range(8):
+        value: float = values[lane]
+        dst[start + 2 * lane] = value
+
+
+def check_store_span(n: int, start: int, values: FixedArray[8, float]) -> None:
+    dst: array[float] = array(n, -1.0)
+    try:
+        store_eight(dst, start, values)
+    except IndexError as err:
+        assert start < 0 or start > n - 8
+        assert err.index == (start if start < 0 or start >= n else n)
+    else:
+        assert start >= 0 and start <= n - 8
+
+    # A failing store must leave the valid prefix written and its neighbors intact.
+    for i in range(n):
+        if start >= 0 and start <= i and i - start < 8:
+            assert dst[i] == values[i - start]
+        else:
+            assert dst[i] == -1.0
+
+
+def check_array_stores(values: FixedArray[8, float]) -> None:
+    for n in range(18):
+        for start in range(-1, n + 2):
+            check_store_span(n, start, values)
+    check_store_span(9, 9223372036854775807, values)
+
+    dst: array[float] = array(10, -1.0)
+    store_reversed(dst, 1, values)
+    for i in range(8):
+        assert dst[i + 1] == values[7 - i]
+    store_seven(dst, 1, values)
+    for i in range(7):
+        assert dst[i + 1] == values[i]
+    assert dst[8] == values[0]
+
+    spaced: array[float] = array(17, -1.0)
+    store_strided(spaced, 1, values)
+    for i in range(8):
+        assert spaced[2 * i] == -1.0
+        assert spaced[2 * i + 1] == values[i]
+    assert spaced[16] == -1.0
+
+
+def counted_range_control() -> int:
+    total = 0
+    lane = -1
+    for lane in range(8):
+        if lane == 1:
+            lane = 30
+            continue
+        if lane == 5:
+            break
+        total = 10 * total + lane
+        lane = 99
+    return 1000 * total + lane
+
+
+def vector_divide(a: FixedArray[8, float], b: FixedArray[8, float]) -> FixedArray[8, float]:
+    return a / b
+
+
+def divide_through_witness[V(Div[V])](a: V, b: V) -> V:
+    return a / b
+
+
+def scalar_divide(a: float, b: float) -> float:
+    return a / b
+
+
+def assert_float_result(actual: float, expected: float) -> None:
+    if expected != expected:
+        assert actual != actual
+    else:
+        assert actual == expected
+        if expected == 0.0:
+            # Reciprocals distinguish positive and negative zero.
+            assert scalar_divide(1.0, actual) == scalar_divide(1.0, expected)
+
+
+def check_division_lanes(a: FixedArray[8, float], b: FixedArray[8, float]) -> None:
+    vector = vector_divide(a, b)
+    fallback: FixedArray[8, float] = divide_through_witness(a, b)
+    for i in range(8):
+        expected = scalar_divide(a[i], b[i])
+        assert_float_result(vector[i], expected)
+        assert_float_result(fallback[i], expected)
+
+
+def check_concrete_vectors() -> None:
+    zero: FixedArray[8, float] = from_iterable([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    value: FixedArray[8, float] = from_iterable([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    assert value.lane(0) == 1.0
+    assert lane_through_witness(value, 7) == 8.0
+    assert capture_last(value)() == 8.0
+
+    check_index_error(value, -1)
+    check_index_error(value, 8)
+    check_literal_lengths()
+    check_array_loads()
+    check_array_stores(value)
+    lhs: FixedArray[8, float] = filled(1.000000007450580596923828125)
+    rhs: FixedArray[8, float] = filled(0.999999992549419403076171875)
+    offset: FixedArray[8, float] = filled(-1.0)
+    assert list(lhs * rhs + offset) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert list(value - zero) == list(value)
+    assert counted_range_control() == 234005
+
+    check_division_lanes(
+        from_iterable([1.0, -1.0, 1.0, -1.0, 0.0, -0.0, 0.0, -0.0]),
+        from_iterable([0.0, 0.0, -0.0, -0.0, 0.0, 0.0, -0.0, -0.0]),
+    )
+    check_division_lanes(
+        from_iterable([1.0, -2.0, 3.0, -4.0, 0.0, -0.0, 0.0, -0.0]),
+        from_iterable([3.0, 5.0, -7.0, -11.0, 2.0, 2.0, -2.0, -2.0]),
+    )

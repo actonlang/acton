@@ -20,10 +20,12 @@ import Acton.NameInfo
 import Acton.Env
 import Acton.QuickType
 import Acton.Prim
+import Acton.TypeEnv (lengthParams)
 import Acton.BuiltinCalls
 import Acton.Builtin
 import Acton.Transform (termsubst, forwarding)
 import qualified Acton.Transform as Transform
+import Data.Int (Int64)
 import Data.List
 import qualified Data.Set as Set
 import qualified Data.Map.Strict as Map
@@ -740,7 +742,8 @@ normDecl env ns d@Class{}           = do d <- norm env1 d{ dbody = props ++ body
                                          pre <- normSuite env pre
                                          return (pre, d)
       where (pre,te,body)           = fixupClassAttrs ns d
-            env1                    = define (envOf pre ++ te) $ setClassAttrs (dom te) env
+            env1                    = define (envOf pre ++ te) $ setClassAttrs (dom te ++ lengthFields) env
+            lengthFields            = [ f | (n,_) <- lengthParams (qbinds d), let f = lengthFieldName n, f `elem` bound body ]
             props                   = [ Signature NoLoc [w] (monotype t) Property | (w,NVar t) <- te ]
 normDecl env ns d                   = do d <- norm env d
                                          return ([], d)
@@ -901,6 +904,18 @@ instance Norm Expr where
     norm env (Strings l ss)         = return $ Strings l (catStrings ss)
     norm env (BStrings l ss)        = return $ BStrings l (catStrings ss)
     norm env e@Embed{}              = return e
+    norm env (Call l (TApp _ (Var _ n) [t]) PosNil KwdNil)
+      | n == primLengthValue        = case t of
+          TLength _ i
+            | i <= toInteger (maxBound :: Int64) -> return (Int l i (show i))
+            | otherwise -> err l "Length does not fit the runtime int representation"
+          TVar _ v | Just (NVar _) <- lookupName (lengthParamName v) env ->
+            return (Var l (NoQ (lengthParamName v)))
+          TVar _ v | let field = lengthFieldName (lengthParamName v)
+                   , field `elem` classattrs env
+                   , Just self <- selfparam env ->
+            return (eDot (eVar self) field)
+          _ -> err l "No runtime value is available for this length"
     norm env (Call _ (Dot _ (Var _ (NoQ w)) n) (PosArg e PosNil) KwdNil)
       | n == boolKW,
         Set.member w (builtinBoolWitnessesX $ envX env) = norm env e

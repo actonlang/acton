@@ -217,6 +217,37 @@ benchgameTests =
       assertEqual ("fasta " ++ n ++ " should exit with 0, stderr:\n" ++ cmdErr) ExitSuccess returnCode
       writeFile (wd </> (n ++ "_in")) cmdOut
 
+fixedArrayWitnessTests :: TestTree
+fixedArrayWitnessTests = testGroup "fixedarray extension matching"
+  [ reject "keeps a quantified length abstract" missing $
+      eight ++ ["def tag[N](x: FixedArray[N, float]) -> int:", "    return x.mark()"]
+  , reject "does not infer an unknown length from one extension" missing $
+      eight ++ ["def zeros[N]() -> FixedArray[N, float]:", "    return FixedArray()"
+               , "def tag() -> int:", "    return zeros().mark()"]
+  , reject "duplicate" overlap (eight ++ eight)
+  , reject "generic before concrete" overlap (floats ++ eight)
+  , reject "concrete before generic" overlap (eight ++ floats)
+  -- Neither pattern contains the other. Both apply at [4, float].
+  , reject "intersecting patterns" overlap (four ++ floats)
+  , reject "intersecting patterns reversed" overlap (floats ++ four)
+  ]
+  where
+    missing = "Attribute not found mark"
+    overlap = "Extension already exists"
+    eight = extension "FixedArray[8, float]"
+    floats = extension "FixedArray[N, float]"
+    four = extension "[A(ArrayElement)] => FixedArray[4, A]"
+    extension receiver = ["extension " ++ receiver ++ "(Marker):"
+                         , "    def mark(self) -> int:", "        return 1"]
+    reject label diagnostic decls = testCase label $
+      withSystemTempDirectory "acton-witness" $ \tmp -> do
+        let src = tmp </> "witness.act"
+        writeFile src $ unlines $
+          ["from std.fixedarray import FixedArray", "protocol Marker:", "    mark: () -> int"] ++ decls
+        (code, out, err) <- buildThing "--skip-build --color never" src
+        assertEqual (out ++ err) (ExitFailure 1) code
+        assertBool (out ++ err) (diagnostic `isInfixOf` (out ++ err))
+
 compilerTests =
   testGroup "compiler tests"
   [
@@ -446,6 +477,29 @@ compilerTests =
               (not ("B_len" `isInfixOf` c || "$class->append" `isInfixOf` c))
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
+  , fixedArrayWitnessTests
+  , testCase "fixedarray combines consecutive float loads and stores" $ do
+        withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
+          let src = tmp </> "concrete_vectors.act"
+          copyFile "../../test/core_lang_auto/fixedarray_lengths/src/concrete_vectors.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = unlines $ takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("concrete_vectorsQ_" ++ name ++ " (")) (lines generated)
+              calls name worker = length (splitOn (worker ++ "(") (body name)) - 1
+              checkLoads name vectors scalars = do
+                assertEqual (name ++ " vector loads") vectors (calls name "$arrayD_U_load8_float")
+                assertEqual (name ++ " scalar reads") scalars (calls name "$arrayD_U__getitem_float")
+              checkStores name vectors scalars = do
+                assertEqual (name ++ " vector stores") vectors (calls name "$arrayD_U_store8_float")
+                assertEqual (name ++ " scalar writes") scalars (calls name "$arrayD_U__setitem_float")
+          checkLoads "load_eight" 1 0
+          checkLoads "load_permuted" 0 8
+          checkLoads "load_mixed" 0 8
+          checkStores "store_eight" 1 0
+          checkStores "store_reversed" 0 1
+          checkStores "store_seven" 0 1
+          checkStores "store_strided" 0 1
   , testCase "builtin string operators eliminate concrete witness arguments" $ do
         withSystemTempDirectory "acton-builtin-str-ops" $ \tmp -> do
           let src = tmp </> "builtin_str_ops.act"

@@ -1,0 +1,66 @@
+# A range snapshots its bounds, even if the body changes the source variable.
+def snapshot(n: int) -> list[int]:
+    result: list[int] = []
+    limit = n
+    for i in range(limit):
+        limit = 0
+        if i == 2:
+            continue
+        if i == 5:
+            break
+        result.append(i)
+    return result
+
+
+def stride_three(start: int, stop: int) -> list[int]:
+    result: list[int] = []
+    for i in range(start, stop, 3):
+        result.append(i)
+    return result
+
+
+def dynamic_step(step: int) -> list[int]:
+    result: list[int] = []
+    for i in range(6, -2, step):
+        result.append(i)
+    return result
+
+
+def check_ranges(n: int):
+    assert snapshot(n) == [0, 1, 3, 4]
+    assert snapshot(-1) == []
+    assert stride_three(-4, 6) == [-4, -1, 2, 5]
+    assert stride_three(1, 7) == [1, 4]
+    assert stride_three(2, 2) == []
+    assert stride_three(5, -2) == []
+
+    # The last in-range value fits even when the next increment would overflow.
+    top = 9223372036854775807
+    assert stride_three(top - 4, top) == [top - 4, top - 1]
+    # The distance itself can exceed the largest signed int.
+    wide: list[int] = []
+    for i in range(-top, top, 9223372036854775807):
+        wide.append(i)
+    assert wide == [-top, 0]
+
+    # Re-evaluate the inner bounds once per outer iteration.
+    pairs: list[int] = []
+    for i in range(3):
+        for j in range(i, n, 2):
+            pairs.append(10 * i + j)
+    assert pairs == [0, 2, 4, 11, 13, 15, 22, 24]
+
+    assert dynamic_step(-2) == [6, 4, 2, 0]
+    assert dynamic_step(2) == []
+    try:
+        ignored = dynamic_step(0)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("range accepted a zero step")
+
+
+actor main(env):
+    proc def __startup__():
+        check_ranges(6)
+        env.exit(0)

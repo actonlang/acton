@@ -1,0 +1,14 @@
+from std.fixedarray import FixedArray
+
+
+protocol Marker:
+    mark: () -> int
+
+
+extension FixedArray[8, float](Marker):
+    def mark(self) -> int:
+        return 8
+
+
+def invalid(values: FixedArray[9, float]) -> int:
+    return values.mark()

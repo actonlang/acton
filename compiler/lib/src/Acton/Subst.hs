@@ -244,6 +244,7 @@ instance VSubst Type where
     vsubst s (TNil l k)             = TNil l k
     vsubst s (TFX l fx)             = TFX l fx
     vsubst s (TUnboxed l t)         = TUnboxed l (vsubst s t)
+    vsubst s t@TLength{}           = t
 
 instance VSubst DefaultSpec where
     vsubst s (DfltExpr e v)       = DfltExpr (vsubst s e) (vsubst s v)
@@ -449,6 +450,7 @@ instance UFree Type where
     ufree (TRow _ _ _ t _ r)        = ufree t ++ ufree r
     ufree (TStar _ _ r)             = ufree r
     ufree (TFX l fx)                = []
+    ufree TLength{}                = []
 
 instance UFree DefaultSpec where
     ufree (DfltExpr e v)          = ufree e ++ ufree v
@@ -606,6 +608,7 @@ instance Polarity Type where
     polvars (TRow _ _ _ t _ r)      = polvars t `polcat` polvars r
     polvars (TStar _ _ r)           = polvars r
     polvars (TFX l fx)              = polnil
+    polvars TLength{}              = polnil
 
 invvars x                           = (vs, vs)
   where vs                          = ufree x

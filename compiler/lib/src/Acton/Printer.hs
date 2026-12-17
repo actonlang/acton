@@ -17,6 +17,7 @@ module Acton.Printer (module Acton.Printer, module Pretty) where
 import Utils
 import Pretty
 import Acton.Syntax
+import Acton.Builtin (nLength)
 import Prelude hiding ((<>))
 
 
@@ -188,6 +189,8 @@ instance Pretty Expr where
     pretty (Call _ f (PosArg (GeneratorExpr _ e co) PosNil) KwdNil)
                                     = prettyAtom f <> parens (pretty e <+> pretty co)
     pretty (Call _ e ps ks)         = prettyAtom e <> parens (pretty (ps,ks))
+    pretty (TApp _ e@(Var _ (NoQ n)) [t])
+      | n == nLength               = pretty e <> brackets (pretty t)
     pretty (TApp _ e ts)            = pretty e <> text "@" <> brackets (commaSep pretty ts)
     pretty (Let _ ss e)             = text "let:" $+$ prettySuite ss $+$  text "in" <+> pretty e
     pretty (Async _ e)              = parens (text "async" <+> pretty e)
@@ -531,6 +534,7 @@ instance Pretty Type where
     pretty r@TNil{rkind=KRow}       = parens empty
     pretty (TFX _ fx)               = pretty fx
     pretty (TUnboxed _ t)           = text "UNBOXED" <+> pretty t
+    pretty (TLength _ n)           = pretty n
 
 prettyFXnoPure (TFX _ FXPure)       = empty
 prettyFXnoPure t                    = pretty t
@@ -551,3 +555,4 @@ instance Pretty Kind where
     pretty (KFun ks k)              = brackets (commaSep pretty ks) <+> text "=>" <+> pretty k
     pretty (KUni i)                 = text "K_" <> pretty i
     pretty KWild                    = text "_"
+    pretty KLength                  = text "length"

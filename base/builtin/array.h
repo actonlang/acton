@@ -1,4 +1,5 @@
 #pragma once
+#include "vec8_raw.h"
 
 enum B_array_kind {
     B_ARRAY_INT,
@@ -62,10 +63,59 @@ double $arrayD_U__getitem_float(B_array self, int64_t index) {
 }
 
 static inline
+acton_vec8 $arrayD_U_load8_float(B_array self, int64_t start) {
+    // Test the whole span without forming start + 7, even on invalid input.
+    // A partial span fails at the first unreadable element.
+    if (start < 0 || start > self->length - 8)
+        B_array_index_error(start < 0 || start >= self->length ? start : self->length);
+    acton_vec8 lanes;
+    __builtin_memcpy(&lanes, (const double *)self->data + start, sizeof lanes);
+    return lanes;
+}
+
+static inline
 B_NoneType $arrayD_U__setitem_float(B_array self, int64_t index, double value) {
     index = B_array_checked_index(self, index);
     ((double *)self->data)[index] = value;
     return B_None;
+}
+
+// Preserve the checked loop's writes up to the first failing lane.
+static __attribute__((cold, noinline, unused))
+void B_array_store8_partial(B_array self, int64_t start, acton_vec8 lanes) {
+    for (int64_t k = 0; k < 8; ++k)
+        $arrayD_U__setitem_float(self, start + k, lanes[k]);
+}
+
+static inline
+void $arrayD_U_store8_float(B_array self, int64_t start, acton_vec8 lanes) {
+    if (start < 0 || start > self->length - 8) {
+        B_array_store8_partial(self, start, lanes);
+        return;
+    }
+    __builtin_memcpy((double *)self->data + start, &lanes, sizeof lanes);
+}
+
+// Checked generic access for native library code using a known element type.
+$WORD B_arrayD___getitem__(B_array self, int64_t index);
+B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
+
+struct stdQ_fixedarrayQ_FixedArray;
+double $fixedarrayD_U__getitem_float(struct stdQ_fixedarrayQ_FixedArray *self, int64_t index);
+B_array $fixedarrayD_U_try_storage(struct stdQ_fixedarrayQ_FixedArray *self);
+struct stdQ_fixedarrayQ_FixedArray *toB_FixedArray8Float(acton_vec8 value);
+acton_vec8 fromB_FixedArray8Float(struct stdQ_fixedarrayQ_FixedArray *value);
+_Noreturn void $fixedarray8_index_error(int64_t index);
+
+static inline double $fixedarray8_index(acton_vec8 value, int64_t index) {
+    if (index < 0 || index >= 8)
+        $fixedarray8_index_error(index);
+    return value[index];
+}
+
+static inline acton_vec8 $fixedarray8_make(double a0, double a1, double a2, double a3,
+                                         double a4, double a5, double a6, double a7) {
+    return B_vec8_make(a0, a1, a2, a3, a4, a5, a6, a7);
 }
 
 // Concrete inherited-method symbols required by C-defined builtin classes.

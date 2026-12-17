@@ -26,6 +26,7 @@ import Acton.Syntax
 import qualified Data.Text.Short as TS
 import Acton.Names
 import Acton.Builtin
+import Acton.Prim (scLengthValue)
 import Acton.Subst
 import Acton.NameInfo
 import Acton.Env
@@ -389,6 +390,11 @@ instance KCheck Expr where
     kchk env (BStrings l ss)        = return $ BStrings l ss
     kchk env e@Embed{}              = return e
     kchk env (Call l e ps ks)       = Call l <$> kchk env e <*> kchk env ps <*> kchk env ks
+    kchk env (TApp l e@(Var _ (NoQ n)) [t])
+      | n == nLength,
+        [QBind v _] <- scbind scLengthValue
+                                    = do t <- kexp (tvkind v) env t
+                                         return (TApp l e [t])
     kchk env (TApp l e ts)          = internal l "Unexpected TApp in kchk"
     kchk env (Let l ss e)           = Let l <$> kchk env ss <*> kchk env e
     kchk env (Async l e)            = Async l <$> kchk env e
@@ -546,7 +552,7 @@ instance KInfer TCon where
     kinfer env (TC n ts)            = do let kn = tcKind n env
                                          (ks,ts) <- fmap unzip $ mapM (kinfer env) ts
                                          k <- newKUni
-                                         kunify (loc n) kn (KFun ks k)
+                                         kunify (loc n) (KFun ks k) kn
                                          k <- ksubst False k
                                          return (k, TC (unalias env n) ts)
 
@@ -574,6 +580,7 @@ instance KInfer Type where
     kinfer env (TOpt l t)           = do t <- kexp KType env t
                                          return (KType, TOpt l t)
     kinfer env (TNone l)            = return (KType, TNone l)
+    kinfer env t@TLength{}         = return (KLength, t)
     kinfer env (TNil l k)           = return (k, TNil l k)
     kinfer env (TRow l k n t d r)   = do t <- kexp KType env t
                                          r <- kexp k env r
@@ -654,7 +661,10 @@ instance KSubst TCon where
     ksubst g (TC n ts)              = TC n <$> ksubst g ts
 
 instance KSubst QBind where
-    ksubst g (QBind v cs)           = QBind <$> ksubst g v <*> ksubst g cs
+    ksubst g (QBind v cs)           = do v <- ksubst g v
+                                         when (tvkind v == KLength && not (null cs)) $
+                                             err (loc v) "Length variables cannot have type or protocol bounds"
+                                         QBind v <$> ksubst g cs
 
 instance KSubst Type where
     ksubst g (TVar l v)             = TVar l <$> ksubst g v
@@ -664,6 +674,7 @@ instance KSubst Type where
     ksubst g (TTuple l p k)         = TTuple l <$> ksubst g p <*> ksubst g k
     ksubst g (TOpt l t)             = TOpt l <$> ksubst g t
     ksubst g (TNone l)              = return $ TNone l
+    ksubst g t@TLength{}           = return t
     ksubst g (TNil l s)             = return $ TNil l s
     ksubst g (TRow l k n t d r)     = TRow l k n <$> ksubst g t <*> ksubst g d <*> ksubst g r
     ksubst g (TStar l k r)          = TStar l k <$> ksubst g r

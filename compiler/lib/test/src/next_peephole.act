@@ -54,8 +54,8 @@ def materialized_range(stop: int) -> maybe[int]:
     item = next(iter(range(stop)))
     return identity_maybe_int(item)
 
-# Definite range arguments use the raw runtime constructor.  The three loops
-# also exercise stack storage for Normalizer's private for-loop iterators.
+# Retain the runtime constructor for range objects and the private stack
+# iterator for a dynamic step. Count both direct unit-step loops.
 def raw_ranges(start: int, stop: int, step: int) -> int:
     total = 0
     heap1 = range(stop)
@@ -69,14 +69,19 @@ def raw_ranges(start: int, stop: int, step: int) -> int:
         total += i
     return total
 
-# An inner for-loop has its iterator declaration hoisted ahead of the branch
-# that initializes it.  It should still use automatic range storage rather
-# than allocate a new range for every outer-loop iteration.
+# Both loops can be counted. The inner limit depends on the outer counter.
 def nested_ranges(rows: int, width: int) -> int:
     total = 0
     for row in range(rows):
         for column in range(width + row):
             total += column
+    return total
+
+# A positive non-unit step can be counted without removing index checks.
+def strided_reads(data: array[float], start: int, stop: int) -> float:
+    total = 0.0
+    for i in range(start, stop, 8):
+        total += data[i]
     return total
 
 # Returning a tagged maybe local from __next__ forwards its tag and payload

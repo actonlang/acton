@@ -2831,7 +2831,14 @@ atom_expr = do
         genexpmaker = S.GeneratorExpr NoLoc <$> (S.Elem <$> expr) <*> comp_for
 
         var = do nm <- name
-                 return (S.Var (S.nloc nm) (S.NoQ nm))
+                 let v = S.Var (S.nloc nm) (S.NoQ nm)
+                 -- A type-variable name is never a term index. Keep e.g.
+                 -- length[0]() as an index until we know what length denotes.
+                 let applyLength = do
+                         (l,t) <- withLoc (brackets (addLoc (S.TVar NoLoc <$> tvar)))
+                         parens (pure ())
+                         return (S.Call NoLoc (S.TApp (S.nloc nm `upto` l) v [t]) S.PosNil S.KwdNil)
+                 if nm == Builtin.nLength then try applyLength <|> pure v else pure v
 
         trailer :: Parser (SrcLoc,ChainKind,S.Expr -> S.Expr)
         trailer = do
@@ -3062,5 +3069,6 @@ ttype    =  addLoc (
         <|> parens (return (S.TTuple NoLoc S.posNil S.kwdNil))
         <|> try (S.TVar NoLoc <$> tvar)
         <|> rword "_" *> return (S.TWild NoLoc)
+        <|> S.TLength NoLoc <$> lexeme L.decimal
         <|> S.TCon NoLoc <$> tcon)
         <?> "type"

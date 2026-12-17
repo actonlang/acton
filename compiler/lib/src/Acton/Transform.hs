@@ -287,6 +287,9 @@ instance Transform Expr where
 
 -- Recognize forwarding syntax; callers check whether its effect permits reduction.
 forwarding (Lambda _ p k (Call _ e p' k') _)
+  -- length[N]() reads a witness. Keep the call until normalization so that
+  -- a zero-argument lambda captures the value of N.
+  | isQVar e == Just primLengthValue     = Nothing
   | eq1 p p' && eq2 k k'                = Just e
   where
     eq1 (PosPar n _ _ p) (PosArg e p')  = eVar n == e && eq1 p p'

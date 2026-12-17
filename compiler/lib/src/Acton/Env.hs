@@ -314,6 +314,19 @@ moduleQNameKeys _ qn        = [qn]
 
 sameWitness w w'            = tcname (proto w) == tcname (proto w') && wtype w == wtype w'
 
+-- Within one module an extension can inherit an earlier implementation
+-- with differently named binders. Never collapse rival implementations
+-- from independent imports on the strength of a receiver renaming.
+sameLocalWitness w w'       = sameWitness w w' ||
+                              (tcname (proto w) == tcname (proto w') && sameHead w w')
+  where sameHead a@WClass{} b@WClass{}
+          | not (null (binds a) || null (binds b))
+                            = rename a == rename b
+        sameHead _ _        = False
+        rename a            = vsubst (tvarSupplyMap vs avoid) (wtype a)
+          where vs          = nub [v | v <- vfree (wtype a), v `elem` qbound (binds a)]
+        avoid               = vfree (wtype w) ++ vfree (wtype w')
+
 extWitnesses                :: (Name->QName) -> (Witness->Bool) -> TEnv -> [Witness]
 extWitnesses mkQ skip exts  = reverse $ fst (foldl' add ([], Map.empty) wits)
   where wits                = [ WClass q (tCon c) p (mkQ n) ws (length opts) | (n, NExt q c ps _ opts _) <- exts, (ws,p) <- ps ]
@@ -321,9 +334,9 @@ extWitnesses mkQ skip exts  = reverse $ fst (foldl' add ([], Map.empty) wits)
         -- protocol candidates in the order that witness queries give them.
         -- `skip` handles duplicates already visible outside this batch. For
         -- duplicates generated within this call, scan only the (proto name,
-        -- type name) bucket; `sameWitness` cannot match outside that bucket.
+        -- type name) bucket; `sameLocalWitness` cannot match outside that bucket.
         add (ws, seen) w
-          | skip w || any (sameWitness w) bucket
+          | skip w || any (sameLocalWitness w) bucket
                             = (ws, seen)
           | otherwise       = (w : ws, Map.insertWith (++) k [w] seen)
           where k           = (tcname (proto w), witnessTypeQName w)
@@ -681,11 +694,11 @@ defineTVars q env           = foldr f env (unalias env q)
           where (c,ps)      = case us of u:us' | not $ isProto env (tcname u) -> (u,us'); _ -> (cValue,us)
                 ni          = (tvname tv, NTVar (tvkind tv) c ps)
 
-selfSubst n q               = vsubst [(tvSelf, tCon tc)]
-  where tc                  = TC n (map tVar $ qbound q)
+selfSubst n q               = selfSubstCon (TC n (map tVar $ qbound q))
+selfSubstCon tc             = vsubst [(tvSelf, tCon tc)]
 
-selfQuant n q               = QBind tvSelf [tc] : q
-  where tc                  = TC n (map tVar $ qbound q)
+selfQuant n q               = selfQuantCon (TC n (map tVar $ qbound q)) q
+selfQuantCon tc q           = QBind tvSelf [tc] : q
 
 setMod                      :: ModName -> EnvF x -> EnvF x
 setMod m env                = env{ thismod = Just m }
@@ -811,6 +824,7 @@ kindOf env TFun{}           = KType
 kindOf env TTuple{}         = KType
 kindOf env TOpt{}           = KType
 kindOf env TNone{}          = KType
+kindOf env TLength{}        = KLength
 kindOf env TWild{}          = KWild
 kindOf env r@TNil{}         = rkind r
 kindOf env r@TRow{}         = rkind r
@@ -1274,6 +1288,7 @@ castable env (TTuple _ p1 k1) (TTuple _ p2 k2)
 castable env (TOpt _ t1) (TOpt _ t2)        = castable env t1 t2
 castable env (TNone _) (TOpt _ t)           = True
 castable env (TNone _) (TNone _)            = True
+castable env (TLength _ n) (TLength _ m)    = n == m
 
 castable env (TFX _ fx1) (TFX _ fx2)        = castEffect fx1 fx2
 

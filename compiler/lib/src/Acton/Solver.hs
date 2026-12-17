@@ -773,7 +773,7 @@ reduce' eq c@(Sel _ env w (TCon _ tc) n _)
   | Just t <- tExpand env tc                = reduce' eq c{ type1 = t }
   | otherwise                               = tyerr n "Attribute not found"
   where attrSearch                          = findAttr env tc n
-        protoSearch                         = findProtoByAttr env (tcname tc) n `mplus` showBoolAttr n
+        protoSearch                         = findProtoByTypeAttr env tc n `mplus` showBoolAttr n
 
 
 reduce' eq c@(Sel info env w t1@(TTuple _ _ TUni{}) n t2)
@@ -907,16 +907,28 @@ solveMutAttr (wf,sc,dec) c@(Mut info env t1 n t2)
 -- are small and enumerated lazily, so we never force the whole, ever-growing
 -- proto-keyed list. Only the rare TFX goal falls back to the proto-keyed bucket.
 -- Imported witnesses are merged in lazily by witsByTName/witsByPName.
-findWitness                 :: Env -> Type -> PCon -> [Witness]
-findWitness env t p         = filter match $ candidates t
-  where eqhead (TCon _ c) (TCon _ c')   = tcname c == tcname c'
-        eqhead (TFX _ fx) (TFX _ fx')   = fx == fx'
-        eqhead (TVar _ v) (TVar _ v')   = v == v'
-        eqhead _          _             = False
-        match w                         = tcname (proto w) == tcname p && eqhead t (wtype w)
-        candidates (TCon _ c)           = witsByTName env (tcname c)
+witnessCandidates           :: Env -> Type -> PCon -> [Witness]
+witnessCandidates env t p   = filter ((== tcname p) . tcname . proto) $ candidates t
+  where candidates (TCon _ c)           = witsByTName env (tcname c)
         candidates (TVar _ v)           = witsByTName env (NoQ $ tvname v)
         candidates _                    = witsByPName env (tcname p)
+
+findWitness                 :: Env -> Type -> PCon -> [Witness]
+findWitness env t p         = filter (matchesReceiver env t) $ witnessCandidates env t p
+
+-- Declaration overlap is symmetric. Instantiate both heads with fresh
+-- variables and try ordinary unification without changing the caller's state.
+overlappingWitnesses        :: Env -> QBinds -> Type -> PCon -> [Witness]
+overlappingWitnesses env q t p = filter overlaps $ witnessCandidates env t p
+  where overlaps w          = case runTypeMState mempty (check w) of
+                                Right _ -> True
+                                Left _  -> False
+        check w             = do lhs <- freshHead q t
+                                 rhs <- freshHead (binds w) (wtype w)
+                                 unify env (noinfo 7) lhs rhs
+        freshHead qs ty     = do let vs = qbound qs
+                                 ts <- newUnivars env (map tvkind vs)
+                                 return $ vsubst (vs `zip` ts) ty
 
 -- Follow the class MRO only for these two builtin protocols. Exact witnesses
 -- (including an explicit type-variable bound) are checked by the caller first.
@@ -940,7 +952,12 @@ showBoolAttr n
   | n == boolKW            = Just pBoolProtocol
   | otherwise              = Nothing
 
-findProtoByAttr env cn n    = case filter hasAttr $ witsByTName env cn of
+findProtoByAttr env cn      = protoByAttr env (witsByTName env cn)
+
+findProtoByTypeAttr env c   = protoByAttr env $
+                                filter (matchesReceiver env (tCon c)) (witsByTName env (tcname c))
+
+protoByAttr env wits n      = case filter hasAttr wits of
                                 [] -> Nothing
                                 ws -> Just $ schematic' $ proto (last ws)   -- newest matching witness
   where hasAttr w           = n `elem` conAttrs env (tcname $ proto w)

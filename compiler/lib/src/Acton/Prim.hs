@@ -74,6 +74,14 @@ primPOP             = gPrim "POP"
 primDROP            = gPrim "DROP"
 primRAISE           = gPrim "RAISE"
 primExceptionShow   = gPrim "exceptionShow"
+primLengthValue     = gPrim "LENGTH_VALUE"
+
+-- Retain the type until inference has selected a literal or an enclosing
+-- length parameter. Normalization turns the expression into an int.
+eLengthValue t      = eCall (tApp (eQVar primLengthValue) [t]) []
+
+lengthParamName v   = Internal Witness (packText ("length_" ++ nstr (tvname v))) 0
+lengthFieldName n   = Derived n (name "stored")
 
 primSEQ             = gPrim "SEQ"
 primBRK             = gPrim "BRK"
@@ -229,6 +237,7 @@ primEnv             = [     (noq primPureToAction, NDef scPureToAction NoDec Not
                             (noq primDROP,          NDef scDROP NoDec Nothing),
                             (noq primRAISE,         NDef scRAISE NoDec Nothing),
                             (noq primExceptionShow, NDef scExceptionShow NoDec Nothing),
+                            (noq primLengthValue,   NDef scLengthValue NoDec Nothing),
 
                             (noq primSEQ,           clSEQ),
                             (noq primBRK,           clBRK),
@@ -493,6 +502,8 @@ scDROP              = tSchema [] tDROP
 scRAISE             = tSchema [qbind a] tRAISE
   where tRAISE      = tFun fxPure (posRow tBaseException posNil) kwdNil (tVar a)
         a           = TV KType (name "A")
+
+scLengthValue       = tSchema [qbind (TV KLength (name "N"))] (tFun fxPure posNil kwdNil tInt)
 
 -- Keep diagnostic evidence on the exception, across erased catches and awaits.
 scExceptionShow     = tSchema [QBind a [cBaseException]] $
