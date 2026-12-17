@@ -8,7 +8,7 @@ class Packet(bytes):
         return self[0]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p = Packet([1, 2, 3])
         print(p.kind())
         env.exit(0)
