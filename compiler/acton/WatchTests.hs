@@ -470,7 +470,7 @@ watchProcessTests = testGroup "watch subprocesses"
           assertRunning run "watch should survive a missing root actor"
           appendFile (proj </> "src/main.act") $ unlines
             [ "actor app(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(0)"
             ]
           awaitZigRuns run 1
@@ -486,7 +486,7 @@ watchProcessTests = testGroup "watch subprocesses"
         writeFile (proj </> "src/main.act") $ unlines
           [ "import layers.base"
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(layers.base.answer())"
           , "        env.exit(0)"
           ]
@@ -664,7 +664,7 @@ watchProcessTests = testGroup "watch subprocesses"
         writeFile (proj </> "src/main.act") $ unlines
           [ "import lib.page"
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(lib.page.text)"
           , "        env.exit(0)"
           ]
@@ -773,7 +773,7 @@ watchProcessTests = testGroup "watch subprocesses"
         writeFile (dir </> "prog.act") $ unlines
           [ "text = embed(\"text.txt\")"
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(text)"
           , "        env.exit(0)"
           ]
@@ -983,7 +983,7 @@ withProcessProject action =
         , "def _test_ready():"
         , "    testing.assertEqual(1, 1)"
         , "actor main(env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        env.exit(0)"
         ]
       action acton proj system `finally`

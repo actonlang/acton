@@ -165,6 +165,6 @@ actor main(env):
             _on_accept
         )
 
-    proc def __startup__():
+    action def __startup__():
         _start_listener()
         after 10: _timeout()

@@ -9,7 +9,7 @@ actor Raiser():
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         r = Raiser()
         r.fail()
         # Messages to r run in order, and the exception of fail is printed

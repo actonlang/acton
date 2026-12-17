@@ -5,11 +5,11 @@ actor Interruptor(cap):
         cap.gc()
         after 0.001: interrupt()
 
-    proc def __startup__():
+    action def __startup__():
         interrupt()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def test():
             s = time.Stopwatch()
             env.rts.sleep(0.1)

@@ -102,7 +102,7 @@ actor Keeper(done: action(list[str]) -> None):
             errors.append("freed while a cptr attribute holds its address")
         done(errors)
 
-    proc def __startup__():
+    action def __startup__():
         opt = tracked_new(1)
         after 0.01: check()
 
@@ -115,7 +115,7 @@ actor main(env):
             print(e)
         env.exit(1 if len(errors) > 0 else 0)
 
-    proc def __startup__():
+    action def __startup__():
         for e in [list_element(), list_reuse(), tuple_element(), type_variable(), optional_list_element(), dict_value()]:
             if e is not None:
                 errors.append(e)

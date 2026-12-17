@@ -25,7 +25,7 @@
 actor Watchdog(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(1)
 
 actor Prod():
@@ -36,7 +36,7 @@ actor Prod():
         raise ValueError("bad")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         wd = Watchdog(env)
         b = Prod()
 

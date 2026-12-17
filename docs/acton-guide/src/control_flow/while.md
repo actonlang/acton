@@ -7,7 +7,7 @@ stays true.
 actor main(env):
     var remaining = 3
 
-    proc def __startup__():
+    action def __startup__():
         while remaining > 0:
             print("remaining:", remaining)
             remaining -= 1
@@ -30,7 +30,7 @@ What matters is the condition.
 actor main(env):
     var retries = 5
 
-    proc def __startup__():
+    action def __startup__():
         while retries > 0:
             print("trying...")
             retries -= 1

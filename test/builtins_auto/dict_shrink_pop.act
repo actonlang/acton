@@ -82,7 +82,7 @@ def test_regrow(n: int):
         check_dict(d, expected, "popitem while emptying")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             for n in [8, 10, 20, 33, 100, 1000]:
                 test_del_then_pop(n)

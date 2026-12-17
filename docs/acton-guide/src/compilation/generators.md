@@ -94,7 +94,7 @@ actor webui(env: Env):
                             inherit_stdin=True, inherit_stdout=True,
                             inherit_stderr=True)
 
-    proc def __startup__():
+    action def __startup__():
         run_next()
 ```
 

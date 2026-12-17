@@ -988,7 +988,7 @@ An application can inspect its current collector configuration:
 ```python
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         info = env.rts.gc_info()
         print(info.mode)
         print(info.backend)

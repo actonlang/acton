@@ -11,6 +11,6 @@ actor main(env):
             print("stdin ended after", count, "bytes")
             env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         env.stdio.stdin_install(on_stdin_bytes=on_stdin)
         after 10: env.exit(1)

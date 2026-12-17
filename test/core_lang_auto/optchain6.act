@@ -24,7 +24,7 @@ def new_nonopt(a: ?Alpha):
     print("Got a part:", part)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         c = Gamma("hello")
         b = Beta(c)
         a = Alpha(b)

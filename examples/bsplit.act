@@ -22,6 +22,6 @@ def e(prec):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
          print(e(10000))
          env.exit(0)

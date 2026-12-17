@@ -20,7 +20,7 @@ class Circle(object):
         return self.radius * 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         circle = Circle(3.14)
         print(circle.diameter())
         env.exit(0)

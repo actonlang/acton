@@ -13,6 +13,6 @@ actor Safe():
 actor main(env):
     safe = Safe()
 
-    proc def __startup__():
+    action def __startup__():
         assert safe.intact()
         env.exit(0)

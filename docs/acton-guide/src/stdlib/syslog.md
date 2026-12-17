@@ -33,7 +33,7 @@ actor main(env):
         client.close()
         env.exit(1)
 
-    proc def __startup__():
+    action def __startup__():
         cap = net.UDPConnectCap(net.UDPCap(net.NetCap(env.cap)))
         std.syslog.Client(cap, "127.0.0.1", 5514, connected, failed)
 ```
@@ -79,7 +79,7 @@ actor main(env):
     cap = net.UDPConnectCap(net.UDPCap(net.NetCap(env.cap)))
     client = std.syslog.Client(cap, "127.0.0.1", 5514, connected, failed)
 
-    proc def __startup__():
+    action def __startup__():
         handler = logging.Handler("service")
         handler.add_sink(std.syslog.Sink(client.send, facility=std.syslog.LOCAL0,
                                      hostname="host.example.com"))
@@ -134,7 +134,7 @@ actor main(env):
     def failed(server: std.syslog.Server, error: str):
         print("Syslog server error:", error)
 
-    proc def __startup__():
+    action def __startup__():
         cap = net.UDPListenCap(net.UDPCap(net.NetCap(env.cap)))
         std.syslog.Server(cap, "127.0.0.1", 5514, bound, received, failed)
 ```

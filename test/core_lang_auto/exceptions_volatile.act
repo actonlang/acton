@@ -19,7 +19,7 @@ def fun2():
     return complete
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         out1 = fun1()
         if out1 != 42:
             print("Bad 1:", out1)

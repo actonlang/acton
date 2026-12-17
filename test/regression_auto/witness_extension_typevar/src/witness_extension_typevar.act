@@ -27,7 +27,7 @@ def f(b: Box[int]) -> bool:
     return check(b, bag.Bag(1))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if f(Box(3)):
             env.exit(0)
         else:

@@ -50,7 +50,7 @@ actor Watchdog(env: Env):
         last = seen
         after now WATCHDOG_INTERVAL: check()
 
-    proc def __startup__():
+    action def __startup__():
         after now WATCHDOG_INTERVAL: check()
 
 
@@ -95,12 +95,12 @@ actor Driver(env: Env, wd: Watchdog):
             else:
                 next_step()
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(LEAVES):
             leaves.append(Leaf())
         next_step()
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         Driver(env, Watchdog(env))

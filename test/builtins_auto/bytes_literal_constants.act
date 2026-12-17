@@ -85,7 +85,7 @@ def check():
     assert d[b([107, 101, 121])] == b"value"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check()
             h = Holder()

@@ -28,7 +28,7 @@ spec = describe "Declarative body grammars" $ do
       , "    read: () -> int"
       , "    def read() -> int:"
       , "        return state"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        for item in [first, second]:"
       , "            state += item"
       , "class Following(object): pass"
@@ -260,7 +260,7 @@ spec = describe "Declarative body grammars" $ do
           , ("constructor raising itself", "value = RaisesSelf(self)", False)
           , ("cyclic storage", "error = Failure(self)", True)
           , ("method-only use", "def method(): return self", True)
-          , ("startup-only use", "proc def __startup__(): raise Failure(self)", True)
+          , ("startup-only use", "action def __startup__(): raise Failure(self)", True)
           ] $ \(label,statements,expected) -> it ("checks zero-argument actors: " ++ label) $ do
             ast <- P.parseModuleSerial (S.modName ["self_safety"]) "self_safety.act"
                      (declarations ++ body "actor Example():" statements) Nothing

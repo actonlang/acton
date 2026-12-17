@@ -18,7 +18,7 @@ actor Counter(initial: int):
     def increment():
         count += 1
 
-    proc def __startup__():
+    action def __startup__():
         if initial > 0:
             increment()
 
@@ -26,7 +26,7 @@ actor Counter(initial: int):
 actor main(env):
     counter = Counter(4)
 
-    proc def __startup__():
+    action def __startup__():
         assert counter.read() == 10
         counter.increment()
         assert counter.read() == 11

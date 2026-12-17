@@ -19,7 +19,7 @@ def multiply_ata(u: list[float], v: list[float], scratch: list[float]):
     multiply(scratch, v, True)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 100
         u = [1.0 for _ in range(n)]
         v = [0.0 for _ in range(n)]

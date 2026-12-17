@@ -30,7 +30,7 @@ def expect_index_error(env, values: matrix[int], index: (int,int)) -> None:
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             ints: matrix[int] = matrix(2, 3)
             check(env, ints[0, 0] == 0 and ints[1, 2] == 0,

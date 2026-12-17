@@ -34,7 +34,7 @@ def random_fasta(chars: str, probabilities: list[float], n: int, seed: int) -> i
     return seed
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 1000
         print(">ONE Homo sapiens alu")
         repeated = alu + alu

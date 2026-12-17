@@ -41,7 +41,7 @@ def same[T(Sub[Bar])](a: T, b: T) -> bool:
     return a == b
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if Foo(1).tag() != 7:
             print("FAIL: knot witness built in a method")
             env.exit(1)

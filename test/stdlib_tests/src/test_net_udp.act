@@ -12,7 +12,7 @@ actor udp_roundtrip(t: testing.EnvT, address: str, optional: bool=False):
     var client: ?net.UDPConnection = None
     var server_received = False
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         request_payload = b"PING"
         response_payload = b"PONG"
@@ -140,21 +140,21 @@ actor udp_roundtrip(t: testing.EnvT, address: str, optional: bool=False):
 actor _test_UDPIpv4Roundtrip(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_roundtrip(t, "127.0.0.1")
 
 
 actor _test_UDPIpv6Roundtrip(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_roundtrip(t, "::1", True)
 
 
 actor _test_UDPRecvBufferSize(t: testing.EnvT):
     """A listener sets the receive buffer size it is given, and a new one"""
 
-    proc def __startup__():
+    action def __startup__():
         udp_cap = net.UDPCap(net.NetCap(t.env.cap))
 
         def on_listen(l: net.UDPListener, error: ?str):
@@ -189,7 +189,7 @@ actor udp_send_error(t: testing.EnvT, destination: str, expect: list[str]):
     var done = False
     var listener: ?net.UDPListener = None
 
-    proc def __startup__():
+    action def __startup__():
         udp_cap = net.UDPCap(net.NetCap(t.env.cap))
         def finish(error: ?str):
             if done:
@@ -226,21 +226,21 @@ actor udp_send_error(t: testing.EnvT, destination: str, expect: list[str]):
 actor _test_UDPSendErrorNamesInvalidAddress(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_send_error(t, "2001:db8::zz", ["[2001:db8::zz]:9", "invalid address"])
 
 
 actor _test_UDPSendErrorNamesDestination(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_send_error(t, "255.255.255.255", ["255.255.255.255:9"])
 
 
 actor _test_UDPSendErrorNamesEmptyZone(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_send_error(t, "fe80::1%", ["[fe80::1%]:9", "invalid address"])
 
 
@@ -250,7 +250,7 @@ actor udp_send_to(t: testing.EnvT, receiver_address: str, sender_address: str, d
     var receiver: ?net.UDPListener = None
     var sender: ?net.UDPListener = None
 
-    proc def __startup__():
+    action def __startup__():
         udp_cap = net.UDPCap(net.NetCap(t.env.cap))
         def finish(error: ?str):
             if done:
@@ -302,31 +302,31 @@ actor udp_send_to(t: testing.EnvT, receiver_address: str, sender_address: str, d
 actor _test_UDPSendToZone(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_send_to(t, "::1", "::1", "::1%1", True)
 
 
 actor _test_UDPSendToHostName(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_send_to(t, "127.0.0.1", "127.0.0.1", "localhost")
 
 
 actor _test_UDPSendFromDualStackToIPv4(t: testing.EnvT):
     # A listener on :: sends to an IPv4 address as ::ffff:127.0.0.1
-    proc def __startup__():
+    action def __startup__():
         udp_send_to(t, "127.0.0.1", "::", "127.0.0.1")
 
 
 actor _test_UDPListenerAnyAddress(t: testing.EnvT):
     # A listener on any address, "", receives a datagram sent to 127.0.0.1
-    proc def __startup__():
+    action def __startup__():
         udp_send_to(t, "", "127.0.0.1", "127.0.0.1")
 
 
 actor _test_UDPSendErrorNamesUnresolvableHost(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         udp_send_error(t, "nonexistent.invalid", ["nonexistent.invalid:9", "resolve"])

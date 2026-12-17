@@ -37,7 +37,7 @@ actor _test_lookup_aaaa_of_ipv4_address(t: testing.EnvT):
     def on_error(name: str, error: str):
         t.success()
 
-    proc def __startup__():
+    action def __startup__():
         net.lookup_aaaa(net.DNSCap(net.NetCap(t.env.cap)), "127.0.0.1", on_resolve, on_error)
 
 actor _test_NulInNetStrs(t: testing.EnvT):
@@ -48,7 +48,7 @@ actor _test_NulInNetStrs(t: testing.EnvT):
     var errors: list[str] = []
     var expected: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         net_cap = net.NetCap(t.env.cap)
         dns_cap = net.DNSCap(net_cap)
         tcp_connect_cap = net.TCPConnectCap(net.TCPCap(net_cap))

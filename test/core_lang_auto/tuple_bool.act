@@ -3,7 +3,7 @@
 # consumed as a boxed B_bool, dereferencing the raw value as a pointer.
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = (1, "x")
         e = ()
         if t:

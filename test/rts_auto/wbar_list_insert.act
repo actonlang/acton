@@ -11,7 +11,7 @@ def num(s: str) -> int:
     return int(s[1:])
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 20000
         rounds = int(env.argv[2]) if len(env.argv) > 2 else 5
 

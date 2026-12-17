@@ -1,7 +1,7 @@
 import libfoo
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         result = libfoo.calculate(21)
         print("Result: %d" % result)
         env.exit(0)

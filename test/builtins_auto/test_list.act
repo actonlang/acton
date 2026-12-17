@@ -84,7 +84,7 @@ def run_test(name: str, t: () -> bool) -> bool:
     return False
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         failed = []
         for name, t in tests.items():
             if not run_test(name, t):

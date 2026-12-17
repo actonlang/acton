@@ -20,7 +20,7 @@ class Loop(object):
         return False
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         f = Loop(2)
         f.a()
         print("Done")

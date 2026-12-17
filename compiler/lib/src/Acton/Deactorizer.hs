@@ -305,9 +305,10 @@ isProcMeth env e
     TFun{effect=fx} <- sctype sc    = fx == fxProc
 isProcMeth env _                    = False
 
+sealedMeth env (TApp l e ts)         = (\e' -> TApp l e' ts) <$> sealedMeth env e
 sealedMeth env e
   | Just n <- isVar e,
-    n `elem` wrapped env            = Just n
+    n `elem` wrapped env            = Just $ eDot (eVar selfKW) n
 sealedMeth env _                    = Nothing
 
 instance Deact Expr where
@@ -379,7 +380,7 @@ deactActorMethod env l owner n ts = do
 
 deactCall env l (TApp _ (Var _ n) ts) (PosArg self (PosArg e PosNil))
   | n == primWRAP,
-    Just n' <- sealedMeth env e     = return $ Dot l (Var l (NoQ selfKW)) n'
+    Just e' <- sealedMeth env e     = return e'
   | n == primWRAP                   = do e <- deact env e
                                          self <- deact env self
                                          let lam = Lambda l0 PosNIL KwdNIL (eCallP e (pArg ps)) fxProc

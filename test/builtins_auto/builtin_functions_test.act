@@ -5,7 +5,7 @@ def even(n):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if list(filter(even,lst)) != [10,12,14]:
            print("filter")
            env.exit(1)

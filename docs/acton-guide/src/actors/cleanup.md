@@ -30,7 +30,7 @@ actor main(env):
     def stop():
         env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(20):
             Foo()
 

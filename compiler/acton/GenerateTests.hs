@@ -103,7 +103,7 @@ generatorTests = testGroup "generators"
               ])
           , ("src/tools.act", unlines
               [ "actor argument(env: Env, count: int):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        env.exit(0)"
               , ""
               , "def function(env: Env) -> int:"
@@ -205,7 +205,7 @@ generatorTests = testGroup "generators"
               [ "import assets"
               , ""
               , "actor main(env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(assets.files[\"/index.html\"].decode())"
               , "        env.exit(0)"
               ])
@@ -242,7 +242,7 @@ generatorTests = testGroup "generators"
               , "import greeting"
               , ""
               , "actor hello(env: Env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        f = file.WriteFile(file.WriteFileCap(file.FileCap(env.cap)), \"hello.txt\")"
               , "        await async f.write(greeting.text.encode())"
               , "        await async f.close()"
@@ -326,7 +326,7 @@ generatorTests = testGroup "generators"
               [ "dependencies = {\"lib\": (path=\"lib\")}"
               , "generators = {\"made\": (actor=tools.made, outputs=[\"made.txt\"])}"
               ])
-          , ("src/gen.act", "actor main(env):\n    proc def __startup__():\n        env.exit(0)\n")
+          , ("src/gen.act", "actor main(env):\n    action def __startup__():\n        env.exit(0)\n")
           , ("src/tools.act", toolsAct [("made", writes "made.txt" "x\n" ++ ["env.exit(0)"])])
           , ("lib/Build.act", buildAct "lib" ["generators = {\"made\": (actor=tools.made, outputs=[\"made.txt\"])}"])
           , ("lib/src/lib.act", "size = 1\n")
@@ -373,7 +373,7 @@ generatorsAct entries = buildAct "gen" (["generators = {"] ++ map ("    " ++) en
 -- and has the given lines in its __startup__ method.
 toolsAct :: [(String, [String])] -> String
 toolsAct actors = unlines (["import file", ""] ++ concat
-    [ ["actor " ++ name ++ "(env: Env):", "    proc def __startup__():"] ++ map ("        " ++) body ++ [""] | (name, body) <- actors ])
+    [ ["actor " ++ name ++ "(env: Env):", "    action def __startup__():"] ++ map ("        " ++) body ++ [""] | (name, body) <- actors ])
 
 -- | The lines of an actor that write a file with the given content, and
 -- wait until it is written.  The path is relative to the directory in which

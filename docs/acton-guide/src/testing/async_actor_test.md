@@ -20,7 +20,7 @@ actor _AsyncTester(t: testing.AsyncT):
         #   t.failure(ValueError("whopsy"))
         #   t.error(ValueError("whopsy"))
 
-    proc def __startup__():
+    action def __startup__():
         after 0: test()
 ```
 

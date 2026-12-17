@@ -8,7 +8,7 @@ def stack_sizes(rts: EnvRTS, workers: int) -> list[?u64]:
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         sizes = stack_sizes(env.rts, env.nr_wthreads)
         if "pending" in env.argv:
             assert any(size is None for size in sizes)

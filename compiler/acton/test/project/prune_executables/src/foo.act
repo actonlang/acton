@@ -4,6 +4,6 @@ def _test_basic():
     testing.assertEqual(1, 1)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("foo")
         env.exit(0)

@@ -117,7 +117,7 @@ def fun7(n,out):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             raise Err("err")
         except Exception:

@@ -89,7 +89,7 @@ actor Worker(error: Detail[(str,int)]):
         raise error
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             assert layouts()
             assert control_roundtrip()

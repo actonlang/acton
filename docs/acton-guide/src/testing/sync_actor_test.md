@@ -17,13 +17,13 @@ def _test_syncact_simple():
 
 # Actors named prefixed with _tests_ are also considered tests
 actor _test_SyncTester():
-    proc def __startup__():
+    action def __startup__():
         m = MathTester()
         testing.assertEqual(m.add(1, 2), 3)
 
 # Use any test actor name by taking a testing.SyncT as only parameter
 actor _SyncTester2(t: testing.SyncT):
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         m = MathTester()
         log.info("Calculating numbers..")

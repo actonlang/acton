@@ -263,11 +263,11 @@ actor Tester(env, verbose, port_chunk):
             paid = p.aid()
             psp[paid] = "app"
 
-    proc def __startup__():
+    action def __startup__():
         test_ddb_client()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         verbose = '--verbose' in set(env.argv)
 
         # compute random base port between PORT_CHUNK_MIN and PORT_CHUNK_MAX

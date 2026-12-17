@@ -197,14 +197,14 @@ def exception_float() -> float:
 actor Echo():
     var real: ?float = None
     var flag: ?bool = None
-    proc def set(next_real: ?float, next_flag: ?bool):
+    action def set(next_real: ?float, next_flag: ?bool):
         real = next_real
         flag = next_flag
-    proc def get() -> (?float, ?bool):
+    action def get() -> (?float, ?bool):
         return (real, flag)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         item = Scalars(None, None, None, None, None, None, None, None, None, None, None)
         values_int: list[?int] = [None, 0, -1, 1000, -9223372036854775808, 9223372036854775807]
         for original_int in values_int:

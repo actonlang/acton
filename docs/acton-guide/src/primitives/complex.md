@@ -12,7 +12,7 @@ not need them, but they are useful in math-heavy domains.</p>
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a = complex.from_real_imag(1.0, 2.0)
         b = complex.from_real_imag(3.0, 4.0)
 

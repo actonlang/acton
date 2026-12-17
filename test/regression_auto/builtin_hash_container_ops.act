@@ -130,7 +130,7 @@ mut def tracked_set(log: list[int], tag: int, s: set[int]) -> set[int]:
     return s
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         d = {"a": 1.5}
         assert dict_lookup(d, "a") == 1.5
         dict_store(d, "b", 2.5)

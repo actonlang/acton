@@ -9,7 +9,7 @@ def fun2(keys):
     return {key for key in keys}
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         d1 = fun1(["a", "b", "c"])
         d2 = fun1([1,2,3])
         s1 = fun2(["a", "b", "c"])

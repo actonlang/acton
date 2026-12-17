@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Each chunk is a large object in its own heap blocks.
         chunk_size = 4 * 1024 * 1024
         chunk_count = 16

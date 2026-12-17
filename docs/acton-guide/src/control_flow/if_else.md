@@ -14,7 +14,7 @@ def describe(n):
         return "zero"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(describe(-7))
         print(describe(0))
         print(describe(5))

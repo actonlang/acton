@@ -135,7 +135,7 @@ def signed(x: u64, bits: int) -> int:
     return int(bigint(x >> (64 - bits)) - (bigint(1) << (bits - 1)))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             run(64, [0, 1, -1, 2, -2, 7, -7, 3037000499, -3037000499, 9223372036854775807, -9223372036854775807, -9223372036854775808],
                 [-2, -1, 0, 1, 2, 3, 7, 13, 63, 64],

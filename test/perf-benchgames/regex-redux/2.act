@@ -5,7 +5,7 @@ import file
 import std.re
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         path = env.argv[1] if len(env.argv) > 1 else "25000_in"
         source = file.ReadFile(file.ReadFileCap(file.FileCap(env.cap)), path)
         text = source.read().decode()

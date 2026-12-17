@@ -2,7 +2,7 @@ import foo
 import foo as bar
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         f = foo.Foo.new()
         g = bar.Foo.new()
         env.exit(0)

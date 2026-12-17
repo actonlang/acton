@@ -153,7 +153,7 @@ actor _test_xml_concurrent_parse_errors(t: testing.AsyncT):
     var pending = len(cases)
     var wrong = 0
 
-    proc def __startup__():
+    action def __startup__():
         def done(w: int):
             pending -= 1
             wrong += w

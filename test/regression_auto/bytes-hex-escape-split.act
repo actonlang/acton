@@ -14,7 +14,7 @@ def check() -> bool:
             b"\xff\xfe\xfd\x80\x7f\x00\x11\x22" == bytes([255, 254, 253, 128, 127, 0, 17, 34]))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if check():
             env.exit(0)
         else:

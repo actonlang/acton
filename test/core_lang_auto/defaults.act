@@ -50,7 +50,7 @@ actor DefaultActor():
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Actor interfaces are inferred through a provisional method type. Make
         # sure that learning its row shape preserves default arguments, including
         # a call that supplies no positional arguments at all.

@@ -14,7 +14,7 @@ def same[T](a: Bag[T], b: Bag[T]) -> bool:
     return a == b
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         i: Bag[int] = Bag(1)
         s: Bag[str] = Bag(1)
         if same(i, Bag(1)) and same(s, Bag(1)) and not same(i, Bag(2)):

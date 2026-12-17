@@ -111,7 +111,7 @@ extension Ordered(Bool):
         return False
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         ordered = Ordered()
         early_text, early_truth = ordered.before_extensions()
         assert early_text.startswith("<")

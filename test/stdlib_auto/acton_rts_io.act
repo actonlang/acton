@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         rts_monitor = env.rts
         for k,v in rts_monitor.io_handles().items():
             print("Worker", k)

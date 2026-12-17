@@ -35,8 +35,44 @@ actor PrivateProcParent() < PrivateProcBase:
         _state += value
         return _state
 
-    proc def first() -> int:
+    action def first() -> int:
         return 11
 
-    proc def second() -> int:
+    action def second() -> int:
         return 22
+
+
+actor GenericCallbacks():
+    var count = 0
+
+    action def identity[T](value: T) -> T:
+        return value
+
+    proc def _identity[T](value: T) -> T:
+        return value
+
+    action def _explicit_identity[T](value: T) -> T:
+        return value
+
+    action def render[T(Show)](value: T) -> str:
+        return str(value)
+
+    action def render_callback() -> action(int) -> str:
+        return render
+
+    action def public_callback() -> action(int) -> int:
+        return identity
+
+    action def private_callback() -> action(str) -> str:
+        return _identity
+
+    action def explicit_callback() -> action(int) -> int:
+        return _explicit_identity
+
+    def inferred_update(amount: int) -> int:
+        count += amount
+        return count
+
+    action def local_update(amount: int) -> int:
+        # An action still has its proc view in the actor body.
+        return identity(inferred_update(amount))

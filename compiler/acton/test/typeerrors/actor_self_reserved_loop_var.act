@@ -1,4 +1,4 @@
 actor Test():
-    proc def __startup__():
+    action def __startup__():
         for self in [1, 2, 3]:
             pass

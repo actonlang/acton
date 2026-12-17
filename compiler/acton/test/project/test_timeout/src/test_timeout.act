@@ -13,7 +13,7 @@ proc def _test_sync(t: testing.SyncT):
 actor _test_async(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(8.0)
         t.timeout(0.001)
         after 4.0: t.success()
@@ -22,7 +22,7 @@ actor _test_async(t: testing.AsyncT):
 actor _test_env(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(8.0)
         after 4.0: t.success()
 
@@ -30,14 +30,14 @@ actor _test_env(t: testing.EnvT):
 actor _test_default(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 4.0: t.success()
 
 
 actor _test_deadline(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(4.0)
         t.timeout(0.001)
         after 1.0: t.timeout(4.0)
@@ -47,7 +47,7 @@ actor _test_deadline(t: testing.AsyncT):
 actor _test_short_request(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(0.001)
         after 4.0: t.success()
 
@@ -55,6 +55,6 @@ actor _test_short_request(t: testing.AsyncT):
 actor _test_budget(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(60.0)
         after 0.1: t.success()

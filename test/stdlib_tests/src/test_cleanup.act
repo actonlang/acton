@@ -18,7 +18,7 @@ actor CleanupCounter(t: testing.EnvT, expected: int):
             return
         t.env.rts.gc()
         after 0.1: _collect()
-    proc def __startup__():
+    action def __startup__():
         after 0: _collect()
 
 
@@ -31,7 +31,7 @@ actor TimerNow(cb):
     def tick():
         pass
 
-    proc def __startup__():
+    action def __startup__():
         after 0: tick()
 
     action def __cleanup__():
@@ -42,7 +42,7 @@ actor TimerLater(cb):
     def tick():
         pass
 
-    proc def __startup__():
+    action def __startup__():
         after 0.01: tick()
 
     action def __cleanup__():
@@ -53,7 +53,7 @@ actor TimerRaises(cb):
     def tick():
         raise ValueError("tick")
 
-    proc def __startup__():
+    action def __startup__():
         after 0.01: tick()
 
     action def __cleanup__():
@@ -64,7 +64,7 @@ actor Raises():
     def tick():
         raise ValueError("tick")
 
-    proc def __startup__():
+    action def __startup__():
         after 0.01: tick()
 
 
@@ -72,7 +72,7 @@ actor _test_Cleanup(t: testing.EnvT):
     """Unreachable actors get their __cleanup__ called when the GC collects them
     """
     c = CleanupCounter(t, 100)
-    proc def __startup__():
+    action def __startup__():
         for i in range(100):
             Foo(c.cleaned)
 
@@ -81,7 +81,7 @@ actor _test_cleanup_after_timer(t: testing.EnvT):
     """Unreachable actors whose timer has run get their __cleanup__ called
     """
     c = CleanupCounter(t, 200)
-    proc def __startup__():
+    action def __startup__():
         for i in range(100):
             TimerNow(c.cleaned)
             TimerLater(c.cleaned)
@@ -92,7 +92,7 @@ actor _test_cleanup_after_raise(t: testing.EnvT):
     get their __cleanup__ called
     """
     c = CleanupCounter(t, 20)
-    proc def __startup__():
+    action def __startup__():
         for i in range(20):
             TimerRaises(c.cleaned)
 
@@ -102,7 +102,7 @@ actor _test_cleanup_beside_raise(t: testing.EnvT):
     raise exceptions that nothing catches
     """
     c = CleanupCounter(t, 100)
-    proc def __startup__():
+    action def __startup__():
         for i in range(100):
             Foo(c.cleaned)
             Raises()

@@ -6,7 +6,7 @@ actor counter(initval):
         return val
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         ctr = counter(0)
         n = ctr.next()
         print(n)

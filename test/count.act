@@ -10,5 +10,5 @@ actor main(env):
             i += 1
             after 1: _work()
 
-    proc def __startup__():
+    action def __startup__():
         _work()

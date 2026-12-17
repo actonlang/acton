@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         foo: bigint = 24
         bar = foo >> 1
         foo >>= 1

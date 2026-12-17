@@ -14,9 +14,9 @@ actor Foo(on_done):
     def poll():
         _head_cb()()
 
-    proc def __startup__():
+    action def __startup__():
         _push_cb(_do_stuff_cb)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env.exit(0)

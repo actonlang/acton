@@ -6,7 +6,7 @@
 import time
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         order = []
 
         env.rts.sleep(0.3)

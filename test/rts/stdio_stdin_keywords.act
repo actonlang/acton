@@ -2,7 +2,7 @@
 # the other arguments left to their defaults. This is only built, not run,
 # since the calls change the terminal settings when stdin is a terminal.
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         def on_stdin(s: ?str):
             pass
 

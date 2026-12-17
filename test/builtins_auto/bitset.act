@@ -11,7 +11,7 @@ def generic_contains[S(object,Set[int])](values: S, elem: int) -> bool:
     return elem in values
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             empty = bitset(0)
             check(env, len(empty) == 0 and not empty and empty.capacity() == 0,

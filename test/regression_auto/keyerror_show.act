@@ -58,7 +58,7 @@ def check_error(error: KeyError, text: str, representation: str):
         assert False
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             key = Key(7)
             error = KeyError(key)

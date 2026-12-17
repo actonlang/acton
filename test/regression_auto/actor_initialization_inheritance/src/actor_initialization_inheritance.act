@@ -1,5 +1,5 @@
 from provider import Parent, Middle, Deferred, ShadowParent
-from provider import PrivateProcParent
+from provider import PrivateProcParent, GenericCallbacks
 
 actor Child() < Middle(self):
     link = alias
@@ -32,12 +32,17 @@ actor PrivateMutChild() < PrivateProcParent():
         return value * 3
 
 
+actor InheritedCallbacks() < GenericCallbacks():
+    pass
+
+
 actor main(env):
     child = Child()
     shadow = Shadow(23)
     deferred = DeferredChild()
     arithmetic = ArithmeticShadow(29)
     method = MethodShadow(answer)
+    generic: GenericCallbacks = InheritedCallbacks()
     private_proc: PrivateProcParent = PrivateProcChild()
     private_mut: PrivateProcParent = PrivateMutChild()
 
@@ -63,4 +68,18 @@ actor main(env):
         assert private_mut.run_private(2) == 6
         mut_callback: action(int) -> int = private_mut.private_callback()
         assert mut_callback(3) == 9
+        public: action(int) -> int = generic.public_callback()
+        assert public(41) == 41
+        private: action(str) -> str = generic.private_callback()
+        assert private("preserved") == "preserved"
+        explicit: action(int) -> int = generic.explicit_callback()
+        assert explicit(42) == 42
+        render: action(int) -> str = generic.render_callback()
+        assert render(43) == "43"
+        external: action(str) -> str = generic.identity
+        assert external("external") == "external"
+        external_render: action(int) -> str = generic.render
+        assert external_render(44) == "44"
+        assert generic.inferred_update(3) == 3
+        assert generic.local_update(4) == 7
         env.exit(0)

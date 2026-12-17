@@ -9,7 +9,7 @@ def f() -> list[bool]:
     return [defaults.f(1), [1] == [1], defaults.f(1.0), defaults.f(2)]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         r = f()
         if r != [True, True, True, False]:
             print("FAIL: copied default witnesses", r)

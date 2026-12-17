@@ -203,7 +203,7 @@ def _test_function_with_embed_call():
 actor _test_input_files(t: testing.EnvT):
     """input_files opens no file, and read returns the content of the file of its description"""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -239,7 +239,7 @@ actor _test_input_files(t: testing.EnvT):
 actor _test_read_closes_files(t: testing.EnvT):
     """read leaves no input file open"""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -274,7 +274,7 @@ actor _test_read_closes_files(t: testing.EnvT):
 actor _test_write_modules_mkdir_error(t: testing.EnvT):
     """write_modules raises the error of a directory that it cannot create"""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fs = file.FS(file.FileCap(t.env.cap))
             tmpdir = fs.mktmpdir()

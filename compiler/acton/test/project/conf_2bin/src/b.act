@@ -1,4 +1,4 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("b")
         env.exit(0)

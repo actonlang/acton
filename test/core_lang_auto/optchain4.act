@@ -8,7 +8,7 @@ class Person():
         self.residence = residence
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
     #    def check_equal(a,b):
         def check_equal[A(Eq)](a: ?A,b: ?A)->None:
             if a != b:

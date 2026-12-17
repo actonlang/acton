@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         lst = list(range(1, 100))
         if 17 not in lst or 171 in lst or 100 in lst:
             env.exit(1)

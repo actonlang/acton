@@ -1,7 +1,7 @@
 import std.math
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         large_positive = 2147483648
         large_negative = -2147483649
         infinity = float("inf")

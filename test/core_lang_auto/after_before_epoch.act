@@ -44,5 +44,5 @@ actor main(env):
 
     wd = Watchdog(env, start)
 
-    proc def __startup__():
+    action def __startup__():
         wd.run()

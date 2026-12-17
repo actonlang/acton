@@ -12,7 +12,7 @@ def check(ok: bool, message: str):
         raise ValueError(message)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         d: flatdict[int, ?str] = flatdict([(1, "one"), (2, None)])
         d.reserve(200)
         d.reserve(0)

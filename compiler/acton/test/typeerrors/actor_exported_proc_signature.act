@@ -1,0 +1,2 @@
+actor Example:
+    update: proc(int) -> int

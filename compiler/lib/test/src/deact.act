@@ -11,7 +11,7 @@ actor Apa():
         print("notice")
         return i+1
 
-    proc def __startup__():
+    action def __startup__():
         setup(notice)
         print("Apa")
 
@@ -20,11 +20,11 @@ actor Bepa():
         print("callback", i)
         return i+1
 
-    proc def __startup__():
+    action def __startup__():
         print("Bepa")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def myproc(i):
             print("myproc", i)
             if i == 2:

@@ -6,7 +6,7 @@ class Holder(object):
         self.callback = callback
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         holder = Holder(make_adder(7))
         payload = serialize(holder)
         restored = deserialize(payload)

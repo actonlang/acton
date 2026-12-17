@@ -15,7 +15,7 @@ def total() -> int:
     return n
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         errors = []
         if inc(1) != 2 or shadow() != 6 or total() != 3:
             errors.append("a variable named cptr")

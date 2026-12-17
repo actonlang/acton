@@ -13,7 +13,7 @@ def describe_port(port):
     return "port " + str(port)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         port: int = 9000
         print(repeat("ha", 3))
         print(describe_port(port))

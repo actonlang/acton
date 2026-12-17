@@ -357,7 +357,7 @@ projectProgram = withSystemTempDirectory "acton-embed-program" $ \tmp -> do
       , "    return True"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(data, lib.text.data, stat.data, dyn.data(), pages.home.data)"
       , "        print(len(every), every_ok(), len(empty), empty == b\"\")"
       , "        print(len(big), big_ok())"
@@ -406,7 +406,7 @@ linkedOutProgram = withSystemTempDirectory "acton-embed-linked-out" $ \tmp -> do
       [ "app = embed(\"web/app.js\")"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(app)"
       , "        env.exit(0)"
       ]
@@ -437,7 +437,7 @@ looseProgram = withSystemTempDirectory "acton-embed-loose" $ \tmp -> do
         [ "text = embed(\"text.txt\")"
         , ""
         , "actor main(env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        print(text)"
         , "        env.exit(0)"
         ]
@@ -484,7 +484,7 @@ linuxDataObjects = withSystemTempDirectory "acton-embed-linux" $ \tmp -> do
       , "data = embed(\"data/a.txt\")"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(data, stat.data)"
       , "        env.exit(0)"
       ]
@@ -517,7 +517,7 @@ markedProgram = withSystemTempDirectory "acton-embed-marked" $ \tmp -> do
       [ "files = [" ++ intercalate ", " [ "embed(\"" ++ path ++ "\")" | (path, _) <- files ] ++ "]"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        for file in files:"
       , "            print(file.hex())"
       , "        env.exit(0)"
@@ -583,7 +583,7 @@ withShop action = withSystemTempDirectory "acton-embed-changed" $ \tmp -> do
       , "    testing.assertEqual(len(text), 6)"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(text)"
       , "        env.exit(0)"
       ]
@@ -640,7 +640,7 @@ looseChangedWhileZigRuns = withShop $ \shop systemWith -> do
       [ "text = embed(\"text.txt\")"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(text)"
       , "        env.exit(0)"
       ]

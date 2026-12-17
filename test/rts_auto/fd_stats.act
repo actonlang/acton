@@ -1,7 +1,7 @@
 import file
 
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         rts = env.rts
         start = rts.fd_stats()
         assert start.open is not None

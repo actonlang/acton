@@ -36,7 +36,7 @@ def atom_to_float(x: atom) -> float:
     return float(x)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             # All fixed-width integer sources reach float without boxing.
             assert int_to_float(-123456789) == -123456789.0

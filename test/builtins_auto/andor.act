@@ -5,7 +5,7 @@ def f():
        return d
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
        d = f()
        if len(d) != 1:
            print("wrong result in or expression")

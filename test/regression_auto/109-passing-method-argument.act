@@ -5,11 +5,11 @@ actor Foo():
 actor Bar(f):
 
 
-    proc def __startup__():
+    action def __startup__():
         await async f("test")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         f = Foo()
         b = Bar(f.func)
         env.exit(0)

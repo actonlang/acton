@@ -9,7 +9,7 @@ def check(ok: bool, message: str):
         raise ValueError(message)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         empty: dict[int, ?str] = {}
         empty.reserve(0)
         check(table_storage(empty) is None, "zero reservation leaves an empty dict unallocated")

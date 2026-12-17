@@ -16,7 +16,7 @@ def _test_unit_snapshot() -> str:
 actor _test_SimpleSyncTester():
     m = MathTester()
 
-    proc def __startup__():
+    action def __startup__():
         print("SimpleSyncTester.test()")
         testing.assertEqual(m.add(1, 2), 3, "1 + 2 = 3")
 
@@ -26,7 +26,7 @@ actor _SyncTester(t: testing.SyncT):
     log = logging.Logger(t.log_handler)
     m = MathTester()
 
-    proc def __startup__():
+    action def __startup__():
         log.info("SyncTester.test()")
         print("SyncTester.test()")
         testing.assertEqual(m.add(1, 2), 3, "1 + 2 = 3")
@@ -36,7 +36,7 @@ actor _SyncTester(t: testing.SyncT):
 actor _SyncTesterCore():
     m = MathTester()
 
-    proc def __startup__():
+    action def __startup__():
         print("SimpleSyncTester.test()")
         testing.assertEqual(m.add(1, 2), 3, "1 + 2 = 3")
 
@@ -64,7 +64,7 @@ def _test_simple_sync_snapshot():
 actor _test_async_snapshot(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.success("async snapshot")
 
 
@@ -72,7 +72,7 @@ actor _test_async_snapshot(t: testing.AsyncT):
 actor _test_env_snapshot(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.success("env snapshot")
 
 
@@ -80,7 +80,7 @@ actor _test_env_snapshot(t: testing.EnvT):
 actor _test_DuplicateCompletion(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.success()
         t.failure(AssertionError("duplicate completion"))
         after 0.001: t.failure(AssertionError("late completion"))
@@ -90,7 +90,7 @@ actor _test_DuplicateCompletion(t: testing.AsyncT):
 actor _test_AsyncRequireShortCircuit(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.require("network")
         t.failure(AssertionError("should not run after require"))
 
@@ -99,7 +99,7 @@ actor _test_AsyncRequireShortCircuit(t: testing.AsyncT):
 actor _test_EnvRequireShortCircuit(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         t.require("network")
         t.failure(AssertionError("should not run after require"))
 
@@ -111,7 +111,7 @@ actor AsyncTester(t: testing.AsyncT):
         log.info("AsyncTester.test()", {"data": "test"})
         t.success()
 
-    proc def __startup__():
+    action def __startup__():
         after 0: test()
 
 
@@ -123,7 +123,7 @@ actor EnvTester(t: testing.EnvT):
         print("EnvTester.test() wthreads:", t.env.nr_wthreads)
         t.success()
 
-    proc def __startup__():
+    action def __startup__():
         after 0: test()
 
 

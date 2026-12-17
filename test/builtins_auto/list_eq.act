@@ -80,7 +80,7 @@ def test_dispatch():
         raise ValueError("list != swallowed an element exception")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             test_eq_only()
             test_ordered()

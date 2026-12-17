@@ -4,7 +4,7 @@ actor Thing():
         return 1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         thingies = [Thing()]
 
         for thing in thingies:

@@ -12,7 +12,7 @@ mut def finish[A](value: Freeze[A]) -> A:
     return freeze(value)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         result = finish(Builder("frozen"))
         if result.upper() != "FROZEN":
             raise ValueError("freeze did not dispatch through the protocol")

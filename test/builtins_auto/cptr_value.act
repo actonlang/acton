@@ -121,7 +121,7 @@ def check(errors: list[str], ok: bool, what: str) -> None:
         errors.append(what)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         errors = []
         g = gc_object()
         c = c_memory()

@@ -25,7 +25,7 @@
 actor Watchdog(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(1)
 
 actor Prod():
@@ -60,5 +60,5 @@ actor main(env):
         awaited = True
         after 0.4: finish()
 
-    proc def __startup__():
+    action def __startup__():
         go()

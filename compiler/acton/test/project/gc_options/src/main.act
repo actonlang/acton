@@ -36,7 +36,7 @@ actor main(env):
 
     # Allocate from several worker threads at once.
 
-    proc def __startup__():
+    action def __startup__():
         print("mode=" + info.mode)
         print("backend=" + info.backend)
         if pause is not None:

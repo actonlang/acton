@@ -124,7 +124,7 @@ actor main(env):
             print("TCP client not properly cleaned from IO loop, waiting...")
             after 0.8: check_io()
 
-    proc def __startup__():
+    action def __startup__():
         after 2: timeout_error()
 
         print("Using ports, IPv4: %d  IPv6: %d" % (port4, port6))

@@ -11,7 +11,7 @@ def area(width, height):
     return width * height
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Keep the greeting short because it is printed in a narrow terminal.
         message = "Hello"
         print(message)

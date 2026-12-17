@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         expected = u64(int(env.argv[1]))
         info = env.rts.gc_info()
         assert info.heap_growth_divisor == expected

@@ -47,7 +47,7 @@ mut def marked(s: str, trace: list[int], n: int) -> str:
     return s
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a = string_concat("aå", "中🙂")
         b = string_concat("a", "å中🙂")
         assert string_equal(a, a)

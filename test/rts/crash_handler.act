@@ -26,11 +26,11 @@ actor Allocator():
             items.append(str(i))
         after 0: work()
 
-    proc def __startup__():
+    action def __startup__():
         after 0: work()
 
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         mode = env.argv[1] if len(env.argv) > 1 else ""
         if mode == "actor":
             Crasher().crash(False)

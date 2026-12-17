@@ -29,7 +29,7 @@ def f2(m: proc() -> proc(str) -> None, flag: bool) -> str:
     return "ok2"
 
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         print(f(g))
         print(f2(g, True))
         env.exit(0)

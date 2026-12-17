@@ -21,7 +21,7 @@ def test_any3():
     return
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             test_any1()
             test_any2()

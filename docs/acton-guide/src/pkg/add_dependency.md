@@ -58,7 +58,7 @@ main actor:
 import foo
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(foo.foo())
         env.exit(0)
 ```

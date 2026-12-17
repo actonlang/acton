@@ -24,7 +24,7 @@ def check(failures: list[str], what: str, value: str, expected: str) -> None:
         failures.append(what + " is " + repr(value) + ", expected " + repr(expected))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         failures: list[str] = []
         l = ilist([NulRepr(1)])
         check(failures, "repr of ilist", repr(l), "ilist([a\x00b])")

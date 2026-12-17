@@ -563,14 +563,14 @@ actor main(env: Env):
     var budget = 0
     var builds: list[(list[str], str)] = []
 
-    proc def read(path: str) -> bytes:
+    action def read(path: str) -> bytes:
         f = file.ReadFile(rcap, path)
         try:
             return f.read()
         finally:
             await async f.close()
 
-    proc def finish(code: int) -> None:
+    action def finish(code: int) -> None:
         o = out
         out = None
         if o is not None:
@@ -582,7 +582,7 @@ actor main(env: Env):
                 print("xlang: " + str(error), err=True)
         env.exit(code)
 
-    proc def fail(error: Exception) -> None:
+    action def fail(error: Exception) -> None:
         print("xlang: " + str(error), err=True)
         finish(1)
 
@@ -603,18 +603,18 @@ actor main(env: Env):
         pending = done
         child = env.process.run(cmd, command_done, command_error, workdir, None)
 
-    proc def write_line(d: dict[str, ?value]) -> None:
+    action def write_line(d: dict[str, ?value]) -> None:
         o = out
         if o is not None:
             await async o.write((std.json.encode(d) + "\n").encode())
 
-    proc def record() -> dict[str, ?value]:
+    action def record() -> dict[str, ?value]:
         rep, threads, test, runtime = current
         scale, time_ms = sizes(test)
         return {"rep": rep, "runtime": runtime, "threads": threads, "test": test, "scale": scale,
                 "time": str(time.now())}
 
-    proc def next_step() -> None:
+    action def next_step() -> None:
         if step == len(steps):
             finish(0)
             return
@@ -630,23 +630,23 @@ actor main(env: Env):
 
     # A line about the machine and its load, at the start of every repeat
 
-    proc def machine(rep: int) -> None:
+    action def machine(rep: int) -> None:
         host = {"kind": "host", "rep": rep, "time": str(time.now()), "uname": uname, "label": label,
                 "scheduling_md5": digest}
         _run(["uptime"], None, got_uptime)
 
-    proc def got_uptime(code: int, stdout: str, stderr: str) -> None:
+    action def got_uptime(code: int, stdout: str, stderr: str) -> None:
         host["uptime"] = stdout.strip()
         if on_linux:
             _run(["ps", "-eo", "pcpu,pid,comm", "--sort=-pcpu"], None, got_top)
         else:
             _run(["ps", "-Ao", "pcpu,pid,comm", "-r"], None, got_top)
 
-    proc def got_top(code: int, stdout: str, stderr: str) -> None:
+    action def got_top(code: int, stdout: str, stderr: str) -> None:
         host["top"] = [line.strip() for line in stdout.splitlines()[:8]]
         _run(["git", "rev-parse", "HEAD"], None, got_commit)
 
-    proc def got_commit(code: int, stdout: str, stderr: str) -> None:
+    action def got_commit(code: int, stdout: str, stderr: str) -> None:
         if code == 0:
             host["commit"] = stdout.strip()
         if on_linux:
@@ -665,7 +665,7 @@ actor main(env: Env):
 
     # Acton: the scheduling test binary, run as `acton test perf` runs it
 
-    proc def run_acton(threads: int, test: str) -> None:
+    action def run_acton(threads: int, test: str) -> None:
         scale, time_ms = sizes(test)
         time_ms = budget if budget > 0 else time_ms
         perf_args = [] if counters == "off" else ["--rts-perf"]
@@ -675,7 +675,7 @@ actor main(env: Env):
         _run([binary] + perf_args + ["--rts-wthreads", str(threads), "test", "_test_" + test + "_wrapper",
              "perf", "--scale", str(scale), "--time", str(time_ms)], project if project != "" else None, acton_done)
 
-    proc def acton_done(code: int, stdout: str, stderr: str) -> None:
+    action def acton_done(code: int, stdout: str, stderr: str) -> None:
         rec = record()
         info = acton_info(stderr)
         if info is not None:
@@ -700,7 +700,7 @@ actor main(env: Env):
 
     # Go and Tokio: the ports, on Linux optionally under perf stat
 
-    proc def run_port(threads: int, test: str, runtime: str) -> None:
+    action def run_port(threads: int, test: str, runtime: str) -> None:
         scale, time_ms = sizes(test)
         time_ms = budget if budget > 0 else time_ms
         cmd = [paths[runtime], "-threads", str(threads), "-scale", str(scale), "-time", str(time_ms), test]
@@ -719,12 +719,12 @@ actor main(env: Env):
             perf_csv = ""
             _run(cmd, None, port_done)
 
-    proc def fifos_made(code: int, stdout: str, stderr: str) -> None:
+    action def fifos_made(code: int, stdout: str, stderr: str) -> None:
         if code != 0:
             raise OSError("mkfifo failed: " + stderr)
         _run(perf_cmd, None, port_done)
 
-    proc def port_done(code: int, stdout: str, stderr: str) -> None:
+    action def port_done(code: int, stdout: str, stderr: str) -> None:
         rec = record()
         reports = [line for line in stdout.splitlines() if line.startswith("{{")]
         if code != 0 or len(reports) == 0:
@@ -748,7 +748,7 @@ actor main(env: Env):
         write_line(rec)
         next_step()
 
-    proc def start(code: int, stdout: str, stderr: str) -> None:
+    action def start(code: int, stdout: str, stderr: str) -> None:
         uname = stdout.strip()
         on_linux = uname.startswith("Linux")
         if counters == "perf":
@@ -757,7 +757,7 @@ actor main(env: Env):
             tmp = fs.mktmpdir(prefix="xlang-")
         next_step()
 
-    proc def cmd_run(a: std.argparse.Args) -> None:
+    action def cmd_run(a: std.argparse.Args) -> None:
         output = a.get_str("output")
         counters = a.get_str("counters")
         if counters not in ["acton", "perf", "off"]:
@@ -800,7 +800,7 @@ actor main(env: Env):
         out = file.WriteFile(wcap, output, append=True)
         _run(["uname", "-srm"], None, start)
 
-    proc def cmd_build(a: std.argparse.Args) -> None:
+    action def cmd_build(a: std.argparse.Args) -> None:
         compiler = a.get_str("compiler")
         if compiler == "":
             compiler = "../../dist/bin/acton"
@@ -823,7 +823,7 @@ actor main(env: Env):
             await async env.vars.setenv("RUSTFLAGS", "-C target-cpu=" + a.get_str("cpu"))
         next_build(0, "", "")
 
-    proc def next_build(code: int, stdout: str, stderr: str) -> None:
+    action def next_build(code: int, stdout: str, stderr: str) -> None:
         if code != 0:
             raise RuntimeError("build failed:\n" + stdout[-2000:] + stderr[-2000:])
         if len(builds) == 0:
@@ -835,7 +835,7 @@ actor main(env: Env):
         print("$ " + (" ".join(cmd) if directory == "." else "(cd " + directory + " && " + " ".join(cmd) + ")"))
         _run(cmd, directory, next_build)
 
-    proc def cmd_page(a: std.argparse.Args) -> None:
+    action def cmd_page(a: std.argparse.Args) -> None:
         machines = []
         for path in a.get_strlist("files"):
             machines.append(read(path).decode().splitlines())
@@ -849,14 +849,14 @@ actor main(env: Env):
         print("Wrote " + output)
         finish(0)
 
-    proc def cmd_summary(a: std.argparse.Args) -> None:
+    action def cmd_summary(a: std.argparse.Args) -> None:
         lines = []
         for path in a.get_strlist("files"):
             lines.extend(read(path).decode().splitlines())
         print(summarize(lines))
         finish(0)
 
-    proc def __startup__():
+    action def __startup__():
         try:
             p = std.argparse.Parser()
             r = p.add_cmd("run", "Run the tests in each runtime, interleaved, and append JSON lines to a file", cmd_run)

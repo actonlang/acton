@@ -10,7 +10,7 @@ def test_generic_dict_comp[K(Hashable), V](keys: list[K], value: V) -> dict[K, V
     return {k: value for k in keys}
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Test with integers
         int_set = test_generic_comprehension([1, 2, 3, 4, 5])
         print("Integer set:", int_set)

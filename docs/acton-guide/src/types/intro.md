@@ -28,7 +28,7 @@ def describe(value):
     return "zero or negative"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = 3
         text = describe(n)
         print(text)

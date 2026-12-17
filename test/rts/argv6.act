@@ -12,7 +12,7 @@ def test_argv(exp, argv):
         i += 1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         exp = ["--", "foo", "--bar", "--rts-verbose"]
         print("Expected:", exp)
         print("env.argv:", env.argv[1:])

@@ -41,7 +41,7 @@ def local_i32() -> i32:
     return x
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         failures: list[str] = []
 
         def expect(what: str, ok: bool):

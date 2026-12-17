@@ -1,7 +1,7 @@
 import std.buildy
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         options = {"feature": "true", "label": r"C:\temp"}
         spec = std.buildy.BuildSpec("demo", "0x1234abcd5678ef00", build_options=options)
         assert std.buildy.BuildSpec.from_json(spec.to_json()).build_options == options

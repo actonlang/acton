@@ -473,7 +473,7 @@ createProject name = do
       ++ "```sh\nacton build\n./out/bin/" ++ name ++ "\n```\n"
       )
     createDirectoryIfMissing True (srcDir paths)
-    writeFile (joinPath [(srcDir paths), name ++ ".act"]) "#\n#\n\nactor main(env):\n    proc def __startup__():\n        print(\"Hello World!\")\n        env.exit(0)\n"
+    writeFile (joinPath [(srcDir paths), name ++ ".act"]) "#\n#\n\nactor main(env):\n    action def __startup__():\n        print(\"Hello World!\")\n        env.exit(0)\n"
     putStrLn("Created project " ++ name)
     putStrLn("Next: cd " ++ name ++ " && acton build && ./out/bin/" ++ name)
     gitAvailable <- isGitAvailable

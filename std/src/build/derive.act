@@ -14,7 +14,7 @@ prefix="S", the program has the lines:
         return fn.schema(inputs, prefix="S")
 
     actor main(env: Env):
-        proc def __startup__():
+        action def __startup__():
             runner.run_one(env, call)
 
 The first parameter of the function of an entry is a dict[str, InputFile].

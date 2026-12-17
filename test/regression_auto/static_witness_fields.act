@@ -14,7 +14,7 @@ def total[T(Container[int])](c: T) -> int:
     return s
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         b = bytearray(b"abc")
         if size(b) != 3:
             print("FAIL: len through Container[int] witness for bytearray")

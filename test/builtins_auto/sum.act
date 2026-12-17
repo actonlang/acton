@@ -5,7 +5,7 @@
 # - list
 # - i16, i32, i64, u16, u32, u64
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
 
         s_bigint = sum([1, 2, 3])
         if s_bigint != 6:

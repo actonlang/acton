@@ -5,7 +5,7 @@ def _test_zip():
     return zip(sides,reversed(sides))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         z = _test_zip()
         a = next(z)
         if isinstance(a,just):

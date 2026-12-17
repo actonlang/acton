@@ -15,7 +15,7 @@ actor SnapshotProbe(on_ready: action(Snapshot) -> None):
     def park():
         pass
 
-    proc def __startup__():
+    action def __startup__():
         snapshot = Snapshot(42)
         on_ready(snapshot)
         # Deliberately await our own queued method. This activation cannot
@@ -107,7 +107,7 @@ actor Tester(env, port):
         snapshot = s
         _lsock = _init_listen()
 
-    proc def __startup__():
+    action def __startup__():
         probe = SnapshotProbe(_snapshot_ready)
 
 

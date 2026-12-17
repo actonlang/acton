@@ -1,7 +1,7 @@
 import time
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         et = time.Instant(int(env.argv[1]), 0, time.RealtimeClock(0, 0, 0))
         n = time.time()
         d = n.since(et)

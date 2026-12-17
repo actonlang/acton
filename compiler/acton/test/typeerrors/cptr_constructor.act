@@ -3,6 +3,6 @@ def native() -> cptr:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p = cptr()
         env.exit(0)

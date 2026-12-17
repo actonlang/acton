@@ -72,17 +72,17 @@ actor main(env):
         captures += 1
         return add_one
 
-    proc def proc_callback(x: int) -> int:
+    action def proc_callback(x: int) -> int:
         return x + 1
 
-    proc def other_proc_callback(x: int) -> int:
+    action def other_proc_callback(x: int) -> int:
         return x + 2
 
     proc def _proc_factory() -> proc(int) -> int:
         captures += 1
         return proc_callback
 
-    proc def __startup__():
+    action def __startup__():
         # Proc-valued helpers and fields remain private to the actor.
         _proc_adapted: proc(int) -> int = _proc_factory()
         assert captures == 1

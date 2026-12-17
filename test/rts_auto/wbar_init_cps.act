@@ -71,7 +71,7 @@ class Derived(Base):
         Base.__init__(self, n)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         rounds = int(env.argv[1]) if len(env.argv) > 1 else 100
         h = Helper()
         keep = []

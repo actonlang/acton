@@ -19,7 +19,7 @@ actor main(env):
         print("Could not run the program:", error)
         env.exit(1)
 
-    proc def __startup__():
+    action def __startup__():
         env.process.run(["echo", "hello"], exited, failed)
 ```
 
@@ -46,7 +46,7 @@ actor main(env):
         print("Could not run the program:", error)
         env.exit(1)
 
-    proc def __startup__():
+    action def __startup__():
         p = env.process.spawn(["cat"], stdout_received, stderr_received, exited, failed)
         p.write(b"hello\n")
         p.done_writing()
@@ -92,7 +92,7 @@ actor main(env):
         print("Could not run the program:", error)
         env.exit(1)
 
-    proc def __startup__():
+    action def __startup__():
         env.process.run(["npm", "init"], exited, failed,
                         inherit_stdin=True, inherit_stdout=True,
                         inherit_stderr=True)

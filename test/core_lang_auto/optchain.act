@@ -16,7 +16,7 @@ def check_equal[A(Eq)](env: Env, a: ?A,b: ?A)->None:
        env.exit(1)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
 
         a1 = None
         check_equal(env,a1?.b?.c?.s, None)

@@ -12,7 +12,7 @@ actor server_recovery(t: testing.EnvT, address: str, legacy: bool=True, optional
     var phase = 0
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         modern = b'<165>1 2003-10-11T22:14:15Z host app 123 ID47 [meta@32473 n="1"] payload\x00\xff'
         old = b"<13>Feb  5 17:32:18 router daemon[42]: legacy payload"
         def close():
@@ -141,21 +141,21 @@ actor server_recovery(t: testing.EnvT, address: str, legacy: bool=True, optional
 actor _test_SyslogUDPServerIPv4(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_recovery(t, "127.0.0.1")
 
 
 actor _test_SyslogUDPServerIPv6(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_recovery(t, "::1", optional=True)
 
 
 actor _test_SyslogUDPServerStrict(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_recovery(t, "127.0.0.1", legacy=False)
 
 
@@ -168,7 +168,7 @@ actor _test_SyslogUDPClientWire(t: testing.EnvT):
     var source_port = 0
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         message = std.syslog.Message(b"client\x00\xff", hostname="host", app_name="app")
         def close():
             if client is not None:
@@ -255,7 +255,7 @@ actor _test_SyslogUDPClientRejections(t: testing.EnvT):
     var message_received = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def close():
             if client is not None:
                 client.close()

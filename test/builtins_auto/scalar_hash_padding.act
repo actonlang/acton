@@ -20,7 +20,7 @@ def check_serialize_padding[A](value: A):
     assert serialize_padded(value, u8(85)) == serialize_padded(value, u8(170))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_padding(False)
             check_padding(True)

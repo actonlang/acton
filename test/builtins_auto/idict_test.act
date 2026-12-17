@@ -91,7 +91,7 @@ def test_serialization(env):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         test_operations(env)
         test_independent_storage(env)
         test_serialization(env)

@@ -20,7 +20,7 @@ def multiply_ata(u, v, scratch):
     multiply(scratch, v, True)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 100
         u = array(n,1.0)
         v = array(n)

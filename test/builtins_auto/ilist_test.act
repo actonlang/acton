@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
        lst = [1, 3, 7]
        ilst = ilist(lst)
        lst.append(5)

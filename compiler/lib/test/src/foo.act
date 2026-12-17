@@ -285,7 +285,7 @@ actor main(env):
 
     greeting: str = "hello"
 
-    proc def __startup__():
+    action def __startup__():
         # Create and use bar.Data
         d1 = bar.Data(greeting, "greeting")
         d2 = create_data("world")

@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         before = env.rts.gc_info()
         assert before.mode in ["ordinary", "generational"]
         assert before.page_hash_table_log2 > 0

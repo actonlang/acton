@@ -12,7 +12,7 @@ def choose[T(Pick)](x: T) -> int:
 actor main(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         if choose(Box(OnlyB())) == 2:
             env.exit(0)
         else:

@@ -58,7 +58,7 @@ def bounded_generic[A(Parent, Render)](x: A) -> str:
     return Render.render(x)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p = Parent()
         q = Child()
         r = Grandchild()

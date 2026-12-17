@@ -1,6 +1,6 @@
 import b
 
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         print(b.baa())
         env.exit(0)

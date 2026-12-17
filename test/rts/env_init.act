@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Env and its service actors are initialized before root startup.
         def fail(msg: str):
             print("env_init:", msg)

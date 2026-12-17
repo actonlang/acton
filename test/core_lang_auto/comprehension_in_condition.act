@@ -27,7 +27,7 @@ def check_for(l: list[int]) -> bool:
     return True
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         l = sorted([3, 1, 2])
         if [x for x in l] != [1, 2, 3]:
             env.exit(1)

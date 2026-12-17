@@ -7,7 +7,7 @@
 # the bytes up to a carriage return and prints them, then the program leaves
 # raw mode, prints "cooked" and exits. The replaced handler must get nothing.
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         got: list[int] = []
 
         def replaced(b: ?bytes):

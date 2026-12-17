@@ -69,7 +69,7 @@ def test_container_reflexivity_and_numeric_exceptions():
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             test_reflexive_builtin_aliases()
             test_distinct_equal_builtins()

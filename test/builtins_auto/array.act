@@ -40,7 +40,7 @@ mut def update_float_rows(xs: array[float], n: int):
             i += 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             ints: array[int] = array(4)
             check(env, len(ints) == 4, "wrong int array length")

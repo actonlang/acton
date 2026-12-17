@@ -3,7 +3,7 @@
 # list append without its barrier makes the program exit with status 70.
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 100000
         keep = []
         for i in range(n):

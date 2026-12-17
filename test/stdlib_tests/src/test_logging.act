@@ -58,7 +58,7 @@ actor MyApp(log_handler):
         log.info("Bidabopp", {"actor": "MyApp", "thing": "bopp", "number": 42, "nothingness": None})
         deepfun(logh)
 
-    proc def __startup__():
+    action def __startup__():
         logh.set_handler(log_handler)
         log.info("Starting up", None)
 
@@ -67,7 +67,7 @@ actor MyApp(log_handler):
 actor _test_Logging(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         expected_logs = [
             logging.Message(logging.INFO, [], None, "hej", None),
             logging.Message(logging.INFO, [], None, "hello", None),
@@ -102,7 +102,7 @@ actor _test_Logging(t: testing.AsyncT):
 
 
 actor _test_LoggingComAndLevelChanges(t: testing.AsyncT):
-    proc def __startup__():
+    action def __startup__():
         expected = [
             logging.Message(logging.WARNING, [], None, "warning"),
             logging.Message(logging.INFO, [], None, "enabled"),

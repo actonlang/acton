@@ -12,7 +12,7 @@ Source:
 import std.crypto.aead.aes_gcm as aes_gcm
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         key = aes_gcm.generate_key(env.random)
 
         ciphertext = aes_gcm.encrypt(env.random, key, b"attack at dawn", b"order 17")

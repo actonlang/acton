@@ -4,7 +4,7 @@ actor Foo():
         return "pong"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         actors = [Foo()]
         for act in actors:
             act.ping()

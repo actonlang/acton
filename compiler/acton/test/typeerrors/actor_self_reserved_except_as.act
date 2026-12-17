@@ -1,5 +1,5 @@
 actor Test():
-    proc def __startup__():
+    action def __startup__():
         try:
             raise ValueError("test")
         except ValueError as self:

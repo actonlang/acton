@@ -34,7 +34,7 @@ def comparator(a: Point, b: Point) -> bool:
     return a == b
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p1 = Point3D(1, 2, 3)
         p2 = Point3D(1, 2, 4)
 
@@ -79,7 +79,7 @@ as the base class:
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         ref_point = Point3D(1, 2, 4)
         p1 = Point3D(1, 2, 3)
         p2 = Point3D(1, 2, 4)

@@ -15,7 +15,7 @@ actor main(env):
         if input is not None:
             print("Got some input:", input)
 
-    proc def __startup__():
+    action def __startup__():
         # Set non-canonical mode so we get each key press directly.
         env.stdio.set_stdin(canonical=False)
         # Turn off terminal echo.
@@ -50,7 +50,7 @@ actor main(env):
         else:
             env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         if env.stdio.stdin_is_tty():
             env.stdio.set_stdin(raw=True)
         env.stdio.stdin_install(on_stdin_bytes=key_pressed)
@@ -87,7 +87,7 @@ terminal reports no size.
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         columns = 80
         size = env.stdio.term_size()
         if size is not None:

@@ -22,7 +22,7 @@ actor Counter(name):
 
         after 1: periodic()
 
-    proc def __startup__():
+    action def __startup__():
         periodic()
 
 
@@ -30,7 +30,7 @@ actor main(env):
     def exit():
         env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         foo = Counter("Foo")
         bar = Counter("Bar")
 

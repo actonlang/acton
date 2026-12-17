@@ -83,7 +83,7 @@ actor _test_executor_completes(t: testing.EnvT):
     var completed: set[int] = set()
     var first_runs = 0
 
-    proc def first_run_fails(rt: testing.AsyncT):
+    action def first_run_fails(rt: testing.AsyncT):
         # Fails only in its first run, so its seed does not fail again
         rt.random.rand_u64()
         first_runs += 1
@@ -177,7 +177,7 @@ actor _test_executor_completes(t: testing.EnvT):
         except Exception as e:
             t.failure(e)
 
-    proc def __startup__():
+    action def __startup__():
         for performance in [False, True]:
             _run(performance, success, "success")
             _run(performance, failure, "failure")

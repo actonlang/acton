@@ -9,7 +9,7 @@ def checksum(data: bytes) -> str:
     return "".join([hex(b)[2:].zfill(2) for b in std.crypto.hash.md5.hash(data)])
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         name = env.argv[1] if len(env.argv) > 1 else "sample"
         n = int(env.argv[2]) if len(env.argv) > 2 else 3
         source = file.ReadFile(file.ReadFileCap(file.FileCap(env.cap)), name + ".json")

@@ -11,17 +11,17 @@ actor Apa ():
     T_41w def notice (i : T_33w) -> T_37w:
         print("notice")
         return i + 1
-    proc def __startup__ () -> T_45w:
+    action def __startup__ () -> T_45w:
         setup(notice)
         print("Apa")
 actor Bepa ():
     T_57w def callback (i : T_49w) -> T_53w:
         print("callback", i)
         return i + 1
-    proc def __startup__ () -> T_61w:
+    action def __startup__ () -> T_61w:
         print("Bepa")
 actor main (env : T_65w):
-    proc def __startup__ () -> T_69w:
+    action def __startup__ () -> T_69w:
         T_81w def myproc (i : T_73w) -> T_77w:
             print("myproc", i)
             if i == 2:

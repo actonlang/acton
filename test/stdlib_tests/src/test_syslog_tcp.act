@@ -19,7 +19,7 @@ actor server_frames(t: testing.EnvT, address: str, legacy: bool=True):
     var shutting_down = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         first = frame(b'<14>1 - host app - - [meta@32473 n="one" n="two"] first\nline\x00\xff')
         second = frame(b"<14>1 - host app - - - second")
         old = frame(b"<13>Feb  5 17:32:18 router daemon[42]: old")
@@ -154,21 +154,21 @@ actor server_frames(t: testing.EnvT, address: str, legacy: bool=True):
 actor _test_SyslogTCPServerIPv4(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_frames(t, "127.0.0.1")
 
 
 actor _test_SyslogTCPServerIPv6(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_frames(t, "::1")
 
 
 actor _test_SyslogTCPServerStrict(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_frames(t, "127.0.0.1", legacy=False)
 
 
@@ -184,7 +184,7 @@ actor server_recovery(t: testing.EnvT, broken: bytes, expected_error: str, trunc
     var restarted = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def close():
             for c in clients:
                 c.close(lambda c: None)
@@ -273,21 +273,21 @@ actor server_recovery(t: testing.EnvT, broken: bytes, expected_error: str, trunc
 actor _test_SyslogTCPFramingRecovery(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_recovery(t, b"0 ", "frame")
 
 
 actor _test_SyslogTCPTruncatedFrame(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_recovery(t, b"40 <14>1 - -", "Truncated", truncate=True)
 
 
 actor _test_SyslogTCPOversizedFrame(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         server_recovery(t, b"481 ", "max_size")
 
 
@@ -303,7 +303,7 @@ actor _test_SyslogTCPConnectionLimit(t: testing.EnvT):
     var excess_is_closed = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def close():
             if client is not None:
                 client.close()
@@ -401,7 +401,7 @@ actor _test_SyslogTCPClientWire(t: testing.EnvT):
     var peer_closed = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         prefix = b"<14>1 - - - - - - "
         boundary_body = b"x" * (480 - len(prefix))
         def close():
@@ -552,7 +552,7 @@ actor _test_SyslogTCPClientNoStartupQueue(t: testing.EnvT):
     var shutting_down = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         early = frame(b"<14>1 - - - - - - early")
         ready = frame(b"<14>1 - - - - - - ready")
         def close():
@@ -651,7 +651,7 @@ actor _test_SyslogTCPClientImmediateClose(t: testing.EnvT):
     var client: ?std.syslog.StreamClient = None
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def fail(message: str):
             if done:
                 return

@@ -25,7 +25,7 @@
 actor Watchdog(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(1)
 
 actor Leaf():
@@ -41,7 +41,7 @@ actor Top(nxt):
         return nxt.mid() + 1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         wd = Watchdog(env)
         l = Leaf()
         m = Mid(l)

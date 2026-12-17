@@ -2,8 +2,8 @@
 actor PrivateProcBase:
     _transform: proc(int) -> int
 
-    proc def run_private(value: int) -> int:
+    action def run_private(value: int) -> int:
         return _transform(value)
 
-    proc def private_callback() -> action(int) -> int:
+    action def private_callback() -> action(int) -> int:
         return _transform

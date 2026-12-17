@@ -37,7 +37,7 @@ class pidigits (Iterator[str]):
         return nothing()                                   # unreachable
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1])
         k = 0
         ds = [""] * 10

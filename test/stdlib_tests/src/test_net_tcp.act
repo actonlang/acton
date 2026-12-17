@@ -11,7 +11,7 @@ actor _test_TCPClientSideClose(t: testing.EnvT):
 
     var client = None
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         test_payload = b"Stay a while and listen."
         address = "127.0.0.1"
@@ -75,7 +75,7 @@ actor test_tcp_server_side_close(t: testing.EnvT, test_payload: bytes):
     var port = std.random.randint(10000, 40000)
     var client = None
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         address = "127.0.0.1"
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
@@ -143,7 +143,7 @@ actor test_tcp_server_side_close(t: testing.EnvT, test_payload: bytes):
 actor _test_TCPServerSideClose(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         test_tcp_server_side_close(t, b"Stay a while and listen.")
 
 actor _test_TCPServerSideCloseLargePayload(t: testing.EnvT):
@@ -156,7 +156,7 @@ actor _test_TCPServerSideCloseLargePayload(t: testing.EnvT):
     http.Listener closes this way on Connection: close and for HTTP/1.0.
     """
 
-    proc def __startup__():
+    action def __startup__():
         test_tcp_server_side_close(t, ("x" * 4000000).encode())
 
     # The tests below listen on port 0, so they need no retries for ports in use.
@@ -190,7 +190,7 @@ actor _test_TCPListenerPortZero(t: testing.EnvT):
     var listener: ?net.TCPListener = None
     var client: ?net.TCPConnection = None
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "listener port zero")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -257,7 +257,7 @@ actor _test_TCPListenerAnyAddress(t: testing.EnvT):
     """A listener on any address, "", accepts a connection to 127.0.0.1"""
     var listener: ?net.TCPListener = None
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "listener on any address")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -299,7 +299,7 @@ actor tcp_refused_once(t: testing.EnvT, address: str):
     var errors: list[str] = []
     var connected = False
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "refused connect")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -343,14 +343,14 @@ actor tcp_refused_once(t: testing.EnvT, address: str):
 actor _test_TCPListenerCloseRefusedOnce(t: testing.EnvT):
     """close() stops listening, a refused connection is reported once"""
 
-    proc def __startup__():
+    action def __startup__():
         tcp_refused_once(t, "127.0.0.1")
 
 
 actor _test_TCPConnectLocalhostRefusedOnce(t: testing.EnvT):
     """A refused name that resolves to IPv4 and IPv6 is reported once"""
 
-    proc def __startup__():
+    action def __startup__():
         tcp_refused_once(t, "localhost")
 
 
@@ -359,7 +359,7 @@ actor _test_TCPConnectLocalhost(t: testing.EnvT):
     var connects = 0
     var errors: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "localhost connect")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -399,7 +399,7 @@ actor _test_TCPConnectUnresolvable(t: testing.EnvT):
     var connected = False
     var reported = False
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(10)
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "unresolvable name")
@@ -436,7 +436,7 @@ actor _test_TCPCloseWhileConnecting(t: testing.EnvT):
     var closes = 0
     var events: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "close while connecting")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -480,7 +480,7 @@ actor _test_TCPServerResetReported(t: testing.EnvT):
     """A connection reset by the server is reported to the client via on_error"""
     var listener: ?net.TCPListener = None
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "server reset")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -524,7 +524,7 @@ actor _test_TCPClientResetReported(t: testing.EnvT):
     """A connection reset by the client is reported to the server via on_error"""
     var listener: ?net.TCPListener = None
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "client reset")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -571,7 +571,7 @@ actor _test_TCPAcceptLeavesNoHandles(t: testing.EnvT):
     var closed = 0
     var listener: ?net.TCPListener = None
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "accepted handles")
         monitor = t.env.rts
@@ -629,7 +629,7 @@ actor _test_TCPListenOnZone(t: testing.EnvT):
     var listener: ?net.TCPListener = None
     var zone_error = ""
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "listen on zone")
         def on_listen(l: net.TCPListener, error: ?str):
@@ -679,7 +679,7 @@ actor _test_TCPDroppedConnectionsClosed(t: testing.EnvT):
     var listener: ?net.TCPListener = None
     var clients: list[net.TCPConnection] = []
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         base = tcp_test_result(t, "dropped connections")
         CONNECTIONS = 10

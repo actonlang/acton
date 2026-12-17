@@ -385,7 +385,7 @@ compilerTests =
             , "def truth(x: provider.Example) -> bool:", "    return Bool.__bool__(x)" ]
           writeFile (tmp </> "src/main.act") $ unlines
             [ "import consumer", "import provider", "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        item = provider.Example()", "        consumer.retain(item)"
             , "        print(consumer.display(item))", "        print(consumer.truth(item))"
             , "        env.exit(0)" ]
@@ -790,7 +790,7 @@ compilerTests =
             ]
           writeFile (proj </> "src" </> "main.act") $ unlines
             [ "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(0)"
             ]
           assertMissing "acton FILE outside a project" tmp [missing] missing
@@ -829,7 +829,7 @@ compilerTests =
             , "import c"
             , ""
             , "actor main(env: Env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(a.foo())"
             , "        print(c.bar())"
             , "        env.exit(0)"
@@ -903,7 +903,7 @@ compilerTests =
             [ "import a"
             , ""
             , "actor main(env: Env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(a.total(100))"
             , "        env.exit(0)"
             ]
@@ -949,7 +949,7 @@ compilerTests =
             [ "import a"
             , ""
             , "actor main(env: Env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(a.greeting())"
             , "        env.exit(0)"
             ]
@@ -962,7 +962,7 @@ compilerTests =
             [ "import a"
             , ""
             , "actor main(env: Env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(a.greeting())"
             , "        print(a.greeting())"
             , "        env.exit(0)"
@@ -980,8 +980,8 @@ compilerTests =
               , "answer = 42"
               , "import std.math"
               , "class Box(object):\n    def __init__(self, name: str):\n        self.name = name\n    def describe(self) -> str:\n        return \"class \" + self.name"
-              , "actor Foo():\n    proc def __startup__():\n        print(\"old Foo\")"
-              , "actor Foo():\n    proc def __startup__():\n        print(\"hello from Foo\")"
+              , "actor Foo():\n    action def __startup__():\n        print(\"old Foo\")"
+              , "actor Foo():\n    action def __startup__():\n        print(\"hello from Foo\")"
               ]
         st <- foldM Repl.addReplInput Repl.emptyReplState inputs
         let sessionSrc = Repl.renderReplSessionSource st
@@ -1094,13 +1094,13 @@ compilerTests =
               , ""
               , "Other().say()"
               , "actor Foo():"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(\"old Foo\")"
               , "    action def ready():"
               , "        pass"
               , ""
               , "actor Foo():"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(\"hello from Foo\")"
               , "    action def ready():"
               , "        pass"
@@ -1374,7 +1374,7 @@ compilerTests =
             [ "import provider"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(provider.make_box().get())"
             , "        env.exit(0)"
             ]
@@ -1389,7 +1389,7 @@ compilerTests =
             [ "import provider"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(provider.unused_0())"
             , "        env.exit(0)"
             ]
@@ -1422,7 +1422,7 @@ compilerTests =
             [ "import provider"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        f = provider.local_container_name"
             , "        print(\"ok\")"
             , "        env.exit(0)"
@@ -1435,7 +1435,7 @@ compilerTests =
             [ "import provider"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(provider.render_box())"
             , "        env.exit(0)"
             ]
@@ -1448,7 +1448,7 @@ compilerTests =
             [ "import provider"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(0)"
             ]
           fifthLog <- assertOk "dbp empty interest" =<<
@@ -1516,7 +1516,7 @@ compilerTests =
             [ "import b"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(b.exposed())"
             , "        env.exit(0)"
             ]
@@ -1563,7 +1563,7 @@ compilerTests =
             [ "import provider"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(provider.greeting())"
             , "        env.exit(0)"
             ]
@@ -1608,7 +1608,7 @@ compilerTests =
             ]
           writeFile (rootProj </> "src" </> "main.act") $ unlines
             [ "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(0)"
             ]
           writeFile (specProj </> "Build.act") $ unlines
@@ -1682,7 +1682,7 @@ compilerTests =
             ]
           writeFile (rootProj </> "src" </> "main.act") $ unlines
             [ "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(0)"
             ]
           (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode
@@ -1791,7 +1791,7 @@ compilerTests =
             [ "import mid"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(mid.marker())"
             ]
 
@@ -1883,7 +1883,7 @@ compilerTests =
               [ "import mid.used"
               , ""
               , "actor main(env: Env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(mid.used.value())"
               , "        env.exit(0)"
               ]
@@ -1934,7 +1934,7 @@ compilerTests =
               ]
             writeFile actFile $ unlines
               [ "actor main(env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(\"Hello, world\")"
               , "        env.exit(0)"
               ]
@@ -1957,7 +1957,7 @@ compilerTests =
             writeFile actFile $ unlines
               [ "#!/usr/bin/env runacton"
               , "actor main(env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(\"Hello, world\")"
               , "        env.exit(0)"
               ]
@@ -1979,7 +1979,7 @@ actonRunTests = testGroup "acton run" $
             , "import helper"
             , "import file"
             , "actor main(env: Env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        fs = file.FS(file.FileCap(env.cap))"
             , "        print(env.argv[0])"
             , "        print(fs.cwd())"
@@ -2020,7 +2020,7 @@ actonRunTests = testGroup "acton run" $
         let sourceFile = proj </> "wait.act"
         writeFile sourceFile $ unlines $
           [ "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(env.argv[0])"
           ] ++ if busy then ["        while True:", "            pass"] else ["        after 60: env.exit(1)"]
         withCreateProcess (proc acton ["run", sourceFile])
@@ -2063,7 +2063,7 @@ actonRunTests = testGroup "acton run" $
           , "        if input is not None:"
           , "            print(\"stdin:\" + input)"
           , "            env.exit(0)"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.stdio.stdin_install(interact)"
           ]
         (code, out, err) <- readCreateProcessWithExitCode
@@ -2307,7 +2307,7 @@ parseFlagTests =
         writeBuildActAt rootProj "sig_root" [("sig_dep", depProj)]
         writeFile (rootProj </> "src" </> "main.act") $ unlines
           [ "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
 
@@ -2380,7 +2380,7 @@ parseFlagTests =
           [ "from lib import _private"
           , ""
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
         (importCode, _importOut, importErr) <- readCreateProcessWithExitCode
@@ -2403,7 +2403,7 @@ parseFlagTests =
           [ "from lib import _private"
           , ""
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
         (cachedImportCode, _cachedImportOut, cachedImportErr) <- readCreateProcessWithExitCode
@@ -2614,7 +2614,7 @@ parseFlagTests =
           , "import provider"
           , ""
           , "actor _test_foo(t: testing.EnvT):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        assert provider.ready()"
           , "        t.success()"
           , ""
@@ -2640,7 +2640,7 @@ parseFlagTests =
           [ "import testing"
           , ""
           , "actor Foo(t: testing.EnvT):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        t.success()"
           ]
         writeFile (srcDir </> "broken.act") $ unlines
@@ -2651,7 +2651,7 @@ parseFlagTests =
           ]
         writeFile (srcDir </> "app.act") $ unlines
           [ "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(\"standalone app\")"
           , "        env.exit(0)"
           ]
@@ -2794,7 +2794,7 @@ parseFlagTests =
           [ "import header_helper.api"
           , ""
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        assert header_helper.api.value() == 42"
           , "        env.exit(0)"
           ]
@@ -2874,11 +2874,11 @@ parseFlagTests =
         writeFile (proj </> "Build.act") ("name = " ++ show name ++ "\nfingerprint = " ++ fp ++ "\n")
         writeFile (proj </> "src/main.act") $ unlines
           [ "actor first(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(11)"
           , ""
           , "actor second(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(12)"
           ]
         build "first"
@@ -2926,7 +2926,7 @@ parseFlagTests =
           , "    testing.assertEqual(1, 1)"
           , ""
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
         buildOut <- run ["build", "--timing", "--color", "always"]
@@ -3359,7 +3359,7 @@ actonProjTests =
             ]
           writeFile (proj </> "src" </> "pieces.act") $ unlines
             [ "actor main(env: Env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        env.exit(0)"
             ]
           writeFile (proj </> "src" </> "bad.act") "greeting: int = 'x'\n"
@@ -3400,7 +3400,7 @@ actonProjTests =
             [ "import std.json"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(std.json.encode({\"answer\": 42}))"
             , "        env.exit(0)"
             ]
@@ -3446,7 +3446,7 @@ actonProjTests =
             , "    def hash(self, h):"
             , "        retained = lambda: h"
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(hash(Bad(1)))"
             , "        env.exit(0)"
             ]
@@ -3551,7 +3551,7 @@ actonProjTests =
             [ "from acton_lmdb.lmdb import ready"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        if ready():"
             , "            env.exit(0)"
             , "        else:"
@@ -3641,7 +3641,7 @@ actonProjTests =
             [ "import lib1.greet"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(lib1.greet.hello())"
             , "        env.exit(0)"
             ]
@@ -3738,7 +3738,7 @@ actonProjTests =
             , "import dep_c"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        if dep_a.ready() and dep_b.ready() and dep_c.ready():"
             , "            env.exit(0)"
             , "        else:"
@@ -3783,7 +3783,7 @@ actonProjTests =
             ]
           writeFile mainAct $ unlines
             [ "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        print(\"hello\")"
             , "        env.exit(0)"
             ]
@@ -3819,8 +3819,8 @@ actonProjTests =
             srcDir = proj </> "src"
             fooAct = srcDir </> "foo.act"
             barAct = srcDir </> "bar.act"
-            fooContent = "actor main(env):\n    proc def __startup__():\n        print(\"foo\")\n        env.exit(0)\n"
-            barContent = "actor main(env):\n    proc def __startup__():\n        print(\"bar\")\n        env.exit(0)\n"
+            fooContent = "actor main(env):\n    action def __startup__():\n        print(\"foo\")\n        env.exit(0)\n"
+            barContent = "actor main(env):\n    action def __startup__():\n        print(\"bar\")\n        env.exit(0)\n"
             barC    = proj </> "out/types/prune_partials/bar.c"
             barH    = proj </> "out/types/prune_partials/bar.h"
             barTydb = proj </> "out/types/prune_partials/bar.tydb"
@@ -3848,7 +3848,7 @@ actonProjTests =
               flatTydb = proj </> "src" </> "pkg.nested.tydb"
           createDirectoryIfMissing True srcDir
           writeFile (proj </> "Build.act") "name = \"ty_nested\"\nfingerprint = 0x36cff6d86d8575b6\n"
-          writeFile nestedAct "actor main(env):\n    proc def __startup__():\n        env.exit(0)\n"
+          writeFile nestedAct "actor main(env):\n    action def __startup__():\n        env.exit(0)\n"
           acton <- canonicalizePath "../../dist/bin/acton"
           (returnCode, cmdOut, cmdErr) <-
             readCreateProcessWithExitCode (proc acton ["--skip-build", "--tydb", "src/pkg/nested.act"]){ cwd = Just proj } ""
@@ -3860,7 +3860,7 @@ actonProjTests =
   , testCase "full build prunes stale roots and bins" $ do
         let proj = "test/project/prune_roots"
             barAct = proj </> "src/bar.act"
-            barContent = "#\n# removed in test to trigger pruning\n\nactor main(env):\n    proc def __startup__():\n        print(\"bar\")\n        env.exit(0)\n"
+            barContent = "#\n# removed in test to trigger pruning\n\nactor main(env):\n    action def __startup__():\n        print(\"bar\")\n        env.exit(0)\n"
             barRoot = proj </> "out/types/bar.root.c"
             barBin  = proj </> "out/bin/bar"
         -- Start from a clean slate and write bar.act to ensure it exists
@@ -4003,7 +4003,7 @@ gcBuildOptionTests = testGroup "GC metadata build options"
             , "import std.json"
             , ""
             , "actor main(env):"
-            , "    proc def __startup__():"
+            , "    action def __startup__():"
             , "        records = bridge.make()"
             , "        large = \"x\" * 16384"
             , "        env.rts.gc()"
@@ -4719,7 +4719,7 @@ dependencyDeclarationTests =
         , "import yang.api"
         , ""
         , "actor main(env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        print(platform.answer() + yang.api.first_only())"
         , "        env.exit(0)"
         ]
@@ -5464,7 +5464,7 @@ archiveDependencyTests =
         case BuildSpec.updateBuildActFromJSON source patch of
           Left err -> assertFailure err
           Right updated -> length updated `seq` writeFile (app </> "Build.act") updated
-        writeFile (app </> "src/main.act") "import widgets\n\nactor main(env):\n    proc def __startup__():\n        print(widgets.value())\n        env.exit(0)\n"
+        writeFile (app </> "src/main.act") "import widgets\n\nactor main(env):\n    action def __startup__():\n        print(widgets.value())\n        env.exit(0)\n"
         expectSuccess "persistent local override" =<< run app ["build", "--skip-build"]
 
   , testCase "rejects missing and non-project archive subdirectories" $
@@ -5531,7 +5531,7 @@ archiveDependencyTests =
         (proc "tar" ["-C", tmp, "-czf", archive, "monorepo-snapshot"])
           { env = Just (("COPYFILE_DISABLE", "1") : filter ((/= "COPYFILE_DISABLE") . fst) env0) } ""
       writeProject app "app" []
-      writeFile (app </> "src/main.act") "import widgets\nimport tools\n\nactor main(env):\n    proc def __startup__():\n        print(widgets.value() + tools.value())\n        env.exit(0)\n"
+      writeFile (app </> "src/main.act") "import widgets\nimport tools\n\nactor main(env):\n    action def __startup__():\n        print(widgets.value() + tools.value())\n        env.exit(0)\n"
       action tmp app archive run
 
     add run app archive name dir = expectSuccess "add archive project" =<< run app

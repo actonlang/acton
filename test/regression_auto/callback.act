@@ -4,7 +4,7 @@ actor Other():
         cb('from the other side')
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def callback(cb_arg):
             print("The callback has been called with argument:", cb_arg)
             env.exit(0)

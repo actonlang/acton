@@ -11,7 +11,7 @@ actor _test_ProcessMissingBinary(t: testing.EnvT):
     var done = False
     var process_refs: list[Process] = []
 
-    proc def __startup__():
+    action def __startup__():
         def _finish_success():
             if done:
                 return
@@ -70,7 +70,7 @@ actor _test_RunProcessMissingBinary(t: testing.EnvT):
     var done = False
     var process_refs: list[RunProcess] = []
 
-    proc def __startup__():
+    action def __startup__():
         def _finish_success():
             if done:
                 return
@@ -119,7 +119,7 @@ actor _test_ProcessEmptyCommand(t: testing.EnvT):
     var done = False
     var process_refs: list[Process] = []
 
-    proc def __startup__():
+    action def __startup__():
         def _finish_success():
             if done:
                 return
@@ -176,7 +176,7 @@ actor _test_RunProcessEmptyCommand(t: testing.EnvT):
     var done = False
     var process_refs: list[RunProcess] = []
 
-    proc def __startup__():
+    action def __startup__():
         def _finish_success():
             if done:
                 return
@@ -226,7 +226,7 @@ actor _test_ProcessNulInStrs(t: testing.EnvT):
     var errors: list[str] = []
     var process_refs: list[Process] = []
 
-    proc def __startup__():
+    action def __startup__():
         nul = "\x00"
         expected = sorted([
             "Failed to spawn process 'echo': argument contains a NUL byte",

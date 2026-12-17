@@ -123,7 +123,7 @@ def check_cross(fail: list[str]):
         check_value(fail, "~" + str(a), ~a, ref_bitop(a, -1, "^"))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         fail: list[str] = []
         try:
             check_reported(fail)

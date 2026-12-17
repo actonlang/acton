@@ -28,7 +28,7 @@ extension point3[A(Render)] (Render):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p = point(4,7)
         print(Render.__str__(p))
         q = point3(5,6,7)

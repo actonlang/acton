@@ -37,7 +37,7 @@ actor Act():
         print("Hello, I'm Act & value of 'something' is: " + str(something))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         actor1 = Act()
         await async actor1.hello()
         print("Externally visible constant: ", actor1.fixed)

@@ -24,6 +24,6 @@ def len(items: list[int]) -> int:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = TestClass()
         env.exit(0)

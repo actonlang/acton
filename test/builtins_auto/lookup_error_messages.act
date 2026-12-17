@@ -122,7 +122,7 @@ def bitarray_index() -> str:
         return e.error_message
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Twice each, since the second raise uses the same message.
         for i in range(2):
             check_message(env, "dict empty", dict_empty(), "getitem: empty dictionary")

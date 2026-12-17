@@ -1507,7 +1507,8 @@ actorOverrideConstraints env inherited local = fmap concat $ forM local $ \(n,i)
         _ -> err1 n "Actor override changes the kind or mutability of a member:"
   where invariant n t t0 = return [Cast (locinfo n 62) env t t0, Cast (locinfo n 62) env t0 t]
 
-infActorEnv env inherited ss            = do pairs <- mapM mkNDef ddefs
+infActorEnv env inherited ss            = do mapM_ checkAnnotation ss
+                                             pairs <- mapM mkNDef ddefs
                                              bsigs <- mapM mkNVar pvars
                                              let (public,internal) = unzip pairs
                                                  explicit = unSig concsigs
@@ -1516,7 +1517,17 @@ infActorEnv env inherited ss            = do pairs <- mapM mkNDef ddefs
                                              let concrete = explicit ++ public ++ bsigs
                                                  ordered = [(n,i) | n <- methods ss ++ pvarsF ss, Just i <- [lookup n concrete]]
                                              return (abssigs ++ ordered ++ explicitInternal ++ internal)
-  where sigs                            = nubBy (\a b -> fst a == fst b)
+  where checkAnnotation (Decl _ ds)     = mapM_ checkMethod ds
+        checkAnnotation (Signature _ ns sc _)
+          | TFun{effect=fx} <- sctype sc, fx == fxProc = mapM_ rejectExported ns
+        checkAnnotation _               = return ()
+        checkMethod Def{dname=n,dfx=fx}
+          | fx == fxProc                = rejectExported n
+        checkMethod _                   = return ()
+        rejectExported n
+          | not (isHidden n)            = err1 n "Exported actor methods cannot be annotated 'proc'; use 'action' instead:"
+          | otherwise                   = return ()
+        sigs                            = nubBy (\a b -> fst a == fst b)
                                              [ (n, NSig sc dec Nothing) | Signature _ ns sc dec <- ss, n <- ns ]
         (concsigs, abssigs)             = partition ((`elem`(methods ss ++ pvarsF ss)) . fst) sigs
         dvars                           = methods ss \\ dom sigs

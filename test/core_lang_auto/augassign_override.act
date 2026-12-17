@@ -42,7 +42,7 @@ def generic_ior[T(Logical)](a: T, b: T) -> T:
     return a
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         failures: list[str] = []
 
         def expect(what: str, ok: bool):

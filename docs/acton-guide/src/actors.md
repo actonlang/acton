@@ -26,11 +26,11 @@ actor Greeter(name):
     def hello():
         print("hello from", name)
 
-    proc def __startup__():
+    action def __startup__():
         print("starting", name)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         greeter = Greeter("Acton")
         await async greeter.hello()
 
@@ -45,7 +45,7 @@ change `var` state or wait for replies from other actors.
 Code that does work when the actor starts goes in `__startup__`. It is
 the first thing the actor runs after it has been created, and it can do
 anything a method can do. `__startup__` takes no arguments and is
-usually written `proc def __startup__():`.
+usually written `action def __startup__():`.
 
 <div class="advanced-content">
 <p>Actors are also where several Acton-specific language pieces meet:

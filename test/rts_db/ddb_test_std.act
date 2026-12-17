@@ -62,12 +62,12 @@ actor Keeper(pattern: std.re.Pattern, wyhasher: std.hash.wyhash.Hasher, md5hashe
         # The first process is idle after READY, until the driver kills it
         after (1.0 if n == 3 else 0.2): tick()
 
-    proc def __startup__():
+    action def __startup__():
         wyhasher.update(b"ab")
         md5hasher.update(b"ab")
         sha256hasher.update(b"ab")
         tick()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         k = Keeper(std.re.compile("a+b"), std.hash.wyhash.Hasher(1), std.crypto.hash.md5.Hasher(), std.crypto.hash.sha256.Hasher())

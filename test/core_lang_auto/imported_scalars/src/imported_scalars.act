@@ -18,7 +18,7 @@ def shadow(MY_INT: int, MY_U64: u64, MY_FLOAT: float):
     return (MY_INT, MY_U64, MY_FLOAT)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(MY_INT, MIN_INT, MY_I32, MY_I16, MY_I8, MY_U64, MY_U32,
               MY_U16, MY_U8, MY_U1, MY_BOOL, MY_FLOAT, MY_STR, MY_SET, MY_BIGINT)
         selected = (MY_INT, MIN_INT, MY_I32, MY_I16, MY_I8, MY_U64, MY_U32,

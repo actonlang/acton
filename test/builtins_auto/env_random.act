@@ -20,7 +20,7 @@ def check(ok: bool, what: str) -> bool:
     return ok
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         ok = True
 
         f = Fixed(0xff00000000000001)

@@ -9,6 +9,6 @@ class Cls(object):
         return 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         c = Cls()
         env.exit(0)

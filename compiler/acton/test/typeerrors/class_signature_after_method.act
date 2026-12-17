@@ -8,6 +8,6 @@ class Cls(object):
     a : () -> int
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         c = Cls()
         env.exit(0)

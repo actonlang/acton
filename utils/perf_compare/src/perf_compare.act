@@ -215,38 +215,38 @@ actor main(env: Env):
     var order: list[?value] = []
     var saved_pairs: list[?value] = []
 
-    proc def read(path: str) -> bytes:
+    action def read(path: str) -> bytes:
         f = file.ReadFile(rcap, path)
         try:
             return f.read()
         finally:
             await async f.close()
 
-    proc def write(path: str, data: bytes) -> None:
+    action def write(path: str, data: bytes) -> None:
         f = file.WriteFile(wcap, path)
         try:
             await async f.write(data)
         finally:
             await async f.close()
 
-    proc def exists(path: str) -> bool:
+    action def exists(path: str) -> bool:
         try:
             await async fs.stat(path)
             return True
         except OSError:
             return False
 
-    proc def mkdirs(path: str) -> None:
+    action def mkdirs(path: str) -> None:
         if not exists(path):
             parent = "/".join(path.split("/")[:-1])
             if parent and parent != path:
                 mkdirs(parent)
             await async fs.mkdir(path)
 
-    proc def save() -> None:
+    action def save() -> None:
         write(output + "/comparison.json", (std.json.encode(manifest, pretty=True) + "\n").encode())
 
-    proc def finish(code: int) -> None:
+    action def finish(code: int) -> None:
         if finished:
             return
         finished = True
@@ -272,7 +272,7 @@ actor main(env: Env):
                 code = 1
         env.exit(code)
 
-    proc def fail(error: Exception) -> None:
+    action def fail(error: Exception) -> None:
         print("perf-compare: " + str(error), err=True)
         finish(1)
 
@@ -298,17 +298,17 @@ actor main(env: Env):
             print("perf-compare: " + str(error), err=True)
         fail(OSError(message))
 
-    proc def run(command: list[str], directory: str, log: str, done: proc(bytes) -> None) -> None:
+    action def run(command: list[str], directory: str, log: str, done: proc(bytes) -> None) -> None:
         assert pending is None
         pending = done
         command_name = command[0]
         log_path = log
         child = env.process.run(command, command_done, command_error, workdir=directory)
 
-    proc def git(checkout: str, command: list[str], done: proc(bytes) -> None) -> None:
+    action def git(checkout: str, command: list[str], done: proc(bytes) -> None) -> None:
         run(["git", "-C", checkout] + command, checkout, output + "/git.log", done)
 
-    proc def source_hash(path: str) -> str:
+    action def source_hash(path: str) -> str:
         digest = std.crypto.hash.md5.Hasher()
         proc def visit(relative: str) -> None:
             entry = path + "/" + relative
@@ -320,22 +320,22 @@ actor main(env: Env):
         visit("")
         return digest_text(digest.finalize())
 
-    proc def baseline_resolved(data: bytes) -> None:
+    action def baseline_resolved(data: bytes) -> None:
         manifest["baseline"] = data.decode().strip()
         git(root, ["rev-parse", "HEAD"], current_resolved)
 
-    proc def current_resolved(data: bytes) -> None:
+    action def current_resolved(data: bytes) -> None:
         manifest["current"] = data.decode().strip()
         git(root, ["status", "--porcelain"], current_status)
 
-    proc def current_status(data: bytes) -> None:
+    action def current_status(data: bytes) -> None:
         manifest["dirty"] = bool(data.strip())
         print("Baseline: " + text(manifest["ref"]) + " (" + text(manifest["baseline"])[:12] + ")")
         print("Current: " + text(manifest["current"])[:12] + (" with local changes" if data.strip() else ""))
         save()
         git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], repository_resolved)
 
-    proc def repository_resolved(data: bytes) -> None:
+    action def repository_resolved(data: bytes) -> None:
         repository = digest_text(std.crypto.hash.md5.hash(data.strip()))
         baseline = cache + "/worktrees/" + repository + "/compiler-" + text(manifest["baseline"])
         mkdirs(cache + "/worktrees/" + repository)
@@ -346,15 +346,15 @@ actor main(env: Env):
             run(["git", "worktree", "add", "--detach", baseline, text(manifest["baseline"])],
                 root, output + "/worktree.log", check_baseline)
 
-    proc def check_baseline(data: bytes) -> None:
+    action def check_baseline(data: bytes) -> None:
         git(baseline, ["rev-parse", "HEAD"], baseline_head)
 
-    proc def baseline_head(data: bytes) -> None:
+    action def baseline_head(data: bytes) -> None:
         if data.decode().strip() != text(manifest["baseline"]):
             raise RuntimeError("Cached compiler checkout has changed: " + baseline)
         git(baseline, ["status", "--porcelain"], baseline_status)
 
-    proc def baseline_status(data: bytes) -> None:
+    action def baseline_status(data: bytes) -> None:
         if data.strip():
             raise RuntimeError("Cached compiler checkout has changed: " + baseline)
         snapshot = output + "/sources"
@@ -373,14 +373,14 @@ actor main(env: Env):
         save()
         build_compiler()
 
-    proc def build_compiler() -> None:
+    action def build_compiler() -> None:
         side = ["baseline", "current"][side_index]
         checkout = baseline if side_index == 0 else root
         log = output + "/" + side + "-build.log"
         print(f"Building {side} Acton (log: {log})")
         run(["make"], checkout, log, compiler_built)
 
-    proc def compiler_built(data: bytes) -> None:
+    action def compiler_built(data: bytes) -> None:
         side_index += 1
         if side_index < 2:
             build_compiler()
@@ -394,13 +394,13 @@ actor main(env: Env):
             side_index = 0
             discover()
 
-    proc def discover() -> None:
+    action def discover() -> None:
         side = ["baseline", "current"][side_index]
         checkout = baseline if side_index == 0 else root
         run([checkout + "/dist/bin/acton", "test", "list", "--release", "--json"] + selection,
             projects[side], output + "/" + side + "-list.json", discovered)
 
-    proc def discovered(data: bytes) -> None:
+    action def discovered(data: bytes) -> None:
         found = selected(parse_report(data.decode()))
         if not found or (tests and found != tests):
             raise RuntimeError("Both compilers must discover the same nonempty set of benchmarks")
@@ -413,7 +413,7 @@ actor main(env: Env):
             builds = [(side, module) for side in ["baseline", "current"] for module in modules]
             build_benchmark()
 
-    proc def build_benchmark() -> None:
+    action def build_benchmark() -> None:
         if build_index == len(builds):
             start_test()
             return
@@ -423,17 +423,17 @@ actor main(env: Env):
         run([checkout + "/dist/bin/acton", "build", "--test", "--release", source],
             projects[side], output + f"/{side}-benchmark-build-{build_index}.log", benchmark_built)
 
-    proc def benchmark_built(data: bytes) -> None:
+    action def benchmark_built(data: bytes) -> None:
         build_index += 1
         build_benchmark()
 
-    proc def measure(side: str, filename: str, done: proc(bytes) -> None) -> None:
+    action def measure(side: str, filename: str, done: proc(bytes) -> None) -> None:
         checkout = baseline if side == "baseline" else root
         command = [checkout + "/dist/bin/acton", "test", "perf", "--release", "--jobs", "1",
                    "--json", "--time", args.get_str("time")] + flags
         run(command, projects[side], output + "/" + filename, done)
 
-    proc def start_test() -> None:
+    action def start_test() -> None:
         if test_index == len(tests):
             manifest["status"] = "complete"
             finish(0)
@@ -451,7 +451,7 @@ actor main(env: Env):
             print("  Choosing workload scale (excluded pilot)")
             measure("baseline", f"{test_index + 1}-pilot.json", pilot_done)
 
-    proc def pilot_done(data: bytes) -> None:
+    action def pilot_done(data: bytes) -> None:
         pilot = measurement(parse_report(data.decode()), tests[test_index])
         reference = pilot
         info = obj(pilot["perf_info"])
@@ -459,7 +459,7 @@ actor main(env: Env):
             work_scale = int(number(info["scale"]))
         start_pairs()
 
-    proc def start_pairs() -> None:
+    action def start_pairs() -> None:
         scale = work_scale
         if scale is not None:
             flags += ["--scale", str(scale)]
@@ -475,7 +475,7 @@ actor main(env: Env):
         sample_index = 0
         sample()
 
-    proc def sample() -> None:
+    action def sample() -> None:
         if sample_index == len(schedule):
             study["summary"] = show_comparison(pairs)
             save()
@@ -492,7 +492,7 @@ actor main(env: Env):
         save()
         measure(side, filename, measured)
 
-    proc def measured(data: bytes) -> None:
+    action def measured(data: bytes) -> None:
         result = measurement(parse_report(data.decode()), tests[test_index])
         previous = reference
         if previous is not None:

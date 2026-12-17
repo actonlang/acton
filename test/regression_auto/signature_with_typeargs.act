@@ -2,6 +2,6 @@ lst : list[int]
 lst = list(range(10, 14))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
        print(lst==[10,11,12,13])
        env.exit(0)

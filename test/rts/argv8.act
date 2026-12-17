@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Never expected to get here as we should be invoked with invalid command
         # line argument. The test actually expects a failure, so we exit with 0 to
         # get a test failure.

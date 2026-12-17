@@ -6,7 +6,7 @@ def borrowed_name() -> bytes:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         nul = bytes([0])
         name = b"ACTON_TEST_ENV_BYTES"
 

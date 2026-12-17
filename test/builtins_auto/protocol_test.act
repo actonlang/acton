@@ -6,7 +6,7 @@ def concat(seq, zero):
     return res
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         lst = []
         for i in range(1, 10):
             lst.append(list(range(i, 2*i)))

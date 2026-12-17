@@ -29,7 +29,7 @@ actor main(env: Env):
         print("Periodic +1 increment. Count is now:", count)
         after 5: periodic()
 
-    proc def __startup__():
+    action def __startup__():
         env.stdio.set_stdin(canonical=False)
         # Turn off terminal echo
         env.stdio.set_stdin(echo=False)

@@ -128,7 +128,7 @@ def _test_json_encode_fixed_size_int():
 actor _test_json_actor(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         j = std.json.Json()
 
         obj = r"""{"a":1,"b":[2,3]}"""

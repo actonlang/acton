@@ -1,7 +1,7 @@
 import big
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         box = big.Box(1)
         other = big.Box(1)
         ordered = big.OrderedBox(1)

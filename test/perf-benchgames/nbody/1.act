@@ -53,7 +53,7 @@ def advance(bodies: list[Body], pairs: list[(Body, Body)], n: int):
             b.z += 0.01 * b.vz
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 1000
         bodies = [
             Body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),

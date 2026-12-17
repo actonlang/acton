@@ -14,7 +14,7 @@ def test_all2():
         raise ValueError("not all stuff is True but all() returned True")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             test_all1()
             test_all2()

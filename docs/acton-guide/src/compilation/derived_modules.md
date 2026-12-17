@@ -123,7 +123,7 @@ has the classes `SDevice` and `SLink`. A module of the project imports
 import schema
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(schema.SDevice().kind)
         env.exit(0)
 ```

@@ -56,7 +56,7 @@ def prop_bigint_and_val():
         and (-a) & (-b) == -12345676543456787654582507224073001193672736638)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t1 = std.qcheck.qcheck_int_2("bigint_xor_64",prop_bigint_xor_int)
         t2 = std.qcheck.qcheck_int_2("bigint_or_64",prop_bigint_or_int)
         t3 = std.qcheck.qcheck_int_2("bigint_and_64",prop_bigint_and_int)

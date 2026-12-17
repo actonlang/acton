@@ -117,7 +117,7 @@ proc def fun7(n,out):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         out1 = []
         fun1(0,out1)
         fun1(1,out1)

@@ -4,7 +4,7 @@
 import middle
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         keys = {middle.make_key(1): "a", middle.make_key(2): "b"}
         r = [middle.elements(),
              [e for e in middle.make_thing()],

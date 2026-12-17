@@ -9,7 +9,7 @@ def test_slice_outside_of_range():
     b = a[i:]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             test_slice()
             test_slice_outside_of_range()

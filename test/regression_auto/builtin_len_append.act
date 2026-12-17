@@ -74,7 +74,7 @@ mut def element(trace: list[int]) -> int:
     return 7
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         assert list_length([]) == 0
         xs = [1, 2, 3]
         assert list_length(xs) == 3

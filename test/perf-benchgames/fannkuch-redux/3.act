@@ -90,7 +90,7 @@ actor main(env):
             workers[wId].doWork(started*nChunk, nChunk, done)
             started += 1
 
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 7
         if n>12:
             print("Command line argument can be at most 12")

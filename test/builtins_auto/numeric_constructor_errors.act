@@ -46,7 +46,7 @@ def check_base_requires_str(a: atom):
     expect_value_error(lambda: bigint(a, 16))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_unsupported(OtherAtom())
             check_unsupported(b"1")

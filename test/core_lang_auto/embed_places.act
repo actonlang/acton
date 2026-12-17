@@ -49,7 +49,7 @@ actor main(env):
             print("unexpected", what)
         return ok
 
-    proc def __startup__():
+    action def __startup__():
         abc = b"abc"
         keeper = Keeper()
         results = [

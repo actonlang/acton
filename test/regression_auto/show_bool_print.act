@@ -38,7 +38,7 @@ actor Worker():
     pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             print()
             print(7, "hello", None, True, 2.5)

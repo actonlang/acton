@@ -15,7 +15,7 @@ def _test_sync_function(t: testing.SyncT):
 actor _test_sync_actor(t: testing.SyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         for scale in t.loop():
             loop_work(scale)
 
@@ -36,7 +36,7 @@ actor LoopWorker():
 actor _test_async_actor(t: testing.AsyncT):
     worker = LoopWorker()
 
-    proc def __startup__():
+    action def __startup__():
         for scale in t.loop():
             result = await async worker.work(scale)
             assert result == scale
@@ -53,7 +53,7 @@ def _test_env_function(t: testing.EnvT):
 actor _test_env_actor(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         for scale in t.loop():
             loop_work(scale)
         t.success()

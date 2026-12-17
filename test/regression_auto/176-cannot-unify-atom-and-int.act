@@ -5,7 +5,7 @@ actor Foo():
         rest = int(a["id"]) % 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a = {"id": std.random.randint(0,10)}
         f = Foo()
         await async f.bar(a)

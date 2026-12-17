@@ -22,7 +22,7 @@
 actor Watchdog(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(1)
 
 actor Prod():
@@ -72,5 +72,5 @@ actor main(env):
         async w1.go()
         async w2.go()
 
-    proc def __startup__():
+    action def __startup__():
         go()

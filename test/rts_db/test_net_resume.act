@@ -171,11 +171,11 @@ actor Tester(env, verbose, port_chunk):
         dbc_start()
         app_start()
 
-    proc def __startup__():
+    action def __startup__():
         test_net_resume()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         verbose = '--verbose' in set(env.argv)
 
         # compute random base port between PORT_CHUNK_MIN and PORT_CHUNK_MAX

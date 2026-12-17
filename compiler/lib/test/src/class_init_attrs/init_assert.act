@@ -13,6 +13,6 @@ class TestClass(object):
         self.result = self.value * 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = TestClass(5)
         env.exit(0)

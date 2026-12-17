@@ -1,7 +1,7 @@
 actor Watchdog(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(1)
 
 actor TimerProducer(env, done: action() -> None):
@@ -38,7 +38,7 @@ actor TimerProducer(env, done: action() -> None):
         else:
             schedule()
 
-    proc def __startup__():
+    action def __startup__():
         schedule()
 
 actor main(env):
@@ -52,6 +52,6 @@ actor main(env):
             print("timers ok")
             env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(4):
             producers.append(TimerProducer(env, done))
