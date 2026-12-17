@@ -1858,7 +1858,7 @@ bool B_ContainerD_bytesD___containsnot__(B_ContainerD_bytes wit, B_bytes str, B_
 
 // ISliceable
 
-static const char bytes_getitem_text[] = "getitem: index outside bytesarray";
+static const char bytes_getitem_text[] = "getitem: index outside bytes";
 static const struct B_str bytes_getitem_msg = {&B_strG_methods, sizeof bytes_getitem_text - 1, sizeof bytes_getitem_text - 1, (unsigned char *)bytes_getitem_text};
 
 int64_t B_bytes_getitem(B_bytes str, int64_t ix) {

@@ -136,7 +136,7 @@ actor main(env):
             check_message(env, "bytearray getitem", bytearray_getitem(), "getitem: index outside bytearray")
             check_message(env, "bytearray setitem", bytearray_setitem(), "setitem: index outside bytearray")
             check_message(env, "bytearray delitem", bytearray_delitem(), "delitem: index outside bytearray")
-            check_message(env, "bytes getitem", bytes_getitem(), "getitem: index outside bytesarray")
+            check_message(env, "bytes getitem", bytes_getitem(), "getitem: index outside bytes")
             check_message(env, "array index", array_index(), "array index out of range")
             check_message(env, "bitarray index", bitarray_index(), "bitarray index out of range")
         env.exit(0)
