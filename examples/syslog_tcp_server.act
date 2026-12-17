@@ -3,7 +3,7 @@ import std.syslog
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def bound(server: std.syslog.StreamServer, error: ?str):
             if error is not None:
                 print("Syslog server could not listen:", error)

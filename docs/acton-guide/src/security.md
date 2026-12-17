@@ -34,7 +34,7 @@ actor Reader(vault):
         await async vault.read()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         vault = Vault()
         reader = Reader(vault)
         await async reader.show()

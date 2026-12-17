@@ -165,6 +165,6 @@ actor _TLSDroppedActorChurn(t: testing.EnvT):
         else:
             after WATCHDOG_INTERVAL_S: _watchdog()
 
-    proc def __startup__():
+    action def __startup__():
         _start_round()
         _watchdog()

@@ -1,6 +1,6 @@
 import foo
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         f = foo.Foo()
         env.exit(0)

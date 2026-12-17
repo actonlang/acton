@@ -6,6 +6,6 @@ class Forged(_EnvCap):
         pass
 
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         stdio = Stdio(Forged(), env.vars)
         env.exit(0)

@@ -50,7 +50,7 @@ class LRU(object):
         self.touch(slot)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         capacity = int(env.argv[1]) if len(env.argv) > 1 else 100
         n = int(env.argv[2]) if len(env.argv) > 2 else 1000
         cache = LRU(capacity)

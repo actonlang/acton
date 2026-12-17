@@ -17,7 +17,7 @@ actor _test_SyslogTLSClientWire(t: testing.EnvT):
     var closing = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def finish(error: ?str):
             if done:
                 return
@@ -148,7 +148,7 @@ actor rejected_server(t: testing.EnvT, reason: str):
     var verifier_called = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         ca = certs.OTHER_CA_PEM if reason == "ca" else certs.CA_PEM
         name = "wrong.example" if reason == "name" else "localhost"
         expected = "not trusted" if reason == "ca" else "does not match the server name" if reason == "name" else "rejected by verify_peer"
@@ -245,21 +245,21 @@ actor rejected_server(t: testing.EnvT, reason: str):
 actor _test_SyslogTLSUnknownCA(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         rejected_server(t, "ca")
 
 
 actor _test_SyslogTLSWrongServerName(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         rejected_server(t, "name")
 
 
 actor _test_SyslogTLSVerifierRejects(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         rejected_server(t, "callback")
 
 
@@ -276,7 +276,7 @@ actor stalled_client(t: testing.EnvT, close_early: bool):
     var deadline_passed = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def finish(error: ?str):
             if done:
                 return
@@ -366,21 +366,21 @@ actor stalled_client(t: testing.EnvT, close_early: bool):
 actor _test_SyslogTLSConnectTimeout(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         stalled_client(t, False)
 
 
 actor _test_SyslogTLSCloseDuringHandshake(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         stalled_client(t, True)
 
 
 actor _test_SyslogTLSClientConfiguration(t: testing.EnvT):
     var client: ?std.syslog.StreamClient = None
 
-    proc def __startup__():
+    action def __startup__():
         cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
 
         def connected(c: std.syslog.StreamClient):

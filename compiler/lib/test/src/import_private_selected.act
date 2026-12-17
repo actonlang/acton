@@ -1,5 +1,5 @@
 from import_private_a import __foo
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(__foo)

@@ -19,7 +19,7 @@ construction rules, switch to a class.</p>
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         pair = ("Ada", 36)
         point = (x=3, y=4)
 
@@ -62,7 +62,7 @@ def demo() -> str:
     return d[(1, 2)]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(demo())
         env.exit(0)
 ```

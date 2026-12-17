@@ -11,7 +11,7 @@ def first[A](items: list[A]) -> A:
     return items[0]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(first([1, 2, 3]))
         print(first(["a", "b", "c"]))
         env.exit(0)

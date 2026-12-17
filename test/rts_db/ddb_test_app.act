@@ -13,12 +13,12 @@ actor Foo(cb_method):
         print("Calling cb_method()")
         cb_method()
 
-    proc def __startup__():
+    action def __startup__():
         print("Scheduling after 0")
         after 0: callback()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def final():
             print("In final method")
             print("exiting...")

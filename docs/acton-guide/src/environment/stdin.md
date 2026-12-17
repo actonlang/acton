@@ -11,7 +11,7 @@ actor main(env):
         if input is not None:
             print("Got some input:", input)
 
-    proc def __startup__():
+    action def __startup__():
         env.stdio.stdin_install(interact)
 ```
 
@@ -34,7 +34,7 @@ actor main(env):
             print("Lines:", lines)
             env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         env.stdio.stdin_install(count)
 ```
 
@@ -59,7 +59,7 @@ actor main(env):
         print("Some error with decoding the input data:", err)
         print("Raw bytes data:", data)
 
-    proc def __startup__():
+    action def __startup__():
         env.stdio.stdin_install(on_stdin=interact, encoding="utf-8",
             on_error=decoding_failed)
 ```
@@ -74,7 +74,7 @@ actor main(env):
         if bytes_input is not None:
             print("Got some input:", bytes_input.decode())
 
-    proc def __startup__():
+    action def __startup__():
         env.stdio.stdin_install(on_stdin_bytes=interact)
 ```
 

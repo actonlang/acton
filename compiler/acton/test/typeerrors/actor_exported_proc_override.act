@@ -1,0 +1,6 @@
+actor Base:
+    update: action(int) -> int
+
+actor Derived() < Base:
+    proc def update(value: int) -> int:
+        return value

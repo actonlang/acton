@@ -24,7 +24,7 @@ class Page(object):
         return self."embed" * 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = ("embed"=3, other=4)
         if t."embed" != 3 or t.other != 4:
             print("unexpected tuple:", t)

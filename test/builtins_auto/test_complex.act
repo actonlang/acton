@@ -154,7 +154,7 @@ def test_complex() -> bool:
     return True
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if test_complex():
             print("All complex number tests passed!")
             env.exit(0)

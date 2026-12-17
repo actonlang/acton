@@ -21,7 +21,7 @@ actor main(env):
         print("Only", len(fired), "of", n + same, "timers fired")
         env.exit(1)
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: timeout()
         # Timer i is due i + 1 ms after the baseline of this message. The
         # timers are set out of order: 7 and n have no common factor, so

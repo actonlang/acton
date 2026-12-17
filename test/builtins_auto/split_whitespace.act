@@ -92,7 +92,7 @@ def test_bytearray(fail: list[str]):
                     bytearray(b"a b c").split(None, 1), [b"a", b"b c"])
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         fail: list[str] = []
         try:
             test_str(fail)

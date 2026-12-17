@@ -7,7 +7,7 @@ actor Foo():
         print("Hello World!")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         f = Foo()
         await async f.hello()
         env.exit(0)

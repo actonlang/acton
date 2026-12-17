@@ -21,7 +21,7 @@ extension Node(Indexed[Ix, str]):
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def target(node: Node, ix: SubIx):
             node[ix] = "x"
             node[ix] += "y"

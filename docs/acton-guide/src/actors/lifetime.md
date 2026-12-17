@@ -20,7 +20,7 @@ rather than an implicit fall-through from the end of <code>main</code>.</p>
 Source:
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("Hello world!")
 ```
 

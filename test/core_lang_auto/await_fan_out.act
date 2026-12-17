@@ -21,7 +21,7 @@
 actor Watchdog(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(1)
 
 actor Prod(i: int):
@@ -29,7 +29,7 @@ actor Prod(i: int):
         return i
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         wd = Watchdog(env)
         b0 = Prod(0)
         b1 = Prod(1)

@@ -426,7 +426,7 @@ llDot env l e n ts
                                              closureConvert env (Lambda l0 par KwdNIL (calldot (NoQ x) n) fx) t [(x,t')] [e']
   where par                             = pPar paramNames p
         TFun _ fx p _ t                 = typeOf env e0
-        calldot x n                     = Call l0 (eDot (eQVar x) n) (pArg par) KwdNil
+        calldot x n                     = Call l0 (tApp (eDot (eQVar x) n) (conv ts)) (pArg par) KwdNil
         t'                              = typeOf env e
         e0                              = tApp (Dot l e n) (conv ts)
 

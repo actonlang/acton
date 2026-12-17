@@ -1,7 +1,7 @@
 import net
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
 
         def connected(c):
             ep = c.endpoints()

@@ -12,7 +12,7 @@ banner: bytes = embed("data/banner.png")
 title: str = embed("data/title.txt").decode()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(title.strip(), len(banner))
         env.exit(0)
 ```
@@ -91,7 +91,7 @@ the dictionary `files`:
 import assets
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(len(assets.files["/index.html"]))
         env.exit(0)
 ```

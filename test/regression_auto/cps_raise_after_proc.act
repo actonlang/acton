@@ -11,7 +11,7 @@ proc def parse_float(text: str) -> float:
     return parsed_value
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         assert parse_float("1.25") == 1.25
         try:
             parse_float("invalid")

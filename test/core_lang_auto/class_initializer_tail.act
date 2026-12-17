@@ -9,6 +9,6 @@ class Example(object):
 actor main(env):
     example = Example()
 
-    proc def __startup__():
+    action def __startup__():
         assert example.value == 42
         env.exit(0)

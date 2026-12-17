@@ -16,7 +16,7 @@ def check_fast_hash[A(Hashable)](value: A):
     assert hash(value) == seed_hash(u64(0), value)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_fast_hash(-9223372036854775807 - 1)
             check_fast_hash(-42)

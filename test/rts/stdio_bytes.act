@@ -2,7 +2,7 @@
 # including a NUL and bytes that are not valid UTF-8. Calls that one actor makes
 # to out() and outb() are written in the order they were made.
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env.stdio.out("out 1\n")
         env.stdio.outb(b"a\x00b\xff\n")
         env.stdio.out("out 2\n")

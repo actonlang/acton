@@ -93,7 +93,7 @@ proc def descend(n: int, source: action() -> int) -> None:
     return done
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         empty = Counter()
         assert walk(empty.step, 0, -1) == 0
         assert await async empty.step() == 1

@@ -1,7 +1,7 @@
 import std.qcheck
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n: bigint= 65536
         m = n*n
         k = m*m

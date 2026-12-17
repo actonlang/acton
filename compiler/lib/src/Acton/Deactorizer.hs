@@ -305,9 +305,10 @@ isProcMeth env e
     TFun{effect=fx} <- sctype sc    = fx == fxProc
 isProcMeth env _                    = False
 
+sealedMeth env (TApp l e ts)         = (\e' -> TApp l e' ts) <$> sealedMeth env e
 sealedMeth env e
   | Just n <- isVar e,
-    n `elem` wrapped env            = Just n
+    n `elem` wrapped env            = Just $ eDot (eVar selfKW) n
 sealedMeth env _                    = Nothing
 
 instance Deact Expr where
@@ -379,7 +380,7 @@ deactActorMethod env l owner n ts = do
 
 deactCall env l (TApp _ (Var _ n) ts) (PosArg self (PosArg e PosNil))
   | n == primWRAP,
-    Just n' <- sealedMeth env e     = return $ Dot l (Var l (NoQ selfKW)) n'
+    Just e' <- sealedMeth env e     = return e'
   | n == primWRAP                   = do e <- deact env e
                                          self <- deact env self
                                          let lam = Lambda l0 PosNIL KwdNIL (eCallP e (pArg ps)) fxProc
@@ -503,7 +504,12 @@ convActorMembers :: TEnv -> TEnv
 convActorMembers te = implementations ++ wrappers
   where implementations = [(if effect (sctype sc) == fxProc then localName n else n, entry i (actorInternalType $ sctype sc))
                           | (n,i) <- actorInternalEnv te, sc <- schema i]
-        wrappers = [(n,i) | (n,i) <- te, not (internal n), sc <- schema i, effect (sctype sc) == fxAction]
+        -- Interfaces loaded from .tydb retain private proc effects. Their
+        -- generated classes still have action wrappers, so reconstruct those
+        -- slots as well, in the same order as wrappers emitted for definitions.
+        wrappers = [(n,entry i ((sctype sc){effect=fxAction}))
+                   | (n,i) <- te, not (internal n), sc <- schema i,
+                     effect (sctype sc) `elem` [fxAction,fxProc]]
         schema (NDef sc _ _) = [sc]
         schema (NSig sc _ _) | TFun{} <- sctype sc = [sc]
         schema _ = []

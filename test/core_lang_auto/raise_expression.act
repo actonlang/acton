@@ -126,5 +126,5 @@ proc def run_checks(env):
     env.exit(0)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         run_checks(env)

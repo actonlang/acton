@@ -3,6 +3,6 @@ def f() -> str:
     return d[(1, [2])]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(f())
         env.exit(0)

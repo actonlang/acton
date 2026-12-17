@@ -26,7 +26,7 @@ actor TestActor(cb: action() -> None):
     b = Bar("TestBar")
     var counter = 0
 
-    proc def __startup__():
+    action def __startup__():
         after 0.1: f.set_value(42)
         after 0.2: f.set_value(10 + 5)
         after 0.3: f.increment()

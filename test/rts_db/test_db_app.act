@@ -145,11 +145,11 @@ actor Tester(env, verbose, port_chunk, unresolvable_seed):
         paid = p.aid()
         psp[paid] = "app"
 
-    proc def __startup__():
+    action def __startup__():
         test_ddb_app()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         verbose = '--verbose' in set(env.argv)
         unresolvable_seed = '--unresolvable-seed' in set(env.argv)
 

@@ -56,7 +56,7 @@ TB6l9VGoxJL4fyHnZb8L5gGvnB1bbD8cL6YPaDiOhcRseC9vBiEuVg==
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         logh = logging.Handler()
         logh.add_sink(logging.ConsoleSink())
         logh.set_output_level(logging.TRACE)

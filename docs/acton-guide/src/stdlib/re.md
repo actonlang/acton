@@ -7,7 +7,7 @@ Source:
 import std.re
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         m = std.re.match(r"(foo[a-z]+)", "bla bla foobar abc123")
         if m is not None:
             print("Got a match:", m.group[1])
@@ -45,7 +45,7 @@ Source:
 import std.re
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         ipv4 = std.re.compile(r"^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$")
         for address in ["192.168.1.1", "fe80::1", "10.0.0.255"]:
             m = ipv4.match(address)
@@ -82,7 +82,7 @@ Source:
 import std.re
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         numbers = std.re.compile(r"[0-9]+")
         text = "Room 12, floor 3"
         print(numbers.count(text))

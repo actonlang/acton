@@ -1,7 +1,7 @@
 actor Bar(f):
 
 
-    proc def __startup__():
+    action def __startup__():
         await async f.func('x')
 
 actor Foo():
@@ -9,7 +9,7 @@ actor Foo():
         print(a)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         f = Foo()
         b = Bar(f)
         env.exit(0)

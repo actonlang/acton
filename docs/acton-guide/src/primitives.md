@@ -26,7 +26,7 @@ computed somewhere else.</p>
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         whole = 42
         huge = bigint(123456789012345678901234567890)
         ratio = 3.5

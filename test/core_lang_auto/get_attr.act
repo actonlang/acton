@@ -24,7 +24,7 @@ class Named(Outer):
         self.café = "coffee"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         o = Outer()
         ok = True
 

@@ -275,7 +275,7 @@ def check() -> int:
     return 0
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         result = check()
         if result == 0:
             actor_values = (i * i for i in range(4))

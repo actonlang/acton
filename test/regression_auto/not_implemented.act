@@ -13,9 +13,9 @@ actor main(env):
     var s = 0
     def present(i):
         s = i
-    proc def absent(i: int) -> int:
+    action def absent(i: int) -> int:
         NotImplemented
 
-    proc def __startup__():
+    action def __startup__():
         after 2: absent(7)
         env.exit(0)

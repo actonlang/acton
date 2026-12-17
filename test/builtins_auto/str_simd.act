@@ -161,7 +161,7 @@ def check_ascii_methods():
                     assert ("even length" if c == "é" else "invalid hex") in str(e), str(e)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_count()
             check_decode()

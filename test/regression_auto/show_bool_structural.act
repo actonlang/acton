@@ -53,7 +53,7 @@ def increment(x: int) -> int:
     return x + 1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             assert Show.__str__(None) == "None"
             assert Show.__repr__(None) == "None"

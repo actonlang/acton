@@ -22,6 +22,6 @@ class TestClass(object):
         self.z = 3
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = TestClass()
         env.exit(0)

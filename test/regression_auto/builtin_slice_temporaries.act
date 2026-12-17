@@ -116,7 +116,7 @@ actor Pinger():
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         pinger = Pinger()
         check_bounds()
         log: list[int] = []

@@ -14,7 +14,7 @@ mut def roll[R(Random)](r: R) -> int:
     return r.between(1, 7)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("Secure roll:", roll(env.random))
 
         g = random.Xoshiro256(42)

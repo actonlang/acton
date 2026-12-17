@@ -165,7 +165,7 @@ actor Runner():
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         r = Runner()
         ok = r.run()
 

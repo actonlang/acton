@@ -11,7 +11,7 @@ def parse_port(text: str) -> int:
     return port
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         for text in ["8080", "70000"]:
             try:
                 port = parse_port(text)

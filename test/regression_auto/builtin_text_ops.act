@@ -174,7 +174,7 @@ def bytearray_loop(xs: bytearray) -> int:
     return total
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         assert str_lt("a\0b", "a\0c")
         assert str_le("å", "å") and str_ge("å", "å")
         assert str_gt("ab", "a")

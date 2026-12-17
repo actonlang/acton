@@ -118,7 +118,7 @@ Tests that need more time can declare a timeout in seconds on their test context
 import testing
 
 actor SlowTester(t: testing.AsyncT):
-    proc def __startup__():
+    action def __startup__():
         t.timeout(60.0)
         after 5.0: t.success()
 ```

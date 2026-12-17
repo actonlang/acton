@@ -57,7 +57,7 @@ def expect(what: str, got: str, want: str):
         raise ValueError(what + " is " + got + ", expected " + want)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             xs = ["0", "-0", "1", "-1", "2", "127", "128", "-128", "-129", "255", "256",
                   "32767", "32768", "-32768", "-32769", "65535", "65536",

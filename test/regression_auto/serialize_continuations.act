@@ -9,7 +9,7 @@ def round_trip_failures() -> list[str]:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         failures = round_trip_failures()
         for failure in failures:
             print(failure)

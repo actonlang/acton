@@ -3,13 +3,13 @@
 actor Child(report: action(str) -> None):
 
 
-    proc def __startup__():
+    action def __startup__():
         report(actorid())
 
 actor Spawner(children: int, report: action(str) -> None, ping: action() -> None):
 
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(children):
             Child(report)
             # Messages take keys too. A varying number of them between two new
@@ -42,6 +42,6 @@ actor main(env):
                     env.exit(1)
             env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(spawners):
             Spawner(children, report, ping)

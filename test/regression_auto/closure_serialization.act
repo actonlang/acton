@@ -301,7 +301,7 @@ proc def cont_scalar(n: int, allocation_only: bool) -> int:
     return cont_scalar_result(x, n)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             for allocation_only in [False, True]:
                 a = ContBox(10)

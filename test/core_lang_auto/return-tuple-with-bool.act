@@ -2,7 +2,7 @@ def foo() -> (a: str, b: bool, c: int):
     return (a="hello", b=True, c=123)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         r = foo()
         print(r.b)
 

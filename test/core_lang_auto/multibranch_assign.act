@@ -5,5 +5,5 @@ def foo():
         b = 1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env.exit(0)

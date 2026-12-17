@@ -9,7 +9,7 @@ def take(v: value) -> bool:
     return isinstance(v, atom)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a: u64 = u64(5)
         b: u64 = u64(6)
         ok_isinstance = isinstance(a or b, atom)     # and/or operand via $ISINSTANCE

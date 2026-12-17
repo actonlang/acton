@@ -65,7 +65,7 @@ actor main(env):
         env.process.run(["sh", "-c", "test -t 0 && test -t 1"], on_tty_inherited, on_error,
                         inherit_stdin=True, inherit_stdout=True)
 
-    proc def __startup__():
+    action def __startup__():
         if env.argv[1] == "pipes":
             pipes()
         else:

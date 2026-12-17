@@ -612,7 +612,7 @@ actor _test_compile_shared_between_actors(t: testing.AsyncT):
     var pending = workers
     var wrong = 0
 
-    proc def __startup__():
+    action def __startup__():
         p = std.re.compile(r"id (?P<num>[0-9]+) é([0-9])")
         anchored = std.re.compile(r"id (?P<num>[0-9]+) é([0-9])$")
         def done(w: int):
@@ -634,7 +634,7 @@ actor _test_compile_restored_shared_between_actors(t: testing.AsyncT):
     var pending = workers
     var wrong = 0
 
-    proc def __startup__():
+    action def __startup__():
         # A restore leaves each Pattern without code, so the first matches
         # of the actors compile it again
         p = deserialize(serialize(std.re.compile(r"id (?P<num>[0-9]+) é([0-9])")))

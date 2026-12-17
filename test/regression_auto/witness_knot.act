@@ -25,7 +25,7 @@ def run() -> bool:
     return Foo() == Foo() and Bar() == Bar()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if run():
             env.exit(0)
         else:

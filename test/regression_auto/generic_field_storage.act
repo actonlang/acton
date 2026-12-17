@@ -283,7 +283,7 @@ def check_exception() -> bool:
     return same("raise IntFault(7)", "no exception", "an IntFault")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         ok = check_int()
         ok = check_float() and ok
         ok = check_optional() and ok

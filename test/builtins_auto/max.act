@@ -1,6 +1,6 @@
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         l = [4, 9, 7, 1]
         if max_def(l, 0) != 9:
             print("max_def() incorrectly returned:", max_def(l, 0))

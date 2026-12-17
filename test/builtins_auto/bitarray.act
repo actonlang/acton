@@ -27,7 +27,7 @@ def generic_or[L(object,Logical)](left: L, right: L) -> L:
     return left | right
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             empty: bitarray = bitarray(0)
             check(env, len(empty) == 0 and not empty, "empty bitarray is invalid")

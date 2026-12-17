@@ -162,12 +162,12 @@ actor Tester(env: Env, app: str, verbose: bool, port_chunk: int):
         paid = p.aid()
         psp[paid] = "app%d" % (1 if state == 0 else 2)
 
-    proc def __startup__():
+    action def __startup__():
         dbc_start()
         start_app()
 
 actor main(env: Env):
-    proc def __startup__():
+    action def __startup__():
         if len(env.argv) < 2:
             print("usage: test_db_restore APP [--verbose]")
             env.exit(2)

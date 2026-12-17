@@ -1039,7 +1039,7 @@ runnerSource job = unlines
     , "    return " ++ functionCall ("fn." ++ A.nstr (fnName (jobFunction job))) job
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        runner." ++ run ++ "(env, call)"
     ]
   where (run, result) = case jobResult job of

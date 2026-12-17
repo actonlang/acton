@@ -8,7 +8,7 @@ def fun2(nt):
     print(nt.c)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         x = (a="bar", b=1337, c=True)
         print(x)
         fun1(x)

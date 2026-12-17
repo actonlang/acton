@@ -16,7 +16,7 @@ def clamp(n, low, high):
     return n
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(clamp(3, 0, 5))
         print(clamp(-2, 0, 5))
         print(clamp(9, 0, 5))

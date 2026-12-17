@@ -52,7 +52,7 @@ def check(actual: str, expected: str):
     assert actual == expected, actual
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check(render(), "()")
             check(forward(1, "two", None), "(1, 'two', None)")

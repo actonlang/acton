@@ -57,7 +57,7 @@ var server: ?Server = None
 
 # Callback methods that use server go here.
 
-proc def __startup__():
+action def __startup__():
     server = Server(...)
 ```
 
@@ -71,7 +71,7 @@ Move stray helper calls into startup, preserving their order. In SSH, native
 affinity pinning must precede native client/server initialization:
 
 ```acton
-proc def __startup__():
+action def __startup__():
     _pin_affinity()
     _init()
 ```

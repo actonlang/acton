@@ -578,7 +578,7 @@ actor _test_load(t: testing.AsyncT):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         # Binding the result makes this a synchronous call: every device
         # exists before the first body
         created = fleet.create(t.scale())
@@ -619,7 +619,7 @@ actor _test_upgrade(t: testing.AsyncT):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         created = fleet.create(size)
         store.subscribe(fleet)
         fleet.connect(loaded)

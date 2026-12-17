@@ -24,7 +24,7 @@ def crafted(data: bytes, row: bytes) -> bytes:
     return data.replace(row, row[:8] + b"\x10\x00\x00\x00\x00\x00\x00\x00")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         errors = []
         b = native.Buffer()
         if b.size() != 64:

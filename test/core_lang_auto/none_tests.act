@@ -7,7 +7,7 @@ def bar(x: ?int):
     return False
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if foo(None) or not foo(7):
             env.exit(1)
         if bar(None) or bar(0) or not bar(7):

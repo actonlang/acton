@@ -87,7 +87,7 @@ def check():
     assert f"{n} times {"x"}" == u([51, 32, 116, 105, 109, 101, 115, 32, 120])
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check()
             h = Holder()

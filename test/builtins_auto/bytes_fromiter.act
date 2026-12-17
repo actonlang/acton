@@ -121,7 +121,7 @@ def check() -> None:
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check()
             print("bytes fromiter passed")

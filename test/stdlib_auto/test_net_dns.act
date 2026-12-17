@@ -2,7 +2,7 @@ import net
 #import test
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def test_dns():
             res = {
                 "ipv4": False,

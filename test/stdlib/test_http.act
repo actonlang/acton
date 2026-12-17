@@ -37,7 +37,7 @@ import net
 #
 #
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
 
         log_handler = logging.Handler("HTTPtest")
         log_handler.add_sink(logging.StdoutSink())

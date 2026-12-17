@@ -22,7 +22,7 @@ def check_case_bytes() -> bool:
             b"ABC".capitalize() == b"Abc")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         checks = [("str join", check_join_str()),
                 ("bytes join", check_join_bytes()),
                 ("str case", check_case_str()),

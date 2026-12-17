@@ -5,7 +5,7 @@
 import std.re
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         errors = []
         p = std.re.compile("a+b")
         data = serialize(p)

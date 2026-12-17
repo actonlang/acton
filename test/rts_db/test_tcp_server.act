@@ -298,11 +298,11 @@ actor Tester(env, verbose, port_chunk, app_wthreads=4):
 
         #
 
-    proc def __startup__():
+    action def __startup__():
         test_ddb_server()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p = std.argparse.Parser()
         p.add_bool("verbose", "verbose mode")
 

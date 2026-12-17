@@ -32,7 +32,7 @@ def signed_shift(v: i32, i: int) -> i32:
     return (v << i) | i32(2)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         v = u64(0x1234567812345678)
         assert constant_extract(v) == 0x56
         assert extract(v, 0) == 0x78

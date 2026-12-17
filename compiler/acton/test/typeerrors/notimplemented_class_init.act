@@ -4,6 +4,6 @@ class Native(object):
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = Native()
         env.exit(0)

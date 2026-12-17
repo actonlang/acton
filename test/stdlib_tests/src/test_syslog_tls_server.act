@@ -19,7 +19,7 @@ actor _test_SyslogTLSServerWire(t: testing.EnvT):
     var closing = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         first = frame(b'<14>1 - host app - - [meta@32473 n="one"] first\n\x00\xff')
         second = frame(b"<14>1 - host app - - - \xef\xbb\xbf" + "räksmörgås 🫡".encode())
         def finish(error: ?str):
@@ -134,7 +134,7 @@ actor mutual_auth_recovery(t: testing.EnvT, reject_callback: bool):
     var closing = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def finish(error: ?str):
             if done:
                 return
@@ -243,14 +243,14 @@ actor mutual_auth_recovery(t: testing.EnvT, reject_callback: bool):
 actor _test_SyslogTLSMissingClientCertificate(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         mutual_auth_recovery(t, False)
 
 
 actor _test_SyslogTLSClientVerifierRecovery(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         mutual_auth_recovery(t, True)
 
 
@@ -267,7 +267,7 @@ actor _test_SyslogTLSHandshakeTimeoutRecovery(t: testing.EnvT):
     var recovering = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         def finish(error: ?str):
             if done:
                 return
@@ -357,7 +357,7 @@ actor _test_SyslogTLSHandshakeTimeoutRecovery(t: testing.EnvT):
 actor _test_SyslogTLSServerConfiguration(t: testing.EnvT):
     var server: ?std.syslog.StreamServer = None
 
-    proc def __startup__():
+    action def __startup__():
         cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
 
         def bound(s: std.syslog.StreamServer, error: ?str):

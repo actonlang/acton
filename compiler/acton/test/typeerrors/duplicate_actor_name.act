@@ -10,6 +10,6 @@ actor Server():
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         server = Server()
         env.exit(0)

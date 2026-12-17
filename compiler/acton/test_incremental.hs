@@ -702,7 +702,7 @@ p01_init = testCase "01-init" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(b.baa())"
     , "        env.exit(0)"
     ]
@@ -867,7 +867,7 @@ f01_init = testCase "01-init" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(b.baa())"
     , "        env.exit(0)"
     ]
@@ -977,7 +977,7 @@ p14_partial_rebuild = testCase "14-partial rebuild" $ do
   ensureCasesProject
   writeFileUtf8 (casesSrcDir </> "rebuild.act") $ T.unlines
     [ "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        env.exit(0)"
     ]
   res1 <- runActonIn casesProjDir ["build", "--color", "never"]
@@ -993,7 +993,7 @@ p15_rebuild_import = testCase "15-rebuild with stdlib import" $ do
     [ "import std.json"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        env.exit(0)"
     ]
   res1 <- runActonIn casesProjDir ["build", "--color", "never"]
@@ -1012,7 +1012,7 @@ p15b_transitive_stdlib_import = testCase "15b-transitive stdlib import via cache
         , "    pass"
         , ""
         , "actor main(env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        env.exit(0)"
         ]
   ensureCasesProject
@@ -1040,7 +1040,7 @@ p15c_transitive_extension_import = testCase "15c-transitive extension via cached
       writeMain imports = writeFileUtf8 (src </> "main.act") $ T.unlines $ imports ++
         [ ""
         , "actor main(env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        for e in b.make():"
         , "            print(e)"
         , "        env.exit(0)"
@@ -1092,7 +1092,7 @@ p16_dep_api_change = testCase "16-dependency API change triggers rebuild" $ do
     [ "import libfoo.lib"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        result = libfoo.lib.calculate(21)"
     , "        print(\"Result: %d\" % result)"
     , "        env.exit(0)"
@@ -1124,7 +1124,7 @@ p17_dep_impl_change = testCase "17-dependency impl change triggers back job" $ d
     [ "import libfoo.lib"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        result = libfoo.lib.calculate(21)"
     , "        print(\"Result: %d\" % result)"
     , "        env.exit(0)"
@@ -1171,7 +1171,7 @@ p17b_dep_escape_change = testCase "17b-dependency escape change rechecks Hashabl
     , "        self.x.hash(h)"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(hash(Point(3)))"
     , "        env.exit(0)"
     ]
@@ -1209,7 +1209,7 @@ p17c_refresh_keeps_escape = testCase "17c-impl refresh keeps escape summaries" $
         , "        self.x.hash(h)"
         , ""
         , "actor main(env: Env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        print(hash(Point(u.g())))"
         , "        env.exit(0)"
         ]
@@ -1266,7 +1266,7 @@ p17d_codegen_refresh_keeps_escape = testCase "17d-codegen refresh keeps escape s
         , "        self.x.hash(h)"
         , ""
         , "actor main(env: Env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        print(hash(Point(3)))"
         , "        env.exit(0)"
         ]
@@ -1308,7 +1308,7 @@ p18_type_only_deps = testCase "18-type-only deps in signatures" $ do
     ]
   writeFileUtf8 (src </> "c.act") $ T.unlines
     [ "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        env.exit(0)"
     ]
   _ <- buildOutIn proj
@@ -1350,7 +1350,7 @@ p19_unused_import = testCase "19-unused import does not propagate" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -1384,7 +1384,7 @@ p20_add_remove_names = testCase "20-add/remove top-level names" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -1434,7 +1434,7 @@ p21_recursive_group = testCase "21-recursive group impl change propagates" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.use()"
     , "        env.exit(0)"
     ]
@@ -1475,7 +1475,7 @@ p22_multibind = testCase "22-multi-binding updates per-name hashes" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.get()"
     , "        env.exit(0)"
     ]
@@ -1508,7 +1508,7 @@ p23_codegen_mismatch = testCase "23-codegen hash mismatch triggers rebuild" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -1549,7 +1549,7 @@ p24_codegen_equal_hash = testCase "24-codegen mismatch names each stale file" $ 
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -1601,7 +1601,7 @@ p25_whitespace_change = testCase "25-whitespace-only change does not propagate" 
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -1627,7 +1627,7 @@ p26_corrupt_ty_header = testCase "26-corrupt .tydb header forces re-parse" $ do
     [ "import a"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(a.aaa)"
     , "        env.exit(0)"
     ]
@@ -1650,7 +1650,7 @@ p26_ty_version_mismatch = testCase "26b-.tydb version mismatch forces re-parse" 
     [ "import a"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(a.aaa)"
     , "        env.exit(0)"
     ]
@@ -1685,7 +1685,7 @@ p26_cut_short_ty_data = testCase "26c-.tydb data file cut short forces re-parse"
     [ "import a"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(a.f1(1, \"a\"))"
     , "        env.exit(0)"
     ]
@@ -1716,7 +1716,7 @@ p27_overlay_source_provider = testCase "27-overlay snapshots drive readModuleTas
     [ "import a"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(a.aaa)"
     , "        env.exit(0)"
     ]
@@ -1806,7 +1806,7 @@ p28_protocol_extension_deps = testCase "28-protocol/extension deps are recorded 
     , "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.runner(a.Widget())"
     , "        env.exit(0)"
     ]
@@ -1879,7 +1879,7 @@ p29_protocol_impl_rebuild = testCase "29-protocol impl change triggers back jobs
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(b.calc())"
     , "        env.exit(0)"
     ]
@@ -1939,7 +1939,7 @@ p30_only_build = testCase "30-only-build skips front passes" $ do
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -1985,7 +1985,7 @@ p31_missing_interfaces = testCase "31-missing interfaces rebuild front passes" $
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        b.bar()"
     , "        env.exit(0)"
     ]
@@ -2007,7 +2007,7 @@ p32_project_alt_output = testCase "32-project --types emits output" $ do
     [ "import a"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(a.aaa)"
     , "        env.exit(0)"
     ]
@@ -2115,7 +2115,7 @@ p33_comprehensive_hashes = testCase "33-comprehensive hash propagation" $ do
     , "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        l = a.Local(3)"
     , "        print(b.use_values() + b.use_method(l))"
     , "        env.exit(0)"
@@ -2177,7 +2177,7 @@ p34_removed_import_module = testCase "34-removed imported module fails before Zi
     [ "import b"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(b.bar())"
     , "        env.exit(0)"
     ]
@@ -2220,7 +2220,7 @@ p35_changed_path_keeps_unaffected_provider =
       [ "import b"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(b.bar())"
       , "        env.exit(0)"
       ]
@@ -2274,7 +2274,7 @@ p35_dbp_changed_path_includes_provider =
       , "import b"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(a.fa() + b.fb())"
       , "        env.exit(0)"
       ]
@@ -2311,7 +2311,7 @@ p36_removed_dep_name_triggers_front_refresh =
       [ "import libfoo.lib"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(libfoo.lib.foo())"
       , "        env.exit(0)"
       ]
@@ -2417,7 +2417,7 @@ p37_impl_refresh_missing_dep_hashes_reruns_front =
           , "    return libfoo.lib.foo() + libfoo.lib.bar()"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(value())"
           , "        env.exit(0)"
           ]
@@ -2466,7 +2466,7 @@ p38_project_lock_blocks_build =
     ensureCasesProject
     writeFileUtf8 (src </> "main.act") $ T.unlines
       [ "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        env.exit(0)"
       ]
     actonExe <- actonPath
@@ -2514,7 +2514,7 @@ p39_background_lock_does_not_block_build =
     ensureCasesProject
     writeFileUtf8 (src </> "main.act") $ T.unlines
       [ "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        env.exit(0)"
       ]
     withBackgroundCompilerLockHeld proj $ do
@@ -2531,7 +2531,7 @@ p40_background_lock_blocks_watch =
     ensureCasesProject
     writeFileUtf8 (src </> "main.act") $ T.unlines
       [ "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        env.exit(0)"
       ]
     withBackgroundCompilerLockHeld proj $ do
@@ -2575,7 +2575,7 @@ p41_stale_header_missing_import_reparses_source =
       [ "import b"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(b.bar())"
       , "        env.exit(0)"
       ]
@@ -2612,7 +2612,7 @@ p42_metadata_drift_refreshes_header =
       [ "import a"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(a.aaa)"
       , "        env.exit(0)"
       ]
@@ -2654,7 +2654,7 @@ p43_equal_act_ty_mtime_hashes_source =
       [ "import b"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(b.bar())"
       , "        env.exit(0)"
       ]
@@ -2704,7 +2704,7 @@ p44_provider_import_rename_reruns_dependent_front =
       , "    pass"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        env.exit(0)"
       ]
     writeFileUtf8 actBase $ T.unlines
@@ -2783,7 +2783,7 @@ p45_tydb_records_local_name_dependencies =
       [ "import a"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(a.make_box().get())"
       , "        env.exit(0)"
       ]
@@ -2925,7 +2925,7 @@ writeHashTraceMain =
     [ "import small"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(small.value())"
     , "        env.exit(0)"
     ]
@@ -2983,7 +2983,7 @@ p50_big_dep_added_name_keeps_small_fresh =
       , "    return big_dep.big.Node000A(1).score_node000a(2)"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(use_one())"
       , "        env.exit(0)"
       ]
@@ -3026,7 +3026,7 @@ p51_imported_lookup_stays_selective =
           , T.pack ("    return big_dep.big.used_value() + " ++ show (offset :: Int))
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(use_one())"
           , "        env.exit(0)"
           ]
@@ -3064,7 +3064,7 @@ p52_imported_witness_lookup_stays_selective =
           [ "import big_dep.big"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        box = big_dep.big.Box(1)"
           , "        other = big_dep.big.Box(1)"
           , "        ordered = big_dep.big.OrderedBox(1)"
@@ -3145,7 +3145,7 @@ p53_imported_attr_inference_stays_selective =
           , "    return args.get_bool(\"flag\")"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , T.pack ("        if read_flag(big_dep.big.Args()) and " ++ show (offset :: Int) ++ " > 0:")
           , "            env.exit(0)"
           , "        else:"
@@ -3200,7 +3200,7 @@ p55_dbp_reads_selected_statements =
       , "    return big.Node000A(1).score_node000a(2)"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(use_one())"
       , "        env.exit(0)"
       ]
@@ -3267,7 +3267,7 @@ p56_changed_path_prunes_removed_module =
         supportMain = typesDir </> casesProjName </> "main.closures.inc"
         rootActor = T.unlines
           [ "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
         opts = C.defaultCompileOptions
@@ -3325,7 +3325,7 @@ p58_full_build_drops_undeclared_root_stub =
         rootMain = typesDir </> "main.root.c"
         rootActor = T.unlines
           [ "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
     ensureCasesProject
@@ -3348,7 +3348,7 @@ p59_full_build_keeps_nested_module_binary =
         stamp p = (\st -> (fileID st, modificationTimeHiRes st)) <$> getFileStatus p
         rootActor = T.unlines
           [ "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        env.exit(0)"
           ]
     ensureCasesProject
@@ -3418,7 +3418,7 @@ p64_ext_c_edit_rebuilds_module =
           [ "import native"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(\"" <> label <> "\", native.answer())"
           , "        env.exit(0)"
           ]
@@ -3464,7 +3464,7 @@ p65_ext_c_deletion_rereads_module =
           [ "import native"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(\"" <> label <> "\", native.answer())"
           , "        env.exit(0)"
           ]
@@ -3546,7 +3546,7 @@ writeUtilNativeProject nativeImports utilComments = do
     , "import util"
     , ""
     , "actor main(env: Env):"
-    , "    proc def __startup__():"
+    , "    action def __startup__():"
     , "        print(util.greet(), native.answer())"
     , "        env.exit(0)"
     ]
@@ -3691,7 +3691,7 @@ p70_ext_c_include_edit_rebuilds_module =
           [ "import native"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(\"" <> label <> "\", native.answer())"
           , "        env.exit(0)"
           ]
@@ -3751,7 +3751,7 @@ p71_ext_c_including_own_header_settles =
       [ "import native"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(native.answer())"
       , "        env.exit(0)"
       ]
@@ -3776,7 +3776,7 @@ p72_ext_c_include_through_linked_directory =
           [ "import native"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(\"" <> label <> "\", native.answer())"
           , "        env.exit(0)"
           ]
@@ -4068,7 +4068,7 @@ p77_body_and_ext_c_edits_keep_header =
       , "import shapes"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(shapes.scaled(5), native.answer(), header_user.total())"
       , "        env.exit(0)"
       ]
@@ -4134,7 +4134,7 @@ p94_stale_reason_says_why =
       [ "import a"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(a.aaa)"
       , "        env.exit(0)"
       ]
@@ -4166,7 +4166,7 @@ p78_build_waits_for_dependency_lock =
       [ "import libfoo.lib"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(libfoo.lib.calculate(21))"
       , "        env.exit(0)"
       ]
@@ -4326,7 +4326,7 @@ p80_embed_path_counts_from_project =
       , "data = embed(\"data/a.txt\")"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(lib.text.size)"
       , "        env.exit(0)"
       ]
@@ -4394,7 +4394,7 @@ p81_embedded_file_reaches_executable =
           [ "import asset81"
           , ""
           , "actor main(env: Env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(\"" <> label <> "\", asset81.content.decode().strip(), asset81.other())"
           , "        env.exit(0)"
           ]
@@ -5037,7 +5037,7 @@ p91_embedded_file_with_byte_order_mark =
       [ "content = embed(\"data/value.txt\")"
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(content.hex())"
       , "        env.exit(0)"
       ]

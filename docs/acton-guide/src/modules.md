@@ -68,7 +68,7 @@ from time import now
 from time import now as rightnow
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(time.now())
         print(timmy.now())
         print(now())

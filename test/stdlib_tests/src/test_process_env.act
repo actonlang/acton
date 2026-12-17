@@ -5,7 +5,7 @@ import testing
 actor ProcessEnvInheritAllTester(t: testing.EnvT):
     """No custom env (inherit all including PATH)"""
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
 
         def on_stdout(p, data):
@@ -37,7 +37,7 @@ actor ProcessEnvInheritAllTester(t: testing.EnvT):
 actor ProcessEnvInheritPathTester(t: testing.EnvT):
     """Custom env without PATH (should inherit PATH from parent)"""
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
 
         def on_stdout(p, data):
@@ -71,7 +71,7 @@ actor ProcessEnvInheritPathTester(t: testing.EnvT):
 actor ProcessEnvCustomPathTester(t: testing.EnvT):
     """Custom env with custom PATH (should use provided PATH)"""
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
 
         def on_stdout(p, data):

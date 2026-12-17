@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a = " \t\n1234567".lstrip()
         if a != "1234567" or len(a) != 7:
             print("Unexpected result for lstrip a",a)

@@ -36,7 +36,7 @@ def check_dict(source: dict[str,int], expected: idict[str,int], env: Env):
         env.exit(1)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         check_list([], ilist(),env)
         check_list([1, 2, 3], ilist([1, 2, 3]),env)
         check_dict({}, idict(),env)

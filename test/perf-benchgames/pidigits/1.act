@@ -32,7 +32,7 @@ actor main(env):
     var k=0
     var res = ""
 
-    proc def __startup__():
+    action def __startup__():
         while i<n:
             k+=1
             next_Term(k)

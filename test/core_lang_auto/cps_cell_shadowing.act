@@ -72,7 +72,7 @@ proc def check_scope() -> None:
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_scope()
             print("Cell shadowing passed")

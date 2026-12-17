@@ -5,7 +5,7 @@ actor sleeper(cap):
         cap.sleep(sleep_time)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def work() -> bool:
             s1 = sleeper(env.rts)
             s2 = sleeper(env.rts)

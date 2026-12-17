@@ -12,7 +12,7 @@ expressions.
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a = 10
         b = 3
         word = "Acton"

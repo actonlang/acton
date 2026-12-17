@@ -6,6 +6,6 @@ def use(p: cptr) -> None:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         use(find())
         env.exit(0)

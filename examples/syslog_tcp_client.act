@@ -3,7 +3,7 @@ import std.syslog
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def finish(client: std.syslog.StreamClient):
             client.close()
             env.exit(0)

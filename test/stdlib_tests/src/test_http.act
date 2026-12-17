@@ -431,7 +431,7 @@ actor _test_HttpClientServer(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         body = b"Hello\x00\xff\xfe, world!"
         log = logging.Logger(t.log_handler)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -505,7 +505,7 @@ actor _test_HttpServerCompression(t: testing.EnvT):
     var port = 0
     var current = 0
 
-    proc def __startup__():
+    action def __startup__():
         big = _compressible_json()
         png = b"\x89PNG\r\n\x1a\n" + big
         # An answer that the handler compressed itself. Random digits keep it
@@ -621,7 +621,7 @@ actor _test_HttpServerNoCompressionByDefault(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         big = _compressible_json()
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -684,7 +684,7 @@ actor _test_HttpClientDecompression(t: testing.EnvT):
     var port = 0
     var current = 0
 
-    proc def __startup__():
+    action def __startup__():
         big = _compressible_json()
         # Path, request headers, then the Accept-Encoding the server sees, and
         # the Content-Encoding, Content-Length presence and body the client gets
@@ -777,7 +777,7 @@ actor _test_HttpClientWithoutCompression(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         big = _compressible_json()
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -837,7 +837,7 @@ actor _test_HttpClientUndecodableBody(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
 
@@ -898,7 +898,7 @@ actor _test_HttpCompressionEndToEnd(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         big = _compressible_json()
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -970,7 +970,7 @@ actor _test_HttpClientPipelinedResponses(t: testing.EnvT):
     var responded = False
     var got_first = False
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1061,7 +1061,7 @@ actor _test_HttpServerPipelinedRequests(t: testing.EnvT):
     var parser = std.http.MessageParser()
     var bodies: list[bytes] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1145,7 +1145,7 @@ actor _test_HttpServerConnectionClose(t: testing.EnvT):
     var bodies: list[bytes] = []
     var handled: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1233,7 +1233,7 @@ actor _test_HttpsServerPipelinedRequests(t: testing.EnvT):
     var parser = std.http.MessageParser()
     var bodies: list[bytes] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1311,7 +1311,7 @@ actor _test_HttpServerMalformedRequest(t: testing.EnvT):
     var bodies: list[bytes] = []
     var handled: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1391,7 +1391,7 @@ actor _test_HttpServerHttp10(t: testing.EnvT):
     var bodies: list[bytes] = []
     var handled: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1470,7 +1470,7 @@ actor _test_HttpServerDuplicateRespond(t: testing.EnvT):
     var bodies: list[bytes] = []
     var handled: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1549,7 +1549,7 @@ actor _test_HttpServerLateCbInstall(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1620,7 +1620,7 @@ actor _test_HttpServerHandlerCallsBack(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1693,7 +1693,7 @@ actor _test_HttpClientCallbackCallsBack(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1771,7 +1771,7 @@ actor _EarlyRequests(t: testing.EnvT, scheme: str):
     var handled: list[str] = []
     var received: list[bytes] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         expected = [("/" + str(i)).encode() for i in range(200)]
@@ -1864,14 +1864,14 @@ actor _EarlyRequests(t: testing.EnvT, scheme: str):
 actor _test_HttpClientEarlyRequests(t: testing.EnvT):
     """HTTP requests issued before the client has connected are sent exactly once"""
 
-    proc def __startup__():
+    action def __startup__():
         _EarlyRequests(t, "http")
 
 
 actor _test_HttpsClientEarlyRequests(t: testing.EnvT):
     """HTTPS requests issued before the client has connected are sent exactly once"""
 
-    proc def __startup__():
+    action def __startup__():
         _EarlyRequests(t, "https")
 
 
@@ -1889,7 +1889,7 @@ actor _test_HttpClientLargeChunkedResponse(t: testing.EnvT):
     var responded = False
     var sw = time.Stopwatch()
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -1983,7 +1983,7 @@ actor _test_HttpClientMalformedResponse(t: testing.EnvT):
     var errors: list[str] = []
     var closed_by_client = False
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -2076,7 +2076,7 @@ actor _ServerClosesOnMalformed(t: testing.EnvT, request: bytes):
     var bodies: list[bytes] = []
     var handled: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -2143,14 +2143,14 @@ actor _ServerClosesOnMalformed(t: testing.EnvT, request: bytes):
 actor _test_HttpServerBadRequestLine(t: testing.EnvT):
     """Server closes the connection on a request line it does not accept"""
 
-    proc def __startup__():
+    action def __startup__():
         _ServerClosesOnMalformed(t, b"GET / HTTP/2.0\r\nHost: 127.0.0.1\r\n\r\n")
 
 
 actor _test_HttpServerBadFramingAlone(t: testing.EnvT):
     """Server closes the connection at once on malformed framing with no request pending"""
 
-    proc def __startup__():
+    action def __startup__():
         _ServerClosesOnMalformed(t, b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: many\r\n\r\n")
 
 
@@ -2176,7 +2176,7 @@ actor _test_HttpClientReconnect(t: testing.EnvT):
     var errors: list[str] = []
     var requested = False
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -2279,7 +2279,7 @@ actor _test_HttpClientHeadRequest(t: testing.EnvT):
     var responded = False
     var got_head = False
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         t.timeout(15.0)
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -2366,7 +2366,7 @@ actor _test_HttpsClientServer(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         log = logging.Logger(t.log_handler)
         listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -2439,7 +2439,7 @@ actor _test_HttpsServerCompression(t: testing.EnvT):
     var done = False
     var port = 0
 
-    proc def __startup__():
+    action def __startup__():
         big = _compressible_json()
         listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -2503,7 +2503,7 @@ actor _test_HttpListenerReportsEndpoint(t: testing.EnvT):
     var port = 0
     var first: ?std.http.Listener = None
 
-    proc def __startup__():
+    action def __startup__():
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
 
         def _finish(error: ?Exception):
@@ -2564,7 +2564,7 @@ actor _test_HttpsListenerReportsEndpoint(t: testing.EnvT):
     var port = 0
     var first: ?std.http.TLSListener = None
 
-    proc def __startup__():
+    action def __startup__():
         serv_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
 
         def _finish(error: ?Exception):

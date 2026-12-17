@@ -164,7 +164,7 @@ actor tls_handshake(t: testing.EnvT, what: str,
         client_errors.append(error)
         after 0.3: finish()
 
-    proc def __startup__():
+    action def __startup__():
         after 8: finish()
         net.TLSListener(listen_cap, "127.0.0.1", 0, SERVER_CERT_PEM, SERVER_KEY_PEM, on_listen, on_accept,
                         client_auth=client_auth, verify_tls=server_verify_tls, ca_pem=server_ca_pem, protocols=server_protocols,
@@ -181,7 +181,7 @@ def find_error(errors: list[str], text: str) -> bool:
 actor _test_TLSMutualAuth(t: testing.EnvT):
     """Both ends present a certificate from a private CA and see the other's"""
 
-    proc def __startup__():
+    action def __startup__():
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if c is not None and s is not None:
                 mutual_auth_check(h, c, s, server_errors)
@@ -221,7 +221,7 @@ actor _test_TLSMissingClientCert(t: testing.EnvT):
     # The client may see a TLS alert, a failed record MAC, or a connection
     # reset. Only the server can reliably report why it rejected the peer.
 
-    proc def __startup__():
+    action def __startup__():
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if s is not None:
                 h.failure("server accepted a client without a certificate")
@@ -238,7 +238,7 @@ actor _test_TLSMissingClientCert(t: testing.EnvT):
 actor _test_TLSClientCertUnknownCA(t: testing.EnvT):
     """A client certificate from a CA the server does not trust is rejected"""
 
-    proc def __startup__():
+    action def __startup__():
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if s is not None:
                 h.failure("server accepted an untrusted client certificate")
@@ -256,7 +256,7 @@ actor _test_TLSClientCertUnknownCA(t: testing.EnvT):
 actor _test_TLSServerCertUnknownCA(t: testing.EnvT):
     """A server certificate from a CA the client does not trust is rejected"""
 
-    proc def __startup__():
+    action def __startup__():
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if c is not None:
                 h.failure("client connected to an untrusted server")
@@ -273,7 +273,7 @@ actor _test_TLSServerCertUnknownCA(t: testing.EnvT):
 actor _test_TLSServerNameMismatch(t: testing.EnvT):
     """A server certificate that does not match server_name is rejected"""
 
-    proc def __startup__():
+    action def __startup__():
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if c is not None:
                 h.failure("client connected to a server with the wrong name")
@@ -288,7 +288,7 @@ actor _test_TLSServerNameMismatch(t: testing.EnvT):
 actor tls_server_name_ok(t: testing.EnvT, server_name: str):
     """The server certificate verifies with server_name"""
 
-    proc def __startup__():
+    action def __startup__():
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if c is not None:
                 result = c.tls_info().verify_result
@@ -305,14 +305,14 @@ actor tls_server_name_ok(t: testing.EnvT, server_name: str):
 actor _test_TLSServerNameLocalhost(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         tls_server_name_ok(t, "localhost")
 
 
 actor _test_TLSServerNameNone(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         tls_server_name_ok(t, "")
 
 
@@ -320,7 +320,7 @@ actor _test_TLSVerifyPeerPins(t: testing.EnvT):
     """verify_peer sees a verified server certificate and accepts it"""
     var seen = -2
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             seen = result
             return certs == [pem_to_der(SERVER_CERT_PEM)]
@@ -339,7 +339,7 @@ actor _test_TLSVerifyPeerPins(t: testing.EnvT):
 actor _test_TLSVerifyPeerRejects(t: testing.EnvT):
     """verify_peer rejects a server certificate that verified"""
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             return False
 
@@ -358,7 +358,7 @@ actor _test_TLSVerifyPeerCannotOverride(t: testing.EnvT):
     """With verify_tls=True, verify_peer cannot accept a certificate that failed verification"""
     var called = False
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             called = True
             return True
@@ -380,7 +380,7 @@ actor _test_TLSVerifyPeerFingerprint(t: testing.EnvT):
     """With verify_tls=False, verify_peer decides alone and sees why verification failed"""
     var seen = -2
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             seen = result
             return certs == [pem_to_der(SERVER_CERT_PEM)]
@@ -425,7 +425,7 @@ actor tls_writing_server(t: testing.EnvT, on_listening: action(tls_writing_serve
         if listener is not None:
             listener.close()
 
-    proc def __startup__():
+    action def __startup__():
         net.TLSListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, SERVER_CERT_PEM, SERVER_KEY_PEM, on_listen, on_accept)
 
 
@@ -437,7 +437,7 @@ actor tls_verify_peer_data(t: testing.EnvT, accept: bool):
     var connected = False
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         def finish(error: ?str):
             if done:
@@ -504,14 +504,14 @@ actor tls_verify_peer_data(t: testing.EnvT, accept: bool):
 actor _test_TLSVerifyPeerAcceptedData(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         tls_verify_peer_data(t, True)
 
 
 actor _test_TLSVerifyPeerRejectedNoData(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         tls_verify_peer_data(t, False)
 
 
@@ -519,7 +519,7 @@ actor _test_TLSListenerVerifyPeerAccepts(t: testing.EnvT):
     """A listener's verify_peer accepts a client whose certificate verified"""
     var seen = -2
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             seen = result
             return certs == [pem_to_der(CLIENT_CERT_PEM)]
@@ -540,7 +540,7 @@ actor _test_TLSListenerVerifyPeerCannotOverride(t: testing.EnvT):
     """With verify_tls=True, a listener's verify_peer cannot accept a client certificate that failed verification"""
     var called = False
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             called = True
             return True
@@ -563,7 +563,7 @@ actor _test_TLSListenerVerifyPeerNoCert(t: testing.EnvT):
     """With verify_tls=False, a listener's verify_peer can accept a client without a certificate"""
     var seen = -2
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             seen = result
             return certs == []
@@ -584,7 +584,7 @@ actor _test_TLSListenerVerifyPeerFingerprint(t: testing.EnvT):
     """With verify_tls=False, a listener's verify_peer can accept an untrusted client certificate by its fingerprint"""
     var seen = -2
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             seen = result
             return certs == [pem_to_der(CLIENT_CERT_PEM)]
@@ -604,7 +604,7 @@ actor _test_TLSListenerVerifyPeerFingerprint(t: testing.EnvT):
 actor _test_TLSListenerVerifyPeerRejects(t: testing.EnvT):
     """A listener's verify_peer rejects a client whose certificate verified"""
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             return False
 
@@ -623,7 +623,7 @@ actor _test_TLSListenerVerifyPeerRejects(t: testing.EnvT):
 actor _test_TLSListenerVerifyPeerRaises(t: testing.EnvT):
     """A listener's verify_peer that raises rejects the client rather than holding the connection"""
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             raise ValueError("broken verify_peer")
 
@@ -642,7 +642,7 @@ actor _test_TLSListenerVerifyPeerRaises(t: testing.EnvT):
 actor tls_listener_config_error(t: testing.EnvT, client_auth: bool, verify_tls: bool, verify_peer: ?action(list[bytes], int) -> bool, expect: str):
     """A listener with conflicting client_auth, verify_tls and verify_peer does not listen"""
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
 
         def on_listen(l: net.TLSListener, error: ?str):
@@ -665,7 +665,7 @@ actor tls_listener_config_error(t: testing.EnvT, client_auth: bool, verify_tls: 
 actor _test_TLSListenerVerifyPeerNeedsClientAuth(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         def verify(certs: list[bytes], result: int) -> bool:
             return True
 
@@ -675,7 +675,7 @@ actor _test_TLSListenerVerifyPeerNeedsClientAuth(t: testing.EnvT):
 actor _test_TLSListenerNoVerifyNeedsVerifyPeer(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         tls_listener_config_error(t, True, False, None, "client_auth=True with verify_tls=False needs verify_peer")
 
 
@@ -694,7 +694,7 @@ actor _test_TLSClientHandshakeTimeout(t: testing.EnvT):
     var events: list[str] = []
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         t.timeout(15.0)
 
@@ -760,7 +760,7 @@ actor _test_TLSServerHandshakeTimeout(t: testing.EnvT):
     var client: ?net.TCPConnection = None
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         def finish(error: ?str):
             if done:
@@ -810,7 +810,7 @@ actor _test_TLSCloseWhileConnecting(t: testing.EnvT):
     var closes = 0
     var events: list[str] = []
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         def on_listen(l: net.TLSListener, error: ?str):
             if error is not None:
@@ -854,7 +854,7 @@ actor _test_TLSListenerCloseAbortsHandshake(t: testing.EnvT):
     var client: ?net.TCPConnection = None
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
         def finish(error: ?str):
             if done:

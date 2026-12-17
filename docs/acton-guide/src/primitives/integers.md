@@ -93,7 +93,7 @@ file format, or external API.</p>
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         count = 42
         port = u16(5000)
         huge = bigint(123456789012345678901234567890)

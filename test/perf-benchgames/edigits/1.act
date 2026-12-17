@@ -41,7 +41,7 @@ def test_k(n, k) -> bool:
         return (int(log_10_k_factorial) >= n+50)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = 27 if len(env.argv) < 2 else int(env.argv[1])
         k = binary_search(n)
         p, q = sum_terms(0, k - 1)

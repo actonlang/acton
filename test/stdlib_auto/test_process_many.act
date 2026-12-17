@@ -3,7 +3,7 @@ actor GC(env):
         env.rts.gc()
         after 0.0001: _tihi()
 
-    proc def __startup__():
+    action def __startup__():
         after 0: _tihi()
 
 
@@ -45,7 +45,7 @@ actor main(env: Env):
             i += 1
             after 0: run_tests()
 
-    proc def __startup__():
+    action def __startup__():
         if len(env.argv) > 1:
             num = int(env.argv[1])
 

@@ -25,7 +25,7 @@ proc def run(args: std.argparse.Args) -> None:
     pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # 1. bare loop-carried local must survive the loop
         if loop_carried(["a", "Z", "b"], "Z") is None:
             print("FAIL: loop-carried local rolled back to None", err=True)

@@ -163,7 +163,7 @@ def check_frozen(fail: list[str]):
         fail.append("frozen |=")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         fail: list[str] = []
         check_ior(fail)
         check_iand(fail)

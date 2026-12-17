@@ -123,7 +123,7 @@ def check[T(Integral, Div[float])](name: str, bits: int, signed: bool, xs: list[
                 raise ValueError(what + " / " + str(by) + " is " + str(g_truediv(x, y)))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             v64: list[int] = [0, 1, -1, 5, -5, 14, 15, 16, -15, -16, 25, -25, 149, 150, 151, -151,
                               3037000499, -3037000499, 9223372036854775807, -9223372036854775807, -9223372036854775808]

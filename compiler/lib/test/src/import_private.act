@@ -1,7 +1,7 @@
 from import_private_a import *
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(__foo)
         print(public_value)
         env.exit(0)

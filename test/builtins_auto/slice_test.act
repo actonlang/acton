@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         lst = list(range(100))
         lst2 = lst[-1:0:-2]
         lst2[10:30:2] = range(100, 110)

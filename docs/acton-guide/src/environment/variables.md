@@ -25,7 +25,7 @@ needs to preserve the original bytes, avoid round-tripping through
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env_user = env.vars.getenv("USER")
         if env_user is None:
             env_user = "unknown"
@@ -74,7 +74,7 @@ proc def user_name(vars: EnvVar) -> str:
     return "unknown"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("User:", user_name(env.vars))
         env.exit(0)
 ```

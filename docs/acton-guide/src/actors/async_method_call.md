@@ -20,7 +20,7 @@ actor main(env):
     def stop():
         env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         w1 = Worker("one")
         w2 = Worker("two")
 

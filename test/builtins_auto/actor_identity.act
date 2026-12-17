@@ -4,7 +4,7 @@ def same(a: main, b: main):
 actor main(env):
 
 
-    proc def __startup__():
+    action def __startup__():
         if same(self, self):
             print("Same!")
             env.exit(0)

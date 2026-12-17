@@ -10,7 +10,7 @@ sumSquares = [sum ([i * i for i in range(k)]) for k in range(1,10)]
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
        print(squares(5)+squares(3))
        print(f(2))
        print(sumSquares)

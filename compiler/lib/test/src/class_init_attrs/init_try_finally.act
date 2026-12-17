@@ -15,7 +15,7 @@ def risky_operation() -> int:
     return 42
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = TestClass()
         print("x =", t.x, "y =", t.y)
         env.exit(0)

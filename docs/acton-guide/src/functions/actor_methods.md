@@ -32,7 +32,7 @@ actor main(env):
     def compute(a):
         return multiply(a, secret)
 
-    proc def __startup__():
+    action def __startup__():
         result = compute(3)
         print("Result:", result)
         env.exit(0)

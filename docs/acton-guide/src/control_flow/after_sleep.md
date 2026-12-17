@@ -26,7 +26,7 @@ actor main(env):
         else:
             after 1: tick()
 
-    proc def __startup__():
+    action def __startup__():
         tick()
 ```
 

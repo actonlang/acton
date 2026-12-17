@@ -1,7 +1,7 @@
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         # Basic tests with str keys
         d: dict[str, str] = {"a": "A"}
 

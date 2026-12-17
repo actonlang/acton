@@ -91,7 +91,7 @@ actor main(env):
         c0 = gc_count()
         after 0.01: churn(0)
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(2000):
             cptr_holders.append(Holder())
         for i in range(2000):

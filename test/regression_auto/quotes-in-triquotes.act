@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         a = """foo"bar"cookie"""
         print(a)
         env.exit(0)

@@ -5170,8 +5170,8 @@ main = do
         expect report ["Child"] "p" False
       it "defers startup bodies but treats ordinary calls eagerly" $ do
         report <- analyze
-          [ "actor Good(p):", "    proc def __startup__():", "        print(p.item)"
-          , "actor Bad(p):", "    proc def __startup__():", "        print(p.item)", "    dispatch = __startup__()", "    saved = p" ]
+          [ "actor Good(p):", "    action def __startup__():", "        print(p.item)"
+          , "actor Bad(p):", "    action def __startup__():", "        print(p.item)", "    dispatch = __startup__()", "    saved = p" ]
         expect report ["Good"] "p" True
         expect report ["Bad"] "p" False
       it "retains self provenance through bound callback aliases and lambdas" $ do
@@ -8795,7 +8795,7 @@ testShowBoolInheritance env0 = describe "Inherited Show and Bool witnesses" $ do
       , "    def accept(c):"
       , "        s = Server(c)"
       , "        c.cb_install(s.on_receive)"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        accept(Channel())" ]
     Pretty.print typed `shouldSatisfy` isInfixOf "ShowD_value()"
 

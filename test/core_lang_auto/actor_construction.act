@@ -17,7 +17,7 @@ actor Leaf(journal: Journal, label: str):
         journal.record("ping-" + label)
         return 1
 
-    proc def __startup__():
+    action def __startup__():
         started = True
         journal.record("startup-" + label)
 
@@ -30,7 +30,7 @@ actor Family(journal: Journal, valid: bool):
     def ready() -> bool:
         return started
 
-    proc def __startup__():
+    action def __startup__():
         started = True
         journal.record("startup-family")
 
@@ -49,7 +49,7 @@ com def catch_failure(journal: Journal) -> int:
 actor CaughtFailure(journal: Journal):
     caught = catch_failure(journal)
 
-    proc def __startup__():
+    action def __startup__():
         journal.record("must-not-run")
 
 actor Collected(journal: Journal, rts: EnvRTS, valid: bool):
@@ -130,5 +130,5 @@ proc def run_checks(env):
     env.exit(0)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         run_checks(env)

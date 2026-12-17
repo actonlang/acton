@@ -26,7 +26,7 @@ Source:
 #!/usr/bin/env runacton
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("Hello World!")
         env.exit(0)
 ```

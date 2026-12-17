@@ -2,7 +2,7 @@ import std.math
 from std.math import sqrt as square_root
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         assert square_root(9.0) == 3.0
         assert 1.0 / std.math.sqrt(-0.0) < 0.0
         infinity = float("inf")

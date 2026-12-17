@@ -2,7 +2,7 @@ def foo(a):
     print(a)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         b = 1
         foo(b)
         env.exit(0)

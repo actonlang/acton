@@ -1,0 +1,5 @@
+actor Example():
+    update: action(int) -> int
+
+    proc def update(value: int) -> int:
+        return value

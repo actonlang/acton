@@ -1,11 +1,11 @@
 actor worker(report):
 
 
-    proc def __startup__():
+    action def __startup__():
         report()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def report():
             print('Done!')
             env.exit(0)

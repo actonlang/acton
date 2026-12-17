@@ -26,7 +26,7 @@ def square(n):
     return n * n
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(apply_twice(double, 3))
         print(apply_twice(square, 2))
         env.exit(0)

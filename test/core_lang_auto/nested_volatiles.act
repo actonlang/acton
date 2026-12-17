@@ -7,7 +7,7 @@ def sum_iter(b: list[int], size):
     return v
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         x = sum_iter([1000,200,30,4], 4)
         if x != 1234:
             print('Excpected 1234, got', x)

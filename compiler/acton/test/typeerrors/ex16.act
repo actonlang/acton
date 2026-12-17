@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def test():
             foo: ?list[int] = None
             foo = [1, 2, 3]

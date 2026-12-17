@@ -26,7 +26,7 @@ actor main(env):
             print("FAIL:", what)
             failures += 1
 
-    proc def __startup__():
+    action def __startup__():
         def check(chunks: list[bytes], expected: list[str]):
             decoder = StringDecoder(events.on_text, on_error=events.on_error)
             for chunk in chunks:

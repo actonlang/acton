@@ -9,7 +9,7 @@ actor Local():
         return x + 1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         counter = shared.Counter()
         local = Local()
         total = 0

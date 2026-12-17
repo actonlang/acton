@@ -28,7 +28,7 @@ actor Setter(report: action(list[int]) -> None, rounds: int, n: int):
             if round < rounds:
                 set_timers()
 
-    proc def __startup__():
+    action def __startup__():
         set_timers()
 
 actor main(env):
@@ -45,6 +45,6 @@ actor main(env):
         if reports == setters * rounds:
             env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         for s in range(setters):
             Setter(report, rounds, n)

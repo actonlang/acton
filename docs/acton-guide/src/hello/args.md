@@ -7,7 +7,7 @@ We can rewrite our program to print a user supplied name to greet rather than th
 Source:
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("Hello " + env.argv[1] + "!")
         env.exit(0)
 ```

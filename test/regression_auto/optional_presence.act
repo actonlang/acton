@@ -147,7 +147,7 @@ def layout_checks() -> bool:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         item = Child()
         assert item.f00 is None and item.f63 is None and item.f64 is None
         item.f00 = 0

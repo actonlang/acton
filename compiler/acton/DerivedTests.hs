@@ -357,7 +357,7 @@ derivedModuleTests = testGroup "derived modules"
               [ "import lit"
               , ""
               , "actor main(env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(lit.text.encode().hex())"
               , "        env.exit(0)"
               ])
@@ -553,7 +553,7 @@ derivedModuleTests = testGroup "derived modules"
               [ "import fleet.layers.a"
               , ""
               , "actor main(env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(fleet.layers.a.size)"
               , "        env.exit(0)"
               ])
@@ -564,7 +564,7 @@ derivedModuleTests = testGroup "derived modules"
         -- The function returns no module any more.  The directories fleet
         -- and fleet/layers then hold nothing and are removed.
         removeFile (proj </> "parts/a.txt")
-        writeFile (proj </> "src/fleet/main.act") "actor main(env):\n    proc def __startup__():\n        env.exit(0)\n"
+        writeFile (proj </> "src/fleet/main.act") "actor main(env):\n    action def __startup__():\n        env.exit(0)\n"
         _ <- succeeds "the input file was removed" acton proj ["build"]
         assertBool "the directories of the removed module are removed" . not =<< doesPathExist (proj </> "out/derived/src/fleet")
         assertBool "the derived source directory stays" =<< doesDirectoryExist (proj </> "out/derived/src")
@@ -760,7 +760,7 @@ derivedModuleTests = testGroup "derived modules"
               [ "import lib.table"
               , ""
               , "actor main(env):"
-              , "    proc def __startup__():"
+              , "    action def __startup__():"
               , "        print(lib.table.size)"
               , "        env.exit(0)"
               ])
@@ -789,7 +789,7 @@ derivedModuleTests = testGroup "derived modules"
               , "def inner(inputs: dict[str, derive.InputFile]) -> str:"
               , "    return 'count = 41\\n'"
               ])
-          , ("src/main.act", "import outer\n\nactor main(env):\n    proc def __startup__():\n        print(outer.count)\n        env.exit(0)\n")
+          , ("src/main.act", "import outer\n\nactor main(env):\n    action def __startup__():\n        print(outer.count)\n        env.exit(0)\n")
           ] $ \acton proj -> do
         -- The build of one file finds that it needs inner when outer is
         -- written: it plans again after a derived module was written.
@@ -906,7 +906,7 @@ derivedModuleTests = testGroup "derived modules"
         forM_ (kept "schema") $ \file -> assertBool (file ++ " stays") =<< doesFileExist (proj </> file)
         -- The last entry is removed.
         writeFile (proj </> "Build.act") (buildAct "demo" [])
-        writeFile (proj </> "src/demo.act") "actor main(env):\n    proc def __startup__():\n        print(\"alone\")\n        env.exit(0)\n"
+        writeFile (proj </> "src/demo.act") "actor main(env):\n    action def __startup__():\n        print(\"alone\")\n        env.exit(0)\n"
         _ <- succeeds "second build" acton proj ["build"]
         assertEqual "output" "alone\n" =<< runBinary (proj </> "out/bin/demo")
         assertBool "out/derived is removed" . not =<< doesPathExist (proj </> "out/derived")
@@ -1152,7 +1152,7 @@ derivedModuleTests = testGroup "derived modules"
                , "text: bytes = embed(\"embedded/text.txt\")"
                , ""
                , "actor main(env):"
-               , "    proc def __startup__():"
+               , "    action def __startup__():"
                , "        print(len(facts.files), len(text))"
                , "        env.exit(0)"
                ])
@@ -1196,7 +1196,7 @@ derivedModuleTests = testGroup "derived modules"
           ])
         writeFiles (tmp </> "app")
           [ ("Build.act", buildAct "app" ["dependencies = {", "    \"lib\": (path=\"../lib\")", "}"])
-          , ("src/app.act", "import lib.table\n\nactor main(env):\n    proc def __startup__():\n        print(lib.table.owner)\n        env.exit(0)\n")
+          , ("src/app.act", "import lib.table\n\nactor main(env):\n    action def __startup__():\n        print(lib.table.owner)\n        env.exit(0)\n")
           ]
         withActon acton (tmp </> "app") ["build", "--watch", "--color", "never"] $ \run -> do
           awaitLines run "the first build" "Final compilation done" 1
@@ -1326,7 +1326,7 @@ derivedModuleTests = testGroup "derived modules"
         writeFiles (tmp </> "lib") (libFiles "lib")
         writeFiles (tmp </> "app")
           [ ("Build.act", buildAct "app" ["dependencies = {", "    \"lib\": (path=\"../lib\")", "}"])
-          , ("src/app.act", "import lib.table\n\nactor main(env):\n    proc def __startup__():\n        print(lib.table.owner)\n        env.exit(0)\n")
+          , ("src/app.act", "import lib.table\n\nactor main(env):\n    action def __startup__():\n        print(lib.table.owner)\n        env.exit(0)\n")
           ]
         -- The test holds the lock of lib while the build of app starts.
         held <- newEmptyMVar
@@ -1518,7 +1518,7 @@ errorCases =
   , ( "a derived module below a name that ends with .* with a type error"
     , [ ("Build.act", demoBuildActBelow)
       , ("src/gen.act", schemaOf "dict[str, str]" ["return {\"schema.bad\": \"greeting: int = 'x'\\n\"}"])
-      , ("src/demo.act", "actor main(env):\n    proc def __startup__():\n        env.exit(0)\n") ]
+      , ("src/demo.act", "actor main(env):\n    action def __startup__():\n        env.exit(0)\n") ]
     , [], ["--> out/derived/src/schema/bad.act@1:17", "Note: schema.bad is a derived module. The function gen.schema returned its source"] )
   , ( "a derived module whose actor main cannot be the root actor"
     , [ ("src/gen.act", schemaOf "str" ["return \"actor main(n: int):\\n    pass\\n\""])
@@ -1542,7 +1542,7 @@ demoFiles =
       [ "import schema"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(schema.greeting)"
       , "        env.exit(0)"
       ])
@@ -1631,7 +1631,7 @@ describedFiles =
       [ "import facts"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        for codes, size, sha256 in facts.files:"
       , "            print(\"\".join([chr(c) for c in codes]), size, sha256)"
       , "        env.exit(0)"
@@ -1664,7 +1664,7 @@ shopFiles =
       [ "import assets"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        for path, content in assets.files.items():"
       , "            print(path.encode().hex(), content.hex())"
       , "        env.exit(0)"
@@ -1715,7 +1715,7 @@ pagesFiles = overrideFiles shopFiles
       , "import page.index"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(len(assets.files), page.index.size, page.index.body == assets.files[\"/index.html\"])"
       , "        print(page.app.body.decode().strip())"
       , "        env.exit(0)"
@@ -1764,7 +1764,7 @@ typedFiles =
       [ "import model.schema as schema"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(schema.codes)"
       , "        print(schema.depth, schema.ratio, schema.whole, schema.flag, schema.no_note, schema.level)"
       , "        print(schema.name, schema.names, schema.sizes, schema.first, schema.second)"
@@ -1797,7 +1797,7 @@ severalFiles =
       , "import part.b"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(\" \".join(names.names))"
       , "        print(part.a.size, part.b.size)"
       , "        env.exit(0)"
@@ -1824,7 +1824,7 @@ severalWithoutB = unlines
   , "import part.a"
   , ""
   , "actor main(env):"
-  , "    proc def __startup__():"
+  , "    action def __startup__():"
   , "        print(\" \".join(names.names))"
   , "        print(part.a.size)"
   , "        env.exit(0)"
@@ -1855,7 +1855,7 @@ belowFiles :: [(FilePath, String)]
 belowFiles = belowNamed "part" ++
   [ ("parts/a.txt", "1")
   , ("parts/b.txt", "22")
-  , ("src/below.act", "actor main(env):\n    proc def __startup__():\n        print(\"alone\")\n        env.exit(0)\n")
+  , ("src/below.act", "actor main(env):\n    action def __startup__():\n        print(\"alone\")\n        env.exit(0)\n")
   ]
 
 -- | The Build.act and the function of the project below with the given
@@ -1875,7 +1875,7 @@ belowWithTop = unlines
   , "import part.a"
   , ""
   , "actor main(env):"
-  , "    proc def __startup__():"
+  , "    action def __startup__():"
   , "        print(part.kind, part.a.size)"
   , "        env.exit(0)"
   ]
@@ -1887,7 +1887,7 @@ belowImports name = unlines
   [ "import part." ++ name
   , ""
   , "actor main(env):"
-  , "    proc def __startup__():"
+  , "    action def __startup__():"
   , "        print(part." ++ name ++ ".size)"
   , "        env.exit(0)"
   ]
@@ -1918,7 +1918,7 @@ movedFiles reversed first =
       , "import part.a"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(a_top.name, b_top.name, part.a.size)"
       , "        env.exit(0)"
       ])
@@ -1986,7 +1986,7 @@ appFiles name =
       , "import wrapped"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(\"lib:\" + lib.table.owner)"
       , "        print(\"app:\" + local.owner)"
       , "        print(\"own:\" + wrapped.owner)"
@@ -2017,7 +2017,7 @@ relabelFiles =
       , "import c"
       , ""
       , "actor main(env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        print(b.name, c.name)"
       , "        env.exit(0)"
       ])

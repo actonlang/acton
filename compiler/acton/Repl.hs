@@ -582,7 +582,7 @@ renderReplMainSource st =
       [ "import " ++ replEvalModuleName
       , ""
       , "actor main(env: Env):"
-      , "    proc def __startup__():"
+      , "    action def __startup__():"
       , "        try:"
       , "            " ++ replEvalModuleName ++ ".eval()"
       , "            env.exit(0)"

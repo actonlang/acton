@@ -9,6 +9,6 @@ extension int (Proto):
         return 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print((3).a())
         env.exit(0)

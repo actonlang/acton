@@ -23,7 +23,7 @@ class TestClass(object):
         self.w = compute(self.x) + compute(self.y) + self.z
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = TestClass()
         print(t.x)  # 5
         print(t.y)  # 20

@@ -29,7 +29,7 @@ actor _test_SyslogLoggingSinkLevels(t: testing.AsyncT):
     var count = 0
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         levels = [logging.EMERGENCY, logging.ALERT, logging.CRITICAL, logging.ERR,
                   logging.WARNING, logging.INFO, logging.NOTICE, logging.DEBUG,
                   logging.VERBOSE, logging.TRACE]
@@ -73,7 +73,7 @@ actor _test_SyslogLoggingSinkFormatting(t: testing.AsyncT):
     var count = 0
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         expected = [
             "\ufeff2003-10-11T22:14:15.123456789Z INFO   app>worker: example.Worker[-17]: café 🫡 - {{'answer':42, 'missing':None}}".encode(),
             b"\xef\xbb\xbf2003-10-11T22:14:15.123456789Z INFO   app>worker: example.Worker[-17]:  - {'answer':42}",
@@ -121,7 +121,7 @@ actor _test_SyslogLoggingSinkAppNames(t: testing.AsyncT):
     var count = 0
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         cases: list[(path: list[str], name: ?str, app_name: ?str, expected: ?str)] = [
             (["service", "http", "worker"], "worker", None, "service"),
             (["service", "http"], None, None, "service"),
@@ -168,7 +168,7 @@ actor _test_SyslogLoggingSinkTimestamps(t: testing.AsyncT):
     var count = 0
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         offsets: list[?int] = [0, 3600, -3600, 19800, -19800, None]
         expected: list[?str] = [
             "2003-10-11T22:14:15.123456Z",
@@ -210,7 +210,7 @@ actor logging_sink_network(t: testing.EnvT, stream: bool):
     var close_client: ?action() -> None = None
     var done = False
 
-    proc def __startup__():
+    action def __startup__():
         cap = net.NetCap(t.env.cap)
         def close():
             if close_client is not None:
@@ -320,12 +320,12 @@ actor logging_sink_network(t: testing.EnvT, stream: bool):
 actor _test_SyslogLoggingSinkUDP(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         logging_sink_network(t, False)
 
 
 actor _test_SyslogLoggingSinkTCP(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         logging_sink_network(t, True)

@@ -53,7 +53,7 @@ mut def advance(bodies: array[float], n: int):
             i += 7
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 1000
         bodies: array[float] = array(35)
         i = 0

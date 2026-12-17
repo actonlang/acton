@@ -16,7 +16,7 @@ Source:
 import std.crypto.hash.sha256 as sha256
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         digest = sha256.hash(b"abc")
         print(len(digest), "bytes:", digest.hex())
 

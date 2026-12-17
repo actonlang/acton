@@ -98,7 +98,7 @@ actor RingTest(t: testing.AsyncT, rings: int, size: int, tokens: int):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(rings * size):
             nodes.append(RingNode(done))
         for i in range(rings * size):
@@ -110,19 +110,19 @@ actor RingTest(t: testing.AsyncT, rings: int, size: int, tokens: int):
 actor _test_ring(t: testing.AsyncT):
     """One token around a ring of 1000 actors, scale hops per body"""
 
-    proc def __startup__():
+    action def __startup__():
         RingTest(t, 1, RING_SIZE, 1)
 
 actor _test_ring_tokens(t: testing.AsyncT):
     """64 tokens around a ring of 1000 actors, scale hops per body in total"""
 
-    proc def __startup__():
+    action def __startup__():
         RingTest(t, 1, RING_SIZE, 64)
 
 actor _test_pairs(t: testing.AsyncT):
     """64 pairs of actors, one token per pair, scale hops per body in total"""
 
-    proc def __startup__():
+    action def __startup__():
         RingTest(t, PAIRS, 2, PAIRS)
 
 
@@ -167,7 +167,7 @@ actor _test_hot_server(t: testing.AsyncT):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(CLIENTS):
             clients.append(Client(server, done))
         run()
@@ -216,7 +216,7 @@ actor _test_fan_out(t: testing.AsyncT):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(WORKERS):
             workers.append(Worker())
         run()
@@ -259,7 +259,7 @@ actor _test_pipeline(t: testing.AsyncT):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         stage: ?Stage = None
         for i in range(STAGES):
             stage = Stage(stage, sink)
@@ -282,7 +282,7 @@ actor Hog(us: int):
         running = False
         return turns
 
-    proc def __startup__():
+    action def __startup__():
         after 0: spin()
 
 
@@ -328,7 +328,7 @@ actor _test_latency_under_load(t: testing.EnvT):
                 turns = h.stop()
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(2 * t.env.nr_wthreads):
             hogs.append(Hog(HOG_US))
         run()
@@ -375,5 +375,5 @@ actor _test_reply_behind_work(t: testing.AsyncT):
         else:
             t.success()
 
-    proc def __startup__():
+    action def __startup__():
         run()

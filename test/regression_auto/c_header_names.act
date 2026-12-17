@@ -77,7 +77,7 @@ actor Captured(stdout: bytes, A_stdout: bytes, A_A_stdout: bytes):
         return stdout + A_stdout + A_A_stdout
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             assert ERROR == 17
             assert arguments(b"i", b"o", b"e", b"E", b"a", b"b", b"c", b"d") == b"ioeEabcd"

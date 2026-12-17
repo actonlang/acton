@@ -13,7 +13,7 @@ actor Manager():
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         mgr = Manager()
         decoder = mgr.create_decoder()
         apa = mgr.create_apa()

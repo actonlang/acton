@@ -39,7 +39,7 @@ actor main(env):
     def failed(c, msg):
         print("Client ERR", msg)
 
-    proc def __startup__():
+    action def __startup__():
         connect_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(env.cap)))
         client = net.TCPConnection(connect_cap, env.argv[1], int(env.argv[2]),
             connected, received, failed)

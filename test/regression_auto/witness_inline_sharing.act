@@ -35,7 +35,7 @@ def pair(flag: bool) -> Pair:
     return Pair(left, right)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = int(env.argv[1]) if len(env.argv) > 1 else 20
         xs = [1, 2, 3]
         ys = [1, 2, 3]

@@ -8,7 +8,7 @@ Source:
 import std.math
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         angle = std.math.pi / 4.0
 
         print(std.math.sin(angle))

@@ -74,7 +74,7 @@ early_bucket_result = Bucket([Entry(1), Entry(2)]) == Bucket([Entry(1), Entry(2)
 global_holder = make_holder()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         assert early_result and early_bucket_result
         first_bucket = Bucket([Entry(1), Entry(2)])
         assert first_bucket == Bucket([Entry(1), Entry(2)])

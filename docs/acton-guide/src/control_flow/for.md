@@ -5,7 +5,7 @@ string, list, or `range(...)`.
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         names = ["Ada", "Grace", "Linus"]
 
         for name in names:

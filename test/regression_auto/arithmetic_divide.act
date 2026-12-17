@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         def testEqual(a : float, b : float, msg):
             if a == b:
                 print(msg, "=", a, "as expected (", b, ")")

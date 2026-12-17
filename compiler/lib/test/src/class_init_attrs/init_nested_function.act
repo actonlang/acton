@@ -14,6 +14,6 @@ class TestClass(object):
         self.result = helper(self.value)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = TestClass(5)
         env.exit(0)

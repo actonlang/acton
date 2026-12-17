@@ -47,5 +47,5 @@ actor main(env):
         server.ping(pong)
         server.job(job_done)
 
-    proc def __startup__():
+    action def __startup__():
         start()

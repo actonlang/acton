@@ -4,7 +4,7 @@ def check(page_hash_log2: int, generational: bool) -> int:
     NotImplemented
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         log2 = int(env.argv[1])
         generational = env.argv[2] == "true"
 

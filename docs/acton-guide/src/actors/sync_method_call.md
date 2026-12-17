@@ -16,7 +16,7 @@ actor Calculator():
         return n * n
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         calc = Calculator()
 
         answer = calc.square(7)

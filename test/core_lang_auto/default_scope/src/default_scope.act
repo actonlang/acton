@@ -1,7 +1,7 @@
 import provider
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if provider.from_local() != 42:
             print("local definition-site default failed")
             env.exit(1)

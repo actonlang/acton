@@ -5,7 +5,7 @@ def average(xs: array[float])->float:
     return s/float(len(xs))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
     #     env.rts.start_gc_performance_measurement()
         xs = array(1000000)
         for n in range(1000000):

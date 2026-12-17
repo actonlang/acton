@@ -199,7 +199,7 @@ def check_sum(fail: list[str]):
         fail.append("sum of int or str")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         fail: list[str] = []
         try:
             check_list_iadd(fail)

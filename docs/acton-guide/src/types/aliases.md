@@ -13,7 +13,7 @@ def translate(point: Point, offset: Point) -> Point:
     return (point.0 + offset.0, point.1 + offset.1)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         start: Point = (3.0, 4.0)
         print(translate(start, (1.0, 2.0)))
         env.exit(0)
@@ -46,7 +46,7 @@ def swap[V](pair: Pair[V]) -> Pair[V]:
     return (pair.1, pair.0)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         names: Pair[str] = ("Ada", "Grace")
         numbers: Pair[int] = (1, 2)
         print(swap(names))
@@ -71,7 +71,7 @@ def lookup[K(Hashable)](landmarks: Plot[K], key: K) -> Point:
     return landmarks[key]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         landmarks = {"origin": (0.0, 0.0), "home": (3.0, 4.0)}
         print(lookup(landmarks, "home"))
         env.exit(0)
@@ -97,7 +97,7 @@ Then use it from another module in the same project:
 import geometry
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         origin: geometry.Point = (0.0, 0.0)
         print(origin)
         env.exit(0)
@@ -120,7 +120,7 @@ class Tree():
         self.children = children
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         root = Tree([Tree([]), Tree([])])
         print(len(root.children))
         env.exit(0)

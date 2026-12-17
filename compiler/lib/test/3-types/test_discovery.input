@@ -12,19 +12,19 @@ T_21w def _test_foo () -> None:
 
 # recursive group:
 actor _test_SimpleSyncTester ():
-    proc def __startup__ () -> T_25w:
+    action def __startup__ () -> T_25w:
         m = MathTester()
         print("SimpleSyncTester.test()")
         testing.assertEqual(m.add(1, 2), 3, "1 + 2 = 3")
 actor _SyncTester (t : testing.SyncT):
-    proc def __startup__ () -> T_31w:
+    action def __startup__ () -> T_31w:
         log = logging.Logger(t.log_handler)
         m = MathTester()
         log.info("SyncTester.test()")
         print("SyncTester.test()")
         testing.assertEqual(m.add(1, 2), 3, "1 + 2 = 3")
 actor _SyncTesterCore ():
-    proc def __startup__ () -> T_39w:
+    action def __startup__ () -> T_39w:
         m = MathTester()
         print("SimpleSyncTester.test()")
         testing.assertEqual(m.add(1, 2), 3, "1 + 2 = 3")
@@ -39,14 +39,14 @@ T_59w def _test_sync (t : testing.SyncT) -> T_55w:
 
 # recursive group:
 actor AsyncTester (t : testing.AsyncT):
-    proc def __startup__ () -> T_65w:
+    action def __startup__ () -> T_65w:
         log = logging.Logger(t.log_handler)
         T_75w def test () -> T_71w:
             log.info("AsyncTester.test()", {"data": "test"})
             t.success()
         after 0: test()
 actor EnvTester (t : testing.EnvT):
-    proc def __startup__ () -> T_79w:
+    action def __startup__ () -> T_79w:
         log = logging.Logger(t.log_handler)
         T_89w def test () -> T_85w:
             log.info("EnvTester.test() wthreads:", {"nr_wthreads": t.env.nr_wthreads})

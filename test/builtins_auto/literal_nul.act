@@ -41,7 +41,7 @@ def check_bytes():
     assert b"\x00".decode() == chr(0)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_str()
             check_bytes()

@@ -148,7 +148,7 @@ actor TimerSpread(t: testing.AsyncT, receivers: int):
             return
         run()
 
-    proc def __startup__():
+    action def __startup__():
         for i in range(receivers):
             rs.append(Receiver(self))
         run()
@@ -246,18 +246,18 @@ actor TimerPeriodic(t: testing.AsyncT, slots: int):
             return
         run()
 
-    proc def __startup__():
+    action def __startup__():
         run()
 
 
 actor _test_spread(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         TimerSpread(t, 16)
 
 actor _test_periodic(t: testing.AsyncT):
 
 
-    proc def __startup__():
+    action def __startup__():
         TimerPeriodic(t, SLOTS)

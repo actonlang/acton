@@ -5,7 +5,7 @@ import testing
 actor _test_mkdir_idempotent(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         fc = file.FileCap(t.env.cap)
         fs = file.FS(fc)
         tmpdir = fs.mktmpdir()
@@ -16,7 +16,7 @@ actor _test_mkdir_idempotent(t: testing.EnvT):
 actor _test_mktmpdir_creates_unique_directories(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         fc = file.FileCap(t.env.cap)
         fs = file.FS(fc)
         paths = [fs.mktmpdir("acton-mktmpdir-") for _ in range(16)]
@@ -30,7 +30,7 @@ actor _test_mktmpdir_creates_unique_directories(t: testing.EnvT):
 actor _test_rmdir_idempotent(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         fc = file.FileCap(t.env.cap)
         fs = file.FS(fc)
         tmpdir = fs.mktmpdir()
@@ -40,7 +40,7 @@ actor _test_rmdir_idempotent(t: testing.EnvT):
 actor _test_rmtree_empty_directory(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -60,7 +60,7 @@ actor _test_rmtree_empty_directory(t: testing.EnvT):
 actor _test_rmtree_nested_directory(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -85,7 +85,7 @@ actor _test_rmtree_nested_directory(t: testing.EnvT):
 actor _test_rmtree_non_directories(t: testing.EnvT):
     """Missing paths and regular files are left alone without raising."""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -110,7 +110,7 @@ actor _test_rmtree_non_directories(t: testing.EnvT):
 actor _test_rmtree_child_symlinks(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         fc = file.FileCap(t.env.cap)
         fs = file.FS(fc)
         tmpdir = fs.mktmpdir()
@@ -152,7 +152,7 @@ actor _test_rmtree_child_symlinks(t: testing.EnvT):
 actor _test_file_walk(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -174,7 +174,7 @@ actor _test_path_with_nul(t: testing.EnvT):
     """A path with a NUL in it raises ValueError instead of naming the file
     before the NUL"""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -250,7 +250,7 @@ actor _test_path_with_nul(t: testing.EnvT):
 actor _test_fs_write_read_file(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -275,7 +275,7 @@ actor _test_fs_write_read_file(t: testing.EnvT):
 actor _test_write_file_writes_in_order(t: testing.EnvT):
     """Each write continues where the previous one ended."""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -300,7 +300,7 @@ actor _test_write_file_writes_in_order(t: testing.EnvT):
 actor _test_write_file_append(t: testing.EnvT):
     """append creates the file, keeps its content and writes at the end."""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             wfc = file.WriteFileCap(fc)
@@ -338,7 +338,7 @@ actor _test_write_file_append(t: testing.EnvT):
 actor _test_fs_rename(t: testing.EnvT):
     """rename replaces an existing target and reports a missing source."""
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             wfc = file.WriteFileCap(fc)
@@ -376,7 +376,7 @@ actor _test_fs_rename(t: testing.EnvT):
 actor _test_fs_copyfile(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)
@@ -403,7 +403,7 @@ actor _test_fs_copyfile(t: testing.EnvT):
 actor _test_fs_copytree(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         try:
             fc = file.FileCap(t.env.cap)
             fs = file.FS(fc)

@@ -1,5 +1,5 @@
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         d: dict[int, str] = {}
         d[1] = "one"
         d[2] = "two"

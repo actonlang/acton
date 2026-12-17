@@ -13,7 +13,7 @@ SIGINT or SIGTERM ends the program.
 """
 
 actor Busy():
-    proc def __startup__():
+    action def __startup__():
         print("ready", flush=True)
         while True:
             pass
@@ -40,7 +40,7 @@ actor main(env):
         print(error, err=True)
         env.exit(1)
 
-    proc def __startup__():
+    action def __startup__():
         script = 'trap \'echo TERM >&3; kill $!; exit\' TERM; exec 3>"$0"; sleep 60 & echo ready; wait'
         env.process.spawn(["sh", "-c", script, env.argv[1]], on_stdout, on_stderr, on_exit, on_error,
                           terminate_on_exit=env.argv[3] == "terminate")

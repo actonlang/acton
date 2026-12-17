@@ -8,7 +8,7 @@ def check_format[A(Integral)](value: A, expected_hex: str, expected_bin: str) ->
     return actual_hex == expected_hex and actual_bin == expected_bin
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         checks = [
             # u64 must stay unsigned on both sides of the signed int boundary.
             check_format(u64(0), "0x0", "0b0"),

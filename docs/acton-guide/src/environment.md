@@ -10,7 +10,7 @@ access.
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("args:", env.argv)
         env.exit(0)
 ```

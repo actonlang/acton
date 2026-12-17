@@ -23,7 +23,7 @@ class Slot(object):
         return self.item
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         assert choose(True, 7) is None
         assert choose(False, 7) == 7
         assert last([]) is None

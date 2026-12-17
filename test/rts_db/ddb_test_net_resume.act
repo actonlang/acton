@@ -226,7 +226,7 @@ actor main(env: Env):
     action def _on_tls_client_close(c: net.TLSConnection):
         _resumed("TLSConnection")
 
-    proc def __startup__():
+    action def __startup__():
         listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(env.cap)))
         tcp_listener = net.TCPListener(listen_cap, "127.0.0.1", 0, _on_tcp_listen, _on_tcp_accept)
         tls_listener = net.TLSListener(listen_cap, "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), _on_tls_listen, _on_tls_accept)

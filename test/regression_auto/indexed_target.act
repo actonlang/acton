@@ -13,5 +13,5 @@ def delchild(self : tree, n : int) -> None:
     del self.children[n]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env.exit(0)

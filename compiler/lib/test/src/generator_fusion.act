@@ -79,7 +79,7 @@ def fused_local_condition(limit: int) -> int:
 # value must be sampled when the generator is constructed, before it
 # changes, while the plan itself remains fusible.
 actor fused_local_actor(env):
-    proc def __startup__():
+    action def __startup__():
         factor = 2
         values = (factor * i for i in range(10))
         factor = 3

@@ -11,7 +11,7 @@ def compute(aa: int) -> int:
     return xx + aa
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         v = compute(10)
         if v == 13:
             env.exit(0)

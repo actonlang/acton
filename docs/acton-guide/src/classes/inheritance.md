@@ -37,7 +37,7 @@ class Square(Shape):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         circle = Circle(3.14)
         square = Square(3.14)
         print(circle.area() + square.area())

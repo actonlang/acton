@@ -16,7 +16,7 @@ def build() -> Cell:
     return c
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         c1 = Cell()
         c1.v = PORT          # module global u64 -> ?value field
         c2 = build()

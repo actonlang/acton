@@ -37,7 +37,7 @@ def check() -> bool:
     return False
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if check():
             env.exit(0)
         else:

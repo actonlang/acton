@@ -460,7 +460,7 @@ def test_bigint():
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             test_int()
             test_i8()

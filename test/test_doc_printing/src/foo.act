@@ -284,7 +284,7 @@ actor main(env):
     """Main actor demonstrating bar module usage"""
 
     # Create and use bar.Data
-    proc def __startup__():
+    action def __startup__():
         d1 = bar.Data("hello", "greeting")
         d2 = create_data("world")
         d3 = bar.combine_data(d1, d2)

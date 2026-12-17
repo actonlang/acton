@@ -21,7 +21,7 @@ def opt_pos(x: ?(int, str)) -> ?str:
     return x?.1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if force_key((key=b"k", value=b"v")) != b"k":
             print("force_key is wrong")
             env.exit(1)

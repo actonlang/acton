@@ -101,7 +101,7 @@ actor main(env):
     var n: int = 7
     var f: float = 1.5
 
-    proc def check_attributes():
+    action def check_attributes():
         n **= 3
         n //= 2
         n %= 100
@@ -121,7 +121,7 @@ actor main(env):
         f **= 2.0
         expect("float attribute **=", False, False, f == 2.25)
 
-    proc def __startup__():
+    action def __startup__():
         try:
             for a in [0, 1, -1, 7, -7, 9223372036854775807, -9223372036854775807 - 1]:
                 for b in [0, 1, -1, 2, -3, 7]:

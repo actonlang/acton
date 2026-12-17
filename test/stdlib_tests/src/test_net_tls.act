@@ -75,7 +75,7 @@ actor TLSClientServerProbe(t: testing.EnvT, protocols: list[str]=[]):
     var client_refs: list[net.TLSConnection] = []
     var server_conn_refs: list[net.TLSListenConnection] = []
 
-    proc def __startup__():
+    action def __startup__():
         timeout_sw = time.Stopwatch()
         listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(t.env.cap)))
         conn_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(t.env.cap)))
@@ -222,14 +222,14 @@ actor TLSClientServerProbe(t: testing.EnvT, protocols: list[str]=[]):
 actor _TLSClientServer(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         TLSClientServerProbe(t)
 
 
 actor _TLSClientServerALPNProtocols(t: testing.EnvT):
 
 
-    proc def __startup__():
+    action def __startup__():
         TLSClientServerProbe(t, ALPN_PROTOCOLS)
 
 
@@ -426,7 +426,7 @@ actor _TLSQueuedWriteRoundtrip(t: testing.EnvT):
         else:
             listener_refs.append(l)
 
-    proc def __startup__():
+    action def __startup__():
         _start_listener()
         _watchdog()
 
@@ -590,7 +590,7 @@ actor _TLSListenerDropKeepsAcceptedConnection(t: testing.EnvT):
             _on_accept
         )
 
-    proc def __startup__():
+    action def __startup__():
         _start_listener()
         _watchdog()
 
@@ -689,27 +689,27 @@ actor TLSWritesProbe(t: testing.EnvT, writes: list[bytes]):
     def _on_server_close(c: net.TLSListenConnection):
         finish("TLS client closed the connection")
 
-    proc def __startup__():
+    action def __startup__():
         t.timeout(15.0)
         net.TLSListener(listen_cap, "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), _on_listen, _on_accept)
 
 
 actor _TLSEmptyWrite(t: testing.EnvT):
     """An empty TLS write reports no error"""
-    proc def __startup__():
+    action def __startup__():
         TLSWritesProbe(t, [b"", b"PING"])
 
 
 actor _TLSEmptyWriteBetweenWrites(t: testing.EnvT):
     """An empty TLS write between two writes reports no error"""
-    proc def __startup__():
+    action def __startup__():
         TLSWritesProbe(t, [b"PING", b"", b"PONG"])
 
 
 actor _TLSEmptyWriteWhileQueued(t: testing.EnvT):
     """An empty TLS write while a large write waits in the queue reports no
     error and leaves the queued data intact"""
-    proc def __startup__():
+    action def __startup__():
         TLSWritesProbe(t, [b"Q" * (1024 * 1024), b"", b"PING"])
 
 
@@ -772,7 +772,7 @@ actor _TLSImmediateConnectError(t: testing.EnvT):
         else:
             after WATCHDOG_INTERVAL_S: _watchdog()
 
-    proc def __startup__():
+    action def __startup__():
         after 0: _start_client()
         _watchdog()
 
@@ -823,6 +823,6 @@ actor _TLSListenerPortZero(t: testing.EnvT):
     def _on_error(c: net.TLSConnection, msg: str):
         finish("TLS client error: " + msg)
 
-    proc def __startup__():
+    action def __startup__():
         after 5: finish("timeout")
         net.TLSListener(listen_cap, "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), _on_listen, _on_accept)

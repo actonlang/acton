@@ -18,7 +18,7 @@ actor Pinger(cb: action(Pinger) -> None):
 actor Watchdog(env: Env):
     # Independent timer: if main and Pinger deadlock, main's own timers never
     # fire and only this actor can end the test.
-    proc def __startup__():
+    action def __startup__():
         after 10.0: env.exit(2)
 
 actor main(env):
@@ -34,7 +34,7 @@ actor main(env):
             env.exit(0 if n == 4 else 1)
         after 0.2: check()
 
-    proc def __startup__():
+    action def __startup__():
         w = Watchdog(env)
         # Start Pinger through pinger, not op!, so that only the calls in on_ping
         # depend on how these statements are compiled.

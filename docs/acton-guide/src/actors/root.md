@@ -10,7 +10,7 @@ with `--root`.
 Given this Acton program:
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print("Hello World!")
         env.exit(0)
 ```

@@ -12,5 +12,5 @@ class TestClass(object):
             self.y = 2
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env.exit(0)

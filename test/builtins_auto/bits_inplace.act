@@ -204,7 +204,7 @@ def check_bitarray_self(fail: list[str]):
         fail.append("bitarray generic |=")
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         fail: list[str] = []
         try:
             check_bitset_ops(fail)

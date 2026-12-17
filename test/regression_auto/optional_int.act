@@ -86,7 +86,7 @@ def exception_local() -> int:
     return -1
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         values: list[?int] = [None, 0, -1, 1000, -9223372036854775808, 9223372036854775807]
         for original in values:
             slot = Slot(original)

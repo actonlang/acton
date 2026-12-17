@@ -41,7 +41,7 @@ def check_other_conversions():
     assert "%d%%" % 50 == "50%"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check_nul()
             check_width()

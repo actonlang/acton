@@ -36,7 +36,7 @@ actor main(env):
     action def stop() -> None:
         env.exit(0)
 
-    proc def __startup__():
+    action def __startup__():
         counter = Counter()
         greeter = Greeter()
 
@@ -59,6 +59,14 @@ In this example:
 ## Effect inference
 
 If you omit the effect marker, Acton infers it from the body.
+
+For an exported actor method, use `action` instead of an explicit `proc`
+annotation. This also applies to method signatures and `__startup__`.
+Inside the actor, direct calls to its actions use their procedural
+implementations. Private methods (with a single leading underscore) may
+still be annotated `proc`. Leaving the effect unannotated continues to
+use effect inference; an inferred procedural implementation is exposed
+as an action in the actor interface.
 
 Use explicit annotations when you want an API to promise purity, make
 mutation clear, or document that a callback or actor-facing entrypoint

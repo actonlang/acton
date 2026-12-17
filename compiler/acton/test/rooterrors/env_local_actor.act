@@ -5,5 +5,5 @@ actor Config():
         return None
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(env.getenv("HOME"))

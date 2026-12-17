@@ -1,0 +1,9 @@
+# Private proc requirements still reserve action-wrapper slots in imported ABIs.
+actor PrivateProcBase:
+    _transform: proc(int) -> int
+
+    action def run_private(value: int) -> int:
+        return _transform(value)
+
+    action def private_callback() -> action(int) -> int:
+        return _transform

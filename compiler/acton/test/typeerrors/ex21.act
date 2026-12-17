@@ -1,7 +1,7 @@
 import std.math
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
        print(std.math.sin("hej"))
        env.exit(0)
    

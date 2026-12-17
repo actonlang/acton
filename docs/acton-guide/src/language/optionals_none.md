@@ -18,7 +18,7 @@ def lookup_name(users: dict[str, str], username: str) -> ?str:
     return None
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         users = {"alice": "Alice Andersson"}
 
         name = lookup_name(users, "bob")

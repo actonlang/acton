@@ -20,7 +20,7 @@ def replace_str_int[C(object,MutIndexed[str,int])](xs: C, key: str, value: int) 
     return xs[key]
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             numbers: array[int] = array(3)
             check(env, replace_int(numbers, 1, 17) == 17 and numbers[1] == 17,

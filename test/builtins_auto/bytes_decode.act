@@ -92,7 +92,7 @@ def check_ascii():
     assert [ord(char) for char in text[::-1]] == list(range(127, -1, -1))
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         check()
         check_ascii()
         env.exit(0)

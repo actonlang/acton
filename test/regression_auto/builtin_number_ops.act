@@ -185,7 +185,7 @@ mut def marked(x: bigint, trace: list[int], tag: int) -> bigint:
     return x
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         n = bigint("123456789012345678901234567890")
         m = bigint("987654321098765432109876543210")
         assert bigint_add(n, m) == bigint("1111111110111111111011111111100")

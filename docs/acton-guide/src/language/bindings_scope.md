@@ -33,7 +33,7 @@ def show_global():
     print("global greeting:", greeting)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         show_local()
         show_global()
 

@@ -13,7 +13,7 @@ rounding artifacts in the last digits.</p>
 
 ```python
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         distance = 12.5
         time = 4.0
         speed = distance / time

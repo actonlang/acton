@@ -201,7 +201,7 @@ def test_edge_cases() -> bool:
     return True
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         if (test_basic_comprehensions() and
             test_comprehensions_with_expressions() and
             test_filtered_comprehensions() and

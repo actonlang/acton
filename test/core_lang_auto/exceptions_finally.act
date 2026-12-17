@@ -14,7 +14,7 @@ def fun1() -> bigint:
 #        return a
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         out1 = fun1()
         if out1 != 1:
             print("Bad 1:", out1)

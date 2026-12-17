@@ -40,7 +40,7 @@ def check():
         assert from_c(b"before\x00\xff", mode) == "before"
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         try:
             check()
             env.exit(0)

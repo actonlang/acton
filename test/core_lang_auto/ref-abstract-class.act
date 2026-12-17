@@ -18,5 +18,5 @@ def fun(x: Abstract):
     return Concrete(x)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         env.exit(0)
