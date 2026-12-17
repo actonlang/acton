@@ -219,7 +219,7 @@ writes the bytes into the data C file as string literals in place of the
 The C compiler reads an embedded file when zig compiles the data C file, which
 is after the plan looked at the file. The `_Static_assert` of the data C file
 stops the C compile for a file of another size and for a file that is gone, and
-the command line compiler reports a failed zig as an internal compiler error.
+the error of zig does not say that the file changed while the build ran.
 Nothing stops the C compile for other content of the same size. So the command
 line compiler looks at the embedded files once more after zig, also when zig
 failed (`changedEmbeds`). It takes each file that the `.tydb` of a module of

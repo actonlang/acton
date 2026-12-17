@@ -13,6 +13,7 @@ module Acton.BuildSpec
   , derivedCovers
   , derivedArgLiteral
   , buildOptionString
+  , reservedBuildOption
   , Generator(..)
   , generatorOrder
   , isGeneratorName
@@ -1482,11 +1483,17 @@ checkBuildOptions opts = do
   where
     check (key, value)
       | not (validKey key) = Left (InvalidBuildOption key "names must start with an ASCII letter or underscore and contain only ASCII letters, digits, underscores or hyphens")
-      | key `elem` reserved || "acton_" `L.isPrefixOf` key =
+      | reservedBuildOption key =
           Left (InvalidBuildOption key "this option is managed by the Acton compiler")
       | '\0' `elem` value = Left (InvalidBuildOption key "values cannot contain NUL characters")
       | otherwise = Right ()
-    reserved = ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads"]
+
+-- | Whether the Acton compiler sets the build option itself, so that
+-- Build.act may not set it.
+reservedBuildOption :: String -> Bool
+reservedBuildOption key =
+  key `elem` ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads"]
+  || "acton_" `L.isPrefixOf` key
 
 -- | Whether a text has the form of the name of a build option or of a
 -- generator: ASCII letters, digits, underscores and hyphens, and first a

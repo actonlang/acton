@@ -1,5 +1,4 @@
 const std = @import("std");
-const print = @import("std").debug.print;
 const ArrayList = std.ArrayList;
 
 pub fn build(b: *std.Build) void {
@@ -119,10 +118,7 @@ pub fn build(b: *std.Build) void {
     file_prefix_map.appendSlice(b.allocator, "/=") catch unreachable;
     flags.append(b.allocator, file_prefix_map.items) catch unreachable;
 
-    if (no_threads) {
-        print("No threads\n", .{});
-    } else {
-        print("Threads enabled\n", .{});
+    if (!no_threads) {
         flags.appendSlice(b.allocator, &.{
             "-DACTON_THREADS",
         }) catch |err| {

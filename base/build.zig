@@ -2,7 +2,6 @@
 // Performs the final build of the Acton base system by compiling the generated C code.
 
 const std = @import("std");
-const print = @import("std").debug.print;
 const ArrayList = std.ArrayList;
 
 pub const FilePath = struct {
@@ -99,7 +98,7 @@ pub fn build(b: *std.Build) void {
         std.process.exit(1);
     }
     if (gc_block_size > 32768 and gc_mark_bit_per_object) {
-        std.log.err("gc_block_size above 32768 is not supported with gc_mark_bit_per_object", .{});
+        std.log.err("gc_block_size must be at most 32768 with gc_mark_bit_per_object", .{});
         std.process.exit(1);
     }
     if (gc_initial_mark_stack_size != 0) {
@@ -161,8 +160,6 @@ pub fn build(b: *std.Build) void {
         else if (target.result.ptrBitWidth() == 32) 20 else 21;
 
     const projpath_outtypes = joinPath(b.allocator, buildroot_path, "out/types");
-
-    print("Acton Base Builder\nBuilding in {s}\n", .{buildroot_path});
 
     const dep_libbsdnt = b.dependency("libbsdnt", .{
         .target = target,
@@ -385,11 +382,6 @@ pub fn build(b: *std.Build) void {
                     @memcpy(file_path[1..], entry.path);
                     fPath.file_path = file_path;
 
-                    print("-- filename : {s}\n", .{fPath.filename});
-                    print("   full_path: {s}\n", .{fPath.full_path});
-                    print("   dir      : {s}\n", .{fPath.dir});
-                    print("   file_path: {s}\n", .{fPath.file_path});
-
                     if (std.mem.endsWith(u8, entry.basename, ".root.c")) {
                         root_c_files.append(b.allocator, fPath) catch |err| {
                             std.log.err("Error appending to root .c files: {}", .{err});
@@ -435,7 +427,6 @@ pub fn build(b: *std.Build) void {
     flags.append(b.allocator, "-Wno-error=incompatible-pointer-types") catch unreachable;
 
     if (optimize == .debug) {
-        print("Debug build\n", .{});
         flags.appendSlice(b.allocator, &.{
             "-DDEV",
         }) catch |err| {
@@ -449,14 +440,10 @@ pub fn build(b: *std.Build) void {
     }
 
     if (use_db) {
-        print("Building with DB backend support\n", .{});
         flags.append(b.allocator, "-DACTON_DB") catch unreachable;
     }
 
-    if (no_threads) {
-        print("No threads\n", .{});
-    } else {
-        print("Threads enabled\n", .{});
+    if (!no_threads) {
         flags.appendSlice(b.allocator, &.{
             "-DACTON_THREADS",
             b.fmt("-DACTON_MAX_WTHREADS={d}", .{max_wthreads}),

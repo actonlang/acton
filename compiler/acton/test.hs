@@ -3327,6 +3327,7 @@ actonProjTests =
   , gcHeapGrowthBuildOptionTests
   , gcCollectorOptionTests
   , maxWthreadsBuildOptionTests
+  , zigBuildFailureTests
 
   , testCase "simple project" $ do
         testBuild "" ExitSuccess False "test/project/simple"
@@ -3657,7 +3658,7 @@ actonProjTests =
           let output = cmdOut ++ cmdErr
           assertEqual ("acton build should succeed\n" ++ output) ExitSuccess returnCode
           assertBool ("zig stderr should be shown\n" ++ output)
-            ("Acton Standard Library Builder" `isInfixOf` output)
+            ("info(verbose): " `isInfixOf` output)
           assertBool ("zig should not reject options passed to package deps\n" ++ output)
             (not ("invalid option" `isInfixOf` output))
   , testCase "transitive zig deps deduplicate by identity and split on collision" $ do
@@ -4408,10 +4409,10 @@ gcCollectorOptionTests = testGroup "GC collector options"
         -- The collector keeps these values in size_t, 32 bits on this target.
         ([("gc_bytes_per_marker", "4294967296")],
          ["--target", "x86-linux-musl", "--cpu", "baseline"],
-         "gc_bytes_per_marker must be at most 4294967295"),
+         "Invalid build option \"gc_bytes_per_marker\" in Build.act: must be at most 4294967295"),
         ([("gc_memory_limit", "4294967296")],
          ["--target", "x86-linux-musl", "--cpu", "baseline"],
-         "gc_memory_limit must be at most 4294967295")
+         "Invalid build option \"gc_memory_limit\" in Build.act: must be at most 4294967295")
       ]
     expectSuccess label (code, out, err) =
       assertEqual (label ++ "\nstdout:\n" ++ out ++ "\nstderr:\n" ++ err) ExitSuccess code
@@ -4485,6 +4486,94 @@ maxWthreadsBuildOptionTests = testGroup "max_wthreads"
       copyFile "test/project/max_wthreads/src/shared.act" (shared </> "src/lib.act")
       writeProject shared "shared" []
       action build run writeOptions
+
+-- Errors that zig finds in a project: the build fails with zig's errors,
+-- which name the cause, and does not report an internal compiler error.
+zigBuildFailureTests = testGroup "zig build failures"
+  [ testCase "a C error in an .ext.c file" $
+      withProject "ext_c_error" $ \proj _ build -> do
+        writeFile (proj </> "src/main.act") $ unlines
+          [ "def answer() -> int:"
+          , "    NotImplemented"
+          , ""
+          , "actor main(env):"
+          , "    proc def __startup__():"
+          , "        print(answer())"
+          , "        env.exit(0)"
+          ]
+        writeFile (proj </> "src/main.ext.c") $ unlines
+          [ "void ext_c_errorQ_mainQ___ext_init__() {}"
+          , ""
+          , "int64_t ext_c_errorQ_mainQ_answer() {"
+          , "    return 42"
+          , "}"
+          ]
+        result@(code, out, err) <- build
+        assertEqual (printed result) (ExitFailure 1) code
+        assertBool ("expected the C error\n" ++ printed result)
+          ("src/main.ext.c:4:14: error: expected ';' after return statement" `isInfixOf` out)
+        assertEqual (printed result) "acton: Zig build failed with exit code 1\n" err
+        assertNoIce result
+  , testCase "build options that the build does not have" $
+      withProject "unknown_option" $ \_ writeBuildAct build -> do
+        writeBuildAct ["build_options = {\"gc_mod\": \"generational\", \"foo\": \"true\"}"]
+        result@(code, out, err) <- build
+        assertEqual (printed result) (ExitFailure 1) code
+        assertEqual (printed result)
+          (unlines [ "acton: Invalid build option \"foo\" in Build.act: there is no such option"
+                   , "Invalid build option \"gc_mod\" in Build.act: there is no such option, did you mean \"gc_mode\"?"
+                   ])
+          err
+        assertBool ("zig's list of options should not be shown\n" ++ printed result)
+          (not ("available option" `isInfixOf` out))
+  , testCase "build option values that the build does not take" $
+      withProject "bad_option_values" $ \_ writeBuildAct build ->
+        forM_ [ ("gc_use_mark_bits", "maybe", "must be true or false")
+              , ("max_wthreads", "abc", "must be an integer from 0 to 65535")
+              , ("max_wthreads", "70000", "must be an integer from 0 to 65535")
+              , ("max_wthreads", "3", "must be at least 4")
+              , ("malloc", "jemalloc", "must be libc or mimalloc")
+              ] $ \(name, value, reason) -> do
+          writeBuildAct ["build_options = {" ++ show name ++ ": " ++ show value ++ "}"]
+          result@(code, _, err) <- build
+          assertEqual (printed result) (ExitFailure 1) code
+          assertEqual (printed result)
+            ("acton: Invalid build option " ++ show name ++ " in Build.act: " ++ reason ++ "\n")
+            err
+  , testCase "a zig dependency in a directory that does not exist" $
+      withProject "missing_zig_dep" $ \_ writeBuildAct build -> do
+        writeBuildAct ["zig_dependencies = {\"cfoo\": (path=\"../nowhere\", artifacts=[\"cfoo\"])}"]
+        result@(code, out, err) <- build
+        assertEqual (printed result) (ExitFailure 1) code
+        assertBool ("expected the directory to be named\n" ++ printed result)
+          ("nowhere\": FileNotFound" `isInfixOf` out)
+        assertEqual (printed result) "acton: Zig build failed with exit code 1\n" err
+        assertNoIce result
+  ]
+  where
+    printed (_, out, err) = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
+    assertNoIce result@(_, out, err) =
+      assertBool ("did not expect an internal compiler error\n" ++ printed result)
+        (not ("internal compiler error" `isInfixOf` (out ++ err)))
+    withProject name action = withSystemTempDirectory ("acton-" ++ name) $ \tmp -> do
+      acton <- canonicalizePath "../../dist/bin/acton"
+      let proj = tmp </> name
+          fingerprint = Fingerprint.formatFingerprint
+            (Fingerprint.updateFingerprintPrefix (Fingerprint.fingerprintPrefixForName name) 1)
+          writeBuildAct rest = writeFile (proj </> "Build.act") $ unlines $
+            [ "name = " ++ show name
+            , "fingerprint = " ++ fingerprint
+            ] ++ rest
+          build = readCreateProcessWithExitCode
+            (proc acton ["build", "--color", "never"]) { cwd = Just proj } ""
+      createDirectoryIfMissing True (proj </> "src")
+      writeBuildAct []
+      writeFile (proj </> "src/main.act") $ unlines
+        [ "actor main(env):"
+        , "    proc def __startup__():"
+        , "        env.exit(0)"
+        ]
+      action proj writeBuildAct build
 
 dependencyDeclarationTests =
   testGroup "dependency declarations"

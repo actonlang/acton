@@ -2,7 +2,6 @@
 // Performs the final build of the project by compiling the generated C code.
 
 const std = @import("std");
-const print = @import("std").debug.print;
 const ArrayList = std.ArrayList;
 
 pub const FilePath = struct {
@@ -90,7 +89,12 @@ pub fn build(b: *std.Build) void {
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
-    const malloc = b.option(enum { libc, mimalloc }, "malloc", "Allocator for C malloc/free: libc, mimalloc") orelse .libc;
+    const malloc = b.option([]const u8, "malloc", "Allocator for C malloc/free: libc (default) or mimalloc") orelse "libc";
+    const use_mimalloc = std.mem.eql(u8, malloc, "mimalloc");
+    if (!use_mimalloc and !std.mem.eql(u8, malloc, "libc")) {
+        std.log.err("malloc must be libc or mimalloc", .{});
+        std.process.exit(1);
+    }
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
     const gc_mark_bit_per_object = b.option(bool, "gc_mark_bit_per_object", "Track GC marks per object") orelse false;
     const gc_mode = b.option([]const u8, "gc_mode", "Default GC mode, which the ACTON_GC_MODE environment variable overrides: ordinary (default) or generational") orelse "ordinary";
@@ -126,8 +130,6 @@ pub fn build(b: *std.Build) void {
     // entry of its own.
     _ = b.option([]const u8, "acton_project_root", "Absolute project root, only keys the configure cache");
 
-    print("Acton Project Builder - building {s}\n", .{project_root});
-
     const actonbase_dep = b.dependency("base", .{
         .target = target,
         .optimize = optimize,
@@ -156,7 +158,7 @@ pub fn build(b: *std.Build) void {
 
     // Dependencies from Build.act
 
-    const mimalloc = if (malloc == .mimalloc) actonbase_dep.builder.dependency("mimalloc", .{
+    const mimalloc = if (use_mimalloc) actonbase_dep.builder.dependency("mimalloc", .{
         .target = target,
         .optimize = optimize,
     }).artifact("mimalloc") else null;
@@ -235,7 +237,6 @@ pub fn build(b: *std.Build) void {
     if (c_files.items.len == 0) {
         b.graph.poisonCache();
         const dummy_rel = "out/types/acton_empty.c";
-        const dummy_abs = joinPath(b.allocator, project_root, dummy_rel);
         project_dir.createDirPath(io, "out/types") catch |err| {
             std.log.err("Error creating out/types directory: {}", .{err});
             std.process.exit(1);
@@ -261,7 +262,6 @@ pub fn build(b: *std.Build) void {
             std.log.err("Error appending dummy C file path: {}", .{err});
             std.process.exit(1);
         };
-        std.log.info("No generated C sources; added dummy {s}", .{dummy_abs});
     }
 
     const libActonProject = b.addLibrary(.{
@@ -285,7 +285,6 @@ pub fn build(b: *std.Build) void {
     flags.append(b.allocator, file_prefix_map.items) catch unreachable;
 
     if (optimize == .debug) {
-        print("Debug build\n", .{});
         flags.appendSlice(b.allocator, &.{
             "-DDEV",
         }) catch |err| {
@@ -297,10 +296,7 @@ pub fn build(b: *std.Build) void {
     if (db)
         flags.appendSlice(b.allocator, &.{"-DACTON_DB",}) catch unreachable;
 
-    if (no_threads) {
-        print("No threads\n", .{});
-    } else {
-        print("Threads enabled\n", .{});
+    if (!no_threads) {
         flags.appendSlice(b.allocator, &.{
             "-DACTON_THREADS",
             b.fmt("-DACTON_MAX_WTHREADS={d}", .{max_wthreads}),
@@ -514,8 +510,6 @@ pub fn build(b: *std.Build) void {
             for (binname) |*ch| {
                 if (ch.* == '/') ch.* = '.';
             }
-
-            print("Building executable from: {s} -> {s}\n", .{entry.full_path, binname});
 
             const executable = b.addExecutable(.{
                 .name = binname,

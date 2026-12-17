@@ -2,7 +2,6 @@
 // Builds the generated C code for the std project.
 
 const std = @import("std");
-const print = @import("std").debug.print;
 const ArrayList = std.ArrayList;
 
 pub const FilePath = struct {
@@ -49,8 +48,6 @@ pub fn build(b: *std.Build) void {
     const gc_thread_local_refill_blocks = b.option(u32, "gc_thread_local_refill_blocks", "Largest number of GC heap blocks that one refill of a thread-local free list takes under the allocator lock, from 1 to 32 (default 16)") orelse 16;
     const gc_disable_thp = b.option(bool, "gc_disable_thp", "Disable transparent huge pages for GC memory on Linux") orelse false;
     const max_wthreads = b.option(u16, "max_wthreads", "Most RTS worker threads, from 4 to 65535 (default 255)") orelse 255;
-
-    print("Acton Standard Library Builder\nBuilding in {s}\n", .{buildroot_path});
 
     const actonbase_dep = b.dependency("base", .{
         .target = target,
@@ -184,7 +181,6 @@ pub fn build(b: *std.Build) void {
     flags.append(b.allocator, file_prefix_map.items) catch unreachable;
 
     if (optimize == .debug) {
-        print("Debug build\n", .{});
         flags.appendSlice(b.allocator, &.{
             "-DDEV",
         }) catch |err| {
@@ -196,10 +192,7 @@ pub fn build(b: *std.Build) void {
     if (db)
         flags.appendSlice(b.allocator, &.{"-DACTON_DB",}) catch unreachable;
 
-    if (no_threads) {
-        print("No threads\n", .{});
-    } else {
-        print("Threads enabled\n", .{});
+    if (!no_threads) {
         flags.appendSlice(b.allocator, &.{
             "-DACTON_THREADS",
             b.fmt("-DACTON_MAX_WTHREADS={d}", .{max_wthreads}),
