@@ -216,7 +216,7 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
     advanceRow (TRow _ _ _ _ _ rest) = rest
     advanceRow t = t
 
-docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
+docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
     let mdocstring = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -224,13 +224,13 @@ docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
         docstr = case mdocstring of
             Just ds -> Just ds
             Nothing -> ddoc
-        header = text "##" <+> text "*actor*" <+> text "`" <> pretty n <> text "`" <> docGenerics q <> (if a == Abstract then empty else docParamsWithTypes p k)
+        header = text "##" <+> text ("*" ++ declKeyword deco "actor" ++ "*") <+> text "`" <> pretty n <> text "`" <> docGenerics q <> (if a == Abstract then empty else docParamsWithTypes p k)
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
     in header $+$ docstrDoc
 
-docDeclWithTypes tenv (Class _ n q a b _ ddoc) =
+docDeclWithTypes tenv (Class _ n q a b deco ddoc) =
     let mdocstring = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -238,7 +238,7 @@ docDeclWithTypes tenv (Class _ n q a b _ ddoc) =
         docstr = case mdocstring of
             Just ds -> Just ds
             Nothing -> ddoc
-        header = text "##" <+> text "*class*" <+> text "`" <> pretty n <> text "`" <> docGenerics q <> docAncestors a
+        header = text "##" <+> text ("*" ++ declKeyword deco "class" ++ "*") <+> text "`" <> pretty n <> text "`" <> docGenerics q <> docAncestors a
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
@@ -317,6 +317,12 @@ docRetTypeFormatted (Just t) = text " → " <> text "*" <> pretty (SimplifiedTyp
 docAncestors :: Pretty a => [a] -> Doc
 docAncestors [] = empty
 docAncestors as = parens (commaList as)
+
+-- | The keyword that starts the header of a class or actor, after @final when
+-- no class or actor can derive from it
+declKeyword :: Deco -> String -> String
+declKeyword Final kw = "@final " ++ kw
+declKeyword _ kw = kw
 
 -- | Format parameters with italicized types
 docParamsWithTypes :: PosPar -> KwdPar -> Doc
@@ -751,7 +757,7 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
                      then param
                      else param <> comma <+> nextParams
 
-docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
+docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
     let (paramsWithTypes, docstringFromTEnv) = case lookup n tenv of
             Just info@(NAct _ (ActorParams _ posRow kwdRow) us _ _ mdoc) ->
                 (enrichParamsStyledAsciiActr useStyle posRow kwdRow p k, mdoc)
@@ -760,7 +766,7 @@ docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
         docstr = case docstringFromTEnv of
             Just ds -> Just ds
             Nothing -> ddoc
-        header = text (cyan useStyle ++ "actor" ++ reset useStyle) <+>
+        header = text (cyan useStyle ++ declKeyword deco "actor" ++ reset useStyle) <+>
                  text (bold useStyle) <> pretty n <> text (reset useStyle) <>
                  docGenerics q <> (if a == Abstract then empty else paramsWithTypes)
         docstrDoc = case docstr of
@@ -806,7 +812,7 @@ docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
                      then param
                      else param <> comma <+> nextParams
 
-docDeclUnified useStyle tenv (Class _ n q a b _ ddoc) =
+docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
     let docstringFromTEnv = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -814,7 +820,7 @@ docDeclUnified useStyle tenv (Class _ n q a b _ ddoc) =
         docstr = case docstringFromTEnv of
             Just ds -> Just ds
             Nothing -> ddoc
-        header = text (cyan useStyle ++ "class" ++ reset useStyle) <+>
+        header = text (cyan useStyle ++ declKeyword deco "class" ++ reset useStyle) <+>
                  text (bold useStyle) <> pretty n <> text (reset useStyle) <>
                  docGenerics q <> docAncestors a
         docstrDoc = case docstr of
@@ -2513,10 +2519,10 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
     -- Update all type rendering to use the module-aware version
     case decl of
         Def _ n q p k a b d x ddoc -> docDefHtmlWithModule tenv currentModule classNames n q p k a b d ddoc
-        Actor _ n q (ActorParams a p k) us ini b _ ddoc -> docActorHtmlWithModule tenv currentModule classNames n q a p k b ddoc
-        Class _ n q a b _ ddoc ->
+        Actor _ n q (ActorParams a p k) us ini b deco ddoc -> docActorHtmlWithModule tenv currentModule classNames n q a p k b deco ddoc
+        Class _ n q a b deco ddoc ->
             let wtcons = map (\tc -> ([], tc)) a  -- PCon is just a type alias for TCon
-            in docClassHtmlWithModule tenv currentModule classNames n q wtcons b ddoc
+            in docClassHtmlWithModule tenv currentModule classNames n q wtcons b deco ddoc
         Protocol _ n q a b ddoc ->
             let wtcons = map (\pc -> ([], pc)) a
             in docProtocolHtmlWithModule tenv currentModule classNames n q wtcons b ddoc
@@ -2591,7 +2597,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                 Nothing -> empty
         in header $+$ docstr
 
-    docActorHtmlWithModule tenv curMod classNames n q a p k b ddoc =
+    docActorHtmlWithModule tenv curMod classNames n q a p k b deco ddoc =
         let explicitGenerics = extractGenerics q
             -- Look up inferred type information for actors
             (paramsWithTypes, allGenerics, constraints) = case Map.lookup n tenv of
@@ -2607,7 +2613,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                          else if null constraints
                               then docConstraintsHtml allGenerics q
                               else docConstraintsHtml allGenerics constraints
-            header = text "<h2 class=\"type-context\"><span class=\"keyword\">actor</span> <code>" <> pretty n <> text "</code>" <>
+            header = text "<h2 class=\"type-context\"><span class=\"keyword\">" <> text (declKeyword deco "actor") <> text "</span> <code>" <> pretty n <> text "</code>" <>
                      genericsDoc <> (if a == Abstract then empty else paramsWithTypes) <> text "</h2>"
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
@@ -2619,14 +2625,14 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
            (if isEmpty body then empty else blank $+$ body) $+$
            text "</div>"
 
-    docClassHtmlWithModule tenv curMod classNames n q a b ddoc =
+    docClassHtmlWithModule tenv curMod classNames n q a b deco ddoc =
         let generics = extractGenerics q
             -- Always use docConstraintsHtml for rich tooltips - it handles both constrained and unconstrained generics
             classScope = "class-" ++ nstr n
             genericsDoc = if null q
                          then empty  -- No generics at all
                          else docConstraintsHtmlWithScope generics classScope q
-            header = text "<h2 id=\"class-" <> text (nstr n) <> text "\" class=\"type-context\"><span class=\"keyword\">class</span> <code>" <> pretty n <> text "</code>" <>
+            header = text "<h2 id=\"class-" <> text (nstr n) <> text "\" class=\"type-context\"><span class=\"keyword\">" <> text (declKeyword deco "class") <> text "</span> <code>" <> pretty n <> text "</code>" <>
                      genericsDoc <> docAncestorsHtmlWithGenericsAndClassesModule curMod generics classNames a <> text "</h2>"
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
