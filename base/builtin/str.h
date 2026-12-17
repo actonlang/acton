@@ -11,9 +11,9 @@ struct B_strG_class;
 // block or is NULL for permanent storage; a block's header ends before it.
 // A str whose bytes field is NULL is a node, struct B_strN. C code reads
 // the bytes through the accessors below, which handle both. A block and a
-// header over permanent storage are of the pointer-free kind, which the
-// collector does not scan, and a view is of the class kind, which it marks
-// by base (str_describe).
+// borrowed header are of the pointer-free kind, which the collector does
+// not scan, and a view and a node of the class kind, which it marks by base
+// and by the children (str_describe).
 struct B_str {
     struct B_strG_class *$class;
     int64_t nbytes;          // length of str in bytes
@@ -94,14 +94,23 @@ struct B_IteratorD_strG_class {
     bool (*__next__)(B_IteratorD_str, $WORD *);
 };
 
+// nxt is the offset of the next char in src. The leaf of src that ends at
+// offset leaf_end, a flat src being its own leaf, holds the byte at offset i
+// at address base + i: base is the address of the leaf's bytes less the
+// offset of the leaf in src. base is an integer, not traced, as src holds
+// the leaf. leaf_end is 0 until the first char is read.
 struct B_IteratorD_str {
     struct B_IteratorD_strG_class *$class;
     B_str src;
     int64_t nxt;
+    int64_t leaf_end;
+    uintptr_t base;
 };
-#define B_IteratorD_strG_GCFIELDS(F, X) \
-    F(struct B_IteratorD_str, src, X)   \
-    F(struct B_IteratorD_str, nxt, X)
+#define B_IteratorD_strG_GCFIELDS(F, X)    \
+    F(struct B_IteratorD_str, src, X)      \
+    F(struct B_IteratorD_str, nxt, X)      \
+    F(struct B_IteratorD_str, leaf_end, X) \
+    F(struct B_IteratorD_str, base, X)
 ACTON_GC_CHECK_FIELDS(struct B_IteratorD_str, B_IteratorD_strG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_strG_class  B_IteratorD_strG_methods;
@@ -264,14 +273,19 @@ struct B_IteratorD_bytesG_class {
     bool (*__next__)(B_IteratorD_bytes, $WORD *);
 };
 
+// As in an iterator over a str
 struct B_IteratorD_bytes {
     struct B_IteratorD_bytesG_class *$class;
     B_bytes src;
     int64_t nxt;
+    int64_t leaf_end;
+    uintptr_t base;
 };
-#define B_IteratorD_bytesG_GCFIELDS(F, X) \
-    F(struct B_IteratorD_bytes, src, X)   \
-    F(struct B_IteratorD_bytes, nxt, X)
+#define B_IteratorD_bytesG_GCFIELDS(F, X)    \
+    F(struct B_IteratorD_bytes, src, X)      \
+    F(struct B_IteratorD_bytes, nxt, X)      \
+    F(struct B_IteratorD_bytes, leaf_end, X) \
+    F(struct B_IteratorD_bytes, base, X)
 ACTON_GC_CHECK_FIELDS(struct B_IteratorD_bytes, B_IteratorD_bytesG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_bytesG_class  B_IteratorD_bytesG_methods;
@@ -281,8 +295,9 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 // Internal auxiliary function /////////////////////////////////////////////
 
 // For the methods in str.zig: the one-char strs of the ASCII chars, the empty
-// str and bytes, the exceptions they raise and the parts of a join. The str
-// literals of generated code point to the strs too.
+// str and bytes, the exceptions they raise, the parts of a join and new
+// nodes over two values, which slices of nodes make. The str literals of
+// generated code point to the strs too.
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
 extern struct B_bytes null_bytes_struct;
@@ -306,6 +321,8 @@ _Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
 B_list_base str_join_parts(B_Iterable wit, $WORD iter);
 void *str_new_view(const void *methods, size_t size);
 void str_describe(void);
+B_str str_node(B_str left, B_str right);
+B_bytes bytes_node(B_bytes left, B_bytes right);
 
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);

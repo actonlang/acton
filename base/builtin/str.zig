@@ -40,6 +40,40 @@ const Bytes = extern struct {
     base: ?*Bytes,
 };
 
+// struct B_strN in str.h: a node, which holds two strs, its children, in
+// place of bytes
+const StrN = extern struct {
+    class: *Class,
+    nbytes: i64,
+    nchars: i64,
+    bytes: ?[*]u8,
+    left: *Str,
+    right: *Str,
+    depth: i64,
+};
+
+// struct B_bytesN in str.h
+const BytesN = extern struct {
+    class: *Class,
+    nbytes: i64,
+    bytes: ?[*]u8,
+    left: *Bytes,
+    right: *Bytes,
+    depth: i64,
+};
+
+// A node's left lies where a view's base does, and its right in the word
+// past a view's struct, as the descriptors of str and bytes name them
+// (str_describe in str.c)
+comptime {
+    std.debug.assert(@offsetOf(StrN, "bytes") == @offsetOf(Str, "bytes"));
+    std.debug.assert(@offsetOf(BytesN, "bytes") == @offsetOf(Bytes, "bytes"));
+    std.debug.assert(@offsetOf(StrN, "left") == @offsetOf(Str, "base"));
+    std.debug.assert(@offsetOf(BytesN, "left") == @offsetOf(Bytes, "base"));
+    std.debug.assert(@offsetOf(StrN, "right") == @sizeOf(Str));
+    std.debug.assert(@offsetOf(BytesN, "right") == @sizeOf(Bytes));
+}
+
 // struct B_bytearray in str.h
 const Bytearray = extern struct {
     class: *Class,
@@ -127,13 +161,17 @@ extern fn memchr(p: [*]const u8, c: c_int, n: usize) ?[*]const u8;
 extern fn B_listD_new(capacity: i64) *List;
 extern fn B_list_base_append(lst: *List, elem: *anyopaque) ?*anyopaque;
 extern fn str_join_parts(wit: ?*anyopaque, iter: ?*anyopaque) *List;
+extern fn str_node(left: *Str, right: *Str) *Str;
+extern fn bytes_node(left: *Bytes, right: *Bytes) *Bytes;
+extern fn actStrFlatten(s: *Str) *Str;
+extern fn actBytesFlatten(b: *Bytes) *Bytes;
 extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
 extern fn utf8proc_toupper(cp: i32) i32;
 extern fn utf8proc_tolower(cp: i32) i32;
 extern fn utf8proc_totitle(cp: i32) i32;
 
-// The bytes of s, a str, bytes or bytearray. A str or bytes that the
-// functions here get is flat: its bytes field is not null.
+// The bytes of s, a str, bytes or bytearray, which is flat: a node's bytes
+// field is null
 inline fn bytesOf(s: anytype) [*]u8 {
     return if (@TypeOf(s.*) == Bytearray) s.str else s.bytes.?;
 }
@@ -187,11 +225,13 @@ inline fn blockOf(s: anytype) ?@TypeOf(s) {
 }
 
 // A view of the chars of s, a str or bytes, from offset b to offset e, which
-// hold nchars chars. Its base is s's block, so views never chain.
+// hold nchars chars. Its base is s's block, so views never chain. It is one
+// word longer than T, so that the word under a node's right, which the
+// descriptor of its class names, is its own and zero.
 inline fn viewOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
     const T = @TypeOf(s.*);
     const methods: *const Class = if (T == Str) &B_strG_methods else &B_bytesG_methods;
-    const res: *T = @ptrCast(@alignCast(str_new_view(methods, @sizeOf(T))));
+    const res: *T = @ptrCast(@alignCast(str_new_view(methods, @sizeOf(T) + @sizeOf(usize))));
     if (T == Str)
         res.nchars = nchars;
     res.nbytes = @intCast(e - b);
@@ -400,15 +440,24 @@ inline fn allOrNothing(s: anytype, b: usize, e: usize) ?@TypeOf(s) {
     return null;
 }
 
-// The chars of s from offset b to offset e, both offsets of chars in s or its
-// length
-inline fn part(s: anytype, b: usize, e: usize) @TypeOf(s) {
-    return allOrNothing(s, b, e) orelse copyPart(s, b, e, charsBetween(s, b, e));
+// The nchars chars of s from offset b to offset e, neither all of s nor
+// none: of a str or bytes a view from view_min bytes up, and else a copy
+inline fn viewOrCopy(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
+    if (@TypeOf(s.*) != Bytearray and e - b >= view_min)
+        return viewOf(s, b, e, nchars);
+    return copyPart(s, b, e, nchars);
 }
 
-// part, for a part that is known to have nchars chars
-inline fn partOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
-    return allOrNothing(s, b, e) orelse copyPart(s, b, e, nchars);
+// The nchars chars of s, which is flat, from offset b to offset e, both
+// offsets of chars in s or its length, as a slice: s itself or the empty
+// value, a view or a copy
+inline fn sliceOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
+    return allOrNothing(s, b, e) orelse viewOrCopy(s, b, e, nchars);
+}
+
+// sliceOf, for chars that are counted
+inline fn slicePart(s: anytype, b: usize, e: usize) @TypeOf(s) {
+    return allOrNothing(s, b, e) orelse viewOrCopy(s, b, e, charsBetween(s, b, e));
 }
 
 // The bits that a continuation byte adds to a code point
@@ -553,38 +602,60 @@ inline fn search(text: []const u8, pat: []const u8) ?usize {
     return b.search(text);
 }
 
-// The offset in text of the last occurrence of pat. The window moves from
-// the end of text towards its start. The byte where it starts decides how
-// far: to the first byte of pat after pat[0] that equals it, or past it if
-// none does.
-fn rsearch(text: []const u8, pat: []const u8) ?usize {
-    const m = pat.len;
-    if (m > text.len)
-        return null;
-    if (m == 0)
-        return text.len;
-    if (m == 1) {
-        var k = text.len;
-        while (k > 0) {
-            k -= 1;
-            if (text[k] == pat[0])
-                return k;
-        }
-        return null;
+// A pattern prepared for searches from the end of a text, which a search
+// for the last occurrence in each of many texts builds once. The window
+// moves from the end of text towards its start. The byte where it starts
+// decides how far: to the first byte of pat after pat[0] that equals it, or
+// past it if none does.
+const Rbmh = struct {
+    skip: [256]u16 align(16),
+    pat: []const u8,
+
+    inline fn init(self: *Rbmh, pat: []const u8) void {
+        self.pat = pat;
+        const m = pat.len;
+        if (m < 2)
+            return;
+        self.skip = @splat(@min(m, max_skip));
+        var i = m - 1;
+        while (i > 0) : (i -= 1)
+            self.skip[pat[i]] = @min(i, max_skip);
     }
-    var skip: [256]u16 align(16) = @splat(@min(m, max_skip));
-    var i = m - 1;
-    while (i > 0) : (i -= 1)
-        skip[pat[i]] = @min(i, max_skip);
-    var k = text.len - m;
-    while (true) {
-        if (text[k] == pat[0] and std.mem.eql(u8, text[k + 1 ..][0 .. m - 1], pat[1..]))
-            return k;
-        const d = skip[text[k]];
-        if (d > k)
+
+    // The offset in text of the last occurrence of the pattern
+    fn search(self: *const Rbmh, text: []const u8) ?usize {
+        const pat = self.pat;
+        const m = pat.len;
+        if (m > text.len)
             return null;
-        k -= d;
+        if (m == 0)
+            return text.len;
+        if (m == 1) {
+            var k = text.len;
+            while (k > 0) {
+                k -= 1;
+                if (text[k] == pat[0])
+                    return k;
+            }
+            return null;
+        }
+        var k = text.len - m;
+        while (true) {
+            if (text[k] == pat[0] and std.mem.eql(u8, text[k + 1 ..][0 .. m - 1], pat[1..]))
+                return k;
+            const d = self.skip[text[k]];
+            if (d > k)
+                return null;
+            k -= d;
+        }
     }
+};
+
+// The offset in text of the last occurrence of pat
+fn rsearch(text: []const u8, pat: []const u8) ?usize {
+    var r: Rbmh = undefined;
+    r.init(pat);
+    return r.search(text);
 }
 
 // The number of times that replace and split work at most. A negative number,
@@ -594,15 +665,455 @@ inline fn limitOf(n: ?*Int) i64 {
     return if (limit < 0) std.math.maxInt(i64) else limit;
 }
 
+// Nodes //////////////////////////////////////////////////////////////////////
+
+// A value of at most this many bytes is flat, and a slice of a node of at
+// most this many bytes is one flat copy: STR_COPY_LIMIT in str.c
+const copy_limit = 1024;
+
+// The entries of a walk stack, more than any node is deep, as the C cursor
+// act_chunks in str.h has them
+const walk_depth = 96;
+
+// Whether s, a str, bytes or bytearray, is a node. A bytearray never is.
+inline fn isNode(s: anytype) bool {
+    return @TypeOf(s.*) != Bytearray and s.bytes == null;
+}
+
+// The node struct of T, a str or bytes
+fn Node(comptime T: type) type {
+    return if (T == Str) StrN else BytesN;
+}
+
+// s, a node, as its node struct
+inline fn nodeOf(s: anytype) *Node(@TypeOf(s.*)) {
+    return @ptrCast(@alignCast(s));
+}
+
+// The number of bytes of s, a str, bytes or bytearray, a node too
+inline fn sizeOf(s: anytype) usize {
+    return @intCast(s.nbytes);
+}
+
+// s itself when it is flat, else a new flat value of its bytes, which the
+// methods that build new bytes read in place of a node
+inline fn flat(s: anytype) @TypeOf(s) {
+    return switch (@TypeOf(s.*)) {
+        Str => if (s.bytes != null) s else actStrFlatten(s),
+        Bytes => if (s.bytes != null) s else actBytesFlatten(s),
+        else => s,
+    };
+}
+
+// A walk over the leaves of a node of T, a str or bytes: forward from the
+// leaf that holds a given byte, or back from it
+fn Walk(comptime T: type, comptime forward: bool) type {
+    return struct {
+        const Self = @This();
+
+        // The subtrees still to walk, the next one on top
+        stack: [walk_depth]*T = undefined,
+        sp: usize = 0,
+
+        // The leaf of s that holds byte b, b < s.nbytes, and the offset of
+        // its first byte in s. The subtrees after it are left on the stack,
+        // or those before it in a walk back.
+        fn start(self: *Self, s: *T, b: usize) struct { *T, usize } {
+            var x = s;
+            var off: usize = 0;
+            while (isNode(x)) {
+                const n = nodeOf(x);
+                const ln = sizeOf(n.left);
+                if (b - off < ln) {
+                    if (forward)
+                        self.push(n.right);
+                    x = n.left;
+                } else {
+                    if (!forward)
+                        self.push(n.left);
+                    off += ln;
+                    x = n.right;
+                }
+            }
+            return .{ x, off };
+        }
+
+        // The next leaf of the walk, or null after the last
+        fn next(self: *Self) ?*T {
+            if (self.sp == 0)
+                return null;
+            self.sp -= 1;
+            var x = self.stack[self.sp];
+            while (isNode(x)) {
+                const n = nodeOf(x);
+                if (forward) {
+                    self.push(n.right);
+                    x = n.left;
+                } else {
+                    self.push(n.left);
+                    x = n.right;
+                }
+            }
+            return x;
+        }
+
+        // The leaf that next returns, or null after the last, which the
+        // walk does not move to
+        fn following(self: *const Self) ?*T {
+            if (self.sp == 0)
+                return null;
+            var x = self.stack[self.sp - 1];
+            while (isNode(x)) {
+                const n = nodeOf(x);
+                x = if (forward) n.left else n.right;
+            }
+            return x;
+        }
+
+        // The first byte of the leaf that next returns
+        fn peek(self: *const Self) ?u8 {
+            const x = self.following() orelse return null;
+            return bytesOf(x)[0];
+        }
+
+        inline fn push(self: *Self, x: *T) void {
+            self.stack[self.sp] = x;
+            self.sp += 1;
+        }
+    };
+}
+
+// The leaf of s, a node, that holds char i, 0 <= i <= length(s), the last
+// leaf for i = length(s), with the offsets in s of its first byte and its
+// first char: a descent by the lengths of the children in chars
+fn leafOfChar(s: anytype, i: i64) struct { @TypeOf(s), usize, i64 } {
+    var x = s;
+    var b: usize = 0;
+    var c: i64 = 0;
+    while (isNode(x)) {
+        const n = nodeOf(x);
+        if (i - c < length(n.left)) {
+            x = n.left;
+        } else {
+            c += length(n.left);
+            b += sizeOf(n.left);
+            x = n.right;
+        }
+    }
+    return .{ x, b, c };
+}
+
+// The offset in s, a node, of char i, 0 <= i <= length(s)
+fn nodeCharOffset(s: anytype, i: i64) usize {
+    if (oneByteChars(s))
+        return @intCast(i);
+    const leaf, const b, const c = leafOfChar(s, i);
+    return b + charOffset(leaf, i - c);
+}
+
+// The number of chars in s, a node, before offset b, the offset of a char in
+// s or its length
+fn nodeCharIndex(s: anytype, b: usize) i64 {
+    if (oneByteChars(s))
+        return @intCast(b);
+    var x = s;
+    var off: usize = 0;
+    var c: i64 = 0;
+    while (isNode(x)) {
+        const n = nodeOf(x);
+        const ln = sizeOf(n.left);
+        if (b - off < ln) {
+            x = n.left;
+        } else {
+            off += ln;
+            c += length(n.left);
+            x = n.right;
+        }
+    }
+    return c + charIndex(x, b - off);
+}
+
+// Copies the bytes of s, a node, from offset b to offset e, b < e, to out
+fn copyRange(s: anytype, b: usize, e: usize, out: [*]u8) void {
+    var w: Walk(@TypeOf(s.*), true) = .{};
+    const first = w.start(s, b);
+    var leaf = first[0];
+    var lb = b - first[1];
+    var q: usize = 0;
+    while (true) {
+        const k = @min(data(leaf).len - lb, e - b - q);
+        @memcpy(out[q..][0..k], bytesOf(leaf)[lb..][0..k]);
+        q += k;
+        if (q == e - b)
+            return;
+        leaf = w.next().?;
+        lb = 0;
+    }
+}
+
+// Copies the bytes of s, a str, bytes or bytearray, a node too, to out
+inline fn copyAll(s: anytype, out: [*]u8) void {
+    if (isNode(s)) {
+        copyRange(s, 0, sizeOf(s), out);
+    } else {
+        @memcpy(out[0..data(s).len], data(s));
+    }
+}
+
+// a and then b, pieces of a slice of a node: a node over them, or one flat
+// copy when they hold at most the copy limit together, and so are flat
+fn catPieces(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    const T = @TypeOf(a.*);
+    const n = sizeOf(a) + sizeOf(b);
+    if (n > copy_limit)
+        return if (T == Str) str_node(a, b) else bytes_node(a, b);
+    const res = unfilled(T, length(a) + length(b), n);
+    @memcpy(bytesOf(res)[0..data(a).len], data(a));
+    @memcpy(bytesOf(res)[data(a).len..n], data(b));
+    return res;
+}
+
+// The chars of x from offset b to offset e, both offsets of chars in x or
+// its length, b < e: x itself when they are all of it, a slice of a leaf, or
+// the pieces of its two children joined by catPieces. The new nodes are no
+// deeper than x.
+fn sliceTree(x: anytype, b: usize, e: usize) @TypeOf(x) {
+    if (b == 0 and e == sizeOf(x))
+        return x;
+    if (!isNode(x))
+        return viewOrCopy(x, b, e, charsBetween(x, b, e));
+    const n = nodeOf(x);
+    const ln = sizeOf(n.left);
+    if (e <= ln)
+        return sliceTree(n.left, b, e);
+    if (b >= ln)
+        return sliceTree(n.right, b - ln, e - ln);
+    return catPieces(sliceTree(n.left, b, ln), sliceTree(n.right, 0, e - ln));
+}
+
+// The chars of s, a node, from offset b to offset e, both offsets of chars
+// in s or its length, as a slice: s itself when they are all of it, a slice
+// of one leaf as sliceOf makes it when they lie in that leaf, one flat copy
+// when they hold at most the copy limit, and else a new node over the
+// subtrees of s that they cover, with the leaves at its edges sliced.
+// nchars, if the caller knows it, is the number of chars they hold.
+fn nodeSlice(s: anytype, b: usize, e: usize, nchars: ?i64) @TypeOf(s) {
+    const T = @TypeOf(s.*);
+    if (b == e)
+        return empty(T);
+    if (b == 0 and e == sizeOf(s))
+        return s;
+    var w: Walk(T, true) = .{};
+    const leaf, const off = w.start(s, b);
+    if (e - off <= data(leaf).len)
+        return sliceOf(leaf, b - off, e - off, nchars orelse charsBetween(leaf, b - off, e - off));
+    if (e - b > copy_limit)
+        return sliceTree(s, b, e);
+    const res = unfilled(T, 0, e - b);
+    copyRange(s, b, e, bytesOf(res));
+    if (T == Str)
+        res.nchars = nchars orelse @intCast(simd.charStarts(bytesOf(res), e - b));
+    return res;
+}
+
+// Whether the bytes of s from offset b on begin with the bytes of sub, of
+// which s holds at least as many from b on, s and sub each flat or a node:
+// the leaves of both read in place, side by side
+fn eqlValueAt(s: anytype, b: usize, sub: @TypeOf(s)) bool {
+    if (sub.nbytes == 0)
+        return true;
+    const T = @TypeOf(s.*);
+    var ws: Walk(T, true) = .{};
+    var wp: Walk(T, true) = .{};
+    const first = ws.start(s, b);
+    const first_sub = wp.start(sub, 0);
+    var a = data(first[0])[b - first[1] ..];
+    var p = data(first_sub[0]);
+    while (true) {
+        const k = @min(a.len, p.len);
+        if (!std.mem.eql(u8, a[0..k], p[0..k]))
+            return false;
+        a = a[k..];
+        p = p[k..];
+        if (p.len == 0)
+            p = data(wp.next() orelse return true);
+        if (a.len == 0)
+            a = data(ws.next().?);
+    }
+}
+
+// The bytes that a search over the leaves of a node gathers: the leaves
+// shorter than the pattern, and the bytes on either side of a leaf
+// boundary
+const gather_size = 4 * copy_limit;
+
+// The matches of the pattern of pat in the bytes of s, a node, from offset
+// b to offset e, that do not overlap, from the first on: ctx.found(offset)
+// for each, which returns whether to go on. pat holds 1 to copy_limit bytes,
+// m. The leaves are read as one stream: a leaf of m bytes or more is
+// searched in place, and the m - 1 bytes before it, gathered over as many
+// leaves as it takes, are searched together with its first m - 1 bytes.
+// The leaves shorter than m are gathered with them. A match resumes the
+// search after its end.
+fn scan(s: anytype, b: usize, e: usize, pat: *const Bmh, ctx: anytype) void {
+    const m = pat.pat.len;
+    const keep = m - 1;
+    var w: Walk(@TypeOf(s.*), true) = .{};
+    const first = w.start(s, b);
+    var leaf = first[0];
+    var lb = b - first[1];
+    // The gathered bytes, which start at offset gb in s
+    var buf: [gather_size]u8 = undefined;
+    var n: usize = 0;
+    var gb = b;
+    // Where the next match can start
+    var from = b;
+    var pos = b;
+    while (true) {
+        const part = bytesOf(leaf)[lb..][0..@min(data(leaf).len - lb, e - pos)];
+        const k = if (part.len < m) part.len else keep;
+        if (n + k > buf.len) {
+            if (!searchIn(buf[0..n], gb, pat, &from, ctx))
+                return;
+            std.mem.copyForwards(u8, buf[0..keep], buf[n - keep .. n]);
+            gb += n - keep;
+            n = keep;
+        }
+        @memcpy(buf[n..][0..k], part[0..k]);
+        n += k;
+        if (part.len >= m) {
+            if (n > k and !searchIn(buf[0..n], gb, pat, &from, ctx))
+                return;
+            if (!searchIn(part, pos, pat, &from, ctx))
+                return;
+            @memcpy(buf[0..keep], part[part.len - keep ..]);
+            n = keep;
+            gb = pos + part.len - keep;
+        }
+        pos += part.len;
+        if (pos == e)
+            break;
+        leaf = w.next().?;
+        lb = 0;
+    }
+    if (n >= m)
+        _ = searchIn(buf[0..n], gb, pat, &from, ctx);
+}
+
+// The matches of pat in text, which starts at offset t in the value
+// searched, from offset from.* on, that do not overlap: ctx.found(offset) for
+// each, which returns whether to go on, and from.* after its end. Whether
+// the search goes on.
+fn searchIn(text: []const u8, t: usize, pat: *const Bmh, from: *usize, ctx: anytype) bool {
+    const m = pat.pat.len;
+    var i = if (from.* > t) from.* - t else 0;
+    while (i + m <= text.len) {
+        const k = pat.search(text[i..]) orelse return true;
+        from.* = t + i + k + m;
+        if (!ctx.found(t + i + k))
+            return false;
+        i += k + m;
+    }
+    return true;
+}
+
+// The offset in s, a node, of the last match of the pattern of pat in the
+// bytes from offset b to offset e: scan from the end, the gathered bytes
+// held at the end of the buffer
+fn lastMatch(s: anytype, b: usize, e: usize, pat: *const Rbmh) ?usize {
+    const m = pat.pat.len;
+    const keep = m - 1;
+    var w: Walk(@TypeOf(s.*), false) = .{};
+    const first = w.start(s, e - 1);
+    var leaf = first[0];
+    var lstart = first[1];
+    // The gathered bytes, which end at offset ge in s
+    var buf: [gather_size]u8 = undefined;
+    var n: usize = 0;
+    var ge = e;
+    var pos = e;
+    while (true) {
+        const ps = @max(lstart, b);
+        const part = bytesOf(leaf)[ps - lstart .. pos - lstart];
+        const k = if (part.len < m) part.len else keep;
+        if (n + k > buf.len) {
+            if (pat.search(buf[buf.len - n ..])) |i|
+                return ge - n + i;
+            std.mem.copyBackwards(u8, buf[buf.len - keep ..], buf[buf.len - n ..][0..keep]);
+            ge = ge - n + keep;
+            n = keep;
+        }
+        @memcpy(buf[buf.len - n - k ..][0..k], part[part.len - k ..]);
+        n += k;
+        if (part.len >= m) {
+            if (n > k) {
+                if (pat.search(buf[buf.len - n ..])) |i|
+                    return ge - n + i;
+            }
+            if (pat.search(part)) |i|
+                return ps + i;
+            @memcpy(buf[buf.len - keep ..], part[0..keep]);
+            n = keep;
+            ge = ps + keep;
+        }
+        pos = ps;
+        if (pos == b)
+            break;
+        leaf = w.next().?;
+        lstart = pos - data(leaf).len;
+    }
+    if (n >= m) {
+        if (pat.search(buf[buf.len - n ..])) |i|
+            return ge - n + i;
+    }
+    return null;
+}
+
+// The contexts of scan: the first match, and the number of matches
+const First = struct {
+    at: ?usize = null,
+
+    fn found(self: *First, p: usize) bool {
+        self.at = p;
+        return false;
+    }
+};
+
+const Counter = struct {
+    n: usize = 0,
+
+    fn found(self: *Counter, _: usize) bool {
+        self.n += 1;
+        return true;
+    }
+};
+
 export fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
     // A negative index counts from the end
     const ix = if (i < 0) i + s.nchars else i;
     if (ix < 0 or ix >= s.nchars)
         str_raise_index_error(i);
+    if (isNode(s)) {
+        const leaf, _, const c = leafOfChar(s, ix);
+        return charAt(leaf, charOffset(leaf, ix - c));
+    }
     return charAt(s, charOffset(s, ix));
 }
 
 export fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
+    if (isNode(s) or isNode(sub)) {
+        if (!isNode(s) or isNode(sub) or sub.nbytes > copy_limit)
+            return search(data(flat(s)), data(flat(sub))) != null;
+        if (sub.nbytes == 0)
+            return true;
+        if (sub.nbytes > s.nbytes)
+            return false;
+        var pat: Bmh = undefined;
+        pat.init(data(sub));
+        var first = First{};
+        scan(s, 0, sizeOf(s), &pat, &first);
+        return first.at != null;
+    }
     return search(data(s), data(sub)) != null;
 }
 
@@ -884,6 +1395,9 @@ fn Methods(comptime T: type) type {
     return struct {
         const kind: simd.Kind = if (T == Str) .str else .bytes;
 
+        // Whether a value of T can be a node: a bytearray never is
+        const nodes = T != Bytearray;
+
         // The errors that name the type in their message
         const errors = switch (T) {
             Str => .{
@@ -930,7 +1444,116 @@ fn Methods(comptime T: type) type {
             return r.end - charsBetween(s, m, e);
         }
 
+        // The offsets in s, a node, of the chars at r.start and r.end
+        inline fn nodeByteRange(s: *T, r: Range) [2]usize {
+            const e = if (r.end == length(s)) sizeOf(s) else nodeCharOffset(s, r.end);
+            return .{ nodeCharOffset(s, r.start), e };
+        }
+
+        // Whether a search for sub reads a node in place: sub is flat and
+        // holds at most the copy limit. A search for a longer pattern
+        // flattens the node, as a search through its leaves would carry
+        // more bytes from leaf to leaf than a flatten copies.
+        inline fn streams(sub: *T) bool {
+            return !isNode(sub) and sub.nbytes <= copy_limit;
+        }
+
+        fn nodeFind(s: *T, sub: *T, start: i64, end: i64) i64 {
+            if (!isNode(s) or !streams(sub))
+                return find(flat(s), flat(sub), start, end);
+            const r = searchRange(s, start, end) orelse return -1;
+            if (r.end < r.start)
+                return -1;
+            if (sub.nbytes == 0)
+                return r.start;
+            const b, const e = nodeByteRange(s, r);
+            if (e - b < data(sub).len)
+                return -1;
+            var pat: Bmh = undefined;
+            pat.init(data(sub));
+            var first = First{};
+            scan(s, b, e, &pat, &first);
+            return nodeCharIndex(s, first.at orelse return -1);
+        }
+
+        fn nodeRfind(s: *T, sub: *T, start: i64, end: i64) i64 {
+            if (!isNode(s) or !streams(sub))
+                return rfind(flat(s), flat(sub), start, end);
+            const r = searchRange(s, start, end) orelse return -1;
+            if (r.end < r.start)
+                return -1;
+            if (sub.nbytes == 0)
+                return r.end;
+            const b, const e = nodeByteRange(s, r);
+            if (e - b < data(sub).len)
+                return -1;
+            var pat: Rbmh = undefined;
+            pat.init(data(sub));
+            return nodeCharIndex(s, lastMatch(s, b, e, &pat) orelse return -1);
+        }
+
+        // The matches of sub, flat and of 1 to copy_limit bytes, that do not
+        // overlap in the bytes of s, a node, from offset b to offset e
+        fn nodeMatches(s: *T, sub: *T, b: usize, e: usize) u64 {
+            if (e - b < data(sub).len)
+                return 0;
+            if (sub.nbytes > 1) {
+                var pat: Bmh = undefined;
+                pat.init(data(sub));
+                var counter = Counter{};
+                scan(s, b, e, &pat, &counter);
+                return counter.n;
+            }
+            // Matches of one byte, counted leaf by leaf
+            var w: Walk(T, true) = .{};
+            const first = w.start(s, b);
+            var leaf = first[0];
+            var lb = b - first[1];
+            var pos = b;
+            var n: u64 = 0;
+            while (true) {
+                const k = @min(data(leaf).len - lb, e - pos);
+                n += simd.countByte(bytesOf(leaf) + lb, k, bytesOf(sub)[0]);
+                pos += k;
+                if (pos == e)
+                    return n;
+                leaf = w.next().?;
+                lb = 0;
+            }
+        }
+
+        fn nodeCount(s: *T, sub: *T, start: i64, end: i64) i64 {
+            if (!isNode(s) or !streams(sub))
+                return count(flat(s), flat(sub), start, end);
+            const r = searchRange(s, start, end) orelse return 0;
+            if (sub.nbytes == 0)
+                return @max(r.end - r.start + 1, 0);
+            if (r.end <= r.start)
+                return 0;
+            const b, const e = nodeByteRange(s, r);
+            return @intCast(nodeMatches(s, sub, b, e));
+        }
+
+        // s or sub a node, compared in place
+        fn nodeStartswith(s: *T, sub: *T, start: i64, end: i64) bool {
+            const r = searchRange(s, start, end) orelse return false;
+            if (r.end - r.start < length(sub))
+                return false;
+            const b = if (isNode(s)) nodeCharOffset(s, r.start) else charOffset(s, r.start);
+            return sizeOf(s) - b >= sizeOf(sub) and eqlValueAt(s, b, sub);
+        }
+
+        fn nodeEndswith(s: *T, sub: *T, start: i64, end: i64) bool {
+            const r = searchRange(s, start, end) orelse return false;
+            if (r.end - r.start < length(sub))
+                return false;
+            const e = if (r.end == length(s)) sizeOf(s) else if (isNode(s)) nodeCharOffset(s, r.end) else charOffset(s, r.end);
+            return e >= sizeOf(sub) and eqlValueAt(s, e - sizeOf(sub), sub);
+        }
+
         pub fn find(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
+            if (nodes and (isNode(s) or isNode(sub)))
+                return nodeFind(s, sub, start, end);
             const r = searchRange(s, start, end) orelse return -1;
             if (r.end < r.start)
                 return -1;
@@ -940,6 +1563,8 @@ fn Methods(comptime T: type) type {
         }
 
         pub fn rfind(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
+            if (nodes and (isNode(s) or isNode(sub)))
+                return nodeRfind(s, sub, start, end);
             const r = searchRange(s, start, end) orelse return -1;
             if (r.end < r.start)
                 return -1;
@@ -964,6 +1589,8 @@ fn Methods(comptime T: type) type {
 
         // The number of occurrences of sub that do not overlap
         pub fn count(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
+            if (nodes and (isNode(s) or isNode(sub)))
+                return nodeCount(s, sub, start, end);
             const r = searchRange(s, start, end) orelse return 0;
             // An empty sub occurs before every char and at the end
             if (sub.nbytes == 0)
@@ -979,6 +1606,8 @@ fn Methods(comptime T: type) type {
         }
 
         pub fn startswith(s: *T, sub: *T, start: i64, end: i64) callconv(.c) bool {
+            if (nodes and (isNode(s) or isNode(sub)))
+                return nodeStartswith(s, sub, start, end);
             const r = searchRange(s, start, end) orelse return false;
             if (r.end - r.start < length(sub))
                 return false;
@@ -988,6 +1617,8 @@ fn Methods(comptime T: type) type {
         }
 
         pub fn endswith(s: *T, sub: *T, start: i64, end: i64) callconv(.c) bool {
+            if (nodes and (isNode(s) or isNode(sub)))
+                return nodeEndswith(s, sub, start, end);
             const r = searchRange(s, start, end) orelse return false;
             if (r.end - r.start < length(sub))
                 return false;
@@ -1000,25 +1631,189 @@ fn Methods(comptime T: type) type {
         // it
         fn partitionAt(s: *T, sep: *T, b: usize) *Tuple {
             const n = charIndex(s, b);
-            const left = partOf(s, 0, b, n);
+            const left = sliceOf(s, 0, b, n);
             const mid = whole(sep);
-            const right = partOf(s, b + data(sep).len, data(s).len, length(s) - n - length(sep));
+            const right = sliceOf(s, b + data(sep).len, data(s).len, length(s) - n - length(sep));
             return tuple3(left, mid, right);
         }
 
+        // partitionAt, of a node s and a flat sep
+        fn nodePartitionAt(s: *T, sep: *T, b: usize) *Tuple {
+            const n = nodeCharIndex(s, b);
+            const left = nodeSlice(s, 0, b, n);
+            const right = nodeSlice(s, b + data(sep).len, sizeOf(s), length(s) - n - length(sep));
+            return tuple3(left, sep, right);
+        }
+
+        fn nodePartition(s: *T, sep: *T) *Tuple {
+            if (!isNode(s) or !streams(sep))
+                return partition(flat(s), flat(sep));
+            var b: usize = 0;
+            if (sep.nbytes > 0) {
+                var pat: Bmh = undefined;
+                pat.init(data(sep));
+                var first = First{};
+                if (sep.nbytes <= s.nbytes)
+                    scan(s, 0, sizeOf(s), &pat, &first);
+                b = first.at orelse return tuple3(s, empty(T), empty(T));
+            }
+            return nodePartitionAt(s, sep, b);
+        }
+
+        fn nodeRpartition(s: *T, sep: *T) *Tuple {
+            if (!isNode(s) or !streams(sep))
+                return rpartition(flat(s), flat(sep));
+            var b = sizeOf(s);
+            if (sep.nbytes > 0) {
+                var pat: Rbmh = undefined;
+                pat.init(data(sep));
+                const at = if (sep.nbytes <= s.nbytes) lastMatch(s, 0, sizeOf(s), &pat) else null;
+                b = at orelse return tuple3(empty(T), empty(T), s);
+            }
+            return nodePartitionAt(s, sep, b);
+        }
+
         pub fn partition(s: *T, sep: *T) callconv(.c) *Tuple {
+            if (nodes and (isNode(s) or isNode(sep)))
+                return nodePartition(s, sep);
             const b = search(data(s), data(sep)) orelse
                 return tuple3(whole(s), empty(T), empty(T));
             return partitionAt(s, sep, b);
         }
 
         pub fn rpartition(s: *T, sep: *T) callconv(.c) *Tuple {
+            if (nodes and (isNode(s) or isNode(sep)))
+                return nodeRpartition(s, sep);
             const b = rsearch(data(s), data(sep)) orelse
                 return tuple3(empty(T), empty(T), whole(s));
             return partitionAt(s, sep, b);
         }
 
+        // The matches of pat in s, a node, in order and not overlapping, as
+        // a search of a flatten of s finds them, up to limit of them: the
+        // number found and, with emit, a copy of s to out with rep in place
+        // of each. A match inside a leaf is found in the leaf, as the flat
+        // path finds it; a match that crosses the end of a leaf, in a copy
+        // of the bytes around that end.
+        fn leafMatches(comptime emit: bool, s: *T, pat: *const Bmh, limit: i64, rep: []const u8, out: [*]u8) i64 {
+            const m = pat.pat.len;
+            const total = sizeOf(s);
+            var found: i64 = 0;
+            var w: Walk(T, true) = .{};
+            var leaf = w.start(s, 0)[0];
+            var lstart: usize = 0;
+            // The offset in s where the next match can start, which is the
+            // next byte to copy, and the offset in out where that goes
+            var p: usize = 0;
+            var q: usize = 0;
+            var around: [2 * copy_limit]u8 = undefined;
+            while (true) {
+                const src = data(leaf);
+                const lend = lstart + src.len;
+                if (p < lend) {
+                    while (found < limit) {
+                        const i = p - lstart;
+                        const k = pat.search(src[i..]) orelse break;
+                        // Matches often follow each other. The bytes before
+                        // a match are copied, and p moves past them, only
+                        // when there are some: a memcpy of nothing costs as
+                        // much as the rest of the round, and p + k would make
+                        // the next search wait for this one, which a
+                        // predicted branch does not
+                        if (k > 0) {
+                            if (emit) {
+                                @memcpy(out[q..][0..k], src[i..][0..k]);
+                                q += k;
+                            }
+                            p += k;
+                        }
+                        if (emit) {
+                            @memcpy(out[q..][0..rep.len], rep);
+                            q += rep.len;
+                        }
+                        p += m;
+                        found += 1;
+                    }
+                    // A match that starts in the last m - 1 bytes of the
+                    // leaf and ends after it: its bytes are from b, where
+                    // it can start, to e, where it ends at the latest, those
+                    // after the leaf taken from the next one, or from the
+                    // leaves after it when it is shorter. A match in them
+                    // starts in the leaf, as e is, and ends after it, as the
+                    // search of the leaf found none from p.
+                    if (m > 1 and found < limit and p < lend and lend < total) {
+                        const b = @max(p, lend -| (m - 1));
+                        const e = @min(lend + (m - 1), total);
+                        const t = lend - b;
+                        @memcpy(around[0..t], src[b - lstart ..][0..t]);
+                        const after = data(w.following().?);
+                        if (after.len >= e - lend)
+                            @memcpy(around[t .. e - b], after[0 .. e - lend])
+                        else
+                            copyRange(s, lend, e, around[t..].ptr);
+                        if (pat.search(around[0 .. e - b])) |j| {
+                            if (emit) {
+                                const n = b + j - p;
+                                @memcpy(out[q..][0..n], src[p - lstart ..][0..n]);
+                                q += n;
+                                @memcpy(out[q..][0..rep.len], rep);
+                                q += rep.len;
+                            }
+                            p = b + j + m;
+                            found += 1;
+                        }
+                    }
+                    if (p < lend) {
+                        if (emit) {
+                            const n = lend - p;
+                            @memcpy(out[q..][0..n], src[p - lstart ..][0..n]);
+                            q += n;
+                        }
+                        p = lend;
+                    }
+                }
+                if (!emit and found == limit)
+                    return found;
+                lstart = lend;
+                leaf = w.next() orelse return found;
+            }
+        }
+
+        // replace with s, old or new a node, which returns s itself when
+        // nothing changes. A flat old of 1 to copy_limit bytes is searched
+        // for in the leaves of s in place: the matches are counted, and the
+        // leaves are then copied to the result with new, flattened once, in
+        // place of each. Any other old is searched for in a flatten of s.
+        fn nodeReplace(s: *T, old: *T, new: *T, maxreplace: ?*Int) *T {
+            const limit = limitOf(maxreplace);
+            if (limit == 0)
+                return s;
+            if (!isNode(s) or old.nbytes == 0 or !streams(old)) {
+                const f = flat(s);
+                const res = replace(f, flat(old), flat(new), maxreplace);
+                return if (res == f) s else res;
+            }
+            var pat: Bmh = undefined;
+            pat.init(data(old));
+            // A byte is counted leaf by leaf with SIMD, as count counts it
+            const c = if (old.nbytes == 1)
+                @min(limit, @as(i64, @intCast(nodeMatches(s, old, 0, sizeOf(s)))))
+            else
+                leafMatches(false, s, &pat, limit, "", undefined);
+            if (c == 0)
+                return s;
+            const growth = new.nbytes - old.nbytes;
+            if (growth > 0 and c > @divTrunc(max_str_len - s.nbytes, growth))
+                @"$RAISE"(&B_str_too_long_error);
+            const nchars = length(s) + c * (length(new) - length(old));
+            const res = unfilled(T, nchars, @intCast(s.nbytes + c * growth));
+            _ = leafMatches(true, s, &pat, c, data(flat(new)), bytesOf(res));
+            return res;
+        }
+
         pub fn replace(s: *T, old: *T, new: *T, maxreplace: ?*Int) callconv(.c) *T {
+            if (nodes and (isNode(s) or isNode(old) or isNode(new)))
+                return nodeReplace(s, old, new, maxreplace);
             const limit = limitOf(maxreplace);
             if (limit == 0)
                 return whole(s);
@@ -1083,7 +1878,7 @@ fn Methods(comptime T: type) type {
                 if (i == len)
                     break;
                 if (words == maxs) {
-                    _ = B_list_base_append(res, part(s, i, len));
+                    _ = B_list_base_append(res, slicePart(s, i, len));
                     break;
                 }
                 const b = i;
@@ -1093,20 +1888,99 @@ fn Methods(comptime T: type) type {
                         break;
                     i += n;
                 }
-                _ = B_list_base_append(res, part(s, b, i));
+                _ = B_list_base_append(res, slicePart(s, b, i));
                 words += 1;
             }
             return res;
         }
 
+        // The words of s, a node, as splitWhitespace finds them, read leaf
+        // by leaf
+        fn nodeSplitWhitespace(s: *T, maxs: i64) *List {
+            const res = newList(0);
+            const len = sizeOf(s);
+            var words: i64 = 0;
+            // The offset of the start of the word in progress
+            var word: ?usize = null;
+            var w: Walk(T, true) = .{};
+            var leaf: ?*T = w.start(s, 0)[0];
+            var off: usize = 0;
+            while (leaf) |x| : (leaf = w.next()) {
+                const p = bytesOf(x);
+                const n = data(x).len;
+                const one_byte = oneByteChars(x);
+                var i: usize = 0;
+                while (i < n) {
+                    const k = if (one_byte) 1 else byteLength(p[i]);
+                    const space = isSpace(kind, p + i, k);
+                    if (word) |b| {
+                        if (space) {
+                            _ = B_list_base_append(res, nodeSlice(s, b, off + i, null));
+                            words += 1;
+                            word = null;
+                        }
+                    } else if (!space) {
+                        if (words == maxs) {
+                            _ = B_list_base_append(res, nodeSlice(s, off + i, len, null));
+                            return res;
+                        }
+                        word = off + i;
+                    }
+                    i += k;
+                }
+                off += n;
+            }
+            if (word) |b|
+                _ = B_list_base_append(res, nodeSlice(s, b, len, null));
+            return res;
+        }
+
+        // The context of scan in split: each match ends a piece
+        const Splitter = struct {
+            s: *T,
+            res: *List,
+            // The start of the next piece
+            b: usize,
+            seplen: usize,
+            // The splits that may follow
+            left: i64,
+
+            fn found(self: *Splitter, p: usize) bool {
+                _ = B_list_base_append(self.res, nodeSlice(self.s, self.b, p, null));
+                self.b = p + self.seplen;
+                self.left -= 1;
+                return self.left > 0;
+            }
+        };
+
+        // split, of a node s by a sep that streams
+        fn nodeSplit(s: *T, sep: *T, maxs: i64) *List {
+            const res = newList(0);
+            var sp = Splitter{ .s = s, .res = res, .b = 0, .seplen = data(sep).len, .left = maxs };
+            if (maxs > 0 and sep.nbytes <= s.nbytes) {
+                var pat: Bmh = undefined;
+                pat.init(data(sep));
+                scan(s, 0, sizeOf(s), &pat, &sp);
+            }
+            _ = B_list_base_append(res, nodeSlice(s, sp.b, sizeOf(s), null));
+            return res;
+        }
+
         pub fn split(s: *T, sep: ?*T, maxsplit: ?*Int) callconv(.c) *List {
             const maxs = limitOf(maxsplit);
+            if (nodes and isNode(s) and sep == null)
+                return nodeSplitWhitespace(s, maxs);
             const sp = sep orelse return if (oneByteChars(s))
                 splitWhitespace(true, s, maxs)
             else
                 splitWhitespace(false, s, maxs);
             if (sp.nbytes == 0)
                 @"$RAISE"(errors.separator);
+            if (nodes and (isNode(s) or isNode(sp))) {
+                if (isNode(s) and streams(sp))
+                    return nodeSplit(s, sp, maxs);
+                return split(flat(s), flat(sp), maxsplit);
+            }
             // Search for each separator from the end of the previous one and
             // copy every piece once. The first pieces wait on the stack,
             // where the collector sees them, until the list is made: with
@@ -1121,7 +1995,7 @@ fn Methods(comptime T: type) type {
             var b: usize = 0;
             while (n < first.len and n < maxs) {
                 const k = pat.search(text[b..]) orelse break;
-                first[n] = part(s, b, b + k);
+                first[n] = slicePart(s, b, b + k);
                 n += 1;
                 b += k + seplen;
             }
@@ -1133,15 +2007,60 @@ fn Methods(comptime T: type) type {
                 _ = B_list_base_append(res, piece);
             for (0..more) |_| {
                 const k = pat.search(text[b..]).?;
-                _ = B_list_base_append(res, part(s, b, b + k));
+                _ = B_list_base_append(res, slicePart(s, b, b + k));
                 b += k + seplen;
             }
-            _ = B_list_base_append(res, part(s, b, text.len));
+            _ = B_list_base_append(res, slicePart(s, b, text.len));
+            return res;
+        }
+
+        // splitlines, of a node s, read leaf by leaf
+        fn nodeSplitlines(s: *T, keep: bool) *List {
+            var w: Walk(T, true) = .{};
+            // Room for as many lines as there are \n, and one more if the
+            // last line has none
+            var lines: u64 = 0;
+            var last: u8 = 0;
+            var leaf: ?*T = w.start(s, 0)[0];
+            while (leaf) |x| : (leaf = w.next()) {
+                lines += simd.countByte(bytesOf(x), data(x).len, '\n');
+                last = bytesOf(x)[data(x).len - 1];
+            }
+            const res = newList(lines + @intFromBool(last != '\n'));
+            w = .{};
+            leaf = w.start(s, 0)[0];
+            // The offset of the leaf in s, the offset in the leaf where the
+            // search goes on, and the start of the line
+            var off: usize = 0;
+            var i: usize = 0;
+            var b: usize = 0;
+            while (leaf) |x| : (leaf = w.next()) {
+                const p = bytesOf(x);
+                const n = data(x).len;
+                while (i < n) {
+                    const k = i + simd.findLineBreak(p + i, n - i, kind);
+                    if (k == n)
+                        break;
+                    // \r\n ends a line as one, also when the \n starts the
+                    // next leaf
+                    const lf = if (k + 1 < n) p[k + 1] == '\n' else (w.peek() orelse 0) == '\n';
+                    const brk: usize = if (p[k] == '\r' and lf) 2 else 1;
+                    _ = B_list_base_append(res, nodeSlice(s, b, off + k + if (keep) brk else 0, null));
+                    b = off + k + brk;
+                    i = k + brk;
+                }
+                i = if (i > n) i - n else 0;
+                off += n;
+            }
+            if (b < sizeOf(s))
+                _ = B_list_base_append(res, nodeSlice(s, b, sizeOf(s), null));
             return res;
         }
 
         pub fn splitlines(s: *T, keepends: ?*Bool) callconv(.c) *List {
             const keep = if (keepends) |k| k.val else false;
+            if (nodes and isNode(s))
+                return nodeSplitlines(s, keep);
             const text = data(s);
             if (text.len == 0)
                 return B_listD_new(0);
@@ -1154,13 +2073,13 @@ fn Methods(comptime T: type) type {
             while (b < text.len) {
                 const i = b + simd.findLineBreak(text.ptr + b, text.len - b, kind);
                 if (i == text.len) {
-                    _ = B_list_base_append(res, part(s, b, i));
+                    _ = B_list_base_append(res, slicePart(s, b, i));
                     break;
                 }
                 // The line breaks are ASCII, one byte each. \r\n ends a line
                 // as one.
                 const brk: usize = if (text[i] == '\r' and i + 1 < text.len and text[i + 1] == '\n') 2 else 1;
-                _ = B_list_base_append(res, part(s, b, if (keep) i + brk else i));
+                _ = B_list_base_append(res, slicePart(s, b, if (keep) i + brk else i));
                 b = i + brk;
             }
             return res;
@@ -1176,6 +2095,9 @@ fn Methods(comptime T: type) type {
             const parts: []const *T = @ptrCast(lst.data.?[0..n]);
             if (n == 1)
                 return whole(parts[0]);
+            // A node is copied leaf by leaf, and a node separator flattened
+            // once
+            const sepv = flat(s);
             // The total is checked as it grows by a part and a separator, so
             // it can't overflow before it is checked
             var nchars = length(parts[0]);
@@ -1188,9 +2110,9 @@ fn Methods(comptime T: type) type {
             }
             const res = unfilled(T, nchars, @intCast(nbytes));
             const out = data(res);
-            const sep = data(s);
-            @memcpy(out[0..data(parts[0]).len], data(parts[0]));
-            var q = data(parts[0]).len;
+            const sep = data(sepv);
+            copyAll(parts[0], out.ptr);
+            var q = sizeOf(parts[0]);
             for (parts[1..]) |x| {
                 // Most separators are one byte, which needs no call of memcpy
                 if (sep.len == 1) {
@@ -1199,8 +2121,8 @@ fn Methods(comptime T: type) type {
                     @memcpy(out[q..][0..sep.len], sep);
                 }
                 q += sep.len;
-                @memcpy(out[q..][0..data(x).len], data(x));
-                q += data(x).len;
+                copyAll(x, out.ptr + q);
+                q += sizeOf(x);
             }
             return res;
         }
@@ -1211,7 +2133,7 @@ fn Methods(comptime T: type) type {
         }
 
         inline fn stripSet(cs: ?*T) CharSet {
-            return if (cs) |c| CharSet.init(c) else whitespace;
+            return if (cs) |c| CharSet.init(flat(c)) else whitespace;
         }
 
         // The offset in s of the first char from offset b on that is not in
@@ -1248,22 +2170,64 @@ fn Methods(comptime T: type) type {
         // The chars of s from offset b to offset e, which are usually near
         // the ends of s, so that the chars outside them are counted
         inline fn stripped(s: *T, b: usize, e: usize) *T {
-            return partOf(s, b, e, length(s) - charsBetween(s, 0, b) - charsBetween(s, e, data(s).len));
+            return sliceOf(s, b, e, length(s) - charsBetween(s, 0, b) - charsBetween(s, e, data(s).len));
+        }
+
+        // The offset in s, a node, of its first char that is not in set,
+        // or its length if every char is
+        fn nodeStripStart(s: *T, set: *const CharSet) usize {
+            var w: Walk(T, true) = .{};
+            var leaf: ?*T = w.start(s, 0)[0];
+            var off: usize = 0;
+            while (leaf) |x| : (leaf = w.next()) {
+                const n = data(x).len;
+                const i = stripStart(x, 0, n, set);
+                if (i < n)
+                    return off + i;
+                off += n;
+            }
+            return off;
+        }
+
+        // The offset in s, a node, after its last char that is not in set,
+        // or 0 if every char is
+        fn nodeStripEnd(s: *T, set: *const CharSet) usize {
+            var w: Walk(T, false) = .{};
+            var leaf: ?*T = w.start(s, sizeOf(s) - 1)[0];
+            var end = sizeOf(s);
+            while (leaf) |x| : (leaf = w.next()) {
+                const n = data(x).len;
+                const i = stripEnd(x, 0, n, set);
+                if (i > 0)
+                    return end - n + i;
+                end -= n;
+            }
+            return 0;
         }
 
         pub fn lstrip(s: *T, cs: ?*T) callconv(.c) *T {
             const set = stripSet(cs);
+            if (nodes and isNode(s))
+                return nodeSlice(s, nodeStripStart(s, &set), sizeOf(s), null);
             const len = data(s).len;
             return stripped(s, stripStart(s, 0, len, &set), len);
         }
 
         pub fn rstrip(s: *T, cs: ?*T) callconv(.c) *T {
             const set = stripSet(cs);
+            if (nodes and isNode(s))
+                return nodeSlice(s, 0, nodeStripEnd(s, &set), null);
             return stripped(s, 0, stripEnd(s, 0, data(s).len, &set));
         }
 
         pub fn strip(s: *T, cs: ?*T) callconv(.c) *T {
             const set = stripSet(cs);
+            if (nodes and isNode(s)) {
+                const e = nodeStripEnd(s, &set);
+                if (e == 0)
+                    return empty(T);
+                return nodeSlice(s, nodeStripStart(s, &set), e, null);
+            }
             const e = stripEnd(s, 0, data(s).len, &set);
             return stripped(s, stripStart(s, 0, e, &set), e);
         }
@@ -1289,9 +2253,9 @@ fn Methods(comptime T: type) type {
             const res = unfilled(T, width, @intCast(s.nbytes + n * size));
             const out = data(res);
             const b: usize = @intCast(left * size);
-            const e = b + data(s).len;
+            const e = b + sizeOf(s);
             fillWith(out[0..b], f);
-            @memcpy(out[b..e], data(s));
+            copyAll(s, out.ptr + b);
             fillWith(out[e..], f);
             return res;
         }
@@ -1321,6 +2285,8 @@ fn Methods(comptime T: type) type {
         pub fn zfill(s: *T, width: i64) callconv(.c) *T {
             if (width <= length(s))
                 return whole(s);
+            if (nodes and isNode(s))
+                return zfill(flat(s), width);
             const n = width - length(s);
             // n is checked on its own first, so the sum can't overflow
             if (n > max_str_len or s.nbytes + n > max_str_len)
@@ -1382,6 +2348,11 @@ fn Methods(comptime T: type) type {
         }
 
         pub fn expandtabs(s: *T, tabsize: ?*Int) callconv(.c) *T {
+            if (nodes and isNode(s)) {
+                const f = flat(s);
+                const res = expandtabs(f, tabsize);
+                return if (res == f) s else res;
+            }
             // Without tabs s is its own expansion
             _ = findByte(data(s), '\t') orelse return whole(s);
             var tab: i64 = if (tabsize) |t| t.val else 8;
@@ -1415,20 +2386,47 @@ fn Methods(comptime T: type) type {
             return res;
         }
 
+        // The result of a case method on s, a node, which reads a flatten
+        // of s: s itself when it returns the flatten unchanged
+        inline fn mappedNode(s: *T, comptime method: fn (*T) callconv(.c) *T) *T {
+            const f = flat(s);
+            const res = method(f);
+            return if (res == f) s else res;
+        }
+
         pub fn upper(s: *T) callconv(.c) *T {
+            if (nodes and isNode(s))
+                return mappedNode(s, upper);
             return mapped(s, .upper, .upper);
         }
 
         pub fn lower(s: *T) callconv(.c) *T {
+            if (nodes and isNode(s))
+                return mappedNode(s, lower);
             return mapped(s, .lower, .lower);
         }
 
         pub fn capitalize(s: *T) callconv(.c) *T {
+            if (nodes and isNode(s))
+                return mappedNode(s, capitalize);
             return mapped(s, .title, .lower);
         }
 
+        // Whether every char of s, a node, is in class, read leaf by leaf
+        fn leavesInClass(comptime class: CharClass, s: *T) bool {
+            var w: Walk(T, true) = .{};
+            var leaf: ?*T = w.start(s, 0)[0];
+            while (leaf) |x| : (leaf = w.next()) {
+                if (!allInClass(class, x))
+                    return false;
+            }
+            return true;
+        }
+
         // Whether s has chars and every one of them is in class
-        inline fn allInClass(comptime class: CharClass, s: *const T) bool {
+        inline fn allInClass(comptime class: CharClass, s: *T) bool {
+            if (nodes and isNode(s))
+                return leavesInClass(class, s);
             const text = data(s);
             if (text.len == 0)
                 return false;
@@ -1459,73 +2457,115 @@ fn Methods(comptime T: type) type {
 
         pub fn isascii(s: *T) callconv(.c) bool {
             // A char of a str that is not ASCII takes more than one byte
-            return if (T == Str) oneByteChars(s) else simd.isAscii(bytesOf(s), data(s).len);
+            if (T == Str)
+                return oneByteChars(s);
+            if (nodes and isNode(s)) {
+                var w: Walk(T, true) = .{};
+                var leaf: ?*T = w.start(s, 0)[0];
+                while (leaf) |x| : (leaf = w.next()) {
+                    if (!simd.isAscii(bytesOf(x), data(x).len))
+                        return false;
+                }
+                return true;
+            }
+            return simd.isAscii(bytesOf(s), data(s).len);
+        }
+
+        // Whether no char of s, which is flat, has the case bad, with
+        // cased set when one has the other case, upper case including
+        // title case
+        inline fn noCase(s: *T, comptime bad: Case, cased: *bool) bool {
+            const text = data(s);
+            if (oneByteChars(s)) {
+                const bad_from: u8 = if (bad == .upper) 'A' else 'a';
+                if (simd.hasLetter(bytesOf(s), text.len, bad_from))
+                    return false;
+                cased.* = cased.* or simd.hasLetter(bytesOf(s), text.len, bad_from ^ 0x20);
+                return true;
+            }
+            var i: usize = 0;
+            while (i < text.len) {
+                const n = charLength(text[i]);
+                const c = caseOf(bytesOf(s) + i, n);
+                if (c == bad)
+                    return false;
+                if (c != .none)
+                    cased.* = true;
+                i += n;
+            }
+            return true;
+        }
+
+        // Whether s has a char of a case and none of the case bad, read leaf
+        // by leaf when s is a node
+        fn onlyCase(s: *T, comptime bad: Case) bool {
+            var cased = false;
+            if (nodes and isNode(s)) {
+                var w: Walk(T, true) = .{};
+                var leaf: ?*T = w.start(s, 0)[0];
+                while (leaf) |x| : (leaf = w.next()) {
+                    if (!noCase(x, bad, &cased))
+                        return false;
+                }
+                return cased;
+            }
+            return noCase(s, bad, &cased) and cased;
         }
 
         pub fn islower(s: *T) callconv(.c) bool {
             // A lower case letter and no upper case or title case one
-            const text = data(s);
-            if (oneByteChars(s))
-                return !simd.hasLetter(bytesOf(s), text.len, 'A') and simd.hasLetter(bytesOf(s), text.len, 'a');
-            var cased = false;
-            var i: usize = 0;
-            while (i < text.len) {
-                const n = charLength(text[i]);
-                switch (caseOf(bytesOf(s) + i, n)) {
-                    .upper => return false,
-                    .lower => cased = true,
-                    .none => {},
-                }
-                i += n;
-            }
-            return cased;
+            return onlyCase(s, .upper);
         }
 
         pub fn isupper(s: *T) callconv(.c) bool {
             // An upper case or title case letter and no lower case one
-            const text = data(s);
-            if (oneByteChars(s))
-                return !simd.hasLetter(bytesOf(s), text.len, 'a') and simd.hasLetter(bytesOf(s), text.len, 'A');
-            var cased = false;
-            var i: usize = 0;
-            while (i < text.len) {
-                const n = charLength(text[i]);
-                switch (caseOf(bytesOf(s) + i, n)) {
-                    .upper => cased = true,
-                    .lower => return false,
-                    .none => {},
-                }
-                i += n;
-            }
-            return cased;
+            return onlyCase(s, .lower);
         }
 
-        pub fn istitle(s: *T) callconv(.c) bool {
-            // A cased letter, and every run of them starts with its only
-            // upper case or title case letter
+        // Where istitle is in s: whether a cased letter was seen, and
+        // whether the last char was one
+        const Title = struct { cased: bool = false, in_run: bool = false };
+
+        // Whether the chars of s, which is flat, keep the runs of cased
+        // letters of istitle, from state t on
+        inline fn titleRuns(s: *T, t: *Title) bool {
             const text = data(s);
-            var cased = false;
-            var in_run = false;
             var i: usize = 0;
             while (i < text.len) {
                 const n = charLength(text[i]);
                 switch (caseOf(bytesOf(s) + i, n)) {
                     .upper => {
-                        if (in_run)
+                        if (t.in_run)
                             return false;
-                        cased = true;
-                        in_run = true;
+                        t.cased = true;
+                        t.in_run = true;
                     },
                     .lower => {
-                        if (!in_run)
+                        if (!t.in_run)
                             return false;
-                        cased = true;
+                        t.cased = true;
                     },
-                    .none => in_run = false,
+                    .none => t.in_run = false,
                 }
                 i += n;
             }
-            return cased;
+            return true;
+        }
+
+        pub fn istitle(s: *T) callconv(.c) bool {
+            // A cased letter, and every run of them starts with its only
+            // upper case or title case letter
+            var t = Title{};
+            if (nodes and isNode(s)) {
+                var w: Walk(T, true) = .{};
+                var leaf: ?*T = w.start(s, 0)[0];
+                while (leaf) |x| : (leaf = w.next()) {
+                    if (!titleRuns(x, &t))
+                        return false;
+                }
+                return t.cased;
+            }
+            return titleRuns(s, &t) and t.cased;
         }
     };
 }
@@ -1548,26 +2588,26 @@ fn ByteMethods(comptime T: type) type {
         }
 
         pub fn hex(s: *T) callconv(.c) *Str {
-            const text = data(s);
+            const text = data(flat(s));
             if (text.len == 0)
                 return &null_struct;
             if (text.len > max_str_len / 2)
                 @"$RAISE"(&B_str_too_long_error);
             const n = 2 * text.len;
             const res = unfilled(Str, @intCast(n), n);
-            simd.hexEncode(bytesOf(res), bytesOf(s), text.len);
+            simd.hexEncode(bytesOf(res), text.ptr, text.len);
             return res;
         }
 
         pub fn from_hex(s: *Str) callconv(.c) *T {
-            const text = data(s);
+            const text = data(flat(s));
             if (text.len % 2 != 0)
                 @"$RAISE"(&B_str_odd_hex_length_error);
             if (text.len == 0)
                 return empty(T);
             const n = text.len / 2;
             const res = unfilled(T, @intCast(n), n);
-            if (!simd.hexDecode(bytesOf(res), bytesOf(s), n))
+            if (!simd.hexDecode(bytesOf(res), text.ptr, n))
                 @"$RAISE"(&B_str_invalid_hex_error);
             return res;
         }
@@ -1586,16 +2626,19 @@ fn Operators(comptime T: type) type {
             normalize_slice(slc, length(s), &slen, &start, &stop, &step);
             if (slen == 0)
                 return empty(T);
+            // A node is sliced over its subtrees, or flattened for a slice
+            // with a step
+            if (T != Bytearray and isNode(s)) {
+                if (step != 1)
+                    return getslice(flat(s), slc);
+                return nodeSlice(s, nodeCharOffset(s, start), nodeCharOffset(s, start + slen), slen);
+            }
             const p = bytesOf(s);
             var t = charOffset(s, start);
             // A contiguous run of chars: of a str or bytes, from view_min
             // bytes up, a view, and else a copy in one go
-            if (step == 1) {
-                const e = charOffsetAfter(s, t, start, start + slen);
-                if (T != Bytearray and e - t >= view_min and e - t < data(s).len)
-                    return viewOf(s, t, e, slen);
-                return partOf(s, t, e, slen);
-            }
+            if (step == 1)
+                return sliceOf(s, t, charOffsetAfter(s, t, start, start + slen), slen);
             const n: usize = @intCast(slen);
             if (oneByteChars(s)) {
                 const res = unfilled(T, slen, n);
@@ -1634,18 +2677,19 @@ fn Operators(comptime T: type) type {
             // many copies fit instead
             if (n > @divTrunc(max_str_len, s.nbytes))
                 @"$RAISE"(&B_str_too_long_error);
-            const text = data(s);
-            const nbytes = text.len * @as(usize, @intCast(n));
+            const len = sizeOf(s);
+            const nbytes = len * @as(usize, @intCast(n));
             const res = unfilled(T, length(s) * n, nbytes);
             const out = data(res);
-            if (text.len == 1) {
-                setBytes(out, text[0]);
+            // A value of one byte is flat
+            if (len == 1) {
+                setBytes(out, bytesOf(s)[0]);
                 return res;
             }
-            // One copy, then the copies so far copied again, which doubles
-            // them until the rest takes fewer
-            @memcpy(out[0..text.len], text);
-            var done = text.len;
+            // One copy, of a node leaf by leaf, then the copies so far
+            // copied again, which doubles them until the rest takes fewer
+            copyAll(s, out.ptr);
+            var done = len;
             while (done < nbytes) {
                 const k = @min(done, nbytes - done);
                 @memcpy(out[done..][0..k], out[0..k]);

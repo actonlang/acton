@@ -1,0 +1,647 @@
+# Values that + builds, which are nodes above the copy limit of 1024 bytes,
+# checked against flat models: their lengths, chars, comparisons, hashes,
+# iteration and serialized rows, the searches and the methods that return
+# parts of them, their slices, and the rules that their nodes keep
+
+def node_depth(s: str) -> int:
+    """The depth of s, 0 when it is flat"""
+    NotImplemented
+
+def bytes_node_depth(b: bytes) -> int:
+    """The depth of b, 0 when it is flat"""
+    NotImplemented
+
+def node_check(s: str) -> str:
+    """'' when the nodes of s keep their rules, else the rule one breaks"""
+    NotImplemented
+
+def bytes_node_check(b: bytes) -> str:
+    """'' when the nodes of b keep their rules, else the rule one breaks"""
+    NotImplemented
+
+def str_form(s: str) -> int:
+    """0 a block, 1 a view, 2 a header over permanent storage, 3 a node"""
+    NotImplemented
+
+def bytes_form(b: bytes) -> int:
+    """0 a block, 1 a view, 2 a header over permanent storage, 3 a node"""
+    NotImplemented
+
+def new_nodes(r: str, s: str, t: str) -> int:
+    """The nodes of r that neither s nor t has: those that s + t allocated
+    when it gave r"""
+    NotImplemented
+
+def leaf_count(s: str) -> int:
+    """The leaves of s, counted once per reference"""
+    NotImplemented
+
+def same(a: str, b: str) -> bool:
+    """Whether a and b are one object"""
+    NotImplemented
+
+def same_bytes(a: bytes, b: bytes) -> bool:
+    """Whether a and b are one object"""
+    NotImplemented
+
+def restore_str_iterator(data: bytes) -> Iterator[str]:
+    """The iterator that data, a serialized iterator over a str, holds"""
+    NotImplemented
+
+def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+class Rand(object):
+    """A linear congruential generator, which gives the same numbers at
+    every run"""
+    x: int
+
+    def __init__(self, seed: int):
+        self.x = seed
+
+    def below(self, n: int) -> int:
+        """A number from 0 to n - 1"""
+        self.x = (self.x * 1103515245 + 12345) % 2147483648
+        return (self.x // 256) % n
+
+def lengths() -> list[int]:
+    return [1, 1, 2, 3, 7, 60, 127, 128, 129, 500, 1000, 1023, 1024, 1025, 1500, 3000]
+
+def alphabet() -> list[str]:
+    return ["a", "b", "a", "b", "a", "é", "€", "😀", " ", "\n", "\r", "A"]
+
+def piece(r: Rand) -> str:
+    """A new flat str: a run of one char, or random chars"""
+    ls = lengths()
+    cs = alphabet()
+    n = ls[r.below(len(ls))]
+    if r.below(3) == 0:
+        return cs[r.below(len(cs))] * n
+    chosen: list[str] = []
+    for i in range(n):
+        chosen.append(cs[r.below(len(cs))])
+    return "".join(chosen)
+
+def bytes_piece(r: Rand) -> bytes:
+    """A new flat bytes: a run of one byte, or random bytes"""
+    ls = lengths()
+    bs = [97, 98, 97, 98, 97, 0, 127, 200, 32, 10, 13, 9, 65]
+    n = ls[r.below(len(ls))]
+    if r.below(3) == 0:
+        return bytes([bs[r.below(len(bs))]]) * n
+    chosen: list[int] = []
+    for i in range(n):
+        chosen.append(bs[r.below(len(bs))])
+    return bytes(chosen)
+
+def chars_of(s: str) -> list[str]:
+    return [c for c in s]
+
+def bytes_of(b: bytes) -> list[int]:
+    return [c for c in b]
+
+def pattern(r: Rand, flat: str) -> str:
+    """A pattern to search flat for: a part of it, which can cross a leaf
+    boundary of the node it models, a few chars, the empty str, or a node"""
+    n = len(flat)
+    k = r.below(5)
+    if k == 0 or k == 1:
+        ls = [1, 2, 3, 10, 100, 1023, 1024, 1025, 2000, 3000]
+        i = r.below(n + 1)
+        return flat[i:i + ls[r.below(len(ls))]]
+    if k == 2:
+        cs = alphabet()
+        return cs[r.below(len(cs))] + cs[r.below(len(cs))]
+    if k == 3 and n > 2400:
+        i = r.below(n - 2400)
+        return flat[i:i + 1200] + flat[i + 1200:i + 2400]
+    return ""
+
+def bytes_pattern(r: Rand, flat: bytes) -> bytes:
+    n = len(flat)
+    k = r.below(5)
+    if k == 0 or k == 1:
+        ls = [1, 2, 3, 10, 100, 1023, 1024, 1025, 2000, 3000]
+        i = r.below(n + 1)
+        return flat[i:i + ls[r.below(len(ls))]]
+    if k == 2:
+        return bytes([97 + r.below(2), 97 + r.below(2)])
+    if k == 3 and n > 2400:
+        i = r.below(n - 2400)
+        return flat[i:i + 1200] + flat[i + 1200:i + 2400]
+    return b""
+
+def check_str_search(failures: list[str], r: Rand, v: str, flat: str, pat: str, what: str):
+    w = what + ", a pattern of %d chars: " % len(pat)
+    n = len(flat)
+    # The model searches with a flat copy of a node pattern
+    fpat = str(pat)
+    expect(failures, str_form(fpat) != 3, w + "the model's pattern is flat")
+    expect(failures, v.find(pat) == flat.find(fpat), w + "find")
+    expect(failures, v.rfind(pat) == flat.rfind(fpat), w + "rfind")
+    expect(failures, v.count(pat) == flat.count(fpat), w + "count")
+    expect(failures, (pat in v) == (fpat in flat), w + "in")
+    expect(failures, v.startswith(pat) == flat.startswith(fpat), w + "startswith")
+    expect(failures, v.endswith(pat) == flat.endswith(fpat), w + "endswith")
+    expect(failures, flat.startswith(pat) == flat.startswith(fpat) and flat.endswith(pat) == flat.endswith(fpat), w + "startswith and endswith of a flat value")
+    a = r.below(n + 2) - n // 3
+    b = r.below(n + 2) - n // 5
+    expect(failures, v.find(pat, a, b) == flat.find(fpat, a, b), w + "find in a range")
+    expect(failures, v.rfind(pat, a, b) == flat.rfind(fpat, a, b), w + "rfind in a range")
+    expect(failures, v.count(pat, a, b) == flat.count(fpat, a, b), w + "count in a range")
+    expect(failures, v.startswith(pat, a, b) == flat.startswith(fpat, a, b), w + "startswith in a range")
+    expect(failures, v.endswith(pat, a, b) == flat.endswith(fpat, a, b), w + "endswith in a range")
+    expect(failures, flat.startswith(pat, a, b) == flat.startswith(fpat, a, b) and flat.endswith(pat, a, b) == flat.endswith(fpat, a, b), w + "startswith and endswith of a flat value in a range")
+    found = flat.find(fpat)
+    try:
+        expect(failures, v.index(pat) == found, w + "index")
+    except KeyError:
+        expect(failures, found < 0, w + "index raised")
+    try:
+        expect(failures, v.rindex(pat) == flat.rfind(fpat), w + "rindex")
+    except KeyError:
+        expect(failures, found < 0, w + "rindex raised")
+    vl, vm, vr = v.partition(pat)
+    fl, fm, fr = flat.partition(fpat)
+    expect(failures, vl == fl and vm == fm and vr == fr, w + "partition")
+    expect(failures, node_check(vl) == "" and node_check(vr) == "", w + "the nodes of partition")
+    vl, vm, vr = v.rpartition(pat)
+    fl, fm, fr = flat.rpartition(fpat)
+    expect(failures, vl == fl and vm == fm and vr == fr, w + "rpartition")
+    expect(failures, v.replace(pat, "X") == flat.replace(fpat, "X"), w + "replace")
+    expect(failures, v.replace(pat, "") == flat.replace(fpat, ""), w + "replace by nothing")
+    expect(failures, v.replace(pat, "Zé", 2) == flat.replace(fpat, "Zé", 2), w + "replace twice")
+    expect(failures, v.replace(pat, v, 1) == flat.replace(fpat, flat, 1), w + "replace once by the value")
+    expect(failures, same(v.replace(pat, "X", 0), v), w + "replace no times")
+    if len(pat) > 0:
+        expect(failures, v.split(pat) == flat.split(fpat), w + "split")
+        expect(failures, v.split(pat, 2) == flat.split(fpat, 2), w + "split twice")
+        for part in v.split(pat):
+            expect(failures, node_check(part) == "", w + "the nodes of split")
+
+def check_str_value(failures: list[str], r: Rand, v: str, model: list[str], what: str):
+    flat = "".join(model)
+    n = len(flat)
+    expect(failures, str_form(flat) != 3, what + ": the model is flat")
+    expect(failures, v == flat and flat == v, what + ": ==")
+    expect(failures, hash(v) == hash(flat), what + ": hash")
+    expect(failures, not (v < flat) and not (flat < v) and v <= flat and v >= flat, what + ": <")
+    expect(failures, v < flat + "b" and not (flat + "b" < v), what + ": < of a longer value")
+    if n > 0:
+        expect(failures, v[:n - 1] < v and not (v < v[:n - 1]), what + ": < of a prefix")
+        expect(failures, v[-1] == flat[-1] and v[0] == flat[0], what + ": the ends")
+    expect(failures, chars_of(v) == model, what + ": iteration")
+    expect(failures, serialize(v) == serialize(flat), what + ": serialize")
+    expect(failures, v.encode() == flat.encode() and v.encode().decode() == flat, what + ": encode")
+    s = str(v)
+    expect(failures, s == flat and (str_form(v) != 3 or str_form(s) == 0), what + ": str(x)")
+    expect(failures, repr(v) == repr(flat) and ascii(v) == ascii(flat), what + ": repr")
+    expect(failures, "%.5s|%.700s|%s" % (v, v, v) == "%.5s|%.700s|%s" % (flat, flat, flat), what + ": %")
+    expect(failures, f"<{v}>" == f"<{flat}>", what + ": interpolation")
+    for k in range(4):
+        check_str_search(failures, r, v, flat, pattern(r, flat), what)
+    for k in range(4):
+        i = r.below(n + 1)
+        j = i + r.below(n - i + 1)
+        part = v[i:j]
+        expect(failures, part == flat[i:j], what + ": a slice")
+        expect(failures, node_check(part) == "", what + ": the nodes of a slice: " + node_check(part))
+        expect(failures, v[i - n:j - n - 1] == flat[i - n:j - n - 1], what + ": a slice from the end")
+    expect(failures, v[::2] == flat[::2] and v[::-3] == flat[::-3], what + ": a slice with a step")
+    expect(failures, v.split() == flat.split(), what + ": split on white space")
+    expect(failures, v.split(None, 3) == flat.split(None, 3), what + ": split on white space thrice")
+    expect(failures, v.splitlines() == flat.splitlines(), what + ": splitlines")
+    expect(failures, v.splitlines(True) == flat.splitlines(True), what + ": splitlines keeping the ends")
+    expect(failures, v.strip() == flat.strip(), what + ": strip")
+    expect(failures, v.lstrip("ab ") == flat.lstrip("ab "), what + ": lstrip")
+    expect(failures, v.rstrip("ab\n") == flat.rstrip("ab\n"), what + ": rstrip")
+    expect(failures, v.strip("aé") == flat.strip("aé"), what + ": strip of chars")
+    expect(failures, v.upper() == flat.upper() and v.lower() == flat.lower(), what + ": upper and lower")
+    expect(failures, v.capitalize() == flat.capitalize(), what + ": capitalize")
+    expect(failures, v.replace("ab", "X") == flat.replace("ab", "X"), what + ": replace")
+    expect(failures, v.replace("q", "X") == flat and same(v.replace("q", "X"), v), what + ": replace of nothing")
+    expect(failures, v.center(n + 3, "*") == flat.center(n + 3, "*"), what + ": center")
+    expect(failures, v.ljust(n + 2) == flat.ljust(n + 2) and v.rjust(n + 2) == flat.rjust(n + 2), what + ": ljust and rjust")
+    expect(failures, v.zfill(n + 2) == flat.zfill(n + 2), what + ": zfill")
+    expect(failures, v.expandtabs() == flat.expandtabs(), what + ": expandtabs")
+    expect(failures, v.isalpha() == flat.isalpha() and v.isspace() == flat.isspace(), what + ": isalpha and isspace")
+    expect(failures, v.isascii() == flat.isascii() and v.isalnum() == flat.isalnum(), what + ": isascii and isalnum")
+    expect(failures, v.islower() == flat.islower() and v.isupper() == flat.isupper(), what + ": islower and isupper")
+    expect(failures, v.istitle() == flat.istitle(), what + ": istitle")
+    expect(failures, v.isdecimal() == flat.isdecimal() and v.isprintable() == flat.isprintable(), what + ": isdecimal and isprintable")
+    expect(failures, "-".join([v, v]) == "-".join([flat, flat]) and "".join([v]) == flat, what + ": join")
+    expect(failures, v * 2 == flat * 2, what + ": *")
+
+def check_str_model(failures: list[str], seed: int, rounds: int):
+    r = Rand(seed)
+    v = ""
+    model: list[str] = []
+    other = ""
+    other_model: list[str] = []
+    for round in range(rounds):
+        op = r.below(8)
+        if op == 0 or op == 1:
+            p = piece(r)
+            v = v + p
+            model.extend(chars_of(p))
+        elif op == 2:
+            p = piece(r)
+            v = p + v
+            model = chars_of(p) + model
+        elif op == 3:
+            p = piece(r)
+            v += p
+            model.extend(chars_of(p))
+        elif op == 4:
+            if len(model) < 20000:
+                v = v + v
+                model = model + model
+        elif op == 5:
+            n = len(model)
+            i = r.below(n + 1)
+            j = i + r.below(n - i + 1)
+            v = v[i:j]
+            model = model[i:j]
+        elif op == 6:
+            p = piece(r)
+            other = other + p
+            other_model.extend(chars_of(p))
+            v = v + other
+            model = model + other_model
+        else:
+            p = piece(r)
+            other = p + other
+            other_model = chars_of(p) + other_model
+            v = other + v
+            model = other_model + model
+        if len(other_model) > 20000:
+            other = ""
+            other_model = []
+        if len(model) > 60000:
+            i = r.below(len(model) - 30000)
+            v = v[i:i + 30000]
+            model = model[i:i + 30000]
+        what = "str seed %d round %d op %d" % (seed, round, op)
+        problem = node_check(v)
+        expect(failures, problem == "", what + ": " + problem)
+        expect(failures, node_depth(v) < 48, what + ": depth %d" % node_depth(v))
+        expect(failures, len(v) == len(model), what + ": len")
+        n = len(model)
+        if n > 0:
+            for k in range(3):
+                i = r.below(n)
+                expect(failures, v[i] == model[i] and v[i - n] == model[i], what + ": s[i]")
+        if round % 5 == 0:
+            check_str_value(failures, r, v, model, what)
+        if len(failures) > 20:
+            return
+
+def decoded(b: bytes) -> str:
+    """The text of b, or a mark when b is not valid UTF-8"""
+    try:
+        return b.decode()
+    except ValueError:
+        return "<invalid>"
+
+def check_bytes_search(failures: list[str], r: Rand, v: bytes, flat: bytes, pat: bytes, what: str):
+    w = what + ", a pattern of %d bytes: " % len(pat)
+    n = len(flat)
+    # The model searches with a flat copy of a node pattern
+    fpat = bytes(pat)
+    expect(failures, bytes_form(fpat) != 3, w + "the model's pattern is flat")
+    expect(failures, v.find(pat) == flat.find(fpat), w + "find")
+    expect(failures, v.rfind(pat) == flat.rfind(fpat), w + "rfind")
+    expect(failures, v.count(pat) == flat.count(fpat), w + "count")
+    expect(failures, v.startswith(pat) == flat.startswith(fpat), w + "startswith")
+    expect(failures, v.endswith(pat) == flat.endswith(fpat), w + "endswith")
+    expect(failures, flat.startswith(pat) == flat.startswith(fpat) and flat.endswith(pat) == flat.endswith(fpat), w + "startswith and endswith of a flat value")
+    a = r.below(n + 2) - n // 3
+    b = r.below(n + 2) - n // 5
+    expect(failures, v.find(pat, a, b) == flat.find(fpat, a, b), w + "find in a range")
+    expect(failures, v.rfind(pat, a, b) == flat.rfind(fpat, a, b), w + "rfind in a range")
+    expect(failures, v.count(pat, a, b) == flat.count(fpat, a, b), w + "count in a range")
+    expect(failures, v.startswith(pat, a, b) == flat.startswith(fpat, a, b), w + "startswith in a range")
+    expect(failures, v.endswith(pat, a, b) == flat.endswith(fpat, a, b), w + "endswith in a range")
+    expect(failures, flat.startswith(pat, a, b) == flat.startswith(fpat, a, b) and flat.endswith(pat, a, b) == flat.endswith(fpat, a, b), w + "startswith and endswith of a flat value in a range")
+    found = flat.find(fpat)
+    try:
+        expect(failures, v.index(pat) == found, w + "index")
+    except KeyError:
+        expect(failures, found < 0, w + "index raised")
+    try:
+        expect(failures, v.rindex(pat) == flat.rfind(fpat), w + "rindex")
+    except KeyError:
+        expect(failures, found < 0, w + "rindex raised")
+    vl, vm, vr = v.partition(pat)
+    fl, fm, fr = flat.partition(fpat)
+    expect(failures, vl == fl and vm == fm and vr == fr, w + "partition")
+    expect(failures, bytes_node_check(vl) == "" and bytes_node_check(vr) == "", w + "the nodes of partition")
+    vl, vm, vr = v.rpartition(pat)
+    fl, fm, fr = flat.rpartition(fpat)
+    expect(failures, vl == fl and vm == fm and vr == fr, w + "rpartition")
+    expect(failures, v.replace(pat, b"X") == flat.replace(fpat, b"X"), w + "replace")
+    expect(failures, v.replace(pat, b"") == flat.replace(fpat, b""), w + "replace by nothing")
+    expect(failures, v.replace(pat, b"Zq", 2) == flat.replace(fpat, b"Zq", 2), w + "replace twice")
+    expect(failures, v.replace(pat, v, 1) == flat.replace(fpat, flat, 1), w + "replace once by the value")
+    expect(failures, same_bytes(v.replace(pat, b"X", 0), v), w + "replace no times")
+    if len(pat) > 0:
+        expect(failures, v.split(pat) == flat.split(fpat), w + "split")
+        expect(failures, v.split(pat, 2) == flat.split(fpat, 2), w + "split twice")
+        for part in v.split(pat):
+            expect(failures, bytes_node_check(part) == "", w + "the nodes of split")
+
+def check_bytes_value(failures: list[str], r: Rand, v: bytes, model: list[int], what: str):
+    flat = bytes(model)
+    n = len(flat)
+    expect(failures, bytes_form(flat) != 3, what + ": the model is flat")
+    expect(failures, v == flat and flat == v, what + ": ==")
+    expect(failures, hash(v) == hash(flat), what + ": hash")
+    expect(failures, not (v < flat) and not (flat < v) and v <= flat and v >= flat, what + ": <")
+    expect(failures, v < flat + b"b" and not (flat + b"b" < v), what + ": < of a longer value")
+    expect(failures, bytes_of(v) == model, what + ": iteration")
+    expect(failures, serialize(v) == serialize(flat), what + ": serialize")
+    b = bytes(v)
+    expect(failures, b == flat and (bytes_form(v) != 3 or bytes_form(b) == 0), what + ": bytes(x)")
+    expect(failures, bytearray(v) == bytearray(flat), what + ": bytearray(x)")
+    expect(failures, str(v) == str(flat) and v.hex() == flat.hex(), what + ": str and hex")
+    expect(failures, decoded(v) == decoded(flat), what + ": decode")
+    if n > 0:
+        for k in range(3):
+            i = r.below(n)
+            expect(failures, v[i] == flat[i] and v[i - n] == flat[i], what + ": b[i]")
+            expect(failures, (flat[i] in v) and ((flat[i] ^ 1) in v) == ((flat[i] ^ 1) in flat), what + ": int in b")
+    for k in range(4):
+        check_bytes_search(failures, r, v, flat, bytes_pattern(r, flat), what)
+    for k in range(4):
+        i = r.below(n + 1)
+        j = i + r.below(n - i + 1)
+        part = v[i:j]
+        expect(failures, part == flat[i:j], what + ": a slice")
+        expect(failures, bytes_node_check(part) == "", what + ": the nodes of a slice")
+    expect(failures, v[::2] == flat[::2], what + ": a slice with a step")
+    expect(failures, v.split() == flat.split() and v.split(None, 3) == flat.split(None, 3), what + ": split on white space")
+    expect(failures, v.splitlines() == flat.splitlines() and v.splitlines(True) == flat.splitlines(True), what + ": splitlines")
+    expect(failures, v.strip() == flat.strip() and v.lstrip(b"ab") == flat.lstrip(b"ab"), what + ": strip and lstrip")
+    expect(failures, v.rstrip() == flat.rstrip() and v.rstrip(b"a\n") == flat.rstrip(b"a\n"), what + ": rstrip")
+    expect(failures, v.upper() == flat.upper() and v.lower() == flat.lower(), what + ": upper and lower")
+    expect(failures, v.capitalize() == flat.capitalize(), what + ": capitalize")
+    expect(failures, v.replace(b"ab", b"X") == flat.replace(b"ab", b"X") and v.replace(b"q", b"X") == flat, what + ": replace")
+    expect(failures, same_bytes(v.replace(b"q", b"X"), v), what + ": replace of nothing")
+    expect(failures, v.center(n + 3) == flat.center(n + 3) and v.zfill(n + 2) == flat.zfill(n + 2), what + ": center and zfill")
+    expect(failures, v.ljust(n + 2) == flat.ljust(n + 2) and v.rjust(n + 2) == flat.rjust(n + 2), what + ": ljust and rjust")
+    expect(failures, v.expandtabs() == flat.expandtabs() and v.expandtabs(3) == flat.expandtabs(3), what + ": expandtabs")
+    expect(failures, v.isalpha() == flat.isalpha() and v.isascii() == flat.isascii() and v.isalnum() == flat.isalnum(), what + ": isalpha, isascii and isalnum")
+    expect(failures, v.isdigit() == flat.isdigit() and v.isspace() == flat.isspace() and v.istitle() == flat.istitle(), what + ": isdigit, isspace and istitle")
+    expect(failures, v.islower() == flat.islower() and v.isupper() == flat.isupper(), what + ": islower and isupper")
+    expect(failures, b"-".join([v, v]) == b"-".join([flat, flat]) and v * 2 == flat * 2, what + ": join and *")
+
+def check_bytes_model(failures: list[str], seed: int, rounds: int):
+    r = Rand(seed)
+    v = b""
+    model: list[int] = []
+    for round in range(rounds):
+        op = r.below(6)
+        if op == 0 or op == 1:
+            p = bytes_piece(r)
+            v = v + p
+            model.extend(bytes_of(p))
+        elif op == 2:
+            p = bytes_piece(r)
+            v = p + v
+            model = bytes_of(p) + model
+        elif op == 3:
+            if len(model) < 20000:
+                v = v + v
+                model = model + model
+        elif op == 4:
+            n = len(model)
+            i = r.below(n + 1)
+            j = i + r.below(n - i + 1)
+            v = v[i:j]
+            model = model[i:j]
+        else:
+            p = bytes_piece(r)
+            v += p
+            model.extend(bytes_of(p))
+        if len(model) > 60000:
+            i = r.below(len(model) - 30000)
+            v = v[i:i + 30000]
+            model = model[i:i + 30000]
+        what = "bytes seed %d round %d op %d" % (seed, round, op)
+        problem = bytes_node_check(v)
+        expect(failures, problem == "", what + ": " + problem)
+        expect(failures, bytes_node_depth(v) < 48, what + ": depth")
+        expect(failures, len(v) == len(model), what + ": len")
+        if round % 5 == 0:
+            check_bytes_value(failures, r, v, model, what)
+        if len(failures) > 20:
+            return
+
+def check_leaf_boundaries(failures: list[str]):
+    # A node over the leaves "b" * 1100, "a", "aa" and "c" * 1100
+    p = "b" * 1100 + "a"
+    q = "aa" + "c" * 1100
+    v = p + q
+    flat = "b" * 1100 + "aaa" + "c" * 1100
+    expect(failures, node_depth(p) == 1 and node_depth(q) == 1 and node_depth(v) == 2, "the nodes over 'a' and 'aa'")
+    expect(failures, v == flat and v.count("aa") == 1 and flat.count("aa") == 1, "count of 'aa' over 'a' and 'aa'")
+    expect(failures, v.find("aa") == 1100 and v.rfind("aa") == 1101 and v.count("a") == 3, "find and rfind of 'aa'")
+    expect(failures, v.find("baaac") == 1099 and v.rfind("baaac") == 1099, "a match over four leaves")
+    expect(failures, v.split("aa") == flat.split("aa") and v.split("a") == flat.split("a"), "split over leaves")
+    # Leaves of one byte side by side: "b" then "a"
+    y = "x" * 1100 + "b"
+    x = "a" + "z" * 1100
+    w = y + x
+    expect(failures, node_depth(w) == 2 and w.find("xbaz") == 1099 and w.count("ba") == 1, "leaves of one byte")
+    expect(failures, w.find("x" * 50 + "ba" + "z" * 50) == 1050, "a pattern longer than a leaf")
+    expect(failures, w.rfind("x" * 50 + "ba" + "z" * 50) == 1050, "rfind of a pattern longer than a leaf")
+    expect(failures, (w + "\r").splitlines() == ["x" * 1100 + "ba" + "z" * 1100], "splitlines at the end")
+    crlf = ("x" * 1100 + "\r") + ("\n" + "y" * 1100)
+    expect(failures, crlf.splitlines() == ["x" * 1100, "y" * 1100], "a \\r\\n across leaves")
+    expect(failures, crlf.splitlines(True) == ["x" * 1100 + "\r\n", "y" * 1100], "a \\r\\n across leaves, kept")
+    # A pattern that is a node, longer than the copy limit
+    big = "a" * 2000 + "b" * 2000 + "c" * 2000
+    pat = "a" * 1500 + "b" * 2000
+    expect(failures, node_depth(pat) > 0 and big.find(pat) == 500 and big.count(pat) == 1, "a node pattern")
+    expect(failures, big.rfind(pat) == 500 and big.startswith("a" * 1999 + "b") == False, "rfind of a node pattern")
+    expect(failures, big.endswith("b" + "c" * 2000) and big.startswith(big[:3000]), "startswith and endswith of nodes")
+
+def check_short_leaves(failures: list[str]):
+    # Appends and prepends in turn leave short leaves, so a search for a
+    # pattern of up to 1024 bytes gathers many of them, more than its
+    # buffer of 4096 bytes holds
+    r = Rand(11)
+    v = ""
+    bv = b""
+    for i in range(4000):
+        p = alphabet()[r.below(len(alphabet()))] * (1 + r.below(16))
+        if i % 2 == 0:
+            v = v + p
+            bv = bv + p.encode()
+        else:
+            v = p + v
+            bv = p.encode() + bv
+    flat = str(v)
+    bflat = bytes(bv)
+    expect(failures, leaf_count(v) > 100 and node_check(v) == "", "short leaves: %d leaves" % leaf_count(v))
+    n = len(flat)
+    for k in range(40):
+        size = [1000, 1023, 1024, 700, 300][k % 5]
+        i = r.below(n - size)
+        pat = flat[i:i + size]
+        w = "short leaves, a pattern of %d chars at %d: " % (size, i)
+        expect(failures, v.find(pat) == flat.find(pat) and v.rfind(pat) == flat.rfind(pat), w + "find and rfind")
+        expect(failures, v.count(pat) == flat.count(pat) and v.split(pat) == flat.split(pat), w + "count and split")
+        a = r.below(n)
+        expect(failures, v.find(pat, a) == flat.find(pat, a) and v.rfind(pat, 0, a + size) == flat.rfind(pat, 0, a + size), w + "find and rfind in a range")
+        bpat = pat.encode()
+        expect(failures, bv.find(bpat) == bflat.find(bpat) and bv.rfind(bpat) == bflat.rfind(bpat), w + "bytes find and rfind")
+        expect(failures, bv.count(bpat) == bflat.count(bpat), w + "bytes count")
+        expect(failures, v.replace(pat, "Zé") == flat.replace(pat, "Zé") and bv.replace(bpat, b"Zq") == bflat.replace(bpat, b"Zq"), w + "replace")
+    for size in [2, 3, 17, 255]:
+        pat = flat[n // 2:n // 2 + size]
+        expect(failures, v.count(pat) == flat.count(pat) and v.rfind(pat) == flat.rfind(pat), "short leaves, a short pattern of %d chars" % size)
+        expect(failures, v.replace(pat, "Zé") == flat.replace(pat, "Zé") and v.replace(pat, "", 3) == flat.replace(pat, "", 3), "short leaves, a short pattern of %d chars: replace" % size)
+        bpat = pat.encode()
+        expect(failures, bv.replace(bpat, b"Zq") == bflat.replace(bpat, b"Zq"), "short leaves, a short pattern of %d bytes: bytes replace" % len(bpat))
+
+def check_many_pieces(failures: list[str]):
+    r = Rand(7)
+    choices: list[str] = []
+    for i in range(64):
+        choices.append(alphabet()[r.below(len(alphabet()))] * (1 + r.below(20)))
+    pieces: list[str] = []
+    acc = ""
+    for i in range(1000000):
+        p = choices[r.below(64)]
+        acc = acc + p
+        pieces.append(p)
+    expect(failures, node_depth(acc) > 0 and node_depth(acc) < 48, "10^6 pieces appended: depth %d" % node_depth(acc))
+    expect(failures, node_check(acc) == "", "10^6 pieces appended: " + node_check(acc))
+    expect(failures, acc == "".join(pieces), "10^6 pieces appended: the value")
+    pre = ""
+    for p in pieces:
+        pre = p + pre
+    expect(failures, node_depth(pre) > 0 and node_depth(pre) < 48, "10^6 pieces prepended: depth %d" % node_depth(pre))
+    expect(failures, node_check(pre) == "", "10^6 pieces prepended: " + node_check(pre))
+    expect(failures, pre == "".join(list(reversed(pieces))), "10^6 pieces prepended: the value")
+    bacc = b""
+    bpieces: list[bytes] = []
+    for i in range(200000):
+        p = choices[r.below(64)].encode()
+        bacc = bacc + p
+        bpieces.append(p)
+    expect(failures, bytes_node_depth(bacc) > 0 and bytes_node_depth(bacc) < 48, "bytes pieces appended: depth")
+    expect(failures, bytes_node_check(bacc) == "" and bacc == b"".join(bpieces), "bytes pieces appended")
+
+def take_chars(it: Iterator[str], n: int) -> list[str]:
+    """The next n chars of it, or all that are left when fewer are"""
+    out: list[str] = []
+    for k in range(n):
+        c = next(it)
+        if isinstance(c, just):
+            out.append(c.val)
+    return out
+
+def take_bytes(it: Iterator[int], n: int) -> list[int]:
+    out: list[int] = []
+    for k in range(n):
+        c = next(it)
+        if isinstance(c, just):
+            out.append(c.val)
+    return out
+
+def check_node_counts(failures: list[str]):
+    # Doublings s + s of values built by appends, and by appends and
+    # prepends in turn, each followed by appends: the nodes each + allocates
+    piece = "0123456789abcdef"
+    for shape in range(2):
+        v = ""
+        for i in range(3000):
+            if shape == 1 and i % 2 == 1:
+                v = piece + v
+            else:
+                v = v + piece
+        what = "shape %d" % shape
+        expect(failures, node_depth(v) > 0 and node_check(v) == "", what + ": the value")
+        x = v
+        for doubling in range(4):
+            d = x + x
+            n = new_nodes(d, x, x)
+            expect(failures, n <= leaf_count(x) + 1, what + ": %d nodes for doubling %d" % (n, doubling))
+            expect(failures, node_check(d) == "" and len(d) == 2 * len(x), what + ": the doubled value")
+            most = 0
+            y = d
+            for i in range(1500):
+                z = y + piece
+                k = new_nodes(z, y, piece)
+                if k > most:
+                    most = k
+                y = z
+            expect(failures, most <= 2 * 92, what + ": %d nodes for one + after doubling %d" % (most, doubling))
+            expect(failures, node_check(y) == "" and node_depth(y) < 48, what + ": the value after doubling %d" % doubling)
+            expect(failures, y == str(d) + piece * 1500, what + ": the bytes after doubling %d" % doubling)
+            x = y
+
+def check_iterators(failures: list[str]):
+    v = "a" * 1500 + "é" * 700 + "😀" * 300 + "b" * 1200
+    expect(failures, node_depth(v) > 0, "a node to iterate over")
+    it = iter(v)
+    seen = take_chars(it, 1600)
+    restored = restore_str_iterator(serialize(it))
+    rest = take_chars(it, 10000)
+    rest2 = take_chars(restored, 10000)
+    expect(failures, len(seen) == 1600 and rest == rest2, "a str iterator saved in a node and restored")
+    expect(failures, "".join(seen) + "".join(rest) == v, "a str iterator over a node")
+    b = b"x" * 1100 + b"\x00\xff" * 300 + b"y" * 1000
+    bit = iter(b)
+    bseen = take_bytes(bit, 1300)
+    brest = take_bytes(bit, 10000)
+    expect(failures, len(bseen) == 1300 and bytes(bseen + brest) == b, "a bytes iterator over a node")
+
+def check_main_rows(failures: list[str]):
+    # The rows that serialize wrote for these values before nodes, rebuilt
+    # from their headers: a node writes the same row as a flat value, and a
+    # row restores as a flat value
+    s = "a" * 1500 + "é" * 600 + "b"
+    s_row = bytes.from_hex("06000000540100008d0a0000000000003508000000000000") + s.encode() + b"\x00" * 3
+    b = b"x" * 1100 + b"\x00\xff" * 200 + b"y"
+    b_row = bytes.from_hex("0d000000bd000000dd05000000000000") + b + b"\x00" * 3
+    z = b"z" * 2000
+    z_row = bytes.from_hex("0d000000fb000000d007000000000000") + z
+    list_row = bytes.from_hex("07000000010000000200000000000000") + s_row + z_row
+    expect(failures, node_depth(s) > 0 and bytes_node_depth(b) > 0, "nodes to serialize")
+    expect(failures, serialize(s) == s_row, "the row of a str node")
+    expect(failures, serialize(b) == b_row, "the row of a bytes node")
+    expect(failures, serialize([s, z]) == list_row, "a str node in a list")
+    expect(failures, serialize(deserialize(s_row)) == s_row and serialize(deserialize(b_row)) == b_row, "rows restored and written again")
+    expect(failures, serialize(deserialize(list_row)) == list_row, "a list row restored and written again")
+
+def check_conversions(failures: list[str]):
+    v = "q" * 1100 + "é" * 1100
+    expect(failures, str_form(v) == 3 and str_form(str(v)) == 0 and str(v) == v, "str(x) of a node")
+    b = b"q" * 1100 + b"r" * 1100
+    expect(failures, bytes_form(b) == 3 and bytes_form(bytes(b)) == 0 and bytes(b) == b, "bytes(x) of a node")
+    expect(failures, v.encode().decode() == v and b.decode().encode() == b, "encode and decode of nodes")
+    expect(failures, str_form(v[5:-5]) == 3 and str_form(v[5:200]) == 1 and str_form(v[1090:1110]) == 0, "the forms of slices of a node")
+    expect(failures, v[1099] == "q" and v[1100] == "é" and v[-1] == "é", "s[i] of a node")
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        check_leaf_boundaries(failures)
+        check_conversions(failures)
+        check_main_rows(failures)
+        check_iterators(failures)
+        check_node_counts(failures)
+        check_short_leaves(failures)
+        check_str_model(failures, 1, 300)
+        check_str_model(failures, 2, 300)
+        check_bytes_model(failures, 3, 200)
+        check_many_pieces(failures)
+        if len(failures) > 0:
+            for f in failures[:20]:
+                print(f)
+            env.exit(1)
+        env.exit(0)

@@ -1,0 +1,1203 @@
+# A node passed to every C function of base and std that takes a str or
+# bytes, checked against the same call on a flat copy, while another actor
+# allocates on another worker thread, so that collections run during the
+# calls. C reads a node through a flat copy or a malloc copy, so the malloc
+# memory in use is measured around repeated calls: a copy that is not freed
+# shows as growth. Child processes of this program print nodes, take them as
+# arguments and environment, and raise them; cat echoes them, and TCP, UDP
+# and TLS connections carry them. DNS lookups are left out, since they need
+# a resolver, and a node of more than 1024 bytes is no host name.
+#
+# The paths of the file checks are longer than 1024 bytes, through "./"
+# components: Linux takes them, macOS refuses them with ENAMETOOLONG, and a
+# node and its flat copy must give the same outcome either way.
+
+import file
+import logging
+import net
+import std.base64 as base64
+import std.compress.gzip as gzip
+import std.compress.zlib as zlib
+import std.crypto.aead.aes_gcm as aes_gcm
+import std.crypto.hash.md5 as md5
+import std.crypto.hash.sha256 as sha256
+import std.hash.wyhash as wyhash
+import std.json as json
+import std.re as re
+import std.term as term
+import std.xml as xml
+
+
+# The certificate and key of test/stdlib_tests/src/test_net_tls.act, for
+# a server on loopback
+CERT_PEM = """-----BEGIN CERTIFICATE-----
+MIIDNzCCAh+gAwIBAgIBAjANBgkqhkiG9w0BAQsFADA7MQswCQYDVQQGEwJOTDER
+MA8GA1UECgwIUG9sYXJTU0wxGTAXBgNVBAMMEFBvbGFyU1NMIFRlc3QgQ0EwHhcN
+MTkwMjEwMTQ0NDA2WhcNMjkwMjEwMTQ0NDA2WjA0MQswCQYDVQQGEwJOTDERMA8G
+A1UECgwIUG9sYXJTU0wxEjAQBgNVBAMMCWxvY2FsaG9zdDCCASIwDQYJKoZIhvcN
+AQEBBQADggEPADCCAQoCggEBAMFNo93nzR3RBNdJcriZrA545Do8Ss86ExbQWuTN
+owCIp+4ea5anUrSQ7y1yej4kmvy2NKwk9XfgJmSMnLAofaHa6ozmyRyWvP7BBFKz
+NtSj+uGxdtiQwWG0ZlI2oiZTqqt0Xgd9GYLbKtgfoNkNHC1JZvdbJXNG6AuKT2kM
+tQCQ4dqCEGZ9rlQri2V5kaHiYcPNQEkI7mgM8YuG0ka/0LiqEQMef1aoGh5EGA8P
+hYvai0Re4hjGYi/HZo36Xdh98yeJKQHFkA4/J/EwyEoO79bex8cna8cFPXrEAjya
+HT4P6DSYW8tzS1KW2BGiLICIaTla0w+w3lkvEcf36hIBMJcCAwEAAaNNMEswCQYD
+VR0TBAIwADAdBgNVHQ4EFgQUpQXoZLjc32APUBJNYKhkr02LQ5MwHwYDVR0jBBgw
+FoAUtFrkpbPe0lL2udWmlQ/rPrzH/f8wDQYJKoZIhvcNAQELBQADggEBAC465FJh
+Pqel7zJngHIHJrqj/wVAxGAFOTF396XKATGAp+HRCqJ81Ry60CNK1jDzk8dv6M6U
+HoS7RIFiM/9rXQCbJfiPD5xMTejZp5n5UYHAmxsxDaazfA5FuBhkfokKK6jD4Eq9
+1C94xGKb6X4/VkaPF7cqoBBw/bHxawXc0UEPjqayiBpCYU/rJoVZgLqFVP7Px3sv
+a1nOrNx8rPPI1hJ+ZOg8maiPTxHZnBVLakSSLQy/sWeWyazO1RnrbxjrbgQtYKz0
+e3nwGpu1w13vfckFmUSBhHXH7AAS/HpKC4IH7G2GAk3+n8iSSN71sZzpxonQwVbo
+pMZqLmbBm/7WPLc=
+-----END CERTIFICATE-----
+"""
+
+KEY_PEM = """-----BEGIN RSA PRIVATE KEY-----
+MIIEpAIBAAKCAQEAwU2j3efNHdEE10lyuJmsDnjkOjxKzzoTFtBa5M2jAIin7h5r
+lqdStJDvLXJ6PiSa/LY0rCT1d+AmZIycsCh9odrqjObJHJa8/sEEUrM21KP64bF2
+2JDBYbRmUjaiJlOqq3ReB30Zgtsq2B+g2Q0cLUlm91slc0boC4pPaQy1AJDh2oIQ
+Zn2uVCuLZXmRoeJhw81ASQjuaAzxi4bSRr/QuKoRAx5/VqgaHkQYDw+Fi9qLRF7i
+GMZiL8dmjfpd2H3zJ4kpAcWQDj8n8TDISg7v1t7HxydrxwU9esQCPJodPg/oNJhb
+y3NLUpbYEaIsgIhpOVrTD7DeWS8Rx/fqEgEwlwIDAQABAoIBAQCXR0S8EIHFGORZ
+++AtOg6eENxD+xVs0f1IeGz57Tjo3QnXX7VBZNdj+p1ECvhCE/G7XnkgU5hLZX+G
+Z0jkz/tqJOI0vRSdLBbipHnWouyBQ4e/A1yIJdlBtqXxJ1KE/ituHRbNc4j4kL8Z
+/r6pvwnTI0PSx2Eqs048YdS92LT6qAv4flbNDxMn2uY7s4ycS4Q8w1JXnCeaAnYm
+WYI5wxO+bvRELR2Mcz5DmVnL8jRyml6l6582bSv5oufReFIbyPZbQWlXgYnpu6He
+GTc7E1zKYQGG/9+DQUl/1vQuCPqQwny0tQoX2w5tdYpdMdVm+zkLtbajzdTviJJa
+TWzL6lt5AoGBAN86+SVeJDcmQJcv4Eq6UhtRr4QGMiQMz0Sod6ettYxYzMgxtw28
+CIrgpozCc+UaZJLo7UxvC6an85r1b2nKPCLQFaggJ0H4Q0J/sZOhBIXaoBzWxveK
+nupceKdVxGsFi8CDy86DBfiyFivfBj+47BbaQzPBj7C4rK7UlLjab2rDAoGBAN2u
+AM2gchoFiu4v1HFL8D7lweEpi6ZnMJjnEu/dEgGQJFjwdpLnPbsj4c75odQ4Gz8g
+sw9lao9VVzbusoRE/JGI4aTdO0pATXyG7eG1Qu+5Yc1YGXcCrliA2xM9xx+d7f+s
+mPzN+WIEg5GJDYZDjAzHG5BNvi/FfM1C9dOtjv2dAoGAF0t5KmwbjWHBhcVqO4Ic
+BVvN3BIlc1ue2YRXEDlxY5b0r8N4XceMgKmW18OHApZxfl8uPDauWZLXOgl4uepv
+whZC3EuWrSyyICNhLY21Ah7hbIEBPF3L3ZsOwC+UErL+dXWLdB56Jgy3gZaBeW7b
+vDrEnocJbqCm7IukhXHOBK8CgYEAwqdHB0hqyNSzIOGY7v9abzB6pUdA3BZiQvEs
+3LjHVd4HPJ2x0N8CgrBIWOE0q8+0hSMmeE96WW/7jD3fPWwCR5zlXknxBQsfv0gP
+3BC5PR0Qdypz+d+9zfMf625kyit4T/hzwhDveZUzHnk1Cf+IG7Q+TOEnLnWAWBED
+ISOWmrUCgYAFEmRxgwAc/u+D6t0syCwAYh6POtscq9Y0i9GyWk89NzgC4NdwwbBH
+4AgahOxIxXx2gxJnq3yfkJfIjwf0s2DyP0kY2y6Ua1OeomPeY9mrIS4tCuDQ6LrE
+TB6l9VGoxJL4fyHnZb8L5gGvnB1bbD8cL6YPaDiOhcRseC9vBiEuVg==
+-----END RSA PRIVATE KEY-----
+"""
+
+
+def str_form(s: str) -> int:
+    """0 a block, 1 a view, 2 a header over permanent storage, 3 a node"""
+    NotImplemented
+
+def bytes_form(b: bytes) -> int:
+    """0 a block, 1 a view, 2 a header over permanent storage, 3 a node"""
+    NotImplemented
+
+def malloc_in_use() -> int:
+    """The bytes of malloc memory in use, -1 where that is not known"""
+    NotImplemented
+
+
+class Rand(object):
+    """A linear congruential generator, which gives the same numbers at
+    every run"""
+    x: int
+
+    def __init__(self, seed: int):
+        self.x = seed
+
+    def below(self, n: int) -> int:
+        """A number from 0 to n - 1"""
+        self.x = (self.x * 1103515245 + 12345) % 2147483648
+        return (self.x // 256) % n
+
+
+def mixed_text(n: int, seed: int) -> str:
+    """n chars of 1 to 4 bytes, none of them a quote, a backslash, < or &"""
+    alphabet = ["a", "b", "é", "€", "😀", " ", "x", "Z", "0", "-"]
+    r = Rand(seed)
+    chars: list[str] = []
+    for _ in range(n):
+        chars.append(alphabet[r.below(len(alphabet))])
+    return str("".join(chars))
+
+def mixed_data(n: int, seed: int) -> bytes:
+    """n bytes of every value"""
+    r = Rand(seed)
+    values: list[int] = []
+    for _ in range(n):
+        values.append(r.below(256))
+    return bytes(values)
+
+def str_node(flat: str, piece: int) -> str:
+    """flat built by + from pieces of piece chars: a node when flat holds
+    more than 1024 bytes"""
+    v = ""
+    i = 0
+    while i < len(flat):
+        v += flat[i:i + piece]
+        i += piece
+    return v
+
+def bytes_node(flat: bytes, piece: int) -> bytes:
+    """flat built by + from pieces of piece bytes"""
+    v = b""
+    i = 0
+    while i < len(flat):
+        v += flat[i:i + piece]
+        i += piece
+    return v
+
+
+def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+def show(s: str) -> str:
+    """s, or its start and its length when it is long"""
+    if len(s) <= 160:
+        return repr(s)
+    return repr(s[:160]) + "... (" + str(len(s)) + " chars)"
+
+def same(failures: list[str], what: str, node: str, flat: str):
+    """Records what when a call gave node from a node and flat from its flat
+    copy, and the two differ"""
+    if node != flat:
+        failures.append(what + ": " + show(node) + " from a node, " + show(flat) + " from a flat copy")
+
+def digest(b: bytes) -> str:
+    return str(len(b)) + " bytes, hash " + str(hash(b))
+
+def str_nodes(failures: list[str], what: str, flat: str, node: str):
+    """Records what when node is not a node or flat is one"""
+    if str_form(node) != 3:
+        failures.append(what + ": the value built by + is no node")
+    if str_form(flat) == 3:
+        failures.append(what + ": the flat copy is a node")
+    if node != flat:
+        failures.append(what + ": the node differs from its flat copy")
+
+def bytes_nodes(failures: list[str], what: str, flat: bytes, node: bytes):
+    if bytes_form(node) != 3:
+        failures.append(what + ": the value built by + is no node")
+    if bytes_form(flat) == 3:
+        failures.append(what + ": the flat copy is a node")
+    if node != flat:
+        failures.append(what + ": the node differs from its flat copy")
+
+
+class Values(object):
+    """Flat values, of 64 KB or more where the function allows it, and
+    nodes with the same content: a call that leaks the copy of one leaks
+    more than the slack of the malloc check"""
+    text: str
+    text_node: str
+    key: str
+    key_node: str
+    blob: bytes
+    blob_node: bytes
+    blob2: bytes
+    blob2_node: bytes
+    serialized: bytes
+    serialized_node: bytes
+    encoded: bytes
+    encoded_node: bytes
+    gz: bytes
+    gz_node: bytes
+    zl: bytes
+    zl_node: bytes
+    numbers: list[str]
+    number_nodes: list[str]
+    json_text: str
+    json_node: str
+    json_list: str
+    json_list_node: str
+    xml_text: str
+    xml_node: str
+    pattern: str
+    pattern_node: str
+    bad_pattern: str
+    bad_pattern_node: str
+    subject: str
+    subject_node: str
+    replacement: str
+    replacement_node: str
+    aad: bytes
+    aad_node: bytes
+
+    def __init__(self):
+        self.text = mixed_text(30000, 1)
+        self.text_node = str_node(self.text, 37)
+        self.key = mixed_text(3000, 2)
+        self.key_node = str_node(self.key, 500)
+        self.blob = mixed_data(262144, 3)
+        self.blob_node = bytes_node(self.blob, 4096)
+        self.blob2 = mixed_data(70000, 4)
+        self.blob2_node = bytes_node(self.blob2, 100)
+        self.serialized = serialize(self.text)
+        self.serialized_node = bytes_node(self.serialized, 1000)
+        self.encoded = base64.encode(self.blob)
+        self.encoded_node = bytes_node(self.encoded, 3000)
+        self.gz = gzip.compress(self.blob)
+        self.gz_node = bytes_node(self.gz, 2000)
+        self.zl = zlib.compress(self.blob)
+        self.zl_node = bytes_node(self.zl, 2000)
+        zeros = "0" * 70000
+        self.numbers = [str(zeros + "42"), str(zeros + "ff"), str("x" + "1" * 70000), str(zeros + "1.5e3"), str(" " * 35000 + "-7" + " " * 35000), str(zeros + "1")]
+        number_nodes: list[str] = []
+        for n in self.numbers:
+            number_nodes.append(str_node(n, 300))
+        self.number_nodes = number_nodes
+        self.json_text = str('{{"a": [1, 2.5, "' + self.text[:15000] + '"], "b": {{"c": null, "d": true}}, "e": "' + self.text[15000:] + '"}}')
+        self.json_node = str_node(self.json_text, 200)
+        self.json_list = str('[1, "' + self.text + '", {{"k": [true, false]}}]')
+        self.json_list_node = str_node(self.json_list, 3000)
+        items: list[str] = []
+        for i in range(100):
+            items.append("<i n=\"" + str(i) + "\">" + self.text[i * 300:(i + 1) * 300] + "</i>")
+        self.xml_text = str("<root>" + "".join(items) + "</root>")
+        self.xml_node = str_node(self.xml_text, 250)
+        # 70 KB of pattern that compiles to a small class
+        self.pattern = str("w([" + "0123456789" * 7000 + "]+)q")
+        self.pattern_node = str_node(self.pattern, 400)
+        self.bad_pattern = str("(" + "a" * 70000)
+        self.bad_pattern_node = str_node(self.bad_pattern, 900)
+        self.subject = str(self.text[:9000] + "w1234q" + self.text[9000:18000] + "w7q" + self.text[18000:])
+        self.subject_node = str_node(self.subject, 1500)
+        self.replacement = str("R" * 70000 + "é")
+        self.replacement_node = str_node(self.replacement, 64)
+        self.aad = mixed_text(30000, 5).encode()
+        self.aad_node = bytes_node(self.aad, 700)
+
+    def check(self, failures: list[str]):
+        """Records the values that are not what the checks need"""
+        str_nodes(failures, "text", self.text, self.text_node)
+        str_nodes(failures, "key", self.key, self.key_node)
+        bytes_nodes(failures, "blob", self.blob, self.blob_node)
+        bytes_nodes(failures, "blob2", self.blob2, self.blob2_node)
+        bytes_nodes(failures, "serialized", self.serialized, self.serialized_node)
+        bytes_nodes(failures, "encoded", self.encoded, self.encoded_node)
+        bytes_nodes(failures, "gz", self.gz, self.gz_node)
+        bytes_nodes(failures, "zl", self.zl, self.zl_node)
+        for i in range(len(self.numbers)):
+            str_nodes(failures, "number " + str(i), self.numbers[i], self.number_nodes[i])
+        str_nodes(failures, "json", self.json_text, self.json_node)
+        str_nodes(failures, "json list", self.json_list, self.json_list_node)
+        str_nodes(failures, "xml", self.xml_text, self.xml_node)
+        str_nodes(failures, "pattern", self.pattern, self.pattern_node)
+        str_nodes(failures, "bad pattern", self.bad_pattern, self.bad_pattern_node)
+        str_nodes(failures, "subject", self.subject, self.subject_node)
+        str_nodes(failures, "replacement", self.replacement, self.replacement_node)
+        bytes_nodes(failures, "aad", self.aad, self.aad_node)
+
+
+def check_hasher(failures: list[str], v: Values):
+    a = hasher()
+    a.update(v.blob_node)
+    b = hasher()
+    b.update(v.blob)
+    expect(failures, a.finalize() == b.finalize(), "hasher.update")
+    c = hasher(u64(99))
+    c.update(v.blob2_node)
+    c.update(v.serialized_node)
+    d = hasher(u64(99))
+    d.update(v.blob2)
+    d.update(v.serialized)
+    expect(failures, c.finalize() == d.finalize(), "hasher.update with a seed")
+    expect(failures, hash(v.text_node) == hash(v.text), "hash of a str")
+    expect(failures, hash(v.blob_node) == hash(v.blob), "hash of a bytes")
+
+def ord_outcome(s: str) -> str:
+    try:
+        return "ok " + str(ord(s))
+    except Exception as e:
+        return "error " + repr(e)
+
+def check_ord(failures: list[str], v: Values):
+    same(failures, "ord", ord_outcome(v.text_node), ord_outcome(v.text))
+
+def check_serialize(failures: list[str], v: Values):
+    expect(failures, serialize(v.text_node) == v.serialized, "serialize")
+    x = deserialize(v.serialized_node)
+    if isinstance(x, str):
+        same(failures, "deserialize", x, v.text)
+    else:
+        failures.append("deserialize: no str from a node")
+
+def check_base64(failures: list[str], v: Values):
+    expect(failures, base64.encode(v.blob_node) == v.encoded, "base64.encode")
+    expect(failures, base64.decode(v.encoded_node) == v.blob, "base64.decode")
+
+def check_gzip(failures: list[str], v: Values):
+    expect(failures, gzip.decompress(gzip.compress(v.blob_node)) == v.blob, "gzip.compress")
+    expect(failures, gzip.decompress(v.gz_node) == v.blob, "gzip.decompress")
+
+def check_zlib(failures: list[str], v: Values):
+    expect(failures, zlib.compress(v.blob_node) == v.zl, "zlib.compress")
+    expect(failures, zlib.decompress(v.zl_node) == v.blob, "zlib.decompress")
+
+def check_md5(failures: list[str], v: Values):
+    expect(failures, md5.hash(v.blob_node) == md5.hash(v.blob), "md5.hash")
+    a = md5.Hasher()
+    a.update(v.blob_node)
+    a.update(v.blob2_node)
+    b = md5.Hasher()
+    b.update(v.blob)
+    b.update(v.blob2)
+    expect(failures, a.finalize() == b.finalize(), "md5.Hasher.update")
+
+mut def check_sha256(failures: list[str], v: Values):
+    expect(failures, sha256.hash(v.blob_node) == sha256.hash(v.blob), "sha256.hash")
+    a = sha256.Hasher()
+    a.update(v.blob_node)
+    a.update(v.blob2_node)
+    b = sha256.Hasher()
+    b.update(v.blob)
+    b.update(v.blob2)
+    expect(failures, a.finalize() == b.finalize(), "sha256.Hasher.update")
+
+def check_wyhash(failures: list[str], v: Values):
+    expect(failures, wyhash.hash(u64(5), v.blob_node) == wyhash.hash(u64(5), v.blob), "wyhash.hash")
+    a = wyhash.Hasher(u64(5))
+    a.update(v.blob_node)
+    a.update(v.blob2_node)
+    b = wyhash.Hasher(u64(5))
+    b.update(v.blob)
+    b.update(v.blob2)
+    expect(failures, a.finalize() == b.finalize(), "wyhash.Hasher.update")
+
+mut def check_aes_gcm(failures: list[str], v: Values, rand: EnvRandom):
+    key = aes_gcm.generate_key(rand)
+    sealed = aes_gcm.encrypt(rand, key, v.blob_node, v.aad_node)
+    expect(failures, aes_gcm.decrypt(key, sealed, v.aad) == v.blob, "aes_gcm.encrypt")
+    sealed_node = bytes_node(sealed, 3000)
+    expect(failures, aes_gcm.decrypt(key, sealed_node, v.aad_node) == v.blob, "aes_gcm.decrypt")
+
+def check_json(failures: list[str], v: Values):
+    same(failures, "json.decode", json.encode(json.decode(v.json_node)), json.encode(json.decode(v.json_text)))
+    same(failures, "json.decode_list", json.encode_list(json.decode_list(v.json_list_node)), json.encode_list(json.decode_list(v.json_list)))
+    same(failures, "json.encode", json.encode({"k": v.text_node, v.key_node: v.text_node}), json.encode({"k": v.text, v.key: v.text}))
+
+def match_text(m: ?re.Match) -> str:
+    if m is not None:
+        groups: list[str] = []
+        for g in m.group:
+            if g is not None:
+                groups.append(g)
+            else:
+                groups.append("None")
+        return str(m.start_pos) + " " + str(m.end_pos) + " " + "|".join(groups)
+    return "no match"
+
+def compile_outcome(pattern: str) -> str:
+    try:
+        p = re.compile(pattern)
+        return "ok " + match_text(p.match("w5q"))
+    except Exception as e:
+        return "error " + repr(e)
+
+def check_re(failures: list[str], v: Values):
+    pn = re.compile(v.pattern_node)
+    pf = re.compile(v.pattern)
+    same(failures, "re.compile and match", match_text(pn.match(v.subject_node)), match_text(pf.match(v.subject)))
+    same(failures, "re match from 12000", match_text(pn.match(v.subject_node, 12000)), match_text(pf.match(v.subject, 12000)))
+    node_matches: list[str] = []
+    for m in pn.matches(v.subject_node):
+        node_matches.append(match_text(m))
+    flat_matches: list[str] = []
+    for m in pf.matches(v.subject):
+        flat_matches.append(match_text(m))
+    same(failures, "re matches", str(node_matches), str(flat_matches))
+    expect(failures, pn.count(v.subject_node) == pf.count(v.subject), "re count")
+    same(failures, "re replace", pn.replace(v.subject_node, v.replacement_node), pf.replace(v.subject, v.replacement))
+    same(failures, "re split", str(pn.split(v.subject_node)), str(pf.split(v.subject)))
+    same(failures, "re.match", match_text(re.match(v.pattern_node, v.subject_node)), match_text(re.match(v.pattern, v.subject)))
+    same(failures, "re.compile of a bad pattern", compile_outcome(v.bad_pattern_node), compile_outcome(v.bad_pattern))
+
+def check_xml(failures: list[str], v: Values):
+    same(failures, "xml.decode", xml.encode(xml.decode(v.xml_node)), xml.encode(xml.decode(v.xml_text)))
+
+def check_term(failures: list[str], v: Values):
+    expect(failures, term.display_width(v.text_node) == term.display_width(v.text), "term.display_width")
+
+def check_logging(failures: list[str], v: Values):
+    same(failures, "logging.format_data", logging.format_data({"k": v.text_node, v.key_node: "x"}), logging.format_data({"k": v.text, v.key: "x"}))
+
+def check_dict(failures: list[str], v: Values):
+    same(failures, "str of a dict", str({v.key_node: v.text_node}), str({v.key: v.text}))
+
+def parse_outcome(kind: str, s: str) -> str:
+    try:
+        if kind == "int":
+            return str(int(s))
+        if kind == "int base 16":
+            return str(int(s, 16))
+        if kind == "bigint":
+            return str(bigint(s))
+        if kind == "bigint base 16":
+            return str(bigint(s, 16))
+        if kind == "i32":
+            return str(i32(s))
+        if kind == "i16":
+            return str(i16(s))
+        if kind == "i8":
+            return str(i8(s))
+        if kind == "u64":
+            return str(u64(s))
+        if kind == "u32":
+            return str(u32(s))
+        if kind == "u16":
+            return str(u16(s))
+        if kind == "u8":
+            return str(u8(s))
+        if kind == "u1":
+            return str(u1(s))
+        if kind == "float":
+            return str(float(s))
+        return "no such kind"
+    except Exception as e:
+        return "error " + repr(e)
+
+def check_numbers(failures: list[str], v: Values):
+    kinds = ["int", "int base 16", "bigint", "bigint base 16", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "u1", "float"]
+    for i in range(len(v.numbers)):
+        for kind in kinds:
+            same(failures, kind + " of number " + str(i), parse_outcome(kind, v.number_nodes[i]), parse_outcome(kind, v.numbers[i]))
+
+def check_ip(failures: list[str], v: Values):
+    expect(failures, net.is_ipv4(v.text_node) == net.is_ipv4(v.text), "net.is_ipv4")
+    expect(failures, net.is_ipv6(v.text_node) == net.is_ipv6(v.text), "net.is_ipv6")
+
+CHECKS = ["hasher", "ord", "serialize", "base64", "gzip", "zlib", "md5", "sha256", "wyhash", "aes_gcm", "json", "re", "xml", "term", "logging", "dict", "numbers", "ip"]
+
+mut def run_check(failures: list[str], name: str, v: Values, rand: EnvRandom):
+    if name == "hasher":
+        check_hasher(failures, v)
+    elif name == "ord":
+        check_ord(failures, v)
+    elif name == "serialize":
+        check_serialize(failures, v)
+    elif name == "base64":
+        check_base64(failures, v)
+    elif name == "gzip":
+        check_gzip(failures, v)
+    elif name == "zlib":
+        check_zlib(failures, v)
+    elif name == "md5":
+        check_md5(failures, v)
+    elif name == "sha256":
+        check_sha256(failures, v)
+    elif name == "wyhash":
+        check_wyhash(failures, v)
+    elif name == "aes_gcm":
+        check_aes_gcm(failures, v, rand)
+    elif name == "json":
+        check_json(failures, v)
+    elif name == "re":
+        check_re(failures, v)
+    elif name == "xml":
+        check_xml(failures, v)
+    elif name == "term":
+        check_term(failures, v)
+    elif name == "logging":
+        check_logging(failures, v)
+    elif name == "dict":
+        check_dict(failures, v)
+    elif name == "numbers":
+        check_numbers(failures, v)
+    elif name == "ip":
+        check_ip(failures, v)
+    else:
+        failures.append("no check " + name)
+
+# Calls of each check before and around which malloc memory is measured,
+# and the growth that counts as a leak. With no leak, malloc's memory in use
+# rose by up to 4.5 MB over the first 256 calls of the json check, and by up
+# to 2.9 MB over 256 calls after 64 (macOS, alone and eight processes at
+# once): freed blocks that it still counts, most of them in the first calls,
+# more of them when load moves the thread between CPUs. A leaked copy of one
+# value of 64 KB in each call grows it by 16 MB over 256 calls. A call of
+# the numbers check parses each of its 6 values of 70 KB with 13 parsers and
+# takes a second in a Debug build, so it makes 32 calls after its first: a
+# parser that leaks its copies grows the memory by 13 MB.
+LEAK_WARMUP_CALLS = 64
+LEAK_CALLS = 256
+NUMBERS_LEAK_CALLS = 32
+LEAK_SLACK = 8388608
+
+
+# The values that the child processes print, take and raise: the parent
+# makes the same ones to check what arrives
+def stdio_parts() -> list[str]:
+    return [mixed_text(1500, 11), mixed_text(1600, 12), mixed_text(1200, 13), mixed_text(1300, 14), mixed_text(5000, 15), mixed_text(4000, 17)]
+
+def stdio_blobs() -> list[bytes]:
+    return [mixed_data(70000, 16), mixed_data(30000, 18)]
+
+def arg_value() -> str:
+    return mixed_text(2500, 21)
+
+def env_value() -> str:
+    return mixed_text(3000, 22)
+
+def raise_message() -> str:
+    return mixed_text(2000, 31)
+
+
+actor Churn():
+    """Allocates until stopped, so that collections run while the main actor
+    calls the functions"""
+    var running = True
+    var rounds = 0
+
+    def spin():
+        if running:
+            junk: list[str] = []
+            for i in range(2000):
+                junk.append(str(i) + "-" + str(rounds))
+            rounds += 1
+            after 0: spin()
+
+    def stop() -> int:
+        running = False
+        return rounds
+
+    action def __startup__():
+        after 0: spin()
+
+
+actor Raiser():
+    def boom(message: str):
+        raise ValueError(message)
+
+    def ping() -> int:
+        return 1
+
+
+actor ProcessCheck(env: Env, name: str, cmd: list[str], stdin_data: list[bytes], workdir: ?str, env_vars: ?dict[str, str], report: action(str, int, bytes, bytes, ?str) -> None):
+    """Runs cmd with input on its stdin and reports its exit code, stdout and
+    stderr, or the error that kept it from starting"""
+    var out: list[bytes] = []
+    var err: list[bytes] = []
+    var out_done = False
+    var err_done = False
+    var exit_code = -1
+    var exited = False
+    var reported = False
+    var in_bytes = 0
+    var out_bytes = 0
+
+    def maybe_report():
+        if not reported and exited and out_done and err_done:
+            reported = True
+            report(name, exit_code, b"".join(out), b"".join(err), None)
+
+    def on_stdout(p: Process, d: ?bytes):
+        if d is not None:
+            out.append(d)
+            out_bytes += len(d)
+            if in_bytes > 0 and out_bytes == in_bytes:
+                p.done_writing()
+        else:
+            out_done = True
+            maybe_report()
+
+    def on_stderr(p: Process, d: ?bytes):
+        if d is not None:
+            err.append(d)
+        else:
+            err_done = True
+            maybe_report()
+
+    def on_exit(p: Process, code: int, signal: int):
+        exit_code = code
+        exited = True
+        maybe_report()
+
+    def on_error(p: Process, error: str):
+        if not reported:
+            reported = True
+            report(name, -1, b"", b"", error)
+
+    # done_writing closes stdin at once, which drops a write that libuv
+    # still holds, so stdin given to a child that echoes it, cat, is closed
+    # when all of it has come back
+    action def __startup__():
+        p = env.process.spawn(cmd, on_stdout, on_stderr, on_exit, on_error, workdir, env_vars)
+        for d in stdin_data:
+            p.write(d)
+            in_bytes += len(d)
+        if in_bytes == 0:
+            p.done_writing()
+
+
+actor TCPCheck(env: Env, sends: list[bytes], want_server: bytes, replies: list[bytes], want_client: bytes, report: action(str, list[str]) -> None):
+    """Writes sends from a client to a server and replies back over
+    loopback TCP, and checks the bytes that arrive"""
+    cap = net.TCPCap(net.NetCap(env.cap))
+    var errors: list[str] = []
+    var listener: ?net.TCPListener = None
+    var client: ?net.TCPConnection = None
+    var server: ?net.TCPListenConnection = None
+    var at_server: list[bytes] = []
+    var at_client: list[bytes] = []
+    var server_got = 0
+    var client_got = 0
+    var connected = False
+    var started = False
+    var finished = False
+
+    def on_close(c: net.TCPConnection):
+        pass
+
+    def finish():
+        if not finished:
+            finished = True
+            s = server
+            if s is not None:
+                s.close()
+            l = listener
+            if l is not None:
+                l.close()
+            c = client
+            if c is not None:
+                c.close(on_close)
+            report("tcp", errors)
+
+    def start():
+        if not started and connected:
+            c = client
+            if c is not None and server is not None:
+                started = True
+                for d in sends:
+                    c.write(d)
+
+    def on_server_receive(s: net.TCPListenConnection, d: bytes):
+        at_server.append(d)
+        server_got += len(d)
+        if server_got == len(want_server):
+            if b"".join(at_server) != want_server:
+                errors.append("TCPConnection.write: the server read other bytes")
+            for r in replies:
+                s.write(r)
+        elif server_got > len(want_server):
+            errors.append("TCPConnection.write: the server read " + str(server_got) + " bytes")
+            finish()
+
+    def on_server_error(s: net.TCPListenConnection, error: str):
+        errors.append("server error: " + error)
+        finish()
+
+    def on_accept(s: net.TCPListenConnection):
+        server = s
+        s.cb_install(on_server_receive, on_server_error)
+        start()
+
+    def on_connect(c: net.TCPConnection):
+        connected = True
+        start()
+
+    def on_client_receive(c: net.TCPConnection, d: bytes):
+        at_client.append(d)
+        client_got += len(d)
+        if client_got == len(want_client):
+            if b"".join(at_client) != want_client:
+                errors.append("TCPListenConnection.write: the client read other bytes")
+            finish()
+        elif client_got > len(want_client):
+            errors.append("TCPListenConnection.write: the client read " + str(client_got) + " bytes")
+            finish()
+
+    def on_client_error(c: net.TCPConnection, error: str):
+        errors.append("client error: " + error)
+        finish()
+
+    def on_listen(l: net.TCPListener, error: ?str):
+        if error is not None:
+            errors.append("listen error: " + error)
+            finish()
+            return
+        port = l.endpoint().port
+        client = net.TCPConnection(net.TCPConnectCap(cap), "127.0.0.1", port, on_connect, on_client_receive, on_client_error)
+
+    action def __startup__():
+        listener = net.TCPListener(net.TCPListenCap(cap), "127.0.0.1", 0, on_listen, on_accept)
+
+
+actor UDPCheck(env: Env, datagram: bytes, want: bytes, reply: bytes, want_reply: bytes, report: action(str, list[str]) -> None):
+    """Sends datagram from a connection to a listener and reply back over
+    loopback UDP, and checks the datagrams that arrive"""
+    cap = net.UDPCap(net.NetCap(env.cap))
+    var errors: list[str] = []
+    var listener: ?net.UDPListener = None
+    var conn: ?net.UDPConnection = None
+    var finished = False
+
+    def finish():
+        if not finished:
+            finished = True
+            c = conn
+            if c is not None:
+                c.close()
+            l = listener
+            if l is not None:
+                l.close()
+            report("udp", errors)
+
+    def on_conn_connect(c: net.UDPConnection):
+        c.write(datagram)
+
+    def on_conn_receive(c: net.UDPConnection, d: bytes, address: str, port: int):
+        if d != want_reply:
+            errors.append("UDPListener.send: the connection read " + digest(d))
+        finish()
+
+    def on_conn_error(c: net.UDPConnection, error: str):
+        errors.append("connection error: " + error)
+        finish()
+
+    def on_listener_receive(l: net.UDPListener, d: bytes, address: str, port: int):
+        if d != want:
+            errors.append("UDPConnection.write: the listener read " + digest(d))
+        l.send(reply, address, port)
+
+    def on_listener_error(l: net.UDPListener, error: str):
+        errors.append("listener error: " + error)
+        finish()
+
+    def on_listen(l: net.UDPListener, error: ?str):
+        if error is not None:
+            errors.append("listen error: " + error)
+            finish()
+            return
+        port = l.endpoint().port
+        conn = net.UDPConnection(net.UDPConnectCap(cap), "127.0.0.1", port, on_conn_connect, on_conn_receive, on_conn_error)
+
+    action def __startup__():
+        listener = net.UDPListener(net.UDPListenCap(cap), "127.0.0.1", 0, on_listen, on_listener_receive, on_listener_error)
+
+
+actor TLSCheck(env: Env, cert: bytes, key: bytes, sends: list[bytes], want_server: bytes, replies: list[bytes], want_client: bytes, report: action(str, list[str]) -> None):
+    """As TCPCheck, over TLS, with a certificate and key that may be nodes"""
+    cap = net.TCPCap(net.NetCap(env.cap))
+    var errors: list[str] = []
+    var listener: ?net.TLSListener = None
+    var client: ?net.TLSConnection = None
+    var server: ?net.TLSListenConnection = None
+    var at_server: list[bytes] = []
+    var at_client: list[bytes] = []
+    var server_got = 0
+    var client_got = 0
+    var connected = False
+    var started = False
+    var finished = False
+
+    def on_close(c: net.TLSConnection):
+        pass
+
+    def finish():
+        if not finished:
+            finished = True
+            s = server
+            if s is not None:
+                s.close()
+            l = listener
+            if l is not None:
+                l.close()
+            c = client
+            if c is not None:
+                c.close(on_close)
+            report("tls", errors)
+
+    def start():
+        if not started and connected:
+            c = client
+            if c is not None and server is not None:
+                started = True
+                for d in sends:
+                    c.write(d)
+
+    def on_server_receive(s: net.TLSListenConnection, d: bytes):
+        at_server.append(d)
+        server_got += len(d)
+        if server_got == len(want_server):
+            if b"".join(at_server) != want_server:
+                errors.append("TLSConnection.write: the server read other bytes")
+            for r in replies:
+                s.write(r)
+        elif server_got > len(want_server):
+            errors.append("TLSConnection.write: the server read " + str(server_got) + " bytes")
+            finish()
+
+    def on_server_error(s: net.TLSListenConnection, error: str):
+        errors.append("server error: " + error)
+        finish()
+
+    def on_accept(s: net.TLSListenConnection):
+        server = s
+        s.cb_install(on_server_receive, on_server_error)
+        start()
+
+    def on_connect(c: net.TLSConnection):
+        connected = True
+        start()
+
+    def on_client_receive(c: net.TLSConnection, d: bytes):
+        at_client.append(d)
+        client_got += len(d)
+        if client_got == len(want_client):
+            if b"".join(at_client) != want_client:
+                errors.append("TLSListenConnection.write: the client read other bytes")
+            finish()
+        elif client_got > len(want_client):
+            errors.append("TLSListenConnection.write: the client read " + str(client_got) + " bytes")
+            finish()
+
+    def on_client_error(c: net.TLSConnection, error: str):
+        errors.append("client error: " + error)
+        finish()
+
+    def on_listen(l: net.TLSListener, error: ?str):
+        if error is not None:
+            errors.append("listen error: " + error)
+            finish()
+            return
+        port = l.endpoint().port
+        client = net.TLSConnection(net.TCPConnectCap(cap), "127.0.0.1", port, on_connect, on_client_receive, on_client_error, None, False)
+
+    action def __startup__():
+        listener = net.TLSListener(net.TCPListenCap(cap), "127.0.0.1", 0, cert, key, on_listen, on_accept)
+
+
+actor main(env: Env):
+    var values: ?Values = None
+    var failures: list[str] = []
+    var step = 0
+    var finished = False
+    var tmp = ""
+    var spawn_outcome = ""
+    var churn: ?Churn = None
+
+    def finish():
+        if not finished:
+            finished = True
+            c = churn
+            if c is not None:
+                if c.stop() == 0:
+                    failures.append("the allocating actor never ran")
+            if len(failures) > 0:
+                for f in failures[:30]:
+                    print("FAILED: " + f)
+                print(str(len(failures)) + " checks failed")
+                env.exit(1)
+            else:
+                print("Every entry point read the nodes as their flat copies")
+                env.exit(0)
+
+    def on_timeout():
+        if not finished:
+            failures.append("timed out at step " + str(step))
+            finish()
+
+    action def outcome(code: int, error: ?str) -> str:
+        if error is not None:
+            return "error " + error
+        return "exit " + str(code)
+
+    def report(name: str, errors: list[str]):
+        for e in errors:
+            failures.append(name + ": " + e)
+        advance()
+
+    def process_report(name: str, code: int, out: bytes, err: bytes, error: ?str):
+        if name == "cat":
+            if error is not None:
+                failures.append("cat: " + error)
+            elif out != values!.blob + values!.blob2:
+                failures.append("Process.write: cat echoed " + digest(out))
+        elif name == "stdio":
+            parts = stdio_parts()
+            blobs = stdio_blobs()
+            want_out = (parts[0] + parts[2] + parts[1] + parts[3] + parts[4]).encode() + blobs[0]
+            want_err = parts[5].encode() + blobs[1] + (parts[0] + "\n").encode()
+            if code != 0 or error is not None:
+                failures.append("the stdio child: " + outcome(code, error) + ", stderr " + digest(err))
+            if out != want_out:
+                failures.append("print, Stdio.out and Stdio.outb: stdout " + digest(out) + ", want " + digest(want_out))
+            if err != want_err:
+                failures.append("Stdio.err, Stdio.errb and print to stderr: stderr " + digest(err) + ", want " + digest(want_err))
+        elif name == "args":
+            if code != 0 or error is not None:
+                failures.append("the arguments and environment of a child: " + outcome(code, error) + ", stdout " + show(out.decode()))
+        elif name == "raise":
+            if err.find(raise_message().encode()) < 0:
+                failures.append("an unhandled exception with a node: stderr " + digest(err))
+        elif name == "spawn node":
+            spawn_outcome = outcome(code, error)
+        elif name == "spawn flat":
+            same(failures, "spawn of a missing command", spawn_outcome, outcome(code, error))
+        elif name == "workdir node":
+            spawn_outcome = outcome(code, error)
+        elif name == "workdir flat":
+            same(failures, "spawn in a working directory", spawn_outcome, outcome(code, error))
+        advance()
+
+    def advance():
+        if finished:
+            return
+        step += 1
+        if step == 1:
+            ProcessCheck(env, "cat", ["cat"], [values!.blob_node, values!.blob2_node], None, None, process_report)
+        elif step == 2:
+            ProcessCheck(env, "stdio", [env.argv[0], "stdio"], [], None, None, process_report)
+        elif step == 3:
+            ProcessCheck(env, "args", [env.argv[0], "args", str_node(arg_value(), 40)], [], None, {"STR_NODE_ENTRY": str_node(env_value(), 70)}, process_report)
+        elif step == 4:
+            ProcessCheck(env, "raise", [env.argv[0], "raise"], [], None, None, process_report)
+        elif step == 5:
+            ProcessCheck(env, "spawn node", [str_node(missing_command(), 30)], [], None, None, process_report)
+        elif step == 6:
+            ProcessCheck(env, "spawn flat", [missing_command()], [], None, None, process_report)
+        elif step == 7:
+            ProcessCheck(env, "workdir node", ["true"], [], str_node(long_dir(), 50), None, process_report)
+        elif step == 8:
+            ProcessCheck(env, "workdir flat", ["true"], [], long_dir(), None, process_report)
+        elif step == 9:
+            TCPCheck(env, [values!.text_node.encode(), values!.blob_node, values!.blob2_node], values!.text.encode() + values!.blob + values!.blob2, [values!.blob2_node, values!.serialized_node], values!.blob2 + values!.serialized, report)
+        elif step == 10:
+            d = mixed_data(6000, 61)
+            r = mixed_data(5000, 62)
+            UDPCheck(env, bytes_node(d, 500), d, bytes_node(r, 300), r, report)
+        elif step == 11:
+            TLSCheck(env, bytes_node(CERT_PEM.encode(), 100), bytes_node(KEY_PEM.encode(), 64), [values!.blob_node, values!.blob2_node], values!.blob + values!.blob2, [values!.serialized_node], values!.serialized, report)
+        else:
+            if tmp != "":
+                try:
+                    file.FS(file.FileCap(env.cap)).rmtree(tmp)
+                except Exception as e:
+                    failures.append("removing " + tmp + ": " + repr(e))
+            finish()
+
+    action def missing_command() -> str:
+        return str("/nonexistent-str-node-entry/" + "c" * 1200)
+
+    action def long_dir() -> str:
+        return str(tmp + "/" + "./" * 600)
+
+    action def run_checks():
+        rand = env.random
+        for name in CHECKS:
+            try:
+                run_check(failures, name, values!, rand)
+                again: list[str] = []
+                calls = NUMBERS_LEAK_CALLS
+                if name != "numbers":
+                    calls = LEAK_CALLS
+                    for _ in range(LEAK_WARMUP_CALLS):
+                        run_check(again, name, values!, rand)
+                before = malloc_in_use()
+                for _ in range(calls):
+                    run_check(again, name, values!, rand)
+                after_calls = malloc_in_use()
+                if before >= 0 and after_calls - before > LEAK_SLACK:
+                    failures.append(name + ": malloc memory grew by " + str(after_calls - before) + " bytes over " + str(calls) + " calls")
+                if len(again) > 0:
+                    failures.append(name + ", called again: " + again[0])
+            except Exception as e:
+                failures.append(name + " raised " + repr(e))
+
+    action def check_env_vars():
+        name = bytes(b"STR_NODE_ENTRY_" + b"N" * 1500)
+        name_node = bytes_node(name, 100)
+        value = mixed_text(3000, 41).encode()
+        value_node = bytes_node(value, 300)
+        await async env.vars.setenvb(name_node, value_node)
+        got = env.vars.getenvb(name)
+        if got is not None:
+            expect(failures, got == value, "EnvVar.setenvb: another value")
+        else:
+            failures.append("EnvVar.setenvb: no variable")
+        got_node = env.vars.getenvb(name_node)
+        if got_node is not None:
+            expect(failures, got_node == value, "EnvVar.getenvb: another value")
+        else:
+            failures.append("EnvVar.getenvb: no variable")
+        await async env.vars.unsetenvb(name_node)
+        expect(failures, env.vars.getenvb(name) is None, "EnvVar.unsetenvb: the variable is still set")
+        sname = str("STR_NODE_ENTRY_S" + "M" * 1500)
+        sname_node = str_node(sname, 90)
+        svalue = mixed_text(2500, 42)
+        svalue_node = str_node(svalue, 80)
+        await async env.vars.setenv(sname_node, svalue_node)
+        sgot = env.vars.getenv(sname)
+        if sgot is not None:
+            expect(failures, sgot == svalue, "EnvVar.setenv: another value")
+        else:
+            failures.append("EnvVar.setenv: no variable")
+        await async env.vars.unsetenv(sname_node)
+        expect(failures, env.vars.getenv(sname) is None, "EnvVar.unsetenv: the variable is still set")
+
+    action def fs_op(fs: file.FS, op: str, a: str, b: str) -> str:
+        try:
+            if op == "mkdir":
+                fs.mkdir(a)
+                return "ok"
+            if op == "rmdir":
+                fs.rmdir(a)
+                return "ok"
+            if op == "listdir":
+                return "ok " + str(fs.listdir(a))
+            if op == "stat":
+                st = fs.stat(a)
+                return "ok " + str(st.size) + " " + str(st.mode)
+            if op == "lstat":
+                st = fs.lstat(a)
+                return "ok " + str(st.size) + " " + str(st.mode)
+            if op == "remove":
+                fs.remove(a)
+                return "ok"
+            if op == "rename":
+                fs.rename(a, b)
+                return "ok"
+            if op == "copyfile":
+                fs.copyfile(a, b)
+                return "ok"
+            if op == "mktmpdir":
+                p = fs.mktmpdir(a)
+                fs.rmdir(p)
+                return "ok"
+            return "no such operation"
+        except Exception as e:
+            return "error " + repr(e)
+
+    action def write_file(path: str, parts: list[bytes]) -> str:
+        try:
+            w = file.WriteFile(file.WriteFileCap(file.FileCap(env.cap)), path)
+            for p in parts:
+                await async w.write(p)
+            await async w.close()
+            return "ok"
+        except Exception as e:
+            return "error " + repr(e)
+
+    action def read_file(path: str) -> str:
+        try:
+            r = file.ReadFile(file.ReadFileCap(file.FileCap(env.cap)), path)
+            b = await async r.read()
+            await async r.close()
+            return "ok " + digest(b)
+        except Exception as e:
+            return "error " + repr(e)
+
+    action def check_files():
+        fs = file.FS(file.FileCap(env.cap))
+        tmp = fs.mktmpdir("str-node-entry-")
+        long = str(tmp + "/" + "./" * 600)
+
+        # The bytes of a write: nodes to a short path
+        short = tmp + "/data"
+        same(failures, "WriteFile.write", write_file(short, [values!.blob_node, values!.blob2_node]), "ok")
+        r = file.ReadFile(file.ReadFileCap(file.FileCap(env.cap)), short)
+        got = await async r.read()
+        await async r.close()
+        expect(failures, got == values!.blob + values!.blob2, "WriteFile.write: the file holds " + digest(got))
+
+        # Directories
+        d = str(long + "d")
+        dn = str_node(d, 64)
+        made = fs_op(fs, "mkdir", dn, "")
+        made_stat = fs_op(fs, "stat", d, "")
+        made_list = fs_op(fs, "listdir", dn, "")
+        made_rm = fs_op(fs, "rmdir", dn, "")
+        same(failures, "FS.mkdir", made, fs_op(fs, "mkdir", d, ""))
+        same(failures, "FS.stat", fs_op(fs, "stat", dn, ""), made_stat)
+        same(failures, "FS.listdir", made_list, fs_op(fs, "listdir", d, ""))
+        same(failures, "FS.rmdir", made_rm, fs_op(fs, "rmdir", d, ""))
+
+        # Files: f holds the data
+        f = str(long + "f")
+        fn = str_node(f, 64)
+        same(failures, "WriteFile", write_file(fn, [values!.blob_node]), write_file(f, [values!.blob_node]))
+        same(failures, "ReadFile", read_file(fn), read_file(f))
+        same(failures, "FS.lstat", fs_op(fs, "lstat", fn, ""), fs_op(fs, "lstat", f, ""))
+        g = str(long + "g")
+        gn = str_node(g, 64)
+        copied = fs_op(fs, "copyfile", fn, gn)
+        copied_read = read_file(tmp + "/g")
+        fs_op(fs, "remove", tmp + "/g", "")
+        same(failures, "FS.copyfile", copied, fs_op(fs, "copyfile", f, g))
+        same(failures, "FS.copyfile, the copy", copied_read, read_file(tmp + "/g"))
+        h = str(long + "h")
+        hn = str_node(h, 64)
+        renamed = fs_op(fs, "rename", gn, hn)
+        renamed_back = fs_op(fs, "rename", h, g)
+        same(failures, "FS.rename", renamed, fs_op(fs, "rename", g, h))
+        same(failures, "FS.rename back", renamed_back, fs_op(fs, "rename", hn, gn))
+        removed = fs_op(fs, "remove", gn, "")
+        fs_op(fs, "copyfile", tmp + "/f", tmp + "/g")
+        same(failures, "FS.remove", removed, fs_op(fs, "remove", g, ""))
+        prefix = str("./" * 600 + "t")
+        same(failures, "FS.mktmpdir", fs_op(fs, "mktmpdir", str_node(prefix, 64), ""), fs_op(fs, "mktmpdir", prefix, ""))
+
+    action def child_stdio():
+        parts = stdio_parts()
+        blobs = stdio_blobs()
+        print(str_node(parts[0], 50), str_node(parts[1], 60), sep=str_node(parts[2], 70), end=str_node(parts[3], 80))
+        await async env.stdio.out(str_node(parts[4], 90))
+        await async env.stdio.outb(bytes_node(blobs[0], 1000))
+        await async env.stdio.err(str_node(parts[5], 100))
+        await async env.stdio.errb(bytes_node(blobs[1], 700))
+        print(str_node(parts[0], 110), err=True)
+        env.exit(0)
+
+    action def child_args():
+        ok = True
+        if len(env.argv) < 3 or env.argv[2] != arg_value():
+            print("the argument differs")
+            ok = False
+        value = env.vars.getenv("STR_NODE_ENTRY")
+        if value is not None:
+            if value != env_value():
+                print("the environment variable differs")
+                ok = False
+        else:
+            print("no environment variable")
+            ok = False
+        env.exit(0 if ok else 1)
+
+    action def child_raise():
+        r = Raiser()
+        async r.boom(str_node(raise_message(), 70))
+        r.ping()
+        env.exit(0)
+
+    def run_all():
+        run_checks()
+        try:
+            check_env_vars()
+        except Exception as e:
+            failures.append("the environment variable checks raised " + repr(e))
+        try:
+            check_files()
+        except Exception as e:
+            failures.append("the file checks raised " + repr(e))
+        advance()
+
+    action def __startup__():
+        if len(env.argv) > 1:
+            mode = env.argv[1]
+            if mode == "stdio":
+                child_stdio()
+            elif mode == "args":
+                child_args()
+            elif mode == "raise":
+                child_raise()
+            else:
+                env.exit(2)
+            return
+        after 600: on_timeout()
+        values = Values()
+        values!.check(failures)
+        bytes_nodes(failures, "certificate", CERT_PEM.encode(), bytes_node(CERT_PEM.encode(), 100))
+        bytes_nodes(failures, "key", KEY_PEM.encode(), bytes_node(KEY_PEM.encode(), 64))
+        churn = Churn()
+        # A new actor starts once this message has ended, so the checks run
+        # in the next one, while it allocates
+        after 0: run_all()

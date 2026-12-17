@@ -1,4 +1,5 @@
 #include <string.h>
+#include <gc/gc_mark.h>
 
 void str_nodesQ___ext_init__() {
 }
@@ -16,30 +17,11 @@ static int64_t bytes_depth(B_bytes b) {
     return b->bytes != NULL ? 0 : ((B_bytesN)b)->depth;
 }
 
-// A node of left and right, which are not empty
-static B_str str_node(B_str left, B_str right) {
-    B_strN n = acton_new(sizeof(struct B_strN), &B_strG_methods, GC_I_NORMAL);
-    n->nbytes = left->nbytes + right->nbytes;
-    n->nchars = left->nchars + right->nchars;
-    n->bytes = NULL;
-    n->left = left;
-    n->right = right;
-    int64_t dl = str_depth(left);
-    int64_t dr = str_depth(right);
-    n->depth = 1 + (dl > dr ? dl : dr);
-    return (B_str)n;
-}
-
-static B_bytes bytes_node(B_bytes left, B_bytes right) {
-    B_bytesN n = acton_new(sizeof(struct B_bytesN), &B_bytesG_methods, GC_I_NORMAL);
-    n->nbytes = left->nbytes + right->nbytes;
-    n->bytes = NULL;
-    n->left = left;
-    n->right = right;
-    int64_t dl = bytes_depth(left);
-    int64_t dr = bytes_depth(right);
-    n->depth = 1 + (dl > dr ? dl : dr);
-    return (B_bytes)n;
+// Whether d is a bitmap descriptor that names the words at byte offsets a
+// and b and no other
+static bool names_words(GC_word d, size_t a, size_t b) {
+    GC_word words = ((GC_word)1 << (63 - a / sizeof(GC_word))) | ((GC_word)1 << (63 - b / sizeof(GC_word)));
+    return (d & GC_DS_TAGS) == GC_DS_BITMAP && (d & ~(GC_word)GC_DS_TAGS) == words;
 }
 
 // Whether the leaves of s that the chunk cursor gives are want, in nleaves
@@ -172,6 +154,11 @@ bool str_nodesQ_check_str_nodes() {
     CHECK(B_str_eq(deep_left, deep_flat) && B_str_eq_lit(deep_left, left_want, 91));
     CHECK(B_str_eq_lit(deep_right, right_want, 91) && !B_str_eq(deep_right, deep_left));
     CHECK(B_hash(wit, deep_left) == B_hash(wit, deep_flat));
+
+    // A node is of the class kind, which the collector marks by the
+    // descriptor of str: left and right, and not bytes
+    CHECK(GC_get_kind_and_size(left_deep, NULL) == ACTON_GC_CLASS_KIND);
+    CHECK(names_words(B_strG_methods.$GCdescr, offsetof(struct B_strN, left), offsetof(struct B_strN, right)));
     return true;
 }
 
@@ -214,6 +201,9 @@ bool str_nodesQ_check_bytes_nodes() {
     B_hasherD_update(h2, flat);
     B_hasherD_update(h2, c);
     CHECK(B_hasherD_finalize(h1) == B_hasherD_finalize(h2));
+
+    CHECK(GC_get_kind_and_size(left_deep, NULL) == ACTON_GC_CLASS_KIND);
+    CHECK(names_words(B_bytesG_methods.$GCdescr, offsetof(struct B_bytesN, left), offsetof(struct B_bytesN, right)));
     return true;
 }
 

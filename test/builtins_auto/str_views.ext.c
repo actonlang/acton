@@ -24,7 +24,13 @@ int64_t str_viewsQ_str_form(B_str s) {
         return -3;
     if (GC_base(s->bytes) != (void *)s->base)
         return -4;
-    return kind == ACTON_GC_CLASS_KIND ? 1 : -7;
+    if (kind != ACTON_GC_CLASS_KIND)
+        return -7;
+    // A view holds the word under a node's right, which the descriptor of
+    // its class names, as zero
+    if (GC_size(s) < offsetof(struct B_strN, right) + sizeof(void *) || ((B_strN)s)->right != NULL)
+        return -8;
+    return 1;
 }
 
 int64_t str_viewsQ_bytes_form(B_bytes b) {
@@ -43,7 +49,13 @@ int64_t str_viewsQ_bytes_form(B_bytes b) {
         return -3;
     if (GC_base(b->bytes) != (void *)b->base)
         return -4;
-    return kind == ACTON_GC_CLASS_KIND ? 1 : -7;
+    if (kind != ACTON_GC_CLASS_KIND)
+        return -7;
+    // A view holds the word under a node's right, which the descriptor of
+    // its class names, as zero
+    if (GC_size(b) < offsetof(struct B_bytesN, right) + sizeof(void *) || ((B_bytesN)b)->right != NULL)
+        return -8;
+    return 1;
 }
 
 // Whether the bytes of a and b lie in the same block

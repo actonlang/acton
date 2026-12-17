@@ -400,24 +400,34 @@ static B_bytes bytes_block(B_bytes b) {
 
 // A view of class methods, size bytes from the class kind: $class stored
 // first, as acton_new stores it, and every other word zero. For viewOf in
-// str.zig, which cannot call acton_new.
+// str.zig, which cannot call acton_new and allocates a view one word longer
+// than its struct (str_describe).
 void *str_new_view(const void *methods, size_t size) {
     return acton_new(size, methods, ACTON_GC_CLASS_KIND);
 }
 
-// Stores the descriptors of str and bytes, by which the collector marks a
-// view: base, the block that its bytes lie in, and not str, which points
-// into that block. The other forms are of the pointer-free kind, which the
-// collector does not scan. The extension initialization of __builtin__ calls
-// it before the module initialization describes the classes, which leaves a
-// descriptor that a class has as it is.
+// Stores the descriptors of str and bytes, by which the collector marks the
+// views and nodes, of the class kind: the word of a view's base and a node's
+// left, and the word of a node's right, which a view, allocated one word
+// longer than its struct, holds as zero. Not bytes, which in a view points
+// into the block that base holds and in a node is NULL. Blocks and borrowed
+// headers are of the pointer-free kind, which the collector does not scan.
+// The extension initialization of __builtin__ calls it before the module
+// initialization describes the classes, which leaves a descriptor that a
+// class has as it is.
+_Static_assert(offsetof(struct B_strN, left) == offsetof(struct B_str, base), "a str node's left is a view's base");
+_Static_assert(offsetof(struct B_strN, right) == sizeof(struct B_str), "a str node's right is past a view's struct");
+_Static_assert(offsetof(struct B_bytesN, left) == offsetof(struct B_bytes, base), "a bytes node's left is a view's base");
+_Static_assert(offsetof(struct B_bytesN, right) == sizeof(struct B_bytes), "a bytes node's right is past a view's struct");
 void str_describe(void) {
-    GC_word str_bm[GC_BITMAP_SIZE(struct B_str)] = {0};
-    GC_set_bit(str_bm, offsetof(struct B_str, base) / sizeof(GC_word));
-    B_strG_methods.$GCdescr = acton_gc_descriptor(str_bm, GC_SIZEOF_IN_PTRS(struct B_str));
-    GC_word bytes_bm[GC_BITMAP_SIZE(struct B_bytes)] = {0};
-    GC_set_bit(bytes_bm, offsetof(struct B_bytes, base) / sizeof(GC_word));
-    B_bytesG_methods.$GCdescr = acton_gc_descriptor(bytes_bm, GC_SIZEOF_IN_PTRS(struct B_bytes));
+    GC_word str_bm[GC_BITMAP_SIZE(struct B_strN)] = {0};
+    GC_set_bit(str_bm, offsetof(struct B_strN, left) / sizeof(GC_word));
+    GC_set_bit(str_bm, offsetof(struct B_strN, right) / sizeof(GC_word));
+    B_strG_methods.$GCdescr = acton_gc_descriptor(str_bm, GC_SIZEOF_IN_PTRS(struct B_strN));
+    GC_word bytes_bm[GC_BITMAP_SIZE(struct B_bytesN)] = {0};
+    GC_set_bit(bytes_bm, offsetof(struct B_bytesN, left) / sizeof(GC_word));
+    GC_set_bit(bytes_bm, offsetof(struct B_bytesN, right) / sizeof(GC_word));
+    B_bytesG_methods.$GCdescr = acton_gc_descriptor(bytes_bm, GC_SIZEOF_IN_PTRS(struct B_bytesN));
 }
 
 // str, bytes and bytearray data is nbytes long, with nothing after it; NUL is
@@ -580,27 +590,42 @@ const unsigned char *actBytesRead(B_bytes b, unsigned char *volatile *copy) {
     return buf;
 }
 
+// The order of the bytes of two values, compared run by run where their
+// leaves overlap, as memcmp orders them, a shorter value first when it is a
+// prefix of the other
+static int chunks_compare(act_chunks *ia, act_chunks *ib) {
+    const unsigned char *pa = NULL, *pb = NULL;
+    int64_t na = 0, nb = 0;
+    while (true) {
+        bool end_a = na == 0 && !actChunkNext(ia, &pa, &na);
+        bool end_b = nb == 0 && !actChunkNext(ib, &pb, &nb);
+        if (end_a || end_b)
+            return (int)end_b - (int)end_a;
+        int64_t n = na < nb ? na : nb;
+        int order = memcmp(pa, pb, n);
+        if (order != 0)
+            return order;
+        pa += n;
+        pb += n;
+        na -= n;
+        nb -= n;
+    }
+}
+
 // Whether a and b, of the same length, hold the same bytes, compared run by
 // run where their leaves overlap
 bool B_str_eq_leaves(B_str a, B_str b) {
     act_chunks ia, ib;
     actStrChunks(&ia, a);
     actStrChunks(&ib, b);
-    const unsigned char *pa = NULL, *pb = NULL;
-    int64_t na = 0, nb = 0;
-    while (true) {
-        if (na == 0 && !actChunkNext(&ia, &pa, &na))
-            return true;
-        if (nb == 0 && !actChunkNext(&ib, &pb, &nb))
-            return true;
-        int64_t n = na < nb ? na : nb;
-        if (memcmp(pa, pb, n) != 0)
-            return false;
-        pa += n;
-        pb += n;
-        na -= n;
-        nb -= n;
-    }
+    return chunks_compare(&ia, &ib) == 0;
+}
+
+static bool bytes_eq_leaves(B_bytes a, B_bytes b) {
+    act_chunks ia, ib;
+    actBytesChunks(&ia, a);
+    actBytesChunks(&ib, b);
+    return chunks_compare(&ia, &ib) == 0;
 }
 
 // The caller has checked that s holds n bytes
@@ -615,6 +640,273 @@ bool B_str_eq_lit_leaves(B_str s, const char *lit, int64_t n) {
         lit += len;
     }
     return true;
+}
+
+// Nodes //////////////////////////////////////////////////////////////////////
+
+// The copy limit: a result of + of at most this many bytes is flat, and +
+// copies an edge leaf of at most this many bytes together with an operand.
+// Every node holds more bytes than this, so a value of at most this many is
+// flat.
+#define STR_COPY_LIMIT 1024
+
+// A result of + this deep or deeper is rebuilt
+#define STR_DEPTH_CAP 48
+
+// The minimum length of a balanced node of each depth: the Fibonacci numbers
+// from 1 and 2, as in the cord library of libgc (CORD_init_min_len). The
+// forest of a rebuild has a level for each of them, which cover every length
+// of 64 bits.
+#define STR_FOREST_LEVELS 92
+static const uint64_t str_min_len[STR_FOREST_LEVELS] = {
+    1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597,
+    2584, 4181, 6765, 10946, 17711, 28657, 46368, 75025, 121393, 196418,
+    317811, 514229, 832040, 1346269, 2178309, 3524578, 5702887, 9227465,
+    14930352, 24157817, 39088169, 63245986, 102334155, 165580141,
+    267914296, 433494437, 701408733, 1134903170, 1836311903, 2971215073,
+    4807526976, 7778742049, 12586269025, 20365011074, 32951280099,
+    53316291173, 86267571272, 139583862445, 225851433717, 365435296162,
+    591286729879, 956722026041, 1548008755920, 2504730781961,
+    4052739537881, 6557470319842, 10610209857723, 17167680177565,
+    27777890035288, 44945570212853, 72723460248141, 117669030460994,
+    190392490709135, 308061521170129, 498454011879264, 806515533049393,
+    1304969544928657, 2111485077978050, 3416454622906707,
+    5527939700884757, 8944394323791464, 14472334024676221,
+    23416728348467685, 37889062373143906, 61305790721611591,
+    99194853094755497, 160500643816367088, 259695496911122585,
+    420196140727489673, 679891637638612258, 1100087778366101931,
+    1779979416004714189, 2880067194370816120, 4660046610375530309,
+    7540113804746346429, UINT64_C(12200160415121876738)
+};
+
+static int64_t str_depth(B_str s) {
+    return s->bytes != NULL ? 0 : ((B_strN)s)->depth;
+}
+
+static int64_t bytes_depth(B_bytes b) {
+    return b->bytes != NULL ? 0 : ((B_bytesN)b)->depth;
+}
+
+// A node of left and right, which are not empty, of the class kind
+B_str str_node(B_str left, B_str right) {
+    B_strN n = acton_new(sizeof(struct B_strN), &B_strG_methods, ACTON_GC_CLASS_KIND);
+    n->nbytes = left->nbytes + right->nbytes;
+    n->nchars = left->nchars + right->nchars;
+    n->bytes = NULL;
+    n->left = left;
+    n->right = right;
+    int64_t dl = str_depth(left);
+    int64_t dr = str_depth(right);
+    n->depth = 1 + (dl > dr ? dl : dr);
+    return (B_str)n;
+}
+
+B_bytes bytes_node(B_bytes left, B_bytes right) {
+    B_bytesN n = acton_new(sizeof(struct B_bytesN), &B_bytesG_methods, ACTON_GC_CLASS_KIND);
+    n->nbytes = left->nbytes + right->nbytes;
+    n->bytes = NULL;
+    n->left = left;
+    n->right = right;
+    int64_t dl = bytes_depth(left);
+    int64_t dr = bytes_depth(right);
+    n->depth = 1 + (dl > dr ? dl : dr);
+    return (B_bytes)n;
+}
+
+// A new flat value of the bytes of s and then t, which are flat
+static B_str str_concat_copy(B_str s, B_str t) {
+    B_str res;
+    NEW_UNFILLED_STR(res, s->nchars + t->nchars, s->nbytes + t->nbytes);
+    memcpy(res->bytes, s->bytes, s->nbytes);
+    memcpy(res->bytes + s->nbytes, t->bytes, t->nbytes);
+    return res;
+}
+
+static B_bytes bytes_concat_copy(B_bytes s, B_bytes t) {
+    B_bytes res;
+    NEW_UNFILLED_BYTES(res, s->nbytes + t->nbytes);
+    memcpy(res->bytes, s->bytes, s->nbytes);
+    memcpy(res->bytes + s->nbytes, t->bytes, t->nbytes);
+    return res;
+}
+
+// Raises the allocation error for a value longer than the memory limit by
+// which the collector sizes its heap, when that limit is known, so that no
+// node is longer than a flat value that could be allocated
+static void check_memory_limit(int64_t nbytes) {
+    uint64_t limit = GC_get_memory_limit();
+    if (limit != 0 && (uint64_t)nbytes > limit)
+        RAISE_EXC(&B_str_allocation_failed_error);
+}
+
+// The rebuild serves str and bytes. These read v, a str when is_bytes is
+// false and a bytes when it is true.
+static bool val_is_node($WORD v, bool is_bytes) {
+    return is_bytes ? ((B_bytes)v)->bytes == NULL : ((B_str)v)->bytes == NULL;
+}
+
+static int64_t val_nbytes($WORD v, bool is_bytes) {
+    return is_bytes ? ((B_bytes)v)->nbytes : ((B_str)v)->nbytes;
+}
+
+static int64_t val_depth($WORD v, bool is_bytes) {
+    return is_bytes ? bytes_depth(v) : str_depth(v);
+}
+
+static $WORD val_left($WORD v, bool is_bytes) {
+    return is_bytes ? (($WORD)((B_bytesN)v)->left) : (($WORD)((B_strN)v)->left);
+}
+
+static $WORD val_right($WORD v, bool is_bytes) {
+    return is_bytes ? (($WORD)((B_bytesN)v)->right) : (($WORD)((B_strN)v)->right);
+}
+
+static $WORD val_node($WORD left, $WORD right, bool is_bytes) {
+    return is_bytes ? ($WORD)bytes_node(left, right) : ($WORD)str_node(left, right);
+}
+
+// Whether node v needs no rebuild: less deep than the cap, and at least as
+// long as the minimum length of its depth
+static bool val_balanced($WORD v, bool is_bytes) {
+    int64_t d = val_depth(v, is_bytes);
+    return d < STR_DEPTH_CAP && (uint64_t)val_nbytes(v, is_bytes) >= str_min_len[d];
+}
+
+// a and then b, either of them NULL for none: a node, or a flat copy when
+// they hold no more than the copy limit together, which keeps every node
+// longer than the copy limit
+static $WORD val_cat($WORD a, $WORD b, bool is_bytes) {
+    if (a == NULL)
+        return b;
+    if (b == NULL)
+        return a;
+    if (val_nbytes(a, is_bytes) + val_nbytes(b, is_bytes) <= STR_COPY_LIMIT)
+        return is_bytes ? ($WORD)bytes_concat_copy(a, b) : ($WORD)str_concat_copy(a, b);
+    return val_node(a, b, is_bytes);
+}
+
+// The forest of a rebuild: the concatenation of its levels from the highest
+// to the lowest is the part of the value rebuilt so far. Level i holds a
+// balanced value of at least str_min_len[i] bytes, or nothing.
+struct str_forest {
+    $WORD c[STR_FOREST_LEVELS];
+    int64_t len[STR_FOREST_LEVELS];
+};
+
+// Adds x, balanced, of len bytes, after the values in the forest, as
+// CORD_add_forest does: the lower levels are joined in front of it, and the
+// sum moves up while it is long enough for the next level
+static void forest_add(struct str_forest *f, $WORD x, int64_t len, bool is_bytes) {
+    int i = 0;
+    $WORD sum = NULL;
+    int64_t sum_len = 0;
+    while ((uint64_t)len > str_min_len[i + 1]) {
+        if (f->c[i] != NULL) {
+            sum = val_cat(f->c[i], sum, is_bytes);
+            sum_len += f->len[i];
+            f->c[i] = NULL;
+        }
+        i++;
+    }
+    sum = val_cat(sum, x, is_bytes);
+    sum_len += len;
+    while ((uint64_t)sum_len >= str_min_len[i]) {
+        if (f->c[i] != NULL) {
+            sum = val_cat(f->c[i], sum, is_bytes);
+            sum_len += f->len[i];
+            f->c[i] = NULL;
+        }
+        i++;
+    }
+    i--;
+    f->c[i] = sum;
+    f->len[i] = sum_len;
+}
+
+// Adds the leaves of x to the forest, and each subtree of x that is balanced
+// already as a whole, as CORD_balance_insert does. A subtree that two nodes
+// share is added once for each.
+static void forest_insert(struct str_forest *f, $WORD x, bool is_bytes) {
+    if (val_is_node(x, is_bytes) && !val_balanced(x, is_bytes)) {
+        forest_insert(f, val_left(x, is_bytes), is_bytes);
+        forest_insert(f, val_right(x, is_bytes), is_bytes);
+        return;
+    }
+    forest_add(f, x, val_nbytes(x, is_bytes), is_bytes);
+}
+
+// a and then b, b NULL for a alone, rebuilt by the Fibonacci balancing of
+// the cord library's CORD_balance (libgc cord/cordbscs.c), with a forest of
+// a level for every length of 64 bits where the library's 48 levels stop at
+// about 7.8 * 10^9 bytes. The rebuild makes nodes and copies only leaves
+// that hold no more than the copy limit together.
+static $WORD val_rebuild($WORD a, $WORD b, bool is_bytes) {
+    struct str_forest f;
+    memset(&f, 0, sizeof f);
+    forest_insert(&f, a, is_bytes);
+    int64_t len = val_nbytes(a, is_bytes);
+    if (b != NULL) {
+        forest_insert(&f, b, is_bytes);
+        len += val_nbytes(b, is_bytes);
+    }
+    $WORD sum = NULL;
+    int64_t sum_len = 0;
+    for (int i = 0; sum_len != len; i++) {
+        if (f.c[i] != NULL) {
+            sum = val_cat(f.c[i], sum, is_bytes);
+            sum_len += f.len[i];
+        }
+    }
+    return sum;
+}
+
+// A node over s and t, which hold more than the copy limit together and
+// neither of which is empty. A result STR_DEPTH_CAP or more deep is rebuilt:
+// s alone when t is flat, so that the last leaf stays where + finds it, and
+// else both. A node of a value with itself that fails the balance test
+// holds two references to its rebuild.
+static $WORD val_join($WORD s, $WORD t, bool is_bytes) {
+    if (s == t && val_is_node(s, is_bytes) && !val_balanced(s, is_bytes))
+        s = t = val_rebuild(s, NULL, is_bytes);
+    int64_t ds = val_depth(s, is_bytes);
+    int64_t dt = val_depth(t, is_bytes);
+    if ((ds > dt ? ds : dt) + 1 < STR_DEPTH_CAP)
+        return val_node(s, t, is_bytes);
+    if (!val_is_node(t, is_bytes))
+        return val_node(val_rebuild(s, NULL, is_bytes), t, is_bytes);
+    return val_rebuild(s, t, is_bytes);
+}
+
+// The leaf of s that holds byte b, 0 <= b < s->nbytes, and in *start the
+// offset in s of the leaf's first byte
+static B_str str_leaf_at(B_str s, int64_t b, int64_t *start) {
+    int64_t off = 0;
+    while (s->bytes == NULL) {
+        B_strN n = (B_strN)s;
+        if (b - off < n->left->nbytes) {
+            s = n->left;
+        } else {
+            off += n->left->nbytes;
+            s = n->right;
+        }
+    }
+    *start = off;
+    return s;
+}
+
+static B_bytes bytes_leaf_at(B_bytes s, int64_t b, int64_t *start) {
+    int64_t off = 0;
+    while (s->bytes == NULL) {
+        B_bytesN n = (B_bytesN)s;
+        if (b - off < n->left->nbytes) {
+            s = n->left;
+        } else {
+            off += n->left->nbytes;
+            s = n->right;
+        }
+    }
+    *start = off;
+    return s;
 }
 
 // Build the final pointer-free buffer directly: its data starts header bytes
@@ -834,6 +1126,23 @@ static unsigned char *skip_chars(B_str s, unsigned char *p, int64_t n) {
 }
 
 
+// The offset in s of char i, 0 <= i <= s->nchars: in a node, after a
+// descent by the children's char counts to the leaf that holds it
+static int64_t str_char_offset(B_str s, int64_t i) {
+    int64_t off = 0;
+    while (s->bytes == NULL) {
+        B_strN n = (B_strN)s;
+        if (i < n->left->nchars) {
+            s = n->left;
+        } else {
+            i -= n->left->nchars;
+            off += n->left->nbytes;
+            s = n->right;
+        }
+    }
+    return off + (skip_chars(s, s->bytes, i) - s->bytes);
+}
+
 // Find byte position in text from char position.
 // Assume i is a valid char index in text
 int64_t $byte_no(B_str text, int64_t i) {
@@ -974,9 +1283,11 @@ void escape_str(unsigned char *out, unsigned char *in, int64_t outlen, int64_t i
 // General methods //////////////////////////////////////////////////////////////
 
 // str(x) of a str x: x itself when it is a block or its bytes lie in
-// permanent storage; else, for a view of a block, a copy into a block of
-// its own, which keeps no other value's bytes alive
+// permanent storage; else, for a node or a view of a block, a copy into a
+// block of its own, which keeps no other value's bytes alive
 B_str B_str_from_str(B_str res) {
+    if (res->bytes == NULL)
+        return actStrFlatten(res);
     if (str_block(res) == res || res->base == NULL)
         return res;
     B_str copy;
@@ -990,7 +1301,7 @@ B_str B_strG_new(B_Show witness, $WORD s) {
 }
 
 B_NoneType B_strD___init__(B_str self, B_Show witness, $WORD s) {
-    B_str res = s == B_None ? B_None_str : witness->$class->__str__(witness, s);
+    B_str res = actStrFlat(s == B_None ? B_None_str : witness->$class->__str__(witness, s));
     self->nchars = res->nchars;
     self->nbytes = res->nbytes;
     self->bytes = res->bytes;
@@ -1008,6 +1319,7 @@ B_str B_str_str(B_str s) {
 
 
 B_str B_str_repr(B_str s) {
+    s = actStrFlat(s);
     struct byte_counts bs = byte_count(s->bytes, s->nbytes);
     // We aim to produce a simple, readable representation of the string
     // - Default to single quotes unless string contains single quotes
@@ -1070,7 +1382,7 @@ void B_strD___serialize__(B_str str,$Serial$state state) {
     memcpy(row->blob,&nbytes,sizeof($WORD));            // but we should think of a better, general approach.
     int64_t nchars = str->nchars;
     memcpy(row->blob+1,&nchars,sizeof($WORD));
-    memcpy(row->blob+2,str->bytes,nbytes);
+    actStrCopyTo((unsigned char *)(row->blob+2), str);
 }
 
 B_str B_strD___deserialize__(B_str self, $Serial$state state) {
@@ -1093,7 +1405,7 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
 B_bytes B_strD_encode(B_str s) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res,s->nbytes);
-    memcpy(res->bytes,s->bytes,s->nbytes);
+    actStrCopyTo(res->bytes, s);
     return res;
 }
 
@@ -1129,6 +1441,12 @@ B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
 // Thus they do not in general reflect locale-dependent order conventions.
 
 int B_str_compare(B_str a, B_str b) {
+    if (a->bytes == NULL || b->bytes == NULL) {
+        act_chunks ia, ib;
+        actStrChunks(&ia, a);
+        actStrChunks(&ib, b);
+        return chunks_compare(&ia, &ib);
+    }
     int64_t size = a->nbytes < b->nbytes ? a->nbytes : b->nbytes;
     int order = memcmp(a->bytes, b->bytes, size);
     return order != 0 ? order : (a->nbytes > b->nbytes) - (a->nbytes < b->nbytes);
@@ -1164,8 +1482,18 @@ B_NoneType B_HashableD_strD_hash(B_HashableD_str wit, B_str a, B_hasher h) {
     return B_str_hash(a, h);
 }
 
+// A node's runs, one after the other, give the hash of the flat value
 B_NoneType B_str_hash(B_str a, B_hasher h) {
-    zig_hash_wyhash_update(h->_hasher, (const uint8_t *)a->bytes, a->nbytes);
+    if (a->bytes != NULL) {
+        zig_hash_wyhash_update(h->_hasher, a->bytes, a->nbytes);
+        return B_None;
+    }
+    act_chunks it;
+    actStrChunks(&it, a);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        zig_hash_wyhash_update(h->_hasher, p, n);
     return B_None;
 }
 // B_Times /////////////////////////////////////////////////////////////////////////////////////////////
@@ -1174,19 +1502,42 @@ B_str B_TimesD_strD___add__ (B_TimesD_str wit, B_str s, B_str t) {
     return B_str_add(s, t);
 }
 
+// s + t, which writes into neither of them. The first rule that applies gives
+// the result:
+// - an empty operand adds nothing, and the result is the other operand;
+// - a result of at most the copy limit is one flat copy;
+// - a short t and the last leaf of s, s itself or the right child of a node,
+//   when that is short too, are copied into one flat leaf;
+// - a short s and the first leaf of t, the left child of a node, when the
+//   two fit in the copy limit, are copied into one flat leaf;
+// - else a node over s and t, rebuilt when it is too deep.
+// No + copies more than twice the copy limit, nor an operand longer than it.
 B_str B_str_add(B_str s, B_str t) {
-    // An empty operand adds nothing, and the result is the other operand
     if (s->nbytes == 0)
         return t;
     if (t->nbytes == 0)
         return s;
-    int64_t nbytes = (int64_t)s->nbytes + t->nbytes;
+    int64_t nbytes = s->nbytes + t->nbytes;
     check_result_len(nbytes);
-    B_str res;
-    NEW_UNFILLED_STR(res, (int64_t)s->nchars + t->nchars, nbytes);
-    memcpy(res->bytes, s->bytes, s->nbytes);
-    memcpy(res->bytes + s->nbytes, t->bytes, t->nbytes);
-    return res;
+    if (nbytes <= STR_COPY_LIMIT)
+        return str_concat_copy(s, t);
+    check_memory_limit(nbytes);
+    if (t->bytes != NULL && t->nbytes <= STR_COPY_LIMIT) {
+        if (s->bytes != NULL) {
+            if (s->nbytes <= STR_COPY_LIMIT)
+                return str_concat_copy(s, t);
+        } else {
+            B_strN n = (B_strN)s;
+            if (n->right->bytes != NULL && n->right->nbytes <= STR_COPY_LIMIT)
+                return str_node(n->left, str_concat_copy(n->right, t));
+        }
+    }
+    if (s->bytes != NULL && s->nbytes <= STR_COPY_LIMIT && t->bytes == NULL) {
+        B_strN n = (B_strN)t;
+        if (n->left->bytes != NULL && s->nbytes + n->left->nbytes <= STR_COPY_LIMIT)
+            return str_node(str_concat_copy(s, n->left), n->right);
+    }
+    return val_join(s, t, false);
 }
 
 B_str B_TimesD_strD___zero__(B_TimesD_str wit) {
@@ -1231,14 +1582,19 @@ bool B_ContainerD_strD___containsnot__(B_ContainerD_str wit, B_str s, B_str sub)
 
 // first define Iterator class
 
-B_IteratorD_str B_IteratorD_strG_new(B_str str) {
-    return $NEW(B_IteratorD_str, str);
-}
-
 B_NoneType B_IteratorD_strD_init(B_IteratorD_str self, B_str str) {
     self->src = str;
     self->nxt = 0;
+    self->leaf_end = 0;
+    self->base = 0;
     return B_None;
+}
+
+// An iterator of the class kind, which the collector marks by src
+B_IteratorD_str B_IteratorD_strG_new(B_str str) {
+    B_IteratorD_str it = acton_new(sizeof(struct B_IteratorD_str), &B_IteratorD_strG_methods, ACTON_GC_CLASS_KIND);
+    B_IteratorD_strD_init(it, str);
+    return it;
 }
 
 B_Iterator B_str_iter_init(B_IteratorD_str iter, B_str src) {
@@ -1254,10 +1610,14 @@ void B_IteratorD_strD_serialize(B_IteratorD_str self,$Serial$state state) {
 
 
 B_IteratorD_str B_IteratorD_str$_deserialize(B_IteratorD_str res, $Serial$state state) {
-    if (!res)
-        res = $DNEW(B_IteratorD_str,state);
+    if (!res) {
+        res = acton_new(sizeof(struct B_IteratorD_str), &B_IteratorD_strG_methods, ACTON_GC_CLASS_KIND);
+        $DREGISTER(res, state);
+    }
     ACTON_STORE(res, res->src, (B_str)$step_deserialize(state));
     res->nxt = fromB_int((B_int)$step_deserialize(state));
+    res->leaf_end = 0;
+    res->base = 0;
     return res;
 }
 
@@ -1268,16 +1628,32 @@ bool B_IteratorD_strD_bool(B_IteratorD_str self) {
 B_str B_IteratorD_strD_str(B_IteratorD_str self) {
     return $FORMAT("<str iterator object at %p>", self);
 }
-static bool B_IteratorD_strD_next(B_IteratorD_str self, $WORD *out) {
-    if (self->nxt >= self->src->nbytes)
+// Whether src has a byte at offset nxt, and if so, the leaf that holds it set
+// in leaf_end and base
+static bool str_iter_leaf(B_IteratorD_str self, int64_t nxt) {
+    B_str src = self->src;
+    if (nxt >= src->nbytes)
         return false;
-    unsigned char *p = &self->src->bytes[self->nxt];
+    int64_t start = 0;
+    B_str leaf = src->bytes != NULL ? src : str_leaf_at(src, nxt, &start);
+    self->leaf_end = start + leaf->nbytes;
+    self->base = (uintptr_t)leaf->bytes - (uintptr_t)start;
+    return true;
+}
+
+// The leaf that holds the next char is found when nxt reaches the end of the
+// leaf before it; a leaf holds whole chars.
+static bool B_IteratorD_strD_next(B_IteratorD_str self, $WORD *out) {
+    int64_t nxt = self->nxt;
+    if (nxt >= self->leaf_end && !str_iter_leaf(self, nxt))
+        return false;
+    unsigned char *p = (unsigned char *)(self->base + (uintptr_t)nxt);
     B_str res;
     if (*p < ASCII_CHAR_TABLE_SIZE) {
-        self->nxt++;
+        self->nxt = nxt + 1;
         res = &ascii_char_strs[*p];
     } else {
-        self->nxt += byte_length2(*p);
+        self->nxt = nxt + byte_length2(*p);
         res = mk_char(p);
     }
     *out = (B_value)res;
@@ -1297,7 +1673,7 @@ B_Iterator B_ContainerD_strD___iter__(B_ContainerD_str wit, B_str s) {
 }
 
 B_Iterator B_str_iter(B_str s) {
-    return (B_Iterator)$NEW(B_IteratorD_str,s);
+    return (B_Iterator)B_IteratorD_strG_new(s);
 }
 
 
@@ -1410,7 +1786,7 @@ B_NoneType B_bytearrayD___init__(B_bytearray self, B_bytes b) {
     self->nbytes = len;
     self->capacity = len;
     self->str = alloc_data(len);
-    memcpy(self->str,b->bytes,len);
+    actBytesCopyTo(self->str, b);
     return B_None;
 }
 
@@ -1933,12 +2309,14 @@ B_bytes actBytesFromCStringLengthCopy(const char *str, int64_t len) {
 // General methods //////////////////////////////////////////////////////////////
 
 // bytes(x) of a bytes x: x itself when it is a block or its bytes lie in
-// permanent storage, and a copy into a block of its own of a view of a
-// block, which keeps no other value's bytes alive. A new bytes of the values
-// of any other iterable.
+// permanent storage, and a copy into a block of its own of a node or a view
+// of a block, which keeps no other value's bytes alive. A new bytes of the
+// values of any other iterable.
 B_bytes B_bytesG_new(B_Iterable wit, $WORD iter) {
     if (iter != NULL && ((B_bytes)iter)->$class == &B_bytesG_methods) {
         B_bytes b = (B_bytes)iter;
+        if (b->bytes == NULL)
+            return actBytesFlatten(b);
         if (bytes_block(b) == b || b->base == NULL)
             return b;
         B_bytes res;
@@ -1962,6 +2340,7 @@ bool B_bytes_bool(B_bytes s) {
 };
 
 B_str B_bytes_str(B_bytes s) {
+    s = actBytesFlat(s);
     struct byte_counts bs = byte_count(s->bytes, s->nbytes);
     bool use_single_quotes = !(bs.dquotes==0 && bs.squotes>0);
     int64_t escaped_quotes = use_single_quotes ? bs.squotes : bs.dquotes;
@@ -1990,7 +2369,7 @@ void B_bytesD___serialize__(B_bytes str,$Serial$state state) {
     $ROW row = $add_header(BYTES_ID,1+nWords,state);
     int64_t nbytes = str->nbytes;
     memcpy(row->blob,&nbytes,sizeof($WORD));
-    memcpy(row->blob+1,str->bytes,nbytes);
+    actBytesCopyTo((unsigned char *)(row->blob+1), str);
 }
 
 B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
@@ -2005,8 +2384,15 @@ B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
     return res;
 }
 
+// A node is copied leaf by leaf, and the copy validated: a leaf of a bytes
+// can end inside a char
 B_str B_bytesD_decode(B_bytes s) {
-    return actStrFromCStringLengthCopy((const char *)s->bytes, s->nbytes);
+    if (s->bytes != NULL)
+        return actStrFromCStringLengthCopy((const char *)s->bytes, s->nbytes);
+    B_str res;
+    NEW_UNFILLED_STR(res, 0, s->nbytes);
+    actBytesCopyTo(res->bytes, s);
+    return str_filled(res, s->nbytes);
 }
 
 // protocol methods ///////////////////////////////////////////////////
@@ -2021,7 +2407,11 @@ bool B_OrdD_bytesD___eq__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 bool B_bytes_eq(B_bytes a, B_bytes b) {
     if (a == b)
         return true;
-    return a->nbytes == b->nbytes && memcmp(a->bytes, b->bytes, a->nbytes) == 0;
+    if (a->nbytes != b->nbytes)
+        return false;
+    if (a->bytes != NULL && b->bytes != NULL)
+        return memcmp(a->bytes, b->bytes, a->nbytes) == 0;
+    return bytes_eq_leaves(a, b);
 }
 
 bool B_OrdD_bytesD___ne__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
@@ -2033,6 +2423,12 @@ bool B_OrdD_bytesD___lt__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 }
 
 bool B_bytes_lt(B_bytes a, B_bytes b) {
+    if (a->bytes == NULL || b->bytes == NULL) {
+        act_chunks ia, ib;
+        actBytesChunks(&ia, a);
+        actBytesChunks(&ib, b);
+        return chunks_compare(&ia, &ib) < 0;
+    }
     int64_t minl = a->nbytes < b->nbytes ? a->nbytes : b->nbytes;
     int c = memcmp(a->bytes, b->bytes, minl);
     return c < 0 || (c == 0 && a->nbytes < b->nbytes);
@@ -2054,14 +2450,19 @@ bool B_OrdD_bytesD___ge__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 
 // Iterable ///////////////////////////////////////////////////////////////////////////
 
-B_IteratorD_bytes B_IteratorD_bytesG_new(B_bytes str) {
-    return $NEW(B_IteratorD_bytes, str);
-}
-
 B_NoneType B_IteratorD_bytesD_init(B_IteratorD_bytes self, B_bytes str) {
     self->src = str;
     self->nxt = 0;
+    self->leaf_end = 0;
+    self->base = 0;
     return B_None;
+}
+
+// An iterator of the class kind, which the collector marks by src
+B_IteratorD_bytes B_IteratorD_bytesG_new(B_bytes str) {
+    B_IteratorD_bytes it = acton_new(sizeof(struct B_IteratorD_bytes), &B_IteratorD_bytesG_methods, ACTON_GC_CLASS_KIND);
+    B_IteratorD_bytesD_init(it, str);
+    return it;
 }
 
 B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src) {
@@ -2077,10 +2478,14 @@ void B_IteratorD_bytesD_serialize(B_IteratorD_bytes self,$Serial$state state) {
 
 
 B_IteratorD_bytes B_IteratorD_bytes$_deserialize(B_IteratorD_bytes res, $Serial$state state) {
-    if (!res)
-        res = $DNEW(B_IteratorD_bytes,state);
+    if (!res) {
+        res = acton_new(sizeof(struct B_IteratorD_bytes), &B_IteratorD_bytesG_methods, ACTON_GC_CLASS_KIND);
+        $DREGISTER(res, state);
+    }
     ACTON_STORE(res, res->src, (B_bytes)$step_deserialize(state));
     res->nxt = fromB_int((B_int)$step_deserialize(state));
+    res->leaf_end = 0;
+    res->base = 0;
     return res;
 }
 
@@ -2091,10 +2496,25 @@ bool B_IteratorD_bytesD_bool(B_IteratorD_bytes self) {
 B_str B_IteratorD_bytesD_str(B_IteratorD_bytes self) {
     return $FORMAT("<bytes iterator object at %p>", self);
 }
-static bool B_IteratorD_bytesD_next(B_IteratorD_bytes self, $WORD *out) {
-    if (self->nxt >= self->src->nbytes)
+// As in the iterator over a str
+static bool bytes_iter_leaf(B_IteratorD_bytes self, int64_t nxt) {
+    B_bytes src = self->src;
+    if (nxt >= src->nbytes)
         return false;
-    *out = (B_value)toB_int(self->src->bytes[self->nxt++]);
+    int64_t start = 0;
+    B_bytes leaf = src->bytes != NULL ? src : bytes_leaf_at(src, nxt, &start);
+    self->leaf_end = start + leaf->nbytes;
+    self->base = (uintptr_t)leaf->bytes - (uintptr_t)start;
+    return true;
+}
+
+static bool B_IteratorD_bytesD_next(B_IteratorD_bytes self, $WORD *out) {
+    int64_t nxt = self->nxt;
+    if (nxt >= self->leaf_end && !bytes_iter_leaf(self, nxt))
+        return false;
+    unsigned char c = *(unsigned char *)(self->base + (uintptr_t)nxt);
+    self->nxt = nxt + 1;
+    *out = (B_value)toB_int(c);
     return true;
 }
 
@@ -2108,7 +2528,7 @@ B_Iterator B_ContainerD_bytesD___iter__(B_ContainerD_bytes wit, B_bytes str) {
 }
 
 B_Iterator B_bytes_iter(B_bytes str) {
-    return (B_Iterator)$NEW(B_IteratorD_bytes,str);
+    return (B_Iterator)B_IteratorD_bytesG_new(str);
 }
 
 B_bytes B_ContainerD_bytesD___fromiter__(B_ContainerD_bytes wit, B_Iterable wit2, $WORD iter) {
@@ -2124,7 +2544,17 @@ bool B_ContainerD_bytesD___contains__(B_ContainerD_bytes wit, B_bytes str, B_int
 }
 
 bool B_bytes_contains(B_bytes str, int64_t n) {
-    return n >= 0 && n <= 255 && memchr(str->bytes, (int)n, str->nbytes) != NULL;
+    if (n < 0 || n > 255)
+        return false;
+    act_chunks it;
+    actBytesChunks(&it, str);
+    const unsigned char *p;
+    int64_t len;
+    while (actChunkNext(&it, &p, &len)) {
+        if (memchr(p, (int)n, len) != NULL)
+            return true;
+    }
+    return false;
 }
 
 bool B_ContainerD_bytesD___containsnot__(B_ContainerD_bytes wit, B_bytes str, B_int n) {
@@ -2140,6 +2570,11 @@ int64_t B_bytes_getitem(B_bytes str, int64_t ix) {
     int64_t ix0 = ix < 0 ? str->nbytes + ix : ix;
     if (ix0<0 || ix0 >= str->nbytes)
         B_IndexError_raise(ix0, (B_str)&bytes_getitem_msg);
+    if (str->bytes == NULL) {
+        int64_t start;
+        B_bytes leaf = bytes_leaf_at(str, ix0, &start);
+        return (int64_t)leaf->bytes[ix0 - start];
+    }
     return (int64_t)str->bytes[ix0];
 }
 
@@ -2158,19 +2593,33 @@ B_bytes B_TimesD_bytesD___add__(B_TimesD_bytes wit, B_bytes s, B_bytes t) {
     return B_bytes_add(s, t);
 }
 
+// s + t by the rules of B_str_add
 B_bytes B_bytes_add(B_bytes s, B_bytes t) {
-    // An empty operand adds nothing, and the result is the other operand
     if (s->nbytes == 0)
         return t;
     if (t->nbytes == 0)
         return s;
-    int64_t nbytes = (int64_t)s->nbytes + t->nbytes;
+    int64_t nbytes = s->nbytes + t->nbytes;
     check_result_len(nbytes);
-    B_bytes res;
-    NEW_UNFILLED_BYTES(res, nbytes);
-    memcpy(res->bytes, s->bytes, s->nbytes);
-    memcpy(res->bytes + s->nbytes, t->bytes, t->nbytes);
-    return res;
+    if (nbytes <= STR_COPY_LIMIT)
+        return bytes_concat_copy(s, t);
+    check_memory_limit(nbytes);
+    if (t->bytes != NULL && t->nbytes <= STR_COPY_LIMIT) {
+        if (s->bytes != NULL) {
+            if (s->nbytes <= STR_COPY_LIMIT)
+                return bytes_concat_copy(s, t);
+        } else {
+            B_bytesN n = (B_bytesN)s;
+            if (n->right->bytes != NULL && n->right->nbytes <= STR_COPY_LIMIT)
+                return bytes_node(n->left, bytes_concat_copy(n->right, t));
+        }
+    }
+    if (s->bytes != NULL && s->nbytes <= STR_COPY_LIMIT && t->bytes == NULL) {
+        B_bytesN n = (B_bytesN)t;
+        if (n->left->bytes != NULL && s->nbytes + n->left->nbytes <= STR_COPY_LIMIT)
+            return bytes_node(bytes_concat_copy(s, n->left), n->right);
+    }
+    return val_join(s, t, true);
 }
 
 B_bytes B_TimesD_bytesD___zero__(B_TimesD_bytes wit) {
@@ -2193,14 +2642,23 @@ B_NoneType B_HashableD_bytesD_hash(B_HashableD_bytes wit, B_bytes a, B_hasher h)
 }
 
 B_NoneType B_bytes_hash(B_bytes a, B_hasher h) {
-    zig_hash_wyhash_update(h->_hasher, a->bytes, a->nbytes);
+    if (a->bytes != NULL) {
+        zig_hash_wyhash_update(h->_hasher, a->bytes, a->nbytes);
+        return B_None;
+    }
+    act_chunks it;
+    actBytesChunks(&it, a);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        zig_hash_wyhash_update(h->_hasher, p, n);
     return B_None;
 }
 
 // Builtin functions involving strings /////////////////////////////////////////////
 
 B_str B_ascii(B_Show witness, $WORD v) {
-    B_str s = witness->$class->__str__(witness, v);
+    B_str s = actStrFlat(witness->$class->__str__(witness, v));
     struct byte_counts bs = byte_count(s->bytes, s->nbytes);
     //    printf("%d %d %d %d %d %d\n",bs.escaped,bs.squotes,bs.dquotes,bs.printable,bs.non_printable,bs.non_ascii);
     bool use_single_quotes = !(bs.dquotes==0 && bs.squotes>0);
@@ -2363,13 +2821,13 @@ B_str B_strD_join_par(char lpar, B_list elems, char rpar) {
     if (len > 0) {
         unsigned char *p = res->bytes+1;
         nxt = elems->data[0];
-        memcpy(p,nxt->bytes,nxt->nbytes);
+        actStrCopyTo(p, nxt);
         p += nxt->nbytes;
         for (int64_t i=1; i<len; i++) {
             nxt = (B_str)elems->data[i];
             memcpy(p,s,2);
             p += 2;
-            memcpy(p,nxt->bytes,nxt->nbytes);
+            actStrCopyTo(p, nxt);
             p += nxt->nbytes;
         }
     }
@@ -2443,18 +2901,39 @@ static void format_pad(struct format_buf *b, int64_t n) {
     b->len += n;
 }
 
+// Append the first n bytes of s, a node leaf by leaf
+static void format_append_str(struct format_buf *b, B_str s, int64_t n) {
+    if (s->bytes != NULL) {
+        format_append(b, (const char *)s->bytes, n);
+        return;
+    }
+    format_reserve(b, n);
+    unsigned char *dst = b->res->bytes + b->len;
+    act_chunks it;
+    actStrChunks(&it, s);
+    const unsigned char *p;
+    int64_t len;
+    int64_t done = 0;
+    while (done < n && actChunkNext(&it, &p, &len)) {
+        int64_t k = len < n - done ? len : n - done;
+        memcpy(dst + done, p, k);
+        done += k;
+    }
+    b->len += n;
+}
+
 // Append s, cut to prec characters and padded with spaces to width characters
 // (a negative width or prec means none was given).
 static void format_str(struct format_buf *b, B_str s, bool left, int width, int prec) {
     int64_t nchars = s->nchars;
     int64_t nbytes = s->nbytes;
     if (prec >= 0 && prec < nchars) {
-        nbytes = skip_chars(s, s->bytes, prec) - s->bytes;
+        nbytes = str_char_offset(s, prec);
         nchars = prec;
     }
     if (!left)
         format_pad(b, width - nchars);
-    format_append(b, (const char *)s->bytes, nbytes);
+    format_append_str(b, s, nbytes);
     if (left)
         format_pad(b, width - nchars);
 }

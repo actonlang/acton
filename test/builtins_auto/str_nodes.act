@@ -1,7 +1,8 @@
 # A str or bytes node holds two values, its children, in place of bytes.
-# Acton code makes none yet, so the C functions here build nodes by hand
-# and check the C readers of str and bytes on them: copying, reading in one
-# run, the chunk cursor, flattening, comparing and hashing.
+# The C functions here build nodes with the constructors of str.h and check
+# the C readers of str and bytes on them: copying, reading in one run, the
+# chunk cursor, flattening, comparing and hashing, and the collector kind
+# and descriptor of nodes.
 
 def check_str_nodes() -> bool:
     NotImplemented
