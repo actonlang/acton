@@ -96,8 +96,8 @@ instance VFree KwdPar where
 
 instance VFree Decl where
     vfree (Def _ n q p k a ss de fx doc) = vfree q ++ vfree p ++ vfree k ++ vfree a ++ vfree ss ++ vfree fx
-    vfree (Actor _ n q ps us ini ss doc)       = vfree q ++ vfree ps ++ vfree us ++ vfree ini ++ vfree ss
-    vfree (Class _ n q bs ss doc)        = vfree q ++ vfree bs ++ vfree ss
+    vfree (Actor _ n q ps us ini ss _ doc)     = vfree q ++ vfree ps ++ vfree us ++ vfree ini ++ vfree ss
+    vfree (Class _ n q bs ss _ doc)      = vfree q ++ vfree bs ++ vfree ss
     vfree (Protocol _ n q bs ss doc)     = vfree q ++ vfree bs ++ vfree ss
     vfree (Typedef _ n q t doc)          = vfree q ++ vfree t
     vfree (Extension _ q c bs ss doc)    = vfree q ++ vfree c ++ vfree bs ++ vfree ss
@@ -283,9 +283,9 @@ instance VSubst KwdPar where
 instance VSubst Decl where
     vsubst s (Def l n q p k a ss de fx doc) = Def l n (vsubst r q) (vsubst r p) (vsubst r k) (vsubst r a) (vsubst r ss) de (vsubst r fx) doc
       where r                               = quantsubst s q (vfree p ++ vfree k ++ vfree a ++ vfree ss ++ vfree fx)
-    vsubst s (Actor l n q ps us ini ss doc)       = Actor l n (vsubst r q) (vsubst r ps) (vsubst r us) (vsubst r ini) (vsubst r ss) doc
+    vsubst s (Actor l n q ps us ini ss fin doc)   = Actor l n (vsubst r q) (vsubst r ps) (vsubst r us) (vsubst r ini) (vsubst r ss) fin doc
       where r                               = quantsubst s q (vfree ps ++ vfree us ++ vfree ini ++ vfree ss)
-    vsubst s (Class l n q bs ss doc)        = Class l n (vsubst s q) (vsubst s bs) (vsubst s ss) doc
+    vsubst s (Class l n q bs ss fin doc)    = Class l n (vsubst s q) (vsubst s bs) (vsubst s ss) fin doc
       where r                               = quantsubst s q (vfree bs ++ vfree ss)
     vsubst s (Protocol l n q bs ss doc)     = Protocol l n (vsubst s q) (vsubst s bs) (vsubst s ss) doc
       where r                               = quantsubst s q (vfree bs ++ vfree ss)
@@ -465,8 +465,8 @@ instance UFree KwdPar where
 
 instance UFree Decl where
     ufree (Def _ n q p k a ss de fx _)  = ufree q ++ ufree p ++ ufree k ++ ufree a ++ ufree ss ++ ufree fx
-    ufree (Actor _ n q ps us ini ss _)        = ufree q ++ ufree ps ++ ufree us ++ ufree ini ++ ufree ss
-    ufree (Class _ n q bs ss _)         = ufree q ++ ufree bs ++ ufree ss
+    ufree (Actor _ n q ps us ini ss _ _)      = ufree q ++ ufree ps ++ ufree us ++ ufree ini ++ ufree ss
+    ufree (Class _ n q bs ss _ _)       = ufree q ++ ufree bs ++ ufree ss
     ufree (Protocol _ n q bs ss _)      = ufree q ++ ufree bs ++ ufree ss
     ufree (Typedef _ n q t _)           = ufree q ++ ufree t
     ufree (Extension _ q c bs ss _)     = ufree q ++ ufree c ++ ufree bs ++ ufree ss

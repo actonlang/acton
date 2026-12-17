@@ -1,0 +1,12 @@
+Building file test/syntaxerrors/final_method.act using temporary scratch directory
+[error Parse error]: unexpected "@final<newline>    def"
+                     expecting "@static", "@staticmethod", "action", "com", "def", "mut", "proc", "pure", '_', class signature or method, or end of input
+
+     +--> test/syntaxerrors/final_method.act@7:5-7:6
+     |
+   7 |     @final
+     :     ^ 
+     :     `- unexpected "@final<newline>    def"
+     :        expecting "@static", "@staticmethod", "action", "com", "def", "mut", "proc", "pure", '_', class signature or method, or end of input
+     :        
+-----+

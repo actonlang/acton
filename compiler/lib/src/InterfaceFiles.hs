@@ -1415,12 +1415,12 @@ queryIndexes (I.NModule _ te _) = QueryIndexes (map fst pte) cons actors conattr
         isCon I.NClass{}       = True
         isCon I.NAct{}         = True
         isCon _                = False
-        attrs (I.NClass _ _ te' _) = map fst te'
+        attrs (I.NClass _ _ te' _ _) = map fst te'
         attrs (I.NProto _ _ te' _) = map fst te'
-        attrs (I.NAct _ _ _ te' _) = map fst te'
+        attrs (I.NAct _ _ _ te' _ _) = map fst te'
         attrs _                = []
-        ancestry (I.NClass _ us _ _) = us
-        ancestry (I.NAct _ _ us _ _) = us
+        ancestry (I.NClass _ us _ _ _) = us
+        ancestry (I.NAct _ _ us _ _ _) = us
         ancestry (I.NProto _ us _ _) = us
         ancestry _             = []
 

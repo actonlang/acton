@@ -1,0 +1,10 @@
+# @final marks a class, not a function
+
+@final
+def area(w: int, h: int) -> int:
+    return w * h
+
+actor main(env):
+    proc def __startup__():
+        print(area(2, 3))
+        env.exit(0)

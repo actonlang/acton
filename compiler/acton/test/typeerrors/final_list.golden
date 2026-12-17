@@ -1,0 +1,9 @@
+Building file test/typeerrors/final_list.act using temporary scratch directory
+   final_list  Parse done                                                               0.000 s
+[error Compilation error]: Cannot inherit from final class list
+     +--> final_list.act@3:13-3:21
+     |
+   3 | class Stack(list[int]):
+     :             ^------- 
+     :             `- Cannot inherit from final class list
+-----+

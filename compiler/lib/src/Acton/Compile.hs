@@ -3238,7 +3238,7 @@ rootEligible env = isNothing . rootActorProblem env
 -- rootEligible), including unimplemented inherited members.
 rootActorProblem :: Acton.Env.Env0 -> A.QName -> Maybe String
 rootActorProblem env n = case Acton.Env.findQName n env of
-    I.NAct q (A.ActorParams _ p k) us _ _
+    I.NAct q (A.ActorParams _ p k) us _ _ _
       | Acton.Env.abstractActor env n -> Just "it is abstract"
       | otherwise                  -> case (p,k) of
                                         (A.TNil{}, A.TRow _ _ x t _ A.TNil{})

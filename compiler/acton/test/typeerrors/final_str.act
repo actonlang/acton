@@ -1,0 +1,14 @@
+# str is final: no class can derive from it
+
+class MyStr(str):
+    def __init__(self, s: str):
+        str.__init__(self, s)
+
+    def shout(self) -> str:
+        return self.upper()
+
+actor main(env):
+    proc def __startup__():
+        m = MyStr("hello")
+        print(m.shout())
+        env.exit(0)

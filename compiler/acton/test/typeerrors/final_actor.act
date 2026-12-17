@@ -1,0 +1,20 @@
+# A final actor cannot be inherited from
+
+@final
+actor Ticker(start: int):
+    var count = start
+
+    def tick() -> int:
+        count += 1
+        return count
+
+actor FastTicker(start: int) < Ticker(start):
+    def tick() -> int:
+        return Ticker.tick() + 1
+
+actor main(env):
+    ticker = FastTicker(0)
+
+    def __startup__():
+        print(ticker.tick())
+        env.exit(0)

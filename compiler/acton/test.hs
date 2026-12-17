@@ -309,7 +309,7 @@ compilerTests =
           assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
           let body name = unlines $ takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("show_bool_conversionsQ_" ++ name ++ " (")) (lines generated)
-          forM_ ["raw_int", "raw_float", "raw_tuple", "raw_dict"] $ \name -> do
+          forM_ ["raw_int", "raw_float", "raw_str", "raw_tuple", "raw_dict"] $ \name -> do
             let c = body name
             assertBool (name ++ " should have a generated body") (not $ null c)
             assertBool (name ++ " must not box its truth result or dispatch on a witness")
@@ -318,8 +318,6 @@ compilerTests =
           assertBool "dict truth uses its native worker" ("B_dict_bool(" `isInfixOf` body "raw_dict")
           assertBool "inherited default rendering calls the shared native default"
             ("B_valueD___str__(" `isInfixOf` body "inherited_display")
-          assertBool "direct str conversion still normalizes subclass results"
-            ("B_str_from_str(" `isInfixOf` body "raw_str")
           assertBool "generic truth retains the supplied Bool witness"
             ("$class->__bool__" `isInfixOf` body "truth")
           assertBool "source logical operators no longer use the legacy class-slot macros"

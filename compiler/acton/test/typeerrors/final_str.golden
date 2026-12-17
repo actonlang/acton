@@ -1,0 +1,9 @@
+Building file test/typeerrors/final_str.act using temporary scratch directory
+   final_str  Parse done                                                               0.000 s
+[error Compilation error]: Cannot inherit from final class str
+     +--> final_str.act@3:13-3:16
+     |
+   3 | class MyStr(str):
+     :             ^-- 
+     :             `- Cannot inherit from final class str
+-----+

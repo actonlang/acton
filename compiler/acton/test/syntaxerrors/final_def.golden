@@ -1,0 +1,12 @@
+Building file test/syntaxerrors/final_def.act using temporary scratch directory
+[error Parse error]: unexpected "def a"
+                     expecting "actor" or "class"
+
+     +--> test/syntaxerrors/final_def.act@4:1-4:2
+     |
+   4 | def area(w: int, h: int) -> int:
+     : ^ 
+     : `- unexpected "def a"
+     :    expecting "actor" or "class"
+     :    
+-----+

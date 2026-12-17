@@ -120,9 +120,9 @@ instance (Embeds p, Embeds k) => Embeds (ActorParams p k) where
 instance Embeds Decl where
     embeds f (Def l n q p k a b d x doc)
                                     = (\p' k' b' -> Def l n q p' k' a b' d x doc) <$> embeds f p <*> embeds f k <*> embeds f b
-    embeds f (Actor l n q ps us ini b doc)
-                                    = Actor l n q <$> embeds f ps <*> pure us <*> embeds f ini <*> embeds f b <*> pure doc
-    embeds f (Class l n q as b doc) = (\b' -> Class l n q as b' doc) <$> embeds f b
+    embeds f (Actor l n q ps us ini b fin doc)
+                                    = Actor l n q <$> embeds f ps <*> pure us <*> embeds f ini <*> embeds f b <*> pure fin <*> pure doc
+    embeds f (Class l n q as b fin doc) = (\b' -> Class l n q as b' fin doc) <$> embeds f b
     embeds f (Protocol l n q as b doc)
                                     = (\b' -> Protocol l n q as b' doc) <$> embeds f b
     embeds f (Extension l q c as b doc)

@@ -58,7 +58,7 @@ convProtocol env n0 q ps0 eq wmap b     = mainClass : sibClasses
 
         mainClass                       = --trace ("###  MRO for " ++ prstr n0 ++ ": " ++ prstrs ps0) $
                                           --trace ("  # SIBS for " ++ prstr n0 ++ ": " ++ prstrs [ sibName ws n0 | (ws,_,_,_,_) <- allsibs ]) $
-                                          Class NoLoc n0 q1 bases mainClassBody Nothing
+                                          Class NoLoc n0 q1 bases mainClassBody NoDec Nothing
           where mainClassBody           = qsigs ++ psigs ++ bindWits eq ++ Decl NoLoc [mainInit] : convStmts tSelf' eq1 (pruneBody env (NoQ n0) b)
                 psigs                   = [ Signature NoLoc [n] (monotype t) Property | (n,t,False) <- immsibs ]
                 mainInit                = Def NoLoc initKW [] mainParams KwdNIL (Just tNone) (mkBody mainInitBody) NoDec fxPure Nothing
@@ -78,7 +78,7 @@ convProtocol env n0 q ps0 eq wmap b     = mainClass : sibClasses
                                             w <- zipWith (:) (wheads ws0) (wtails ws0), (_,p) <- ps0, tcname p == head w ]
                         w0              = if inherited ws0 then tcname main else tcname p
 
-        sibClasses                      = [ Class NoLoc (sibName ws n0) q1 us (sibClassBody ws n (head us) wes inh) Nothing | (ws,n,us,wes,inh) <- allsibs ]
+        sibClasses                      = [ Class NoLoc (sibName ws n0) q1 us (sibClassBody ws n (head us) wes inh) NoDec Nothing | (ws,n,us,wes,inh) <- allsibs ]
 
         sibClassBody ws n p wes inh     = qsigs ++ psigs ++ bindWits eq ++ Decl NoLoc [sibInit] : convStmts tSelf' eq1 (pruneBody env n b)
           where sibInit                 = Def NoLoc initKW [] sibParams KwdNIL (Just tNone) (mkBody sibInitBody) NoDec fxPure Nothing
@@ -134,7 +134,7 @@ convExtension env n1 c0 q ps0 eq wmap b opts
         mainClass                       = --trace ("###  mro for " ++ prstr n1 ++ ": " ++ prstrs ps0) $
                                           --trace ("### branches for " ++ prstr n1 ++ "\n" ++ render (nest 4 $ vcat [ commaSep pretty ps1 | ps1 <- pss ])) $
                                           --trace ("  # sibs for " ++ prstr n1 ++ ": " ++ prstrs [ sibName ws n1 | (ws,_,_,_,_) <- allsibs ]) $
-                                          Class NoLoc n1 q1 bases mainClassBody Nothing
+                                          Class NoLoc n1 q1 bases mainClassBody NoDec Nothing
           where mainClassBody           = qsigs ++ bindWits eq ++ Decl NoLoc [mainInit] : convStmts t0 eq1 (pruneBody env (tcname main) b)
                 mainInit                = Def NoLoc initKW [] mainParams KwdNIL (Just tNone) (mkBody mainInitBody) NoDec fxPure Nothing
                 mainParams              = wit2par ((selfKW',tSelf) : qpars ++ optpars) PosNIL
@@ -152,7 +152,7 @@ convExtension env n1 c0 q ps0 eq wmap b opts
                                             w <- zipWith (:) (wheads ws0) (wtails ws0), (_,p) <- ps0, tcname p == head w ]
                         w0              = if inherited ws0 then tcname main else tcname p
 
-        sibClasses                      = [ Class NoLoc (sibName ws n1) q1 us (sibClassBody ws n (head us) wes inh) Nothing | (ws,n,us,wes,inh) <- allsibs ]
+        sibClasses                      = [ Class NoLoc (sibName ws n1) q1 us (sibClassBody ws n (head us) wes inh) NoDec Nothing | (ws,n,us,wes,inh) <- allsibs ]
 
         sibClassBody ws n p wes inh     = qsigs ++ bindWits eq ++ Decl NoLoc [sibInit] : convStmts t0 eq1 (pruneBody env n b)
           where sibInit                 = Def NoLoc initKW [] sibParams KwdNIL (Just tNone) (mkBody sibInitBody) NoDec fxPure Nothing
@@ -259,12 +259,12 @@ convEnvProtos env                       = convertModules convSources conv env
 
     conv m (n, NDef sc d doc)           = [(n, NDef (convS sc) d doc)]
     conv m (n, NSig sc d doc)           = [(n, NSig (convS sc) d doc)]
-    conv m (n, NAct q ps us te doc)       = [(n, NAct (noqual env q) (mapActorParams (qualWRow env q) id ps) us (concat $ map (conv m) te) doc)]
+    conv m (n, NAct q ps us te fin doc)   = [(n, NAct (noqual env q) (mapActorParams (qualWRow env q) id ps) us (concat $ map (conv m) te) fin doc)]
     conv m ni@(n, NProto q us te doc)
                                         = map (fromClass env) $ convProtocol (define [ni] env) n q us [] [] (fromTEnv te)
     conv m ni@(n, NExt q c us te opts doc)
                                         = map (fromClass env) $ convExtension (define [ni] env) n c q us [] [] (fromTEnv te) opts
-    conv m (n, NClass q us te doc)      = [(n, NClass (noqual env q) us (witSigs ++ convClassTEnv env q te) doc)]
+    conv m (n, NClass q us te fin doc)  = [(n, NClass (noqual env q) us (witSigs ++ convClassTEnv env q te) fin doc)]
       where witSigs                     = [ (w, NSig (monotype t) Property Nothing) | (w,t) <- qualWits env q ]
     conv m (n, NType q t doc)           = [(n, NType (noqual env q) (convT q t) doc)]
     conv m ni                           = [ni]
@@ -272,7 +272,7 @@ convEnvProtos env                       = convertModules convSources conv env
     convT q (TFun l x p k t)            = TFun l x (qualWRow env q p) k t
     convT q t                           = t
 
-fromClass env (Class _ n q us b ddoc)   = (n, NClass q (leftpath us) (fromStmts env b) ddoc)
+fromClass env (Class _ n q us b fin ddoc) = (n, NClass q (leftpath us) (fromStmts env b) fin ddoc)
 
 fromStmts env (Signature _ ns sc d : ss)= [ (n, NSig (convS sc) d Nothing) | n <- ns ] ++ fromStmts env ss
   where convS (TSchema l q t)           = TSchema l (noqual env q) (convT q t)

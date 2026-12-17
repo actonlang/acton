@@ -124,23 +124,23 @@ instance Deact Stmt where
             t                       = tFun fxProc posNil kwdNil t2
             prim                    = if now then primAFTER_NOWf else primAFTERf
     deact env (Decl l ds)           = do ds1 <- deact env1 ds
-                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams _ p _) _ _ _ _ <- ds,
+                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams _ p _) _ _ _ _ _ <- ds,
                                                                                               not (abstractActor env1 $ NoQ n) ]
       where env1                    = define (envOf ds) env
     deact env (Signature l ns t d)  = return $ Signature l ns t d
     deact env s                     = error ("deact unexpected stmt: " ++ prstr s)
 
 instance Deact Decl where
-    deact env (Actor l n q (ActorParams _ params KwdNIL) us ini body ddoc)
+    deact env (Actor l n q (ActorParams _ params KwdNIL) us ini body fin ddoc)
       | inBuiltin env, n == nActor,
-        notImplBody body            = return $ Class l n q bases (fromTEnv actorRuntimeEnv ++ [sNotImpl]) ddoc
+        notImplBody body            = return $ Class l n q bases (fromTEnv actorRuntimeEnv ++ [sNotImpl]) NoDec ddoc
       | otherwise                   = do prelude1 <- deactSuite (define (envOf decls) constructorEnv) prelude
                                          super <- traverse (deactActorInitializer initializerEnv (head us)) ini
                                          inits1 <- initialize initializerEnv initializers
                                          decls1 <- deactSuite (define (envOf inits) env1) decls
                                          let _init_ = Def l0 initKW [] (addSelfPar params) KwdNIL (Just tNone) (copies++prelude1++map sExpr (maybe [] (:[]) super)++inits1++[sReturn eNone]) NoDec fxCom Nothing
                                              decls2 = [ Decl l $ map deactMeth ds | Decl l ds <- decls1 ]
-                                         return $ Class l n q bases (propsigs ++ requirements ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) ddoc
+                                         return $ Class l n q bases (propsigs ++ requirements ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) fin ddoc
       where env1                    = setActor wrapped stvars locals captures $ define (envOf params ++ abstractScope) $ define (unSig inherited) $ define [(selfKW, NVar t0)] $ defineTVars q env
             constructorEnv          = defineAndShadow (envOf params) env1
             initializerEnv          = define (envOf prelude ++ envOf decls) constructorEnv
@@ -224,8 +224,8 @@ instance Deact Decl where
       where env1                    = shadowNames (assigned b \\ stvars env) $
                                       defineAndShadow (envOf p ++ (envOf b `exclude` stvars env)) $ defineTVars q env
 
-    deact env (Class l n q u b ddoc)
-                                    = Class l n q u <$> deactSuite env1 b <*> pure ddoc
+    deact env (Class l n q u b fin ddoc)
+                                    = Class l n q u <$> deactSuite env1 b <*> pure fin <*> pure ddoc
       where env1                    = defineTVars (selfQuant (NoQ n) q) env
 
     deact env d@Typedef{}           = return d
@@ -460,7 +460,7 @@ instance LambdaFree Elem where
 
 
 -- Runtime fields and native methods, added only after source type checking.
-actorClass                         = NClass [] (leftpath [cValue]) actorRuntimeEnv Nothing
+actorClass                         = NClass [] (leftpath [cValue]) actorRuntimeEnv NoDec Nothing
 
 actorRuntimeEnv                    = [ (initKW,              NDef (monotype $ tFun fxPure posNil kwdNil tNone) NoDec Nothing),
                                       (primKW "next",       NSig (monotype tActor) Property Nothing),
@@ -482,11 +482,11 @@ actorRuntimeEnv                    = [ (initKW,              NDef (monotype $ tF
 
 -- Convert types and environments -----------------------------------------------------------------------
 
-conv env m (n, NAct q (ActorParams a p k) us te' doc) = (n, representation) :
+conv env m (n, NAct q (ActorParams a p k) us te' fin doc) = (n, representation) :
                                       [(newactName n, NDef (tSchema q (tFun fxCom p k t)) NoDec Nothing) | not (abstractActor env $ GName m n)]
   where representation
           | m == mBuiltin && n == nActor = actorClass
-          | otherwise = NClass q us (convActorEnv p k te') doc
+          | otherwise = NClass q us (convActorEnv p k te') fin doc
         convActorEnv p k te'         = (initKW,NDef t0 NoDec Nothing) : fields ++ convActorMembers te'
           where t0                  = monotype (tFun fxCom p k tNone)
                 fields              = [(storage n,NSig (monotype t) Property Nothing) | (n,i) <- te',

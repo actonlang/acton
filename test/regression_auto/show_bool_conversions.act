@@ -20,22 +20,6 @@ def truth[A(Bool)](x: A) -> bool:
         return True
     return False
 
-def derived_string() -> str:
-    NotImplemented
-
-def base_string(x: str) -> bool:
-    NotImplemented
-
-class DerivedShow:
-    def __init__(self):
-        pass
-
-extension DerivedShow(Show):
-    def __str__(self) -> str:
-        return derived_string()
-    def __repr__(self) -> str:
-        return derived_string()
-
 class Plain:
     def __init__(self):
         pass
@@ -119,13 +103,7 @@ actor main(env):
             assert not all(Item(x) for x in [1, 0])
             assert any(Item(x) for x in [0, 1])
             assert not any(Item(x) for x in [0, 0])
-            derived = derived_string()
-            assert not base_string(derived)
-            assert base_string(raw_str(derived))
-            assert raw_str(derived) == "derived"
-            assert base_string(str(DerivedShow()))
-            assert str(DerivedShow()) == "derived"
-            assert not base_string(repr(DerivedShow()))
+            assert raw_str("text") == "text"
             assert str((Item(7), None)) == "(Item(7), None)"
             assert repr([Item(7)]) == "[Item(7)]"
             assert ascii(Item(7)) == "'item 7'"

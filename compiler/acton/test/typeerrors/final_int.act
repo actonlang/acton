@@ -1,0 +1,12 @@
+# int is final: no class can derive from it
+
+class Tagged(int):
+    def __init__(self, v: int, tag: str):
+        int.__init__(self, v)
+        self.tag = tag
+
+actor main(env):
+    proc def __startup__():
+        t = Tagged(5, "seven")
+        print(t + 1)
+        env.exit(0)

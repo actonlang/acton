@@ -293,8 +293,8 @@ kchkSuite env (Decl l ds : ss)      = do ds <- instKWild (map (autoQuantD env) d
                                          ds <- kchk env1 ds
                                          ss <- kchkSuite env1 ss
                                          return (Decl l ds : ss)
-  where kinds (Actor _ n q (ActorParams a _ _) us _ _ _) = [(n, NAct q (ActorParams a posNil kwdNil) [] [] Nothing)]
-        kinds (Class _ n q _ _ _)   = [(n, NClass q [] [] Nothing)]
+  where kinds (Actor _ n q (ActorParams a _ _) us _ _ _ _) = [(n, NAct q (ActorParams a posNil kwdNil) [] [] NoDec Nothing)]
+        kinds (Class _ n q _ _ _ _) = [(n, NClass q [] [] NoDec Nothing)]
         kinds (Protocol _ n q _ _ _)= [(n, NProto q [] [] Nothing)]
         kinds (Typedef _ n q _ _)   = [(n, NType q tWild Nothing)]
         kinds _                     = []
@@ -343,7 +343,7 @@ instance KCheck Decl where
                                          Def l n <$> kchkQBinds env1 q <*> kchk env1 p <*> kchk env1 k <*> kexp KType env1 t <*> kchkSuite env1 b <*> 
                                                      pure d <*> kfx env1 x <*> pure doc
       where ambig                   = qualbound q \\ closeDepVarsQ (vfree p ++ vfree k ++ vfree t ++ vfree x) q
-    kchk env (Actor l n q ps us ini b doc)
+    kchk env (Actor l n q ps us ini b fin doc)
                                     = do tmp <- swapXVars []
                                          let ActorParams a p k = ps
                                          ps <- ActorParams a <$> convPExist env p <*> convPExist env k
@@ -352,9 +352,9 @@ instance KCheck Decl where
                                          let ActorParams a p k = ps
                                          ps <- ActorParams a <$> convTWild env1 p <*> convTWild env1 k
                                          Actor l n <$> kchkQBinds env1 q <*> kchk env1 ps <*>
-                                             kchkBounds env1 us <*> kchk env1 ini <*> kchkSuite env1 b <*> pure doc
-    kchk env (Class l n q us b doc) = do env1 <- extvars (tvSelf : qbound q) env
-                                         Class l n <$> kchkQBinds env1 q <*> kchkBounds env1 us <*> kchkSuite env1 b <*> pure doc
+                                             kchkBounds env1 us <*> kchk env1 ini <*> kchkSuite env1 b <*> pure fin <*> pure doc
+    kchk env (Class l n q us b fin doc) = do env1 <- extvars (tvSelf : qbound q) env
+                                             Class l n <$> kchkQBinds env1 q <*> kchkBounds env1 us <*> kchkSuite env1 b <*> pure fin <*> pure doc
     kchk env (Protocol l n q us b doc)
                                     = do env1 <- extvars (tvSelf : qbound q) env
                                          Protocol l n <$> kchkQBinds env1 q <*> kchkPBounds env1 us <*> kchkSuite env1 b <*> pure doc
@@ -700,9 +700,9 @@ instance (KSubst p, KSubst k) => KSubst (ActorParams p k) where
 instance KSubst Decl where
     ksubst g (Def l n q p k a b d x doc)
                                     = Def l n <$> ksubst g q <*> ksubst g p <*> ksubst g k <*> ksubst g a <*> ksubst g b <*> return d <*> ksubst g x <*> return doc
-    ksubst g (Actor l n q ps us ini b doc)
-                                    = Actor l n <$> ksubst g q <*> ksubst g ps <*> ksubst g us <*> ksubst g ini <*> ksubst g b <*> return doc
-    ksubst g (Class l n q as b doc) = Class l n <$> ksubst g q <*> ksubst g as <*> ksubst g b <*> return doc
+    ksubst g (Actor l n q ps us ini b fin doc)
+                                    = Actor l n <$> ksubst g q <*> ksubst g ps <*> ksubst g us <*> ksubst g ini <*> ksubst g b <*> return fin <*> return doc
+    ksubst g (Class l n q as b fin doc) = Class l n <$> ksubst g q <*> ksubst g as <*> ksubst g b <*> return fin <*> return doc
     ksubst g (Protocol l n q as b doc)
                                     = Protocol l n <$> ksubst g q <*> ksubst g as <*> ksubst g b <*> return doc
     ksubst g (Typedef l n q t doc)
