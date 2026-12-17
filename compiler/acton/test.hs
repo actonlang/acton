@@ -758,6 +758,15 @@ compilerTests =
           let src = tmp </> "cps_forwarding.act"
           copyFile "../../test/regression_auto/cps_forwarding.act" src
           testBuildAndRun "--fast" "" ExitSuccess False src
+  , testCase "release build disables strict aliasing" $ do
+        -- The class test in its .ext.c fails at -O3 with strict aliasing, and
+        -- the automatic debug test cannot see the flag.
+        withSystemTempDirectory "acton-type-test-aliasing" $ \tmp -> do
+          let src = tmp </> "type_test_aliasing.act"
+          copyFile "../../test/regression_auto/type_test_aliasing.act" src
+          copyFile "../../test/regression_auto/type_test_aliasing.ext.c"
+            (tmp </> "type_test_aliasing.ext.c")
+          testBuildAndRun "--fast" "" ExitSuccess False src
   , testCase "release stack iterator lifetimes" $ do
         -- Keep the source and executable separate from the auto test, which
         -- can build and run the same regression concurrently in debug mode.
