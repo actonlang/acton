@@ -1,4 +1,5 @@
 from provider import Parent, Middle, Deferred, ShadowParent
+from provider import PrivateProcParent
 
 actor Child() < Middle(self):
     link = alias
@@ -23,12 +24,22 @@ pure def answer() -> int:
 actor MethodShadow(read: () -> int) < Parent(self):
     computed = read()
 
+actor PrivateProcChild() < PrivateProcParent():
+    pass
+
+actor PrivateMutChild() < PrivateProcParent():
+    mut def _transform(value: int) -> int:
+        return value * 3
+
+
 actor main(env):
     child = Child()
     shadow = Shadow(23)
     deferred = DeferredChild()
     arithmetic = ArithmeticShadow(29)
     method = MethodShadow(answer)
+    private_proc: PrivateProcParent = PrivateProcChild()
+    private_mut: PrivateProcParent = PrivateMutChild()
 
     def __startup__():
         assert child.link is child
@@ -43,4 +54,13 @@ actor main(env):
         assert arithmetic.computed == 30
         assert arithmetic.value is arithmetic
         assert method.computed == 31
+        # Missing private wrapper slots shift the public slots after them.
+        assert private_proc.first() == 11
+        assert private_proc.second() == 22
+        assert private_proc.run_private(2) == 12
+        callback: action(int) -> int = private_proc.private_callback()
+        assert callback(3) == 15
+        assert private_mut.run_private(2) == 6
+        mut_callback: action(int) -> int = private_mut.private_callback()
+        assert mut_callback(3) == 9
         env.exit(0)

@@ -503,7 +503,12 @@ convActorMembers :: TEnv -> TEnv
 convActorMembers te = implementations ++ wrappers
   where implementations = [(if effect (sctype sc) == fxProc then localName n else n, entry i (actorInternalType $ sctype sc))
                           | (n,i) <- actorInternalEnv te, sc <- schema i]
-        wrappers = [(n,i) | (n,i) <- te, not (internal n), sc <- schema i, effect (sctype sc) == fxAction]
+        -- Interfaces loaded from .tydb retain private proc effects. Their
+        -- generated classes still have action wrappers, so reconstruct those
+        -- slots as well, in the same order as wrappers emitted for definitions.
+        wrappers = [(n,entry i ((sctype sc){effect=fxAction}))
+                   | (n,i) <- te, not (internal n), sc <- schema i,
+                     effect (sctype sc) `elem` [fxAction,fxProc]]
         schema (NDef sc _ _) = [sc]
         schema (NSig sc _ _) | TFun{} <- sctype sc = [sc]
         schema _ = []

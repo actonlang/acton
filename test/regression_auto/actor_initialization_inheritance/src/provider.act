@@ -1,3 +1,5 @@
+from private_proc_base import PrivateProcBase
+
 actor Sink(callback: () -> int):
     pure def call() -> int:
         return callback()
@@ -24,3 +26,17 @@ actor Deferred(callback: () -> int):
 
 actor ShadowParent():
     value = self
+
+
+actor PrivateProcParent() < PrivateProcBase:
+    var _state = 10
+
+    proc def _transform(value: int) -> int:
+        _state += value
+        return _state
+
+    proc def first() -> int:
+        return 11
+
+    proc def second() -> int:
+        return 22
