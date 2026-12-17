@@ -21,13 +21,19 @@ static int64_t count_xml_escape_extra(B_str str, int escape_quotes) {
     // Continuation bytes (2nd, ...) in multi-byte UTF-8 characters always have
     // the same pattern 10xxxxxx (0x80-0xBF) so no UTF-8 continuation byte can
     // be mistaken for an ASCII character.
-    for (int64_t i = 0; i < str->nbytes; i++) {
-        switch (str->str[i]) {
-            case '&': extra += 4; break;  // &amp; = 5 bytes instead of 1
-            case '<': extra += 3; break;  // &lt; = 4 bytes instead of 1
-            case '"':
-                if (escape_quotes) extra += 5;  // &quot; = 6 bytes instead of 1
-                break;
+    act_chunks it;
+    actStrChunks(&it, str);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n)) {
+        for (int64_t i = 0; i < n; i++) {
+            switch (p[i]) {
+                case '&': extra += 4; break;  // &amp; = 5 bytes instead of 1
+                case '<': extra += 3; break;  // &lt; = 4 bytes instead of 1
+                case '"':
+                    if (escape_quotes) extra += 5;  // &quot; = 6 bytes instead of 1
+                    break;
+            }
         }
     }
     return extra;
@@ -36,30 +42,36 @@ static int64_t count_xml_escape_extra(B_str str, int escape_quotes) {
 // Helper function to copy string with XML escaping
 // Returns pointer to position after copied data
 static unsigned char* copy_with_xml_escape(unsigned char *dst, B_str src, int escape_quotes) {
-    for (int64_t i = 0; i < src->nbytes; i++) {
-        // Note: It's safe to iterate byte-for-byte here because we're only
-        // inserting ASCII and copying (maybe UTF-8 multi-byte) characters as
-        // individual bytes, iterating over the total byte length of B_str
-        switch (src->str[i]) {
-            case '&':
-                memcpy(dst, "&amp;", 5);
-                dst += 5;
-                break;
-            case '<':
-                memcpy(dst, "&lt;", 4);
-                dst += 4;
-                break;
-            case '"':
-                if (escape_quotes) {
-                    memcpy(dst, "&quot;", 6);
-                    dst += 6;
-                } else {
-                    *dst++ = src->str[i];
-                }
-                break;
-            default:
-                *dst++ = src->str[i];
-                break;
+    act_chunks it;
+    actStrChunks(&it, src);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n)) {
+        for (int64_t i = 0; i < n; i++) {
+            // Note: It's safe to iterate byte-for-byte here because we're
+            // only inserting ASCII and copying (maybe UTF-8 multi-byte)
+            // characters as individual bytes
+            switch (p[i]) {
+                case '&':
+                    memcpy(dst, "&amp;", 5);
+                    dst += 5;
+                    break;
+                case '<':
+                    memcpy(dst, "&lt;", 4);
+                    dst += 4;
+                    break;
+                case '"':
+                    if (escape_quotes) {
+                        memcpy(dst, "&quot;", 6);
+                        dst += 6;
+                    } else {
+                        *dst++ = p[i];
+                    }
+                    break;
+                default:
+                    *dst++ = p[i];
+                    break;
+            }
         }
     }
     return dst;
@@ -114,7 +126,7 @@ static B_str collect_text_cdata_nodes(xmlNodePtr *cur_ptr) {
 
     // Second pass: concatenate the text/CDATA content into a single string.
     B_str res = actStrUnfilled(text_chars, (int64_t)text_len);
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
     for (cur = *cur_ptr; cur != stop; cur = cur->next) {
         if ((cur->type == XML_TEXT_NODE || cur->type == XML_CDATA_SECTION_NODE) && cur->content) {
             size_t len = strlen((char *)cur->content);
@@ -213,6 +225,7 @@ stdQ_xmlQ_Node stdQ_xmlQ_decode(B_str data) {
     xmlParserCtxtPtr volatile ctxt = NULL;
     xmlDocPtr volatile doc = NULL;
     xmlChar *volatile value = NULL;
+    unsigned char *volatile copy = NULL;
     stdQ_xmlQ_Node res = NULL;
     struct JumpBuf frame;
     if ($PUSH(&frame)) {
@@ -232,7 +245,9 @@ stdQ_xmlQ_Node stdQ_xmlQ_decode(B_str data) {
         // which it makes here and frees with the input. Without the copy
         // (XML_INPUT_BUF_STATIC) it reads the bytes in pieces as it parses,
         // which makes a small document's parse about a tenth slower.
-        xmlParserInputPtr input = xmlNewInputFromMemory(NULL, data->str, data->nbytes, 0);
+        xmlParserInputPtr input = xmlNewInputFromMemory(NULL, actStrRead(data, &copy), data->nbytes, 0);
+        free(copy);
+        copy = NULL;
         doc = xmlCtxtParseDocument(ctxt, input);
         if (!doc) {
             const xmlError *err = xmlCtxtGetLastError(ctxt);
@@ -263,6 +278,7 @@ stdQ_xmlQ_Node stdQ_xmlQ_decode(B_str data) {
         xmlFree(value);
         xmlFreeDoc(doc);
         xmlFreeParserCtxt(ctxt);
+        free(copy);
         $RAISE(ex);
     }
     xmlFreeDoc(doc);
@@ -340,7 +356,7 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
 
     // Build the result string
     B_str res = actStrUnfilled(res_chars, res_bytes);
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
 
     // Write initial indentation
     for (int i = 0; i < indent_size; i++) {
@@ -350,15 +366,15 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
     // Write opening tag
     *p++ = '<';
     if (node->prefix) {
-        memcpy(p, node->prefix->str, node->prefix->nbytes);
+        actStrCopyTo(p, node->prefix);
         p += node->prefix->nbytes;
         *p++ = ':';
     }
-    memcpy(p, node->tag->str, node->tag->nbytes);
+    actStrCopyTo(p, node->tag);
     p += node->tag->nbytes;
-    memcpy(p, nsdefs->str, nsdefs->nbytes);
+    actStrCopyTo(p, nsdefs);
     p += nsdefs->nbytes;
-    memcpy(p, attrs->str, attrs->nbytes);
+    actStrCopyTo(p, attrs);
     p += attrs->nbytes;
 
     // Write self-closing tag or children followed by explicit close tag
@@ -378,7 +394,7 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
             if (pretty) {
                 *p++ = '\n';
             }
-            memcpy(p, children_str->str, children_str->nbytes);
+            actStrCopyTo(p, children_str);
             p += children_str->nbytes;
 
             // Write newline and indent before closing tag if needed
@@ -394,11 +410,11 @@ B_str stdQ_xmlQ_node2str(stdQ_xmlQ_Node node, bool pretty, int depth) {
         *p++ = '<';
         *p++ = '/';
         if (node->prefix) {
-            memcpy(p, node->prefix->str, node->prefix->nbytes);
+            actStrCopyTo(p, node->prefix);
             p += node->prefix->nbytes;
             *p++ = ':';
         }
-        memcpy(p, node->tag->str, node->tag->nbytes);
+        actStrCopyTo(p, node->tag);
         p += node->tag->nbytes;
         *p++ = '>';
     }
@@ -426,7 +442,7 @@ static B_str stdQ_xmlQ_encode_nsdefs(B_list nsdefs) {
         res_chars += (prefix ? prefix->nchars+1 : 0) + href->nchars + href_extra + 9;
     }
     B_str res = actStrUnfilled(res_chars, res_bytes);
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
     for (int64_t i = 0; i < nsdefs->length; i++) {
         B_tuple nsdef = nsdefs->data[i];
         *p++ = ' ';
@@ -436,7 +452,7 @@ static B_str stdQ_xmlQ_encode_nsdefs(B_list nsdefs) {
         memcpy(p, xmlns, 5); p += 5;
         if (prefix) {
             *p++ = ':';
-            memcpy(p, prefix->str, prefix->nbytes); p += prefix->nbytes;
+            actStrCopyTo(p, prefix); p += prefix->nbytes;
         }
         *p++ = '=';
         *p++ = '"';
@@ -463,13 +479,13 @@ static B_str stdQ_xmlQ_encode_attrs(B_list attrs) {
     }
     B_str res = actStrUnfilled(res_chars, res_bytes);
 
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
     for (int64_t i = 0; i < attrs->length; i++) {
         B_tuple attr = attrs->data[i];
         B_str key = (B_str)attr->components[0];
         B_str value = (B_str)attr->components[1];
         *p++ = ' ';
-        memcpy(p, key->str, key->nbytes); p += key->nbytes;
+        actStrCopyTo(p, key); p += key->nbytes;
         *p++ = '=';
         *p++ = '"';
         p = copy_with_xml_escape(p, value, 1);

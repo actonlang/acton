@@ -24,10 +24,10 @@ B_str B_type(B_value a) {
 // a NUL byte. Reject one rather than cut the name or value short at it, and
 // return a NUL-terminated copy to pass to libuv.
 static const char *env_cstring(B_bytes b, B_ValueError nul_error) {
-    if (memchr(b->str, 0, b->nbytes))
-        RAISE_EXC(nul_error);
     char *res = acton_malloc_atomic(b->nbytes + 1);
-    memcpy(res, b->str, b->nbytes);
+    actBytesCopyTo((unsigned char *)res, b);
+    if (memchr(res, 0, b->nbytes))
+        RAISE_EXC(nul_error);
     res[b->nbytes] = '\0';
     return res;
 }
@@ -97,7 +97,7 @@ B_bytes B_EnvRandomD_rand_bytes (B_EnvRandom self, int64_t len) {
     if (len < 0)
         RAISE(B_ValueError, $FORMAT("rand_bytes: n must not be negative, got %lld", (long long)len));
     B_bytes res = actBytesUnfilled(len);
-    B_EnvRandom_fill(res->str, (size_t)len);
+    B_EnvRandom_fill(res->bytes, (size_t)len);
     return res;
 }
 
@@ -252,9 +252,12 @@ $R B_ProcessD_aidG_local(B_Process self, $Cont c$cont) {
 // spawn, with the command name up to any NUL byte in it
 static $R process_start_error(B_Process self, $Cont c$cont, const char *reason) {
     B_str name = self->cmd->data[0];
-    int n = (int)strnlen((const char *)name->str, name->nbytes < 512 ? (size_t)name->nbytes : 512);
+    unsigned char *copy = NULL;
+    const char *p = (const char *)actStrRead(name, &copy);
+    int n = (int)strnlen(p, name->nbytes < 512 ? (size_t)name->nbytes : 512);
     char errmsg[1024];
-    snprintf(errmsg, sizeof(errmsg), "Failed to spawn process '%.*s': %s", n, (const char *)name->str, reason);
+    snprintf(errmsg, sizeof(errmsg), "Failed to spawn process '%.*s': %s", n, p, reason);
+    free(copy);
     log_warn("%s", errmsg);
     $action2 f = ($action2)self->on_error;
     f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
@@ -445,10 +448,11 @@ $R B_ProcessD_writeG_local(B_Process self, $Cont c$cont, B_bytes data) {
         return $R_CONT(c$cont, B_None);
     }
 
+    B_bytes flat = actBytesFlat(data);
     struct child_process_data *process_data = (struct child_process_data *)p->data;
     uv_stream_t *stdin_handle = (uv_stream_t *)&process_data->stdin_pipe;
 
-    int r = io_stream_write(stdin_handle, (char *)data->str, data->nbytes, NULL, NULL);
+    int r = io_stream_write(stdin_handle, (char *)flat->bytes, flat->nbytes, NULL, NULL);
     if (r != 0) {
         char errmsg[1024] = "Error writing to stdin of process: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg) - strlen(errmsg));

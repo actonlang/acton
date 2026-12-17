@@ -47,13 +47,13 @@ B_NoneType B_print(B_Show show_args, B_tuple t, B_str sep_arg, B_str end_arg, bo
     int64_t pos = 0;
     for (int i=0; i<t->size; i++) {
         if (i > 0) {
-            memcpy(s+pos, sep->str, sep->nbytes);
+            actStrCopyTo((unsigned char *)s + pos, sep);
             pos += sep->nbytes;
         }
-        memcpy(s+pos, strs[i]->str, strs[i]->nbytes);
+        actStrCopyTo((unsigned char *)s + pos, strs[i]);
         pos += strs[i]->nbytes;
     }
-    memcpy(s+pos, end->str, end->nbytes);
+    actStrCopyTo((unsigned char *)s + pos, end);
     pos += end->nbytes;
     fwrite(s, 1, pos, outfd);
 

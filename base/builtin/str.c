@@ -391,11 +391,11 @@ static void *alloc_block(const void *methods, int64_t nbytes) {
 // else its base, which is NULL for bytes in permanent storage. A block has
 // no base field, so it is read only when the bytes lie elsewhere.
 static B_str str_block(B_str s) {
-    return s->str == (unsigned char *)s + BLOCK_HEADER ? s : s->base;
+    return s->bytes == (unsigned char *)s + BLOCK_HEADER ? s : s->base;
 }
 
 static B_bytes bytes_block(B_bytes b) {
-    return b->str == (unsigned char *)b + BLOCK_HEADER ? b : b->base;
+    return b->bytes == (unsigned char *)b + BLOCK_HEADER ? b : b->base;
 }
 
 // A view of class methods, size bytes from the class kind: $class stored
@@ -429,7 +429,7 @@ void str_describe(void) {
     nm = alloc_block(&B_strG_methods, nbtes);   \
     (nm)->nchars = (nchrs);                     \
     (nm)->nbytes = (nbtes);                     \
-    (nm)->str = (unsigned char *)(nm) + BLOCK_HEADER
+    (nm)->bytes = (unsigned char *)(nm) + BLOCK_HEADER
 
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
     nm = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL); \
@@ -440,7 +440,7 @@ void str_describe(void) {
 #define NEW_UNFILLED_BYTES(nm, nbtes)           \
     nm = alloc_block(&B_bytesG_methods, nbtes); \
     (nm)->nbytes = (nbtes);                     \
-    (nm)->str = (unsigned char *)(nm) + BLOCK_HEADER
+    (nm)->bytes = (unsigned char *)(nm) + BLOCK_HEADER
 
 // The length of a result is computed in 64 bits and checked with this before
 // allocating it. The terms added up are lengths, which are at most
@@ -464,6 +464,157 @@ B_bytes actBytesUnfilled(int64_t len) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res, len);
     return res;
+}
+
+// Reading str and bytes //////////////////////////////////////////////////////
+
+void actStrChunks(act_chunks *it, B_str s) {
+    it->value = s;
+    it->pos = 0;
+    it->sp = 0;
+    it->is_bytes = false;
+    if (s->nbytes > 0)
+        it->stack[it->sp++] = s;
+}
+
+void actBytesChunks(act_chunks *it, B_bytes b) {
+    it->value = b;
+    it->pos = 0;
+    it->sp = 0;
+    it->is_bytes = true;
+    if (b->nbytes > 0)
+        it->stack[it->sp++] = b;
+}
+
+// The next leaf: the leftmost leaf of the subtree on top of the stack, whose
+// right children go on the stack on the way down. The stack holds subtrees
+// of distinct depths, so no more entries than the value is deep. A node's
+// children are never empty, so no leaf is.
+bool actChunkNext(act_chunks *it, const unsigned char **p, int64_t *n) {
+    if (it->sp == 0)
+        return false;
+    if (it->is_bytes) {
+        B_bytes b = it->stack[--it->sp];
+        while (b->bytes == NULL) {
+            it->stack[it->sp++] = ((B_bytesN)b)->right;
+            b = ((B_bytesN)b)->left;
+        }
+        *p = b->bytes;
+        *n = b->nbytes;
+    } else {
+        B_str s = it->stack[--it->sp];
+        while (s->bytes == NULL) {
+            it->stack[it->sp++] = ((B_strN)s)->right;
+            s = ((B_strN)s)->left;
+        }
+        *p = s->bytes;
+        *n = s->nbytes;
+    }
+    it->pos += *n;
+    return true;
+}
+
+static void copy_chunks(unsigned char *dst, act_chunks *it) {
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(it, &p, &n)) {
+        memcpy(dst, p, n);
+        dst += n;
+    }
+}
+
+void actStrCopyTo(unsigned char *dst, B_str s) {
+    if (s->bytes != NULL) {
+        memcpy(dst, s->bytes, s->nbytes);
+        return;
+    }
+    act_chunks it;
+    actStrChunks(&it, s);
+    copy_chunks(dst, &it);
+}
+
+void actBytesCopyTo(unsigned char *dst, B_bytes b) {
+    if (b->bytes != NULL) {
+        memcpy(dst, b->bytes, b->nbytes);
+        return;
+    }
+    act_chunks it;
+    actBytesChunks(&it, b);
+    copy_chunks(dst, &it);
+}
+
+B_str actStrFlatten(B_str s) {
+    B_str res;
+    NEW_UNFILLED_STR(res, s->nchars, s->nbytes);
+    actStrCopyTo(res->bytes, s);
+    return res;
+}
+
+B_bytes actBytesFlatten(B_bytes b) {
+    B_bytes res;
+    NEW_UNFILLED_BYTES(res, b->nbytes);
+    actBytesCopyTo(res->bytes, b);
+    return res;
+}
+
+// A node holds at least two bytes, so the copy is never of size 0
+const unsigned char *actStrRead(B_str s, unsigned char *volatile *copy) {
+    if (s->bytes != NULL)
+        return s->bytes;
+    unsigned char *buf = malloc((size_t)s->nbytes);
+    if (buf == NULL)
+        RAISE_EXC(&B_str_allocation_failed_error);
+    actStrCopyTo(buf, s);
+    *copy = buf;
+    return buf;
+}
+
+const unsigned char *actBytesRead(B_bytes b, unsigned char *volatile *copy) {
+    if (b->bytes != NULL)
+        return b->bytes;
+    unsigned char *buf = malloc((size_t)b->nbytes);
+    if (buf == NULL)
+        RAISE_EXC(&B_str_allocation_failed_error);
+    actBytesCopyTo(buf, b);
+    *copy = buf;
+    return buf;
+}
+
+// Whether a and b, of the same length, hold the same bytes, compared run by
+// run where their leaves overlap
+bool B_str_eq_leaves(B_str a, B_str b) {
+    act_chunks ia, ib;
+    actStrChunks(&ia, a);
+    actStrChunks(&ib, b);
+    const unsigned char *pa = NULL, *pb = NULL;
+    int64_t na = 0, nb = 0;
+    while (true) {
+        if (na == 0 && !actChunkNext(&ia, &pa, &na))
+            return true;
+        if (nb == 0 && !actChunkNext(&ib, &pb, &nb))
+            return true;
+        int64_t n = na < nb ? na : nb;
+        if (memcmp(pa, pb, n) != 0)
+            return false;
+        pa += n;
+        pb += n;
+        na -= n;
+        nb -= n;
+    }
+}
+
+// The caller has checked that s holds n bytes
+bool B_str_eq_lit_leaves(B_str s, const char *lit, int64_t n) {
+    act_chunks it;
+    actStrChunks(&it, s);
+    const unsigned char *p;
+    int64_t len;
+    while (actChunkNext(&it, &p, &len)) {
+        if (memcmp(p, lit, len) != 0)
+            return false;
+        lit += len;
+    }
+    return true;
 }
 
 // Build the final pointer-free buffer directly: its data starts header bytes
@@ -545,7 +696,7 @@ static B_bytes bytes_new_from_iter(B_Iterable wit, $WORD iterable) {
     B_bytes res = (B_bytes)b.base;
     res->$class = &B_bytesG_methods;
     res->nbytes = b.length;
-    res->str = b.data;
+    res->bytes = b.data;
     return res;
 }
 
@@ -563,14 +714,14 @@ static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
     B_str res;
     if (copy) {
         NEW_UNFILLED_STR(res, nchars, nbytes);
-        memcpy(res->str, str, nbytes);
+        memcpy(res->bytes, str, nbytes);
     } else {
         // A borrowed header points only into permanent storage, so it holds
         // nothing that the collector follows
         res = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_PTRFREE);
         res->nbytes = nbytes;
         res->nchars = nchars;
-        res->str = (unsigned char *)str;
+        res->bytes = (unsigned char *)str;
         res->base = NULL;
     }
     return res;
@@ -583,9 +734,9 @@ static B_str str_from_c(const char *str, int64_t nbytes, bool copy) {
 static B_str str_filled(B_str res, int64_t nbytes) {
     if (nbytes == 0)
         return null_str;
-    if (nbytes == 1 && res->str[0] < ASCII_CHAR_TABLE_SIZE)
-        return &ascii_char_strs[res->str[0]];
-    int64_t nchars = zig_str_utf8_chars(res->str, nbytes);
+    if (nbytes == 1 && res->bytes[0] < ASCII_CHAR_TABLE_SIZE)
+        return &ascii_char_strs[res->bytes[0]];
+    int64_t nchars = zig_str_utf8_chars(res->bytes, nbytes);
     if (nchars < 0)
         RAISE_EXC(&B_str_invalid_utf8_error);
     res->nbytes = nbytes;
@@ -610,14 +761,22 @@ B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes) {
 }
 
 const char *actStrToCString(B_str s, B_ValueError nul_error) {
-    if (memchr(s->str, 0, s->nbytes)) {
-        if (nul_error == NULL)
-            return NULL;
-        RAISE_EXC(nul_error);
-    }
     char *res = (char *)alloc_data(s->nbytes + 1);
-    memcpy(res, s->str, s->nbytes);
-    res[s->nbytes] = '\0';
+    char *dst = res;
+    act_chunks it;
+    actStrChunks(&it, s);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n)) {
+        if (memchr(p, 0, n)) {
+            if (nul_error == NULL)
+                return NULL;
+            RAISE_EXC(nul_error);
+        }
+        memcpy(dst, p, n);
+        dst += n;
+    }
+    *dst = '\0';
     return res;
 }
 
@@ -650,7 +809,7 @@ static int byte_length2(unsigned char c) {
 int64_t $char_no(B_str text, int64_t i) {
     if (text->nbytes == text->nchars) // ASCII string
         return i;
-    return zig_str_char_starts(text->str, i);
+    return zig_str_char_starts(text->bytes, i);
 }
 
 // The char n chars after p in s, or before p if n is negative. p is the start
@@ -671,14 +830,14 @@ static unsigned char *skip_chars(B_str s, unsigned char *p, int64_t n) {
             p += byte_length2(*p);
         return p;
     }
-    return p + zig_str_skip_chars(p, s->str + s->nbytes - p, n);
+    return p + zig_str_skip_chars(p, s->bytes + s->nbytes - p, n);
 }
 
 
 // Find byte position in text from char position.
 // Assume i is a valid char index in text
 int64_t $byte_no(B_str text, int64_t i) {
-    return skip_chars(text, text->str, i) - text->str;
+    return skip_chars(text, text->bytes, i) - text->bytes;
 }
 
 // Constant messages, so that a raise allocates no message. They are ASCII,
@@ -705,7 +864,7 @@ static B_str mk_char(unsigned char *p) {
     B_str res;
     NEW_UNFILLED_STR(res,1,byte_length2(*p));
     for (int64_t i=0; i<res->nbytes; i++)
-        res->str[i] = p[i];
+        res->bytes[i] = p[i];
     return res;
 }
 
@@ -822,7 +981,7 @@ B_str B_str_from_str(B_str res) {
         return res;
     B_str copy;
     NEW_UNFILLED_STR(copy, res->nchars, res->nbytes);
-    memcpy(copy->str, res->str, res->nbytes);
+    memcpy(copy->bytes, res->bytes, res->nbytes);
     return copy;
 }
 
@@ -834,7 +993,7 @@ B_NoneType B_strD___init__(B_str self, B_Show witness, $WORD s) {
     B_str res = s == B_None ? B_None_str : witness->$class->__str__(witness, s);
     self->nchars = res->nchars;
     self->nbytes = res->nbytes;
-    self->str = res->str;
+    self->bytes = res->bytes;
     self->base = str_block(res);
     return B_None;
 }
@@ -849,7 +1008,7 @@ B_str B_str_str(B_str s) {
 
 
 B_str B_str_repr(B_str s) {
-    struct byte_counts bs = byte_count(s->str, s->nbytes);
+    struct byte_counts bs = byte_count(s->bytes, s->nbytes);
     // We aim to produce a simple, readable representation of the string
     // - Default to single quotes unless string contains single quotes
     // - Use double quotes if string contains single quotes
@@ -873,7 +1032,7 @@ B_str B_str_repr(B_str s) {
     // Count how many """ sequences need escaping (only relevant if using """ delimiters)
     int64_t escape_triple_bytes = 0;
     if (use_triple_quotes) {
-        unsigned char *p = s->str;
+        unsigned char *p = s->bytes;
         for (int64_t i = 0; i + 2 < s->nbytes; i++) {
             if (p[i] == '"' && p[i + 1] == '"' && p[i + 2] == '"') {
                 escape_triple_bytes += 3;  // Each quote needs a backslash: """ -> \"\"\"
@@ -892,13 +1051,13 @@ B_str B_str_repr(B_str s) {
 
     // Add opening quotes
     for (int i = 0; i < quotes_per_side; i++)
-        res->str[i] = quote_char;
+        res->bytes[i] = quote_char;
 
-    escape_str(res->str + quotes_per_side, s->str, res->nbytes - quote_bytes, s->nbytes, 127, false, false, true, use_triple_quotes);
+    escape_str(res->bytes + quotes_per_side, s->bytes, res->nbytes - quote_bytes, s->nbytes, 127, false, false, true, use_triple_quotes);
 
     // Add closing quotes
     for (int i = 0; i < quotes_per_side; i++)
-        res->str[res->nbytes - quotes_per_side + i] = quote_char;
+        res->bytes[res->nbytes - quotes_per_side + i] = quote_char;
 
     return res;
 }
@@ -911,7 +1070,7 @@ void B_strD___serialize__(B_str str,$Serial$state state) {
     memcpy(row->blob,&nbytes,sizeof($WORD));            // but we should think of a better, general approach.
     int64_t nchars = str->nchars;
     memcpy(row->blob+1,&nchars,sizeof($WORD));
-    memcpy(row->blob+2,str->str,nbytes);
+    memcpy(row->blob+2,str->bytes,nbytes);
 }
 
 B_str B_strD___deserialize__(B_str self, $Serial$state state) {
@@ -924,7 +1083,7 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
     memcpy(&nchars,this->blob+1,sizeof($WORD));
     B_str res;
     NEW_UNFILLED_STR(res, nchars, nbytes);
-    memcpy(res->str,this->blob+2,nbytes);
+    memcpy(res->bytes,this->blob+2,nbytes);
     return res;
 }
 
@@ -934,7 +1093,7 @@ B_str B_strD___deserialize__(B_str self, $Serial$state state) {
 B_bytes B_strD_encode(B_str s) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res,s->nbytes);
-    memcpy(res->str,s->str,s->nbytes);
+    memcpy(res->bytes,s->bytes,s->nbytes);
     return res;
 }
 
@@ -971,7 +1130,7 @@ B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
 
 int B_str_compare(B_str a, B_str b) {
     int64_t size = a->nbytes < b->nbytes ? a->nbytes : b->nbytes;
-    int order = memcmp(a->str, b->str, size);
+    int order = memcmp(a->bytes, b->bytes, size);
     return order != 0 ? order : (a->nbytes > b->nbytes) - (a->nbytes < b->nbytes);
 }
 
@@ -1006,7 +1165,7 @@ B_NoneType B_HashableD_strD_hash(B_HashableD_str wit, B_str a, B_hasher h) {
 }
 
 B_NoneType B_str_hash(B_str a, B_hasher h) {
-    zig_hash_wyhash_update(h->_hasher, (const uint8_t *)a->str, a->nbytes);
+    zig_hash_wyhash_update(h->_hasher, (const uint8_t *)a->bytes, a->nbytes);
     return B_None;
 }
 // B_Times /////////////////////////////////////////////////////////////////////////////////////////////
@@ -1025,8 +1184,8 @@ B_str B_str_add(B_str s, B_str t) {
     check_result_len(nbytes);
     B_str res;
     NEW_UNFILLED_STR(res, (int64_t)s->nchars + t->nchars, nbytes);
-    memcpy(res->str, s->str, s->nbytes);
-    memcpy(res->str + s->nbytes, t->str, t->nbytes);
+    memcpy(res->bytes, s->bytes, s->nbytes);
+    memcpy(res->bytes + s->nbytes, t->bytes, t->nbytes);
     return res;
 }
 
@@ -1112,7 +1271,7 @@ B_str B_IteratorD_strD_str(B_IteratorD_str self) {
 static bool B_IteratorD_strD_next(B_IteratorD_str self, $WORD *out) {
     if (self->nxt >= self->src->nbytes)
         return false;
-    unsigned char *p = &self->src->str[self->nxt];
+    unsigned char *p = &self->src->bytes[self->nxt];
     B_str res;
     if (*p < ASCII_CHAR_TABLE_SIZE) {
         self->nxt++;
@@ -1251,7 +1410,7 @@ B_NoneType B_bytearrayD___init__(B_bytearray self, B_bytes b) {
     self->nbytes = len;
     self->capacity = len;
     self->str = alloc_data(len);
-    memcpy(self->str,b->str,len);
+    memcpy(self->str,b->bytes,len);
     return B_None;
 }
 
@@ -1267,16 +1426,16 @@ B_str B_bytearray_str(B_bytearray s) {
     check_result_len(nbytes);
     B_str res;
     NEW_UNFILLED_STR(res, nbytes, nbytes);
-    escape_str(res->str+12,s->str,res->nbytes-12,s->nbytes,255,use_single_quotes,!use_single_quotes,false,false);
+    escape_str(res->bytes+12,s->str,res->nbytes-12,s->nbytes,255,use_single_quotes,!use_single_quotes,false,false);
     if (use_single_quotes) {
-        res->str[11] = '\'';
-        res->str[res->nbytes-2] = '\'';
+        res->bytes[11] = '\'';
+        res->bytes[res->nbytes-2] = '\'';
     } else {
-        res->str[11] = '"';
-        res->str[res->nbytes-2] = '"';
+        res->bytes[11] = '"';
+        res->bytes[res->nbytes-2] = '"';
     }
-    memcpy(res->str, "bytearray(b",11);
-    res->str[res->nbytes-1] = ')';
+    memcpy(res->bytes, "bytearray(b",11);
+    res->bytes[res->nbytes-1] = ')';
     return res;
 }
 
@@ -1757,7 +1916,7 @@ B_bytes actBytesFromCStringLength(const char *str, int64_t len) {
     // As in str_from_c: a borrowed header holds nothing the collector follows
     B_bytes res = acton_new(sizeof(struct B_bytes), &B_bytesG_methods, GC_I_PTRFREE);
     res->nbytes = len;
-    res->str = (unsigned char *)str;
+    res->bytes = (unsigned char *)str;
     res->base = NULL;
     return res;
 }
@@ -1765,12 +1924,8 @@ B_bytes actBytesFromCStringLength(const char *str, int64_t len) {
 B_bytes actBytesFromCStringLengthCopy(const char *str, int64_t len) {
     B_bytes res;
     NEW_UNFILLED_BYTES(res, len);
-    memcpy(res->str, str, len);
+    memcpy(res->bytes, str, len);
     return res;
-}
-
-char *fromB_bytes(B_bytes b) {
-    return (char *)b->str;
 }
 
 // Bytes methods, implementations
@@ -1788,7 +1943,7 @@ B_bytes B_bytesG_new(B_Iterable wit, $WORD iter) {
             return b;
         B_bytes res;
         NEW_UNFILLED_BYTES(res, b->nbytes);
-        memcpy(res->str, b->str, b->nbytes);
+        memcpy(res->bytes, b->bytes, b->nbytes);
         return res;
     }
     return bytes_new_from_iter(wit, iter);
@@ -1797,7 +1952,7 @@ B_bytes B_bytesG_new(B_Iterable wit, $WORD iter) {
 B_NoneType B_bytesD___init__(B_bytes self, B_Iterable wit, $WORD iter) {
     B_bytes res = bytes_new_from_iter(wit, iter);
     self->nbytes = res->nbytes;
-    self->str = res->str;
+    self->bytes = res->bytes;
     self->base = res;
     return B_None;
 }
@@ -1807,22 +1962,22 @@ bool B_bytes_bool(B_bytes s) {
 };
 
 B_str B_bytes_str(B_bytes s) {
-    struct byte_counts bs = byte_count(s->str, s->nbytes);
+    struct byte_counts bs = byte_count(s->bytes, s->nbytes);
     bool use_single_quotes = !(bs.dquotes==0 && bs.squotes>0);
     int64_t escaped_quotes = use_single_quotes ? bs.squotes : bs.dquotes;
     int64_t nbytes = (int64_t)s->nbytes + 3 + bs.escaped + 3 * (int64_t)bs.non_printable + escaped_quotes + 3 * (int64_t)bs.non_ascii;
     check_result_len(nbytes);
     B_str res;
     NEW_UNFILLED_STR(res, nbytes, nbytes);
-    escape_str(res->str+2,s->str,res->nbytes-2,s->nbytes,255,use_single_quotes,!use_single_quotes,false,false);
+    escape_str(res->bytes+2,s->bytes,res->nbytes-2,s->nbytes,255,use_single_quotes,!use_single_quotes,false,false);
     if (use_single_quotes) {
-        res->str[1] = '\'';
-        res->str[res->nbytes-1] = '\'';
+        res->bytes[1] = '\'';
+        res->bytes[res->nbytes-1] = '\'';
     } else {
-        res->str[1] = '"';
-        res->str[res->nbytes-1] = '"';
+        res->bytes[1] = '"';
+        res->bytes[res->nbytes-1] = '"';
     }
-    res->str[0] = 'b';
+    res->bytes[0] = 'b';
     return res;
 }
 
@@ -1831,11 +1986,11 @@ B_str B_bytes_repr(B_bytes s) {
 }
 
 void B_bytesD___serialize__(B_bytes str,$Serial$state state) {
-    int64_t nWords = (str->nbytes + sizeof($WORD) - 1)/sizeof($WORD); // # $WORDS needed to store str->str
+    int64_t nWords = (str->nbytes + sizeof($WORD) - 1)/sizeof($WORD); // # $WORDS needed to store str->bytes
     $ROW row = $add_header(BYTES_ID,1+nWords,state);
     int64_t nbytes = str->nbytes;
     memcpy(row->blob,&nbytes,sizeof($WORD));
-    memcpy(row->blob+1,str->str,nbytes);
+    memcpy(row->blob+1,str->bytes,nbytes);
 }
 
 B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
@@ -1846,12 +2001,12 @@ B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state) {
     memcpy(&nbytes,this->blob,sizeof($WORD));
     B_bytes res;
     NEW_UNFILLED_BYTES(res, nbytes);
-    memcpy(res->str,this->blob+1,nbytes);
+    memcpy(res->bytes,this->blob+1,nbytes);
     return res;
 }
 
 B_str B_bytesD_decode(B_bytes s) {
-    return actStrFromCStringLengthCopy((const char *)s->str, s->nbytes);
+    return actStrFromCStringLengthCopy((const char *)s->bytes, s->nbytes);
 }
 
 // protocol methods ///////////////////////////////////////////////////
@@ -1866,7 +2021,7 @@ bool B_OrdD_bytesD___eq__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 bool B_bytes_eq(B_bytes a, B_bytes b) {
     if (a == b)
         return true;
-    return a->nbytes == b->nbytes && memcmp(a->str, b->str, a->nbytes) == 0;
+    return a->nbytes == b->nbytes && memcmp(a->bytes, b->bytes, a->nbytes) == 0;
 }
 
 bool B_OrdD_bytesD___ne__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
@@ -1879,7 +2034,7 @@ bool B_OrdD_bytesD___lt__(B_OrdD_bytes wit, B_bytes a, B_bytes b) {
 
 bool B_bytes_lt(B_bytes a, B_bytes b) {
     int64_t minl = a->nbytes < b->nbytes ? a->nbytes : b->nbytes;
-    int c = memcmp(a->str, b->str, minl);
+    int c = memcmp(a->bytes, b->bytes, minl);
     return c < 0 || (c == 0 && a->nbytes < b->nbytes);
 }
 
@@ -1939,7 +2094,7 @@ B_str B_IteratorD_bytesD_str(B_IteratorD_bytes self) {
 static bool B_IteratorD_bytesD_next(B_IteratorD_bytes self, $WORD *out) {
     if (self->nxt >= self->src->nbytes)
         return false;
-    *out = (B_value)toB_int(self->src->str[self->nxt++]);
+    *out = (B_value)toB_int(self->src->bytes[self->nxt++]);
     return true;
 }
 
@@ -1969,7 +2124,7 @@ bool B_ContainerD_bytesD___contains__(B_ContainerD_bytes wit, B_bytes str, B_int
 }
 
 bool B_bytes_contains(B_bytes str, int64_t n) {
-    return n >= 0 && n <= 255 && memchr(str->str, (int)n, str->nbytes) != NULL;
+    return n >= 0 && n <= 255 && memchr(str->bytes, (int)n, str->nbytes) != NULL;
 }
 
 bool B_ContainerD_bytesD___containsnot__(B_ContainerD_bytes wit, B_bytes str, B_int n) {
@@ -1985,7 +2140,7 @@ int64_t B_bytes_getitem(B_bytes str, int64_t ix) {
     int64_t ix0 = ix < 0 ? str->nbytes + ix : ix;
     if (ix0<0 || ix0 >= str->nbytes)
         B_IndexError_raise(ix0, (B_str)&bytes_getitem_msg);
-    return (int64_t)str->str[ix0];
+    return (int64_t)str->bytes[ix0];
 }
 
 B_int B_ISliceableD_bytesD___getitem__ (B_ISliceableD_bytes wit, B_bytes str, B_int n) {
@@ -2013,8 +2168,8 @@ B_bytes B_bytes_add(B_bytes s, B_bytes t) {
     check_result_len(nbytes);
     B_bytes res;
     NEW_UNFILLED_BYTES(res, nbytes);
-    memcpy(res->str, s->str, s->nbytes);
-    memcpy(res->str + s->nbytes, t->str, t->nbytes);
+    memcpy(res->bytes, s->bytes, s->nbytes);
+    memcpy(res->bytes + s->nbytes, t->bytes, t->nbytes);
     return res;
 }
 
@@ -2038,7 +2193,7 @@ B_NoneType B_HashableD_bytesD_hash(B_HashableD_bytes wit, B_bytes a, B_hasher h)
 }
 
 B_NoneType B_bytes_hash(B_bytes a, B_hasher h) {
-    zig_hash_wyhash_update(h->_hasher, a->str, a->nbytes);
+    zig_hash_wyhash_update(h->_hasher, a->bytes, a->nbytes);
     return B_None;
 }
 
@@ -2046,7 +2201,7 @@ B_NoneType B_bytes_hash(B_bytes a, B_hasher h) {
 
 B_str B_ascii(B_Show witness, $WORD v) {
     B_str s = witness->$class->__str__(witness, v);
-    struct byte_counts bs = byte_count(s->str, s->nbytes);
+    struct byte_counts bs = byte_count(s->bytes, s->nbytes);
     //    printf("%d %d %d %d %d %d\n",bs.escaped,bs.squotes,bs.dquotes,bs.printable,bs.non_printable,bs.non_ascii);
     bool use_single_quotes = !(bs.dquotes==0 && bs.squotes>0);
     int64_t escaped_quotes = use_single_quotes ? bs.squotes : bs.dquotes;
@@ -2056,13 +2211,13 @@ B_str B_ascii(B_Show witness, $WORD v) {
     // Every byte from 127 up is escaped, so the result is ASCII and has as
     // many chars as bytes
     NEW_UNFILLED_STR(res, nbytes, nbytes);
-    escape_str(res->str + 1, s->str, res->nbytes - 1, s->nbytes, 255, use_single_quotes, !use_single_quotes, false, false);
+    escape_str(res->bytes + 1, s->bytes, res->nbytes - 1, s->nbytes, 255, use_single_quotes, !use_single_quotes, false, false);
     if (use_single_quotes) {
-        res->str[0] = '\'';
-        res->str[res->nbytes-1] = '\'';
+        res->bytes[0] = '\'';
+        res->bytes[res->nbytes-1] = '\'';
     } else {
-        res->str[0] = '"';
-        res->str[res->nbytes-1] = '"';
+        res->bytes[0] = '"';
+        res->bytes[res->nbytes-1] = '"';
     }
     return res;
 }
@@ -2105,7 +2260,7 @@ B_str B_bin(B_Integral wit, $WORD n) {
     B_str res;
     int nbytes = sign+2+nbits;
     NEW_UNFILLED_STR(res,nbytes,nbytes);
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
     if (sign) {
         *p = '-'; p++;
     }
@@ -2132,7 +2287,7 @@ B_str B_chr(B_Integral wit, $WORD n) {
     B_str res;
     NEW_UNFILLED_STR(res,1,nbytes);
     for (int i=0; i<nbytes; i++)
-        res->str[i] = code[i];
+        res->bytes[i] = code[i];
     return res;
 }
 
@@ -2157,7 +2312,7 @@ B_str B_hex(B_Integral wit, $WORD n) {
     B_str res;
     int nbytes = sign+2+nhexs;
     NEW_UNFILLED_STR(res,nbytes,nbytes);
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
     if (sign) {
         *p = '-'; p++;
     }
@@ -2174,7 +2329,7 @@ int64_t B_ord(B_str c) {
     if(c->nchars != 1)
         RAISE_EXC(&B_str_invalid_ord_error);
     int cp;
-    int cpnbytes = utf8proc_iterate(c->str,-1,&cp);
+    int cpnbytes = utf8proc_iterate(c->bytes,-1,&cp);
     if (cpnbytes < 0)
         RAISE_EXC(&B_str_invalid_ord_error);
     return (int64_t)cp;
@@ -2203,18 +2358,18 @@ B_str B_strD_join_par(char lpar, B_list elems, char rpar) {
     }
     B_str res;
     NEW_UNFILLED_STR(res, totchars, totbytes);
-    res->str[0] = lpar;
-    res->str[totbytes-1] = rpar;
+    res->bytes[0] = lpar;
+    res->bytes[totbytes-1] = rpar;
     if (len > 0) {
-        unsigned char *p = res->str+1;
+        unsigned char *p = res->bytes+1;
         nxt = elems->data[0];
-        memcpy(p,nxt->str,nxt->nbytes);
+        memcpy(p,nxt->bytes,nxt->nbytes);
         p += nxt->nbytes;
         for (int64_t i=1; i<len; i++) {
             nxt = (B_str)elems->data[i];
             memcpy(p,s,2);
             p += 2;
-            memcpy(p,nxt->str,nxt->nbytes);
+            memcpy(p,nxt->bytes,nxt->nbytes);
             p += nxt->nbytes;
         }
     }
@@ -2244,7 +2399,7 @@ B_str $FORMAT(const char *format, ...) {
     // byte more than it keeps
     B_str res;
     NEW_UNFILLED_STR(res, 0, (int64_t)size + 1);
-    vsnprintf((char *)res->str, size + 1, format, args);
+    vsnprintf((char *)res->bytes, size + 1, format, args);
     va_end(args);
     return str_filled(res, size);
 }
@@ -2269,14 +2424,14 @@ static void format_reserve(struct format_buf *b, int64_t n) {
         cap = b->len + n + 1;
     B_str res;
     NEW_UNFILLED_STR(res, 0, cap);
-    memcpy(res->str, b->res->str, b->len);
+    memcpy(res->bytes, b->res->bytes, b->len);
     b->res = res;
     b->cap = cap;
 }
 
 static void format_append(struct format_buf *b, const char *s, int64_t n) {
     format_reserve(b, n);
-    memcpy(b->res->str + b->len, s, n);
+    memcpy(b->res->bytes + b->len, s, n);
     b->len += n;
 }
 
@@ -2284,7 +2439,7 @@ static void format_pad(struct format_buf *b, int64_t n) {
     if (n <= 0)
         return;
     format_reserve(b, n);
-    memset(b->res->str + b->len, ' ', n);
+    memset(b->res->bytes + b->len, ' ', n);
     b->len += n;
 }
 
@@ -2294,12 +2449,12 @@ static void format_str(struct format_buf *b, B_str s, bool left, int width, int 
     int64_t nchars = s->nchars;
     int64_t nbytes = s->nbytes;
     if (prec >= 0 && prec < nchars) {
-        nbytes = skip_chars(s, s->str, prec) - s->str;
+        nbytes = skip_chars(s, s->bytes, prec) - s->bytes;
         nchars = prec;
     }
     if (!left)
         format_pad(b, width - nchars);
-    format_append(b, (const char *)s->str, nbytes);
+    format_append(b, (const char *)s->bytes, nbytes);
     if (left)
         format_pad(b, width - nchars);
 }
@@ -2316,7 +2471,7 @@ static void format_printf(struct format_buf *b, const char *spec, ...) {
         RAISE_EXC(&B_str_invalid_format_error);
     }
     format_reserve(b, n);
-    vsnprintf((char *)b->res->str + b->len, n + 1, spec, args);
+    vsnprintf((char *)b->res->bytes + b->len, n + 1, spec, args);
     va_end(args);
     b->len += n;
 }

@@ -1,0 +1,62 @@
+# A str or bytes node holds two values, its children, in place of bytes.
+# Acton code makes none yet, so the C functions here build nodes by hand
+# and check the C readers of str and bytes on them: copying, reading in one
+# run, the chunk cursor, flattening, comparing and hashing.
+
+def check_str_nodes() -> bool:
+    NotImplemented
+
+def check_bytes_nodes() -> bool:
+    NotImplemented
+
+def flat_str_node(parts: list[str]) -> str:
+    """The flat value of a node of the non-empty parts, left to right"""
+    NotImplemented
+
+def flat_bytes_node(parts: list[bytes]) -> bytes:
+    """The flat value of a node of the non-empty parts, left to right"""
+    NotImplemented
+
+def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+def check_flatten(failures: list[str]):
+    parts = ["abc", "déf", "x" * 300, "", "\U0001F600", "tail"]
+    want = "".join(parts)
+    got = flat_str_node(parts)
+    expect(failures, got == want and len(got) == len(want), "a flattened str node")
+    expect(failures, hash(got) == hash(want), "the hash of a flattened str node")
+
+    bparts = [b"abc", b"\x00\xff", b"x" * 300, b"", b"tail"]
+    bwant = b"".join(bparts)
+    bgot = flat_bytes_node(bparts)
+    expect(failures, bgot == bwant and len(bgot) == len(bwant), "a flattened bytes node")
+    expect(failures, hash(bgot) == hash(bwant), "the hash of a flattened bytes node")
+
+    # Many nodes over new values while the collector runs
+    for i in range(2000):
+        ps = [str(i), "-" * (i % 200), str(i * 7)]
+        if flat_str_node(ps) != "".join(ps):
+            failures.append("flattened str node " + str(i))
+            break
+        bs = [str(i).encode(), b"." * (i % 150), b"\x00"]
+        if flat_bytes_node(bs) != b"".join(bs):
+            failures.append("flattened bytes node " + str(i))
+            break
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        try:
+            expect(failures, check_str_nodes(), "str nodes")
+        except ValueError as e:
+            failures.append("str nodes: " + e.error_message)
+        try:
+            expect(failures, check_bytes_nodes(), "bytes nodes")
+        except ValueError as e:
+            failures.append("bytes nodes: " + e.error_message)
+        check_flatten(failures)
+        for f in failures:
+            print("FAIL:", f)
+        env.exit(1 if len(failures) > 0 else 0)

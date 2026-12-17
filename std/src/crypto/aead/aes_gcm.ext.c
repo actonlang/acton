@@ -32,7 +32,7 @@ static void aes_gcm_check_key(B_bytes key) {
 // than call its methods, which a subclass could override.
 B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_generate_key(B_EnvRandom rand) {
     B_bytes key = actBytesUnfilled(AES_GCM_KEY_SIZE);
-    B_EnvRandom_fill(key->str, AES_GCM_KEY_SIZE);
+    B_EnvRandom_fill(key->bytes, AES_GCM_KEY_SIZE);
     return key;
 }
 
@@ -44,15 +44,33 @@ B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_encrypt(B_EnvRandom rand, B_bytes key, B_byt
 
     int64_t out_len = AES_GCM_NONCE_SIZE + text_len + AES_GCM_TAG_SIZE;
     B_bytes res = actBytesUnfilled(out_len);
-    unsigned char *out = res->str;
+    unsigned char *out = res->bytes;
     unsigned char *nonce = out;
     unsigned char *c = out + AES_GCM_NONCE_SIZE;
     unsigned char *tag = c + text_len;
     B_EnvRandom_fill(nonce, AES_GCM_NONCE_SIZE);
-    zig_crypto_aead_aes_gcm_encrypt(c, tag,
-                                    plaintext->str, (size_t)text_len,
-                                    associated_data->str, (size_t)associated_data->nbytes,
-                                    nonce, key->str, (size_t)key->nbytes);
+    // A node is read from a malloc'd copy, which the handler frees if a later
+    // copy cannot be made. The copies are assigned after the setjmp of $PUSH
+    // and read in the handler, thus volatile.
+    unsigned char *volatile copies[3] = {NULL, NULL, NULL};
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        const unsigned char *text = actBytesRead(plaintext, &copies[0]);
+        const unsigned char *ad = actBytesRead(associated_data, &copies[1]);
+        const unsigned char *k = actBytesRead(key, &copies[2]);
+        zig_crypto_aead_aes_gcm_encrypt(c, tag,
+                                        text, (size_t)text_len,
+                                        ad, (size_t)associated_data->nbytes,
+                                        nonce, k, (size_t)key->nbytes);
+        $DROP();
+    } else {
+        B_BaseException ex = $POP();
+        for (int i = 0; i < 3; i++)
+            free(copies[i]);
+        $RAISE(ex);
+    }
+    for (int i = 0; i < 3; i++)
+        free(copies[i]);
     return res;
 }
 
@@ -64,15 +82,33 @@ B_bytes stdQ_cryptoQ_aeadQ_aes_gcmQ_decrypt(B_bytes key, B_bytes ciphertext, B_b
     if (text_len < 0 || text_len > AES_GCM_MAX_TEXT_SIZE)
         RAISE(stdQ_cryptoQ_aeadQ_aes_gcmQ_DecryptionError, actStrFromCString("AES-GCM ciphertext has invalid length"));
 
-    const unsigned char *nonce = ciphertext->str;
-    const unsigned char *c = nonce + AES_GCM_NONCE_SIZE;
-    const unsigned char *tag = c + text_len;
     // The data of a value is never NULL, also when it is empty, as the Zig
     // functions require of the output pointer
     B_bytes res = actBytesUnfilled(text_len);
-    if (!zig_crypto_aead_aes_gcm_decrypt(res->str, c, (size_t)text_len, tag,
-                                         associated_data->str, (size_t)associated_data->nbytes,
-                                         nonce, key->str, (size_t)key->nbytes))
-        RAISE(stdQ_cryptoQ_aeadQ_aes_gcmQ_DecryptionError, actStrFromCString("AES-GCM authentication failed"));
+    // A node is read from a malloc'd copy, which the handler frees if a later
+    // copy cannot be made or the authentication fails. The copies are
+    // assigned after the setjmp of $PUSH and read in the handler, thus
+    // volatile.
+    unsigned char *volatile copies[3] = {NULL, NULL, NULL};
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        const unsigned char *nonce = actBytesRead(ciphertext, &copies[0]);
+        const unsigned char *c = nonce + AES_GCM_NONCE_SIZE;
+        const unsigned char *tag = c + text_len;
+        const unsigned char *ad = actBytesRead(associated_data, &copies[1]);
+        const unsigned char *k = actBytesRead(key, &copies[2]);
+        if (!zig_crypto_aead_aes_gcm_decrypt(res->bytes, c, (size_t)text_len, tag,
+                                             ad, (size_t)associated_data->nbytes,
+                                             nonce, k, (size_t)key->nbytes))
+            RAISE(stdQ_cryptoQ_aeadQ_aes_gcmQ_DecryptionError, actStrFromCString("AES-GCM authentication failed"));
+        $DROP();
+    } else {
+        B_BaseException ex = $POP();
+        for (int i = 0; i < 3; i++)
+            free(copies[i]);
+        $RAISE(ex);
+    }
+    for (int i = 0; i < 3; i++)
+        free(copies[i]);
     return res;
 }

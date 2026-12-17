@@ -36,6 +36,27 @@ static struct B_ZeroDivisionError B_bigint_zero_division_error =
 
 int64_t set_str(zz_ptr a, unsigned char *str, int64_t nbytes, B_int intbase);
 
+// set_str of the bytes of s. A node is parsed from a malloc'd copy, which the
+// handler frees if s is no integer literal. copy is assigned after the
+// setjmp of $PUSH and read in the handler, thus volatile.
+static void bigint_set_str(zz_ptr a, B_str s, B_int base) {
+    if (s->bytes != NULL) {
+        set_str(a, s->bytes, s->nbytes, base);
+        return;
+    }
+    unsigned char *volatile copy = NULL;
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        set_str(a, (unsigned char *)actStrRead(s, &copy), s->nbytes, base);
+        $DROP();
+    } else {
+        B_BaseException ex = $POP();
+        free(copy);
+        $RAISE(ex);
+    }
+    free(copy);
+}
+
 B_bigint malloc_bigint() {
     B_bigint res = acton_new(sizeof(struct B_bigint), &B_bigintG_methods, GC_I_NORMAL);
     // BSDNT supports an empty, allocation-free value. Operations allocate
@@ -58,7 +79,7 @@ B_bigint B_bigintG_new(B_atom a, B_int base) {
     if (base) {
         if ($ISINSTANCE0(a,B_str)) {
             B_bigint res = malloc_bigint();
-            set_str(&res->val, ((B_str)a)->str, ((B_str)a)->nbytes, base);
+            bigint_set_str(&res->val, (B_str)a, base);
             return res;
         } else {
             RAISE_EXC(&B_bigint_base_requires_str_error);
@@ -129,7 +150,7 @@ B_bigint B_bigintG_new(B_atom a, B_int base) {
     if ($ISINSTANCE0(a,B_bool)) return toB_bigint(((B_bool)a)->val);
     if ($ISINSTANCE0(a,B_str)) {
         B_bigint res = malloc_bigint();
-        set_str(&res->val, ((B_str)a)->str, ((B_str)a)->nbytes, base);
+        bigint_set_str(&res->val, (B_str)a, base);
         return res;
     }
     RAISE_EXC(&B_bigint_unsupported_atom_error);

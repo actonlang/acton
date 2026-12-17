@@ -5,24 +5,41 @@ struct B_strG_class;
 // this much add up without overflowing an int64_t.
 #define MAX_STR_LEN (INT64_MAX / 8)
 
-// A str is a block, one object of its header and the bytes right behind it,
-// or a header whose bytes lie elsewhere: a view of a block, or bytes in
-// permanent storage. Only the latter has base, which holds the block or is
-// NULL for permanent storage; a block's header ends before it. A block and
-// a header over permanent storage are of the pointer-free kind, which the
+// A flat str is a block, one object of its header and the bytes right
+// behind it, or a header whose bytes lie elsewhere: a view of a block, or
+// bytes in permanent storage. Only the latter has base, which holds the
+// block or is NULL for permanent storage; a block's header ends before it.
+// A str whose bytes field is NULL is a node, struct B_strN. C code reads
+// the bytes through the accessors below, which handle both. A block and a
+// header over permanent storage are of the pointer-free kind, which the
 // collector does not scan, and a view is of the class kind, which it marks
 // by base (str_describe).
 struct B_str {
     struct B_strG_class *$class;
     int64_t nbytes;          // length of str in bytes
     int64_t nchars;          // length of str in Unicode chars
-    unsigned char *str;      // nbytes bytes of UTF-8, not NUL-terminated
-    B_str base;              // the block that str lies in, or NULL
+    unsigned char *bytes;    // nbytes bytes of UTF-8, not NUL-terminated;
+                             // NULL in a node
+    B_str base;              // the block that bytes lie in, or NULL
+};
+
+// A str node, made by concatenation: it holds two strs, its children, in
+// place of bytes. Its children are not empty, and its lengths and depth
+// follow from theirs.
+typedef struct B_strN *B_strN;
+struct B_strN {
+    struct B_strG_class *$class;
+    int64_t nbytes;          // left->nbytes + right->nbytes
+    int64_t nchars;          // left->nchars + right->nchars
+    unsigned char *bytes;    // NULL
+    B_str left;
+    B_str right;
+    int64_t depth;           // 1 + the larger depth of the children
 };
 #define B_strG_GCFIELDS(F, X)  \
     F(struct B_str, nbytes, X) \
     F(struct B_str, nchars, X) \
-    F(struct B_str, str, X)    \
+    F(struct B_str, bytes, X)  \
     F(struct B_str, base, X)
 ACTON_GC_CHECK_FIELDS(struct B_str, B_strG_GCFIELDS, 1);
 
@@ -146,15 +163,27 @@ B_Iterator B_bytearray_iter_init(B_IteratorD_bytearray iter, B_bytearray src);
 struct B_bytes {
     struct B_bytesG_class *$class;
     int64_t nbytes;
-    unsigned char *str;      // nbytes bytes, not NUL-terminated
+    unsigned char *bytes;    // nbytes bytes, not NUL-terminated; NULL in a
+                             // node
     B_bytes base;            // as in a str: the block or NULL, in a
                              // header whose bytes lie elsewhere
 };
 #define B_bytesG_GCFIELDS(F, X)  \
     F(struct B_bytes, nbytes, X) \
-    F(struct B_bytes, str, X)    \
+    F(struct B_bytes, bytes, X)  \
     F(struct B_bytes, base, X)
 ACTON_GC_CHECK_FIELDS(struct B_bytes, B_bytesG_GCFIELDS, 1);
+
+// A bytes node, as a str node
+typedef struct B_bytesN *B_bytesN;
+struct B_bytesN {
+    struct B_bytesG_class *$class;
+    int64_t nbytes;          // left->nbytes + right->nbytes
+    unsigned char *bytes;    // NULL
+    B_bytes left;
+    B_bytes right;
+    int64_t depth;
+};
 
 // The unadorned constructors borrow the input, which must be permanent
 // storage that is never freed or changed, such as a string literal or a
@@ -171,7 +200,52 @@ B_bytes actBytesFromCStringLengthCopy(const char *str, int64_t len);
 // uses the value.
 B_bytes actBytesUnfilled(int64_t len);
 
-char *fromB_bytes(B_bytes b);
+// Reading the bytes of a str or bytes, which is flat or a node.
+//
+// C code that returns the value, or a part of it, to Acton takes actStrFlat
+// or actBytesFlat: the value itself when it is flat, else a new flat value
+// with its bytes, which the caller holds while C uses them. C code that only
+// reads the bytes in one run takes actStrRead or actBytesRead, which copy a
+// node into a malloc'd buffer that the caller frees, or copies the bytes to
+// a buffer of its own with actStrCopyTo or actBytesCopyTo. Code that can
+// take the bytes in pieces walks them with the chunk cursor.
+B_str actStrFlatten(B_str s);
+B_bytes actBytesFlatten(B_bytes b);
+
+static inline B_str actStrFlat(B_str s) {
+    return __builtin_expect(s->bytes != NULL, 1) ? s : actStrFlatten(s);
+}
+
+static inline B_bytes actBytesFlat(B_bytes b) {
+    return __builtin_expect(b->bytes != NULL, 1) ? b : actBytesFlatten(b);
+}
+
+// Copy all nbytes bytes to dst
+void actStrCopyTo(unsigned char *dst, B_str s);
+void actBytesCopyTo(unsigned char *dst, B_bytes b);
+
+// The bytes of a value in one run, for C that only reads them: the value's
+// own bytes when it is flat; for a node, a copy in a new malloc'd buffer,
+// which is also stored in *copy for the caller to free, after the last read
+// and in the handler of any raise in between. *copy is not changed for a
+// flat value, so a caller sets it to NULL first. Raises MemoryError when
+// malloc fails.
+const unsigned char *actStrRead(B_str s, unsigned char *volatile *copy);
+const unsigned char *actBytesRead(B_bytes b, unsigned char *volatile *copy);
+
+// The chunk cursor: a value's bytes one leaf at a time, in order; a flat
+// value is one leaf, and an empty one none. It lives in C locals only, so
+// its stack is on the C stack, which the collector scans.
+typedef struct act_chunks {
+    $WORD value;             // the str or bytes walked
+    int64_t pos;             // the offset of the next leaf
+    int64_t sp;              // entries in use
+    bool is_bytes;           // whether value is a bytes, else a str
+    $WORD stack[96];         // the subtrees still to visit
+} act_chunks;
+void actStrChunks(act_chunks *it, B_str s);
+void actBytesChunks(act_chunks *it, B_bytes b);
+bool actChunkNext(act_chunks *it, const unsigned char **p, int64_t *n);
 
 
 // Iterators over bytes ///////////////////////////////////////////////////////
@@ -257,10 +331,28 @@ static inline int64_t B_bytearray_len(B_bytearray self) {
 }
 
 // Witness-free string operations used by generated code and protocol wrappers.
+bool B_str_eq_leaves(B_str a, B_str b);
+
 static inline bool B_str_eq(B_str a, B_str b) {
     if (a == b)
         return true;
-    return a->nbytes == b->nbytes && memcmp(a->str, b->str, a->nbytes) == 0;
+    if (a->nbytes != b->nbytes)
+        return false;
+    if (__builtin_expect(a->bytes != NULL && b->bytes != NULL, 1))
+        return memcmp(a->bytes, b->bytes, a->nbytes) == 0;
+    return B_str_eq_leaves(a, b);
+}
+
+// Whether s holds the n bytes at lit, for the name comparison of generated
+// __get_attr__ code
+bool B_str_eq_lit_leaves(B_str s, const char *lit, int64_t n);
+
+static inline bool B_str_eq_lit(B_str s, const char *lit, int64_t n) {
+    if (s->nbytes != n)
+        return false;
+    if (__builtin_expect(s->bytes != NULL, 1))
+        return memcmp(s->bytes, lit, n) == 0;
+    return B_str_eq_lit_leaves(s, lit, n);
 }
 B_str B_str_add(B_str s, B_str t);
 

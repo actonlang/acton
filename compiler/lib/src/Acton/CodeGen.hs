@@ -1579,8 +1579,7 @@ genGetAttr env cname                = case findQName (NoQ cname) env of
         branch n t                  = (text "if" <+> parens (nameEq n) <+> char '{') $+$
                                       nest 4 (text "return" <+> parens (text "B_value") <> retval n t <> semi) $+$
                                       char '}'
-        nameEq n                    = gen env nameKW <> text "->nbytes ==" <+> len <+> text "&& memcmp" <>
-                                      parens (gen env nameKW <> text "->str" <> comma <+> lit <> comma <+> len) <+> text "== 0"
+        nameEq n                    = text "B_str_eq_lit" <> parens (gen env nameKW <> comma <+> lit <> comma <+> len)
           where lit                 = doubleQuotes (text (nstr n))
                 len                 = text "sizeof" <> parens lit <+> text "- 1"
         retval n t

@@ -267,9 +267,9 @@ static B_list B_bitset_elements(B_bitset self) {
 }
 
 B_str B_bitset_str(B_bitset self) {
-    B_str values = B_strD_join_par('[', B_bitset_elements(self), ']');
+    B_str values = actStrFlat(B_strD_join_par('[', B_bitset_elements(self), ']'));
     return $FORMAT("bitset(%lld, %.*s)", (long long)self->capacity,
-                   values->nbytes, values->str);
+                   values->nbytes, values->bytes);
 }
 
 B_str B_bitset_repr(B_bitset self) {

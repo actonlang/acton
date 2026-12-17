@@ -226,7 +226,12 @@ B_bytes zlibQ_compress(B_bytes data) {
         RAISE(B_ValueError, $FORMAT("Unable to compress data, init error: %d", ret));
     }
 
-    stream.next_in = (Bytef *)data->str;
+    // The bytes of data can lie in several runs, which the chunk cursor
+    // gives in turn
+    act_chunks it;
+    actBytesChunks(&it, data);
+    const unsigned char *chunk = NULL;
+    int64_t chunk_left = 0;
     int64_t input_left = data->nbytes;
     int64_t output_size = 64 * 1024;
     int64_t output_len = 0;
@@ -237,10 +242,15 @@ B_bytes zlibQ_compress(B_bytes data) {
     }
 
     // zlib's per-call counts are uInt, and total_out can wrap on Windows.
-    // Feed bounded chunks and keep the full output length ourselves.
+    // Feed bounded pieces and keep the full output length ourselves.
     while (1) {
-        if (stream.avail_in == 0) {
-            stream.avail_in = input_left > UINT_MAX ? UINT_MAX : (uInt)input_left;
+        if (stream.avail_in == 0 && input_left > 0) {
+            if (chunk_left == 0)
+                actChunkNext(&it, &chunk, &chunk_left);
+            stream.next_in = (Bytef *)chunk;
+            stream.avail_in = chunk_left > UINT_MAX ? UINT_MAX : (uInt)chunk_left;
+            chunk += stream.avail_in;
+            chunk_left -= stream.avail_in;
             input_left -= stream.avail_in;
         }
         if (output_len == output_size) {
@@ -324,7 +334,12 @@ B_bytes zlibQ_decompress(B_bytes data) {
         RAISE(B_ValueError, $FORMAT("Unable to decompress data, init error: %d", ret));
     }
 
-    stream.next_in = (Bytef *)data->str;
+    // The bytes of data can lie in several runs, which the chunk cursor
+    // gives in turn
+    act_chunks it;
+    actBytesChunks(&it, data);
+    const unsigned char *chunk = NULL;
+    int64_t chunk_left = 0;
     int64_t input_left = data->nbytes;
     int64_t output_size = 64 * 1024;
     int64_t output_len = 0;
@@ -336,8 +351,13 @@ B_bytes zlibQ_decompress(B_bytes data) {
 
     // Keep the full output length independently of zlib's per-call counts.
     while (1) {
-        if (stream.avail_in == 0) {
-            stream.avail_in = input_left > UINT_MAX ? UINT_MAX : (uInt)input_left;
+        if (stream.avail_in == 0 && input_left > 0) {
+            if (chunk_left == 0)
+                actChunkNext(&it, &chunk, &chunk_left);
+            stream.next_in = (Bytef *)chunk;
+            stream.avail_in = chunk_left > UINT_MAX ? UINT_MAX : (uInt)chunk_left;
+            chunk += stream.avail_in;
+            chunk_left -= stream.avail_in;
             input_left -= stream.avail_in;
         }
         if (output_len == output_size) {
@@ -669,7 +689,7 @@ UTF-8 of exactly `nchars` characters:
 
 ```c
 B_str greeting = actStrUnfilled(5, 6);
-memcpy(greeting->str, "h\xc3\xa9llo", 6);
+memcpy(greeting->bytes, "h\xc3\xa9llo", 6);
 ```
 
 The data of an Acton string is `nbytes` long, with no NUL after it. For a C
@@ -683,3 +703,47 @@ buffer. Both borrow, so the buffer must be permanent storage, as for strings.
 
 Use `actBytesFromCStringCopy(s)` or `actBytesFromCStringLengthCopy(s, n)` when
 the input can change or be freed. Both length variants take an `int64_t`.
+
+## Reading strings and bytes
+
+A `str` or `bytes` value is either flat, with its `nbytes` bytes in one run
+that its `bytes` field points to, or a node, whose `bytes` field is `NULL`
+and whose bytes lie in the values it is made of. C code reads a value
+through these functions, which take both kinds:
+
+| Function | Gives |
+| --- | --- |
+| `actStrCopyTo(dst, s)`, `actBytesCopyTo(dst, b)` | All `nbytes` bytes, copied to `dst` |
+| `actStrRead(s, &copy)`, `actBytesRead(b, &copy)` | A pointer to all the bytes in one run |
+| `actStrChunks(&it, s)`, `actBytesChunks(&it, b)`, `actChunkNext(&it, &p, &n)` | Each run of bytes in turn |
+| `actStrFlat(s)`, `actBytesFlat(b)` | A flat value with the same bytes |
+| `B_str_eq(a, b)`, `B_str_eq_lit(s, lit, n)` | Whether two strs, or a str and `n` bytes, are equal |
+
+`actStrRead` and `actBytesRead` return the value's own bytes when it is
+flat. For a node they copy the bytes to memory from `malloc()`, store it in
+`copy` and return it, so the caller frees `copy` when it is done, also when
+it leaves on an exception; `free(NULL)` does nothing. They raise
+`MemoryError` when the copy cannot be allocated:
+
+```c
+unsigned char *copy = NULL;
+const unsigned char *p = actBytesRead(data, &copy);
+sha256(p, data->nbytes, digest);
+free(copy);
+```
+
+The chunk cursor reads without a copy, one run at a time:
+
+```c
+act_chunks it;
+actBytesChunks(&it, data);
+const unsigned char *p;
+int64_t n;
+while (actChunkNext(&it, &p, &n))
+    sha256_update(&ctx, p, n);
+```
+
+C code that returns the value, or a part of it, to Acton, or keeps it in an
+object, takes `actStrFlat(s)` or `actBytesFlat(b)`, the value itself when it
+is flat, and reads its `bytes` field after that. A pointer into the bytes of
+a value is valid while the value is reachable.

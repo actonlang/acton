@@ -71,14 +71,16 @@ static void stdQ_reQ_raise_compile_error(int errornumber, PCRE2_SIZE erroroffset
 void *stdQ_reQ__compile (B_str arg_pattern) {
     int errornumber;
     PCRE2_SIZE erroroffset;
+    unsigned char *copy = NULL;
     pcre2_code *re = pcre2_compile(
-        (PCRE2_SPTR)arg_pattern->str,
+        (PCRE2_SPTR)actStrRead(arg_pattern, &copy),
         arg_pattern->nbytes,
         PCRE2_UTF,
         &errornumber,
         &erroroffset,
         NULL
     );
+    free(copy);
     if (re == NULL)
         stdQ_reQ_raise_compile_error(errornumber, erroroffset);
     // JIT counts match limits differently and ignores heap and depth limits.
@@ -139,12 +141,12 @@ static PCRE2_SIZE stdQ_reQ_start_offset(B_str arg_text, int64_t arg_start_pos) {
 // Checking the remaining subject on every call would make repeated searches
 // quadratic. Keep checking captured boundaries: \C may split a character.
 static int stdQ_reQ_exec(pcre2_code *re, B_str text, PCRE2_SIZE start_offset, pcre2_match_data *match_data) {
-    int rc = pcre2_match(re, text->str, text->nbytes, start_offset,
+    int rc = pcre2_match(re, text->bytes, text->nbytes, start_offset,
                          PCRE2_NO_UTF_CHECK, match_data, NULL);
     // The default JIT stack lives on the calling thread's machine stack.
     // A pattern that needs more space can still run with the interpreter.
     if (rc == PCRE2_ERROR_JIT_STACKLIMIT)
-        rc = pcre2_match(re, text->str, text->nbytes, start_offset,
+        rc = pcre2_match(re, text->bytes, text->nbytes, start_offset,
                          PCRE2_NO_UTF_CHECK | PCRE2_NO_JIT, match_data, NULL);
     if (rc == PCRE2_ERROR_NOMATCH)
         return rc;
@@ -171,8 +173,8 @@ static int stdQ_reQ_exec(pcre2_code *re, B_str text, PCRE2_SIZE start_offset, pc
         PCRE2_SIZE end = ovector[2*i+1];
         if (start == PCRE2_UNSET || end == PCRE2_UNSET)
             continue;
-        if (!stdQ_reQ_char_boundary(text->str, text->nbytes, start) ||
-            !stdQ_reQ_char_boundary(text->str, text->nbytes, end))
+        if (!stdQ_reQ_char_boundary(text->bytes, text->nbytes, start) ||
+            !stdQ_reQ_char_boundary(text->bytes, text->nbytes, end))
             RAISE_EXC(&stdQ_reQ_split_char_error);
     }
     return rc;
@@ -186,7 +188,7 @@ static stdQ_reQ_Match stdQ_reQ_match_code(pcre2_code *re, B_str arg_pattern, B_s
     B_list groups = B_listG_new(NULL, NULL);
     B_dict named_groups = $NEW(B_dict, hwit, NULL, NULL);
 
-    PCRE2_SPTR text = (PCRE2_SPTR)arg_text->str;
+    PCRE2_SPTR text = (PCRE2_SPTR)arg_text->bytes;
 
     uint32_t capture_count;
     pcre2_pattern_info(re, PCRE2_INFO_CAPTURECOUNT, &capture_count);
@@ -274,6 +276,7 @@ static stdQ_reQ_Match stdQ_reQ_match_code(pcre2_code *re, B_str arg_pattern, B_s
 }
 
 stdQ_reQ_Match stdQ_reQ_PatternD__match (stdQ_reQ_Pattern self, B_str arg_text, int64_t arg_start_pos) {
+    arg_text = actStrFlat(arg_text);
     PCRE2_SIZE start_offset = stdQ_reQ_start_offset(arg_text, arg_start_pos);
     stdQ_reQ_Match result = stdQ_reQ_match_code(stdQ_reQ_Pattern_code(self), self->pattern, arg_text, start_offset);
     GC_reachable_here(self);
@@ -310,17 +313,21 @@ static void stdQ_reQ_append(unsigned char *volatile *buffer, int64_t *length, in
 // throughout the scan. A NULL replacement selects counting; result is only
 // used for replacement. Mutable match data belongs to this call, not Pattern.
 static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacement, B_str *result) {
+    // The result can be text itself, so a node is flattened
+    text = actStrFlat(text);
     pcre2_code *re = stdQ_reQ_Pattern_code(self);
     uint32_t capture_count;
     pcre2_pattern_info(re, PCRE2_INFO_CAPTURECOUNT, &capture_count);
     pcre2_match_data *volatile match_data = NULL;
     unsigned char *volatile buffer = NULL;
+    unsigned char *volatile replacement_copy = NULL;
     int64_t count = 0;
     struct JumpBuf frame;
     if ($PUSH(&frame)) {
         match_data = pcre2_match_data_create(capture_count + 1, NULL);
         if (match_data == NULL)
             RAISE_EXC(&stdQ_reQ_allocation_failed_error);
+        const unsigned char *rep = replacement != NULL ? actStrRead(replacement, &replacement_copy) : NULL;
         PCRE2_SIZE pos = 0;
         PCRE2_SIZE copied = 0;
         int64_t length = 0;
@@ -333,8 +340,8 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
             PCRE2_SIZE end = ovector[1];
             count++;
             if (replacement != NULL) {
-                stdQ_reQ_append(&buffer, &length, &capacity, text->str + copied, start - copied);
-                stdQ_reQ_append(&buffer, &length, &capacity, replacement->str, replacement->nbytes);
+                stdQ_reQ_append(&buffer, &length, &capacity, text->bytes + copied, start - copied);
+                stdQ_reQ_append(&buffer, &length, &capacity, rep, replacement->nbytes);
                 copied = end;
             }
             pos = end;
@@ -344,14 +351,14 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
                 // Step over one whole UTF-8 character after an empty match.
                 do {
                     pos++;
-                } while (pos < text->nbytes && (text->str[pos] & 0xC0) == 0x80);
+                } while (pos < text->nbytes && (text->bytes[pos] & 0xC0) == 0x80);
             }
         }
         if (replacement != NULL) {
             if (count == 0) {
                 *result = text;
             } else {
-                stdQ_reQ_append(&buffer, &length, &capacity, text->str + copied, text->nbytes - copied);
+                stdQ_reQ_append(&buffer, &length, &capacity, text->bytes + copied, text->nbytes - copied);
                 *result = actStrFromCStringLengthCopy((const char *)buffer, length);
             }
         }
@@ -360,6 +367,7 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
         B_BaseException ex = $POP();
         pcre2_match_data_free(match_data);
         free(buffer);
+        free(replacement_copy);
         GC_reachable_here(self);
         GC_reachable_here(text);
         GC_reachable_here(replacement);
@@ -367,10 +375,15 @@ static int64_t stdQ_reQ_scan(stdQ_reQ_Pattern self, B_str text, B_str replacemen
     }
     pcre2_match_data_free(match_data);
     free(buffer);
+    free(replacement_copy);
     GC_reachable_here(self);
     GC_reachable_here(text);
     GC_reachable_here(replacement);
     return count;
+}
+
+B_str stdQ_reQ__flat(B_str s) {
+    return actStrFlat(s);
 }
 
 int64_t stdQ_reQ_PatternD_count(stdQ_reQ_Pattern self, B_str text) {
@@ -384,17 +397,20 @@ B_str stdQ_reQ_PatternD_replace(stdQ_reQ_Pattern self, B_str text, B_str replace
 }
 
 stdQ_reQ_Match stdQ_reQ__match (B_str arg_pattern, B_str arg_text, int64_t arg_start_pos) {
+    arg_text = actStrFlat(arg_text);
     PCRE2_SIZE start_offset = stdQ_reQ_start_offset(arg_text, arg_start_pos);
     int errornumber;
     PCRE2_SIZE erroroffset;
+    unsigned char *copy = NULL;
     pcre2_code *re = pcre2_compile(
-        (PCRE2_SPTR)arg_pattern->str,
+        (PCRE2_SPTR)actStrRead(arg_pattern, &copy),
         arg_pattern->nbytes,
         PCRE2_UTF,
         &errornumber,
         &erroroffset,
         NULL
     );
+    free(copy);
     if (re == NULL)
         stdQ_reQ_raise_compile_error(errornumber, erroroffset);
 

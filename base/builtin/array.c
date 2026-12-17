@@ -103,8 +103,8 @@ B_str B_array_str(B_array self, B_Show show) {
         }
     }
 
-    B_str bracketed = B_strD_join_par('[', parts, ']');
-    return $FORMAT("[|%.*s|]", bracketed->nbytes - 2, bracketed->str + 1);
+    B_str bracketed = actStrFlat(B_strD_join_par('[', parts, ']'));
+    return $FORMAT("[|%.*s|]", bracketed->nbytes - 2, bracketed->bytes + 1);
 }
 
 int64_t $arrayD_U__getitem_int(B_array self, int64_t index) {

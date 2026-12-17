@@ -67,11 +67,11 @@ int acton_replace_allocator(acton_malloc_func malloc_func,
 // when the function returns, and that the new object holds no pointers to
 // existing objects. A store into the new object therefore changes no other
 // memory. Without that, a byte store may change any memory, including the
-// fields the caller loaded s->str and res->str from, so a loop like
-// res->str[i] = s->str[t] has to load s->str and res->str again after every
-// byte. With it, the caller keeps loaded pointers and values in registers
-// across the stores, and the compiler can vectorize a loop that copies into the
-// new object. GC_ATTR_ALLOC_SIZE and GC_ATTR_CALLOC_SIZE give the size of the
+// fields the caller loaded s->bytes and res->bytes from, so a loop like
+// res->bytes[i] = s->bytes[t] has to load s->bytes and res->bytes again
+// after every byte. With it, the caller keeps loaded pointers and values in
+// registers across the stores, and the compiler can vectorize a loop that
+// copies into the new object. GC_ATTR_ALLOC_SIZE and GC_ATTR_CALLOC_SIZE give the size of the
 // returned object, which __builtin_object_size reports.
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc(size_t size);
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_atomic(size_t size);

@@ -11,17 +11,25 @@ extern fn B_ValueErrorG_new(B_str) ?*B_ValueError;
 extern fn B_MemoryErrorG_new(B_str) ?*B_MemoryError;
 extern fn @"$RAISE"(?*B_BaseException) void;
 extern fn actBytesUnfilled(nbytes: i64) *bytes;
+extern fn actBytesFlatten(b: *bytes) *bytes;
 
 // B_bytes
 pub const bytes = extern struct {
     class: usize,
-    nbytes: i64,              // length of str in bytes
-    str: [*]const u8,           // nbytes bytes, not NUL-terminated
+    nbytes: i64,              // length in bytes
+    bytes: ?[*]const u8,      // nbytes bytes, not NUL-terminated; null in a node
     base: ?*bytes,            // as in struct B_bytes in builtin/str.h
 };
 
+// The nbytes bytes of b, read from a flat copy, as actBytesFlat in
+// builtin/str.h makes it, when b is a node
+pub fn bytes_data(b: *bytes) []const u8 {
+    const f = if (b.bytes != null) b else actBytesFlatten(b);
+    return f.bytes.?[0..@intCast(f.nbytes)];
+}
+
 // A new bytes value of nbytes bytes from actBytesUnfilled in builtin/str.c,
-// whose data str[0..nbytes] the caller fills before anything else uses it.
+// whose data bytes[0..nbytes] the caller fills before anything else uses it.
 // An empty value still has a real buffer from the collector instead of the
 // dangling pointer a zero-length Zig allocation yields.
 pub fn new_bytes(nbytes: usize) *bytes {
@@ -38,7 +46,8 @@ pub const str = extern struct {
     class: usize,
     nbytes: i64,              // length of str in bytes
     nchars: i64,              // length of str in Unicode chars
-    str: [*]const u8,           // nbytes bytes of UTF-8, not NUL-terminated
+    bytes: ?[*]const u8,      // nbytes bytes of UTF-8, not NUL-terminated;
+                              // null in a node
     base: ?*str,              // as in struct B_str in builtin/str.h
 };
 

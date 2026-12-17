@@ -1895,7 +1895,12 @@ static void print_unhandled_exception(B_BaseException exception, const char *fmt
         va_start(ap, fmt);
         vfprintf(stderr, fmt, ap);
         va_end(ap);
-        fwrite(msg->str, 1, (size_t)msg->nbytes, stderr);
+        act_chunks it;
+        actStrChunks(&it, msg);
+        const unsigned char *p;
+        int64_t n;
+        while (actChunkNext(&it, &p, &n))
+            fwrite(p, 1, (size_t)n, stderr);
         fputc('\n', stderr);
         return;
     }
@@ -1904,7 +1909,7 @@ static void print_unhandled_exception(B_BaseException exception, const char *fmt
     va_start(ap, fmt);
     vsnprintf(buf, (size_t)header_len + 1, fmt, ap);
     va_end(ap);
-    memcpy(buf + header_len, msg->str, (size_t)msg->nbytes);
+    actStrCopyTo((unsigned char *)buf + header_len, msg);
     buf[len - 1] = '\n';
     fwrite(buf, 1, len, stderr);
     free(buf);

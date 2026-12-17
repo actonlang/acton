@@ -65,13 +65,13 @@ ACTON_GC_CHECK_PARENT(struct cptr_fieldsQ_Conn, B_ActorG_GCFIELDS, _h);
 B_ShowD_cptr cptr_fieldsQ_W_88module;
 B_ShowD_list cptr_fieldsQ_W_89module;
 B_value cptr_fieldsQ_HandleD___get_attr__ (cptr_fieldsQ_Handle self, B_str name) {
-    if (name->nbytes == sizeof("p") - 1 && memcmp(name->str, "p", sizeof("p") - 1) == 0) {
+    if (B_str_eq_lit(name, "p", sizeof("p") - 1)) {
         return (B_value)toB_cptr(self->p);
     }
-    if (name->nbytes == sizeof("opt") - 1 && memcmp(name->str, "opt", sizeof("opt") - 1) == 0) {
+    if (B_str_eq_lit(name, "opt", sizeof("opt") - 1)) {
         return (B_value)toB_cptr(self->opt);
     }
-    if (name->nbytes == sizeof("count") - 1 && memcmp(name->str, "count", sizeof("count") - 1) == 0) {
+    if (B_str_eq_lit(name, "count", sizeof("count") - 1)) {
         return (B_value)cptr_fieldsQ_HandleG_optional_box_count(self);
     }
     return B_None;

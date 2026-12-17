@@ -71,7 +71,7 @@ $Cont init_call_barrierQ_L_6ContD___deserialize__($Cont self, $Serial$state stat
 }
 struct $ContClass init_call_barrierQ_L_6ContG_methods;
 B_value init_call_barrierQ_BaseD___get_attr__ (init_call_barrierQ_Base self, B_str name) {
-    if (name->nbytes == sizeof("items") - 1 && memcmp(name->str, "items", sizeof("items") - 1) == 0) {
+    if (B_str_eq_lit(name, "items", sizeof("items") - 1)) {
         return (B_value)(self->items);
     }
     return B_None;
@@ -107,7 +107,7 @@ $R init_call_barrierQ_BaseG_new($Cont G_1) {
 }
 struct init_call_barrierQ_BaseG_class init_call_barrierQ_BaseG_methods;
 B_value init_call_barrierQ_DerivedD___get_attr__ (init_call_barrierQ_Derived self, B_str name) {
-    if (name->nbytes == sizeof("items") - 1 && memcmp(name->str, "items", sizeof("items") - 1) == 0) {
+    if (B_str_eq_lit(name, "items", sizeof("items") - 1)) {
         return (B_value)(self->items);
     }
     return B_None;
@@ -142,7 +142,7 @@ $R init_call_barrierQ_DerivedG_new($Cont G_1) {
 }
 struct init_call_barrierQ_DerivedG_class init_call_barrierQ_DerivedG_methods;
 B_value init_call_barrierQ_LaterD___get_attr__ (init_call_barrierQ_Later self, B_str name) {
-    if (name->nbytes == sizeof("items") - 1 && memcmp(name->str, "items", sizeof("items") - 1) == 0) {
+    if (B_str_eq_lit(name, "items", sizeof("items") - 1)) {
         return (B_value)(self->items);
     }
     return B_None;
@@ -177,7 +177,7 @@ $R init_call_barrierQ_LaterG_new($Cont G_1) {
 }
 struct init_call_barrierQ_LaterG_class init_call_barrierQ_LaterG_methods;
 B_value init_call_barrierQ_RenewD___get_attr__ (init_call_barrierQ_Renew self, B_str name) {
-    if (name->nbytes == sizeof("items") - 1 && memcmp(name->str, "items", sizeof("items") - 1) == 0) {
+    if (B_str_eq_lit(name, "items", sizeof("items") - 1)) {
         return (B_value)(self->items);
     }
     return B_None;

@@ -229,16 +229,16 @@ static $R gc_field_listsQ_V_1closure_adapter ($pure V_adapter, $Cont V_1adapter)
     return $R_CONT(V_1adapter, ((B_value)(($WORD (*) ($WORD))(($pure)(V_adapter))->$class->__eval__)(V_adapter)));
 }
 B_value gc_field_listsQ_ScalarsD___get_attr__ (gc_field_listsQ_Scalars self, B_str name) {
-    if (name->nbytes == sizeof("i") - 1 && memcmp(name->str, "i", sizeof("i") - 1) == 0) {
+    if (B_str_eq_lit(name, "i", sizeof("i") - 1)) {
         return (B_value)toB_int(self->i);
     }
-    if (name->nbytes == sizeof("f") - 1 && memcmp(name->str, "f", sizeof("f") - 1) == 0) {
+    if (B_str_eq_lit(name, "f", sizeof("f") - 1)) {
         return (B_value)toB_float(self->f);
     }
-    if (name->nbytes == sizeof("b") - 1 && memcmp(name->str, "b", sizeof("b") - 1) == 0) {
+    if (B_str_eq_lit(name, "b", sizeof("b") - 1)) {
         return (B_value)toB_bool(self->b);
     }
-    if (name->nbytes == sizeof("s") - 1 && memcmp(name->str, "s", sizeof("s") - 1) == 0) {
+    if (B_str_eq_lit(name, "s", sizeof("s") - 1)) {
         return (B_value)(self->s);
     }
     return B_None;
@@ -290,31 +290,31 @@ gc_field_listsQ_Scalars gc_field_listsQ_ScalarsG_new(int64_t G_1, B_str G_2) {
 }
 struct gc_field_listsQ_ScalarsG_class gc_field_listsQ_ScalarsG_methods;
 B_value gc_field_listsQ_FixedD___get_attr__ (gc_field_listsQ_Fixed self, B_str name) {
-    if (name->nbytes == sizeof("a") - 1 && memcmp(name->str, "a", sizeof("a") - 1) == 0) {
+    if (B_str_eq_lit(name, "a", sizeof("a") - 1)) {
         return (B_value)toB_i8(self->a);
     }
-    if (name->nbytes == sizeof("b") - 1 && memcmp(name->str, "b", sizeof("b") - 1) == 0) {
+    if (B_str_eq_lit(name, "b", sizeof("b") - 1)) {
         return (B_value)toB_i16(self->b);
     }
-    if (name->nbytes == sizeof("c") - 1 && memcmp(name->str, "c", sizeof("c") - 1) == 0) {
+    if (B_str_eq_lit(name, "c", sizeof("c") - 1)) {
         return (B_value)toB_i32(self->c);
     }
-    if (name->nbytes == sizeof("d") - 1 && memcmp(name->str, "d", sizeof("d") - 1) == 0) {
+    if (B_str_eq_lit(name, "d", sizeof("d") - 1)) {
         return (B_value)toB_u8(self->d);
     }
-    if (name->nbytes == sizeof("e") - 1 && memcmp(name->str, "e", sizeof("e") - 1) == 0) {
+    if (B_str_eq_lit(name, "e", sizeof("e") - 1)) {
         return (B_value)toB_u16(self->e);
     }
-    if (name->nbytes == sizeof("f") - 1 && memcmp(name->str, "f", sizeof("f") - 1) == 0) {
+    if (B_str_eq_lit(name, "f", sizeof("f") - 1)) {
         return (B_value)toB_u32(self->f);
     }
-    if (name->nbytes == sizeof("g") - 1 && memcmp(name->str, "g", sizeof("g") - 1) == 0) {
+    if (B_str_eq_lit(name, "g", sizeof("g") - 1)) {
         return (B_value)toB_u64(self->g);
     }
-    if (name->nbytes == sizeof("h") - 1 && memcmp(name->str, "h", sizeof("h") - 1) == 0) {
+    if (B_str_eq_lit(name, "h", sizeof("h") - 1)) {
         return (B_value)toB_u1(self->h);
     }
-    if (name->nbytes == sizeof("s") - 1 && memcmp(name->str, "s", sizeof("s") - 1) == 0) {
+    if (B_str_eq_lit(name, "s", sizeof("s") - 1)) {
         return (B_value)(self->s);
     }
     return B_None;
@@ -391,22 +391,22 @@ gc_field_listsQ_Fixed gc_field_listsQ_FixedG_new(B_str G_1) {
 }
 struct gc_field_listsQ_FixedG_class gc_field_listsQ_FixedG_methods;
 B_value gc_field_listsQ_OptionalsD___get_attr__ (gc_field_listsQ_Optionals self, B_str name) {
-    if (name->nbytes == sizeof("oi") - 1 && memcmp(name->str, "oi", sizeof("oi") - 1) == 0) {
+    if (B_str_eq_lit(name, "oi", sizeof("oi") - 1)) {
         return (B_value)gc_field_listsQ_OptionalsG_optional_box_oi(self);
     }
-    if (name->nbytes == sizeof("of") - 1 && memcmp(name->str, "of", sizeof("of") - 1) == 0) {
+    if (B_str_eq_lit(name, "of", sizeof("of") - 1)) {
         return (B_value)gc_field_listsQ_OptionalsG_optional_box_of(self);
     }
-    if (name->nbytes == sizeof("ob") - 1 && memcmp(name->str, "ob", sizeof("ob") - 1) == 0) {
+    if (B_str_eq_lit(name, "ob", sizeof("ob") - 1)) {
         return (B_value)gc_field_listsQ_OptionalsG_optional_box_ob(self);
     }
-    if (name->nbytes == sizeof("o8") - 1 && memcmp(name->str, "o8", sizeof("o8") - 1) == 0) {
+    if (B_str_eq_lit(name, "o8", sizeof("o8") - 1)) {
         return (B_value)gc_field_listsQ_OptionalsG_optional_box_o8(self);
     }
-    if (name->nbytes == sizeof("s") - 1 && memcmp(name->str, "s", sizeof("s") - 1) == 0) {
+    if (B_str_eq_lit(name, "s", sizeof("s") - 1)) {
         return (B_value)(self->s);
     }
-    if (name->nbytes == sizeof("ol") - 1 && memcmp(name->str, "ol", sizeof("ol") - 1) == 0) {
+    if (B_str_eq_lit(name, "ol", sizeof("ol") - 1)) {
         return (B_value)(self->ol);
     }
     return B_None;
@@ -465,10 +465,10 @@ gc_field_listsQ_Optionals gc_field_listsQ_OptionalsG_new(B_str G_1) {
 }
 struct gc_field_listsQ_OptionalsG_class gc_field_listsQ_OptionalsG_methods;
 B_value gc_field_listsQ_PointD___get_attr__ (gc_field_listsQ_Point self, B_str name) {
-    if (name->nbytes == sizeof("x") - 1 && memcmp(name->str, "x", sizeof("x") - 1) == 0) {
+    if (B_str_eq_lit(name, "x", sizeof("x") - 1)) {
         return (B_value)toB_int(self->x);
     }
-    if (name->nbytes == sizeof("y") - 1 && memcmp(name->str, "y", sizeof("y") - 1) == 0) {
+    if (B_str_eq_lit(name, "y", sizeof("y") - 1)) {
         return (B_value)toB_float(self->y);
     }
     return B_None;
@@ -511,10 +511,10 @@ gc_field_listsQ_Point gc_field_listsQ_PointG_new(int64_t G_1) {
 }
 struct gc_field_listsQ_PointG_class gc_field_listsQ_PointG_methods;
 B_value gc_field_listsQ_HolderD___get_attr__ (gc_field_listsQ_Holder self, B_str name) {
-    if (name->nbytes == sizeof("item") - 1 && memcmp(name->str, "item", sizeof("item") - 1) == 0) {
+    if (B_str_eq_lit(name, "item", sizeof("item") - 1)) {
         return (B_value)(self->item);
     }
-    if (name->nbytes == sizeof("count") - 1 && memcmp(name->str, "count", sizeof("count") - 1) == 0) {
+    if (B_str_eq_lit(name, "count", sizeof("count") - 1)) {
         return (B_value)toB_int(self->count);
     }
     return B_None;
@@ -558,16 +558,16 @@ gc_field_listsQ_Holder gc_field_listsQ_HolderG_new($WORD G_1) {
 }
 struct gc_field_listsQ_HolderG_class gc_field_listsQ_HolderG_methods;
 B_value gc_field_listsQ_IntHolderD___get_attr__ (gc_field_listsQ_IntHolder self, B_str name) {
-    if (name->nbytes == sizeof("item") - 1 && memcmp(name->str, "item", sizeof("item") - 1) == 0) {
+    if (B_str_eq_lit(name, "item", sizeof("item") - 1)) {
         return (B_value)(self->item);
     }
-    if (name->nbytes == sizeof("count") - 1 && memcmp(name->str, "count", sizeof("count") - 1) == 0) {
+    if (B_str_eq_lit(name, "count", sizeof("count") - 1)) {
         return (B_value)toB_int(self->count);
     }
-    if (name->nbytes == sizeof("extra") - 1 && memcmp(name->str, "extra", sizeof("extra") - 1) == 0) {
+    if (B_str_eq_lit(name, "extra", sizeof("extra") - 1)) {
         return (B_value)toB_int(self->extra);
     }
-    if (name->nbytes == sizeof("name") - 1 && memcmp(name->str, "name", sizeof("name") - 1) == 0) {
+    if (B_str_eq_lit(name, "name", sizeof("name") - 1)) {
         return (B_value)(self->name);
     }
     return B_None;
@@ -627,13 +627,13 @@ static B_NoneType gc_field_listsQ_OptHolderD___init___optional (gc_field_listsQ_
     return B_None;
 }
 B_value gc_field_listsQ_OptHolderD___get_attr__ (gc_field_listsQ_OptHolder self, B_str name) {
-    if (name->nbytes == sizeof("item") - 1 && memcmp(name->str, "item", sizeof("item") - 1) == 0) {
+    if (B_str_eq_lit(name, "item", sizeof("item") - 1)) {
         return (B_value)(self->item);
     }
-    if (name->nbytes == sizeof("count") - 1 && memcmp(name->str, "count", sizeof("count") - 1) == 0) {
+    if (B_str_eq_lit(name, "count", sizeof("count") - 1)) {
         return (B_value)toB_int(self->count);
     }
-    if (name->nbytes == sizeof("o") - 1 && memcmp(name->str, "o", sizeof("o") - 1) == 0) {
+    if (B_str_eq_lit(name, "o", sizeof("o") - 1)) {
         return (B_value)gc_field_listsQ_OptHolderG_optional_box_o(self);
     }
     return B_None;
@@ -682,10 +682,10 @@ gc_field_listsQ_OptHolder gc_field_listsQ_OptHolderG_new_optional(B_OptionalInt 
 }
 struct gc_field_listsQ_OptHolderG_class gc_field_listsQ_OptHolderG_methods;
 B_value gc_field_listsQ_PairD___get_attr__ (gc_field_listsQ_Pair self, B_str name) {
-    if (name->nbytes == sizeof("a") - 1 && memcmp(name->str, "a", sizeof("a") - 1) == 0) {
+    if (B_str_eq_lit(name, "a", sizeof("a") - 1)) {
         return (B_value)(self->a);
     }
-    if (name->nbytes == sizeof("b") - 1 && memcmp(name->str, "b", sizeof("b") - 1) == 0) {
+    if (B_str_eq_lit(name, "b", sizeof("b") - 1)) {
         return (B_value)(self->b);
     }
     return B_None;
@@ -728,10 +728,10 @@ gc_field_listsQ_Pair gc_field_listsQ_PairG_new($WORD G_1, $WORD G_2) {
 }
 struct gc_field_listsQ_PairG_class gc_field_listsQ_PairG_methods;
 B_value gc_field_listsQ_FlagsD___get_attr__ (gc_field_listsQ_Flags self, B_str name) {
-    if (name->nbytes == sizeof("a") - 1 && memcmp(name->str, "a", sizeof("a") - 1) == 0) {
+    if (B_str_eq_lit(name, "a", sizeof("a") - 1)) {
         return (B_value)(self->a);
     }
-    if (name->nbytes == sizeof("b") - 1 && memcmp(name->str, "b", sizeof("b") - 1) == 0) {
+    if (B_str_eq_lit(name, "b", sizeof("b") - 1)) {
         return (B_value)(self->b);
     }
     return B_None;
@@ -773,214 +773,214 @@ gc_field_listsQ_Flags gc_field_listsQ_FlagsG_new() {
 }
 struct gc_field_listsQ_FlagsG_class gc_field_listsQ_FlagsG_methods;
 B_value gc_field_listsQ_WideD___get_attr__ (gc_field_listsQ_Wide self, B_str name) {
-    if (name->nbytes == sizeof("f0") - 1 && memcmp(name->str, "f0", sizeof("f0") - 1) == 0) {
+    if (B_str_eq_lit(name, "f0", sizeof("f0") - 1)) {
         return (B_value)toB_int(self->f0);
     }
-    if (name->nbytes == sizeof("f1") - 1 && memcmp(name->str, "f1", sizeof("f1") - 1) == 0) {
+    if (B_str_eq_lit(name, "f1", sizeof("f1") - 1)) {
         return (B_value)(self->f1);
     }
-    if (name->nbytes == sizeof("f2") - 1 && memcmp(name->str, "f2", sizeof("f2") - 1) == 0) {
+    if (B_str_eq_lit(name, "f2", sizeof("f2") - 1)) {
         return (B_value)toB_int(self->f2);
     }
-    if (name->nbytes == sizeof("f3") - 1 && memcmp(name->str, "f3", sizeof("f3") - 1) == 0) {
+    if (B_str_eq_lit(name, "f3", sizeof("f3") - 1)) {
         return (B_value)(self->f3);
     }
-    if (name->nbytes == sizeof("f4") - 1 && memcmp(name->str, "f4", sizeof("f4") - 1) == 0) {
+    if (B_str_eq_lit(name, "f4", sizeof("f4") - 1)) {
         return (B_value)toB_int(self->f4);
     }
-    if (name->nbytes == sizeof("f5") - 1 && memcmp(name->str, "f5", sizeof("f5") - 1) == 0) {
+    if (B_str_eq_lit(name, "f5", sizeof("f5") - 1)) {
         return (B_value)(self->f5);
     }
-    if (name->nbytes == sizeof("f6") - 1 && memcmp(name->str, "f6", sizeof("f6") - 1) == 0) {
+    if (B_str_eq_lit(name, "f6", sizeof("f6") - 1)) {
         return (B_value)toB_int(self->f6);
     }
-    if (name->nbytes == sizeof("f7") - 1 && memcmp(name->str, "f7", sizeof("f7") - 1) == 0) {
+    if (B_str_eq_lit(name, "f7", sizeof("f7") - 1)) {
         return (B_value)(self->f7);
     }
-    if (name->nbytes == sizeof("f8") - 1 && memcmp(name->str, "f8", sizeof("f8") - 1) == 0) {
+    if (B_str_eq_lit(name, "f8", sizeof("f8") - 1)) {
         return (B_value)toB_int(self->f8);
     }
-    if (name->nbytes == sizeof("f9") - 1 && memcmp(name->str, "f9", sizeof("f9") - 1) == 0) {
+    if (B_str_eq_lit(name, "f9", sizeof("f9") - 1)) {
         return (B_value)(self->f9);
     }
-    if (name->nbytes == sizeof("f10") - 1 && memcmp(name->str, "f10", sizeof("f10") - 1) == 0) {
+    if (B_str_eq_lit(name, "f10", sizeof("f10") - 1)) {
         return (B_value)toB_int(self->f10);
     }
-    if (name->nbytes == sizeof("f11") - 1 && memcmp(name->str, "f11", sizeof("f11") - 1) == 0) {
+    if (B_str_eq_lit(name, "f11", sizeof("f11") - 1)) {
         return (B_value)(self->f11);
     }
-    if (name->nbytes == sizeof("f12") - 1 && memcmp(name->str, "f12", sizeof("f12") - 1) == 0) {
+    if (B_str_eq_lit(name, "f12", sizeof("f12") - 1)) {
         return (B_value)toB_int(self->f12);
     }
-    if (name->nbytes == sizeof("f13") - 1 && memcmp(name->str, "f13", sizeof("f13") - 1) == 0) {
+    if (B_str_eq_lit(name, "f13", sizeof("f13") - 1)) {
         return (B_value)(self->f13);
     }
-    if (name->nbytes == sizeof("f14") - 1 && memcmp(name->str, "f14", sizeof("f14") - 1) == 0) {
+    if (B_str_eq_lit(name, "f14", sizeof("f14") - 1)) {
         return (B_value)toB_int(self->f14);
     }
-    if (name->nbytes == sizeof("f15") - 1 && memcmp(name->str, "f15", sizeof("f15") - 1) == 0) {
+    if (B_str_eq_lit(name, "f15", sizeof("f15") - 1)) {
         return (B_value)(self->f15);
     }
-    if (name->nbytes == sizeof("f16") - 1 && memcmp(name->str, "f16", sizeof("f16") - 1) == 0) {
+    if (B_str_eq_lit(name, "f16", sizeof("f16") - 1)) {
         return (B_value)toB_int(self->f16);
     }
-    if (name->nbytes == sizeof("f17") - 1 && memcmp(name->str, "f17", sizeof("f17") - 1) == 0) {
+    if (B_str_eq_lit(name, "f17", sizeof("f17") - 1)) {
         return (B_value)(self->f17);
     }
-    if (name->nbytes == sizeof("f18") - 1 && memcmp(name->str, "f18", sizeof("f18") - 1) == 0) {
+    if (B_str_eq_lit(name, "f18", sizeof("f18") - 1)) {
         return (B_value)toB_int(self->f18);
     }
-    if (name->nbytes == sizeof("f19") - 1 && memcmp(name->str, "f19", sizeof("f19") - 1) == 0) {
+    if (B_str_eq_lit(name, "f19", sizeof("f19") - 1)) {
         return (B_value)(self->f19);
     }
-    if (name->nbytes == sizeof("f20") - 1 && memcmp(name->str, "f20", sizeof("f20") - 1) == 0) {
+    if (B_str_eq_lit(name, "f20", sizeof("f20") - 1)) {
         return (B_value)toB_int(self->f20);
     }
-    if (name->nbytes == sizeof("f21") - 1 && memcmp(name->str, "f21", sizeof("f21") - 1) == 0) {
+    if (B_str_eq_lit(name, "f21", sizeof("f21") - 1)) {
         return (B_value)(self->f21);
     }
-    if (name->nbytes == sizeof("f22") - 1 && memcmp(name->str, "f22", sizeof("f22") - 1) == 0) {
+    if (B_str_eq_lit(name, "f22", sizeof("f22") - 1)) {
         return (B_value)toB_int(self->f22);
     }
-    if (name->nbytes == sizeof("f23") - 1 && memcmp(name->str, "f23", sizeof("f23") - 1) == 0) {
+    if (B_str_eq_lit(name, "f23", sizeof("f23") - 1)) {
         return (B_value)(self->f23);
     }
-    if (name->nbytes == sizeof("f24") - 1 && memcmp(name->str, "f24", sizeof("f24") - 1) == 0) {
+    if (B_str_eq_lit(name, "f24", sizeof("f24") - 1)) {
         return (B_value)toB_int(self->f24);
     }
-    if (name->nbytes == sizeof("f25") - 1 && memcmp(name->str, "f25", sizeof("f25") - 1) == 0) {
+    if (B_str_eq_lit(name, "f25", sizeof("f25") - 1)) {
         return (B_value)(self->f25);
     }
-    if (name->nbytes == sizeof("f26") - 1 && memcmp(name->str, "f26", sizeof("f26") - 1) == 0) {
+    if (B_str_eq_lit(name, "f26", sizeof("f26") - 1)) {
         return (B_value)toB_int(self->f26);
     }
-    if (name->nbytes == sizeof("f27") - 1 && memcmp(name->str, "f27", sizeof("f27") - 1) == 0) {
+    if (B_str_eq_lit(name, "f27", sizeof("f27") - 1)) {
         return (B_value)(self->f27);
     }
-    if (name->nbytes == sizeof("f28") - 1 && memcmp(name->str, "f28", sizeof("f28") - 1) == 0) {
+    if (B_str_eq_lit(name, "f28", sizeof("f28") - 1)) {
         return (B_value)toB_int(self->f28);
     }
-    if (name->nbytes == sizeof("f29") - 1 && memcmp(name->str, "f29", sizeof("f29") - 1) == 0) {
+    if (B_str_eq_lit(name, "f29", sizeof("f29") - 1)) {
         return (B_value)(self->f29);
     }
-    if (name->nbytes == sizeof("f30") - 1 && memcmp(name->str, "f30", sizeof("f30") - 1) == 0) {
+    if (B_str_eq_lit(name, "f30", sizeof("f30") - 1)) {
         return (B_value)toB_int(self->f30);
     }
-    if (name->nbytes == sizeof("f31") - 1 && memcmp(name->str, "f31", sizeof("f31") - 1) == 0) {
+    if (B_str_eq_lit(name, "f31", sizeof("f31") - 1)) {
         return (B_value)(self->f31);
     }
-    if (name->nbytes == sizeof("f32") - 1 && memcmp(name->str, "f32", sizeof("f32") - 1) == 0) {
+    if (B_str_eq_lit(name, "f32", sizeof("f32") - 1)) {
         return (B_value)toB_int(self->f32);
     }
-    if (name->nbytes == sizeof("f33") - 1 && memcmp(name->str, "f33", sizeof("f33") - 1) == 0) {
+    if (B_str_eq_lit(name, "f33", sizeof("f33") - 1)) {
         return (B_value)(self->f33);
     }
-    if (name->nbytes == sizeof("f34") - 1 && memcmp(name->str, "f34", sizeof("f34") - 1) == 0) {
+    if (B_str_eq_lit(name, "f34", sizeof("f34") - 1)) {
         return (B_value)toB_int(self->f34);
     }
-    if (name->nbytes == sizeof("f35") - 1 && memcmp(name->str, "f35", sizeof("f35") - 1) == 0) {
+    if (B_str_eq_lit(name, "f35", sizeof("f35") - 1)) {
         return (B_value)(self->f35);
     }
-    if (name->nbytes == sizeof("f36") - 1 && memcmp(name->str, "f36", sizeof("f36") - 1) == 0) {
+    if (B_str_eq_lit(name, "f36", sizeof("f36") - 1)) {
         return (B_value)toB_int(self->f36);
     }
-    if (name->nbytes == sizeof("f37") - 1 && memcmp(name->str, "f37", sizeof("f37") - 1) == 0) {
+    if (B_str_eq_lit(name, "f37", sizeof("f37") - 1)) {
         return (B_value)(self->f37);
     }
-    if (name->nbytes == sizeof("f38") - 1 && memcmp(name->str, "f38", sizeof("f38") - 1) == 0) {
+    if (B_str_eq_lit(name, "f38", sizeof("f38") - 1)) {
         return (B_value)toB_int(self->f38);
     }
-    if (name->nbytes == sizeof("f39") - 1 && memcmp(name->str, "f39", sizeof("f39") - 1) == 0) {
+    if (B_str_eq_lit(name, "f39", sizeof("f39") - 1)) {
         return (B_value)(self->f39);
     }
-    if (name->nbytes == sizeof("f40") - 1 && memcmp(name->str, "f40", sizeof("f40") - 1) == 0) {
+    if (B_str_eq_lit(name, "f40", sizeof("f40") - 1)) {
         return (B_value)toB_int(self->f40);
     }
-    if (name->nbytes == sizeof("f41") - 1 && memcmp(name->str, "f41", sizeof("f41") - 1) == 0) {
+    if (B_str_eq_lit(name, "f41", sizeof("f41") - 1)) {
         return (B_value)(self->f41);
     }
-    if (name->nbytes == sizeof("f42") - 1 && memcmp(name->str, "f42", sizeof("f42") - 1) == 0) {
+    if (B_str_eq_lit(name, "f42", sizeof("f42") - 1)) {
         return (B_value)toB_int(self->f42);
     }
-    if (name->nbytes == sizeof("f43") - 1 && memcmp(name->str, "f43", sizeof("f43") - 1) == 0) {
+    if (B_str_eq_lit(name, "f43", sizeof("f43") - 1)) {
         return (B_value)(self->f43);
     }
-    if (name->nbytes == sizeof("f44") - 1 && memcmp(name->str, "f44", sizeof("f44") - 1) == 0) {
+    if (B_str_eq_lit(name, "f44", sizeof("f44") - 1)) {
         return (B_value)toB_int(self->f44);
     }
-    if (name->nbytes == sizeof("f45") - 1 && memcmp(name->str, "f45", sizeof("f45") - 1) == 0) {
+    if (B_str_eq_lit(name, "f45", sizeof("f45") - 1)) {
         return (B_value)(self->f45);
     }
-    if (name->nbytes == sizeof("f46") - 1 && memcmp(name->str, "f46", sizeof("f46") - 1) == 0) {
+    if (B_str_eq_lit(name, "f46", sizeof("f46") - 1)) {
         return (B_value)toB_int(self->f46);
     }
-    if (name->nbytes == sizeof("f47") - 1 && memcmp(name->str, "f47", sizeof("f47") - 1) == 0) {
+    if (B_str_eq_lit(name, "f47", sizeof("f47") - 1)) {
         return (B_value)(self->f47);
     }
-    if (name->nbytes == sizeof("f48") - 1 && memcmp(name->str, "f48", sizeof("f48") - 1) == 0) {
+    if (B_str_eq_lit(name, "f48", sizeof("f48") - 1)) {
         return (B_value)toB_int(self->f48);
     }
-    if (name->nbytes == sizeof("f49") - 1 && memcmp(name->str, "f49", sizeof("f49") - 1) == 0) {
+    if (B_str_eq_lit(name, "f49", sizeof("f49") - 1)) {
         return (B_value)(self->f49);
     }
-    if (name->nbytes == sizeof("f50") - 1 && memcmp(name->str, "f50", sizeof("f50") - 1) == 0) {
+    if (B_str_eq_lit(name, "f50", sizeof("f50") - 1)) {
         return (B_value)toB_int(self->f50);
     }
-    if (name->nbytes == sizeof("f51") - 1 && memcmp(name->str, "f51", sizeof("f51") - 1) == 0) {
+    if (B_str_eq_lit(name, "f51", sizeof("f51") - 1)) {
         return (B_value)(self->f51);
     }
-    if (name->nbytes == sizeof("f52") - 1 && memcmp(name->str, "f52", sizeof("f52") - 1) == 0) {
+    if (B_str_eq_lit(name, "f52", sizeof("f52") - 1)) {
         return (B_value)toB_int(self->f52);
     }
-    if (name->nbytes == sizeof("f53") - 1 && memcmp(name->str, "f53", sizeof("f53") - 1) == 0) {
+    if (B_str_eq_lit(name, "f53", sizeof("f53") - 1)) {
         return (B_value)(self->f53);
     }
-    if (name->nbytes == sizeof("f54") - 1 && memcmp(name->str, "f54", sizeof("f54") - 1) == 0) {
+    if (B_str_eq_lit(name, "f54", sizeof("f54") - 1)) {
         return (B_value)toB_int(self->f54);
     }
-    if (name->nbytes == sizeof("f55") - 1 && memcmp(name->str, "f55", sizeof("f55") - 1) == 0) {
+    if (B_str_eq_lit(name, "f55", sizeof("f55") - 1)) {
         return (B_value)(self->f55);
     }
-    if (name->nbytes == sizeof("f56") - 1 && memcmp(name->str, "f56", sizeof("f56") - 1) == 0) {
+    if (B_str_eq_lit(name, "f56", sizeof("f56") - 1)) {
         return (B_value)toB_int(self->f56);
     }
-    if (name->nbytes == sizeof("f57") - 1 && memcmp(name->str, "f57", sizeof("f57") - 1) == 0) {
+    if (B_str_eq_lit(name, "f57", sizeof("f57") - 1)) {
         return (B_value)(self->f57);
     }
-    if (name->nbytes == sizeof("f58") - 1 && memcmp(name->str, "f58", sizeof("f58") - 1) == 0) {
+    if (B_str_eq_lit(name, "f58", sizeof("f58") - 1)) {
         return (B_value)toB_int(self->f58);
     }
-    if (name->nbytes == sizeof("f59") - 1 && memcmp(name->str, "f59", sizeof("f59") - 1) == 0) {
+    if (B_str_eq_lit(name, "f59", sizeof("f59") - 1)) {
         return (B_value)(self->f59);
     }
-    if (name->nbytes == sizeof("f60") - 1 && memcmp(name->str, "f60", sizeof("f60") - 1) == 0) {
+    if (B_str_eq_lit(name, "f60", sizeof("f60") - 1)) {
         return (B_value)toB_int(self->f60);
     }
-    if (name->nbytes == sizeof("f61") - 1 && memcmp(name->str, "f61", sizeof("f61") - 1) == 0) {
+    if (B_str_eq_lit(name, "f61", sizeof("f61") - 1)) {
         return (B_value)(self->f61);
     }
-    if (name->nbytes == sizeof("f62") - 1 && memcmp(name->str, "f62", sizeof("f62") - 1) == 0) {
+    if (B_str_eq_lit(name, "f62", sizeof("f62") - 1)) {
         return (B_value)toB_int(self->f62);
     }
-    if (name->nbytes == sizeof("f63") - 1 && memcmp(name->str, "f63", sizeof("f63") - 1) == 0) {
+    if (B_str_eq_lit(name, "f63", sizeof("f63") - 1)) {
         return (B_value)(self->f63);
     }
-    if (name->nbytes == sizeof("f64") - 1 && memcmp(name->str, "f64", sizeof("f64") - 1) == 0) {
+    if (B_str_eq_lit(name, "f64", sizeof("f64") - 1)) {
         return (B_value)toB_int(self->f64);
     }
-    if (name->nbytes == sizeof("f65") - 1 && memcmp(name->str, "f65", sizeof("f65") - 1) == 0) {
+    if (B_str_eq_lit(name, "f65", sizeof("f65") - 1)) {
         return (B_value)(self->f65);
     }
-    if (name->nbytes == sizeof("f66") - 1 && memcmp(name->str, "f66", sizeof("f66") - 1) == 0) {
+    if (B_str_eq_lit(name, "f66", sizeof("f66") - 1)) {
         return (B_value)toB_int(self->f66);
     }
-    if (name->nbytes == sizeof("f67") - 1 && memcmp(name->str, "f67", sizeof("f67") - 1) == 0) {
+    if (B_str_eq_lit(name, "f67", sizeof("f67") - 1)) {
         return (B_value)(self->f67);
     }
-    if (name->nbytes == sizeof("f68") - 1 && memcmp(name->str, "f68", sizeof("f68") - 1) == 0) {
+    if (B_str_eq_lit(name, "f68", sizeof("f68") - 1)) {
         return (B_value)toB_int(self->f68);
     }
-    if (name->nbytes == sizeof("f69") - 1 && memcmp(name->str, "f69", sizeof("f69") - 1) == 0) {
+    if (B_str_eq_lit(name, "f69", sizeof("f69") - 1)) {
         return (B_value)(self->f69);
     }
     return B_None;
@@ -1328,28 +1328,28 @@ gc_field_listsQ_Wide gc_field_listsQ_WideG_new(int64_t G_1, B_str G_2) {
 }
 struct gc_field_listsQ_WideG_class gc_field_listsQ_WideG_methods;
 B_value gc_field_listsQ_SubOptionalsD___get_attr__ (gc_field_listsQ_SubOptionals self, B_str name) {
-    if (name->nbytes == sizeof("oi") - 1 && memcmp(name->str, "oi", sizeof("oi") - 1) == 0) {
+    if (B_str_eq_lit(name, "oi", sizeof("oi") - 1)) {
         return (B_value)gc_field_listsQ_SubOptionalsG_optional_box_oi(self);
     }
-    if (name->nbytes == sizeof("of") - 1 && memcmp(name->str, "of", sizeof("of") - 1) == 0) {
+    if (B_str_eq_lit(name, "of", sizeof("of") - 1)) {
         return (B_value)gc_field_listsQ_SubOptionalsG_optional_box_of(self);
     }
-    if (name->nbytes == sizeof("ob") - 1 && memcmp(name->str, "ob", sizeof("ob") - 1) == 0) {
+    if (B_str_eq_lit(name, "ob", sizeof("ob") - 1)) {
         return (B_value)gc_field_listsQ_SubOptionalsG_optional_box_ob(self);
     }
-    if (name->nbytes == sizeof("o8") - 1 && memcmp(name->str, "o8", sizeof("o8") - 1) == 0) {
+    if (B_str_eq_lit(name, "o8", sizeof("o8") - 1)) {
         return (B_value)gc_field_listsQ_SubOptionalsG_optional_box_o8(self);
     }
-    if (name->nbytes == sizeof("s") - 1 && memcmp(name->str, "s", sizeof("s") - 1) == 0) {
+    if (B_str_eq_lit(name, "s", sizeof("s") - 1)) {
         return (B_value)(self->s);
     }
-    if (name->nbytes == sizeof("ol") - 1 && memcmp(name->str, "ol", sizeof("ol") - 1) == 0) {
+    if (B_str_eq_lit(name, "ol", sizeof("ol") - 1)) {
         return (B_value)(self->ol);
     }
-    if (name->nbytes == sizeof("oj") - 1 && memcmp(name->str, "oj", sizeof("oj") - 1) == 0) {
+    if (B_str_eq_lit(name, "oj", sizeof("oj") - 1)) {
         return (B_value)gc_field_listsQ_SubOptionalsG_optional_box_oj(self);
     }
-    if (name->nbytes == sizeof("t") - 1 && memcmp(name->str, "t", sizeof("t") - 1) == 0) {
+    if (B_str_eq_lit(name, "t", sizeof("t") - 1)) {
         return (B_value)(self->t);
     }
     return B_None;
@@ -1407,13 +1407,13 @@ gc_field_listsQ_SubOptionals gc_field_listsQ_SubOptionalsG_new(B_str G_1) {
 }
 struct gc_field_listsQ_SubOptionalsG_class gc_field_listsQ_SubOptionalsG_methods;
 B_value gc_field_listsQ_FaultD___get_attr__ (gc_field_listsQ_Fault self, B_str name) {
-    if (name->nbytes == sizeof("error_message") - 1 && memcmp(name->str, "error_message", sizeof("error_message") - 1) == 0) {
+    if (B_str_eq_lit(name, "error_message", sizeof("error_message") - 1)) {
         return (B_value)(self->error_message);
     }
-    if (name->nbytes == sizeof("_exception_show") - 1 && memcmp(name->str, "_exception_show", sizeof("_exception_show") - 1) == 0) {
+    if (B_str_eq_lit(name, "_exception_show", sizeof("_exception_show") - 1)) {
         return (B_value)(self->_exception_show);
     }
-    if (name->nbytes == sizeof("code") - 1 && memcmp(name->str, "code", sizeof("code") - 1) == 0) {
+    if (B_str_eq_lit(name, "code", sizeof("code") - 1)) {
         return (B_value)toB_int(self->code);
     }
     return B_None;
@@ -1458,7 +1458,7 @@ gc_field_listsQ_Fault gc_field_listsQ_FaultG_new(int64_t G_1) {
 }
 struct gc_field_listsQ_FaultG_class gc_field_listsQ_FaultG_methods;
 B_value gc_field_listsQ_NativeD___get_attr__ (gc_field_listsQ_Native self, B_str name) {
-    if (name->nbytes == sizeof("count") - 1 && memcmp(name->str, "count", sizeof("count") - 1) == 0) {
+    if (B_str_eq_lit(name, "count", sizeof("count") - 1)) {
         return (B_value)toB_int(self->count);
     }
     return B_None;

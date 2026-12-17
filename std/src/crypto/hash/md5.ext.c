@@ -14,7 +14,7 @@ void stdQ_cryptoQ_hashQ_md5Q___ext_init__() {}
 // object, which the state of a hasher needs.
 B_bytes stdQ_cryptoQ_hashQ_md5Q__new_state () {
     B_bytes state = actBytesUnfilled((int64_t)zig_crypto_hash_md5_size());
-    zig_crypto_hash_md5_init(state->str);
+    zig_crypto_hash_md5_init(state->bytes);
     return state;
 }
 
@@ -25,6 +25,6 @@ B_NoneType stdQ_cryptoQ_hashQ_md5Q_HasherD_update (stdQ_cryptoQ_hashQ_md5Q_Hashe
 
 B_bytes stdQ_cryptoQ_hashQ_md5Q_HasherD_finalize (stdQ_cryptoQ_hashQ_md5Q_Hasher self) {
     B_bytes digest = actBytesUnfilled(MD5_DIGEST_SIZE);
-    zig_crypto_hash_md5_finalize(self->_state->str, digest->str);
+    zig_crypto_hash_md5_finalize(self->_state->str, digest->bytes);
     return digest;
 }

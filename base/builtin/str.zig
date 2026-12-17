@@ -24,8 +24,8 @@ const Str = extern struct {
     class: *Class,
     nbytes: i64,
     nchars: i64,
-    // nbytes bytes of UTF-8
-    str: [*]u8,
+    // nbytes bytes of UTF-8, or null in a node
+    bytes: ?[*]u8,
     // In a header whose bytes lie elsewhere, the block that they lie in, or
     // null for permanent storage. A block's header ends before it.
     base: ?*Str,
@@ -35,8 +35,8 @@ const Str = extern struct {
 const Bytes = extern struct {
     class: *Class,
     nbytes: i64,
-    str: [*]u8,
     // as in a Str
+    bytes: ?[*]u8,
     base: ?*Bytes,
 };
 
@@ -132,9 +132,15 @@ extern fn utf8proc_toupper(cp: i32) i32;
 extern fn utf8proc_tolower(cp: i32) i32;
 extern fn utf8proc_totitle(cp: i32) i32;
 
-// The bytes of s, a str, bytes or bytearray
+// The bytes of s, a str, bytes or bytearray. A str or bytes that the
+// functions here get is flat: its bytes field is not null.
+inline fn bytesOf(s: anytype) [*]u8 {
+    return if (@TypeOf(s.*) == Bytearray) s.str else s.bytes.?;
+}
+
+// The bytes of s, a str, bytes or bytearray, as a slice
 inline fn data(s: anytype) []u8 {
-    return s.str[0..@intCast(s.nbytes)];
+    return bytesOf(s)[0..@intCast(s.nbytes)];
 }
 
 // Whether each char of s takes one byte: in a str if it is ASCII, and always
@@ -175,7 +181,7 @@ const view_min = 128;
 // storage. A block has no base field, so it is read only when the bytes lie
 // elsewhere.
 inline fn blockOf(s: anytype) ?@TypeOf(s) {
-    if (s.str == @as([*]u8, @ptrCast(s)) + block_header)
+    if (bytesOf(s) == @as([*]u8, @ptrCast(s)) + block_header)
         return s;
     return s.base;
 }
@@ -189,7 +195,7 @@ inline fn viewOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
     if (T == Str)
         res.nchars = nchars;
     res.nbytes = @intCast(e - b);
-    res.str = s.str + b;
+    res.bytes = bytesOf(s) + b;
     res.base = blockOf(s);
     return res;
 }
@@ -213,7 +219,7 @@ inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
                 res.class = &B_bytesG_methods;
             }
             res.nbytes = @intCast(nbytes);
-            res.str = block + block_header;
+            res.bytes = block + block_header;
             return res;
         },
         Bytearray => {
@@ -235,7 +241,7 @@ pub fn asciiStr(parts: []const []const u8) *Str {
     const res = unfilled(Str, @intCast(n), n);
     var i: usize = 0;
     for (parts) |p| {
-        @memcpy(res.str[i..][0..p.len], p);
+        @memcpy(bytesOf(res)[i..][0..p.len], p);
         i += p.len;
     }
     return res;
@@ -245,7 +251,7 @@ pub fn asciiStr(parts: []const []const u8) *Str {
 // STATIC_EXCEPTION in exceptions.h makes the str of its message
 pub fn staticStr(comptime s: []const u8) Str {
     for (s) |c| if (c >= 0x80) @compileError("not ASCII: " ++ s);
-    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .str = @constCast(s.ptr), .base = null };
+    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .bytes = @constCast(s.ptr), .base = null };
 }
 
 // A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it with
@@ -297,7 +303,7 @@ inline fn byteLength(c: u8) usize {
 inline fn skipChars(s: anytype, b: usize, n: i64) usize {
     if (oneByteChars(s))
         return @intCast(@as(i64, @intCast(b)) + n);
-    const p = s.str;
+    const p = bytesOf(s);
     var i = b;
     if (n < 0) {
         for (0..@intCast(-n)) |_| {
@@ -321,7 +327,7 @@ inline fn skipChars(s: anytype, b: usize, n: i64) usize {
 inline fn skipCharsBack(s: anytype, b: usize, n: u64) usize {
     if (oneByteChars(s))
         return b - n;
-    return simd.skipCharsBack(s.str, b, n);
+    return simd.skipCharsBack(bytesOf(s), b, n);
 }
 
 // The number of chars in s from offset b to offset e, both offsets of chars
@@ -329,7 +335,7 @@ inline fn skipCharsBack(s: anytype, b: usize, n: u64) usize {
 inline fn charsBetween(s: anytype, b: usize, e: usize) i64 {
     if (oneByteChars(s))
         return @intCast(e - b);
-    return @intCast(simd.charStarts(s.str + b, e - b));
+    return @intCast(simd.charStarts(bytesOf(s) + b, e - b));
 }
 
 // The offset in s of char i, 0 <= i <= length(s), counted from the nearer
@@ -361,12 +367,12 @@ inline fn charIndex(s: anytype, b: usize) i64 {
 
 // The str of the char at offset b in s
 inline fn charAt(s: *const Str, b: usize) *Str {
-    const c = s.str[b];
+    const c = bytesOf(s)[b];
     if (c < 0x80)
         return &ascii_char_strs[c];
     const n = byteLength(c);
     const res = unfilled(Str, 1, n);
-    @memcpy(res.str[0..n], s.str[b..][0..n]);
+    @memcpy(bytesOf(res)[0..n], bytesOf(s)[b..][0..n]);
     return res;
 }
 
@@ -374,7 +380,7 @@ inline fn charAt(s: *const Str, b: usize) *Str {
 // offset e
 inline fn copyPart(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
     const res = unfilled(@TypeOf(s.*), nchars, e - b);
-    @memcpy(data(res), s.str[b..e]);
+    @memcpy(data(res), bytesOf(s)[b..e]);
     return res;
 }
 
@@ -769,7 +775,7 @@ const Mapped = struct { nbytes: usize, changed: bool };
 // and whether any of them changes, and when write is true the chars, written
 // at out
 inline fn mapRest(comptime write: bool, comptime m: CaseMap, s: *const Str, b: usize, out: [*]u8) Mapped {
-    const p = s.str;
+    const p = bytesOf(s);
     const len = data(s).len;
     var i = b;
     var o: usize = 0;
@@ -810,7 +816,7 @@ fn mapUtf8(s: *Str, k: usize, comptime first: CaseMap, comptime rest: CaseMap) *
     var cp: i32 = 0;
     var d: i32 = 0;
     if (k > 0) {
-        cp = decode(s.str, k);
+        cp = decode(bytesOf(s), k);
         d = mapCase(first, cp);
         size = .{ .nbytes = encodedLength(d), .changed = d != cp };
     }
@@ -821,8 +827,8 @@ fn mapUtf8(s: *Str, k: usize, comptime first: CaseMap, comptime rest: CaseMap) *
     if (nbytes > max_str_len)
         @"$RAISE"(&B_str_too_long_error);
     const res = unfilled(Str, s.nchars, nbytes);
-    const o = if (k > 0) encode(d, res.str) else 0;
-    _ = mapRest(true, rest, s, k, res.str + o);
+    const o = if (k > 0) encode(d, bytesOf(res)) else 0;
+    _ = mapRest(true, rest, s, k, bytesOf(res) + o);
     return res;
 }
 
@@ -929,7 +935,7 @@ fn Methods(comptime T: type) type {
             if (r.end < r.start)
                 return -1;
             const b, const e = byteRange(s, r);
-            const n = search(s.str[b..e], data(sub)) orelse return -1;
+            const n = search(bytesOf(s)[b..e], data(sub)) orelse return -1;
             return matchIndex(s, r, b, e, b + n);
         }
 
@@ -938,7 +944,7 @@ fn Methods(comptime T: type) type {
             if (r.end < r.start)
                 return -1;
             const b, const e = byteRange(s, r);
-            const n = rsearch(s.str[b..e], data(sub)) orelse return -1;
+            const n = rsearch(bytesOf(s)[b..e], data(sub)) orelse return -1;
             return matchIndex(s, r, b, e, b + n);
         }
 
@@ -969,7 +975,7 @@ fn Methods(comptime T: type) type {
                 return 0;
             var pat: Bmh = undefined;
             pat.init(data(sub));
-            return @intCast(pat.count(s.str[b..e]));
+            return @intCast(pat.count(bytesOf(s)[b..e]));
         }
 
         pub fn startswith(s: *T, sub: *T, start: i64, end: i64) callconv(.c) bool {
@@ -978,7 +984,7 @@ fn Methods(comptime T: type) type {
                 return false;
             const b = charOffset(s, r.start);
             const n = data(sub).len;
-            return data(s).len - b >= n and std.mem.eql(u8, s.str[b..][0..n], data(sub));
+            return data(s).len - b >= n and std.mem.eql(u8, bytesOf(s)[b..][0..n], data(sub));
         }
 
         pub fn endswith(s: *T, sub: *T, start: i64, end: i64) callconv(.c) bool {
@@ -987,7 +993,7 @@ fn Methods(comptime T: type) type {
                 return false;
             const e = if (r.end == length(s)) data(s).len else skipCharsBack(s, data(s).len, @intCast(length(s) - r.end));
             const n = data(sub).len;
-            return e >= n and std.mem.eql(u8, s.str[e - n .. e], data(sub));
+            return e >= n and std.mem.eql(u8, bytesOf(s)[e - n .. e], data(sub));
         }
 
         // The chars of s before the sep at offset b, sep and the chars after
@@ -1058,7 +1064,7 @@ fn Methods(comptime T: type) type {
         // maxs words the rest of s, from the start of the next word, is the
         // last one. one_byte is whether each char of s takes one byte.
         fn splitWhitespace(comptime one_byte: bool, s: *T, maxs: i64) *List {
-            const p = s.str;
+            const p = bytesOf(s);
             const len = data(s).len;
             // Room for the words that ASCII white space separates, which are
             // all the words if each char takes one byte, but no more than
@@ -1213,8 +1219,8 @@ fn Methods(comptime T: type) type {
         inline fn stripStart(s: *const T, b: usize, e: usize, set: *const CharSet) usize {
             var i = b;
             while (i < e) {
-                const n = charLength(s.str[i]);
-                if (!set.has(s.str + i, n))
+                const n = charLength(bytesOf(s)[i]);
+                if (!set.has(bytesOf(s) + i, n))
                     break;
                 i += n;
             }
@@ -1229,10 +1235,10 @@ fn Methods(comptime T: type) type {
                 // The start of the char before i
                 var c = i - 1;
                 if (T == Str) {
-                    while (s.str[c] >> 6 == 2)
+                    while (bytesOf(s)[c] >> 6 == 2)
                         c -= 1;
                 }
-                if (!set.has(s.str + c, i - c))
+                if (!set.has(bytesOf(s) + c, i - c))
                     break;
                 i = c;
             }
@@ -1347,7 +1353,7 @@ fn Methods(comptime T: type) type {
             while (true) {
                 var k = i;
                 while (k < text.len) : (k += 1) {
-                    const c = s.str[k];
+                    const c = bytesOf(s)[k];
                     if (c == '\t' or c == '\n' or c == '\r')
                         break;
                 }
@@ -1389,7 +1395,7 @@ fn Methods(comptime T: type) type {
 
         // s with its first char mapped by first and the others by rest
         inline fn mapped(s: *T, comptime first: CaseMap, comptime rest: CaseMap) *T {
-            const p = s.str;
+            const p = bytesOf(s);
             const len = data(s).len;
             if (len == 0)
                 return whole(s);
@@ -1404,8 +1410,8 @@ fn Methods(comptime T: type) type {
             if (T != Bytearray and c == p[0] and !simd.hasLetter(p + k, len - k, lo))
                 return s;
             const res = unfilled(T, length(s), len);
-            res.str[0] = c;
-            simd.swapLetters(res.str + k, p + k, len - k, lo);
+            bytesOf(res)[0] = c;
+            simd.swapLetters(bytesOf(res) + k, p + k, len - k, lo);
             return res;
         }
 
@@ -1428,11 +1434,11 @@ fn Methods(comptime T: type) type {
                 return false;
             // In bytes a byte that is not ASCII is in no class
             if (oneByteChars(s))
-                return simd.allInClass(s.str, text.len, class, kind);
+                return simd.allInClass(bytesOf(s), text.len, class, kind);
             var i: usize = 0;
             while (i < text.len) {
                 const n = byteLength(text[i]);
-                if (!inClass(class, s.str + i, n))
+                if (!inClass(class, bytesOf(s) + i, n))
                     return false;
                 i += n;
             }
@@ -1453,19 +1459,19 @@ fn Methods(comptime T: type) type {
 
         pub fn isascii(s: *T) callconv(.c) bool {
             // A char of a str that is not ASCII takes more than one byte
-            return if (T == Str) oneByteChars(s) else simd.isAscii(s.str, data(s).len);
+            return if (T == Str) oneByteChars(s) else simd.isAscii(bytesOf(s), data(s).len);
         }
 
         pub fn islower(s: *T) callconv(.c) bool {
             // A lower case letter and no upper case or title case one
             const text = data(s);
             if (oneByteChars(s))
-                return !simd.hasLetter(s.str, text.len, 'A') and simd.hasLetter(s.str, text.len, 'a');
+                return !simd.hasLetter(bytesOf(s), text.len, 'A') and simd.hasLetter(bytesOf(s), text.len, 'a');
             var cased = false;
             var i: usize = 0;
             while (i < text.len) {
                 const n = charLength(text[i]);
-                switch (caseOf(s.str + i, n)) {
+                switch (caseOf(bytesOf(s) + i, n)) {
                     .upper => return false,
                     .lower => cased = true,
                     .none => {},
@@ -1479,12 +1485,12 @@ fn Methods(comptime T: type) type {
             // An upper case or title case letter and no lower case one
             const text = data(s);
             if (oneByteChars(s))
-                return !simd.hasLetter(s.str, text.len, 'a') and simd.hasLetter(s.str, text.len, 'A');
+                return !simd.hasLetter(bytesOf(s), text.len, 'a') and simd.hasLetter(bytesOf(s), text.len, 'A');
             var cased = false;
             var i: usize = 0;
             while (i < text.len) {
                 const n = charLength(text[i]);
-                switch (caseOf(s.str + i, n)) {
+                switch (caseOf(bytesOf(s) + i, n)) {
                     .upper => cased = true,
                     .lower => return false,
                     .none => {},
@@ -1503,7 +1509,7 @@ fn Methods(comptime T: type) type {
             var i: usize = 0;
             while (i < text.len) {
                 const n = charLength(text[i]);
-                switch (caseOf(s.str + i, n)) {
+                switch (caseOf(bytesOf(s) + i, n)) {
                     .upper => {
                         if (in_run)
                             return false;
@@ -1549,7 +1555,7 @@ fn ByteMethods(comptime T: type) type {
                 @"$RAISE"(&B_str_too_long_error);
             const n = 2 * text.len;
             const res = unfilled(Str, @intCast(n), n);
-            simd.hexEncode(res.str, s.str, text.len);
+            simd.hexEncode(bytesOf(res), bytesOf(s), text.len);
             return res;
         }
 
@@ -1561,7 +1567,7 @@ fn ByteMethods(comptime T: type) type {
                 return empty(T);
             const n = text.len / 2;
             const res = unfilled(T, @intCast(n), n);
-            if (!simd.hexDecode(res.str, s.str, n))
+            if (!simd.hexDecode(bytesOf(res), bytesOf(s), n))
                 @"$RAISE"(&B_str_invalid_hex_error);
             return res;
         }
@@ -1580,7 +1586,7 @@ fn Operators(comptime T: type) type {
             normalize_slice(slc, length(s), &slen, &start, &stop, &step);
             if (slen == 0)
                 return empty(T);
-            const p = s.str;
+            const p = bytesOf(s);
             var t = charOffset(s, start);
             // A contiguous run of chars: of a str or bytes, from view_min
             // bytes up, a view, and else a copy in one go
@@ -1611,7 +1617,7 @@ fn Operators(comptime T: type) type {
             var q: usize = 0;
             for (0..n) |j| {
                 const len = byteLength(p[t]);
-                @memcpy(res.str[q..][0..len], p[t..][0..len]);
+                @memcpy(bytesOf(res)[q..][0..len], p[t..][0..len]);
                 q += len;
                 if (j < n - 1)
                     t = skipChars(s, t, step);

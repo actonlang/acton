@@ -50,6 +50,7 @@ class Pattern(object):
         """Find all non-overlapping matches in string
         """
         # TODO: implement as a generator instead
+        string = _flat(string)
         res = []
         pos = 0
         str_len = len(string)
@@ -91,6 +92,7 @@ class Pattern(object):
         if self.pattern == "":
             raise _empty_pattern_error
 
+        subject = _flat(subject)
         result = []
         splits_done = 0
         pos = 0
@@ -139,6 +141,12 @@ def compile(pattern: str) -> Pattern:
     return Pattern(pattern)
 
 def _match(pattern: str, string: str, start_pos: int) -> ?Match:
+    NotImplemented
+
+def _flat(s: str) -> str:
+    """s, or a copy of it whose bytes are in one run, so that each match on it
+    reads them in place
+    """
     NotImplemented
 
 def match(pattern: str, string: str, start_pos: int=0) -> ?Match:

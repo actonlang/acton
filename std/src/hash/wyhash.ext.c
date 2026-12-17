@@ -11,12 +11,17 @@ uint64_t zig_hash_wyhash_hash(uint64_t seed, B_bytes data);
 // memory of the same kind.
 B_bytes stdQ_hashQ_wyhashQ__new_state (uint64_t seed) {
     B_bytes state = actBytesUnfilled((int64_t)zig_hash_wyhash_size());
-    zig_hash_wyhash_init_in_place(state->str, seed);
+    zig_hash_wyhash_init_in_place(state->bytes, seed);
     return state;
 }
 
 B_NoneType stdQ_hashQ_wyhashQ_HasherD_update (stdQ_hashQ_wyhashQ_Hasher self, B_bytes data) {
-    zig_hash_wyhash_update(self->_state->str, data->str, data->nbytes);
+    act_chunks it;
+    actBytesChunks(&it, data);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        zig_hash_wyhash_update(self->_state->str, p, n);
     return B_None;
 }
 

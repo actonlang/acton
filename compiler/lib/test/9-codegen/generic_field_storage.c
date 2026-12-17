@@ -7,7 +7,7 @@ ACTON_GC_CHECK_FIELDS(struct generic_field_storageQ_OptHolder, generic_field_sto
 ACTON_GC_CHECK_FIELDS(struct generic_field_storageQ_Pair, generic_field_storageQ_PairG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct generic_field_storageQ_Flags, generic_field_storageQ_FlagsG_GCFIELDS, 1);
 B_value generic_field_storageQ_HolderD___get_attr__ (generic_field_storageQ_Holder self, B_str name) {
-    if (name->nbytes == sizeof("item") - 1 && memcmp(name->str, "item", sizeof("item") - 1) == 0) {
+    if (B_str_eq_lit(name, "item", sizeof("item") - 1)) {
         return (B_value)(self->item);
     }
     return B_None;
@@ -51,7 +51,7 @@ generic_field_storageQ_Holder generic_field_storageQ_HolderG_new($WORD G_1) {
 }
 struct generic_field_storageQ_HolderG_class generic_field_storageQ_HolderG_methods;
 B_value generic_field_storageQ_IntHolderD___get_attr__ (generic_field_storageQ_IntHolder self, B_str name) {
-    if (name->nbytes == sizeof("item") - 1 && memcmp(name->str, "item", sizeof("item") - 1) == 0) {
+    if (B_str_eq_lit(name, "item", sizeof("item") - 1)) {
         return (B_value)(self->item);
     }
     return B_None;
@@ -107,7 +107,7 @@ static B_NoneType generic_field_storageQ_OptHolderD___init___optional (generic_f
     return B_None;
 }
 B_value generic_field_storageQ_OptHolderD___get_attr__ (generic_field_storageQ_OptHolder self, B_str name) {
-    if (name->nbytes == sizeof("item") - 1 && memcmp(name->str, "item", sizeof("item") - 1) == 0) {
+    if (B_str_eq_lit(name, "item", sizeof("item") - 1)) {
         return (B_value)(self->item);
     }
     return B_None;
@@ -151,10 +151,10 @@ generic_field_storageQ_OptHolder generic_field_storageQ_OptHolderG_new_optional(
 }
 struct generic_field_storageQ_OptHolderG_class generic_field_storageQ_OptHolderG_methods;
 B_value generic_field_storageQ_PairD___get_attr__ (generic_field_storageQ_Pair self, B_str name) {
-    if (name->nbytes == sizeof("a") - 1 && memcmp(name->str, "a", sizeof("a") - 1) == 0) {
+    if (B_str_eq_lit(name, "a", sizeof("a") - 1)) {
         return (B_value)(self->a);
     }
-    if (name->nbytes == sizeof("b") - 1 && memcmp(name->str, "b", sizeof("b") - 1) == 0) {
+    if (B_str_eq_lit(name, "b", sizeof("b") - 1)) {
         return (B_value)(self->b);
     }
     return B_None;
@@ -202,10 +202,10 @@ generic_field_storageQ_Pair generic_field_storageQ_PairG_new($WORD G_1, $WORD G_
 }
 struct generic_field_storageQ_PairG_class generic_field_storageQ_PairG_methods;
 B_value generic_field_storageQ_FlagsD___get_attr__ (generic_field_storageQ_Flags self, B_str name) {
-    if (name->nbytes == sizeof("a") - 1 && memcmp(name->str, "a", sizeof("a") - 1) == 0) {
+    if (B_str_eq_lit(name, "a", sizeof("a") - 1)) {
         return (B_value)(self->a);
     }
-    if (name->nbytes == sizeof("b") - 1 && memcmp(name->str, "b", sizeof("b") - 1) == 0) {
+    if (B_str_eq_lit(name, "b", sizeof("b") - 1)) {
         return (B_value)(self->b);
     }
     return B_None;
