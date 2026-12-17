@@ -1,0 +1,9 @@
+Building file test/typeerrors/final_envrandom.act using temporary scratch directory
+   final_envrandom  Parse done                                                               0.000 s
+[error Compilation error]: Cannot inherit from final class EnvRandom
+     +--> final_envrandom.act@4:18-4:27
+     |
+   4 | class FakeRandom(EnvRandom):
+     :                  ^-------- 
+     :                  `- Cannot inherit from final class EnvRandom
+-----+

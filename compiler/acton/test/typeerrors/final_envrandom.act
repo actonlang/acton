@@ -1,0 +1,12 @@
+# EnvRandom is final: a subclass need not call EnvRandom.__init__, so it
+# could be made without the _EnvCap that guards it
+
+class FakeRandom(EnvRandom):
+    def __init__(self):
+        pass
+
+actor main(env):
+    proc def __startup__():
+        r = FakeRandom()
+        print(r.rand_u64())
+        env.exit(0)
