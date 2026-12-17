@@ -68,7 +68,8 @@ data TypeX                      = TypeX {
                                     typrotos    :: IntSet,
                                     tyactors    :: IntSet,
                                     tyconAttrs  :: TyAttrMap,
-                                    typrotoAttrs:: TyAttrMap
+                                    typrotoAttrs:: TyAttrMap,
+                                    actorSubReads :: [(Name,[Name])]
                                   }
 
 data TyInfo                     = TyInfo {
@@ -104,7 +105,8 @@ initTypeEnv env0                = setX env0 x0
                                     typrotos    = IntSet.empty,
                                     tyactors    = IntSet.empty,
                                     tyconAttrs  = Map.empty,
-                                    typrotoAttrs= Map.empty
+                                    typrotoAttrs= Map.empty,
+                                    actorSubReads = []
                                   }
 
 

@@ -31,7 +31,7 @@ import Control.Monad.State.Strict
 deactorize                          :: Env0 -> Module -> IO (Module, Env0)
 deactorize env0 (Module m imps mdoc b)
                                     = return (Module m imps mdoc (runDeactM $ deactSuite env b), convertModules deactSources (conv env0) env0)
-  where env                         = deactEnv m env0
+  where env                         = deactEnv m (unkeptFields m env0 b) env0
         deactSources (Derived n s)
           | s == suffixNewact       = [n]
         deactSources _              = []
@@ -47,10 +47,25 @@ runDeactM m                         = evalState m [1..]
 
 type DeactEnv                       = EnvF DeactX
 
-data DeactX                         = DeactX { captureModuleX :: ModName, wrappedX :: [Name], stvarsX :: [Name], localsX :: [Name], capturesX :: [(Name,Name)], sampledX :: [Name] }
+data DeactX                         = DeactX { captureModuleX :: ModName, unkeptX :: [(Name,[Name])], wrappedX :: [Name], stvarsX :: [Name], localsX :: [Name], capturesX :: [(Name,Name)], sampledX :: [Name] }
 
-deactEnv                            :: ModName -> Env0 -> DeactEnv
-deactEnv m env0                     = setX env0 DeactX{ captureModuleX = m, wrappedX = [], stvarsX = [], localsX = [], capturesX = [], sampledX = [] }
+deactEnv                            :: ModName -> [(Name,[Name])] -> Env0 -> DeactEnv
+deactEnv m unkept env0              = setX env0 DeactX{ captureModuleX = m, unkeptX = unkept, wrappedX = [], stvarsX = [], localsX = [], capturesX = [], sampledX = [] }
+
+-- The names that each actor of a module binds without keeping a field for
+-- them. The type checker decides which names get a field and lists them in
+-- the actor's interface, the witnesses by position. The struct keeps the
+-- same names. The module that the deactorizer gets may lack a subclass whose
+-- reads made the actor keep a name, and the normalizer adds names of its own.
+-- The builtin module has no interface here. Its actors have no parent but
+-- Actor, which binds no fields, so the rule applies to the body alone.
+unkeptFields                        :: ModName -> Env0 -> Suite -> [(Name,[Name])]
+unkeptFields m env b                = [ (n, [ x | x <- dom (envOf inits), not (keeps x) ])
+                                      | Decl _ ds <- b, Actor _ n _ _ _ _ body _ _ <- ds,
+                                        let inits = [ s | s <- body, not (isDecl s), not (isSig s) ]
+                                            keeps = case lookupModuleInfo m env >>= (`moduleLookupName` n) of
+                                                Just (NAct _ _ _ te _ _) -> \x -> isWitness x || x `elem` dom te
+                                                _ -> keepsField [] body ]
 
 defineAndShadow                     :: TEnv -> DeactEnv -> DeactEnv
 defineAndShadow te env              = shadowNames (dom te) $ define te env
@@ -154,17 +169,18 @@ instance Deact Decl where
             (prelude,initializers)   = span witnessBinding inits
             witnessBinding (Assign _ [PVar _ n _] _) = isWitness n
             witnessBinding _        = False
-            inherited               = actorInternalEnv $ actorParentEnv env [([],c) | c <- us]
+            -- The entry of a parent in this module lists every name its body
+            -- binds. Leave out those it keeps no field for.
+            inherited               = actorInternalEnv [ i | c <- reverse us, i@(x,_) <- actorMembers env c, x `notElem` unkept (tcname c) ]
+            unkept (NoQ x)          = fromMaybe [] $ lookup x $ unkeptX $ envX env
+            unkept _                = []
             signatures              = [(x,i) | (x,i@NSig{}) <- envOf body, x `notElem` dom (nTerms $ envOf body)]
             abstractScope           = unSig $ actorInternalEnv signatures
             stvars                  = statevars body ++ [n | (n,NSVar _) <- inherited]
             -- Native methods may access any parameter under its existing C field name.
             captures                = [(x,if hasNotImpl body then x else captureField (GName (captureModuleX $ envX env) n) x)
-                                      | x <- bound params, hasNotImpl body || x `elem` free decls && x `notElem` assigned inits]
-            fvs                     = free decls
-            live_vars
-              | hasNotImpl body     = dom (envOf inits)
-              | otherwise           = [ n | n <- dom $ envOf inits, not (isHidden n) || n `elem` (stvars++fvs) ]
+                                      | x <- bound params, capturesParam body x]
+            live_vars               = [ x | x <- dom $ envOf inits, x `notElem` unkept (NoQ n) ]
             locals                  = nub $ live_vars ++ bound decls ++ dom inherited ++ dom abstractScope
             wrapped                 = nub $ bound wrapdefs ++ [n | (n,NDef (TSchema _ _ TFun{effect=TFX _ FXProc}) _ _) <- unSig inherited ++ abstractScope]
             wrapdefs                = [ d | Decl _ ds <- decls, d@Def{dname=n, dfx=fx} <- ds, fx == fxProc || fx == fxAction ]
@@ -496,6 +512,7 @@ conv env m (n, NAct q (ActorParams a p k) us te' fin doc) = (n, representation) 
                 isFun _ = False
                 storage (Derived p suffix) | suffix == suffixCapture = captureField (GName m n) p
                 storage (Derived p suffix) | suffix == suffixNativeCapture = p
+                storage w@(Derived _ suffix) | suffix == suffixWitnessField = Derived (deriveQ (GName m n)) w
                 storage p = p
         t                           = tCon $ TC (GName m n) (map tVar $ qbound q)
 conv _ _ ni                         = [ni]

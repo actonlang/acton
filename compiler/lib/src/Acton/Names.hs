@@ -52,6 +52,7 @@ altInit                             = globalName "init"
 
 suffixNativeCapture                 = globalName "native_capture"
 suffixCapture                       = globalName "capture"
+suffixWitnessField                  = globalName "witness_field"
 suffixLocal                         = globalName "local"
 suffixNewact                        = globalName "newact"
 suffixClass                         = globalName "class"
@@ -150,6 +151,49 @@ instance DataVars Pattern where
 methods b                           = [ n | Decl _ ds <- b, Def{dname=n} <- ds ]
 
 statevars b                         = concat [ bound ps | VarAssign _ ps _ <- b ]
+
+-- An actor keeps a constructor parameter in a field when its methods read the
+-- parameter and no member assigned in the actor body shadows it. A native
+-- actor keeps every parameter, and every actor keeps its witness parameters,
+-- since the uses that methods make of a witness can change after type
+-- checking. The type checker applies this rule to the typed body for the
+-- interface, and the deactorizer to the normalized body for the struct.
+capturesParam                       :: Suite -> Name -> Bool
+capturesParam b x                   = hasNotImpl b || isWitness x || x `elem` free decls && x `notElem` assigned inits
+  where (decls,ss)                  = partition isDecl b
+        inits                       = filter (not . isSig) ss
+
+-- An actor keeps a name bound in its body in a field, unless the name is
+-- hidden, no state variable or method of the actor reads it, and it is not
+-- among the given reads. A native actor keeps every name, and every actor
+-- keeps its witnesses, since the uses that methods make of a witness can
+-- change after type checking. The type checker applies this rule to the
+-- typed body, with the reads of the actor's subclasses in the module, and
+-- lists the fields it keeps in the actor's interface. The struct keeps the
+-- fields that this interface lists.
+keepsField                          :: [Name] -> Suite -> Name -> Bool
+keepsField reads b                  = \n -> native || isWitness n || not (isHidden n) || Set.member n needed
+  where native                      = hasNotImpl b
+        needed                      = Set.fromList (statevars b ++ free (filter isDecl b) ++ reads)
+
+-- For each actor of a module, the names that its subclasses in the module
+-- read and do not bind themselves. Such a subclass may read a hidden name
+-- that the actor binds, in a method, in its body or in the arguments that it
+-- gives the actor.
+subclassReads                       :: Suite -> [(Name,[Name])]
+subclassReads ss                    = [ (dname a, concat [ xs | (as,xs) <- subs, dname a `elem` as ]) | a <- actors ]
+  where actors                      = [ a | Decl _ ds <- ss, a@Actor{} <- ds ]
+        subs                        = [ (ancestors [] (parents c), free c) | c <- actors ]
+        parents a                   = [ n | TC (NoQ n) _ <- bounds a ]
+        ancestors seen []           = seen
+        ancestors seen (n:ns)
+          | n `elem` seen           = ancestors seen ns
+          | otherwise               = ancestors (n:seen) (ns ++ concat [ parents a | a <- actors, dname a == n ])
+
+-- The interface of an actor names its witness fields by position, so that
+-- witnesses numbered differently leave the interface the same.
+witnessFieldName                    :: Int -> Name
+witnessFieldName i                  = Derived (name (show i)) suffixWitnessField
 
 
 isHidden n@(Name _ str)             = TS.length (TS.takeWhile (=='_') str) == 1 || n == resumeKW || n == cleanupKW

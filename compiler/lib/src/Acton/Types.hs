@@ -93,7 +93,7 @@ reconstruct progressCb inferredCb env0 (Module m i mdoc ss) bareMod = do --trace
                                              _ <- Control.Exception.evaluate (force iface)
                                              return (nmod, Module m i mdoc ssT, backendEnv, tests)
 
-  where env1                            = (reserveClosed (assigned ss) (initTypeEnv env0)){defaultScope=Just (m,[])}
+  where env1                            = (modX (reserveClosed (assigned ss) (initTypeEnv env0)) (\x -> x{actorSubReads = subclassReads ss})){defaultScope=Just (m,[])}
         env0'                           = convEnvProtos env0
         rmTests (Assign _ [PVar _ n _] _ : ss)
           | nstr n `elem` ["__unit_tests","__simple_sync_tests","__sync_tests","__async_tests","__env_tests"]
@@ -478,22 +478,38 @@ finishTopStmt env te eq s               = do te <- defaultX (loc s) te
                                              let (eq0,eq1) = spliteqns eq
                                              s <- defaultX (loc s) =<< termred eq1 <$> usubst (pushEqns env eq0 s)
                                              let s' = fixupSelf s
-                                             tieWitKnots (refreshActorCaptures te s') [s']
+                                             tieWitKnots (refreshActorFields env te s') [s']
 
--- Constructor parameters captured by methods need their inferred field types
--- in the exported actor interface.
-refreshActorCaptures te stmt            = map refresh te
+-- A subclass in another module lays out the fields it inherits from the
+-- exported actor interface, so the interface lists the fields of the actor's
+-- struct in their order: the captured constructor parameters, then the
+-- witnesses that the body binds at its start, then the members that the body
+-- binds and the actor keeps, and last the properties that only a signature
+-- declares. A member that gives a property a parent declares its value stays
+-- listed, or the actor would look abstract. Its field is the parent's.
+refreshActorFields env te stmt          = map refresh te
   where ds                              = case stmt of Decl _ ds -> ds; With _ _ ss -> concat [ds | Decl _ ds <- ss]; _ -> []
         refresh entry@(n,NAct q ps us members fin doc)
           | d@Actor{}:_ <- [d | d <- ds, dname' d == n]
                                         = let ActorParams _ p k = actorParams d
                                               body = dbody d
                                               captures = [((if hasNotImpl body then nativeCaptureName else captureName) x,NVar t)
-                                                         | (x,NVar t) <- envOf p ++ envOf k,
-                                                           hasNotImpl body || x `elem` free [s | s@Decl{} <- body]]
-                                              captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
-                                              captured _ = False
-                                          in (n,NAct q ps us (captures ++ filter (not . captured . fst) members) fin doc)
+                                                         | (x,NVar t) <- envOf p ++ envOf k, capturesParam body x]
+                                              witnesses = [(witnessFieldName i,NVar t) | (i,t) <- zip [0..] [t | Assign _ [PVar _ w (Just t)] _ <- body, isWitness w]]
+                                              storage (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture,suffixWitnessField]
+                                              storage _ = False
+                                              initialized = dom $ envOf [s | s <- body, not (isDecl s), not (isSig s)]
+                                              field (_,NVar _) = True
+                                              field (_,NSVar _) = True
+                                              field (_,NSig sc _ _) | TFun{} <- sctype sc = False
+                                                                    | otherwise = True
+                                              field _ = False
+                                              declared = [x | (x,NSig{}) <- actorParentEnv (define te env) us]
+                                              keeps = keepsField (fromMaybe [] $ lookup n $ actorSubReads $ envX env) body
+                                              kept m@(x,_) = not (field m) || x `notElem` initialized || keeps x || x `elem` declared
+                                              required m@(x,_) = field m && x `notElem` initialized
+                                              own = filter kept [m | m@(x,_) <- members, not (storage x)]
+                                          in (n,NAct q ps us (captures ++ witnesses ++ filter (not . required) own ++ filter required own) fin doc)
         refresh entry                   = entry
 
 -- Insertion happens while solving row adaptation. Re-run ordinary inference
@@ -915,7 +931,7 @@ instance InfEnv Stmt where
                                              (cs2,ds2) <- checkEnv (tydefine te1 env) ds1
                                              --traceM ("-------- done: " ++ prstrs (declnames ds))
                                              let stmt = Decl l ds2
-                                             return (cs2, refreshActorCaptures te1 stmt, stmt)
+                                             return (cs2, refreshActorFields env te1 stmt, stmt)
 
     infEnv env (Delete l targ)          = do (cs0,t0,e0,tg) <- infTarg env targ
                                              (cs1,stmt) <- del t0 e0 tg
@@ -1595,7 +1611,7 @@ matchActorAssumption env n0 p k te      = do --traceM ("## matchActorAssumption 
         te1                             = nTerms $ te `restrict` ns
         check1 (n, NSig sc _ _)         = return (maybeSeal (tydefineVars (scbind sc) env) n [sctype sc], [])
         check1 (Derived _ suffix, NVar _)
-          | suffix `elem` [suffixCapture,suffixNativeCapture] = return ([],[])
+          | suffix `elem` [suffixCapture,suffixNativeCapture,suffixWitnessField] = return ([],[])
         check1 (n, NVar t0)             = do --traceM ("## matchActorAssumption for attribute " ++ prstr n)
                                              return (Cast (locinfo n 62) env t t0 : maybeSeal env n [t0], [])
           where Just (NVar t)           = lookup n te1
