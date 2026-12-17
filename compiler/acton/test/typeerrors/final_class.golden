@@ -1,0 +1,9 @@
+Building file test/typeerrors/final_class.act using temporary scratch directory
+   final_class  Parse done                                                               0.000 s
+[error Compilation error]: Cannot inherit from final class Point
+     +--> final_class.act@9:14-9:19
+     |
+   9 | class Point3(Point):
+     :              ^---- 
+     :              `- Cannot inherit from final class Point
+-----+

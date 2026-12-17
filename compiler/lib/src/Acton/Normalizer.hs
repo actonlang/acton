@@ -130,7 +130,7 @@ witnessRecipe env (Call _ f p KwdNil)
         headName _                = Nothing
         witnessClass q            = case tryQName q env of
                                       Just NExt{} -> True
-                                      Just (NClass _ as _ _) ->
+                                      Just (NClass _ as _ _ _) ->
                                         q `elem` [primShowOpt,primShowTuple,primBoolOpt,primBoolTuple] ||
                                         any (isProto env . tcname . snd) as ||
                                         case noq q of
@@ -842,7 +842,7 @@ instance Norm Decl where
                                             env
             ret b | fallsthru b     = b ++ [sReturn eNone]
                   | otherwise       = b
-    norm env (Actor l n q (ActorParams a p k) us ini b doc)
+    norm env (Actor l n q (ActorParams a p k) us ini b fin doc)
                                     = do p' <- joinPar <$> norm env0 p <*> norm (define (envOf p) env0) k
                                          b' <- normSuite env1 b
                                          ini' <- case ini of
@@ -852,14 +852,14 @@ instance Norm Decl where
                                                               Return _ (Just e') : ds ->
                                                                   return $ Just $ Transform.trans Transform.env0 $ eLet (reverse ds) e'
                                                               _ -> error "lost actor initializer during normalization"
-                                         return $ Actor l n q (ActorParams a p' KwdNIL) (map (conv env0) us) ini' b' doc
+                                         return $ Actor l n q (ActorParams a p' KwdNIL) (map (conv env0) us) ini' b' fin doc
       where env1                    = enterActorScope (dom $ envOf p ++ envOf k) $
                                       setMarks [] $ define (envOf p ++ envOf k) $ define inherited env0
             inherited               = actorInternalEnv $ actorParentEnv env us'
             us'                     = [([],c) | c <- us]
             env0                    = define [(selfKW, NVar t0)] $ defineTVars q env
             t0                      = tCon $ TC (NoQ n) (map tVar $ qbound q)
-    norm env (Class l n q as b doc) = Class l n q as <$> normSuite env1 b <*> return doc
+    norm env (Class l n q as b fin doc) = Class l n q as <$> normSuite env1 b <*> return fin <*> return doc
       where env1                    = defineTVars (selfQuant (NoQ n) q) env
     norm env (Typedef l n q t doc)  = return $ Typedef l n q (conv env t) doc
     norm env d                      = error ("norm unexpected: " ++ prstr d)
@@ -1471,8 +1471,8 @@ instance (Conv a) => Conv (Name, a) where
     conv env (n, x)                 = (n, conv env x)
 
 instance Conv NameInfo where
-    conv env (NAct q (ActorParams a p k) us te doc) = NAct q (ActorParams a (joinRow env p k) kwdNil) (conv env us) (conv env te) doc
-    conv env (NClass q ps te doc)   = NClass q (conv env ps) (conv env te) doc
+    conv env (NAct q (ActorParams a p k) us te fin doc) = NAct q (ActorParams a (joinRow env p k) kwdNil) (conv env us) (conv env te) fin doc
+    conv env (NClass q ps te fin doc) = NClass q (conv env ps) (conv env te) fin doc
     conv env (NType q t doc)        = NType q (conv env t) doc
     conv env (NSig sc dec doc)      = NSig (conv env sc) dec doc
     conv env (NDef sc dec doc)      = NDef (conv env sc) dec doc

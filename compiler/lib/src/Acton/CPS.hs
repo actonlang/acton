@@ -272,8 +272,8 @@ volatileVars env stmts                  = nub $ vols env stmts
         vol env _                       = []
 
 instance CPS Decl where
-    cps env (Class l n q cs b ddoc)     = do b' <- cps env1 b
-                                             return $ Class l n (conv env q) (conv env cs) b' ddoc
+    cps env (Class l n q cs b fin ddoc) = do b' <- cps env1 b
+                                             return $ Class l n (conv env q) (conv env cs) b' fin ddoc
       where env1                        = defineTVars (selfQuant (NoQ n) q) $ clearCtxt $ setInClass env
 
     cps env (Def l n q p KwdNIL (Just t) b dec fx ddoc)
@@ -460,7 +460,7 @@ instance PreCPS Stmt where
     pre env s                           = return s
 
 instance PreCPS Decl where
-    pre env (Class l n q cs b ddoc)     = Class l n q cs <$> pre env1 b <*> pure ddoc
+    pre env (Class l n q cs b fin ddoc) = Class l n q cs <$> pre env1 b <*> pure fin <*> pure ddoc
       where env1                        = defineTVars (selfQuant (NoQ n) q) env
     pre env (Def l n q p _k a b d fx ddoc)
                                         = Def l n q p _k a <$> preSuite env1 b <*> pure d <*> pure fx <*> pure ddoc
@@ -596,7 +596,7 @@ instance (Conv a) => Conv (Name, a) where
     conv env (n, x)                     = (n, conv env x)
 
 instance Conv NameInfo where
-    conv env (NClass q ps te doc)       = NClass q (conv env ps) (conv env te) doc
+    conv env (NClass q ps te fin doc)   = NClass q (conv env ps) (conv env te) fin doc
     conv env (NType q t doc)            = NType q (conv env t) doc
     conv env (NSig sc dec doc)          = NSig (conv env sc) dec doc
     conv env (NDef sc dec doc)          = NDef (conv env sc) dec doc

@@ -108,8 +108,8 @@ extractTopLevelWithTypes _ _ = []
 extractNameDocstring :: NameInfo -> Maybe String
 extractNameDocstring (NDef _ _ mdoc) = mdoc
 extractNameDocstring (NSig _ _ mdoc) = mdoc
-extractNameDocstring (NAct _ _ _ _ mdoc) = mdoc
-extractNameDocstring (NClass _ _ _ mdoc) = mdoc
+extractNameDocstring (NAct _ _ _ _ _ mdoc) = mdoc
+extractNameDocstring (NClass _ _ _ _ mdoc) = mdoc
 extractNameDocstring (NProto _ _ _ mdoc) = mdoc
 extractNameDocstring (NType _ _ mdoc) = mdoc
 extractNameDocstring (NExt _ _ _ _ _ mdoc) = mdoc
@@ -216,7 +216,7 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
     advanceRow (TRow _ _ _ _ _ rest) = rest
     advanceRow t = t
 
-docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b ddoc) =
+docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
     let mdocstring = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -230,7 +230,7 @@ docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b ddoc) =
             Nothing -> empty
     in header $+$ docstrDoc
 
-docDeclWithTypes tenv (Class _ n q a b ddoc) =
+docDeclWithTypes tenv (Class _ n q a b _ ddoc) =
     let mdocstring = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -751,9 +751,9 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
                      then param
                      else param <> comma <+> nextParams
 
-docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b ddoc) =
+docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
     let (paramsWithTypes, docstringFromTEnv) = case lookup n tenv of
-            Just info@(NAct _ (ActorParams _ posRow kwdRow) us _ mdoc) ->
+            Just info@(NAct _ (ActorParams _ posRow kwdRow) us _ _ mdoc) ->
                 (enrichParamsStyledAsciiActr useStyle posRow kwdRow p k, mdoc)
             _ -> (docParamsStyledAscii useStyle useStyle p k, Nothing)
         -- Use docstring from AST declaration
@@ -806,7 +806,7 @@ docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b ddoc) =
                      then param
                      else param <> comma <+> nextParams
 
-docDeclUnified useStyle tenv (Class _ n q a b ddoc) =
+docDeclUnified useStyle tenv (Class _ n q a b _ ddoc) =
     let docstringFromTEnv = case lookup n tenv of
             Just info -> extractNameDocstring info
             _ -> Nothing
@@ -844,7 +844,7 @@ docDeclUnified useStyle tenv (Class _ n q a b ddoc) =
         let (paramsWithTypes, inferredRetType) =
                 -- Try to get type info from TEnv
                 case lookup className tenv of
-                    Just (NClass _ _ methods _) ->
+                    Just (NClass _ _ methods _ _) ->
                         case lookup methodName methods of
                             Just info ->
                                 case extractTypeFromNameInfo info of
@@ -1649,7 +1649,7 @@ collectClassNames stmts = Set.fromList $ concatMap extractClassNames stmts
     extractClassNames _ = []
 
     extractClassNamesFromDecl :: Decl -> [Name]
-    extractClassNamesFromDecl (Class _ n _ _ _ _) = [n]
+    extractClassNamesFromDecl (Class _ n _ _ _ _ _) = [n]
     extractClassNamesFromDecl _ = []
 
 -- | Data type to track class locations for cross-module linking
@@ -2512,8 +2512,8 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
     -- Update all type rendering to use the module-aware version
     case decl of
         Def _ n q p k a b d x ddoc -> docDefHtmlWithModule tenv currentModule classNames n q p k a b d ddoc
-        Actor _ n q (ActorParams a p k) us ini b ddoc -> docActorHtmlWithModule tenv currentModule classNames n q a p k b ddoc
-        Class _ n q a b ddoc ->
+        Actor _ n q (ActorParams a p k) us ini b _ ddoc -> docActorHtmlWithModule tenv currentModule classNames n q a p k b ddoc
+        Class _ n q a b _ ddoc ->
             let wtcons = map (\tc -> ([], tc)) a  -- PCon is just a type alias for TCon
             in docClassHtmlWithModule tenv currentModule classNames n q wtcons b ddoc
         Protocol _ n q a b ddoc ->
@@ -2594,7 +2594,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
         let explicitGenerics = extractGenerics q
             -- Look up inferred type information for actors
             (paramsWithTypes, allGenerics, constraints) = case Map.lookup n tenv of
-                Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _) ->
+                Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _ _) ->
                     let inferredGenerics = extractGenerics qConstraints
                         combinedGenerics = Set.union explicitGenerics inferredGenerics
                     in (enrichParamsWithTypesHtmlAndClassesModule curMod combinedGenerics qConstraints classNames posRow kwdRow p k, combinedGenerics, qConstraints)
@@ -2727,11 +2727,11 @@ docDeclHtmlWithTypesAndClasses tenv classNames (Def _ n q p k a b d x ddoc) =
   where
     nl2br = intercalate "<br>" . lines
 
-docDeclHtmlWithTypesAndClasses tenv classNames (Actor _ n q (ActorParams a p k) us ini b ddoc) =
+docDeclHtmlWithTypesAndClasses tenv classNames (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
     let explicitGenerics = extractGenerics q
         -- Look up inferred type information for actors
         (paramsWithTypes, allGenerics, constraints) = case lookup n tenv of
-            Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _) ->
+            Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _ _) ->
                 let inferredGenerics = extractGenerics qConstraints
                     combinedGenerics = Set.union explicitGenerics inferredGenerics
                 in (enrichParamsWithTypesHtmlAndClasses combinedGenerics qConstraints classNames posRow kwdRow p k, combinedGenerics, qConstraints)
@@ -2752,7 +2752,7 @@ docDeclHtmlWithTypesAndClasses tenv classNames (Actor _ n q (ActorParams a p k) 
   where
     nl2br = intercalate "<br>" . lines
 
-docDeclHtmlWithTypesAndClasses tenv classNames (Class _ n q a b ddoc) =
+docDeclHtmlWithTypesAndClasses tenv classNames (Class _ n q a b _ ddoc) =
     let generics = extractGenerics q
         header = text "<h2 id=\"class-" <> text (nstr n) <> text "\" class=\"type-context\"><span class=\"keyword\">class</span> <code>" <> pretty n <> text "</code>" <>
                  docGenericsHtmlWithHighlight generics q <> docAncestorsHtmlWithGenericsAndClasses generics classNames a <> text "</h2>"

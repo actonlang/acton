@@ -285,7 +285,7 @@ main = do
       it "exposes Actor as an actor rooted in value with a startup action" $ do
         (_, env) <- checked
         case Acton.Env.findQName Builtin.qnActor env of
-          I.NAct [] (S.ActorParams _ p k) as members _ -> do
+          I.NAct [] (S.ActorParams _ p k) as members _ _ -> do
             p `shouldBe` S.posNil
             k `shouldBe` S.kwdNil
             map snd as `shouldBe` [Builtin.cValue]
@@ -298,7 +298,7 @@ main = do
         (typed, env) <- checked
         let child = S.name "Child"
         case Acton.Env.findQName (S.GName (S.modName ["actor_ancestry"]) child) env of
-          I.NAct [] (S.ActorParams _ p k) as _ _ -> do
+          I.NAct [] (S.ActorParams _ p k) as _ _ _ -> do
             p `shouldBe` S.posNil
             k `shouldBe` S.kwdRow (S.name "initial") Builtin.tInt S.kwdNil
             map snd as `shouldBe` [Builtin.cActor, Builtin.cValue]
@@ -310,7 +310,7 @@ main = do
         (normalized, normEnv) <- Acton.Normalizer.normalize env typed
         (_, deactEnv) <- Acton.Deactorizer.deactorize normEnv normalized
         case Acton.Env.findQName Builtin.qnActor deactEnv of
-          I.NClass [] as members _ -> do
+          I.NClass [] as members _ _ -> do
             map snd as `shouldBe` [Builtin.cValue]
             map fst members `shouldContain` [S.name "$next"]
           _ -> expectationFailure "Expected the runtime representation of Actor"
@@ -351,8 +351,8 @@ main = do
           middle = con "Middle"
           protocol = con "SomeProtocol"
           env = Acton.Env.define
-            [ (S.name "Parent", I.NAct q (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [Builtin.cActor,Builtin.cValue]) [] Nothing)
-            , (S.name "Middle", I.NAct q (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [parent (S.tVar v),Builtin.cActor,Builtin.cValue]) [] Nothing)
+            [ (S.name "Parent", I.NAct q (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [Builtin.cActor,Builtin.cValue]) [] S.NoDec Nothing)
+            , (S.name "Middle", I.NAct q (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [parent (S.tVar v),Builtin.cActor,Builtin.cValue]) [] S.NoDec Nothing)
             , (S.name "SomeProtocol", I.NProto q [] [] Nothing)
             ] env0
           ancestry = Acton.Env.actorAncestry env childName
@@ -697,7 +697,7 @@ main = do
       it "keeps the native startup default on the abstract built-in Actor" $ do
         (_,env) <- checked "actor Child(): pass\n"
         case Acton.Env.findQName Builtin.qnActor env of
-          I.NAct _ (S.ActorParams S.Abstract _ _) _ members _ ->
+          I.NAct _ (S.ActorParams S.Abstract _ _) _ members _ _ ->
             lookup (S.name "__startup__") members `shouldSatisfy` (\i -> case i of Just I.NDef{} -> True; _ -> False)
           _ -> expectationFailure "Expected an abstract Actor with a startup implementation"
       forM_ [ ("instantiation", "actor Base: pass\nactor Child():\n    instance = Base()\n")
@@ -889,8 +889,8 @@ main = do
         kinded <- Acton.Kinds.check env parsed
         (I.NModule _ te _, _, _, _) <- Acton.Types.reconstruct Nothing Nothing env kinded Nothing
         let members = case lookup (S.name "Child") te of
-              Just (I.NClass _ _ ms _) -> ms
-              Just (I.NAct _ _ _ ms _) -> ms
+              Just (I.NClass _ _ ms _ _) -> ms
+              Just (I.NAct _ _ _ ms _ _) -> ms
               _ -> error "missing Child"
             Just (I.NDef sc _ _) = Acton.Env.findAttrInfoIn (S.name "m") members
             defaults (S.TRow _ _ _ _ d r) = maybe [] (:[]) d ++ defaults r
@@ -1571,8 +1571,8 @@ main = do
           sequence = S.Derived Builtin.nSequence Builtin.nList
           call n ts = S.eCall (S.tApp (S.eVar n) ts) []
           canonical n ts = S.eCall (S.tApp (S.eQVar (Builtin.gBuiltin n)) ts) []
-          local = Acton.Env.define [(ord,I.NClass [] [] [] Nothing),
-                                    (sequence,I.NClass [] [] [] Nothing)]
+          local = Acton.Env.define [(ord,I.NClass [] [] [] S.NoDec Nothing),
+                                    (sequence,I.NClass [] [] [] S.NoDec Nothing)]
                     (Acton.Env.setMod Builtin.mBuiltin env0)
           env = Acton.Boxing.boxEnv local
           rhs = Acton.Boxing.staticWitnessRHS env wit
@@ -1596,7 +1596,7 @@ main = do
         let holder = S.name "Holder"
             self = S.name "self"
             t = S.tCon (S.TC (Builtin.gBuiltin ord) [])
-            te = [(holder,I.NClass [] [] [(wit,I.NVar t)] Nothing),
+            te = [(holder,I.NClass [] [] [(wit,I.NVar t)] S.NoDec Nothing),
                   (self,I.NVar (S.tCon (S.TC (S.NoQ holder) [])))]
             target = S.Dot NoLoc (S.eVar self) wit
             stmt = S.MutAssign NoLoc target (rhs (call ord []))
@@ -1837,7 +1837,7 @@ main = do
           localQName n = S.GName mn (S.name n)
           localMake n = S.eCall (S.eQVar $ localQName n) []
           localInfo ns = M.union (M.fromList [(localQName n,localQName n) | n <- ns]) info
-          localClass n b = S.sDecl [S.Class NoLoc (S.name n) [] [] [S.sDecl [initializer]] Nothing]
+          localClass n b = S.sDecl [S.Class NoLoc (S.name n) [] [] [S.sDecl [initializer]] S.NoDec Nothing]
             where initializer = (fun "__init__" S.PosNIL b){S.dname=Builtin.initKW}
           poolError infos m = do
             r <- E.try (E.evaluate (length (S.mbody (Witness.poolModule infos (const Nothing) m))))
@@ -1878,7 +1878,7 @@ main = do
       it "distinguishes identically named methods in different classes" $ do
         let make = S.eCall (S.eQVar other) [S.eVar $ w 0]
             method p b = S.sDecl [fun "method" p b]
-            cls n b = S.sDecl [S.Class NoLoc (S.name n) [] [] b Nothing]
+            cls n b = S.sDecl [S.Class NoLoc (S.name n) [] [] b S.NoDec Nothing]
             closed = cls "First" [method S.PosNIL [bind 0 (ctor []),emit make]]
             generic = cls "Second" [method (S.pospar [(w 0,wt)]) [emit make]]
             after = optimize (modul [closed,generic])
@@ -1934,7 +1934,7 @@ main = do
         let init = (fun "__init__" (S.pospar [(w 0,wt)])
                      [emit (ctor [S.eVar $ w 0]),emit (ctor [S.eDot (S.eVar $ w 0) (S.name "field")])])
                      {S.dname=Builtin.initKW}
-            cls = S.sDecl [S.Class NoLoc (S.name "Owner") [] [] [S.sDecl [init]] Nothing]
+            cls = S.sDecl [S.Class NoLoc (S.name "Owner") [] [] [S.sDecl [init]] S.NoDec Nothing]
             m = modul [cls]
         Witness.poolModule (localInfo ["Owner"]) (const Nothing) m `shouldBe` m
       it "reports a witness needed for its own construction" $ do
@@ -1947,7 +1947,7 @@ main = do
       it "orders initializers that depend on each other" $ do
         let made n = S.eCall (S.eQVar $ localQName n) [S.eVar selfW]
             selfW = S.Internal S.Witness "self" 0
-            knot n other = S.sDecl [S.Class NoLoc (S.name n) [] [] [S.sDecl [initializer]] Nothing]
+            knot n other = S.sDecl [S.Class NoLoc (S.name n) [] [] [S.sDecl [initializer]] S.NoDec Nothing]
               where initializer = (fun "__init__" (S.pospar [(selfW,wt)]) [emit (made other),emit (ctor [])]){S.dname=Builtin.initKW}
             m = modul [knot "First" "Second",knot "Second" "First",plain "f" (localMake "First")]
             after = Witness.poolModule (localInfo ["First","Second"]) (const Nothing) m
@@ -1962,7 +1962,7 @@ main = do
         let cn = S.name "LocalCtor"
             qc = S.GName mn cn
             init = (fun "__init__" S.PosNIL [emit (S.eVar $ w 1)]){S.dname=Builtin.initKW}
-            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] Nothing
+            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] S.NoDec Nothing
             infos = M.insert qc qc info
             m = modul [S.sDecl [cls],plain "f" (S.eCall (S.eQVar qc) []),bind 1 (ctor [])]
             after = Witness.poolModule infos (const Nothing) m
@@ -1972,7 +1972,7 @@ main = do
         let cn = S.name "LocalCtor"
             qc = S.GName mn cn
             init = (fun "__init__" S.PosNIL [emit S.eNotImpl]){S.dname=Builtin.initKW}
-            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] Nothing
+            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] S.NoDec Nothing
             infos = M.insert qc qc info
             m = modul [S.sDecl [cls],plain "f" (S.eCall (S.eQVar qc) [])]
         firstCtor (Witness.poolModule infos (const Nothing) m) `shouldBe` [qc]
@@ -1980,7 +1980,7 @@ main = do
         let cn = S.name "LocalCtor"
             qc = S.GName mn cn
             init = (fun "__init__" S.PosNIL [emit (S.eVar $ w 1)]){S.dname=Builtin.initKW}
-            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] Nothing
+            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] S.NoDec Nothing
             infos = M.insert qc qc info
             m = modul [S.sDecl [cls],bind 1 (S.eCall (S.eQVar qc) [])]
         msg <- poolError infos m
@@ -1990,7 +1990,7 @@ main = do
             qc = S.GName mn cn
             n = S.name "config"
             init = (fun "__init__" S.PosNIL [emit (S.eVar n)]){S.dname=Builtin.initKW}
-            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] Nothing
+            cls = S.Class NoLoc cn [] [] [S.sDecl [init]] S.NoDec Nothing
             infos = M.insert qc qc info
             m = modul [S.sDecl [cls],S.Assign NoLoc [S.pVar n Builtin.tInt] (S.eInt 1),plain "f" (S.eCall (S.eQVar qc) [])]
         msg <- poolError infos m
@@ -2002,7 +2002,7 @@ main = do
       it "keeps documentation strings in class bodies" $ do
         let doc = emit (S.mkStringLit "class documentation after a method")
             method = S.sDecl [fun "method" S.PosNIL [S.sPass]]
-            cls = S.sDecl [S.Class NoLoc (S.name "Data") [] [] [method,doc] Nothing]
+            cls = S.sDecl [S.Class NoLoc (S.name "Data") [] [] [method,doc] S.NoDec Nothing]
             after = optimize (modul [cls,plain "f" (ctor [])])
         map Witness.siteScope (sites after) `shouldBe` [0]
         (cls `elem` S.mbody after) `shouldBe` True
@@ -2243,10 +2243,10 @@ main = do
               parentTC = S.TC (S.NoQ parentName) []
               protoTC = S.TC (S.NoQ protoName) []
               iface =
-                [ (clsName, I.NClass [] [] [(classAttr, I.NVar S.tWild)] Nothing)
-                , (parentName, I.NClass [] [] [] Nothing)
-                , (childName, I.NClass [] [([], parentTC)] [] Nothing)
-                , (actorName, I.NAct [] (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [Builtin.cActor]) [(actorAttr, I.NVar S.tWild)] Nothing)
+                [ (clsName, I.NClass [] [] [(classAttr, I.NVar S.tWild)] S.NoDec Nothing)
+                , (parentName, I.NClass [] [] [] S.NoDec Nothing)
+                , (childName, I.NClass [] [([], parentTC)] [] S.NoDec Nothing)
+                , (actorName, I.NAct [] (S.ActorParams S.Concrete S.posNil S.kwdNil) (S.leftpath [Builtin.cActor]) [(actorAttr, I.NVar S.tWild)] S.NoDec Nothing)
                 , (protoName, I.NProto [] [] [(protoAttr, I.NVar S.tWild)] Nothing)
                 , (subProtoName, I.NProto [] [([], protoTC)] [] Nothing)
                 , (extName, I.NExt [] clsTC [([], protoTC)] [] [] Nothing)
@@ -2256,7 +2256,7 @@ main = do
               names = sort . map fst
           InterfaceFiles.writeFile tyPath "src" "pub" "impl" Nothing [] [] [] [] [] [] [] Nothing nmod tmod
           db <- InterfaceFiles.openInterfaceDB tyPath
-          (do InterfaceFiles.readInterfaceDBNameInfoMaybe db clsName `shouldReturn` Just (clsName, I.NClass [] [] [(classAttr, I.NVar S.tWild)] Nothing)
+          (do InterfaceFiles.readInterfaceDBNameInfoMaybe db clsName `shouldReturn` Just (clsName, I.NClass [] [] [(classAttr, I.NVar S.tWild)] S.NoDec Nothing)
               InterfaceFiles.readInterfaceDBNameInfoMaybe db (S.name "missing") `shouldReturn` Nothing
               InterfaceFiles.readInterfaceDBPublicNames db `shouldReturn` map fst iface
               names <$> InterfaceFiles.readInterfaceDBConstructors db `shouldReturn` sort [actorName, childName, clsName, parentName, protoName, subProtoName]
@@ -3510,6 +3510,22 @@ main = do
               , "value = even(2)"
               ]
 
+          it "keeps a decorator and the class or actor it marks in one chunk" $ do
+            expectChunkedParseMatchesSerial $ unlines
+              [ "@final"
+              , "class Box:"
+              , "    pass"
+              , "@final"
+              , "class Crate(object):"
+              , "    def get(self) -> int:"
+              , "        return 1"
+              , "@final"
+              , "actor Counter():"
+              , "    def get() -> int:"
+              , "        return 1"
+              , "value = Crate().get()"
+              ]
+
           it "reports later chunk parse errors at original source lines" $ do
             let input = unlines
                   [ "ok = 1"
@@ -4206,8 +4222,8 @@ main = do
                     S.kwdNil
                     S.tWild
                 transformInfo = I.NSig (S.tSchema [] transformType) S.NoDec Nothing
-                inputClass = I.NClass [] [] [(S.name "local_field", I.NVar S.tWild)] Nothing
-                routerClass = I.NClass [] [] [(S.name "transform", transformInfo)] Nothing
+                inputClass = I.NClass [] [] [(S.name "local_field", I.NVar S.tWild)] S.NoDec Nothing
+                routerClass = I.NClass [] [] [(S.name "transform", transformInfo)] S.NoDec Nothing
                 directIface = I.NModule []
                   [ (routerName, routerClass)
                   , (inputName, inputClass)
@@ -7972,36 +7988,36 @@ completionFixtureEnv env0 =
               (S.kwdRow (S.name "mock") Builtin.tBool S.kwdNil)))
           routerEntryType
       createInfo = I.NDef (S.tSchema [] createType) S.NoDec (Just "Create a router entry.")
-      baseClass = I.NClass [] [] [(S.name "transform", transformInfo)] (Just "Base transform class.")
-      localBaseClass = I.NClass [] [] [(S.name "transform", localTransformInfo)] Nothing
+      baseClass = I.NClass [] [] [(S.name "transform", transformInfo)] S.NoDec (Just "Base transform class.")
+      localBaseClass = I.NClass [] [] [(S.name "transform", localTransformInfo)] S.NoDec Nothing
       outputRootClass = I.NClass [] []
         [ fieldOf "netinfra" netinfraType
         , field "l3vpns"
-        ] Nothing
+        ] S.NoDec Nothing
       netinfraClass = I.NClass [] []
         [ fieldOf "router" routerCollectionType
-        ] Nothing
+        ] S.NoDec Nothing
       routerCollectionClass = I.NClass [] []
         [ (S.name "create", createInfo)
-        ] Nothing
+        ] S.NoDec Nothing
       routerEntryClass = I.NClass [] []
         [ field "router_id"
         , field "hostname"
         , fieldOf "base_config" baseConfigType
-        ] Nothing
+        ] S.NoDec Nothing
       baseConfigClass = I.NClass [] []
         [ docFieldOf "asn" Builtin.tInt "Autonomous system number."
         , fieldOf "ipv4_address" Builtin.tStr
-        ] (Just "Base router configuration.")
+        ] S.NoDec (Just "Base router configuration.")
       localInputClass = I.NClass [] []
         [ field "local_field"
-        ] Nothing
+        ] S.NoDec Nothing
       inputClass = I.NClass [] []
         [ field "interface_name"
         , field "vpn_name"
         , field "customer_name"
         , field "ipv4_address"
-        ] (Just "L3VPN endpoint input.")
+        ] S.NoDec (Just "L3VPN endpoint input.")
       field n = fieldOf n S.tWild
       fieldOf n typ = (S.name n, I.NVar typ)
       docFieldOf n typ doc = (S.name n, I.NSig (S.tSchema [] typ) S.NoDec (Just doc))
@@ -8457,8 +8473,8 @@ testDocstrings env0 testname = do
       extractDeclDocstrings _ = []
 
       extractDocFromDecl (S.Def _ n _ _ _ _ _ _ _ ddoc) = [(S.nstr n, ddoc)]
-      extractDocFromDecl (S.Class _ n _ _ _ ddoc) = [(S.nstr n, ddoc)]
-      extractDocFromDecl (S.Actor _ n _ _ us _ _ ddoc) = [(S.nstr n, ddoc)]
+      extractDocFromDecl (S.Class _ n _ _ _ _ ddoc) = [(S.nstr n, ddoc)]
+      extractDocFromDecl (S.Actor _ n _ _ us _ _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Protocol _ n _ _ _ ddoc) = [(S.nstr n, ddoc)]
       extractDocFromDecl (S.Extension _ _ _ _ _ ddoc) = [("extension", ddoc)]
 

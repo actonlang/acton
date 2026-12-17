@@ -335,7 +335,7 @@ collectFunctions trustedBuiltin path parents = concatMap stmt
 
     decl d@Def{} = function d : collectFunctions trustedBuiltin (path ++ [dname d]) [] (dbody d)
     decl d@Actor{} = actorFunction d : collectFunctions trustedBuiltin (path ++ [dname d]) [] (dbody d)
-    decl (Class _ n _ bs b _) = collectFunctions trustedBuiltin (path ++ [n]) bs b
+    decl (Class _ n _ bs b _ _) = collectFunctions trustedBuiltin (path ++ [n]) bs b
     decl (Protocol _ n _ bs b _) = collectFunctions trustedBuiltin (path ++ [n]) bs b
     decl (Extension _ _ _ bs b _) = collectFunctions trustedBuiltin (path ++ [extensionSegment bs]) bs b
     decl Typedef{} = []
@@ -455,7 +455,7 @@ moduleWitnessTypes = M.unions . map stmtWitnessTypes
 
     declWitnessTypes d@Def{} = moduleWitnessTypes (dbody d)
     declWitnessTypes d@Actor{} = moduleWitnessTypes (dbody d)
-    declWitnessTypes (Class _ _ _ _ b _) = moduleWitnessTypes b
+    declWitnessTypes (Class _ _ _ _ b _ _) = moduleWitnessTypes b
     declWitnessTypes (Protocol _ _ _ _ b _) = moduleWitnessTypes b
     declWitnessTypes (Extension _ _ _ _ b _) = moduleWitnessTypes b
     declWitnessTypes Typedef{} = M.empty

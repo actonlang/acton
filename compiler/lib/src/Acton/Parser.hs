@@ -1630,6 +1630,7 @@ data ChunkScanState = ChunkScanState
   , scanBackslash   :: Bool
   , scanPrev1       :: Maybe Char
   , scanPrev2       :: Maybe Char
+  , scanDecorator   :: Bool
   } deriving (Eq, Show)
 
 scanTopLevelChunks :: String -> Int -> (TopLevelChunk -> IO ()) -> IO (Either ChunkScanError ())
@@ -1649,6 +1650,7 @@ scanTopLevelChunks src start emit
       , scanBackslash = False
       , scanPrev1 = charBefore start
       , scanPrev2 = if start >= 2 then Just (src !! (start - 2)) else Nothing
+      , scanDecorator = False
       }
 
     charBefore 0 = Nothing
@@ -1659,9 +1661,13 @@ scanTopLevelChunks src start emit
     go i [] st = do
       emitOpenChunk i st
       return (Right ())
+    -- A decorator line and the statement it decorates are one chunk
     go i xs@(c:_) st
       | startsBoundary c st =
-          openChunk i xs st >>= scanCode i xs
+          let st' = st { scanDecorator = c == '@' }
+          in if scanDecorator st
+               then scanCode i xs st'
+               else openChunk i xs st' >>= scanCode i xs
       | scanActiveStart st == Nothing
         && null (scanModes st)
         && scanDepth st == 0
@@ -2281,7 +2287,7 @@ signature = addLoc (do dec <- decorator True; (ns,t) <- tsig; return $ S.Signatu
 
 
 decl :: Parser S.Decl
-decl = funcdef <|> classdef <|> protodef <|> typedef <|> extdef <|> actordef
+decl = funcdef <|> classactordef <|> protodef <|> typedef <|> extdef
 
 def_group :: Parser [S.Stmt]
 def_group = do p <- L.indentLevel
@@ -2289,13 +2295,7 @@ def_group = do p <- L.indentLevel
                return [ S.Decl (loc ds) ds | ds <- Names.splitDeclGroup g ]
 
 decorator :: Bool -> Parser S.Deco
-decorator sig = do
-       p <- L.indentLevel
-       d <- decoration
-       p1 <- L.indentLevel
-       if (p /= p1)
-         then fail "Decorated statement must have same indentation as decoration"
-         else return d
+decorator sig = decorated $ if sig then property <|> static else static
    where property = do l <- rwordLoc "@property"
                        assertClass l "@property"
                        newline1
@@ -2304,7 +2304,20 @@ decorator sig = do
                        assertDecl l "@static"
                        newline1
                        return S.Static
-         decoration = (if sig then property <|> static else static) <|> return S.NoDec
+
+-- The decoration of a class or an actor: only @final
+classDecorator :: Parser S.Deco
+classDecorator = decorated $ rword "@final" *> newline1 *> return S.Final
+
+-- A decoration line, or none, at the indentation of what it decorates
+decorated :: Parser S.Deco -> Parser S.Deco
+decorated decoration = do
+       p <- L.indentLevel
+       d <- decoration <|> return S.NoDec
+       p1 <- L.indentLevel
+       if (p /= p1)
+         then fail "Decorated statement must have same indentation as decoration"
+         else return d
 
 
 funcdef :: Parser S.Decl
@@ -2328,7 +2341,7 @@ binds = brackets (do b <- qbind; bs <- many (comma *> qbind); return (b:bs))
 optbinds :: Parser S.QBinds
 optbinds = binds <|> return []
 
-actordef = addLoc $ do
+actordef deco = addLoc $ do
                 (s,l) <- withPos (rwordLoc "actor")
                 assertTop l "actor"
                 nm <- name <?> "actor name"
@@ -2340,7 +2353,7 @@ actordef = addLoc $ do
                 let pars = case ps of
                         Nothing -> S.ActorParams S.Abstract S.PosNIL S.KwdNIL
                         Just (p,k) -> S.ActorParams S.Concrete p k
-                return $ S.Actor NoLoc nm q pars bases ini ss docstring
+                return $ S.Actor NoLoc nm q pars bases ini ss deco docstring
 
 actor_bases :: Parser ([S.TCon],Maybe S.Expr)
 actor_bases = parens (option ([],Nothing) bases) <|> bases
@@ -2349,11 +2362,15 @@ actor_bases = parens (option ([],Nothing) bases) <|> bases
                    cs <- commaList tcon
                    return (c:cs, fmap (\(p,k) -> S.Call NoLoc (S.eQVar $ S.tcname c) p k) args)
 
+-- classactordef: ['@final' NEWLINE] (classdef | actordef)
 -- classdef: 'class' NAME ['(' [arglist] ')'] ':' suite
 -- protodef: 'class' NAME ['(' [arglist] ')'] ':' suite
 -- extdef: 'class' NAME ['(' [arglist] ')'] ':' suite
 
-classdef    = classdefGen "class" name CLASS S.Class
+classactordef = addLoc $ do
+                  deco <- classDecorator
+                  classdef deco <|> actordef deco
+classdef deco = classdefGen "class" name CLASS (\l n q cs ss -> S.Class l n q cs ss deco)
 protodef    = classdefGen "protocol" name PROTO S.Protocol
 --extdef      = classdefGen "extension" qual_name EXT S.Extension
 

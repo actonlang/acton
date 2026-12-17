@@ -34,7 +34,7 @@ import Control.DeepSeq
 import Prelude hiding((<>))
 
 version :: [Int]
-version = [0,54]
+version = [0,55]
 
 data Module     = Module        { modname::ModName, imps::[Import], mdoc::Maybe String, mbody::Suite } deriving (Eq,Show,Generic,NFData)
 
@@ -76,8 +76,8 @@ mapActorParams :: (p -> p') -> (k -> k') -> ActorParams p k -> ActorParams p' k'
 mapActorParams f g (ActorParams a p k) = ActorParams a (f p) (g k)
 
 data Decl       = Def           { dloc::SrcLoc, dname:: Name, qbinds::QBinds, pos::PosPar, kwd::KwdPar, ann::Maybe Type, dbody::Suite, deco::Deco, dfx::TFX, ddoc::Maybe String }
-                | Actor         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, actorParams::ActorParams PosPar KwdPar, bounds::[TCon], actorInit::Maybe Expr, dbody::Suite, ddoc::Maybe String }
-                | Class         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[TCon], dbody::Suite, ddoc::Maybe String }
+                | Actor         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, actorParams::ActorParams PosPar KwdPar, bounds::[TCon], actorInit::Maybe Expr, dbody::Suite, deco::Deco, ddoc::Maybe String }
+                | Class         { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[TCon], dbody::Suite, deco::Deco, ddoc::Maybe String }
                 | Protocol      { dloc::SrcLoc, dname:: Name, qbinds::QBinds, bounds::[PCon], dbody::Suite, ddoc::Maybe String }
                 | Typedef       { dloc::SrcLoc, dname:: Name, qbinds::QBinds, texp::Type, ddoc::Maybe String }
                 | Extension     { dloc::SrcLoc, qbinds::QBinds, tycon::TCon, bounds::[PCon], dbody::Suite, ddoc::Maybe String }
@@ -271,7 +271,7 @@ data Binary     = Or|And|Plus|Minus|Mult|Pow|Div|Mod|EuDiv|BOr|BXor|BAnd|ShiftL|
 data Aug        = PlusA|MinusA|MultA|PowA|DivA|ModA|EuDivA|BOrA|BXorA|BAndA|ShiftLA|ShiftRA deriving (Show,Eq,Read,NFData,Generic)
 data Comparison = Eq|NEq|LtGt|Lt|Gt|GE|LE|In|NotIn|Is|IsNot deriving (Show,Eq,Read,NFData,Generic)
 
-data Deco       = NoDec | Property | Static deriving (Eq,Show,Read,Generic,NFData)
+data Deco       = NoDec | Property | Static | Final deriving (Eq,Show,Read,Generic,NFData)
 
 data Kind       = KType | KProto | KFX | PRow | KRow | KFun [Kind] Kind | KUni Int | KWild deriving (Eq,Ord,Show,Read,Generic,NFData)
 
@@ -800,8 +800,8 @@ instance Eq Stmt where
 instance Eq Decl where
     Def _ n1 q1 p1 k1 a1 b1 m1 d1 doc1   ==  Def _ n2 q2 p2 k2 a2 b2 m2 d2 doc2
                                                                     = n1==n2 && q1==q2 && p1==p2 && k1==k2 && a1==a2 && b1==b2 && d1==d2 && m1==m2 && doc1==doc2
-    Actor _ n1 q1 ps1 us1 ini1 b1 doc1     ==  Actor _ n2 q2 ps2 us2 ini2 b2 doc2      = n1 == n2 && q1 == q2 && ps1 == ps2 && us1 == us2 && ini1 == ini2 && b1 == b2 && doc1 == doc2
-    Class _ n1 q1 a1 b1 doc1             ==  Class _ n2 q2 a2 b2 doc2         = n1 == n2 && q1 == q2 && a1 == a2 && b1 == b2 && doc1 == doc2
+    Actor _ n1 q1 ps1 us1 ini1 b1 f1 doc1  ==  Actor _ n2 q2 ps2 us2 ini2 b2 f2 doc2   = n1 == n2 && q1 == q2 && ps1 == ps2 && us1 == us2 && ini1 == ini2 && b1 == b2 && f1 == f2 && doc1 == doc2
+    Class _ n1 q1 a1 b1 f1 doc1          ==  Class _ n2 q2 a2 b2 f2 doc2      = n1 == n2 && q1 == q2 && a1 == a2 && b1 == b2 && f1 == f2 && doc1 == doc2
     Protocol _ n1 q1 a1 b1 doc1          ==  Protocol _ n2 q2 a2 b2 doc2      = n1 == n2 && q1 == q2 && a1 == a2 && b1 == b2 && doc1 == doc2
     Typedef _ n1 q1 t1 doc1              ==  Typedef _ n2 q2 t2 doc2          = n1 == n2 && q1 == q2 && t1 == t2 && doc1 == doc2
     Extension _ q1 c1 a1 b1 doc1         ==  Extension _ q2 c2 a2 b2 doc2     = q1 == q2 && c1 == c2 && a1 == a2 && b1 == b2 && doc1 == doc2

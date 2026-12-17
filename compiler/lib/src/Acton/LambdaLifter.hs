@@ -251,8 +251,8 @@ instance Lift Decl where
             p'                          = addParams vts (conv p)
             n'                          = liftedName env n
             vts                         = extraArgs env n
-    ll env (Class l n q cs b doc)       = do b' <- llSuite (setCtxt InClass env1) b
-                                             return $ Class l n q (conv cs) b' doc
+    ll env (Class l n q cs b fin doc)   = do b' <- llSuite (setCtxt InClass env1) b
+                                             return $ Class l n q (conv cs) b' fin doc
       where env1                        = defineTVars (selfQuant (NoQ n) q) env
     ll env (Typedef l n q t doc)        = return $ Typedef l n (conv q) (conv t) doc
     ll env d                            = error ("ll unexpected: " ++ prstr d)
@@ -279,7 +279,7 @@ closureConvert env lambda t0 vts0 es    = do (_,_,closures) <- get
                                              n <- case M.lookup (prstr key) closures >>= lookup key of
                                                Just n -> return n
                                                Nothing -> do n <- newName (nstr $ noq basename)
-                                                             liftToTop [Class l0 n q bases body Nothing]
+                                                             liftToTop [Class l0 n q bases body NoDec Nothing]
                                                              modify (\(ds,supply,cs) -> (ds,supply,M.insertWith (++) (prstr key) [(key,n)] cs))
                                                              return n
                                              return $ eCall (tApp (eVar n) (map tVar $ qbound q)) es
@@ -292,7 +292,7 @@ closureConvert env lambda t0 vts0 es    = do (_,_,closures) <- get
         bases                           = map snd $ findAncestry env cBase
         vts                             = conv $ vsubst s vts0
         body                            = props ++ [Decl l0 [initDef], Decl l0 defs]
-        key                             = Class l0 llSelf q bases body Nothing
+        key                             = Class l0 llSelf q bases body NoDec Nothing
         props                           = [ Signature l0 [v] (monotype t) Property | (v,t) <- vsubst s vts ]
         initDef                         = Def l0 initKW [] initPars KwdNIL (Just tNone) (initBody++[sReturn eNone]) NoDec fxPure Nothing
         initPars                        = PosPar llSelf (Just tSelf) Nothing $ pospar vts
@@ -479,7 +479,7 @@ instance (Conv a) => Conv (Name, a) where
     conv (n, x)                         = (n, conv x)
 
 instance Conv NameInfo where
-    conv (NClass q ps te doc)           = NClass (conv q) (conv ps) (conv te) doc
+    conv (NClass q ps te fin doc)       = NClass (conv q) (conv ps) (conv te) fin doc
     conv (NType q t doc)                = NType (conv q) (conv t) doc
     conv (NSig sc Property doc)         = NSig (conv sc) Property doc
     conv (NSig sc dec doc)              = NSig (convTop sc) dec doc

@@ -510,7 +510,7 @@ adapterArgName _                    = Nothing
 
 shareClosureAdapters env stmts      = modX env $ \x -> x{ closureAdaptersX=methods, closureAdapterDocsX=reverse docs }
   where (_,methods,docs)            = Data.List.foldl' add (Map.empty,Map.empty,[])
-                                        [ (n,q,d) | Decl _ ds <- stmts, Class _ n q _ b _ <- ds, isClosureName n,
+                                        [ (n,q,d) | Decl _ ds <- stmts, Class _ n q _ b _ _ <- ds, isClosureName n,
                                           isNothing (sharedClosureSpec env (NoQ n)),
                                           Decl _ ms <- b, d@Def{} <- vsubst [(tvSelf,tCon (TC (NoQ n) (map tVar $ qbound q)))] ms ]
         add acc@(seen,methods,docs) (c,q,d)
@@ -531,7 +531,7 @@ closureProps env n q                = [ (i,sctype sc) | (i,NSig sc Property _) <
 -- instance struct, each with the type that the class declaring it gives it,
 -- which is what the objects of n store in it (see B.fieldType)
 declaredProps env n                 = case findQName (NoQ n) env of
-                                        NClass q _ _ _ -> props (TC (NoQ n) (map tVar $ qbound q))
+                                        NClass q _ _ _ _ -> props (TC (NoQ n) (map tVar $ qbound q))
                                         _              -> error ("Internal error: declaredProps of " ++ prstr n ++ ", which is no class")
   where props tc                    = [ (i, B.fieldType env tc i) | (i, NSig _ Property _) <- fullAttrEnv env tc ]
 
@@ -547,7 +547,7 @@ closureFieldId t
 -- definitions.
 shareClosureLayouts env stmts       = modX env $ \x -> x{ sharedClosuresX = Map.fromList entries }
   where entries                    = [ (gname env n, (family,props))
-                                     | Decl _ ds <- stmts, Class _ n q _ b _ <- ds,
+                                     | Decl _ ds <- stmts, Class _ n q _ b _ _ <- ds,
                                        Internal LLiftPass s _ <- [n], s `elem` map packText ["Cont", "proc", "action"],
                                        let props = closureProps (defineTVars q env) n q,
                                        not (null props),
@@ -613,7 +613,7 @@ sharedRestoreSig env n family      = sharedReceiver family <+> genTopName env (m
 shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owners }
   where (_,owners)                  = Data.List.foldl' add (Map.empty, Map.empty)
                                         [ (n, closureProps (defineTVars q env) n q)
-                                          | Decl _ ds <- stmts, Class _ n q _ _ _ <- ds, isClosureName n,
+                                          | Decl _ ds <- stmts, Class _ n q _ _ _ _ <- ds, isClosureName n,
                                             isNothing (sharedClosureSpec env (NoQ n)) ]
         add tables (_,[])           = tables
         add (shapes,owners) (n,props) = (Map.insert key owner shapes, Map.insert n owner owners)
@@ -658,18 +658,18 @@ hStmt select 1 env (Decl _ ds)      = vmap (declstub env1) ds' $+$
 hStmt select 2 env s                = vcat [ text "extern" <+> genTypeDecl env n t <+> genTopName env n <> semi | (n,NVar t) <- envOf s, select n ]
 hStmt _ _ env s                     = empty
 
-declstub env (Class _ n q a b ddoc)
+declstub env (Class _ n q a b _ ddoc)
   | Just _ <- sharedClosureSpec env (NoQ n) = empty
   | otherwise                       = text "struct" <+> genTopName env n <> semi
 declstub env Def{}                  = empty
 declstub env Typedef{}              = empty
 
-typedef env (Class _ n q a b ddoc)  = text "typedef struct" <+> payload <+> char '*' <> genTopName env n <> semi
+typedef env (Class _ n q a b _ ddoc) = text "typedef struct" <+> payload <+> char '*' <> genTopName env n <> semi
   where payload                    = maybe (genTopName env n) sharedPayload (sharedClosureSpec env (NoQ n))
 typedef env Def{}                   = empty
 typedef env Typedef{}               = empty
 
-decl env (Class _ n q a b ddoc)
+decl env (Class _ n q a b _ ddoc)
   | Just _ <- sharedClosureSpec env (NoQ n) = empty
   | otherwise                       = (text "struct" <+> classname env n <+> char '{') $+$
                                       nest 4 (vcat $ stdprefix env ++ initdef : serialize env tc : deserialize env tc : meths) $+$
@@ -692,7 +692,7 @@ decl env (Class _ n q a b ddoc)
 decl env (Def _ n q p _ (Just t) _ _ fx ddoc)
                                     = repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
 decl env Typedef{}                  = empty
-methstub env (Class _ n q a b ddoc)
+methstub env (Class _ n q a b _ ddoc)
   | Just (family,_) <- sharedClosureSpec env (NoQ n)
                                     = text "extern struct" <+> sharedClass family <+> closureDescriptor env (NoQ n) <> semi $+$
                                       sharedBodySig env n family <> semi $+$ sharedRestoreSig env n family <> semi
@@ -733,7 +733,7 @@ methodDefStub env (Def _ n q p KwdNIL (Just t) _ d fx _)
                                          Nothing -> error "Internal error: CodeGen.methodDefStub"
         methodType n@(Derived c n0)
           | contextIs env CtxClass,
-            NClass q _ _ _ <- findQName (NoQ c) env
+            NClass q _ _ _ _ <- findQName (NoQ c) env
                                     = Just $ B.rtypeOf env (TC (NoQ c) (map tVar $ qbound q)) n0
         methodType n                = B.generalType env (methnm n)
         t2                          = exposeMsg fx t
@@ -907,7 +907,7 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
                                       zip [ l | l@BytesLit{} <- lits ] (constNames "bytes$")
         constNames prefix           = [ gen env0 (GName m (name (prefix ++ show i))) | i <- [0 :: Int ..] ]
         env                         = modX env0 $ \x -> x{ literalConstsX = Map.fromList literalConsts }
-        closureDecl (Class _ n _ _ _ _) = isClosureName n
+        closureDecl (Class _ n _ _ _ _ _) = isClosureName n
         closureDecl _               = False
         initImports                 = vcat [ initName env m <> parens empty <> semi | m <- modNames imps ]
         (globalChunkDefs, globalChunkCalls) = initGlobalChunks env1 stmts
@@ -988,7 +988,7 @@ genPosPar env n d t p
         
 declDecl env d@Def{}                = declFunction env (genTopName env (dname d)) d
 
-declDecl env (Class _ n q as b ddoc)
+declDecl env (Class _ n q as b _ ddoc)
     | Just (family,_) <- sharedClosureSpec env (NoQ n) = declSharedClosure env1 n q b' family
     | isClosureName n               = declClosure env1 n q b'
     | cDefinedClass                 = vcat [ declDecl env1 d{ dname = methodname n (dname d) } | Decl _ ds <- b', d@Def{} <- ds ] $+$
@@ -1033,7 +1033,7 @@ declFunctionWithStorage env storage symbol (Def dloc n q p KwdNIL (Just t) b d f
                                          Nothing -> error "Internal error: CodeGen.declDecl"
         methodType n@(Derived c n0)
           | contextIs env CtxClass,
-            NClass q _ _ _ <- findQName (NoQ c) env
+            NClass q _ _ _ _ <- findQName (NoQ c) env
                                     = Just $ B.rtypeOf env (TC (NoQ c) (map tVar $ qbound q)) n0
         methodType n                = B.generalType env (methnm n)
         -- The synthesized reflective getter carries an empty body (return None)
@@ -1253,7 +1253,7 @@ genGetAttr env cname                = case findQName (NoQ cname) env of
 
 
 initTables env []                   = empty
-initTables env (Decl _ ds : ss)     = vcat [ initOne n q as b | Class _ n q as b ddoc <- ds ] $+$
+initTables env (Decl _ ds : ss)     = vcat [ initOne n q as b | Class _ n q as b _ ddoc <- ds ] $+$
                                       initTables env1 ss
   where env1                        = gdefine (envOf ds) env
         initOne n q as b
@@ -3280,7 +3280,7 @@ structSize env n                    = text "sizeof" <> parens (text "struct" <+>
 comma' x                            = if isEmpty x then empty else comma <+> x
 
 genDotCall env ts dec e@(Var _ x) n p
-  | NClass q _ _ _ <- info,
+  | NClass q _ _ _ _ <- info,
     Just _ <- dec                   =
       let TFun _ _ r _ _            = classCallableType env ts x q n
       in classCast env ts x q n (methodtable' env x <> text "." <> gen env n) <> parens (args r p)
@@ -3301,7 +3301,7 @@ genDotCall env ts dec e n p
 
 
 genDot env ts e@(Var _ x) n
-  | NClass q _ _ _ <- findQName x env = classCast env ts x q n $ methodtable' env x <> text "." <> gen env n
+  | NClass q _ _ _ _ <- findQName x env = classCast env ts x q n $ methodtable' env x <> text "." <> gen env n
 genDot env ts e n
   | TCon _ (TC c _) <- typeOf env e,
     Just props <- sharedClosureProps env c,

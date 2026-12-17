@@ -46,11 +46,11 @@ qualifyInterfaceDefaults env          = qualifyBindings isPublicName
             info (NSVar t)          = NSVar (qualifyType t)
             info (NDef sc d doc)    = NDef (qualifySchema sc) d doc
             info (NSig sc d doc)    = NSig (qualifySchema sc) d doc
-            info (NAct q ps us te doc)= inherited us te $ NAct (map qualifyQBind q) (mapActorParams (qualifyTypeIn q) (qualifyTypeIn q) ps) (map qualifyWTCon us)
-                                                   (members te) doc
-            info (NClass q cs te doc)
+            info (NAct q ps us te f doc)= inherited us te $ NAct (map qualifyQBind q) (mapActorParams (qualifyTypeIn q) (qualifyTypeIn q) ps) (map qualifyWTCon us)
+                                                   (members te) f doc
+            info (NClass q cs te f doc)
                                             = inherited cs te $ NClass (map qualifyQBind q) (map qualifyWTCon cs)
-                                                     (members te) doc
+                                                     (members te) f doc
             info (NProto q ps te doc)
                                             = inherited ps te $ NProto (map qualifyQBind q) (map qualifyWTCon ps)
                                                      (members te) doc

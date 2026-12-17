@@ -131,6 +131,28 @@ with initializer parameters, even when that parent is abstract. A parent
 declared without a parameter list still uses a bare base name such as
 `CounterView`.
 
+## Final actors
+
+An actor marked `@final` cannot be inherited from. Put `@final` on the
+line before `actor`:
+
+```python
+@final
+actor Ticker(start: int):
+    var count = start
+
+    def tick() -> int:
+        count += 1
+        return count
+
+
+actor FastTicker(start: int) < Ticker(start):    # error: Cannot inherit from final actor Ticker
+    def tick() -> int:
+        return Ticker.tick() + 1
+```
+
+A final actor can itself inherit from another actor.
+
 ## Type parameters
 
 Actors can have [type parameters](../types/generics.md). A child supplies

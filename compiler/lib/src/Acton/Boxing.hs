@@ -335,7 +335,7 @@ generatedClass env qn n ts
   where tc                          = TC qn ts
 
 directMethodImpl env qn n           = case findQName qn env of
-                                        NClass _ _ te _ -> direct te
+                                        NClass _ _ te _ _ -> direct te
                                         NProto _ _ te _ -> direct te
                                         _               -> False
   where direct te                   = case findAttrInfoIn n te of
@@ -1041,7 +1041,7 @@ rtypeOfFun env f@(Var _ n)
                                           | isInternalQName n -> matchTypes (typeOf env f) (typeOf env f)
                                           | otherwise         -> matchTypes (typeOf env f) (sctype sc)
                                         NSig sc _ _  -> matchTypes (typeOf env f) (sctype sc)
-                                        NClass q _ _ _
+                                        NClass q _ _ _ _
                                           | null q      -> matchTypes (typeOf env f) (typeOf env f)
                                         _            -> typeOf env f
 rtypeOfFun env f                    = typeOf env f
@@ -1476,9 +1476,9 @@ instance Boxing Stmt where
     boxing env s                    = error ("Unhandled boxing " ++show s)
  
 instance Boxing Decl where
-    boxing env (Class l n q cs ss ddoc)
+    boxing env (Class l n q cs ss fin ddoc)
                                     = do (ws1, ss1) <- boxing env2 ss'
-                                         return (ws1, Class l n q cs ss1 ddoc)
+                                         return (ws1, Class l n q cs ss1 fin ddoc)
         where ss'                   = vsubst [(tvSelf, tCon c)] ss
               c                     = TC (NoQ n) (map tVar $ qbound q)
               env1                  = defineTVars q env

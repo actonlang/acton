@@ -1,0 +1,14 @@
+# @final marks a class, not a method
+
+class Box(object):
+    def __init__(self, n: int):
+        self.n = n
+
+    @final
+    def get(self) -> int:
+        return self.n
+
+actor main(env):
+    proc def __startup__():
+        print(Box(1).get())
+        env.exit(0)

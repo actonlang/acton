@@ -167,9 +167,9 @@ nextid x                        = 1 + fst (IntMap.findMax $ tyinfos x)
 
 addconinfo                      :: (Name -> QName) -> TypeX -> (Name,NameInfo) -> TypeX
 addconinfo f x (n,i)
-  | NClass q us te _ <- i       = addcon n q us te addclass x
+  | NClass q us te _ _ <- i     = addcon n q us te addclass x
   | NProto q us te _ <- i       = addcon n q us te addproto x
-  | NAct q _ us te _ <- i        = addcon n q us (notHidden te) addactor x
+  | NAct q _ us te _ _ <- i      = addcon n q us (notHidden te) addactor x
   | otherwise                   = x
   where addclass tid info x     = x{ tycons = IntSet.insert tid (tycons x),
                                      tyconAttrs = addTyAttrs tid (tyattrs info) (tyconAttrs x) }
@@ -867,8 +867,8 @@ instance USubst KwdPar where
 
 instance USubst Decl where
     usubstWith s (Def l n q p k a ss de fx doc)   = Def l n (usubstWith s q) (usubstWith s p) (usubstWith s k) (usubstWith s a) (usubstWith s ss) de (usubstWith s fx) doc
-    usubstWith s (Actor l n q ps us ini ss doc)         = Actor l n (usubstWith s q) (usubstWith s ps) (usubstWith s us) (usubstWith s ini) (usubstWith s ss) doc
-    usubstWith s (Class l n q bs ss doc)          = Class l n (usubstWith s q) (usubstWith s bs) (usubstWith s ss) doc
+    usubstWith s (Actor l n q ps us ini ss fin doc)     = Actor l n (usubstWith s q) (usubstWith s ps) (usubstWith s us) (usubstWith s ini) (usubstWith s ss) fin doc
+    usubstWith s (Class l n q bs ss fin doc)      = Class l n (usubstWith s q) (usubstWith s bs) (usubstWith s ss) fin doc
     usubstWith s (Protocol l n q bs ss doc)       = Protocol l n (usubstWith s q) (usubstWith s bs) (usubstWith s ss) doc
     usubstWith s (Typedef l n q t doc)            = Typedef l n (usubstWith s q) (usubstWith s t) doc
     usubstWith s (Extension l q c bs ss doc)      = Extension l (usubstWith s q) (usubstWith s c) (usubstWith s bs) (usubstWith s ss) doc
@@ -985,8 +985,8 @@ instance USubst NameInfo where
     usubstWith s (NSVar t)            = NSVar (usubstWith s t)
     usubstWith s (NDef t d doc)       = NDef (usubstWith s t) d doc
     usubstWith s (NSig t d doc)       = NSig (usubstWith s t) d doc
-    usubstWith s (NAct q ps us te doc)  = NAct (usubstWith s q) (usubstWith s ps) (usubstWith s us) (usubstWith s te) doc
-    usubstWith s (NClass q us te doc) = NClass (usubstWith s q) (usubstWith s us) (usubstWith s te) doc
+    usubstWith s (NAct q ps us te fin doc) = NAct (usubstWith s q) (usubstWith s ps) (usubstWith s us) (usubstWith s te) fin doc
+    usubstWith s (NClass q us te fin doc) = NClass (usubstWith s q) (usubstWith s us) (usubstWith s te) fin doc
     usubstWith s (NProto q us te doc) = NProto (usubstWith s q) (usubstWith s us) (usubstWith s te) doc
     usubstWith s (NType q t doc)       = NType (usubstWith s q) (usubstWith s t) doc
     usubstWith s (NExt q c ps te opts doc) = NExt (usubstWith s q) (usubstWith s c) (usubstWith s ps) (usubstWith s te) opts doc

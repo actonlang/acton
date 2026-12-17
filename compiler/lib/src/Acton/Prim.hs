@@ -305,20 +305,20 @@ primEnv             = [     (noq primPureToAction, NDef scPureToAction NoDec Not
 
 --  class $Cont[T] (value): pass
 --      __call__    : proc(T) -> $R
-clCont              = NClass [qbind t] (leftpath [cValue]) te Nothing
+clCont              = NClass [qbind t] (leftpath [cValue]) te NoDec Nothing
   where te          = [ (attr_call_, NSig (monotype $ tFun fxProc (posRow (tVar t) posNil) kwdNil tR) NoDec Nothing) ]
         t           = TV KType (name "T")
 
 --  class $proc[R,T] (value):
 --      __call__    : proc($Cont[T], *R) -> $R
-clProc              = NClass [qbind r, qbind t] (leftpath [cValue]) te Nothing
+clProc              = NClass [qbind r, qbind t] (leftpath [cValue]) te NoDec Nothing
   where te          = [ (attr_call_, NSig (monotype $ tFun fxProc (posRow (tVar t) (tVar r)) kwdNil tR) NoDec Nothing) ]
         r           = TV PRow (name "R")
         t           = TV KType (name "T")
 
 --  class $action[R,T] (value):
 --      __asyn__    : action(*R) -> T
-clAction            = NClass [qbind r, qbind t] (leftpath [cValue]) te Nothing
+clAction            = NClass [qbind r, qbind t] (leftpath [cValue]) te NoDec Nothing
   where te          = [ (attr_asyn_, NSig (monotype $ tFun fxAction (tVar r) kwdNil (tVar t)) NoDec Nothing) ]
         r           = TV PRow (name "R")
         t           = TV KType (name "T")
@@ -326,14 +326,14 @@ clAction            = NClass [qbind r, qbind t] (leftpath [cValue]) te Nothing
 
 --  class $mut[R,T] ($proc[R,T], value):
 --      __eval__    : mut(*R) -> T
-clMut               = NClass [qbind r, qbind t] (leftpath [ cProc (tVar r) (tVar t), cValue]) te Nothing
+clMut               = NClass [qbind r, qbind t] (leftpath [ cProc (tVar r) (tVar t), cValue]) te NoDec Nothing
   where te          = [ (attr_eval_, NSig (monotype $ tFun fxMut (tVar r) kwdNil (tVar t)) NoDec Nothing) ]
         r           = TV PRow (name "R")
         t           = TV KType (name "T")
 
 --  class $pure[R,T] ($mut[R,T], $proc[R,T], value):
 --      __eval__    : pure(*R) -> T
-clPure              = NClass [qbind r, qbind t] (leftpath [ cMut (tVar r) (tVar t), cProc (tVar r) (tVar t), cValue]) te Nothing
+clPure              = NClass [qbind r, qbind t] (leftpath [ cMut (tVar r) (tVar t), cProc (tVar r) (tVar t), cValue]) te NoDec Nothing
   where te          = [ (attr_eval_, NSig (monotype $ tFun fxPure (tVar r) kwdNil (tVar t)) NoDec Nothing) ]
         r           = TV PRow (name "R")
         t           = TV KType (name "T")
@@ -341,7 +341,7 @@ clPure              = NClass [qbind r, qbind t] (leftpath [ cMut (tVar r) (tVar 
 --  class $Cell[A] (object, value):
 --      cell        : A
 --      __init__    : (A) -> None
-clCell              = NClass [qbind a] (leftpath [cObject, cValue]) te Nothing
+clCell              = NClass [qbind a] (leftpath [cObject, cValue]) te NoDec Nothing
   where te          = [ (cellKW, NSig (monotype $ tVar a) Property Nothing),
                         (initKW, NDef (monotype $ tFun fxPure (posRow (tVar a) posNil) kwdNil tNone) NoDec Nothing) ]
         a           = TV KType (name "A")
@@ -349,30 +349,30 @@ clCell              = NClass [qbind a] (leftpath [cObject, cValue]) te Nothing
 
 --  class $SEQ (BaseException, value):
 --      __init__ : () -> None
-clSEQ               = NClass [] (leftpath [cBaseException, cValue]) te Nothing
+clSEQ               = NClass [] (leftpath [cBaseException, cValue]) te NoDec Nothing
   where te          = [ (initKW, NSig (monotype $ tFun fxPure posNil kwdNil tNone) NoDec Nothing) ]
 
 --  class $BRK (BaseException, value):
 --      __init__ : () -> None
-clBRK               = NClass [] (leftpath [cBaseException, cValue]) te Nothing
+clBRK               = NClass [] (leftpath [cBaseException, cValue]) te NoDec Nothing
   where te          = [ (initKW, NSig (monotype $ tFun fxPure posNil kwdNil tNone) NoDec Nothing) ]
 
 --  class $CNT (BaseException, value):
 --      __init__ : () -> None
-clCNT               = NClass [] (leftpath [cBaseException, cValue]) te Nothing
+clCNT               = NClass [] (leftpath [cBaseException, cValue]) te NoDec Nothing
   where te          = [ (initKW, NSig (monotype $ tFun fxPure posNil kwdNil tNone) NoDec Nothing) ]
 
 --  class $RET (BaseException, value):
 --      @property
 --      val      : value
 --      __init__ : (value) -> None
-clRET               = NClass [] (leftpath [cBaseException, cValue]) te Nothing
+clRET               = NClass [] (leftpath [cBaseException, cValue]) te NoDec Nothing
   where te          = [ (attrVal, NSig (monotype tValue) Property Nothing),
                         (initKW,  NSig (monotype $ tFun fxPure (posRow tValue posNil) kwdNil tNone) NoDec Nothing) ]
 
 
 --  class $R (): pass
-clR                 = NClass [] [] [] Nothing
+clR                 = NClass [] [] [] NoDec Nothing
 
 -- Generic function adapter, eliminated by Transform before code generation.
 scPureToAction      = tSchema (map qbind [a,b,c]) $ tFun0 [fun fxPure] (fun fxAction)
@@ -558,7 +558,7 @@ scRFail             = tSchema [] tRFail
 
 -- Optional witnesses capture the corresponding witness for the present value.
 clEqOpt             = clOptWit qnEq
-clOptWit qn         = NClass [qbind a] (leftpath [TC qn [tOpt $ tVar a]]) clTEnv Nothing
+clOptWit qn         = NClass [qbind a] (leftpath [TC qn [tOpt $ tVar a]]) clTEnv NoDec Nothing
   where clTEnv      = [ (initKW, NDef scInit NoDec Nothing) ]
         scInit      = tSchema [] $ tFun fxPure (posRow (tCon $ TC qn [tVar a]) posNil) kwdNil tNone
         a           = TV KType (name "A")
@@ -579,7 +579,7 @@ scShowTupleJoin     = tSchema (map qbind [a,b,c]) $ tFun fxPure
         c = TV KType (name "C")
         showOf v = tCon $ TC qnShow [tVar v]
 
-clTupleWit qn       = NClass [qbind w, qbind p, qbind k] (leftpath [TC qn [tTuple (tVar p) (tVar k)]]) clTEnv Nothing
+clTupleWit qn       = NClass [qbind w, qbind p, qbind k] (leftpath [TC qn [tTuple (tVar p) (tVar k)]]) clTEnv NoDec Nothing
   where clTEnv      = [ (initKW, NDef scInit NoDec Nothing) ]
         scInit      = tSchema [] $ tFun fxPure (posRow (tTuple (tVar w) kwdNil) posNil) kwdNil tNone
         w           = TV PRow (name "W")
@@ -588,7 +588,7 @@ clTupleWit qn       = NClass [qbind w, qbind p, qbind k] (leftpath [TC qn [tTupl
 
 -- Tuple truth depends only on size. No component evidence is needed, even for
 -- open rows; the native constructor returns one stateless singleton witness.
-clBoolTuple         = NClass [qbind p, qbind k] (leftpath [TC qnBoolProtocol [tTuple (tVar p) (tVar k)]]) clTEnv Nothing
+clBoolTuple         = NClass [qbind p, qbind k] (leftpath [TC qnBoolProtocol [tTuple (tVar p) (tVar k)]]) clTEnv NoDec Nothing
   where clTEnv      = [ (initKW, NDef (tSchema [] $ tFun fxPure posNil kwdNil tNone) NoDec Nothing) ]
         p           = TV PRow (name "P")
         k           = TV KRow (name "K")
@@ -608,7 +608,7 @@ tupleProtos         :: [PCon]
 tupleProtos         = pBoolProtocol : [ TC n [] | (n,_) <- tupleWits ]
 
 --  class $IdentityActor (Identity[B_Actor]): pass
-clIdentityActor     = NClass [] (leftpath [TC qnIdentity [tActor]]) [] Nothing                 -- methods not modelled
+clIdentityActor     = NClass [] (leftpath [TC qnIdentity [tActor]]) [] NoDec Nothing           -- methods not modelled
 
 --  w$EqNone        : Eq[None]
 tEqNone             = tCon $ TC qnEq [tNone]
@@ -709,7 +709,7 @@ prUnwrapped_        = NProto [qbind x] [] [(attrUnwrap_, NSig sc Static Nothing)
         c           = TV KType (name "C")
 
 clWrapped           = NClass [qbind s, qbind x] []
-                        [(attrWrap, NDef sc NoDec Nothing)] Nothing
+                        [(attrWrap, NDef sc NoDec Nothing)] NoDec Nothing
   where sc          = tSchema [qbind a, qbind b, qbind c] $
                         tFun0 [tActor, tFun (tVar x) (tVar a) (tVar b) (tVar c)]
                               (tFun (tVar s) (tVar a) (tVar b) (tVar c))

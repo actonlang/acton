@@ -56,3 +56,25 @@ In this example:
 Shape". If that sentence feels wrong, inheritance is usually the wrong
 tool.</p>
 </div>
+
+## Final classes
+
+A class marked `@final` cannot be inherited from. Put `@final` on the
+line before `class`:
+
+```python
+@final
+class Point(object):
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+
+
+class Point3(Point):    # error: Cannot inherit from final class Point
+    def __init__(self, x: int, y: int, z: int):
+        Point.__init__(self, x, y)
+        self.z = z
+```
+
+Only classes and actors can be marked `@final`. See
+[Final actors](../actors/inheritance.md#final-actors) for actors.

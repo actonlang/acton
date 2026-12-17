@@ -1,0 +1,22 @@
+# A @final actor is used like any other actor, and can inherit from another
+
+actor Base:
+    var count = 0
+
+    def add(n: int) -> int:
+        count += n
+        return count
+
+@final
+actor Counter() < Base:
+    def get() -> int:
+        return count
+
+actor main(env):
+    counter = Counter()
+
+    def __startup__():
+        assert counter.add(2) == 2
+        assert counter.add(3) == 5
+        assert counter.get() == 5
+        env.exit(0)
