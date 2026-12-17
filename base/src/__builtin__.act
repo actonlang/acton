@@ -1846,6 +1846,7 @@ class _EnvCap():
     def __init__(self):
         pass
 
+@final
 class EnvRTS:
     """Runtime information and controls, reached as env.rts.
 
@@ -2030,6 +2031,7 @@ actor _RTSWorkerMonitor(wthread_id: int):
 pure def _rts_io_handles() -> dict[u64, (typ: str, act: u64)]:
     NotImplemented
 
+@final
 actor Env (wc: WorldCap, args: list[str], wthreads: int, envcap: _EnvCap):
     cap = wc
     auth = wc
@@ -2142,6 +2144,7 @@ def _random_as_int(x: u64) -> int:
         return int(x)
     return int(x - 9223372036854775808) - 9223372036854775807 - 1
 
+@final
 class EnvRandom():
     """Secure random numbers from the operating system, reached as env.random
 
@@ -2179,6 +2182,7 @@ extension EnvRandom(Random):
     mut def rand_bytes(self, n: int) -> bytes:
         return self.rand_bytes(n)
 
+@final
 actor EnvVar(envcap: _EnvCap):
     """Environment variables of the process, reached as env.vars"""
     action def getenv(name: str) -> ?str:
@@ -2208,6 +2212,7 @@ actor EnvVar(envcap: _EnvCap):
         """Unset an environment variable"""
         NotImplemented
 
+@final
 actor Stdio(envcap: _EnvCap, vars: EnvVar):
     """Standard input, output and error of the process, reached as env.stdio"""
     action def out(s: str) -> None:
@@ -2308,6 +2313,7 @@ actor Stdio(envcap: _EnvCap, vars: EnvVar):
     action def _install_stdin_bytes(cb: action(?bytes) -> None) -> None:
         NotImplemented
 
+@final
 actor Process(envcap: _EnvCap,
               vars: EnvVar,
               cmd: list[str],

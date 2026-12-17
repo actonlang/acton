@@ -211,6 +211,7 @@ def join_path(parts: list[str], sep: ?str=None) -> str:
     return psep.join(parts)
 
 # TODO: refactor into a read-only version and one for writing!?
+@final
 actor FS(cap: FileCap):
     """File system operations """
 
@@ -331,6 +332,7 @@ actor FS(cap: FileCap):
         _pin_affinity()
 
 
+@final
 actor ReadFile(cap: ReadFileCap, filename: str, lock=False):
     """Read a file
     """
@@ -357,6 +359,7 @@ actor ReadFile(cap: ReadFileCap, filename: str, lock=False):
             _lock_file()
 
 
+@final
 actor WriteFile(cap: WriteFileCap, filename: str, lock=False, append=False):
     """Write a file
 

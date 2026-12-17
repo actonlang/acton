@@ -1,0 +1,8 @@
+# Env is final: no actor can derive from it
+
+actor FakeEnv() < Env:
+    pass
+
+actor main(env):
+    proc def __startup__():
+        env.exit(0)

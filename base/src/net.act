@@ -100,6 +100,7 @@ def lookup_aaaa(cap: DNSCap, name: str, on_resolve: action(list[str]) -> None, o
     _lookup_aaaa(name, on_resolve, on_error)
 
 
+@final
 actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: action(UDPConnection) -> None, on_receive: action(UDPConnection, bytes, str, int) -> None, on_error: action(UDPConnection, str) -> None, connect_timeout: float=10.0):
     """UDP IP connection to a fixed remote address"""
     var _sock: ?cptr = None
@@ -235,6 +236,7 @@ actor UDPConnection(cap: UDPConnectCap, address: str, port: int, on_connect: act
         _connect(self)
 
 
+@final
 actor UDPListener(cap: UDPListenCap, address: str, port: int, on_listen: action(UDPListener, ?str) -> None, on_receive: action(UDPListener, bytes, str, int) -> None, on_error: action(UDPListener, str) -> None, recv_buffer_size: int=0):
     """UDP Listener
 
@@ -310,6 +312,7 @@ actor UDPListener(cap: UDPListenCap, address: str, port: int, on_listen: action(
         _init()
 
 
+@final
 actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: action(TCPConnection) -> None, on_receive: action(TCPConnection, bytes) -> None, on_error: action(TCPConnection, str) -> None, on_remote_close: ?action(TCPConnection) -> None=None, connect_timeout: float=10.0):
     """TCP IP Connection
 
@@ -604,6 +607,7 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
         _connect(self)
 
 
+@final
 actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: ?cptr, worker_id: int):
     """TCP Listener Connection
 
@@ -681,6 +685,7 @@ actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: ?cptr, worke
         _init()
 
 
+@final
 actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(TCPListener, ?str) -> None, on_accept: action(TCPListenConnection) -> None):
     """TCP Listener
 
@@ -752,6 +757,7 @@ actor _TLSVerifier():
         done(ok)
 
 
+@final
 actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: ?cptr, tls_owner: ?cptr, worker_id: int):
     """TLS Listener Connection
 
@@ -831,6 +837,7 @@ actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: ?cptr, tls_o
         _init()
 
 
+@final
 actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, key_pem: bytes, on_listen: action(TLSListener, ?str) -> None, on_accept: action(TLSListenConnection) -> None, client_auth: bool=False, verify_tls: bool=True, ca_pem: ?bytes=None, verify_peer: ?action(list[bytes], int) -> bool=None, protocols: list[str]=[], handshake_timeout: float=60.0):
     """TLS Listener
 
@@ -929,6 +936,7 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
             _init()
 
 
+@final
 actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: action(TLSConnection) -> None, on_receive: action(TLSConnection, bytes) -> None, on_error: action(TLSConnection, str) -> None, on_remote_close: ?action(TLSConnection) -> None=None, verify_tls: bool=True, protocols: list[str]=[], ca_pem: ?bytes=None, cert_pem: ?bytes=None, key_pem: ?bytes=None, server_name: ?str=None, verify_peer: ?action(list[bytes], int) -> bool=None, connect_timeout: float=10.0):
     """TLS connection
 
