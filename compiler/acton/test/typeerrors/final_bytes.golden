@@ -1,0 +1,9 @@
+Building file test/typeerrors/final_bytes.act using temporary scratch directory
+   final_bytes  Parse done                                                               0.000 s
+[error Compilation error]: Cannot inherit from final class bytes
+     +--> final_bytes.act@3:14-3:19
+     |
+   3 | class Packet(bytes):
+     :              ^---- 
+     :              `- Cannot inherit from final class bytes
+-----+

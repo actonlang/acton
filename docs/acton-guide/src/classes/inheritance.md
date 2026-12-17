@@ -78,3 +78,11 @@ class Point3(Point):    # error: Cannot inherit from final class Point
 
 Only classes and actors can be marked `@final`. See
 [Final actors](../actors/inheritance.md#final-actors) for actors.
+
+These builtin classes are final: `int`, `i32`, `i16`, `i8`, `u64`,
+`u32`, `u16`, `u8`, `u1`, `bigint`, `float`, `complex`, `bool`, `str`,
+`bytes`, `bytearray`, `list`, `ilist`, `dict`, `idict`, `flatdict`,
+`set`, `iset`, `array`, `bitarray`, `bitset`, `range`, `slice`,
+`hasher`, `cptr` and `Msg`. To give one of them more behavior, write a
+function that takes it, or a class that holds one. Exceptions are not
+final, so you can still derive your own exceptions from `Exception`.

@@ -1,0 +1,12 @@
+# list is final: no class can derive from it
+
+class Stack(list[int]):
+    def push(self, x: int):
+        self.append(x)
+
+actor main(env):
+    proc def __startup__():
+        s = Stack()
+        s.push(1)
+        print(s)
+        env.exit(0)

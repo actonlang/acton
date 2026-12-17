@@ -35,54 +35,67 @@ class object (value):
 class atom (value):
     pass
 
+@final
 class int (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class i32 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class i16 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class i8 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class u64 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class u32 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class u16 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class u8 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class u1 (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class bigint (atom):
     def __init__(self, val: atom, base: ?int=None) -> None:
         NotImplemented
 
+@final
 class float (atom):
     def __init__(self, val: atom) -> None:
         NotImplemented
 
+@final
 class bool (atom):
     def __init__[A(Bool)](self, val: A) -> None:
         NotImplemented
 
+@final
 class cptr (value):
     """A C pointer, which the C code of a module keeps in an Acton value
 
@@ -96,14 +109,17 @@ class cptr (value):
     """
     NotImplemented
 
+@final
 class slice(value):
     def __init__(self, start: ?int=None, stop: ?int=None, step: ?int=None) -> None:
         NotImplemented
 
+@final
 class ilist[A](object):
     def __init__(self, val: ?Iterable[A]=None) -> None:
         NotImplemented
 
+@final
 class list[A] (object):
     def __init__(self, val: ?Iterable[A]=None) -> None:
         NotImplemented
@@ -150,6 +166,7 @@ class Iterator[A] (object):
 protocol Iterable[A]:
     __iter__     : () -> Iterator[A]
 
+@final
 class range(Iterator[int]):
     """Return an object that produces a sequence of integers from start
     (inclusive) to stop (exclusive) in step sizes as specified by the step
@@ -166,6 +183,7 @@ class range(Iterator[int]):
     def __next__(self)->maybe[int]:
         NotImplemented
 
+@final
 class str (atom):
     def __init__[A(Show)](self, val: ?A=None) -> None:
         NotImplemented
@@ -238,6 +256,7 @@ class str (atom):
     def zfill        (self, width: int) -> str:
         NotImplemented
 
+@final
 class bytes (atom):
     def __init__     (self, iterable: Iterable[int]) -> None:
         NotImplemented
@@ -313,6 +332,7 @@ class bytes (atom):
     def zfill        (self, width: int) -> bytes:
         NotImplemented
 
+@final
 class bytearray (object):
     def __init__     (self, val: bytes) -> None:
         NotImplemented
@@ -388,6 +408,7 @@ class bytearray (object):
     def zfill        (self, width: int) -> bytearray:
         NotImplemented
 
+@final
 class Msg[A] (value):
     NotImplemented
 
@@ -577,6 +598,7 @@ protocol Div[A]:
     def __itruediv__(a,b):
         return a / b
 
+@final
 class hasher(object):
     def __init__(self, seed : u64 = 0) -> None:
         NotImplemented 
@@ -598,6 +620,7 @@ protocol Hashable (Eq):
 protocol ArrayElement:
     pass
 
+@final
 class array[A(ArrayElement)] (object):
     def __init__(self, length: int, initial: ?A=None) -> None:
         NotImplemented
@@ -608,6 +631,7 @@ class array[A(ArrayElement)] (object):
 # shorter length, while union and symmetric difference take the longer length.
 # The in-place forms &=, |= and ^= change the bitarray on the left, its length
 # included, and keep the right operand.
+@final
 class bitarray (object):
     def __init__(self, length: int, initial: bool=False) -> None:
         NotImplemented
@@ -617,6 +641,7 @@ class bitarray (object):
 # Intersection takes the smaller capacity, difference the capacity of the left
 # operand, and union and symmetric difference the larger capacity. The in-place
 # forms &=, |=, -= and ^= change the bitset on the left, its capacity included.
+@final
 class bitset (object):
     def __init__(self, capacity: int, iterable: ?Iterable[int]=None) -> None:
         NotImplemented
@@ -626,6 +651,7 @@ class bitset (object):
     def capacity(self) -> int:
         NotImplemented
 
+@final
 class complex (atom):
     def __init__(self, val: Number) -> None:
         NotImplemented
@@ -634,10 +660,12 @@ class complex (atom):
     def from_real_imag(real: Real, imag: Real) -> complex:
         NotImplemented
 
+@final
 class idict[A(Hashable),B] (object):
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
         NotImplemented
 
+@final
 class dict[A(Hashable),B] (object):
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
         NotImplemented
@@ -652,6 +680,7 @@ class dict[A(Hashable),B] (object):
 #        NotImplemented
 
 # An unordered mapping backed by a flat hash table.
+@final
 class flatdict[A(Hashable),B] (object):
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
         NotImplemented
@@ -660,10 +689,12 @@ class flatdict[A(Hashable),B] (object):
         """Reserve room for at least n live entries, retaining that space on deletion."""
         NotImplemented
 
+@final
 class set[A(Hashable)] (object):
     def __init__(self, iterable: ?Iterable[A]=None) -> None:
         NotImplemented
 
+@final
 class iset[A(Hashable)] (object):
     def __init__(self, iterable: ?Iterable[A]=None) -> None:
         NotImplemented

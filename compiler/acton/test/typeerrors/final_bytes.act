@@ -1,0 +1,14 @@
+# bytes is final: no class can derive from it
+
+class Packet(bytes):
+    def __init__(self, data: list[int]):
+        bytes.__init__(self, data)
+
+    def kind(self) -> int:
+        return self[0]
+
+actor main(env):
+    proc def __startup__():
+        p = Packet([1, 2, 3])
+        print(p.kind())
+        env.exit(0)
