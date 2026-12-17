@@ -356,7 +356,7 @@ watchProcessTests = testGroup "watch subprocesses"
           writeFile (proj </> "finish-build") ""
           await run "failed build report" $ do
             logText <- runOutput run
-            return $ if "compilation of generated Zig code failed" `isInfixOf` logText then Just () else Nothing
+            return $ if "Zig build failed with exit code 1" `isInfixOf` logText then Just () else Nothing
           -- The lock covers the complete generation, including any test run.
           awaitGeneration run
           assertBool "failed build must not run the retained binary" . not =<< doesFileExist (proj </> "test-ran")
