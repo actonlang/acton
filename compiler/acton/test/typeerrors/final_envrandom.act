@@ -6,7 +6,7 @@ class FakeRandom(EnvRandom):
         pass
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         r = FakeRandom()
         print(r.rand_u64())
         env.exit(0)

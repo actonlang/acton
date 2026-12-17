@@ -16,7 +16,7 @@ def total(points: list[Point]) -> int:
     return t
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         points = [Point(1, 2), Point(3, 4)]
         assert total(points) == 10
         assert isinstance(points[0], Point)

@@ -8,7 +8,7 @@ class MyStr(str):
         return self.upper()
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         m = MyStr("hello")
         print(m.shout())
         env.exit(0)

@@ -4560,7 +4560,7 @@ zigBuildFailureTests = testGroup "zig build failures"
           , "    NotImplemented"
           , ""
           , "actor main(env):"
-          , "    proc def __startup__():"
+          , "    action def __startup__():"
           , "        print(answer())"
           , "        env.exit(0)"
           ]
@@ -4633,7 +4633,7 @@ zigBuildFailureTests = testGroup "zig build failures"
       writeBuildAct []
       writeFile (proj </> "src/main.act") $ unlines
         [ "actor main(env):"
-        , "    proc def __startup__():"
+        , "    action def __startup__():"
         , "        env.exit(0)"
         ]
       action proj writeBuildAct build

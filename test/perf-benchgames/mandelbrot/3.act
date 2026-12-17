@@ -50,7 +50,7 @@ mut def bitmap_row(size: int, ci: float, real: array[float], row: array[int]) ->
     return bytes(row)
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         size = int(env.argv[1]) if len(env.argv) > 1 else 200
         size = (size + 7) // 8 * 8
         inv = 2.0 / float(size)

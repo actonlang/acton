@@ -61,6 +61,6 @@ def check_ranges(n: int):
 
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         check_ranges(6)
         env.exit(0)

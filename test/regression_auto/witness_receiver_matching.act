@@ -29,7 +29,7 @@ def count_nested[A](rows: list[list[A]]) -> int:
 type Item = int
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         numbers: list[Item] = [1]
         words: list[str] = ["one"]
         assert numbers.element_tag() == "int" and words.element_tag() == "str"
