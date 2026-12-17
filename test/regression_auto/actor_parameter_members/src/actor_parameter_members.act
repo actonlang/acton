@@ -1,9 +1,115 @@
+import native_provider as np
 import provider as p
 
 # Ordinary local assignments keep their existing behavior.
 pure def local_assignment(name: str) -> str:
     name = name + "!"
     return name
+
+# Item's name member shadows its constructor parameter. A subclass in
+# another module finds Item's members where provider put them.
+actor Extended(text: str) < p.Item(text):
+    label = "label"
+
+    pure def describe() -> str:
+        return before + " " + following + " " + name + " " + label
+
+# Keyed keeps a witness field, Hidden leaves out hidden names and Ordered
+# keeps a required member last. A subclass in another module finds their
+# members where provider put them.
+actor KeyedChild(tag: str) < p.Keyed("path"):
+    var tags: set[p.Key] = set()
+
+    def count(text: str) -> int:
+        tags.add(p.Key(text))
+        return len(tags)
+
+    pure def describe() -> str:
+        return tag + " " + path + " " + last
+
+actor HiddenChild(tag: str) < p.Hidden("path"):
+    pure def describe() -> str:
+        return tag + " " + _used + " " + last
+
+actor OrderedChild(tag: str) < p.Ordered:
+    middle = "middle"
+
+    pure def own() -> str:
+        return tag + " " + first + " " + middle + " " + last
+
+# Decoder keeps a witness that only raises use, HiddenMiddle leaves out a
+# hidden name that HiddenBase binds too, and Hello gives Greeter's hidden
+# _greeting its value. A subclass in another module finds their members
+# where provider put them, and Hello is not abstract.
+actor DecoderChild(tag: str) < p.Decoder("text"):
+    pure def own() -> str:
+        return tag + " " + value
+
+actor HiddenLeaf(tag: str) < p.HiddenMiddle:
+    pure def own() -> str:
+        return tag + " " + second
+
+actor HelloChild(tag: str) < p.Hello():
+    pure def own() -> str:
+        return tag + " " + greet()
+
+# SharedLeaf reads a hidden name that its parents bind, Checker keeps a
+# witness parameter that only raises use, and Chained binds names through
+# a chained assignment. A subclass in another module finds their members
+# where provider put them.
+actor SharedChild(tag: str) < p.SharedLeaf():
+    pure def own() -> str:
+        return tag + " " + second + " " + get()
+
+actor CheckerChild(tag: str) < p.Checker[int](7, True):
+    pure def own() -> str:
+        return tag + " " + last
+
+actor ChainedChild(tag: str) < p.Chained():
+    pure def own() -> str:
+        return tag + " " + second + " " + last
+
+actor PrunedChild(tag: str) < p.Pruned:
+    pure def own() -> str:
+        return tag + " " + label
+
+actor ProjectedChild(tag: str) < p.Projected:
+    pure def own() -> str:
+        return tag + " " + first + " " + second
+
+# p.Owner keeps no field for its _h, so this _h may have another type.
+actor Counter() < p.Owner:
+    _h = 5
+
+    pure def get() -> int:
+        return _h
+
+    pure def own() -> str:
+        return label
+
+actor NativeChild(tag: str) < np.Native():
+    pure def own() -> str:
+        return tag + " " + a + " " + b + " " + c
+
+actor Finder(tag: str) < np.Hider:
+    pure def own() -> str:
+        return tag + " " + label
+
+actor Elsewhere(tag: str) < p.Middle:
+    pure def own() -> str:
+        return tag + " " + second
+
+# _Secret is private. Revealer reads the _h that _Secret binds, and no
+# method of _Secret reads it.
+actor _Secret:
+    _h = "secret"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Revealer() < _Secret:
+    pure def get() -> str:
+        return _h
 
 actor main(env):
     item = p.Item("Ada")
@@ -14,6 +120,30 @@ actor main(env):
     tupled = p.Tupled("tupled")
     generic = p.Generic(42)
     stateful = p.Stateful("initial")
+    extended = Extended("Bo")
+    keyed = KeyedChild("tag")
+    hidden = HiddenChild("tag")
+    ordered = OrderedChild("tag")
+    decoder = DecoderChild("tag")
+    leaf = HiddenLeaf("tag")
+    hello = p.Hello()
+    hello_child = HelloChild("tag")
+    shared = SharedChild("tag")
+    checker = CheckerChild("tag")
+    chained = ChainedChild("tag")
+    pruned = PrunedChild("tag")
+    projected = ProjectedChild("tag")
+    projector = p.Projector()
+    counter = Counter()
+    own_reader = p.OwnReader()
+    copier = p.Copier()
+    native = NativeChild("tag")
+    lazy = p.Lazy()
+    grandchild = p.Grandchild()
+    elsewhere = Elsewhere("tag")
+    revealer = Revealer()
+    seeker = np.Seeker()
+    finder = Finder("tag")
 
     def __startup__():
         assert item.name == "Ada!"
@@ -33,5 +163,61 @@ actor main(env):
         assert stateful.read() == "initial"
         stateful.write("changed")
         assert stateful.read() == "changed"
+        assert extended.before == "Bo"
+        assert extended.following == "Bo!"
+        assert extended.name == "Bo!"
+        assert extended.label == "label"
+        assert extended.describe() == "Bo Bo! Bo! label"
+        assert extended.read() == "Bo!"
+        assert extended.own_read() == "Bo!"
         assert local_assignment("local") == "local!"
+        assert keyed.describe() == "tag path last"
+        assert keyed.mark("a") == 1
+        assert keyed.mark("b") == 2
+        assert keyed.mark("a") == 2
+        assert keyed.count("x") == 1
+        assert keyed.last == "last"
+        assert hidden.describe() == "tag used last"
+        assert hidden.read() == "path used last"
+        assert hidden.last == "last"
+        assert ordered.describe() == "first middle last"
+        assert ordered.own() == "tag first middle last"
+        assert ordered.middle == "middle"
+        assert decoder.check("ok") == "text ok"
+        assert decoder.own() == "tag text"
+        assert decoder.last == "last"
+        assert leaf.read() == "second"
+        assert leaf.own() == "tag second"
+        assert hello.greet() == "hello!"
+        assert hello_child.own() == "tag hello!"
+        assert shared.get() == "middle"
+        assert shared.read() == "second"
+        assert shared.hello() == "hello"
+        assert shared.own() == "tag second middle"
+        assert checker.check(True) == "last"
+        assert checker.own() == "tag last"
+        assert chained.describe() == "one two two last"
+        assert chained.own() == "tag two last"
+        assert pruned.describe() == "label"
+        assert pruned.own() == "tag label"
+        assert projected.read() == "first second"
+        assert projected.own() == "tag first second"
+        assert projector.project() == "projector"
+        assert counter.get() == 5
+        assert counter.hello() == "hello"
+        assert counter.own() == "label"
+        assert own_reader.get() == "reader"
+        assert copier.get() == "original"
+        assert copier.hello() == "hello"
+        assert native.own() == "tag one two three"
+        assert lazy.get() == "deferred"
+        assert grandchild.get() == "grand second"
+        assert elsewhere.own() == "tag second"
+        assert elsewhere.hello() == "hello"
+        assert revealer.get() == "secret"
+        assert revealer.hello() == "hello"
+        assert seeker.get() == "hider"
+        assert seeker.hello() == "hello"
+        assert finder.own() == "tag label"
+        assert finder.hello() == "hello"
         env.exit(0)

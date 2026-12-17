@@ -1,0 +1,23 @@
+# C implements the method _nop of Native, so Native keeps every member in
+# a field. Its tuple assignment binds temporaries of the compiler before a
+# and b, which get no field.
+actor Native():
+    a, b = "one", "two"
+    c = "three"
+
+    pure def _nop() -> None:
+        NotImplemented
+
+# The back passes of a module with methods in C are never deferred. Seeker
+# reads the _h that Hider binds, and no method of Hider reads it, so Hider
+# keeps a field for _h on this path too.
+actor Hider:
+    _h = "hider"
+    label = "label"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Seeker() < Hider:
+    pure def get() -> str:
+        return _h

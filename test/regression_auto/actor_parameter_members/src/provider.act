@@ -42,3 +42,227 @@ actor Stateful(name: str):
 
     def write(value: str):
         name = value
+
+class Key():
+    def __init__(self, text: str):
+        self.text = text
+
+extension Key(Hashable):
+    def __eq__(a, b):
+        return a.text == b.text
+
+    def hash(self, hasher):
+        self.text.hash(hasher)
+
+# The methods of Keyed use the Hashable witness of Key, so Keyed keeps the
+# witness in a field before its members.
+actor Keyed(path: str):
+    path = path
+    var seen: set[Key] = set()
+    last = "last"
+
+    def mark(text: str) -> int:
+        seen.add(Key(text))
+        return len(seen)
+
+# No method of Hidden reads _unused or _declared, so Hidden keeps no field
+# for them.
+actor Hidden(path: str):
+    _unused = "unused"
+    _declared: str
+    _declared = "declared"
+    _used = "used"
+    last = "last"
+
+    pure def read() -> str:
+        return path + " " + _used + " " + last
+
+# Ordered keeps middle, which only its signature declares, after its other
+# members.
+actor Ordered:
+    first = "first"
+    middle: str
+    last = "last"
+
+    pure def describe() -> str:
+        return first + " " + middle + " " + last
+
+# The raises in Decoder share a Show witness of ValueError, which the body
+# binds. Decoder keeps it in a field before its members.
+_empty_error = ValueError("empty")
+
+actor Decoder(text: str):
+    value = (text if text != "" else raise _empty_error)
+    last = "last"
+
+    def check(s: str) -> str:
+        if s == "":
+            raise ValueError("bad")
+        return value + " " + s
+
+# No method of HiddenBase or HiddenMiddle reads _h, so neither keeps a field
+# for it.
+actor HiddenBase:
+    _h = "base"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor HiddenMiddle < HiddenBase:
+    _h = "middle"
+    second = "second"
+
+    pure def read() -> str:
+        return second
+
+# Greeter leaves the value of its hidden _greeting to its subclasses. No
+# method of Hello reads the value that Hello gives it.
+actor Greeter:
+    _greeting: str
+
+    pure def greet() -> str:
+        return _greeting + "!"
+
+actor Hello() < Greeter:
+    _greeting = "hello"
+
+# SharedLeaf reads the _h that SharedBase and SharedMiddle bind, so both
+# keep a field for it.
+actor SharedBase:
+    _h = "base"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor SharedMiddle < SharedBase:
+    _h = "middle"
+    second = "second"
+
+    pure def read() -> str:
+        return second
+
+actor SharedLeaf() < SharedMiddle:
+    pure def get() -> str:
+        return _h
+
+class Fault[T](Exception):
+    val: T
+
+    def __init__(self, val: T):
+        self.error_message = "fault"
+        self.val = val
+
+extension Fault[T(Show)](Show):
+    def __str__(self) -> str:
+        return "Fault " + str(self.val)
+
+    def __repr__(self) -> str:
+        return "Fault(" + repr(self.val) + ")"
+
+# The raises in Checker share the Show witness of Fault[A], which the body
+# builds from the witness parameter for A. Checker keeps that parameter in
+# a field before its members.
+actor Checker[A(Show)](limit: A, ok: bool):
+    fault: Fault[A] = Fault(limit)
+    first = ("first" if ok else raise fault)
+    last = "last"
+
+    def check(fine: bool) -> str:
+        if fine:
+            return last
+        raise fault
+
+# Chained binds first and second through a tuple target before it binds
+# pair, and keeps them in that order.
+actor Chained():
+    first, second = pair = ("one", "two")
+    last = "last"
+
+    pure def describe() -> str:
+        return first + " " + second + " " + pair.1 + " " + last
+
+# Peeker reads the _h that Pruned binds, and no other module names Peeker,
+# so the back passes of provider can leave Peeker out. Pruned keeps a field
+# for _h all the same.
+actor Pruned:
+    _h = "pruned"
+    label = "label"
+
+    pure def describe() -> str:
+        return label
+
+actor Peeker() < Pruned:
+    pure def peek() -> str:
+        return _h
+
+# Projector reads the _h that Projected binds only inside a tuple that the
+# compiler takes apart. Projected keeps a field for _h all the same.
+actor Projected:
+    _h = "projected"
+    first = "first"
+    second = "second"
+
+    pure def read() -> str:
+        return first + " " + second
+
+actor Projector() < Projected:
+    pure def project() -> str:
+        return (_h, "projector").1
+
+# OwnReader binds and reads an _h of its own, so Owner keeps no field for
+# its _h.
+actor Owner:
+    _h = "owner"
+    label = "label"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor OwnReader() < Owner:
+    _h = "reader"
+
+    pure def get() -> str:
+        return _h
+
+# Copier reads the _h that Original binds in its body, not in a method.
+actor Original:
+    _h = "original"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Copier() < Original:
+    copy = _h
+
+    pure def get() -> str:
+        return copy
+
+# Lazy reads the _tag that Deferred binds in a lambda that it gives the
+# constructor of Deferred, and no method of Deferred reads _tag.
+actor Deferred(read: () -> str):
+    _tag = "deferred"
+
+    def get() -> str:
+        return read()
+
+actor Lazy() < Deferred(lambda: _tag):
+    pass
+
+# Only Grand binds _h. Grandchild reads it through Middle, which binds no _h
+# of its own, in a later statement than both, after the function between
+# them. Grand keeps a field for _h all the same.
+actor Grand:
+    _h = "grand"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Middle < Grand:
+    second = "second"
+
+def between() -> str:
+    return "between"
+
+actor Grandchild() < Middle:
+    pure def get() -> str:
+        return _h + " " + second
