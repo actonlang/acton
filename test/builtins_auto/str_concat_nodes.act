@@ -1,7 +1,8 @@
-# Values that + builds, which are nodes above the copy limit of 1024 bytes,
-# checked against flat models: their lengths, chars, comparisons, hashes,
-# iteration and serialized rows, the searches and the methods that return
-# parts of them, their slices, and the rules that their nodes keep
+# Values that +, chains of +, join and * build, which are nodes above the
+# copy limit of 1024 bytes, checked against flat models: their lengths,
+# chars, comparisons, hashes, iteration and serialized rows, the searches
+# and the methods that return parts of them, their slices, and the rules
+# that their nodes keep
 
 def node_depth(s: str) -> int:
     """The depth of s, 0 when it is flat"""
@@ -34,6 +35,14 @@ def new_nodes(r: str, s: str, t: str) -> int:
 
 def leaf_count(s: str) -> int:
     """The leaves of s, counted once per reference"""
+    NotImplemented
+
+def bytes_leaf_count(b: bytes) -> int:
+    """The leaves of b, counted once per reference"""
+    NotImplemented
+
+def distinct_nodes(s: str) -> int:
+    """The nodes of s, each counted once however many nodes share it"""
     NotImplemented
 
 def same(a: str, b: str) -> bool:
@@ -77,11 +86,11 @@ def piece(r: Rand) -> str:
     cs = alphabet()
     n = ls[r.below(len(ls))]
     if r.below(3) == 0:
-        return cs[r.below(len(cs))] * n
+        return str(cs[r.below(len(cs))] * n)
     chosen: list[str] = []
     for i in range(n):
         chosen.append(cs[r.below(len(cs))])
-    return "".join(chosen)
+    return str("".join(chosen))
 
 def bytes_piece(r: Rand) -> bytes:
     """A new flat bytes: a run of one byte, or random bytes"""
@@ -89,7 +98,7 @@ def bytes_piece(r: Rand) -> bytes:
     bs = [97, 98, 97, 98, 97, 0, 127, 200, 32, 10, 13, 9, 65]
     n = ls[r.below(len(ls))]
     if r.below(3) == 0:
-        return bytes([bs[r.below(len(bs))]]) * n
+        return bytes(bytes([bs[r.below(len(bs))]]) * n)
     chosen: list[int] = []
     for i in range(n):
         chosen.append(bs[r.below(len(bs))])
@@ -181,9 +190,11 @@ def check_str_search(failures: list[str], r: Rand, v: str, flat: str, pat: str, 
             expect(failures, node_check(part) == "", w + "the nodes of split")
 
 def check_str_value(failures: list[str], r: Rand, v: str, model: list[str], what: str):
-    flat = "".join(model)
+    joined = "".join(model)
+    flat = str(joined)
     n = len(flat)
     expect(failures, str_form(flat) != 3, what + ": the model is flat")
+    expect(failures, joined == flat and node_check(joined) == "" and node_depth(joined) < 48, what + ": the model joined")
     expect(failures, v == flat and flat == v, what + ": ==")
     expect(failures, hash(v) == hash(flat), what + ": hash")
     expect(failures, not (v < flat) and not (flat < v) and v <= flat and v >= flat, what + ": <")
@@ -240,7 +251,7 @@ def check_str_model(failures: list[str], seed: int, rounds: int):
     other = ""
     other_model: list[str] = []
     for round in range(rounds):
-        op = r.below(8)
+        op = r.below(12)
         if op == 0 or op == 1:
             p = piece(r)
             v = v + p
@@ -269,12 +280,44 @@ def check_str_model(failures: list[str], seed: int, rounds: int):
             other_model.extend(chars_of(p))
             v = v + other
             model = model + other_model
-        else:
+        elif op == 7:
             p = piece(r)
             other = p + other
             other_model = chars_of(p) + other_model
             v = other + v
             model = other_model + model
+        elif op == 8:
+            p = piece(r)
+            q = piece(r)
+            if r.below(4) == 0 and len(model) < 20000:
+                v = v + v + p
+                model = model + model + chars_of(p)
+            else:
+                v = v + p + q
+                model = model + chars_of(p) + chars_of(q)
+        elif op == 9:
+            p = piece(r)
+            q = piece(r)
+            v = p + q + v + q
+            model = chars_of(p) + chars_of(q) + model + chars_of(q)
+        elif op == 10:
+            p = piece(r)
+            if r.below(2) == 0 and len(model) < 15000:
+                v = v * 3
+                model = model + model + model
+            else:
+                k = 2 + r.below(30) if len(p) < 200 else 2
+                v = v + p * k
+                for i in range(k):
+                    model.extend(chars_of(p))
+        else:
+            p = piece(r)
+            if len(model) < 20000:
+                v = p.join([v, other, v])
+                model = model + chars_of(p) + other_model + chars_of(p) + model
+            else:
+                v = p.join(["", v, other])
+                model = chars_of(p) + model + chars_of(p) + other_model
         if len(other_model) > 20000:
             other = ""
             other_model = []
@@ -401,7 +444,7 @@ def check_bytes_model(failures: list[str], seed: int, rounds: int):
     v = b""
     model: list[int] = []
     for round in range(rounds):
-        op = r.below(6)
+        op = r.below(9)
         if op == 0 or op == 1:
             p = bytes_piece(r)
             v = v + p
@@ -420,10 +463,29 @@ def check_bytes_model(failures: list[str], seed: int, rounds: int):
             j = i + r.below(n - i + 1)
             v = v[i:j]
             model = model[i:j]
-        else:
+        elif op == 5:
             p = bytes_piece(r)
             v += p
             model.extend(bytes_of(p))
+        elif op == 6:
+            p = bytes_piece(r)
+            q = bytes_piece(r)
+            v = p + v + q
+            model = bytes_of(p) + model + bytes_of(q)
+        elif op == 7:
+            p = bytes_piece(r)
+            k = 2 + r.below(30) if len(p) < 200 else 2
+            v = v + p * k
+            for i in range(k):
+                model.extend(bytes_of(p))
+        else:
+            p = bytes_piece(r)
+            if len(model) < 20000:
+                v = p.join([v, v])
+                model = model + bytes_of(p) + model
+            else:
+                v = p.join([b"", v, b""])
+                model = bytes_of(p) + model + bytes_of(p)
         if len(model) > 60000:
             i = r.below(len(model) - 30000)
             v = v[i:i + 30000]
@@ -457,7 +519,9 @@ def check_leaf_boundaries(failures: list[str]):
     expect(failures, w.find("x" * 50 + "ba" + "z" * 50) == 1050, "a pattern longer than a leaf")
     expect(failures, w.rfind("x" * 50 + "ba" + "z" * 50) == 1050, "rfind of a pattern longer than a leaf")
     expect(failures, (w + "\r").splitlines() == ["x" * 1100 + "ba" + "z" * 1100], "splitlines at the end")
-    crlf = ("x" * 1100 + "\r") + ("\n" + "y" * 1100)
+    cr = "x" * 1100 + "\r"
+    lf = "\n" + "y" * 1100
+    crlf = cr + lf
     expect(failures, crlf.splitlines() == ["x" * 1100, "y" * 1100], "a \\r\\n across leaves")
     expect(failures, crlf.splitlines(True) == ["x" * 1100 + "\r\n", "y" * 1100], "a \\r\\n across leaves, kept")
     # A pattern that is a node, longer than the copy limit
@@ -627,10 +691,199 @@ def check_conversions(failures: list[str]):
     expect(failures, str_form(v[5:-5]) == 3 and str_form(v[5:200]) == 1 and str_form(v[1090:1110]) == 0, "the forms of slices of a node")
     expect(failures, v[1099] == "q" and v[1100] == "é" and v[-1] == "é", "s[i] of a node")
 
+def bits(n: int) -> int:
+    """The binary digits of n"""
+    k = 0
+    m = n
+    while m > 0:
+        m = m // 2
+        k += 1
+    return k
+
+def deep_value() -> str:
+    """A node that appends and prepends in turn build, 40 deep: far shorter
+    than a balanced node of its depth"""
+    v = str("s" * 2000)
+    piece = "0123456789abcdef"
+    i = 0
+    while node_depth(v) < 40:
+        if i % 2 == 0:
+            v = v + piece
+        else:
+            v = piece + v
+        i += 1
+    return v
+
+def repeated(s: str, n: int) -> str:
+    """s n times, by + alone"""
+    acc = ""
+    for i in range(n):
+        acc = acc + s
+    return acc
+
+def bytes_repeated(b: bytes, n: int) -> bytes:
+    acc = b""
+    for i in range(n):
+        acc = acc + b
+    return acc
+
+def check_chains(failures: list[str]):
+    # Chains of three or more +, which the compiler makes one call
+    a = str("a" * 2000)
+    node = a + "é" * 600
+    e = ""
+    expect(failures, same(a + "" + e, a) and same("" + a + "", a) and same(e + "" + node, node), "a chain of one value that is not empty")
+    expect(failures, e + "" + e == "" and len("" + e + "") == 0, "a chain of empty values")
+    expect(failures, "é" + "€" + "😀" == str("é€😀") and len("é" + e + "€" + "😀") == 3, "a chain of non-ASCII values")
+    small = "a" * 300 + "é" * 200 + "b" * 300
+    expect(failures, str_form(small) == 0 and chars_of(small) == ["a"] * 300 + ["é"] * 200 + ["b"] * 300, "a chain of at most the copy limit")
+    x = "a" * 600 + "é" * 300 + "b" * 600
+    expect(failures, str_form(x) == 0 and len(x) == 1500, "a chain of short values within twice the copy limit")
+    y = "a" * 600 + "é" * 300 + "b" * 600 + "c" * 600 + "€" * 200
+    expect(failures, leaf_count(y) == 2 and node_check(y) == "" and chars_of(y) == ["a"] * 600 + ["é"] * 300 + ["b"] * 600 + ["c"] * 600 + ["€"] * 200, "a chain of short values past twice the copy limit: %d leaves" % leaf_count(y))
+    # The last leaf of a node, when short, starts the leaf of the short
+    # values after it, and its first leaf ends the leaf of those before it
+    end = str("x" * 2000) + str("y" * 100)
+    w = end + "a" + "é"
+    expect(failures, node_depth(end) == 1 and node_depth(w) == 1 and leaf_count(w) == 2 and node_check(w) == "", "a chain after a node: %d leaves" % leaf_count(w))
+    expect(failures, chars_of(w) == ["x"] * 2000 + ["y"] * 100 + ["a", "é"], "a chain after a node: the chars")
+    start = str("y" * 100) + str("x" * 2000)
+    w2 = "é" + "b" + start
+    expect(failures, node_depth(start) == 1 and node_depth(w2) == 1 and leaf_count(w2) == 2 and node_check(w2) == "", "a chain before a node: %d leaves" % leaf_count(w2))
+    expect(failures, chars_of(w2) == ["é", "b"] + ["y"] * 100 + ["x"] * 2000, "a chain before a node: the chars")
+    app = str("q" * 2000)
+    pre = str("q" * 2000)
+    for i in range(3000):
+        app = app + "0123" + "4567"
+        pre = "0123" + "4567" + pre
+    expect(failures, node_check(app) == "" and node_depth(app) < 48 and leaf_count(app) <= len(app) // 1000 + 3, "appended chains: %d leaves" % leaf_count(app))
+    expect(failures, node_check(pre) == "" and node_depth(pre) < 48 and leaf_count(pre) <= len(pre) // 1000 + 3, "prepended chains: %d leaves" % leaf_count(pre))
+    expect(failures, chars_of(app) == ["q"] * 2000 + chars_of("01234567") * 3000 and chars_of(pre) == chars_of("01234567") * 3000 + ["q"] * 2000, "appended and prepended chains: the chars")
+    # One node three times in a chain
+    d = deep_value()
+    t = d + d + d
+    expect(failures, node_check(t) == "" and node_depth(t) < 48 and chars_of(t) == chars_of(d) * 3, "a chain of one node three times")
+    bend = bytes(b"x" * 2000) + bytes(b"y" * 100)
+    bw = bend + b"a" + b"\xff"
+    expect(failures, bytes_node_depth(bw) == 1 and bytes_leaf_count(bw) == 2 and bytes_node_check(bw) == "", "a bytes chain after a node")
+    expect(failures, bw == bytes([120] * 2000 + [121] * 100 + [97, 255]), "a bytes chain after a node: the bytes")
+    be = b""
+    expect(failures, same_bytes(b"" + bend + be, bend) and b"" + be + b"" == b"" and b"a" + be + b"\x00" + b"b" == bytes([97, 0, 98]), "bytes chains of one value, of empty values and of short values")
+
+def check_join(failures: list[str]):
+    a = str("a" * 2000)
+    expect(failures, same("-".join([a]), a) and same("".join(["", a, ""]), a), "a join of one value that is not empty")
+    expect(failures, "".join([]) == "" and "-".join(["", ""]) == "-" and "".join(["", ""]) == "", "joins of no values and of empty values")
+    r = Rand(5)
+    parts: list[str] = []
+    model: list[str] = []
+    for i in range(20000):
+        p = alphabet()[r.below(len(alphabet()))] * (1 + r.below(20))
+        parts.append(p)
+        if i > 0:
+            model.extend(["é", "-"])
+        model.extend(chars_of(p))
+    j = "é-".join(parts)
+    nbytes = len(j.encode())
+    expect(failures, node_check(j) == "" and node_depth(j) < 48 and leaf_count(j) <= nbytes // 1024 + 1, "a join of many short values: %d leaves, depth %d" % (leaf_count(j), node_depth(j)))
+    expect(failures, chars_of(j) == model, "a join of many short values: the chars")
+    big = str("x" * 1500) + str("y" * 1500)
+    sep = str("s" * 1100) + str("é" * 600)
+    k = sep.join([big, "", "abc", big])
+    expect(failures, node_check(k) == "" and chars_of(k) == chars_of(big) + chars_of(sep) + chars_of(sep) + ["a", "b", "c"] + chars_of(sep) + chars_of(big), "a join of nodes with a node separator")
+    expect(failures, distinct_nodes(k) <= 2 * 6 + 2 * distinct_nodes(big), "a join shares its parts: %d nodes" % distinct_nodes(k))
+    bparts: list[bytes] = []
+    bmodel: list[int] = []
+    for i in range(20000):
+        p = bytes([97 + r.below(3)]) * (1 + r.below(20))
+        bparts.append(p)
+        if i > 0:
+            bmodel.append(0)
+        bmodel.extend(bytes_of(p))
+    bj = b"\x00".join(bparts)
+    expect(failures, bytes_node_check(bj) == "" and bytes_node_depth(bj) < 48 and bj == bytes(bmodel), "a bytes join of many short values")
+    q = bytes(b"q" * 2000)
+    expect(failures, same_bytes(b"-".join([q]), q) and same_bytes(b"".join([b"", q]), q) and b"".join([]) == b"", "bytes joins of one value and of none")
+
+def check_repeat(failures: list[str]):
+    units: list[str] = ["a", "é", "😀", "ab", "0123456789abcdef", str("x" * 1000), str("x" * 1024), str("y" * 1025), str("z" * 2000), str("é" * 700), str("p" * 1500) + str("q" * 1500), deep_value()]
+    for s in units:
+        size = len(s.encode())
+        for n in [0, 1, 2, 3, 7, 64, 100, 1000, 4097]:
+            if size * n > 4000000:
+                continue
+            what = "%d bytes * %d" % (size, n)
+            v = s * n
+            expect(failures, len(v) == len(s) * n and v == repeated(s, n), what + ": the value")
+            expect(failures, node_check(v) == "" and node_depth(v) < 48, what + ": " + node_check(v))
+            if n == 0:
+                expect(failures, v == "", what + ": empty")
+            elif n == 1:
+                expect(failures, same(v, s), what + ": s itself")
+            elif size * n <= 2048:
+                expect(failures, str_form(v) == 0, what + ": flat")
+            elif n > 1:
+                most = distinct_nodes(s) + leaf_count(s) + 2 * bits(n) + 2
+                expect(failures, str_form(v) == 3 and distinct_nodes(v) <= most, what + ": %d nodes" % distinct_nodes(v))
+    # Each depth of the tree over a unit that is balanced passes the balance
+    # test, so a rebuild takes the copies of the unit whole: * rebuilds a
+    # unit that fails the test first
+    d = deep_value()
+    v = d * 65536
+    expect(failures, node_depth(d) == 40 and node_depth(v) < 48 and distinct_nodes(v) <= leaf_count(d) + 2 * 17 + 2, "a node 40 deep * 65536: depth %d, %d nodes" % (node_depth(v), distinct_nodes(v)))
+    expect(failures, len(v) == len(d) * 65536 and v[len(d) * 1000:len(d) * 1001] == d and node_check(v) == "", "a node 40 deep * 65536: the value")
+    t = str("y" * 1500) + str("z" * 1500)
+    most = 0
+    y = v
+    for i in range(60):
+        z = y + t
+        k = new_nodes(z, y, t)
+        if k > most:
+            most = k
+        y = z
+    expect(failures, most <= 2 * 92 and node_depth(y) < 48 and node_check(y) == "", "appends after *: %d nodes for one +" % most)
+    for b in [b"a", b"\x00\xff", bytes(b"x" * 1500)]:
+        for n in [2, 3, 100, 3000]:
+            bv = b * n
+            expect(failures, bv == bytes_repeated(b, n) and bytes_node_check(bv) == "" and bytes_node_depth(bv) < 48, "%d bytes * %d" % (len(b), n))
+    try:
+        x = "ab" * 4611686018427387904
+        failures.append("a repeat past the length limit")
+    except ValueError:
+        pass
+    try:
+        x = str("x" * 2000) * 1000000000000
+        failures.append("a repeat past the memory limit")
+    except MemoryError:
+        pass
+
+def check_huge_rebuild(failures: list[str]):
+    # A value of more than 7.8 * 10^9 bytes, where the 48 levels of the
+    # forest of the cord library end, rebuilt when appends of nodes make it
+    # 48 deep
+    unit = str("x" * 2000)
+    n = 8000000000
+    v = ""
+    try:
+        v = unit * 4000000
+    except MemoryError:
+        print("A value of 8 * 10^9 bytes is past the memory limit: its rebuild is not checked")
+        return
+    t = str("y" * 1500) + str("z" * 1500)
+    for i in range(40):
+        v = v + t
+    expect(failures, len(v) == n + 40 * 3000 and node_depth(v) <= 48 and node_check(v) == "", "a huge value: depth %d, %s" % (node_depth(v), node_check(v)))
+    expect(failures, v[n - 1] == "x" and v[n] == "y" and v[n + 1500] == "z" and v[-1] == "z", "a huge value: chars")
+    expect(failures, v[n - 3:n + 3] == "xxxyyy" and v[n + 3000 * 39 + 1499:n + 3000 * 39 + 1502] == "yzz", "a huge value: slices")
+
 actor main(env):
     action def __startup__():
         failures: list[str] = []
         check_leaf_boundaries(failures)
+        check_chains(failures)
+        check_join(failures)
+        check_repeat(failures)
+        check_huge_rebuild(failures)
         check_conversions(failures)
         check_main_rows(failures)
         check_iterators(failures)

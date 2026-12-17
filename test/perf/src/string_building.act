@@ -3,9 +3,9 @@ import testing
 
 
 # Building str values by appending, joining and adding. Scale is the number
-# of appends for the str_iadd cases, the number of keys for str_short_concat
-# and of names for prefix_names, and the result's size in bytes for the join
-# and one-shot cases. Pieces are prepared before t.loop(); each body builds
+# of appends for the str_iadd cases, the number of keys for str_short_concat,
+# of chains for str_chain_5_parts and of names for prefix_names, and the
+# result's size in bytes for the join and one-shot cases. Pieces are prepared before t.loop(); each body builds
 # its value from them and reads it.
 
 def flat_str(s: str) -> str:
@@ -122,6 +122,23 @@ def _test_str_short_concat(t: testing.SyncT):
         for i in range(count):
             total += table["dev-" + str(i)]
     testing.assertEqual(total, repeats * (count * (count - 1) // 2))
+
+def _test_str_chain_5_parts(t: testing.SyncT):
+    # a + b + c + d + e of 16-byte parts, one call where the compiler makes
+    # a chain one
+    count = t.scale()
+    a = piece(16)
+    b = flat_str("0123456789abcdef")
+    c = piece(16)
+    d = flat_str("ABCDEFGHIJKLMNOP")
+    e = piece(16)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in range(count):
+            total += len(a + b + c + d + e)
+    testing.assertEqual(total, repeats * count * 80)
 
 def join_parts(t: testing.SyncT, count: int):
     size = t.scale() // count

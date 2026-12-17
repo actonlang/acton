@@ -4291,6 +4291,25 @@ genUnboxed env t d                  = case boxedRepType t of
                                            | t' == tFixed8            -> text "fromB_FixedArray8Float" <> parens (parens (gen env t') <> d)
                                            | otherwise                -> parens (parens (gen env t') <> d) <> text "->val"
 
+-- A chain of three or more + on str or bytes is one call of B_str_concat or
+-- B_bytes_concat over its operands, which copies each short operand once,
+-- where nested calls of B_str_add copy it again for every + after it
+concatWorker :: QName -> Maybe (String, String)
+concatWorker q
+  | q == primUStrAdd                = Just ("B_str_concat", "B_str")
+  | q == primUBytesAdd              = Just ("B_bytes_concat", "B_bytes")
+  | otherwise                       = Nothing
+
+-- The operands of a chain of calls of q, an associative +, in order: the
+-- operands of the calls of q nested in either operand, in parentheses or not
+plusChain :: QName -> Expr -> [Expr]
+plusChain q (Call _ f (PosArg a (PosArg b PosNil)) KwdNil)
+  | Var _ q' <- stripTApp f,
+    q' == q                         = plusChain q a ++ plusChain q b
+plusChain q (Paren _ e)
+  | parts@(_:_:_) <- plusChain q e  = parts
+plusChain _ e                       = [e]
+
 -- Native builtin calls use typed implementations or shared storage views. Each actual
 -- expression appears once, including when comparisons reverse their operands.
 -- Base routines perform the real work. The receiver-returning inplace
@@ -4436,6 +4455,12 @@ instance Gen Expr where
       | Var _ q <- stripTApp f, q == primFixed8Make,
         Just load <- genFloatLoad8 env p = load
       | Just access <- genVerifiedAccess env f p = access
+    gen env c@(Call _ f _ KwdNil)
+      | Var _ q <- stripTApp f,
+        Just (fn,ty) <- concatWorker q,
+        parts <- plusChain q c,
+        length parts >= 3           = text fn <> parens (text (show (length parts)) <> comma <+>
+                                        parens (text ty <> text "[]") <> braces (commaSep (gen env) parts))
     gen env c@(Call _ f p KwdNil)
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q

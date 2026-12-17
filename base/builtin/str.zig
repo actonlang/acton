@@ -163,6 +163,10 @@ extern fn B_list_base_append(lst: *List, elem: *anyopaque) ?*anyopaque;
 extern fn str_join_parts(wit: ?*anyopaque, iter: ?*anyopaque) *List;
 extern fn str_node(left: *Str, right: *Str) *Str;
 extern fn bytes_node(left: *Bytes, right: *Bytes) *Bytes;
+extern fn str_join(sep: *Str, n: i64, parts: [*]const *Str) *Str;
+extern fn bytes_join(sep: *Bytes, n: i64, parts: [*]const *Bytes) *Bytes;
+extern fn str_repeat(s: *Str, n: i64) *Str;
+extern fn bytes_repeat(s: *Bytes, n: i64) *Bytes;
 extern fn actStrFlatten(s: *Str) *Str;
 extern fn actBytesFlatten(b: *Bytes) *Bytes;
 extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
@@ -2095,9 +2099,10 @@ fn Methods(comptime T: type) type {
             const parts: []const *T = @ptrCast(lst.data.?[0..n]);
             if (n == 1)
                 return whole(parts[0]);
-            // A node is copied leaf by leaf, and a node separator flattened
-            // once
-            const sepv = flat(s);
+            // A str or bytes is one concatenation of the parts and the
+            // separators, with nodes past the copy limit
+            if (nodes)
+                return if (T == Str) str_join(s, @intCast(n), parts.ptr) else bytes_join(s, @intCast(n), parts.ptr);
             // The total is checked as it grows by a part and a separator, so
             // it can't overflow before it is checked
             var nchars = length(parts[0]);
@@ -2110,7 +2115,7 @@ fn Methods(comptime T: type) type {
             }
             const res = unfilled(T, nchars, @intCast(nbytes));
             const out = data(res);
-            const sep = data(sepv);
+            const sep = data(s);
             copyAll(parts[0], out.ptr);
             var q = sizeOf(parts[0]);
             for (parts[1..]) |x| {
@@ -2679,15 +2684,18 @@ fn Operators(comptime T: type) type {
                 @"$RAISE"(&B_str_too_long_error);
             const len = sizeOf(s);
             const nbytes = len * @as(usize, @intCast(n));
+            // Past twice the copy limit, a str or bytes is a tree of nodes
+            // over one shared unit, so s is flat below it
+            if (T != Bytearray and nbytes > 2 * copy_limit)
+                return if (T == Str) str_repeat(s, n) else bytes_repeat(s, n);
             const res = unfilled(T, length(s) * n, nbytes);
             const out = data(res);
-            // A value of one byte is flat
             if (len == 1) {
                 setBytes(out, bytesOf(s)[0]);
                 return res;
             }
-            // One copy, of a node leaf by leaf, then the copies so far
-            // copied again, which doubles them until the rest takes fewer
+            // One copy, then the copies so far copied again, which doubles
+            // them until the rest takes fewer
             copyAll(s, out.ptr);
             var done = len;
             while (done < nbytes) {

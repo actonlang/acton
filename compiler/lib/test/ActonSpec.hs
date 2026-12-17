@@ -6373,6 +6373,18 @@ main = do
         [ "bytes_literalsQ_bytes$4"
         , "actBytesFromCStringLength"
         ]
+      -- A chain of three or more + on str or bytes, grouped or not, is one
+      -- call over all its operands; a single + stays a call of B_str_add.
+      testCodeGenContains env0 "str_concat_chains"
+        [ "B_str_concat(4, (B_str[]){a, b, c, d})"
+        , "B_str_concat(3, (B_str[]){a, b, c})"
+        , "B_str_add(a, b)"
+        , "B_bytes_concat(3, (B_bytes[]){a, b, c})"
+        ]
+      testCodeGenDoesNotContain env0 "str_concat_chains"
+        [ "B_str_add(B_str_add("
+        , "B_bytes_add("
+        ]
 
     describe "Test run context" $ do
       let legacy = Ae.object

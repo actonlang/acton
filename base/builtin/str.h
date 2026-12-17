@@ -323,6 +323,11 @@ void *str_new_view(const void *methods, size_t size);
 void str_describe(void);
 B_str str_node(B_str left, B_str right);
 B_bytes bytes_node(B_bytes left, B_bytes right);
+// join and * of str and bytes past the copy limit
+B_str str_join(B_str sep, int64_t n, const B_str *parts);
+B_bytes bytes_join(B_bytes sep, int64_t n, const B_bytes *parts);
+B_str str_repeat(B_str s, int64_t n);
+B_bytes bytes_repeat(B_bytes s, int64_t n);
 
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);
@@ -372,6 +377,9 @@ static inline bool B_str_eq_lit(B_str s, const char *lit, int64_t n) {
     return B_str_eq_lit_leaves(s, lit, n);
 }
 B_str B_str_add(B_str s, B_str t);
+// parts[0] + parts[1] + ... + parts[n - 1], for a chain of + that the
+// compiler makes one call
+B_str B_str_concat(int64_t n, const B_str *parts);
 
 // Native string and byte-container operations shared with protocol wrappers.
 int B_str_compare(B_str a, B_str b);
@@ -392,6 +400,7 @@ B_NoneType B_bytes_hash(B_bytes a, B_hasher h);
 B_Iterator B_bytes_iter(B_bytes str);
 B_bytes B_bytes_getslice(B_bytes str, B_slice slc);
 B_bytes B_bytes_add(B_bytes s, B_bytes t);
+B_bytes B_bytes_concat(int64_t n, const B_bytes *parts);
 B_bytes B_bytes_zero(void);
 B_bytes B_bytes_mul(B_bytes a, int64_t n);
 B_NoneType B_bytearray_insert(B_bytearray self, int64_t n, int64_t elem);

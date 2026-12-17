@@ -11,130 +11,6 @@ int64_t str_concat_nodesQ_bytes_node_depth(B_bytes b) {
     return b->bytes != NULL ? 0 : ((B_bytesN)b)->depth;
 }
 
-// The number of chars in the n bytes at p, or -1 if they are not valid UTF-8
-// on their own: a char cut at either end, or a byte that starts no char
-static int64_t utf8_chars(const unsigned char *p, int64_t n) {
-    int64_t chars = 0;
-    int64_t i = 0;
-    while (i < n) {
-        unsigned char c = p[i];
-        int len = c < 0x80 ? 1 : c < 0xc0 ? -1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : c < 0xf8 ? 4 : -1;
-        if (len < 0 || i + len > n)
-            return -1;
-        for (int k = 1; k < len; k++) {
-            if ((p[i + k] & 0xc0) != 0x80)
-                return -1;
-        }
-        i += len;
-        chars++;
-    }
-    return chars;
-}
-
-// NULL when the nodes of s keep their rules, else the rule that one breaks,
-// with the depth of s in *depth
-static const char *check_str(B_str s, int64_t *depth) {
-    if (s->$class != &B_strG_methods)
-        return "a value of another class";
-    if (s->bytes != NULL) {
-        int64_t chars = utf8_chars(s->bytes, s->nbytes);
-        if (chars < 0)
-            return "a leaf that is not valid UTF-8 on its own";
-        if (chars != s->nchars)
-            return "a leaf whose nchars is wrong";
-        *depth = 0;
-        return NULL;
-    }
-    B_strN n = (B_strN)s;
-    if (n->left->nbytes == 0 || n->right->nbytes == 0)
-        return "an empty child";
-    if (n->nbytes != n->left->nbytes + n->right->nbytes)
-        return "a node whose nbytes is wrong";
-    if (n->nchars != n->left->nchars + n->right->nchars)
-        return "a node whose nchars is wrong";
-    if (n->nbytes <= COPY_LIMIT)
-        return "a node of at most the copy limit";
-    int64_t dl, dr;
-    const char *e = check_str(n->left, &dl);
-    if (e == NULL)
-        e = check_str(n->right, &dr);
-    if (e != NULL)
-        return e;
-    *depth = 1 + (dl > dr ? dl : dr);
-    if (n->depth != *depth)
-        return "a node whose depth is wrong";
-    return NULL;
-}
-
-static const char *check_bytes(B_bytes b, int64_t *depth) {
-    if (b->$class != &B_bytesG_methods)
-        return "a value of another class";
-    if (b->bytes != NULL) {
-        *depth = 0;
-        return NULL;
-    }
-    B_bytesN n = (B_bytesN)b;
-    if (n->left->nbytes == 0 || n->right->nbytes == 0)
-        return "an empty child";
-    if (n->nbytes != n->left->nbytes + n->right->nbytes)
-        return "a node whose nbytes is wrong";
-    if (n->nbytes <= COPY_LIMIT)
-        return "a node of at most the copy limit";
-    int64_t dl, dr;
-    const char *e = check_bytes(n->left, &dl);
-    if (e == NULL)
-        e = check_bytes(n->right, &dr);
-    if (e != NULL)
-        return e;
-    *depth = 1 + (dl > dr ? dl : dr);
-    if (n->depth != *depth)
-        return "a node whose depth is wrong";
-    return NULL;
-}
-
-B_str str_concat_nodesQ_node_check(B_str s) {
-    int64_t depth;
-    const char *e = check_str(s, &depth);
-    return actStrFromCString(e != NULL ? e : "");
-}
-
-B_str str_concat_nodesQ_bytes_node_check(B_bytes b) {
-    int64_t depth;
-    const char *e = check_bytes(b, &depth);
-    return actStrFromCString(e != NULL ? e : "");
-}
-
-// The form of a str: 0 a block, its header with its bytes right behind it,
-// 1 a view of a block, 2 a header whose bytes lie in permanent storage, 3 a
-// node, and less than 0 a header that breaks the rules of the forms
-int64_t str_concat_nodesQ_str_form(B_str s) {
-    if (s->bytes == NULL)
-        return 3;
-    if (s->bytes == (unsigned char *)s + 32)
-        return GC_base(s) == (void *)s ? 0 : -1;
-    if (s->base == NULL)
-        return GC_base(s->bytes) == NULL ? 2 : -2;
-    if (s->base->bytes != (unsigned char *)s->base + 32)
-        return -3;
-    return GC_base(s->bytes) == (void *)s->base ? 1 : -4;
-}
-
-int64_t str_concat_nodesQ_bytes_form(B_bytes b) {
-    if (b->bytes == NULL)
-        return 3;
-    if (b->bytes == (unsigned char *)b + 32)
-        return GC_base(b) == (void *)b ? 0 : -1;
-    if (b->base == NULL)
-        return GC_base(b->bytes) == NULL ? 2 : -2;
-    if (b->base->bytes != (unsigned char *)b->base + 32)
-        return -3;
-    return GC_base(b->bytes) == (void *)b->base ? 1 : -4;
-}
-
-B_Iterator str_concat_nodesQ_restore_str_iterator(B_bytes data) {
-    return (B_Iterator)B_deserialize(data);
-}
-
 // A set of node pointers, on malloc memory
 typedef struct {
     uintptr_t *slots;
@@ -181,6 +57,145 @@ static bool node_set_add(node_set *set, void *p) {
     return true;
 }
 
+// The number of chars in the n bytes at p, or -1 if they are not valid UTF-8
+// on their own: a char cut at either end, or a byte that starts no char
+static int64_t utf8_chars(const unsigned char *p, int64_t n) {
+    int64_t chars = 0;
+    int64_t i = 0;
+    while (i < n) {
+        unsigned char c = p[i];
+        int len = c < 0x80 ? 1 : c < 0xc0 ? -1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : c < 0xf8 ? 4 : -1;
+        if (len < 0 || i + len > n)
+            return -1;
+        for (int k = 1; k < len; k++) {
+            if ((p[i + k] & 0xc0) != 0x80)
+                return -1;
+        }
+        i += len;
+        chars++;
+    }
+    return chars;
+}
+
+// NULL when the nodes of s keep their rules, else the rule that one breaks,
+// with the depth of s in *depth. A value that seen holds was checked
+// already, so a subtree that nodes share is checked once.
+static const char *check_str(node_set *seen, B_str s, int64_t *depth) {
+    if (!node_set_add(seen, s)) {
+        *depth = s->bytes != NULL ? 0 : ((B_strN)s)->depth;
+        return NULL;
+    }
+    if (s->$class != &B_strG_methods)
+        return "a value of another class";
+    if (s->bytes != NULL) {
+        int64_t chars = utf8_chars(s->bytes, s->nbytes);
+        if (chars < 0)
+            return "a leaf that is not valid UTF-8 on its own";
+        if (chars != s->nchars)
+            return "a leaf whose nchars is wrong";
+        *depth = 0;
+        return NULL;
+    }
+    B_strN n = (B_strN)s;
+    if (n->left->nbytes == 0 || n->right->nbytes == 0)
+        return "an empty child";
+    if (n->nbytes != n->left->nbytes + n->right->nbytes)
+        return "a node whose nbytes is wrong";
+    if (n->nchars != n->left->nchars + n->right->nchars)
+        return "a node whose nchars is wrong";
+    if (n->nbytes <= COPY_LIMIT)
+        return "a node of at most the copy limit";
+    int64_t dl, dr;
+    const char *e = check_str(seen, n->left, &dl);
+    if (e == NULL)
+        e = check_str(seen, n->right, &dr);
+    if (e != NULL)
+        return e;
+    *depth = 1 + (dl > dr ? dl : dr);
+    if (n->depth != *depth)
+        return "a node whose depth is wrong";
+    return NULL;
+}
+
+static const char *check_bytes(node_set *seen, B_bytes b, int64_t *depth) {
+    if (!node_set_add(seen, b)) {
+        *depth = b->bytes != NULL ? 0 : ((B_bytesN)b)->depth;
+        return NULL;
+    }
+    if (b->$class != &B_bytesG_methods)
+        return "a value of another class";
+    if (b->bytes != NULL) {
+        *depth = 0;
+        return NULL;
+    }
+    B_bytesN n = (B_bytesN)b;
+    if (n->left->nbytes == 0 || n->right->nbytes == 0)
+        return "an empty child";
+    if (n->nbytes != n->left->nbytes + n->right->nbytes)
+        return "a node whose nbytes is wrong";
+    if (n->nbytes <= COPY_LIMIT)
+        return "a node of at most the copy limit";
+    int64_t dl, dr;
+    const char *e = check_bytes(seen, n->left, &dl);
+    if (e == NULL)
+        e = check_bytes(seen, n->right, &dr);
+    if (e != NULL)
+        return e;
+    *depth = 1 + (dl > dr ? dl : dr);
+    if (n->depth != *depth)
+        return "a node whose depth is wrong";
+    return NULL;
+}
+
+B_str str_concat_nodesQ_node_check(B_str s) {
+    node_set seen;
+    node_set_init(&seen);
+    int64_t depth;
+    const char *e = check_str(&seen, s, &depth);
+    free(seen.slots);
+    return actStrFromCString(e != NULL ? e : "");
+}
+
+B_str str_concat_nodesQ_bytes_node_check(B_bytes b) {
+    node_set seen;
+    node_set_init(&seen);
+    int64_t depth;
+    const char *e = check_bytes(&seen, b, &depth);
+    free(seen.slots);
+    return actStrFromCString(e != NULL ? e : "");
+}
+
+// The form of a str: 0 a block, its header with its bytes right behind it,
+// 1 a view of a block, 2 a header whose bytes lie in permanent storage, 3 a
+// node, and less than 0 a header that breaks the rules of the forms
+int64_t str_concat_nodesQ_str_form(B_str s) {
+    if (s->bytes == NULL)
+        return 3;
+    if (s->bytes == (unsigned char *)s + 32)
+        return GC_base(s) == (void *)s ? 0 : -1;
+    if (s->base == NULL)
+        return GC_base(s->bytes) == NULL ? 2 : -2;
+    if (s->base->bytes != (unsigned char *)s->base + 32)
+        return -3;
+    return GC_base(s->bytes) == (void *)s->base ? 1 : -4;
+}
+
+int64_t str_concat_nodesQ_bytes_form(B_bytes b) {
+    if (b->bytes == NULL)
+        return 3;
+    if (b->bytes == (unsigned char *)b + 32)
+        return GC_base(b) == (void *)b ? 0 : -1;
+    if (b->base == NULL)
+        return GC_base(b->bytes) == NULL ? 2 : -2;
+    if (b->base->bytes != (unsigned char *)b->base + 32)
+        return -3;
+    return GC_base(b->bytes) == (void *)b->base ? 1 : -4;
+}
+
+B_Iterator str_concat_nodesQ_restore_str_iterator(B_bytes data) {
+    return (B_Iterator)B_deserialize(data);
+}
+
 static void collect_nodes(node_set *set, B_str s) {
     if (s->bytes != NULL || !node_set_add(set, s))
         return;
@@ -214,6 +229,22 @@ int64_t str_concat_nodesQ_leaf_count(B_str s) {
     if (s->bytes != NULL)
         return 1;
     return str_concat_nodesQ_leaf_count(((B_strN)s)->left) + str_concat_nodesQ_leaf_count(((B_strN)s)->right);
+}
+
+// The nodes of s, each counted once however many nodes share it
+int64_t str_concat_nodesQ_distinct_nodes(B_str s) {
+    node_set set;
+    node_set_init(&set);
+    collect_nodes(&set, s);
+    int64_t n = set.n;
+    free(set.slots);
+    return n;
+}
+
+int64_t str_concat_nodesQ_bytes_leaf_count(B_bytes b) {
+    if (b->bytes != NULL)
+        return 1;
+    return str_concat_nodesQ_bytes_leaf_count(((B_bytesN)b)->left) + str_concat_nodesQ_bytes_leaf_count(((B_bytesN)b)->right);
 }
 
 // Whether a and b are one object

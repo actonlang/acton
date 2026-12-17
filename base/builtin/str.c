@@ -909,6 +909,332 @@ static B_bytes bytes_leaf_at(B_bytes s, int64_t b, int64_t *start) {
     return s;
 }
 
+// Concatenation of many values ///////////////////////////////////////////////
+
+static int64_t val_nchars($WORD v, bool is_bytes) {
+    return is_bytes ? ((B_bytes)v)->nbytes : ((B_str)v)->nchars;
+}
+
+static unsigned char *val_bytes($WORD v, bool is_bytes) {
+    return is_bytes ? ((B_bytes)v)->bytes : ((B_str)v)->bytes;
+}
+
+// A new flat value of nchars chars and nbytes bytes, and in *p its bytes
+static $WORD val_unfilled(int64_t nchars, int64_t nbytes, unsigned char **p, bool is_bytes) {
+    if (is_bytes) {
+        B_bytes b;
+        NEW_UNFILLED_BYTES(b, nbytes);
+        *p = b->bytes;
+        return b;
+    }
+    B_str s;
+    NEW_UNFILLED_STR(s, nchars, nbytes);
+    *p = s->bytes;
+    return s;
+}
+
+// The values that a concatenation joins: parts[0] to parts[n - 1], with sep
+// between each two when sep is not NULL, as join has them
+struct concat_seq {
+    const $WORD *parts;
+    int64_t n;
+    $WORD sep;
+};
+
+static int64_t seq_len(const struct concat_seq *q) {
+    return q->sep == NULL || q->n == 0 ? q->n : 2 * q->n - 1;
+}
+
+static $WORD seq_at(const struct concat_seq *q, int64_t k) {
+    if (q->sep == NULL)
+        return q->parts[k];
+    return k % 2 == 0 ? q->parts[k / 2] : q->sep;
+}
+
+// Values that a concatenation copies into one flat leaf: head, the values lo
+// to hi - 1 of its sequence, which are flat and at most the copy limit long
+// or empty, and tail, head and tail NULL for none. count is the number of
+// them that are not empty, and one the last of those.
+struct concat_run {
+    $WORD head;
+    $WORD tail;
+    $WORD one;
+    int64_t lo;
+    int64_t hi;
+    int64_t nbytes;
+    int64_t nchars;
+    int64_t count;
+};
+
+static void run_reset(struct concat_run *r) {
+    memset(r, 0, sizeof *r);
+}
+
+static void run_take(struct concat_run *r, $WORD v, bool is_bytes) {
+    r->nbytes += val_nbytes(v, is_bytes);
+    r->nchars += val_nchars(v, is_bytes);
+    r->count++;
+    r->one = v;
+}
+
+// Adds v, value k of the sequence, to the end of the run, which has no tail
+static void run_add(struct concat_run *r, int64_t k, $WORD v, bool is_bytes) {
+    if (r->lo == r->hi)
+        r->lo = k;
+    r->hi = k + 1;
+    run_take(r, v, is_bytes);
+}
+
+// A new flat value of the run's bytes
+static $WORD run_copy(const struct concat_seq *q, const struct concat_run *r, bool is_bytes) {
+    unsigned char *p;
+    $WORD res = val_unfilled(r->nchars, r->nbytes, &p, is_bytes);
+    if (r->head != NULL) {
+        memcpy(p, val_bytes(r->head, is_bytes), val_nbytes(r->head, is_bytes));
+        p += val_nbytes(r->head, is_bytes);
+    }
+    for (int64_t k = r->lo; k < r->hi; k++) {
+        $WORD v = seq_at(q, k);
+        int64_t b = val_nbytes(v, is_bytes);
+        if (b > 0) {
+            memcpy(p, val_bytes(v, is_bytes), b);
+            p += b;
+        }
+    }
+    if (r->tail != NULL)
+        memcpy(p, val_bytes(r->tail, is_bytes), val_nbytes(r->tail, is_bytes));
+    return res;
+}
+
+// The leaf of a run: its one value, or a copy of its values
+static $WORD run_leaf(const struct concat_seq *q, const struct concat_run *r, bool is_bytes) {
+    return r->count == 1 ? r->one : run_copy(q, r, is_bytes);
+}
+
+// A balanced tree over values added one after the other. Entry i of the
+// stack is a tree over 2^level[i] of them, and the levels decrease up the
+// stack, as the digits of a binary counter do.
+struct concat_tree {
+    $WORD v[64];
+    int level[64];
+    int sp;
+};
+
+static void tree_add(struct concat_tree *t, $WORD x, bool is_bytes) {
+    int level = 0;
+    while (t->sp > 0 && t->level[t->sp - 1] == level) {
+        t->sp--;
+        x = val_join(t->v[t->sp], x, is_bytes);
+        level++;
+    }
+    t->v[t->sp] = x;
+    t->level[t->sp] = level;
+    t->sp++;
+}
+
+static $WORD tree_sum(struct concat_tree *t, bool is_bytes) {
+    $WORD x = t->v[--t->sp];
+    while (t->sp > 0) {
+        t->sp--;
+        x = val_join(t->v[t->sp], x, is_bytes);
+    }
+    return x;
+}
+
+// The first value of the sequence after value k that is not empty, or NULL
+static $WORD seq_next(const struct concat_seq *q, int64_t k, int64_t len, bool is_bytes) {
+    for (k++; k < len; k++) {
+        $WORD v = seq_at(q, k);
+        if (val_nbytes(v, is_bytes) > 0)
+            return v;
+    }
+    return NULL;
+}
+
+// The concatenation of the sequence, which writes into none of its values.
+// Empty values add nothing; a lone value that is not empty is the result
+// itself; a result of at most the copy limit is one flat copy. Above it,
+// neighbouring values of at most the copy limit are copied together into
+// flat leaves of at most twice the copy limit, and longer values are kept,
+// with a balanced tree of nodes over the leaves and the values kept. As +
+// copies the edge leaf of a node with a short operand, the last leaf of a
+// node, when it is short, starts the leaf of the short values after the
+// node, and the first leaf ends the leaf of the short values before it when
+// the two fit in the copy limit. Any two neighbouring leaves hold more than
+// the copy limit together, so every node does.
+static $WORD val_concat(const struct concat_seq *q, bool is_bytes) {
+    int64_t len = seq_len(q);
+    struct concat_run r;
+    run_reset(&r);
+    // The totals are checked as they grow by values of at most MAX_STR_LEN,
+    // so they can't overflow before they are checked
+    for (int64_t k = 0; k < len; k++) {
+        $WORD v = seq_at(q, k);
+        if (val_nbytes(v, is_bytes) > 0) {
+            run_take(&r, v, is_bytes);
+            check_result_len(r.nbytes);
+        }
+    }
+    if (r.count == 0)
+        return is_bytes ? ($WORD)&null_bytes_struct : ($WORD)null_str;
+    if (r.count == 1)
+        return r.one;
+    if (r.nbytes <= STR_COPY_LIMIT) {
+        r.lo = 0;
+        r.hi = len;
+        return run_copy(q, &r, is_bytes);
+    }
+    check_memory_limit(r.nbytes);
+    struct concat_tree t;
+    t.sp = 0;
+    run_reset(&r);
+    for (int64_t k = 0; k < len; k++) {
+        $WORD v = seq_at(q, k);
+        int64_t b = val_nbytes(v, is_bytes);
+        if (b == 0)
+            continue;
+        if (b <= STR_COPY_LIMIT) {
+            if (r.nbytes + b > 2 * STR_COPY_LIMIT) {
+                tree_add(&t, run_leaf(q, &r, is_bytes), is_bytes);
+                run_reset(&r);
+            }
+            run_add(&r, k, v, is_bytes);
+            continue;
+        }
+        if (r.count > 0) {
+            if (val_is_node(v, is_bytes)) {
+                $WORD first = val_left(v, is_bytes);
+                $WORD rest = val_right(v, is_bytes);
+                if (r.nbytes + val_nbytes(first, is_bytes) <= STR_COPY_LIMIT
+                    && val_nbytes(rest, is_bytes) > STR_COPY_LIMIT) {
+                    r.tail = first;
+                    run_take(&r, first, is_bytes);
+                    v = rest;
+                }
+            }
+            tree_add(&t, run_leaf(q, &r, is_bytes), is_bytes);
+            run_reset(&r);
+        }
+        if (val_is_node(v, is_bytes)) {
+            $WORD before = val_left(v, is_bytes);
+            $WORD last = val_right(v, is_bytes);
+            $WORD next = seq_next(q, k, len, is_bytes);
+            if (val_nbytes(last, is_bytes) <= STR_COPY_LIMIT
+                && val_nbytes(before, is_bytes) > STR_COPY_LIMIT
+                && next != NULL && val_nbytes(next, is_bytes) <= STR_COPY_LIMIT) {
+                tree_add(&t, before, is_bytes);
+                r.head = last;
+                run_take(&r, last, is_bytes);
+                r.lo = r.hi = k + 1;
+                continue;
+            }
+        }
+        tree_add(&t, v, is_bytes);
+    }
+    if (r.count > 0)
+        tree_add(&t, run_leaf(q, &r, is_bytes), is_bytes);
+    return tree_sum(&t, is_bytes);
+}
+
+B_str B_str_concat(int64_t n, const B_str *parts) {
+    struct concat_seq q = {(const $WORD *)parts, n, NULL};
+    return val_concat(&q, false);
+}
+
+B_bytes B_bytes_concat(int64_t n, const B_bytes *parts) {
+    struct concat_seq q = {(const $WORD *)parts, n, NULL};
+    return val_concat(&q, true);
+}
+
+// parts[0] to parts[n - 1] with sep between each two, for join
+B_str str_join(B_str sep, int64_t n, const B_str *parts) {
+    struct concat_seq q = {(const $WORD *)parts, n, sep->nbytes > 0 ? sep : NULL};
+    return val_concat(&q, false);
+}
+
+B_bytes bytes_join(B_bytes sep, int64_t n, const B_bytes *parts) {
+    struct concat_seq q = {(const $WORD *)parts, n, sep->nbytes > 0 ? sep : NULL};
+    return val_concat(&q, true);
+}
+
+// A new flat value of k copies of s, which is flat: one copy, then the
+// copies so far copied again, which doubles them until the rest takes fewer
+static $WORD val_copies($WORD s, int64_t k, bool is_bytes) {
+    int64_t len = val_nbytes(s, is_bytes);
+    int64_t nbytes = len * k;
+    unsigned char *p;
+    $WORD res = val_unfilled(val_nchars(s, is_bytes) * k, nbytes, &p, is_bytes);
+    memcpy(p, val_bytes(s, is_bytes), len);
+    int64_t done = len;
+    while (done < nbytes) {
+        int64_t c = done < nbytes - done ? done : nbytes - done;
+        memcpy(p + done, p, c);
+        done += c;
+    }
+    return res;
+}
+
+// The trees of q and q + 1 units, q >= 1, in *a and *b. Each node is over a
+// tree of half its units, rounded up, and one of the rest, so the trees of
+// each depth are of two sizes, which the nodes above share.
+static void repeat_pair($WORD unit, uint64_t q, $WORD *a, $WORD *b, bool is_bytes) {
+    if (q == 1) {
+        *a = unit;
+        *b = val_node(unit, unit, is_bytes);
+        return;
+    }
+    $WORD h0, h1;
+    repeat_pair(unit, q / 2, &h0, &h1, is_bytes);
+    if (q % 2 == 0) {
+        *a = val_node(h0, h0, is_bytes);
+        *b = val_node(h1, h0, is_bytes);
+    } else {
+        *a = val_node(h1, h0, is_bytes);
+        *b = val_node(h1, h1, is_bytes);
+    }
+}
+
+// s repeated n times, n >= 2, for a result of more than twice the copy limit:
+// a balanced tree of nodes over one shared unit, depth(s) + log2 n deep, with
+// a flat leaf of the copies left over at its end. The unit is s itself when
+// s is longer than the copy limit, rebuilt first when it is a node that fails
+// the balance test, since a rebuild visits a shared subtree once for each
+// reference; else it is as many whole copies of s as twice the copy limit
+// holds.
+static $WORD val_repeat($WORD s, int64_t n, bool is_bytes) {
+    int64_t len = val_nbytes(s, is_bytes);
+    if (n > MAX_STR_LEN / len)
+        RAISE_EXC(&B_str_too_long_error);
+    check_memory_limit(len * n);
+    $WORD unit = s;
+    uint64_t q = n;
+    $WORD rest = NULL;
+    if (len <= STR_COPY_LIMIT) {
+        int64_t k = 2 * STR_COPY_LIMIT / len;
+        unit = val_copies(s, k, is_bytes);
+        q = n / k;
+        if (n % k != 0)
+            rest = val_copies(s, n % k, is_bytes);
+    } else if (val_is_node(s, is_bytes) && !val_balanced(s, is_bytes)) {
+        unit = val_rebuild(s, NULL, is_bytes);
+    }
+    $WORD tree, more;
+    repeat_pair(unit, q, &tree, &more, is_bytes);
+    if (rest != NULL)
+        return val_join(tree, rest, is_bytes);
+    if (val_depth(tree, is_bytes) >= STR_DEPTH_CAP)
+        return val_rebuild(tree, NULL, is_bytes);
+    return tree;
+}
+
+B_str str_repeat(B_str s, int64_t n) {
+    return val_repeat(s, n, false);
+}
+
+B_bytes bytes_repeat(B_bytes s, int64_t n) {
+    return val_repeat(s, n, true);
+}
+
 // Build the final pointer-free buffer directly: its data starts header bytes
 // into it, behind the header of a block for a bytes, and at its start for a
 // bytearray. Collections supply an initial capacity; the iterator determines
