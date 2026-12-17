@@ -712,17 +712,8 @@ void escape_str(unsigned char *out, unsigned char *in, int64_t outlen, int64_t i
 
 // General methods //////////////////////////////////////////////////////////////
 
-B_str B_str_from_str(B_str res) {
-    if (res->$class == &B_strG_methods)
-        return res;
-    B_str self = acton_malloc(sizeof(struct B_str));
-    *self = *res;
-    self->$class = &B_strG_methods;
-    return self;
-}
-
 B_str B_strG_new(B_Show witness, $WORD s) {
-    return B_str_from_str(s == B_None ? B_None_str : witness->$class->__str__(witness, s));
+    return s == B_None ? B_None_str : witness->$class->__str__(witness, s);
 }
 
 B_NoneType B_strD___init__(B_str self, B_Show witness, $WORD s) {

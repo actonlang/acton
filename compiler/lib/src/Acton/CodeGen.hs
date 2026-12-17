@@ -2399,25 +2399,24 @@ optionalPresence env (Call _ f p KwdNil)
 optionalPresence env (Box _ e)  = optionalPresence env e
 optionalPresence _ _           = Nothing
 
--- For s or ?s, a test against the scalar class s or an ancestor only needs
--- to check presence. A test against a subclass needs the runtime class.
--- Optional parameters, list elements and generic fields can retain the
--- original box. Look through casts inserted by narrowing.
+-- The scalar classes are final, so a value of scalar type s, or of ?s when
+-- present, has class s. isinstance(x, T) is then true when T is s or an
+-- ancestor of s (for ?s, when x is present) and false otherwise, and x is
+-- not boxed for the test. Look through casts inserted by narrowing.
 genScalarInstance env (Paren _ e) c = genScalarInstance env e c
 genScalarInstance env (Call _ f (PosArg e PosNil) KwdNil) c
   | Var _ q <- stripTApp f, q == primCAST
                                     = genScalarInstance env e c
 genScalarInstance env e c
-  | Just s <- optionalScalar t      = answer s (genOptionalRaw env s e) (\d -> parens d <> text ".present")
-  | t `elem` B.scalarTypes          = answer t (genRawExprAs env t e) (\d -> discard d (text "true"))
+  | Just s <- optionalScalar t      = Just $ answer s (genOptionalRaw env s e) (\d -> parens d <> text ".present")
+  | t `elem` B.scalarTypes          = Just $ answer t (genRawExprAs env t e) (\d -> discard d (text "true"))
   | otherwise                       = Nothing
   where t                           = boxedRepType (typeOf env e)
         q                           = unalias env c
         answer s d yes
           | sc == q || hasAncestor' env sc q
-                                    = Just (yes d)
-          | hasAncestor' env q sc   = Nothing
-          | otherwise               = Just (discard d (text "false"))
+                                    = yes d
+          | otherwise               = discard d (text "false")
           where sc                  = tcname (tcon s)
         discard d r                 = parens (parens (text "void") <> parens d <> comma <+> r)
 
@@ -3423,10 +3422,8 @@ genUnboxed env t d                  = case boxedRepType t of
 genBuiltinCall env call w (PosArg e PosNil)
   | OptionalShow ctype <- bwABI w =
       let native = text (bwCName w) <> parens (parens (text ctype) <> text "$show_value")
-          -- str's own formatter returns its input, which can be a subclass.
-          result = if bwType w == qnStr then text "B_str_from_str" <> parens native else native
       in text "({ $WORD $show_value =" <+> gen env e <> semi <+>
-         text "$show_value ?" <+> result <+> text ": B_None_str; })"
+         text "$show_value ?" <+> native <+> text ": B_None_str; })"
 genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <> parens (commaSep id args)
   where actuals = zip [0..] (posargs p)
         slices = [ (i,ds,d) | (i,e) <- actuals, Just i == builtinSliceArgument w,
