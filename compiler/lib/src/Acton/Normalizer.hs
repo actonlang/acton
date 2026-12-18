@@ -662,11 +662,17 @@ instance Norm Stmt where
                                              stores = [ Assign l [p] (eVar n)
                                                       | (p,n) <- zip ps ns ]
                                          normSuite env (temps ++ stores)
+    -- Bind targets from left to right, unpacking each before the next target.
+    -- Each normalized target holds the original right-hand value until the
+    -- following target takes it, independently of the names its pattern binds.
     norm' env (Assign l ps e)       = do e' <- norm env e
                                          (ps1,stmts) <- unzip <$> mapM (normPat env) ps
                                          ps2 <- norm env ps1
-                                         let p'@(PVar _ n _) : ps' = ps2
-                                         return $ Assign l [p'] e' : [ Assign l [p] (eVar n) | p <- ps' ] ++ concat stmts
+                                         let p' : ps' = ps2
+                                             unpack : unpacks = stmts
+                                             previous = [ n | PVar _ n _ <- ps2 ]
+                                         return $ Assign l [p'] e' : unpack ++ concat
+                                           [ Assign l [p] (eVar n) : ss | (p,n,ss) <- zip3 ps' previous unpacks ]
     norm' env (For _ target source body els)
       | Just (result,co) <- forGeneratorExpr source
                                     = do plan <- iteratorPlan result co
