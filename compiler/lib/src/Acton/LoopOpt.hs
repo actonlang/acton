@@ -3,13 +3,16 @@
 module Acton.LoopOpt
     ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
     , Pointwise(..), Scalar(..), pointwise
+    , Nest(..), Domain(..), Bound(..), Check(..), nested, invariantStop
     ) where
 
 import Acton.Syntax
 import Acton.Names (free)
-import Acton.Builtin (tArray, tFloat)
+import Acton.Builtin (tArray, tFloat, tInt)
 import Acton.BuiltinCalls (primUArrayGetFloat, primUArraySetFloat, primUArrayLen)
-import Control.Monad (guard)
+import Control.Monad (foldM, guard)
+import Control.Applicative ((<|>))
+import Data.Int (Int64)
 import Data.Containers.ListUtils (nubOrd)
 import qualified Data.Map.Strict as Map
 
@@ -17,7 +20,8 @@ import qualified Data.Map.Strict as Map
 -- Leave iterator representation, range argument evaluation and the checked
 -- consumer to the existing counted-loop lowering.
 data Optimized = Optimized Module Plans
-type Plans = Map.Map Name Pointwise
+type Plans = Map.Map Name Plan
+data Plan = Simple Pointwise | Nested Nest
 
 -- The original assignment is the only store. All leaves read the current
 -- index, so even identical input and output buffers are legal.
@@ -53,20 +57,22 @@ optimize :: Module -> Optimized
 optimize m = Optimized m (Map.fromList (declarations (mbody m)))
   where
     declarations ss = concat [function d | Decl _ ds <- ss, d <- ds]
-    function Def{pos=p, dbody=b} = loops (arrays p) b
+    function Def{pos=p, dbody=b} = loops (parameters p) b
     function Class{dbody=b} = declarations b
     function _ = []
-    arrays (PosPar n (Just t) _ ps) | t == tArray tFloat = n : arrays ps
-    arrays (PosPar _ _ _ ps) = arrays ps
-    arrays _ = []
+    parameters (PosPar n (Just t) _ ps) = Map.insert n t (parameters ps)
+    parameters (PosPar _ _ _ ps) = parameters ps
+    parameters _ = Map.empty
 
-    -- Initially consider only loops directly in the function body.
-    loops [] _ = []
-    loops params (initIter : rest@(loop : following))
-      | Just (NormalizedFor iter _ _ _ _ _ consumer) <- normalizedFor initIter loop
-      , Just plan <- analyze params consumer following =
-          (iter, plan) : loops params following
-      | otherwise = loops params rest
+    -- Include locals such as a matrix's backing array, bound before entry.
+    loops scope (initIter : rest@(loop : following))
+      | Just (NormalizedFor iter _ _ _ _ _ consumer) <- normalizedFor initIter loop =
+          let simple = Simple <$> analyze (Map.keys (Map.filter (== tArray tFloat) scope)) consumer following
+              nest = Nested <$> analyzeNest scope initIter loop
+              more = loops scope following
+          in maybe more (\plan -> (iter, plan) : more) (simple <|> nest)
+    loops scope (Assign _ [PVar _ n (Just t)] _ : rest) = loops (Map.insert n t scope) rest
+    loops scope (_:rest) = loops scope rest
     loops _ _ = []
 
 -- Recognize the boxed array primitives, never a user-defined indexing
@@ -100,10 +106,138 @@ analyze _ _ _ = Nothing
 -- [0, stop) with unit stride. Every other input needs one length guard.
 pointwise :: Plans -> Name -> Expr -> Maybe Pointwise
 pointwise plans iter stop = do
-    plan <- Map.lookup iter plans
+    Simple plan <- Map.lookup iter plans
     Call _ f (PosArg a PosNil) KwdNil <- pure (unwrap stop)
     guard (primitive f == Just primUArrayLen && local a == Just (destination plan))
     return plan
+
+-- A rectangular nest has one chain of counted loops. Keep the statements
+-- leading into each child so the backend can validate each range and its
+-- payload in the same lexical environment as ordinary counted-loop lowering.
+type Scope = Map.Map Name Type
+data Nest = Nest Scope [Domain] [Check]
+data Domain = Domain Name Suite Stmt Stmt Suite
+
+-- Upper bounds for nonnegative affine indices. Last and Count refer to a
+-- loop index. The latter also covers the update *after* the final access.
+data Bound = Fixed Expr | Last Name | Count Name | Saved Name
+           | Sum Bound Bound | Scale Bound Bound
+data Check = Fits Name Bound | Remember Name Bound | Representable Bound
+
+nested :: Plans -> Name -> Maybe Nest
+nested plans iter = do
+    Nested nest <- Map.lookup iter plans
+    return nest
+
+invariantStop :: Scope -> Expr -> Bool
+invariantStop scope e = case unwrap e of
+    Int _ n _ -> n > 0 && n <= toInteger (maxBound :: Int64)
+    Var _ (NoQ n) -> Map.member n scope
+    _ -> False
+
+-- Integer locals describe offsets. Float locals can carry reductions, but
+-- cannot influence an address or a trip count. No calls, control transfers,
+-- outer-variable assignments or changes of array identity are permitted.
+type Indices = Map.Map Name Bound
+
+analyzeNest :: Scope -> Stmt -> Stmt -> Maybe Nest
+analyzeNest scope first loop = do
+    (domains, checks) <- descend Map.empty [] [] [] first loop []
+    guard (length domains >= 2 && any isAccess checks)
+    return (Nest scope domains checks)
+  where
+    isAccess Fits{} = True
+    isAccess _ = False
+    fresh ix floats n = Map.notMember n scope && Map.notMember n ix && n `notElem` floats
+    arrayName a = do
+        n <- local a
+        guard (Map.lookup n scope == Just (tArray tFloat))
+        return n
+
+    -- A running index must be initialized for each entry to this loop,
+    -- incremented once at its end, and dead in the parent's suffix.
+    descend ix floats initial prefix start stmt suffix = do
+        NormalizedFor _ _ _ _ _ _ (bind@(Assign _ [PVar _ i (Just _)] _) : body) <- normalizedFor start stmt
+        guard (fresh ix floats i)
+        let domain = Domain i prefix start stmt suffix
+            (updates, revBody) = span (isUpdate initial) (reverse body)
+            (before, child) = break iteratorBinding (reverse revBody)
+        guard (length (nubOrd (map (local . target) updates)) == length updates)
+        (ix1, endChecks) <- foldM (advance i initial suffix) (Map.insert i (Last i) ix, []) updates
+        (ix2, fs, locals, checks) <- foldM statement (ix1, floats, [], []) before
+        case child of
+            [] -> return ([domain], reverse checks ++ endChecks)
+            inner : innerLoop : rest -> do
+                guard (null updates)
+                (ds, cs) <- descend ix2 fs locals (bind:before) inner innerLoop rest
+                after <- concat <$> mapM (floatStmt ix2 fs) rest
+                return (domain : ds, reverse checks ++ cs ++ after)
+            _ -> Nothing
+    iteratorBinding (Assign _ [PVar _ n _] _) = isNormalizedForIterator n
+    iteratorBinding _ = False
+    isUpdate initial (AugAssign _ target PlusA _) = maybe False (`elem` initial) (local target)
+    isUpdate _ _ = False
+    advance i initial suffix (ix, cs) (AugAssign _ target PlusA step) = do
+        n <- local target
+        guard (n `elem` initial && n `notElem` free suffix)
+        base <- Map.lookup n ix
+        stride <- invariant step
+        let at k = Sum base (Scale k stride)
+        return (Map.insert n (at (Last i)) ix, Representable (at (Count i)) : cs)
+    advance _ _ _ _ _ = Nothing
+
+    statement (ix, fs, locals, cs) (Assign _ [PVar _ n (Just (TUnboxed _ t))] rhs) = do
+        guard (fresh ix fs n)
+        if t == tInt then do
+            b <- indexBound ix rhs
+            -- Share the proven value. Substituting b at every use would
+            -- expand a sequence of offsets like x+x, y+y exponentially.
+            return (Map.insert n (Saved n) ix, fs, n:locals, Remember n b : cs)
+        else do
+            guard (t == tFloat)
+            reads <- scalar ix fs rhs
+            return (ix, n:fs, locals, reads ++ cs)
+    statement (ix, fs, locals, cs) s = do
+        more <- floatStmt ix fs s
+        return (ix, fs, locals, more ++ cs)
+
+    floatStmt ix fs (Assign _ [PVar _ n Nothing] rhs) | n `elem` fs = scalar ix fs rhs
+    floatStmt ix fs (AugAssign _ target PlusA rhs)
+      | Just n <- local target, n `elem` fs = scalar ix fs rhs
+    floatStmt ix fs (Expr _ store) = do
+        Call _ f (PosArg a (PosArg k (PosArg rhs PosNil))) KwdNil <- pure (unwrap store)
+        guard (primitive f == Just primUArraySetFloat)
+        dst <- arrayName a
+        b <- indexBound ix k
+        (Fits dst b :) <$> scalar ix fs rhs
+    floatStmt _ _ _ = Nothing
+
+    scalar ix fs e = case unwrap e of
+        Float{} -> Just []
+        Var _ (NoQ n) | n `elem` fs -> Just []
+        BinOp _ x op y | op `elem` [Plus, Minus, Mult] ->
+            (++) <$> scalar ix fs x <*> scalar ix fs y
+        Call _ f (PosArg a (PosArg k PosNil)) KwdNil
+          | primitive f == Just primUArrayGetFloat -> do
+            src <- arrayName a
+            b <- indexBound ix k
+            return [Fits src b]
+        _ -> Nothing
+
+    -- Only a constant or an invariant can scale an index. Evaluate the
+    -- guard with checked arithmetic before trusting any of these bounds.
+    indexBound :: Indices -> Expr -> Maybe Bound
+    indexBound ix e = case unwrap e of
+        Var _ (NoQ n) | Just b <- Map.lookup n ix -> Just b
+        BinOp _ x Plus y -> Sum <$> indexBound ix x <*> indexBound ix y
+        BinOp _ x Mult y -> (Scale <$> indexBound ix x <*> invariant y)
+                        <|> (Scale <$> indexBound ix y <*> invariant x)
+        _ -> invariant e
+    invariant e = case unwrap e of
+        Int _ k _ | k >= 0 && k <= toInteger (maxBound :: Int64) -> Just (Fixed e)
+        Var _ (NoQ n) | Map.member n scope -> Just (Fixed e)
+        Dot _ obj _ | Just n <- local obj, Map.member n scope -> Just (Fixed e)
+        _ -> Nothing
 
 unwrap :: Expr -> Expr
 unwrap (Paren _ e) = unwrap e

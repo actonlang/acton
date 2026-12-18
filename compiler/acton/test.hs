@@ -565,6 +565,38 @@ compilerTests =
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
+  , testCase "nested float loops guard the whole nest and retain the original checked order" $ do
+        withSystemTempDirectory "acton-nested" $ \tmp -> do
+          let src = tmp </> "nested_arrays.act"
+          copyFile "../../test/core_lang_auto/nested_arrays.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("nested_arraysQ_" ++ name ++ " (")) (lines generated)
+              count token ls = length (filter (isInfixOf token) ls)
+              check name limits arrays = do
+                let (prefix, loops) = break (isInfixOf "for (") (body name)
+                    (fast, slow) = break (isInfixOf "} else {") loops
+                    indices = map (last . words) . filter (isInfixOf "G_limit = ")
+                assertEqual (name ++ " length guards") arrays (count "->length" prefix)
+                assertEqual (name ++ " storage pointers") arrays (count "->data" prefix)
+                forM_ ["__builtin_mul_overflow", "__builtin_add_overflow"] $ \op ->
+                    assertBool (name ++ " verifies bounds without overflow") (count op prefix > 0)
+                assertEqual (name ++ " depth") (length limits) (count "for (" fast)
+                assertEqual (name ++ " original order") limits (indices (prefix ++ fast))
+                assertEqual (name ++ " fallback order") limits (indices slow)
+                forM_ ["->data", "->length", "$arrayD_U__"] $ \token ->
+                    assertEqual (name ++ " hoisted " ++ token) 0 (count token fast)
+                forM_ ["getitem_float(", "setitem_float("] $ \token ->
+                    assertBool (name ++ " checked fallback") (count token slow > 0)
+          check "product" ["nr;", "nc;", "nk;"] 3
+          check "distances" ["nr;", "nc;", "nk;"] 3
+          check "copy_rows" ["rows;", "cols;"] 2
+          assertBool "check the one-past induction update" $
+              count "__builtin_mul_overflow(nk, ls," (body "product") == 1
+          forM_ ["triangular", "nonlinear", "early_step"] $ \name -> do
+              assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
+              assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"

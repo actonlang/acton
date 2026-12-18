@@ -38,7 +38,7 @@ import qualified Acton.LoopOpt as Loop
 import Acton.LoopOpt (isNormalizedForIterator)
 import qualified Acton.WitnessSharing as W
 import Data.Functor.Identity (Identity(..))
-import Control.Monad (guard)
+import Control.Monad (foldM, guard)
 import Control.Monad.State.Lazy
 import Prelude hiding ((<>))
 import System.FilePath.Posix
@@ -221,7 +221,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       optionalParamsX = Map.empty,
                                                       functionParamsX = HashSet.empty,
                                                       loopPlansX = Map.empty,
-                                                      plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing,
+                                                      plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
                                                       literalConstsX = Map.empty }
 
 type GenEnv                         = EnvF GenX
@@ -269,7 +269,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , loopPlansX :: Loop.Plans
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
-                                           , rowArrayX :: Maybe Name
+                                           , verifiedArraysX :: Map.Map Name Doc
                                            , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
                                            }
 
@@ -1630,7 +1630,7 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, Return _ (Just
     guard (verifyRows env arr len stride [] rows)
     let lenDoc = gen env len
         env1 = genEnvAfter env lengthStmt
-        fastEnv = modX env1 $ \x -> x{ rowArrayX = Just arr }
+        fastEnv = modX env1 $ \x -> x{ verifiedArraysX = Map.singleton arr rowDataName }
         (lengthDoc, vol0) = genSuite env [lengthStmt]
         (fast, vol1) = genSuite fastEnv (tail body)
         (slow, vol2) = genSuite env1 (tail body)
@@ -1733,13 +1733,14 @@ stdSqrt env f
   | Var _ q <- stripTApp f           = unalias env q == GName (modName ["std", "math"]) (name "sqrt")
 stdSqrt _ _ = False
 
-genRowAccess :: GenEnv -> Expr -> PosArg -> Maybe Doc
-genRowAccess env f p = do
-    arr <- rowArrayX (envX env)
+genVerifiedAccess :: GenEnv -> Expr -> PosArg -> Maybe Doc
+genVerifiedAccess env f p = do
+    let arrays = verifiedArraysX (envX env)
+    guard (not (Map.null arrays))
     Var _ primitive <- pure (stripTApp f)
     PosArg arrayExpr (PosArg idx rest) <- pure p
-    guard (rowLocal arrayExpr == Just arr)
-    let slot = rowDataName <> brackets (genRawExprAs env tInt idx)
+    ptr <- rowLocal arrayExpr >>= (`Map.lookup` arrays)
+    let slot = ptr <> brackets (genRawExprAs env tInt idx)
     case rest of
       PosNil | primitive == primUArrayGetFloat -> Just slot
       PosArg value PosNil | primitive == primUArraySetFloat ->
@@ -1814,6 +1815,75 @@ genPointwise env iter stop plan checked =
           | otherwise = text "if" <+> parens (hsep (punctuate (text " &&") (map fits inputs))) <+> lbrace
                         $+$ nest 4 fast $+$ text "} else {" $+$ nest 4 (loop checked) $+$ rbrace
 
+-- Validate each dimension with the same range and payload checks as the
+-- normal counted loop. The inner limits must be available before entry.
+nestLimits :: GenEnv -> Loop.Nest -> Maybe (Map.Map Name Doc)
+nestLimits env (Loop.Nest scope domains _) = snd <$> foldM dimension (env, Map.empty) domains
+  where
+    dimension (outer, limits) (Loop.Domain i prefix start loop rest) = do
+        let here = genEnvAfterSuite outer prefix
+        (first, stop, 1, _, payload, inner, Assign _ [PVar _ ix _] src : _) <-
+            countedRangeLoop here start loop rest
+        guard (maybe True ((== Just 0) . rowInt) first && Loop.invariantStop scope stop)
+        guard (i == ix && not (i `HashSet.member` localDefined here) &&
+               maybeJustValueExpr inner src == Just payload)
+        return (inner, Map.insert i (genRawExprAs env tInt stop) limits)
+
+-- Only replace verified accesses. Reuse the ordinary loop and statement
+-- emitters, including their evaluation order, reduction and stride updates.
+genNest :: GenEnv -> Name -> Loop.Nest -> Map.Map Name Doc ->
+           (Map.Map Name Doc -> Doc) -> Doc -> Doc
+genNest env iter (Loop.Nest _ _ checks) limits fast checked =
+    lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
+  where
+    storage n = gen env (Derived iter (Derived n (globalName "storage")))
+    arrays = Map.fromList [(n, storage n) | Loop.Fits n _ <- checks]
+    bindings = vcat [ text "double *const" <+> p <+> equals <+> gen env n <> text "->data;"
+                    | (n, p) <- Map.toList arrays ]
+    -- Empty dimensions take the original path. In particular, an empty
+    -- reduction can still store its initial value into a nonempty output.
+    positive = [d <+> text "> 0" | d <- Map.elems limits]
+    (_, (num, tests)) = runState (foldM check Map.empty checks) (0, [])
+    temp i = gen env (Derived iter (globalName ("bound" ++ show i)))
+    decls = vcat [text "int64_t" <+> temp i <> semi | i <- [0 .. num-1]]
+    condition = nest 4 (vcat (punctuate (text " &&") (positive ++ reverse tests)))
+    paths = text "if" <+> parens condition <+> lbrace
+            $+$ nest 4 (bindings $+$ fast arrays)
+            $+$ text "} else {" $+$ nest 4 checked $+$ rbrace
+    require test = modify (\(ts, cs) -> (ts, test : cs))
+    check saved proof = case proof of
+        Loop.Representable b -> boundDoc b >> return saved
+        Loop.Remember n b -> do
+            d <- boundDoc b
+            return (Map.insert n d saved)
+        Loop.Fits n b -> do
+            top <- boundDoc b
+            require (top <+> text "<" <+> gen env n <> text "->length")
+            return saved
+      where
+        boundDoc :: Loop.Bound -> State (Int, [Doc]) Doc
+        boundDoc (Loop.Fixed e) = case rowInt e of
+            Just k -> return (integer k <> text "LL")
+            _ -> do
+                let d = genRawExprAs env tInt e
+                require (d <+> text ">= 0")
+                return d
+        boundDoc (Loop.Last i) = return (parens (limits Map.! i <+> text "- 1"))
+        boundDoc (Loop.Count i) = return (limits Map.! i)
+        boundDoc (Loop.Saved n) = return (saved Map.! n)
+        boundDoc (Loop.Sum x y) = checkedOp "add" x y
+        boundDoc (Loop.Scale x y) = checkedOp "mul" x y
+        -- Short-circuit on overflow, including the last induction update.
+        checkedOp op x y = do
+            a <- boundDoc x
+            b <- boundDoc y
+            (i, cs) <- get
+            let tmp = temp i
+                test = text ("!__builtin_" ++ op ++ "_overflow") <>
+                       parens (a <> comma <+> b <> comma <+> text "&" <> tmp)
+            put (i+1, test : cs)
+            return tmp
+
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
 genSuite env (initIter : loop : ss)
@@ -1821,6 +1891,10 @@ genSuite env (initIter : loop : ss)
                                     = emitLoop plan
   where (cs,vs)                     = genSuite env ss
         emitLoop (start, stop, stride, n, payload, consumerEnv, consumer)
+          | Just nestPlan <- Loop.nested (loopPlansX (envX env)) n,
+            Just limits <- nestLimits env nestPlan =
+              (getLineEmit env (sloc loop) $+$ genNest env n nestPlan limits fast forLoop $+$ cs,
+               bodyVols ++ filterDefined env vs)
           | startAtZero, stride == 1, rowInt stop == Just 8,
             Just store <- genFloatStore8 env payload consumerEnv consumer ss =
               (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
@@ -1838,7 +1912,10 @@ genSuite env (initIter : loop : ss)
                 value               = text "$MaybeI64" <+> gen env payload <+> equals <+>
                                       braces (text "true," <+> item) <> semi
                 checked             = value $+$ bodyDoc
-                forLoop             = header <+> lbrace $+$ nest 4 checked $+$ rbrace
+                emitBody b          = header <+> lbrace $+$ nest 4 b $+$ rbrace
+                forLoop             = emitBody checked
+                fast arrays         = emitBody (value $+$ fst (genSuite fastEnv consumer))
+                  where fastEnv     = modX (setVolVars vs consumerEnv) $ \x -> x{ verifiedArraysX = arrays }
 genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss
@@ -3908,7 +3985,7 @@ instance Gen Expr where
     gen env (Call _ f p KwdNil)
       | Var _ q <- stripTApp f, q == primFixed8Make,
         Just load <- genFloatLoad8 env p = load
-      | Just access <- genRowAccess env f p = access
+      | Just access <- genVerifiedAccess env f p = access
     gen env c@(Call _ f p KwdNil)
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
