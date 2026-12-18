@@ -5730,6 +5730,18 @@ rtsTests =
           assertEqual ("exit status, stderr:\n" ++ cmdErr) ExitSuccess returnCode
           assertBool ("the address as it is in the log, stderr:\n" ++ cmdErr)
                      ("Failed to send UDP datagram to %s%s%s%s%s%s:9: invalid address" `isInfixOf` cmdErr)
+
+  ,   testCase "a closed handle in GC memory lives until libuv has closed it" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/closing_gc_handle.act"
+          -- One worker puts every handle on one loop, and the write barrier's
+          -- checker clears the objects that a collection frees
+          env0 <- getEnvironment
+          let env = ("ACTON_GC_CHECK", "1") : filter ((/= "ACTON_GC_CHECK") . fst) env0
+          (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode
+              (proc "./closing_gc_handle" ["--rts-wthreads", "1"])
+                  { cwd = Just "../../test/rts", env = Just env } ""
+          assertEqual ("exit status, output:\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
+          assertEqual "output" "done\n" cmdOut
   ]
   where
     testScheduler name workers = do
