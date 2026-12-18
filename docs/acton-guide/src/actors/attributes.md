@@ -53,6 +53,12 @@ constant, and `fixed` is a public constant.
 Inside the actor, all three kinds of attributes can be used directly
 from methods without writing `self.`.
 
+Attributes follow the order of their first declaration in the actor body,
+including attributes declared by a signature and initialized later.
+
+An attribute remains part of the actor even if none of its methods reads
+it. This also applies to private attributes, which a child actor can inherit.
+
 Without `var`, an actor attribute is a constant. If the name starts
 with `_`, that constant stays private to the actor. Without the leading
 underscore, other actors can read the constant through an actor

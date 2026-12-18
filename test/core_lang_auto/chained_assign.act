@@ -1,0 +1,85 @@
+# Each target and its pattern bind from left to right. A failed unpack leaves
+# later targets untouched, and the right-hand expression is evaluated once.
+
+def chained() -> str:
+    a = (b, c) = _ = d = ("x", "y")
+    [e, f] = g = h = ["p", "q"]
+    return b + c + " " + d.0 + a.1 + " " + e + f + " " + str(len(g)) + str(len(h))
+
+def first_failure() -> list[int]:
+    later = [0]
+    try:
+        [a, b] = later = [1]
+    except IndexError:
+        pass
+    return later
+
+def middle_failure() -> (list[int], list[int]):
+    earlier = [0]
+    later = [9]
+    try:
+        earlier = [a, b] = later = [1]
+    except IndexError:
+        pass
+    return earlier, later
+
+def nested_failure() -> (list[int], int, int, list[list[int]]):
+    a = [0]
+    b = 0
+    c = 0
+    later = [[9]]
+    try:
+        [a, [b, c]] = later = [[1], [2]]
+    except IndexError:
+        pass
+    return a, b, c, later
+
+def values(seen: list[int]) -> list[int]:
+    seen.append(1)
+    return [2, 3]
+
+def once() -> bool:
+    seen: list[int] = []
+    a = [b, c] = d = values(seen)
+    d.append(4)
+    return seen == [1] and a == [2, 3, 4] and b == 2 and c == 3
+
+class Chained(object):
+    def __init__(self):
+        a = (b, c) = d = ("class", "value")
+        self.text = a.0 + " " + b + " " + c + " " + d.1
+
+# Declarative module and actor bindings use the same normalization.
+top1 = (top2, top3) = top4 = ("m", "n")
+
+actor Bindings():
+    first, second = pair = ("one", "two")
+
+    pure def describe() -> str:
+        return first + " " + second + " " + pair.0 + " " + pair.1
+
+actor main(env):
+    bindings = Bindings()
+
+    action def __startup__():
+        failures: list[str] = []
+        if chained() != "xy xy pq 22":
+            failures.append("mixed targets")
+        if first_failure() != [0]:
+            failures.append("first unpack")
+        if middle_failure() != ([1], [9]):
+            failures.append("middle unpack")
+        if nested_failure() != ([1], 2, 0, [[9]]):
+            failures.append("nested unpack")
+        if not once():
+            failures.append("right-hand evaluation")
+        if Chained().text != "class class value value":
+            failures.append("class constructor")
+        if top1.0 + top2 + top3 + top4.1 != "mmnn":
+            failures.append("module bindings")
+        if bindings.describe() != "one two one two":
+            failures.append("actor bindings")
+        if failures:
+            print("Failed:", failures)
+            env.exit(1)
+        env.exit(0)

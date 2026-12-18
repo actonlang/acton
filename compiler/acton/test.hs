@@ -253,6 +253,68 @@ compilerTests =
   [
     testCase "target native" $ do
         testBuild "--target native" ExitSuccess False "test/project/simple"
+  , testCase "actor attributes retain declaration order" $
+      forM_ [("deferred", ""), ("eager", "--no-dbp")] $ \(mode, flags) ->
+        withSystemTempDirectory ("acton-attribute-order-" ++ mode) $ \tmp -> do
+          let fixture = "../../test/regression_auto/actor_parameter_members"
+              check header actor expected = do
+                text <- readFile (tmp </> "out/types/proj" </> header)
+                let start = "struct projQ_" ++ actor ++ " {"
+                    body = takeWhile (/= "};") $ drop 1 $ dropWhile (/= start) $ lines text
+                    fields = map (dropWhile (== ' ')) body
+                assertBool ("missing " ++ start) (not $ null body)
+                assertBool (mode ++ " " ++ actor ++ " keeps normalization temporaries local")
+                  (not $ any (" N_" `isInfixOf`) fields)
+                assertEqual (mode ++ " " ++ actor ++ " field order")
+                  expected (filter (`elem` expected) fields)
+              parentFields = map (\n -> "B_str " ++ n ++ ";") ["first", "middle", "later", "last"]
+          createDirectoryIfMissing True (tmp </> "src")
+          forM_ ["Build.act", "src/provider.act", "src/actor_parameter_members.act",
+                 "src/native_provider.act", "src/native_provider.ext.c"] $ \file ->
+            copyFile (fixture </> file) (tmp </> file)
+          testBuild ("--skip-build " ++ flags) ExitSuccess False tmp
+          check "provider.h" "providerQ_Ordered" parentFields
+          check "provider.h" "providerQ_LocalOrdered" (parentFields ++ ["B_str own;"])
+          check "actor_parameter_members.h" "actor_parameter_membersQ_ImportedOrdered"
+            (parentFields ++ ["B_str own;"])
+          let nativeFields = map (\n -> "B_str " ++ n ++ ";") ["a", "b", "_unread", "c"]
+          check "native_provider.h" "native_providerQ_Native" nativeFields
+          check "native_provider.h" "native_providerQ_LocalNative" (nativeFields ++ ["B_str own;"])
+          check "actor_parameter_members.h" "actor_parameter_membersQ_ImportedNative"
+            (nativeFields ++ ["B_str own;"])
+          -- Rebuild only the importer against the cached provider interface.
+          appendFile (tmp </> "src/actor_parameter_members.act") "\n_cache_probe = 1\n"
+          testBuild ("--skip-build " ++ flags) ExitSuccess False tmp
+          check "actor_parameter_members.h" "actor_parameter_membersQ_ImportedOrdered"
+            (parentFields ++ ["B_str own;"])
+          check "actor_parameter_members.h" "actor_parameter_membersQ_ImportedNative"
+            (nativeFields ++ ["B_str own;"])
+  , testCase "actor witness storage follows solved usage" $
+      forM_ [("deferred", ""), ("eager", "--no-dbp")] $ \(mode, flags) ->
+        withSystemTempDirectory ("acton-witness-placement-" ++ mode) $ \tmp -> do
+          let fixture = "../../test/regression_auto/actor_witness_placement"
+              check header actor stored captured = do
+                text <- readFile (tmp </> "out/types/actor_witness_placement" </> header)
+                let start = "struct actor_witness_placementQ_" ++ actor ++ " {"
+                    body = takeWhile (/= "};") $ drop 1 $ dropWhile (/= start) $ lines text
+                assertBool ("missing " ++ start) (not $ null body)
+                assertEqual (mode ++ " " ++ actor ++ " stored witnesses") stored
+                  (length $ filter ("G_witness_field;" `isInfixOf`) body)
+                assertEqual (mode ++ " " ++ actor ++ " captured parameters") captured
+                  (length $ filter ("G_capture;" `isInfixOf`) body)
+          createDirectoryIfMissing True (tmp </> "src")
+          forM_ ["Build.act", "src/provider.act", "src/actor_witness_placement.act"] $ \file ->
+            copyFile (fixture </> file) (tmp </> file)
+          testBuild ("--skip-build " ++ flags) ExitSuccess False tmp
+          forM_ [("Keyed",1,0), ("Checker",1,0), ("InitialOnly",0,0),
+                 ("InitialKey",0,0), ("Direct",0,1), ("KeyedSuper",2,0), ("InitialSuper",0,0)] $ \(actor,stored,captured) ->
+            check "provider.h" ("providerQ_" ++ actor) stored captured
+          check "actor_witness_placement.h" "actor_witness_placementQ_CheckerChild" 1 0
+          check "actor_witness_placement.h" "actor_witness_placementQ_DirectChild" 0 1
+          appendFile (tmp </> "src/actor_witness_placement.act") "\n_cache_probe = 1\n"
+          testBuild ("--skip-build " ++ flags) ExitSuccess False tmp
+          check "actor_witness_placement.h" "actor_witness_placementQ_CheckerChild" 1 0
+          check "actor_witness_placement.h" "actor_witness_placementQ_DirectChild" 0 1
   , testCase "mixed dots in qualified name" $ do
         (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (shell $ "rm -rf ../../test/compiler/mixed-dots/out") ""
         testBuild "" ExitSuccess False "../../test/compiler/mixed-dots/"

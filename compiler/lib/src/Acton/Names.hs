@@ -40,6 +40,13 @@ captureName n                       = Derived n suffixCapture
 nativeCaptureName n                 = Derived n suffixNativeCapture
 captureField owner n                = Derived (deriveQ owner) (captureName n)
 
+actorWitnessField owner i            = Derived (deriveQ owner) (Derived (name $ show i) suffixWitnessField)
+actorWitnessGlobal owner i           = Derived (deriveQ owner) (Derived (name $ show i) suffixWitnessGlobal)
+isActorWitnessField (Derived _ (Derived _ suffix)) = suffix == suffixWitnessField
+isActorWitnessField _                = False
+isActorWitnessGlobal (Derived _ (Derived _ suffix)) = suffix == suffixWitnessGlobal
+isActorWitnessGlobal _               = False
+
 selfKW'                             = Internal Witness (packText "self") 0
 thisKW'                             = Internal Witness (packText "this") 0
 
@@ -52,6 +59,8 @@ altInit                             = globalName "init"
 
 suffixNativeCapture                 = globalName "native_capture"
 suffixCapture                       = globalName "capture"
+suffixWitnessField                  = globalName "witness_field"
+suffixWitnessGlobal                 = globalName "witness_global"
 suffixLocal                         = globalName "local"
 suffixNewact                        = globalName "newact"
 suffixClass                         = globalName "class"
@@ -150,6 +159,13 @@ instance DataVars Pattern where
 methods b                           = [ n | Decl _ ds <- b, Def{dname=n} <- ds ]
 
 statevars b                         = concat [ bound ps | VarAssign _ ps _ <- b ]
+
+-- Captures describe constructor storage, not inherited source bindings.
+-- An attribute assigned in the body shadows the corresponding parameter.
+capturesParam                       :: Suite -> Name -> Bool
+capturesParam b x                   = hasNotImpl b || x `elem` free decls && x `notElem` assigned inits
+  where (decls,ss)                  = partition isDecl b
+        inits                       = filter (not . isSig) ss
 
 
 isHidden n@(Name _ str)             = TS.length (TS.takeWhile (=='_') str) == 1 || n == resumeKW || n == cleanupKW

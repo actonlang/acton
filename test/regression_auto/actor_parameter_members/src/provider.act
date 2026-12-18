@@ -42,3 +42,200 @@ actor Stateful(name: str):
 
     def write(value: str):
         name = value
+
+# These declarations are attributes even though no method of this actor reads
+# them. Pattern-normalization temporaries are still constructor locals.
+actor Attributes:
+    _hidden = "hidden"
+    _typed: str = "typed"
+    _left, _right = ("left", "right")
+    _unread = "unread"
+    var _state = "state"
+    last = "last"
+
+actor LocalAttributes() < Attributes:
+    def describe() -> str:
+        return _hidden + " " + _typed + " " + _left + " " + _right + " " + _state + " " + last
+
+# Captured parameters remain in the physical layout, without becoming
+# inherited source-level attributes.
+actor Captured(value: str):
+    label = "label"
+
+    pure def read() -> str:
+        return value
+
+# Signatures establish declaration order even when their values are supplied
+# later or by a subclass. Methods between attributes do not reorder fields.
+actor Ordered:
+    first = "first"
+    middle: str
+    later: str
+
+    pure def start() -> str:
+        return first
+
+    last = "last"
+    later = "later"
+
+    pure def describe() -> str:
+        return first + " " + middle + " " + later + " " + last
+
+actor LocalOrdered() < Ordered:
+    middle = "middle"
+    own = "own"
+
+    pure def all() -> str:
+        return describe() + " " + own
+
+# Private declarations persist independently of method references. Overrides
+# retain their inherited type and slot; required fields may be supplied below.
+_empty_error = ValueError("empty")
+
+actor Hidden(path: str):
+    _unused = "unused"
+    _declared: str
+    _declared = "declared"
+    _used = "used"
+    last = "last"
+
+    pure def read() -> str:
+        return path + " " + _used + " " + last
+
+# Concrete exception evidence is shared by initialization and a method.
+actor Decoder(text: str):
+    value = (text if text != "" else raise _empty_error)
+    last = "last"
+
+    def check(s: str) -> str:
+        if s == "":
+            raise ValueError("bad")
+        return value + " " + s
+
+actor HiddenBase:
+    _h = "base"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor HiddenMiddle < HiddenBase:
+    _h = "middle"
+    second = "second"
+
+    pure def read() -> str:
+        return second
+
+# A subclass supplies a required private attribute for an inherited reader.
+actor Greeter:
+    _greeting: str
+
+    pure def greet() -> str:
+        return _greeting + "!"
+
+actor Hello() < Greeter:
+    _greeting = "hello"
+
+actor SharedBase:
+    _h = "base"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor SharedMiddle < SharedBase:
+    _h = "middle"
+    second = "second"
+
+    pure def read() -> str:
+        return second
+
+actor SharedLeaf() < SharedMiddle:
+    pure def get() -> str:
+        return _h
+
+# An imported child extends fields introduced by chained destructuring.
+actor Chained():
+    first, second = pair = ("one", "two")
+    last = "last"
+
+    pure def describe() -> str:
+        return first + " " + second + " " + pair.1 + " " + last
+
+# Peeker is deliberately unused by the importer and may be pruned.
+# Pruned must still agree with its imported descendant about field offsets.
+actor Pruned:
+    _h = "pruned"
+    label = "label"
+
+    pure def describe() -> str:
+        return label
+
+actor Peeker() < Pruned:
+    pure def peek() -> str:
+        return _h
+
+# Folding the tuple projection in Projector must preserve inherited layout.
+actor Projected:
+    _h = "projected"
+    first = "first"
+    second = "second"
+
+    pure def read() -> str:
+        return first + " " + second
+
+actor Projector() < Projected:
+    pure def project() -> str:
+        return (_h, "projector").1
+
+# A same-type private override reuses the inherited attribute.
+actor Owner:
+    _h = "owner"
+    label = "label"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor OwnReader() < Owner:
+    _h = "reader"
+
+    pure def get() -> str:
+        return _h
+
+# Private fields are also visible from inherited initializer expressions.
+actor Original:
+    _h = "original"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Copier() < Original:
+    copy = _h
+
+    pure def get() -> str:
+        return copy
+
+# A constructor callback reads an inherited private field when called later.
+actor Deferred(read: () -> str):
+    _tag = "deferred"
+
+    def get() -> str:
+        return read()
+
+actor Lazy() < Deferred(lambda: _tag):
+    pass
+
+# Inheritance crosses declaration groups, separated by the function below.
+actor Grand:
+    _h = "grand"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Middle < Grand:
+    second = "second"
+
+def between() -> str:
+    return "between"
+
+actor Grandchild() < Middle:
+    pure def get() -> str:
+        return _h + " " + second

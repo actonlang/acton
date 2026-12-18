@@ -152,7 +152,7 @@ instance Deact Decl where
             inits                   = filter (not . isSig) ss
             -- Shared witnesses must be available to the parent initializer too.
             (prelude,initializers)   = span witnessBinding inits
-            witnessBinding (Assign _ [PVar _ n _] _) = isWitness n
+            witnessBinding (Assign _ [PVar _ n _] _) = isWitness n || isActorWitnessField n
             witnessBinding _        = False
             inherited               = actorInternalEnv $ actorParentEnv env [([],c) | c <- us]
             signatures              = [(x,i) | (x,i@NSig{}) <- envOf body, x `notElem` dom (nTerms $ envOf body)]
@@ -160,17 +160,18 @@ instance Deact Decl where
             stvars                  = statevars body ++ [n | (n,NSVar _) <- inherited]
             -- Native methods may access any parameter under its existing C field name.
             captures                = [(x,if hasNotImpl body then x else captureField (GName (captureModuleX $ envX env) n) x)
-                                      | x <- bound params, hasNotImpl body || x `elem` free decls && x `notElem` assigned inits]
+                                      | x <- bound params, capturesParam body x]
             fvs                     = free decls
-            live_vars
-              | hasNotImpl body     = dom (envOf inits)
-              | otherwise           = [ n | n <- dom $ envOf inits, not (isHidden n) || n `elem` (stvars++fvs) ]
+            -- Actor-body bindings declare attributes, including private names.
+            -- Only compiler-generated bindings may remain constructor locals
+            -- when no method or mutable state needs them. Native methods do
+            -- not make normalization temporaries into attributes.
+            live_vars               = [ n | n <- dom $ envOf inits, not (isInternal n) || n `elem` (stvars++fvs) ]
             locals                  = nub $ live_vars ++ bound decls ++ dom inherited ++ dom abstractScope
             wrapped                 = nub $ bound wrapdefs ++ [n | (n,NDef (TSchema _ _ TFun{effect=TFX _ FXProc}) _ _) <- unSig inherited ++ abstractScope]
             wrapdefs                = [ d | Decl _ ds <- decls, d@Def{dname=n, dfx=fx} <- ds, fx == fxProc || fx == fxAction ]
 
-            requirements            = [Signature l0 [x] sc Property | (x,NSig sc _ _) <- signatures, not (isFun $ sctype sc)] ++
-                                      fromTEnv internalRequirements
+            requirements            = fromTEnv internalRequirements
             -- Keep the same slot order as convActorMembers for imported actors.
             (internalRequirements,externalRequirements) = partition internalRequirement $
                                       convActorMembers [(x,public i) | (x,i) <- signatures]
@@ -182,8 +183,15 @@ instance Deact Decl where
             isFun TFun{} = True
             isFun _ = False
 
+            -- Use the typed interface's declaration order: normalization can
+            -- change the order of bindings introduced by pattern assignments.
+            propertyOrder           = case lookupModuleInfo (captureModuleX $ envX env) env >>= (`moduleLookupName` n) of
+                                        Just (NAct _ _ _ te _ _) -> dom te
+                                        _ -> bound body
             propsigs                = [Signature l0 [field] (monotype t) Property | (x,field) <- captures, Just (NVar t) <- [lookup x (envOf params)]] ++
-                                      [ Signature l0 [n] (monotype t) Property | (n,t) <- concatMap props inits ]
+                                      fromTEnv (orderActorFields propertyOrder $ envOf properties)
+            properties              = [ Signature l0 [x] (monotype t) Property | (x,t) <- concatMap props inits ] ++
+                                      [ Signature l0 [x] sc Property | (x,NSig sc _ _) <- signatures, not (isFun $ sctype sc) ]
 
             props (VarAssign _ p _) = [ (n, t) | PVar _ n (Just t) <- p ]
             props (Assign _ p _)    = [ (n, t) | PVar _ n (Just t) <- p, n `elem` locals ]
