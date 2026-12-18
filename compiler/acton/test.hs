@@ -540,6 +540,31 @@ compilerTests =
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
   , fixedArrayWitnessTests
+  , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
+        withSystemTempDirectory "acton-pointwise" $ \tmp -> do
+          let src = tmp </> "pointwise.act"
+          copyFile "../../test/core_lang_auto/pointwise.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = unlines $ takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("pointwiseQ_" ++ name ++ " (")) (lines generated)
+              count token s = length (splitOn token s) - 1
+              check name inputs reads = do
+                let (prefix, loops) = break (isInfixOf "for (") (lines (body name))
+                    (fast, slow) = break (isInfixOf "} else {") loops
+                assertEqual (name ++ " length guards") inputs (count "->length >=" (unlines prefix))
+                assertEqual (name ++ " storage pointers") (inputs + 1) (count "->data" (unlines prefix))
+                assertBool (name ++ " must allow aliases") (not ("restrict" `isInfixOf` body name))
+                assertBool (name ++ " direct loop") (not (null fast) &&
+                    all (\s -> not (s `isInfixOf` unlines fast)) ["->data", "->length", "$arrayD_U__"])
+                assertEqual (name ++ " fallback reads") reads (count "$arrayD_U__getitem_float(" (unlines slow))
+                assertEqual (name ++ " fallback store") 1 (count "$arrayD_U__setitem_float(" (unlines slow))
+          check "combine" 3 3
+          check "repeated" 2 3
+          forM_ ["shifted", "other_bound", "strided"] $ \name -> do
+            let c = body name
+            assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
+                "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"

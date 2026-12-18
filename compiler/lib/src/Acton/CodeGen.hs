@@ -34,6 +34,8 @@ import Acton.Subst
 import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
 import qualified Acton.Boxing as B
+import qualified Acton.LoopOpt as Loop
+import Acton.LoopOpt (isNormalizedForIterator)
 import qualified Acton.WitnessSharing as W
 import Data.Functor.Identity (Identity(..))
 import Control.Monad (guard)
@@ -61,7 +63,11 @@ generate env srcbase srcText emitLines m hash = do
 -- which the .c includes by the name 'supportInclude' gives.  Diagnostics and
 -- golden tests request a complete listing with Nothing.
 generateCode                        :: Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Module -> IO (String,String,String,String)
-generateCode supportInclude env srcbase srcText emitLines m = return (n,h,c,support)
+generateCode supportInclude env srcbase srcText emitLines =
+    generateOptimized supportInclude env srcbase srcText emitLines . Loop.optimize
+
+generateOptimized                   :: Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
+generateOptimized supportInclude env srcbase srcText emitLines (Loop.Optimized m plans) = return (n,h,c,support)
 
   where n                           = modNameToString (modname m)
         h                           = render $ hModule env0 m
@@ -69,7 +75,8 @@ generateCode supportInclude env srcbase srcText emitLines m = return (n,h,c,supp
         c                           = render cDoc
         support                     = render supportDoc
         Module _ _ _ stmts          = m
-        env0                        = shareClosureLayouts (classdefine stmts $ genEnv $ setMod (modname m) env) stmts
+        env0                        = shareClosureLayouts (classdefine stmts moduleEnv) stmts
+        moduleEnv                   = modX (genEnv $ setMod (modname m) env) $ \x -> x{loopPlansX = plans}
 
 -- | The first line of each generated file of a module starts with this tag:
 -- of its .c, its .h, its closure support file and its data C file.  The
@@ -213,6 +220,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
                                                       functionParamsX = HashSet.empty,
+                                                      loopPlansX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, rowArrayX = Nothing,
                                                       literalConstsX = Map.empty }
 
@@ -258,6 +266,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , optionalLocalsX :: Map.Map Name Type -- tagged local -> scalar payload type
                                            , optionalParamsX :: Map.Map Name Type -- private initializer parameters
                                            , functionParamsX :: HashSet.HashSet Name
+                                           , loopPlansX :: Loop.Plans
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , rowArrayX :: Maybe Name
@@ -1779,6 +1788,32 @@ genFloatStore8 env payload consumerEnv [bindLane, bindValue, Expr _ store] follo
               genRawExprAs env tInt start <> comma <+> genRawExprAs env tFixed8 vec) <> semi
 genFloatStore8 _ _ _ _ _ = Nothing
 
+-- A failed guard must run the checked loop from index zero. It can write
+-- a prefix before raising IndexError on the first invalid array access.
+genPointwise :: GenEnv -> Name -> Expr -> Loop.Pointwise -> Doc -> Doc
+genPointwise env iter stop plan checked =
+    lbrace $+$ nest 4 (limitDecl $+$ paths) $+$ rbrace
+  where
+    dst = Loop.destination plan
+    inputs = Loop.inputs plan
+    counter = gen env (Derived iter (globalName "counter"))
+    limit = gen env (Derived iter (globalName "limit"))
+    limitDecl = text "const int64_t" <+> limit <+> equals <+> genRawExprAs env tInt stop <> semi
+    fits n = gen env n <> text "->length >=" <+> limit
+    -- Array storage is fixed and there are no intervening calls. Do not
+    -- promise restrict: the caller may pass dst as any or all inputs.
+    pointer n = gen env (Derived iter (Derived n (globalName "storage")))
+    binding n = text "double *const" <+> pointer n <+> equals <+> gen env n <> text "->data;"
+    slot n = pointer n <> brackets counter
+    scalar (Loop.Load n) = slot n
+    scalar (Loop.Arithmetic op l r) = parens (scalar l <+> binPretty op <+> scalar r)
+    fast = vcat (map binding (dst : inputs)) $+$
+           loop (slot dst <+> equals <+> scalar (Loop.value plan) <> semi)
+    loop b = rangeHeader "int64_t" counter limit <+> lbrace $+$ nest 4 b $+$ rbrace
+    paths | null inputs = fast
+          | otherwise = text "if" <+> parens (hsep (punctuate (text " &&") (map fits inputs))) <+> lbrace
+                        $+$ nest 4 fast $+$ text "} else {" $+$ nest 4 (loop checked) $+$ rbrace
+
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
 genSuite env []                     = (empty,[])
 genSuite env (initIter : loop : ss)
@@ -1789,13 +1824,21 @@ genSuite env (initIter : loop : ss)
           | startAtZero, stride == 1, rowInt stop == Just 8,
             Just store <- genFloatStore8 env payload consumerEnv consumer ss =
               (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
+          | startAtZero, stride == 1,
+            Just point <- Loop.pointwise (loopPlansX (envX env)) n stop,
+            (Assign _ [PVar _ ix _] src : _) <- consumer,
+            ix == Loop.indexName point, not (ix `HashSet.member` localDefined env),
+            maybeJustValueExpr consumerEnv src == Just payload =
+              (getLineEmit env (sloc loop) $+$ genPointwise env n stop point checked $+$ cs,
+               bodyVols ++ filterDefined env vs)
           | otherwise = ((getLineEmit env (sloc loop) $+$ forLoop) $+$ cs, bodyVols ++ filterDefined env vs)
           where startAtZero         = maybe True ((== Just 0) . rowInt) start
                 (header, item)      = genRangeCounter env n (if startAtZero then Nothing else start) stop stride
                 (bodyDoc, bodyVols) = genSuite (setVolVars vs consumerEnv) consumer
                 value               = text "$MaybeI64" <+> gen env payload <+> equals <+>
                                       braces (text "true," <+> item) <> semi
-                forLoop             = header <+> lbrace $+$ nest 4 (value $+$ bodyDoc) $+$ rbrace
+                checked             = value $+$ bodyDoc
+                forLoop             = header <+> lbrace $+$ nest 4 checked $+$ rbrace
 genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss
@@ -1805,6 +1848,11 @@ genSuite env (s:ss)
           (cs,vs)                   = genSuite env1 ss
           (c,vs')                   = genStmt (setVolVars vs env) s
           emit                      = getLineEmit env
+
+rangeHeader :: String -> Doc -> Doc -> Doc
+rangeHeader ty counter end = text "for" <+> parens
+    (text ty <+> counter <+> text "= 0;" <+> counter <+> text "<" <+> end <> semi <+>
+     text "++" <> counter)
 
 -- Evaluate the bounds once, even if the body changes a variable in them.
 -- For range(stop) the counter itself is the next value. Its last increment
@@ -1825,9 +1873,7 @@ genRangeCounter env iter start stop stride
     distance = local "distance"
     trips = local "trips"
     step = integer stride <> text "ULL"
-    header ty end = text "for" <+> parens
-        (text ty <+> counter <+> text "= 0;" <+> counter <+> text "<" <+> end <> semi <+>
-         text "++" <> counter)
+    header ty end = rangeHeader ty counter end
     decl ty v e = text ty <+> v <+> equals <+> e <> semi
     limitDecl = decl "const int64_t" limit (genRawExprAs env tInt stop)
     -- A positive span can exceed INT64_MAX. Count in unsigned arithmetic
@@ -1845,31 +1891,26 @@ genRangeCounter env iter start stop stride
 
 -- Only replace the normalized loop over a private range with a known
 -- positive step. Other steps retain the runtime's direction and zero checks.
--- Except for a recognized vector store, its body consumes the original
--- raw payload and binds its own target.
-countedRangeLoop env initIter@(Assign _ [PVar _ iter (Just t)] source)
-    (While _ cond loopBody@[If _ [Branch entry [Pass _]] [Break _],
-                            next, If _ [Branch test consumer] [Break _]] []) following
+-- The ordinary loop body consumes the original raw payload and binds its
+-- own target. Specialized stores and pointwise loops check that binding.
+countedRangeLoop env initIter loop@(While _ _ loopBody _) following
   | ret env /= tR,
-    isNormalizedForIterator iter,
+    Just (Loop.NormalizedFor iter t source next tested ctor consumer) <- Loop.normalizedFor initIter loop,
     not (iter `HashSet.member` localDefined env),
-    Bool _ True <- stripBoxing cond,
-    Bool _ True <- stripBoxing entry,
+    let iterEnv = genEnvAfter env initIter,
+    let consumerEnv = genEnvAfter iterEnv next,
     Just range <- rangeIterSource env t source,
     Just (RawRangeArgs start stop step) <- rawRangeArgs env range,
     Just stride <- maybe (Just 1) rowInt step,
     stride > 0, stride <= toInteger (maxBound :: Int64),
     Just (payload, Var _ (NoQ iter'), MaybeLocal elemT (PayloadRaw rawT)) <- nextMaybeLocal iterEnv next,
     iter == iter', elemT == tInt, rawT == tInt,
-    IsInstance _ (Var _ (NoQ tested)) ctor <- stripBoxing test,
     tested == payload, unalias consumerEnv ctor == qnJust,
     iter `notElem` (free consumer ++ free following),
     payload `notElem` free following,
     -- Keep the existing guarded storage hoist for generic FixedArray reads.
     maybe True (Data.Set.null . snd) (fixedArrayLoopPlan (functionParamsX $ envX env) loopBody)
                                     = Just (start, stop, stride, iter, payload, consumerEnv, consumer)
-  where iterEnv                     = genEnvAfter env initIter
-        consumerEnv                 = genEnvAfter iterEnv next
 countedRangeLoop _ _ _ _            = Nothing
 
 -- Extend both the ordinary name environment and CodeGen's representation
@@ -2022,9 +2063,6 @@ genRawRangeArgs env (RawRangeArgs start stop step)
   where genArg d                    = maybe (text d) (genRawExprAs env tInt)
 
 genRawRangeNew env args             = text "$rangeD_U_new" <> parens (genRawRangeArgs env args)
-
-isNormalizedForIterator (Internal NormPass t _) = t == packText "iter"
-isNormalizedForIterator _          = False
 
 -- These native constructors only initialize a small iterator over their source.
 -- Matching the resolved builtin name also excludes user-defined __iter__ calls.

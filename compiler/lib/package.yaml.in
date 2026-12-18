@@ -93,6 +93,7 @@ library:
     - Acton.HttpFetch
     - Acton.Kinds
     - Acton.LambdaLifter
+    - Acton.LoopOpt
     - Acton.NameInfo
     - Acton.Names
     - Acton.Normalizer

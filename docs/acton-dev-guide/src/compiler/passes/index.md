@@ -19,6 +19,7 @@ read and understand what each transformation does.
 | [CPS](cps.md) | `compiler/lib/src/Acton/CPS.hs` | |
 | [Lambda lift](lambda_lift.md) | `compiler/lib/src/Acton/LambdaLifter.hs` | |
 | [Boxing](boxing.md) | `compiler/lib/src/Acton/Boxing.hs` | |
+| [Loop optimisation](loop_opt.md) | `compiler/lib/src/Acton/LoopOpt.hs` | Plan guarded pointwise loops. |
 | [Codegen](codegen.md) | `compiler/lib/src/Acton/CodeGen.hs` | |
 
 The final C source is compiled and linked by the Zig build system.
@@ -52,12 +53,14 @@ rebuilds. The front passes also define the cross-module dependency edges: a
 module's front passes after parsing start only once its imports have completed
 theirs, while its parse can run alongside them.
 
-Back passes (4–9) are:
+### Back passes (4–10)
+
 - Normalize
 - Deactorize
 - CPS
 - Lambda lift
 - Boxing
+- Loop optimisation
 - Codegen
 
 The back end consumes the typed module from the front end and emits C, header

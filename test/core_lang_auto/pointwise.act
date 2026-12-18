@@ -1,0 +1,74 @@
+mut def combine(a: array[float], b: array[float], c: array[float], dst: array[float]):
+    for i in range(len(dst)):
+        dst[i] = a[i] * b[i] + c[i]
+
+
+mut def repeated(x: array[float], y: array[float], dst: array[float]):
+    for j in range(len(dst)):
+        dst[j] = (x[j] - y[j]) * x[j]
+
+
+mut def shifted(src: array[float], dst: array[float]):
+    for i in range(len(dst)):
+        dst[i] = src[i + 1]
+
+
+mut def other_bound(src: array[float], dst: array[float]):
+    for i in range(len(src)):
+        dst[i] = src[i]
+
+
+mut def strided(src: array[float], dst: array[float]):
+    for i in range(0, len(dst), 2):
+        dst[i] = src[i]
+
+
+mut def check_short(a: array[float], b: array[float], c: array[float], n: int, k: int):
+    dst: array[float] = array(n, -1.0)
+    try:
+        combine(a, b, c, dst)
+    except IndexError as err:
+        assert err.index == k
+    else:
+        raise ValueError("short input did not raise IndexError")
+    # Earlier stores must survive. No write is allowed at or past k.
+    for i in range(n):
+        assert dst[i] == (10.0 if i < k else -1.0)
+
+
+mut def check(n: int):
+    a: array[float] = array(n, 2.0)
+    b: array[float] = array(n, 3.0)
+    c: array[float] = array(n, 4.0)
+    dst: array[float] = array(n, -1.0)
+    for k in range(n):
+        check_short(array(k, 2.0), b, c, n, k)
+        check_short(a, array(k, 3.0), c, n, k)
+        check_short(a, b, array(k, 4.0), n, k)
+
+    repeated(a, b, dst)
+    for j in range(n):
+        assert dst[j] == -2.0
+    combine(array(n + 1, 2.0), b, c, dst)
+    for j in range(n):
+        assert dst[j] == 10.0
+
+    # Each source can be the destination, including all three at once.
+    combine(a, b, c, a)
+    combine(a, b, c, b)
+    combine(a, b, c, c)
+    combine(a, a, a, a)
+    for j in range(n):
+        assert a[j] == 110.0 and b[j] == 34.0 and c[j] == 344.0
+
+    delta = 0.000000007450580596923828125
+    combine(array(n, 1.0 + delta), array(n, 1.0 - delta), array(n, -1.0), dst)
+    for j in range(n):
+        assert dst[j] == 0.0
+
+
+actor main(env):
+    action def __startup__():
+        for n in [0, 1, 8, 9, 33]:
+            check(n)
+        env.exit(0)
