@@ -206,6 +206,8 @@ pub fn build(b: *std.Build) void {
     // Keep Clang 22's new error as a warning.
     flags.appendSlice(b.allocator, &.{
         "-fwrapv",
+        // Ordinary float operations round separately, including in fast builds.
+        "-ffp-contract=off",
         "-Wno-error=incompatible-pointer-types",
     }) catch unreachable;
 

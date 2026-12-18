@@ -16,6 +16,9 @@ pi: float = 3.141592653589793
 
 def sqrt(x: float)->float:
    NotImplemented
+def fma(x: float, y: float, z: float) -> float:
+   """Return x * y + z with a single rounding."""
+   NotImplemented
 def exp(x: float)->float:
    NotImplemented
 def log(x: float)->float:
