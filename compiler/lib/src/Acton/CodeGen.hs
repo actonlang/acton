@@ -269,7 +269,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , loopPlansX :: Loop.Plans
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
-                                           , verifiedArraysX :: Map.Map Name Doc
+                                           , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- checked subscript to storage slot
                                            , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
                                            }
 
@@ -1630,7 +1630,7 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, Return _ (Just
     guard (verifyRows env arr len stride [] rows)
     let lenDoc = gen env len
         env1 = genEnvAfter env lengthStmt
-        fastEnv = modX env1 $ \x -> x{ verifiedArraysX = Map.singleton arr rowDataName }
+        fastEnv = modX env1 $ \x -> x{ verifiedArraysX = Map.singleton arr (arraySlot rowDataName) }
         (lengthDoc, vol0) = genSuite env [lengthStmt]
         (fast, vol1) = genSuite fastEnv (tail body)
         (slow, vol2) = genSuite env1 (tail body)
@@ -1733,14 +1733,17 @@ stdSqrt env f
   | Var _ q <- stripTApp f           = unalias env q == GName (modName ["std", "math"]) (name "sqrt")
 stdSqrt _ _ = False
 
+arraySlot :: Doc -> Doc -> Doc
+arraySlot ptr idx = ptr <> brackets idx
+
 genVerifiedAccess :: GenEnv -> Expr -> PosArg -> Maybe Doc
 genVerifiedAccess env f p = do
     let arrays = verifiedArraysX (envX env)
     guard (not (Map.null arrays))
     Var _ primitive <- pure (stripTApp f)
     PosArg arrayExpr (PosArg idx rest) <- pure p
-    ptr <- rowLocal arrayExpr >>= (`Map.lookup` arrays)
-    let slot = ptr <> brackets (genRawExprAs env tInt idx)
+    access <- rowLocal arrayExpr >>= (`Map.lookup` arrays)
+    let slot = access (genRawExprAs env tInt idx)
     case rest of
       PosNil | primitive == primUArrayGetFloat -> Just slot
       PosArg value PosNil | primitive == primUArraySetFloat ->
@@ -1846,7 +1849,7 @@ genSchedule env _ (Loop.Run ss) = fst (genSuite env ss)
 -- proven independent reduction may use the output as temporary storage.
 genNest :: GenEnv -> Name -> Loop.Nest -> Map.Map Name Expr ->
            (Map.Map Name Doc -> Doc) -> Doc -> Doc
-genNest env iter (Loop.Nest _ _ checks interchange) stops fast checked =
+genNest env iter plan@(Loop.Nest _ _ checks _) stops fast checked =
     lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
     limits = Map.map (genRawExprAs env tInt) stops
@@ -1869,14 +1872,40 @@ genNest env iter (Loop.Nest _ _ checks interchange) stops fast checked =
     requirement (Loop.Separate a b) = storage a <+> text "!=" <+> storage b
     requirement (Loop.UnitStride e) = genRawExprAs env tInt e <+> text "== 1"
     requirement (Loop.AtLeast i n) = limits Map.! i <+> text ">=" <+> integer n
-    verified = case interchange >>= Loop.scheduleFor stops of
+    verified = case Loop.scheduleFor stops plan of
         Nothing -> fast arrays
-        Just (Loop.Interchange requirements schedule) ->
-            let eligible = hsep (punctuate (text " &&") (map requirement requirements))
-                fastEnv = modX env $ \x -> x{ verifiedArraysX = arrays }
-            in text "if" <+> parens eligible <+> lbrace
-               $+$ nest 4 (genSchedule fastEnv limits schedule)
-               $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
+        Just (Loop.Interchange requirements copy schedule) ->
+            let slots = Map.map arraySlot arrays
+                run layout = genSchedule (modX env $ \x -> x{verifiedArraysX = layout}) limits schedule
+                choose extra body =
+                    let eligible = hsep (punctuate (text " &&") (map requirement requirements ++ extra))
+                    in text "if" <+> parens eligible <+> lbrace
+                       $+$ nest 4 body
+                       $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
+            in case copy of
+                Nothing -> choose [] (run slots)
+                Just t -> transposed t choose (\src slot -> run (Map.insert src (const slot) slots))
+    -- All reads of src in this schedule have the same proven subscript.
+    -- Only the interchanged path reads the temporary, never the fallbacks.
+    transposed (Loop.Transpose src j k maxElems) choose run =
+        text "double *" <> tmp <> semi
+        $+$ choose [fits, alloc] (copy $+$ run src slot)
+      where
+        tmp = gen env (Derived iter (globalName "transpose"))
+        nc = limits Map.! j
+        nk = limits Map.! k
+        index x stride y = gen env x <+> text "*" <+> stride <+> text "+" <+> gen env y
+        slot = arraySlot tmp (index k nc j)
+        -- Both dimensions are positive. Divide before multiplying so
+        -- the element and byte counts cannot overflow, even on 32-bit.
+        fits = nc <+> text "<=" <+> integer maxElems <+> text "/" <+> nk
+        bytes = nc <+> text "*" <+> nk <+> text "* sizeof(double)"
+        alloc = parens (tmp <+> equals <+> text "acton_malloc_atomic" <> parens bytes) <+> text "!= NULL"
+        copy = rangeHeader "int64_t" (gen env k) nk <+> lbrace
+            $+$ nest 4 (rangeHeader "int64_t" (gen env j) nc <+> lbrace
+                $+$ nest 4 (slot <+> equals <+> arraySlot (storage src) (index j nk k) <> semi)
+                $+$ rbrace)
+            $+$ rbrace
     require test = modify (\(ts, cs) -> (ts, test : cs))
     check saved proof = case proof of
         Loop.Representable b -> boundDoc b >> return saved
@@ -1941,7 +1970,7 @@ genSuite env (initIter : loop : ss)
                 emitBody b          = header <+> lbrace $+$ nest 4 b $+$ rbrace
                 forLoop             = emitBody checked
                 fast arrays         = emitBody (value $+$ fst (genSuite fastEnv consumer))
-                  where fastEnv     = modX (setVolVars vs consumerEnv) $ \x -> x{ verifiedArraysX = arrays }
+                  where fastEnv     = modX (setVolVars vs consumerEnv) $ \x -> x{ verifiedArraysX = Map.map arraySlot arrays }
 genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss

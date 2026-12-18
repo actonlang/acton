@@ -580,7 +580,7 @@ compilerTests =
                   assertBool (name ++ " avoids " ++ token) (not (token `isInfixOf` c))
           assertBool "dynamic steps retain the runtime iterator"
               ("$rangeD_U__next_i64" `isInfixOf` body "dynamic_step")
-  , testCase "nested float loops guard interchange and retain both original-order paths" $ do
+  , testCase "nested float loops guard interchange and transposition and retain both original-order paths" $ do
         withSystemTempDirectory "acton-nested" $ \tmp -> do
           let src = tmp </> "nested_arrays.act"
           copyFile "../../test/core_lang_auto/nested_arrays.act" src
@@ -589,11 +589,13 @@ compilerTests =
           let body name = takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("nested_arraysQ_" ++ name ++ " (")) (lines generated)
               count token ls = length (filter (isInfixOf token) ls)
-              check name limits arrays moved = do
+              check name limits (arrays, accesses) (moved, copied) = do
                 let (prefix, loops) = break (isInfixOf "for (") (body name)
                     indices = map (last . words) . filter (isInfixOf "G_limit = ")
                     paths = map lines $ splitOn "} else {" (unlines loops)
-                assertEqual (name ++ " length guards") arrays (count "->length" prefix)
+                assertEqual (name ++ " allocates at most one transpose")
+                    (if copied then 1 else 0) (count "acton_malloc_atomic(" (body name))
+                assertEqual (name ++ " length guards") accesses (count "->length" prefix)
                 assertEqual (name ++ " storage pointers") arrays (count "->data" prefix)
                 forM_ ["__builtin_mul_overflow", "__builtin_add_overflow"] $ \op ->
                     assertBool (name ++ " verifies bounds without overflow") (count op prefix > 0)
@@ -611,16 +613,33 @@ compilerTests =
                     let reordered = head paths
                         bounds = [lim | line <- reordered, "for (" `isInfixOf` line,
                                     "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
-                    assertEqual (name ++ " initialise j then reduce in k,j order")
-                        ["nr;", "nc;", "nk;", "nc;"] bounds
-                    forM_ ["nc >= 16", "nk >= 2", "G_storage !="] $ \token ->
+                        copyBounds = if copied then ["nk;", "nc;"] else []
+                        guards = if copied then ["nr >= 16", "nc >= 64", "nk >= 64",
+                                                 "nc <= 1048576 / nk", "!= NULL"]
+                                           else ["nc >= 16", "nk >= 2"]
+                    assertEqual (name ++ " copy before initialising j and reducing in k,j order")
+                        (copyBounds ++ ["nr;", "nc;", "nk;", "nc;"]) bounds
+                    when copied $ do
+                        assertEqual (name ++ " allocation before any loop") 1 (count "acton_malloc_atomic(" prefix)
+                        assertEqual (name ++ " copy from dense storage") 1 (count "G_storage[j * nk + k]" reordered)
+                        assertEqual (name ++ " write and read transposed slot") 2 (count "G_transpose[k * nc + j]" reordered)
+                        assertEqual (name ++ " original paths ignore transpose") 0 (count "G_transpose" (fast ++ slow))
+                    forM_ guards $ \token ->
                         assertBool (name ++ " guards " ++ token) (count token prefix > 0)
                     assertEqual (name ++ " test both input buffers")
                         2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
-          check "product" ["nr;", "nc;", "nk;"] 3 True
-          check "distances_t" ["nr;", "nc;", "nk;"] 3 True
-          check "distances" ["nr;", "nc;", "nk;"] 3 False
-          check "copy_rows" ["rows;", "cols;"] 2 False
+          let reduced = ["nr;", "nc;", "nk;"]
+              direct = (False, False)
+              interchange = (True, False)
+              transpose = (True, True)
+          check "product" reduced (3, 3) interchange
+          check "distances_t" reduced (3, 3) interchange
+          check "distances" reduced (3, 3) transpose
+          check "row_dots" reduced (3, 3) transpose
+          check "mixed_reads" reduced (2, 3) direct
+          check "offset_read" reduced (2, 2) direct
+          check "two_inputs" reduced (3, 3) direct
+          check "copy_rows" ["rows;", "cols;"] (2, 2) direct
           assertEqual "only unit column stride" 1 (count "rcs == 1" (body "product"))
           assertBool "check the one-past induction update" $
               count "__builtin_mul_overflow(nk, ls," (body "product") == 1

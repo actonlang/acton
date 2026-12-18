@@ -4,7 +4,7 @@ module Acton.LoopOpt
     ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
     , Pointwise(..), Scalar(..), pointwise
     , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested, invariantStop
-    , Interchange(..), Requirement(..), Schedule(..), scheduleFor
+    , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor
     ) where
 
 import Acton.Syntax
@@ -117,7 +117,7 @@ pointwise plans iter stop = do
 -- leading into each child so the backend can validate each range and its
 -- payload in the same lexical environment as ordinary counted-loop lowering.
 type Scope = Map.Map Name Type
-data Nest = Nest Scope [Domain] [Check] (Maybe Interchange)
+data Nest = Nest Scope [Domain] [Check] (Maybe Schedule)
 data Domain = Domain Name Suite Stmt Stmt Suite
 
 -- Keep the affine expression for each subscript. For a bounds check,
@@ -148,7 +148,7 @@ analyzeNest :: Scope -> Stmt -> Stmt -> Suite -> Maybe Nest
 analyzeNest scope first loop following = do
     (domains, checks) <- descend Map.empty [] [] [] first loop []
     guard (length domains >= 2 && any isAccess checks)
-    return (Nest scope domains checks (interchange domains checks following))
+    return (Nest scope domains checks (interchange domains following))
   where
     isAccess Fits{} = True
     isAccess _ = False
@@ -246,30 +246,73 @@ analyzeNest scope first loop following = do
 -- A schedule uses the already validated loop limits and ordinary boxed
 -- statements. The backend checks storage identity and any dynamic strides
 -- inside the bounds guard, before the first write.
-data Interchange = Interchange [Requirement] Schedule
+data Interchange = Interchange [Requirement] (Maybe Transpose) Schedule
+-- Transpose src[j * nk + k] to a private buffer indexed by k * nc + j.
+-- The two index names identify the extents in the validated loop domains.
+data Transpose = Transpose Name Name Name Integer  -- source, j, k, maximum elements
 data Requirement = Separate Name Name | UnitStride Expr | AtLeast Name Integer
 data Schedule = Counted Name [Schedule] | Run Suite
 
--- Discard schedules with contradictory guards once the backend resolves
--- the range limits. For example, in b[j*nk+k] a unit column stride would
--- require nk == 1, when interchanging the reduction is pointless.
-scheduleFor :: Map.Map Name Expr -> Interchange -> Maybe Interchange
-scheduleFor limits plan@(Interchange requirements _) = do
-    let strides = [unwrap e | UnitStride e <- requirements]
-        possible (AtLeast i minimumSize) = case unwrap (limits Map.! i) of
-            Int _ n _ -> n >= minimumSize
-            e -> minimumSize <= 1 || e `notElem` strides
-        possible _ = True
-    guard (all possible requirements)
-    return plan
+-- Prefer interchange without copying. For b[j * nk + k], unit column
+-- stride would require nk == 1, contradicting the minimum reduction size.
+-- Once the limits are known we can instead prove a dense layout and
+-- amortise one transpose over the outer iterations.
+scheduleFor :: Map.Map Name Expr -> Nest -> Maybe Interchange
+scheduleFor limits (Nest _ [Domain i _ _ _ _, Domain j _ _ _ _, Domain k _ _ _ _] checks (Just schedule)) = do
+    [dst] <- pure [n | Fits WriteAt n _ <- checks]
+    let sources = nubOrd [src | Fits ReadAt src _ <- checks]
+    guard (not (null sources) && dst `notElem` sources)
+    let plan copy sizes accesses = do
+            strides <- columnStrides j accesses
+            let possible (ix, minimumSize) = case unwrap (limits Map.! ix) of
+                    Int _ n _ -> n >= minimumSize
+                    e -> e `notElem` map unwrap strides
+            guard (all possible sizes)
+            let tests = map (uncurry AtLeast) sizes ++ map UnitStride strides ++ map (Separate dst) sources
+            return (Interchange tests copy schedule)
+    plan Nothing [(j,16), (k,2)] checks <|> do
+        src <- denseInput j k (limits Map.! k) checks
+        -- Only this input now has a different layout. All other reads and
+        -- the output still have to pass the ordinary column-stride proof.
+        let copied (Fits ReadAt n _) = n == src
+            copied _ = False
+            -- Bound the temporary to 8 MiB of doubles. Require enough
+            -- reuse, consecutive columns and terms to pay for the copy.
+            copy = Transpose src j k (1024 * 1024)
+        plan (Just copy) [(i,16), (j,64), (k,64)] (filter (not . copied) checks)
+scheduleFor _ _ = Nothing
+
+-- Every read of the chosen array must use the same zero-offset subscript.
+-- A matching column coefficient alone would also admit padding, a row
+-- offset or a non-unit k stride. Keep those on the original path.
+denseInput :: Name -> Name -> Expr -> [Check] -> Maybe Name
+denseInput j k nk checks = do
+    let reads = [(src, dense b) | Fits ReadAt src b <- checks]
+    [src] <- pure (nubOrd [n | (n, True) <- reads])
+    guard ((src, False) `notElem` reads)
+    return src
+  where
+    saved = Map.fromList [(n,b) | Remember n b <- checks]
+    resolve (Saved n) | Just b <- Map.lookup n saved = resolve b
+    resolve b = b
+    dense b = case resolve b of
+        Sum x y -> row x && offset y || row y && offset x
+        _ -> False
+    row x = case resolve x of
+        Scale (Counter n) (Fixed width) -> n == j && unwrap width == unwrap nk
+        _ -> False
+    offset x = case resolve x of
+        Counter n -> n == k
+        Scale (Counter n) (Fixed step) | Int _ 1 _ <- unwrap step -> n == k
+        _ -> False
 
 -- For one outer iteration, j must select a different output slot for
 -- every column. Reads may overlap one another but never the output.
 -- The k recurrence stays in order, with one accumulator per column.
-interchange :: [Domain] -> [Check] -> Suite -> Maybe Interchange
+interchange :: [Domain] -> Suite -> Maybe Schedule
 interchange [ Domain i [] _ outer []
             , Domain j (_:row) _ _ []
-            , Domain k (_:column) start inner [Expr loc store] ] checks following = do
+            , Domain k (_:column) start inner [Expr loc store] ] following = do
     guard (all (`notElem` free following) (assigned [outer]))
     guard (all (binding tInt) row)
     let (offsets, rest) = span (binding tInt) column
@@ -278,8 +321,6 @@ interchange [ Domain i [] _ outer []
     Float{} <- pure (unwrap initial)
     Call _ f (PosArg a (PosArg pos (PosArg value PosNil))) KwdNil <- pure (unwrap store)
     guard (primitive f == Just primUArraySetFloat && local value == Just acc)
-    dst <- local a
-
     NormalizedFor _ _ _ _ _ _ (_:body) <- normalizedFor start inner
     let (temps, step) = span (binding tFloat) body
     add : updates <- pure step
@@ -288,9 +329,6 @@ interchange [ Domain i [] _ outer []
     -- Stage 2 has verified the trailing increments, including the final
     -- update. Reconstruct each running index from its initial value at k.
     advances <- mapM (advanceAt k (assigned offsets)) updates
-    let inputs = nubOrd [src | Fits ReadAt src _ <- checks]
-    guard (not (null inputs) && dst `notElem` inputs)
-    strides <- columnStrides j checks
     let write e = Expr loc (eCallV primUArraySetFloat [a, pos, e])
         partial = eCallV primUArrayGetFloat [a, pos]
         update = write (eBinOp partial Plus term)
@@ -298,10 +336,7 @@ interchange [ Domain i [] _ outer []
         initOffsets = if any (`elem` free pos) (assigned offsets) then offsets else []
         initCols = Counted j [Run (initOffsets ++ [write initial])]
         stepCols = Counted j [Run (offsets ++ advances ++ temps ++ [update])]
-        -- The short inner loop must amortise initialisation and the
-        -- repeated output loads and stores. This is a profitability rule.
-        requirements = [AtLeast j 16, AtLeast k 2] ++ map UnitStride strides ++ map (Separate dst) inputs
-    return (Interchange requirements (Counted i [Run row, initCols, Counted k [stepCols]]))
+    return (Counted i [Run row, initCols, Counted k [stepCols]])
   where
     binding ty (Assign _ [PVar _ _ (Just (TUnboxed _ t))] _) = ty == t
     binding _ _ = False
@@ -314,7 +349,7 @@ interchange [ Domain i [] _ outer []
       | Just n <- local target, n `elem` locals =
         Just (AugAssign l target PlusA (eBinOp (UnBox tInt (eVar k)) Mult stride))
     advanceAt _ _ _ = Nothing
-interchange _ _ _ = Nothing
+interchange _ _ = Nothing
 
 data Stride = Invariant | Unit | Dynamic Expr | Other
 

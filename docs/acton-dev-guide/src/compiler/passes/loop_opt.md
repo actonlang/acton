@@ -96,3 +96,36 @@ For squared distances, `b[k * nc + j]` qualifies, while `b[j * nk + k]`
 is strided for a nontrivial reduction. The compiler tests dynamic strides
 at run time. When the bounds fit but the alias or performance conditions
 fail, execution uses the hoisted loop in its original order.
+
+## Transposing a reused input
+
+When both sets of points are stored row by row, squared distances read
+the second input with a large stride as `j` varies.
+
+```acton
+for i in range(nr):
+    for j in range(nc):
+        total = 0.0
+        for k in range(nk):
+            diff = a[i * nk + k] - b[j * nk + k]
+            total += diff * diff
+        output[i * nc + j] = total
+```
+
+If direct interchange is unavailable, LoopOpt can copy one read-only
+input into a temporary with `tmp[k * nc + j] = b[j * nk + k]` before the
+outer loop. All `nr` rows reuse that copy. The interchanged loop reads
+consecutive columns and preserves the order of terms in each sum.
+
+Every read of that input must use the same dense, zero-offset layout.
+Saved row offsets are allowed. Padding, mixed subscripts and multiple
+inputs needing a transpose are excluded. The other accesses must pass
+the usual interchange checks, including disjoint output storage.
+
+To amortise the copy, the current heuristic requires at least 16 rows,
+64 columns and 64 terms per sum. The temporary is limited to 8 MiB.
+After the bounds and alias checks, the generated code checks the size
+by division before multiplying and requests one pointer-free buffer
+from the runtime. If the size test fails or the allocator returns null,
+it uses the original-order hoisted loop. A failed bounds check still
+runs the original checked loop from the beginning.

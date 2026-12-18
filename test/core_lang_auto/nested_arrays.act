@@ -35,6 +35,47 @@ mut def distances_t(a: array[float], b: array[float], output: array[float],
             output[i * nc + j] = total
 
 
+mut def row_dots(x: array[float], y: array[float], out: array[float],
+                 nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            offset = j * nk
+            total = 0.0
+            for k in range(nk):
+                total += x[i * nk + k] * y[offset + k]
+            out[i * nc + j] = total
+
+
+# Replacing both reads of b by the same transposed slot would be wrong.
+mut def mixed_reads(b: array[float], out: array[float], nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += b[j * nk + k] - b[k]
+            out[i * nc + j] = total
+
+
+# A dense stride alone does not prove that the copied region starts at 0.
+mut def offset_read(b: array[float], out: array[float], nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += b[j * nk + k + 1]
+            out[i * nc + j] = total
+
+
+mut def two_inputs(a: array[float], b: array[float], out: array[float],
+                   nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += a[j * nk + k] * b[j * nk + k]
+            out[i * nc + j] = total
+
+
 # Each example below violates a different condition for interchange.
 mut def repeated_slot(a: array[float], out: array[float], n: int):
     for i in range(n):
@@ -245,8 +286,67 @@ mut def check_interchange():
     assert list(result) == [4.0, 13.0, 22.0, 15.0]
 
 
+mut def check_transpose():
+    # Rectangular, with a scalar tail. Both inputs may share storage.
+    nr = 17
+    nk = 67
+    nc = 71
+    points: array[float] = array(nc * nk, 0.0)
+    out: array[float] = array(nr * nc + 1, -1.0)
+    for j in range(nc):
+        for k in range(nk):
+            points[j * nk + k] = float(j + k)
+    distances(points, points, out, nr, nk, nc)
+    for i in range(nr):
+        for j in range(nc):
+            assert out[i * nc + j] == float(nk * (i - j) * (i - j))
+    assert out[nr * nc] == -1.0
+    mixed_reads(points, out, nr, nk, nc)
+    assert out[nc - 1] == float(nk * (nc - 1))
+
+    # Each small term disappears when added to 2**54 in source order.
+    origin: array[float] = array(nr * nk, 0.0)
+    b: array[float] = array(nc * nk, 1.0)
+    for j in range(nc):
+        b[j * nk] = 134217728.0
+    distances(origin, b, out, nr, nk, nc)
+    for t in range(nr * nc):
+        assert out[t] == 18014398509481984.0
+
+    # A short last point must fail only after storing all preceding results.
+    short: array[float] = array(nc * nk - 1, 1.0)
+    try:
+        distances(origin, short, out, nr, nk, nc)
+    except IndexError as err:
+        assert err.index == nc * nk - 1
+        for j in range(nc - 1):
+            assert out[j] == float(nk)
+        assert out[nc - 1] == 18014398509481984.0
+    else:
+        raise ValueError("distances accepted a short input")
+
+    # Aliased output must see the previous row's stores to the first point.
+    alias: array[float] = array(nc * nk, 1.0)
+    distances(origin, alias, alias, nr, nk, nc)
+    assert alias[0] == float(nk) and alias[nc] == float(nk * nk * nk)
+
+    # A saved row offset and different arithmetic use the same layout proof.
+    # The second product must round to 1.0 before the addition.
+    delta = 0.000000007450580596923828125
+    for i in range(nr):
+        origin[i * nk] = -1.0
+        origin[i * nk + 1] = 1.0 + delta
+    for j in range(nc):
+        b[j * nk] = 1.0
+        b[j * nk + 1] = 1.0 - delta
+    row_dots(origin, b, out, nr, nk, nc)
+    for t in range(nr * nc):
+        assert out[t] == 0.0
+
+
 actor main(env):
     action def __startup__():
         check()
         check_interchange()
+        check_transpose()
         env.exit(0)
