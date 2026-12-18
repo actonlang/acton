@@ -22,6 +22,7 @@ import Acton.NameInfo
 import Acton.Builtin
 import Acton.Prim
 import Utils
+import Data.List (nub, partition)
 
 
 class QType a where
@@ -458,6 +459,20 @@ commonEnvOf suites
   | otherwise                       = foldl restrict (envOf $ head liveSuites) (map bound $ tail liveSuites)
   where liveSuites                  = filter fallsthru suites
 
+-- Source attributes use the order of their first declaration, whether it is
+-- a signature or a binding. Synthesized fields retain their prefix, and
+-- methods retain their existing slot order independently of data fields.
+orderActorFields                    :: [Name] -> TEnv -> TEnv
+orderActorFields ns te              = generated ++ ordered ++ other
+  where (fields,other)              = partition (field . snd) te
+        generated                  = [ i | i@(n,_) <- fields, n `notElem` ns ]
+        ordered                    = [ i | n <- nub ns, i@(x,_) <- fields, x == n ]
+        field NVar{}               = True
+        field NSVar{}              = True
+        field (NSig _ Property _)  = True
+        field (NSig sc _ _)        = case sctype sc of TFun{} -> False; _ -> True
+        field _                    = False
+
 instance EnvOf Decl where
     envOf (Def _ n q p k (Just t) b dec fx doc)
                                     = [(n, NDef (TSchema NoLoc q $ TFun NoLoc fx (prowOf p) (krowOf k) t) dec doc)]
@@ -465,7 +480,7 @@ instance EnvOf Decl where
     envOf (Typedef _ n q t doc)     = [(n, NType q t doc)]
 
     envOf (Actor _ n q (ActorParams a p k) us ini ss fin doc) =
-        [(n,NAct q (ActorParams a (prowOf p) (krowOf k)) (leftpath us) (captures ++ map wrap te ++ internals) fin doc)]
+        [(n,NAct q (ActorParams a (prowOf p) (krowOf k)) (leftpath us) (captures ++ orderActorFields (bound ss) (map wrap te ++ internals)) fin doc)]
       where captures = [((if hasNotImpl ss then nativeCaptureName else captureName) n,NVar t) | (n,NVar t) <- envOf p ++ envOf k,
                                                capturesParam ss n]
             terms = nTerms (envOf ss)

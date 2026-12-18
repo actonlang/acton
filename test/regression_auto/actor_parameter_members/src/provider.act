@@ -64,3 +64,26 @@ actor Captured(value: str):
 
     pure def read() -> str:
         return value
+
+# Signatures establish declaration order even when their values are supplied
+# later or by a subclass. Methods between attributes do not reorder fields.
+actor Ordered:
+    first = "first"
+    middle: str
+    later: str
+
+    pure def start() -> str:
+        return first
+
+    last = "last"
+    later = "later"
+
+    pure def describe() -> str:
+        return first + " " + middle + " " + later + " " + last
+
+actor LocalOrdered() < Ordered:
+    middle = "middle"
+    own = "own"
+
+    pure def all() -> str:
+        return describe() + " " + own

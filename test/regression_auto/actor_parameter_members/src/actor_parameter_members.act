@@ -26,8 +26,17 @@ actor CaptureChild(value: str) < p.Captured(value):
     pure def describe() -> str:
         return read() + " " + label + " " + own
 
+actor ImportedOrdered() < p.Ordered:
+    middle = "middle"
+    own = "own"
+
+    pure def all() -> str:
+        return describe() + " " + first + " " + middle + " " + later + " " + last + " " + own
+
 actor main(env):
     item = p.Item("Ada")
+    local_ordered = p.LocalOrdered()
+    imported_ordered = ImportedOrdered()
     extended = Extended("Bo")
     captured = CaptureChild("captured")
     renamed = p.Renamed("original")
@@ -64,4 +73,6 @@ actor main(env):
         assert local_assignment("local") == "local!"
         assert local_attributes.describe() == "hidden typed left right state last"
         assert imported_attributes.describe() == "hidden typed left right state last own"
+        assert local_ordered.all() == "first middle later last own"
+        assert imported_ordered.all() == "first middle later last first middle later last own"
         env.exit(0)

@@ -172,8 +172,7 @@ instance Deact Decl where
             wrapped                 = nub $ bound wrapdefs ++ [n | (n,NDef (TSchema _ _ TFun{effect=TFX _ FXProc}) _ _) <- unSig inherited ++ abstractScope]
             wrapdefs                = [ d | Decl _ ds <- decls, d@Def{dname=n, dfx=fx} <- ds, fx == fxProc || fx == fxAction ]
 
-            requirements            = [Signature l0 [x] sc Property | (x,NSig sc _ _) <- signatures, not (isFun $ sctype sc)] ++
-                                      fromTEnv internalRequirements
+            requirements            = fromTEnv internalRequirements
             -- Keep the same slot order as convActorMembers for imported actors.
             (internalRequirements,externalRequirements) = partition internalRequirement $
                                       convActorMembers [(x,public i) | (x,i) <- signatures]
@@ -185,8 +184,15 @@ instance Deact Decl where
             isFun TFun{} = True
             isFun _ = False
 
+            -- Use the typed interface's declaration order: normalization can
+            -- change the order of bindings introduced by pattern assignments.
+            propertyOrder           = case lookupModuleInfo (captureModuleX $ envX env) env >>= (`moduleLookupName` n) of
+                                        Just (NAct _ _ _ te _ _) -> dom te
+                                        _ -> bound body
             propsigs                = [Signature l0 [field] (monotype t) Property | (x,field) <- captures, Just (NVar t) <- [lookup x (envOf params)]] ++
-                                      [ Signature l0 [n] (monotype t) Property | (n,t) <- concatMap props inits ]
+                                      fromTEnv (orderActorFields propertyOrder $ envOf properties)
+            properties              = [ Signature l0 [x] (monotype t) Property | (x,t) <- concatMap props inits ] ++
+                                      [ Signature l0 [x] sc Property | (x,NSig sc _ _) <- signatures, not (isFun $ sctype sc) ]
 
             props (VarAssign _ p _) = [ (n, t) | PVar _ n (Just t) <- p ]
             props (Assign _ p _)    = [ (n, t) | PVar _ n (Just t) <- p, n `elem` locals ]

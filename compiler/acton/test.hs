@@ -253,6 +253,32 @@ compilerTests =
   [
     testCase "target native" $ do
         testBuild "--target native" ExitSuccess False "test/project/simple"
+  , testCase "actor attributes retain declaration order" $
+      forM_ [("deferred", ""), ("eager", "--no-dbp")] $ \(mode, flags) ->
+        withSystemTempDirectory ("acton-attribute-order-" ++ mode) $ \tmp -> do
+          let fixture = "../../test/regression_auto/actor_parameter_members"
+              check header actor expected = do
+                text <- readFile (tmp </> "out/types/proj" </> header)
+                let start = "struct projQ_" ++ actor ++ " {"
+                    body = takeWhile (/= "};") $ drop 1 $ dropWhile (/= start) $ lines text
+                    fields = map (dropWhile (== ' ')) body
+                assertBool ("missing " ++ start) (not $ null body)
+                assertEqual (mode ++ " " ++ actor ++ " field order")
+                  expected (filter (`elem` expected) fields)
+              parentFields = map (\n -> "B_str " ++ n ++ ";") ["first", "middle", "later", "last"]
+          createDirectoryIfMissing True (tmp </> "src")
+          forM_ ["Build.act", "src/provider.act", "src/actor_parameter_members.act"] $ \file ->
+            copyFile (fixture </> file) (tmp </> file)
+          testBuild ("--skip-build " ++ flags) ExitSuccess False tmp
+          check "provider.h" "providerQ_Ordered" parentFields
+          check "provider.h" "providerQ_LocalOrdered" (parentFields ++ ["B_str own;"])
+          check "actor_parameter_members.h" "actor_parameter_membersQ_ImportedOrdered"
+            (parentFields ++ ["B_str own;"])
+          -- Rebuild only the importer against the cached provider interface.
+          appendFile (tmp </> "src/actor_parameter_members.act") "\n_cache_probe = 1\n"
+          testBuild ("--skip-build " ++ flags) ExitSuccess False tmp
+          check "actor_parameter_members.h" "actor_parameter_membersQ_ImportedOrdered"
+            (parentFields ++ ["B_str own;"])
   , testCase "mixed dots in qualified name" $ do
         (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (shell $ "rm -rf ../../test/compiler/mixed-dots/out") ""
         testBuild "" ExitSuccess False "../../test/compiler/mixed-dots/"

@@ -35,7 +35,7 @@ import Acton.Builtin
 import Acton.Prim
 import Acton.NameInfo
 import Acton.Env
-import Acton.QuickType (EnvOf(..))
+import Acton.QuickType (EnvOf(..), orderActorFields)
 import Acton.Solver
 import Acton.Subst
 import Acton.Transform
@@ -493,7 +493,7 @@ refreshActorCaptures te stmt            = map refresh te
                                                            capturesParam body x]
                                               captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
                                               captured _ = False
-                                          in (n,NAct q ps us (captures ++ filter (not . captured . fst) members) fin doc)
+                                          in (n,NAct q ps us (captures ++ orderActorFields (bound body) (filter (not . captured . fst) members)) fin doc)
         refresh entry                   = entry
 
 -- Insertion happens while solving row adaptation. Re-run ordinary inference
@@ -2132,12 +2132,22 @@ instance Check Decl where
                                              popFX
                                              (cs1,eq1) <- markScoped env n q te (csp++csk++csSuper++csr++csb++cs0++inheritedChecks)
                                              inherited' <- usubst inherited
-                                             let body = bindWits (eq1++eq0) ++ map internalSignature requirements' ++ promoteActorOverrides inherited' b'
+                                             let body = bindWits (eq1++eq0) ++ restoreBody declarations
+                                                          (map internalSignature requirements') (promoteActorOverrides inherited' b')
                                                  act = Actor l n (noqual env q) (ActorParams a (qualWPar env q p') k') (map snd as) super body fin ddoc
                                              return (cs1, act)
       where NAct _ _ as _ _ _ = findName n env
             inherited                   = actorParentEnv env as
-            (requirements,implementations) = partition requirement (concatMap splitSignature b)
+            declarations                = concatMap splitSignature b
+            (requirements,implementations) = partition requirement declarations
+            -- Requirements are checked separately, but their declared positions
+            -- determine field order just as initialized attributes do.
+            restoreBody [] [] []        = []
+            restoreBody (s:ss) (r:rs) is
+              | requirement s           = r : restoreBody ss rs is
+            restoreBody (s:ss) rs (i:is)
+              | not (requirement s)     = i : restoreBody ss rs is
+            restoreBody _ _ _           = error "actor declaration count changed during type checking"
             splitSignature (Signature l ns sc dec) = [Signature l [n] sc dec | n <- ns]
             splitSignature s = [s]
             requirement (Signature _ ns _ _) = all (`notElem` assigned [s | s <- b, not (isSig s)]) ns
