@@ -196,13 +196,17 @@ ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Optionals, gc_field_listsQ_Optional
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Point, gc_field_listsQ_PointG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Holder, gc_field_listsQ_HolderG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_IntHolder, gc_field_listsQ_IntHolderG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_IntHolder, gc_field_listsQ_HolderG_GCFIELDS, extra);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_OptHolder, gc_field_listsQ_OptHolderG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_OptHolder, gc_field_listsQ_HolderG_GCFIELDS, $optional_gc_field_listsQ_OptHolder_0);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Pair, gc_field_listsQ_PairG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Flags, gc_field_listsQ_FlagsG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Wide, gc_field_listsQ_WideG_GCFIELDS, 2);
 ACTON_GC_CHECK_WORDS(struct gc_field_listsQ_Wide, gc_field_listsQ_WideG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_SubOptionals, gc_field_listsQ_SubOptionalsG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_SubOptionals, gc_field_listsQ_OptionalsG_GCFIELDS, $optional_gc_field_listsQ_SubOptionals_0);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Fault, gc_field_listsQ_FaultG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_Fault, B_ExceptionG_GCFIELDS, code);
 #ifndef gc_field_listsQ_NativeG_GCFIELDS
 #error "class Native has its instance struct written in C: define its field list gc_field_listsQ_NativeG_GCFIELDS next to struct gc_field_listsQ_Native (https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)"
 #else
@@ -217,6 +221,7 @@ ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_L_10Cont, gc_field_listsQ_L_10ContG
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_L_11proc, gc_field_listsQ_L_11procG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Worker, gc_field_listsQ_WorkerG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Counter, gc_field_listsQ_CounterG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_Counter, B_ActorG_GCFIELDS, CounterD_gc_field_listsD_wG_capture);
 #ifndef gc_field_listsQ_NativeG_GCFIELDS
 #define gc_field_listsQ_NativeG_GCFIELDS($F, $X)
 #endif

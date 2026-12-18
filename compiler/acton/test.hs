@@ -1090,50 +1090,7 @@ compilerTests =
         -- floats of its FixedArray[8, float] at words 58 to 65: the check of
         -- chunk 1 exists only if the vector counts as eight words.
         -- --only-build compiles the C that is in out/types as it is.
-        withSystemTempDirectory "acton-gc-field-list" $ \proj -> do
-          actonExe <- canonicalizePath "../../dist/bin/acton"
-          let fp = Fingerprint.formatFingerprint
-                     (Fingerprint.updateFingerprintPrefix
-                       (Fingerprint.fingerprintPrefixForName "gc_field_list") 1)
-              header = proj </> "out" </> "types" </> "gc_field_list" </> "fields.h"
-              build args = readCreateProcessWithExitCode (proc actonExe (args ++ ["--color", "never"])){ cwd = Just proj } ""
-              ints from to = [ "    f" ++ show i ++ ": int" | i <- [from .. to :: Int] ]
-              setInts from to = [ "        self.f" ++ show i ++ " = n" | i <- [from .. to :: Int] ]
-          createDirectoryIfMissing True (proj </> "src")
-          writeFile (proj </> "Build.act") $ unlines
-            [ "name = \"gc_field_list\""
-            , "fingerprint = " ++ fp
-            ]
-          writeFile (proj </> "src" </> "fields.act") $ unlines $
-            [ "from std.fixedarray import FixedArray, filled"
-            , ""
-            , "class Holder:"
-            , "    s: str"
-            , "    n: int"
-            , ""
-            , "    def __init__(self, s: str, n: int):"
-            , "        self.s = s"
-            , "        self.n = n"
-            , ""
-            , "class Wide:"
-            ] ++ ints 0 63 ++ ["    s: str"] ++ ints 64 68 ++
-            [ ""
-            , "    def __init__(self, s: str, n: int):"
-            ] ++ setInts 0 63 ++ ["        self.s = s"] ++ setInts 64 68 ++
-            [ ""
-            , "class Vectored:"
-            ] ++ ints 0 56 ++ ["    v: FixedArray[8, float]", "    s: str"] ++
-            [ ""
-            , "    def __init__(self, s: str, n: int):"
-            ] ++ setInts 0 56 ++ ["        self.v = filled(0.5)", "        self.s = s"] ++
-            [ ""
-            , "actor main(env):"
-            , "    action def __startup__():"
-            , "        h = Holder(\"h\", 1)"
-            , "        w = Wide(\"w\", 2)"
-            , "        v = Vectored(\"v\", 3)"
-            , "        env.exit(0 if h.n == 1 and w.f68 == 2 and v.f56 == 3 and v.v[7] == 0.5 and v.s == \"v\" else 1)"
-            ]
+        withFieldListProject $ \header build -> do
           (code, out, err) <- build ["build"]
           assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
           h <- readFile header
@@ -1161,6 +1118,33 @@ compilerTests =
             "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Wide, gc_field_listQ_fieldsQ_WideG_GCFIELDS, 1)"
           leftOut "gc_field_listQ_fieldsQ_Vectored"
             "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Vectored, gc_field_listQ_fieldsQ_VectoredG_GCFIELDS, 1)"
+  , testCase "a subclass struct that lacks a member of its parent stops the build" $ do
+        -- The list of Child starts with the list of Parent, whose entries name
+        -- struct Parent, and goes on with s and n, which Child declares
+        -- itself. Struct Child holds the optional int o of Parent in the line
+        -- of the layout macro of o, and the code reads and writes o through
+        -- the macros of Parent. The generated header without that line in
+        -- struct Child compiles, and the entries of Parent and of Child still
+        -- cover every word of Child, so the check of the words passes. Only the
+        -- check of the list of the parent (ACTON_GC_CHECK_PARENT in
+        -- base/rts/common.h) stops the build: o of Parent ends after the start
+        -- of s.
+        withFieldListProject $ \header build -> do
+          (code, out, err) <- build ["build"]
+          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
+          h <- readFile header
+          let struct = "struct gc_field_listQ_fieldsQ_Child"
+              layout = "    gc_field_listQ_fieldsQ_ChildG_optional_layout_o"
+              kept = filter (/= layout) (lines h)
+          assertEqual ("the header has one line " ++ layout) (length (lines h) - 1) (length kept)
+          writeFile header (unlines kept)
+          (code', out', err') <- build ["build", "--only-build"]
+          let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
+          assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
+          assertBool ("the check names the struct and its first own member\n" ++ ctx)
+            ((struct ++ ": a member of the parent's field list ends after the start of s, the first member that "
+              ++ struct ++ " declares itself") `isInfixOf` (out' ++ err'))
+          assertEqual ("the check is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out' ++ err')))
   , testCase "an instance struct written in C has its field list checked" $ do
         -- A class whose __init__ is NotImplemented has its instance struct
         -- written in C. test/project/c_struct/src/main.ext.c writes those of
@@ -6350,6 +6334,74 @@ withCProject name act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
 -- extension and an action that builds it
 withCStructProject :: (FilePath -> FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
 withCStructProject act = withCProject "c_struct" $ \proj -> act proj (proj </> "src" </> "main.ext.c")
+
+-- A project of the module fields, whose classes have field lists of one and
+-- of two chunks, and of a parent and a subclass, in a temporary directory:
+-- passes the path of the generated header of fields and an action that runs
+-- acton with the given arguments in the project
+withFieldListProject :: (FilePath -> ([String] -> IO (ExitCode, String, String)) -> IO a) -> IO a
+withFieldListProject act = withSystemTempDirectory "acton-gc-field-list" $ \proj -> do
+  actonExe <- canonicalizePath "../../dist/bin/acton"
+  let fp = Fingerprint.formatFingerprint
+             (Fingerprint.updateFingerprintPrefix
+               (Fingerprint.fingerprintPrefixForName "gc_field_list") 1)
+      build args = readCreateProcessWithExitCode (proc actonExe (args ++ ["--color", "never"])){ cwd = Just proj } ""
+      ints from to = [ "    f" ++ show i ++ ": int" | i <- [from .. to :: Int] ]
+      setInts from to = [ "        self.f" ++ show i ++ " = n" | i <- [from .. to :: Int] ]
+  createDirectoryIfMissing True (proj </> "src")
+  writeFile (proj </> "Build.act") $ unlines
+    [ "name = \"gc_field_list\""
+    , "fingerprint = " ++ fp
+    ]
+  writeFile (proj </> "src" </> "fields.act") $ unlines $
+    [ "from std.fixedarray import FixedArray, filled"
+    , ""
+    , "class Holder:"
+    , "    s: str"
+    , "    n: int"
+    , ""
+    , "    def __init__(self, s: str, n: int):"
+    , "        self.s = s"
+    , "        self.n = n"
+    , ""
+    , "class Wide:"
+    ] ++ ints 0 63 ++ ["    s: str"] ++ ints 64 68 ++
+    [ ""
+    , "    def __init__(self, s: str, n: int):"
+    ] ++ setInts 0 63 ++ ["        self.s = s"] ++ setInts 64 68 ++
+    [ ""
+    , "class Vectored:"
+    ] ++ ints 0 56 ++ ["    v: FixedArray[8, float]", "    s: str"] ++
+    [ ""
+    , "    def __init__(self, s: str, n: int):"
+    ] ++ setInts 0 56 ++ ["        self.v = filled(0.5)", "        self.s = s"] ++
+    [ ""
+    , "class Parent:"
+    , "    o: ?int"
+    , "    p: str"
+    , ""
+    , "    def __init__(self, o: ?int, p: str):"
+    , "        self.o = o"
+    , "        self.p = p"
+    , ""
+    , "class Child(Parent):"
+    , "    s: str"
+    , "    n: int"
+    , ""
+    , "    def __init__(self, o: ?int, p: str):"
+    , "        Parent.__init__(self, o, p)"
+    , "        self.s = p"
+    , "        self.n = 1"
+    , ""
+    , "actor main(env):"
+    , "    action def __startup__():"
+    , "        h = Holder(\"h\", 1)"
+    , "        w = Wide(\"w\", 2)"
+    , "        v = Vectored(\"v\", 3)"
+    , "        c = Child(4, \"c\")"
+    , "        env.exit(0 if h.n == 1 and w.f68 == 2 and v.f56 == 3 and v.v[7] == 0.5 and v.s == \"v\" and c.o == 4 and c.s == \"c\" else 1)"
+    ]
+  act (proj </> "out" </> "types" </> "gc_field_list" </> "fields.h") build
 
 -- Actual test functions
 -- expRet refers to the return code of acton

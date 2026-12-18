@@ -169,6 +169,7 @@ ACTON_GC_CHECK_FIELDS(struct deactQ_L_20action, deactQ_L_20actionG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct deactQ_Apa, deactQ_ApaG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct deactQ_Bepa, deactQ_BepaG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct deactQ_main, deactQ_mainG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct deactQ_main, B_ActorG_GCFIELDS, mainD_deactD_envG_capture);
 B_ShowD_str deactQ_W_348module;
 $ShowTuple deactQ_W_349module;
 B_ShowD_int deactQ_W_1module;

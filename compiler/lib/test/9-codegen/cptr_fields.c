@@ -61,6 +61,7 @@ ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_Handle, cptr_fieldsQ_HandleG_GCFIELDS,
 ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_L_1proc, cptr_fieldsQ_L_1procG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_L_2proc, cptr_fieldsQ_L_2procG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct cptr_fieldsQ_Conn, cptr_fieldsQ_ConnG_GCFIELDS, 1);
+ACTON_GC_CHECK_PARENT(struct cptr_fieldsQ_Conn, B_ActorG_GCFIELDS, _h);
 B_ShowD_cptr cptr_fieldsQ_W_88module;
 B_ShowD_list cptr_fieldsQ_W_89module;
 B_value cptr_fieldsQ_HandleD___get_attr__ (cptr_fieldsQ_Handle self, B_str name) {

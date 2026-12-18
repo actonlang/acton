@@ -229,6 +229,22 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 #define ACTON_GC_CHECK_WORDS(T, FIELDS, k)                                   \
     _Static_assert((0 FIELDS(ACTON_GC_COVER, k)) == ACTON_GC_ALL_WORDS(T, k), \
                    #T ": a member is missing from the field list")
+// Stops the build unless every member of PFIELDS, the list of the parent that
+// the list of T starts with, ends at or before the start of f, the first
+// member that T declares itself. The entries of the parent name the struct of
+// the parent, so the check of the words passes a struct T that lacks a member
+// of its parent as long as the members of T cover the words. An entry of the
+// parent then names a word that holds another member in T, and a pointer of T
+// in a word that only a scalar entry of the parent names is left out of the
+// descriptor. The members that T declares itself follow in its list in the
+// order of the struct, so with this check on every list that starts with the
+// list of a parent, no two members of a list overlap.
+#define ACTON_GC_ENDS_AFTER(S, f, off) + (offsetof(S, f) + sizeof(((S *)0)->f) > (off))
+#define ACTON_GC_CHECK_PARENT(T, PFIELDS, f)                                 \
+    _Static_assert((0 PFIELDS(ACTON_GC_ENDS_AFTER, offsetof(T, f))) == 0,    \
+                   #T ": a member of the parent's field list ends after"     \
+                   " the start of " #f ", the first member that " #T         \
+                   " declares itself")
 
 // The collector kind for the objects of struct T: the pointer-free kind if no
 // member of the field list is a pointer, the normal kind, which scans every

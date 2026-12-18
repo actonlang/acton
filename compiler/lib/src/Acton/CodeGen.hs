@@ -721,7 +721,7 @@ decl env (Class _ n q a b _ ddoc)
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
         props                       = declaredProps env n
-        (optionalFields,properties,gcFields) = optionalFieldDecls env n a props nativeLayout property
+        (optionalFields,properties,gcFields) = optionalFieldDecls env n a props (nativeLayout b) property
         property i t
           | i == name "_exception_show", isExceptionClass env tc
                                     = text "_Atomic(B_value)" <+> gen env i
@@ -732,7 +732,6 @@ decl env (Class _ n q a b _ ddoc)
                                       nest 4 (classlink env n $+$ vcat properties) $+$
                                       char '}' <> semi $+$
                                       gcFieldMacros env n gcFields
-        nativeLayout                = any hasNotImpl [ ss | Decl _ ds <- b, Def{dbody=ss} <- ds ]
 decl env (Def _ n q p _ (Just t) _ _ fx ddoc)
                                     = repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
 decl env Typedef{}                  = empty
@@ -803,7 +802,7 @@ gcChecks env stmts                  = vcat [ guards (cLists n a b) (checks n a b
         checks n a b
           | p : _ <- [ p | c <- a, GName m p <- [unalias env (tcname c)], Just m == thismod env, p `elem` writtenInC ]
                                     = stop (subclasses n p empty)
-          | otherwise               = noAttributes n a $+$ gcFieldChecks env n (declaredProps env n)
+          | otherwise               = noAttributes n a $+$ gcFieldChecks env n (declaredProps env n) $+$ gcParentCheck env n a b
         -- The first missing list of gs gives its message
         guards [] rest              = rest
         guards ((q,msg) : gs) rest  = text "#ifndef" <+> gcFieldsName env q $+$ stop msg $+$
@@ -881,6 +880,10 @@ constub env t n r b
 -- for the classes of __builtin__, else in the C extension of its module
 definedInC env n b                  = any hasNotImpl [ b' | Decl _ ds <- b, Def{dname=n',dbody=b'} <- ds, n' == initKW ] ||
                                       notImplBody b && initKW `elem` abstractAttrs env (NoQ n)
+
+-- A class with a method written in C keeps its optional scalars boxed
+-- (optionalFieldDecls)
+nativeLayout b                      = any hasNotImpl [ ss | Decl _ ds <- b, Def{dbody=ss} <- ds ]
 
 -- A class has a constructor unless its __init__ is abstract, or another
 -- attribute is abstract and nothing in the class is NotImplemented
@@ -1017,6 +1020,17 @@ gcFieldChecks env n props           = text "ACTON_GC_CHECK_FIELDS" <> parens (ar
   where args                        = instStruct env n <> comma <+> gcFieldsName env (NoQ n)
         chunks                      = (1 + sum (map (attrWords . snd) props) + length (filter (isOptionalScalar . snd) props) + 63) `div` 64
         attrWords t                 = if t == tFixed8 then 8 else 1
+
+-- For a class n with parents a and body b whose struct is generated and holds
+-- members of its own after those of its parent: stops the C build unless every
+-- member of the list of the parent, which the list of n starts with
+-- (gcFieldMacros), ends at or before the start of the first member that n
+-- declares itself
+gcParentCheck env n a b
+  | not (definedInC env n b), (Just c, f : _) <- gcFields
+                                    = text "ACTON_GC_CHECK_PARENT" <> parens (instStruct env n <> comma <+> gcFieldsName env (tcname c) <> comma <+> f) <> semi
+  | otherwise                       = empty
+  where (_,_,gcFields)              = optionalFieldDecls env n a (declaredProps env n) (nativeLayout b) (varsig env)
 
 -- Stores the descriptor of the objects of the class of method table table,
 -- whose instance struct and field list are struct and fields, into the table
