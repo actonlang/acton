@@ -66,7 +66,7 @@ actor main(env: Env):
     var started: int = 0
     var reported: int = 0
 
-    proc def print_result() -> None:
+    proc def _print_result() -> None:
         print("P4\n%d %d" % (size, size))
         print(md5.hash(b"".join(pixels)).hex())
         env.exit(0)
@@ -75,19 +75,19 @@ actor main(env: Env):
         pixels[n] = bs
         reported += 1
         if reported == size:
-            print_result()
+            _print_result()
         elif started < size:
             workers[wId].doWork(started, imaginary[started])
             started += 1
 
-    proc def __startup__():
+    action def __startup__():
         size = int(env.argv[1]) if len(env.argv) > 1 else 200
         size = (size + 7) // 8 * 8
         real: array[float] = array(size)
         imaginary = array(size)
         pixels = [b""] * size
         if size == 0:
-            print_result()
+            _print_result()
             return
 
         inv = 2.0 / float(size)

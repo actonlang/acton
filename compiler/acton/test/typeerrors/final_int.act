@@ -6,7 +6,7 @@ class Tagged(int):
         self.tag = tag
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         t = Tagged(5, "seven")
         print(t + 1)
         env.exit(0)

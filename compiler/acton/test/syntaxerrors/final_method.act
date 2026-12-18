@@ -9,6 +9,6 @@ class Box(object):
         return self.n
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         print(Box(1).get())
         env.exit(0)

@@ -12,7 +12,7 @@ class Point3(Point):
         self.z = z
 
 actor main(env):
-    proc def __startup__():
+    action def __startup__():
         p = Point3(1, 2, 3)
         print(p.z)
         env.exit(0)
