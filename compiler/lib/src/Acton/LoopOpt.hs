@@ -3,7 +3,8 @@
 module Acton.LoopOpt
     ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
     , Pointwise(..), Scalar(..), pointwise
-    , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested, invariantStop
+    , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
+    , RangeBounds(..), Limits(..), proveRanges, arrayLength
     , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor
     ) where
 
@@ -109,22 +110,32 @@ analyze _ _ _ = Nothing
 pointwise :: Plans -> Name -> Expr -> Maybe Pointwise
 pointwise plans iter stop = do
     Simple plan <- Map.lookup iter plans
-    Call _ f (PosArg a PosNil) KwdNil <- pure (unwrap stop)
-    guard (primitive f == Just primUArrayLen && local a == Just (destination plan))
+    guard (arrayLength stop == Just (destination plan))
     return plan
 
--- A rectangular nest has one chain of counted loops. Keep the statements
+arrayLength :: Expr -> Maybe Name
+arrayLength e = do
+    Call _ f (PosArg a PosNil) KwdNil <- pure (unwrap e)
+    guard (primitive f == Just primUArrayLen)
+    local a
+
+-- A nest has one chain of counted loops. Keep the statements
 -- leading into each child so the backend can validate each range and its
 -- payload in the same lexical environment as ordinary counted-loop lowering.
 type Scope = Map.Map Name Type
 data Nest = Nest Scope [Domain] [Check] (Maybe Schedule)
 data Domain = Domain Name Suite Stmt Stmt Suite
 
+-- A missing optional end changes range(start, None) into range(0, start).
+-- Only a definitely present endpoint can be used as an upper bound.
+data RangeBounds = RangeTo Expr | RangeFromTo Expr Expr | RangeOptional Expr Expr
+
 -- Keep the affine expression for each subscript. For a bounds check,
 -- evaluate each Counter at its last value. Count covers the stride update
 -- after the final access. For interchange, track the column coefficient.
 data Bound = Fixed Expr | Counter Name | Count Name | Saved Name
-           | Sum Bound Bound | Scale Bound Bound
+           | Sum Bound Bound | Scale Bound Bound | Difference Name Name
+           | LowerClip Name Expr | UpperClip Name Expr
 data Access = ReadAt | WriteAt
 data Check = Fits Access Name Bound | Remember Name Bound | Representable Bound
 
@@ -137,7 +148,86 @@ invariantStop :: Scope -> Expr -> Bool
 invariantStop scope e = case unwrap e of
     Int _ n _ -> n > 0 && n <= toInteger (maxBound :: Int64)
     Var _ (NoQ n) -> Map.member n scope
+    _ | Just a <- arrayLength e -> Map.lookup a scope == Just (tArray tFloat)
     _ -> False
+
+-- Upper bounds for guards only. The original loop headers still compute
+-- the actual range on every row. A strict triangle has one fewer column
+-- than rows. The difference bound applies only to the proved pair i - k.
+data Limits = Limits
+    { upperBounds :: Map.Map Name Expr
+    , strictColumn :: Maybe Name
+    , differenceBounds :: Map.Map (Name, Name) Expr
+    }
+
+proveRanges :: Nest -> [RangeBounds] -> Maybe Limits
+proveRanges (Nest scope domains checks _) ranges = rectangular <|> varying
+  where
+    names = [i | Domain i _ _ _ _ <- domains]
+    clips = [(n,b) | Remember n b <- checks, isClip b]
+    gaps = concatMap differences checks
+
+    rectangular = do
+        guard (null clips && null gaps)
+        stops <- mapM regular ranges
+        return (Limits (Map.fromList (zip names stops)) Nothing Map.empty)
+    regular (RangeTo e) | invariantStop scope e = Just e
+    regular _ = Nothing
+
+    varying = do
+        ([i,k], [RangeTo rows, inner]) <- pure (names, ranges)
+        guard (invariantStop scope rows && all (== (i,k)) gaps)
+        let limits cols strict width =
+                Limits (Map.fromList [(i,rows), (k,cols)]) strict (Map.singleton (i,k) width)
+            -- max(0,i-n+1) <= k < min(i+1,m) implies both
+            -- 0 <= k < m and 0 <= i-k < n, even for partial outputs.
+            window lo hi = do
+                guard (length clips == 2)
+                LowerClip x n <- local lo >>= (`lookup` clips)
+                UpperClip y m <- local hi >>= (`lookup` clips)
+                guard (x == i && y == i)
+                return (limits m Nothing n)
+        case inner of
+            -- 0 <= k < i (or i+1) implies 0 <= i-k < rows.
+            RangeTo stop | null clips, local stop == Just i -> Just (limits rows (Just k) rows)
+                         | null clips, successorOf i stop -> Just (limits rows Nothing rows)
+            RangeFromTo lo hi -> window lo hi
+            RangeOptional lo hi -> window lo hi
+            _ -> Nothing
+
+    isClip LowerClip{} = True
+    isClip UpperClip{} = True
+    isClip _ = False
+    differences (Remember _ b) = pairs b
+    differences (Fits _ _ b) = pairs b
+    differences (Representable b) = pairs b
+    pairs (Difference i k) = [(i,k)]
+    pairs (Sum x y) = pairs x ++ pairs y
+    pairs (Scale x y) = pairs x ++ pairs y
+    pairs _ = []
+
+successorOf :: Name -> Expr -> Bool
+successorOf i e
+  | BinOp _ x Plus y <- unwrap e, Int _ 1 _ <- unwrap y = local x == Just i
+  | otherwise = False
+
+-- Only integer comparisons and these precise two arms establish a clip.
+-- In particular, both arms of an optional upper bound supply an integer.
+clippedBound :: Scope -> Indices -> Expr -> Maybe Bound
+clippedBound scope ix e = do
+    Cond _ yes test no <- pure (unwrap e)
+    CompOp _ lhs [OpArg Lt rhs] <- pure (unwrap test)
+    i <- local lhs
+    Counter _ <- Map.lookup i ix
+    n <- local rhs
+    TUnboxed _ t <- Map.lookup n scope
+    guard (t == tInt)
+    case (unwrap yes, unwrap no) of
+        (Int _ 0 _, BinOp _ sub Plus one)
+          | Int _ 1 _ <- unwrap one, BinOp _ x Minus y <- unwrap sub,
+            local x == Just i, local y == Just n -> Just (LowerClip i rhs)
+        _ | successorOf i yes && local no == Just n -> Just (UpperClip i rhs)
+        _ -> Nothing
 
 -- Integer locals describe offsets. Float locals can carry reductions, but
 -- cannot influence an address or a trip count. No calls, control transfers,
@@ -190,6 +280,11 @@ analyzeNest scope first loop following = do
         return (Map.insert n (at (Counter i)) ix, Representable (at (Count i)) : cs)
     advance _ _ _ _ _ = Nothing
 
+    statement (ix, fs, locals, cs) (Assign _ [PVar l n (Just ty)] rhs)
+      | ty == TUnboxed l tInt || ty == tOpt tInt,
+        Just b <- clippedBound scope ix rhs = do
+        guard (fresh ix fs n)
+        return (Map.insert n (Saved n) ix, fs, locals, Remember n b : cs)
     statement (ix, fs, locals, cs) (Assign _ [PVar _ n (Just (TUnboxed _ t))] rhs) = do
         guard (fresh ix fs n)
         if t == tInt then do
@@ -233,6 +328,10 @@ analyzeNest scope first loop following = do
     indexBound :: Indices -> Expr -> Maybe Bound
     indexBound ix e = case unwrap e of
         Var _ (NoQ n) | Just b <- Map.lookup n ix -> Just b
+        BinOp _ x Minus y -> do
+            Counter i <- local x >>= (`Map.lookup` ix)
+            Counter k <- local y >>= (`Map.lookup` ix)
+            return (Difference i k)
         BinOp _ x Plus y -> Sum <$> indexBound ix x <*> indexBound ix y
         BinOp _ x Mult y -> (Scale <$> indexBound ix x <*> invariant y)
                         <|> (Scale <$> indexBound ix y <*> invariant x)

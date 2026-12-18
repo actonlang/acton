@@ -35,7 +35,7 @@ import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
 import qualified Acton.Boxing as B
 import qualified Acton.LoopOpt as Loop
-import Acton.LoopOpt (isNormalizedForIterator)
+import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
 import qualified Acton.WitnessSharing as W
 import Data.Functor.Identity (Identity(..))
 import Control.Monad (foldM, guard)
@@ -1819,18 +1819,19 @@ genPointwise env iter stop plan checked =
                         $+$ nest 4 fast $+$ text "} else {" $+$ nest 4 (loop checked) $+$ rbrace
 
 -- Validate each dimension with the same range and payload checks as the
--- normal counted loop. The inner limits must be available before entry.
-nestLimits :: GenEnv -> Loop.Nest -> Maybe (Map.Map Name Expr)
-nestLimits env (Loop.Nest scope domains _ _) = snd <$> foldM dimension (env, Map.empty) domains
+-- normal counted loop. LoopOpt derives invariant bounds for these ranges.
+nestLimits :: GenEnv -> Loop.Nest -> Maybe Loop.Limits
+nestLimits env plan@(Loop.Nest _ domains _ _) = do
+    (_, bounds) <- foldM dimension (env, []) domains
+    Loop.proveRanges plan (reverse bounds)
   where
-    dimension (outer, limits) (Loop.Domain i prefix start loop rest) = do
+    dimension (outer, ranges) (Loop.Domain i prefix start loop rest) = do
         let here = genEnvAfterSuite outer prefix
-        (RangeTo stop, 1, _, payload, inner, Assign _ [PVar _ ix _] src : _) <-
+        (bounds, 1, _, payload, inner, Assign _ [PVar _ ix _] src : _) <-
             countedRangeLoop here start loop rest
-        guard (Loop.invariantStop scope stop)
         guard (i == ix && not (i `HashSet.member` localDefined here) &&
                maybeJustValueExpr inner src == Just payload)
-        return (inner, Map.insert i stop limits)
+        return (inner, bounds : ranges)
 
 -- An interchanged nest has the same counted domains as the original.
 -- Reuse normal statement generation for arithmetic and verified accesses.
@@ -1847,19 +1848,31 @@ genSchedule env _ (Loop.Run ss) = fst (genSuite env ss)
 
 -- Retain both the original checked nest and its hoisted version. Only a
 -- proven independent reduction may use the output as temporary storage.
-genNest :: GenEnv -> Name -> Loop.Nest -> Map.Map Name Expr ->
+genNest :: GenEnv -> Name -> Loop.Nest -> Loop.Limits ->
            (Map.Map Name Doc -> Doc) -> Doc -> Doc
-genNest env iter plan@(Loop.Nest _ _ checks _) stops fast checked =
+genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
     lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
-    limits = Map.map (genRawExprAs env tInt) stops
+    stops = Loop.upperBounds proof
+    strict = Loop.strictColumn proof
+    widths = Loop.differenceBounds proof
+    limits = Map.mapWithKey limit stops
+    limit i stop | Just i == strict = parens (extent stop <+> text "- 1")
+                 | otherwise = extent stop
+    -- Do not repeat the loop header's builtin length call in each guard.
+    extent e | Just arr <- Loop.arrayLength e = gen env arr <> text "->length"
+             | otherwise = genRawExprAs env tInt e
     storage n = gen env (Derived iter (Derived n (globalName "storage")))
     arrays = Map.fromList [(n, storage n) | Loop.Fits _ n _ <- checks]
     bindings = vcat [ text "double *const" <+> p <+> equals <+> gen env n <> text "->data;"
                     | (n, p) <- Map.toList arrays ]
     -- Empty dimensions take the original path. In particular, an empty
     -- reduction can still store its initial value into a nonempty output.
-    positive = [d <+> text "> 0" | d <- Map.elems limits]
+    -- Check the unadjusted row count before subtracting one for range(i).
+    positive | Just col <- strict = [extent (stops Map.! col) <+> text "> 1"]
+             | otherwise = [extent e <+> text "> 0"
+                           | e <- Data.List.nubBy sameLimit (Map.elems stops ++ Map.elems widths)]
+    sameLimit a b = rowUnwrap a == rowUnwrap b
     (_, (num, tests)) = runState (foldM check Map.empty checks) (0, [])
     temp i = gen env (Derived iter (globalName ("bound" ++ show i)))
     decls = vcat [text "int64_t" <+> temp i <> semi | i <- [0 .. num-1]]
@@ -1912,6 +1925,7 @@ genNest env iter plan@(Loop.Nest _ _ checks _) stops fast checked =
         Loop.Remember n b -> do
             d <- boundDoc b
             return (Map.insert n d saved)
+        Loop.Fits _ n (Loop.Counter i) | Loop.arrayLength (stops Map.! i) == Just n -> return saved
         Loop.Fits _ n b -> do
             top <- boundDoc b
             require (top <+> text "<" <+> gen env n <> text "->length")
@@ -1926,6 +1940,11 @@ genNest env iter plan@(Loop.Nest _ _ checks _) stops fast checked =
                 return d
         boundDoc (Loop.Counter i) = return (parens (limits Map.! i <+> text "- 1"))
         boundDoc (Loop.Count i) = return (limits Map.! i)
+        boundDoc (Loop.Difference i k) =
+            return (parens (extent (widths Map.! (i,k)) <+> text "- 1"))
+        -- With positive clip sizes, both endpoints lie in [0, i+1].
+        boundDoc (Loop.LowerClip i _) = return (limits Map.! i)
+        boundDoc (Loop.UpperClip i _) = return (limits Map.! i)
         boundDoc (Loop.Saved n) = return (saved Map.! n)
         boundDoc (Loop.Sum x y) = checkedOp "add" x y
         boundDoc (Loop.Scale x y) = checkedOp "mul" x y
@@ -2178,10 +2197,7 @@ isRangeFunction env f
   | Var _ n <- stripTApp f          = unalias env n == qnRange
 isRangeFunction _ _                 = False
 
--- Omitted arguments reach CodeGen as None. A dynamic ?int stop can change
--- both bounds, so keep it distinct from a known zero-based range.
-data RangeBounds = RangeTo Expr | RangeFromTo Expr Expr | RangeOptional Expr Expr
-
+-- Omitted arguments reach CodeGen as None.
 rangeCallArgs env (Call _ f (PosArg first (PosArg stop (PosArg step PosNil))) KwdNil)
   | isRangeFunction env f,
     rawIntArg env first,

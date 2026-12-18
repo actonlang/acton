@@ -125,11 +125,56 @@ mut def copy_rows(a: array[float], dst: array[float], rows: int, cols: int):
             dst[offset + j] = a[offset + j]
 
 
-# These loops must retain their per-access checks.
+# A clipped range with caller-supplied bounds can fail a length guard.
+mut def window_sum(a: array[float], b: array[float], out: array[float], m: int, n: int):
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi: int = i + 1 if i < m else m
+        total = 0.0
+        for k in range(lo, hi):
+            total += a[k] + b[i - k]
+        out[i] = total
+
+
+# A strict triangle needs at most n-1 input elements.
 mut def triangular(a: array[float], dst: array[float], n: int):
     for i in range(n):
         for j in range(i):
             dst[i] = a[j]
+
+
+mut def inclusive(a: array[float], out: array[float], n: int):
+    for i in range(n):
+        total = 0.0
+        for j in range(i + 1):
+            total += a[i - j]
+        out[i] = total
+
+
+# These loops must retain their per-access checks.
+mut def reversed_difference(a: array[float], out: array[float], n: int):
+    for i in range(n):
+        for j in range(i):
+            out[i] = a[j - i]
+
+
+# An off-by-one lower bound admits b[len(b)].
+mut def bad_window(b: array[float], out: array[float]):
+    n = len(b)
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n
+        hi = i + 1 if i < n else n
+        for k in range(lo, hi):
+            out[i] = b[i - k]
+
+
+# With a missing upper bound range(lo, None) starts at zero.
+mut def missing_stop(a: array[float], out: array[float], n: int):
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi = i + 1 if i < n else None
+        for j in range(lo, hi):
+            out[i] = a[i - j]
 
 
 mut def nonlinear(a: array[float], dst: array[float], n: int):
@@ -275,15 +320,90 @@ mut def check_interchange():
     else:
         raise ValueError("matrix product accepted a short input")
 
-    x: array[float] = array(3)
-    y: array[float] = array(2)
-    result: array[float] = array(4)
-    for j in range(3):
-        x[j] = float(j + 1)
-    y[0] = 4.0
-    y[1] = 5.0
-    convolution(x, y, result)
-    assert list(result) == [4.0, 13.0, 22.0, 15.0]
+
+mut def check_varying_bounds():
+    a: array[float] = array(3)
+    b: array[float] = array(2)
+    for i in range(3):
+        a[i] = float(i + 1)
+    b[0] = 4.0
+    b[1] = 5.0
+    out: array[float] = array(6, -1.0)
+    # Check both tails, truncated and extended outputs, and empty ranges.
+    convolution(a, b, out)
+    assert list(out) == [4.0, 13.0, 22.0, 15.0, 0.0, 0.0]
+    empty: array[float] = array(0)
+    convolution(a, b, empty)
+    convolution(empty, b, out)
+    assert list(out) == [0.0] * 6
+    convolution(b, empty, out)
+    assert list(out) == [0.0] * 6
+    # Aliased output must observe the previous stores in source order.
+    convolution(a, b, a)
+    assert list(a) == [4.0, 28.0, 152.0]
+
+    # A too-short second array fails at i=2 after two complete outputs.
+    try:
+        window_sum(a, b, out, 3, 3)
+    except IndexError as err:
+        assert err.index == 2
+        assert list(out) == [8.0, 41.0, 0.0, 0.0, 0.0, 0.0]
+    else:
+        raise ValueError("window accepted a short input")
+    window_sum(a, b, out, 3, 2)
+    assert list(out) == [8.0, 41.0, 189.0, 157.0, 0.0, 0.0]
+
+    # The first row of the strict triangle is empty. The last row
+    # requires only two values, then a short input fails mid-row at n=4.
+    triangular(empty, out, 1)
+    triangular(empty, out, -1)
+    triangular(b, out, 3)
+    assert list(out) == [8.0, 4.0, 5.0, 157.0, 0.0, 0.0]
+    try:
+        triangular(b, out, 4)
+    except IndexError as err:
+        assert err.index == 2 and out[3] == 5.0
+    else:
+        raise ValueError("triangle accepted a short input")
+    inclusive(a, out, 3)
+    assert list(out) == [4.0, 32.0, 184.0, 5.0, 0.0, 0.0]
+
+    # A negative difference and an incorrect clip must still raise.
+    try:
+        reversed_difference(a, out, 2)
+    except IndexError as err:
+        assert err.index == -1
+    else:
+        raise ValueError("negative difference was not checked")
+    try:
+        bad_window(b, out)
+    except IndexError as err:
+        assert err.index == 2
+    else:
+        raise ValueError("off-by-one window was not checked")
+    try:
+        missing_stop(b, out, 2)
+    except IndexError as err:
+        assert err.index == 2
+    else:
+        raise ValueError("missing range stop was treated as a clip")
+
+    # Separate rounding and increasing k order, even with SIMD products.
+    x: array[float] = array(16, 0.0)
+    y: array[float] = array(16, 1.0)
+    sums: array[float] = array(31)
+    delta = 0.000000007450580596923828125
+    x[0] = -1.0
+    x[1] = 1.0 + delta
+    y[14] = 1.0 - delta
+    convolution(x, y, sums)
+    assert sums[15] == 0.0
+    x[0] = 18014398509481984.0
+    x[1] = -18014398509481984.0
+    x[2] = 1.0
+    y[14] = 1.0
+    convolution(x, y, sums)
+    assert sums[15] == 1.0
 
 
 mut def check_transpose():
@@ -348,5 +468,6 @@ actor main(env):
     action def __startup__():
         check()
         check_interchange()
+        check_varying_bounds()
         check_transpose()
         env.exit(0)

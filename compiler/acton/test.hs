@@ -646,15 +646,37 @@ compilerTests =
           forM_ ["repeated_slot", "read_output", "recurrence"] $ \name -> do
               assertBool (name ++ " still hoists storage") (count "->data" (body name) > 0)
               assertEqual (name ++ " must not interchange") 1 (count "} else {" (body name))
-          forM_ ["triangular", "nonlinear", "early_step", "convolution"] $ \name -> do
+          forM_ ["nonlinear", "early_step", "reversed_difference", "bad_window", "missing_stop"] $ \name -> do
               assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
               assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
-          -- The conditional upper bound is inferred as ?int. Both loops
-          -- can be counted even though the array reads still need checks.
-          let convolution = body "convolution"
-          assertEqual "two counted convolution loops" 2 (count "for (" convolution)
-          forM_ ["toB_int(", "B_rangeG_new", "$rangeD_U__next_i64"] $ \token ->
-              assertEqual ("convolution avoids " ++ token) 0 (count token convolution)
+          let varying name arrays guards (outerLimit, innerLimit) = do
+                let paths = map lines $ splitOn "} else {" (unlines (body name))
+                assertEqual (name ++ " only hoisted and checked paths") 2 (length paths)
+                let (prefix, fast) = break (isInfixOf "for (") (head paths)
+                    slow = last paths
+                assertEqual (name ++ " pointers before first loop") arrays (count "->data" prefix)
+                forM_ guards $ \token ->
+                    assertBool (name ++ " checks " ++ token) (count token prefix > 0)
+                forM_ ["->data", "->length", "$arrayD_U__getitem_float(", "$arrayD_U__setitem_float("] $ \token ->
+                    assertEqual (name ++ " hoists " ++ token) 0 (count token fast)
+                forM_ ["getitem_float(", "setitem_float("] $ \token ->
+                    assertBool (name ++ " checked fallback") (count token slow > 0)
+                forM_ [head paths, slow] $ \path -> do
+                    assertEqual (name ++ " two counted loops") 2 (count "for (" path)
+                    forM_ ["toB_int(", "B_rangeG_new", "$rangeD_U__next_i64"] $ \token ->
+                        assertEqual (name ++ " avoids " ++ token) 0 (count token path)
+                    let (outer, inner) = break (isInfixOf "for (") path
+                    assertBool (name ++ " original outer limit") (count outerLimit outer == 1)
+                    assertBool (name ++ " row-dependent inner limit") (count innerLimit inner > 0)
+          let clips = ["out->length > 0", "m > 0", "n > 0", "(m - 1) < a->length", "(n - 1) < b->length"]
+          assertEqual "only the two alternative headers call len(out)"
+              2 (count "$arrayD_U__len(out)" (body "convolution"))
+          -- The inferred ?int stop is always present. An annotated int works too.
+          varying "convolution" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;")
+          varying "window_sum" 3 clips ("G_limit = $arrayD_U__len(out)", "G_limit = hi;")
+          varying "triangular" 2 ["n > 1", "((n - 1) - 1) < a->length", "(n - 1) < dst->length"]
+              ("G_limit = n;", "G_limit = i;")
+          varying "inclusive" 2 ["n > 0", "(n - 1) < a->length"] ("G_limit = n;", "i + 1LL")
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"

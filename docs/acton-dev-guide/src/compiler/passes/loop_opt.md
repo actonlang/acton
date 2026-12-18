@@ -58,6 +58,45 @@ storage select the original checked nest. This preserves partial writes
 and zero-length reductions. A data-dependent bound, unrecognised call or
 unsupported update leaves the nest unchanged.
 
+## Varying inner bounds
+
+LoopOpt can also hoist checks from certain two-loop nests where the inner
+range changes on every row. The range expressions still run in their
+original positions. The compiler derives upper bounds for the guards
+before the outer loop.
+
+For `i` in `range(n)`, a strict triangle `range(i)` can visit columns
+through `n - 2`. An inclusive triangle `range(i + 1)` can reach `n - 1`.
+Both guarantee that `i - k` is nonnegative for each visited column `k`.
+
+In a finite convolution, both ends of the inner range can vary.
+
+```acton
+m = len(a)
+n = len(b)
+for i in range(len(out)):
+    lo = 0 if i < n else i - n + 1
+    hi = i + 1 if i < m else m
+    total = 0.0
+    for k in range(lo, hi):
+        total += a[k] * b[i - k]
+    out[i] = total
+```
+
+The two conditionals give `max(0, i - n + 1) <= k < min(i + 1, m)`.
+It follows that `0 <= k < m` and `0 <= i - k < n`. LoopOpt checks the
+corresponding array lengths once and reuses the storage pointers. The
+output may be shorter or longer than a full convolution. An empty inner
+range still stores the initial sum. Aliasing is safe because every load
+and store retains its source order.
+
+The proof recognises the conditional forms shown above and checks that
+the range uses those same endpoints. Both arms of the upper conditional
+must provide an integer, even if its inferred type is `?int`. An unknown
+optional end, a different clip or a reversed difference such as `k - i`
+retains per-access checking. Failed run-time guards use the original
+checked loops, preserving partial writes and the first failing index.
+
 ## Interchanging independent reductions
 
 For three rectangular loops in `i, j, k` order, LoopOpt can recognise a
