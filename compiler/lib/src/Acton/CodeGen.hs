@@ -1817,8 +1817,8 @@ genPointwise env iter stop plan checked =
 
 -- Validate each dimension with the same range and payload checks as the
 -- normal counted loop. The inner limits must be available before entry.
-nestLimits :: GenEnv -> Loop.Nest -> Maybe (Map.Map Name Doc)
-nestLimits env (Loop.Nest scope domains _) = snd <$> foldM dimension (env, Map.empty) domains
+nestLimits :: GenEnv -> Loop.Nest -> Maybe (Map.Map Name Expr)
+nestLimits env (Loop.Nest scope domains _ _) = snd <$> foldM dimension (env, Map.empty) domains
   where
     dimension (outer, limits) (Loop.Domain i prefix start loop rest) = do
         let here = genEnvAfterSuite outer prefix
@@ -1827,17 +1827,31 @@ nestLimits env (Loop.Nest scope domains _) = snd <$> foldM dimension (env, Map.e
         guard (maybe True ((== Just 0) . rowInt) first && Loop.invariantStop scope stop)
         guard (i == ix && not (i `HashSet.member` localDefined here) &&
                maybeJustValueExpr inner src == Just payload)
-        return (inner, Map.insert i (genRawExprAs env tInt stop) limits)
+        return (inner, Map.insert i stop limits)
 
--- Only replace verified accesses. Reuse the ordinary loop and statement
--- emitters, including their evaluation order, reduction and stride updates.
-genNest :: GenEnv -> Name -> Loop.Nest -> Map.Map Name Doc ->
+-- An interchanged nest has the same counted domains as the original.
+-- Reuse normal statement generation for arithmetic and verified accesses.
+genSchedule :: GenEnv -> Map.Map Name Doc -> Loop.Schedule -> Doc
+genSchedule env limits (Loop.Counted i body) =
+    rangeHeader "int64_t" (gen env i) (limits Map.! i) <+> lbrace
+    $+$ nest 4 (steps (ldefine [(i, NVar (TUnboxed NoLoc tInt))] env) body)
+    $+$ rbrace
+  where
+    steps _ [] = empty
+    steps e (Loop.Run ss : rest) = fst (genSuite e ss) $+$ steps (genEnvAfterSuite e ss) rest
+    steps e (loop : rest) = genSchedule e limits loop $+$ steps e rest
+genSchedule env _ (Loop.Run ss) = fst (genSuite env ss)
+
+-- Retain both the original checked nest and its hoisted version. Only a
+-- proven independent reduction may use the output as temporary storage.
+genNest :: GenEnv -> Name -> Loop.Nest -> Map.Map Name Expr ->
            (Map.Map Name Doc -> Doc) -> Doc -> Doc
-genNest env iter (Loop.Nest _ _ checks) limits fast checked =
+genNest env iter (Loop.Nest _ _ checks interchange) stops fast checked =
     lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
+    limits = Map.map (genRawExprAs env tInt) stops
     storage n = gen env (Derived iter (Derived n (globalName "storage")))
-    arrays = Map.fromList [(n, storage n) | Loop.Fits n _ <- checks]
+    arrays = Map.fromList [(n, storage n) | Loop.Fits _ n _ <- checks]
     bindings = vcat [ text "double *const" <+> p <+> equals <+> gen env n <> text "->data;"
                     | (n, p) <- Map.toList arrays ]
     -- Empty dimensions take the original path. In particular, an empty
@@ -1848,15 +1862,28 @@ genNest env iter (Loop.Nest _ _ checks) limits fast checked =
     decls = vcat [text "int64_t" <+> temp i <> semi | i <- [0 .. num-1]]
     condition = nest 4 (vcat (punctuate (text " &&") (positive ++ reverse tests)))
     paths = text "if" <+> parens condition <+> lbrace
-            $+$ nest 4 (bindings $+$ fast arrays)
+            $+$ nest 4 (bindings $+$ verified)
             $+$ text "} else {" $+$ nest 4 checked $+$ rbrace
+    -- Each builtin array owns one whole allocation. Views use the same
+    -- base pointer with separate offsets and strides.
+    requirement (Loop.Separate a b) = storage a <+> text "!=" <+> storage b
+    requirement (Loop.UnitStride e) = genRawExprAs env tInt e <+> text "== 1"
+    requirement (Loop.AtLeast i n) = limits Map.! i <+> text ">=" <+> integer n
+    verified = case interchange >>= Loop.scheduleFor stops of
+        Nothing -> fast arrays
+        Just (Loop.Interchange requirements schedule) ->
+            let eligible = hsep (punctuate (text " &&") (map requirement requirements))
+                fastEnv = modX env $ \x -> x{ verifiedArraysX = arrays }
+            in text "if" <+> parens eligible <+> lbrace
+               $+$ nest 4 (genSchedule fastEnv limits schedule)
+               $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
     require test = modify (\(ts, cs) -> (ts, test : cs))
     check saved proof = case proof of
         Loop.Representable b -> boundDoc b >> return saved
         Loop.Remember n b -> do
             d <- boundDoc b
             return (Map.insert n d saved)
-        Loop.Fits n b -> do
+        Loop.Fits _ n b -> do
             top <- boundDoc b
             require (top <+> text "<" <+> gen env n <> text "->length")
             return saved
@@ -1868,7 +1895,7 @@ genNest env iter (Loop.Nest _ _ checks) limits fast checked =
                 let d = genRawExprAs env tInt e
                 require (d <+> text ">= 0")
                 return d
-        boundDoc (Loop.Last i) = return (parens (limits Map.! i <+> text "- 1"))
+        boundDoc (Loop.Counter i) = return (parens (limits Map.! i <+> text "- 1"))
         boundDoc (Loop.Count i) = return (limits Map.! i)
         boundDoc (Loop.Saved n) = return (saved Map.! n)
         boundDoc (Loop.Sum x y) = checkedOp "add" x y

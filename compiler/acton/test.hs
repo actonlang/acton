@@ -565,7 +565,7 @@ compilerTests =
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
-  , testCase "nested float loops guard the whole nest and retain the original checked order" $ do
+  , testCase "nested float loops guard interchange and retain both original-order paths" $ do
         withSystemTempDirectory "acton-nested" $ \tmp -> do
           let src = tmp </> "nested_arrays.act"
           copyFile "../../test/core_lang_auto/nested_arrays.act" src
@@ -574,27 +574,45 @@ compilerTests =
           let body name = takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("nested_arraysQ_" ++ name ++ " (")) (lines generated)
               count token ls = length (filter (isInfixOf token) ls)
-              check name limits arrays = do
+              check name limits arrays moved = do
                 let (prefix, loops) = break (isInfixOf "for (") (body name)
-                    (fast, slow) = break (isInfixOf "} else {") loops
                     indices = map (last . words) . filter (isInfixOf "G_limit = ")
+                    paths = map lines $ splitOn "} else {" (unlines loops)
                 assertEqual (name ++ " length guards") arrays (count "->length" prefix)
                 assertEqual (name ++ " storage pointers") arrays (count "->data" prefix)
                 forM_ ["__builtin_mul_overflow", "__builtin_add_overflow"] $ \op ->
                     assertBool (name ++ " verifies bounds without overflow") (count op prefix > 0)
+                assertEqual (name ++ " paths") (if moved then 3 else 2) (length paths)
+                let slow = last paths
+                    fast = last (init paths)
                 assertEqual (name ++ " depth") (length limits) (count "for (" fast)
                 assertEqual (name ++ " original order") limits (indices (prefix ++ fast))
                 assertEqual (name ++ " fallback order") limits (indices slow)
                 forM_ ["->data", "->length", "$arrayD_U__"] $ \token ->
-                    assertEqual (name ++ " hoisted " ++ token) 0 (count token fast)
+                    assertEqual (name ++ " hoisted " ++ token) 0 (count token (concat (init paths)))
                 forM_ ["getitem_float(", "setitem_float("] $ \token ->
                     assertBool (name ++ " checked fallback") (count token slow > 0)
-          check "product" ["nr;", "nc;", "nk;"] 3
-          check "distances" ["nr;", "nc;", "nk;"] 3
-          check "copy_rows" ["rows;", "cols;"] 2
+                when moved $ do
+                    let reordered = head paths
+                        bounds = [lim | line <- reordered, "for (" `isInfixOf` line,
+                                    "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
+                    assertEqual (name ++ " initialise j then reduce in k,j order")
+                        ["nr;", "nc;", "nk;", "nc;"] bounds
+                    forM_ ["nc >= 16", "nk >= 2", "G_storage !="] $ \token ->
+                        assertBool (name ++ " guards " ++ token) (count token prefix > 0)
+                    assertEqual (name ++ " test both input buffers")
+                        2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
+          check "product" ["nr;", "nc;", "nk;"] 3 True
+          check "distances_t" ["nr;", "nc;", "nk;"] 3 True
+          check "distances" ["nr;", "nc;", "nk;"] 3 False
+          check "copy_rows" ["rows;", "cols;"] 2 False
+          assertEqual "only unit column stride" 1 (count "rcs == 1" (body "product"))
           assertBool "check the one-past induction update" $
               count "__builtin_mul_overflow(nk, ls," (body "product") == 1
-          forM_ ["triangular", "nonlinear", "early_step"] $ \name -> do
+          forM_ ["repeated_slot", "read_output", "recurrence"] $ \name -> do
+              assertBool (name ++ " still hoists storage") (count "->data" (body name) > 0)
+              assertEqual (name ++ " must not interchange") 1 (count "} else {" (body name))
+          forM_ ["triangular", "nonlinear", "early_step", "convolution"] $ \name -> do
               assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
               assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
   , testCase "fixedarray combines consecutive float loads and stores" $ do

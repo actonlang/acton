@@ -55,7 +55,44 @@ bounds analysis.
 Codegen checks the bounds with overflow-detecting arithmetic before the
 outer loop. Empty dimensions, negative strides, overflow or insufficient
 storage select the original checked nest. This preserves partial writes
-and zero-length reductions. Both paths use the same loop and arithmetic
-emitters and visit elements in the original order, including when inputs
-and outputs alias. A data-dependent bound, unrecognised call or unsupported
-update leaves the nest unchanged.
+and zero-length reductions. A data-dependent bound, unrecognised call or
+unsupported update leaves the nest unchanged.
+
+## Interchanging independent reductions
+
+For three rectangular loops in `i, j, k` order, LoopOpt can recognise a
+private float sum per column `j`. The middle loop must initialise the sum
+with a literal, the inner loop must add an independent term at each `k`,
+and the only store must write the finished sum. Local float temporaries
+such as a difference being squared may contribute to the term.
+
+LoopOpt follows the coefficient of `j` through each affine index, including
+saved offsets and running indices. Unit stride in the output proves that
+different columns of a row have distinct destinations. The output must
+also be disjoint from every input. Builtin arrays own their allocations,
+so comparing their storage pointers is sufficient, including for matrix
+views sharing a backing array. Inputs may alias each other.
+
+Once these conditions hold, the output row can hold the partial sums.
+For example, the new schedule for a row-major matrix product is equivalent
+to the following code.
+
+```acton
+for i in range(nr):
+    for j in range(nc):
+        output[i * nc + j] = 0.0
+    for k in range(nk):
+        for j in range(nc):
+            output[i * nc + j] += a[i * nk + k] * b[k * nc + j]
+```
+
+Each column still accumulates terms in increasing `k` order. Independent
+columns can now be vectorised together. Running indices are reconstructed
+from the initial offset and `k` times the stride.
+
+For performance, this version requires at least 16 columns and two terms
+per sum. Each input must be invariant or consecutive as `j` varies.
+For squared distances, `b[k * nc + j]` qualifies, while `b[j * nk + k]`
+is strided for a nontrivial reduction. The compiler tests dynamic strides
+at run time. When the bounds fit but the alias or performance conditions
+fail, execution uses the hoisted loop in its original order.

@@ -3,17 +3,19 @@
 module Acton.LoopOpt
     ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
     , Pointwise(..), Scalar(..), pointwise
-    , Nest(..), Domain(..), Bound(..), Check(..), nested, invariantStop
+    , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested, invariantStop
+    , Interchange(..), Requirement(..), Schedule(..), scheduleFor
     ) where
 
 import Acton.Syntax
-import Acton.Names (free)
+import Acton.Names (assigned, free)
 import Acton.Builtin (tArray, tFloat, tInt)
 import Acton.BuiltinCalls (primUArrayGetFloat, primUArraySetFloat, primUArrayLen)
 import Control.Monad (foldM, guard)
 import Control.Applicative ((<|>))
 import Data.Int (Int64)
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (nubBy)
 import qualified Data.Map.Strict as Map
 
 -- Normalizer allocates a fresh iterator name for each for-loop in a module.
@@ -68,7 +70,7 @@ optimize m = Optimized m (Map.fromList (declarations (mbody m)))
     loops scope (initIter : rest@(loop : following))
       | Just (NormalizedFor iter _ _ _ _ _ consumer) <- normalizedFor initIter loop =
           let simple = Simple <$> analyze (Map.keys (Map.filter (== tArray tFloat) scope)) consumer following
-              nest = Nested <$> analyzeNest scope initIter loop
+              nest = Nested <$> analyzeNest scope initIter loop following
               more = loops scope following
           in maybe more (\plan -> (iter, plan) : more) (simple <|> nest)
     loops scope (Assign _ [PVar _ n (Just t)] _ : rest) = loops (Map.insert n t scope) rest
@@ -115,14 +117,16 @@ pointwise plans iter stop = do
 -- leading into each child so the backend can validate each range and its
 -- payload in the same lexical environment as ordinary counted-loop lowering.
 type Scope = Map.Map Name Type
-data Nest = Nest Scope [Domain] [Check]
+data Nest = Nest Scope [Domain] [Check] (Maybe Interchange)
 data Domain = Domain Name Suite Stmt Stmt Suite
 
--- Upper bounds for nonnegative affine indices. Last and Count refer to a
--- loop index. The latter also covers the update *after* the final access.
-data Bound = Fixed Expr | Last Name | Count Name | Saved Name
+-- Keep the affine expression for each subscript. For a bounds check,
+-- evaluate each Counter at its last value. Count covers the stride update
+-- after the final access. For interchange, track the column coefficient.
+data Bound = Fixed Expr | Counter Name | Count Name | Saved Name
            | Sum Bound Bound | Scale Bound Bound
-data Check = Fits Name Bound | Remember Name Bound | Representable Bound
+data Access = ReadAt | WriteAt
+data Check = Fits Access Name Bound | Remember Name Bound | Representable Bound
 
 nested :: Plans -> Name -> Maybe Nest
 nested plans iter = do
@@ -140,11 +144,11 @@ invariantStop scope e = case unwrap e of
 -- outer-variable assignments or changes of array identity are permitted.
 type Indices = Map.Map Name Bound
 
-analyzeNest :: Scope -> Stmt -> Stmt -> Maybe Nest
-analyzeNest scope first loop = do
+analyzeNest :: Scope -> Stmt -> Stmt -> Suite -> Maybe Nest
+analyzeNest scope first loop following = do
     (domains, checks) <- descend Map.empty [] [] [] first loop []
     guard (length domains >= 2 && any isAccess checks)
-    return (Nest scope domains checks)
+    return (Nest scope domains checks (interchange domains checks following))
   where
     isAccess Fits{} = True
     isAccess _ = False
@@ -163,7 +167,7 @@ analyzeNest scope first loop = do
             (updates, revBody) = span (isUpdate initial) (reverse body)
             (before, child) = break iteratorBinding (reverse revBody)
         guard (length (nubOrd (map (local . target) updates)) == length updates)
-        (ix1, endChecks) <- foldM (advance i initial suffix) (Map.insert i (Last i) ix, []) updates
+        (ix1, endChecks) <- foldM (advance i initial suffix) (Map.insert i (Counter i) ix, []) updates
         (ix2, fs, locals, checks) <- foldM statement (ix1, floats, [], []) before
         case child of
             [] -> return ([domain], reverse checks ++ endChecks)
@@ -183,7 +187,7 @@ analyzeNest scope first loop = do
         base <- Map.lookup n ix
         stride <- invariant step
         let at k = Sum base (Scale k stride)
-        return (Map.insert n (at (Last i)) ix, Representable (at (Count i)) : cs)
+        return (Map.insert n (at (Counter i)) ix, Representable (at (Count i)) : cs)
     advance _ _ _ _ _ = Nothing
 
     statement (ix, fs, locals, cs) (Assign _ [PVar _ n (Just (TUnboxed _ t))] rhs) = do
@@ -209,7 +213,7 @@ analyzeNest scope first loop = do
         guard (primitive f == Just primUArraySetFloat)
         dst <- arrayName a
         b <- indexBound ix k
-        (Fits dst b :) <$> scalar ix fs rhs
+        (Fits WriteAt dst b :) <$> scalar ix fs rhs
     floatStmt _ _ _ = Nothing
 
     scalar ix fs e = case unwrap e of
@@ -221,7 +225,7 @@ analyzeNest scope first loop = do
           | primitive f == Just primUArrayGetFloat -> do
             src <- arrayName a
             b <- indexBound ix k
-            return [Fits src b]
+            return [Fits ReadAt src b]
         _ -> Nothing
 
     -- Only a constant or an invariant can scale an index. Evaluate the
@@ -238,6 +242,111 @@ analyzeNest scope first loop = do
         Var _ (NoQ n) | Map.member n scope -> Just (Fixed e)
         Dot _ obj _ | Just n <- local obj, Map.member n scope -> Just (Fixed e)
         _ -> Nothing
+
+-- A schedule uses the already validated loop limits and ordinary boxed
+-- statements. The backend checks storage identity and any dynamic strides
+-- inside the bounds guard, before the first write.
+data Interchange = Interchange [Requirement] Schedule
+data Requirement = Separate Name Name | UnitStride Expr | AtLeast Name Integer
+data Schedule = Counted Name [Schedule] | Run Suite
+
+-- Discard schedules with contradictory guards once the backend resolves
+-- the range limits. For example, in b[j*nk+k] a unit column stride would
+-- require nk == 1, when interchanging the reduction is pointless.
+scheduleFor :: Map.Map Name Expr -> Interchange -> Maybe Interchange
+scheduleFor limits plan@(Interchange requirements _) = do
+    let strides = [unwrap e | UnitStride e <- requirements]
+        possible (AtLeast i minimumSize) = case unwrap (limits Map.! i) of
+            Int _ n _ -> n >= minimumSize
+            e -> minimumSize <= 1 || e `notElem` strides
+        possible _ = True
+    guard (all possible requirements)
+    return plan
+
+-- For one outer iteration, j must select a different output slot for
+-- every column. Reads may overlap one another but never the output.
+-- The k recurrence stays in order, with one accumulator per column.
+interchange :: [Domain] -> [Check] -> Suite -> Maybe Interchange
+interchange [ Domain i [] _ outer []
+            , Domain j (_:row) _ _ []
+            , Domain k (_:column) start inner [Expr loc store] ] checks following = do
+    guard (all (`notElem` free following) (assigned [outer]))
+    guard (all (binding tInt) row)
+    let (offsets, rest) = span (binding tInt) column
+    [Assign _ [PVar _ acc (Just (TUnboxed _ t))] initial] <- pure rest
+    guard (t == tFloat)
+    Float{} <- pure (unwrap initial)
+    Call _ f (PosArg a (PosArg pos (PosArg value PosNil))) KwdNil <- pure (unwrap store)
+    guard (primitive f == Just primUArraySetFloat && local value == Just acc)
+    dst <- local a
+
+    NormalizedFor _ _ _ _ _ _ (_:body) <- normalizedFor start inner
+    let (temps, step) = span (binding tFloat) body
+    add : updates <- pure step
+    term <- contribution acc add
+    guard (acc `notElem` free temps && acc `notElem` free term)
+    -- Stage 2 has verified the trailing increments, including the final
+    -- update. Reconstruct each running index from its initial value at k.
+    advances <- mapM (advanceAt k (assigned offsets)) updates
+    let inputs = nubOrd [src | Fits ReadAt src _ <- checks]
+    guard (not (null inputs) && dst `notElem` inputs)
+    strides <- columnStrides j checks
+    let write e = Expr loc (eCallV primUArraySetFloat [a, pos, e])
+        partial = eCallV primUArrayGetFloat [a, pos]
+        update = write (eBinOp partial Plus term)
+        -- Avoid repeating input-only offsets in the initialisation loop.
+        initOffsets = if any (`elem` free pos) (assigned offsets) then offsets else []
+        initCols = Counted j [Run (initOffsets ++ [write initial])]
+        stepCols = Counted j [Run (offsets ++ advances ++ temps ++ [update])]
+        -- The short inner loop must amortise initialisation and the
+        -- repeated output loads and stores. This is a profitability rule.
+        requirements = [AtLeast j 16, AtLeast k 2] ++ map UnitStride strides ++ map (Separate dst) inputs
+    return (Interchange requirements (Counted i [Run row, initCols, Counted k [stepCols]]))
+  where
+    binding ty (Assign _ [PVar _ _ (Just (TUnboxed _ t))] _) = ty == t
+    binding _ _ = False
+    contribution acc (AugAssign _ target PlusA rhs)
+      | local target == Just acc = Just rhs
+    contribution acc (Assign _ [PVar _ n Nothing] rhs)
+      | n == acc, BinOp _ lhs Plus term <- unwrap rhs, local lhs == Just acc = Just term
+    contribution _ _ = Nothing
+    advanceAt k locals (AugAssign l target PlusA stride)
+      | Just n <- local target, n `elem` locals =
+        Just (AugAssign l target PlusA (eBinOp (UnBox tInt (eVar k)) Mult stride))
+    advanceAt _ _ _ = Nothing
+interchange _ _ _ = Nothing
+
+data Stride = Invariant | Unit | Dynamic Expr | Other
+
+-- A unit output stride proves distinct writes for different j. For
+-- profitability, also require invariant or consecutive input accesses.
+-- Unknown single coefficients can be tested once outside the entire nest.
+columnStrides :: Name -> [Check] -> Maybe [Expr]
+columnStrides j checks = nubBy (\x y -> unwrap x == unwrap y) . snd <$> foldM inspect (Map.empty, []) checks
+  where
+    inspect (saved, tests) (Remember n b) =
+        Just (Map.insert n (stride saved b) saved, tests)
+    inspect state (Representable _) = Just state
+    inspect state@(saved, tests) (Fits access _ b) = case (access, stride saved b) of
+        (_, Unit) -> Just state
+        (ReadAt, Invariant) -> Just state
+        (ReadAt, Dynamic e) -> Just (saved, e:tests)
+        _ -> Nothing
+    stride _ (Counter n) | n == j = Unit
+    stride saved (Saved n) = Map.findWithDefault Other n saved
+    stride saved (Sum a b) = case (stride saved a, stride saved b) of
+        (Invariant, s) -> s
+        (s, Invariant) -> s
+        _ -> Other
+    stride saved (Scale a (Fixed e)) = case (stride saved a, unwrap e) of
+        (Invariant, _) -> Invariant
+        (_, Int _ 0 _) -> Invariant
+        (s, Int _ 1 _) -> s
+        (_, Int{}) -> Other
+        (Unit, _) -> Dynamic e
+        _ -> Other
+    stride _ Scale{} = Other
+    stride _ _ = Invariant
 
 unwrap :: Expr -> Expr
 unwrap (Paren _ e) = unwrap e
