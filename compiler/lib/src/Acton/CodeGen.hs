@@ -1822,9 +1822,9 @@ nestLimits env (Loop.Nest scope domains _ _) = snd <$> foldM dimension (env, Map
   where
     dimension (outer, limits) (Loop.Domain i prefix start loop rest) = do
         let here = genEnvAfterSuite outer prefix
-        (first, stop, 1, _, payload, inner, Assign _ [PVar _ ix _] src : _) <-
+        (RangeTo stop, 1, _, payload, inner, Assign _ [PVar _ ix _] src : _) <-
             countedRangeLoop here start loop rest
-        guard (maybe True ((== Just 0) . rowInt) first && Loop.invariantStop scope stop)
+        guard (Loop.invariantStop scope stop)
         guard (i == ix && not (i `HashSet.member` localDefined here) &&
                maybeJustValueExpr inner src == Just payload)
         return (inner, Map.insert i stop limits)
@@ -1917,15 +1917,15 @@ genSuite env (initIter : loop : ss)
   | Just plan <- countedRangeLoop env initIter loop ss
                                     = emitLoop plan
   where (cs,vs)                     = genSuite env ss
-        emitLoop (start, stop, stride, n, payload, consumerEnv, consumer)
+        emitLoop (bounds, stride, n, payload, consumerEnv, consumer)
           | Just nestPlan <- Loop.nested (loopPlansX (envX env)) n,
             Just limits <- nestLimits env nestPlan =
               (getLineEmit env (sloc loop) $+$ genNest env n nestPlan limits fast forLoop $+$ cs,
                bodyVols ++ filterDefined env vs)
-          | startAtZero, stride == 1, rowInt stop == Just 8,
+          | RangeTo stop <- bounds, stride == 1, rowInt stop == Just 8,
             Just store <- genFloatStore8 env payload consumerEnv consumer ss =
               (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
-          | startAtZero, stride == 1,
+          | RangeTo stop <- bounds, stride == 1,
             Just point <- Loop.pointwise (loopPlansX (envX env)) n stop,
             (Assign _ [PVar _ ix _] src : _) <- consumer,
             ix == Loop.indexName point, not (ix `HashSet.member` localDefined env),
@@ -1933,8 +1933,7 @@ genSuite env (initIter : loop : ss)
               (getLineEmit env (sloc loop) $+$ genPointwise env n stop point checked $+$ cs,
                bodyVols ++ filterDefined env vs)
           | otherwise = ((getLineEmit env (sloc loop) $+$ forLoop) $+$ cs, bodyVols ++ filterDefined env vs)
-          where startAtZero         = maybe True ((== Just 0) . rowInt) start
-                (header, item)      = genRangeCounter env n (if startAtZero then Nothing else start) stop stride
+          where (header, item)      = genRangeCounter env n bounds stride
                 (bodyDoc, bodyVols) = genSuite (setVolVars vs consumerEnv) consumer
                 value               = text "$MaybeI64" <+> gen env payload <+> equals <+>
                                       braces (text "true," <+> item) <> semi
@@ -1961,14 +1960,14 @@ rangeHeader ty counter end = text "for" <+> parens
 -- Evaluate the bounds once, even if the body changes a variable in them.
 -- For range(stop) the counter itself is the next value. Its last increment
 -- can reach INT64_MAX but never exceeds it.
-genRangeCounter :: GenEnv -> Name -> Maybe Expr -> Expr -> Integer -> (Doc, Doc)
-genRangeCounter env iter start stop stride
-  | Nothing <- start, stride == 1 =
+genRangeCounter :: GenEnv -> Name -> RangeBounds -> Integer -> (Doc, Doc)
+genRangeCounter env iter bounds stride
+  | RangeTo stop <- bounds, stride == 1 =
       case rowInt stop of
         Just k | k >= 0, k <= toInteger (maxBound :: Int64) ->
             (header "int64_t" (integer k <> text "LL"), counter)
-        _ -> (limitDecl $+$ header "int64_t" limit, counter)
-  | otherwise = (bounds $+$ header "uint64_t" trips, current)
+        _ -> (limitDecl stop $+$ header "int64_t" limit, counter)
+  | otherwise = (arguments $+$ tripCount $+$ header "uint64_t" trips, current)
   where
     local suffix = gen env (Derived iter (globalName suffix))
     counter = local "counter"
@@ -1979,12 +1978,23 @@ genRangeCounter env iter start stop stride
     step = integer stride <> text "ULL"
     header ty end = rangeHeader ty counter end
     decl ty v e = text ty <+> v <+> equals <+> e <> semi
-    limitDecl = decl "const int64_t" limit (genRawExprAs env tInt stop)
+    limitDecl stop = decl "const int64_t" limit (genRawExprAs env tInt stop)
+    arguments = case bounds of
+        RangeTo stop -> decl "const int64_t" first (text "0LL") $+$ limitDecl stop
+        RangeFromTo start stop -> decl "const int64_t" first (genRawExprAs env tInt start) $+$ limitDecl stop
+        -- range(x, None) means range(0, x). Resolve the optional argument
+        -- once, after evaluating x, even if the body changes either bound.
+        RangeOptional start stop ->
+            let arg = local "start"
+                opt = local "stop"
+                choose yes no = opt <> text ".present ?" <+> yes <+> text ":" <+> no
+            in decl "const int64_t" arg (genRawExprAs env tInt start)
+               $+$ text "const" <+> optionalType tInt <+> opt <+> equals <+> genOptionalRaw env tInt stop <> semi
+               $+$ decl "const int64_t" first (choose arg (text "0LL"))
+               $+$ decl "const int64_t" limit (choose (opt <> text ".value") arg)
     -- A positive span can exceed INT64_MAX. Count in unsigned arithmetic
     -- and form only the values actually visited, never last + stride.
-    bounds = decl "const int64_t" first (maybe (text "0LL") (genRawExprAs env tInt) start)
-         $+$ limitDecl
-         $+$ decl "const uint64_t" distance
+    tripCount = decl "const uint64_t" distance
                 (first <+> text "<" <+> limit <+> text "? (uint64_t)" <> limit
                  <+> text "- (uint64_t)" <> first <+> text ": 0")
          $+$ decl "const uint64_t" trips
@@ -2004,7 +2014,7 @@ countedRangeLoop env initIter loop@(While _ _ loopBody _) following
     let iterEnv = genEnvAfter env initIter,
     let consumerEnv = genEnvAfter iterEnv next,
     Just range <- rangeIterSource env t source,
-    Just (RawRangeArgs start stop step) <- rawRangeArgs env range,
+    Just (bounds, step) <- rangeCallArgs env range,
     Just stride <- maybe (Just 1) rowInt step,
     stride > 0, stride <= toInteger (maxBound :: Int64),
     Just (payload, Var _ (NoQ iter'), MaybeLocal elemT (PayloadRaw rawT)) <- nextMaybeLocal iterEnv next,
@@ -2014,7 +2024,15 @@ countedRangeLoop env initIter loop@(While _ _ loopBody _) following
     payload `notElem` free following,
     -- Keep the existing guarded storage hoist for generic FixedArray reads.
     maybe True (Data.Set.null . snd) (fixedArrayLoopPlan (functionParamsX $ envX env) loopBody)
-                                    = Just (start, stop, stride, iter, payload, consumerEnv, consumer)
+                                    = Just (fromZero bounds, stride, iter, payload, loopLocals consumerEnv consumer, consumer)
+  where
+    fromZero (RangeFromTo start stop) | rowInt start == Just 0 = RangeTo stop
+    fromZero bounds = bounds
+    -- The function's envOf does not descend into loops. Keep fresh ?int
+    -- locals such as a nested range's upper bound in tagged storage too.
+    loopLocals e ss = modX e $ \x -> x{optionalLocalsX = optionalLocalsX x `Map.union` Map.fromList
+        [ (n,tInt) | Assign _ [PVar _ n (Just t)] _ <- ss,
+                     optionalScalar t == Just tInt, not (n `HashSet.member` localDefined e) ]}
 countedRangeLoop _ _ _ _            = Nothing
 
 -- Extend both the ordinary name environment and CodeGen's representation
@@ -2131,21 +2149,32 @@ isRangeFunction env f
   | Var _ n <- stripTApp f          = unalias env n == qnRange
 isRangeFunction _ _                 = False
 
--- A range call reaches CodeGen with all three positional arguments present;
--- omitted optional arguments are represented by None.  Canonicalize the
--- statically known cases to the raw start/stop/step triple used by the C
--- runtime.  Calls with a genuinely optional value retain the general ABI.
-data RawRangeArgs                   = RawRangeArgs (Maybe Expr) Expr (Maybe Expr)
+-- Omitted arguments reach CodeGen as None. A dynamic ?int stop can change
+-- both bounds, so keep it distinct from a known zero-based range.
+data RangeBounds = RangeTo Expr | RangeFromTo Expr Expr | RangeOptional Expr Expr
 
-rawRangeArgs env (Call _ f (PosArg first (PosArg stop (PosArg step PosNil))) KwdNil)
+rangeCallArgs env (Call _ f (PosArg first (PosArg stop (PosArg step PosNil))) KwdNil)
   | isRangeFunction env f,
     rawIntArg env first,
-    missingRangeArg stop || rawIntArg env stop,
     missingRangeArg step || rawIntArg env step
-                                    = if missingRangeArg stop
-                                      then Just (RawRangeArgs Nothing first (presentRangeArg step))
-                                      else Just (RawRangeArgs (Just first) stop (presentRangeArg step))
-rawRangeArgs _ _                    = Nothing
+                                    = (\b -> (b, presentRangeArg step)) <$> bounds
+  where bounds
+          | missingRangeArg stop    = Just (RangeTo first)
+          | rawIntArg env stop      = Just (RangeFromTo first stop)
+          | optionalScalar (typeOf env stop) == Just tInt = Just (RangeOptional first stop)
+          | otherwise               = Nothing
+rangeCallArgs _ _                   = Nothing
+
+-- Only counted loops resolve a dynamic stop. Range objects still use the
+-- general constructor when the raw runtime arguments are not known.
+data RawRangeArgs                   = RawRangeArgs (Maybe Expr) Expr (Maybe Expr)
+
+rawRangeArgs env call = do
+    (bounds, step) <- rangeCallArgs env call
+    case bounds of
+        RangeTo stop -> Just (RawRangeArgs Nothing stop step)
+        RangeFromTo start stop -> Just (RawRangeArgs (Just start) stop step)
+        RangeOptional{} -> Nothing
 
 missingRangeArg (None _)            = True
 missingRangeArg (Paren _ e)         = missingRangeArg e

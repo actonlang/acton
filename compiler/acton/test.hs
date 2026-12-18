@@ -565,6 +565,21 @@ compilerTests =
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
+  , testCase "counted ranges resolve optional stops before entering the loop" $ do
+        withSystemTempDirectory "acton-counted-range" $ \tmp -> do
+          let src = tmp </> "counted_range.act"
+          copyFile "../../test/core_lang_auto/counted_range.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = unlines $ takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("counted_rangeQ_" ++ name ++ " (")) (lines generated)
+          forM_ ["optional_bounds", "optional_stride", "varying_stop"] $ \name -> do
+              let c = body name
+              assertBool (name ++ " counts integer iterations") ("for (uint64_t " `isInfixOf` c)
+              forM_ ["B_rangeG_new", "$rangeD_U_init", "$rangeD_U__next_i64"] $ \token ->
+                  assertBool (name ++ " avoids " ++ token) (not (token `isInfixOf` c))
+          assertBool "dynamic steps retain the runtime iterator"
+              ("$rangeD_U__next_i64" `isInfixOf` body "dynamic_step")
   , testCase "nested float loops guard interchange and retain both original-order paths" $ do
         withSystemTempDirectory "acton-nested" $ \tmp -> do
           let src = tmp </> "nested_arrays.act"
@@ -615,6 +630,12 @@ compilerTests =
           forM_ ["triangular", "nonlinear", "early_step", "convolution"] $ \name -> do
               assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
               assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
+          -- The conditional upper bound is inferred as ?int. Both loops
+          -- can be counted even though the array reads still need checks.
+          let convolution = body "convolution"
+          assertEqual "two counted convolution loops" 2 (count "for (" convolution)
+          forM_ ["toB_int(", "B_rangeG_new", "$rangeD_U__next_i64"] $ \token ->
+              assertEqual ("convolution avoids " ++ token) 0 (count token convolution)
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"
