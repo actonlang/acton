@@ -24,6 +24,7 @@
     - [CPS](compiler/passes/cps.md)
     - [Lambda lift](compiler/passes/lambda_lift.md)
     - [Boxing](compiler/passes/boxing.md)
+    - [Loop optimisation](compiler/passes/loop_opt.md)
     - [Codegen](compiler/passes/codegen.md)
 - [Builtins](builtins/index.md)
   - [Builtin types](builtins/types.md)

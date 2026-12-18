@@ -540,6 +540,161 @@ compilerTests =
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
   , fixedArrayWitnessTests
+  , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
+        withSystemTempDirectory "acton-pointwise" $ \tmp -> do
+          let src = tmp </> "pointwise.act"
+          copyFile "../../test/core_lang_auto/pointwise.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = unlines $ takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("pointwiseQ_" ++ name ++ " (")) (lines generated)
+              count token s = length (splitOn token s) - 1
+              check name inputs reads = do
+                let (prefix, loops) = break (isInfixOf "for (") (lines (body name))
+                    (fast, slow) = break (isInfixOf "} else {") loops
+                assertEqual (name ++ " length guards") inputs (count "->length >=" (unlines prefix))
+                assertEqual (name ++ " storage pointers") (inputs + 1) (count "->data" (unlines prefix))
+                assertBool (name ++ " must allow aliases") (not ("restrict" `isInfixOf` body name))
+                assertBool (name ++ " direct loop") (not (null fast) &&
+                    all (\s -> not (s `isInfixOf` unlines fast)) ["->data", "->length", "$arrayD_U__"])
+                assertEqual (name ++ " fallback reads") reads (count "$arrayD_U__getitem_float(" (unlines slow))
+                assertEqual (name ++ " fallback store") 1 (count "$arrayD_U__setitem_float(" (unlines slow))
+          check "combine" 3 3
+          check "repeated" 2 3
+          forM_ ["shifted", "other_bound", "strided"] $ \name -> do
+            let c = body name
+            assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
+                "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
+  , testCase "counted ranges resolve optional stops before entering the loop" $ do
+        withSystemTempDirectory "acton-counted-range" $ \tmp -> do
+          let src = tmp </> "counted_range.act"
+          copyFile "../../test/core_lang_auto/counted_range.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = unlines $ takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("counted_rangeQ_" ++ name ++ " (")) (lines generated)
+          forM_ ["optional_bounds", "optional_stride", "varying_stop"] $ \name -> do
+              let c = body name
+              assertBool (name ++ " counts integer iterations") ("for (uint64_t " `isInfixOf` c)
+              forM_ ["B_rangeG_new", "$rangeD_U_init", "$rangeD_U__next_i64"] $ \token ->
+                  assertBool (name ++ " avoids " ++ token) (not (token `isInfixOf` c))
+          assertBool "dynamic steps retain the runtime iterator"
+              ("$rangeD_U__next_i64" `isInfixOf` body "dynamic_step")
+  , testCase "nested float loops guard interchange and transposition and retain both original-order paths" $ do
+        withSystemTempDirectory "acton-nested" $ \tmp -> do
+          let src = tmp </> "nested_arrays.act"
+          copyFile "../../test/core_lang_auto/nested_arrays.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
+          let body name = takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("nested_arraysQ_" ++ name ++ " (")) (lines generated)
+              count token ls = length (filter (isInfixOf token) ls)
+              check name limits (arrays, accesses) (moved, copied) = do
+                let (prefix, loops) = break (isInfixOf "for (") (body name)
+                    indices = map (last . words) . filter (isInfixOf "G_limit = ")
+                    paths = map lines $ splitOn "} else {" (unlines loops)
+                assertEqual (name ++ " allocates at most one transpose")
+                    (if copied then 1 else 0) (count "acton_malloc_atomic(" (body name))
+                assertEqual (name ++ " length guards") accesses (count "->length" prefix)
+                assertEqual (name ++ " storage pointers") arrays (count "->data" prefix)
+                forM_ ["__builtin_mul_overflow", "__builtin_add_overflow"] $ \op ->
+                    assertBool (name ++ " verifies bounds without overflow") (count op prefix > 0)
+                assertEqual (name ++ " paths") (if moved then 3 else 2) (length paths)
+                let slow = last paths
+                    fast = last (init paths)
+                assertEqual (name ++ " depth") (length limits) (count "for (" fast)
+                assertEqual (name ++ " original order") limits (indices (prefix ++ fast))
+                assertEqual (name ++ " fallback order") limits (indices slow)
+                forM_ ["->data", "->length", "$arrayD_U__"] $ \token ->
+                    assertEqual (name ++ " hoisted " ++ token) 0 (count token (concat (init paths)))
+                forM_ ["getitem_float(", "setitem_float("] $ \token ->
+                    assertBool (name ++ " checked fallback") (count token slow > 0)
+                when moved $ do
+                    let reordered = head paths
+                        bounds = [lim | line <- reordered, "for (" `isInfixOf` line,
+                                    "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
+                        copyBounds = if copied then ["nk;", "nc;"] else []
+                        guards = if copied then ["nr >= 16", "nc >= 64", "nk >= 64",
+                                                 "nc <= 1048576 / nk", "!= NULL"]
+                                           else ["nc >= 16", "nk >= 2"]
+                    assertEqual (name ++ " copy before initialising j and reducing in k,j order")
+                        (copyBounds ++ ["nr;", "nc;", "nk;", "nc;"]) bounds
+                    when copied $ do
+                        assertEqual (name ++ " allocation before any loop") 1 (count "acton_malloc_atomic(" prefix)
+                        assertEqual (name ++ " copy from dense storage") 1 (count "G_storage[j * nk + k]" reordered)
+                        assertEqual (name ++ " write and read transposed slot") 2 (count "G_transpose[k * nc + j]" reordered)
+                        assertEqual (name ++ " original paths ignore transpose") 0 (count "G_transpose" (fast ++ slow))
+                    forM_ guards $ \token ->
+                        assertBool (name ++ " guards " ++ token) (count token prefix > 0)
+                    assertEqual (name ++ " test both input buffers")
+                        2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
+          let reduced = ["nr;", "nc;", "nk;"]
+              direct = (False, False)
+              interchange = (True, False)
+              transpose = (True, True)
+          check "product" reduced (3, 3) interchange
+          check "distances_t" reduced (3, 3) interchange
+          check "distances" reduced (3, 3) transpose
+          check "row_dots" reduced (3, 3) transpose
+          check "mixed_reads" reduced (2, 3) direct
+          check "offset_read" reduced (2, 2) direct
+          check "two_inputs" reduced (3, 3) direct
+          check "copy_rows" ["rows;", "cols;"] (2, 2) direct
+          assertEqual "only unit column stride" 1 (count "rcs == 1" (body "product"))
+          assertBool "check the one-past induction update" $
+              count "__builtin_mul_overflow(nk, ls," (body "product") == 1
+          forM_ ["repeated_slot", "read_output", "recurrence"] $ \name -> do
+              assertBool (name ++ " still hoists storage") (count "->data" (body name) > 0)
+              assertEqual (name ++ " must not interchange") 1 (count "} else {" (body name))
+          forM_ ["nonlinear", "early_step", "reversed_difference", "bad_window", "missing_stop"] $ \name -> do
+              assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
+              assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
+          let varying name arrays guards (outerLimit, innerLimit) transformed = do
+                let paths = map lines $ splitOn "} else {" (unlines (body name))
+                assertEqual (name ++ " paths") (maybe 2 (const 3) transformed) (length paths)
+                let (prefix, firstLoop) = break (isInfixOf "for (") (head paths)
+                    original = last (init paths)
+                    fast = dropWhile (not . isInfixOf "for (") original
+                    slow = last paths
+                forM_ transformed $ \(dest, index) -> do
+                    let bounds = [lim | line <- firstLoop, "for (" `isInfixOf` line,
+                                  "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
+                    assertEqual (name ++ " initialise once then accumulate across the filter")
+                        [dest ++ "->length;", "m;", "n;"] bounds
+                    forM_ ["n >= 64", "->length - m == n - 1"] $ \token ->
+                        assertEqual (name ++ " guards " ++ token) 1 (count token prefix)
+                    assertEqual (name ++ " disjoint from both inputs")
+                        2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
+                    assertEqual (name ++ " updates the sum index") 1 (count index firstLoop)
+                    forM_ ["$arrayD_U__", "acton_malloc", "G_transpose", "G_trips"] $ \token ->
+                        assertEqual (name ++ " direct accumulation avoids " ++ token) 0 (count token firstLoop)
+                assertEqual (name ++ " pointers before first loop") arrays (count "->data" prefix)
+                forM_ guards $ \token ->
+                    assertBool (name ++ " checks " ++ token) (count token prefix > 0)
+                forM_ ["->data", "->length", "$arrayD_U__getitem_float(", "$arrayD_U__setitem_float("] $ \token ->
+                    assertEqual (name ++ " hoists " ++ token) 0 (count token fast)
+                forM_ ["getitem_float(", "setitem_float("] $ \token ->
+                    assertBool (name ++ " checked fallback") (count token slow > 0)
+                forM_ [original, slow] $ \path -> do
+                    assertEqual (name ++ " two counted loops") 2 (count "for (" path)
+                    forM_ ["toB_int(", "B_rangeG_new", "$rangeD_U__next_i64"] $ \token ->
+                        assertEqual (name ++ " avoids " ++ token) 0 (count token path)
+                    let (outer, inner) = break (isInfixOf "for (") path
+                    assertBool (name ++ " original outer limit") (count outerLimit outer == 1)
+                    assertBool (name ++ " row-dependent inner limit") (count innerLimit inner > 0)
+          let clips = ["out->length > 0", "m > 0", "n > 0", "(m - 1) < a->length", "(n - 1) < b->length"]
+          assertEqual "only the two alternative headers call len(out)"
+              2 (count "$arrayD_U__len(out)" (body "convolution"))
+          -- The inferred ?int stop is always present. An annotated int works too.
+          varying "convolution" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;")
+              (Just ("out", "k + iD_kG_offset"))
+          varying "seeded" 3 ["(m - 1) < x->length", "(n - 1) < y->length"]
+              ("G_limit = $arrayD_U__len(dst)", "G_limit = last;") (Just ("dst", "p + tD_pG_offset"))
+          varying "single_slot" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;") Nothing
+          varying "window_sum" 3 clips ("G_limit = $arrayD_U__len(out)", "G_limit = hi;") Nothing
+          varying "triangular" 2 ["n > 1", "((n - 1) - 1) < a->length", "(n - 1) < dst->length"]
+              ("G_limit = n;", "G_limit = i;") Nothing
+          varying "inclusive" 2 ["n > 0", "(n - 1) < a->length"] ("G_limit = n;", "i + 1LL") Nothing
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"

@@ -456,6 +456,7 @@ import qualified Acton.Deactorizer
 import qualified Acton.LambdaLifter
 import Acton.Analytics
 import qualified Acton.Boxing
+import qualified Acton.LoopOpt
 import qualified Acton.CodeGen
 import Acton.Builtin (mBuiltin)
 import qualified Acton.BuildSpec as BuildSpec
@@ -664,6 +665,7 @@ data BackPass
   | BackPassCPS
   | BackPassLLift
   | BackPassBoxing
+  | BackPassLoopOpt
   | BackPassCodeGen
   | BackPassRender
   | BackPassWrite
@@ -676,6 +678,7 @@ backPassName BackPassDeactorize = "deactorize"
 backPassName BackPassCPS        = "cps"
 backPassName BackPassLLift      = "llift"
 backPassName BackPassBoxing     = "boxing"
+backPassName BackPassLoopOpt    = "loopopt"
 backPassName BackPassCodeGen    = "codegen"
 backPassName BackPassRender     = "render"
 backPassName BackPassWrite      = "write"
@@ -3693,8 +3696,9 @@ runBackPasses gopts job shouldWrite onProgress = do
       (converted, env3)   <- transform BackPassCPS        fst (Acton.CPS.convert env2 deactorized)
       (lifted, env4)      <- transform BackPassLLift      fst (Acton.LambdaLifter.liftModule env3 converted)
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 lifted >>= witnessStats env4 lifted)
+      optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
       (_, hBody, cBody, supportBody)
-                          <- pass BackPassCodeGen             (Acton.CodeGen.generateCode supportInclude env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) boxed)
+                          <- pass BackPassCodeGen             (Acton.CodeGen.generateOptimized supportInclude env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized)
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
           c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header) cBody

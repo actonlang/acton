@@ -19,6 +19,38 @@ def stride_three(start: int, stop: int) -> list[int]:
     return result
 
 
+def optional_bounds(first: int, stop: ?int) -> list[int]:
+    result: list[int] = []
+    start = first
+    limit: ?int = stop
+    for i in range(start, limit):
+        start = 0
+        limit = None
+        result.append(i)
+    return result
+
+
+def optional_stride(start: int, stop: ?int) -> list[int]:
+    result: list[int] = []
+    for i in range(start, stop, 3):
+        result.append(i)
+    return result
+
+
+def varying_stop(n: int) -> list[int]:
+    result: list[int] = []
+    for row in range(n):
+        hi: ?int = None if row % 2 == 0 else row + 2
+        for col in range(row, hi):
+            result.append(10 * row + col)
+    return result
+
+
+def record_stop(log: list[int]) -> ?int:
+    log.append(4)
+    return 4
+
+
 def dynamic_step(step: int) -> list[int]:
     result: list[int] = []
     for i in range(6, -2, step):
@@ -49,6 +81,23 @@ def check_ranges(n: int):
         for j in range(i, n, 2):
             pairs.append(10 * i + j)
     assert pairs == [0, 2, 4, 11, 13, 15, 22, 24]
+
+    # A missing second argument makes the first argument the stop.
+    # A present zero is distinct. Snapshot both bounds before the body.
+    assert optional_bounds(3, None) == [0, 1, 2]
+    assert optional_bounds(3, 0) == []
+    assert optional_bounds(-2, None) == []
+    assert optional_bounds(-2, 0) == [-2, -1]
+    assert optional_bounds(1, 4) == [1, 2, 3]
+    assert optional_bounds(0, None) == []
+    assert optional_stride(8, None) == [0, 3, 6]
+    assert optional_stride(top - 4, top) == [top - 4, top - 1]
+    assert varying_stop(5) == [11, 12, 20, 21, 33, 34, 40, 41, 42, 43]
+
+    log: list[int] = []
+    for i in range(1, record_stop(log)):
+        log.append(i)
+    assert log == [4, 1, 2, 3]
 
     assert dynamic_step(-2) == [6, 4, 2, 0]
     assert dynamic_step(2) == []

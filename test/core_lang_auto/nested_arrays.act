@@ -1,0 +1,561 @@
+mut def product(left_data: array[float], right_data: array[float], output: array[float],
+                nr: int, nk: int, nc: int, lrs: int, ls: int, rs: int, rcs: int):
+    for i in range(nr):
+        left_start = i * lrs
+        for j in range(nc):
+            left = left_start
+            right = j * rcs
+            total = 0.0
+            for k in range(nk):
+                total = total + left_data[left] * right_data[right]
+                left += ls
+                right += rs
+            output[i * nc + j] = total
+
+
+mut def distances(a: array[float], b: array[float], output: array[float],
+                  nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                diff = a[i * nk + k] - b[j * nk + k]
+                total += diff * diff
+            output[i * nc + j] = total
+
+
+mut def distances_t(a: array[float], b: array[float], output: array[float],
+                    nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                diff = a[i * nk + k] - b[k * nc + j]
+                total += diff * diff
+            output[i * nc + j] = total
+
+
+mut def row_dots(x: array[float], y: array[float], out: array[float],
+                 nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            offset = j * nk
+            total = 0.0
+            for k in range(nk):
+                total += x[i * nk + k] * y[offset + k]
+            out[i * nc + j] = total
+
+
+# Replacing both reads of b by the same transposed slot would be wrong.
+mut def mixed_reads(b: array[float], out: array[float], nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += b[j * nk + k] - b[k]
+            out[i * nc + j] = total
+
+
+# A dense stride alone does not prove that the copied region starts at 0.
+mut def offset_read(b: array[float], out: array[float], nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += b[j * nk + k + 1]
+            out[i * nc + j] = total
+
+
+mut def two_inputs(a: array[float], b: array[float], out: array[float],
+                   nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += a[j * nk + k] * b[j * nk + k]
+            out[i * nc + j] = total
+
+
+# Each example below violates a different condition for interchange.
+mut def repeated_slot(a: array[float], out: array[float], n: int):
+    for i in range(n):
+        for j in range(n):
+            total = 0.0
+            for k in range(n):
+                total += a[k * n + j]
+            out[i] = total
+
+
+mut def read_output(out: array[float], n: int):
+    for i in range(n):
+        for j in range(n):
+            total = 0.0
+            for k in range(n):
+                total += out[k * n + j]
+            out[i * n + j] = total
+
+
+mut def recurrence(a: array[float], out: array[float], n: int):
+    for i in range(n):
+        for j in range(n):
+            total = 1.0
+            for k in range(n):
+                term = total * a[k * n + j]
+                total += term
+            out[i * n + j] = total
+
+
+# Full discrete convolution. The support depends on the output index.
+mut def convolution(a: array[float], b: array[float], out: array[float]):
+    m = len(a)
+    n = len(b)
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi = i + 1 if i < m else m
+        total = 0.0
+        for k in range(lo, hi):
+            total += a[k] * b[i - k]
+        out[i] = total
+
+
+# Explicit bounds and reversed operands exercise the same range proof.
+mut def seeded(x: array[float], y: array[float], dst: array[float], m: int, n: int):
+    for t in range(len(dst)):
+        first = 0 if t < n else t - n + 1
+        last: int = t + 1 if t < m else m
+        acc = 2.0
+        for p in range(first, last):
+            acc = acc + y[t - p] * x[p]
+        dst[t] = acc
+
+
+# The final write must be to the current output, not a repeatedly used slot.
+mut def single_slot(a: array[float], b: array[float], out: array[float]):
+    m = len(a)
+    n = len(b)
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi = i + 1 if i < m else m
+        total = 0.0
+        for k in range(lo, hi):
+            total += a[k] * b[i - k]
+        out[0] = total
+
+
+mut def copy_rows(a: array[float], dst: array[float], rows: int, cols: int):
+    for i in range(rows):
+        offset = i * cols
+        for j in range(cols):
+            dst[offset + j] = a[offset + j]
+
+
+# A clipped range with caller-supplied bounds can fail a length guard.
+mut def window_sum(a: array[float], b: array[float], out: array[float], m: int, n: int):
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi: int = i + 1 if i < m else m
+        total = 0.0
+        for k in range(lo, hi):
+            total += a[k] + b[i - k]
+        out[i] = total
+
+
+# A strict triangle needs at most n-1 input elements.
+mut def triangular(a: array[float], dst: array[float], n: int):
+    for i in range(n):
+        for j in range(i):
+            dst[i] = a[j]
+
+
+mut def inclusive(a: array[float], out: array[float], n: int):
+    for i in range(n):
+        total = 0.0
+        for j in range(i + 1):
+            total += a[i - j]
+        out[i] = total
+
+
+# These loops must retain their per-access checks.
+mut def reversed_difference(a: array[float], out: array[float], n: int):
+    for i in range(n):
+        for j in range(i):
+            out[i] = a[j - i]
+
+
+# An off-by-one lower bound admits b[len(b)].
+mut def bad_window(b: array[float], out: array[float]):
+    n = len(b)
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n
+        hi = i + 1 if i < n else n
+        for k in range(lo, hi):
+            out[i] = b[i - k]
+
+
+# With a missing upper bound range(lo, None) starts at zero.
+mut def missing_stop(a: array[float], out: array[float], n: int):
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi = i + 1 if i < n else None
+        for j in range(lo, hi):
+            out[i] = a[i - j]
+
+
+mut def nonlinear(a: array[float], dst: array[float], n: int):
+    for i in range(n):
+        for j in range(n):
+            dst[i] = a[i * j]
+
+
+mut def early_step(a: array[float], dst: array[float], n: int):
+    for i in range(n):
+        pos = i * n
+        for j in range(n):
+            pos += 1
+            dst[j] = a[pos]
+
+
+mut def check_short(na: int, nb: int, size: int, index: int, written: int):
+    a: array[float] = array(na, 1.0)
+    b: array[float] = array(nb, 2.0)
+    dst: array[float] = array(size, -1.0)
+    try:
+        product(a, b, dst, 2, 2, 3, 2, 1, 3, 1)
+    except IndexError as err:
+        assert err.index == index
+    else:
+        raise ValueError("matrix product accepted a short array")
+    for t in range(size):
+        assert dst[t] == (4.0 if t < written else -1.0)
+
+
+mut def check():
+    check_short(3, 6, 6, 3, 3)
+    check_short(4, 4, 6, 4, 1)
+    check_short(4, 6, 5, 5, 5)
+
+    a: array[float] = array(6)
+    b: array[float] = array(6)
+    dst: array[float] = array(6, -1.0)
+    for i in range(6):
+        a[i] = float(i + 1)
+        b[i] = float(i + 1)
+    # Multiply two transposed views, sharing their original storage.
+    product(a, b, dst, 2, 3, 2, 1, 2, 1, 3)
+    assert dst[0] == 22.0 and dst[1] == 49.0
+    assert dst[2] == 28.0 and dst[3] == 64.0
+    distances(a, b, dst, 2, 3, 2)
+    assert dst[0] == 0.0 and dst[1] == 27.0
+    assert dst[2] == 27.0 and dst[3] == 0.0
+    copy_rows(a, dst, 2, 3)
+    assert dst[0] == 1.0 and dst[5] == 6.0
+
+    # An empty reduction still writes zero. Empty outer loops write nothing.
+    empty: array[float] = array(0)
+    product(empty, empty, dst, 2, 0, 2, 0, 1, 2, 1)
+    distances(empty, empty, dst, 0, 2, 3)
+    product(empty, empty, dst, 2, 2, 0, 2, 1, 0, 1)
+    assert dst[0] == 0.0 and dst[3] == 0.0 and dst[4] == 5.0
+    product(a, b, dst, 1, 3, 1, 0, 0, 0, 0)
+    assert dst[0] == 3.0
+
+    # A guard must not overflow even if the checked loop fails early.
+    try:
+        product(a, b, dst, 3, 1, 1, 9223372036854775807, 1, 1, 1)
+    except IndexError as err:
+        assert err.index == 9223372036854775807 and dst[0] == 1.0
+    else:
+        raise ValueError("expected an out-of-range row")
+    try:
+        product(a, b, dst, 1, 2, 1, 0, -1, 1, 1)
+    except IndexError as err:
+        assert err.index == -1
+    else:
+        raise ValueError("expected a negative index")
+
+    # The second column observes the first store when the output aliases a.
+    product(a, b, a, 1, 2, 2, 2, 1, 2, 1)
+    assert a[0] == 7.0 and a[1] == 22.0
+
+    delta = 0.000000007450580596923828125
+    a[0] = -1.0
+    a[1] = 1.0 + delta
+    right: array[float] = array(18, 1.0)
+    for col in range(9):
+        right[9 + col] = 1.0 - delta
+    sums: array[float] = array(9)
+    product(a, right, sums, 1, 2, 9, 2, 1, 9, 1)
+    for col in range(9):
+        assert sums[col] == 0.0
+
+    # The three small terms disappear only in the original reduction order.
+    origin: array[float] = array(4, 0.0)
+    point: array[float] = array(4, 1.0)
+    point[0] = 134217728.0
+    distances(origin, point, dst, 1, 4, 1)
+    assert dst[0] == 18014398509481984.0
+
+
+mut def check_interchange():
+    # Odd width above the cutoff exercises both SIMD and the scalar tail.
+    width = 33
+    a: array[float] = array(width, 0.0)
+    b: array[float] = array(2 * width, 1.0)
+    a[0] = 1.0
+    a[1] = 2.0
+    b[width] = 3.0
+    b[1] = 2.0
+    b[width + 1] = 4.0
+    product(a, b, a, 1, 2, width, 2, 1, width, 1)
+    assert a[0] == 7.0 and a[1] == 22.0 and a[width - 1] == 29.0
+
+    # Aliasing the other input must also keep the original store order.
+    left: array[float] = array(4, 1.0)
+    right: array[float] = array(2 * width, 1.0)
+    product(left, right, right, 2, 2, width, 2, 1, width, 1)
+    assert right[0] == 2.0 and right[2 * width - 1] == 3.0
+
+    # Separate rounding and left-to-right accumulation in the new path.
+    delta = 0.000000007450580596923828125
+    left[0] = -1.0
+    left[1] = 1.0 + delta
+    for j in range(width):
+        right[j] = 1.0
+        right[width + j] = 1.0 - delta
+    product(left, right, a, 1, 2, width, 2, 1, width, 1)
+    for j in range(width):
+        assert a[j] == 0.0
+    origin: array[float] = array(4, 0.0)
+    points: array[float] = array(4 * width, 1.0)
+    for j in range(width):
+        points[j] = 134217728.0
+    distances_t(origin, points, a, 1, 4, width)
+    for j in range(width):
+        assert a[j] == 18014398509481984.0
+
+    # Bounds failures must reach the original checked nest before any
+    # zeroing or partial accumulation of an output row.
+    short: array[float] = array(width + 2, 1.0)
+    try:
+        product(left, short, a, 1, 2, width, 2, 1, width, 1)
+    except IndexError as err:
+        assert err.index == width + 2
+        assert a[0] == delta and a[1] == delta and a[2] == 18014398509481984.0
+    else:
+        raise ValueError("matrix product accepted a short input")
+
+
+mut def check_varying_bounds():
+    a: array[float] = array(3)
+    b: array[float] = array(2)
+    for i in range(3):
+        a[i] = float(i + 1)
+    b[0] = 4.0
+    b[1] = 5.0
+    out: array[float] = array(6, -1.0)
+    # Check both tails, truncated and extended outputs, and empty ranges.
+    convolution(a, b, out)
+    assert list(out) == [4.0, 13.0, 22.0, 15.0, 0.0, 0.0]
+    empty: array[float] = array(0)
+    convolution(a, b, empty)
+    convolution(empty, b, out)
+    assert list(out) == [0.0] * 6
+    convolution(b, empty, out)
+    assert list(out) == [0.0] * 6
+    # Aliased output must observe the previous stores in source order.
+    convolution(a, b, a)
+    assert list(a) == [4.0, 28.0, 152.0]
+
+    # A too-short second array fails at i=2 after two complete outputs.
+    try:
+        window_sum(a, b, out, 3, 3)
+    except IndexError as err:
+        assert err.index == 2
+        assert list(out) == [8.0, 41.0, 0.0, 0.0, 0.0, 0.0]
+    else:
+        raise ValueError("window accepted a short input")
+    window_sum(a, b, out, 3, 2)
+    assert list(out) == [8.0, 41.0, 189.0, 157.0, 0.0, 0.0]
+
+    # The first row of the strict triangle is empty. The last row
+    # requires only two values, then a short input fails mid-row at n=4.
+    triangular(empty, out, 1)
+    triangular(empty, out, -1)
+    triangular(b, out, 3)
+    assert list(out) == [8.0, 4.0, 5.0, 157.0, 0.0, 0.0]
+    try:
+        triangular(b, out, 4)
+    except IndexError as err:
+        assert err.index == 2 and out[3] == 5.0
+    else:
+        raise ValueError("triangle accepted a short input")
+    inclusive(a, out, 3)
+    assert list(out) == [4.0, 32.0, 184.0, 5.0, 0.0, 0.0]
+
+    # A negative difference and an incorrect clip must still raise.
+    try:
+        reversed_difference(a, out, 2)
+    except IndexError as err:
+        assert err.index == -1
+    else:
+        raise ValueError("negative difference was not checked")
+    try:
+        bad_window(b, out)
+    except IndexError as err:
+        assert err.index == 2
+    else:
+        raise ValueError("off-by-one window was not checked")
+    try:
+        missing_stop(b, out, 2)
+    except IndexError as err:
+        assert err.index == 2
+    else:
+        raise ValueError("missing range stop was treated as a clip")
+
+
+mut def check_convolution():
+    # The original loop applies below the cutoff. At and above it every
+    # pair contributes once, including at the edges and in the scalar tail.
+    a: array[float] = array(3)
+    a[0] = 1.0
+    a[1] = 2.0
+    a[2] = 4.0
+    for n in [63, 64, 65]:
+        b: array[float] = array(n)
+        for j in range(n):
+            b[j] = float(j + 1)
+        full: array[float] = array(n + 2, -1.0)
+        convolution(a, b, full)
+        assert full[0] == 1.0 and full[1] == 4.0
+        for i in range(2, n):
+            assert full[i] == float(7 * i - 3)
+        assert full[n] == float(6 * n - 4) and full[n + 1] == float(4 * n)
+        seeded(a, b, full, 3, n)
+        assert full[0] == 3.0 and full[n + 1] == float(4 * n + 2)
+        for i in range(2, n):
+            assert full[i] == float(7 * i - 1)
+
+    # A full span is required before replacing the clipped loop.
+    ones: array[float] = array(64, 1.0)
+    short: array[float] = array(65, -1.0)
+    long: array[float] = array(67, -1.0)
+    convolution(a, ones, short)
+    convolution(a, ones, long)
+    for i in range(65):
+        assert short[i] == long[i]
+    assert short[64] == 6.0 and long[65] == 4.0 and long[66] == 0.0
+
+    # Both inputs may be the same array.
+    square: array[float] = array(127, -1.0)
+    convolution(ones, ones, square)
+    for i in range(127):
+        assert square[i] == float(i + 1 if i < 64 else 127 - i)
+
+    # Supply a full output span but share its storage with each input
+    # in turn. Initialising every output first would destroy input data.
+    left: array[float] = array(66, 0.0)
+    left[0] = 1.0
+    seeded(left, ones, left, 3, 64)
+    assert left[0] == 3.0 and left[1] == 5.0 and left[2] == 10.0
+    right: array[float] = array(66, 1.0)
+    seeded(a, right, right, 3, 64)
+    assert right[0] == 3.0 and right[1] == 9.0 and right[2] == 33.0
+
+    # A failed bounds guard must not initialise any of the unwritten suffix.
+    missing: array[float] = array(1, 3.0)
+    try:
+        seeded(missing, ones, short, 2, 64)
+    except IndexError as err:
+        assert err.index == 1
+        assert short[0] == 5.0 and short[1] == 3.0 and short[64] == 6.0
+    else:
+        raise ValueError("convolution accepted a short input")
+
+
+# Separate rounding and increasing k order on both schedules.
+mut def check_rounding(width: int):
+    x: array[float] = array(16, 0.0)
+    y: array[float] = array(width, 1.0)
+    sums: array[float] = array(16 + width - 1)
+    delta = 0.000000007450580596923828125
+    x[0] = -1.0
+    x[1] = 1.0 + delta
+    y[14] = 1.0 - delta
+    convolution(x, y, sums)
+    assert sums[15] == 0.0
+    x[0] = 18014398509481984.0
+    x[1] = -18014398509481984.0
+    x[2] = 1.0
+    y[14] = 1.0
+    convolution(x, y, sums)
+    assert sums[15] == 1.0
+
+
+mut def check_transpose():
+    # Rectangular, with a scalar tail. Both inputs may share storage.
+    nr = 17
+    nk = 67
+    nc = 71
+    points: array[float] = array(nc * nk, 0.0)
+    out: array[float] = array(nr * nc + 1, -1.0)
+    for j in range(nc):
+        for k in range(nk):
+            points[j * nk + k] = float(j + k)
+    distances(points, points, out, nr, nk, nc)
+    for i in range(nr):
+        for j in range(nc):
+            assert out[i * nc + j] == float(nk * (i - j) * (i - j))
+    assert out[nr * nc] == -1.0
+    mixed_reads(points, out, nr, nk, nc)
+    assert out[nc - 1] == float(nk * (nc - 1))
+
+    # Each small term disappears when added to 2**54 in source order.
+    origin: array[float] = array(nr * nk, 0.0)
+    b: array[float] = array(nc * nk, 1.0)
+    for j in range(nc):
+        b[j * nk] = 134217728.0
+    distances(origin, b, out, nr, nk, nc)
+    for t in range(nr * nc):
+        assert out[t] == 18014398509481984.0
+
+    # A short last point must fail only after storing all preceding results.
+    short: array[float] = array(nc * nk - 1, 1.0)
+    try:
+        distances(origin, short, out, nr, nk, nc)
+    except IndexError as err:
+        assert err.index == nc * nk - 1
+        for j in range(nc - 1):
+            assert out[j] == float(nk)
+        assert out[nc - 1] == 18014398509481984.0
+    else:
+        raise ValueError("distances accepted a short input")
+
+    # Aliased output must see the previous row's stores to the first point.
+    alias: array[float] = array(nc * nk, 1.0)
+    distances(origin, alias, alias, nr, nk, nc)
+    assert alias[0] == float(nk) and alias[nc] == float(nk * nk * nk)
+
+    # A saved row offset and different arithmetic use the same layout proof.
+    # The second product must round to 1.0 before the addition.
+    delta = 0.000000007450580596923828125
+    for i in range(nr):
+        origin[i * nk] = -1.0
+        origin[i * nk + 1] = 1.0 + delta
+    for j in range(nc):
+        b[j * nk] = 1.0
+        b[j * nk + 1] = 1.0 - delta
+    row_dots(origin, b, out, nr, nk, nc)
+    for t in range(nr * nc):
+        assert out[t] == 0.0
+
+
+actor main(env):
+    action def __startup__():
+        check()
+        check_interchange()
+        check_varying_bounds()
+        check_convolution()
+        check_rounding(16)
+        check_rounding(65)
+        check_transpose()
+        env.exit(0)

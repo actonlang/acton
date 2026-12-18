@@ -1,0 +1,203 @@
+# Loop optimisation
+
+After [Boxing](boxing.md), `Acton.LoopOpt` searches the boxed module for
+pointwise loops over `array[float]` parameters. For example, consider
+
+```acton
+mut def combine(a: array[float], b: array[float], c: array[float], dst: array[float]):
+    for i in range(len(dst)):
+        dst[i] = a[i] * b[i] + c[i]
+```
+
+The pass records the destination, the distinct inputs and the arithmetic
+expression under the iterator name allocated by the normalizer. The original
+loop remains available for checked execution. The expression can use addition,
+subtraction and multiplication of same-index loads. A shifted read, an
+arbitrary call or a second store prevents this transformation.
+
+[Codegen](codegen.md) confirms the counted range visits every destination
+index from zero in steps of one. If each input is at least as long as the
+destination, it loads each storage pointer once and emits a scalar loop with
+direct element accesses. The C compiler can vectorize this loop. Each array
+can also serve as the destination, so the generated pointers can alias.
+
+For a short input the checked loop starts at zero. If the first invalid index
+is 3, the first three results are already stored when the loop raises
+`IndexError`. Raising the error at the length check would lose those writes.
+
+## Nested loops
+
+For rectangular nests of two or more counted loops, LoopOpt also accepts
+float arrays bound to local names before entering the nest. Each loop has a
+zero start, unit step, and an invariant limit. A supported index is a sum
+of nonnegative offsets and loop indices scaled by invariant strides. For
+example, consider the inner loop of a matrix product.
+
+```acton
+left = i * row_stride
+right = j * column_stride
+total = 0.0
+for k in range(nk):
+    total += a[left] * b[right]
+    left += ls
+    right += rs
+output[i * nc + j] = total
+```
+
+If `i` runs over `range(nr)` and `j` over `range(nc)`, the largest index
+read from `a` is `(nr - 1) * row_stride + (nk - 1) * ls`. The update
+after the last read must also fit in an integer. LoopOpt recognises such
+induction variables when the parent initialises them, the inner loop
+increments them once at the end of each iteration, and their final values
+are unused. A direct subscript such as `a[i * nk + k]` uses the same
+bounds analysis.
+
+Codegen checks the bounds with overflow-detecting arithmetic before the
+outer loop. Empty dimensions, negative strides, overflow or insufficient
+storage select the original checked nest. This preserves partial writes
+and zero-length reductions. A data-dependent bound, unrecognised call or
+unsupported update leaves the nest unchanged.
+
+## Varying inner bounds
+
+LoopOpt can also hoist checks from certain two-loop nests where the inner
+range changes on every row. The range expressions still run in their
+original positions. The compiler derives upper bounds for the guards
+before the outer loop.
+
+For `i` in `range(n)`, a strict triangle `range(i)` can visit columns
+through `n - 2`. An inclusive triangle `range(i + 1)` can reach `n - 1`.
+Both guarantee that `i - k` is nonnegative for each visited column `k`.
+
+In a finite convolution, both ends of the inner range can vary.
+
+```acton
+m = len(a)
+n = len(b)
+for i in range(len(out)):
+    lo = 0 if i < n else i - n + 1
+    hi = i + 1 if i < m else m
+    total = 0.0
+    for k in range(lo, hi):
+        total += a[k] * b[i - k]
+    out[i] = total
+```
+
+The two conditionals give `max(0, i - n + 1) <= k < min(i + 1, m)`.
+It follows that `0 <= k < m` and `0 <= i - k < n`. LoopOpt checks the
+corresponding array lengths once and reuses the storage pointers. The
+output may be shorter or longer than a full convolution. An empty inner
+range still stores the initial sum. This version retains the source
+order of loads and stores, so aliasing is safe.
+
+The proof recognises the conditional forms shown above and checks that
+the range uses those same endpoints. Both arms of the upper conditional
+must provide an integer, even if its inferred type is `?int`. An unknown
+optional end, a different clip or a reversed difference such as `k - i`
+retains per-access checking. Failed run-time guards use the original
+checked loops, preserving partial writes and the first failing index.
+
+## Accumulating a full convolution
+
+For the clipped loop above, let `j = i - k`. When the output covers
+exactly `m + n - 1` elements, every pair with `0 <= k < m` and
+`0 <= j < n` occurs once, at output index `k + j`. LoopOpt can therefore
+generate the equivalent of
+
+```acton
+for i in range(len(out)):
+    out[i] = 0.0
+for k in range(m):
+    for j in range(n):
+        out[k + j] += a[k] * b[j]
+```
+
+For each `k`, the inner loop visits consecutive, independent output
+elements. The compiler can vectorise both multiplication and addition.
+Each output still receives its terms in increasing `k` order, with
+separate rounding. The output itself holds the partial sums.
+
+LoopOpt requires a private sum with a literal float initial value, a
+product of the two indexed reads in either order, and a single final
+store to `out[i]`. It preserves the initial value and operand order.
+After the bounds checks, the generated code checks that the output
+storage is separate from both inputs. The inputs may share storage.
+It tests the full span with `len(out) - m == n - 1`, which is safe
+for positive lengths even when adding them would overflow.
+
+The current heuristic uses this schedule for filters of at least 64
+elements. Shorter filters, partial or extended outputs and aliased
+outputs keep the original loop order with hoisted checks. A failed
+bounds guard still selects the original checked loop.
+
+## Interchanging independent reductions
+
+For three rectangular loops in `i, j, k` order, LoopOpt can recognise a
+private float sum per column `j`. The middle loop must initialise the sum
+with a literal, the inner loop must add an independent term at each `k`,
+and the only store must write the finished sum. Local float temporaries
+such as a difference being squared may contribute to the term.
+
+LoopOpt follows the coefficient of `j` through each affine index, including
+saved offsets and running indices. Unit stride in the output proves that
+different columns of a row have distinct destinations. The output must
+also be disjoint from every input. Builtin arrays own their allocations,
+so comparing their storage pointers is sufficient, including for matrix
+views sharing a backing array. Inputs may alias each other.
+
+Once these conditions hold, the output row can hold the partial sums.
+For example, the new schedule for a row-major matrix product is equivalent
+to the following code.
+
+```acton
+for i in range(nr):
+    for j in range(nc):
+        output[i * nc + j] = 0.0
+    for k in range(nk):
+        for j in range(nc):
+            output[i * nc + j] += a[i * nk + k] * b[k * nc + j]
+```
+
+Each column still accumulates terms in increasing `k` order. Independent
+columns can now be vectorised together. Running indices are reconstructed
+from the initial offset and `k` times the stride.
+
+For performance, this version requires at least 16 columns and two terms
+per sum. Each input must be invariant or consecutive as `j` varies.
+For squared distances, `b[k * nc + j]` qualifies, while `b[j * nk + k]`
+is strided for a nontrivial reduction. The compiler tests dynamic strides
+at run time. When the bounds fit but the alias or performance conditions
+fail, execution uses the hoisted loop in its original order.
+
+## Transposing a reused input
+
+When both sets of points are stored row by row, squared distances read
+the second input with a large stride as `j` varies.
+
+```acton
+for i in range(nr):
+    for j in range(nc):
+        total = 0.0
+        for k in range(nk):
+            diff = a[i * nk + k] - b[j * nk + k]
+            total += diff * diff
+        output[i * nc + j] = total
+```
+
+If direct interchange is unavailable, LoopOpt can copy one read-only
+input into a temporary with `tmp[k * nc + j] = b[j * nk + k]` before the
+outer loop. All `nr` rows reuse that copy. The interchanged loop reads
+consecutive columns and preserves the order of terms in each sum.
+
+Every read of that input must use the same dense, zero-offset layout.
+Saved row offsets are allowed. Padding, mixed subscripts and multiple
+inputs needing a transpose are excluded. The other accesses must pass
+the usual interchange checks, including disjoint output storage.
+
+To amortise the copy, the current heuristic requires at least 16 rows,
+64 columns and 64 terms per sum. The temporary is limited to 8 MiB.
+After the bounds and alias checks, the generated code checks the size
+by division before multiplying and requests one pointer-free buffer
+from the runtime. If the size test fails or the allocator returns null,
+it uses the original-order hoisted loop. A failed bounds check still
+runs the original checked loop from the beginning.
