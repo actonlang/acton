@@ -1,0 +1,33 @@
+# An assignment with several targets gives each of them the value of the
+# right side, and binds them from left to right, each with the names in its
+# pattern. When a pattern raises, the targets after it stay unbound, as in
+# Python.
+
+def chained() -> str:
+    a = (b, c) = _ = d = ("x", "y")
+    [e, f] = g = h = ["p", "q"]
+    return b + c + " " + d.0 + a.1 + " " + e + f + " " + str(len(g)) + str(len(h))
+
+def partial() -> list[int]:
+    d = [0]
+    try:
+        [a, b] = d = [1]
+    except IndexError:
+        pass
+    return d
+
+top1 = (top2, top3) = top4 = ("m", "n")
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        if chained() != "xy xy pq 22":
+            failures.append("chained " + chained())
+        if partial() != [0]:
+            failures.append("partial " + str(partial()))
+        if top1.0 + top2 + top3 + top4.1 != "mmnn":
+            failures.append("module " + top1.0 + top2 + top3 + top4.1)
+        if failures:
+            print("Failed:", failures)
+            env.exit(1)
+        env.exit(0)
