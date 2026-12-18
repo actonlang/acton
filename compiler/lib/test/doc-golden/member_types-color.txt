@@ -17,7 +17,7 @@ the same name as a member.
 
   [33mMethods:[0m
     [1m__init__[0m(self, value: [32mint[0m)
-    [1mscale[0m(self, factor, offset = 0) -> [32mint[0m
+    [1mscale[0m(self, factor: [32mint[0m, offset: [32mint[0m = 0) -> [32mint[0m
       Scale the value
 
 [36mprotocol[0m [1mSized[0m

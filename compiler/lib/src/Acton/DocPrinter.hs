@@ -936,7 +936,7 @@ formatTypeStyled useBold useColor (Just t) =
 -- gave them in the rows, or else their annotations
 docParamsStyledWithRows :: Bool -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
 docParamsStyledWithRows useStyle posRow kwdRow p k =
-    parens $ enrichPosParams posRow p <> docKwdParSepAscii p k <> enrichKwdParams kwdRow k
+    parens $ enrichPosParams posRow p <> docKwdParSepAscii p k <> enrichKwdParams k
   where
     enrichPosParams _ PosNIL = empty
     enrichPosParams posRow (PosPar n t e p) =
@@ -957,24 +957,26 @@ docParamsStyledWithRows useStyle posRow kwdRow p k =
                      else param <> comma <+> nextParams
     enrichPosParams _ (PosSTAR n t) = text "*" <> pretty n <> formatTypeStyled useStyle useStyle t
 
-    enrichKwdParams _ KwdNIL = empty
-    enrichKwdParams kwdRow (KwdPar n t e k) =
+    -- Each keyword parameter finds its type by name in the whole row, since the
+    -- row of a method has no self
+    enrichKwdParams KwdNIL = empty
+    enrichKwdParams (KwdPar n t e k) =
         -- Skip witness parameters
         if isWitnessParam n
-        then enrichKwdParams (advanceRow kwdRow) k
+        then enrichKwdParams k
         else
             let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
                 paramType = case inferredType of
                     Just it -> Just it
                     Nothing -> t
                 param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichKwdParams (advanceRow kwdRow) k
+                nextParams = enrichKwdParams k
             in case k of
                 KwdNIL -> param
                 _ -> if isEmpty nextParams
                      then param
                      else param <> comma <+> nextParams
-    enrichKwdParams _ (KwdSTAR n t) = text "**" <> pretty n <> formatTypeStyled useStyle useStyle t
+    enrichKwdParams (KwdSTAR n t) = text "**" <> pretty n <> formatTypeStyled useStyle useStyle t
 
 docRetTypeStyled :: Bool -> Bool -> Maybe Type -> Doc
 docRetTypeStyled _ _ Nothing = empty

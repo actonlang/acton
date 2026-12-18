@@ -17,7 +17,7 @@ class Box(object)
 
   Methods:
     __init__(self, value: int)
-    scale(self, factor, offset = 0) -> int
+    scale(self, factor: int, offset: int = 0) -> int
       Scale the value
 
 protocol Sized
