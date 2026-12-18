@@ -1,0 +1,26 @@
+"""Star parameters
+
+The documentation shows the * and ** parameters of functions, actors and
+methods.
+"""
+
+def total(base: int, **extra) -> int:
+    """Return the base, whatever the extra keywords"""
+    return base
+
+def first(*items) -> int:
+    """Return zero, whatever the items"""
+    return 0
+
+class Settings(object):
+    """Settings that take new values by keyword"""
+    def __init__(self):
+        pass
+
+    def update(self, **values):
+        """Take new values by keyword"""
+        pass
+
+actor Logger(**tags):
+    """A logger with tags"""
+    pass

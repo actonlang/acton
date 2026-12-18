@@ -645,7 +645,7 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
                 let cleanPosRow = cleanupTypeVars typeVarMapping posRow
                     cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
                     cleanRetType = cleanupTypeVars typeVarMapping resType
-                in (enrichParamsStyledAsciiDecl useStyle cleanPosRow cleanKwdRow p k, Just cleanRetType)
+                in (docParamsStyledWithRows useStyle cleanPosRow cleanKwdRow p k, Just cleanRetType)
             _ -> (docParamsStyledAscii useStyle useStyle p k, a)
 
         -- Use docstring from AST declaration
@@ -713,54 +713,10 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
             _ -> param <> comma <+> docKwdParSimple k
     docKwdParSimple (KwdSTAR n _) = text "**" <> pretty n
 
-
-    enrichParamsStyledAsciiDecl :: Bool -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-    enrichParamsStyledAsciiDecl useStyle posRow kwdRow p k =
-        parens $ enrichPosParamsStyledDecl useStyle posRow p <> docKwdParSepAscii p k <>
-                 enrichKwdParamsStyledDecl useStyle kwdRow k
-
-    enrichPosParamsStyledDecl :: Bool -> PosRow -> PosPar -> Doc
-    enrichPosParamsStyledDecl _ _ PosNIL = empty
-    enrichPosParamsStyledDecl useStyle posRow (PosPar n t e p) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichPosParamsStyledDecl useStyle (advanceRow posRow) p
-        else
-            let inferredType = extractParamTypeFromRow (nstr n) posRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichPosParamsStyledDecl useStyle (advanceRow posRow) p
-            in case p of
-                PosNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-
-    enrichKwdParamsStyledDecl :: Bool -> KwdRow -> KwdPar -> Doc
-    enrichKwdParamsStyledDecl _ _ KwdNIL = empty
-    enrichKwdParamsStyledDecl useStyle kwdRow (KwdPar n t e k) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichKwdParamsStyledDecl useStyle (advanceRow kwdRow) k
-        else
-            let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichKwdParamsStyledDecl useStyle (advanceRow kwdRow) k
-            in case k of
-                KwdNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-
 docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
     let (paramsWithTypes, docstringFromTEnv) = case lookup n tenv of
             Just info@(NAct _ (ActorParams _ posRow kwdRow) us _ _ mdoc) ->
-                (enrichParamsStyledAsciiActr useStyle posRow kwdRow p k, mdoc)
+                (docParamsStyledWithRows useStyle posRow kwdRow p k, mdoc)
             _ -> (docParamsStyledAscii useStyle useStyle p k, Nothing)
         -- Use docstring from AST declaration
         docstr = case docstringFromTEnv of
@@ -773,44 +729,6 @@ docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc
             Just ds -> nest 2 (text ds)
             Nothing -> empty
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc)
-  where
-    enrichParamsStyledAsciiActr useStyle posRow kwdRow p k =
-        parens $ enrichPosParamsStyledDecl useStyle posRow p <> docKwdParSepAscii p k <>
-                 enrichKwdParamsStyledDecl useStyle kwdRow k
-
-    enrichPosParamsStyledDecl _ _ PosNIL = empty
-    enrichPosParamsStyledDecl useStyle posRow (PosPar n t e p) =
-        if isWitnessParam n
-        then enrichPosParamsStyledDecl useStyle (advanceRow posRow) p
-        else
-            let inferredType = extractParamTypeFromRow (nstr n) posRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichPosParamsStyledDecl useStyle (advanceRow posRow) p
-            in case p of
-                PosNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-
-    enrichKwdParamsStyledDecl _ _ KwdNIL = empty
-    enrichKwdParamsStyledDecl useStyle kwdRow (KwdPar n t e k) =
-        if isWitnessParam n
-        then enrichKwdParamsStyledDecl useStyle (advanceRow kwdRow) k
-        else
-            let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichKwdParamsStyledDecl useStyle (advanceRow kwdRow) k
-            in case k of
-                KwdNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
 
 docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
     let docstringFromTEnv = case lookup n tenv of
@@ -855,7 +773,7 @@ docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
                             Just info ->
                                 case extractTypeFromNameInfo info of
                                     Just (TFun _ _ posRow kwdRow resType) ->
-                                        (enrichParamsStyledAsciiDecl useStyle posRow kwdRow p k, Just resType)
+                                        (docParamsStyledWithRows useStyle posRow kwdRow p k, Just resType)
                                     _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
                             _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
                     _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
@@ -880,44 +798,6 @@ docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
         extractTypeFromNameInfo (NDef (TSchema _ _ t) _ _) = Just t
         extractTypeFromNameInfo (NSig (TSchema _ _ t) _ _) = Just t
         extractTypeFromNameInfo _ = Nothing
-
-        enrichParamsStyledAsciiDecl useStyle posRow kwdRow p k =
-            parens $ enrichPosParamsStyledMeth useStyle posRow p <> docKwdParSepAscii p k <>
-                     enrichKwdParamsStyledMeth useStyle kwdRow k
-
-        enrichPosParamsStyledMeth _ _ PosNIL = empty
-        enrichPosParamsStyledMeth useStyle posRow (PosPar n t e p) =
-            if isWitnessParam n
-            then enrichPosParamsStyledMeth useStyle (advanceRow posRow) p
-            else
-                let inferredType = extractParamTypeFromRow (nstr n) posRow
-                    paramType = case inferredType of
-                        Just it -> Just it
-                        Nothing -> t
-                    param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                    nextParams = enrichPosParamsStyledMeth useStyle (advanceRow posRow) p
-                in case p of
-                    PosNIL -> param
-                    _ -> if isEmpty nextParams
-                         then param
-                         else param <> comma <+> nextParams
-
-        enrichKwdParamsStyledMeth _ _ KwdNIL = empty
-        enrichKwdParamsStyledMeth useStyle kwdRow (KwdPar n t e k) =
-            if isWitnessParam n
-            then enrichKwdParamsStyledMeth useStyle (advanceRow kwdRow) k
-            else
-                let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-                    paramType = case inferredType of
-                        Just it -> Just it
-                        Nothing -> t
-                    param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                    nextParams = enrichKwdParamsStyledMeth useStyle (advanceRow kwdRow) k
-                in case k of
-                    KwdNIL -> param
-                    _ -> if isEmpty nextParams
-                         then param
-                         else param <> comma <+> nextParams
 
 docDeclUnified useStyle tenv (Protocol _ n q a b ddoc) =
     let docstringFromTEnv = case lookup n tenv of
@@ -1011,6 +891,50 @@ formatTypeStyled useBold useColor (Just t) =
     if useColor
     then colon <+> text (green True) <> pretty (SimplifiedType t) <> text (reset True)
     else colon <+> text (underline useBold) <> pretty (SimplifiedType t) <> text (reset useBold)
+
+-- | Format parameters with visual styling, with the types that the type checker
+-- gave them in the rows, or else their annotations
+docParamsStyledWithRows :: Bool -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
+docParamsStyledWithRows useStyle posRow kwdRow p k =
+    parens $ enrichPosParams posRow p <> docKwdParSepAscii p k <> enrichKwdParams kwdRow k
+  where
+    enrichPosParams _ PosNIL = empty
+    enrichPosParams posRow (PosPar n t e p) =
+        -- Skip witness parameters
+        if isWitnessParam n
+        then enrichPosParams (advanceRow posRow) p
+        else
+            let inferredType = extractParamTypeFromRow (nstr n) posRow
+                paramType = case inferredType of
+                    Just it -> Just it
+                    Nothing -> t
+                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
+                nextParams = enrichPosParams (advanceRow posRow) p
+            in case p of
+                PosNIL -> param
+                _ -> if isEmpty nextParams
+                     then param
+                     else param <> comma <+> nextParams
+    enrichPosParams _ (PosSTAR n t) = text "*" <> pretty n <> formatTypeStyled useStyle useStyle t
+
+    enrichKwdParams _ KwdNIL = empty
+    enrichKwdParams kwdRow (KwdPar n t e k) =
+        -- Skip witness parameters
+        if isWitnessParam n
+        then enrichKwdParams (advanceRow kwdRow) k
+        else
+            let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
+                paramType = case inferredType of
+                    Just it -> Just it
+                    Nothing -> t
+                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
+                nextParams = enrichKwdParams (advanceRow kwdRow) k
+            in case k of
+                KwdNIL -> param
+                _ -> if isEmpty nextParams
+                     then param
+                     else param <> comma <+> nextParams
+    enrichKwdParams _ (KwdSTAR n t) = text "**" <> pretty n <> formatTypeStyled useStyle useStyle t
 
 docRetTypeStyled :: Bool -> Bool -> Maybe Type -> Doc
 docRetTypeStyled _ _ Nothing = empty
@@ -2853,6 +2777,9 @@ enrichPosParamsHtmlModule curMod generics constraints classNames posRow (PosPar 
         in if isEmpty nextParams
            then param
            else param <> text ", " <> nextParams
+enrichPosParamsHtmlModule curMod generics constraints classNames _ (PosSTAR n t) =
+    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+    formatTypeHtmlModule curMod generics constraints classNames t
 
 enrichKwdParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> KwdRow -> KwdPar -> Doc
 enrichKwdParamsHtmlModule _ _ _ _ _ KwdNIL = empty
@@ -2868,6 +2795,9 @@ enrichKwdParamsHtmlModule curMod generics constraints classNames kwdRow (KwdPar 
     in if isEmpty nextParams
        then param
        else param <> text ", " <> nextParams
+enrichKwdParamsHtmlModule curMod generics constraints classNames _ (KwdSTAR n t) =
+    text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+    formatTypeHtmlModule curMod generics constraints classNames t
 
 -- | Enrich positional parameters with types from row and add scope
 enrichPosParamsHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> PosRow -> PosPar -> Doc

@@ -1,0 +1,23 @@
+[1mstar_params[0m - Star parameters
+
+The documentation shows the * and ** parameters of functions, actors and
+methods.
+
+
+
+[1mtotal[0m(base: [32mint[0m, **extra) -> [32mint[0m
+  Return the base, whatever the extra keywords
+
+[1mfirst[0m(*items) -> [32mint[0m
+  Return zero, whatever the items
+
+[36mclass[0m [1mSettings[0m(object)
+  Settings that take new values by keyword
+
+  [33mMethods:[0m
+    [1m__init__[0m(self)
+    [1mupdate[0m(self, **values)
+      Take new values by keyword
+
+[36mactor[0m [1mLogger[0m(**tags)
+  A logger with tags
