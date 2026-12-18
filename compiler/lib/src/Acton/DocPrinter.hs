@@ -27,6 +27,7 @@ import Acton.Syntax
 import Acton.Builtin (qnList, qnDict, qnSetT, nBuiltin)
 import Acton.Prim
 import Acton.NameInfo
+import Acton.Names (extensionName)
 import Data.List (nub)
 import Prelude hiding ((<>))
 import Data.List (intercalate, intersperse, sortBy)
@@ -228,7 +229,7 @@ docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
-        members = docActorBodyWithTypes (memberTEnv tenv n) b
+        members = docActorBodyWithTypes (memberTEnv (lookup n tenv)) b
     in header $+$ docstrDoc $+$
        (if isEmpty members then empty else blank $+$ members)
 
@@ -244,7 +245,7 @@ docDeclWithTypes tenv (Class _ n q a b deco ddoc) =
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
-        methods = docClassBodyWithTypes tenv b
+        methods = docClassBodyWithTypes (memberTEnv (lookup n tenv)) b
     in header $+$ docstrDoc $+$
        (if isEmpty methods then empty else blank $+$ methods)
 
@@ -260,7 +261,7 @@ docDeclWithTypes tenv (Protocol _ n q a b ddoc) =
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
-        methods = docProtocolBodyWithTypes tenv b
+        methods = docProtocolBodyWithTypes (memberTEnv (lookup n tenv)) b
     in header $+$ docstrDoc $+$
        (if isEmpty methods then empty else blank $+$ methods)
 
@@ -363,10 +364,11 @@ formatDefault (Just e) = text " = " <> pretty e
 
 
 
--- | Document class body with types - extract attributes and methods in Markdown
+-- | Document class body with types - its attributes and methods in Markdown,
+-- with the types they have among the names of the class
 docClassBodyWithTypes :: TEnv -> Suite -> Doc
-docClassBodyWithTypes tenv stmts =
-    let (attrs, methods) = partitionClassMembersWithTypes tenv stmts
+docClassBodyWithTypes te stmts =
+    let (attrs, methods) = partitionClassMembersWithTypes te stmts
         attrsDoc = if null attrs
                    then empty
                    else text "**Attributes:**" $+$ blank $+$ vcat (punctuate blank attrs)
@@ -392,10 +394,11 @@ docActorBodyWithTypes te stmts =
            section "Internal Attributes" (map (docAttrMarkdown . attrType te) internals) ++
            section "Methods" methods
 
--- | Document protocol body with types - extract method signatures in Markdown
+-- | Document protocol body with types - its method signatures in Markdown, with
+-- the types they have among the names of the protocol
 docProtocolBodyWithTypes :: TEnv -> Suite -> Doc
-docProtocolBodyWithTypes tenv stmts =
-    let methods = concatMap (extractMethodsWithTypes tenv) stmts
+docProtocolBodyWithTypes te stmts =
+    let methods = concatMap (extractMethodsWithTypes te) stmts
     in if null methods
        then empty
        else text "**Methods:**" $+$ blank $+$ vcat (punctuate blank methods)
@@ -403,15 +406,15 @@ docProtocolBodyWithTypes tenv stmts =
 
 -- | Partition class members into attributes and methods with types
 partitionClassMembersWithTypes :: TEnv -> Suite -> ([Doc], [Doc])
-partitionClassMembersWithTypes tenv stmts = foldl partition ([], []) stmts
+partitionClassMembersWithTypes te stmts = foldl partition ([], []) stmts
   where
     partition (attrs, methods) (Signature _ vs sc d) = (attrs ++ [docAttribute vs sc], methods)
-    partition (attrs, methods) (Decl _ decls) = (attrs, methods ++ map (docMethodWithTypes tenv) decls)
+    partition (attrs, methods) (Decl _ decls) = (attrs, methods ++ map (docMethodWithTypes te) decls)
     partition acc _ = acc
 
 -- | Extract method documentation from statements with types
 extractMethodsWithTypes :: TEnv -> Stmt -> [Doc]
-extractMethodsWithTypes tenv (Decl _ decls) = map (docMethodWithTypes tenv) decls
+extractMethodsWithTypes te (Decl _ decls) = map (docMethodWithTypes te) decls
 extractMethodsWithTypes _ (Signature _ vs sc d) = [docMethodSignature vs sc]
 extractMethodsWithTypes _ _ = []
 
@@ -748,7 +751,7 @@ docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc
         docstrDoc = case docstr of
             Just ds -> nest 2 (text ds)
             Nothing -> empty
-        te = memberTEnv tenv n
+        te = memberTEnv (lookup n tenv)
         (publics, internals, methods) = extractActorMembers b
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc) $+$
        docMembersUnified useStyle "Public Constants:" (map (docAttrUnified . attrType te) publics) $+$
@@ -769,7 +772,7 @@ docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
         docstrDoc = case docstr of
             Just ds -> nest 2 (text ds)
             Nothing -> empty
-        te = memberTEnv tenv n
+        te = memberTEnv (lookup n tenv)
         (attrs, methods) = extractClassMembers b
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc) $+$
        docMembersUnified useStyle "Attributes:" (map (docAttrUnified . attrType te) attrs) $+$
@@ -836,12 +839,13 @@ docDeclUnified useStyle tenv (Extension _ q c a b ddoc) =
             Nothing -> empty
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc)
 
--- | The names inside the class or actor that the module calls n
-memberTEnv :: TEnv -> Name -> TEnv
-memberTEnv tenv n = case lookup n tenv of
-    Just (NClass _ _ te _ _) -> te
-    Just (NAct _ _ _ te _ _) -> te
-    _ -> []
+-- | The names inside a class, actor, protocol or extension
+memberTEnv :: Maybe NameInfo -> TEnv
+memberTEnv (Just (NClass _ _ te _ _)) = te
+memberTEnv (Just (NAct _ _ _ te _ _)) = te
+memberTEnv (Just (NProto _ _ te _)) = te
+memberTEnv (Just (NExt _ _ _ te _ _)) = te
+memberTEnv _ = []
 
 -- | An attribute with its annotation, or else with the type it has among the
 -- names of its class or actor
@@ -2579,7 +2583,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
                 Nothing -> empty
             -- Process actor body to extract public constants, internal attributes and methods
-            body = docActorBodyHtmlWithGenericsTypesAndClassesModule tenv curMod allGenerics classNames b
+            body = docActorBodyHtmlWithGenericsTypesAndClassesModule (memberTEnv (Map.lookup n tenv)) curMod allGenerics classNames b
         in text "<div class=\"declaration-block\">" $+$
            header $+$ docstr $+$
            (if isEmpty body then empty else blank $+$ body) $+$
@@ -2597,7 +2601,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
                 Nothing -> empty
-            methods = docClassBodyHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames b
+            methods = docClassBodyHtmlWithGenericsTypesAndClassesModule (memberTEnv (Map.lookup n tenv)) curMod generics classNames b
         in text "<div class=\"declaration-block\">" $+$
            header $+$ docstr $+$
            (if isEmpty methods then empty else blank $+$ methods) $+$
@@ -2615,7 +2619,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
                 Nothing -> empty
-            methods = docProtocolBodyHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames b
+            methods = docProtocolBodyHtmlWithGenericsTypesAndClassesModule (memberTEnv (Map.lookup n tenv)) curMod generics classNames b
         in text "<div class=\"declaration-block\">" $+$
            header $+$ docstr $+$
            (if isEmpty methods then empty else blank $+$ methods) $+$
@@ -2632,7 +2636,8 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
                 Nothing -> empty
-            methods = docClassBodyHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames b
+            te = memberTEnv (Map.lookup (extensionName (map snd a) c) tenv)
+            methods = docClassBodyHtmlWithGenericsTypesAndClassesModule te curMod generics classNames b
         in text "<div class=\"declaration-block\">" $+$
            header $+$ docstr $+$
            (if isEmpty methods then empty else blank $+$ methods) $+$
@@ -3049,28 +3054,31 @@ extractProtocolMethods stmts = foldr extractMethod [] stmts
     rowsToParams :: PosRow -> KwdRow -> (PosPar, KwdPar)
     rowsToParams posRow kwdRow = (PosNIL, KwdNIL)  -- Simplified for now
 
-docClassBodyHtmlWithGenericsTypesAndClassesModule :: DocTEnv -> ModName -> Set Name -> Set Name -> Suite -> Doc
-docClassBodyHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames body =
+-- | The attributes and methods of a class or extension in HTML, with the types
+-- they have among its names
+docClassBodyHtmlWithGenericsTypesAndClassesModule :: TEnv -> ModName -> Set Name -> Set Name -> Suite -> Doc
+docClassBodyHtmlWithGenericsTypesAndClassesModule te curMod generics classNames body =
     let (attrs, methods) = extractClassMembers body
         attrDocs = if null attrs then empty else
                    text "<h3>Attributes</h3>" $+$
                    text "<div class=\"attributes\">" $+$
-                   vcat (map (docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames) attrs) $+$
+                   vcat (map (docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames . attrType te) attrs) $+$
                    text "</div>"
         methodDocs = if null methods then empty else
                      text "<h3>Methods</h3>" $+$
                      text "<div class=\"methods\">" $+$
-                     vcat (map (docMethodHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames) methods) $+$
+                     vcat (map (docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames) methods) $+$
                      text "</div>"
     in attrDocs $+$ (if isEmpty attrDocs || isEmpty methodDocs then empty else blank) $+$ methodDocs
 
-docProtocolBodyHtmlWithGenericsTypesAndClassesModule :: DocTEnv -> ModName -> Set Name -> Set Name -> Suite -> Doc
-docProtocolBodyHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames body =
+-- | The methods of a protocol in HTML, with the types they have among its names
+docProtocolBodyHtmlWithGenericsTypesAndClassesModule :: TEnv -> ModName -> Set Name -> Set Name -> Suite -> Doc
+docProtocolBodyHtmlWithGenericsTypesAndClassesModule te curMod generics classNames body =
     let methods = extractProtocolMethods body
         methodDocs = if null methods then empty else
                      text "<h3>Required Methods</h3>" $+$
                      text "<div class=\"methods\">" $+$
-                     vcat (map (docMethodHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames) methods) $+$
+                     vcat (map (docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames) methods) $+$
                      text "</div>"
     in methodDocs
 
@@ -3079,45 +3087,46 @@ docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames (n, t) =
     text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>" <>
     formatTypeHtmlModule curMod generics [] classNames t <> text "</div>"
 
-docActorBodyHtmlWithGenericsTypesAndClassesModule :: DocTEnv -> ModName -> Set Name -> Set Name -> Suite -> Doc
-docActorBodyHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames body =
+-- | The constants, attributes and methods of an actor in HTML, with the types
+-- they have among its names
+docActorBodyHtmlWithGenericsTypesAndClassesModule :: TEnv -> ModName -> Set Name -> Set Name -> Suite -> Doc
+docActorBodyHtmlWithGenericsTypesAndClassesModule te curMod generics classNames body =
     let (publics, internals, methods) = extractActorMembers body
-        -- Enrich public constants with type information from TEnv
-        enrichedPublics = map enrichAttribute publics
-          where
-            enrichAttribute (n, Nothing) =
-                case Map.lookup n tenv of
-                    Just (NSig (TSchema _ _ t) _ _) -> (n, Just t)
-                    Just (NDef (TSchema _ _ t) _ _) -> (n, Just t)
-                    _ -> (n, Nothing)
-            enrichAttribute attr = attr
+        attrDoc = docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames . attrType te
         publicDocs = if null publics then empty else
                      text "<h3>Public Constants</h3>" $+$
                      text "<div class=\"attributes\">" $+$
-                     vcat (map (docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames) enrichedPublics) $+$
+                     vcat (map attrDoc publics) $+$
                      text "</div>"
         internalDocs = if null internals then empty else
                        text "<h3>Internal Attributes</h3>" $+$
                        text "<div class=\"attributes\">" $+$
-                       vcat (map (docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames) internals) $+$
+                       vcat (map attrDoc internals) $+$
                        text "</div>"
         methodDocs = if null methods then empty else
                      text "<h3>Methods</h3>" $+$
                      text "<div class=\"methods\">" $+$
-                     vcat (map (docMethodHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames) methods) $+$
+                     vcat (map (docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames) methods) $+$
                      text "</div>"
     in publicDocs $+$ internalDocs $+$ methodDocs
 
-docMethodHtmlWithGenericsTypesAndClassesModule :: DocTEnv -> ModName -> Set Name -> Set Name -> (Name, QBinds, PosPar, KwdPar, Maybe Type, Maybe String) -> Doc
-docMethodHtmlWithGenericsTypesAndClassesModule tenv curMod generics classNames (n, q, p, k, ret, docstr) =
+-- | A method in HTML, with the type it has among the names of its class, actor,
+-- protocol or extension
+docMethodHtmlWithGenericsTypesAndClassesModule :: TEnv -> ModName -> Set Name -> Set Name -> (Name, QBinds, PosPar, KwdPar, Maybe Type, Maybe String) -> Doc
+docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames (n, q, p, k, ret, docstr) =
     let nl2br = intercalate "<br>" . lines
-        inferredParams = case Map.lookup n tenv of
+        inferredParams = case lookup n te of
             Just (NDef (TSchema _ _ (TFun _ _ posRow kwdRow retType)) _ _) ->
                 (enrichParamsWithTypesHtmlAndClassesModule curMod generics [] classNames posRow kwdRow p k, Just retType)
             Just (NSig (TSchema _ _ (TFun _ _ posRow kwdRow retType)) _ _) ->
                 (enrichParamsWithTypesHtmlAndClassesModule curMod generics [] classNames posRow kwdRow p k, Just retType)
             _ -> (docParamsHtmlWithGenericsAndClassesModule curMod generics classNames p k, ret)
-        (params, retType) = inferredParams
+        (params, inferredRetType) = inferredParams
+        -- As in the terminal and Markdown output, a method that returns None
+        -- shows no return type
+        retType = case inferredRetType of
+            Just (TNone _) -> Nothing
+            _ -> inferredRetType
         -- Extract method-specific generics
         methodGenerics = extractGenerics q
         allGenerics = Set.union generics methodGenerics

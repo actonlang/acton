@@ -1,0 +1,52 @@
+[1mmember_types[0m - Member types
+
+The documentation shows the types that the type checker gave the members of
+classes, protocols, extensions and actors, also where a module function has
+the same name as a member.
+
+
+
+[1mscale[0m(text: [32mstr[0m) -> [32mstr[0m
+  Return the text as it is
+
+[36mclass[0m [1mBox[0m(object)
+  A box with a value
+
+  [33mAttributes:[0m
+    value: int
+
+  [33mMethods:[0m
+    [1m__init__[0m(self, value: [32mint[0m)
+    [1mscale[0m(self, factor, offset = 0) -> [32mint[0m
+      Scale the value
+
+[36mprotocol[0m [1mSized[0m
+  Something with a size
+
+  [33mMethods:[0m
+    size: int
+    scale: int
+    scale: ()
+      Scale the size
+
+[36mclass[0m [1mRope[0m(object)
+  A rope of some length
+
+  [33mAttributes:[0m
+    length: int
+
+  [33mMethods:[0m
+    [1m__init__[0m(self, length: [32mint[0m)
+
+[36mextension[0m Rope(Sized)
+  A rope has a size
+
+[36mactor[0m [1mCounter[0m()
+  Counts in steps
+
+  [33mInternal Attributes:[0m
+    count: int
+
+  [33mMethods:[0m
+    [1mscale[0m(factor: [32mint[0m)
+      Scale the count

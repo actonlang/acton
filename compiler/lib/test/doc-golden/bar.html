@@ -433,7 +433,7 @@ All Ts must be the same type.">T</span></span>)</div>
 <div class="method-doc">Add an item to the container<br><br>        Args:<br>            item: Item to add<br><br>        Raises:<br>            ValueError: If container is full<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_all</code>(<span class="param-name">self</span>) → <span class="type">list[<span class="generic-type" data-generic="T" data-tooltip="Generic type T
+<div class="method-signature"><code>get_all</code>(<span class="param-name">self</span>) → <span class="type">[<span class="generic-type" data-generic="T" data-tooltip="Generic type T
 
 This is a placeholder for any type.
 All Ts must be the same type.">T</span>]</span></div>
@@ -449,7 +449,7 @@ This is a placeholder for any type.
 All Ts must be the same type.">T</span>) -> bool</span>, <span class="param-name">transform</span>: <span class="type">(<span class="generic-type" data-generic="T" data-tooltip="Generic type T
 
 This is a placeholder for any type.
-All Ts must be the same type.">T</span>) -> U</span>) → <span class="type">list[<span class="generic-type" data-generic="U" data-tooltip="Generic type U
+All Ts must be the same type.">T</span>) -> U</span>) → <span class="type">[<span class="generic-type" data-generic="U" data-tooltip="Generic type U
 
 This is a placeholder for any type.
 All Us must be the same type.">U</span>]</span></div>
@@ -480,15 +480,15 @@ All Us must be the same type.">U</span>]</span></div>
 <h3>Methods</h3>
 <div class="methods">
 <div class="method-item">
-<div class="method-signature"><code>enqueue</code>(<span class="param-name">d</span>: <span class="type"><a href="#class-Data" class="type-link">Data</a></span>)</div>
+<div class="method-signature"><code>enqueue</code>(<span class="param-name">d</span>: <span class="type"><a href="bar.html#class-Data" class="type-link">bar.Data</a></span>)</div>
 <div class="method-doc">Add data to processing queue<br><br>        Args:<br>            d: Data object to process<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>process_next</code>() → <span class="type">?<a href="#class-Data" class="type-link">Data</a></span></div>
+<div class="method-signature"><code>process_next</code>() → <span class="type">?<a href="bar.html#class-Data" class="type-link">bar.Data</a></span></div>
 <div class="method-doc">Process next item in queue<br><br>        Returns:<br>            Processed data or None if queue empty<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_stats</code>() → <span class="type">dict[str, int]</span></div>
+<div class="method-signature"><code>get_stats</code>() → <span class="type">{str: int}</span></div>
 <div class="method-doc">Get processing statistics<br><br>        Returns:<br>            Dict with queue size and processed count<br>        </div>
 </div>
 </div>
@@ -537,7 +537,7 @@ All Ts must be the same type.">T</span></span></div>
 <div class="method-signature"><code>validate</code>() → <span class="type">bool</span></div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_metadata</code>() → <span class="type">dict[str, str]</span></div>
+<div class="method-signature"><code>get_metadata</code>() → <span class="type">{str: str}</span></div>
 </div>
 </div>
 </div>
@@ -557,7 +557,7 @@ All Ts must be the same type.">T</span></span></div>
 <div class="method-doc">Check if data is non-empty<br><br>        Returns:<br>            True if data has content, False if empty<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_metadata</code>(<span class="param-name">self</span>) → <span class="type">dict[str, str]</span></div>
+<div class="method-signature"><code>get_metadata</code>(<span class="param-name">self</span>) → <span class="type">{str: str}</span></div>
 <div class="method-doc">Get data metadata<br><br>        Returns:<br>            Metadata including label and access count<br>        </div>
 </div>
 </div>

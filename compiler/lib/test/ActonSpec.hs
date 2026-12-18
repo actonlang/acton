@@ -4802,7 +4802,7 @@ main = do
           testParseError "unknown_escape_with_interpolation" "f\"value: {x} \\k\""
 
     describe "Documentation Generation" $ do
-      testDocGen env0 ["bar", "foo", "final_decls", "star_params", "actor_members"]
+      testDocGen env0 ["bar", "foo", "final_decls", "star_params", "actor_members", "member_types"]
 
     describe "Pass 2: Kinds" $ do
       testKinds env0 ["deact"]
