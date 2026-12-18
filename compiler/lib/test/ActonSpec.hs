@@ -3186,6 +3186,11 @@ main = do
                     method [witness 0]]
             [S.Decl _ [result]] = place (actor [S.QBind tv []] body)
         filter Names.isActorWitnessField (Names.bound $ S.dbody result) `shouldBe` [Names.actorWitnessField owner 0]
+      it "does not hoist evidence whose type refers to its declaration group" $ do
+        let body = [S.sAssign (S.pVar (witness 0) (S.tCon $ S.TC (S.NoQ actorName) []))
+                      (S.eCall (S.eVar $ S.name "make") []), method [witness 0]]
+            [S.Decl _ [result]] = place (actor [] body)
+        filter Names.isActorWitnessField (Names.bound $ S.dbody result) `shouldBe` [Names.actorWitnessField owner 0]
       it "keeps field names stable when unused witness counters change" $ do
         let stored counter = case place (actor [] [bind (witness counter) [seed], method [witness counter]]) of
               [S.Decl _ [result]] -> filter Names.isActorWitnessField $ Names.bound $ S.dbody result

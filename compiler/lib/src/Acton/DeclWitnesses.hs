@@ -57,10 +57,15 @@ splitWitnessBindings = partition witnessBinding
 -- A binding can precede the group unless it depends on the group, constructor
 -- inputs, local type variables, or an earlier binding that must stay inside.
 splitWitnessScope :: [Name] -> [TVar] -> Suite -> (Suite, Suite)
-splitWitnessScope blocked tvs = go blocked [] []
+splitWitnessScope = splitWitnessScopeUsing (free . expr)
+
+-- Class normalization already has the group's type declarations in scope.
+-- Earlier actor hoisting must also respect dependencies in binding types.
+splitWitnessScopeUsing :: (Stmt -> [Name]) -> [Name] -> [TVar] -> Suite -> (Suite, Suite)
+splitWitnessScopeUsing references blocked tvs = go blocked [] []
   where go _ pre dep [] = (reverse pre, reverse dep)
-        go ns pre dep (s@(Assign _ _ e):ss)
-          | null (free e `intersect` ns), null (vfree s `intersect` tvs)
+        go ns pre dep (s@Assign{}:ss)
+          | null (references s `intersect` ns), null (vfree s `intersect` tvs)
               = go ns (s:pre) dep ss
           | otherwise = go (bound s ++ ns) pre (s:dep) ss
         go _ _ _ _ = error "non-binding in solved witness equations"
@@ -86,7 +91,9 @@ placeActorWitnesses m = concatMap stmt
                 needed = Graph.closure (Graph.depsOf dependencies) roots
                 live = [s | s <- eqs, any (`Set.member` needed) (bound s)]
                 blockers = group ++ bound ps ++ bound rest ++ [self]
-                (pre,dep) = splitWitnessScope blockers (qbound q) live
+                (pre,dep) = splitWitnessScopeUsing bindingReferences blockers (qbound q) live
+                bindingReferences (Assign _ [PVar _ _ t] e) = free t ++ free e
+                bindingReferences s = free s
                 dynamic = free (filter isDecl rest)
                 stored = [ w | Assign _ [PVar _ w _] _ <- dep, w `elem` dynamic ]
                 globalNames = [ (w,actorWitnessGlobal owner i) | (i,Assign _ [PVar _ w _] _) <- zip [0..] pre ]
