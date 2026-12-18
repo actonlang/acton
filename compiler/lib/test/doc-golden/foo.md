@@ -140,6 +140,63 @@ Actor that handles bar.Data objects
         initial: Initial bar.Data to store
     
 
+**Internal Attributes:**
+
+- `current`: *bar.Data*
+- `history`: *list[bar.Data]*
+- `processor`: *?bar.DataProcessor*
+
+**Methods:**
+
+- `update`(new_data: *bar.Data*)
+
+  Update current data
+
+        Args:
+            new_data: New bar.Data to set as current
+        
+- `get_current`() → *bar.Data*
+
+  Get current data
+
+        Returns:
+            Current bar.Data instance
+        
+- `transform_with`(f: *(bar.Data) -> bar.Data*) → *bar.Data*
+
+  Transform current data
+
+        Args:
+            f: Transformation function
+
+        Returns:
+            Transformed bar.Data
+        
+- `combine_with`(other: *bar.Data*) → *bar.Data*
+
+  Combine current with another data
+
+        Args:
+            other: bar.Data to combine with
+
+        Returns:
+            Combined bar.Data using bar.combine_data
+        
+- `send_to_processor`(p: *bar.DataProcessor*)
+
+  Send current data to a processor
+
+        Args:
+            p: bar.DataProcessor to send to
+        
+- `get_history`() → *list[bar.Data]*
+
+  Get full history of data
+
+        Returns:
+            List of all bar.Data objects in history
+        
+
 
 ## `apply_transformation`(d: *bar.Data*, transform: *(str) -> str*) → *bar.Data*
 
@@ -182,3 +239,11 @@ Process nested data structures
 ## *actor* `main`(env)
 
 Main actor demonstrating bar module usage
+
+**Public Constants:**
+
+- `greeting`: *str*
+
+**Methods:**
+
+- `__startup__`()

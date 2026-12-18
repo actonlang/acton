@@ -31,3 +31,13 @@ A shape that other classes can derive from
 ## *@final actor* `Counter`(start: *int*)
 
 A counter
+
+**Internal Attributes:**
+
+- `count`: *int*
+
+**Methods:**
+
+- `increment`() → *int*
+
+  Add one to the count and return it

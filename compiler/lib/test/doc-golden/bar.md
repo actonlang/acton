@@ -165,6 +165,35 @@ Actor that processes Data objects
     and processes them asynchronously.
     
 
+**Internal Attributes:**
+
+- `queue`: *list[Data]*
+- `processed_count`: *int*
+
+**Methods:**
+
+- `enqueue`(d: *bar.Data*)
+
+  Add data to processing queue
+
+        Args:
+            d: Data object to process
+        
+- `process_next`() → *?bar.Data*
+
+  Process next item in queue
+
+        Returns:
+            Processed data or None if queue empty
+        
+- `get_stats`() → *dict[str, int]*
+
+  Get processing statistics
+
+        Returns:
+            Dict with queue size and processed count
+        
+
 
 ## `sum_counts`[T(Plus)](items: *list[T]*) → *T*
 

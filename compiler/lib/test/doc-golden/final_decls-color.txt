@@ -23,3 +23,10 @@ derive from with @final.
 
 [36m@final actor[0m [1mCounter[0m(start: [32mint[0m)
   A counter
+
+  [33mInternal Attributes:[0m
+    count: int
+
+  [33mMethods:[0m
+    [1mincrement[0m() -> [32mint[0m
+      Add one to the count and return it

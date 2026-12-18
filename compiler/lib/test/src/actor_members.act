@@ -1,0 +1,23 @@
+"""Actor members
+
+The documentation lists the constants, attributes and methods of an actor.
+A member without an annotation shows the type that the type checker gave it.
+"""
+
+actor Greeter(name: str):
+    """Greets by name"""
+    greeting = "Hello"
+    var count = 0
+
+    def greet(punctuation):
+        """Count a greeting and return it"""
+        count += 1
+        return greeting + ", " + name + punctuation
+
+    def reset():
+        """Start counting from zero"""
+        count = 0
+
+    def configure(**options):
+        """Take options by keyword"""
+        pass

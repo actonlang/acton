@@ -228,7 +228,9 @@ docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
             Nothing -> empty
-    in header $+$ docstrDoc
+        members = docActorBodyWithTypes (memberTEnv tenv n) b
+    in header $+$ docstrDoc $+$
+       (if isEmpty members then empty else blank $+$ members)
 
 docDeclWithTypes tenv (Class _ n q a b deco ddoc) =
     let mdocstring = case lookup n tenv of
@@ -377,6 +379,19 @@ docClassBodyWithTypes tenv stmts =
         (True, False) -> methodsDoc
         (False, False) -> attrsDoc $+$ blank $+$ methodsDoc
 
+-- | Document actor body with types - its constants, attributes and methods in
+-- Markdown, with the types they have among the names of the actor
+docActorBodyWithTypes :: TEnv -> Suite -> Doc
+docActorBodyWithTypes te stmts =
+    let (publics, internals, _) = extractActorMembers stmts
+        methods = [docMethodWithTypes te d | Decl _ ds <- stmts, d@Def{} <- ds]
+        section _ [] = []
+        section title docs = [text ("**" ++ title ++ ":**") $+$ blank $+$ vcat docs]
+    in vcat $ intersperse blank $
+           section "Public Constants" (map (docAttrMarkdown . attrType te) publics) ++
+           section "Internal Attributes" (map (docAttrMarkdown . attrType te) internals) ++
+           section "Methods" methods
+
 -- | Document protocol body with types - extract method signatures in Markdown
 docProtocolBodyWithTypes :: TEnv -> Suite -> Doc
 docProtocolBodyWithTypes tenv stmts =
@@ -405,6 +420,10 @@ docAttribute :: [Name] -> TSchema -> Doc
 docAttribute vs (TSchema _ _ t) =
     text "-" <+> text "`" <> commaList vs <> text "`:" <+> text "*" <> pretty (SimplifiedType t) <> text "*"
 
+-- | Document an attribute in Markdown, with its type when it is known
+docAttrMarkdown :: (Name, Maybe Type) -> Doc
+docAttrMarkdown (n, mt) = text "-" <+> text "`" <> pretty n <> text "`" <> formatType mt
+
 
 -- | Document a method signature in Markdown
 docMethodSignature :: [Name] -> TSchema -> Doc
@@ -420,17 +439,18 @@ docMethodWithTypes tenv (Def _ n q p k a b _ _ ddoc) =
             Just (NSig (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
                 (Just t, enrichParamsMarkdown posRow kwdRow p k, Just resType)
             _ -> (Nothing, docParamsWithTypes p k, a)
+        -- As in the terminal output, a method that returns None shows no return type
+        shownRetType = case retType of
+            Just (TNone _) -> Nothing
+            _ -> retType
         signature = text "-" <+> text "`" <> pretty n <> text "`" <> docGenerics q <> paramsWithTypes <>
-                    docRetTypeFormatted (if isJust retType then retType else a)
+                    docRetTypeFormatted shownRetType
         docstr = case ddoc of
             Just ds -> nest 2 (text ds)
             Nothing -> empty
     in signature $+$
        (if isEmpty docstr then empty else blank $+$ docstr)
   where
-    isJust (Just _) = True
-    isJust Nothing = False
-
     enrichParamsMarkdown :: PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
     enrichParamsMarkdown posRow kwdRow p k =
         parens $ enrichPosParamsMarkdown posRow p <> kwdParSepLocal p k <> enrichKwdParamsMarkdown kwdRow k
@@ -728,7 +748,12 @@ docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc
         docstrDoc = case docstr of
             Just ds -> nest 2 (text ds)
             Nothing -> empty
-    in header $+$ (if isEmpty docstrDoc then empty else docstrDoc)
+        te = memberTEnv tenv n
+        (publics, internals, methods) = extractActorMembers b
+    in header $+$ (if isEmpty docstrDoc then empty else docstrDoc) $+$
+       docMembersUnified useStyle "Public Constants:" (map (docAttrUnified . attrType te) publics) $+$
+       docMembersUnified useStyle "Internal Attributes:" (map (docAttrUnified . attrType te) internals) $+$
+       docMembersUnified useStyle "Methods:" (map (docMethodUnified useStyle te) methods)
 
 docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
     let docstringFromTEnv = case lookup n tenv of
@@ -744,60 +769,11 @@ docDeclUnified useStyle tenv (Class _ n q a b deco ddoc) =
         docstrDoc = case docstr of
             Just ds -> nest 2 (text ds)
             Nothing -> empty
-        -- Document methods and attributes
+        te = memberTEnv tenv n
         (attrs, methods) = extractClassMembers b
-        attrsDoc = if null attrs then empty else
-            blank $+$ nest 2 (text (yellow useStyle ++ "Attributes:" ++ reset useStyle)) $+$
-            vcat [nest 4 (docAttrUnified useStyle attr) | attr <- attrs]
-        methodsDoc = if null methods then empty else
-            blank $+$ nest 2 (text (yellow useStyle ++ "Methods:" ++ reset useStyle)) $+$
-            vcat [nest 4 (docMethodUnified useStyle tenv n meth) | meth <- methods]
-    in header $+$ (if isEmpty docstrDoc then empty else docstrDoc) $+$ attrsDoc $+$ methodsDoc
-  where
-    -- Document a single attribute
-    docAttrUnified :: Bool -> (Name, Maybe Type) -> Doc
-    docAttrUnified useStyle (name, mtype) =
-        pretty name <>
-        case mtype of
-            Just t -> text ": " <> pretty (SimplifiedType t)
-            Nothing -> empty
-
-    -- Document a method signature
-    docMethodUnified :: Bool -> TEnv -> Name -> (Name, QBinds, PosPar, KwdPar, Maybe Type, Maybe String) -> Doc
-    docMethodUnified useStyle tenv className (methodName, q, p, k, retType, docstr) =
-        let (paramsWithTypes, inferredRetType) =
-                -- Try to get type info from TEnv
-                case lookup className tenv of
-                    Just (NClass _ _ methods _ _) ->
-                        case lookup methodName methods of
-                            Just info ->
-                                case extractTypeFromNameInfo info of
-                                    Just (TFun _ _ posRow kwdRow resType) ->
-                                        (docParamsStyledWithRows useStyle posRow kwdRow p k, Just resType)
-                                    _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
-                            _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
-                    _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
-            -- Don't show return type for __init__ methods or methods that return None
-            showRetType = case fromMaybe retType inferredRetType of
-                          Just (TNone _) -> empty
-                          Just t -> if nstr methodName == "__init__"
-                                    then empty
-                                    else docRetTypeStyled useStyle useStyle (Just t)
-                          Nothing -> empty
-            header = text (bold useStyle) <> pretty methodName <> text (reset useStyle) <>
-                     docGenerics q <> paramsWithTypes <> showRetType
-            docstrDoc = case docstr of
-                Just ds -> text ds
-                Nothing -> empty
-        in header $+$ (if isEmpty docstrDoc then empty else nest 2 docstrDoc)
-      where
-        fromMaybe def Nothing = def
-        fromMaybe _ (Just x) = Just x
-
-        extractTypeFromNameInfo :: NameInfo -> Maybe Type
-        extractTypeFromNameInfo (NDef (TSchema _ _ t) _ _) = Just t
-        extractTypeFromNameInfo (NSig (TSchema _ _ t) _ _) = Just t
-        extractTypeFromNameInfo _ = Nothing
+    in header $+$ (if isEmpty docstrDoc then empty else docstrDoc) $+$
+       docMembersUnified useStyle "Attributes:" (map (docAttrUnified . attrType te) attrs) $+$
+       docMembersUnified useStyle "Methods:" (map (docMethodUnified useStyle te) methods)
 
 docDeclUnified useStyle tenv (Protocol _ n q a b ddoc) =
     let docstringFromTEnv = case lookup n tenv of
@@ -859,6 +835,66 @@ docDeclUnified useStyle tenv (Extension _ q c a b ddoc) =
             Just ds -> nest 2 (text ds)
             Nothing -> empty
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc)
+
+-- | The names inside the class or actor that the module calls n
+memberTEnv :: TEnv -> Name -> TEnv
+memberTEnv tenv n = case lookup n tenv of
+    Just (NClass _ _ te _ _) -> te
+    Just (NAct _ _ _ te _ _) -> te
+    _ -> []
+
+-- | An attribute with its annotation, or else with the type it has among the
+-- names of its class or actor
+attrType :: TEnv -> (Name, Maybe Type) -> (Name, Maybe Type)
+attrType te (n, Nothing) = (n, case lookup n te of
+                                   Just (NVar t) -> Just t
+                                   Just (NSVar t) -> Just t
+                                   Just (NSig sc _ _) -> Just (sctype sc)
+                                   _ -> Nothing)
+attrType _ attr = attr
+
+-- | A titled list of the attributes or methods of a class or actor
+docMembersUnified :: Bool -> String -> [Doc] -> Doc
+docMembersUnified _ _ [] = empty
+docMembersUnified useStyle title members =
+    blank $+$ nest 2 (text (yellow useStyle ++ title ++ reset useStyle)) $+$
+    vcat (map (nest 4) members)
+
+-- | Document a single attribute
+docAttrUnified :: (Name, Maybe Type) -> Doc
+docAttrUnified (name, mtype) =
+    pretty name <>
+    case mtype of
+        Just t -> text ": " <> pretty (SimplifiedType t)
+        Nothing -> empty
+
+-- | Document a method signature, with the types it has among the names of its
+-- class or actor
+docMethodUnified :: Bool -> TEnv -> (Name, QBinds, PosPar, KwdPar, Maybe Type, Maybe String) -> Doc
+docMethodUnified useStyle te (methodName, q, p, k, retType, docstr) =
+    let (paramsWithTypes, inferredRetType) =
+            case lookup methodName te >>= extractTypeFromNameInfo of
+                Just (TFun _ _ posRow kwdRow resType) ->
+                    (docParamsStyledWithRows useStyle posRow kwdRow p k, Just resType)
+                _ -> (docParamsStyledAscii useStyle useStyle p k, retType)
+        -- Don't show return type for __init__ methods or methods that return None
+        showRetType = case inferredRetType of
+                      Just (TNone _) -> empty
+                      Just t -> if nstr methodName == "__init__"
+                                then empty
+                                else docRetTypeStyled useStyle useStyle (Just t)
+                      Nothing -> empty
+        header = text (bold useStyle) <> pretty methodName <> text (reset useStyle) <>
+                 docGenerics q <> paramsWithTypes <> showRetType
+        docstrDoc = case docstr of
+            Just ds -> text ds
+            Nothing -> empty
+    in header $+$ (if isEmpty docstrDoc then empty else nest 2 docstrDoc)
+  where
+    extractTypeFromNameInfo :: NameInfo -> Maybe Type
+    extractTypeFromNameInfo (NDef (TSchema _ _ t) _ _) = Just t
+    extractTypeFromNameInfo (NSig (TSchema _ _ t) _ _) = Just t
+    extractTypeFromNameInfo _ = Nothing
 
 
 -- | Document a declaration with man-page visual style and types

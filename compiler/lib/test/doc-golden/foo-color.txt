@@ -122,6 +122,55 @@ to demonstrate documentation of cross-module references.
         initial: Initial bar.Data to store
     
 
+  [33mInternal Attributes:[0m
+    current: bar.Data
+    history: list[bar.Data]
+    processor: ?bar.DataProcessor
+
+  [33mMethods:[0m
+    [1mupdate[0m(new_data: [32mbar.Data[0m)
+      Update current data
+
+        Args:
+            new_data: New bar.Data to set as current
+        
+    [1mget_current[0m() -> [32mbar.Data[0m
+      Get current data
+
+        Returns:
+            Current bar.Data instance
+        
+    [1mtransform_with[0m(f: [32m(bar.Data) -> bar.Data[0m) -> [32mbar.Data[0m
+      Transform current data
+
+        Args:
+            f: Transformation function
+
+        Returns:
+            Transformed bar.Data
+        
+    [1mcombine_with[0m(other: [32mbar.Data[0m) -> [32mbar.Data[0m
+      Combine current with another data
+
+        Args:
+            other: bar.Data to combine with
+
+        Returns:
+            Combined bar.Data using bar.combine_data
+        
+    [1msend_to_processor[0m(p: [32mbar.DataProcessor[0m)
+      Send current data to a processor
+
+        Args:
+            p: bar.DataProcessor to send to
+        
+    [1mget_history[0m() -> [32mlist[bar.Data][0m
+      Get full history of data
+
+        Returns:
+            List of all bar.Data objects in history
+        
+
 [1mapply_transformation[0m(d: [32mbar.Data[0m, transform: [32m(str) -> str[0m) -> [32mbar.Data[0m
   Apply transformation to bar.Data value
 
@@ -156,3 +205,9 @@ to demonstrate documentation of cross-module references.
 
 [36mactor[0m [1mmain[0m(env: [32mEnv[0m)
   Main actor demonstrating bar module usage
+
+  [33mPublic Constants:[0m
+    greeting: str
+
+  [33mMethods:[0m
+    [1m__startup__[0m()

@@ -143,6 +143,30 @@ that are used across the application.
     and processes them asynchronously.
     
 
+  [33mInternal Attributes:[0m
+    queue: list[Data]
+    processed_count: int
+
+  [33mMethods:[0m
+    [1menqueue[0m(d: [32mbar.Data[0m)
+      Add data to processing queue
+
+        Args:
+            d: Data object to process
+        
+    [1mprocess_next[0m() -> [32m?bar.Data[0m
+      Process next item in queue
+
+        Returns:
+            Processed data or None if queue empty
+        
+    [1mget_stats[0m() -> [32mdict[str, int][0m
+      Get processing statistics
+
+        Returns:
+            Dict with queue size and processed count
+        
+
 [1msum_counts[0m[T](items: [32mlist[T][0m) -> [32mT[0m
   Sum a list of items that support addition
 
