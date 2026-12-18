@@ -5,7 +5,7 @@ module Acton.LoopOpt
     , Pointwise(..), Scalar(..), pointwise
     , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
-    , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor
+    , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor, scheduleBounds
     ) where
 
 import Acton.Syntax
@@ -350,35 +350,59 @@ data Interchange = Interchange [Requirement] (Maybe Transpose) Schedule
 -- The two index names identify the extents in the validated loop domains.
 data Transpose = Transpose Name Name Name Integer  -- source, j, k, maximum elements
 data Requirement = Separate Name Name | UnitStride Expr | AtLeast Name Integer
-data Schedule = Counted Name [Schedule] | Run Suite
+                 | FullSpan Name Name Name
+data Schedule = Counted Name [Schedule] | Run Suite | Then Schedule Schedule
+
+-- A change of variables can introduce a counter for j = i - k. Its
+-- extent is precisely the difference bound proved for that pair.
+differenceIndex :: Name -> Name -> Name
+differenceIndex i k = Derived (Derived i k) (globalName "offset")
+
+scheduleBounds :: Limits -> Map.Map Name Expr
+scheduleBounds proof = upperBounds proof `Map.union` Map.fromList
+    [(differenceIndex i k, width) | ((i,k),width) <- Map.toList (differenceBounds proof)]
 
 -- Prefer interchange without copying. For b[j * nk + k], unit column
 -- stride would require nk == 1, contradicting the minimum reduction size.
 -- Once the limits are known we can instead prove a dense layout and
 -- amortise one transpose over the outer iterations.
 scheduleFor :: Map.Map Name Expr -> Nest -> Maybe Interchange
-scheduleFor limits (Nest _ [Domain i _ _ _ _, Domain j _ _ _ _, Domain k _ _ _ _] checks (Just schedule)) = do
+scheduleFor limits (Nest _ domains checks (Just schedule)) = do
     [dst] <- pure [n | Fits WriteAt n _ <- checks]
     let sources = nubOrd [src | Fits ReadAt src _ <- checks]
     guard (not (null sources) && dst `notElem` sources)
-    let plan copy sizes accesses = do
+    let separate = map (Separate dst) sources
+        plan j copy sizes accesses = do
             strides <- columnStrides j accesses
             let possible (ix, minimumSize) = case unwrap (limits Map.! ix) of
                     Int _ n _ -> n >= minimumSize
                     e -> e `notElem` map unwrap strides
             guard (all possible sizes)
-            let tests = map (uncurry AtLeast) sizes ++ map UnitStride strides ++ map (Separate dst) sources
+            let tests = map (uncurry AtLeast) sizes ++ map UnitStride strides ++ separate
             return (Interchange tests copy schedule)
-    plan Nothing [(j,16), (k,2)] checks <|> do
-        src <- denseInput j k (limits Map.! k) checks
-        -- Only this input now has a different layout. All other reads and
-        -- the output still have to pass the ordinary column-stride proof.
-        let copied (Fits ReadAt n _) = n == src
-            copied _ = False
-            -- Bound the temporary to 8 MiB of doubles. Require enough
-            -- reuse, consecutive columns and terms to pay for the copy.
-            copy = Transpose src j k (1024 * 1024)
-        plan (Just copy) [(i,16), (j,64), (k,64)] (filter (not . copied) checks)
+    case [n | Domain n _ _ _ _ <- domains] of
+        [i,k] -> do
+            -- Only a clipped window covers the full product of the two
+            -- input ranges. A triangle also has a difference bound.
+            guard (any isWindow checks)
+            let j = differenceIndex i k
+            guard (Map.member j limits)
+            -- Short filters benefit from the original in-register sum.
+            return (Interchange (AtLeast j 64 : FullSpan i k j : separate) Nothing schedule)
+        [i,j,k] -> plan j Nothing [(j,16), (k,2)] checks <|> do
+            src <- denseInput j k (limits Map.! k) checks
+            -- Only this input now has a different layout. All other reads and
+            -- the output still have to pass the ordinary column-stride proof.
+            let copied (Fits ReadAt n _) = n == src
+                copied _ = False
+                -- Bound the temporary to 8 MiB of doubles. Require enough
+                -- reuse, consecutive columns and terms to pay for the copy.
+                copy = Transpose src j k (1024 * 1024)
+            plan j (Just copy) [(i,16), (j,64), (k,64)] (filter (not . copied) checks)
+        _ -> Nothing
+  where
+    isWindow (Remember _ LowerClip{}) = True
+    isWindow _ = False
 scheduleFor _ _ = Nothing
 
 -- Every read of the chosen array must use the same zero-offset subscript.
@@ -405,21 +429,48 @@ denseInput j k nk checks = do
         Scale (Counter n) (Fixed step) | Int _ 1 _ <- unwrap step -> n == k
         _ -> False
 
+-- With full support, the change of variables j = i-k visits every pair
+-- (k,j) once. For fixed k the stores to output[k+j] are independent.
+-- Every output still sees its contributions in order of increasing k.
+interchange :: [Domain] -> Suite -> Maybe Schedule
+interchange [ Domain i [] _ outer []
+            , Domain k [_,_,_,initial] start inner [Expr loc store] ] following = do
+    guard (all (`notElem` free following) (assigned [outer]))
+    (acc, seed, a, pos) <- reduction initial store
+    guard (local pos == Just i)
+    NormalizedFor _ _ _ _ _ _ [_, add] <- normalizedFor start inner
+    term <- contribution acc add
+    BinOp _ lhs Mult rhs <- pure (unwrap term)
+    let j = differenceIndex i k
+        raw n = UnBox tInt (eVar n)
+        -- Keep operand order, including for a reversed product.
+        load e = do
+            Call _ f (PosArg src (PosArg index PosNil)) KwdNil <- pure (unwrap e)
+            guard (primitive f == Just primUArrayGetFloat)
+            case unwrap index of
+                BinOp _ x Minus y | local x == Just i, local y == Just k ->
+                    Just (True, eCallV primUArrayGetFloat [src, raw j])
+                _ | local index == Just k -> Just (False, e)
+                _ -> Nothing
+    (left, x) <- load lhs
+    (right, y) <- load rhs
+    guard (left /= right)
+    let dest = eBinOp (raw k) Plus (raw j)
+        write p value = Expr loc (eCallV primUArraySetFloat [a, p, value])
+        partial = eCallV primUArrayGetFloat [a, dest]
+        update = write dest (eBinOp partial Plus (eBinOp x Mult y))
+    return (Then (Counted i [Run [write pos seed]]) (Counted k [Counted j [Run [update]]]))
 -- For one outer iteration, j must select a different output slot for
 -- every column. Reads may overlap one another but never the output.
 -- The k recurrence stays in order, with one accumulator per column.
-interchange :: [Domain] -> Suite -> Maybe Schedule
 interchange [ Domain i [] _ outer []
             , Domain j (_:row) _ _ []
             , Domain k (_:column) start inner [Expr loc store] ] following = do
     guard (all (`notElem` free following) (assigned [outer]))
     guard (all (binding tInt) row)
     let (offsets, rest) = span (binding tInt) column
-    [Assign _ [PVar _ acc (Just (TUnboxed _ t))] initial] <- pure rest
-    guard (t == tFloat)
-    Float{} <- pure (unwrap initial)
-    Call _ f (PosArg a (PosArg pos (PosArg value PosNil))) KwdNil <- pure (unwrap store)
-    guard (primitive f == Just primUArraySetFloat && local value == Just acc)
+    [bindingSum] <- pure rest
+    (acc, initial, a, pos) <- reduction bindingSum store
     NormalizedFor _ _ _ _ _ _ (_:body) <- normalizedFor start inner
     let (temps, step) = span (binding tFloat) body
     add : updates <- pure step
@@ -439,16 +490,28 @@ interchange [ Domain i [] _ outer []
   where
     binding ty (Assign _ [PVar _ _ (Just (TUnboxed _ t))] _) = ty == t
     binding _ _ = False
-    contribution acc (AugAssign _ target PlusA rhs)
-      | local target == Just acc = Just rhs
-    contribution acc (Assign _ [PVar _ n Nothing] rhs)
-      | n == acc, BinOp _ lhs Plus term <- unwrap rhs, local lhs == Just acc = Just term
-    contribution _ _ = Nothing
     advanceAt k locals (AugAssign l target PlusA stride)
       | Just n <- local target, n `elem` locals =
         Just (AugAssign l target PlusA (eBinOp (UnBox tInt (eVar k)) Mult stride))
     advanceAt _ _ _ = Nothing
 interchange _ _ = Nothing
+
+-- A private float accumulator with a literal seed and one final store.
+reduction :: Stmt -> Expr -> Maybe (Name, Expr, Expr, Expr)
+reduction (Assign _ [PVar _ acc (Just (TUnboxed _ t))] initial) store = do
+    guard (t == tFloat)
+    Float{} <- pure (unwrap initial)
+    Call _ f (PosArg a (PosArg pos (PosArg value PosNil))) KwdNil <- pure (unwrap store)
+    guard (primitive f == Just primUArraySetFloat && local value == Just acc)
+    return (acc, initial, a, pos)
+reduction _ _ = Nothing
+
+contribution :: Name -> Stmt -> Maybe Expr
+contribution acc (AugAssign _ target PlusA rhs)
+  | local target == Just acc = Just rhs
+contribution acc (Assign _ [PVar _ n Nothing] rhs)
+  | n == acc, BinOp _ lhs Plus term <- unwrap rhs, local lhs == Just acc = Just term
+contribution _ _ = Nothing
 
 data Stride = Invariant | Unit | Dynamic Expr | Other
 

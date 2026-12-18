@@ -118,6 +118,30 @@ mut def convolution(a: array[float], b: array[float], out: array[float]):
         out[i] = total
 
 
+# Explicit bounds and reversed operands exercise the same range proof.
+mut def seeded(x: array[float], y: array[float], dst: array[float], m: int, n: int):
+    for t in range(len(dst)):
+        first = 0 if t < n else t - n + 1
+        last: int = t + 1 if t < m else m
+        acc = 2.0
+        for p in range(first, last):
+            acc = acc + y[t - p] * x[p]
+        dst[t] = acc
+
+
+# The final write must be to the current output, not a repeatedly used slot.
+mut def single_slot(a: array[float], b: array[float], out: array[float]):
+    m = len(a)
+    n = len(b)
+    for i in range(len(out)):
+        lo = 0 if i < n else i - n + 1
+        hi = i + 1 if i < m else m
+        total = 0.0
+        for k in range(lo, hi):
+            total += a[k] * b[i - k]
+        out[0] = total
+
+
 mut def copy_rows(a: array[float], dst: array[float], rows: int, cols: int):
     for i in range(rows):
         offset = i * cols
@@ -388,10 +412,71 @@ mut def check_varying_bounds():
     else:
         raise ValueError("missing range stop was treated as a clip")
 
-    # Separate rounding and increasing k order, even with SIMD products.
+
+mut def check_convolution():
+    # The original loop applies below the cutoff. At and above it every
+    # pair contributes once, including at the edges and in the scalar tail.
+    a: array[float] = array(3)
+    a[0] = 1.0
+    a[1] = 2.0
+    a[2] = 4.0
+    for n in [63, 64, 65]:
+        b: array[float] = array(n)
+        for j in range(n):
+            b[j] = float(j + 1)
+        full: array[float] = array(n + 2, -1.0)
+        convolution(a, b, full)
+        assert full[0] == 1.0 and full[1] == 4.0
+        for i in range(2, n):
+            assert full[i] == float(7 * i - 3)
+        assert full[n] == float(6 * n - 4) and full[n + 1] == float(4 * n)
+        seeded(a, b, full, 3, n)
+        assert full[0] == 3.0 and full[n + 1] == float(4 * n + 2)
+        for i in range(2, n):
+            assert full[i] == float(7 * i - 1)
+
+    # A full span is required before replacing the clipped loop.
+    ones: array[float] = array(64, 1.0)
+    short: array[float] = array(65, -1.0)
+    long: array[float] = array(67, -1.0)
+    convolution(a, ones, short)
+    convolution(a, ones, long)
+    for i in range(65):
+        assert short[i] == long[i]
+    assert short[64] == 6.0 and long[65] == 4.0 and long[66] == 0.0
+
+    # Both inputs may be the same array.
+    square: array[float] = array(127, -1.0)
+    convolution(ones, ones, square)
+    for i in range(127):
+        assert square[i] == float(i + 1 if i < 64 else 127 - i)
+
+    # Supply a full output span but share its storage with each input
+    # in turn. Initialising every output first would destroy input data.
+    left: array[float] = array(66, 0.0)
+    left[0] = 1.0
+    seeded(left, ones, left, 3, 64)
+    assert left[0] == 3.0 and left[1] == 5.0 and left[2] == 10.0
+    right: array[float] = array(66, 1.0)
+    seeded(a, right, right, 3, 64)
+    assert right[0] == 3.0 and right[1] == 9.0 and right[2] == 33.0
+
+    # A failed bounds guard must not initialise any of the unwritten suffix.
+    missing: array[float] = array(1, 3.0)
+    try:
+        seeded(missing, ones, short, 2, 64)
+    except IndexError as err:
+        assert err.index == 1
+        assert short[0] == 5.0 and short[1] == 3.0 and short[64] == 6.0
+    else:
+        raise ValueError("convolution accepted a short input")
+
+
+# Separate rounding and increasing k order on both schedules.
+mut def check_rounding(width: int):
     x: array[float] = array(16, 0.0)
-    y: array[float] = array(16, 1.0)
-    sums: array[float] = array(31)
+    y: array[float] = array(width, 1.0)
+    sums: array[float] = array(16 + width - 1)
     delta = 0.000000007450580596923828125
     x[0] = -1.0
     x[1] = 1.0 + delta
@@ -469,5 +554,8 @@ actor main(env):
         check()
         check_interchange()
         check_varying_bounds()
+        check_convolution()
+        check_rounding(16)
+        check_rounding(65)
         check_transpose()
         env.exit(0)

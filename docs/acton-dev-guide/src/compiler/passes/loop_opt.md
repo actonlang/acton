@@ -87,8 +87,8 @@ The two conditionals give `max(0, i - n + 1) <= k < min(i + 1, m)`.
 It follows that `0 <= k < m` and `0 <= i - k < n`. LoopOpt checks the
 corresponding array lengths once and reuses the storage pointers. The
 output may be shorter or longer than a full convolution. An empty inner
-range still stores the initial sum. Aliasing is safe because every load
-and store retains its source order.
+range still stores the initial sum. This version retains the source
+order of loads and stores, so aliasing is safe.
 
 The proof recognises the conditional forms shown above and checks that
 the range uses those same endpoints. Both arms of the upper conditional
@@ -96,6 +96,39 @@ must provide an integer, even if its inferred type is `?int`. An unknown
 optional end, a different clip or a reversed difference such as `k - i`
 retains per-access checking. Failed run-time guards use the original
 checked loops, preserving partial writes and the first failing index.
+
+## Accumulating a full convolution
+
+For the clipped loop above, let `j = i - k`. When the output covers
+exactly `m + n - 1` elements, every pair with `0 <= k < m` and
+`0 <= j < n` occurs once, at output index `k + j`. LoopOpt can therefore
+generate the equivalent of
+
+```acton
+for i in range(len(out)):
+    out[i] = 0.0
+for k in range(m):
+    for j in range(n):
+        out[k + j] += a[k] * b[j]
+```
+
+For each `k`, the inner loop visits consecutive, independent output
+elements. The compiler can vectorise both multiplication and addition.
+Each output still receives its terms in increasing `k` order, with
+separate rounding. The output itself holds the partial sums.
+
+LoopOpt requires a private sum with a literal float initial value, a
+product of the two indexed reads in either order, and a single final
+store to `out[i]`. It preserves the initial value and operand order.
+After the bounds checks, the generated code checks that the output
+storage is separate from both inputs. The inputs may share storage.
+It tests the full span with `len(out) - m == n - 1`, which is safe
+for positive lengths even when adding them would overflow.
+
+The current heuristic uses this schedule for filters of at least 64
+elements. Shorter filters, partial or extended outputs and aliased
+outputs keep the original loop order with hoisted checks. A failed
+bounds guard still selects the original checked loop.
 
 ## Interchanging independent reductions
 

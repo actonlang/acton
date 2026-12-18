@@ -649,11 +649,25 @@ compilerTests =
           forM_ ["nonlinear", "early_step", "reversed_difference", "bad_window", "missing_stop"] $ \name -> do
               assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
               assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
-          let varying name arrays guards (outerLimit, innerLimit) = do
+          let varying name arrays guards (outerLimit, innerLimit) transformed = do
                 let paths = map lines $ splitOn "} else {" (unlines (body name))
-                assertEqual (name ++ " only hoisted and checked paths") 2 (length paths)
-                let (prefix, fast) = break (isInfixOf "for (") (head paths)
+                assertEqual (name ++ " paths") (maybe 2 (const 3) transformed) (length paths)
+                let (prefix, firstLoop) = break (isInfixOf "for (") (head paths)
+                    original = last (init paths)
+                    fast = dropWhile (not . isInfixOf "for (") original
                     slow = last paths
+                forM_ transformed $ \(dest, index) -> do
+                    let bounds = [lim | line <- firstLoop, "for (" `isInfixOf` line,
+                                  "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
+                    assertEqual (name ++ " initialise once then accumulate across the filter")
+                        [dest ++ "->length;", "m;", "n;"] bounds
+                    forM_ ["n >= 64", "->length - m == n - 1"] $ \token ->
+                        assertEqual (name ++ " guards " ++ token) 1 (count token prefix)
+                    assertEqual (name ++ " disjoint from both inputs")
+                        2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
+                    assertEqual (name ++ " updates the sum index") 1 (count index firstLoop)
+                    forM_ ["$arrayD_U__", "acton_malloc", "G_transpose", "G_trips"] $ \token ->
+                        assertEqual (name ++ " direct accumulation avoids " ++ token) 0 (count token firstLoop)
                 assertEqual (name ++ " pointers before first loop") arrays (count "->data" prefix)
                 forM_ guards $ \token ->
                     assertBool (name ++ " checks " ++ token) (count token prefix > 0)
@@ -661,7 +675,7 @@ compilerTests =
                     assertEqual (name ++ " hoists " ++ token) 0 (count token fast)
                 forM_ ["getitem_float(", "setitem_float("] $ \token ->
                     assertBool (name ++ " checked fallback") (count token slow > 0)
-                forM_ [head paths, slow] $ \path -> do
+                forM_ [original, slow] $ \path -> do
                     assertEqual (name ++ " two counted loops") 2 (count "for (" path)
                     forM_ ["toB_int(", "B_rangeG_new", "$rangeD_U__next_i64"] $ \token ->
                         assertEqual (name ++ " avoids " ++ token) 0 (count token path)
@@ -673,10 +687,14 @@ compilerTests =
               2 (count "$arrayD_U__len(out)" (body "convolution"))
           -- The inferred ?int stop is always present. An annotated int works too.
           varying "convolution" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;")
-          varying "window_sum" 3 clips ("G_limit = $arrayD_U__len(out)", "G_limit = hi;")
+              (Just ("out", "k + iD_kG_offset"))
+          varying "seeded" 3 ["(m - 1) < x->length", "(n - 1) < y->length"]
+              ("G_limit = $arrayD_U__len(dst)", "G_limit = last;") (Just ("dst", "p + tD_pG_offset"))
+          varying "single_slot" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;") Nothing
+          varying "window_sum" 3 clips ("G_limit = $arrayD_U__len(out)", "G_limit = hi;") Nothing
           varying "triangular" 2 ["n > 1", "((n - 1) - 1) < a->length", "(n - 1) < dst->length"]
-              ("G_limit = n;", "G_limit = i;")
-          varying "inclusive" 2 ["n > 0", "(n - 1) < a->length"] ("G_limit = n;", "i + 1LL")
+              ("G_limit = n;", "G_limit = i;") Nothing
+          varying "inclusive" 2 ["n > 0", "(n - 1) < a->length"] ("G_limit = n;", "i + 1LL") Nothing
   , testCase "fixedarray combines consecutive float loads and stores" $ do
         withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
           let src = tmp </> "concrete_vectors.act"

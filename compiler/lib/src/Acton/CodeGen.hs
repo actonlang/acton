@@ -1833,9 +1833,10 @@ nestLimits env plan@(Loop.Nest _ domains _ _) = do
                maybeJustValueExpr inner src == Just payload)
         return (inner, bounds : ranges)
 
--- An interchanged nest has the same counted domains as the original.
 -- Reuse normal statement generation for arithmetic and verified accesses.
 genSchedule :: GenEnv -> Map.Map Name Doc -> Loop.Schedule -> Doc
+genSchedule env limits (Loop.Then first second) =
+    genSchedule env limits first $+$ genSchedule env limits second
 genSchedule env limits (Loop.Counted i body) =
     rangeHeader "int64_t" (gen env i) (limits Map.! i) <+> lbrace
     $+$ nest 4 (steps (ldefine [(i, NVar (TUnboxed NoLoc tInt))] env) body)
@@ -1853,7 +1854,7 @@ genNest :: GenEnv -> Name -> Loop.Nest -> Loop.Limits ->
 genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
     lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
-    stops = Loop.upperBounds proof
+    stops = Loop.scheduleBounds proof
     strict = Loop.strictColumn proof
     widths = Loop.differenceBounds proof
     limits = Map.mapWithKey limit stops
@@ -1871,7 +1872,7 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
     -- Check the unadjusted row count before subtracting one for range(i).
     positive | Just col <- strict = [extent (stops Map.! col) <+> text "> 1"]
              | otherwise = [extent e <+> text "> 0"
-                           | e <- Data.List.nubBy sameLimit (Map.elems stops ++ Map.elems widths)]
+                           | e <- Data.List.nubBy sameLimit (Map.elems stops)]
     sameLimit a b = rowUnwrap a == rowUnwrap b
     (_, (num, tests)) = runState (foldM check Map.empty checks) (0, [])
     temp i = gen env (Derived iter (globalName ("bound" ++ show i)))
@@ -1885,6 +1886,10 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
     requirement (Loop.Separate a b) = storage a <+> text "!=" <+> storage b
     requirement (Loop.UnitStride e) = genRawExprAs env tInt e <+> text "== 1"
     requirement (Loop.AtLeast i n) = limits Map.! i <+> text ">=" <+> integer n
+    -- Positive extents make both differences safe even if m+n overflows.
+    -- A full span also proves k+j fits and is a valid output index.
+    requirement (Loop.FullSpan i k j) =
+        limits Map.! i <+> text "-" <+> limits Map.! k <+> text "==" <+> limits Map.! j <+> text "- 1"
     verified = case Loop.scheduleFor stops plan of
         Nothing -> fast arrays
         Just (Loop.Interchange requirements copy schedule) ->
