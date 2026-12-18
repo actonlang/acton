@@ -162,9 +162,12 @@ instance Deact Decl where
             captures                = [(x,if hasNotImpl body then x else captureField (GName (captureModuleX $ envX env) n) x)
                                       | x <- bound params, hasNotImpl body || x `elem` free decls && x `notElem` assigned inits]
             fvs                     = free decls
+            -- Actor-body bindings declare attributes, including private names.
+            -- Only compiler-generated bindings may remain constructor locals
+            -- when no method or mutable state needs them.
             live_vars
               | hasNotImpl body     = dom (envOf inits)
-              | otherwise           = [ n | n <- dom $ envOf inits, not (isHidden n) || n `elem` (stvars++fvs) ]
+              | otherwise           = [ n | n <- dom $ envOf inits, not (isInternal n) || n `elem` (stvars++fvs) ]
             locals                  = nub $ live_vars ++ bound decls ++ dom inherited ++ dom abstractScope
             wrapped                 = nub $ bound wrapdefs ++ [n | (n,NDef (TSchema _ _ TFun{effect=TFX _ FXProc}) _ _) <- unSig inherited ++ abstractScope]
             wrapdefs                = [ d | Decl _ ds <- decls, d@Def{dname=n, dfx=fx} <- ds, fx == fxProc || fx == fxAction ]

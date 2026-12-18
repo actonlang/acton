@@ -42,3 +42,17 @@ actor Stateful(name: str):
 
     def write(value: str):
         name = value
+
+# These declarations are attributes even though no method of this actor reads
+# them. Pattern-normalization temporaries are still constructor locals.
+actor Attributes:
+    _hidden = "hidden"
+    _typed: str = "typed"
+    _left, _right = ("left", "right")
+    _unread = "unread"
+    var _state = "state"
+    last = "last"
+
+actor LocalAttributes() < Attributes:
+    def describe() -> str:
+        return _hidden + " " + _typed + " " + _left + " " + _right + " " + _state + " " + last

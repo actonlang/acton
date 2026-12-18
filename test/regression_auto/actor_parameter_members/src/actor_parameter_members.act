@@ -5,6 +5,13 @@ pure def local_assignment(name: str) -> str:
     name = name + "!"
     return name
 
+# Imported descendants see the same declared fields as local descendants.
+actor ImportedAttributes() < p.Attributes:
+    own = "own"
+
+    def describe() -> str:
+        return _hidden + " " + _typed + " " + _left + " " + _right + " " + _state + " " + last + " " + own
+
 actor main(env):
     item = p.Item("Ada")
     renamed = p.Renamed("original")
@@ -14,6 +21,8 @@ actor main(env):
     tupled = p.Tupled("tupled")
     generic = p.Generic(42)
     stateful = p.Stateful("initial")
+    local_attributes = p.LocalAttributes()
+    imported_attributes = ImportedAttributes()
 
     def __startup__():
         assert item.name == "Ada!"
@@ -34,4 +43,6 @@ actor main(env):
         stateful.write("changed")
         assert stateful.read() == "changed"
         assert local_assignment("local") == "local!"
+        assert local_attributes.describe() == "hidden typed left right state last"
+        assert imported_attributes.describe() == "hidden typed left right state last own"
         env.exit(0)
