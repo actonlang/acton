@@ -1,7 +1,11 @@
 #include <limits.h>
+#include <math.h>
 
 double stdQ_mathQ_sqrt(double x) {
   return sqrt(x);
+}
+double stdQ_mathQ_fma(double x, double y, double z) {
+  return fma(x, y, z);
 }
 double stdQ_mathQ_exp(double x) {
   return exp(x);

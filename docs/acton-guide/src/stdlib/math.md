@@ -18,7 +18,7 @@ actor main(env):
 ```
 
 <div class="beginner-content">
-<p>Import the module first with <code>import math</code>, then call its
+<p>Import the module first with <code>import std.math</code>, then call its
 functions as <code>std.math.sqrt(...)</code>, <code>std.math.sin(...)</code>,
 and so on.</p>
 </div>
@@ -31,6 +31,7 @@ The module currently exposes:
 - `asin`, `acos`, `atan`
 - `sinh`, `cosh`, `tanh`
 - `asinh`, `acosh`, `atanh`
+- `fma(x, y, z)`, which computes `x * y + z` with a [single rounding](../primitives/float.md#rounding-a-multiply-and-add)
 - `ldexp(x, exp)`, which returns `x * 2**exp`
 
 All functions return `float`. `ldexp` also takes an `int` exponent.

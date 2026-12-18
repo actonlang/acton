@@ -402,6 +402,9 @@
   to exclude newer commits already merged into `main`. [#3504]
 
 ### Compatibility Notes
+- Acton now rounds the product in `x * y + z` before adding `z`, even with
+  `--fast`. Results can change on targets where the compiler previously
+  fused these operations. Use `std.math.fma(x, y, z)` for a single rounding.
 - Recreate persistent actor databases when upgrading. New builtin
   serialization classes shift the IDs assigned to application classes, so
   serialized application objects from older builds cannot be reused either.

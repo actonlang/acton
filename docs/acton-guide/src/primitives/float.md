@@ -40,3 +40,15 @@ not for values where exact decimal behavior is required. Equality on
 computed floats is often brittle, so treat exact comparison with care
 once values have gone through prior arithmetic.</p>
 </div>
+
+## Rounding a multiply and add
+
+In `x * y + z`, Acton rounds the product to a 64-bit `float` before
+adding `z`. This holds even with `--fast`. Use
+[`std.math.fma(x, y, z)`](../stdlib/math.md) to round only once, after
+both operations.
+
+For example, let `x` be 1 + 2⁻²⁷ and `y` be 1 − 2⁻²⁷. Their exact product
+is 1 − 2⁻⁵⁴, halfway between 1 and the next smaller `float`. It rounds
+to 1, so `x * y - 1.0` gives zero. The fused operation
+`std.math.fma(x, y, -1.0)` gives −2⁻⁵⁴.

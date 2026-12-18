@@ -311,6 +311,8 @@ pub fn build(b: *std.Build) void {
     flags.appendSlice(b.allocator, &.{
         "-fno-strict-aliasing",
         "-fwrapv",
+        // Ordinary float operations round separately, including in fast builds.
+        "-ffp-contract=off",
         "-Wno-error=incompatible-pointer-types",
     }) catch unreachable;
 

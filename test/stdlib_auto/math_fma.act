@@ -1,0 +1,31 @@
+import std.math
+from std.math import fma as fused
+
+
+def plain(x: float, y: float, z: float) -> float:
+    return x * y + z
+
+
+def indirect(op: (float, float, float) -> float, x: float, y: float, z: float) -> float:
+    return op(x, y, z)
+
+
+actor main(env):
+    action def __startup__():
+        # The exact product is 1 - 2**-54, halfway between 1 and its
+        # predecessor. Rounding the product first gives 1.
+        delta = std.math.ldexp(1.0, -27)
+        x = 1.0 + delta
+        y = 1.0 - delta
+        residual = -(delta * delta)
+        assert plain(x, y, -1.0) == 0.0
+        assert std.math.fma(x, y, -1.0) == residual
+        assert indirect(fused, x, y, -1.0) == residual
+
+        assert 1.0 / fused(-0.0, 1.0, -0.0) < 0.0
+        infinity = float("inf")
+        assert fused(infinity, 2.0, 1.0) == infinity
+        nan = fused(infinity, 0.0, 1.0)
+        assert nan != nan
+        assert fused(nan, 1.0, 2.0) != fused(nan, 1.0, 2.0)
+        env.exit(0)

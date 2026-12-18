@@ -455,6 +455,8 @@ pub fn build(b: *std.Build) void {
 
     flags.appendSlice(b.allocator, &.{
         "-fwrapv",
+        // Ordinary float operations round separately, including in fast builds.
+        "-ffp-contract=off",
     }) catch unreachable;
 
     const libActon = b.addLibrary(.{
