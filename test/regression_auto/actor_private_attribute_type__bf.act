@@ -1,0 +1,9 @@
+# Private inherited attributes retain their declared type.
+actor Owner:
+    _h = "owner"
+
+actor Counter() < Owner:
+    _h = 5
+
+    pure def get() -> int:
+        return _h

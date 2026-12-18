@@ -40,6 +40,58 @@ actor ImportedNative() < np.Native():
     pure def describe() -> str:
         return a + " " + b + " " + c + " " + own
 
+# Imported layouts include private fields, even when only initializers or
+# descendants read them. A private base also keeps its declared fields.
+actor HiddenChild(tag: str) < p.Hidden("path"):
+    pure def describe() -> str:
+        return tag + " " + _used + " " + last
+
+actor DecoderChild(tag: str) < p.Decoder("text"):
+    pure def own() -> str:
+        return tag + " " + value
+
+actor HiddenLeaf(tag: str) < p.HiddenMiddle:
+    pure def own() -> str:
+        return tag + " " + second
+
+actor HelloChild(tag: str) < p.Hello():
+    pure def own() -> str:
+        return tag + " " + greet()
+
+actor SharedChild(tag: str) < p.SharedLeaf():
+    pure def own() -> str:
+        return tag + " " + second + " " + get()
+
+actor ChainedChild(tag: str) < p.Chained():
+    pure def own() -> str:
+        return tag + " " + second + " " + last
+
+actor PrunedChild(tag: str) < p.Pruned:
+    pure def own() -> str:
+        return tag + " " + label
+
+actor ProjectedChild(tag: str) < p.Projected:
+    pure def own() -> str:
+        return tag + " " + first + " " + second
+
+actor Finder(tag: str) < np.Hider:
+    pure def own() -> str:
+        return tag + " " + label
+
+actor Elsewhere(tag: str) < p.Middle:
+    pure def own() -> str:
+        return tag + " " + second
+
+actor _Secret:
+    _h = "secret"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Revealer() < _Secret:
+    pure def get() -> str:
+        return _h
+
 actor main(env):
     item = p.Item("Ada")
     local_native = np.LocalNative()
@@ -57,6 +109,25 @@ actor main(env):
     stateful = p.Stateful("initial")
     local_attributes = p.LocalAttributes()
     imported_attributes = ImportedAttributes()
+
+    hidden = HiddenChild("tag")
+    decoder = DecoderChild("tag")
+    leaf = HiddenLeaf("tag")
+    hello = p.Hello()
+    hello_child = HelloChild("tag")
+    shared = SharedChild("tag")
+    chained = ChainedChild("tag")
+    pruned = PrunedChild("tag")
+    projected = ProjectedChild("tag")
+    projector = p.Projector()
+    own_reader = p.OwnReader()
+    copier = p.Copier()
+    lazy = p.Lazy()
+    grandchild = p.Grandchild()
+    elsewhere = Elsewhere("tag")
+    revealer = Revealer()
+    seeker = np.Seeker()
+    finder = Finder("tag")
 
     def __startup__():
         assert item.name == "Ada!"
@@ -88,4 +159,38 @@ actor main(env):
         assert imported_native.describe() == "one two three own"
         assert local_native.read() == "unread"
         assert imported_native.read() == "unread"
+        assert hidden.describe() == "tag used last"
+        assert hidden.read() == "path used last"
+        assert hidden.last == "last"
+        assert decoder.check("ok") == "text ok"
+        assert decoder.own() == "tag text"
+        assert decoder.last == "last"
+        assert leaf.read() == "second"
+        assert leaf.own() == "tag second"
+        assert hello.greet() == "hello!"
+        assert hello_child.own() == "tag hello!"
+        assert shared.get() == "middle"
+        assert shared.read() == "second"
+        assert shared.hello() == "hello"
+        assert shared.own() == "tag second middle"
+        assert chained.describe() == "one two two last"
+        assert chained.own() == "tag two last"
+        assert pruned.describe() == "label"
+        assert pruned.own() == "tag label"
+        assert projected.read() == "first second"
+        assert projected.own() == "tag first second"
+        assert projector.project() == "projector"
+        assert own_reader.get() == "reader"
+        assert copier.get() == "original"
+        assert copier.hello() == "hello"
+        assert lazy.get() == "deferred"
+        assert grandchild.get() == "grand second"
+        assert elsewhere.own() == "tag second"
+        assert elsewhere.hello() == "hello"
+        assert revealer.get() == "secret"
+        assert revealer.hello() == "hello"
+        assert seeker.get() == "hider"
+        assert seeker.hello() == "hello"
+        assert finder.own() == "tag label"
+        assert finder.hello() == "hello"
         env.exit(0)

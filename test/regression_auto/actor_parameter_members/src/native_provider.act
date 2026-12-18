@@ -13,3 +13,15 @@ actor LocalNative() < Native():
 
     pure def describe() -> str:
         return a + " " + b + " " + c + " " + own
+
+# Plain actors in a native module share the same private-field layout rule.
+actor Hider:
+    _h = "hider"
+    label = "label"
+
+    pure def hello() -> str:
+        return "hello"
+
+actor Seeker() < Hider:
+    pure def get() -> str:
+        return _h
