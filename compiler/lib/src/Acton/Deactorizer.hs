@@ -160,7 +160,7 @@ instance Deact Decl where
             stvars                  = statevars body ++ [n | (n,NSVar _) <- inherited]
             -- Native methods may access any parameter under its existing C field name.
             captures                = [(x,if hasNotImpl body then x else captureField (GName (captureModuleX $ envX env) n) x)
-                                      | x <- bound params, hasNotImpl body || x `elem` free decls && x `notElem` assigned inits]
+                                      | x <- bound params, capturesParam body x]
             fvs                     = free decls
             -- Actor-body bindings declare attributes, including private names.
             -- Only compiler-generated bindings may remain constructor locals

@@ -467,7 +467,7 @@ instance EnvOf Decl where
     envOf (Actor _ n q (ActorParams a p k) us ini ss fin doc) =
         [(n,NAct q (ActorParams a (prowOf p) (krowOf k)) (leftpath us) (captures ++ map wrap te ++ internals) fin doc)]
       where captures = [((if hasNotImpl ss then nativeCaptureName else captureName) n,NVar t) | (n,NVar t) <- envOf p ++ envOf k,
-                                               hasNotImpl ss || n `elem` free [s | s@Decl{} <- ss]]
+                                               capturesParam ss n]
             terms = nTerms (envOf ss)
             te = [(n, state n i) | (n,i) <- terms] ++ [(n,i) | (n,i@NSig{}) <- envOf ss, n `notElem` dom terms]
             state n (NVar t) | n `elem` statevars ss = NSVar t

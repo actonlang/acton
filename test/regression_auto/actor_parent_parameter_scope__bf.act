@@ -1,0 +1,12 @@
+# Hidden storage for a parent's captured parameter is part of the layout,
+# but the parameter name is not inherited into the child's source scope.
+actor Parent(parent_seed: int):
+    pure def read() -> int:
+        return parent_seed
+
+actor Child() < Parent(7):
+    pure def read_parent() -> int:
+        return parent_seed
+
+actor main(env):
+    child = Child()

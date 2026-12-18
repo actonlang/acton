@@ -56,3 +56,11 @@ actor Attributes:
 actor LocalAttributes() < Attributes:
     def describe() -> str:
         return _hidden + " " + _typed + " " + _left + " " + _right + " " + _state + " " + last
+
+# Captured parameters remain in the physical layout, without becoming
+# inherited source-level attributes.
+actor Captured(value: str):
+    label = "label"
+
+    pure def read() -> str:
+        return value

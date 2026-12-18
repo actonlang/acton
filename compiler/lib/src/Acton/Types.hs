@@ -490,7 +490,7 @@ refreshActorCaptures te stmt            = map refresh te
                                               body = dbody d
                                               captures = [((if hasNotImpl body then nativeCaptureName else captureName) x,NVar t)
                                                          | (x,NVar t) <- envOf p ++ envOf k,
-                                                           hasNotImpl body || x `elem` free [s | s@Decl{} <- body]]
+                                                           capturesParam body x]
                                               captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
                                               captured _ = False
                                           in (n,NAct q ps us (captures ++ filter (not . captured . fst) members) fin doc)

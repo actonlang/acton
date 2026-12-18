@@ -151,6 +151,13 @@ methods b                           = [ n | Decl _ ds <- b, Def{dname=n} <- ds ]
 
 statevars b                         = concat [ bound ps | VarAssign _ ps _ <- b ]
 
+-- Captures describe constructor storage, not inherited source bindings.
+-- An attribute assigned in the body shadows the corresponding parameter.
+capturesParam                       :: Suite -> Name -> Bool
+capturesParam b x                   = hasNotImpl b || x `elem` free decls && x `notElem` assigned inits
+  where (decls,ss)                  = partition isDecl b
+        inits                       = filter (not . isSig) ss
+
 
 isHidden n@(Name _ str)             = TS.length (TS.takeWhile (=='_') str) == 1 || n == resumeKW || n == cleanupKW
 isHidden _                          = True
