@@ -40,6 +40,29 @@ void alloc_buffer(uv_handle_t *handle, size_t size, uv_buf_t *buf) {
     *buf = uv_buf_init(io_read_buf, size);
 }
 
+static void io_close_cb(uv_handle_t *handle) {
+    GC_free(handle->data);
+    handle->data = NULL;
+}
+
+static void io_close_pin(uv_handle_t *handle) {
+    void **cell = GC_malloc_uncollectable(sizeof(void *));
+    *cell = handle;
+    handle->data = cell;
+}
+
+void io_close(uv_handle_t *handle) {
+    io_close_pin(handle);
+    uv_close(handle, io_close_cb);
+}
+
+void io_close_reset(uv_tcp_t *handle) {
+    io_close_pin((uv_handle_t *)handle);
+    // Fails while a shutdown is in progress, and then closes nothing
+    if (uv_tcp_close_reset(handle, io_close_cb) != 0)
+        uv_close((uv_handle_t *)handle, io_close_cb);
+}
+
 int io_stream_write(uv_stream_t *stream, char *data, size_t len, void *req_data, uv_write_cb cb) {
     uv_buf_t bufs[io_nbufs(len)];
     unsigned int nbufs = io_bufs(bufs, data, len);

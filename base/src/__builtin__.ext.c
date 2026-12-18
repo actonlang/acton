@@ -187,7 +187,7 @@ static void child_stdio(uv_stdio_container_t *c, int fd, bool inherit, uv_pipe_t
 // already: stdin might be closed from done_writing
 static void close_child_pipe(uv_pipe_t *pipe, bool inherited) {
     if (!inherited && uv_is_closing((uv_handle_t *)pipe) == 0)
-        uv_close((uv_handle_t *)pipe, NULL);
+        io_close((uv_handle_t *)pipe);
 }
 
 static void child_process_exit_handler(uv_process_t *req, int64_t exit_status, int term_signal) {
@@ -197,7 +197,7 @@ static void child_process_exit_handler(uv_process_t *req, int64_t exit_status, i
     close_child_pipe(&process_data->stdin_pipe, process_data->process->inherit_stdin);
 
     // Close the process handle
-    uv_close((uv_handle_t *)req, NULL);
+    io_close((uv_handle_t *)req);
 
     process_data->process->_p = NULL;
 
@@ -213,7 +213,7 @@ static void child_process_read_stderr(uv_stream_t *stream, ssize_t nread, const 
 
     if (nread < 0) {
         if (nread == UV_EOF) {
-            uv_close((uv_handle_t *)stream, NULL);
+            io_close((uv_handle_t *)stream);
             f->$class->__asyn__(f, self, B_None);
         } else {
             // Log and handle read error
@@ -233,7 +233,7 @@ static void child_process_read_stdout(uv_stream_t *stream, ssize_t nread, const 
 
     if (nread < 0) {
         if (nread == UV_EOF) {
-            uv_close((uv_handle_t *)stream, NULL);
+            io_close((uv_handle_t *)stream);
             f->$class->__asyn__(f, self, B_None);
         } else {
             // Log and handle read error
@@ -358,7 +358,7 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
         uv_handle_t *process_handle = (uv_handle_t *)req;
         if (uv_handle_get_type(process_handle) != UV_UNKNOWN_HANDLE &&
             uv_is_closing(process_handle) == 0)
-            uv_close(process_handle, NULL);
+            io_close(process_handle);
         close_child_pipe(&process_data->stdin_pipe, self->inherit_stdin);
         close_child_pipe(&process_data->stdout_pipe, self->inherit_stdout);
         close_child_pipe(&process_data->stderr_pipe, self->inherit_stderr);
@@ -395,10 +395,6 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
     return $R_CONT(c$cont, B_None);
 }
 
-static void child_process_close_cb(uv_handle_t *handle) {
-    // TODO: clean something up?
-}
-
 $R B_ProcessD_done_writingG_local(B_Process self, $Cont c$cont) {
     uv_process_t *p = self->_p;
     if (p == NULL) {
@@ -415,7 +411,7 @@ $R B_ProcessD_done_writingG_local(B_Process self, $Cont c$cont) {
     // Ensure stdin is closed properly. stdin might be closed already from
     // child_process_exit_handler, so check if it's closing first
     if (uv_is_closing(stdin_handle) == 0)
-        uv_close(stdin_handle, child_process_close_cb);
+        io_close(stdin_handle);
     return $R_CONT(c$cont, B_None);
 }
 

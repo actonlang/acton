@@ -481,14 +481,14 @@ static void udp_close_handle(void **sock_ptr) {
 
     uv_udp_recv_stop(udp);
     if (uv_is_closing((uv_handle_t *)udp) == 0) {
-        uv_close((uv_handle_t *)udp, NULL);
+        io_close((uv_handle_t *)udp);
     }
     *sock_ptr = NULL;
 }
 
 static void udp_close_initialized_handle(uv_udp_t *udp) {
     if (udp != NULL && uv_is_closing((uv_handle_t *)udp) == 0) {
-        uv_close((uv_handle_t *)udp, NULL);
+        io_close((uv_handle_t *)udp);
     }
 }
 
@@ -934,22 +934,18 @@ B_NoneType netQ_UDPListenerD___resume__ (netQ_UDPListener self) {
     return B_None;
 }
 
-// Closes a TCP handle. TCP handles are GC memory, so there is nothing to free
-// once the close completes.
+// Closes a TCP handle, unless it is closing already
 static void tcp_close_handle(uv_handle_t *handle) {
     if (uv_is_closing(handle) == 0) {
-        uv_close(handle, NULL);
+        io_close(handle);
     }
 }
 
-// Closes a TCP handle with a reset (RST) rather than an orderly shutdown
+// Closes a TCP handle with a reset (RST) rather than an orderly shutdown,
+// unless it is closing already
 static void tcp_close_reset(uv_tcp_t *handle) {
-    if (uv_is_closing((uv_handle_t *)handle)) {
-        return;
-    }
-    // Fails while a shutdown is in progress
-    if (uv_tcp_close_reset(handle, NULL) != 0) {
-        uv_close((uv_handle_t *)handle, NULL);
+    if (uv_is_closing((uv_handle_t *)handle) == 0) {
+        io_close_reset(handle);
     }
 }
 
