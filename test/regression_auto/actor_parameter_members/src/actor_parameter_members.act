@@ -1,4 +1,5 @@
 import provider as p
+import native_provider as np
 
 # Ordinary local assignments keep their existing behavior.
 pure def local_assignment(name: str) -> str:
@@ -33,8 +34,16 @@ actor ImportedOrdered() < p.Ordered:
     pure def all() -> str:
         return describe() + " " + first + " " + middle + " " + later + " " + last + " " + own
 
+actor ImportedNative() < np.Native():
+    own = "own"
+
+    pure def describe() -> str:
+        return a + " " + b + " " + c + " " + own
+
 actor main(env):
     item = p.Item("Ada")
+    local_native = np.LocalNative()
+    imported_native = ImportedNative()
     local_ordered = p.LocalOrdered()
     imported_ordered = ImportedOrdered()
     extended = Extended("Bo")
@@ -75,4 +84,8 @@ actor main(env):
         assert imported_attributes.describe() == "hidden typed left right state last own"
         assert local_ordered.all() == "first middle later last own"
         assert imported_ordered.all() == "first middle later last first middle later last own"
+        assert local_native.describe() == "one two three own"
+        assert imported_native.describe() == "one two three own"
+        assert local_native.read() == "unread"
+        assert imported_native.read() == "unread"
         env.exit(0)

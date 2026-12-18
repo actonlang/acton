@@ -1,0 +1,15 @@
+# Native methods can read every declared field, but normalization temporaries
+# for the tuple binding belong only to the constructor.
+actor Native():
+    a, b = "one", "two"
+    _unread = "unread"
+    c = "three"
+
+    pure def read() -> str:
+        NotImplemented
+
+actor LocalNative() < Native():
+    own = "own"
+
+    pure def describe() -> str:
+        return a + " " + b + " " + c + " " + own
