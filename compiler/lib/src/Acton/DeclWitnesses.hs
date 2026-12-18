@@ -12,33 +12,128 @@
 --
 
 {-# LANGUAGE MultiParamTypeClasses, FlexibleInstances, FlexibleContexts #-}
-module Acton.WitKnots(tieWitKnots) where
+module Acton.DeclWitnesses
+  ( placeDeclWitnesses, placeActorWitnesses, refreshActorLayout
+  , splitWitnessBindings, splitWitnessScope
+  ) where
 
-import Control.Monad
-import Data.List (nub, intersect,intersperse, isPrefixOf, partition)
-import Data.Maybe (isJust,mapMaybe)
+import Data.List (nub, intersect, partition)
+import qualified Data.Set as Set
 import Pretty
-import Debug.Trace
 import Utils
 import Acton.Syntax
 import Acton.Names
 import Acton.Builtin
 import Acton.Prim
 import Acton.NameInfo
-import Acton.Env
 import Acton.Subst
 import Acton.Transform
-import Acton.TypeEnv
+import Acton.TypeEnv (TypeM)
+import Acton.QuickType (EnvOf(..), orderActorFields)
+import qualified Acton.Graph as Graph
 import Prelude hiding ((<>))
 
 
-tieWitKnots te (Decl l ds : ss) = return (te', Decl l ds' : ss)
-  where (te',ds')               = tieDeclKnots te ds
-tieWitKnots te (With _ [] b : ss)
-                                = tieWitKnots te (b ++ ss)
-tieWitKnots te (s : ss)         = do (te', ss') <- tieWitKnots te ss
-                                     return (te', s:ss')
-tieWitKnots te []               = return (te, [])
+-- | Place witnesses belonging to a solved declaration group and describe the
+-- resulting storage in its interface. Class-specific placement runs later in
+-- normalization; actor bodies already express their declarative bindings.
+placeDeclWitnesses :: Maybe ModName -> TEnv -> Suite -> TypeM (TEnv, Suite)
+placeDeclWitnesses m te ss = do
+    (te1,ss1) <- tieWitnessKnots te ss
+    let placed = placeActorWitnesses m ss1
+        layout = foldl refreshActorLayout te1 placed
+        globals = [(n,i) | (n,i) <- envOf placed, isActorWitnessGlobal n]
+    return (layout ++ globals, placed)
+
+
+-- Shared witness binding and scope analysis ---------------------------------------------------------
+
+-- Classes and actors receive ordinary, typed witness bindings after solving.
+splitWitnessBindings :: Suite -> (Suite, Suite)
+splitWitnessBindings = partition witnessBinding
+  where witnessBinding (Assign _ [PVar _ w (Just _)] _) = isWitness w
+        witnessBinding _ = False
+
+-- A binding can precede the group unless it depends on the group, constructor
+-- inputs, local type variables, or an earlier binding that must stay inside.
+splitWitnessScope :: [Name] -> [TVar] -> Suite -> (Suite, Suite)
+splitWitnessScope blocked tvs = go blocked [] []
+  where go _ pre dep [] = (reverse pre, reverse dep)
+        go ns pre dep (s@(Assign _ _ e):ss)
+          | null (free e `intersect` ns), null (vfree s `intersect` tvs)
+              = go ns (s:pre) dep ss
+          | otherwise = go (bound s ++ ns) pre (s:dep) ss
+        go _ _ _ _ = error "non-binding in solved witness equations"
+
+
+-- Actor declarations --------------------------------------------------------------------------------
+
+-- Freeze stored evidence into owner-qualified fields before publishing the
+-- interface. Their names no longer depend on witness-allocation counters, and
+-- later expression simplification cannot silently change the actor's layout.
+placeActorWitnesses :: Maybe ModName -> Suite -> Suite
+placeActorWitnesses m = concatMap stmt
+  where stmt (With l [] ss) = [With l [] $ placeActorWitnesses m ss]
+        stmt (Decl l ds) = concat pres ++ [Decl l ds']
+          where (pres,ds') = unzip (map (decl $ map dname' ds) ds)
+        stmt s = [s]
+        decl group d@Actor{} = (globals,d{dbody=body',actorInit=ini'})
+          where Actor _ n q ps _ ini body _ _ = d
+                owner = maybe (NoQ n) (\mn -> GName mn n) m
+                (eqs,rest) = splitWitnessBindings body
+                roots = free rest ++ free ini
+                dependencies = Graph.graph [(w,free s) | s <- eqs, w <- bound s]
+                needed = Graph.closure (Graph.depsOf dependencies) roots
+                live = [s | s <- eqs, any (`Set.member` needed) (bound s)]
+                blockers = group ++ bound ps ++ bound rest ++ [self]
+                (pre,dep) = splitWitnessScope blockers (qbound q) live
+                dynamic = free (filter isDecl rest)
+                stored = [ w | Assign _ [PVar _ w _] _ <- dep, w `elem` dynamic ]
+                globalNames = [ (w,actorWitnessGlobal owner i) | (i,Assign _ [PVar _ w _] _) <- zip [0..] pre ]
+                fieldNames = zip stored (map (actorWitnessField owner) [0..])
+                renames = globalNames ++ fieldNames
+                subst = [(w,eVar target) | (w,target) <- renames]
+                renamed (Assign l [PVar pl w t] e) =
+                  Assign l [PVar pl (maybe w id $ lookup w renames) t] (termsubst subst e)
+                renamed s = termsubst subst s
+                globalWs = map fst globalNames
+                body' = [ renamed s | s <- body,
+                          case s of
+                            Assign _ [PVar _ w _] _ | isWitness w -> w `Set.member` needed && w `notElem` globalWs
+                            _ -> True ]
+                globals = map renamed pre
+                ini' = termsubst subst ini
+        decl _ d = ([],d)
+
+
+-- Captured parameters and placed witness fields need their inferred storage
+-- types and canonical order in the exported actor interface.
+refreshActorLayout te stmt            = map refresh te
+  where ds                              = case stmt of Decl _ ds -> ds; With _ _ ss -> concat [ds | Decl _ ds <- ss]; _ -> []
+        refresh entry@(n,NAct q ps us members fin doc)
+          | d@Actor{}:_ <- [d | d <- ds, dname' d == n]
+                                        = let ActorParams _ p k = actorParams d
+                                              body = dbody d
+                                              captures = [((if hasNotImpl body then nativeCaptureName else captureName) x,NVar t)
+                                                         | (x,NVar t) <- envOf p ++ envOf k,
+                                                           capturesParam body x]
+                                              witnesses = [(w,NVar t) | Assign _ [PVar _ w (Just t)] _ <- body, isActorWitnessField w]
+                                              captured w | isActorWitnessField w = True
+                                              captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
+                                              captured _ = False
+                                          in (n,NAct q ps us (captures ++ witnesses ++ orderActorFields (bound body) (filter (not . captured . fst) members)) fin doc)
+        refresh entry                   = entry
+
+-- Witness-construction knots ------------------------------------------------------------------------
+
+tieWitnessKnots :: TEnv -> Suite -> TypeM (TEnv, Suite)
+tieWitnessKnots te (Decl l ds : ss) = return (te', Decl l ds' : ss)
+  where (te',ds') = tieDeclKnots te ds
+tieWitnessKnots te (With _ [] b : ss) = tieWitnessKnots te (b ++ ss)
+tieWitnessKnots te (s : ss) = do
+    (te',ss') <- tieWitnessKnots te ss
+    return (te',s:ss')
+tieWitnessKnots te [] = return (te, [])
 
 
 tieDeclKnots te ds
@@ -46,7 +141,7 @@ tieDeclKnots te ds
   | null wdeps                  = (te, ds)
   | null cycles                 = (te, ds)
   | null cycledeps              = (te, ds)
-  | not $ null insts            = error ("INTERNAL: #### Witness cycles with instantiations, not yet handled:\n" ++ 
+  | not $ null insts            = error ("INTERNAL: #### Witness cycles with instantiations, not yet handled:\n" ++
                                          render (nest 4 $ vcat $ map pretty insts))
   | otherwise                   = do --traceM ("#### Local witness deps:\n" ++ render (nest 4 $ vcat $ map pretty wdeps))
                                      --traceM ("#### Chains:\n" ++ render (nest 4 $ vcat $ map pretty wchains))
@@ -109,7 +204,7 @@ witCall ws t e@Call{}
 witCall ws t _                  = Nothing
 
 absToApp (w, (WAbs tvs ps _))   = WApp w (map tVar tvs) (map eVar ps)
- 
+
 witChains deps a@(WApp w ts es)
   | null deps0                  = [[a]]
   | otherwise                   = [ a : as' | a' <- as, as' <- witChains deps1 (apply a') ]
@@ -193,7 +288,7 @@ tieknots cycledeps dec
     tieE e@Call{fun=TApp _ (Var _ (NoQ n)) _}
                                 = tieCall n e
     tieE e                      = e
-    
+
     tieCall n e@Call{}
       | n == me && cyclic me    = eVar selfKW'
       | n `elem` mydeps         = depKnot n e'

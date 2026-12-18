@@ -40,6 +40,13 @@ captureName n                       = Derived n suffixCapture
 nativeCaptureName n                 = Derived n suffixNativeCapture
 captureField owner n                = Derived (deriveQ owner) (captureName n)
 
+actorWitnessField owner i            = Derived (deriveQ owner) (Derived (name $ show i) suffixWitnessField)
+actorWitnessGlobal owner i           = Derived (deriveQ owner) (Derived (name $ show i) suffixWitnessGlobal)
+isActorWitnessField (Derived _ (Derived _ suffix)) = suffix == suffixWitnessField
+isActorWitnessField _                = False
+isActorWitnessGlobal (Derived _ (Derived _ suffix)) = suffix == suffixWitnessGlobal
+isActorWitnessGlobal _               = False
+
 selfKW'                             = Internal Witness (packText "self") 0
 thisKW'                             = Internal Witness (packText "this") 0
 
@@ -52,6 +59,8 @@ altInit                             = globalName "init"
 
 suffixNativeCapture                 = globalName "native_capture"
 suffixCapture                       = globalName "capture"
+suffixWitnessField                  = globalName "witness_field"
+suffixWitnessGlobal                 = globalName "witness_global"
 suffixLocal                         = globalName "local"
 suffixNewact                        = globalName "newact"
 suffixClass                         = globalName "class"

@@ -45,6 +45,7 @@ import qualified Acton.Hashing as Hashing
 import qualified Acton.Testing as Testing
 import qualified Acton.Transform as Transform
 import qualified Acton.WitnessSharing as Witness
+import qualified Acton.DeclWitnesses as DeclWitnesses
 import qualified Data.IntMap.Strict as IM
 import qualified Data.IntSet as IS
 import qualified InterfaceFiles
@@ -3147,6 +3148,50 @@ main = do
         Project.isInterfaceCopy "/p/src/a.tydb/" `shouldBe` True
         Project.isInterfaceCopy "/p/src/a.tydb/data.mdb" `shouldBe` True
         Project.isInterfaceCopy "/p/src/a.act" `shouldBe` False
+
+    describe "Actor witness placement" $ do
+      let actorName = S.name "Example"
+          modName = S.ModName [S.name "placement"]
+          owner = S.GName modName actorName
+          seed = S.name "seed"
+          witness i = S.Internal S.Witness "evidence" i
+          bind w deps = S.sAssign (S.pVar w Builtin.tInt)
+                          (S.eCall (S.eVar $ S.name "make") $ map S.eVar deps)
+          method deps = S.sDef (S.name "read") S.PosNIL Builtin.tInt
+                          [S.sReturn $ S.eCall (S.eVar $ S.name "combine") $ map S.eVar deps] S.fxPure
+          actor q body = S.Actor NoLoc actorName q
+                           (S.ActorParams S.Concrete (S.pospar [(seed,Builtin.tInt)]) S.KwdNIL)
+                           [Builtin.cActor] Nothing body S.NoDec Nothing
+          place d = DeclWitnesses.placeActorWitnesses (Just modName) [S.Decl NoLoc [d]]
+      it "hoists independent evidence, drops unused evidence and stores only method evidence" $ do
+        let body = [bind (witness 0) [seed], bind (witness 1) [],
+                    bind (witness 2) [seed], bind (witness 3) [witness 2],
+                    method [witness 1,witness 3]]
+            [global,S.Decl _ [result]] = place (actor [] body)
+            fields = filter Names.isActorWitnessField $ Names.bound $ S.dbody result
+        Names.bound global `shouldBe` [Names.actorWitnessGlobal owner 0]
+        fields `shouldBe` [Names.actorWitnessField owner 0]
+        filter Names.isWitness (Names.bound $ S.dbody result) `shouldBe` [witness 2]
+        Names.free (filter S.isDecl $ S.dbody result) `shouldSatisfy`
+          (\ns -> witness 1 `notElem` ns && witness 3 `notElem` ns && Names.actorWitnessField owner 0 `elem` ns)
+      it "keeps constructor-only evidence local" $ do
+        let body = [bind (witness 0) [seed],
+                    S.sAssign (S.pVar (S.name "value") Builtin.tInt) (S.eVar $ witness 0)]
+            [S.Decl _ [result]] = place (actor [] body)
+        filter Names.isWitness (Names.bound $ S.dbody result) `shouldBe` [witness 0]
+        filter Names.isActorWitnessField (Names.bound $ S.dbody result) `shouldBe` []
+      it "does not hoist evidence whose type refers to an actor type parameter" $ do
+        let tv = S.TV S.KType (S.name "T")
+            body = [S.sAssign (S.pVar (witness 0) (S.tVar tv)) (S.eCall (S.eVar $ S.name "make") []),
+                    method [witness 0]]
+            [S.Decl _ [result]] = place (actor [S.QBind tv []] body)
+        filter Names.isActorWitnessField (Names.bound $ S.dbody result) `shouldBe` [Names.actorWitnessField owner 0]
+      it "keeps field names stable when unused witness counters change" $ do
+        let stored counter = case place (actor [] [bind (witness counter) [seed], method [witness counter]]) of
+              [S.Decl _ [result]] -> filter Names.isActorWitnessField $ Names.bound $ S.dbody result
+              _ -> []
+        stored 3 `shouldBe` [Names.actorWitnessField owner 0]
+        stored 73 `shouldBe` stored 3
 
     describe "Graph" $ do
       -- 1 imports 2 and 3, which both import 4.  9 is outside the graph.

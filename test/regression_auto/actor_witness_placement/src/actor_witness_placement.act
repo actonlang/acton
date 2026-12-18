@@ -1,0 +1,61 @@
+import provider as p
+
+actor KeyedChild() < p.Keyed("path"):
+    own = "child"
+
+    pure def describe() -> str:
+        return path + " " + last + " " + own
+
+actor CheckerChild[T(Show)](value: T) < p.Checker[T](value, True):
+    own = "child"
+
+    def describe() -> str:
+        return check(True) + " " + last + " " + own
+
+actor InitialChild[T(Show)](value: T) < p.InitialOnly[T](value):
+    own = "child"
+
+    pure def describe() -> str:
+        return read() + " " + own
+
+actor DirectChild[T(Show)](value: T) < p.Direct[T](value):
+    own = "child"
+
+    pure def describe() -> str:
+        return read() + " " + last + " " + own
+
+actor SuperChild() < p.KeyedSuper():
+    own = "child"
+
+    pure def describe() -> str:
+        return last + " " + own
+
+actor main(env):
+    keyed = KeyedChild()
+    initial_super = p.InitialSuper()
+    super_keyed = SuperChild()
+    initial_key = p.InitialKey()
+    checker = CheckerChild(7)
+    initial = InitialChild(8)
+    direct = DirectChild(9)
+
+    action def __startup__():
+        assert initial_super.read() == "parent"
+        assert super_keyed.describe() == "parent child"
+        assert super_keyed.mark("one") == 1
+        assert super_keyed.mark("one") == 1
+        assert initial_key.read() == "initial"
+        assert keyed.describe() == "path last child"
+        assert keyed.mark("one") == 1
+        assert keyed.mark("two") == 2
+        assert keyed.mark("one") == 2
+        assert checker.describe() == "last last child"
+        caught = False
+        try:
+            checker.check(False)
+        except Exception:
+            caught = True
+        assert caught
+        assert initial.describe() == "8 last child"
+        assert direct.describe() == "9 last child"
+        env.exit(0)

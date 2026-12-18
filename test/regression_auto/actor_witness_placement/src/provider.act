@@ -1,0 +1,85 @@
+class Key:
+    def __init__(self, value: str):
+        self.value = value
+
+extension Key(Hashable):
+    def __eq__(self, other):
+        return self.value == other.value
+
+    def hash(self, hasher):
+        self.value.hash(hasher)
+
+# This group-dependent Hashable witness is needed by methods.
+actor Keyed(path: str):
+    path = path
+    var seen: set[Key] = set()
+    last = "last"
+
+    def mark(value: str) -> int:
+        seen.add(Key(value))
+        return len(seen)
+
+class Fault[T](Exception):
+    value: T
+
+    def __init__(self, value: T):
+        self.value = value
+        self.error_message = "fault"
+
+extension Fault[T(Show)](Show):
+    def __str__(self) -> str:
+        return "Fault " + str(self.value)
+
+    def __repr__(self) -> str:
+        return "Fault(" + repr(self.value) + ")"
+
+# The derived Show witness depends on the constructor's Show[T] evidence.
+# Only that derived evidence, not its constructor inputs, needs a field.
+actor Checker[T(Show)](value: T, ok: bool):
+    fault: Fault[T] = Fault(value)
+    first = ("first" if ok else raise fault)
+    last = "last"
+
+    pure def check(ok: bool) -> str:
+        if ok:
+            return last
+        raise fault
+
+# Neither constructor-only evidence nor the original parameter needs storage.
+actor InitialOnly[T(Show)](value: T):
+    label = str(value)
+    last = "last"
+
+    pure def read() -> str:
+        return label + " " + last
+
+# A directly used constructor witness still needs capture storage.
+actor Direct[T(Show)](value: T):
+    value = value
+    last = "last"
+
+    pure def read() -> str:
+        return str(value)
+
+# A group-dependent witness used only while constructing a declared attribute.
+actor InitialKey():
+    var seen: set[Key] = set()
+    last = "initial"
+
+    pure def read() -> str:
+        return last
+
+actor KeyParent(seen: set[Key]):
+    var seen = seen
+    last = "parent"
+
+# Shared evidence must be initialized before evaluating the parent arguments.
+actor KeyedSuper() < KeyParent(set()):
+    def mark(value: str) -> int:
+        seen.add(Key(value))
+        return len(seen)
+
+# Evidence needed only by the parent initializer stays a constructor local.
+actor InitialSuper() < KeyParent(set()):
+    pure def read() -> str:
+        return last

@@ -76,6 +76,7 @@ library:
     - Acton.Compile
     - Acton.CommandLineParser
     - Acton.Deactorizer
+    - Acton.DeclWitnesses
     - Acton.Derive
     - Acton.Diagnostics
     - Acton.DocPrinter
@@ -107,7 +108,6 @@ library:
     - Acton.TypeEnv
     - Acton.WitnessSharing
     - Acton.Transform
-    - Acton.WitKnots
     - Acton.ZigFetch
     - Acton.Zon
     - Utils

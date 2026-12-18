@@ -23,6 +23,7 @@ import Acton.Prim
 import Acton.TypeEnv (lengthParams)
 import Acton.BuiltinCalls
 import Acton.Builtin
+import Acton.DeclWitnesses (splitWitnessBindings, splitWitnessScope)
 import Acton.Transform (termsubst, forwarding)
 import qualified Acton.Transform as Transform
 import Data.Int (Int64)
@@ -741,7 +742,7 @@ normDecls env ds                    = do (pres, ds) <- unzip <$> mapM (normDecl 
 normDecl env ns d@Class{}           = do d <- norm env1 d{ dbody = props ++ body }
                                          pre <- normSuite env pre
                                          return (pre, d)
-      where (pre,te,body)           = fixupClassAttrs ns d
+      where (pre,te,body)           = placeClassWitnesses ns d
             env1                    = define (envOf pre ++ te) $ setClassAttrs (dom te ++ lengthFields) env
             lengthFields            = [ f | (n,_) <- lengthParams (qbinds d), let f = lengthFieldName n, f `elem` bound body ]
             props                   = [ Signature NoLoc [w] (monotype t) Property | (w,NVar t) <- te ]
@@ -769,7 +770,7 @@ normDecl env ns d                   = do d <- norm env d
 --                  /   \
 --                 /     \
 --               attr    local
-fixupClassAttrs ns d0@Class{dname=n}
+placeClassWitnesses ns d0@Class{dname=n}
   | null eqs                        = ([], [], defs)
   | otherwise                       = --trace ("### Fixup class " ++ prstr n ++ ":") $
                                       --trace ("  # te:\n" ++ render (nest 8 $ vcat $ map pretty te)) $
@@ -778,14 +779,7 @@ fixupClassAttrs ns d0@Class{dname=n}
                                       --trace ("  # local: " ++ prstrs (bound local)) $
                                       --trace ("  # defs:\n" ++ render (nest 4 $ vcat [ pretty d | Decl _ ds <- defs1, d <- ds, dname d `elem` [initKW, altInit]])) $
                                       (pre, te, defs1)
-  where (eqs, defs)                 = split [] [] (dbody d0)
-          where
-            split eqs defs []       = (reverse eqs, reverse defs)
-            split eqs defs (s:ss)   = case s of
-                                        Assign _ [PVar _ (Internal Witness _ _) (Just _)] _ ->
-                                            split(s:eqs) defs ss
-                                        _ ->
-                                            split eqs (s:defs) ss
+  where (eqs, defs)                 = splitWitnessBindings (dbody d0)
 
         (dynref, initpar)           = dvars [] [] $ concat [ ds | Decl _ ds <- defs ]
           where
@@ -794,13 +788,7 @@ fixupClassAttrs ns d0@Class{dname=n}
               | dname d == initKW   = dvars dyn ([ n | n@(Internal Witness _ _) <- bound (pos d) ] ++ ini) ds
               | otherwise           = dvars (free d ++ dyn) ini ds
 
-        (pre, dep)                  = split ns [] [] eqs
-          where
-            split ns pre dep []     = (reverse pre, reverse dep)
-            split ns pre dep (eq:eqs)
-              | null fvs            = split ns (eq:pre) dep eqs
-              | otherwise           = split (bound eq ++ ns) pre (eq:dep) eqs
-              where fvs             = free (expr eq) `intersect` (initpar++ns)
+        (pre, dep)                  = splitWitnessScope (initpar++ns) [] eqs
 
         (attr, local)               = split [] [] dep
           where

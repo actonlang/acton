@@ -152,7 +152,7 @@ instance Deact Decl where
             inits                   = filter (not . isSig) ss
             -- Shared witnesses must be available to the parent initializer too.
             (prelude,initializers)   = span witnessBinding inits
-            witnessBinding (Assign _ [PVar _ n _] _) = isWitness n
+            witnessBinding (Assign _ [PVar _ n _] _) = isWitness n || isActorWitnessField n
             witnessBinding _        = False
             inherited               = actorInternalEnv $ actorParentEnv env [([],c) | c <- us]
             signatures              = [(x,i) | (x,i@NSig{}) <- envOf body, x `notElem` dom (nTerms $ envOf body)]

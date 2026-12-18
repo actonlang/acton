@@ -35,13 +35,13 @@ import Acton.Builtin
 import Acton.Prim
 import Acton.NameInfo
 import Acton.Env
-import Acton.QuickType (EnvOf(..), orderActorFields)
+import Acton.QuickType (EnvOf(..))
 import Acton.Solver
 import Acton.Subst
 import Acton.Transform
 import Acton.Converter
 import Acton.TypeEnv
-import Acton.WitKnots
+import Acton.DeclWitnesses (placeDeclWitnesses, refreshActorLayout)
 import Acton.Defaults
 import qualified InterfaceFiles
 import qualified Data.ByteString.Char8 as B
@@ -477,24 +477,7 @@ finishTopStmt env te eq s               = do te <- defaultX (loc s) te
                                              eq <- usubst eq
                                              let (eq0,eq1) = spliteqns eq
                                              s <- defaultX (loc s) =<< termred eq1 <$> usubst (pushEqns env eq0 s)
-                                             let s' = fixupSelf s
-                                             tieWitKnots (refreshActorCaptures te s') [s']
-
--- Constructor parameters captured by methods need their inferred field types
--- in the exported actor interface.
-refreshActorCaptures te stmt            = map refresh te
-  where ds                              = case stmt of Decl _ ds -> ds; With _ _ ss -> concat [ds | Decl _ ds <- ss]; _ -> []
-        refresh entry@(n,NAct q ps us members fin doc)
-          | d@Actor{}:_ <- [d | d <- ds, dname' d == n]
-                                        = let ActorParams _ p k = actorParams d
-                                              body = dbody d
-                                              captures = [((if hasNotImpl body then nativeCaptureName else captureName) x,NVar t)
-                                                         | (x,NVar t) <- envOf p ++ envOf k,
-                                                           capturesParam body x]
-                                              captured (Derived _ suffix) = suffix `elem` [suffixCapture,suffixNativeCapture]
-                                              captured _ = False
-                                          in (n,NAct q ps us (captures ++ orderActorFields (bound body) (filter (not . captured . fst) members)) fin doc)
-        refresh entry                   = entry
+                                             placeDeclWitnesses (fst <$> defaultScope env) te [fixupSelf s]
 
 -- Insertion happens while solving row adaptation. Re-run ordinary inference
 -- with module bindings rather than the caller's locals, retaining its type
@@ -915,7 +898,7 @@ instance InfEnv Stmt where
                                              (cs2,ds2) <- checkEnv (tydefine te1 env) ds1
                                              --traceM ("-------- done: " ++ prstrs (declnames ds))
                                              let stmt = Decl l ds2
-                                             return (cs2, refreshActorCaptures te1 stmt, stmt)
+                                             return (cs2, refreshActorLayout te1 stmt, stmt)
 
     infEnv env (Delete l targ)          = do (cs0,t0,e0,tg) <- infTarg env targ
                                              (cs1,stmt) <- del t0 e0 tg

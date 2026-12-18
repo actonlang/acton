@@ -1,5 +1,5 @@
 # The Keyed witnesses for Foo and Bar construct each other, a witness knot
-# that WitKnots ties with an optional partner parameter. Two extensions in the
+# that declaration witness placement ties with an optional partner parameter. Two extensions in the
 # same declaration group construct those witnesses inside methods: Tagged in
 # an ordinary method, and Sub in the __eq__ slot it forwards to Keyed.
 
