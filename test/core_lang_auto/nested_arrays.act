@@ -534,6 +534,15 @@ mut def check_reductions():
     for nc in range(16, 34):
         check_reduction_width(nc)
 
+    # Just below each cutoff, exactly at all three, then partial tiles.
+    check_tiles(31, 128, 128)
+    check_tiles(32, 127, 128)
+    check_tiles(32, 128, 127)
+    check_tiles(32, 128, 128)
+    check_tiles(33, 129, 153)
+    check_tile_rounding(64)
+    check_tile_rounding(128)
+
 
 mut def check_reduction_width(nc: int):
     nr = 3
@@ -564,6 +573,63 @@ mut def check_reduction_width(nc: int):
     assert dense[nr * nc] == -1.0
     assert dots[nr * nc] == -1.0
     assert squared[nr * nc] == -1.0
+
+
+mut def check_tiles(nr: int, nk: int, nc: int):
+    x: array[float] = array(nr * nk)
+    y: array[float] = array(nk * nc)
+    out: array[float] = array(nr * nc + 1, -1.0)
+    for i in range(nr):
+        for k in range(nk):
+            x[i * nk + k] = float(i + k)
+    for k in range(nk):
+        for j in range(nc):
+            y[k * nc + j] = float(j + k)
+    seeded_sum(x, y, out, nr, nk, nc)
+    # Sum (i+k)^2 - (j+k)^2 in closed form. Add the seed exactly once.
+    for i in range(nr):
+        for j in range(nc):
+            assert out[i * nc + j] == 3.25 + float((i - j) * nk * (i + j + nk - 1))
+    assert out[nr * nc] == -1.0
+
+
+mut def check_tile_rounding(split: int):
+    # The last row and the last 16 + 8 + 1 columns occupy partial tiles.
+    nr = 33
+    nk = 131
+    nc = 153
+    delta = 0.000000007450580596923828125
+    a: array[float] = array(nr * nk, 0.0)
+    b: array[float] = array(nk * nc, 1.0)
+    out: array[float] = array(nr * nc + 1, -1.0)
+    last = (nr - 1) * nk
+    # Row zero distinguishes contraction. The last row loses its final
+    # unit if the two parts of the sum are accumulated independently.
+    a[split - 1] = -1.0
+    a[split] = 1.0 + delta
+    a[last + split - 1] = 18014398509481984.0
+    a[last + split + 1] = -18014398509481984.0
+    a[last + split + 2] = 1.0
+    for j in range(nc):
+        b[split * nc + j] = 1.0 - delta
+    product(a, b, out, nr, nk, nc, nk, 1, nc, 1)
+    for j in range(nc):
+        assert out[j] == 0.0
+        assert out[(nr - 1) * nc + j] == 1.0
+    assert out[nr * nc] == -1.0
+
+    # Exercise the same boundaries after automatic transposition.
+    origin: array[float] = array(nc * nk, 0.0)
+    a[split - 2] = 1.0
+    a[split - 1] = 2.0 * delta
+    a[last + split - 1] = 134217728.0
+    for k in range(split, nk):
+        a[last + k] = 1.0
+    distances(a, origin, out, nr, nk, nc)
+    for j in range(nc):
+        assert out[j] == 2.00000001490116119384765625
+        assert out[(nr - 1) * nc + j] == 18014398509481984.0
+    assert out[nr * nc] == -1.0
 
 
 mut def check_transpose():

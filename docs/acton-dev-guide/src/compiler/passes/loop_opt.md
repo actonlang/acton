@@ -243,10 +243,21 @@ inputs.
 `reduceRows` keeps partial sums for 16 independent columns in a Zig
 vector, starting each lane at the seed. Each lane accumulates in increasing
 `k` order, with separate rounding of products and additions. The loop
-writes the block once after the reduction. If 8 to 15 columns remain,
-it processes one more block of 8. A scalar loop handles the last 0 to 7
-columns without evaluating any out-of-range terms. These block sizes are
-internal to the Zig helper and can span several hardware registers.
+writes each block once per pass. If 8 to 15 columns remain, it processes
+one more block of 8. A scalar loop handles the last 0 to 7 columns without
+evaluating any out-of-range terms. These block sizes are internal to the
+Zig helper and can span several hardware registers.
+
+For at least 32 output rows, 128 terms per sum and 128 output columns,
+the helper divides the output into tiles of up to 32 rows by 64 columns.
+It processes 64 terms per pass, allowing successive rows to reuse the
+same input panel. The first pass starts at the seed. Each later pass
+loads the previous sum from the output and continues in order. Adding
+independent partial sums would change floating-point rounding.
+
+Smaller problems use one pass over the full reduction with the same
+register blocking. The thresholds are a performance heuristic. Tiling
+uses the existing buffers and leaves the 8 MiB transpose limit unchanged.
 
 Other supported schedules, including padded outputs and full convolutions,
 still use loops emitted directly by ZigGen.
