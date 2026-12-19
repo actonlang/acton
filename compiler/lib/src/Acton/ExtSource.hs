@@ -1,8 +1,9 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-|
-The hand-written C code of a module's NotImplemented bodies.  It lives in an
-.ext.c next to the module's source, which the module's generated .c includes,
-and it may include further files of its project.  The compiler folds the
+The hand-written C code of a module's NotImplemented bodies lives next to
+its source.  The generated .c includes the .ext.c.  The generated header
+copies the contents of the optional .ext.h so callers can inline wrappers.
+The compiler follows project includes and folds the
 content of all of them into the module's recorded source hash and into the
 impl hashes of its NotImplemented names (Acton.Compile, Acton.Hashing), so
 that an edit of any of them counts as an edit of the module: its generated .c
@@ -25,7 +26,10 @@ anything.
 module Acton.ExtSource
   ( extSourceFile
   , extSourceOwner
-  , readExtSourceHash
+  , extHeaderFile
+  , ExtSource(..)
+  , readExtSource
+  , readExtHeader
   , CRef(..)
   , cFileRefs
   , resolveCRef
@@ -60,31 +64,54 @@ import System.IO.Error (isDoesNotExistError)
 extSourceFile :: FilePath -> FilePath
 extSourceFile file = dropExtension file <.> "ext.c"
 
--- | The module source that an .ext.c belongs to, or Nothing for any other
--- file.
+-- | Optional inline definitions alongside the .ext.c.
+extHeaderFile :: FilePath -> FilePath
+extHeaderFile file = dropExtension file <.> "ext.h"
+
+-- | Both extension files belong to the same Acton module.
 extSourceOwner :: FilePath -> Maybe FilePath
 extSourceOwner path
-  | suffix `isSuffixOf` name && length name > length suffix
-              = Just (take (length path - length suffix) path <.> "act")
-  | otherwise = Nothing
-  where suffix = ".ext.c"
-        name   = takeFileName path
+  | any matches [".ext.c", ".ext.h"] = Just (dropExtension (dropExtension path) <.> "act")
+  | otherwise                       = Nothing
+  where name = takeFileName path
+        matches suffix = suffix `isSuffixOf` name && length name > length suffix
 
--- | The content hash of a module's .ext.c, Nothing when it has none.  It
--- covers the project files that the module's hand-written C includes
--- (extIncludedFiles).  The generated .c of __builtin__ also includes
--- builtin/builtin.c (Acton.CodeGen), which counts as if its .ext.c included
--- it.
-readExtSourceHash :: Paths -> A.ModName -> FilePath -> IO (Maybe B.ByteString)
-readExtSourceHash paths mn file = do
-    res <- try (B.readFile ext)
+-- | Carry the exact header we hashed through to code generation.
+data ExtSource = ExtSource
+  { extHash   :: B.ByteString
+  , extHeader :: Maybe String
+  }
+
+readOptional :: FilePath -> IO (Maybe B.ByteString)
+readOptional path = do
+    res <- try (B.readFile path)
     case res of
-      Right bytes -> Just . extClosureHash (SHA256.hash bytes) <$> extIncludedFiles paths ext bytes extra
+      Right bytes -> return (Just bytes)
       Left err
         | isDoesNotExistError err -> return Nothing
         | otherwise               -> throwIO err
-  where ext   = extSourceFile file
+
+readExtHeader :: FilePath -> IO (Maybe String)
+readExtHeader file = fmap (T.unpack . TE.decodeUtf8) <$> readOptional (extHeaderFile file)
+
+-- | A module with NotImplemented still needs the .ext.c for __ext_init__.
+-- Preserve the existing hash when there is no header. The generated .c of
+-- __builtin__ also includes builtin/builtin.c (Acton.CodeGen).
+readExtSource :: Paths -> A.ModName -> FilePath -> IO (Maybe ExtSource)
+readExtSource paths mn file = readOptional c >>= traverse load
+  where c = extSourceFile file
+        h = extHeaderFile file
         extra = [ CRef False "builtin/builtin.c" True | mn == mBuiltin ]
+        hash path bytes refs = extClosureHash (SHA256.hash bytes) <$> extIncludedFiles paths path bytes refs
+        load bytes = do
+          cHash <- hash c bytes extra
+          header <- readOptional h
+          case header of
+            Nothing -> return (ExtSource cHash Nothing)
+            Just body -> do
+              hHash <- hash h body []
+              let combined = SHA256.hash (BL.toStrict (encode ("ext.h" :: String, cHash, hHash)))
+              return (ExtSource combined (Just (T.unpack (TE.decodeUtf8 body))))
 
 -- | A reference from C code to another file.  A quoted name is looked up
 -- next to the referring file first.  The references of a file that only

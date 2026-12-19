@@ -4116,6 +4116,54 @@ p77_body_and_ext_c_edits_keep_header =
     assertBool ("expected Zig to compile header_user again after a change of native's header\n" ++ show objects4)
       (any (`notElem` objects1) objects4)
 
+-- | Only the extension header changes. The importing module keeps its
+-- Acton interface but must compile against the new inline definition.
+p95_ext_header_updates_caller :: TestTree
+p95_ext_header_updates_caller =
+  testCase "95-adding, editing and removing an .ext.h updates a compiled caller" $ do
+    let proj = casesProjDir
+        src = casesSrcDir
+        prefix = T.pack casesProjName <> "Q_nativeQ_"
+        extH = src </> "native.ext.h"
+        [_, generatedH, _] = generatedFilesOf "native"
+        header n = T.unlines
+          [ "#define HAS_INLINE_ANSWER"
+          , "static inline int64_t " <> prefix <> "answer(void) { return " <> n <> "; }"
+          ]
+        check expected = do
+          out <- buildOutIn proj
+          assertBool "the caller's Acton code should stay type checked"
+            (not (typechecked out (modLabel proj "main")))
+          result <- runBinaryIn proj "main"
+          result @?= expected
+    ensureCasesProject
+    writeFileUtf8 (src </> "native.act") "def answer() -> int:\n    NotImplemented\n"
+    writeFileUtf8 (src </> "native.ext.c") $ T.unlines
+      [ "void " <> prefix <> "__ext_init__() {}"
+      , "#ifndef HAS_INLINE_ANSWER"
+      , "int64_t " <> prefix <> "answer(void) { return 1; }"
+      , "#endif"
+      ]
+    writeFileUtf8 (src </> "main.act") $ T.unlines
+      [ "from native import answer as value"
+      , "actor main(env: Env):"
+      , "    action def __startup__():"
+      , "        print(value())"
+      , "        env.exit(0)"
+      ]
+    _ <- buildOutIn proj
+    initial <- runBinaryIn proj "main"
+    initial @?= "1\n"
+    writeFileUtf8 extH (header "2")
+    check "2\n"
+    writeFileUtf8 extH (header "3")
+    check "3\n"
+    -- Regenerate a missing header from the cached typed module.
+    removeIfExists generatedH
+    check "3\n"
+    removeIfExists extH
+    check "1\n"
+
 -- | A module read from its source says on its --verbose line why its .tydb
 -- was not used: there is none, another build of the compiler wrote it, the
 -- compiler binary is newer than it, or the source changed.  Cases 26b and
@@ -5546,6 +5594,7 @@ main = defaultMain $ localOption (NumThreads 1) $ testGroup "incremental"
       , p90_look_after_zig_in_each_project
       , p91_embedded_file_with_byte_order_mark
       , p94_stale_reason_says_why
+      , p95_ext_header_updates_caller
       ]
   , sequentialTestGroup "incremental-cache-cases" AllSucceed
       [ p41_stale_header_missing_import_reparses_source

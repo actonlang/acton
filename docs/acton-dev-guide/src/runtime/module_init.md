@@ -138,3 +138,25 @@ only assigned in step 4.
 The C functions that implement the `NotImplemented` declarations are not
 covered by these rules. They are called from Acton code, which only runs after
 the hook has returned.
+
+## Inline wrappers in an optional `.ext.h`
+
+A module can put small `static inline` definitions in `<module>.ext.h`
+beside its `.ext.c`. The compiler copies the header into the generated
+module header after the imports and before the function prototypes. This
+gives callers the function bodies even when link-time optimization is off.
+The C compiler checks the generated prototypes against the definitions.
+
+For example, `std/src/math.ext.h` includes `<math.h>` and defines
+
+```c
+static inline double stdQ_mathQ_sqrt(double x) {
+    return sqrt(x);
+}
+```
+
+Keep the `NotImplemented` declaration in the Acton source and the
+`__ext_init__` hook in `.ext.c`. Define each wrapper in just one place.
+Use headers available to every caller. The copied text is compiled from
+the generated header's location, so a private header next to the original
+`.ext.h` will not travel with it.

@@ -46,12 +46,11 @@ the user switches back to.  A build is named by its version, which make
 stamps with the build time of a development build.  acton and
 lsp-server-acton share it, and with it the out/ directory of a project.
 
-The code of a module's NotImplemented bodies is the hand-written .ext.c
-next to its source, which its generated .c includes, and the project files
-that it includes in turn (Acton.ExtSource).  The recorded source hash covers
-them all, and so does the .ext.c's content hash, which is part of the own
-impl hash of each NotImplemented name.  An edit of the .ext.c or of a file
-it includes thus changes the impl hash of the module, the tag of its
+A module's NotImplemented bodies live in its .ext.c and optional .ext.h.
+The generated .c includes the former, and the generated .h carries the
+latter for use by callers.  The extension hash covers both files and their
+project includes (Acton.ExtSource).  It contributes to the recorded source
+hash and to the own impl hash of each NotImplemented name.  An edit thus changes the impl hash of the module, the tag of its
 generated .c and the key of every test that uses those names.  The C
 compiler's cache cannot stand in for this: Zig learns the files a C file
 includes only when it compiles that file, and the cache of a whole library
@@ -465,7 +464,7 @@ import qualified Acton.DocPrinter as DocP
 import Acton.Fetch
 import Acton.Graph
 import Acton.Project
-import Acton.ExtSource (readExtSourceHash)
+import qualified Acton.ExtSource as ExtSource
 import qualified Acton.Embed as Embed
 import qualified Acton.Diagnostics as Diag
 import qualified Acton.SourceProvider as Source
@@ -576,15 +575,18 @@ importsOf (ParseErrorTask _)            = []
 -- | The text and bytes of one read of a module's source: the text is
 -- parsed, the bytes are hashed, and the stat, taken before the read, is
 -- recorded in its .tydb unless the module has an .ext.c
--- (recordedSourceMeta).  The content hash of the module's .ext.c, read
+-- (recordedSourceMeta).  The content hash of the module's C extension, read
 -- with it, goes into the recorded source hash and into the impl hashes of
 -- its NotImplemented names.
 data ModuleSource = ModuleSource
   { sourceText    :: String
   , sourceBytes   :: B.ByteString
   , sourceMeta    :: Maybe InterfaceFiles.SourceFileMeta     -- Nothing for an editor overlay
-  , sourceExtHash :: Maybe B.ByteString                      -- Nothing without an .ext.c
+  , sourceExt     :: Maybe ExtSource.ExtSource                         -- Nothing without an .ext.c
   }
+
+sourceExtHash :: ModuleSource -> Maybe B.ByteString
+sourceExtHash = fmap ExtSource.extHash . sourceExt
 
 -- | Generating C for one module.
 data BackJob = BackJob
@@ -594,6 +596,7 @@ data BackJob = BackJob
   , bjTypeEnv     :: Acton.Env.Env0     -- protocols converted
   , bjModule      :: A.Module           -- typed; only the selected names for a deferred module
   , bjSource      :: String             -- for #line directives
+  , bjExtHeader   :: Maybe String       -- inline C definitions for callers
   , bjCodegenTag  :: B.ByteString       -- tagged into the first line of the .c and the closure support file
   , bjEmbeds      :: [InterfaceFiles.EmbeddedFile]   -- the files the whole module embeds, as its .tydb records them
   }
@@ -1518,17 +1521,17 @@ readModuleTask sp gopts opts facts paths mn file = do
       Left miss    -> parseTask miss mn file =<< readModuleSource sp paths mn file
       Right header -> do
         let records = recordedEmbeds header
-        extHash <- readExtSourceHash paths mn file
+        ext <- ExtSource.readExtSource paths mn file
         embeds  <- sequence <$> embedFacts facts (embedRoot paths) records (M.keys records)
         overlay <- Source.spReadOverlay sp file
         case overlay of
-          Just snap -> verify header embeds (snapshotSource Nothing extHash snap)
+          Just snap -> verify header embeds (snapshotSource Nothing ext snap)
           Nothing   -> do
             meta <- readSourceFileMeta file
-            if isNothing extHash && embeds == Right (InterfaceFiles.summaryEmbeds header)
+            if isNothing ext && embeds == Right (InterfaceFiles.summaryEmbeds header)
                && InterfaceFiles.summarySourceMeta header == Just meta && InterfaceFiles.sfmMTimeNs meta < InterfaceFiles.summaryModified header
               then return (TyTask header)
-              else verify header embeds =<< readSourceFile sp file extHash meta
+              else verify header embeds =<< readSourceFile sp file ext meta
   where
     tydb = tyDbPath paths mn
 
@@ -1609,30 +1612,30 @@ compilerNewerThan opts ns
       status <- trySync (getExecutablePath >>= getFileStatus)
       return (either (const False) (\st -> InterfaceFiles.posixNanoseconds (modificationTimeHiRes st) > ns) status)
 
--- | Read a module's source once (overlay-aware), with the content hash of
--- its .ext.c and the project files it includes (readExtSourceHash).  An
+-- | Read a module's source once (overlay-aware), with its C extension
+-- including the optional inline header (readExtSource).  An
 -- editor overlay records no stat.  A file on disk is read after its stat is
 -- taken (readSourceFile).
 readModuleSource :: Source.SourceProvider -> Paths -> A.ModName -> FilePath -> IO ModuleSource
 readModuleSource sp paths mn file = do
-    extHash <- readExtSourceHash paths mn file
+    ext <- ExtSource.readExtSource paths mn file
     overlay <- Source.spReadOverlay sp file
     case overlay of
-      Just snap -> return (snapshotSource Nothing extHash snap)
-      Nothing   -> readSourceFile sp file extHash =<< readSourceFileMeta file
+      Just snap -> return (snapshotSource Nothing ext snap)
+      Nothing   -> readSourceFile sp file ext =<< readSourceFileMeta file
 
--- | Read a module's source file from disk, given the content hash of its
--- .ext.c and the stat taken just before the read.  The stat must not be
--- taken after the read: a write landing in between would pair the stat of
+-- | Read a module's source file from disk, given its C extension and the
+-- stat taken just before the read.  Taking the stat after a read risks
+-- a write landing in between, which would pair the stat of
 -- the new version with the content of the version that was read, and a
 -- later plan would trust that stat.
-readSourceFile :: Source.SourceProvider -> FilePath -> Maybe B.ByteString -> InterfaceFiles.SourceFileMeta -> IO ModuleSource
-readSourceFile sp file extHash meta = snapshotSource (Just meta) extHash <$> Source.spReadFile sp file
+readSourceFile :: Source.SourceProvider -> FilePath -> Maybe ExtSource.ExtSource -> InterfaceFiles.SourceFileMeta -> IO ModuleSource
+readSourceFile sp file ext meta = snapshotSource (Just meta) ext <$> Source.spReadFile sp file
 
 -- | A module source from a snapshot, the stat taken before it was read
--- (Nothing for an editor overlay) and the content hash of its .ext.c.
-snapshotSource :: Maybe InterfaceFiles.SourceFileMeta -> Maybe B.ByteString -> Source.SourceSnapshot -> ModuleSource
-snapshotSource meta extHash snap = ModuleSource (Source.ssText snap) (Source.ssBytes snap) meta extHash
+-- (Nothing for an editor overlay) and the C extension.
+snapshotSource :: Maybe InterfaceFiles.SourceFileMeta -> Maybe ExtSource.ExtSource -> Source.SourceSnapshot -> ModuleSource
+snapshotSource meta ext snap = ModuleSource (Source.ssText snap) (Source.ssBytes snap) meta ext
 
 -- | The stat of the source that a module's .tydb records: none for a module
 -- with an .ext.c.  The stat covers only the source, so a recorded one would
@@ -1644,8 +1647,8 @@ recordedSourceMeta source
   | otherwise                     = sourceMeta source
 
 -- | The source hash a module's .tydb records: of the source bytes, combined
--- with the content hash of the module's .ext.c, which covers the project
--- files it includes, when it has one, and with the path and the SHA-256 of
+-- with the content hash of its C extension (.ext.c, optional .ext.h and
+-- project includes) when it has one, and with the path and the SHA-256 of
 -- each file it embeds.  The C compiler sees an .ext.c only through the
 -- generated .c, so an edit of the .ext.c or of a file it includes must count
 -- as a change of the module.  The content of an embedded file is the value
@@ -2846,7 +2849,9 @@ storedCodegenTag env module' implHash =
 -- rebuilt with protocols converted.
 loadBackJob :: BuildEnv -> Acton.Env.Env0 -> TaskKey -> Paths -> C.CompileOptions -> [InterfaceFiles.EmbeddedFile] -> A.Module -> B.ByteString -> IO BackJob
 loadBackJob build base key paths opts embeds typed tag = do
-    snap  <- Source.readSource (buildSources build) (srcFile paths (tkMod key))
+    let file = srcFile paths (tkMod key)
+    snap  <- Source.readSource (buildSources build) file
+    header <- if A.hasNotImpl (A.mbody typed) then ExtSource.readExtHeader file else return Nothing
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
     -- Restore this module's own namespace for qualified references in defaults.
     ownScope <- if tkMod key == mBuiltin then return scope else do
@@ -2856,7 +2861,8 @@ loadBackJob build base key paths opts embeds typed tag = do
                   Acton.Env.moduleLookupName = Acton.Env.memoLookup (\n -> snd <$> Acton.Env.tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)) }
       return (Acton.Env.addModuleInfo (tkMod key) own scope)
     return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = Converter.convEnvProtos ownScope
-                   , bjModule = typed, bjSource = Source.ssText snap, bjCodegenTag = tag, bjEmbeds = embeds }
+                   , bjModule = typed, bjSource = Source.ssText snap, bjExtHeader = header
+                   , bjCodegenTag = tag, bjEmbeds = embeds }
 
 
 -- Front passes -------------------------------------------------------------------------------------
@@ -2968,7 +2974,7 @@ runFrontPasses env source written = do
           -- Tagged with the hashes and imports the .tydb records, so that a
           -- later build computes the same tag from the header.
           job    = BackJob { bjKey = keyOf env, bjPaths = pathsOf env, bjOpts = opts, bjTypeEnv = typeEnv
-                           , bjModule = typed, bjSource = sourceText source
+                           , bjModule = typed, bjSource = sourceText source, bjExtHeader = sourceExt source >>= ExtSource.extHeader
                            , bjCodegenTag = codegenTag opts (pathsOf env) mn (A.hasNotImpl (A.mbody typed)) (hashedSource hashed) (hashedImpl hashed)
                                                        (map fst (hashedImports hashed)) WholeModule
                            , bjEmbeds = embeds }
@@ -3552,7 +3558,7 @@ data CodegenScope = WholeModule | SelectedNames (Data.Set.Set A.Name)
 --
 -- The header is tagged with the hash of its own text instead (headerTag).
 -- It declares only the names of the module's source, or of a deferred
--- module's selection, so an edit of comments, of the module's .ext.c or of
+-- module's selection and any .ext.h, so an edit of the .ext.c or of
 -- a body that selects no other name leaves it as it is, and with it the
 -- objects of every module that includes it.
 codegenTag :: C.CompileOptions -> Paths -> A.ModName -> Bool -> B.ByteString -> B.ByteString -> [A.ModName] -> CodegenScope -> B.ByteString
@@ -3714,7 +3720,8 @@ runBackPasses gopts job shouldWrite onProgress = do
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 lifted >>= witnessStats env4 lifted)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
       (_, hBody, cBody, supportBody, zigBody)
-                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized)
+                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job)
+                                                               env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized)
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
           c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header ++ (if null zigBody then "" else " zig")) cBody
