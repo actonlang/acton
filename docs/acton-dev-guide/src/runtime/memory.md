@@ -129,14 +129,17 @@ code defines no list, an `#error` there stops the build with a message
 that names the macro to define. After all its checks, the .c defines each
 missing list as empty, so that the module initialization adds no error of
 its own. At start-up
-`ACTON_GC_DESCRIBE` makes the descriptor in `$GCdescr` of every class struct
-from its list, before the first object of the class is allocated from the
-collector: the module initialization for the classes that the code
-generator initializes, `$register_builtin` and `$register_rts` for the
-static class structs of `base/builtin` and the RTS, and the C extension of
-a module for a class struct that it defines, as `logging` does for its
-witness. A class without a pointer member gets a
-bitmap descriptor that names no word, so no described class holds 0.
+`ACTON_GC_DESCRIBE` sets `$GCdescr` of every class struct from its list,
+before the first object of the class is allocated from the collector: the
+module initialization for the classes that the code generator initializes,
+`$register_builtin` and `$register_rts` for the static class structs of
+`base/builtin` and the RTS, and the C extension of a module for a class
+struct that it defines, as `logging` does for its witness. If every pointer
+member lies in the first 62 words, the descriptor is a constant that the
+compiler computes from the list: the bitmap descriptor that
+`GC_make_descriptor` makes. For a larger object `GC_make_descriptor` makes
+it at start-up. A class without a pointer member gets a bitmap descriptor
+that names no word, so no described class holds 0.
 
 Only the C extension declares a struct written in C, so the objects of
 such a class can be used only in its module: another module sees an

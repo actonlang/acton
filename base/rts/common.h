@@ -11,6 +11,8 @@
 #include <gc/gc_inline.h>
 // GC_make_descriptor and its bitmaps, for ACTON_GC_DESCRIBE
 #include <gc/gc_typed.h>
+// The tags of the collector's descriptors, for ACTON_GC_DESCRIBE
+#include <gc/gc_mark.h>
 #include "wbar.h"
 
 typedef void *(*acton_malloc_func)(size_t size);
@@ -258,15 +260,42 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 #define ACTON_GC_SET_BIT(S, f, bm)                                           \
     if (ACTON_GC_IS_POINTER(S, f))                                           \
         GC_set_bit(bm, ACTON_GC_FIRST_WORD(S, f));
+// A bitmap descriptor names the pointer words of an object in the bits above
+// its tag GC_DS_BITMAP, word 0 in the most significant bit, so it names the
+// first 62 words. ACTON_GC_BITMAP_BIT is the bit of a pointer member, where
+// the mask keeps the shift in range for a member after word 63, and
+// ACTON_GC_COUNT_FAR_POINTER counts the pointer members after word 61.
+#define ACTON_GC_BITMAP_WORDS (64 - GC_DS_TAG_BITS)
+#define ACTON_GC_BITMAP_BIT(S, f, X)                                         \
+    | (ACTON_GC_IS_POINTER(S, f)                                             \
+       ? (GC_word)1 << (63 - (ACTON_GC_FIRST_WORD(S, f) & 63)) : (GC_word)0)
+#define ACTON_GC_COUNT_FAR_POINTER(S, f, X)                                  \
+    + (ACTON_GC_IS_POINTER(S, f) &&                                          \
+       ACTON_GC_FIRST_WORD(S, f) >= ACTON_GC_BITMAP_WORDS)
 // Stores the descriptor of the objects of struct T into $GCdescr of the class
-// struct methods, from a bitmap of the pointer members of the field list
-// FIELDS. Called before the first object of the class is allocated from the
-// collector.
+// struct methods, from the pointer members of the field list FIELDS. Called
+// before the first object of the class is allocated from the collector. If
+// every pointer member lies in the first 62 words, the descriptor is a
+// constant: the bitmap descriptor of the pointer members, and for a struct
+// without a pointer member the bitmap descriptor that names no word. That is
+// what acton_gc_descriptor makes from their bitmap, as GC_make_descriptor
+// gives a length descriptor only for pointers that run from word 0, $class,
+// which no field list names. It initializes a static constant, so the
+// compiler computes it and emits no code for it, also with the checks of
+// -fsanitize=undefined. Else acton_gc_descriptor makes it at run time, from
+// that bitmap.
 #define ACTON_GC_DESCRIBE(methods, T, FIELDS)                                \
     do {                                                                     \
-        GC_word acton_gc_bm_[GC_BITMAP_SIZE(T)] = {0};                       \
-        FIELDS(ACTON_GC_SET_BIT, acton_gc_bm_)                               \
-        (methods)->$GCdescr = acton_gc_descriptor(acton_gc_bm_, GC_SIZEOF_IN_PTRS(T)); \
+        if ((0 FIELDS(ACTON_GC_COUNT_FAR_POINTER, 0)) == 0) {                \
+            static const GC_word acton_gc_descr_ =                           \
+                (0 FIELDS(ACTON_GC_BITMAP_BIT, 0)) | GC_DS_BITMAP;           \
+            (methods)->$GCdescr = acton_gc_descr_;                           \
+        } else {                                                             \
+            GC_word acton_gc_bm_[GC_BITMAP_SIZE(T)] = {0};                   \
+            FIELDS(ACTON_GC_SET_BIT, acton_gc_bm_)                           \
+            (methods)->$GCdescr =                                            \
+                acton_gc_descriptor(acton_gc_bm_, GC_SIZEOF_IN_PTRS(T));     \
+        }                                                                    \
     } while (0)
 // The descriptor of objects of nwords words whose pointer words are the bits
 // of bm that are set. GC_make_descriptor makes it: a bitmap descriptor if the

@@ -1,6 +1,6 @@
 # Every class struct of a running program holds a descriptor of the
 # instances of its class in $GCdescr (base/builtin/class_hierarchy.h), which
-# ACTON_GC_DESCRIBE makes at start-up from the field list of the instance
+# ACTON_GC_DESCRIBE sets at start-up from the field list of the instance
 # struct (base/rts/common.h). The descriptor names exactly the words of the
 # members of pointer type.
 #

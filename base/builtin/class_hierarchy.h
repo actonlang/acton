@@ -7,7 +7,7 @@
 // class kind (ACTON_GC_CLASS_KIND in rts/common.h), whose objects the
 // collector scans by the descriptor that their first word leads to. Every
 // class struct holds the descriptor of its instance struct, which
-// ACTON_GC_DESCRIBE makes from the field list of that struct at start-up: the
+// ACTON_GC_DESCRIBE sets at start-up from the field list of that struct: the
 // module initialization for the classes that the code generator initializes,
 // $register_builtin and $register_rts for the class structs of base/builtin
 // and the RTS, and the C extension of a module for a class struct that it
