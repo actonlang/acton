@@ -22,6 +22,18 @@ uv_loop_t *get_uv_loop();
 
 void alloc_buffer(uv_handle_t *handle, size_t size, uv_buf_t *buf);
 
+// Close handle, which is in GC memory. libuv keeps a closing handle on its
+// loop's closing list until the loop's next closing pass, linked from other
+// handles, which may be in C library memory, where the collector does not see
+// the links. A cell from GC_malloc_uncollectable in handle->data refers to the
+// handle until the close callback frees the cell, so nothing may read
+// handle->data after this. Like uv_close, call it once for a handle.
+void io_close(uv_handle_t *handle);
+
+// io_close with a reset (RST) rather than an orderly shutdown, unless a
+// shutdown is in progress
+void io_close_reset(uv_tcp_t *handle);
+
 // uv_buf_init takes the length of a buffer as an unsigned int, and uv_buf_t
 // holds it in a ULONG on Windows, so data is handed to libuv and tlsuv in
 // pieces of at most this many bytes.

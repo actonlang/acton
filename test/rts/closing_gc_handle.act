@@ -1,0 +1,172 @@
+# A uv handle in GC memory waits on its loop's closing list from uv_close
+# until the loop's next closing pass. Until then libuv links to it only from
+# the handles next to it in the loop's handle queue and from the handle closed
+# after it. When those are in C library memory, like the server handle of a
+# TLS listener, the collector does not see these links, and the handle must
+# still live until libuv has closed it.
+#
+# Each round puts the handle of a TCP or UDP listener, the victim, between the
+# server handles of two TLS listeners in the handle queue. It closes the victim
+# and then the first TLS listener, whose handle then links to the victim on the
+# closing list, and collects before the closing pass. The sweep of the write
+# barrier's checker clears a freed victim if its collector block holds live
+# objects, and libuv then fails an assertion on it. Listeners of the victim's
+# protocol, created right before and after it, keep its block in use.
+#
+# The RTS test runs this program with ACTON_GC_CHECK=1 and --rts-wthreads 1,
+# which puts every handle on one loop.
+
+import net
+
+SERVER_CERT_PEM = b"""-----BEGIN CERTIFICATE-----
+MIIBvzCCAWWgAwIBAgIBAjAKBggqhkjOPQQDAjAYMRYwFAYDVQQDDA1BY3RvbiBU
+ZXN0IENBMCAXDTI2MTAxMjA1NTQxNVoYDzIxMjYwOTE4MDU1NDE1WjAUMRIwEAYD
+VQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATo8/pUtL54
+lzPAptLChWNNrUwkF7DXhSehxYBdH8JG7tj9Zf/hSvimR8zwZfKxaZweUl5xou57
+/diXS30lNmqeo4GhMIGeMAkGA1UdEwQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1Ud
+JQQMMAoGCCsGAQUFBwMBMCwGA1UdEQQlMCOCCWxvY2FsaG9zdIcEfwAAAYcQAAAA
+AAAAAAAAAAAAAAAAATAdBgNVHQ4EFgQUa3HzsvHphLVU8FTsvqubEhddWtwwHwYD
+VR0jBBgwFoAUTvMfofjUqfGsNtCLfLIGCeYjcSEwCgYIKoZIzj0EAwIDSAAwRQIg
+b//gZKVmb+SMi33ttyt82cfuiXQHB3wKQPo1LKGJ/FUCIQDWq1IjsZn+lgICSHR8
+JNBEtQru68GV9TZ/ml1Z3L618g==
+-----END CERTIFICATE-----
+"""
+
+SERVER_KEY_PEM = b"""-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgz3KphyBfmdQhLB6G
+D3C6n8puE7czBJUWG5c0LIYnbxihRANCAATo8/pUtL54lzPAptLChWNNrUwkF7DX
+hSehxYBdH8JG7tj9Zf/hSvimR8zwZfKxaZweUl5xou57/diXS30lNmqe
+-----END PRIVATE KEY-----
+"""
+
+ROUNDS = ["tcp", "udp", "tcp", "udp"]
+
+# The listeners of a round in the order of their handles in the handle queue.
+# A listening socket keeps its listener alive, so the keepers live until the
+# program exits.
+SETUP = ["keeper", "tls", "victim", "tls", "keeper"]
+
+actor main(env):
+    net_cap = net.NetCap(env.cap)
+    tcp_cap = net.TCPListenCap(net.TCPCap(net_cap))
+    udp_cap = net.UDPListenCap(net.UDPCap(net_cap))
+    var ticker: ?net.UDPListener = None
+    var ticker_port = 0
+    var round = 0
+    var step = 0
+    var first_tls: ?net.TLSListener = None
+    var second_tls: ?net.TLSListener = None
+    var tcp_victim: ?net.TCPListener = None
+    var udp_victim: ?net.UDPListener = None
+
+    def fail(msg: str):
+        print(msg)
+        env.exit(1)
+
+    # A datagram to ourselves arrives in the poll phase of the loop's next
+    # iteration, after the closing pass of this one
+    def tick(what: bytes):
+        t = ticker
+        if t is not None:
+            t.send(what, "127.0.0.1", ticker_port)
+
+    def on_tick(l: net.UDPListener, data: bytes, address: str, port: int):
+        if data == b"close":
+            close_round()
+        elif round == len(ROUNDS):
+            print("done")
+            env.exit(0)
+        else:
+            setup()
+
+    def setup():
+        if SETUP[step] == "tls":
+            net.TLSListener(tcp_cap, "127.0.0.1", 0, SERVER_CERT_PEM, SERVER_KEY_PEM, on_tls, on_tls_accept)
+        elif ROUNDS[round] == "tcp":
+            net.TCPListener(tcp_cap, "127.0.0.1", 0, on_tcp, on_tcp_accept)
+        else:
+            net.UDPListener(udp_cap, "127.0.0.1", 0, on_udp, on_udp_receive, on_udp_error)
+
+    def next_step():
+        step += 1
+        if step < len(SETUP):
+            setup()
+        else:
+            step = 0
+            tick(b"close")
+
+    def on_tls(l: net.TLSListener, error: ?str):
+        if error is not None:
+            fail("TLS listen error: " + error)
+            return
+        if first_tls is None:
+            first_tls = l
+        else:
+            second_tls = l
+        next_step()
+
+    def on_tcp(l: net.TCPListener, error: ?str):
+        if error is not None:
+            fail("TCP listen error: " + error)
+            return
+        if SETUP[step] == "victim":
+            tcp_victim = l
+        next_step()
+
+    def on_udp(l: net.UDPListener, error: ?str):
+        if error is not None:
+            fail("UDP listen error: " + error)
+            return
+        if SETUP[step] == "victim":
+            udp_victim = l
+        next_step()
+
+    def close_round():
+        # The victim's handle goes on the closing list, then the server
+        # handle of the first TLS listener, in front of it
+        t = tcp_victim
+        if t is not None:
+            await async t.close()
+        u = udp_victim
+        if u is not None:
+            await async u.close()
+        f = first_tls
+        if f is not None:
+            await async f.close()
+        env.rts.gc()
+        s = second_tls
+        if s is not None:
+            s.close()
+        first_tls = None
+        second_tls = None
+        tcp_victim = None
+        udp_victim = None
+        round += 1
+        tick(b"next")
+
+    def on_tcp_accept(c: net.TCPListenConnection):
+        pass
+
+    def on_tls_accept(c: net.TLSListenConnection):
+        pass
+
+    def on_udp_receive(l: net.UDPListener, data: bytes, address: str, port: int):
+        pass
+
+    def on_udp_error(l: net.UDPListener, error: str):
+        fail("UDP error: " + error)
+
+    def on_ticker(l: net.UDPListener, error: ?str):
+        if error is not None:
+            fail("UDP listen error: " + error)
+            return
+        ticker = l
+        ticker_port = (await async l.endpoint()).port
+        tick(b"next")
+
+    def timeout():
+        fail("timeout in round %d" % round)
+
+    action def __startup__():
+        after 10: timeout()
+        net.UDPListener(udp_cap, "127.0.0.1", 0, on_ticker, on_tick, on_udp_error)

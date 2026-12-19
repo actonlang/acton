@@ -171,8 +171,8 @@ static $action stdin_cb = NULL;
 static bool stdin_reading = false;
 
 // The handle of a terminal, pipe or TCP socket. libuv links it into the loop
-// and writes pointers into it, so it is rescanned memory. The loop refers to
-// a closed handle until libuv has closed it, which keeps it alive until then.
+// and writes pointers into it, so it is rescanned memory. io_close keeps a
+// closed handle alive until libuv has closed it.
 typedef union {
     uv_handle_t handle;
     uv_stream_t stream;
@@ -207,7 +207,7 @@ void read_stdin(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf) {
     } else if (nread < 0) {
         if (nread != UV_EOF)
             log_error("Error reading stdin: %s", uv_strerror(nread));
-        uv_close((uv_handle_t *)stream, NULL);
+        io_close((uv_handle_t *)stream);
         end_stdin();
     }
 }
@@ -282,7 +282,7 @@ static int start_stdin(uv_loop_t *loop) {
     if (r == 0)
         r = uv_read_start(&h->stream, alloc_buffer, read_stdin);
     if (r < 0) {
-        uv_close(&h->handle, NULL);
+        io_close(&h->handle);
         return r;
     }
     stdin_reading = true;

@@ -481,14 +481,14 @@ static void udp_close_handle(void **sock_ptr) {
 
     uv_udp_recv_stop(udp);
     if (uv_is_closing((uv_handle_t *)udp) == 0) {
-        uv_close((uv_handle_t *)udp, NULL);
+        io_close((uv_handle_t *)udp);
     }
     *sock_ptr = NULL;
 }
 
 static void udp_close_initialized_handle(uv_udp_t *udp) {
     if (udp != NULL && uv_is_closing((uv_handle_t *)udp) == 0) {
-        uv_close((uv_handle_t *)udp, NULL);
+        io_close((uv_handle_t *)udp);
     }
 }
 
@@ -934,22 +934,18 @@ B_NoneType netQ_UDPListenerD___resume__ (netQ_UDPListener self) {
     return B_None;
 }
 
-// Closes a TCP handle. TCP handles are GC memory, so there is nothing to free
-// once the close completes.
+// Closes a TCP handle, unless it is closing already
 static void tcp_close_handle(uv_handle_t *handle) {
     if (uv_is_closing(handle) == 0) {
-        uv_close(handle, NULL);
+        io_close(handle);
     }
 }
 
-// Closes a TCP handle with a reset (RST) rather than an orderly shutdown
+// Closes a TCP handle with a reset (RST) rather than an orderly shutdown,
+// unless it is closing already
 static void tcp_close_reset(uv_tcp_t *handle) {
-    if (uv_is_closing((uv_handle_t *)handle)) {
-        return;
-    }
-    // Fails while a shutdown is in progress
-    if (uv_tcp_close_reset(handle, NULL) != 0) {
-        uv_close((uv_handle_t *)handle, NULL);
+    if (uv_is_closing((uv_handle_t *)handle) == 0) {
+        io_close_reset(handle);
     }
 }
 
@@ -1615,6 +1611,7 @@ static struct tls_listener_server_state *tls_listener_server_state_new(netQ_TLSL
 static void tls_listener_server_state_retain(struct tls_listener_server_state *state);
 static void tls_listener_server_state_release(struct tls_listener_server_state *state);
 static void tls_listener_close_stream(tlsuv_stream_t *stream);
+static void tls_listener_stream_detach_actor(tlsuv_stream_t *stream);
 static struct tls_client_state *tls_client_state_new(netQ_TLSConnection actor);
 static void tls_client_state_free(struct tls_client_state *state);
 static struct tls_write_req_state *tls_write_req_state_new(char *data, size_t len);
@@ -2246,6 +2243,8 @@ static void tls_listener_on_receive(uv_stream_t *stream, ssize_t nread, const uv
     } else if (nread == UV_EOF) {
         log_debug("TLS listen connection closed %p", stream);
         self->_stream = NULL;
+        self->server_stream = NULL;
+        tls_listener_stream_detach_actor((tlsuv_stream_t *)stream);
         tls_listener_close_stream((tlsuv_stream_t *)stream);
         if (self->on_remote_close) {
             $action f = ($action)self->on_remote_close;
@@ -2256,6 +2255,8 @@ static void tls_listener_on_receive(uv_stream_t *stream, ssize_t nread, const uv
         uv_strerror_r((int)nread, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_debug("%s", errmsg);
         self->_stream = NULL;
+        self->server_stream = NULL;
+        tls_listener_stream_detach_actor((tlsuv_stream_t *)stream);
         tls_listener_close_stream((tlsuv_stream_t *)stream);
         if (self->on_error != NULL) {
             $action2 on_error = ($action2)self->on_error;
@@ -2760,8 +2761,8 @@ $R netQ_TLSListenConnectionD_writeG_local (netQ_TLSListenConnection self, $Cont 
     return $R_CONT(c$cont, B_None);
 }
 
-// Detach the actor backref before an actor-initiated asynchronous close: the
-// close and pending-write callbacks run after the current message completes,
+// Detach the actor backref before an asynchronous close that leaves the
+// actor without its stream: the close and pending-write callbacks run later,
 // by which point nothing may be keeping the actor alive (the GC pointer lives
 // in a libc struct the collector cannot see).
 static void tls_listener_stream_detach_actor(tlsuv_stream_t *stream) {
