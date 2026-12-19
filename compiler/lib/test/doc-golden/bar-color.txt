@@ -112,7 +112,7 @@ that are used across the application.
             Number of items
         
 
-[1mprocess_data[0m(d: [32mbar.Data[0m) -> [32mstr[0m
+[1mprocess_data[0m(d: [32mData[0m) -> [32mstr[0m
   Process a data object and return summary
 
     Args:
@@ -125,7 +125,7 @@ that are used across the application.
         Data.get_info: For detailed information
     
 
-[1mcombine_data[0m(d1: [32mbar.Data[0m, d2: [32mbar.Data[0m) -> [32mbar.Data[0m
+[1mcombine_data[0m(d1: [32mData[0m, d2: [32mData[0m) -> [32mData[0m
   Combine two data objects
 
     Args:
@@ -148,13 +148,13 @@ that are used across the application.
     processed_count: int
 
   [33mMethods:[0m
-    [1menqueue[0m(d: [32mbar.Data[0m)
+    [1menqueue[0m(d: [32mData[0m)
       Add data to processing queue
 
         Args:
             d: Data object to process
         
-    [1mprocess_next[0m() -> [32m?bar.Data[0m
+    [1mprocess_next[0m() -> [32m?Data[0m
       Process next item in queue
 
         Returns:

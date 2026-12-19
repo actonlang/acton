@@ -72,7 +72,7 @@ docModuleWithTypes (NModule _ tenv mdocstring) (Module qn _ _ stmts) =
         bodyDoc = case restDoc of
             Just body -> blank $+$ text body $+$ blank
             Nothing -> empty
-    in header $+$ bodyDoc $+$ blank $+$ docTopLevelWithTypes tenv stmts
+    in header $+$ bodyDoc $+$ blank $+$ docTopLevelWithTypes (localNames qn tenv) stmts
 
 -- | Split docstring into first line (title) and rest
 splitDocstring :: String -> (String, Maybe String)
@@ -557,7 +557,7 @@ docModuleAsciiUnified useStyle (NModule _ tenv mdocstring) (Module qn _ _ stmts)
         bodyDoc = case restDoc of
             Just body -> blank $+$ text body $+$ blank
             Nothing -> empty
-    in header $+$ bodyDoc $+$ blank $+$ docTopLevelAsciiUnified useStyle tenv stmts
+    in header $+$ bodyDoc $+$ blank $+$ docTopLevelAsciiUnified useStyle (localNames qn tenv) stmts
 
 -- | Document top-level definitions with unified style and type handling
 docTopLevelAsciiUnified :: Bool -> TEnv -> Suite -> Doc
@@ -846,6 +846,35 @@ memberTEnv (Just (NAct _ _ _ te _ _)) = te
 memberTEnv (Just (NProto _ _ te _)) = te
 memberTEnv (Just (NExt _ _ _ te _ _)) = te
 memberTEnv _ = []
+
+-- | The names of a module with the module's own classes, protocols and actors
+-- in their types written without the module name, as the module writes them
+localNames :: ModName -> TEnv -> TEnv
+localNames m = map (fmap info)
+  where
+    info (NVar t) = NVar (ty t)
+    info (NSVar t) = NSVar (ty t)
+    info (NDef sc dec doc) = NDef (schema sc) dec doc
+    info (NSig sc dec doc) = NSig (schema sc) dec doc
+    info (NAct q ps us te dec doc) = NAct (qbinds q) (mapActorParams ty ty ps) (wtcons us) (localNames m te) dec doc
+    info (NClass q us te dec doc) = NClass (qbinds q) (wtcons us) (localNames m te) dec doc
+    info (NProto q us te doc) = NProto (qbinds q) (wtcons us) (localNames m te) doc
+    info (NType q t doc) = NType (qbinds q) (ty t) doc
+    info (NExt q c us te ns doc) = NExt (qbinds q) (tcon c) (wtcons us) (localNames m te) ns doc
+    info i = i
+    schema (TSchema l q t) = TSchema l (qbinds q) (ty t)
+    qbinds q = [ QBind v (map tcon ps) | QBind v ps <- q ]
+    wtcons = map (fmap tcon)
+    tcon (TC n ts) = TC (qname n) (map ty ts)
+    qname (GName m' n) | m' == m = NoQ n
+    qname n = n
+    ty (TCon l c) = TCon l (tcon c)
+    ty (TFun l fx p k t) = TFun l (ty fx) (ty p) (ty k) (ty t)
+    ty (TTuple l p k) = TTuple l (ty p) (ty k)
+    ty (TOpt l t) = TOpt l (ty t)
+    ty (TRow l k n t d r) = TRow l k n (ty t) d (ty r)
+    ty (TStar l k r) = TStar l k (ty r)
+    ty t = t
 
 -- | An attribute with its annotation, or else with the type it has among the
 -- names of its class or actor
@@ -1585,7 +1614,7 @@ htmlScript = unlines
 docModuleHtmlWithTypes :: NModule -> Module -> Doc
 docModuleHtmlWithTypes (NModule _ tenv mdocstring) (Module modName _ _ stmts) =
     -- Use module docstring from NModule
-    let tenvMap = docTEnv tenv
+    let tenvMap = docTEnv (localNames modName tenv)
         moduleDocstring = mdocstring
         (title, restDoc) = case moduleDocstring of
             Just ds -> splitDocstring ds

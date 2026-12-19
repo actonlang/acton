@@ -129,7 +129,7 @@ A generic container that can hold items of any type
         
 
 
-## `process_data`(d: *bar.Data*) → *str*
+## `process_data`(d: *Data*) → *str*
 
 Process a data object and return summary
 
@@ -144,7 +144,7 @@ Process a data object and return summary
     
 
 
-## `combine_data`(d1: *bar.Data*, d2: *bar.Data*) → *bar.Data*
+## `combine_data`(d1: *Data*, d2: *Data*) → *Data*
 
 Combine two data objects
 
@@ -172,14 +172,14 @@ Actor that processes Data objects
 
 **Methods:**
 
-- `enqueue`(d: *bar.Data*)
+- `enqueue`(d: *Data*)
 
   Add data to processing queue
 
         Args:
             d: Data object to process
         
-- `process_next`() → *?bar.Data*
+- `process_next`() → *?Data*
 
   Process next item in queue
 
