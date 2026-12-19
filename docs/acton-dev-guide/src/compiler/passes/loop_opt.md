@@ -237,9 +237,16 @@ reduction can use `reduceRows` in `base/builtin/reduce.zig`. ZigGen emits
 a function for one contribution, such as `a * b` or `diff * diff`. Zig
 specialises the traversal at compile time for the element type, literal
 seed and contribution function. The dimensions, input pointers and strides
-remain runtime parameters. The traversal initialises each row with the
-seed and adds contributions in increasing `k` order across independent
-columns. Only the output must be disjoint from the inputs.
+remain runtime parameters. Only the output must be disjoint from the
+inputs.
+
+`reduceRows` keeps partial sums for 16 independent columns in a Zig
+vector, starting each lane at the seed. Each lane accumulates in increasing
+`k` order, with separate rounding of products and additions. The loop
+writes the block once after the reduction. If 8 to 15 columns remain,
+it processes one more block of 8. A scalar loop handles the last 0 to 7
+columns without evaluating any out-of-range terms. These block sizes are
+internal to the Zig helper and can span several hardware registers.
 
 Other supported schedules, including padded outputs and full convolutions,
 still use loops emitted directly by ZigGen.

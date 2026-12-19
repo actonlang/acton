@@ -321,8 +321,8 @@ mut def check():
 
 
 mut def check_interchange():
-    # Odd width above the cutoff exercises both SIMD and the scalar tail.
-    width = 33
+    # Exercise separate rounding in two blocks of 16, one of 8 and a scalar tail.
+    width = 41
     a: array[float] = array(width, 0.0)
     b: array[float] = array(2 * width, 1.0)
     a[0] = 1.0
@@ -349,8 +349,22 @@ mut def check_interchange():
     product(left, right, a, 1, 2, width, 2, 1, width, 1)
     for j in range(width):
         assert a[j] == 0.0
+    # A fused square and add would give a different last bit.
     origin: array[float] = array(4, 0.0)
-    points: array[float] = array(4 * width, 1.0)
+    points: array[float] = array(4 * width, 0.0)
+    origin[0] = 1.0
+    origin[1] = 2.0 * delta
+    origin[2] = 1.0 + delta
+    distances_t(origin, points, a, 1, 3, width)
+    for j in range(width):
+        assert a[j] == 2.00000001490116119384765625
+
+    # Small terms disappear individually when accumulated in source order.
+    origin[0] = 0.0
+    origin[1] = 0.0
+    origin[2] = 0.0
+    for j in range(width, 4 * width):
+        points[j] = 1.0
     for j in range(width):
         points[j] = 134217728.0
     distances_t(origin, points, a, 1, 4, width)
@@ -516,16 +530,25 @@ mut def check_rounding(width: int):
 
 
 mut def check_reductions():
+    # Cover all remainders modulo 16, including an exact final block of 8.
+    for nc in range(16, 34):
+        check_reduction_width(nc)
+
+
+mut def check_reduction_width(nc: int):
     nr = 3
     nk = 2
-    nc = 17
     # Aliased inputs are legal. Only the destination must be disjoint.
     x: array[float] = array(nk * nc)
     for t in range(nk * nc):
         x[t] = float(t)
-    dense: array[float] = array(nr * nc, -1.0)
+    dense: array[float] = array(nr * nc + 1, -1.0)
+    dots: array[float] = array(nr * nc + 1, -1.0)
+    squared: array[float] = array(nr * nc + 1, -1.0)
     padded: array[float] = array(nr * (nc + 1), -1.0)
     seeded_sum(x, x, dense, nr, nk, nc)
+    product(x, x, dots, nr, nk, nc, nk, 1, nc, 1)
+    distances_t(x, x, squared, nr, nk, nc)
     padded_product(x, x, padded, nr, nk, nc, nc + 1)
     for i in range(nr):
         a = x[i * nk]
@@ -534,15 +557,20 @@ mut def check_reductions():
             c = x[j]
             d = x[nc + j]
             assert dense[i * nc + j] == 3.25 + a*a - c*c + b*b - d*d
-            assert padded[i * (nc + 1) + j] == a*c + b*d
+            assert dots[i * nc + j] == a*c + b*d
+            assert squared[i * nc + j] == (a-c)*(a-c) + (b-d)*(b-d)
+            assert padded[i * (nc + 1) + j] == dots[i * nc + j]
         assert padded[i * (nc + 1) + nc] == -1.0
+    assert dense[nr * nc] == -1.0
+    assert dots[nr * nc] == -1.0
+    assert squared[nr * nc] == -1.0
 
 
 mut def check_transpose():
-    # Rectangular, with a scalar tail. Both inputs may share storage.
+    # The transpose path also exercises 16- and 8-column blocks and a tail.
     nr = 17
     nk = 67
-    nc = 71
+    nc = 79
     points: array[float] = array(nc * nk, 0.0)
     out: array[float] = array(nr * nc + 1, -1.0)
     for j in range(nc):
