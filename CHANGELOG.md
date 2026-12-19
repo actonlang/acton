@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Language
+- Express array lengths and other nonnegative dimensions in types, such as
+  `FixedArray[3, float]`. Shared length parameters let generic functions
+  reject mismatched inputs at compile time. The compiler infers lengths
+  from arguments and expected result types; `length[N]()` reads a length
+  parameter as an `int`. Length-generic functions share one compiled body
+  across lengths and modules. [#3529]
+- Prevent inheritance from a class or actor by placing `@final` before its
+  declaration. A final type can still inherit from an open parent; the
+  decorator applies only to classes and actors. [#3567]
 - Customize value formatting and truth tests through builtin `Show` and
   `Bool` protocols. Conversions, f-strings, `print()`, and conditions use the
   selected implementation. Rendering containers, tuples, and optional values
@@ -18,6 +27,10 @@
   members that concrete descendants must implement. Parent constructor
   parameters do not enter the child's scope. The builtin `Actor` type can
   hold any actor and supplies the default no-op startup. [#3484] [#3497]
+- Keep declared actor attributes even when no method reads them, including
+  private attributes inherited by child actors. Attributes follow their first
+  declaration in the actor body, including signatures initialized later.
+  Constructor parameters retain their private scope. [#3575]
 - Share initialized constants and mutable state through abstract actors,
   including actors with constructor parameters and abstract actors that inherit
   concrete parents. Initialization runs for each descendant instance in
@@ -69,21 +82,50 @@
   now infers `bool` instead of misreading `==` as chained assignments and
   reporting incompatible types. Standalone comparisons such as `a == 1`
   now give a syntax error. [#3514]
+- Bind chained assignment targets from left to right, unpacking each before
+  moving to the next while evaluating the right-hand expression once.
+  If unpacking fails, earlier bindings take effect and later targets remain
+  untouched. [#3575]
 
 ### Compiler & Build
+- Speed up ordinary numerical loops over `array[float]`, including pointwise
+  arithmetic, matrix products, squared distances, and convolutions. Recognized
+  loops check bounds and fetch storage pointers once; this also covers
+  strided nested loops, triangular bounds, and clipped convolution ranges.
+  Independent sums can advance together so the C compiler can vectorize
+  them, transposing a reused dense input when worthwhile. Each sum keeps
+  its original term order and separate multiplication and addition rounding.
+  Runtime guards retain the original checked loops when needed, preserving
+  partial writes before `IndexError`. [#3576]
+- Speed up arithmetic on `FixedArray[8, float]` with unboxed SIMD operations
+  when the compiler knows the concrete type and arithmetic implementation.
+  Recognized loads and stores of eight consecutive floats in `array[float]`
+  check the span once. Eligible loops over float fixed arrays also reuse
+  backing-storage lookups while retaining checked indexing and a fallback
+  for unsupported layouts. [#3529]
+- Report native build failures with Zig's diagnostics and exit code instead
+  of an internal compiler error. Invalid `build_options` in `Build.act`
+  report the option and accepted values, with suggestions for misspelled
+  names. Routine builder debug output no longer obscures errors. [#3564]
+- Preserve correct method dispatch when an imported actor ancestor has
+  private `proc` methods. Generic actor method callbacks retain their type
+  arguments and protocol implementations. [#3568]
+- Keep inherited actor layouts consistent across modules and cached builds,
+  including captured constructor values and protocol implementations used by
+  methods. Native-backed actors keep compiler-generated initialization
+  temporaries local instead of adding them to their fields. [#3575]
 - Evaluate `str` and `bytes` literals without allocating. Identical literals
   share immutable storage within each module, reducing allocation in code
   that repeatedly uses literal values. [#3561]
 - Avoid boxing scalar and optional scalar values for `isinstance` checks
   when their types determine the result. For example, `isinstance(x, int)`
-  on a `?int` only checks whether it is present. Checks against subclasses
-  keep the runtime class test where needed. [#3492]
+  on a `?int` only checks whether it is present. [#3492]
 - Link Acton programs, libraries and `actondb` without libc++. Acton itself
   has no C++ code since the `snappy` module was removed, so Zig no longer
   builds libc++ and libc++abi for every new build configuration. A Zig
   dependency with C++ code still gets libc++, because its `build.zig` asks
   for libc++ to compile its own library. [#3515]
-- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.6`. It fixes
+- Upgrade the bundled Zig toolchain to `0.18.0-dev.1240+acton.7`. It fixes
   builds of projects with 19 to 24 packages, which could fail with
   "evaluation exceeded 1200 backwards branches", depending on where Acton and
   the project are installed. Zig's build runner sorts the packages of a build
@@ -94,7 +136,8 @@
   use Zig's new `memcmp` and `bcmp` on every target. They compare many bytes
   per instruction and need no loop up to 256 bytes. Before, `bcmp`, and
   `memcmp` with musl, compared one byte at a time, and glibc, macOS and
-  Windows programs used the C library's `memcmp`. [#3545] [#3547] [#3551]
+  Windows programs used the C library's `memcmp`.
+  [#3545] [#3547] [#3551] [#3577]
 - Keep text operations and TLS fast in debug builds by compiling Acton's
   base library, mbedTLS, tlsuv, and libuv with optimization and safety checks
   (`ReleaseSafe`). Application code and other dependencies remain in Debug
@@ -193,6 +236,20 @@
   while a progress report starts or finishes. [#3441] [#3543] [#3549] [#3557]
 
 ### Standard Library
+- Compute `x * y + z` with a single rounding using `std.math.fma(x, y, z)`.
+  Ordinary multiplication and addition round separately,
+  including in `--fast` builds. [#3574]
+- Use `std.fixedarray.FixedArray[N, A]` for arrays with immutable slots and
+  a length in their type. Construct zero-filled arrays, fill them with a
+  value, or copy exactly `N` elements with `from_iterable`, which raises
+  `ValueError` on a length mismatch. Arrays support checked indexing,
+  iteration, equality, serialization, and pointwise `+`, `-`, and `*` with
+  suitable element types. Float arrays also provide `dot`, and
+  `FixedArray[8, float]` supports pointwise division. [#3529]
+- Write byte buffers of 4 GiB or more to files, child-process stdin, TCP,
+  and TLS without silently truncating them or leaving file writes in an
+  endless loop. Writes use pieces of at most 1 GiB. Oversized UDP datagrams
+  fail instead of sending a truncated prefix. [#3194]
 - Make fixed-width integer operations agree in generic and concrete code.
   `//`, `%`, and `divmod` raise `ZeroDivisionError` for a zero divisor;
   dividing the minimum signed value by `-1` wraps to that value instead of
@@ -223,7 +280,8 @@
   without an extra NUL terminator. The serialized string format remains
   unchanged. [#3539]
 - Reduce allocation when catching failed lookups and indexing in builtin
-  containers by reusing constant error messages. [#3560]
+  containers by reusing constant error messages. Out-of-range `bytes`
+  indexing now names `bytes` in its `IndexError` message. [#3560] [#3562]
 - Use builtin `flatdict[K, V]` for a mutable mapping without insertion-order
   guarantees. It supports the usual mapping operations, key, value, and item
   iterators, and serialization of maps and iterators. Call `reserve(n)` to
@@ -348,22 +406,31 @@
   past-tense names for handler functions, as in `on_connect=connected`.
   Update guide examples to follow this convention. [#3526]
 - Update guide examples to put executable startup work in
-  `proc def __startup__()`, and clarify what runs during actor initialization
-  and startup. [#3512]
+  `action def __startup__()`, and clarify what runs during actor initialization
+  and startup. [#3512] [#3568]
 - Document named file generators and how their committed output can be
   embedded by derived modules. Show how generator commands can inherit
   standard streams for live output and interactive prompts. [#3510] [#3516]
 - Document actor inheritance, abstract requirements, constructor scope,
   initialized abstract actors, and inherited initialization and startup
-  behavior. [#3497] [#3531]
+  behavior, attribute retention and declaration order, plus `@final`
+  classes and actors. [#3497] [#3531] [#3567] [#3575]
+- Explain numerical loop optimization in the compiler guide, including
+  bounds-check hoisting, independent reductions, input transposition,
+  convolution scheduling, and checked fallbacks. [#3576]
 - Explain C-pointer storage and restore behavior, generating only needed
   derived modules, and how incremental builds resolve imports after local
   module or dependency changes. [#3509] [#3498] [#3488]
 
 ### Testing & CI
+- Check the strict-aliasing regression in a `--fast` build, exercising the
+  optimization that makes the test fail without `-fno-strict-aliasing`.
+  [#3563]
 - Restore builds of the `test/perf` benchmarks and build them as part of
   `make test-benchgames` so CI catches future compiler incompatibilities.
-  Fix pipeline startup so the benchmark sends messages again. [#3550]
+  Fix pipeline startup so the benchmark sends messages again, and update
+  affected tests and Mandelbrot benchmarks to use `action` startup methods.
+  [#3550] [#3571]
 - Restore `make test-syntaxerrors-accept` and `make test-goldens-accept` by
   running syntax-error golden updates through the compiler test suite, which
   supplies the required `Paths_acton` module. [#3400]
@@ -405,6 +472,19 @@
 - Acton now rounds the product in `x * y + z` before adding `z`, even with
   `--fast`. Results can change on targets where the compiler previously
   fused these operations. Use `std.math.fma(x, y, z)` for a single rounding.
+  [#3574]
+- Replace explicit `proc` annotations on public actor methods and method
+  signatures with `action`, including `__startup__` and generator entry
+  methods. Unannotated methods retain effect inference, and private methods
+  can still use `proc`. [#3568]
+- Builtin native value and container classes, including `int`, `str`,
+  `bytes`, and `list`, are now final: inheriting from them is rejected
+  instead of risking memory corruption. `Env`, `EnvRTS`, `EnvRandom`,
+  `EnvVar`, `Stdio`, `Process`, and native file and network actors are also
+  final. This prevents forging runtime and random capabilities by
+  subclassing their environment types. Use composition or functions to
+  extend final types; Acton-defined exceptions remain open to inheritance.
+  [#3567] [#3570]
 - Recreate persistent actor databases when upgrading. New builtin
   serialization classes shift the IDs assigned to application classes, so
   serialized application objects from older builds cannot be reused either.
@@ -6821,6 +6901,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3191]: https://github.com/actonlang/acton/pull/3191
 [#3192]: https://github.com/actonlang/acton/pull/3192
 [#3193]: https://github.com/actonlang/acton/pull/3193
+[#3194]: https://github.com/actonlang/acton/pull/3194
 [#3196]: https://github.com/actonlang/acton/pull/3196
 [#3198]: https://github.com/actonlang/acton/pull/3198
 [#3199]: https://github.com/actonlang/acton/pull/3199
@@ -7098,6 +7179,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3526]: https://github.com/actonlang/acton/pull/3526
 [#3527]: https://github.com/actonlang/acton/pull/3527
 [#3528]: https://github.com/actonlang/acton/pull/3528
+[#3529]: https://github.com/actonlang/acton/pull/3529
 [#3530]: https://github.com/actonlang/acton/pull/3530
 [#3531]: https://github.com/actonlang/acton/pull/3531
 [#3533]: https://github.com/actonlang/acton/pull/3533
@@ -7128,6 +7210,17 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3559]: https://github.com/actonlang/acton/pull/3559
 [#3560]: https://github.com/actonlang/acton/pull/3560
 [#3561]: https://github.com/actonlang/acton/pull/3561
+[#3562]: https://github.com/actonlang/acton/pull/3562
+[#3563]: https://github.com/actonlang/acton/pull/3563
+[#3564]: https://github.com/actonlang/acton/pull/3564
+[#3567]: https://github.com/actonlang/acton/pull/3567
+[#3568]: https://github.com/actonlang/acton/pull/3568
+[#3570]: https://github.com/actonlang/acton/pull/3570
+[#3571]: https://github.com/actonlang/acton/pull/3571
+[#3574]: https://github.com/actonlang/acton/pull/3574
+[#3575]: https://github.com/actonlang/acton/pull/3575
+[#3576]: https://github.com/actonlang/acton/pull/3576
+[#3577]: https://github.com/actonlang/acton/pull/3577
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
