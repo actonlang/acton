@@ -315,8 +315,7 @@ $R B_EnvD_exitG_local (B_Env self, $Cont c$cont, int64_t n) {
 
 
 B_WorldCap B_WorldCapG_new() {
-    B_WorldCap $tmp = acton_malloc(sizeof(struct B_WorldCap));
-    $tmp->$class = &B_WorldCapG_methods;
+    B_WorldCap $tmp = acton_new(sizeof(struct B_WorldCap), &B_WorldCapG_methods, B_WorldCapG_GCKIND);
     //   B_WorldCapG_methods.__init__($tmp);
     return $tmp;
 }

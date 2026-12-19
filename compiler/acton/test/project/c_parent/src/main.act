@@ -1,0 +1,42 @@
+# Labeled, Remote and Failure are written in C and subclass classes whose
+# objects hold attributes: each gets the message of rule 2 and no other
+# error. Their structs hold no member for an attribute that they inherit, as
+# n of Labeled, name of Remote and error_message of Failure, which the
+# program reads. Plain, written in C, subclasses Empty, which declares no
+# attribute, and gets none.
+import base
+
+class Local:
+    n: int
+
+    def __init__(self, n: int):
+        self.n = n
+
+class Empty:
+    def kind(self) -> str:
+        return "empty"
+
+class Labeled(Local):
+    pure def __init__(self, n: int) -> None:
+        NotImplemented
+
+class Remote(base.Named):
+    pure def __init__(self, name: str) -> None:
+        NotImplemented
+
+class Failure(Exception):
+    pure def __init__(self) -> None:
+        NotImplemented
+
+class Plain(Empty):
+    pure def __init__(self) -> None:
+        NotImplemented
+
+actor main(env):
+    action def __startup__():
+        l = Labeled(1)
+        r = Remote("r")
+        f = Failure()
+        p = Plain()
+        print("c_parent", l.n, r.name, f.error_message, p.kind())
+        env.exit(0)

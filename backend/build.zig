@@ -59,6 +59,8 @@ pub fn build(b: *std.Build) void {
         .disable_realloc_free = gc_realloc_no_free,
         .disable_thread_local_warmup = gc_no_thread_local_warmup,
         .tl_refill_max = gc_thread_local_refill_blocks,
+        .thread_freelists_kinds = gcThreadFreelistsKinds(!target.result.cpu.arch.isWasm()),
+        .tl_client_kind = gc_tl_client_kind,
         .CFLAGS_EXTRA = gcCflagsExtra(target.result),
     });
     const libgc = dep_libgc.artifact("gc");
@@ -179,6 +181,14 @@ fn gcTinyFreelists(t: std.Target, size_limit: u32) u32 {
     if (size_limit == 0) return 0;
     return size_limit / (2 * (t.ptrBitWidth() / 8)) + 1;
 }
+
+// Same as gcThreadFreelistsKinds in base/build.zig.
+fn gcThreadFreelistsKinds(enable_threads: bool) u32 {
+    return if (enable_threads) 5 else 0;
+}
+
+// Same as gc_tl_client_kind in base/build.zig.
+const gc_tl_client_kind: u32 = 4;
 
 // Same as gcCflagsExtra in base/build.zig.
 fn gcCflagsExtra(t: std.Target) []const u8 {

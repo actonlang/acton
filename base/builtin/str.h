@@ -11,6 +11,11 @@ struct B_str {
     int64_t nchars;          // length of str in Unicode chars
     unsigned char *str;      // nbytes bytes of UTF-8, not NUL-terminated
 };
+#define B_strG_GCFIELDS(F, X)  \
+    F(struct B_str, nbytes, X) \
+    F(struct B_str, nchars, X) \
+    F(struct B_str, str, X)
+ACTON_GC_CHECK_FIELDS(struct B_str, B_strG_GCFIELDS, 1);
 
 // Decode UTF-8, raising ValueError for invalid input. The Length variants
 // take a byte count and keep NUL bytes. Without Copy, the input must remain
@@ -49,6 +54,7 @@ typedef struct B_IteratorD_str *B_IteratorD_str; ;
 
 struct B_IteratorD_strG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_IteratorD_str, B_str);
@@ -62,6 +68,10 @@ struct B_IteratorD_str {
     B_str src;
     int64_t nxt;
 };
+#define B_IteratorD_strG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_str, src, X)   \
+    F(struct B_IteratorD_str, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_str, B_IteratorD_strG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_strG_class  B_IteratorD_strG_methods;
 B_IteratorD_str B_IteratorD_strG_new(B_str);
@@ -77,6 +87,11 @@ struct B_bytearray {
     unsigned char *str;      // nbytes bytes, not NUL-terminated
     int64_t capacity;
 };
+#define B_bytearrayG_GCFIELDS(F, X)  \
+    F(struct B_bytearray, nbytes, X) \
+    F(struct B_bytearray, str, X)    \
+    F(struct B_bytearray, capacity, X)
+ACTON_GC_CHECK_FIELDS(struct B_bytearray, B_bytearrayG_GCFIELDS, 1);
 
  
 B_bytearray toB_bytearray(char *str); 
@@ -88,6 +103,7 @@ typedef struct B_IteratorD_bytearray *B_IteratorD_bytearray; ;
 
 struct B_IteratorD_bytearrayG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_IteratorD_bytearray, B_bytearray);
@@ -101,6 +117,10 @@ struct B_IteratorD_bytearray {
     B_bytearray src;
     int64_t nxt;
 };
+#define B_IteratorD_bytearrayG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_bytearray, src, X)   \
+    F(struct B_IteratorD_bytearray, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_bytearray, B_IteratorD_bytearrayG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_bytearrayG_class  B_IteratorD_bytearrayG_methods;
 B_IteratorD_bytearray B_IteratorD_bytearrayG_new(B_bytearray);
@@ -114,6 +134,10 @@ struct B_bytes {
     int64_t nbytes;
     unsigned char *str;      // nbytes bytes, not NUL-terminated
 };
+#define B_bytesG_GCFIELDS(F, X)  \
+    F(struct B_bytes, nbytes, X) \
+    F(struct B_bytes, str, X)
+ACTON_GC_CHECK_FIELDS(struct B_bytes, B_bytesG_GCFIELDS, 1);
 
 // The unadorned constructors borrow immutable storage that must live as long
 // as the result. Use Copy for temporary or mutable input. The Length variants
@@ -133,6 +157,7 @@ typedef struct B_IteratorD_bytes *B_IteratorD_bytes; ;
 
 struct B_IteratorD_bytesG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_IteratorD_bytes, B_bytes);
@@ -146,6 +171,10 @@ struct B_IteratorD_bytes {
     B_bytes src;
     int64_t nxt;
 };
+#define B_IteratorD_bytesG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_bytes, src, X)   \
+    F(struct B_IteratorD_bytes, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_bytes, B_IteratorD_bytesG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_bytesG_class  B_IteratorD_bytesG_methods;
 B_IteratorD_bytes B_IteratorD_bytesG_new(B_bytes);

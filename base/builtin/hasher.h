@@ -4,6 +4,7 @@ typedef struct B_hasher *B_hasher;
 /*
 struct B_hasherG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (B_hasher, u64);
@@ -18,6 +19,8 @@ struct B_hasher {
     struct B_hasherG_class *$class;
     void  *_hasher;
 };
+#define B_hasherG_GCFIELDS(F, X) F(struct B_hasher, _hasher, X)
+ACTON_GC_CHECK_FIELDS(struct B_hasher, B_hasherG_GCFIELDS, 1);
 
 extern struct B_hasherG_class B_hasherG_methods;
 B_hasher B_hasherG_new(uint64_t);

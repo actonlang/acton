@@ -16,6 +16,7 @@ typedef struct witness_forwardQ_PBD_Thing *witness_forwardQ_PBD_Thing;
 typedef struct witness_forwardQ_PCD_Thing *witness_forwardQ_PCD_Thing;
 struct witness_forwardQ_PAG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PA);
@@ -27,8 +28,11 @@ struct witness_forwardQ_PAG_class {
 struct witness_forwardQ_PA {
     struct witness_forwardQ_PAG_class *$class;
 };
+#define witness_forwardQ_PAG_GCFIELDS($F, $X)
+#define witness_forwardQ_PAG_GCKIND ACTON_GC_KIND(struct witness_forwardQ_PA, witness_forwardQ_PAG_GCFIELDS)
 struct witness_forwardQ_PBG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PB);
@@ -41,8 +45,11 @@ struct witness_forwardQ_PBG_class {
 struct witness_forwardQ_PB {
     struct witness_forwardQ_PBG_class *$class;
 };
+#define witness_forwardQ_PBG_GCFIELDS($F, $X)
+#define witness_forwardQ_PBG_GCKIND ACTON_GC_KIND(struct witness_forwardQ_PB, witness_forwardQ_PBG_GCFIELDS)
 struct witness_forwardQ_PCG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PC);
@@ -55,8 +62,11 @@ struct witness_forwardQ_PCG_class {
 struct witness_forwardQ_PC {
     struct witness_forwardQ_PCG_class *$class;
 };
+#define witness_forwardQ_PCG_GCFIELDS($F, $X)
+#define witness_forwardQ_PCG_GCKIND ACTON_GC_KIND(struct witness_forwardQ_PC, witness_forwardQ_PCG_GCFIELDS)
 struct witness_forwardQ_ThingG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_Thing, int64_t);
@@ -69,8 +79,12 @@ struct witness_forwardQ_Thing {
     struct witness_forwardQ_ThingG_class *$class;
     int64_t n;
 };
+#define witness_forwardQ_ThingG_GCFIELDS($F, $X) \
+    $F(struct witness_forwardQ_Thing, n, $X)
+#define witness_forwardQ_ThingG_GCKIND ACTON_GC_KIND(struct witness_forwardQ_Thing, witness_forwardQ_ThingG_GCFIELDS)
 struct witness_forwardQ_PBD_ThingG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PBD_Thing);
@@ -83,8 +97,11 @@ struct witness_forwardQ_PBD_ThingG_class {
 struct witness_forwardQ_PBD_Thing {
     struct witness_forwardQ_PBD_ThingG_class *$class;
 };
+#define witness_forwardQ_PBD_ThingG_GCFIELDS($F, $X)
+#define witness_forwardQ_PBD_ThingG_GCKIND ACTON_GC_KIND(struct witness_forwardQ_PBD_Thing, witness_forwardQ_PBD_ThingG_GCFIELDS)
 struct witness_forwardQ_PCD_ThingG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (witness_forwardQ_PCD_Thing);
@@ -98,6 +115,9 @@ struct witness_forwardQ_PCD_Thing {
     struct witness_forwardQ_PCD_ThingG_class *$class;
     witness_forwardQ_PA W_PA_34;
 };
+#define witness_forwardQ_PCD_ThingG_GCFIELDS($F, $X) \
+    $F(struct witness_forwardQ_PCD_Thing, W_PA_34, $X)
+#define witness_forwardQ_PCD_ThingG_GCKIND ACTON_GC_KIND(struct witness_forwardQ_PCD_Thing, witness_forwardQ_PCD_ThingG_GCFIELDS)
 extern struct witness_forwardQ_PAG_class witness_forwardQ_PAG_methods;
 B_NoneType witness_forwardQ_PAD___init__(witness_forwardQ_PA W_self);
 extern struct witness_forwardQ_PBG_class witness_forwardQ_PBG_methods;

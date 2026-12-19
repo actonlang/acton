@@ -8,6 +8,7 @@ typedef struct boxparamQ_Base *boxparamQ_Base;
 typedef struct boxparamQ_Deriv *boxparamQ_Deriv;
 struct boxparamQ_BaseG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (boxparamQ_Base);
@@ -22,8 +23,11 @@ struct boxparamQ_BaseG_class {
 struct boxparamQ_Base {
     struct boxparamQ_BaseG_class *$class;
 };
+#define boxparamQ_BaseG_GCFIELDS($F, $X)
+#define boxparamQ_BaseG_GCKIND ACTON_GC_KIND(struct boxparamQ_Base, boxparamQ_BaseG_GCFIELDS)
 struct boxparamQ_DerivG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (boxparamQ_Deriv);
@@ -38,6 +42,8 @@ struct boxparamQ_DerivG_class {
 struct boxparamQ_Deriv {
     struct boxparamQ_DerivG_class *$class;
 };
+#define boxparamQ_DerivG_GCFIELDS($F, $X)
+#define boxparamQ_DerivG_GCKIND ACTON_GC_KIND(struct boxparamQ_Deriv, boxparamQ_DerivG_GCFIELDS)
 extern struct boxparamQ_BaseG_class boxparamQ_BaseG_methods;
 boxparamQ_Base boxparamQ_BaseG_new();
 B_value boxparamQ_BaseD___get_attr__(boxparamQ_Base self, B_str name);

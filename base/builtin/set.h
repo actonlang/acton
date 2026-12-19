@@ -24,11 +24,27 @@ struct B_set {
     struct B_setG_class *$class;
     B_set_table data;
 };
+#define B_setG_GCFIELDS(F, X)            \
+    F(struct B_set, data.hashwit, X)     \
+    F(struct B_set, data.numelements, X) \
+    F(struct B_set, data.fill, X)        \
+    F(struct B_set, data.mask, X)        \
+    F(struct B_set, data.finger, X)      \
+    F(struct B_set, data.table, X)
+ACTON_GC_CHECK_FIELDS(struct B_set, B_setG_GCFIELDS, 1);
 
 struct B_iset {
     struct B_isetG_class *$class;
     B_set_table data;
 };
+#define B_isetG_GCFIELDS(F, X)            \
+    F(struct B_iset, data.hashwit, X)     \
+    F(struct B_iset, data.numelements, X) \
+    F(struct B_iset, data.fill, X)        \
+    F(struct B_iset, data.mask, X)        \
+    F(struct B_iset, data.finger, X)      \
+    F(struct B_iset, data.table, X)
+ACTON_GC_CHECK_FIELDS(struct B_iset, B_isetG_GCFIELDS, 1);
 
 _Static_assert(sizeof(struct B_set) == sizeof(struct B_iset),
                "set and iset must have the same size for freeze()");
@@ -87,6 +103,7 @@ typedef struct B_IteratorD_set *B_IteratorD_set; ;
 
 struct B_IteratorD_setG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_set, B_set);
@@ -101,6 +118,11 @@ struct B_IteratorD_set {
     B_set_table *data;
     uint64_t nxt;
 };
+#define B_IteratorD_setG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_set, src, X)   \
+    F(struct B_IteratorD_set, data, X)  \
+    F(struct B_IteratorD_set, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_set, B_IteratorD_setG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_setG_class  B_IteratorD_setG_methods;
 B_IteratorD_set B_IteratorD_setG_new(B_set);

@@ -12,8 +12,7 @@ static struct B_MemoryError stdQ_xmlQ_allocation_failed_error =
 // TODO: The macro below is from builtin/str.c. We should not duplicate it...
 #define NEW_UNFILLED_STR(nm, nchrs, nbtes)      \
     assert(nbtes >= nchrs);                     \
-    nm = acton_malloc(sizeof(struct B_str));           \
-    (nm)->$class = &B_strG_methods;               \
+    nm = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL); \
     (nm)->nchars = nchrs;                       \
     (nm)->nbytes = nbtes;                       \
     (nm)->str = acton_malloc_atomic((nm)->nbytes)
@@ -208,7 +207,7 @@ stdQ_xmlQ_Node stdQ_xmlQ_NodePtr2Node(xmlNodePtr node, xmlChar *volatile *value)
         wit->$class->append(wit, children, child);
     }
 
-    return (stdQ_xmlQ_Node)$NEW(stdQ_xmlQ_Node, actStrFromCStringCopy((const char *)node->name), nsdefs, prefix, attributes, children, text, NULL);
+    return stdQ_xmlQ_NodeG_new(actStrFromCStringCopy((const char *)node->name), nsdefs, prefix, attributes, children, text, NULL);
 }
 
 stdQ_xmlQ_Node stdQ_xmlQ_decode(B_str data) {

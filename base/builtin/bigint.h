@@ -4,6 +4,11 @@ struct B_bigint {
     struct B_bigintG_class *$class;
     zz_struct val;
 };
+#define B_bigintG_GCFIELDS(F, X)    \
+    F(struct B_bigint, val.n, X)    \
+    F(struct B_bigint, val.size, X) \
+    F(struct B_bigint, val.alloc, X)
+ACTON_GC_CHECK_FIELDS(struct B_bigint, B_bigintG_GCFIELDS, 1);
 
 // B_int zz$to$int(zz_ptr val);
 

@@ -6,9 +6,12 @@ struct $Cell {
     struct $CellG_class *$class;
     $WORD cell;
 };
+#define $CellG_GCFIELDS(F, X) F(struct $Cell, cell, X)
+ACTON_GC_CHECK_FIELDS(struct $Cell, $CellG_GCFIELDS, 1);
 
 struct $CellG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($Cell, $WORD);

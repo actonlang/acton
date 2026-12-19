@@ -1,0 +1,347 @@
+# Every class struct of a running program holds a descriptor of the
+# instances of its class in $GCdescr (base/builtin/class_hierarchy.h), which
+# ACTON_GC_DESCRIBE makes at start-up from the field list of the instance
+# struct (base/rts/common.h). The descriptor names exactly the words of the
+# members of pointer type.
+#
+# check_registry goes through every class struct that the program has
+# registered, those of base and std and those of this module, closures and
+# continuations included, and the struct of the contexts of actor
+# constructions of the RTS. It exits with status 1 if one of them holds 0, a
+# descriptor that is neither a bitmap nor one of the typed mark procedure of
+# the collector, or a bitmap that names $class.
+#
+# For the classes of this module, one of each shape of struct, the pointer
+# words are written out below, from their C structs. named_words reads the
+# words that a bitmap descriptor names. scanned_words asks the collector: it
+# makes an object of the class kind with the same $class as the object and
+# the address of a new object of its own in every other word, runs two full
+# collections and returns the words whose objects survived, which are the
+# words that the descriptor names. Wide, of 71 words, has a descriptor of
+# the typed mark procedure, which scanned_words reads that way too. Before
+# the collections it zeroes the stack below its frame and the caller-saved
+# registers, so that no copy of an address that calls that returned left
+# there keeps the object of a word that the descriptor does not name.
+
+def check_registry() -> int:
+    NotImplemented
+
+def named_words[T](o: T) -> ?list[int]:
+    NotImplemented
+
+def scanned_words[T](o: T) -> list[int]:
+    NotImplemented
+
+class Point:
+    x: int
+    y: float
+
+    def __init__(self, x: int):
+        self.x = x
+        self.y = 1.5
+
+class Scalars:
+    i: int
+    f: float
+    b: bool
+    s: str
+
+    def __init__(self, i: int, s: str):
+        self.i = i
+        self.f = 0.5
+        self.b = True
+        self.s = s
+
+class Fixed:
+    a: i8
+    b: i16
+    c: i32
+    d: u8
+    e: u16
+    f: u32
+    g: u64
+    h: u1
+    s: str
+
+    def __init__(self, s: str):
+        self.a = i8(1)
+        self.b = i16(2)
+        self.c = i32(3)
+        self.d = u8(4)
+        self.e = u16(5)
+        self.f = u32(6)
+        self.g = u64(7)
+        self.h = u1(1)
+        self.s = s
+
+class Optionals:
+    oi: ?int
+    of: ?float
+    ob: ?bool
+    o32: ?i32
+    s: str
+    ol: ?list[int]
+
+    def __init__(self, s: str):
+        self.oi = 1
+        self.of = None
+        self.ob = True
+        self.o32 = i32(4)
+        self.s = s
+        self.ol = [1]
+
+class SubOptionals(Optionals):
+    oj: ?int
+    t: str
+
+    def __init__(self, s: str):
+        Optionals.__init__(self, s)
+        self.oj = 2
+        self.t = s
+
+class Holder[T]:
+    item: T
+    count: int
+
+    def __init__(self, item: T):
+        self.item = item
+        self.count = 1
+
+class IntHolder(Holder[int]):
+    extra: int
+    name: str
+
+    def __init__(self, item: int, name: str):
+        Holder.__init__(self, item)
+        self.extra = 2
+        self.name = name
+
+class OptHolder(Holder[?int]):
+    o: ?int
+
+    def __init__(self, item: ?int):
+        Holder.__init__(self, item)
+        self.o = item
+
+class Fault(Exception):
+    code: int
+
+    def __init__(self, code: int):
+        self.error_message = "fault"
+        self.code = code
+
+class Pair[A, B]:
+    a: A
+    b: B
+
+    def __init__(self, a: A, b: B):
+        self.a = a
+        self.b = b
+
+class Flags(Pair[bool, bool]):
+    def __init__(self):
+        Pair.__init__(self, True, False)
+
+class Wide:
+    f0: int
+    f1: str
+    f2: int
+    f3: str
+    f4: int
+    f5: str
+    f6: int
+    f7: str
+    f8: int
+    f9: str
+    f10: int
+    f11: str
+    f12: int
+    f13: str
+    f14: int
+    f15: str
+    f16: int
+    f17: str
+    f18: int
+    f19: str
+    f20: int
+    f21: str
+    f22: int
+    f23: str
+    f24: int
+    f25: str
+    f26: int
+    f27: str
+    f28: int
+    f29: str
+    f30: int
+    f31: str
+    f32: int
+    f33: str
+    f34: int
+    f35: str
+    f36: int
+    f37: str
+    f38: int
+    f39: str
+    f40: int
+    f41: str
+    f42: int
+    f43: str
+    f44: int
+    f45: str
+    f46: int
+    f47: str
+    f48: int
+    f49: str
+    f50: int
+    f51: str
+    f52: int
+    f53: str
+    f54: int
+    f55: str
+    f56: int
+    f57: str
+    f58: int
+    f59: str
+    f60: int
+    f61: str
+    f62: int
+    f63: str
+    f64: int
+    f65: str
+    f66: int
+    f67: str
+    f68: int
+    f69: str
+
+    def __init__(self, n: int, s: str):
+        self.f0 = n + 0
+        self.f1 = s
+        self.f2 = n + 2
+        self.f3 = s
+        self.f4 = n + 4
+        self.f5 = s
+        self.f6 = n + 6
+        self.f7 = s
+        self.f8 = n + 8
+        self.f9 = s
+        self.f10 = n + 10
+        self.f11 = s
+        self.f12 = n + 12
+        self.f13 = s
+        self.f14 = n + 14
+        self.f15 = s
+        self.f16 = n + 16
+        self.f17 = s
+        self.f18 = n + 18
+        self.f19 = s
+        self.f20 = n + 20
+        self.f21 = s
+        self.f22 = n + 22
+        self.f23 = s
+        self.f24 = n + 24
+        self.f25 = s
+        self.f26 = n + 26
+        self.f27 = s
+        self.f28 = n + 28
+        self.f29 = s
+        self.f30 = n + 30
+        self.f31 = s
+        self.f32 = n + 32
+        self.f33 = s
+        self.f34 = n + 34
+        self.f35 = s
+        self.f36 = n + 36
+        self.f37 = s
+        self.f38 = n + 38
+        self.f39 = s
+        self.f40 = n + 40
+        self.f41 = s
+        self.f42 = n + 42
+        self.f43 = s
+        self.f44 = n + 44
+        self.f45 = s
+        self.f46 = n + 46
+        self.f47 = s
+        self.f48 = n + 48
+        self.f49 = s
+        self.f50 = n + 50
+        self.f51 = s
+        self.f52 = n + 52
+        self.f53 = s
+        self.f54 = n + 54
+        self.f55 = s
+        self.f56 = n + 56
+        self.f57 = s
+        self.f58 = n + 58
+        self.f59 = s
+        self.f60 = n + 60
+        self.f61 = s
+        self.f62 = n + 62
+        self.f63 = s
+        self.f64 = n + 64
+        self.f65 = s
+        self.f66 = n + 66
+        self.f67 = s
+        self.f68 = n + 68
+        self.f69 = s
+
+actor Counter(name: str):
+    var count = 0
+    var ratio = 0.5
+    var label = name
+
+    def bump(n: int) -> int:
+        count += n
+        ratio = ratio / 2.0
+        label = label + "+"
+        return count
+
+def capture(k: int, s: str) -> pure () -> (int, str):
+    return lambda: (k, s)
+
+def check(name: str, named: ?list[int], scanned: list[int], expected: list[int]) -> bool:
+    ok = True
+    if named is not None and named != expected:
+        print(name, "descriptor names words", named, "but the pointer words are", expected)
+        ok = False
+    if scanned != expected:
+        print(name, "collections kept the objects of words", scanned, "but the pointer words are", expected)
+        ok = False
+    return ok
+
+actor main(env):
+    action def __startup__():
+        n = check_registry()
+        ok = n >= 100
+        if not ok:
+            print("only", n, "class structs are registered")
+
+        c = Counter("c")
+        c.bump(1)
+        wide = Wide(1, "w")
+
+        # $class is word 0 of every struct. A scalar of fewer than 8 bytes shares
+        # its word with those after it that fit, and the packed optional scalars
+        # of a class start with a presence word. A subclass keeps those of its
+        # parent and packs its own behind a presence word of its own. An
+        # exception holds error_message and the atomic pointer _exception_show.
+        ok = check("Point", named_words(Point(1)), scanned_words(Point(1)), []) and ok
+        ok = check("Scalars", named_words(Scalars(1, "s")), scanned_words(Scalars(1, "s")), [4]) and ok
+        ok = check("Fixed", named_words(Fixed("s")), scanned_words(Fixed("s")), [5]) and ok
+        ok = check("Optionals", named_words(Optionals("s")), scanned_words(Optionals("s")), [5, 6]) and ok
+        ok = check("SubOptionals", named_words(SubOptionals("s")), scanned_words(SubOptionals("s")), [5, 6, 9]) and ok
+        ok = check("Holder", named_words(Holder("x")), scanned_words(Holder("x")), [1]) and ok
+        ok = check("IntHolder", named_words(IntHolder(1, "n")), scanned_words(IntHolder(1, "n")), [1, 4]) and ok
+        ok = check("OptHolder", named_words(OptHolder(3)), scanned_words(OptHolder(3)), [1]) and ok
+        ok = check("Fault", named_words(Fault(3)), scanned_words(Fault(3)), [1, 2]) and ok
+        ok = check("Pair", named_words(Pair(1, "b")), scanned_words(Pair(1, "b")), [1, 2]) and ok
+        ok = check("Flags", named_words(Flags()), scanned_words(Flags()), [1, 2]) and ok
+        ok = check("Counter", named_words(c), scanned_words(c), [1, 2, 3, 6, 7, 8, 10, 14]) and ok
+        ok = check("closure", named_words(capture(3, "s")), scanned_words(capture(3, "s")), [2]) and ok
+        if named_words(wide) is not None:
+            print("Wide has a bitmap descriptor")
+            ok = False
+        ok = check("Wide", None, scanned_words(wide), list(range(2, 71, 2))) and ok
+
+        env.exit(0 if ok else 1)

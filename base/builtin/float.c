@@ -109,15 +109,13 @@ B_str B_float_repr(B_float x) {
 }
 
 B_float to$float(double x) {
-    B_float res = acton_malloc_atomic(sizeof(struct B_float));
-    res->$class = &B_floatG_methods;
+    B_float res = acton_new(sizeof(struct B_float), &B_floatG_methods, GC_I_PTRFREE);
     res->val = x;
     return res;
 }
 
 B_float toB_float(double x) {
-    B_float res = acton_malloc_atomic(sizeof(struct B_float));
-    res->$class = &B_floatG_methods;
+    B_float res = acton_new(sizeof(struct B_float), &B_floatG_methods, GC_I_PTRFREE);
     res->val = x;
     return res;
 }

@@ -1,6 +1,4 @@
 
-void loggingQ___ext_init__() {}
-
 int64_t loggingQ_MessageD__get_actor_id (loggingQ_Message self) {
     B_Actor actor_self = GET_SELF();
     return actor_self->$globkey;
@@ -23,6 +21,12 @@ static struct B_ShowG_class logging_show_methods = {
     .__repr__ = logging_repr
 };
 static struct B_Show logging_show_instance = {&logging_show_methods};
+
+// Every class struct holds the descriptor of its instances
+// (builtin/class_hierarchy.h), also this one, whose only instance is static
+void loggingQ___ext_init__() {
+    ACTON_GC_DESCRIBE(&logging_show_methods, struct B_Show, B_ShowG_GCFIELDS);
+}
 
 static B_str logging_repr(B_Show witness, B_value value) {
     if (!value)

@@ -64,8 +64,7 @@ _Noreturn void B_array_index_error(int64_t index) {
 }
 
 B_array B_arrayG_new(B_ArrayElement wit, int64_t length, $WORD initial) {
-    B_array self = acton_malloc(sizeof(struct B_array));
-    self->$class = &B_arrayG_methods;
+    B_array self = acton_new(sizeof(struct B_array), &B_arrayG_methods, GC_I_NORMAL);
     B_array_init_storage(self, B_array_kind_from_witness(wit), length, initial);
     return self;
 }
@@ -221,7 +220,7 @@ B_IteratorD_array B_IteratorD_arrayD_deserialize(B_IteratorD_array self,
 }
 
 struct B_IteratorD_arrayG_class B_IteratorD_arrayG_methods = {
-    "B_IteratorD_array", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_array", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_arrayD_init, B_IteratorD_arrayD_serialize,
     B_IteratorD_arrayD_deserialize,
     B_IteratorD_arrayD_next
@@ -314,9 +313,10 @@ B_array B_arrayD___deserialize__(B_array self, $Serial$state state) {
     // The generic deserializer consumed the object header before dispatching
     // here.  Register the object at that row before consuming its payload.
     if (!self) {
-        self = acton_malloc(sizeof(struct B_array));
-        self->$class = &B_arrayG_methods;
+        self = acton_new(sizeof(struct B_array), &B_arrayG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(state->row_no - 1), self);
+    } else {
+        self->$class = &B_arrayG_methods;
     }
 
     $ROW row = state->row;
@@ -331,7 +331,6 @@ B_array B_arrayD___deserialize__(B_array self, $Serial$state state) {
         length < 0 || length > INT_MAX - 2 || row->blob_size != length + 2)
         RAISE_EXC(&B_array_invalid_serialized_error);
 
-    self->$class = &B_arrayG_methods;
     B_array_init_storage(self, kind, length, B_None);
     if (length > 0)
         memcpy(self->data, &row->blob[2], (size_t)length * sizeof(uint64_t));

@@ -1097,13 +1097,23 @@ WORD = 8
 CHUNK = 1 << 24
 
 # Object kinds of the collector that need a name: GC_I_PTRFREE (0) from
-# gc_inline.h, and UNCOLLECTABLE (2) and AUNCOLLECTABLE (3) from gc_priv.h.
-# The collector does not scan the words of pointer-free objects. It never
+# gc_inline.h, UNCOLLECTABLE (2) and AUNCOLLECTABLE (3) from gc_priv.h, and
+# the class kind (4), ACTON_GC_CLASS_KIND in base/rts/common.h. The
+# collector does not scan the words of pointer-free objects. It never
 # collects uncollectable objects and scans those that hold pointers at every
-# collection, which makes them roots.
-GC_KIND_NAMES = {0: "pointer-free", 2: "uncollectable", 3: "uncollectable, pointer-free"}
+# collection, which makes them roots. In an object of the class kind it
+# scans only the words that the descriptor of the object's class names.
+GC_KIND_NAMES = {0: "pointer-free", 2: "uncollectable", 3: "uncollectable, pointer-free", 4: "class kind"}
 GC_POINTER_FREE = (0, 3)
 GC_UNCOLLECTABLE = 2
+GC_CLASS_KIND = 4
+
+# The tags of a descriptor (gc_mark.h): the low 2 bits, and above them for a
+# mark procedure its index in 6 bits and then its argument
+GC_DS_LENGTH = 0
+GC_DS_BITMAP = 1
+GC_DS_PROC = 2
+GC_LOG_MAX_MARK_PROCS = 6
 
 
 def _is_stopped(target: lldb.SBTarget, result: lldb.SBCommandReturnObject) -> bool:
@@ -1201,6 +1211,7 @@ class _Memory:
         self.hdr_type = target.FindFirstType("struct hblkhdr")
         if not gc.IsValid() or not self.hdr_type.IsValid():
             raise RuntimeError("No debug info for the collector: is this a debug build of an Acton program?")
+        self.gc = gc
 
         def table(name: str, count: str) -> List[lldb.SBValue]:
             entries = gc.GetChildMemberWithName(name)
@@ -1245,6 +1256,7 @@ class _Memory:
         self.found: dict = {}       # (start, end) -> address and value of the words that point there
         self.bases: dict = {}       # word address -> start of its GC object, or 0
         self.objects: dict = {}     # start of a GC object -> (size, kind, marked, class)
+        self.scans: dict = {}       # start of an object of the class kind -> its scanned words
 
     def _read(self, start: int, end: int) -> int:
         """Copy the readable memory between start and end, and return its size"""
@@ -1346,6 +1358,55 @@ class _Memory:
                 _class_of(self.target, base))
         return (base,) + self.objects[base]
 
+    def _word(self, addr: int) -> int:
+        err = lldb.SBError()
+        value = self.process.ReadUnsignedFromMemory(addr, WORD, err)
+        if err.Fail():
+            raise RuntimeError(f"0x{addr:x}: {err.GetCString()}")
+        return value
+
+    def scanned(self, base: int, size: int) -> List[bool]:
+        """Whether the collector scans each word of the object of the class
+        kind at base: the words that the descriptor at byte 8 ($GCdescr) of
+        the class struct that the object's first word points to names, and
+        none while that word is NULL (GC_per_object_descr in bdwgc's
+        gc_pmark.h)"""
+        if base not in self.scans:
+            cls = self._word(base)
+            descr = self._word(cls + WORD) if cls else 0
+            self.scans[base] = self._described(descr, size // WORD)
+        return self.scans[base]
+
+    def _described(self, descr: int, n: int) -> List[bool]:
+        """Whether descr, a descriptor that GC_make_descriptor made, names each
+        of the first n words of an object"""
+        tag = descr & 3
+        if tag == GC_DS_LENGTH:
+            # The words of the first descr bytes, none for 0
+            return [i * WORD < descr for i in range(n)]
+        if tag == GC_DS_BITMAP:
+            # Bit 63 for the first word, down to bit 2 for the 62nd
+            return [i < 62 and (descr >> (63 - i)) & 1 == 1 for i in range(n)]
+        proc = (descr >> 2) & ((1 << GC_LOG_MAX_MARK_PROCS) - 1)
+        typed = self.gc.GetChildMemberWithName("_typed_mark_proc_index").GetValueAsUnsigned()
+        if tag == GC_DS_PROC and proc == typed:
+            # GC_typed_mark_proc: from its argument on, the entries of
+            # GC_ext_descriptors hold a bitmap of 64 words each, the lowest
+            # bit for the first word, up to one without ed_continued
+            # (typd_mlc.c)
+            ext = self.gc.GetChildMemberWithName("_ext_descriptors")
+            env = descr >> (2 + GC_LOG_MAX_MARK_PROCS)
+            words: List[bool] = []
+            while len(words) < n:
+                entry = ext.GetValueForExpressionPath(f"[{env}]")
+                bm = entry.GetChildMemberWithName("ed_bitmap").GetValueAsUnsigned()
+                words += [(bm >> i) & 1 == 1 for i in range(64)]
+                if not entry.GetChildMemberWithName("ed_continued").GetValueAsUnsigned():
+                    break
+                env += 1
+            return (words + [False] * n)[:n]
+        raise RuntimeError(f"descriptor 0x{descr:x} of the class kind: not one that GC_make_descriptor makes")
+
 
 def _describe_object(obj: Tuple[int, int, int, bool, str]) -> str:
     _, size, kind, marked, cls = obj
@@ -1391,6 +1452,18 @@ def _referrers(mem: _Memory, start: int, end: int, depth: int, max_depth: int, p
             lines.append(f"{indent}<- free heap memory{count}")
             continue
         base, size, kind, marked, cls = obj
+        if kind == GC_CLASS_KIND:
+            # The words that the descriptor does not name keep nothing alive
+            scanned = mem.scanned(base, size)
+            unscanned = [w for w in words if not scanned[(w - base) // WORD]]
+            words = [w for w in words if scanned[(w - base) // WORD]]
+            if unscanned:
+                n = f" ({len(unscanned)} words)" if len(unscanned) > 1 else ""
+                lines.append(f"{indent}<- 0x{base:x}+{unscanned[0] - base}{n}: {_describe_object(obj)}, "
+                             "not named by its descriptor, so not scanned")
+            if not words:
+                continue
+            count = f" ({len(words)} words)" if len(words) > 1 else ""
         lines.append(f"{indent}<- 0x{base:x}+{words[0] - base}{count}: {_describe_object(obj)}")
         # The collector does not scan pointer-free objects, and unmarked ones
         # were garbage at the last collection
@@ -1423,9 +1496,11 @@ def cmd_refs(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutionC
     points anywhere into the object, since the collector recognizes interior
     pointers. Each word is shown with what it is in: a GC object (with its
     start, class, size, mark bit and kind), a stack frame or register of a
-    thread, or a static root. For each marked GC object among them, the
-    search repeats, up to N objects deep (default 10), so that each branch
-    ends at a root.
+    thread, or a static root. In an object of the class kind, the collector
+    scans only the words that the descriptor of its class names, and a word
+    that it does not name is shown as not scanned. For each marked GC object
+    among them that the collector scans the word of, the search repeats, up
+    to N objects deep (default 10), so that each branch ends at a root.
 
     -s/--summary: instead of the tree, one line per root, which counts the
                   words of the root that lead to ADDRESS and lists the

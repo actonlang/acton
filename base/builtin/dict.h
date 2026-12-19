@@ -22,6 +22,11 @@ struct B_dict {
     int64_t numelements;            // nr of elements in dictionary
     $table table;                   // the hashtable
 };
+#define B_dictG_GCFIELDS(F, X)       \
+    F(struct B_dict, hashwit, X)     \
+    F(struct B_dict, numelements, X) \
+    F(struct B_dict, table, X)
+ACTON_GC_CHECK_FIELDS(struct B_dict, B_dictG_GCFIELDS, 1);
 
 struct B_idict {
     struct B_idictG_class *$class;
@@ -29,6 +34,11 @@ struct B_idict {
     int64_t numelements;
     $table table;
 };
+#define B_idictG_GCFIELDS(F, X)       \
+    F(struct B_idict, hashwit, X)     \
+    F(struct B_idict, numelements, X) \
+    F(struct B_idict, table, X)
+ACTON_GC_CHECK_FIELDS(struct B_idict, B_idictG_GCFIELDS, 1);
 
 _Static_assert(sizeof(struct B_dict_base) == sizeof(struct B_dict),
                "generic dict and dict must have the same size");
@@ -56,6 +66,7 @@ typedef struct B_IteratorD_dict *B_IteratorD_dict;
 
 struct B_IteratorD_dictG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_dict, B_dict);
@@ -70,6 +81,11 @@ struct B_IteratorD_dict {
     B_dict_base data;
     int nxt;
 };
+#define B_IteratorD_dictG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_dict, src, X)   \
+    F(struct B_IteratorD_dict, data, X)  \
+    F(struct B_IteratorD_dict, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_dict, B_IteratorD_dictG_GCFIELDS, 1);
 
 extern struct B_IteratorD_dictG_class  B_IteratorD_dictG_methods;
 B_IteratorD_dict B_IteratorD_dictG_new(B_dict);
@@ -81,6 +97,7 @@ typedef struct B_IteratorD_dict_values *B_IteratorD_dict_values;
 
 struct B_IteratorD_dict_valuesG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_dict_values, B_dict);
@@ -95,6 +112,11 @@ struct B_IteratorD_dict_values {
     B_dict_base data;
     int nxt;
 };
+#define B_IteratorD_dict_valuesG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_dict_values, src, X)   \
+    F(struct B_IteratorD_dict_values, data, X)  \
+    F(struct B_IteratorD_dict_values, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_dict_values, B_IteratorD_dict_valuesG_GCFIELDS, 1);
 
 extern struct B_IteratorD_dict_valuesG_class  B_IteratorD_dict_valuesG_methods;
 B_IteratorD_dict_values B_IteratorD_dict_valuesG_new(B_dict);
@@ -106,6 +128,7 @@ typedef struct B_IteratorD_dict_items *B_IteratorD_dict_items;
 
 struct B_IteratorD_dict_itemsG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_dict_items, B_dict);
@@ -120,6 +143,11 @@ struct B_IteratorD_dict_items {
     B_dict_base data;
     int nxt;
 };
+#define B_IteratorD_dict_itemsG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_dict_items, src, X)   \
+    F(struct B_IteratorD_dict_items, data, X)  \
+    F(struct B_IteratorD_dict_items, nxt, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_dict_items, B_IteratorD_dict_itemsG_GCFIELDS, 1);
 
 extern struct B_IteratorD_dict_itemsG_class  B_IteratorD_dict_itemsG_methods;
 B_IteratorD_dict_items B_IteratorD_dict_itemsG_new(B_dict);

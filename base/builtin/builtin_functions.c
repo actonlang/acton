@@ -95,7 +95,7 @@ $WORD B_IteratorD_enumerate_next(B_IteratorD_enumerate it) {
     return $NEWTUPLE(2,toB_int(it->nxt++),w);
 }
 
-struct B_IteratorD_enumerateG_class B_IteratorD_enumerateG_methods = {"B_IteratorD_enumerate",UNASSIGNED,($SuperG_class)&B_IteratorG_methods,B_IteratorD_enumerate_init,
+struct B_IteratorD_enumerateG_class B_IteratorD_enumerateG_methods = {"B_IteratorD_enumerate",0,UNASSIGNED,($SuperG_class)&B_IteratorG_methods,B_IteratorD_enumerate_init,
                                                                 B_IteratorD_enumerate_serialize, B_IteratorD_enumerate$_deserialize, 
                                                                 B_IteratorD_enumerate_bool,B_IteratorD_enumerate_str,B_IteratorD_enumerate_str, B_IteratorD_enumerate_next
 };
@@ -160,7 +160,7 @@ bool $EqOptD___ne__($EqOpt wit, $WORD a, $WORD b) {
     return (!a && !b) ? false : true;
 }
 
-struct $EqOptG_class $EqOptG_methods = {"$EqOpt", UNASSIGNED, NULL, $EqOptD___init__, $EqOptD_serialize, $EqOptD_deserialize, $EqOptD___eq__, $EqOptD___ne__};
+struct $EqOptG_class $EqOptG_methods = {"$EqOpt", 0, UNASSIGNED, NULL, $EqOptD___init__, $EqOptD_serialize, $EqOptD_deserialize, $EqOptD___eq__, $EqOptD___ne__};
 
 
 $EqOpt $EqOptG_new(B_Eq W_Eq$A) {
@@ -218,7 +218,7 @@ bool $EqTupleD___ne__($EqTuple wit, $WORD a, $WORD b) {
     return !$tupleWitD___eq__(wit->W_Eq, a, b);
 }
 
-struct $EqTupleG_class $EqTupleG_methods = {"$EqTuple", UNASSIGNED, NULL, $EqTupleD___init__, $EqTupleD_serialize, $EqTupleD_deserialize, $EqTupleD___eq__, $EqTupleD___ne__};
+struct $EqTupleG_class $EqTupleG_methods = {"$EqTuple", 0, UNASSIGNED, NULL, $EqTupleD___init__, $EqTupleD_serialize, $EqTupleD_deserialize, $EqTupleD___eq__, $EqTupleD___ne__};
 
 
 $EqTuple $EqTupleG_new(B_tuple W_Eq) {
@@ -295,7 +295,7 @@ bool $OrdTupleD___ge__($OrdTuple wit, $WORD a, $WORD b) {
     return $OrdTupleD___le__(wit, b, a);
 }
 
-struct $OrdTupleG_class $OrdTupleG_methods = {"$OrdTuple", UNASSIGNED, NULL, $OrdTupleD___init__, $OrdTupleD_serialize, $OrdTupleD_deserialize, $OrdTupleD___eq__, $OrdTupleD___ne__,
+struct $OrdTupleG_class $OrdTupleG_methods = {"$OrdTuple", 0, UNASSIGNED, NULL, $OrdTupleD___init__, $OrdTupleD_serialize, $OrdTupleD_deserialize, $OrdTupleD___eq__, $OrdTupleD___ne__,
                                                $OrdTupleD___lt__, $OrdTupleD___le__, $OrdTupleD___gt__, $OrdTupleD___ge__
 };
 
@@ -358,7 +358,7 @@ B_NoneType $HashableTupleD_hash($HashableTuple wit, $WORD a, B_hasher h) {
     return B_None;
 }
 
-struct $HashableTupleG_class $HashableTupleG_methods = {"$HashableTuple", UNASSIGNED, NULL, $HashableTupleD___init__, $HashableTupleD_serialize,
+struct $HashableTupleG_class $HashableTupleG_methods = {"$HashableTuple", 0, UNASSIGNED, NULL, $HashableTupleD___init__, $HashableTupleD_serialize,
                                                          $HashableTupleD_deserialize,
                                                          $HashableTupleD___eq__, $HashableTupleD___ne__, $HashableTupleD_hash
 };
@@ -394,7 +394,7 @@ static B_Eq $wEqNoneD_deserialize(B_Eq res, $Serial$state state) {
     return res;
 }
 
-struct B_EqG_class $wEqNoneG_class = {"$wEqNone", UNASSIGNED, NULL,
+struct B_EqG_class $wEqNoneG_class = {"$wEqNone", 0, UNASSIGNED, NULL,
     (B_NoneType (*)(B_Eq))$default__init__, $wEqNoneD_serialize, $wEqNoneD_deserialize,
     $wEqNoneD___eq__, $wEqNoneD___ne__
 };
@@ -525,8 +525,7 @@ B_Show $ShowTupleJoin(B_Show prefix, B_Show tail) {
     if (b->size == 0)
         return prefix;
     int n = a->size + b->size;
-    B_tuple witnesses = acton_malloc(sizeof(struct B_tuple) + n * sizeof($WORD));
-    witnesses->$class = &B_tupleG_methods;
+    B_tuple witnesses = acton_new(sizeof(struct B_tuple) + n * sizeof($WORD), &B_tupleG_methods, GC_I_NORMAL);
     witnesses->size = n;
     for (int i = 0; i < a->size; i++)
         ACTON_STORE(witnesses, witnesses->components[i], a->components[i]);
@@ -652,7 +651,7 @@ bool $IdentityActorD___isnot__($IdentityActor wit, $WORD a, $WORD b) {
     return (a == b) ? false : true;
 }
 
-struct $IdentityActorG_class $IdentityActorG_methods = {"$IdentityActor", UNASSIGNED, NULL, $IdentityActorD___init__, $IdentityActorD_serialize, $IdentityActorD_deserialize, $IdentityActorD___is__, $IdentityActorD___isnot__};
+struct $IdentityActorG_class $IdentityActorG_methods = {"$IdentityActor", 0, UNASSIGNED, NULL, $IdentityActorD___init__, $IdentityActorD_serialize, $IdentityActorD_deserialize, $IdentityActorD___is__, $IdentityActorD___isnot__};
 
 
 $IdentityActor $IdentityActorG_new() {

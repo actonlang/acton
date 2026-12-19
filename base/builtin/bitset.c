@@ -41,8 +41,7 @@ static void B_bitset_init_storage(B_bitset self, int64_t capacity) {
 }
 
 static B_bitset B_bitset_alloc(int64_t capacity) {
-    B_bitset self = acton_malloc(sizeof(struct B_bitset));
-    self->$class = &B_bitsetG_methods;
+    B_bitset self = acton_new(sizeof(struct B_bitset), &B_bitsetG_methods, GC_I_NORMAL);
     B_bitset_init_storage(self, capacity);
     return self;
 }
@@ -330,7 +329,7 @@ B_IteratorD_bitset B_IteratorD_bitsetD_deserialize(B_IteratorD_bitset self,
 }
 
 struct B_IteratorD_bitsetG_class B_IteratorD_bitsetG_methods = {
-    "B_IteratorD_bitset", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_bitset", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_bitsetD_init, B_IteratorD_bitsetD_serialize,
     B_IteratorD_bitsetD_deserialize,
     B_IteratorD_bitsetD_next
@@ -483,9 +482,10 @@ void B_bitsetD___serialize__(B_bitset self, $Serial$state state) {
 
 B_bitset B_bitsetD___deserialize__(B_bitset self, $Serial$state state) {
     if (!self) {
-        self = acton_malloc(sizeof(struct B_bitset));
-        self->$class = &B_bitsetG_methods;
+        self = acton_new(sizeof(struct B_bitset), &B_bitsetG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(state->row_no - 1), self);
+    } else {
+        self->$class = &B_bitsetG_methods;
     }
 
     $ROW row = state->row;
@@ -501,7 +501,6 @@ B_bitset B_bitsetD___deserialize__(B_bitset self, $Serial$state state) {
     if (word_count > INT_MAX - 1 || row->blob_size != (int)word_count + 1)
         RAISE_EXC(&B_bitset_invalid_serialized_error);
 
-    self->$class = &B_bitsetG_methods;
     B_bitset_init_storage(self, capacity);
     if (word_count) {
         memcpy(self->data, &row->blob[1], (size_t)word_count * sizeof(uint64_t));

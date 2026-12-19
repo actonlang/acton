@@ -1,6 +1,8 @@
 /* Acton impl hash: test-hash */
 #include "rts/common.h"
 #include "out/types/boxparam.h"
+ACTON_GC_CHECK_FIELDS(struct boxparamQ_Base, boxparamQ_BaseG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct boxparamQ_Deriv, boxparamQ_DerivG_GCFIELDS, 1);
 B_value boxparamQ_BaseD___get_attr__ (boxparamQ_Base self, B_str name) {
     return B_None;
 }
@@ -32,18 +34,16 @@ void boxparamQ_BaseD___serialize__ (boxparamQ_Base self, $Serial$state state) {
 boxparamQ_Base boxparamQ_BaseD___deserialize__ (boxparamQ_Base self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct boxparamQ_Base), &boxparamQ_BaseG_methods, boxparamQ_BaseG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct boxparamQ_Base));
-            self->$class = &boxparamQ_BaseG_methods;
             return self;
         }
-        self = $DNEW(boxparamQ_Base, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
 boxparamQ_Base boxparamQ_BaseG_new() {
-    boxparamQ_Base $tmp = acton_malloc(sizeof(struct boxparamQ_Base));
-    $tmp->$class = &boxparamQ_BaseG_methods;
+    boxparamQ_Base $tmp = acton_new(sizeof(struct boxparamQ_Base), &boxparamQ_BaseG_methods, boxparamQ_BaseG_GCKIND);
     boxparamQ_BaseG_methods.G_init($tmp);
     boxparamQ_BaseG_methods.__init__($tmp);
     return $tmp;
@@ -84,18 +84,16 @@ void boxparamQ_DerivD___serialize__ (boxparamQ_Deriv self, $Serial$state state) 
 boxparamQ_Deriv boxparamQ_DerivD___deserialize__ (boxparamQ_Deriv self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct boxparamQ_Deriv), &boxparamQ_DerivG_methods, boxparamQ_DerivG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct boxparamQ_Deriv));
-            self->$class = &boxparamQ_DerivG_methods;
             return self;
         }
-        self = $DNEW(boxparamQ_Deriv, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
 boxparamQ_Deriv boxparamQ_DerivG_new() {
-    boxparamQ_Deriv $tmp = acton_malloc(sizeof(struct boxparamQ_Deriv));
-    $tmp->$class = &boxparamQ_DerivG_methods;
+    boxparamQ_Deriv $tmp = acton_new(sizeof(struct boxparamQ_Deriv), &boxparamQ_DerivG_methods, boxparamQ_DerivG_GCKIND);
     boxparamQ_DerivG_methods.G_init($tmp);
     boxparamQ_DerivG_methods.__init__($tmp);
     return $tmp;
@@ -107,6 +105,7 @@ void boxparamQ___init__ () {
     boxparamQ_done$ = 1;
     {
         boxparamQ_BaseG_methods.$name = "boxparamQ_Base";
+        ACTON_GC_DESCRIBE(&boxparamQ_BaseG_methods, struct boxparamQ_Base, boxparamQ_BaseG_GCFIELDS);
         boxparamQ_BaseG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         boxparamQ_BaseG_methods.__get_attr__ = (B_value (*) (boxparamQ_Base, B_str))boxparamQ_BaseD___get_attr__;
         boxparamQ_BaseG_methods.G_init = (B_NoneType (*) (boxparamQ_Base))boxparamQ_BaseG_init;
@@ -120,6 +119,7 @@ void boxparamQ___init__ () {
     }
     {
         boxparamQ_DerivG_methods.$name = "boxparamQ_Deriv";
+        ACTON_GC_DESCRIBE(&boxparamQ_DerivG_methods, struct boxparamQ_Deriv, boxparamQ_DerivG_GCFIELDS);
         boxparamQ_DerivG_methods.$superclass = ($SuperG_class)&boxparamQ_BaseG_methods;
         boxparamQ_DerivG_methods.__init__ = (B_NoneType (*) (boxparamQ_Deriv))boxparamQ_DerivD___init__;
         boxparamQ_DerivG_methods.__get_attr__ = (B_value (*) (boxparamQ_Deriv, B_str))boxparamQ_DerivD___get_attr__;

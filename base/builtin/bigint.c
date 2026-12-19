@@ -37,8 +37,7 @@ static struct B_ZeroDivisionError B_bigint_zero_division_error =
 int64_t set_str(zz_ptr a, unsigned char *str, int64_t nbytes, B_int intbase);
 
 B_bigint malloc_bigint() {
-    B_bigint res = acton_malloc(sizeof(struct B_bigint));
-    res->$class = &B_bigintG_methods;
+    B_bigint res = acton_new(sizeof(struct B_bigint), &B_bigintG_methods, GC_I_NORMAL);
     // BSDNT supports an empty, allocation-free value. Operations allocate
     // limbs on demand through zz_fit().
     zz_init(&res->val);
@@ -59,7 +58,6 @@ B_bigint B_bigintG_new(B_atom a, B_int base) {
     if (base) {
         if ($ISINSTANCE0(a,B_str)) {
             B_bigint res = malloc_bigint();
-            res->$class = &B_bigintG_methods;
             set_str(&res->val, ((B_str)a)->str, ((B_str)a)->nbytes, base);
             return res;
         } else {
@@ -131,7 +129,6 @@ B_bigint B_bigintG_new(B_atom a, B_int base) {
     if ($ISINSTANCE0(a,B_bool)) return toB_bigint(((B_bool)a)->val);
     if ($ISINSTANCE0(a,B_str)) {
         B_bigint res = malloc_bigint();
-        res->$class = &B_bigintG_methods;
         set_str(&res->val, ((B_str)a)->str, ((B_str)a)->nbytes, base);
         return res;
     }
@@ -778,7 +775,6 @@ B_bigint toB_bigint(int64_t n) {
 
 B_bigint toB_bigint2(char *str) {
     B_bigint res = malloc_bigint();
-    res->$class = &B_bigintG_methods;
     set_str(&res->val, (unsigned char *)str, strlen(str), NULL);
     return res;
 }

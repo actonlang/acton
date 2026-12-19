@@ -168,6 +168,7 @@ extern struct $ConstContG_class $ConstContG_methods;
 /*       Defined in builtin/__builtin__.h with wrong type for __init__
 struct B_MsgG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_Msg, B_Actor, $Cont, time_t, $WORD);
@@ -191,6 +192,15 @@ struct B_Msg {
     $WORD value;
     $int64 $globkey;
 };
+// Messages are objects of the class kind, so the collector does not scan
+// $baseline, microseconds since boot, and the other scalars
+#define B_MsgG_GCFIELDS(F, X)                                               \
+    F(struct B_Msg, $next, X) F(struct B_Msg, $to, X)                       \
+    F(struct B_Msg, $cont, X) F(struct B_Msg, $waiting, X)                  \
+    F(struct B_Msg, $baseline, X) F(struct B_Msg, $wait_lock, X)            \
+    F(struct B_Msg, $ready_us, X) F(struct B_Msg, value, X)                 \
+    F(struct B_Msg, $globkey, X)
+ACTON_GC_CHECK_FIELDS(struct B_Msg, B_MsgG_GCFIELDS, 1);
 
 struct B_Actor {
     struct B_ActorG_class *$class;
@@ -206,9 +216,23 @@ struct B_Actor {
     $Catcher $catcher;
     $int64 $globkey;
 };
+// The field list of the actor header, which the field list of every actor
+// starts with. The header holds integers next to its pointers, so every
+// actor is an object of the class kind, which the collector scans by the
+// descriptor of its class.
+#define B_ActorG_GCFIELDS(F, X)                                             \
+    F(struct B_Actor, $next, X) F(struct B_Actor, B_Msg, X)                 \
+    F(struct B_Actor, B_Msg_tail, X) F(struct B_Actor, B_Msg_lock, X)       \
+    F(struct B_Actor, $affinity, X) F(struct B_Actor, $outgoing, X)         \
+    F(struct B_Actor, $newborns, X) F(struct B_Actor, $waitsfor, X)         \
+    F(struct B_Actor, $consume_hd, X) F(struct B_Actor, $catcher, X)        \
+    F(struct B_Actor, $globkey, X)
+ACTON_GC_CHECK_FIELDS(struct B_Actor, B_ActorG_GCFIELDS, 1);
+#define B_ActorG_GCKIND ACTON_GC_KIND(struct B_Actor, B_ActorG_GCFIELDS)
 
 struct $CatcherG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($Catcher, $Cont);
@@ -221,10 +245,16 @@ struct $Catcher {
     $Cont $cont;
     B_BaseException xval;
 };
+#define $CatcherG_GCFIELDS(F, X) \
+    F(struct $Catcher, $next, X) \
+    F(struct $Catcher, $cont, X) \
+    F(struct $Catcher, xval, X)
+ACTON_GC_CHECK_FIELDS(struct $Catcher, $CatcherG_GCFIELDS, 1);
 
 
 struct $ConstContG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($ConstCont, $WORD, $Cont);
@@ -237,6 +267,10 @@ struct $ConstCont {
     $WORD val;
     $Cont cont;
 };
+#define $ConstContG_GCFIELDS(F, X) \
+    F(struct $ConstCont, val, X)   \
+    F(struct $ConstCont, cont, X)
+ACTON_GC_CHECK_FIELDS(struct $ConstCont, $ConstContG_GCFIELDS, 1);
 $Cont $CONSTCONT($WORD, $Cont);
 
 B_Msg $COMPLETED($WORD);
@@ -256,8 +290,7 @@ void register_actor(int64_t key);
 #define REGISTER_ACTOR(key)
 #endif
 
-#define $NEWACTOR($T)       ({ $T $t = GC_malloc(sizeof(struct $T)); \
-                               $t->$class = &$T ## G_methods; \
+#define $NEWACTOR($T)       ({ $T $t = acton_new_gc(sizeof(struct $T), &$T ## G_methods, $T ## G_GCKIND); \
                                $ActorHeaderInit((B_Actor)$t); \
                                $ConstructionRegister((B_Actor)$t); \
                                $t; })
@@ -270,6 +303,35 @@ B_NoneType $ConstructionEnter(B_Actor actor);
 B_NoneType $ConstructionEnd(B_Actor parent);
 B_NoneType $ConstructionAbort(B_Actor parent, B_BaseException exception);
 B_NoneType $ConstructionStartup(B_Actor actor);
+
+// One worker owns a construction context until the outermost direct
+// constructor returns. No actor in the context can run before it commits.
+struct ConstructionActor {
+    B_Actor actor;
+    GC_finalization_proc finalizer;
+    struct ConstructionActor *next;
+};
+// An object of the class kind, so that the collector does not scan
+// baseline, microseconds since boot. Its class struct holds nothing but the
+// descriptor and a name.
+struct ConstructionContext {
+    $SuperG_class $class;
+    unsigned depth;
+    time_t baseline;
+    B_Msg messages;
+    B_Msg startups;
+    struct ConstructionActor *actors;
+    B_BaseException failed;
+};
+#define ConstructionContextG_GCFIELDS(F, X)                                 \
+    F(struct ConstructionContext, depth, X)                                 \
+    F(struct ConstructionContext, baseline, X)                              \
+    F(struct ConstructionContext, messages, X)                              \
+    F(struct ConstructionContext, startups, X)                              \
+    F(struct ConstructionContext, actors, X)                                \
+    F(struct ConstructionContext, failed, X)
+ACTON_GC_CHECK_FIELDS(struct ConstructionContext, ConstructionContextG_GCFIELDS, 1);
+extern struct $SuperG_class ConstructionContextG_methods;
 
 #ifdef ACTON_THREADS
 // A thread that is not a worker runs no continuation

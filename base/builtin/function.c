@@ -26,6 +26,7 @@ $Cont $ContD___deserialize__($Cont self, $Serial$state state) {
 
 struct $ContG_class $ContG_methods = {
     "$Cont",
+    0,
     UNASSIGNED,
     NULL,
     $ContD___init__,
@@ -35,6 +36,7 @@ struct $ContG_class $ContG_methods = {
 };
 struct $procG_class $procG_methods = {
     "$proc",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -44,6 +46,7 @@ struct $procG_class $procG_methods = {
 };
 struct $actionG_class $actionG_methods = {
     "$action",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -53,6 +56,7 @@ struct $actionG_class $actionG_methods = {
 };
 struct $mutG_class $mutG_methods = {
     "$mut",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -63,6 +67,7 @@ struct $mutG_class $mutG_methods = {
 };
 struct $pureG_class $pureG_methods = {
     "$pure",
+    0,
     UNASSIGNED,
     NULL,
     NULL,               /* __init__ */
@@ -94,10 +99,13 @@ void $cont_class_init(struct $ContClass *cls, char *name,
     $register(&cls->methods);
 }
 
+// The payloads of the shared closures hold references only, so they are
+// objects of the normal kind, as their field lists give.
 static struct $ClosureLayout $cont_layout(const struct $ContClass *cls) {
     return (struct $ClosureLayout) {
         .size = cls->shape->size,
         .methods = ($SerializableG_class)&cls->methods,
+        .kind = GC_I_NORMAL,
         .field_count = cls->shape->field_count,
         .fields = cls->shape->fields
     };
@@ -226,6 +234,7 @@ static struct $ClosureLayout $proc0_layout(const struct $Proc0Class *cls) {
     return (struct $ClosureLayout) {
         .size = cls->shape->size,
         .methods = ($SerializableG_class)&cls->methods,
+        .kind = GC_I_NORMAL,
         .field_count = cls->shape->field_count,
         .fields = cls->shape->fields
     };
@@ -284,6 +293,7 @@ static struct $ClosureLayout $action_r1_layout(const void *methods) {
     return (struct $ClosureLayout) {
         .size = sizeof(struct $Action_R1),
         .methods = ($SerializableG_class)methods,
+        .kind = GC_I_NORMAL,
         .field_count = 1,
         .fields = $Action_R1_fields
     };

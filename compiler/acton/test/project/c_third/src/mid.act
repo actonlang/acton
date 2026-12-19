@@ -1,0 +1,24 @@
+# Other subclasses Base of module base, written in C, and Near, written in
+# C too, subclasses Sub of base: each gets the message of rule 1. The
+# functions here read and write the attributes that Near inherits from Base
+# in the struct of Sub, which holds them and is complete here.
+import base
+
+class Other(base.Base):
+    w: int
+
+    def __init__(self, x: int):
+        base.Base.__init__(self, x)
+        self.w = x
+
+class Near(base.Sub):
+    n: int
+
+    pure def __init__(self, n: int) -> None:
+        NotImplemented
+
+def use_near(c: Near) -> str:
+    c.x = 7
+    c.o = 8
+    c.s = "near"
+    return str(c.x) + " " + str(c.o) + " " + c.s + " " + str(c.y) + " " + str(c.n)

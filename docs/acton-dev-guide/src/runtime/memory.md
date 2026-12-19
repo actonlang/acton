@@ -7,8 +7,11 @@ Acton processes contain two heaps with fundamentally different rules:
   segment, and `GC_malloc_uncollectable` blocks for anything that looks like a
   pointer into the GC heap. `ALL_INTERIOR_POINTERS` is enabled, so a pointer
   into the middle of an object keeps the whole object alive. Conservatism cuts
-  both ways: an `int64_t` actor field holding a cast pointer value pins the
-  object it points to, even though the type system thinks it is an integer.
+  both ways where the collector scans every word, as in stacks, registers and
+  objects of the normal kind: an integer there that holds a cast pointer value
+  pins the object it points to, even though the type system thinks it is an
+  integer. An integer field of an object of the class kind, every actor among
+  them, or of the pointer-free kind keeps nothing alive (see below).
   Objects allocated pointer-free (`acton_malloc_atomic`) are not scanned at
   all: boxed scalars (`int`, `float`, `complex`, the fixed-width integers),
   ranges, slice bounds, bigint digits and string and byte data. A pointer
@@ -38,6 +41,156 @@ re-points the table during startup (`base/rts/rts.c`):
 
 `free` is deliberately a no-op in the GC regime: the collector reclaims
 memory, and explicit frees of GC memory would be double-management.
+
+An object of a class starts with `$class`, a pointer to the class
+struct. Such an object is allocated with `acton_new(size, methods, kind)`
+(`base/rts/common.h`), which stores `$class` before the caller stores
+any field. The generated constructors, closures and deserializers, `$NEW`,
+`$DNEW`, `$NEWTUPLE`, the builtins and the C extensions allocate through
+it. Actors (`$NEWACTOR`), the messages that `B_MsgG_new` makes, the RTS's
+construction contexts (`$ConstructionBegin`) and `$CONSTCONT` continuations
+come from `acton_new_gc`, which allocates in the same way, but straight from
+the collector. The RTS and the generated code never run `$NEWACTOR`,
+`B_MsgG_new`, `$ConstructionBegin` or `$CONSTCONT` while modules initialize,
+as the comment of `acton_new_gc` explains, and a C extension that runs
+`B_MsgG_new` or `$CONSTCONT` from a def relies on that def not running then.
+The deserializers of `B_Msg` and `B_Actor` allocate with `acton_new`, since
+the builtin `deserialize()`, which the top level of a module can call, runs
+them.
+Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
+stored first: `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
+in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
+`GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
+`GC_I_PTRFREE`.
+An object of a class, actor or closure that the code generator declares a
+struct for is allocated in the kind that the field list of the struct gives,
+`<C>G_GCKIND` (below): by its constructor, `$NEWACTOR`, its deserializer and
+`$closure_deserialize`, which reads the kind from the layout of the closure,
+and by the C functions that make such objects, `RAISE` for an exception and
+the generated constructors, such as `stdQ_xmlQ_NodeG_new`. Of the structs
+written in C, messages, the RTS's construction contexts and `Actor` are of
+the class kind, `ACTON_GC_CLASS_KIND`, the boxed scalars of `toB_int` and
+its siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`, as
+their constructors write every field, and the other builtins, which `$NEW`
+and `$DNEW` make, and the payloads of the shared closures are of the normal
+kind, `GC_I_NORMAL`. Every class struct holds a word for a GC descriptor of
+its instances at byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
+
+The class kind is kind 4, which the RTS makes right after `GC_INIT`, and
+which has thread-local free lists (`thread_freelists_kinds` in
+`base/build.zig`). The collector scans an object of it by the descriptor
+that its first word leads to, so the integer fields of a message, such as
+`$baseline`, microseconds since boot, keep nothing alive and the checker
+does not read them. `acton_new` and `acton_new_gc` store `$class` behind a
+compiler barrier: the collector scans nothing in an object whose first
+word is still NULL.
+Messages, construction contexts, actors and the objects of the generated
+classes and closures whose field lists name both pointers and scalars are
+the objects of the class kind. The normal and the pointer-free kind do not
+read the descriptor.
+
+Every instance struct has a field list, a macro `<C>G_GCFIELDS` that names
+the members after `$class`, in the struct that declares each of them:
+the list of a subclass starts with the list of its parent. The code
+generator emits the list of every class, actor, closure and continuation
+that it declares a struct for, next to the struct, together with
+`<C>G_GCKIND`, the kind that the list gives: pointer-free without a pointer
+member, normal if every word after `$class` is a pointer member, else
+the class kind. The objects of the class are allocated in that kind. An
+object of the pointer-free kind is not cleared: its constructor sets the
+presence words of its optional scalars and its `__init__` writes every
+attribute, and its deserializer sets the presence words before either of
+its two phases returns. The module's .c checks each list with
+`ACTON_GC_CHECK_FIELDS` at compile time: every member is a pointer or a
+scalar, and every word of the struct lies in a member, in chunks of 64
+words, so structs of any size are checked. A member counts as a pointer if
+its C type is a pointer type, also an atomic one. A vector of numbers, as
+the `acton_vec8` that holds a `FixedArray[8, float]`, counts as a scalar,
+and the check counts eight words for it. A member of an array,
+struct or union type stops the build, and so does a word of the struct that
+holds only alignment padding. The structs written in C have their
+lists next to them (`B_MsgG_GCFIELDS` next to `struct B_Msg` in
+`base/rts/rts.h`, `B_strG_GCFIELDS` in `base/builtin/str.h`). The code
+generator declares no instance struct for a class whose `__init__` is
+`NotImplemented`, or whose body is `NotImplemented` and whose `__init__`
+is abstract, as for `Msg` and `cptr`: C code writes the struct and its
+list, base for the classes of `__builtin__` and the module's C extension
+for any other class (the guide's chapter on integrating a C library says
+how). A class whose `__init__` is abstract has no constructor, and C code
+makes its objects with `acton_new`. The header of the module defines
+`<C>G_GCKIND` of a class written in C outside `__builtin__` from the list
+in the C extension, so that the generated constructor and deserializer of
+the class allocate its objects in that kind, and C code that makes them
+passes that kind to `acton_new`: in the pointer-free kind its C `__init__`
+or that C code writes every member. The module's .c
+checks these lists too, after the C extension, in as many chunks as the
+attributes that the class declares in Acton need, at least one. If the C
+code defines no list, an `#error` there stops the build with a message
+that names the macro to define. After all its checks, the .c defines each
+missing list as empty, so that the module initialization adds no error of
+its own. At start-up
+`ACTON_GC_DESCRIBE` makes the descriptor in `$GCdescr` of every class struct
+from its list, before the first object of the class is allocated from the
+collector: the module initialization for the classes that the code
+generator initializes, `$register_builtin` and `$register_rts` for the
+static class structs of `base/builtin` and the RTS, and the C extension of
+a module for a class struct that it defines, as `logging` does for its
+witness. A class without a pointer member gets a
+bitmap descriptor that names no word, so no described class holds 0.
+
+Only the C extension declares a struct written in C, so the objects of
+such a class can be used only in its module: another module sees an
+incomplete type. Outside `__builtin__`, a class written in C cannot be
+subclassed, in its module or another, and it can only subclass classes
+whose objects hold no attributes, so that its struct never has to follow
+the layout of another struct. The .c of the module stops the build with an
+`#error` for a class that subclasses a class written in C of the module,
+and with a static assertion for a class written in C if the struct of one
+of its ancestors other than `object` and `value` is larger than the struct
+of `object`. The header of a module defines the list of every class that
+the code generator declares a struct for, and only the C extension defines
+a list written in C, so the .c of a module finds the classes written in C
+of other modules by their missing lists: it guards the list of each
+ancestor from another module as it guards the list of a class written in
+C, with an `#error` that states the rule. Base defines the lists of the
+classes of `__builtin__` and `$` in its headers, so their subclasses need
+no guard, the actors of every module among them, which subclass `Actor`. A
+class gets one message at most, and its checks only without one.
+
+A struct written in C holds no member for an attribute that its class
+inherits. The code generator writes `__get_attr__`, `__serialize__`,
+`__deserialize__` and the initialization of the optional attributes of such
+a class over the attributes that it declares itself. A C extension that
+defines `<C>G_CUSTOM_SERIALIZATION` writes `__serialize__` and
+`__deserialize__` of its class itself, as the C extension of
+`std.fixedarray` does for `FixedArray`. The Acton code of its module reads
+and writes an inherited one in the struct of the nearest ancestor that
+holds it and whose struct is complete in the module: a generated class,
+whose struct holds every attribute that the class has, or a class written
+in C of the module that declares the attribute. Only its list shows whether
+an ancestor of another module is generated, so where such an ancestor comes
+first, the .c defines a macro that names the first one whose list is
+defined. A generated class holds the optional attributes that it inherits
+from a class written in C in its own struct, and the header of its module
+redefines the macros that read and write them over that struct, so that
+every module that includes the header reads and writes them there. The
+header cannot tell which ancestor of another module is written in C, so it
+puts these redefinitions under `#ifndef` of the ancestor's list. The header
+of a generated ancestor defines its list and comes first, so the C compiler
+skips them in programs that keep the rules. So, with the objects of each
+class written in C used only in its module, a class that breaks a rule gets
+its message and no other error, unless Acton code reads or writes an
+attribute that a class written in C inherits, directly or only through
+classes written in C, from the class written in C of another module that
+declares it: no struct that holds the attribute is complete there, and the
+C compiler adds errors about the incomplete struct after the message.
+
+The descriptor names the words of pointer type only, and the collector
+scans no other word of an object of the class kind and no word of an object
+of the pointer-free kind. An integer field keeps nothing alive, so a C
+extension keeps a pointer to GC memory in a member of pointer type, such as
+a `cptr` or `?cptr` attribute, never in an integer field. The C extensions
+of base and std keep theirs in such attributes.
 
 ## Write barrier
 
@@ -129,7 +282,9 @@ bits, allocates ordinary GC memory instead.
 
 **Checking.** `ACTON_GC_CHECK=1` (`acton test --gc-check`) runs the
 collector's checker at every read: it reports a marked object in a clean block
-that points to an unmarked object, and exits with status 70. It finds a
+that points to an unmarked object, and exits with status 70. It reads the
+words that the collector scans, in an object of the class kind only the
+pointer words of its descriptor. It finds a
 missing barrier only when nothing else dirtied the same block in that run, so
 it needs many collections (small budget, 1 ms steps) and many runs.
 

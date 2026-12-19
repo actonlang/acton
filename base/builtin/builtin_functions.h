@@ -7,6 +7,7 @@ typedef struct $EqOpt *$EqOpt;
 
 struct $EqOptG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($EqOpt, B_Eq);
@@ -20,6 +21,8 @@ struct $EqOpt {
     struct $EqOptG_class *$class;
     B_Eq W_Eq$A;
 };
+#define $EqOptG_GCFIELDS(F, X) F(struct $EqOpt, W_Eq$A, X)
+ACTON_GC_CHECK_FIELDS(struct $EqOpt, $EqOptG_GCFIELDS, 1);
 
 extern struct $EqOptG_class $EqOptG_methods;
 $EqOpt $EqOptG_new(B_Eq);
@@ -32,6 +35,7 @@ typedef struct $EqTuple *$EqTuple;
 
 struct $EqTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($EqTuple, B_tuple);
@@ -45,6 +49,8 @@ struct $EqTuple {
     struct $EqTupleG_class *$class;
     B_tuple W_Eq;
 };
+#define $EqTupleG_GCFIELDS(F, X) F(struct $EqTuple, W_Eq, X)
+ACTON_GC_CHECK_FIELDS(struct $EqTuple, $EqTupleG_GCFIELDS, 1);
 
 extern struct $EqTupleG_class $EqTupleG_methods;
 $EqTuple $EqTupleG_new(B_tuple);
@@ -57,6 +63,7 @@ typedef struct $OrdTuple *$OrdTuple;
 
 struct $OrdTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($OrdTuple, B_tuple);
@@ -74,6 +81,8 @@ struct $OrdTuple {
     struct $OrdTupleG_class *$class;
     B_tuple W_Ord;
 };
+#define $OrdTupleG_GCFIELDS(F, X) F(struct $OrdTuple, W_Ord, X)
+ACTON_GC_CHECK_FIELDS(struct $OrdTuple, $OrdTupleG_GCFIELDS, 1);
 
 extern struct $OrdTupleG_class $OrdTupleG_methods;
 $OrdTuple $OrdTupleG_new(B_tuple);
@@ -86,6 +95,7 @@ typedef struct $HashableTuple *$HashableTuple;
 
 struct $HashableTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($HashableTuple, B_tuple);
@@ -100,6 +110,8 @@ struct $HashableTuple {
     struct $HashableTupleG_class *$class;
     B_tuple W_Hashable;
 };
+#define $HashableTupleG_GCFIELDS(F, X) F(struct $HashableTuple, W_Hashable, X)
+ACTON_GC_CHECK_FIELDS(struct $HashableTuple, $HashableTupleG_GCFIELDS, 1);
 
 extern struct $HashableTupleG_class $HashableTupleG_methods;
 $HashableTuple $HashableTupleG_new(B_tuple);
@@ -118,6 +130,7 @@ typedef struct $ShowOpt *$ShowOpt;
 
 struct $ShowOptG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($ShowOpt, B_Show);
@@ -131,6 +144,8 @@ struct $ShowOpt {
     struct $ShowOptG_class *$class;
     B_Show W_Show;
 };
+#define $ShowOptG_GCFIELDS(F, X) F(struct $ShowOpt, W_Show, X)
+ACTON_GC_CHECK_FIELDS(struct $ShowOpt, $ShowOptG_GCFIELDS, 1);
 
 extern struct $ShowOptG_class $ShowOptG_methods;
 $ShowOpt $ShowOptG_new(B_Show);
@@ -140,6 +155,7 @@ typedef struct $BoolOpt *$BoolOpt;
 
 struct $BoolOptG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($BoolOpt, B_Bool);
@@ -152,6 +168,8 @@ struct $BoolOpt {
     struct $BoolOptG_class *$class;
     B_Bool W_Bool;
 };
+#define $BoolOptG_GCFIELDS(F, X) F(struct $BoolOpt, W_Bool, X)
+ACTON_GC_CHECK_FIELDS(struct $BoolOpt, $BoolOptG_GCFIELDS, 1);
 
 extern struct $BoolOptG_class $BoolOptG_methods;
 $BoolOpt $BoolOptG_new(B_Bool);
@@ -161,6 +179,7 @@ typedef struct $ShowTuple *$ShowTuple;
 
 struct $ShowTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($ShowTuple, B_tuple);
@@ -174,6 +193,8 @@ struct $ShowTuple {
     struct $ShowTupleG_class *$class;
     B_tuple W_Show;
 };
+#define $ShowTupleG_GCFIELDS(F, X) F(struct $ShowTuple, W_Show, X)
+ACTON_GC_CHECK_FIELDS(struct $ShowTuple, $ShowTupleG_GCFIELDS, 1);
 
 extern struct $ShowTupleG_class $ShowTupleG_methods;
 $ShowTuple $ShowTupleG_new(B_tuple);
@@ -184,6 +205,7 @@ typedef struct $BoolTuple *$BoolTuple;
 
 struct $BoolTupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($BoolTuple);
@@ -195,6 +217,8 @@ struct $BoolTupleG_class {
 struct $BoolTuple {
     struct $BoolTupleG_class *$class;
 };
+#define $BoolTupleG_GCFIELDS(F, X)
+ACTON_GC_CHECK_FIELDS(struct $BoolTuple, $BoolTupleG_GCFIELDS, 1);
 
 extern struct $BoolTupleG_class $BoolTupleG_methods;
 $BoolTuple $BoolTupleG_new(void);
@@ -212,6 +236,7 @@ typedef struct $IdentityActor *$IdentityActor;
 
 struct $IdentityActorG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)($IdentityActor);
@@ -224,6 +249,8 @@ struct $IdentityActorG_class {
 struct $IdentityActor {
     struct $IdentityActorG_class *$class;
 };
+#define $IdentityActorG_GCFIELDS(F, X)
+ACTON_GC_CHECK_FIELDS(struct $IdentityActor, $IdentityActorG_GCFIELDS, 1);
 
 extern struct $IdentityActorG_class $IdentityActorG_methods;
 $IdentityActor $IdentityActorG_new();

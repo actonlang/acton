@@ -10,8 +10,7 @@ static const uint64_t float_patterns[] = {
     UINT64_C(0x0000000000000001), UINT64_C(0x7fefffffffffffff)
 };
 B_float optional_scalarsQ_float_sample(int64_t index) {
-    B_float value = acton_malloc(sizeof *value);
-    value->$class = &B_floatG_methods;
+    B_float value = acton_new(sizeof *value, &B_floatG_methods, GC_I_NORMAL);
     memcpy(&value->val, &float_patterns[index], sizeof value->val);
     return value;
 }

@@ -7,6 +7,10 @@
 #include <winsock2.h>
 #endif
 #include <gc.h>
+// GC_I_NORMAL and GC_I_PTRFREE, the collector's kinds for acton_new
+#include <gc/gc_inline.h>
+// GC_make_descriptor and its bitmaps, for ACTON_GC_DESCRIBE
+#include <gc/gc_typed.h>
 #include "wbar.h"
 
 typedef void *(*acton_malloc_func)(size_t size);
@@ -18,6 +22,11 @@ typedef char *(*acton_strdup_func)(const char* s);
 typedef char *(*acton_strndup_func)(const char* s, size_t n);
 
 typedef struct {
+    // Cleared memory for acton_malloc. acton_replace_allocator derives it
+    // from calloc_func: GC_malloc itself with the collector, so that
+    // acton_malloc is one indirect tail call that passes its argument on as
+    // it is
+    acton_malloc_func malloc_cleared;
     acton_malloc_func malloc;
     acton_malloc_func malloc_atomic;
     acton_realloc_func realloc;
@@ -75,6 +84,197 @@ void *acton_calloc(size_t count, size_t size);
 void acton_free(void* ptr);
 GC_ATTR_MALLOC char *acton_strdup(const char *s);
 GC_ATTR_MALLOC char *acton_strndup(const char *s, size_t n);
+
+// The collector kind of objects of a class whose class struct holds the
+// descriptor of their pointer words ($GCdescr, see
+// base/builtin/class_hierarchy.h): the class kind. The collector reads the
+// descriptor through the first word and scans only those words, so the
+// integer fields of such an object keep nothing alive and the write barrier
+// checker does not take them for pointers. acton_init_alloc makes the kind
+// right after GC_INIT, so that the collector numbers it 4.
+#define ACTON_GC_CLASS_KIND 4
+
+// Memory for an object of the class kind: from the C library while modules
+// initialize, like acton_malloc, else from the collector. Cleared.
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
+
+// An object of a class: size bytes whose first word, $class, points to the
+// class struct methods. $class is stored before the caller writes any field.
+// kind is a constant at every call but the one in $closure_deserialize, which
+// takes it from the layout of the closure: GC_I_NORMAL gives memory that the
+// collector scans whole, from acton_malloc, cleared, ACTON_GC_CLASS_KIND
+// memory that it scans by the descriptor of the class, from
+// acton_malloc_class, cleared, and GC_I_PTRFREE memory that it does not scan,
+// from acton_malloc_atomic, not cleared, so the caller writes every field.
+// Always inlined: an out-of-line copy would store $class after a call that is
+// not a tail call, which costs a frame on every allocation.
+//
+// Zig code cannot call it, so unfilled and tuple3 in builtin/str.zig,
+// new_bytes in acton.zig and tuple2 in builtin/int.zig allocate as it does
+// for GC_I_NORMAL, and box and complex in builtin/int.zig as it does for
+// GC_I_PTRFREE: keep them in step.
+__attribute__((__always_inline__))
+static inline void *acton_new(size_t size, const void *methods, int kind) {
+    void *p;
+    if (kind == ACTON_GC_CLASS_KIND) {
+        p = acton_malloc_class(size);
+        *(const void **)p = methods;
+        // The collector scans nothing in an object of the class kind whose
+        // first word is NULL, so no store of a field may come before the
+        // store of $class, also not after link-time inlining
+        __asm__ __volatile__("" : : : "memory");
+        return p;
+    }
+    p = kind == GC_I_PTRFREE ? acton_malloc_atomic(size) : acton_malloc(size);
+    *(const void **)p = methods;
+    return p;
+}
+
+// Like acton_new, but straight from the collector, not through the
+// allocator table, which holds the C library's functions while modules
+// initialize. Only $NEWACTOR, B_MsgG_new, $ConstructionBegin and $CONSTCONT
+// use it. The top level of a module has effect mut at most, so it calls
+// neither the constructors of actors, which have effect com and call
+// $NEWACTOR and $ConstructionBegin, nor code of effect proc or action.
+// B_MsgG_new makes the messages of $ASYNC, $AFTER, $AFTER_NOW and
+// $COMPLETED. The RTS and the generated code call these four and $CONSTCONT
+// only from code of effect proc or action, such as B_ActorD___startup__,
+// the action __startup__ of Actor, and the action closures that the event
+// loops call. A C extension that calls them from a def, also through the
+// __asyn__ of an action, relies on that def not running while modules
+// initialize. BOOTSTRAP calls $ConstructionBegin and $NEWACTOR, the latter
+// also through $ROOT, and main() calls BOOTSTRAP and starts the event loops
+// only after module initialization. The deserializers of B_Msg and B_Actor
+// allocate with acton_new instead: the builtin deserialize(), which the top
+// level of a module can call, runs them. kind is a constant at every call.
+// GC_malloc_client_kind allocates the class kind, the client kind that the
+// collector is built for.
+__attribute__((__always_inline__))
+static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
+    void *p;
+    if (kind == ACTON_GC_CLASS_KIND) {
+        p = GC_malloc_client_kind(size);
+        *(const void **)p = methods;
+        // As in acton_new
+        __asm__ __volatile__("" : : : "memory");
+        return p;
+    }
+    p = kind == GC_I_PTRFREE ? GC_malloc_atomic(size) : GC_malloc(size);
+    *(const void **)p = methods;
+    return p;
+}
+
+// The field list of a struct T that starts with $class is a macro
+// FIELDS(F, X) that applies F(S, f, X) to every member f after $class, in the
+// struct S that declares f: T itself, or the struct of a parent class, whose
+// members a subclass struct starts with. X is an argument of the operator F,
+// which the list passes on as it is. The collector scans exactly the members
+// of pointer type, a word each, atomic pointers among them. A member counts
+// as a pointer only if its type is the type of the expression ((void)0, f) or
+// that type made _Atomic. That expression turns an array into a pointer to
+// its first element and drops _Atomic, so a member of an array type is
+// neither a pointer nor a scalar here, like a member of a struct or union
+// type, and a member of an atomic pointer type, as _exception_show of an
+// exception, is a pointer.
+#define ACTON_GC_TYPE_CLASS(S, f) __builtin_classify_type(((S *)0)->f)
+#define ACTON_GC_IS_POINTER(S, f)                                            \
+    (ACTON_GC_TYPE_CLASS(S, f) == 5 &&                                       \
+     (__builtin_types_compatible_p(__typeof__(((S *)0)->f),                  \
+                                   __typeof__(((void)0, ((S *)0)->f))) ||    \
+      __builtin_types_compatible_p(__typeof__(((S *)0)->f),                  \
+                                   _Atomic(__typeof__(((void)0, ((S *)0)->f))))))
+// Integers, characters, enumerations, booleans, floating point numbers,
+// complex numbers and vectors of numbers, as the acton_vec8 of a
+// FixedArray[8, float]
+#define ACTON_GC_IS_SCALAR(S, f)                                             \
+    (ACTON_GC_TYPE_CLASS(S, f) == 1 || ACTON_GC_TYPE_CLASS(S, f) == 2 ||     \
+     ACTON_GC_TYPE_CLASS(S, f) == 3 || ACTON_GC_TYPE_CLASS(S, f) == 4 ||     \
+     ACTON_GC_TYPE_CLASS(S, f) == 8 || ACTON_GC_TYPE_CLASS(S, f) == 9 ||     \
+     ACTON_GC_TYPE_CLASS(S, f) == 19)
+#define ACTON_GC_WORDS(T) (sizeof(T) / sizeof(GC_word))
+#define ACTON_GC_FIRST_WORD(S, f) (offsetof(S, f) / sizeof(GC_word))
+#define ACTON_GC_LAST_WORD(S, f) \
+    ((offsetof(S, f) + sizeof(((S *)0)->f) - 1) / sizeof(GC_word))
+// The mask of the words from first to last that lie in chunk k of a struct,
+// the 64 words from word 64 * k, with bit i for word 64 * k + i
+#define ACTON_GC_IN_CHUNK(w, k) ((long long)(w) - 64LL * (k))
+#define ACTON_GC_CHUNK_MASK(k, first, last)                                  \
+    (ACTON_GC_IN_CHUNK(last, k) < 0 || ACTON_GC_IN_CHUNK(first, k) > 63      \
+     ? (GC_word)0                                                            \
+     : (((GC_word)2 << (ACTON_GC_IN_CHUNK(last, k) > 63                      \
+                        ? 63 : ACTON_GC_IN_CHUNK(last, k) & 63)) - 1)        \
+       & ~(((GC_word)1 << (ACTON_GC_IN_CHUNK(first, k) < 0                   \
+                           ? 0 : ACTON_GC_IN_CHUNK(first, k) & 63)) - 1))
+// Field list operators: the members that are neither a pointer nor a scalar,
+// the members of pointer type, and the mask of the words of chunk k that each
+// member covers
+#define ACTON_GC_COUNT_OTHER(S, f, X) + !(ACTON_GC_IS_POINTER(S, f) || ACTON_GC_IS_SCALAR(S, f))
+#define ACTON_GC_COUNT_POINTER(S, f, X) + ACTON_GC_IS_POINTER(S, f)
+#define ACTON_GC_COVER(S, f, k) \
+    | ACTON_GC_CHUNK_MASK(k, ACTON_GC_FIRST_WORD(S, f), ACTON_GC_LAST_WORD(S, f))
+#define ACTON_GC_ALL_WORDS(T, k) ACTON_GC_CHUNK_MASK(k, 1, ACTON_GC_WORDS(T) - 1)
+// Stops the build unless every member of the field list is a pointer or a
+// scalar and every word of T after $class lies in a member of the list. A
+// pointer member left out of the list leaves its word out, since a pointer
+// is a word of its own, and a word that holds only alignment padding lies in
+// no member, so it stops the build too. The words are checked in chunks of
+// 64. ACTON_GC_CHECK_FIELDS checks chunk 0 and that T has at most n chunks,
+// and ACTON_GC_CHECK_WORDS checks chunk k, for each further chunk.
+#define ACTON_GC_CHECK_FIELDS(T, FIELDS, n)                                  \
+    _Static_assert(ACTON_GC_WORDS(T) <= 64 * (n),                            \
+                   #T ": more words than the " #n " chunks of 64 words of its field list check"); \
+    _Static_assert((0 FIELDS(ACTON_GC_COUNT_OTHER, 0)) == 0,                 \
+                   #T ": a member of the field list is neither a pointer nor a scalar"); \
+    ACTON_GC_CHECK_WORDS(T, FIELDS, 0)
+#define ACTON_GC_CHECK_WORDS(T, FIELDS, k)                                   \
+    _Static_assert((0 FIELDS(ACTON_GC_COVER, k)) == ACTON_GC_ALL_WORDS(T, k), \
+                   #T ": a member is missing from the field list")
+// Stops the build unless every member of PFIELDS, the list of the parent that
+// the list of T starts with, ends at or before the start of f, the first
+// member that T declares itself. The entries of the parent name the struct of
+// the parent, so the check of the words passes a struct T that lacks a member
+// of its parent as long as the members of T cover the words. An entry of the
+// parent then names a word that holds another member in T, and a pointer of T
+// in a word that only a scalar entry of the parent names is left out of the
+// descriptor. The members that T declares itself follow in its list in the
+// order of the struct, so with this check on every list that starts with the
+// list of a parent, no two members of a list overlap.
+#define ACTON_GC_ENDS_AFTER(S, f, off) + (offsetof(S, f) + sizeof(((S *)0)->f) > (off))
+#define ACTON_GC_CHECK_PARENT(T, PFIELDS, f)                                 \
+    _Static_assert((0 PFIELDS(ACTON_GC_ENDS_AFTER, offsetof(T, f))) == 0,    \
+                   #T ": a member of the parent's field list ends after"     \
+                   " the start of " #f ", the first member that " #T         \
+                   " declares itself")
+
+// The collector kind for the objects of struct T: the pointer-free kind if no
+// member of the field list is a pointer, the normal kind, which scans every
+// word, if every word after $class is a pointer member, else the class kind
+#define ACTON_GC_POINTERS(FIELDS) ((size_t)(0 FIELDS(ACTON_GC_COUNT_POINTER, 0)))
+#define ACTON_GC_KIND(T, FIELDS)                                             \
+    (ACTON_GC_POINTERS(FIELDS) == 0 ? GC_I_PTRFREE                           \
+     : ACTON_GC_POINTERS(FIELDS) == ACTON_GC_WORDS(T) - 1 ? GC_I_NORMAL      \
+     : ACTON_GC_CLASS_KIND)
+
+#define ACTON_GC_SET_BIT(S, f, bm)                                           \
+    if (ACTON_GC_IS_POINTER(S, f))                                           \
+        GC_set_bit(bm, ACTON_GC_FIRST_WORD(S, f));
+// Stores the descriptor of the objects of struct T into $GCdescr of the class
+// struct methods, from a bitmap of the pointer members of the field list
+// FIELDS. Called before the first object of the class is allocated from the
+// collector.
+#define ACTON_GC_DESCRIBE(methods, T, FIELDS)                                \
+    do {                                                                     \
+        GC_word acton_gc_bm_[GC_BITMAP_SIZE(T)] = {0};                       \
+        FIELDS(ACTON_GC_SET_BIT, acton_gc_bm_)                               \
+        (methods)->$GCdescr = acton_gc_descriptor(acton_gc_bm_, GC_SIZEOF_IN_PTRS(T)); \
+    } while (0)
+// The descriptor of objects of nwords words whose pointer words are the bits
+// of bm that are set. GC_make_descriptor makes it: a bitmap descriptor if the
+// last pointer is in the first 62 words, else one of the typed mark procedure
+// of the collector, whose words the write barrier checker reads too. For
+// objects without a pointer, where GC_make_descriptor gives 0, it is a bitmap
+// descriptor that names no word, so that no described class holds 0.
+GC_descr acton_gc_descriptor(const GC_word *bm, size_t nwords);
 
 int acton_sync_pause_begin(void);
 void acton_sync_pause_end(void);

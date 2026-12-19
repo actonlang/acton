@@ -21,27 +21,24 @@ pub const bytes = extern struct {
 };
 
 // Allocate a bytes object with room for nbytes payload bytes, the same way
-// NEW_UNFILLED_BYTES in builtin/str.c does it: the object comes from
-// acton_malloc (scanned, it holds the str pointer), the payload from
-// acton_malloc_atomic (pointer-free) and is exactly nbytes long, with no
-// terminator. An empty result still gets a real buffer from the collector
-// instead of the dangling pointer a zero-length Zig allocation yields. The
-// caller fills str[0..nbytes]; class is normally taken from an existing
-// bytes value.
+// NEW_UNFILLED_BYTES in builtin/str.c does it with acton_new and GC_I_NORMAL:
+// the object comes from acton_malloc (scanned, it holds the str pointer), with
+// class stored before any other field, the payload from acton_malloc_atomic
+// (pointer-free) and is exactly nbytes long, with no terminator. Keep the two
+// in step. An empty result still gets a real buffer from the collector instead
+// of the dangling pointer a zero-length Zig allocation yields. The caller
+// fills str[0..nbytes]; class is normally taken from an existing bytes value.
 pub fn new_bytes(class: usize, nbytes: usize) *bytes {
     const res: *bytes = @ptrCast(@alignCast(acton_malloc(@sizeOf(bytes)) orelse {
         raise_MemoryError("OOM while allocating bytes");
         unreachable;
     }));
-    const buf: [*]u8 = @ptrCast(acton_malloc_atomic(nbytes) orelse {
+    res.class = class;
+    res.nbytes = @intCast(nbytes);
+    res.str = @ptrCast(acton_malloc_atomic(nbytes) orelse {
         raise_MemoryError("OOM while allocating bytes");
         unreachable;
     });
-    res.* = .{
-        .class = class,
-        .nbytes = @intCast(nbytes),
-        .str = buf,
-    };
     return res;
 }
 

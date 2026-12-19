@@ -1,0 +1,62 @@
+# The $baseline of a message, microseconds since boot, passes through heap
+# addresses on macOS about 75 minutes after boot, where the heap lies just
+# above 0x100000000. Here the $baseline of each of 1000 old messages holds
+# the address of a young object that nothing else refers to. Messages are
+# objects of the class kind, whose $baseline the collector does not scan: in
+# checker mode (ACTON_GC_CHECK=1) no store is reported, where a message of
+# the normal kind made the checker report a store without its barrier and
+# exit with status 70, and in every mode the young objects are reclaimed.
+
+# Stores the address of a new object into the $baseline of m, with a
+# disappearing link to the object outside the heap
+def poison(m: Msg[int]) -> None:
+    NotImplemented
+
+# The new objects of poison that are still alive
+def poisoned_alive() -> int:
+    NotImplemented
+
+
+actor Echo():
+    def echo(n: int) -> int:
+        return n
+
+
+actor main(env):
+    var msgs: list[Msg[int]] = []
+    var rounds = 0
+
+    def check():
+        env.rts.gc()
+        env.rts.gc()
+        alive = poisoned_alive()
+        for i, m in enumerate(msgs):
+            assert await m == i
+        if alive > 100:
+            print(alive, "of", len(msgs), "objects kept alive through $baseline")
+            env.exit(1)
+        else:
+            env.exit(0)
+
+    def garbage():
+        for i in range(20000):
+            b = [i, i + 1, i + 2]
+        rounds += 1
+        if rounds < 50:
+            after 0: garbage()
+        else:
+            after 0: check()
+
+    def poison_all():
+        for m in msgs:
+            poison(m)
+        after 0: garbage()
+
+    action def __startup__():
+        e = Echo()
+        ms = [async e.echo(i) for i in range(1000)]
+        for i, m in enumerate(ms):
+            assert await m == i
+        msgs = ms
+        env.rts.gc()
+        after 0: poison_all()

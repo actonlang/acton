@@ -13,6 +13,7 @@ typedef struct init_call_barrierQ_Later *init_call_barrierQ_Later;
 typedef struct init_call_barrierQ_Renew *init_call_barrierQ_Renew;
 struct init_call_barrierQ_BaseG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     $R (*__init__) (init_call_barrierQ_Base, $Cont);
@@ -25,8 +26,12 @@ struct init_call_barrierQ_Base {
     struct init_call_barrierQ_BaseG_class *$class;
     B_list items;
 };
+#define init_call_barrierQ_BaseG_GCFIELDS($F, $X) \
+    $F(struct init_call_barrierQ_Base, items, $X)
+#define init_call_barrierQ_BaseG_GCKIND ACTON_GC_KIND(struct init_call_barrierQ_Base, init_call_barrierQ_BaseG_GCFIELDS)
 struct init_call_barrierQ_DerivedG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     $R (*__init__) (init_call_barrierQ_Derived, $Cont);
@@ -39,8 +44,12 @@ struct init_call_barrierQ_Derived {
     struct init_call_barrierQ_DerivedG_class *$class;
     B_list items;
 };
+#define init_call_barrierQ_DerivedG_GCFIELDS($F, $X) \
+    init_call_barrierQ_BaseG_GCFIELDS($F, $X)
+#define init_call_barrierQ_DerivedG_GCKIND ACTON_GC_KIND(struct init_call_barrierQ_Derived, init_call_barrierQ_DerivedG_GCFIELDS)
 struct init_call_barrierQ_LaterG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     $R (*__init__) (init_call_barrierQ_Later, $Cont);
@@ -53,8 +62,12 @@ struct init_call_barrierQ_Later {
     struct init_call_barrierQ_LaterG_class *$class;
     B_list items;
 };
+#define init_call_barrierQ_LaterG_GCFIELDS($F, $X) \
+    init_call_barrierQ_BaseG_GCFIELDS($F, $X)
+#define init_call_barrierQ_LaterG_GCKIND ACTON_GC_KIND(struct init_call_barrierQ_Later, init_call_barrierQ_LaterG_GCFIELDS)
 struct init_call_barrierQ_RenewG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (init_call_barrierQ_Base);
@@ -68,6 +81,9 @@ struct init_call_barrierQ_Renew {
     struct init_call_barrierQ_RenewG_class *$class;
     B_NoneType items;
 };
+#define init_call_barrierQ_RenewG_GCFIELDS($F, $X) \
+    $F(struct init_call_barrierQ_Renew, items, $X)
+#define init_call_barrierQ_RenewG_GCKIND ACTON_GC_KIND(struct init_call_barrierQ_Renew, init_call_barrierQ_RenewG_GCFIELDS)
 extern struct init_call_barrierQ_BaseG_class init_call_barrierQ_BaseG_methods;
 $R init_call_barrierQ_BaseG_new($Cont);
 B_value init_call_barrierQ_BaseD___get_attr__(init_call_barrierQ_Base self, B_str name);

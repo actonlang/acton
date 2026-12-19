@@ -564,8 +564,7 @@ static void restore_stdin_attr(void) {
 // Only the RTS makes a Msg. The class in __builtin__.act has no __init__, so
 // Acton code cannot make one.
 B_Msg B_MsgG_new(B_Actor to, $Cont cont, time_t baseline, $WORD value) {
-    B_Msg m = GC_malloc(sizeof(struct B_Msg));
-    m->$class = &B_MsgG_methods;
+    B_Msg m = acton_new_gc(sizeof(struct B_Msg), &B_MsgG_methods, ACTON_GC_CLASS_KIND);
     m->$next = NULL;
     m->$to = to;
     m->$cont = cont;
@@ -605,12 +604,10 @@ void B_MsgD___serialize__(B_Msg self, $Serial$state state) {
 
 B_Msg B_MsgD___deserialize__(B_Msg res, $Serial$state state) {
     if (!res) {
-        if (!state) {
-            res = GC_malloc(sizeof (struct B_Msg));
-            res->$class = &B_MsgG_methods;
+        res = acton_new(sizeof(struct B_Msg), &B_MsgG_methods, ACTON_GC_CLASS_KIND);
+        if (!state)
             return res;
-        }
-        res = $DNEW(B_Msg,state);
+        B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
     }
     res->$next = NULL;
     ACTON_STORE(res, res->$to, $step_deserialize(state));
@@ -660,12 +657,10 @@ void B_ActorD___serialize__(B_Actor self, $Serial$state state) {
 
 B_Actor B_ActorD___deserialize__(B_Actor res, $Serial$state state) {
     if (!res) {
-        if (!state) {
-            res = GC_malloc(sizeof(struct B_Actor));
-            res->$class = &B_ActorG_methods;
+        res = acton_new(sizeof(struct B_Actor), &B_ActorG_methods, B_ActorG_GCKIND);
+        if (!state)
             return res;
-        }
-        res = $DNEW(B_Actor, state);
+        B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
     }
     res->$next = NULL;
     res->B_Msg = NULL;
@@ -742,8 +737,7 @@ $R $ConstContD___call__($ConstCont $this, $WORD _ignore) {
 }
 
 $Cont $CONSTCONT($WORD val, $Cont cont){
-    $ConstCont obj = GC_malloc(sizeof(struct $ConstCont));
-    obj->$class = &$ConstContG_methods;
+    $ConstCont obj = acton_new_gc(sizeof(struct $ConstCont), &$ConstContG_methods, GC_I_NORMAL);
     $ConstContG_methods.__init__(obj, val, cont);
     return ($Cont)obj;
 }
@@ -753,6 +747,7 @@ $Cont $CONSTCONT($WORD val, $Cont cont){
 /*
 struct B_MsgG_class B_MsgG_methods = {
     MSG_HEADER,
+    0,
     UNASSIGNED,
     NULL,
     NULL,
@@ -771,6 +766,7 @@ B_Msg B_ActorD___startup__(B_Actor self) {
 
 struct B_ActorG_class B_ActorG_methods = {
     ACTOR_HEADER,
+    0,
     UNASSIGNED,
     NULL,
     B_ActorD___init__,
@@ -784,6 +780,7 @@ struct B_ActorG_class B_ActorG_methods = {
 
 struct $CatcherG_class $CatcherG_methods = {
     CATCHER_HEADER,
+    0,
     UNASSIGNED,
     NULL,
     $CatcherD___init__,
@@ -793,6 +790,7 @@ struct $CatcherG_class $CatcherG_methods = {
 
 struct $ConstContG_class $ConstContG_methods = {
     "$ConstCont",
+    0,
     UNASSIGNED,
     NULL,
     $ConstContD___init__,
@@ -973,13 +971,14 @@ void $Done__serialize__($Cont self, $Serial$state state) {
 }
 
 $Cont $Done__deserialize__($Cont self, $Serial$state state) {
-  $Cont res = $DNEW($Cont,state);
-  res->$class = &$DoneG_methods;
+  $Cont res = acton_new(sizeof(struct $Cont), &$DoneG_methods, GC_I_NORMAL);
+  B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
   return res;
 }
 
 struct $ContG_class $DoneG_methods = {
     "$Done",
+    0,
     UNASSIGNED,
     NULL,
     $ContD___init__,
@@ -1008,13 +1007,14 @@ void $Fail__serialize__($Cont self, $Serial$state state) {
 }
 
 $Cont $Fail__deserialize__($Cont self, $Serial$state state) {
-  $Cont res = $DNEW($Cont,state);
-  res->$class = &$FailG_methods;
+  $Cont res = acton_new(sizeof(struct $Cont), &$FailG_methods, GC_I_NORMAL);
+  B_dictD_setitem(state->done, toB_int(state->row_no-1), res);
   return res;
 }
 
 struct $ContG_class $FailG_methods = {
     "$Fail",
+    0,
     UNASSIGNED,
     NULL,
     $ContD___init__,
@@ -1059,21 +1059,7 @@ void register_actor(int64_t key) {
 }
 #endif
 
-// One worker owns a construction context until the outermost direct
-// constructor returns. No actor in the context can run before it commits.
-struct ConstructionActor {
-    B_Actor actor;
-    GC_finalization_proc finalizer;
-    struct ConstructionActor *next;
-};
-struct ConstructionContext {
-    unsigned depth;
-    time_t baseline;
-    B_Msg messages;
-    B_Msg startups;
-    struct ConstructionActor *actors;
-    B_BaseException failed;
-};
+struct $SuperG_class ConstructionContextG_methods = {"ConstructionContext", 0, UNASSIGNED, NULL};
 
 static void publish_bootstrap(struct ConstructionContext *ctx);
 
@@ -1082,7 +1068,7 @@ B_Actor $ConstructionBegin(void) {
     B_Actor parent = GET_SELF();
     struct ConstructionContext *ctx = wctx->construction;
     if (!ctx) {
-        ctx = GC_malloc(sizeof(*ctx));
+        ctx = acton_new_gc(sizeof(*ctx), &ConstructionContextG_methods, ACTON_GC_CLASS_KIND);
         ctx->baseline = parent ? parent->B_Msg->$baseline : current_time();
         ACTON_STORE(wctx, wctx->construction, ctx);
     }
@@ -2948,6 +2934,15 @@ void *main_loop(void *idx) {
 ////////////////////////////////////////////////////////////////////////////////////////
 
 void $register_rts () {
+  // The class structs that the RTS defines in C, before the first object of
+  // one of them is allocated from the collector. The module initialization of
+  // __builtin__ describes those of messages and actors.
+  ACTON_GC_DESCRIBE(&ConstructionContextG_methods, struct ConstructionContext,
+                    ConstructionContextG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$CatcherG_methods, struct $Catcher, $CatcherG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$ConstContG_methods, struct $ConstCont, $ConstContG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$DoneG_methods, struct $Cont, $ContG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&$FailG_methods, struct $Cont, $ContG_GCFIELDS);
   $register_force(MSG_ID,&B_MsgG_methods);
   $register_force(ACTOR_ID,&B_ActorG_methods);
   $register_force(CATCHER_ID,&$CatcherG_methods);

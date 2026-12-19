@@ -3,6 +3,8 @@ struct B_float {
     struct B_floatG_class *$class;
     double val;
 };
+#define B_floatG_GCFIELDS(F, X) F(struct B_float, val, X)
+ACTON_GC_CHECK_FIELDS(struct B_float, B_floatG_GCFIELDS, 1);
 
 // #define B_RealD_floatG_new(...) B_RealFloatG_new(__VA_ARGS__)
 // #define B_RealD_float B_RealFloat

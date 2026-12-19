@@ -1,0 +1,112 @@
+# The variants of wbar_int_fields that reach the class kind: the integer
+# words of old objects of the class kind hold the addresses of young objects
+# that nothing else refers to, in an object of a class with a str field next
+# to its int fields, in a closure that captures an int and a str, and in the
+# state of an actor. The collector scans an object of the class kind by the
+# descriptor of its class, which names its pointer words only: in checker
+# mode (ACTON_GC_CHECK=1) no store is reported, where objects of the normal
+# kind made the checker report stores without their barrier and exit with
+# status 70, and in every mode the young objects are reclaimed.
+
+# The collector kind of o
+def kind_of[T](o: T) -> int:
+    NotImplemented
+
+# Stores the address of a new object into every word of o that the
+# descriptor of its class does not name, up to the size of the memory that
+# the collector gave o, with a disappearing link to each object outside the
+# heap, and returns the number of these words. For an actor the words of the
+# actor header are left out.
+def poison[T](o: T) -> int:
+    NotImplemented
+
+def poison_actor[T](a: T) -> int:
+    NotImplemented
+
+# The new objects of poison and poison_actor that are still alive
+def poisoned_alive() -> int:
+    NotImplemented
+
+
+class Mixed(object):
+    s: str
+    v: int
+    w1: int
+    w2: int
+    w3: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.v = 0
+        self.w1 = 1
+        self.w2 = 2
+        self.w3 = 3
+
+def capture(k: int, s: str) -> pure () -> (int, str):
+    return lambda: (k, s)
+
+actor State(name: str):
+    var v = 0
+    var w = 0
+    var label = name
+
+    def get() -> int:
+        return v + w + len(label)
+
+
+actor main(env):
+    var mixeds: list[Mixed] = []
+    var closures: list[pure () -> (int, str)] = []
+    var states: list[State] = []
+    var poisoned = 0
+    var rounds = 0
+
+    def check():
+        env.rts.gc()
+        env.rts.gc()
+        alive = poisoned_alive()
+        if alive > poisoned // 10:
+            print(alive, "of", poisoned, "objects kept alive through integer words")
+            env.exit(1)
+        else:
+            env.exit(0)
+
+    def garbage():
+        for i in range(20000):
+            b = [i, i + 1, i + 2]
+        rounds += 1
+        if rounds < 50:
+            after 0: garbage()
+        else:
+            after 0: check()
+
+    def poison_all():
+        n = 0
+        for m in mixeds:
+            n += poison(m)
+        for c in closures:
+            n += poison(c)
+        for a in states:
+            n += poison_actor(a)
+        # Mixed has 4 int words, the closure 1, State 2, and the memory of an
+        # object can end in words after its struct
+        if n < 1000 * 4 + 1000 * 1 + 100 * 2:
+            print(n, "integer words poisoned")
+            env.exit(1)
+            return
+        poisoned = n
+        after 0: garbage()
+
+    action def __startup__():
+        mixeds = [Mixed(str(i)) for i in range(1000)]
+        closures = [capture(i, str(i)) for i in range(1000)]
+        states = [State(str(i)) for i in range(100)]
+        total = 0
+        for a in states:
+            total += a.get()
+        if kind_of(mixeds[0]) != 4 or kind_of(closures[0]) != 4 or kind_of(states[0]) != 4:
+            print("kinds", kind_of(mixeds[0]), kind_of(closures[0]), kind_of(states[0]), "where the class kind is 4")
+            env.exit(1)
+            return
+        env.rts.gc()
+        after 0: poison_all()

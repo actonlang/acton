@@ -14,6 +14,7 @@ typedef struct generic_field_storageQ_Pair *generic_field_storageQ_Pair;
 typedef struct generic_field_storageQ_Flags *generic_field_storageQ_Flags;
 struct generic_field_storageQ_HolderG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_Holder, $WORD);
@@ -33,8 +34,12 @@ struct generic_field_storageQ_Holder {
     struct generic_field_storageQ_HolderG_class *$class;
     $WORD item;
 };
+#define generic_field_storageQ_HolderG_GCFIELDS($F, $X) \
+    $F(struct generic_field_storageQ_Holder, item, $X)
+#define generic_field_storageQ_HolderG_GCKIND ACTON_GC_KIND(struct generic_field_storageQ_Holder, generic_field_storageQ_HolderG_GCFIELDS)
 struct generic_field_storageQ_IntHolderG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_IntHolder, int64_t);
@@ -64,8 +69,12 @@ struct generic_field_storageQ_IntHolder {
     struct generic_field_storageQ_IntHolderG_class *$class;
     generic_field_storageQ_IntHolderG_optional_layout_item
 };
+#define generic_field_storageQ_IntHolderG_GCFIELDS($F, $X) \
+    generic_field_storageQ_HolderG_GCFIELDS($F, $X)
+#define generic_field_storageQ_IntHolderG_GCKIND ACTON_GC_KIND(struct generic_field_storageQ_IntHolder, generic_field_storageQ_IntHolderG_GCFIELDS)
 struct generic_field_storageQ_OptHolderG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_OptHolder, B_int);
@@ -93,8 +102,12 @@ struct generic_field_storageQ_OptHolder {
     struct generic_field_storageQ_OptHolderG_class *$class;
     generic_field_storageQ_OptHolderG_optional_layout_item
 };
+#define generic_field_storageQ_OptHolderG_GCFIELDS($F, $X) \
+    generic_field_storageQ_HolderG_GCFIELDS($F, $X)
+#define generic_field_storageQ_OptHolderG_GCKIND ACTON_GC_KIND(struct generic_field_storageQ_OptHolder, generic_field_storageQ_OptHolderG_GCFIELDS)
 struct generic_field_storageQ_PairG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_Pair, $WORD, $WORD);
@@ -120,8 +133,13 @@ struct generic_field_storageQ_Pair {
     $WORD a;
     $WORD b;
 };
+#define generic_field_storageQ_PairG_GCFIELDS($F, $X) \
+    $F(struct generic_field_storageQ_Pair, a, $X) \
+    $F(struct generic_field_storageQ_Pair, b, $X)
+#define generic_field_storageQ_PairG_GCKIND ACTON_GC_KIND(struct generic_field_storageQ_Pair, generic_field_storageQ_PairG_GCFIELDS)
 struct generic_field_storageQ_FlagsG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (generic_field_storageQ_Flags);
@@ -164,6 +182,9 @@ struct generic_field_storageQ_Flags {
     generic_field_storageQ_FlagsG_optional_layout_a
     generic_field_storageQ_FlagsG_optional_layout_b
 };
+#define generic_field_storageQ_FlagsG_GCFIELDS($F, $X) \
+    generic_field_storageQ_PairG_GCFIELDS($F, $X)
+#define generic_field_storageQ_FlagsG_GCKIND ACTON_GC_KIND(struct generic_field_storageQ_Flags, generic_field_storageQ_FlagsG_GCFIELDS)
 extern struct generic_field_storageQ_HolderG_class generic_field_storageQ_HolderG_methods;
 generic_field_storageQ_Holder generic_field_storageQ_HolderG_new($WORD);
 B_value generic_field_storageQ_HolderD___get_attr__(generic_field_storageQ_Holder self, B_str name);

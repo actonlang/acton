@@ -10,6 +10,7 @@ typedef struct linesQ_Bepa *linesQ_Bepa;
 typedef struct linesQ_main *linesQ_main;
 struct linesQ_ApaG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_Apa);
@@ -43,8 +44,15 @@ struct linesQ_Apa {
     int64_t apb;
     int64_t y;
 };
+#define linesQ_ApaG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X) \
+    $F(struct linesQ_Apa, apa, $X) \
+    $F(struct linesQ_Apa, apb, $X) \
+    $F(struct linesQ_Apa, y, $X)
+#define linesQ_ApaG_GCKIND ACTON_GC_KIND(struct linesQ_Apa, linesQ_ApaG_GCFIELDS)
 struct linesQ_BepaG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_Bepa);
@@ -71,8 +79,12 @@ struct linesQ_Bepa {
     $Catcher $catcher;
     $int64 $globkey;
 };
+#define linesQ_BepaG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X)
+#define linesQ_BepaG_GCKIND ACTON_GC_KIND(struct linesQ_Bepa, linesQ_BepaG_GCFIELDS)
 struct linesQ_mainG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (linesQ_main, B_Env);
@@ -98,6 +110,10 @@ struct linesQ_main {
     $int64 $globkey;
     B_Env mainD_linesD_envG_capture;
 };
+#define linesQ_mainG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X) \
+    $F(struct linesQ_main, mainD_linesD_envG_capture, $X)
+#define linesQ_mainG_GCKIND ACTON_GC_KIND(struct linesQ_main, linesQ_mainG_GCFIELDS)
 linesQ_Apa linesQ_ApaG_newact ();
 linesQ_Bepa linesQ_BepaG_newact ();
 linesQ_main linesQ_mainG_newact (B_Env);

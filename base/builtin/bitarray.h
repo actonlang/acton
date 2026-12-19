@@ -6,12 +6,18 @@ struct B_bitarray {
     int64_t count;
     uint64_t *data;
 };
+#define B_bitarrayG_GCFIELDS(F, X)  \
+    F(struct B_bitarray, length, X) \
+    F(struct B_bitarray, count, X)  \
+    F(struct B_bitarray, data, X)
+ACTON_GC_CHECK_FIELDS(struct B_bitarray, B_bitarrayG_GCFIELDS, 1);
 
 // Iterators over bitarrays yield every Boolean element in index order.
 typedef struct B_IteratorD_bitarray *B_IteratorD_bitarray;
 
 struct B_IteratorD_bitarrayG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     void (*__init__)(B_IteratorD_bitarray, B_bitarray);
@@ -25,6 +31,10 @@ struct B_IteratorD_bitarray {
     B_bitarray src;
     int64_t next;
 };
+#define B_IteratorD_bitarrayG_GCFIELDS(F, X) \
+    F(struct B_IteratorD_bitarray, src, X)   \
+    F(struct B_IteratorD_bitarray, next, X)
+ACTON_GC_CHECK_FIELDS(struct B_IteratorD_bitarray, B_IteratorD_bitarrayG_GCFIELDS, 1);
 
 extern struct B_IteratorD_bitarrayG_class B_IteratorD_bitarrayG_methods;
 B_IteratorD_bitarray B_IteratorD_bitarrayG_new(B_bitarray src);

@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <stdbool.h>
 #include <errno.h>
 
 #ifdef __linux__
@@ -26,7 +27,10 @@ char *strndup( const char *s1, size_t n)
 };
 #endif
 
+static void *acton_calloc1(size_t size);
+
 acton__allocator_t acton__allocator = {
+    acton_calloc1,
     malloc,
     malloc,
     realloc,
@@ -35,6 +39,19 @@ acton__allocator_t acton__allocator = {
     strdup,
     strndup
 };
+
+// Whether the allocator table holds other functions than the collector's,
+// as while modules initialize. acton_replace_allocator sets it.
+// acton_malloc_class and acton_malloc_rescanned test it: one load and one
+// branch, where a comparison of the table's calloc with GC_calloc loads two
+// addresses and compares them.
+static bool acton_alloc_libc = true;
+
+// Cleared memory from the calloc of the table, for acton_malloc while the
+// table does not hold the collector's functions
+static void *acton_calloc1(size_t size) {
+    return acton__allocator.calloc(1, size);
+}
 
 void acton_noop_free(void *ptr) {
 }
@@ -90,17 +107,63 @@ void acton_wbar_check(const void *obj, const void *slot) {
 }
 #endif
 
+// The class kind (ACTON_GC_CLASS_KIND): the collector reads the descriptor
+// of an object at byte 8, $GCdescr, of the class struct that the first word
+// of the object points to, a negative per-object descriptor (gc/gc_mark.h).
+// The first word of a free object links it to the next free object, whose
+// word at byte 8 the collector keeps cleared, and the first word of a new
+// object is NULL until acton_new or acton_new_gc stores $class: both read as
+// nothing to scan. Made before any other kind, so that it is kind 4. Every
+// message and every actor is an object of the kind, so the kind needs
+// thread-local free lists, without which each of its allocations would take
+// the allocator lock. It has them: it is the kind that GC_malloc_client_kind
+// allocates (below), and the build of the collector refuses a tl_client_kind
+// that is not below thread_freelists_kinds. Without thread-local allocation
+// every kind allocates like the normal kind.
+static void acton_init_class_kind(void) {
+    GC_word descr = (GC_word)(-(GC_signed_word)8 - GC_INDIR_PER_OBJ_BIAS) | GC_DS_PER_OBJECT;
+    unsigned kind = GC_new_kind(GC_new_free_list(), descr, 0, 1);
+    if (kind != ACTON_GC_CLASS_KIND) {
+        fprintf(stderr, "Acton RTS: the collector numbered the class kind %u, not %d, as a kind was made before it\n",
+                kind, ACTON_GC_CLASS_KIND);
+        exit(1);
+    }
+}
+
+// GC_malloc_client_kind allocates the client kind that the collector is
+// built for (gc_tl_client_kind in base/build.zig), with the kind as a
+// constant, as GC_malloc allocates the normal kind
+_Static_assert(ACTON_GC_TL_CLIENT_KIND == ACTON_GC_CLASS_KIND,
+               "GC_malloc_client_kind must allocate the class kind: gc_tl_client_kind in base/build.zig");
+
+// While modules initialize, acton_alloc_libc is set and the memory comes
+// from the C library's calloc, as for acton_malloc. Otherwise the call of the
+// collector is a tail call, which needs no frame, on the path that the branch
+// hint makes the straight one. Both calls pass size in the register it came
+// in.
+void *acton_malloc_class(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind(size);
+}
+
+GC_descr acton_gc_descriptor(const GC_word *bm, size_t nwords) {
+    GC_descr d = GC_make_descriptor(bm, nwords);
+    return d != 0 ? d : GC_DS_BITMAP;
+}
+
 // The collector reads the dirty bits only in incremental mode (generational
 // mode). There, memory that code without the write barrier writes pointers
 // into comes from a collector kind that every read rescans
 // (GC_set_kind_always_rescanned): libuv writes into the uv loops, handles and
 // requests, inside API calls and inside uv_run. libuv's own allocations are
-// uncollectable, which the collector also rescans at every read. The kind has
-// no thread-local free lists, so every allocation from it takes the allocator
-// lock, once per uv request such as a TCP write. In ordinary mode the
-// functions below return ordinary GC memory instead, which uv requests get
-// from the thread's own free lists. GC_INIT sets the mode, before the first
-// of these allocations, and nothing changes it afterwards.
+// uncollectable, which the collector also rescans at every read. Every
+// allocation from the kind takes the allocator lock, once per uv request such
+// as a TCP write, as GC_generic_malloc allocates from the global free lists
+// of the kind. In ordinary mode the functions below return ordinary GC memory
+// instead, which uv requests get from the thread's own free lists. GC_INIT
+// sets the mode, before the first of these allocations, and nothing changes
+// it afterwards.
 static int acton_rescanned_kind = -1;
 
 static void acton_init_rescanned_kind(void) {
@@ -115,7 +178,7 @@ static void *gc_malloc_rescanned(size_t size) {
 void *acton_malloc_rescanned(size_t size) {
     // C library memory while the allocator is the C library's, ordinary GC
     // memory in ordinary mode
-    if (acton__allocator.calloc != GC_calloc || !GC_is_incremental_mode())
+    if (acton_alloc_libc || !GC_is_incremental_mode())
         return acton_malloc(size);
     return gc_malloc_rescanned(size);
 }
@@ -179,6 +242,7 @@ void acton_init_alloc() {
                         calloc,
                         free);
 
+    acton_init_class_kind();
     acton_init_rescanned_kind();
     uv_replace_allocator(uv_gc_malloc,
                          uv_gc_realloc,
@@ -208,6 +272,8 @@ int acton_replace_allocator(acton_malloc_func malloc_func,
     acton__allocator.free = free_func;
     acton__allocator.strdup = strdup_func;
     acton__allocator.strndup = strndup_func;
+    acton_alloc_libc = calloc_func != GC_calloc;
+    acton__allocator.malloc_cleared = acton_alloc_libc ? acton_calloc1 : GC_malloc;
 
     // bsdnt only allocates limb arrays and digit strings, never pointers
     bsdnt_replace_allocator(acton__allocator.malloc_atomic,
@@ -218,7 +284,7 @@ int acton_replace_allocator(acton_malloc_func malloc_func,
 }
 
 void* acton_malloc(size_t size) {
-    return acton__allocator.calloc(1, size);
+    return acton__allocator.malloc_cleared(size);
 }
 
 void* acton_malloc_atomic(size_t size) {

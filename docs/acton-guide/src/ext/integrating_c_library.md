@@ -278,7 +278,7 @@ B_bytes zlibQ_compress(B_bytes data) {
 
 Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap, so we know we must use `acton_malloc` for any value that we return. Any other local variables within the function can use classic malloc, as long as we make sure to explicitly free it up. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Also note that in this particular case, we know that the returned bytes value itself is not going to contain any pointers, so by using `acton_malloc_atomic` we can get a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
 
-Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
+Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values, and the garbage collector does not scan the integer attributes of objects either. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
 
 `actBytesFromCStringLength((char *)output_buffer, output_len)` returns exactly the bytes zlib wrote, including any embedded NUL bytes.
 
@@ -383,6 +383,118 @@ user@host:~/acton-zlib$
 ```
 
 And with that, we're done! A simple wrapper around zlib, which is also available [on GitHub](https://github.com/actonlang/acton-zlib) if you want to study it further.
+
+## Classes written in C
+
+A class can be written in C as well. When the `__init__` of a class is
+`NotImplemented`, the compiler leaves the instance struct of the class, which
+holds the attributes of each object of the class, to the C extension, along
+with `__init__` and the other `NotImplemented` methods:
+
+```python
+class Handle:
+    pure def __init__(self, n: int, name: str) -> None:
+        NotImplemented
+
+    pure def get(self) -> int:
+        NotImplemented
+```
+
+The compiler does the same for a class whose body is `NotImplemented` when
+no ancestor of the class defines `__init__`, which `value` and `object` only
+declare. Such a class has no constructor, and the C extension makes its
+objects with `acton_new`.
+
+As with functions, there is no Acton code to infer the types and effects of
+the methods from, so they are declared, and they give the C functions their
+form. The generated header of the module in `out/types` gives the name of the
+struct, here `struct exampleQ_handleQ_Handle` for the module `handle` of the
+project `example`, and the generated `.c` file holds the skeletons of the
+methods. The struct starts with `$class`, a pointer to the class struct. Next
+to the struct, the C extension defines its field list, a macro with the name
+of the struct followed by `G_GCFIELDS`, which applies `F` to every member
+after `$class`:
+
+```c
+struct exampleQ_handleQ_Handle {
+    struct exampleQ_handleQ_HandleG_class *$class;
+    int64_t n;
+    B_str name;
+};
+#define exampleQ_handleQ_HandleG_GCFIELDS(F, X) \
+    F(struct exampleQ_handleQ_Handle, n, X) \
+    F(struct exampleQ_handleQ_Handle, name, X)
+
+B_NoneType exampleQ_handleQ_HandleD___init__(exampleQ_handleQ_Handle self, int64_t n, B_str name) {
+    self->n = n;
+    ACTON_STORE(self, self->name, name);
+    return B_None;
+}
+
+int64_t exampleQ_handleQ_HandleD_get(exampleQ_handleQ_Handle self) {
+    return self->n;
+}
+```
+
+`__init__` stores `name` through the write barrier, see
+[Storing pointers into GC memory](#storing-pointers-into-gc-memory).
+
+When the program starts, the module makes a descriptor of the members of
+pointer type from the list and stores it in the class struct, where the
+garbage collector reads it: it scans the members of pointer type of an
+object of the class and no other member. The struct and its list follow
+these rules:
+
+- Every member in the list is a pointer, also an atomic one, or a scalar: an
+  integer, a floating point number, a `bool`, an enumeration, a complex
+  number or a vector of numbers.
+- A pointer to GC memory is kept in a member of pointer type.
+- A member of a nested struct is named by its path, as `pos.x` names the
+  member `x` of a struct member `pos`. An array has no place in the struct:
+  allocate it on its own and keep a pointer to it.
+- An attribute that the class declares in Acton, which the methods written in
+  Acton read and write, is a member of the same name and C type.
+
+The generated constructor and deserializer allocate the objects of the class
+from the memory that the list asks for. C code that makes objects of the
+class asks for the same, as where the class has no constructor or where the C
+extension writes its deserializer itself: it passes the macro with the name
+of the struct followed by `G_GCKIND`, which the generated header defines from
+the list, as the kind to `acton_new`. Without a member of pointer type the
+garbage collector does not scan that memory, and it is not cleared:
+`__init__`, or the C code that makes an object, writes every member, and
+after `deserialize` only the attributes that the class declares in Acton hold
+values. With a member of pointer type the memory starts cleared.
+
+Only the C extension declares the struct, so the objects of the class can be
+used only in its module. Another module can create them and pass them on,
+but it sees the struct as an incomplete type, so the C compiler stops the
+build where that module calls a method of the class or reads an attribute.
+
+A class written in C cannot be subclassed, neither in its module nor in
+another one. It can itself subclass only classes whose objects hold no
+attributes: `value`, which a class subclasses when it names no other,
+`object`, and classes that declare no attributes and subclass only such
+classes, but not `Exception`, whose objects hold attributes. So the
+struct written in C never has to follow the layout of the struct of another
+class: after `$class`, it holds the members that the C code needs, the
+attributes that the class declares in Acton among them.
+
+The generated `.c` file checks the list after it includes the C extension. The
+build stops:
+
+- if the C extension defines no list, with a message that names the macro to
+  define,
+- if a member in the list is neither a pointer nor a scalar,
+- if a word of the struct after `$class` lies in no member in the list, such
+  as the word of a member that the list leaves out or a word of alignment
+  padding,
+- if a class subclasses the class, with a message that states the rule,
+- if the class subclasses a class whose objects hold attributes, with a
+  message that states the rule.
+
+The check covers 64 words, or more if the class declares more attributes in
+Acton. A larger instance struct written in C stops the build.
 
 ## Storing pointers into GC memory
 

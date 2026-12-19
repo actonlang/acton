@@ -193,6 +193,8 @@ pub fn build(b: *std.Build) void {
         .disable_realloc_free = gc_realloc_no_free,
         .disable_thread_local_warmup = gc_no_thread_local_warmup,
         .tl_refill_max = gc_thread_local_refill_blocks,
+        .thread_freelists_kinds = gcThreadFreelistsKinds(gc_enable_threads),
+        .tl_client_kind = gc_tl_client_kind,
         .CFLAGS_EXTRA = gcCflagsExtra(target.result),
     });
     const libgc = dep_libgc.artifact("gc");
@@ -209,6 +211,7 @@ pub fn build(b: *std.Build) void {
         \\#define ACTON_GC_LOG_BLOCK {d}
         \\#define ACTON_GC_LOG_PHT {d}
         \\#define ACTON_GC_MODE_GENERATIONAL {d}
+        \\#define ACTON_GC_TL_CLIENT_KIND {d}
         \\#ifdef __cplusplus
         \\extern "C" {{
         \\#endif
@@ -224,7 +227,7 @@ pub fn build(b: *std.Build) void {
         \\#endif
         \\#endif
         \\
-    , .{ @intFromBool(gc_enable_threads), gc_log_block, gc_log_pht, @intFromBool(gc_mode_generational) }));
+    , .{ @intFromBool(gc_enable_threads), gc_log_block, gc_log_pht, @intFromBool(gc_mode_generational), gc_tl_client_kind }));
     // The effective settings depend on the collector defaults and its
     // configuration macros, so read them from the collector's private header,
     // compiled with the C flags of libgc itself.
@@ -596,6 +599,19 @@ pub fn gcTinyFreelists(t: std.Target, size_limit: u32) u32 {
     if (size_limit == 0) return 0;
     return size_limit / (2 * (t.ptrBitWidth() / 8)) + 1;
 }
+
+// The collector's THREAD_FREELISTS_KINDS, the number of kinds from 0 up that
+// have thread-local free lists: the predefined kinds 0 to 3 and kind 4, the
+// first kind that the RTS makes, right after GC_INIT. Without threads the
+// collector has no thread-local free lists, and 0 keeps its default.
+pub fn gcThreadFreelistsKinds(enable_threads: bool) u32 {
+    return if (enable_threads) 5 else 0;
+}
+
+// The collector's GC_TL_CLIENT_KIND: kind 4, the first kind that the RTS
+// makes, which GC_malloc_client_kind allocates with the kind as a constant,
+// as GC_malloc allocates the normal kind.
+pub const gc_tl_client_kind: u32 = 4;
 
 // The collector's extra C flags. On Windows, CONSOLE_LOG makes the collector
 // write its log, its warnings and the message of a fatal error to stderr, as on

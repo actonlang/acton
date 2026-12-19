@@ -49,7 +49,7 @@ What keeps a GC object alive
 - `acton refs`, `acton jump0` and `acton outgoing` read a stopped program, at a breakpoint or attached with `lldb -p PID`. They take struct layouts from the debug info of the RTS and the collector. To find addresses, print the objects: an actor prints as `<$Actor -1089 keepaliveQ_Leaf at 0x107b03e20>`.
 - `acton refs ADDRESS...` searches what the collector scans for pointers (its heap, its static roots, each thread's stack from the stack pointer up, and the registers) for words that point into the GC object at ADDRESS. Then it does the same for each marked GC object among them, until each branch ends at a root. ADDRESS is a number or an expression, such as `self`.
   - Each `<-` line is something that points into the object above it: a GC object (its start and the offset of the pointer in it, the symbol that its first word points to, which is the class of an Acton object, its size, mark bit and kind), a static root, a stack frame (with the local variable that holds the pointer), or a register.
-  - The mark bits are those of the last collection. The walk does not go past unmarked objects, which were garbage then, nor past pointer-free objects, whose words the collector does not scan. Uncollectable objects are roots. Run a collection right before you stop the program, for example with `env.rts.gc()`.
+  - The mark bits are those of the last collection. The walk does not go past unmarked objects, which were garbage then, nor past pointer-free objects, whose words the collector does not scan. In an object of the class kind, such as a message, the collector scans only the words that the descriptor of its class names: a word that the descriptor does not name is shown as not scanned, and the walk does not go on from it. Uncollectable objects are roots. Run a collection right before you stop the program, for example with `env.rts.gc()`.
   - `-s/--summary` prints one line per root instead of the tree, with the number of words in the root that lead to ADDRESS and the objects in between, for example `42x ?(272) <- stack of thread #11 (Worker 1), uv__io_poll`. `-d/--depth N` limits the walk to N objects (default 10).
   - Example: a `Leaf` actor with `__cleanup__` that a `Holder` actor keeps in a list:
     ```
@@ -61,7 +61,7 @@ What keeps a GC object alive
           <- 0x107b03f70+96: keepaliveQ_HolderG_methods, 112 bytes, marked
             <- 0x107a3fd80+104: keepaliveQ_mainG_methods, 128 bytes, marked
               <- static keepalive`root_actor+0
-              <- 0x107a5ff20+16: B_MsgG_methods, 80 bytes, unmarked
+              <- 0x107a5ff20+16: B_MsgG_methods, 80 bytes, unmarked, class kind
     ```
 - `acton jump0` prints, for every worker, `jump_top` and each word of the `jump0` exception frame in its `WorkerCtx` that points into a GC object. The first continuation in each call of `wt_work_cb()` pushes `jump0` with a setjmp, which saves the worker's registers in it, and the collector scans them until `clear_before_poll()` drops the frame before the worker polls. Example, in a `--fast` build stopped in a continuation on worker 3:
   ```

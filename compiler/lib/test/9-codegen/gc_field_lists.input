@@ -1,0 +1,634 @@
+# recursive group:
+class Scalars (__builtin__.value):
+    pure def __get_attr__ (self : Scalars, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Scalars) -> None:
+        pass
+        return None
+    @property
+    i : __builtin__.int
+    @property
+    f : __builtin__.float
+    @property
+    b : __builtin__.bool
+    @property
+    s : __builtin__.str
+    pure def __init__ (self : Scalars, i : UNBOXED __builtin__.int, s : __builtin__.str) -> None:
+        self.i = (UNBOX __builtin__.int i)
+        self.f = (UNBOX __builtin__.float 0.5)
+        self.b = (UNBOX __builtin__.bool True)
+        self.s = s
+        return None
+class Fixed (__builtin__.value):
+    pure def __get_attr__ (self : Fixed, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Fixed) -> None:
+        pass
+        return None
+    @property
+    a : __builtin__.i8
+    @property
+    b : __builtin__.i16
+    @property
+    c : __builtin__.i32
+    @property
+    d : __builtin__.u8
+    @property
+    e : __builtin__.u16
+    @property
+    f : __builtin__.u32
+    @property
+    g : __builtin__.u64
+    @property
+    h : __builtin__.u1
+    @property
+    s : __builtin__.str
+    pure def __init__ (self : Fixed, s : __builtin__.str) -> None:
+        self.a = i8((BOX __builtin__.int (UNBOX __builtin__.int 1)), None)
+        self.b = i16((BOX __builtin__.int (UNBOX __builtin__.int 2)), None)
+        self.c = i32((BOX __builtin__.int (UNBOX __builtin__.int 3)), None)
+        self.d = u8((BOX __builtin__.int (UNBOX __builtin__.int 4)), None)
+        self.e = u16((BOX __builtin__.int (UNBOX __builtin__.int 5)), None)
+        self.f = u32((BOX __builtin__.int (UNBOX __builtin__.int 6)), None)
+        self.g = u64((BOX __builtin__.int (UNBOX __builtin__.int 7)), None)
+        self.h = u1((BOX __builtin__.int (UNBOX __builtin__.int 1)), None)
+        self.s = s
+        return None
+class Optionals (__builtin__.value):
+    pure def __get_attr__ (self : Optionals, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Optionals) -> None:
+        pass
+        return None
+    @property
+    oi : ?__builtin__.int
+    @property
+    of : ?__builtin__.float
+    @property
+    ob : ?__builtin__.bool
+    @property
+    o8 : ?__builtin__.u8
+    @property
+    s : __builtin__.str
+    @property
+    ol : ?__builtin__.list[__builtin__.int]
+    pure def __init__ (self : Optionals, s : __builtin__.str) -> None:
+        self.oi = (BOX __builtin__.int (UNBOX __builtin__.int 1))
+        self.of = None
+        self.ob = (BOX __builtin__.bool True)
+        self.o8 = (BOX __builtin__.u8 u8((BOX __builtin__.int (UNBOX __builtin__.int 4)), None))
+        self.s = s
+        self.ol = None
+        return None
+class Point (__builtin__.value):
+    pure def __get_attr__ (self : Point, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Point) -> None:
+        pass
+        return None
+    @property
+    x : __builtin__.int
+    @property
+    y : __builtin__.float
+    pure def __init__ (self : Point, x : UNBOXED __builtin__.int) -> None:
+        self.x = (UNBOX __builtin__.int x)
+        self.y = (UNBOX __builtin__.float 1.5)
+        return None
+class Holder[T] (__builtin__.value):
+    pure def __get_attr__ (self : Holder[T], name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Holder[T]) -> None:
+        pass
+        return None
+    @property
+    item : T
+    @property
+    count : __builtin__.int
+    pure def __init__ (self : Holder[T], item : T) -> None:
+        self.item = item
+        self.count = (UNBOX __builtin__.int 1)
+        return None
+class IntHolder (Holder[__builtin__.int], __builtin__.value):
+    pure def __get_attr__ (self : IntHolder, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : IntHolder) -> None:
+        Holder.G_init@[__builtin__.int](self)
+        return None
+    @property
+    extra : __builtin__.int
+    @property
+    name : __builtin__.str
+    pure def __init__ (self : IntHolder, item : UNBOXED __builtin__.int, name : __builtin__.str) -> None:
+        Holder.__init__@[__builtin__.int](self, (BOX __builtin__.int item))
+        self.extra = (UNBOX __builtin__.int 2)
+        self.name = name
+        return None
+class OptHolder (Holder[?__builtin__.int], __builtin__.value):
+    pure def __get_attr__ (self : OptHolder, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : OptHolder) -> None:
+        Holder.G_init@[?__builtin__.int](self)
+        return None
+    @property
+    o : ?__builtin__.int
+    pure def __init__ (self : OptHolder, item : ?__builtin__.int) -> None:
+        Holder.__init__@[?__builtin__.int](self, item)
+        self.o = item
+        return None
+class Pair[A, B] (__builtin__.value):
+    pure def __get_attr__ (self : Pair[A, B], name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Pair[A, B]) -> None:
+        pass
+        return None
+    @property
+    a : A
+    @property
+    b : B
+    pure def __init__ (self : Pair[A, B], a : A, b : B) -> None:
+        self.a = a
+        self.b = b
+        return None
+class Flags (Pair[__builtin__.bool, __builtin__.bool], __builtin__.value):
+    pure def __get_attr__ (self : Flags, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Flags) -> None:
+        Pair.G_init@[__builtin__.bool, __builtin__.bool](self)
+        return None
+    pure def __init__ (self : Flags) -> None:
+        Pair.__init__@[__builtin__.bool, __builtin__.bool](self, True, False)
+        return None
+class Wide (__builtin__.value):
+    pure def __get_attr__ (self : Wide, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Wide) -> None:
+        pass
+        return None
+    @property
+    f0 : __builtin__.int
+    @property
+    f1 : __builtin__.str
+    @property
+    f2 : __builtin__.int
+    @property
+    f3 : __builtin__.str
+    @property
+    f4 : __builtin__.int
+    @property
+    f5 : __builtin__.str
+    @property
+    f6 : __builtin__.int
+    @property
+    f7 : __builtin__.str
+    @property
+    f8 : __builtin__.int
+    @property
+    f9 : __builtin__.str
+    @property
+    f10 : __builtin__.int
+    @property
+    f11 : __builtin__.str
+    @property
+    f12 : __builtin__.int
+    @property
+    f13 : __builtin__.str
+    @property
+    f14 : __builtin__.int
+    @property
+    f15 : __builtin__.str
+    @property
+    f16 : __builtin__.int
+    @property
+    f17 : __builtin__.str
+    @property
+    f18 : __builtin__.int
+    @property
+    f19 : __builtin__.str
+    @property
+    f20 : __builtin__.int
+    @property
+    f21 : __builtin__.str
+    @property
+    f22 : __builtin__.int
+    @property
+    f23 : __builtin__.str
+    @property
+    f24 : __builtin__.int
+    @property
+    f25 : __builtin__.str
+    @property
+    f26 : __builtin__.int
+    @property
+    f27 : __builtin__.str
+    @property
+    f28 : __builtin__.int
+    @property
+    f29 : __builtin__.str
+    @property
+    f30 : __builtin__.int
+    @property
+    f31 : __builtin__.str
+    @property
+    f32 : __builtin__.int
+    @property
+    f33 : __builtin__.str
+    @property
+    f34 : __builtin__.int
+    @property
+    f35 : __builtin__.str
+    @property
+    f36 : __builtin__.int
+    @property
+    f37 : __builtin__.str
+    @property
+    f38 : __builtin__.int
+    @property
+    f39 : __builtin__.str
+    @property
+    f40 : __builtin__.int
+    @property
+    f41 : __builtin__.str
+    @property
+    f42 : __builtin__.int
+    @property
+    f43 : __builtin__.str
+    @property
+    f44 : __builtin__.int
+    @property
+    f45 : __builtin__.str
+    @property
+    f46 : __builtin__.int
+    @property
+    f47 : __builtin__.str
+    @property
+    f48 : __builtin__.int
+    @property
+    f49 : __builtin__.str
+    @property
+    f50 : __builtin__.int
+    @property
+    f51 : __builtin__.str
+    @property
+    f52 : __builtin__.int
+    @property
+    f53 : __builtin__.str
+    @property
+    f54 : __builtin__.int
+    @property
+    f55 : __builtin__.str
+    @property
+    f56 : __builtin__.int
+    @property
+    f57 : __builtin__.str
+    @property
+    f58 : __builtin__.int
+    @property
+    f59 : __builtin__.str
+    @property
+    f60 : __builtin__.int
+    @property
+    f61 : __builtin__.str
+    @property
+    f62 : __builtin__.int
+    @property
+    f63 : __builtin__.str
+    @property
+    f64 : __builtin__.int
+    @property
+    f65 : __builtin__.str
+    @property
+    f66 : __builtin__.int
+    @property
+    f67 : __builtin__.str
+    @property
+    f68 : __builtin__.int
+    @property
+    f69 : __builtin__.str
+    pure def __init__ (self : Wide, n : UNBOXED __builtin__.int, s : __builtin__.str) -> None:
+        self.f0 = (UNBOX __builtin__.int n)
+        self.f1 = s
+        self.f2 = (UNBOX __builtin__.int n)
+        self.f3 = s
+        self.f4 = (UNBOX __builtin__.int n)
+        self.f5 = s
+        self.f6 = (UNBOX __builtin__.int n)
+        self.f7 = s
+        self.f8 = (UNBOX __builtin__.int n)
+        self.f9 = s
+        self.f10 = (UNBOX __builtin__.int n)
+        self.f11 = s
+        self.f12 = (UNBOX __builtin__.int n)
+        self.f13 = s
+        self.f14 = (UNBOX __builtin__.int n)
+        self.f15 = s
+        self.f16 = (UNBOX __builtin__.int n)
+        self.f17 = s
+        self.f18 = (UNBOX __builtin__.int n)
+        self.f19 = s
+        self.f20 = (UNBOX __builtin__.int n)
+        self.f21 = s
+        self.f22 = (UNBOX __builtin__.int n)
+        self.f23 = s
+        self.f24 = (UNBOX __builtin__.int n)
+        self.f25 = s
+        self.f26 = (UNBOX __builtin__.int n)
+        self.f27 = s
+        self.f28 = (UNBOX __builtin__.int n)
+        self.f29 = s
+        self.f30 = (UNBOX __builtin__.int n)
+        self.f31 = s
+        self.f32 = (UNBOX __builtin__.int n)
+        self.f33 = s
+        self.f34 = (UNBOX __builtin__.int n)
+        self.f35 = s
+        self.f36 = (UNBOX __builtin__.int n)
+        self.f37 = s
+        self.f38 = (UNBOX __builtin__.int n)
+        self.f39 = s
+        self.f40 = (UNBOX __builtin__.int n)
+        self.f41 = s
+        self.f42 = (UNBOX __builtin__.int n)
+        self.f43 = s
+        self.f44 = (UNBOX __builtin__.int n)
+        self.f45 = s
+        self.f46 = (UNBOX __builtin__.int n)
+        self.f47 = s
+        self.f48 = (UNBOX __builtin__.int n)
+        self.f49 = s
+        self.f50 = (UNBOX __builtin__.int n)
+        self.f51 = s
+        self.f52 = (UNBOX __builtin__.int n)
+        self.f53 = s
+        self.f54 = (UNBOX __builtin__.int n)
+        self.f55 = s
+        self.f56 = (UNBOX __builtin__.int n)
+        self.f57 = s
+        self.f58 = (UNBOX __builtin__.int n)
+        self.f59 = s
+        self.f60 = (UNBOX __builtin__.int n)
+        self.f61 = s
+        self.f62 = (UNBOX __builtin__.int n)
+        self.f63 = s
+        self.f64 = (UNBOX __builtin__.int n)
+        self.f65 = s
+        self.f66 = (UNBOX __builtin__.int n)
+        self.f67 = s
+        self.f68 = (UNBOX __builtin__.int n)
+        self.f69 = s
+        return None
+class SubOptionals (Optionals, __builtin__.value):
+    pure def __get_attr__ (self : SubOptionals, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : SubOptionals) -> None:
+        Optionals.G_init(self)
+        return None
+    @property
+    oj : ?__builtin__.int
+    @property
+    t : __builtin__.str
+    pure def __init__ (self : SubOptionals, s : __builtin__.str) -> None:
+        Optionals.__init__(self, s)
+        self.oj = (BOX __builtin__.int (UNBOX __builtin__.int 2))
+        self.t = s
+        return None
+class Fault (__builtin__.Exception, __builtin__.BaseException, __builtin__.value):
+    pure def __get_attr__ (self : Fault, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Fault) -> None:
+        pass
+        return None
+    @property
+    code : __builtin__.int
+    pure def __init__ (self : Fault, code : UNBOXED __builtin__.int) -> None:
+        self.error_message = "\"fault\""
+        self.code = (UNBOX __builtin__.int code)
+        return None
+class Native (__builtin__.value):
+    pure def __get_attr__ (self : Native, name : __builtin__.str) -> ?__builtin__.value:
+        return None
+    pure def G_init (self : Native) -> None:
+        pass
+        return None
+    @property
+    count : __builtin__.int
+    pure def __init__ (self : Native, count : UNBOXED __builtin__.int) -> None:
+        NotImplemented
+# (recursive group)
+
+# recursive group:
+class L_1pure ($pure[(), (__builtin__.int, __builtin__.str)], $mut[(), (__builtin__.int, __builtin__.str)], $proc[(), (__builtin__.int, __builtin__.str)], __builtin__.value):
+    @property
+    k : __builtin__.int
+    @property
+    s : __builtin__.str
+    pure def __init__ (L_self : L_1pure, k : UNBOXED __builtin__.int, s : __builtin__.str) -> None:
+        L_self.k = (UNBOX __builtin__.int k)
+        L_self.s = s
+        return None
+    # recursive group:
+    proc def __call__ (L_self : L_1pure, L_cont : $Cont[(__builtin__.int, __builtin__.str)]) -> $R:
+        return $R_CONT@[__builtin__.value](L_cont, L_self.__eval__())
+    pure def __eval__ (L_self : L_1pure) -> (__builtin__.int, __builtin__.str):
+        k: UNBOXED __builtin__.int = L_self.k
+        s: __builtin__.str = L_self.s
+        return ((BOX __builtin__.int k), s)
+    # (recursive group)
+pure def capture (k : UNBOXED __builtin__.int, s : __builtin__.str) -> $pure[(), (__builtin__.int, __builtin__.str)]:
+    return L_1pure((UNBOX __builtin__.int k), s)
+# (recursive group)
+
+# recursive group:
+class L_2proc ($proc[(), __builtin__.int], __builtin__.value):
+    @property
+    self : Worker
+    @property
+    n : __builtin__.int
+    pure def __init__ (L_self : L_2proc, self : Worker, n : UNBOXED __builtin__.int) -> None:
+        L_self.self = self
+        L_self.n = (UNBOX __builtin__.int n)
+        return None
+    proc def __call__ (L_self : L_2proc, C_cont : $Cont[__builtin__.int]) -> $R:
+        self: Worker = L_self.self
+        n: UNBOXED __builtin__.int = L_self.n
+        return self.workG_local(C_cont, (UNBOX __builtin__.int n))
+proc def L_3C_2cont (self : Counter, total : UNBOXED __builtin__.int, C_cont : $Cont[__builtin__.int], C_3res : None) -> $R:
+    self.count += (UNBOX __builtin__.int total)
+    self.ratio = (self.ratio / (UNBOX __builtin__.float 2.0))
+    return $R_CONT@[__builtin__.int](C_cont, (BOX __builtin__.int total))
+class L_7Cont ($Cont[None], __builtin__.value):
+    @property
+    total : __builtin__.int
+    @property
+    N_2iter : __builtin__.Iterator[__builtin__.int]
+    @property
+    self : Counter
+    @property
+    C_cont : $Cont[__builtin__.int]
+    pure def __init__ (L_self : L_7Cont, total : UNBOXED __builtin__.int, N_2iter : __builtin__.Iterator[__builtin__.int], self : Counter, C_cont : $Cont[__builtin__.int]) -> None:
+        L_self.total = (UNBOX __builtin__.int total)
+        L_self.N_2iter = N_2iter
+        L_self.self = self
+        L_self.C_cont = C_cont
+        return None
+    proc def __call__ (L_self : L_7Cont, G_skip : None) -> $R:
+        total: UNBOXED __builtin__.int = L_self.total
+        N_2iter: __builtin__.Iterator[__builtin__.int] = L_self.N_2iter
+        self: Counter = L_self.self
+        C_cont: $Cont[__builtin__.int] = L_self.C_cont
+        return L_4C_4loop(N_2iter, self, C_cont, G_skip, (UNBOX __builtin__.int total))
+proc def L_6C_8cont (N_2iter : __builtin__.Iterator[__builtin__.int], self : Counter, C_cont : $Cont[__builtin__.int], C_9res : UNBOXED __builtin__.int, total : UNBOXED __builtin__.int) -> $R:
+    C_1pre: UNBOXED __builtin__.int = (UNBOX __builtin__.int C_9res)
+    (UNBOX __builtin__.int total) += (UNBOX __builtin__.int C_1pre)
+    return $R_CONT@[None](L_7Cont((UNBOX __builtin__.int total), N_2iter, self, C_cont), None)
+class L_8Cont ($Cont[__builtin__.int], __builtin__.value):
+    @property
+    total : __builtin__.int
+    @property
+    N_2iter : __builtin__.Iterator[__builtin__.int]
+    @property
+    self : Counter
+    @property
+    C_cont : $Cont[__builtin__.int]
+    pure def __init__ (L_self : L_8Cont, total : UNBOXED __builtin__.int, N_2iter : __builtin__.Iterator[__builtin__.int], self : Counter, C_cont : $Cont[__builtin__.int]) -> None:
+        L_self.total = (UNBOX __builtin__.int total)
+        L_self.N_2iter = N_2iter
+        L_self.self = self
+        L_self.C_cont = C_cont
+        return None
+    proc def __call__ (L_self : L_8Cont, C_9res : __builtin__.int) -> $R:
+        total: UNBOXED __builtin__.int = L_self.total
+        N_2iter: __builtin__.Iterator[__builtin__.int] = L_self.N_2iter
+        self: Counter = L_self.self
+        C_cont: $Cont[__builtin__.int] = L_self.C_cont
+        return L_6C_8cont(N_2iter, self, C_cont, (UNBOX __builtin__.int C_9res), (UNBOX __builtin__.int total))
+class L_9Cont ($Cont[None], __builtin__.value):
+    @property
+    self : Counter
+    @property
+    total : __builtin__.int
+    @property
+    C_cont : $Cont[__builtin__.int]
+    pure def __init__ (L_self : L_9Cont, self : Counter, total : UNBOXED __builtin__.int, C_cont : $Cont[__builtin__.int]) -> None:
+        L_self.self = self
+        L_self.total = (UNBOX __builtin__.int total)
+        L_self.C_cont = C_cont
+        return None
+    proc def __call__ (L_self : L_9Cont, G_1 : None) -> $R:
+        self: Counter = L_self.self
+        total: UNBOXED __builtin__.int = L_self.total
+        C_cont: $Cont[__builtin__.int] = L_self.C_cont
+        return L_3C_2cont(self, (UNBOX __builtin__.int total), C_cont, G_1)
+proc def L_5C_6cont (N_2iter : __builtin__.Iterator[__builtin__.int], self : Counter, C_cont : $Cont[__builtin__.int], C_7res : None, total : UNBOXED __builtin__.int) -> $R:
+    N_3maybe: __builtin__.maybe[__builtin__.int] = N_2iter.__next__()
+    if isinstance(N_3maybe, __builtin__.just):
+        i: UNBOXED __builtin__.int = (UNBOX __builtin__.int $CAST@[__builtin__.maybe[__builtin__.int], __builtin__.just[__builtin__.int]](N_3maybe).val)
+        return $AWAIT@[__builtin__.int](L_8Cont((UNBOX __builtin__.int total), N_2iter, self, C_cont), (async self.CounterD_gc_field_listsD_wG_capture.work)((UNBOX __builtin__.int i)))
+    else:
+        return $R_CONT@[None](L_9Cont(self, (UNBOX __builtin__.int total), C_cont), None)
+class L_10Cont ($Cont[None], __builtin__.value):
+    @property
+    total : __builtin__.int
+    @property
+    N_2iter : __builtin__.Iterator[__builtin__.int]
+    @property
+    self : Counter
+    @property
+    C_cont : $Cont[__builtin__.int]
+    pure def __init__ (L_self : L_10Cont, total : UNBOXED __builtin__.int, N_2iter : __builtin__.Iterator[__builtin__.int], self : Counter, C_cont : $Cont[__builtin__.int]) -> None:
+        L_self.total = (UNBOX __builtin__.int total)
+        L_self.N_2iter = N_2iter
+        L_self.self = self
+        L_self.C_cont = C_cont
+        return None
+    proc def __call__ (L_self : L_10Cont, G_skip : None) -> $R:
+        total: UNBOXED __builtin__.int = L_self.total
+        N_2iter: __builtin__.Iterator[__builtin__.int] = L_self.N_2iter
+        self: Counter = L_self.self
+        C_cont: $Cont[__builtin__.int] = L_self.C_cont
+        return L_5C_6cont(N_2iter, self, C_cont, G_skip, (UNBOX __builtin__.int total))
+proc def L_4C_4loop (N_2iter : __builtin__.Iterator[__builtin__.int], self : Counter, C_cont : $Cont[__builtin__.int], C_5res : None, total : UNBOXED __builtin__.int) -> $R:
+    if True:
+        if True:
+            pass
+            return $R_CONT@[None](L_10Cont((UNBOX __builtin__.int total), N_2iter, self, C_cont), None)
+        else:
+            return $R_CONT@[None](L_9Cont(self, (UNBOX __builtin__.int total), C_cont), None)
+    else:
+        return $R_CONT@[None](L_9Cont(self, (UNBOX __builtin__.int total), C_cont), None)
+class L_11proc ($proc[(), __builtin__.int], __builtin__.value):
+    @property
+    self : Counter
+    @property
+    n : __builtin__.int
+    pure def __init__ (L_self : L_11proc, self : Counter, n : UNBOXED __builtin__.int) -> None:
+        L_self.self = self
+        L_self.n = (UNBOX __builtin__.int n)
+        return None
+    proc def __call__ (L_self : L_11proc, C_cont : $Cont[__builtin__.int]) -> $R:
+        self: Counter = L_self.self
+        n: UNBOXED __builtin__.int = L_self.n
+        return self.runG_local(C_cont, (UNBOX __builtin__.int n))
+class Worker (__builtin__.Actor, __builtin__.value):
+    com def __init__ (self : Worker) -> None:
+        __builtin__.Actor.__init__($CAST@[Worker, __builtin__.Actor](self))
+        $CAST@[Worker, __builtin__.Actor](self)
+        return None
+    proc def workG_local (self : Worker, C_cont : $Cont[__builtin__.int], n : UNBOXED __builtin__.int) -> $R:
+        N_tmp: UNBOXED __builtin__.int = ((UNBOX __builtin__.int n) * (UNBOX __builtin__.int 2))
+        return $R_CONT@[__builtin__.int](C_cont, (BOX __builtin__.int N_tmp))
+    action def work (self : Worker, n : UNBOXED __builtin__.int) -> UNBOXED __builtin__.int:
+        return $ASYNC@[__builtin__.int](self, L_2proc(self, (UNBOX __builtin__.int n)))
+class Counter (__builtin__.Actor, __builtin__.value):
+    @property
+    CounterD_gc_field_listsD_wG_capture : Worker
+    @property
+    count : __builtin__.int
+    @property
+    ratio : __builtin__.float
+    @property
+    label : __builtin__.str
+    com def __init__ (self : Counter, w : Worker) -> None:
+        self.CounterD_gc_field_listsD_wG_capture = w
+        __builtin__.Actor.__init__($CAST@[Counter, __builtin__.Actor](self))
+        $CAST@[Counter, __builtin__.Actor](self)
+        self.count = (UNBOX __builtin__.int 0)
+        self.ratio = (UNBOX __builtin__.float 0.5)
+        self.label = "\"c\""
+        return None
+    proc def runG_local (self : Counter, C_cont : $Cont[__builtin__.int], n : UNBOXED __builtin__.int) -> $R:
+        total: UNBOXED __builtin__.int = (UNBOX __builtin__.int 0)
+        N_2iter: __builtin__.Iterator[__builtin__.int] = __builtin__.IterableD_IteratorD___iter__@[__builtin__.int](__builtin__.IterableD_Iterator@[__builtin__.int](), range((UNBOX __builtin__.int n), None, (UNBOX __builtin__.int 1)))
+        return L_4C_4loop(N_2iter, self, C_cont, None, (UNBOX __builtin__.int total))
+    action def run (self : Counter, n : UNBOXED __builtin__.int) -> UNBOXED __builtin__.int:
+        return $ASYNC@[__builtin__.int](self, L_11proc(self, (UNBOX __builtin__.int n)))
+com def WorkerG_newact () -> Worker:
+    N_construction_parent: __builtin__.Actor = $ConstructionBegin()
+    if (BOX __builtin__.bool $PUSH()):
+        G_act: Worker = $NEWACTOR@[Worker]()
+        $ConstructionEnter(G_act)
+        $InstallFinalizer@[Worker](G_act)
+        G_act.__init__()
+        $ConstructionStartup(G_act)
+        $DROP()
+    else:
+        N_construction_exception: __builtin__.BaseException = $POP()
+        $ConstructionAbort(N_construction_parent, N_construction_exception)
+        $RAISE@[None](N_construction_exception)
+    $ConstructionEnd(N_construction_parent)
+    return G_act
+com def CounterG_newact (w : Worker) -> Counter:
+    N_construction_parent: __builtin__.Actor = $ConstructionBegin()
+    if (BOX __builtin__.bool $PUSH()):
+        G_act: Counter = $NEWACTOR@[Counter]()
+        $ConstructionEnter(G_act)
+        $InstallFinalizer@[Counter](G_act)
+        G_act.__init__(w)
+        $ConstructionStartup(G_act)
+        $DROP()
+    else:
+        N_construction_exception: __builtin__.BaseException = $POP()
+        $ConstructionAbort(N_construction_parent, N_construction_exception)
+        $RAISE@[None](N_construction_exception)
+    $ConstructionEnd(N_construction_parent)
+    return G_act
+# (recursive group)

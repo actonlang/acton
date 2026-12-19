@@ -18,14 +18,15 @@ static struct B_ZeroDivisionError B_complex_truediv_zero_error =
     STATIC_EXCEPTION(B_ZeroDivisionError, "complex truediv: divisor is zero");
 
 B_complex toB_complex(complex double c) {
-    B_complex res = acton_malloc_atomic(sizeof(struct B_complex));
-    res->$class = &B_complexG_methods;
+    B_complex res = acton_new(sizeof(struct B_complex), &B_complexG_methods, GC_I_PTRFREE);
     res->val = c;
     return res;
 }
 
 B_complex B_complexG_new(B_Number wit, $WORD c) {
-    return $NEWATOMIC(B_complex,wit,c);
+    B_complex self = acton_new(sizeof(struct B_complex), &B_complexG_methods, GC_I_PTRFREE);
+    B_complexD___init__(self, wit, c);
+    return self;
 }
 
 B_complex B_complexD_from_real_imag (B_Real wit1, B_Real wit2, $WORD real, $WORD imag) {

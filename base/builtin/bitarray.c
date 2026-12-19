@@ -48,13 +48,12 @@ static const struct B_str bitarray_index_msg = {&B_strG_methods, sizeof bitarray
 
 static int64_t B_bitarray_checked_index(B_bitarray self, int64_t index) {
     if (index < 0 || index >= self->length)
-        RAISE(B_IndexError, index, (B_str)&bitarray_index_msg);
+        B_IndexError_raise(index, (B_str)&bitarray_index_msg);
     return index;
 }
 
 B_bitarray B_bitarrayG_new(int64_t length, bool initial) {
-    B_bitarray self = acton_malloc(sizeof(struct B_bitarray));
-    self->$class = &B_bitarrayG_methods;
+    B_bitarray self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods, GC_I_NORMAL);
     B_bitarray_init_storage(self, length, initial);
     return self;
 }
@@ -294,7 +293,7 @@ B_IteratorD_bitarray B_IteratorD_bitarrayD_deserialize(B_IteratorD_bitarray self
 }
 
 struct B_IteratorD_bitarrayG_class B_IteratorD_bitarrayG_methods = {
-    "B_IteratorD_bitarray", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_bitarray", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_bitarrayD_init, B_IteratorD_bitarrayD_serialize,
     B_IteratorD_bitarrayD_deserialize,
     B_IteratorD_bitarrayD_next
@@ -348,9 +347,10 @@ B_bitarray B_bitarrayD___deserialize__(B_bitarray self, $Serial$state state) {
     // The generic deserializer consumed the object header before dispatching
     // here.  Register the object before consuming its packed payload.
     if (!self) {
-        self = acton_malloc(sizeof(struct B_bitarray));
-        self->$class = &B_bitarrayG_methods;
+        self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods, GC_I_NORMAL);
         B_dictD_setitem(state->done, toB_int(state->row_no - 1), self);
+    } else {
+        self->$class = &B_bitarrayG_methods;
     }
 
     $ROW row = state->row;
@@ -366,7 +366,6 @@ B_bitarray B_bitarrayD___deserialize__(B_bitarray self, $Serial$state state) {
     if (word_count > INT_MAX - 1 || row->blob_size != (int)word_count + 1)
         RAISE_EXC(&B_bitarray_invalid_serialized_error);
 
-    self->$class = &B_bitarrayG_methods;
     B_bitarray_init_storage(self, length, false);
     if (word_count > 0) {
         memcpy(self->data, &row->blob[1], (size_t)word_count * sizeof(uint64_t));

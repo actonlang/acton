@@ -1,0 +1,28 @@
+# This module declares no class. It reads and writes the attributes that
+# Sub and IntCell of base and Other of mid inherit from Base and Cell, which
+# are written in C: each of them gets the message of rule 1 in its module,
+# and this module no error.
+import base
+import mid
+
+def use_sub(s: base.Sub) -> str:
+    s.x = 2
+    s.o = 3
+    s.s = "sub"
+    return str(s.x) + " " + str(s.o) + " " + s.s
+
+def use_other(o: mid.Other) -> str:
+    o.x = 4
+    o.o = None
+    o.s = "other"
+    return str(o.x) + " " + str(o.o) + " " + o.s
+
+def use_cell(c: base.IntCell) -> str:
+    c.v = 5
+    c.ov = 6
+    return str(c.v) + " " + str(c.ov)
+
+actor main(env):
+    action def __startup__():
+        print("c_third", use_sub(base.Sub(1, 2)), use_other(mid.Other(3)), use_cell(base.IntCell(4)), mid.use_near(mid.Near(5)))
+        env.exit(0)

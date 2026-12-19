@@ -94,8 +94,7 @@ B_slice B_sliceD___deserialize__ (B_slice self, $Serial$state state) {
     $ROW this = state->row;
     state->row = this->next;
     state->row_no++;
-    B_slice res = acton_malloc(sizeof(struct B_slice));
-    res->$class = &B_sliceG_methods;
+    B_slice res = acton_new(sizeof(struct B_slice), &B_sliceG_methods, GC_I_NORMAL);
     res->start = acton_malloc_atomic(sizeof(int64_t));
     res->stop = acton_malloc_atomic(sizeof(int64_t));
     res->step = acton_malloc_atomic(sizeof(int64_t));

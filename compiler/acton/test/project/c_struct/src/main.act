@@ -1,0 +1,44 @@
+# Classes whose __init__ is NotImplemented. main.ext.c writes their instance
+# structs and the field list of each next to it, from which the module
+# initialization makes the descriptor in the class struct. The methods written
+# in C are declared pure, which gives their C functions the form that
+# main.ext.c defines them in. No class subclasses them, and they subclass only
+# classes whose objects hold no attributes: Handle names no parent and so
+# subclasses value, Counted subclasses Countable.
+
+class Handle:
+    pure def __init__(self, n: int, name: str) -> None:
+        NotImplemented
+
+    pure def get(self) -> int:
+        NotImplemented
+
+    pure def name(self) -> str:
+        NotImplemented
+
+class Countable(object):
+    def kind(self) -> str:
+        return "countable"
+
+class Counted(Countable):
+    count: int
+
+    pure def __init__(self) -> None:
+        NotImplemented
+
+    def bump(self) -> int:
+        self.count += 1
+        return self.count
+
+# The words that the bitmap descriptor in the class struct of the class of o
+# names, [-1] for a descriptor of another kind
+pure def named_words[T](o: T) -> list[int]:
+    NotImplemented
+
+actor main(env):
+    action def __startup__():
+        h = Handle(5, "five")
+        c = Counted()
+        c.bump()
+        print("c_struct", h.get(), h.name(), c.bump(), c.kind(), named_words(h), named_words(c))
+        env.exit(0)

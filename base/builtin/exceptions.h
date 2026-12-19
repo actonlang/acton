@@ -33,6 +33,12 @@ struct JumpBuf {
 };
 
 _Noreturn B_value $RAISE(B_BaseException e);
+// Raises IndexError for the index ix with the message msg. Out of line and
+// cold: a function that checks an index stays small enough to inline into
+// its callers only without the allocation of the exception, its __init__
+// and the store of its Show witness.
+__attribute__((noinline, cold))
+_Noreturn void B_IndexError_raise(int64_t ix, B_str msg);
 B_BaseException $exceptionShow(B_Show, B_BaseException);
 B_str B_exception_str(B_BaseException);
 B_str B_exception_repr(B_BaseException);
@@ -148,6 +154,7 @@ typedef struct $RET *$RET;
 
 struct $SEQG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($SEQ);
@@ -159,8 +166,13 @@ struct $SEQ {
     B_str error_message;
     _Atomic(B_value) _exception_show;
 };
+#define $SEQG_GCFIELDS(F, X)         \
+    F(struct $SEQ, error_message, X) \
+    F(struct $SEQ, _exception_show, X)
+ACTON_GC_CHECK_FIELDS(struct $SEQ, $SEQG_GCFIELDS, 1);
 struct $BRKG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($BRK);
@@ -172,8 +184,13 @@ struct $BRK {
     B_str error_message;
     _Atomic(B_value) _exception_show;
 };
+#define $BRKG_GCFIELDS(F, X)         \
+    F(struct $BRK, error_message, X) \
+    F(struct $BRK, _exception_show, X)
+ACTON_GC_CHECK_FIELDS(struct $BRK, $BRKG_GCFIELDS, 1);
 struct $CNTG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($CNT);
@@ -185,8 +202,13 @@ struct $CNT {
     B_str error_message;
     _Atomic(B_value) _exception_show;
 };
+#define $CNTG_GCFIELDS(F, X)         \
+    F(struct $CNT, error_message, X) \
+    F(struct $CNT, _exception_show, X)
+ACTON_GC_CHECK_FIELDS(struct $CNT, $CNTG_GCFIELDS, 1);
 struct $RETG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) ($RET, B_value);
@@ -199,6 +221,11 @@ struct $RET {
     _Atomic(B_value) _exception_show;
     B_value val;
 };
+#define $RETG_GCFIELDS(F, X)           \
+    F(struct $RET, error_message, X)   \
+    F(struct $RET, _exception_show, X) \
+    F(struct $RET, val, X)
+ACTON_GC_CHECK_FIELDS(struct $RET, $RETG_GCFIELDS, 1);
 
 extern struct $SEQG_class $SEQG_methods;
 extern struct $BRKG_class $BRKG_methods;

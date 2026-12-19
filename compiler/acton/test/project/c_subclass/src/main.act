@@ -1,0 +1,51 @@
+# Other, OtherPlain, Grand and GreatGrand descend from Base or Plain of
+# module base, written in C, and so does Wide, written in C too, with a
+# struct that holds w, the attribute that it declares itself, and not x and
+# o: each gets the message of rule 1 and no other error, also where the
+# program reads o of Grand and of a Sub of base.
+import base
+
+class Other(base.Base):
+    y: int
+
+    def __init__(self, x: int, y: int):
+        base.Base.__init__(self, x)
+        self.y = y
+
+class OtherPlain(base.Plain):
+    y: int
+
+    def __init__(self, x: int, y: int):
+        base.Plain.__init__(self, x)
+        self.y = y
+
+class Grand(base.Sub):
+    z: int
+
+    def __init__(self, x: int, y: int, z: int):
+        base.Sub.__init__(self, x, y)
+        self.z = z
+
+class GreatGrand(Grand):
+    w: int
+
+    def __init__(self, x: int, y: int, z: int, w: int):
+        Grand.__init__(self, x, y, z)
+        self.w = w
+
+class Wide(base.Base):
+    w: int
+
+    pure def __init__(self, w: int) -> None:
+        NotImplemented
+
+actor main(env):
+    action def __startup__():
+        o = Other(1, 2)
+        p = OtherPlain(3, 4)
+        g = Grand(5, 6, 7)
+        gg = GreatGrand(8, 9, 10, 11)
+        wi = Wide(12)
+        su = base.Sub(13, 14)
+        print("c_subclass", o.get(), o.y, p.get(), p.y, g.get(), g.z, g.o, gg.get(), gg.w, wi.get(), wi.w, su.o)
+        env.exit(0)

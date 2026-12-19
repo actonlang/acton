@@ -1,6 +1,12 @@
 /* Acton impl hash: test-hash */
 #include "rts/common.h"
 #include "out/types/witness_forward.h"
+ACTON_GC_CHECK_FIELDS(struct witness_forwardQ_PA, witness_forwardQ_PAG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct witness_forwardQ_PB, witness_forwardQ_PBG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct witness_forwardQ_PC, witness_forwardQ_PCG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct witness_forwardQ_Thing, witness_forwardQ_ThingG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct witness_forwardQ_PBD_Thing, witness_forwardQ_PBD_ThingG_GCFIELDS, 1);
+ACTON_GC_CHECK_FIELDS(struct witness_forwardQ_PCD_Thing, witness_forwardQ_PCD_ThingG_GCFIELDS, 1);
 B_NoneType witness_forwardQ_PAD___init__ (witness_forwardQ_PA W_self) {
     return B_None;
 }
@@ -9,12 +15,11 @@ void witness_forwardQ_PAD___serialize__ (witness_forwardQ_PA self, $Serial$state
 witness_forwardQ_PA witness_forwardQ_PAD___deserialize__ (witness_forwardQ_PA self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct witness_forwardQ_PA), &witness_forwardQ_PAG_methods, witness_forwardQ_PAG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PA));
-            self->$class = &witness_forwardQ_PAG_methods;
             return self;
         }
-        self = $DNEW(witness_forwardQ_PA, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
@@ -28,12 +33,11 @@ void witness_forwardQ_PBD___serialize__ (witness_forwardQ_PB self, $Serial$state
 witness_forwardQ_PB witness_forwardQ_PBD___deserialize__ (witness_forwardQ_PB self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct witness_forwardQ_PB), &witness_forwardQ_PBG_methods, witness_forwardQ_PBG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PB));
-            self->$class = &witness_forwardQ_PBG_methods;
             return self;
         }
-        self = $DNEW(witness_forwardQ_PB, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
@@ -47,12 +51,11 @@ void witness_forwardQ_PCD___serialize__ (witness_forwardQ_PC self, $Serial$state
 witness_forwardQ_PC witness_forwardQ_PCD___deserialize__ (witness_forwardQ_PC self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct witness_forwardQ_PC), &witness_forwardQ_PCG_methods, witness_forwardQ_PCG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PC));
-            self->$class = &witness_forwardQ_PCG_methods;
             return self;
         }
-        self = $DNEW(witness_forwardQ_PC, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
@@ -78,20 +81,18 @@ void witness_forwardQ_ThingD___serialize__ (witness_forwardQ_Thing self, $Serial
 witness_forwardQ_Thing witness_forwardQ_ThingD___deserialize__ (witness_forwardQ_Thing self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct witness_forwardQ_Thing), &witness_forwardQ_ThingG_methods, witness_forwardQ_ThingG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_Thing));
-            self->$class = &witness_forwardQ_ThingG_methods;
             return self;
         }
-        self = $DNEW(witness_forwardQ_Thing, state);
+        $DREGISTER(self, state);
     }
     $tmp = $val_deserialize(state);
     memcpy(&self->n, &$tmp, sizeof(self->n));
     return self;
 }
 witness_forwardQ_Thing witness_forwardQ_ThingG_new(int64_t G_1) {
-    witness_forwardQ_Thing $tmp = acton_malloc(sizeof(struct witness_forwardQ_Thing));
-    $tmp->$class = &witness_forwardQ_ThingG_methods;
+    witness_forwardQ_Thing $tmp = acton_new(sizeof(struct witness_forwardQ_Thing), &witness_forwardQ_ThingG_methods, witness_forwardQ_ThingG_GCKIND);
     witness_forwardQ_ThingG_methods.G_init($tmp);
     witness_forwardQ_ThingG_methods.__init__($tmp, G_1);
     return $tmp;
@@ -123,18 +124,16 @@ void witness_forwardQ_PBD_ThingD___serialize__ (witness_forwardQ_PBD_Thing self,
 witness_forwardQ_PBD_Thing witness_forwardQ_PBD_ThingD___deserialize__ (witness_forwardQ_PBD_Thing self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct witness_forwardQ_PBD_Thing), &witness_forwardQ_PBD_ThingG_methods, witness_forwardQ_PBD_ThingG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PBD_Thing));
-            self->$class = &witness_forwardQ_PBD_ThingG_methods;
             return self;
         }
-        self = $DNEW(witness_forwardQ_PBD_Thing, state);
+        $DREGISTER(self, state);
     }
     return self;
 }
 witness_forwardQ_PBD_Thing witness_forwardQ_PBD_ThingG_new() {
-    witness_forwardQ_PBD_Thing $tmp = acton_malloc(sizeof(struct witness_forwardQ_PBD_Thing));
-    $tmp->$class = &witness_forwardQ_PBD_ThingG_methods;
+    witness_forwardQ_PBD_Thing $tmp = acton_new(sizeof(struct witness_forwardQ_PBD_Thing), &witness_forwardQ_PBD_ThingG_methods, witness_forwardQ_PBD_ThingG_GCKIND);
     witness_forwardQ_PBD_ThingG_methods.__init__($tmp);
     return $tmp;
 }
@@ -164,19 +163,17 @@ void witness_forwardQ_PCD_ThingD___serialize__ (witness_forwardQ_PCD_Thing self,
 witness_forwardQ_PCD_Thing witness_forwardQ_PCD_ThingD___deserialize__ (witness_forwardQ_PCD_Thing self, $Serial$state state) {
     $WORD $tmp;
     if (!self) {
+        self = acton_new(sizeof(struct witness_forwardQ_PCD_Thing), &witness_forwardQ_PCD_ThingG_methods, witness_forwardQ_PCD_ThingG_GCKIND);
         if (!state) {
-            self = acton_malloc(sizeof(struct witness_forwardQ_PCD_Thing));
-            self->$class = &witness_forwardQ_PCD_ThingG_methods;
             return self;
         }
-        self = $DNEW(witness_forwardQ_PCD_Thing, state);
+        $DREGISTER(self, state);
     }
     ACTON_STORE_ATTR(self, W_PA_34, $step_deserialize(state));
     return self;
 }
 witness_forwardQ_PCD_Thing witness_forwardQ_PCD_ThingG_new() {
-    witness_forwardQ_PCD_Thing $tmp = acton_malloc(sizeof(struct witness_forwardQ_PCD_Thing));
-    $tmp->$class = &witness_forwardQ_PCD_ThingG_methods;
+    witness_forwardQ_PCD_Thing $tmp = acton_new(sizeof(struct witness_forwardQ_PCD_Thing), &witness_forwardQ_PCD_ThingG_methods, witness_forwardQ_PCD_ThingG_GCKIND);
     witness_forwardQ_PCD_ThingG_methods.__init__($tmp);
     return $tmp;
 }
@@ -187,6 +184,7 @@ void witness_forwardQ___init__ () {
     witness_forwardQ_done$ = 1;
     {
         witness_forwardQ_PAG_methods.$name = "witness_forwardQ_PA";
+        ACTON_GC_DESCRIBE(&witness_forwardQ_PAG_methods, struct witness_forwardQ_PA, witness_forwardQ_PAG_GCFIELDS);
         witness_forwardQ_PAG_methods.$superclass = ($SuperG_class)&B_valueG_methods;
         witness_forwardQ_PAG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PA))witness_forwardQ_PAD___init__;
         witness_forwardQ_PAG_methods.__serialize__ = witness_forwardQ_PAD___serialize__;
@@ -195,6 +193,7 @@ void witness_forwardQ___init__ () {
     }
     {
         witness_forwardQ_PBG_methods.$name = "witness_forwardQ_PB";
+        ACTON_GC_DESCRIBE(&witness_forwardQ_PBG_methods, struct witness_forwardQ_PB, witness_forwardQ_PBG_GCFIELDS);
         witness_forwardQ_PBG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PAG_methods;
         witness_forwardQ_PBG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PB))witness_forwardQ_PBD___init__;
         witness_forwardQ_PBG_methods.__serialize__ = witness_forwardQ_PBD___serialize__;
@@ -203,6 +202,7 @@ void witness_forwardQ___init__ () {
     }
     {
         witness_forwardQ_PCG_methods.$name = "witness_forwardQ_PC";
+        ACTON_GC_DESCRIBE(&witness_forwardQ_PCG_methods, struct witness_forwardQ_PC, witness_forwardQ_PCG_GCFIELDS);
         witness_forwardQ_PCG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PAG_methods;
         witness_forwardQ_PCG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PC))witness_forwardQ_PCD___init__;
         witness_forwardQ_PCG_methods.__serialize__ = witness_forwardQ_PCD___serialize__;
@@ -211,6 +211,7 @@ void witness_forwardQ___init__ () {
     }
     {
         witness_forwardQ_ThingG_methods.$name = "witness_forwardQ_Thing";
+        ACTON_GC_DESCRIBE(&witness_forwardQ_ThingG_methods, struct witness_forwardQ_Thing, witness_forwardQ_ThingG_GCFIELDS);
         witness_forwardQ_ThingG_methods.$superclass = ($SuperG_class)&B_objectG_methods;
         witness_forwardQ_ThingG_methods.__get_attr__ = (B_value (*) (witness_forwardQ_Thing, B_str))witness_forwardQ_ThingD___get_attr__;
         witness_forwardQ_ThingG_methods.G_init = (B_NoneType (*) (witness_forwardQ_Thing))witness_forwardQ_ThingG_init;
@@ -221,6 +222,7 @@ void witness_forwardQ___init__ () {
     }
     {
         witness_forwardQ_PBD_ThingG_methods.$name = "witness_forwardQ_PBD_Thing";
+        ACTON_GC_DESCRIBE(&witness_forwardQ_PBD_ThingG_methods, struct witness_forwardQ_PBD_Thing, witness_forwardQ_PBD_ThingG_GCFIELDS);
         witness_forwardQ_PBD_ThingG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PBG_methods;
         witness_forwardQ_PBD_ThingG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PBD_Thing))witness_forwardQ_PBD_ThingD___init__;
         witness_forwardQ_PBD_ThingG_methods.same = (bool (*) (witness_forwardQ_PBD_Thing, witness_forwardQ_Thing, witness_forwardQ_Thing))witness_forwardQ_PBD_ThingD_same;
@@ -232,6 +234,7 @@ void witness_forwardQ___init__ () {
     }
     {
         witness_forwardQ_PCD_ThingG_methods.$name = "witness_forwardQ_PCD_Thing";
+        ACTON_GC_DESCRIBE(&witness_forwardQ_PCD_ThingG_methods, struct witness_forwardQ_PCD_Thing, witness_forwardQ_PCD_ThingG_GCFIELDS);
         witness_forwardQ_PCD_ThingG_methods.$superclass = ($SuperG_class)&witness_forwardQ_PCG_methods;
         witness_forwardQ_PCD_ThingG_methods.__init__ = (B_NoneType (*) (witness_forwardQ_PCD_Thing))witness_forwardQ_PCD_ThingD___init__;
         witness_forwardQ_PCD_ThingG_methods.gamma = (int64_t (*) (witness_forwardQ_PCD_Thing, witness_forwardQ_Thing))witness_forwardQ_PCD_ThingD_gamma;

@@ -56,9 +56,12 @@ struct $ClosureField {
     int class_id;
 };
 
+// The struct of a closure: its size, its class, the kind that
+// $closure_deserialize allocates it in, <C>G_GCKIND, and its captures
 struct $ClosureLayout {
     size_t size;
     $SerializableG_class methods;
+    int kind;
     size_t field_count;
     const struct $ClosureField *fields;
 };
@@ -90,6 +93,7 @@ typedef struct B_HashableD_WORD *B_HashableD_WORD;
 
 struct B_HashableD_WORDG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class superclass;
     void (*__init__)(B_HashableD_WORD);
@@ -103,6 +107,8 @@ struct B_HashableD_WORDG_class {
 struct B_HashableD_WORD {
     struct B_HashableD_WORDG_class *$class;
 };
+#define B_HashableD_WORDG_GCFIELDS(F, X)
+ACTON_GC_CHECK_FIELDS(struct B_HashableD_WORD, B_HashableD_WORDG_GCFIELDS, 1);
 
 extern struct B_HashableD_WORDG_class B_HashableD_WORDG_methods;
 B_HashableD_WORD B_HashableD_WORDG_new();

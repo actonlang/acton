@@ -8,6 +8,11 @@ struct B_flatdict {
     size_t numelements;
     B_flatdict_table *table;
 };
+#define B_flatdictG_GCFIELDS(F, X)       \
+    F(struct B_flatdict, hashwit, X)     \
+    F(struct B_flatdict, numelements, X) \
+    F(struct B_flatdict, table, X)
+ACTON_GC_CHECK_FIELDS(struct B_flatdict, B_flatdictG_GCFIELDS, 1);
 
 extern struct B_IteratorG_class B_flatdict_iterator_methods;
 

@@ -16,25 +16,22 @@ int64_t $checked_int_from_u64(uint64_t value, int64_t max, const char *type_name
 uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_name);
 
 
-#define $NEW($T, ...)       ({ $T $t = acton_malloc(sizeof(struct $T)); \
-                               $t->$class = &$T ## G_methods; \
+// An object of class $T in the normal kind, initialized by __init__, and one
+// for deserialize, registered before its attributes are restored. C code
+// makes the objects of the classes that base writes in C with them, which
+// stay in the normal kind: their integer words are sizes and counts of their
+// own memory. Generated code allocates the objects of a class in the kind of
+// its field list, <C>G_GCKIND, as RAISE_SHOW does for an exception.
+#define $NEW($T, ...)       ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
                                $t->$class->__init__($t, ##__VA_ARGS__); \
                                $t; })
 
-// For a type whose only pointer is $class. The memory is not zeroed, so
-// __init__ must write every other field.
-#define $NEWATOMIC($T, ...) ({ $T $t = acton_malloc_atomic(sizeof(struct $T)); \
-                               $t->$class = &$T ## G_methods; \
-                               $t->$class->__init__($t, ##__VA_ARGS__); \
-                               $t; })
+// Registers $obj, which a deserializer allocated, under the number of its
+// row, before its attributes are restored: they may lead back to it
+#define $DREGISTER($obj, $state) B_dictD_setitem($state->done, toB_int($state->row_no-1), $obj)
 
-#define $NEWCC($X, $c, ...) ({ $X $x = acton_malloc(sizeof(struct $X)); \
-                               $x->$class = &$X ## G_methods; \
-                               $x->$class->__init__($x, ##__VA_ARGS__, $CONSTCONT($x,$c)); })
-
-#define $DNEW($T, $state)   ({ $T $t = acton_malloc(sizeof(struct $T)); \
-                               $t->$class = &$T ## G_methods;                                     \
-                               B_dictD_setitem($state->done, toB_int($state->row_no-1), $t); \
+#define $DNEW($T, $state)   ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
+                               $DREGISTER($t, $state); \
                                $t; })
 
 #define $ISINSTANCE($x,$T)  toB_bool($ISINSTANCE0($x,$T))
@@ -66,8 +63,11 @@ uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_n
     B_KeyError: (B_Show)B_ShowD_KeyErrorG_witness, \
     B_FileNotFoundError: (B_Show)B_ShowD_FileNotFoundErrorG_witness, \
     default: (B_Show)B_ShowD_BaseExceptionG_witness)
+// The exception is an object of a generated class, in the kind of its field
+// list, which is never the pointer-free one, so it starts cleared.
 #define RAISE_SHOW($T, show, ...) do { \
-    $T acton_exception_ = $NEW($T, ##__VA_ARGS__); \
+    $T acton_exception_ = acton_new(sizeof(struct $T), &$T ## G_methods, $T ## G_GCKIND); \
+    acton_exception_->$class->__init__(acton_exception_, ##__VA_ARGS__); \
     ACTON_STORE(acton_exception_, acton_exception_->_exception_show, (B_value)(show)); \
     RAISE_EXC(acton_exception_); \
 } while (0)

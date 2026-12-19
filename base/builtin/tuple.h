@@ -1,5 +1,6 @@
 struct B_tupleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__)(B_tuple,int,...);
@@ -12,19 +13,22 @@ struct B_tuple {
     int size;
     $WORD components[];
 };
+// The components of a tuple follow its struct, as many as its size, so
+// they are not in its field list: a tuple is an object of the normal
+// kind, which the collector scans whole.
+#define B_tupleG_GCFIELDS(F, X) F(struct B_tuple, size, X)
+ACTON_GC_CHECK_FIELDS(struct B_tuple, B_tupleG_GCFIELDS, 1);
 
 extern struct B_tupleG_class B_tupleG_methods;
 B_tuple B_tupleG_new(int,...);
 
 // tuple3 in str.zig makes tuples of three as $NEWTUPLE does: keep the two in
 // step
-#define $NEWTUPLE(B_len, ...)  ({ B_tuple $t = acton_malloc(sizeof(struct B_tuple)+B_len*sizeof($WORD)); \
-            $t->$class = &B_tupleG_methods;                               \
+#define $NEWTUPLE(B_len, ...)  ({ B_tuple $t = acton_new(sizeof(struct B_tuple)+B_len*sizeof($WORD), &B_tupleG_methods, GC_I_NORMAL); \
             $t->$class->__init__($t, B_len, __VA_ARGS__);                \
             $t; })
 
-#define $NEWTUPLE0  ({ B_tuple $t = acton_malloc(sizeof(struct B_tuple));       \
-            $t->$class = &B_tupleG_methods;                               \
+#define $NEWTUPLE0  ({ B_tuple $t = acton_new(sizeof(struct B_tuple), &B_tupleG_methods, GC_I_NORMAL); \
             $t->$class->__init__($t,0);                                  \
             $t; })
 

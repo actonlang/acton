@@ -80,6 +80,7 @@ B_NoneType B_HashableD_WORD_hash(B_HashableD_WORD wit, $WORD a, B_hasher h) {
 
 struct B_HashableD_WORDG_class B_HashableD_WORDG_methods = {
     "B_HashableD_WORD",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_HashableG_methods,
     (void (*)(B_HashableD_WORD))$default__init__,
@@ -219,8 +220,7 @@ void $closure_serialize($WORD self, const struct $ClosureLayout *layout, $Serial
 
 $WORD $closure_deserialize($WORD self, const struct $ClosureLayout *layout, $Serial$state state) {
     if (!self) {
-        self = acton_malloc(layout->size);
-        (($Serializable)self)->$class = layout->methods;
+        self = acton_new(layout->size, layout->methods, layout->kind);
         if (!state)
             return self; // allocation-only phase
         // Register before restoring captures: they may lead back to this object.

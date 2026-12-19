@@ -5,6 +5,9 @@ struct stdQ_fixedarrayQ_FixedArray {
     B_ArrayElement W_ArrayElementD_A;
     B_array storage;
 };
+#define stdQ_fixedarrayQ_FixedArrayG_GCFIELDS(F, X) \
+    F(struct stdQ_fixedarrayQ_FixedArray, W_ArrayElementD_A, X) \
+    F(struct stdQ_fixedarrayQ_FixedArray, storage, X)
 
 void stdQ_fixedarrayQ___ext_init__(void) {
 }
@@ -100,12 +103,10 @@ void stdQ_fixedarrayQ_FixedArrayD___serialize__(stdQ_fixedarrayQ_FixedArray self
 stdQ_fixedarrayQ_FixedArray stdQ_fixedarrayQ_FixedArrayD___deserialize__(
     stdQ_fixedarrayQ_FixedArray self, $Serial$state state) {
     if (!self) {
-        if (!state) {
-            self = acton_malloc(sizeof *self);
-            self->$class = &stdQ_fixedarrayQ_FixedArrayG_methods;
+        self = acton_new(sizeof *self, &stdQ_fixedarrayQ_FixedArrayG_methods, stdQ_fixedarrayQ_FixedArrayG_GCKIND);
+        if (!state)
             return self;
-        }
-        self = $DNEW(stdQ_fixedarrayQ_FixedArray, state);
+        $DREGISTER(self, state);
     }
     ACTON_STORE_ATTR(self, W_ArrayElementD_A, $step_deserialize(state));
     ACTON_STORE_ATTR(self, storage, $step_deserialize(state));

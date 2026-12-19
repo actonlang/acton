@@ -75,15 +75,12 @@ B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls) {
         fprintf(stderr, "Internal error list_new: negative capacity");
         exit(-1);
     }
-    B_list_base lst = acton_malloc(sizeof(struct B_list_base));
-    if (lst == NULL)
-        RAISE_EXC(&B_list_allocation_failed_error);
+    B_list_base lst = acton_new(sizeof(struct B_list_base), cls, GC_I_NORMAL);
     lst->data = capacity > 0 ? acton_malloc(capacity * sizeof($WORD)) : NULL;
     if (capacity > 0 && lst->data == NULL)
         RAISE_EXC(&B_list_allocation_failed_error);
     lst->length = 0;
     lst->capacity = capacity;
-    lst->$class = cls;
     return lst;
 }
 
@@ -214,7 +211,7 @@ static $WORD B_list_base_pop(B_list_base lst, B_int i) {
     int64_t ix = i ? fromB_int(i) : len - 1;
     int64_t ix0 = ix < 0 ? len + ix : ix;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&list_pop_msg);
+        B_IndexError_raise(ix0, (B_str)&list_pop_msg);
     $WORD res = lst->data[ix0];
     // A move within the array: the bits are set before the first move, since
     // a step of a sliced collection can scan the array between two moves
@@ -343,7 +340,7 @@ $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&list_getitem_msg);
+        B_IndexError_raise(ix0, (B_str)&list_getitem_msg);
     return lst->data[ix0];
 }
 
@@ -351,7 +348,7 @@ B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
-        RAISE(B_IndexError, ix0, (B_str)&list_setitem_msg);
+        B_IndexError_raise(ix0, (B_str)&list_setitem_msg);
     $WORD *data = lst->data;
     ACTON_STORE_ELEM(data, ix0, val);
     return B_None;
@@ -587,7 +584,7 @@ B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
 }
 
 B_Iterator B_list_base_iter(B_list_base src) {
-    B_IteratorD_list iter = acton_malloc(sizeof(struct B_IteratorD_list));
+    B_IteratorD_list iter = acton_new(sizeof(struct B_IteratorD_list), &B_IteratorD_listG_methods, GC_I_NORMAL);
     return B_list_base_iter_init(iter, src);
 }
 
@@ -631,7 +628,7 @@ B_IteratorD_list B_IteratorD_list$_deserialize(B_IteratorD_list self, $Serial$st
 }
 
 struct B_IteratorD_listG_class B_IteratorD_listG_methods = {
-    "B_IteratorD_list", UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
+    "B_IteratorD_list", 0, UNASSIGNED, ($SuperG_class)&B_IteratorG_methods,
     B_IteratorD_listD_init, B_IteratorD_listD_serialize, B_IteratorD_list$_deserialize, B_IteratorD_listD_next
 };
 
@@ -805,6 +802,7 @@ bool B_OrdD_ilistD___lt__(B_OrdD_ilist wit, B_ilist a, B_ilist b) {
 
 struct B_SequenceD_listG_class B_SequenceD_listG_methods = {
     "B_SequenceD_list",
+    0,
     UNASSIGNED,
     ($SuperG_class)&B_SequenceG_methods,
     NULL, // B_SequenceD_listD___init__

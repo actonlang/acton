@@ -1078,6 +1078,205 @@ compilerTests =
           assertMissing "acton build FILE FILE in a project" proj ["build", "src/main.act", "src/missing.act"] "src/missing.act"
           outExists <- doesDirectoryExist (proj </> "out")
           assertBool "a missing file should not build the project" (not outExists)
+  , testCase "a member left out of a field list stops the build" $ do
+        -- The .c of a module checks the field list of each instance struct
+        -- that the module declares against the struct, in chunks of 64 words
+        -- (ACTON_GC_CHECK_FIELDS and ACTON_GC_CHECK_WORDS in
+        -- base/rts/common.h). The generated header without the str member of
+        -- Holder's list, at word 1, must not compile, and neither must the
+        -- header without the str member of Wide's list, at word 65, which
+        -- only the check of chunk 1 covers, nor the header without the str
+        -- member of Vectored's list, at word 66, after the vector of eight
+        -- floats of its FixedArray[8, float] at words 58 to 65: the check of
+        -- chunk 1 exists only if the vector counts as eight words.
+        -- --only-build compiles the C that is in out/types as it is.
+        withFieldListProject $ \header build -> do
+          (code, out, err) <- build ["build"]
+          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
+          h <- readFile header
+          let leftOut struct check = do
+                let member = "$F(struct " ++ struct ++ ", s, $X)"
+                    hasMember = isInfixOf member
+                    -- The line of the member becomes empty, or a bare line
+                    -- continuation if it ends in one, so that the macro of
+                    -- the list keeps its other members and does not run
+                    -- into the line after it
+                    blank l = if "\\" `isSuffixOf` l then "    \\" else ""
+                    kept = map (\l -> if hasMember l then blank l else l) (lines h)
+                assertEqual ("the header has one line " ++ member) 1 (length (filter hasMember (lines h)))
+                writeFile header (unlines kept)
+                (code', out', err') <- build ["build", "--only-build"]
+                let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
+                assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
+                assertBool ("the check names the struct and the missing member\n" ++ ctx)
+                  ((struct ++ ": a member is missing from the field list") `isInfixOf` (out' ++ err'))
+                assertBool ("the check that fails is " ++ check ++ "\n" ++ ctx) (check `isInfixOf` (out' ++ err'))
+                assertEqual ("the check is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out' ++ err')))
+          leftOut "gc_field_listQ_fieldsQ_Holder"
+            "ACTON_GC_CHECK_FIELDS(struct gc_field_listQ_fieldsQ_Holder, gc_field_listQ_fieldsQ_HolderG_GCFIELDS, 1)"
+          leftOut "gc_field_listQ_fieldsQ_Wide"
+            "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Wide, gc_field_listQ_fieldsQ_WideG_GCFIELDS, 1)"
+          leftOut "gc_field_listQ_fieldsQ_Vectored"
+            "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Vectored, gc_field_listQ_fieldsQ_VectoredG_GCFIELDS, 1)"
+  , testCase "a subclass struct that lacks a member of its parent stops the build" $ do
+        -- The list of Child starts with the list of Parent, whose entries name
+        -- struct Parent, and goes on with s and n, which Child declares
+        -- itself. Struct Child holds the optional int o of Parent in the line
+        -- of the layout macro of o, and the code reads and writes o through
+        -- the macros of Parent. The generated header without that line in
+        -- struct Child compiles, and the entries of Parent and of Child still
+        -- cover every word of Child, so the check of the words passes. Only the
+        -- check of the list of the parent (ACTON_GC_CHECK_PARENT in
+        -- base/rts/common.h) stops the build: o of Parent ends after the start
+        -- of s.
+        withFieldListProject $ \header build -> do
+          (code, out, err) <- build ["build"]
+          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
+          h <- readFile header
+          let struct = "struct gc_field_listQ_fieldsQ_Child"
+              layout = "    gc_field_listQ_fieldsQ_ChildG_optional_layout_o"
+              kept = filter (/= layout) (lines h)
+          assertEqual ("the header has one line " ++ layout) (length (lines h) - 1) (length kept)
+          writeFile header (unlines kept)
+          (code', out', err') <- build ["build", "--only-build"]
+          let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
+          assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
+          assertBool ("the check names the struct and its first own member\n" ++ ctx)
+            ((struct ++ ": a member of the parent's field list ends after the start of s, the first member that "
+              ++ struct ++ " declares itself") `isInfixOf` (out' ++ err'))
+          assertEqual ("the check is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out' ++ err')))
+  , testCase "an instance struct written in C has its field list checked" $ do
+        -- A class whose __init__ is NotImplemented has its instance struct
+        -- written in C. test/project/c_struct/src/main.ext.c writes those of
+        -- Handle and Counted with their field lists, from which the module
+        -- initialization makes the descriptors in their class structs, and
+        -- the .c of the module checks the lists after the C extension.
+        -- Counted subclasses Countable, whose objects hold no attributes, and
+        -- the program calls the method that Counted inherits from it. It
+        -- prints the words that the descriptors name: word 2 of Handle, its
+        -- str member, and none of Counted. Without the line of the str member
+        -- in the list of Handle, the build stops.
+        withCStructProject $ \proj ext build -> do
+          (code, out, err) <- build
+          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
+          (runCode, runOut, runErr) <- readCreateProcessWithExitCode
+            (proc (proj </> "out" </> "bin" </> "main") []){ cwd = Just proj } ""
+          assertEqual ("the program runs:\n" ++ runOut ++ runErr) ExitSuccess runCode
+          assertEqual "the attributes and the words that the descriptors name"
+            "c_struct 5 five 2 countable [2] []\n" runOut
+          c <- readFile ext
+          let member = "F(struct c_structQ_mainQ_Handle, name, X)"
+              kept = filter (not . isInfixOf member) (lines c)
+          assertEqual ("main.ext.c has one line " ++ member) (length (lines c) - 1) (length kept)
+          writeFile ext (unlines kept)
+          (code', out', err') <- build
+          let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
+          assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
+          assertBool ("the check names the struct\n" ++ ctx)
+            ("struct c_structQ_mainQ_Handle: a member is missing from the field list" `isInfixOf` (out' ++ err'))
+  , testCase "an instance struct written in C without a field list stops the build" $ do
+        -- Without the field list of Handle in main.ext.c, the .c of the
+        -- module stops the build with a message that names the list and the
+        -- section of the guide on classes written in C, and so it does
+        -- without the list of Counted. The .c defines a missing list as empty
+        -- only after all its checks, so that the module initialization, which
+        -- makes the descriptor from the list, adds no error.
+        forM_ [("Handle", 3), ("Counted", 2)] $ \(cls, listed) -> withCStructProject $ \_ ext build -> do
+          c <- IO.readFile' ext
+          let struct = "c_structQ_mainQ_" ++ cls
+              inList l = (struct ++ "G_GCFIELDS") `isInfixOf` l || ("F(struct " ++ struct ++ ",") `isInfixOf` l
+              kept = filter (not . inList) (lines c)
+          assertEqual ("main.ext.c has " ++ show listed ++ " lines of the list of " ++ cls) (length (lines c) - listed) (length kept)
+          writeFile ext (unlines kept)
+          (code, out, err) <- build
+          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
+          assertBool ("the build without the list of " ++ cls ++ " fails\n" ++ ctx) (code /= ExitSuccess)
+          assertBool ("the message names the list and the guide\n" ++ ctx)
+            (("class " ++ cls ++ " has its instance struct written in C: define its field list "
+              ++ struct ++ "G_GCFIELDS next to struct " ++ struct ++ " "
+              ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
+          assertEqual ("the message is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out ++ err)))
+  , testCase "a class written in C cannot be subclassed" $ do
+        -- In test/project/c_subclass, the C extension of module base writes
+        -- the instance structs of Base and Plain, Base with two attributes
+        -- that it declares in Acton, x and the optional o, and Plain without,
+        -- and only there are their structs and field lists complete. In base,
+        -- Sub subclasses Base, SubSub subclasses Sub, Twin, written in C as
+        -- well, subclasses Plain and Thick, written in C as well, subclasses
+        -- Base. In main, Other subclasses Base, OtherPlain subclasses Plain,
+        -- Grand subclasses Sub, GreatGrand subclasses Grand and Wide, written
+        -- in C as well, subclasses Base, and the .c of main finds that Base
+        -- and Plain are written in C because base.h defines no list for them.
+        -- The structs of Thick and Wide hold only the attribute that each
+        -- declares itself, not x and o, and the program reads o of Grand and
+        -- of a Sub of base. Each of the nine classes stops the build with one
+        -- #error that names the class written in C that it descends from and
+        -- states the rule, and there is no other error.
+        withCProject "c_subclass" $ \_ build -> do
+          (code, out, err) <- build
+          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
+              other = " of module c_subclass.base"
+          assertBool ("the build fails\n" ++ ctx) (code /= ExitSuccess)
+          forM_ [ ("Sub", "Base", ""), ("SubSub", "Base", ""), ("Twin", "Plain", ""), ("Thick", "Base", "")
+                , ("Other", "Base", other), ("OtherPlain", "Plain", other)
+                , ("Grand", "Base", other), ("GreatGrand", "Base", other), ("Wide", "Base", other) ] $ \(c, p, m) ->
+            assertBool ("the message for " ++ c ++ " states the rule\n" ++ ctx)
+              (("class " ++ c ++ " subclasses " ++ p ++ m ++ ", whose instance struct is written in C: "
+                ++ "a class written in C cannot be subclassed "
+                ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
+          assertEqual ("the nine messages are the only errors of the C compiler\n" ++ ctx) 9 (length (cErrorLines (out ++ err)))
+  , testCase "a class written in C can only subclass classes whose objects hold no attributes" $ do
+        -- The struct of a class written in C never follows the layout of the
+        -- struct of another class: the struct of each of its ancestors but
+        -- object and value is as large as the struct of object. In
+        -- test/project/c_parent, Labeled is written in C and subclasses
+        -- Local, which declares an attribute, Remote subclasses Named of
+        -- module base, which declares one, and Failure subclasses
+        -- Exception. Each of them stops the build at a static assertion that
+        -- names the class, its parent and the rule, where the C compiler
+        -- names the struct that is larger, and there is no other error. The
+        -- structs of Labeled, Remote and Failure hold no member for n, name
+        -- and error_message, which they inherit and the program reads, nor
+        -- for _exception_show of Failure. Plain, written in C, subclasses
+        -- Empty, which declares no attribute, and gives no error.
+        withCProject "c_parent" $ \_ build -> do
+          (code, out, err) <- build
+          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
+              failed = filter ("static assertion failed" `isInfixOf`) (cErrorLines (out ++ err))
+          assertBool ("the build fails\n" ++ ctx) (code /= ExitSuccess)
+          forM_ [ ("Labeled", "Local", "c_parentQ_mainQ_Local"), ("Remote", "Named", "c_parentQ_baseQ_Named")
+                , ("Failure", "Exception", "B_Exception") ] $ \(c, p, s) ->
+            assertBool ("the static assertion of " ++ c ++ " names struct " ++ s ++ " and states the rule\n" ++ ctx)
+              (any (\l -> ("'sizeof(struct " ++ s ++ ") == sizeof(struct B_object)'") `isInfixOf` l
+                          && ("class " ++ c ++ " has its instance struct written in C and subclasses " ++ p ++ ": "
+                              ++ "a class written in C can only subclass classes whose objects hold no attributes "
+                              ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` l)
+                   failed)
+          assertEqual ("the three static assertions are the only errors of the C compiler\n" ++ ctx)
+            (3, 3) (length failed, length (cErrorLines (out ++ err)))
+  , testCase "a module that uses subclasses of classes written in C gets no error" $ do
+        -- In test/project/c_third, the C extension of module base writes the
+        -- instance structs of Base, with an int, an optional int and a str,
+        -- and of Cell[T], with a T and an optional T, and only there are they
+        -- complete. Sub subclasses Base and IntCell subclasses Cell[int] in
+        -- base, and in mid Other subclasses Base and Near, written in C,
+        -- subclasses Sub. Module main declares no class and reads and writes
+        -- the attributes that Sub, IntCell and Other inherit, through the
+        -- headers of base and mid, and mid reads and writes those that Near
+        -- inherits from Base, in the struct of Sub, which is complete there.
+        -- Each of the four stops the build with the #error of the rule in its
+        -- module, and there is no other error.
+        withCProject "c_third" $ \_ build -> do
+          (code, out, err) <- build
+          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
+              other = " of module c_third.base"
+          assertBool ("the build fails\n" ++ ctx) (code /= ExitSuccess)
+          forM_ [ ("Sub", "Base", ""), ("IntCell", "Cell", ""), ("Other", "Base", other), ("Near", "Base", other) ] $ \(c, p, m) ->
+            assertBool ("the message for " ++ c ++ " states the rule\n" ++ ctx)
+              (("class " ++ c ++ " subclasses " ++ p ++ m ++ ", whose instance struct is written in C: "
+                ++ "a class written in C cannot be subclassed "
+                ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
+          assertEqual ("the four messages are the only errors of the C compiler\n" ++ ctx) 4 (length (cErrorLines (out ++ err)))
   , testCase "dynamic module library build" $ do
         withSystemTempDirectory "acton-dynamic-module-build" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
@@ -5560,6 +5759,43 @@ rtsTests =
   ,   childProcessInheritTests
   ,   crashHandlerTests
 
+  -- Messages and construction contexts are objects of the class kind. Each
+  -- run chooses its GC mode, so the GC settings of the environment, such as
+  -- ACTON_GC_CHECK=1 of make test-gc-check, are left out.
+  ,   testCase "messages and constructions across collections in ordinary and generational mode and with the checker" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/class_kind.act"
+          exe <- canonicalizePath "../../test/rts/class_kind"
+          environment <- getEnvironment
+          let runEnv = filter (\(k, _) -> not ("GC_" `isPrefixOf` k || "ACTON_GC_" `isPrefixOf` k)) environment
+          forM_ [("ordinary mode", [("ACTON_GC_MODE", "ordinary")]),
+                 ("generational mode", [("ACTON_GC_MODE", "generational")]),
+                 ("write-barrier checker", [("ACTON_GC_CHECK", "1")])] $ \(mode, gcEnv) -> do
+              result <- System.Timeout.timeout (120*1000000) $ readCreateProcessWithExitCode
+                  (proc exe ["--rts-wthreads", "4"]) { env = Just (gcEnv ++ runEnv) } ""
+              case result of
+                  Nothing -> assertFailure (mode ++ ": timed out")
+                  Just (code, out, err) -> do
+                      assertEqual (mode ++ "\n" ++ out ++ err) ExitSuccess code
+                      assertEqual mode "class kind OK\n" out
+
+  -- The objects of generated code are allocated in the kinds of their field
+  -- lists. Each run chooses its GC mode, as above.
+  ,   testCase "objects of every storage combination across collections in ordinary and generational mode and with the checker" $ do
+          testBuildThing "" ExitSuccess False "../../test/rts/gc_layout.act"
+          exe <- canonicalizePath "../../test/rts/gc_layout"
+          environment <- getEnvironment
+          let runEnv = filter (\(k, _) -> not ("GC_" `isPrefixOf` k || "ACTON_GC_" `isPrefixOf` k)) environment
+          forM_ [("ordinary mode", [("ACTON_GC_MODE", "ordinary")]),
+                 ("generational mode", [("ACTON_GC_MODE", "generational")]),
+                 ("write-barrier checker", [("ACTON_GC_CHECK", "1")])] $ \(mode, gcEnv) -> do
+              result <- System.Timeout.timeout (120*1000000) $ readCreateProcessWithExitCode
+                  (proc exe []) { env = Just (gcEnv ++ runEnv) } ""
+              case result of
+                  Nothing -> assertFailure (mode ++ ": timed out")
+                  Just (code, out, err) -> do
+                      assertEqual (mode ++ "\n" ++ out ++ err) ExitSuccess code
+                      assertEqual mode "layout OK\n" out
+
   ,   testCase "arg parsing: --rts-verbose --rts-wthreads 7 foo --bar" $ do
           testBuildAndRun "" "--rts-verbose --rts-wthreads 7 foo --bar" ExitSuccess False "../../test/rts/argv2.act"
 
@@ -6069,6 +6305,103 @@ testWrap testFunc thing =
 
 cleanOut :: FilePath -> IO ()
 cleanOut proj = removePathForcibly (proj </> "out") `catch` (\(_ :: IOException) -> return ())
+
+-- The lines of the output of the C compiler that report an error. Zig lists
+-- the warnings of a C file that fails to compile as errors too, and the
+-- __init__ that the code generator writes for an actor holds a cast of self
+-- whose value is unused, which clang warns about. Those lines are left out.
+cErrorLines :: String -> [String]
+cErrorLines = filter (\l -> ": error: " `isInfixOf` l && not ("expression result unused" `isInfixOf` l)) . lines
+
+-- A project of the sources of test/project/<name> in a temporary directory:
+-- passes its directory and an action that builds it
+withCProject :: String -> (FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
+withCProject name act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
+  acton <- canonicalizePath "../../dist/bin/acton"
+  let src = "test/project" </> name </> "src"
+  createDirectoryIfMissing True (proj </> "src")
+  files <- listDirectory src
+  forM_ files $ \file -> copyFile (src </> file) (proj </> "src" </> file)
+  let fp = Fingerprint.formatFingerprint
+             (Fingerprint.updateFingerprintPrefix (Fingerprint.fingerprintPrefixForName name) 1)
+  writeFile (proj </> "Build.act") $ unlines
+    [ "name = \"" ++ name ++ "\""
+    , "fingerprint = " ++ fp
+    ]
+  act proj (readCreateProcessWithExitCode (proc acton ["build", "--color", "never"]){ cwd = Just proj } "")
+
+-- The project test/project/c_struct: passes its directory, the path of its C
+-- extension and an action that builds it
+withCStructProject :: (FilePath -> FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
+withCStructProject act = withCProject "c_struct" $ \proj -> act proj (proj </> "src" </> "main.ext.c")
+
+-- A project of the module fields, whose classes have field lists of one and
+-- of two chunks, and of a parent and a subclass, in a temporary directory:
+-- passes the path of the generated header of fields and an action that runs
+-- acton with the given arguments in the project
+withFieldListProject :: (FilePath -> ([String] -> IO (ExitCode, String, String)) -> IO a) -> IO a
+withFieldListProject act = withSystemTempDirectory "acton-gc-field-list" $ \proj -> do
+  actonExe <- canonicalizePath "../../dist/bin/acton"
+  let fp = Fingerprint.formatFingerprint
+             (Fingerprint.updateFingerprintPrefix
+               (Fingerprint.fingerprintPrefixForName "gc_field_list") 1)
+      build args = readCreateProcessWithExitCode (proc actonExe (args ++ ["--color", "never"])){ cwd = Just proj } ""
+      ints from to = [ "    f" ++ show i ++ ": int" | i <- [from .. to :: Int] ]
+      setInts from to = [ "        self.f" ++ show i ++ " = n" | i <- [from .. to :: Int] ]
+  createDirectoryIfMissing True (proj </> "src")
+  writeFile (proj </> "Build.act") $ unlines
+    [ "name = \"gc_field_list\""
+    , "fingerprint = " ++ fp
+    ]
+  writeFile (proj </> "src" </> "fields.act") $ unlines $
+    [ "from std.fixedarray import FixedArray, filled"
+    , ""
+    , "class Holder:"
+    , "    s: str"
+    , "    n: int"
+    , ""
+    , "    def __init__(self, s: str, n: int):"
+    , "        self.s = s"
+    , "        self.n = n"
+    , ""
+    , "class Wide:"
+    ] ++ ints 0 63 ++ ["    s: str"] ++ ints 64 68 ++
+    [ ""
+    , "    def __init__(self, s: str, n: int):"
+    ] ++ setInts 0 63 ++ ["        self.s = s"] ++ setInts 64 68 ++
+    [ ""
+    , "class Vectored:"
+    ] ++ ints 0 56 ++ ["    v: FixedArray[8, float]", "    s: str"] ++
+    [ ""
+    , "    def __init__(self, s: str, n: int):"
+    ] ++ setInts 0 56 ++ ["        self.v = filled(0.5)", "        self.s = s"] ++
+    [ ""
+    , "class Parent:"
+    , "    o: ?int"
+    , "    p: str"
+    , ""
+    , "    def __init__(self, o: ?int, p: str):"
+    , "        self.o = o"
+    , "        self.p = p"
+    , ""
+    , "class Child(Parent):"
+    , "    s: str"
+    , "    n: int"
+    , ""
+    , "    def __init__(self, o: ?int, p: str):"
+    , "        Parent.__init__(self, o, p)"
+    , "        self.s = p"
+    , "        self.n = 1"
+    , ""
+    , "actor main(env):"
+    , "    action def __startup__():"
+    , "        h = Holder(\"h\", 1)"
+    , "        w = Wide(\"w\", 2)"
+    , "        v = Vectored(\"v\", 3)"
+    , "        c = Child(4, \"c\")"
+    , "        env.exit(0 if h.n == 1 and w.f68 == 2 and v.f56 == 3 and v.v[7] == 0.5 and v.s == \"v\" and c.o == 4 and c.s == \"c\" else 1)"
+    ]
+  act (proj </> "out" </> "types" </> "gc_field_list" </> "fields.h") build
 
 -- Actual test functions
 -- expRet refers to the return code of acton

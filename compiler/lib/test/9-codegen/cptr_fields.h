@@ -6,6 +6,7 @@ struct cptr_fieldsQ_Handle;
 typedef struct cptr_fieldsQ_Handle *cptr_fieldsQ_Handle;
 struct cptr_fieldsQ_HandleG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_Handle, $WORD);
@@ -29,6 +30,12 @@ struct cptr_fieldsQ_Handle {
     uint64_t $optional_cptr_fieldsQ_Handle_0;
     int64_t count;
 };
+#define cptr_fieldsQ_HandleG_GCFIELDS($F, $X) \
+    $F(struct cptr_fieldsQ_Handle, p, $X) \
+    $F(struct cptr_fieldsQ_Handle, opt, $X) \
+    $F(struct cptr_fieldsQ_Handle, $optional_cptr_fieldsQ_Handle_0, $X) \
+    $F(struct cptr_fieldsQ_Handle, count, $X)
+#define cptr_fieldsQ_HandleG_GCKIND ACTON_GC_KIND(struct cptr_fieldsQ_Handle, cptr_fieldsQ_HandleG_GCFIELDS)
 extern struct cptr_fieldsQ_HandleG_class cptr_fieldsQ_HandleG_methods;
 cptr_fieldsQ_Handle cptr_fieldsQ_HandleG_new($WORD);
 B_value cptr_fieldsQ_HandleD___get_attr__(cptr_fieldsQ_Handle self, B_str name);
@@ -51,6 +58,7 @@ struct cptr_fieldsQ_Conn;
 typedef struct cptr_fieldsQ_Conn *cptr_fieldsQ_Conn;
 struct cptr_fieldsQ_ConnG_class {
     char *$name;
+    GC_word $GCdescr;
     int $class_id;
     $SuperG_class $superclass;
     B_NoneType (*__init__) (cptr_fieldsQ_Conn);
@@ -82,6 +90,10 @@ struct cptr_fieldsQ_Conn {
     $int64 $globkey;
     $WORD _h;
 };
+#define cptr_fieldsQ_ConnG_GCFIELDS($F, $X) \
+    B_ActorG_GCFIELDS($F, $X) \
+    $F(struct cptr_fieldsQ_Conn, _h, $X)
+#define cptr_fieldsQ_ConnG_GCKIND ACTON_GC_KIND(struct cptr_fieldsQ_Conn, cptr_fieldsQ_ConnG_GCFIELDS)
 cptr_fieldsQ_Conn cptr_fieldsQ_ConnG_newact ();
 extern struct cptr_fieldsQ_ConnG_class cptr_fieldsQ_ConnG_methods;
 cptr_fieldsQ_Conn cptr_fieldsQ_ConnG_new();

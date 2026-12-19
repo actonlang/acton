@@ -1,0 +1,642 @@
+# The objects of the classes, actors and closures of generated code are
+# allocated in the kind that the field list of their struct gives: the
+# pointer-free kind without a pointer member, the normal kind if every word
+# is a pointer member, else the class kind, which the collector scans by the
+# descriptor of the class. Here an object of each storage combination, made
+# by its constructor, by deserialize in one phase and in two, and by the C
+# code of the RTS where it raises an exception, has its expected kind, and:
+#
+# - each of its pointer words holds the only reference to a new list or
+#   string, or with a cptr to a new object of C code, which survive full
+#   collections and the allocations after them, which reuse the memory of
+#   what the collections reclaim;
+# - each word of an object of the pointer-free or the class kind that the
+#   descriptor of its class does not name holds the address of a new object
+#   that nothing else refers to during the collections, and these objects
+#   are reclaimed: integer words and the words of a vector of floats keep
+#   nothing alive. The words get their values back after the collections,
+#   and the program checks them.
+#
+# Before the collections the program zeroes the stack below its frame and
+# the caller-saved registers, as a guard against copies of pointers that
+# calls that returned leave there, which the collector scans. test.hs runs
+# it in the ordinary mode, in the generational mode and with the write
+# barrier checker.
+
+from std.fixedarray import FixedArray, from_iterable
+
+# The collector kind of o: 0 pointer-free, 1 normal, 4 the class kind
+def kind_of[T](o: T) -> int:
+    NotImplemented
+
+# Stores the address of a new object into every word of o, up to the size of
+# the memory that the collector gave o, that the descriptor of its class does
+# not name, or into the given words for a descriptor that is not a bitmap,
+# with a disappearing link to each new object outside the heap, and keeps the
+# old values of the words outside the heap. For an actor the words of the
+# actor header are left out. Returns the number of words.
+def poison[T](o: T, words: ?list[int]) -> int:
+    NotImplemented
+
+def poison_actor[T](a: T) -> int:
+    NotImplemented
+
+# Puts the old values back into every poisoned word, and returns the number
+# of the new objects of poison that are still alive
+def unpoison() -> int:
+    NotImplemented
+
+# A new object of 64 bytes from the collector, which starts with the number
+# n, with a disappearing link to it outside the heap
+def tracked_new(n: int) -> cptr:
+    NotImplemented
+
+# The number at the start of the object of p, or -1 if its link is cleared
+def tracked_value(p: cptr) -> int:
+    NotImplemented
+
+# Zeroes 64 KiB of stack below the frame of its caller and the caller-saved
+# registers, then runs two full collections
+def collect() -> None:
+    NotImplemented
+
+# deserialize in its two phases, as the --db restore runs them: an object of
+# the class of the row allocated first, then restored into
+def round_trip_alloc[A](value: A) -> A:
+    NotImplemented
+
+
+def payload(n: int) -> list[int]:
+    return [n + j for j in range(16)]
+
+def intact(p: list[int], n: int) -> bool:
+    if len(p) != 16:
+        return False
+    for j in range(16):
+        if p[j] != n + j:
+            return False
+    return True
+
+def text(n: int) -> str:
+    return "text " + str(n)
+
+def vector(n: int) -> FixedArray[8, float]:
+    return from_iterable([float(n + j) for j in range(8)])
+
+def vector_ok(v: FixedArray[8, float], n: int) -> bool:
+    for j in range(8):
+        if v[j] != float(n + j):
+            return False
+    return True
+
+
+class Point:
+    x: int
+    y: float
+
+    def __init__(self, x: int):
+        self.x = x
+        self.y = 1.5
+
+class OptScalars:
+    a: ?int
+    b: ?float
+    c: ?bool
+    d: ?i32
+    e: int
+
+    def __init__(self, n: int):
+        self.a = n if n % 2 == 0 else None
+        self.b = 0.5 if n % 3 == 0 else None
+        self.c = True if n % 5 == 0 else None
+        self.d = i32(n) if n % 7 == 0 else None
+        self.e = n
+
+class Scalars:
+    i: int
+    f: float
+    b: bool
+    s: str
+    l: list[int]
+
+    def __init__(self, n: int):
+        self.i = n
+        self.f = 0.25
+        self.b = True
+        self.s = text(n)
+        self.l = payload(n)
+
+class Fixed:
+    a: i8
+    b: i16
+    c: i32
+    d: u8
+    e: u16
+    f: u32
+    g: u64
+    h: u1
+    l: list[int]
+
+    def __init__(self, n: int):
+        self.a = i8(1)
+        self.b = i16(2)
+        self.c = i32(3)
+        self.d = u8(4)
+        self.e = u16(5)
+        self.f = u32(6)
+        self.g = u64(7)
+        self.h = u1(1)
+        self.l = payload(n)
+
+class Optionals:
+    oi: ?int
+    of: ?float
+    ob: ?bool
+    o32: ?i32
+    l: list[int]
+    ol: ?list[int]
+
+    def __init__(self, n: int):
+        self.oi = n
+        self.of = None
+        self.ob = True
+        self.o32 = i32(4)
+        self.l = payload(n)
+        self.ol = payload(n + 1)
+
+class SubOptionals(Optionals):
+    oj: ?int
+    t: list[int]
+
+    def __init__(self, n: int):
+        Optionals.__init__(self, n)
+        self.oj = 2
+        self.t = payload(n + 2)
+
+class Holder[T]:
+    item: T
+    count: int
+
+    def __init__(self, item: T):
+        self.item = item
+        self.count = 1
+
+class IntHolder(Holder[int]):
+    extra: int
+    l: list[int]
+
+    def __init__(self, n: int):
+        Holder.__init__(self, n)
+        self.extra = 2
+        self.l = payload(n)
+
+class OptHolder(Holder[?int]):
+    o: ?int
+    l: list[int]
+
+    def __init__(self, n: int):
+        Holder.__init__(self, n)
+        self.o = n
+        self.l = payload(n)
+
+class Fault(Exception):
+    code: int
+    l: list[int]
+
+    def __init__(self, n: int):
+        self.error_message = "fault"
+        self.code = n
+        self.l = payload(n)
+
+# The struct holds the vector of eight floats of v, in eight words
+class Vectors:
+    v: FixedArray[8, float]
+    l: list[int]
+    n: int
+
+    def __init__(self, n: int):
+        self.v = vector(n)
+        self.l = payload(n)
+        self.n = n
+
+class Pair[A, B]:
+    a: A
+    b: B
+
+    def __init__(self, a: A, b: B):
+        self.a = a
+        self.b = b
+
+class Refs:
+    l: list[int]
+    d: dict[str, list[int]]
+    s: ?str
+
+    def __init__(self, n: int):
+        self.l = payload(n)
+        self.d = {text(n): payload(n + 1)}
+        self.s = text(n + 2)
+
+class Handle:
+    p: cptr
+    o: ?cptr
+    n: int
+
+    def __init__(self, n: int):
+        self.p = tracked_new(n)
+        self.o = tracked_new(n + 1)
+        self.n = n
+
+class Defaults:
+    s: list[int]
+    k: ?int
+
+    def __init__(self, n: int, k: ?int=None):
+        self.s = payload(n)
+        self.k = k
+
+class Wide:
+    f0: int
+    f1: list[int]
+    f2: int
+    f3: list[int]
+    f4: int
+    f5: list[int]
+    f6: int
+    f7: list[int]
+    f8: int
+    f9: list[int]
+    f10: int
+    f11: list[int]
+    f12: int
+    f13: list[int]
+    f14: int
+    f15: list[int]
+    f16: int
+    f17: list[int]
+    f18: int
+    f19: list[int]
+    f20: int
+    f21: list[int]
+    f22: int
+    f23: list[int]
+    f24: int
+    f25: list[int]
+    f26: int
+    f27: list[int]
+    f28: int
+    f29: list[int]
+    f30: int
+    f31: list[int]
+    f32: int
+    f33: list[int]
+    f34: int
+    f35: list[int]
+    f36: int
+    f37: list[int]
+    f38: int
+    f39: list[int]
+    f40: int
+    f41: list[int]
+    f42: int
+    f43: list[int]
+    f44: int
+    f45: list[int]
+    f46: int
+    f47: list[int]
+    f48: int
+    f49: list[int]
+    f50: int
+    f51: list[int]
+    f52: int
+    f53: list[int]
+    f54: int
+    f55: list[int]
+    f56: int
+    f57: list[int]
+    f58: int
+    f59: list[int]
+    f60: int
+    f61: list[int]
+    f62: int
+    f63: list[int]
+    f64: int
+    f65: list[int]
+    f66: int
+    f67: list[int]
+    f68: int
+    f69: list[int]
+
+    def __init__(self, n: int):
+        self.f0 = n + 0
+        self.f1 = payload(n + 1)
+        self.f2 = n + 2
+        self.f3 = payload(n + 3)
+        self.f4 = n + 4
+        self.f5 = payload(n + 5)
+        self.f6 = n + 6
+        self.f7 = payload(n + 7)
+        self.f8 = n + 8
+        self.f9 = payload(n + 9)
+        self.f10 = n + 10
+        self.f11 = payload(n + 11)
+        self.f12 = n + 12
+        self.f13 = payload(n + 13)
+        self.f14 = n + 14
+        self.f15 = payload(n + 15)
+        self.f16 = n + 16
+        self.f17 = payload(n + 17)
+        self.f18 = n + 18
+        self.f19 = payload(n + 19)
+        self.f20 = n + 20
+        self.f21 = payload(n + 21)
+        self.f22 = n + 22
+        self.f23 = payload(n + 23)
+        self.f24 = n + 24
+        self.f25 = payload(n + 25)
+        self.f26 = n + 26
+        self.f27 = payload(n + 27)
+        self.f28 = n + 28
+        self.f29 = payload(n + 29)
+        self.f30 = n + 30
+        self.f31 = payload(n + 31)
+        self.f32 = n + 32
+        self.f33 = payload(n + 33)
+        self.f34 = n + 34
+        self.f35 = payload(n + 35)
+        self.f36 = n + 36
+        self.f37 = payload(n + 37)
+        self.f38 = n + 38
+        self.f39 = payload(n + 39)
+        self.f40 = n + 40
+        self.f41 = payload(n + 41)
+        self.f42 = n + 42
+        self.f43 = payload(n + 43)
+        self.f44 = n + 44
+        self.f45 = payload(n + 45)
+        self.f46 = n + 46
+        self.f47 = payload(n + 47)
+        self.f48 = n + 48
+        self.f49 = payload(n + 49)
+        self.f50 = n + 50
+        self.f51 = payload(n + 51)
+        self.f52 = n + 52
+        self.f53 = payload(n + 53)
+        self.f54 = n + 54
+        self.f55 = payload(n + 55)
+        self.f56 = n + 56
+        self.f57 = payload(n + 57)
+        self.f58 = n + 58
+        self.f59 = payload(n + 59)
+        self.f60 = n + 60
+        self.f61 = payload(n + 61)
+        self.f62 = n + 62
+        self.f63 = payload(n + 63)
+        self.f64 = n + 64
+        self.f65 = payload(n + 65)
+        self.f66 = n + 66
+        self.f67 = payload(n + 67)
+        self.f68 = n + 68
+        self.f69 = payload(n + 69)
+
+    def ok(self, n: int) -> bool:
+        return (self.f0 == n and intact(self.f1, n + 1) and self.f2 == n + 2 and intact(self.f3, n + 3) and
+                self.f30 == n + 30 and intact(self.f31, n + 31) and self.f60 == n + 60 and intact(self.f61, n + 61) and
+                self.f64 == n + 64 and intact(self.f65, n + 65) and self.f68 == n + 68 and intact(self.f69, n + 69))
+
+
+actor Counter(n: int):
+    var count = n
+    var ratio = 0.5
+    var flag = True
+    var items = payload(n)
+    var label = text(n)
+
+    def ok(m: int) -> bool:
+        return count == m and ratio == 0.5 and flag and intact(items, m) and label == text(m)
+
+
+# A closure that captures an int and a list, one that captures ints only and
+# one that captures a list only
+def capture(k: int, l: list[int]) -> pure () -> bool:
+    return lambda: intact(l, k)
+
+def capture_ints(a: int, b: int) -> pure () -> (int, int):
+    return lambda: (a, b)
+
+def capture_refs(l: list[int]) -> pure () -> int:
+    return lambda: len(l)
+
+# A closure that captures only a vector of eight floats
+def capture_vector(v: FixedArray[8, float]) -> pure () -> FixedArray[8, float]:
+    return lambda: v
+
+
+def wide_words() -> list[int]:
+    # The int attributes of Wide, at the odd words
+    return list(range(1, 70, 2))
+
+def check_kinds[T](errors: list[str], name: str, objs: list[T], kind: int):
+    for o in objs:
+        k = kind_of(o)
+        if k != kind:
+            errors.append(name + " of kind " + str(k) + ", not " + str(kind))
+            return
+
+def poison_all[T](objs: list[T]) -> int:
+    n = 0
+    for o in objs:
+        n += poison(o, None)
+    return n
+
+
+actor main(env):
+    action def __startup__():
+        errors: list[str] = []
+        n = 100
+
+        points = [Point(i) for i in range(n)]
+        opts = [OptScalars(i) for i in range(n)]
+        scalars = [Scalars(i) for i in range(n)]
+        fixeds = [Fixed(i) for i in range(n)]
+        optionals = [Optionals(i) for i in range(n)]
+        subs = [SubOptionals(i) for i in range(n)]
+        holders = [Holder(payload(i)) for i in range(n)]
+        intholders = [IntHolder(i) for i in range(n)]
+        optholders = [OptHolder(i) for i in range(n)]
+        faults = [Fault(i) for i in range(n)]
+        pairs = [Pair(payload(i), text(i)) for i in range(n)]
+        refs = [Refs(i) for i in range(n)]
+        handles = [Handle(1000 * i) for i in range(n)]
+        defaults = [Defaults(i) if i % 2 == 0 else Defaults(i, i) for i in range(n)]
+        wides = [Wide(i) for i in range(10)]
+        counters = [Counter(i) for i in range(n)]
+        closures = [capture(i, payload(i)) for i in range(n)]
+        int_closures = [capture_ints(i, 1) for i in range(n)]
+        ref_closures = [capture_refs(payload(i)) for i in range(n)]
+        vectors = [Vectors(i) for i in range(n)]
+        vector_closures = [capture_vector(vector(i)) for i in range(n)]
+        index_errors: list[IndexError] = []
+        for i in range(n):
+            try:
+                x = payload(i)[20 + i]
+            except IndexError as e:
+                index_errors.append(e)
+
+        # deserialize in one phase and in two
+        copied_scalars: list[Scalars] = []
+        copied_opts: list[OptScalars] = []
+        for i in range(n):
+            c = deserialize(serialize(scalars[i]))
+            if isinstance(c, Scalars):
+                copied_scalars.append(c)
+            o = deserialize(serialize(opts[i]))
+            if isinstance(o, OptScalars):
+                copied_opts.append(o)
+        if len(copied_scalars) != n or len(copied_opts) != n:
+            errors.append("deserialize did not give the classes back")
+        twophase_scalars = [round_trip_alloc(scalars[i]) for i in range(n)]
+        twophase_opts = [round_trip_alloc(opts[i]) for i in range(n)]
+        twophase_closures = [round_trip_alloc(closures[i]) for i in range(n)]
+        twophase_int_closures = [round_trip_alloc(int_closures[i]) for i in range(n)]
+        twophase_vectors = [round_trip_alloc(vectors[i]) for i in range(n)]
+        twophase_vector_closures = [round_trip_alloc(vector_closures[i]) for i in range(n)]
+
+        check_kinds(errors, "Point", points, 0)
+        check_kinds(errors, "OptScalars", opts, 0)
+        check_kinds(errors, "Scalars", scalars, 4)
+        check_kinds(errors, "Fixed", fixeds, 4)
+        check_kinds(errors, "Optionals", optionals, 4)
+        check_kinds(errors, "SubOptionals", subs, 4)
+        check_kinds(errors, "Holder", holders, 4)
+        check_kinds(errors, "IntHolder", intholders, 4)
+        check_kinds(errors, "OptHolder", optholders, 4)
+        check_kinds(errors, "Fault", faults, 4)
+        check_kinds(errors, "Pair", pairs, 1)
+        check_kinds(errors, "Refs", refs, 1)
+        check_kinds(errors, "Handle", handles, 4)
+        check_kinds(errors, "Defaults", defaults, 4)
+        check_kinds(errors, "Wide", wides, 4)
+        check_kinds(errors, "Counter", counters, 4)
+        check_kinds(errors, "closure of an int and a list", closures, 4)
+        check_kinds(errors, "closure of ints", int_closures, 0)
+        check_kinds(errors, "closure of a list", ref_closures, 1)
+        check_kinds(errors, "IndexError of the RTS", index_errors, 4)
+        check_kinds(errors, "deserialized Scalars", copied_scalars, 4)
+        check_kinds(errors, "deserialized OptScalars", copied_opts, 0)
+        check_kinds(errors, "Scalars of two phases", twophase_scalars, 4)
+        check_kinds(errors, "OptScalars of two phases", twophase_opts, 0)
+        check_kinds(errors, "closure of two phases", twophase_closures, 4)
+        check_kinds(errors, "closure of ints of two phases", twophase_int_closures, 0)
+        check_kinds(errors, "Vectors", vectors, 4)
+        check_kinds(errors, "Vectors of two phases", twophase_vectors, 4)
+        check_kinds(errors, "closure of a vector", vector_closures, 0)
+        check_kinds(errors, "closure of a vector of two phases", twophase_vector_closures, 0)
+
+        poisoned = (poison_all(points) + poison_all(opts) + poison_all(scalars) +
+                    poison_all(fixeds) + poison_all(optionals) + poison_all(subs) +
+                    poison_all(holders) + poison_all(intholders) + poison_all(optholders) +
+                    poison_all(faults) + poison_all(handles) + poison_all(defaults) +
+                    poison_all(closures) + poison_all(int_closures) +
+                    poison_all(index_errors) + poison_all(copied_scalars) +
+                    poison_all(copied_opts) + poison_all(twophase_scalars) +
+                    poison_all(twophase_opts) + poison_all(twophase_closures) +
+                    poison_all(twophase_int_closures) + poison_all(vectors) +
+                    poison_all(twophase_vectors) + poison_all(vector_closures) +
+                    poison_all(twophase_vector_closures))
+        for w in wides:
+            poisoned += poison(w, wide_words())
+        for c in counters:
+            poisoned += poison_actor(c)
+
+        collect()
+        # Lists and strings of the sizes of those above, which take the memory
+        # that the collections reclaimed
+        for r in range(20):
+            garbage = [payload(i) for i in range(2000)]
+            names = [text(i) for i in range(2000)]
+        collect()
+
+        alive = unpoison()
+        if alive > poisoned // 10:
+            errors.append(str(alive) + " of " + str(poisoned) + " objects kept alive through words that the descriptors do not name")
+
+        for i in range(n):
+            if points[i].x != i or points[i].y != 1.5:
+                errors.append("Point " + str(i))
+            for o in [opts[i], copied_opts[i], twophase_opts[i]]:
+                if (o.a != (i if i % 2 == 0 else None) or o.b != (0.5 if i % 3 == 0 else None) or
+                    o.c != (True if i % 5 == 0 else None) or o.d != (i32(i) if i % 7 == 0 else None) or o.e != i):
+                    errors.append("OptScalars " + str(i))
+            for s in [scalars[i], copied_scalars[i], twophase_scalars[i]]:
+                if s.i != i or s.f != 0.25 or not s.b or s.s != text(i) or not intact(s.l, i):
+                    errors.append("Scalars " + str(i))
+            f = fixeds[i]
+            if f.a != i8(1) or f.g != u64(7) or f.h != u1(1) or not intact(f.l, i):
+                errors.append("Fixed " + str(i))
+            for o in [optionals[i], subs[i]]:
+                if o.oi != i or o.of is not None or o.ob != True or o.o32 != i32(4) or not intact(o.l, i):
+                    errors.append("Optionals " + str(i))
+                ol = o.ol
+                if ol is not None:
+                    if not intact(ol, i + 1):
+                        errors.append("Optionals.ol " + str(i))
+                else:
+                    errors.append("Optionals.ol " + str(i))
+            if subs[i].oj != 2 or not intact(subs[i].t, i + 2):
+                errors.append("SubOptionals " + str(i))
+            if not intact(holders[i].item, i) or holders[i].count != 1:
+                errors.append("Holder " + str(i))
+            if intholders[i].item != i or intholders[i].extra != 2 or not intact(intholders[i].l, i):
+                errors.append("IntHolder " + str(i))
+            if optholders[i].item != i or optholders[i].o != i or not intact(optholders[i].l, i):
+                errors.append("OptHolder " + str(i))
+            if faults[i].code != i or not intact(faults[i].l, i) or faults[i].error_message != "fault":
+                errors.append("Fault " + str(i))
+            if not intact(pairs[i].a, i) or pairs[i].b != text(i):
+                errors.append("Pair " + str(i))
+            d = refs[i].d
+            l1 = d.get(text(i))
+            if l1 is not None:
+                if not intact(refs[i].l, i) or not intact(l1, i + 1) or refs[i].s != text(i + 2):
+                    errors.append("Refs " + str(i))
+            else:
+                errors.append("Refs.d " + str(i))
+            h = handles[i]
+            ho = h.o
+            if ho is not None:
+                if tracked_value(h.p) != 1000 * i or tracked_value(ho) != 1000 * i + 1 or h.n != 1000 * i:
+                    errors.append("Handle " + str(i))
+            else:
+                errors.append("Handle.o " + str(i))
+            k = defaults[i].k
+            if not intact(defaults[i].s, i) or k != (None if i % 2 == 0 else i):
+                errors.append("Defaults " + str(i))
+            if not counters[i].ok(i):
+                errors.append("Counter " + str(i))
+            if not closures[i]() or not twophase_closures[i]():
+                errors.append("closure of an int and a list " + str(i))
+            ia, ib = int_closures[i]()
+            ta, tb = twophase_int_closures[i]()
+            if ia != i or ib != 1 or ta != i or tb != 1:
+                errors.append("closure of ints " + str(i))
+            if ref_closures[i]() != 16:
+                errors.append("closure of a list " + str(i))
+            if index_errors[i].index != 20 + i:
+                errors.append("IndexError " + str(i) + " " + str(index_errors[i].index))
+            for v in [vectors[i], twophase_vectors[i]]:
+                if not vector_ok(v.v, i) or not intact(v.l, i) or v.n != i:
+                    errors.append("Vectors " + str(i))
+            if not vector_ok(vector_closures[i](), i) or not vector_ok(twophase_vector_closures[i](), i):
+                errors.append("closure of a vector " + str(i))
+        for i in range(10):
+            if not wides[i].ok(i):
+                errors.append("Wide " + str(i))
+
+        for e in errors[:20]:
+            print(e)
+        if len(errors) > 0:
+            env.exit(1)
+        else:
+            print("layout OK")
+            env.exit(0)
