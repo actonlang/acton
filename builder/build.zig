@@ -66,7 +66,7 @@ fn moduleSourceFlags(source: []const u8, code_flags: []const []const u8, data_fl
 
 // Import only companions of the modules selected for this library.
 // A single Zig root amortises the compiler work over the whole library.
-fn attachLoopKernels(b: *std.Build, project_path: std.Build.LazyPath, mod: *std.Build.Module, sources: []const u8) void {
+fn attachLoopKernels(b: *std.Build, project_path: std.Build.LazyPath, reduce: *std.Build.Module, mod: *std.Build.Module, sources: []const u8) void {
     var imports = ArrayList(u8).empty;
     var it = std.mem.splitScalar(u8, sources, ',');
     var count: usize = 0;
@@ -74,7 +74,9 @@ fn attachLoopKernels(b: *std.Build, project_path: std.Build.LazyPath, mod: *std.
         const path = std.mem.trim(u8, raw, " \t\r");
         if (!std.mem.endsWith(u8, path, ".loops.zig")) continue;
         const key = b.fmt("kernel_{d}", .{count});
-        mod.addImport(key, b.createModule(.{.root_source_file = project_path.path(b, path)}));
+        const kernel = b.createModule(.{ .root_source_file = project_path.path(b, path) });
+        kernel.addImport("acton_reduce", reduce);
+        mod.addImport(key, kernel);
         imports.appendSlice(b.allocator, b.fmt("comptime {{ _ = @import(\"{s}\"); }}\n", .{key})) catch @panic("OOM");
         count += 1;
     }
@@ -289,7 +291,8 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
-    attachLoopKernels(b, project_path, libActonProject.root_module, acton_modules);
+    const reduce = b.createModule(.{ .root_source_file = actonbase_dep.path("builtin/reduce.zig") });
+    attachLoopKernels(b, project_path, reduce, libActonProject.root_module, acton_modules);
     if (enable_lto) libActonProject.lto = .thin;
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -385,7 +388,7 @@ pub fn build(b: *std.Build) void {
                 .optimize = optimize,
             }),
         });
-        attachLoopKernels(b, project_path, libActonExplicit.root_module, lib_sources);
+        attachLoopKernels(b, project_path, reduce, libActonExplicit.root_module, lib_sources);
         if (enable_lto) libActonExplicit.lto = .thin;
         if (lib_dynamic) {
             libActonExplicit.linker_allow_shlib_undefined = true;

@@ -8,6 +8,7 @@ import Acton.Builtin (tFloat, tInt)
 import Acton.BuiltinCalls (primUArrayGetFloat, primUArraySetFloat)
 import Data.Char (ord)
 import Data.List (intercalate, find)
+import Control.Applicative ((<|>))
 import Control.Monad (foldM, guard)
 import Control.Monad.State.Strict (StateT, get, put, runStateT)
 import qualified Data.Map.Strict as M
@@ -73,12 +74,8 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
     let sources = [n | L.Fits L.ReadAt n _ <- checks]
         disjoint n = any (\r -> case r of L.Separate a b -> a == dst && b == n; _ -> False) requirements
     guard (not (null sources) && all disjoint sources)
-    ((_,body),(_,params)) <- runStateT (walk 1 M.empty tree) (0,[])
-    let live (Line lhs code deps) state@(used,kept)
-          | maybe False (`S.notMember` used) lhs = state
-          | otherwise = (foldr S.insert used deps,code:kept)
-        (used,block) = foldr live (S.empty,[]) body
-        active = [(arg,name) | (arg,name) <- reverse params, S.member name used]
+    ((used,render),(_,params)) <- runStateT (rowReduction dst <|> direct) (0,[])
+    let active = [(arg,name) | (arg,name) <- reverse params, S.member name used]
         types (Buffer n) | n == dst = ("double *","noalias ","[*]f64")
                          | otherwise = ("const double *","","[*]const f64")
         types _ = ("int64_t","","i64")
@@ -86,8 +83,69 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         zig = [attr ++ name ++ ": " ++ zt | (arg,name) <- active, let (_,attr,zt) = types arg]
         decl = "extern void " ++ sym ++ "(" ++ intercalate ", " cpp ++ ");"
         headZ = "export fn " ++ sym ++ "(" ++ intercalate ", " zig ++ ") callconv(.c) void {"
-    return (Kernel sym (map fst active) decl (unlines ([headZ,"    @setFloatMode(.strict);"] ++ block ++ ["}",""])))
+    return (Kernel sym (map fst active) decl (render headZ))
   where
+    live (Line lhs code deps) state@(used,kept)
+      | maybe False (`S.notMember` used) lhs = state
+      | otherwise = (foldr S.insert used deps,code:kept)
+    direct = do
+        (_,body) <- walk 1 M.empty tree
+        let (used,code) = foldr live (S.empty,[]) body
+        return (used,\header -> unlines ([header,"    @setFloatMode(.strict);"] ++ code ++ ["}",""]))
+
+    -- The shared traversal owns the seed and the update of dst[i*cols+j].
+    -- Check all three addresses before extracting the scalar contribution.
+    -- Other layouts and convolution use the direct schedule emitter above.
+    rowReduction dst = do
+        L.Counted i [L.Run row, L.Counted j [L.Run [Expr _ initial]],
+                     L.Counted k [L.Counted j' [L.Run inner]]] <- pure tree
+        guard (j == j' && M.member i limits && M.member k limits)
+        Just end <- pure (M.lookup j limits)
+        let dense a sub = do
+                BinOp _ base Plus col <- pure (L.unwrap sub)
+                BinOp _ first Mult width <- pure (L.unwrap base)
+                guard (L.local a == Just dst && L.local first == Just i && L.local col == Just j &&
+                       L.unwrap end == L.unwrap width)
+            store e = do
+                Call _ f (PosArg a (PosArg pos (PosArg x PosNil))) KwdNil <- pure (L.unwrap e)
+                guard (L.primitive f == Just primUArraySetFloat)
+                dense a pos
+                return (L.unwrap x)
+        Float _ seed _ <- store initial
+        guard (not (isNaN seed || isInfinite seed))
+        Expr _ write : revStmts <- pure (reverse inner)
+        BinOp _ old Plus term <- store write
+        Call _ f (PosArg src (PosArg ix PosNil)) KwdNil <- pure (L.unwrap old)
+        guard (L.primitive f == Just primUArrayGetFloat)
+        dense src ix
+
+        -- Visit the arguments in schedule order. Only live inputs, strides
+        -- and bounds used in the term belong in its anonymous context.
+        V rows _ <- argument (Limit i)
+        (env,rowCode) <- block (statement 1) (M.singleton i (ref "i")) row
+        V cols _ <- argument (Limit j)
+        V out _ <- argument (Buffer dst)
+        V depth _ <- argument (Limit k)
+        let indices = M.insert k (ref "k") (M.insert j (ref "j") env)
+        (env',innerCode) <- block (statement 1) indices (reverse revStmts)
+        V x ds <- value env' term
+        (_,params) <- get
+        let result = Line Nothing ("    return " ++ x ++ ";") ds
+            (used,body) = foldr live (S.empty,[]) (rowCode ++ innerCode ++ [result])
+            fields = [name | (_,name) <- reverse params, S.member name used]
+            label n = if S.member n used then n else "_"
+            signature = intercalate ", " [label n ++ ": i64" | n <- ["i","k","j"]]
+            fn = sym ++ "_term"
+            context = ".{ " ++ intercalate ", " ["." ++ n ++ " = " ++ n | n <- fields] ++ " }"
+            bindings = ["    const " ++ n ++ " = ctx." ++ n ++ ";" | n <- fields]
+            args = ["f64",show seed,fn,rows,depth,cols,out,context]
+            render header = unlines $
+                ["fn " ++ fn ++ "(ctx: anytype, " ++ signature ++ ") f64 {",
+                 "    @setFloatMode(.strict);"] ++ bindings ++ body ++
+                ["}",header,"    @import(\"acton_reduce\").reduceRows(" ++ intercalate ", " args ++ ");","}",""]
+        guard (not (null fields) && S.notMember out used)
+        return (foldr S.insert used [rows,depth,cols,out],render)
+
     limits = L.scheduleBounds proof
     unit e = any (\r -> case r of L.UnitStride x -> L.unwrap x == e; _ -> False) requirements
     invariant e | unit e = pure (lit "1")

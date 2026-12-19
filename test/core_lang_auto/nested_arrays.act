@@ -35,6 +35,30 @@ mut def distances_t(a: array[float], b: array[float], output: array[float],
             output[i * nc + j] = total
 
 
+# A different sum with a nonzero seed and two intermediate values.
+mut def seeded_sum(a: array[float], b: array[float], out: array[float],
+                   nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            acc = 3.25
+            for k in range(nk):
+                left = a[i * nk + k] + b[k * nc + j]
+                right = a[i * nk + k] - b[k * nc + j]
+                acc += left * right
+            out[i * nc + j] = acc
+
+
+# The inner loop can be interchanged, but the output rows have padding.
+mut def padded_product(a: array[float], b: array[float], out: array[float],
+                       nr: int, nk: int, nc: int, pitch: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += a[i * nk + k] * b[k * nc + j]
+            out[i * pitch + j] = total
+
+
 mut def row_dots(x: array[float], y: array[float], out: array[float],
                  nr: int, nk: int, nc: int):
     for i in range(nr):
@@ -491,6 +515,29 @@ mut def check_rounding(width: int):
     assert sums[15] == 1.0
 
 
+mut def check_reductions():
+    nr = 3
+    nk = 2
+    nc = 17
+    # Aliased inputs are legal. Only the destination must be disjoint.
+    x: array[float] = array(nk * nc)
+    for t in range(nk * nc):
+        x[t] = float(t)
+    dense: array[float] = array(nr * nc, -1.0)
+    padded: array[float] = array(nr * (nc + 1), -1.0)
+    seeded_sum(x, x, dense, nr, nk, nc)
+    padded_product(x, x, padded, nr, nk, nc, nc + 1)
+    for i in range(nr):
+        a = x[i * nk]
+        b = x[i * nk + 1]
+        for j in range(nc):
+            c = x[j]
+            d = x[nc + j]
+            assert dense[i * nc + j] == 3.25 + a*a - c*c + b*b - d*d
+            assert padded[i * (nc + 1) + j] == a*c + b*d
+        assert padded[i * (nc + 1) + nc] == -1.0
+
+
 mut def check_transpose():
     # Rectangular, with a scalar tail. Both inputs may share storage.
     nr = 17
@@ -558,4 +605,5 @@ actor main(env):
         check_rounding(16)
         check_rounding(65)
         check_transpose()
+        check_reductions()
         env.exit(0)

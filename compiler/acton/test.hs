@@ -604,6 +604,7 @@ compilerTests =
             , "            vectors.check(n)"
             , "        nested.check_interchange()"
             , "        nested.check_transpose()"
+            , "        nested.check_reductions()"
             , "        nested.check_convolution()"
             , "        nested.check_rounding(65)"
             , "        env.exit(0)" ]
@@ -613,6 +614,23 @@ compilerTests =
             zig <- BC.unpack <$> BS.readFile (kernels name)
             assertBool (name ++ " exports a numerical kernel") (("export fn " ++ prefix) `isInfixOf` zig)
             assertBool (name ++ " uses strict floating point") ("@setFloatMode(.strict)" `isInfixOf` zig)
+          -- Follow the C declaration to its Zig export without depending
+          -- on the numbering of kernels in the module.
+          c <- BC.unpack <$> BS.readFile (types </> "nested.c")
+          z <- BC.unpack <$> BS.readFile (kernels "nested")
+          let body marker = takeWhile (/= "}") . dropWhile (not . isInfixOf marker) . lines
+              checkKernel name expected = do
+                let decls = [takeWhile (/= '(') sym | line <- body ("nestedQ_" ++ name ++ " (") c,
+                             "extern":"void":sym:_ <- [words line], "acton_loop_" `isPrefixOf` sym]
+                case decls of
+                  [sym] -> assertBool (name ++ " expected " ++ expected)
+                             (any (isInfixOf expected) (body ("export fn " ++ sym ++ "(") z))
+                  _ -> assertFailure (name ++ " expected one Zig kernel, found " ++ show decls)
+          forM_ ["product","distances","distances_t","row_dots"] $ \name ->
+            checkKernel name ".reduceRows(f64, 0.0,"
+          checkKernel "seeded_sum" ".reduceRows(f64, 3.25,"
+          forM_ ["padded_product","convolution"] $ \name ->
+            checkKernel name "while ("
           (status,out,err) <- readCreateProcessWithExitCode
             (proc (tmp </> "out/bin/main") ["--rts-wthreads","1"]) ""
           assertEqual (out ++ err) (ExitSuccess,"","") (status,out,err)
@@ -714,6 +732,8 @@ compilerTests =
               interchange = (True, False)
               transpose = (True, True)
           check "product" reduced (3, 3) interchange
+          check "seeded_sum" reduced (3, 5) interchange
+          check "padded_product" reduced (3, 3) interchange
           check "distances_t" reduced (3, 3) interchange
           check "distances" reduced (3, 3) transpose
           check "row_dots" reduced (3, 3) transpose

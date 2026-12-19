@@ -232,6 +232,18 @@ squared distances), and full convolutions, `Acton.ZigGen` emits scalar
 Zig with strict floating-point arithmetic. The Zig compiler can vectorise
 independent iterations. Each sum keeps its original accumulation order.
 
+For a dense output indexed by `i * cols + j`, an interchanged additive
+reduction can use `reduceRows` in `base/builtin/reduce.zig`. ZigGen emits
+a function for one contribution, such as `a * b` or `diff * diff`. Zig
+specialises the traversal at compile time for the element type, literal
+seed and contribution function. The dimensions, input pointers and strides
+remain runtime parameters. The traversal initialises each row with the
+seed and adds contributions in increasing `k` order across independent
+columns. Only the output must be disjoint from the inputs.
+
+Other supported schedules, including padded outputs and full convolutions,
+still use loops emitted directly by ZigGen.
+
 Generated C checks bounds, strides and aliasing as required and prepares
 any transpose before calling Zig once for the operation. Unsupported
 schedules retain the C implementation. Failed runtime checks take the same
