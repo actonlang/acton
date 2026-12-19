@@ -2154,25 +2154,37 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
                     in text "if" <+> parens eligible <+> lbrace
                        $+$ nest 4 body
                        $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
-                emit asC pointer = case zig of
-                    Nothing -> asC
-                    Just kernel ->
-                        let actual (Zig.Limit i) = limits Map.! i
-                            actual (Zig.Invariant e) = genRawExprAs env tInt e
-                            actual (Zig.Buffer n) = pointer n
-                            args = hsep (punctuate comma (map actual (Zig.arguments kernel)))
-                        in text (Zig.declaration kernel) $+$ text (Zig.symbol kernel) <> parens args <> semi
+                emit asC pointer = maybe asC (callZig pointer) zig
+                callZig pointer kernel =
+                    let actual (Zig.Limit i) = limits Map.! i
+                        actual (Zig.Invariant e) = genRawExprAs env tInt e
+                        actual (Zig.Buffer n) = pointer n
+                        actual Zig.Workspace = tmp
+                        args = hsep (punctuate comma (map actual (Zig.arguments kernel)))
+                    in text (Zig.declaration kernel) $+$ text (Zig.symbol kernel) <> parens args <> semi
             in case copy of
                 Nothing -> choose [] (emit (run slots) storage)
-                Just t -> transposed t choose (\src slot tmp ->
+                Just (Loop.Transpose _ _ k maxElems)
+                    | Just kernel <- zig, Zig.Workspace `elem` Zig.arguments kernel ->
+                        let nk = limits Map.! k
+                            pitch = integer Zig.panelColumns
+                            fits = nk <+> text "<=" <+> integer maxElems <+> text "/" <+> pitch
+                        in allocate choose fits pitch nk (callZig storage kernel)
+                Just t -> transposed t choose (\src slot ->
                     emit (run (Map.insert src (const slot) slots)) (\n -> if n == src then tmp else storage n))
+    -- Check the positive dimensions against the workspace budget before
+    -- multiplying. On failure keep the original loop order and storage.
+    tmp = gen env (Derived iter (globalName "transpose"))
+    allocate choose fits cols depth body =
+        text "double *" <> tmp <> semi $+$ choose [fits, alloc] body
+      where
+        bytes = cols <+> text "*" <+> depth <+> text "* sizeof(double)"
+        alloc = parens (tmp <+> equals <+> text "acton_malloc_atomic" <> parens bytes) <+> text "!= NULL"
     -- All reads of src in this schedule have the same proven subscript.
     -- Only the interchanged path reads the temporary, never the fallbacks.
     transposed (Loop.Transpose src j k maxElems) choose run =
-        text "double *" <> tmp <> semi
-        $+$ choose [fits, alloc] (copy $+$ run src slot tmp)
+        allocate choose fits nc nk (copy $+$ run src slot)
       where
-        tmp = gen env (Derived iter (globalName "transpose"))
         nc = limits Map.! j
         nk = limits Map.! k
         index x stride y = gen env x <+> text "*" <+> stride <+> text "+" <+> gen env y
@@ -2180,8 +2192,6 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
         -- Both dimensions are positive. Divide before multiplying so
         -- the element and byte counts cannot overflow, even on 32-bit.
         fits = nc <+> text "<=" <+> integer maxElems <+> text "/" <+> nk
-        bytes = nc <+> text "*" <+> nk <+> text "* sizeof(double)"
-        alloc = parens (tmp <+> equals <+> text "acton_malloc_atomic" <> parens bytes) <+> text "!= NULL"
         copy = rangeHeader "int64_t" (gen env k) nk <+> lbrace
             $+$ nest 4 (rangeHeader "int64_t" (gen env j) nc <+> lbrace
                 $+$ nest 4 (slot <+> equals <+> arraySlot (storage src) (index j nk k) <> semi)

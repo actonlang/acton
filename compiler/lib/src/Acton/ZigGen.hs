@@ -1,6 +1,6 @@
 -- Scalar emission of the already verified LoopOpt schedule.
 -- Keep arithmetic trees as written, in particular the order of reductions.
-module Acton.ZigGen (Argument(..), Kernel(..), symbols, schedule, pointwise) where
+module Acton.ZigGen (Argument(..), Kernel(..), panelColumns, symbols, schedule, pointwise) where
 
 import qualified Acton.LoopOpt as L
 import Acton.Syntax
@@ -15,8 +15,12 @@ import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 
 -- Arguments come from the validated ranges, invariant offsets/strides and
--- verified storage. A transposed source gets the private copy from CodeGen.
-data Argument = Limit Name | Invariant Expr | Buffer Name deriving Eq
+-- verified storage. A panel kernel takes the original input and a separate
+-- workspace. Its pitch must agree with the allocation guard in CodeGen.
+data Argument = Limit Name | Invariant Expr | Buffer Name | Workspace deriving Eq
+panelColumns :: Integer
+panelColumns = 64
+
 data Kernel = Kernel { symbol :: String, arguments :: [Argument],
                        declaration :: String, source :: String }
 
@@ -78,6 +82,7 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
     let active = [(arg,name) | (arg,name) <- reverse params, S.member name used]
         types (Buffer n) | n == dst = ("double *","noalias ","[*]f64")
                          | otherwise = ("const double *","","[*]const f64")
+        types Workspace = ("double *","noalias ","[*]f64")
         types _ = ("int64_t","","i64")
         cpp = [ct | (arg,_) <- active, let (ct,_,_) = types arg]
         zig = [attr ++ name ++ ": " ++ zt | (arg,name) <- active, let (_,attr,zt) = types arg]
@@ -118,33 +123,48 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         Call _ f (PosArg src (PosArg ix PosNil)) KwdNil <- pure (L.unwrap old)
         guard (L.primitive f == Just primUArrayGetFloat)
         dense src ix
+        -- LoopOpt proved that every read of this input is at j*depth+k.
+        -- Substitute just that read, keeping j global in every other use.
+        packed <- case layout of
+            Nothing -> pure Nothing
+            Just (L.Transpose input col depth _) -> do
+                guard (col == j && depth == k)
+                pure (Just input)
 
         -- Visit the arguments in schedule order. Only live inputs, strides
         -- and bounds used in the term belong in its anonymous context.
         V rows _ <- argument (Limit i)
-        (env,rowCode) <- block (statement 1) (M.singleton i (ref "i")) row
+        (env,rowCode) <- block (statement packed 1) (M.singleton i (ref "i")) row
         V cols _ <- argument (Limit j)
         V out _ <- argument (Buffer dst)
         V depth _ <- argument (Limit k)
         let indices = M.insert k (ref "k") (M.insert j (ref "j") env)
-        (env',innerCode) <- block (statement 1) indices (reverse revStmts)
-        V x ds <- value env' term
+        (env',innerCode) <- block (statement packed 1) indices (reverse revStmts)
+        V x ds <- value packed env' term
         (_,params) <- get
+        (helper,extra,required) <- case packed of
+            Nothing -> pure ("reduceRows",[],[])
+            Just input -> do
+                V original _ <- argument (Buffer input)
+                V work _ <- argument Workspace
+                pure ("reducePanels",[show panelColumns,original,work],[original,work])
         let result = Line Nothing ("    return " ++ x ++ ";") ds
             (used,body) = foldr live (S.empty,[]) (rowCode ++ innerCode ++ [result])
             fields = [name | (_,name) <- reverse params, S.member name used]
             label n = if S.member n used then n else "_"
-            signature = intercalate ", " [label n ++ ": i64" | n <- ["i","k","j"]]
+            ctx = if null fields then "_" else "ctx"
+            signature = intercalate ", " $ [label n ++ ": i64" | n <- ["i","k","j"]] ++
+                        [label "panel_value" ++ ": f64" | Just _ <- [packed]]
             fn = sym ++ "_term"
             context = ".{ " ++ intercalate ", " ["." ++ n ++ " = " ++ n | n <- fields] ++ " }"
             bindings = ["    const " ++ n ++ " = ctx." ++ n ++ ";" | n <- fields]
-            args = ["f64",show seed,fn,rows,depth,cols,out,context]
+            args = ["f64",show seed,fn,rows,depth,cols,out,context] ++ extra
             render header = unlines $
-                ["fn " ++ fn ++ "(ctx: anytype, " ++ signature ++ ") f64 {",
+                ["fn " ++ fn ++ "(" ++ ctx ++ ": anytype, " ++ signature ++ ") f64 {",
                  "    @setFloatMode(.strict);"] ++ bindings ++ body ++
-                ["}",header,"    @import(\"acton_reduce\").reduceRows(" ++ intercalate ", " args ++ ");","}",""]
-        guard (not (null fields) && S.notMember out used)
-        return (foldr S.insert used [rows,depth,cols,out],render)
+                ["}",header,"    @import(\"acton_reduce\")." ++ helper ++ "(" ++ intercalate ", " args ++ ");","}",""]
+        guard (S.notMember out used)
+        return (foldr S.insert used ([rows,depth,cols,out] ++ required),render)
 
     limits = L.scheduleBounds proof
     unit e = any (\r -> case r of L.UnitStride x -> L.unwrap x == e; _ -> False) requirements
@@ -159,10 +179,10 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
                 width <- argument (Limit j)
                 y <- bound env j
                 return (bin "+" (bin "*" x width) y)
-            _ -> value env sub
+            _ -> value Nothing env sub
         return (V (p ++ "[@intCast(" ++ ix ++ ")]") (ps ++ deps))
     bound env n = maybe (fail "missing scheduled index") return (M.lookup n env)
-    value env e = case L.unwrap e of
+    value packed env e = case L.unwrap e of
         Var _ (NoQ n) | Just x <- M.lookup n env -> pure x
                       | M.member n scope -> invariant (L.unwrap e)
         dot@Dot{} -> invariant dot
@@ -170,26 +190,26 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         Float _ f _ | not (isNaN f || isInfinite f) -> pure (lit ("@as(f64, " ++ show f ++ ")"))
         BinOp _ x op y -> do
             tok <- case op of Plus -> pure "+"; Minus -> pure "-"; Mult -> pure "*"; _ -> fail "operator"
-            bin tok <$> value env x <*> value env y
+            bin tok <$> value packed env x <*> value packed env y
         Call _ f (PosArg a (PosArg ix PosNil)) KwdNil | L.primitive f == Just primUArrayGetFloat -> do
             Just n <- pure (L.local a)
-            addr env n ix
+            if packed == Just n then pure (ref "panel_value") else addr env n ix
         _ -> fail "unsupported expression"
     indent d = replicate (4*d) ' '
-    statement d env stmt = case stmt of
+    statement packed d env stmt = case stmt of
         Assign _ [PVar _ n (Just (TUnboxed _ t))] rhs | t == tInt || t == tFloat ->
-            value env rhs >>= bind n (if t == tInt then "i64" else "f64")
+            value packed env rhs >>= bind n (if t == tInt then "i64" else "f64")
         -- LoopOpt reconstructs induction variables from the reduction index.
         AugAssign _ target PlusA rhs -> do
             Just n <- pure (L.local target)
-            v <- bin "+" <$> bound env n <*> value env rhs
+            v <- bin "+" <$> bound env n <*> value packed env rhs
             bind n "i64" v
         Expr _ store -> do
             Call _ f (PosArg a (PosArg ix (PosArg rhs PosNil))) KwdNil <- pure (L.unwrap store)
             guard (L.primitive f == Just primUArraySetFloat)
             Just n <- pure (L.local a)
             V dst ds <- addr env n ix
-            V x xs <- value env rhs
+            V x xs <- value packed env rhs
             return (env,[Line Nothing (indent d ++ dst ++ " = " ++ x ++ ";") (ds ++ xs)])
         _ -> fail "unsupported statement"
       where
@@ -201,7 +221,7 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         (env',pieces) <- foldM (\(e,acc) s -> do (e',chunk) <- step e s; return (e',chunk:acc)) (env,[]) ss
         return (env',concat (reverse pieces))
     walk :: Int -> Locals -> L.Schedule -> Gen (Locals,[Line])
-    walk d env (L.Run ss) = block (statement d) env ss
+    walk d env (L.Run ss) = block (statement Nothing d) env ss
     walk d env (L.Then first second) = block (walk d) env [first,second]
     walk d env (L.Counted i body) = do
         guard (M.member i limits)

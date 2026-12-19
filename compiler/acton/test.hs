@@ -626,8 +626,21 @@ compilerTests =
                   [sym] -> assertBool (name ++ " expected " ++ expected)
                              (any (isInfixOf expected) (body ("export fn " ++ sym ++ "(") z))
                   _ -> assertFailure (name ++ " expected one Zig kernel, found " ++ show decls)
-          forM_ ["product","distances","distances_t","row_dots"] $ \name ->
+          forM_ ["product","distances_t"] $ \name ->
             checkKernel name ".reduceRows(f64, 0.0,"
+          forM_ ["distances","row_dots","row_sums","weighted_distances"] $ \name -> do
+            let seed = if name == "weighted_distances" then "3.25" else "0.0"
+                region = body ("nestedQ_" ++ name ++ " (") c
+                count token = length (filter (isInfixOf token) region)
+            checkKernel name (".reducePanels(f64, " ++ seed ++ ",")
+            assertEqual (name ++ " allocates just one panel") 1 (count "acton_malloc_atomic(")
+            assertEqual (name ++ " no full transpose") 0 (count "G_transpose[k * nc + j]")
+            forM_ ["nk <= 1048576 / 64 &&", "acton_malloc_atomic(64 * nk * sizeof(double))) != NULL",
+                   "getitem_float(", "setitem_float("] $ \token ->
+              assertBool (name ++ " missing " ++ token) (count token > 0)
+          forM_ ["product","distances_t","mixed_reads"] $ \name ->
+            assertBool (name ++ " needs no transpose") $
+              not (any (isInfixOf "acton_malloc_atomic(") (body ("nestedQ_" ++ name ++ " (") c))
           checkKernel "seeded_sum" ".reduceRows(f64, 3.25,"
           forM_ ["padded_product","convolution"] $ \name ->
             checkKernel name "while ("

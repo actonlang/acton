@@ -3559,7 +3559,7 @@ codegenTag :: C.CompileOptions -> Paths -> A.ModName -> Bool -> B.ByteString -> 
 codegenTag opts paths mn hasNotImpl sourceHash implHash imports scope =
     let backend = case C.loopBackend opts of
             Acton.LoopOpt.CLoops   -> "codegen"
-            Acton.LoopOpt.ZigLoops -> "codegen-loop-zig-v2"
+            Acton.LoopOpt.ZigLoops -> "codegen-loop-zig-v3"
     in SHA256.hash (BL.toStrict (encode (backend :: String, implHash, map modNameToString imports, selection, sourcePath, lineSource)))
   where emitLines  = not (C.dbg_no_lines opts)
         selection  = case scope of

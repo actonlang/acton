@@ -11,9 +11,65 @@ pub inline fn reduceRows(
     noalias dst: [*]T,
     ctx: anytype,
 ) void {
-    const use_cache_blocks = rows >= 32 and depth >= 128 and cols >= 128;
+    reduceRegion(T, seed, term, rows, depth, cols, cols, dst, ctx);
+}
+
+// One caller-owned buffer of depth * pitch elements. The schedule proves
+// every read of src has index j * depth + k. Only that read is panel-local.
+pub inline fn reducePanels(
+    comptime T: type,
+    comptime seed: T,
+    comptime term: anytype,
+    rows: i64,
+    depth: i64,
+    cols: i64,
+    noalias dst: [*]T,
+    ctx: anytype,
+    comptime pitch: i64,
+    src: [*]const T,
+    noalias work: [*]T,
+) void {
+    const Panel = struct {
+        inline fn contribution(p: anytype, i: i64, k: i64, j: i64) T {
+            const value = p.data[@intCast(k * pitch + j)];
+            return term(p.args, i, k, p.first + j, value);
+        }
+    };
+    var c: i64 = 0;
+    while (c < cols) {
+        const count = @min(pitch, cols - c);
+        var k: i64 = 0;
+        while (k < depth) : (k += 1) {
+            var j: i64 = 0;
+            while (j < count) : (j += 1) {
+                work[@intCast(k * pitch + j)] = src[@intCast((c + j) * depth + k)];
+            }
+        }
+        // Shifting the output base keeps both addresses panel-local.
+        // Only the operation sees the original column index.
+        const output = dst + @as(usize, @intCast(c));
+        const panel = .{ .first = c, .data = @as([*]const T, work), .args = ctx };
+        reduceRegion(T, seed, Panel.contribution, rows, depth, count, cols, output, panel);
+        c += count;
+    }
+}
+
+// cols is the width of this region. The output stride is the full width
+// of the problem, which determines whether to use cache blocks.
+inline fn reduceRegion(
+    comptime T: type,
+    comptime seed: T,
+    comptime term: anytype,
+    rows: i64,
+    depth: i64,
+    cols: i64,
+    stride: i64,
+    noalias dst: [*]T,
+    ctx: anytype,
+) void {
+    const use_cache_blocks = rows >= 32 and depth >= 128 and stride >= 128;
     if (!use_cache_blocks) {
-        reduceTile(T, seed, term, .{ .end = rows }, .{ .end = depth }, .{ .end = cols }, cols, dst, ctx);
+        reduceTile(T, seed, term, .{ .end = rows }, .{ .end = depth }, .{ .end = cols }, stride, dst, ctx);
         return;
     }
 
@@ -27,7 +83,7 @@ pub inline fn reduceRows(
             var kk: i64 = 0;
             while (kk < depth) {
                 const terms = tile(kk, depth, 64);
-                reduceTile(T, seed, term, row, terms, col, cols, dst, ctx);
+                reduceTile(T, seed, term, row, terms, col, stride, dst, ctx);
                 kk = terms.end;
             }
             jj = col.end;

@@ -70,6 +70,28 @@ mut def row_dots(x: array[float], y: array[float], out: array[float],
             out[i * nc + j] = total
 
 
+# Only the transposed access may see a panel-relative column index.
+mut def weighted_distances(a: array[float], b: array[float], weights: array[float],
+                           output: array[float], nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 3.25
+            for k in range(nk):
+                d = a[i * nk + k] - b[j * nk + k]
+                total += d * d * weights[j]
+            output[i * nc + j] = total
+
+
+# The packed value is the entire contribution, with no other input context.
+mut def row_sums(b: array[float], out: array[float], nr: int, nk: int, nc: int):
+    for i in range(nr):
+        for j in range(nc):
+            total = 0.0
+            for k in range(nk):
+                total += b[j * nk + k]
+            out[i * nc + j] = total
+
+
 # Replacing both reads of b by the same transposed slot would be wrong.
 mut def mixed_reads(b: array[float], out: array[float], nr: int, nk: int, nc: int):
     for i in range(nr):
@@ -632,7 +654,26 @@ mut def check_tile_rounding(split: int):
     assert out[nr * nc] == -1.0
 
 
+mut def check_panel_limit(nk: int):
+    nr = 16
+    nc = 65
+    b: array[float] = array(nc * nk, 1.0)
+    out: array[float] = array(nr * nc + 1, -1.0)
+    for j in range(nc):
+        b[(j + 1) * nk - 1] = float(j + 1)
+    row_sums(b, out, nr, nk, nc)
+    for i in range(nr):
+        for j in range(nc):
+            assert out[i * nc + j] == float(nk + j)
+    assert out[nr * nc] == -1.0
+
+
 mut def check_transpose():
+    # A full transpose exceeds 8 MiB in both cases. One panel fits only
+    # at the first depth, and the final panel has just one column.
+    check_panel_limit(16384)
+    check_panel_limit(16385)
+
     # The transpose path also exercises 16- and 8-column blocks and a tail.
     nr = 17
     nk = 67
@@ -646,6 +687,15 @@ mut def check_transpose():
     for i in range(nr):
         for j in range(nc):
             assert out[i * nc + j] == float(nk * (i - j) * (i - j))
+    assert out[nr * nc] == -1.0
+    # Both the packed input and the weight vary across the panel boundary.
+    weights: array[float] = array(nc)
+    for j in range(nc):
+        weights[j] = float(j + 1)
+    weighted_distances(points, points, weights, out, nr, nk, nc)
+    for i in range(nr):
+        for j in range(nc):
+            assert out[i * nc + j] == 3.25 + float(nk * (i - j) * (i - j) * (j + 1))
     assert out[nr * nc] == -1.0
     mixed_reads(points, out, nr, nk, nc)
     assert out[nc - 1] == float(nk * (nc - 1))
