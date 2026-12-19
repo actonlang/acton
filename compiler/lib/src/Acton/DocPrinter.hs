@@ -22,19 +22,15 @@ module Acton.DocPrinter
 
 import Utils
 import Acton.Printer (Pretty(..), Doc, render, text, (<+>), ($+$), (<>), blank, vcat, empty,
-                      nest, brackets, parens, colon, comma, punctuate, commaSep, commaList, isEmpty, hcat)
+                      nest, brackets, parens, colon, comma, punctuate, commaList, isEmpty, hcat)
 import Acton.Syntax
-import Acton.Builtin (qnList, qnDict, qnSetT, nBuiltin)
-import Acton.Prim
+import Acton.Builtin (qnList, qnDict, qnSetT)
 import Acton.NameInfo
 import Acton.Names (extensionName)
 import Control.Applicative ((<|>))
-import Data.List (nub)
 import Prelude hiding ((<>))
-import Data.List (intercalate, intersperse, sortBy)
 import Data.Ord (comparing)
 import Data.Char (isDigit)
-import Data.Maybe (catMaybes)
 import qualified Data.Text.Short as TS
 import qualified Data.Map.Strict as Map
 import Data.Set (Set)
@@ -163,9 +159,6 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
             Just ds -> blank $+$ text ds
             Nothing -> empty
     in header $+$ docstrDoc
-  where
-    isJust (Just _) = True
-    isJust Nothing = False
 
 docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
     let mdocstring = case lookup n tenv of
@@ -231,9 +224,8 @@ docDeclWithTypes tenv (Typedef _ n q t ddoc) =
     in header $+$ docstrDoc
 
 docDeclWithTypes tenv (Extension _ q c a b ddoc) =
-    let mdocstring = Nothing  -- Extensions don't have their own docstrings in TEnv
-        -- Use docstring from AST declaration
-        docstr = ddoc
+    -- Use docstring from AST declaration
+    let docstr = ddoc
         header = text "##" <+> text "*extension*" <+> text "`" <> pretty c <> text "`" <> docGenerics q <> docAncestors a
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
@@ -253,15 +245,6 @@ docGenericsMarkdown qbs = brackets $ hcat $ punctuate comma $ map renderQBind qb
     renderQBind (QBind tv []) = pretty (tvname tv)
     renderQBind (QBind tv constraints) =
         pretty (tvname tv) <> parens (hcat $ punctuate comma $ map pretty constraints)
-
--- | Document generic constraints in ASCII format (showing type variable names and constraints)
-docGenericsAscii :: QBinds -> Doc
-docGenericsAscii [] = empty
-docGenericsAscii qbs = brackets $ commaList qbs
-
-docRetType :: Maybe Type -> Doc
-docRetType Nothing = empty
-docRetType (Just t) = text " ->" <+> pretty t
 
 docRetTypeFormatted :: Maybe Type -> Doc
 docRetTypeFormatted Nothing = empty
@@ -386,12 +369,12 @@ docMethodSignature vs (TSchema _ _ t) =
 -- | Document a method in Markdown with types
 docMethodWithTypes :: TEnv -> Decl -> Doc
 docMethodWithTypes tenv (Def _ n q p k a b _ _ ddoc) =
-    let (inferredType, paramsWithTypes, retType) = case lookup n tenv of
-            Just (NDef (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
-                (Just t, docParamsWithTypes (typedPosPars posRow p) (typedKwdPars kwdRow k), Just resType)
-            Just (NSig (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
-                (Just t, docParamsWithTypes (typedPosPars posRow p) (typedKwdPars kwdRow k), Just resType)
-            _ -> (Nothing, docParamsWithTypes p k, a)
+    let (paramsWithTypes, retType) = case lookup n tenv of
+            Just (NDef (TSchema _ _ (TFun _ _ posRow kwdRow resType)) _ _) ->
+                (docParamsWithTypes (typedPosPars posRow p) (typedKwdPars kwdRow k), Just resType)
+            Just (NSig (TSchema _ _ (TFun _ _ posRow kwdRow resType)) _ _) ->
+                (docParamsWithTypes (typedPosPars posRow p) (typedKwdPars kwdRow k), Just resType)
+            _ -> (docParamsWithTypes p k, a)
         -- As in the terminal output, a method that returns None shows no return type
         shownRetType = case retType of
             Just (TNone _) -> Nothing
@@ -429,15 +412,13 @@ reset True = "\ESC[0m"
 reset False = ""
 
 -- Color codes (only when color is enabled)
-cyan, yellow, green, dim :: Bool -> String
+cyan, yellow, green :: Bool -> String
 cyan True = "\ESC[36m"
 cyan False = ""
 yellow True = "\ESC[33m"
 yellow False = ""
 green True = "\ESC[32m"
 green False = ""
-dim True = "\ESC[2m"
-dim False = ""
 
 -- | Generate ASCII documentation from a module with unified style and type handling
 docModuleAsciiUnified :: Bool -> NModule -> Module -> Doc
@@ -543,9 +524,8 @@ cleanupQBinds mapping = map cleanupQBind
 -- | Document a declaration with unified style and type handling
 docDeclUnified :: Bool -> TEnv -> Decl -> Doc
 docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
-    let explicitGenerics = extractGenerics q
-        -- Look up inferred type information
-        (inferredType, qConstraints, docstringFromTEnv) = case lookup n tenv of
+    -- Look up inferred type information
+    let (inferredType, qConstraints, docstringFromTEnv) = case lookup n tenv of
             Just info@(NDef schema _ _) -> (Just schema, getQBindsFromSchema schema, extractNameDocstring info)
             Just info@(NSig schema _ _) -> (Just schema, getQBindsFromSchema schema, extractNameDocstring info)
             _ -> (Nothing, [], Nothing)
@@ -586,51 +566,6 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
             Just ds -> nest 2 (text ds)
             Nothing -> empty
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc)
-  where
-    -- Check if a QBind contains ugly type variable names like T_638
-    isUglyTypeVar :: QBind -> Bool
-    isUglyTypeVar (QBind tv _) =
-        let name = nstr (tvname tv)
-        in length name > 2 && elem '_' name && all isDigit (drop 2 name)
-
-    -- Check if a type contains ugly type variable names
-    containsUglyTypeVar :: Type -> Bool
-    containsUglyTypeVar (TVar _ tv) =
-        let name = nstr (tvname tv)
-        in length name > 2 && elem '_' name && all isDigit (drop 2 name)
-    containsUglyTypeVar (TFun _ _ posRow kwdRow resType) =
-        containsUglyTypeVar posRow || containsUglyTypeVar kwdRow || containsUglyTypeVar resType
-    containsUglyTypeVar (TCon _ (TC _ ts)) = any containsUglyTypeVar ts
-    containsUglyTypeVar (TRow _ _ _ t _ rest) = containsUglyTypeVar t || containsUglyTypeVar rest
-    containsUglyTypeVar (TTuple _ posRow kwdRow) = containsUglyTypeVar posRow || containsUglyTypeVar kwdRow
-    containsUglyTypeVar (TOpt _ t) = containsUglyTypeVar t
-    containsUglyTypeVar _ = False
-
-    isNothing :: Maybe a -> Bool
-    isNothing Nothing = True
-    isNothing _ = False
-
-    -- Simple parameter display without types
-    docParamsSimpleAscii :: PosPar -> KwdPar -> Doc
-    docParamsSimpleAscii p k = parens $ docPosParSimple p <> docKwdParSepAscii p k <> docKwdParSimple k
-
-    docPosParSimple :: PosPar -> Doc
-    docPosParSimple PosNIL = empty
-    docPosParSimple (PosPar n _ _ p) =
-        let param = pretty n
-        in case p of
-            PosNIL -> param
-            _ -> param <> comma <+> docPosParSimple p
-    docPosParSimple (PosSTAR n _) = text "*" <> pretty n
-
-    docKwdParSimple :: KwdPar -> Doc
-    docKwdParSimple KwdNIL = empty
-    docKwdParSimple (KwdPar n _ _ k) =
-        let param = pretty n
-        in case k of
-            KwdNIL -> param
-            _ -> param <> comma <+> docKwdParSimple k
-    docKwdParSimple (KwdSTAR n _) = text "**" <> pretty n
 
 docDeclUnified useStyle tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
     let (paramsWithTypes, docstringFromTEnv) = case lookup n tenv of
@@ -725,9 +660,8 @@ docDeclUnified useStyle tenv (Typedef _ n q t ddoc) =
     in header $+$ (if isEmpty docstrDoc then empty else docstrDoc)
 
 docDeclUnified useStyle tenv (Extension _ q c a b ddoc) =
-    let docstringFromTEnv = Nothing  -- Extensions don't have docstrings in TEnv
-        -- Get docstring from AST
-        docstr = ddoc
+    -- Get docstring from AST
+    let docstr = ddoc
         header = text (cyan useStyle ++ "extension" ++ reset useStyle) <+>
                  pretty c <> docAncestors a
         docstrDoc = case docstr of
@@ -920,206 +854,11 @@ docRetTypeStyled useBold useColor (Just t) =
     then text " -> " <> text (green True) <> pretty (SimplifiedType t) <> text (reset True)
     else text " -> " <> text (underline useBold) <> pretty (SimplifiedType t) <> text (reset useBold)
 
--- | Document class body with visual styling
--- | Document class body with visual styling and types
-docClassBodyStyledWithTypes :: Bool -> Bool -> TEnv -> Suite -> Doc
-docClassBodyStyledWithTypes useBold useColor tenv stmts =
-    let (attrs, methods) = partitionClassMembersStyledWithTypes useBold useColor tenv stmts
-        attrsDoc = if null attrs
-                   then empty
-                   else nest 2 (text "Attributes:" $+$ vcat attrs)
-        methodsDoc = if null methods
-                     then empty
-                     else nest 2 (text "Methods:" $+$ vcatWithSpacing methods)
-    in case (isEmpty attrsDoc, isEmpty methodsDoc) of
-        (True, True) -> empty
-        (False, True) -> attrsDoc
-        (True, False) -> methodsDoc
-        (False, False) -> attrsDoc $+$ blank $+$ methodsDoc
-  where
-    vcatWithSpacing [] = empty
-    vcatWithSpacing [m] = m
-    vcatWithSpacing (m:ms) = m $+$ vcat (map addSpacing ms)
-
-    addSpacing m = blank $+$ m
-
--- | Document protocol body with visual styling and types
-docProtocolBodyStyledWithTypes :: Bool -> Bool -> TEnv -> Suite -> Doc
-docProtocolBodyStyledWithTypes useBold useColor tenv stmts =
-    let methods = concatMap (extractMethodsStyledWithTypes useBold useColor tenv) stmts
-    in if null methods
-       then empty
-       else nest 2 (text "Methods:" $+$ vcatWithSpacing methods)
-  where
-    vcatWithSpacing [] = empty
-    vcatWithSpacing [m] = m
-    vcatWithSpacing (m:ms) = m $+$ vcat (map addSpacing ms)
-
-    addSpacing m = blank $+$ m
-
--- | Partition class members into attributes and methods with styling
-partitionClassMembersStyled :: Bool -> Bool -> Suite -> ([Doc], [Doc])
-partitionClassMembersStyled useBold useColor stmts = foldl partition ([], []) stmts
-  where
-    partition (attrs, methods) (Signature _ vs sc d) = (attrs ++ [docAttributeStyled useBold useColor vs sc], methods)
-    partition (attrs, methods) (Decl _ decls) = (attrs, methods ++ map (docMethodStyled useBold useColor) decls)
-    partition acc _ = acc
-
--- | Partition class members into attributes and methods with styling and types
-partitionClassMembersStyledWithTypes :: Bool -> Bool -> TEnv -> Suite -> ([Doc], [Doc])
-partitionClassMembersStyledWithTypes useBold useColor tenv stmts = foldl partition ([], []) stmts
-  where
-    partition (attrs, methods) (Signature _ vs sc d) = (attrs ++ [docAttributeStyled useBold useColor vs sc], methods)
-    partition (attrs, methods) (Decl _ decls) = (attrs, methods ++ map (docMethodStyledWithTypes useBold useColor tenv) decls)
-    partition acc _ = acc
-
--- | Extract method documentation with styling
-extractMethodsStyled :: Bool -> Bool -> Stmt -> [Doc]
-extractMethodsStyled useBold useColor (Decl _ decls) = map (docMethodStyled useBold useColor) decls
-extractMethodsStyled useBold useColor (Signature _ vs sc d) = [docMethodSignatureStyled useBold useColor vs sc]
-extractMethodsStyled _ _ _ = []
-
--- | Extract method documentation with styling and types
-extractMethodsStyledWithTypes :: Bool -> Bool -> TEnv -> Stmt -> [Doc]
-extractMethodsStyledWithTypes useBold useColor tenv (Decl _ decls) = map (docMethodStyledWithTypes useBold useColor tenv) decls
-extractMethodsStyledWithTypes useBold useColor _ (Signature _ vs sc d) = [docMethodSignatureStyled useBold useColor vs sc]
-extractMethodsStyledWithTypes _ _ _ _ = []
-
--- | Document an attribute with styling
-docAttributeStyled :: Bool -> Bool -> [Name] -> TSchema -> Doc
-docAttributeStyled useBold useColor vs (TSchema _ _ t) =
-    if useColor
-    then nest 2 $ text "- " <> commaList vs <> text ": " <> text (green True) <> pretty (SimplifiedType t) <> text (reset True)
-    else nest 2 $ text "- " <> commaList vs <> text ": " <> text (underline useBold) <> pretty (SimplifiedType t) <> text (reset useBold)
-
--- | Document a method with styling
-docMethodStyled :: Bool -> Bool -> Decl -> Doc
-docMethodStyled useBold useColor (Def _ n q p k a b _ _ ddoc) =
-    let signature = nest 2 $ text "- " <> text (bold useBold) <> pretty n <> text (reset useBold) <>
-                    docGenerics q <> docParamsStyledAscii useBold useColor p k <> docRetTypeStyled useBold useColor a
-        docstr = case ddoc of
-            Just ds -> nest 4 (text ds)
-            Nothing -> empty
-    in signature $+$
-       (if isEmpty docstr then empty else docstr)
-docMethodStyled _ _ _ = empty
-
--- | Document a method signature with styling
-docMethodSignatureStyled :: Bool -> Bool -> [Name] -> TSchema -> Doc
-docMethodSignatureStyled useBold useColor vs (TSchema _ _ t) =
-    if useColor
-    then nest 2 $ text "- " <> commaList vs <> text ": " <> text (green True) <> pretty (SimplifiedType t) <> text (reset True)
-    else nest 2 $ text "- " <> commaList vs <> text ": " <> text (underline useBold) <> pretty (SimplifiedType t) <> text (reset useBold)
-
--- | Document a method with styling and types
-docMethodStyledWithTypes :: Bool -> Bool -> TEnv -> Decl -> Doc
-docMethodStyledWithTypes useBold useColor tenv (Def _ n q p k a b _ _ ddoc) =
-    let (inferredType, paramsWithTypes, retType) = case lookup n tenv of
-            Just (NDef (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
-                (Just t, enrichParamsStyledAscii useBold useColor posRow kwdRow p k, Just resType)
-            Just (NSig (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
-                (Just t, enrichParamsStyledAscii useBold useColor posRow kwdRow p k, Just resType)
-            _ -> (Nothing, docParamsStyledAscii useBold useColor p k, a)
-        signature = nest 2 $ text "- " <> text (bold useBold) <> pretty n <> text (reset useBold) <>
-                    docGenerics q <> paramsWithTypes <>
-                    docRetTypeStyled useBold useColor (if isJust retType then retType else a)
-        docstr = case ddoc of
-            Just ds -> nest 4 (text ds)
-            Nothing -> empty
-    in signature $+$
-       (if isEmpty docstr then empty else docstr)
-  where
-    isJust (Just _) = True
-    isJust Nothing = False
-
-    enrichParamsStyledAscii :: Bool -> Bool -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-    enrichParamsStyledAscii useBold useColor posRow kwdRow p k =
-        parens $ enrichPosParamsStyled useBold useColor posRow p <> docKwdParSepAscii p k <>
-                 enrichKwdParamsStyled useBold useColor kwdRow k
-
-    enrichPosParamsStyled :: Bool -> Bool -> PosRow -> PosPar -> Doc
-    enrichPosParamsStyled _ _ _ PosNIL = empty
-    enrichPosParamsStyled useBold useColor posRow (PosPar n t e p) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichPosParamsStyled useBold useColor (advanceRow posRow) p
-        else
-            let inferredType = extractParamTypeFromRow (nstr n) posRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useBold useColor paramType <> formatDefault e
-                nextParams = enrichPosParamsStyled useBold useColor (advanceRow posRow) p
-            in case p of
-                PosNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-    enrichPosParamsStyled useBold useColor _ (PosSTAR n t) =
-        text "*" <> pretty n <> formatTypeStyled useBold useColor t
-
-    enrichKwdParamsStyled :: Bool -> Bool -> KwdRow -> KwdPar -> Doc
-    enrichKwdParamsStyled _ _ _ KwdNIL = empty
-    enrichKwdParamsStyled useBold useColor kwdRow (KwdPar n t e k) =
-        let inferredType = extractParamTypeFromRow (nstr n) kwdRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = pretty n <> formatTypeStyled useBold useColor paramType <> formatDefault e
-        in case k of
-            KwdNIL -> param
-            _ -> param <> comma <+> enrichKwdParamsStyled useBold useColor kwdRow k
-    enrichKwdParamsStyled useBold useColor _ (KwdSTAR n t) =
-        text "**" <> pretty n <> formatTypeStyled useBold useColor t
-
-    extractParamTypeFromRow :: String -> Type -> Maybe Type
-    extractParamTypeFromRow _ (TNil _ _) = Nothing
-    extractParamTypeFromRow name (TRow _ _ n t _ rest)
-        | nstr n == name = Just t
-        | otherwise = extractParamTypeFromRow name rest
-    extractParamTypeFromRow _ _ = Nothing
-
-    advanceRow :: Type -> Type
-    advanceRow (TRow _ _ _ _ _ rest) = rest
-    advanceRow t = t
-docMethodStyledWithTypes _ _ _ _ = empty
-
--- | Format parameters for ASCII
-docParamsAscii :: PosPar -> KwdPar -> Doc
-docParamsAscii p k = parens $ docPosParAscii p <> docKwdParSepAscii p k <> docKwdParAscii k
-
 docKwdParSepAscii :: PosPar -> KwdPar -> Doc
 docKwdParSepAscii PosNIL KwdNIL = empty
 docKwdParSepAscii PosNIL _ = empty
 docKwdParSepAscii _ KwdNIL = empty
 docKwdParSepAscii _ _ = text ", "
-
-docPosParAscii :: PosPar -> Doc
-docPosParAscii PosNIL = empty
-docPosParAscii (PosPar n t e p) =
-    let param = pretty n <> formatTypeAscii t <> formatDefault e
-    in case p of
-        PosNIL -> param
-        _ -> param <> comma <+> docPosParAscii p
-docPosParAscii (PosSTAR n t) = text "*" <> pretty n <> formatTypeAscii t
-
-docKwdParAscii :: KwdPar -> Doc
-docKwdParAscii KwdNIL = empty
-docKwdParAscii (KwdPar n t e k) =
-    let param = pretty n <> formatTypeAscii t <> formatDefault e
-    in case k of
-        KwdNIL -> param
-        _ -> param <> comma <+> docKwdParAscii k
-docKwdParAscii (KwdSTAR n t) = text "**" <> pretty n <> formatTypeAscii t
-
-formatTypeAscii :: Maybe Type -> Doc
-formatTypeAscii Nothing = empty
-formatTypeAscii (Just t) = colon <+> pretty (SimplifiedType t)
-
-docRetTypeAscii :: Maybe Type -> Doc
-docRetTypeAscii Nothing = empty
-docRetTypeAscii (Just t) = text " -> " <> pretty (SimplifiedType t)
-
 
 -- | Print documentation as HTML with type information
 printHtmlDoc :: NModule -> Module -> String
@@ -1566,24 +1305,6 @@ data ClassInfo = ClassInfo
     , ciIsLocal :: Bool  -- True if in current module
     } deriving (Eq, Ord, Show)
 
--- | Build URL for a class reference
-buildClassUrl :: ModName -> ClassInfo -> String
-buildClassUrl currentModule ci
-    | ciIsLocal ci = "#class-" ++ render (pretty (ciName ci))
-    | otherwise =
-        let targetPath = modPath (ciModule ci)
-            currentPath = modPath currentModule
-            relativePath = computeRelativePath currentPath targetPath
-        in relativePath ++ "#class-" ++ render (pretty (ciName ci))
-  where
-    -- Compute relative path from current module to target module
-    computeRelativePath :: [String] -> [String] -> String
-    computeRelativePath current target =
-        let upLevels = length current - 1  -- -1 because we're in a file, not a directory
-            prefix = concat (replicate upLevels "../")
-            targetFile = intercalate "/" target ++ ".html"
-        in if upLevels == 0 then targetFile else prefix ++ targetFile
-
 -- | Compute relative path between two module paths
 computeRelativeModulePath :: ModName -> ModName -> String
 computeRelativeModulePath currentModule targetModule =
@@ -1599,24 +1320,6 @@ computeRelativeModulePath currentModule targetModule =
                      else intercalate "/" targetPath ++ ".html"
     in if upLevels == 0 then targetFile else prefix ++ targetFile
 
--- | Extract and document top-level definitions in HTML
-docTopLevelHtml :: Suite -> Doc
-docTopLevelHtml = docTopLevelHtmlWithTypes []
-
--- | Extract and document top-level definitions in HTML with types
-docTopLevelHtmlWithTypes :: TEnv -> Suite -> Doc
-docTopLevelHtmlWithTypes tenv stmts = docTopLevelHtmlWithTypesAndClasses tenv Set.empty stmts
-
--- | Extract and document top-level definitions in HTML with types and class links
-docTopLevelHtmlWithTypesAndClasses :: TEnv -> Set Name -> Suite -> Doc
-docTopLevelHtmlWithTypesAndClasses tenv classNames stmts =
-    let docs = concatMap (extractTopLevelHtmlWithTypesAndClasses tenv classNames) stmts
-        separated = case docs of
-            [] -> []
-            [d] -> [d]
-            (d:ds) -> d : map (blank $+$) ds
-    in vcat separated
-
 -- | Extract and document top-level definitions in HTML with types and class info
 docTopLevelHtmlWithTypesAndClassInfo :: DocTEnv -> ModName -> Set ClassInfo -> Suite -> Doc
 docTopLevelHtmlWithTypesAndClassInfo tenv currentModule classInfos stmts =
@@ -1626,22 +1329,6 @@ docTopLevelHtmlWithTypesAndClassInfo tenv currentModule classInfos stmts =
             [d] -> [d]
             (d:ds) -> d : map (blank $+$) ds
     in vcat separated
-
--- | Extract documentation-worthy top-level statements for HTML
-extractTopLevelHtml :: Stmt -> [Doc]
-extractTopLevelHtml = extractTopLevelHtmlWithTypes []
-
--- | Extract documentation-worthy top-level statements for HTML with types
-extractTopLevelHtmlWithTypes :: TEnv -> Stmt -> [Doc]
-extractTopLevelHtmlWithTypes tenv (Decl _ decls) = map (docDeclHtmlWithTypes tenv) decls
-extractTopLevelHtmlWithTypes tenv (With _ _ body) = concatMap (extractTopLevelHtmlWithTypes tenv) body
-extractTopLevelHtmlWithTypes _ _ = []
-
--- | Extract documentation-worthy top-level statements for HTML with types and class links
-extractTopLevelHtmlWithTypesAndClasses :: TEnv -> Set Name -> Stmt -> [Doc]
-extractTopLevelHtmlWithTypesAndClasses tenv classNames (Decl _ decls) = map (docDeclHtmlWithTypesAndClasses tenv classNames) decls
-extractTopLevelHtmlWithTypesAndClasses tenv classNames (With _ _ body) = concatMap (extractTopLevelHtmlWithTypesAndClasses tenv classNames) body
-extractTopLevelHtmlWithTypesAndClasses _ _ _ = []
 
 -- | Extract documentation-worthy top-level statements for HTML with types and class info
 extractTopLevelHtmlWithTypesAndClassInfo :: DocTEnv -> ModName -> Set ClassInfo -> Stmt -> [Doc]
@@ -1770,124 +1457,6 @@ prettySimplifiedKwdRow (TRow _ _ label rtype d rtail) =
         _ -> comma <+> prettySimplifiedKwdRow rtail
 prettySimplifiedKwdRow (TStar _ _ _) = text "**kwargs"
 prettySimplifiedKwdRow t = prettySimplifiedType t
-
--- | Render type with generic type highlighting
-renderTypeWithGenerics :: Set Name -> Type -> String
-renderTypeWithGenerics generics t = renderTypeWithGenericsAndConstraints generics [] t
-
--- | Render type with generic type highlighting and constraints
-renderTypeWithGenericsAndConstraints :: Set Name -> QBinds -> Type -> String
-renderTypeWithGenericsAndConstraints generics constraints t = renderTypeHtml generics constraints t
-  where
-    renderTypeHtml :: Set Name -> QBinds -> Type -> String
-    renderTypeHtml gens cons (TVar _ tv)
-        | Set.member (tvname tv) gens =
-            let nameStr = render (pretty (tvname tv))
-                -- Find constraints for this type variable
-                tvConstraints = [preds | QBind qtv preds <- cons, tvname qtv == tvname tv]
-                tooltip = case tvConstraints of
-                    [] -> "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                          nameStr ++ "s must be the same type."
-                    (preds:_) -> if null preds
-                        then "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type."
-                        else "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type.\n\n" ++ nameStr ++ " must support:\n" ++
-                             concatMap formatPredAsListItem preds
-                formatPredAsListItem p = "  • " ++ formatConstraintNameLocal p ++ " protocol (" ++ protocolExample p ++ ")\n"
-                formatConstraintNameLocal (TC qn _) = render . pretty . simplifyQName $ qn
-            in "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
-               "\" data-tooltip=\"" ++ tooltip ++ "\">" ++ nameStr ++ "</span>"
-        | otherwise =
-            let simplified = render (pretty (SimplifiedType (TVar NoLoc tv)))
-            in if simplified == render (pretty (tvname tv))
-               then simplified  -- Already simplified
-               else simplified
-    renderTypeHtml gens cons (TCon _ tc) = renderTConHtmlSimplified gens cons tc
-    renderTypeHtml gens cons (TFun _ _ posrow kwdrow restype) =
-        let args = renderFunArgs gens cons posrow kwdrow
-        in if null args
-           then renderTypeHtml gens cons restype
-           else args ++ " -> " ++ renderTypeHtml gens cons restype
-    renderTypeHtml gens cons (TTuple _ posrow kwdrow) =
-        "(" ++ renderTupleArgs gens cons posrow kwdrow ++ ")"
-    renderTypeHtml gens cons (TOpt _ t) = "?" ++ renderTypeHtml gens cons t
-    renderTypeHtml gens _ (TNone _) = "None"
-    renderTypeHtml gens _ (TWild _) = "_"
-    renderTypeHtml gens _ (TNil _ _) = ""
-    renderTypeHtml gens cons (TRow _ _ label rtype d rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtml gens cons rtype ++ maybe "" renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderTypeHtml gens cons rtail
-    renderTypeHtml gens cons (TStar _ _ rtail) = "*" ++ renderTypeHtml gens cons rtail
-    renderTypeHtml gens _ (TFX _ fx) = render (pretty fx)
-    renderTypeHtml gens _ t = render (pretty (SimplifiedType t))  -- Fallback for any other type
-
-    renderTConHtml :: Set Name -> QBinds -> TCon -> String
-    renderTConHtml gens cons (TC qn ts)
-        | qn == qnList && length ts == 1 = "[" ++ renderTypeHtml gens cons (head ts) ++ "]"
-        | qn == qnDict && length ts == 2 = "{" ++ renderTypeHtml gens cons (head ts) ++ ": " ++ renderTypeHtml gens cons (ts !! 1) ++ "}"
-        | qn == qnSetT && length ts == 1 = "{" ++ renderTypeHtml gens cons (head ts) ++ "}"
-        | otherwise = render (pretty (simplifyQName qn)) ++
-            if null ts then "" else "[" ++ intercalate ", " (map (renderTypeHtml gens cons) ts) ++ "]"
-
-    renderTConHtmlSimplified :: Set Name -> QBinds -> TCon -> String
-    renderTConHtmlSimplified gens cons (TC qn ts)
-        | qn == qnList && length ts == 1 = "[" ++ renderTypeHtml gens cons (head ts) ++ "]"
-        | qn == qnDict && length ts == 2 = "{" ++ renderTypeHtml gens cons (head ts) ++ ": " ++ renderTypeHtml gens cons (ts !! 1) ++ "}"
-        | qn == qnSetT && length ts == 1 = "{" ++ renderTypeHtml gens cons (head ts) ++ "}"
-        | otherwise = render (pretty (SimplifiedType (TCon NoLoc (TC qn ts))))
-
-    renderFunArgs :: Set Name -> QBinds -> PosRow -> KwdRow -> String
-    renderFunArgs gens cons posrow kwdrow =
-        let posArgs = renderPosRow gens cons posrow
-            kwdArgs = renderKwdRow gens cons kwdrow
-        in case (posArgs, kwdArgs) of
-            ("", "") -> ""
-            (p, "") -> "(" ++ p ++ ")"
-            ("", k) -> "(" ++ k ++ ")"
-            (p, k) -> "(" ++ p ++ ", " ++ k ++ ")"
-
-    renderTupleArgs :: Set Name -> QBinds -> PosRow -> KwdRow -> String
-    renderTupleArgs gens cons posrow kwdrow =
-        let posArgs = renderPosRow gens cons posrow
-            kwdArgs = renderKwdRow gens cons kwdrow
-        in case (posArgs, kwdArgs) of
-            ("", "") -> ""
-            (p, "") -> p
-            ("", k) -> k
-            (p, k) -> p ++ ", " ++ k
-
-    renderPosRow :: Set Name -> QBinds -> PosRow -> String
-    renderPosRow gens _ (TNil _ _) = ""
-    renderPosRow gens cons (TRow _ _ _ rtype Nothing rtail) =
-        renderTypeHtml gens cons rtype ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderPosRow gens cons rtail
-    renderPosRow gens cons (TRow _ _ label rtype (Just d) rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtml gens cons rtype ++ renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderPosRow gens cons rtail
-    renderPosRow gens _ (TStar _ _ _) = "*args"
-    renderPosRow gens cons t = renderTypeHtml gens cons t
-
-    renderKwdRow :: Set Name -> QBinds -> KwdRow -> String
-    renderKwdRow gens _ (TNil _ _) = ""
-    renderKwdRow gens cons (TRow _ _ label rtype Nothing rtail) =
-        render (pretty label) ++ "=" ++ renderTypeHtml gens cons rtype ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderKwdRow gens cons rtail
-    renderKwdRow gens cons (TRow _ _ label rtype (Just d) rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtml gens cons rtype ++ renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderKwdRow gens cons rtail
-    renderKwdRow gens _ (TStar _ _ _) = "**kwargs"
-    renderKwdRow gens cons t = renderTypeHtml gens cons t
 
 -- | Render type with generic type highlighting, constraints and class links (with current module for relative paths)
 renderTypeWithGenericsConstraintsAndClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> Type -> String
@@ -2160,237 +1729,6 @@ renderTypeWithGenericsConstraintsClassesModuleAndScope currentModule generics co
     renderKwdRowWithClassesModuleAndScope _ _ _ _ _ (TStar _ _ _) = "**kwargs"
     renderKwdRowWithClassesModuleAndScope curMod gens cons classes scope t = renderTypeHtmlWithClassesModuleAndScope curMod gens cons classes scope t
 
--- | Render type with generic type highlighting, constraints and class links
-renderTypeWithGenericsConstraintsAndClasses :: Set Name -> QBinds -> Set Name -> Type -> String
-renderTypeWithGenericsConstraintsAndClasses generics constraints classNames t = renderTypeHtmlWithClasses generics constraints classNames t
-  where
-    renderTypeHtmlWithClasses :: Set Name -> QBinds -> Set Name -> Type -> String
-    renderTypeHtmlWithClasses gens cons classes (TVar _ tv)
-        | Set.member (tvname tv) gens =
-            let nameStr = render (pretty (tvname tv))
-                -- Find constraints for this type variable
-                tvConstraints = [preds | QBind qtv preds <- cons, tvname qtv == tvname tv]
-                tooltip = case tvConstraints of
-                    [] -> "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                          nameStr ++ "s must be the same type."
-                    (preds:_) -> if null preds
-                        then "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type."
-                        else "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type.\n\n" ++ nameStr ++ " must support:\n" ++
-                             concatMap formatPredAsListItem preds
-                formatPredAsListItem p = "  • " ++ formatConstraintNameLocal p ++ " protocol (" ++ protocolExample p ++ ")\n"
-                formatConstraintNameLocal (TC qn _) = render . pretty . simplifyQName $ qn
-            in "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
-               "\" data-tooltip=\"" ++ tooltip ++ "\">" ++ nameStr ++ "</span>"
-        | otherwise =
-            let simplified = render (pretty (SimplifiedType (TVar NoLoc tv)))
-            in if simplified == render (pretty (tvname tv))
-               then simplified  -- Already simplified
-               else simplified
-    renderTypeHtmlWithClasses gens cons classes (TCon _ tc) = renderTConHtmlSimplifiedWithClasses gens cons classes tc
-    renderTypeHtmlWithClasses gens cons classes (TFun _ _ posrow kwdrow restype) =
-        let args = renderFunArgsWithClasses gens cons classes posrow kwdrow
-        in if null args
-           then renderTypeHtmlWithClasses gens cons classes restype
-           else args ++ " -> " ++ renderTypeHtmlWithClasses gens cons classes restype
-    renderTypeHtmlWithClasses gens cons classes (TTuple _ posrow kwdrow) =
-        "(" ++ renderTupleArgsWithClasses gens cons classes posrow kwdrow ++ ")"
-    renderTypeHtmlWithClasses gens cons classes (TOpt _ t) = "?" ++ renderTypeHtmlWithClasses gens cons classes t
-    renderTypeHtmlWithClasses gens _ _ (TNone _) = "None"
-    renderTypeHtmlWithClasses gens _ _ (TWild _) = "_"
-    renderTypeHtmlWithClasses gens _ _ (TNil _ _) = ""
-    renderTypeHtmlWithClasses gens cons classes (TRow _ _ label rtype d rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtmlWithClasses gens cons classes rtype ++ maybe "" renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderTypeHtmlWithClasses gens cons classes rtail
-    renderTypeHtmlWithClasses gens cons classes (TStar _ _ rtail) = "*" ++ renderTypeHtmlWithClasses gens cons classes rtail
-    renderTypeHtmlWithClasses gens _ _ (TFX _ fx) = render (pretty fx)
-    renderTypeHtmlWithClasses gens _ classes t = render (pretty (SimplifiedType t))  -- Fallback for any other type
-
-    renderTConHtmlSimplifiedWithClasses :: Set Name -> QBinds -> Set Name -> TCon -> String
-    renderTConHtmlSimplifiedWithClasses gens cons classes (TC qn ts)
-        | qn == qnList && length ts == 1 = "[" ++ renderTypeHtmlWithClasses gens cons classes (head ts) ++ "]"
-        | qn == qnDict && length ts == 2 = "{" ++ renderTypeHtmlWithClasses gens cons classes (head ts) ++ ": " ++ renderTypeHtmlWithClasses gens cons classes (ts !! 1) ++ "}"
-        | qn == qnSetT && length ts == 1 = "{" ++ renderTypeHtmlWithClasses gens cons classes (head ts) ++ "}"
-        | otherwise =
-            let simpleName = simplifyQName qn
-                nameStr = render (pretty simpleName)
-                -- Generate link based on qualified name
-                linkStr = case qn of
-                    NoQ n -> if Set.member n classes
-                            then "<a href=\"#class-" ++ nameStr ++ "\" class=\"type-link\">" ++ nameStr ++ "</a>"
-                            else nameStr
-                    QName m n ->
-                        -- This is a qualified name from another module
-                        let modPathList = modPath m
-                            modPathStr = intercalate "/" modPathList
-                            modFile = if null modPathStr
-                                     then "index.html"  -- Root module
-                                     else modPathStr ++ ".html"
-                            url = modFile ++ "#class-" ++ render (pretty n)
-                        in "<a href=\"" ++ url ++ "\" class=\"type-link\">" ++ nameStr ++ "</a>"
-                    GName m n ->
-                        -- Global name (e.g., from __builtin__)
-                        let modPathList = modPath m
-                        in if modPathList == ["__builtin__"]
-                           then nameStr  -- Don't link builtin types
-                           else
-                               let modPathStr = intercalate "/" modPathList
-                                   modFile = if null modPathStr
-                                            then "index.html"
-                                            else modPathStr ++ ".html"
-                                   url = modFile ++ "#class-" ++ render (pretty n)
-                               in "<a href=\"" ++ url ++ "\" class=\"type-link\">" ++ nameStr ++ "</a>"
-            in linkStr ++ if null ts then "" else "[" ++ intercalate ", " (map (renderTypeHtmlWithClasses gens cons classes) ts) ++ "]"
-
-    renderFunArgsWithClasses :: Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> String
-    renderFunArgsWithClasses gens cons classes posrow kwdrow =
-        let posArgs = renderPosRowWithClasses gens cons classes posrow
-            kwdArgs = renderKwdRowWithClasses gens cons classes kwdrow
-        in case (posArgs, kwdArgs) of
-            ("", "") -> ""
-            (p, "") -> "(" ++ p ++ ")"
-            ("", k) -> "(" ++ k ++ ")"
-            (p, k) -> "(" ++ p ++ ", " ++ k ++ ")"
-
-    renderTupleArgsWithClasses :: Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> String
-    renderTupleArgsWithClasses gens cons classes posrow kwdrow =
-        let posArgs = renderPosRowWithClasses gens cons classes posrow
-            kwdArgs = renderKwdRowWithClasses gens cons classes kwdrow
-        in case (posArgs, kwdArgs) of
-            ("", "") -> ""
-            (p, "") -> p
-            ("", k) -> k
-            (p, k) -> p ++ ", " ++ k
-
-    renderPosRowWithClasses :: Set Name -> QBinds -> Set Name -> PosRow -> String
-    renderPosRowWithClasses gens _ _ (TNil _ _) = ""
-    renderPosRowWithClasses gens cons classes (TRow _ _ _ rtype Nothing rtail) =
-        renderTypeHtmlWithClasses gens cons classes rtype ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderPosRowWithClasses gens cons classes rtail
-    renderPosRowWithClasses gens cons classes (TRow _ _ label rtype (Just d) rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtmlWithClasses gens cons classes rtype ++ renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderPosRowWithClasses gens cons classes rtail
-    renderPosRowWithClasses gens _ _ (TStar _ _ _) = "*args"
-    renderPosRowWithClasses gens cons classes t = renderTypeHtmlWithClasses gens cons classes t
-
-    renderKwdRowWithClasses :: Set Name -> QBinds -> Set Name -> KwdRow -> String
-    renderKwdRowWithClasses gens _ _ (TNil _ _) = ""
-    renderKwdRowWithClasses gens cons classes (TRow _ _ label rtype Nothing rtail) =
-        render (pretty label) ++ "=" ++ renderTypeHtmlWithClasses gens cons classes rtype ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderKwdRowWithClasses gens cons classes rtail
-    renderKwdRowWithClasses gens cons classes (TRow _ _ label rtype (Just d) rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtmlWithClasses gens cons classes rtype ++ renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderKwdRowWithClasses gens cons classes rtail
-    renderKwdRowWithClasses gens _ _ (TStar _ _ _) = "**kwargs"
-    renderKwdRowWithClasses gens cons classes t = renderTypeHtmlWithClasses gens cons classes t
-
-
--- | Helper function to enrich parameter display with inferred types and constraints
-enrichParamsWithTypesHtml :: Set Name -> QBinds -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-enrichParamsWithTypesHtml generics constraints posRow kwdRow p k =
-    let posParams = enrichPosParamsHtml generics constraints posRow p
-        kwdParams = enrichKwdParamsHtml generics constraints kwdRow k
-        sep = if isEmpty posParams || isEmpty kwdParams then empty else text ", "
-    in text "(" <> posParams <> sep <> kwdParams <> text ")"
-
--- | Helper function to enrich parameter display with inferred types, constraints and class links
-enrichParamsWithTypesHtmlAndClasses :: Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-enrichParamsWithTypesHtmlAndClasses generics constraints classNames posRow kwdRow p k =
-    let posParams = enrichPosParamsHtmlWithClasses generics constraints classNames posRow p
-        kwdParams = enrichKwdParamsHtmlWithClasses generics constraints classNames kwdRow k
-        sep = if isEmpty posParams || isEmpty kwdParams then empty else text ", "
-    in text "(" <> posParams <> sep <> kwdParams <> text ")"
-
-enrichPosParamsHtml :: Set Name -> QBinds -> PosRow -> PosPar -> Doc
-enrichPosParamsHtml _ _ _ PosNIL = empty
-enrichPosParamsHtml generics constraints posRow (PosPar n t e p) =
-    -- Skip witness parameters
-    if isWitnessParam n
-    then enrichPosParamsHtml generics constraints (advanceRow posRow) p
-    else
-        let inferredType = extractParamTypeFromRow (nstr n) posRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                    formatTypeHtmlWithGenericsAndConstraints generics constraints paramType <> formatDefaultHtml e
-            nextParams = enrichPosParamsHtml generics constraints (advanceRow posRow) p
-        in if isEmpty nextParams
-           then param
-           else param <> text ", " <> nextParams
-enrichPosParamsHtml generics constraints _ (PosSTAR n t) = text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsAndConstraints generics constraints t
-
-enrichKwdParamsHtml :: Set Name -> QBinds -> KwdRow -> KwdPar -> Doc
-enrichKwdParamsHtml _ _ _ KwdNIL = empty
-enrichKwdParamsHtml generics constraints kwdRow (KwdPar n t e k) =
-    let inferredType = extractParamTypeFromRow (nstr n) kwdRow
-        paramType = case inferredType of
-            Just it -> Just it
-            Nothing -> t
-        param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlWithGenericsAndConstraints generics constraints paramType <> formatDefaultHtml e
-    in case k of
-        KwdNIL -> param
-        _ -> param <> text ", " <> enrichKwdParamsHtml generics constraints kwdRow k
-enrichKwdParamsHtml generics constraints _ (KwdSTAR n t) = text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsAndConstraints generics constraints t
-
-enrichPosParamsHtmlWithClasses :: Set Name -> QBinds -> Set Name -> PosRow -> PosPar -> Doc
-enrichPosParamsHtmlWithClasses _ _ _ _ PosNIL = empty
-enrichPosParamsHtmlWithClasses generics constraints classNames posRow (PosPar n t e p) =
-    -- Skip witness parameters
-    if isWitnessParam n
-    then enrichPosParamsHtmlWithClasses generics constraints classNames (advanceRow posRow) p
-    else
-        let inferredType = extractParamTypeFromRow (nstr n) posRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                    formatTypeHtmlWithGenericsConstraintsAndClasses generics constraints classNames paramType <> formatDefaultHtml e
-            nextParams = enrichPosParamsHtmlWithClasses generics constraints classNames (advanceRow posRow) p
-        in if isEmpty nextParams
-           then param
-           else param <> text ", " <> nextParams
-enrichPosParamsHtmlWithClasses generics constraints classNames _ (PosSTAR n t) = text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsConstraintsAndClasses generics constraints classNames t
-
-enrichKwdParamsHtmlWithClasses :: Set Name -> QBinds -> Set Name -> KwdRow -> KwdPar -> Doc
-enrichKwdParamsHtmlWithClasses _ _ _ _ KwdNIL = empty
-enrichKwdParamsHtmlWithClasses generics constraints classNames kwdRow (KwdPar n t e k) =
-    let inferredType = extractParamTypeFromRow (nstr n) kwdRow
-        paramType = case inferredType of
-            Just it -> Just it
-            Nothing -> t
-        param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlWithGenericsConstraintsAndClasses generics constraints classNames paramType <> formatDefaultHtml e
-    in case k of
-        KwdNIL -> param
-        _ -> param <> text ", " <> enrichKwdParamsHtmlWithClasses generics constraints classNames kwdRow k
-enrichKwdParamsHtmlWithClasses generics constraints classNames _ (KwdSTAR n t) = text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsConstraintsAndClasses generics constraints classNames t
-
--- Extract parameter type from row
-extractParamTypeFromRow :: String -> Type -> Maybe Type
-extractParamTypeFromRow _ (TNil _ _) = Nothing
-extractParamTypeFromRow name (TRow _ _ n t _ rest)
-    | nstr n == name = Just t
-    | otherwise = extractParamTypeFromRow name rest
-extractParamTypeFromRow _ _ = Nothing
-
--- Advance to next position in row
-advanceRow :: Type -> Type
-advanceRow (TRow _ _ _ _ _ rest) = rest
-advanceRow t = t
-
 -- Extract parameter type from keyword row
 extractParamTypeFromKwdRow :: String -> Type -> Maybe Type
 extractParamTypeFromKwdRow _ (TNil _ _) = Nothing
@@ -2398,14 +1736,6 @@ extractParamTypeFromKwdRow name (TRow _ _ n t _ rest)
     | nstr n == name = Just t
     | otherwise = extractParamTypeFromKwdRow name rest
 extractParamTypeFromKwdRow _ _ = Nothing
-
--- | Document a declaration in HTML format
-docDeclHtml :: Decl -> Doc
-docDeclHtml = docDeclHtmlWithTypes []
-
--- | Document a declaration in HTML format with type information
-docDeclHtmlWithTypes :: TEnv -> Decl -> Doc
-docDeclHtmlWithTypes tenv = docDeclHtmlWithTypesAndClasses tenv Set.empty
 
 -- | Document a declaration in HTML format with type information and class links
 -- | Document a declaration in HTML with types and class info for cross-module linking
@@ -2581,147 +1911,6 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
            (if isEmpty methods then empty else blank $+$ methods) $+$
            text "</div>"
 
-    nl2br = intercalate "<br>" . lines
-
-docDeclHtmlWithTypesAndClasses :: TEnv -> Set Name -> Decl -> Doc
-docDeclHtmlWithTypesAndClasses tenv classNames (Def _ n q p k a b d x ddoc) =
-    let explicitGenerics = extractGenerics q
-        -- Look up inferred type information
-        (inferredType, qConstraints) = case lookup n tenv of
-            Just (NDef schema _ _) -> (Just schema, getQBindsFromSchema schema)
-            Just (NSig schema _ _) -> (Just schema, getQBindsFromSchema schema)
-            _ -> (Nothing, [])
-
-        -- Create a mapping from ugly type vars to nice generic names
-        uglyTypeVarsFromQBinds = collectUglyTypeVars qConstraints
-        uglyTypeVarsFromType = case inferredType of
-            Just (TSchema _ _ t) -> collectUglyTypeVarsFromType t
-            _ -> []
-        allUglyTypeVars = nub (uglyTypeVarsFromQBinds ++ uglyTypeVarsFromType)
-        typeVarMapping = createTypeVarMapping allUglyTypeVars
-
-        -- Process the type information with cleanup
-        (paramsWithTypes, inferredRetType, constraints, allGenerics) = case inferredType of
-            Just (TSchema _ qConstraints (TFun _ _ posRow kwdRow retType)) ->
-                let cleanPosRow = cleanupTypeVars typeVarMapping posRow
-                    cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
-                    cleanRetType = cleanupTypeVars typeVarMapping retType
-                    cleanConstraints = cleanupQBinds typeVarMapping qConstraints
-                    inferredGenerics = extractGenerics cleanConstraints
-                    mappedGenerics = if null q && not (null typeVarMapping)
-                                     then Set.fromList (map snd typeVarMapping)
-                                     else explicitGenerics
-                    combinedGenerics = Set.union mappedGenerics inferredGenerics
-                in (enrichParamsWithTypesHtmlAndClasses combinedGenerics cleanConstraints classNames cleanPosRow cleanKwdRow p k, Just cleanRetType, cleanConstraints, combinedGenerics)
-            _ -> (docParamsHtmlWithGenericsAndClasses explicitGenerics classNames p k, a, [], explicitGenerics)
-
-        -- Use inferred return type if available, otherwise use annotation
-        actualRetType = case inferredRetType of
-            Just t -> docRetTypeHtmlWithGenericsConstraintsAndClasses allGenerics constraints classNames (Just t)
-            Nothing -> docRetTypeHtmlWithGenericsConstraintsAndClasses allGenerics constraints classNames a
-
-        -- Format constraints if present, or generics if no constraints
-        (constraintsDoc, genericsDoc) = if null constraints
-            then (empty, docGenericsHtmlWithHighlight allGenerics q)
-            else (docConstraintsHtml allGenerics constraints <> text " => ", empty)
-
-        header = text "<h2 class=\"type-context\"><code>" <> pretty n <> text "</code>" <>
-                 constraintsDoc <> genericsDoc <> paramsWithTypes <> actualRetType <> text "</h2>"
-        mdocstring = case lookup n tenv of
-            Just info -> extractNameDocstring info
-            _ -> Nothing
-        docstr = case mdocstring of
-            Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-    in header $+$ docstr
-  where
-    nl2br = intercalate "<br>" . lines
-
-docDeclHtmlWithTypesAndClasses tenv classNames (Actor _ n q (ActorParams a p k) us ini b _ ddoc) =
-    let explicitGenerics = extractGenerics q
-        -- Look up inferred type information for actors
-        (paramsWithTypes, allGenerics, constraints) = case lookup n tenv of
-            Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _ _) ->
-                let inferredGenerics = extractGenerics qConstraints
-                    combinedGenerics = Set.union explicitGenerics inferredGenerics
-                in (enrichParamsWithTypesHtmlAndClasses combinedGenerics qConstraints classNames posRow kwdRow p k, combinedGenerics, qConstraints)
-            _ -> (docParamsHtmlWithGenericsAndClasses explicitGenerics classNames p k, explicitGenerics, [])
-
-        header = text "<h2 class=\"type-context\"><span class=\"keyword\">actor</span> <code>" <> pretty n <> text "</code>" <>
-                 docGenericsHtmlWithHighlight allGenerics q <> (if a == Abstract then empty else paramsWithTypes) <> text "</h2>"
-        mdocstring = case lookup n tenv of
-            Just info -> extractNameDocstring info
-            _ -> Nothing
-        docstr = case mdocstring of
-            Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-        -- Process actor body to extract attributes and methods
-        body = docActorBodyHtmlWithGenericsTypesAndClasses tenv allGenerics classNames b
-    in header $+$ docstr $+$
-       (if isEmpty body then empty else blank $+$ body)
-  where
-    nl2br = intercalate "<br>" . lines
-
-docDeclHtmlWithTypesAndClasses tenv classNames (Class _ n q a b _ ddoc) =
-    let generics = extractGenerics q
-        header = text "<h2 id=\"class-" <> text (nstr n) <> text "\" class=\"type-context\"><span class=\"keyword\">class</span> <code>" <> pretty n <> text "</code>" <>
-                 docGenericsHtmlWithHighlight generics q <> docAncestorsHtmlWithGenericsAndClasses generics classNames a <> text "</h2>"
-        mdocstring = case lookup n tenv of
-            Just info -> extractNameDocstring info
-            _ -> Nothing
-        docstr = case mdocstring of
-            Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-        methods = docClassBodyHtmlWithGenericsTypesAndClasses tenv generics classNames b
-    in header $+$ docstr $+$
-       (if isEmpty methods then empty else blank $+$ methods)
-  where
-    nl2br = intercalate "<br>" . lines
-
-docDeclHtmlWithTypesAndClasses tenv classNames (Protocol _ n q a b ddoc) =
-    let generics = extractGenerics q
-        protocolScope = "protocol-" ++ nstr n
-        header = text "<h2 class=\"type-context\"><span class=\"keyword\">protocol</span> <code>" <> pretty n <> text "</code>" <>
-                 docGenericsHtmlWithHighlightAndScope generics protocolScope q <> docAncestorsHtmlWithGenericsAndClasses generics classNames a <> text "</h2>"
-        mdocstring = case lookup n tenv of
-            Just info -> extractNameDocstring info
-            _ -> Nothing
-        docstr = case mdocstring of
-            Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-        methods = docProtocolBodyHtmlWithGenericsTypesAndClasses tenv generics classNames b
-    in header $+$ docstr $+$
-       (if isEmpty methods then empty else blank $+$ methods)
-  where
-    nl2br = intercalate "<br>" . lines
-
-docDeclHtmlWithTypesAndClasses tenv classNames (Typedef _ n q t ddoc) =
-    let generics = extractGenerics q
-        (targetType, mdocstring) = case lookup n tenv of
-            Just info@(NType _ t' _) -> (t', extractNameDocstring info)
-            Just info -> (t, extractNameDocstring info)
-            _ -> (t, ddoc)
-        header = text "<h2 class=\"type-context\"><span class=\"keyword\">type</span> <code>" <> pretty n <> text "</code>" <>
-                 docGenericsHtmlWithHighlight generics q <> text " = <span class=\"type\">" <>
-                 text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames targetType) <>
-                 text "</span></h2>"
-        docstr = case mdocstring of
-            Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-    in header $+$ docstr
-  where
-    nl2br = intercalate "<br>" . lines
-
-docDeclHtmlWithTypesAndClasses tenv classNames (Extension _ q c a b ddoc) =
-    let generics = extractGenerics q
-        header = text "<h2 class=\"type-context\"><span class=\"keyword\">extension</span> <code>" <> pretty c <> text "</code>" <>
-                 docGenericsHtmlWithHighlight generics q <> docAncestorsHtmlWithGenericsAndClasses generics classNames a <> text "</h2>"
-        mdocstring = Nothing  -- Extensions don't have their own docstrings in TEnv
-        docstr = case mdocstring of
-            Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-    in header $+$ docstr
-  where
     nl2br = intercalate "<br>" . lines
 
 -- | Parameters in HTML, with the types that the type checker gave them in the
@@ -3048,11 +2237,6 @@ docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames (n,
             Nothing -> empty
     in methodSig $+$ methodDoc $+$ text "</div>"
 
--- | Helper functions for HTML generation
-docGenericsHtml :: QBinds -> Doc
-docGenericsHtml [] = empty
-docGenericsHtml q = text "[" <> commaList q <> text "]"
-
 -- | Render generics with highlighting for HTML
 docGenericsHtmlWithHighlight :: Set Name -> QBinds -> Doc
 docGenericsHtmlWithHighlight generics q = docGenericsHtmlWithHighlightAndScope generics "" q
@@ -3096,9 +2280,6 @@ docConstraintsHtmlWithScope generics scope constraints =
                                "\" data-tooltip=\"" ++ tooltip ++ "\">" ++ nameStr ++ "</span>"
                     else text nameStr
                 formatConstraintName (TC qn _) = render . pretty . simplifyQName $ qn
-
-                formatExampleOperators :: [TCon] -> String
-                formatExampleOperators preds = intercalate ", " $ map protocolExample preds
                 -- Format predicates/constraints
                 predsDoc = if null preds
                     then empty
@@ -3108,370 +2289,15 @@ docConstraintsHtmlWithScope generics scope constraints =
         constraintsDoc = punctuate (text ", ") (map renderConstraint constraints)
     in text "[" <> hcat constraintsDoc <> text "]"
 
--- | Parameter rendering with generic type support
-docParamsHtmlWithGenerics :: Set Name -> PosPar -> KwdPar -> Doc
-docParamsHtmlWithGenerics generics p k =
-    text "(" <> docPosParHtmlWithGenerics generics p <> docKwdParSepHtml p k <> docKwdParHtmlWithGenerics generics k <> text ")"
-
--- | Parameter rendering with generic type support and class links
-docParamsHtmlWithGenericsAndClasses :: Set Name -> Set Name -> PosPar -> KwdPar -> Doc
-docParamsHtmlWithGenericsAndClasses generics classNames p k =
-    text "(" <> docPosParHtmlWithGenericsAndClasses generics classNames p <> docKwdParSepHtml p k <> docKwdParHtmlWithGenericsAndClasses generics classNames k <> text ")"
-
-docPosParHtmlWithGenerics :: Set Name -> PosPar -> Doc
-docPosParHtmlWithGenerics _ PosNIL = empty
-docPosParHtmlWithGenerics generics (PosPar n t e p) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenerics generics t <> formatDefaultHtml e
-    in case p of
-        PosNIL -> param
-        _ -> param <> text ", " <> docPosParHtmlWithGenerics generics p
-docPosParHtmlWithGenerics generics (PosSTAR n t) =
-    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenerics generics t
-
-docKwdParHtmlWithGenerics :: Set Name -> KwdPar -> Doc
-docKwdParHtmlWithGenerics _ KwdNIL = empty
-docKwdParHtmlWithGenerics generics (KwdPar n t e k) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenerics generics t <> formatDefaultHtml e
-    in case k of
-        KwdNIL -> param
-        _ -> param <> text ", " <> docKwdParHtmlWithGenerics generics k
-docKwdParHtmlWithGenerics generics (KwdSTAR n t) =
-    text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenerics generics t
-
-docPosParHtmlWithGenericsAndClasses :: Set Name -> Set Name -> PosPar -> Doc
-docPosParHtmlWithGenericsAndClasses _ _ PosNIL = empty
-docPosParHtmlWithGenericsAndClasses generics classNames (PosPar n t e p) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsAndClasses generics classNames t <> formatDefaultHtml e
-    in case p of
-        PosNIL -> param
-        _ -> param <> text ", " <> docPosParHtmlWithGenericsAndClasses generics classNames p
-docPosParHtmlWithGenericsAndClasses generics classNames (PosSTAR n t) =
-    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsAndClasses generics classNames t
-
-docKwdParHtmlWithGenericsAndClasses :: Set Name -> Set Name -> KwdPar -> Doc
-docKwdParHtmlWithGenericsAndClasses _ _ KwdNIL = empty
-docKwdParHtmlWithGenericsAndClasses generics classNames (KwdPar n t e k) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsAndClasses generics classNames t <> formatDefaultHtml e
-    in case k of
-        KwdNIL -> param
-        _ -> param <> text ", " <> docKwdParHtmlWithGenericsAndClasses generics classNames k
-docKwdParHtmlWithGenericsAndClasses generics classNames (KwdSTAR n t) =
-    text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtmlWithGenericsAndClasses generics classNames t
-
-formatTypeHtmlWithGenerics :: Set Name -> Maybe Type -> Doc
-formatTypeHtmlWithGenerics generics t = formatTypeHtmlWithGenericsAndConstraints generics [] t
-
-formatTypeHtmlWithGenericsAndClasses :: Set Name -> Set Name -> Maybe Type -> Doc
-formatTypeHtmlWithGenericsAndClasses generics classNames t = formatTypeHtmlWithGenericsConstraintsAndClasses generics [] classNames t
-
-formatTypeHtmlWithGenericsAndConstraints :: Set Name -> QBinds -> Maybe Type -> Doc
-formatTypeHtmlWithGenericsAndConstraints _ _ Nothing = empty
-formatTypeHtmlWithGenericsAndConstraints generics constraints (Just t) =
-    text ": <span class=\"type\">" <> text (renderTypeWithGenericsAndConstraints generics constraints t) <> text "</span>"
-
-formatTypeHtmlWithGenericsConstraintsAndClasses :: Set Name -> QBinds -> Set Name -> Maybe Type -> Doc
-formatTypeHtmlWithGenericsConstraintsAndClasses _ _ _ Nothing = empty
-formatTypeHtmlWithGenericsConstraintsAndClasses generics constraints classNames (Just t) =
-    text ": <span class=\"type\">" <> text (renderTypeWithGenericsConstraintsAndClasses generics constraints classNames t) <> text "</span>"
-
-docRetTypeHtmlWithGenerics :: Set Name -> Maybe Type -> Doc
-docRetTypeHtmlWithGenerics generics t = docRetTypeHtmlWithGenericsAndConstraints generics [] t
-
-docRetTypeHtmlWithGenericsAndConstraints :: Set Name -> QBinds -> Maybe Type -> Doc
-docRetTypeHtmlWithGenericsAndConstraints _ _ Nothing = empty
-docRetTypeHtmlWithGenericsAndConstraints generics constraints (Just t) =
-    text " → <span class=\"type\">" <> text (renderTypeWithGenericsAndConstraints generics constraints t) <> text "</span>"
-
-docRetTypeHtmlWithGenericsConstraintsAndClasses :: Set Name -> QBinds -> Set Name -> Maybe Type -> Doc
-docRetTypeHtmlWithGenericsConstraintsAndClasses _ _ _ Nothing = empty
-docRetTypeHtmlWithGenericsConstraintsAndClasses generics constraints classNames (Just t) =
-    text " → <span class=\"type\">" <> text (renderTypeWithGenericsConstraintsAndClasses generics constraints classNames t) <> text "</span>"
-
-docAncestorsHtmlWithGenerics :: Pretty a => Set Name -> [a] -> Doc
-docAncestorsHtmlWithGenerics _ [] = empty
-docAncestorsHtmlWithGenerics _ as = text "(" <> commaList as <> text ")"
-
-docAncestorsHtmlWithGenericsAndClasses :: Pretty a => Set Name -> Set Name -> [a] -> Doc
-docAncestorsHtmlWithGenericsAndClasses _ _ [] = empty
-docAncestorsHtmlWithGenericsAndClasses _ _ as = text "(" <> commaList as <> text ")"
-
--- | Original parameter rendering (without generics)
-docParamsHtml :: PosPar -> KwdPar -> Doc
-docParamsHtml p k = text "(" <> docPosParHtml p <> docKwdParSepHtml p k <> docKwdParHtml k <> text ")"
-
 docKwdParSepHtml :: PosPar -> KwdPar -> Doc
 docKwdParSepHtml PosNIL KwdNIL = empty
 docKwdParSepHtml PosNIL _ = empty
 docKwdParSepHtml _ KwdNIL = empty
 docKwdParSepHtml _ _ = text ", "
 
-docPosParHtml :: PosPar -> Doc
-docPosParHtml PosNIL = empty
-docPosParHtml (PosPar n t e p) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtml t <> formatDefaultHtml e
-    in case p of
-        PosNIL -> param
-        _ -> param <> text ", " <> docPosParHtml p
-docPosParHtml (PosSTAR n t) = text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtml t
-
-docKwdParHtml :: KwdPar -> Doc
-docKwdParHtml KwdNIL = empty
-docKwdParHtml (KwdPar n t e k) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtml t <> formatDefaultHtml e
-    in case k of
-        KwdNIL -> param
-        _ -> param <> text ", " <> docKwdParHtml k
-docKwdParHtml (KwdSTAR n t) = text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <> formatTypeHtml t
-
-formatTypeHtml :: Maybe Type -> Doc
-formatTypeHtml Nothing = empty
-formatTypeHtml (Just t) = text ": <span class=\"type\">" <> pretty (SimplifiedType t) <> text "</span>"
-
 formatDefaultHtml :: Maybe Expr -> Doc
 formatDefaultHtml Nothing = empty
 formatDefaultHtml (Just e) = text " = <span class=\"default-value\">" <> pretty e <> text "</span>"
-
-docRetTypeHtml :: Maybe Type -> Doc
-docRetTypeHtml Nothing = empty
-docRetTypeHtml (Just t) = text " → <span class=\"type\">" <> pretty (SimplifiedType t) <> text "</span>"
-
-docAncestorsHtml :: Pretty a => [a] -> Doc
-docAncestorsHtml [] = empty
-docAncestorsHtml as = text "(" <> commaList as <> text ")"
-
--- | Document class body in HTML with generic type support
-docClassBodyHtmlWithGenerics :: Set Name -> Suite -> Doc
-docClassBodyHtmlWithGenerics = docClassBodyHtmlWithGenericsAndTypes []
-
--- | Document class body in HTML with generic type support and type environment
-docClassBodyHtmlWithGenericsAndTypes :: TEnv -> Set Name -> Suite -> Doc
-docClassBodyHtmlWithGenericsAndTypes tenv generics stmts = docClassBodyHtmlWithGenericsTypesAndClasses tenv generics Set.empty stmts
-
--- | Document class body in HTML with generic type support, type environment and class links
-docClassBodyHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Suite -> Doc
-docClassBodyHtmlWithGenericsTypesAndClasses tenv generics classNames stmts =
-    let (attrs, methods) = partitionClassMembersHtmlWithGenericsTypesAndClasses tenv generics classNames stmts
-        attrsDoc = if null attrs
-                   then empty
-                   else text "<div class=\"attributes\">" $+$
-                        text "<h3>Attributes:</h3>" $+$
-                        text "<ul>" $+$
-                        vcat (map wrapLi attrs) $+$
-                        text "</ul>" $+$
-                        text "</div>"
-        methodsDoc = if null methods
-                     then empty
-                     else text "<div class=\"methods\">" $+$
-                          text "<h3>Methods:</h3>" $+$
-                          text "<ul>" $+$
-                          vcat methods $+$
-                          text "</ul>" $+$
-                          text "</div>"
-    in case (isEmpty attrsDoc, isEmpty methodsDoc) of
-        (True, True) -> empty
-        (False, True) -> attrsDoc
-        (True, False) -> methodsDoc
-        (False, False) -> attrsDoc $+$ methodsDoc
-  where
-    wrapLi doc = text "<li>" <> doc <> text "</li>"
-
--- | Document actor body in HTML with generic type support, type environment and class links
-docActorBodyHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Suite -> Doc
-docActorBodyHtmlWithGenericsTypesAndClasses tenv generics classNames stmts =
-    let (publicConstants, internalAttrs, methods) = partitionActorMembersHtmlWithGenericsTypesAndClasses tenv generics classNames stmts
-        publicDoc = if null publicConstants
-                    then empty
-                    else text "<h3>Public Constants</h3>" $+$
-                         text "<div class=\"attributes\">" $+$
-                         vcat publicConstants $+$
-                         text "</div>"
-        internalDoc = if null internalAttrs
-                      then empty
-                      else text "<h3>Internal Attributes</h3>" $+$
-                           text "<div class=\"attributes\">" $+$
-                           vcat internalAttrs $+$
-                           text "</div>"
-        methodsDoc = if null methods
-                     then empty
-                     else text "<h3>Methods</h3>" $+$
-                          text "<div class=\"methods\">" $+$
-                          vcat (map renderMethod methods) $+$
-                          text "</div>"
-    in vcat $ filter (not . isEmpty) [publicDoc, internalDoc, methodsDoc]
-  where
-    renderMethod (n, q, p, k, ret, docstr) =
-        let nl2br = intercalate "<br>" . lines
-            methodGenerics = extractGenerics q
-            allGenerics = Set.union generics methodGenerics
-            inferredParams = case lookup n tenv of
-                Just (NDef (TSchema _ _ (TFun _ _ posRow kwdRow retType)) _ _) ->
-                    (enrichParamsWithTypesHtmlAndClasses allGenerics [] classNames posRow kwdRow p k, Just retType)
-                Just (NSig (TSchema _ _ (TFun _ _ posRow kwdRow retType)) _ _) ->
-                    (enrichParamsWithTypesHtmlAndClasses allGenerics [] classNames posRow kwdRow p k, Just retType)
-                _ -> (docParamsHtmlWithGenericsAndClasses allGenerics classNames p k, ret)
-            (params, retType) = inferredParams
-            genericsDoc = if null q
-                         then empty
-                         else docConstraintsHtml methodGenerics q
-            methodSig = text "<div class=\"method-item\">" $+$
-                        text "<div class=\"method-signature\"><code>" <> pretty n <> text "</code>" <>
-                        genericsDoc <> params <> docRetTypeHtmlWithGenericsConstraintsAndClasses allGenerics [] classNames retType <> text "</div>"
-            methodDoc = case docstr of
-                Just ds -> text "<div class=\"method-doc\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-                Nothing -> empty
-        in methodSig $+$ methodDoc $+$ text "</div>"
-
--- | Partition actor members into public constants, internal attributes, and methods
-partitionActorMembersHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Suite -> ([Doc], [Doc], [(Name, QBinds, PosPar, KwdPar, Maybe Type, Maybe String)])
-partitionActorMembersHtmlWithGenericsTypesAndClasses tenv generics classNames stmts = foldl partition ([], [], []) stmts
-  where
-    partition (publics, internals, methods) (Assign _ [PVar _ n ann] _) =
-        let enrichedType = case ann of
-                Just t -> Just t
-                Nothing -> case lookup n tenv of
-                    Just (NSig (TSchema _ _ t) _ _) -> Just t
-                    Just (NDef (TSchema _ _ t) _ _) -> Just t
-                    _ -> Nothing
-            doc = case enrichedType of
-                Just t -> text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>: <span class=\"type\">" <>
-                          text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span></div>"
-                Nothing -> text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code></div>"
-        in (publics ++ [doc], internals, methods)
-    partition (publics, internals, methods) (VarAssign _ [PVar _ n ann] _) =
-        let doc = case ann of
-                Just t -> text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>: <span class=\"type\">" <>
-                          text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span></div>"
-                Nothing -> text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code></div>"
-        in (publics, internals ++ [doc], methods)
-    partition (publics, internals, methods) (Signature _ [n] (TSchema _ _ t) _) =
-        case t of
-            TFun {} -> (publics, internals, methods)  -- Function signatures are handled separately
-            _ -> let doc = text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>: <span class=\"type\">" <>
-                          text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span></div>"
-                 in (publics ++ [doc], internals, methods)  -- Type signatures for public constants
-    partition (publics, internals, methods) (Decl _ decls) =
-        foldl extractDeclMember (publics, internals, methods) decls
-    partition acc _ = acc
-
-    extractDeclMember (publics, internals, methods) (Def _ n q p k ret body _ _ ddoc) =
-        (publics, internals, methods ++ [(n, q, p, k, ret, ddoc)])
-    extractDeclMember acc _ = acc
-
--- | Document protocol body in HTML with generic type support
-docProtocolBodyHtmlWithGenerics :: Set Name -> Suite -> Doc
-docProtocolBodyHtmlWithGenerics = docProtocolBodyHtmlWithGenericsAndTypes []
-
--- | Document protocol body in HTML with generic type support and type environment
-docProtocolBodyHtmlWithGenericsAndTypes :: TEnv -> Set Name -> Suite -> Doc
-docProtocolBodyHtmlWithGenericsAndTypes tenv generics stmts = docProtocolBodyHtmlWithGenericsTypesAndClasses tenv generics Set.empty stmts
-
--- | Document protocol body in HTML with generic type support, type environment and class links
-docProtocolBodyHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Suite -> Doc
-docProtocolBodyHtmlWithGenericsTypesAndClasses tenv generics classNames stmts =
-    let methods = concatMap (extractMethodsHtmlWithGenericsTypesAndClasses tenv generics classNames) stmts
-    in if null methods
-       then empty
-       else text "<div class=\"methods\">" $+$
-            text "<h3>Methods:</h3>" $+$
-            text "<ul>" $+$
-            vcat methods $+$
-            text "</ul>" $+$
-            text "</div>"
-
-
--- | Partition class members for HTML with generics
-partitionClassMembersHtmlWithGenerics :: Set Name -> Suite -> ([Doc], [Doc])
-partitionClassMembersHtmlWithGenerics = partitionClassMembersHtmlWithGenericsAndTypes []
-
--- | Partition class members for HTML with generics and type environment
-partitionClassMembersHtmlWithGenericsAndTypes :: TEnv -> Set Name -> Suite -> ([Doc], [Doc])
-partitionClassMembersHtmlWithGenericsAndTypes tenv generics stmts = partitionClassMembersHtmlWithGenericsTypesAndClasses tenv generics Set.empty stmts
-
--- | Partition class members for HTML with generics, type environment and class links
-partitionClassMembersHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Suite -> ([Doc], [Doc])
-partitionClassMembersHtmlWithGenericsTypesAndClasses tenv generics classNames stmts = foldl partition ([], []) stmts
-  where
-    partition (attrs, methods) (Signature _ vs sc d) = (attrs ++ [docAttributeHtmlWithGenericsAndClasses generics classNames vs sc], methods)
-    partition (attrs, methods) (VarAssign _ [PVar _ n ann] _) =
-        case ann of
-            Just t -> (attrs ++ [text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>: <span class=\"type\">" <>
-                      text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span></div>"], methods)
-            Nothing -> (attrs ++ [text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code></div>"], methods)
-    partition (attrs, methods) (Assign _ [PVar _ n ann] _) =
-        case ann of
-            Just t -> (attrs ++ [text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>: <span class=\"type\">" <>
-                      text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span></div>"], methods)
-            Nothing -> (attrs ++ [text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code></div>"], methods)
-    partition (attrs, methods) (Decl _ decls) = (attrs, methods ++ map (docMethodHtmlWithGenericsTypesAndClasses tenv generics classNames) decls)
-    partition acc _ = acc
-
--- | Extract methods for HTML with generics
-extractMethodsHtmlWithGenerics :: Set Name -> Stmt -> [Doc]
-extractMethodsHtmlWithGenerics = extractMethodsHtmlWithGenericsAndTypes []
-
--- | Extract methods for HTML with generics and type environment
-extractMethodsHtmlWithGenericsAndTypes :: TEnv -> Set Name -> Stmt -> [Doc]
-extractMethodsHtmlWithGenericsAndTypes tenv generics stmts = extractMethodsHtmlWithGenericsTypesAndClasses tenv generics Set.empty stmts
-
--- | Extract methods for HTML with generics, type environment and class links
-extractMethodsHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Stmt -> [Doc]
-extractMethodsHtmlWithGenericsTypesAndClasses tenv generics classNames (Decl _ decls) = map (docMethodHtmlWithGenericsTypesAndClasses tenv generics classNames) decls
-extractMethodsHtmlWithGenericsTypesAndClasses tenv generics classNames (Signature _ vs sc d) = [docMethodSignatureHtmlWithGenericsAndClasses generics classNames vs sc]
-extractMethodsHtmlWithGenericsTypesAndClasses _ _ _ _ = []
-
--- | Document an attribute in HTML with generics
-docAttributeHtmlWithGenerics :: Set Name -> [Name] -> TSchema -> Doc
-docAttributeHtmlWithGenerics generics vs ts = docAttributeHtmlWithGenericsAndClasses generics Set.empty vs ts
-
--- | Document an attribute in HTML with generics and class links
-docAttributeHtmlWithGenericsAndClasses :: Set Name -> Set Name -> [Name] -> TSchema -> Doc
-docAttributeHtmlWithGenericsAndClasses generics classNames vs (TSchema _ _ t) =
-    text "<code>" <> commaList vs <> text "</code>: <span class=\"type\">" <> text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span>"
-
--- | Document a method in HTML with generics
-docMethodHtmlWithGenerics :: Set Name -> Decl -> Doc
-docMethodHtmlWithGenerics = docMethodHtmlWithGenericsAndTypes []
-
--- | Document a method in HTML with generics and type environment
-docMethodHtmlWithGenericsAndTypes :: TEnv -> Set Name -> Decl -> Doc
-docMethodHtmlWithGenericsAndTypes tenv generics = docMethodHtmlWithGenericsTypesAndClasses tenv generics Set.empty
-
--- | Document a method in HTML with generics, type environment and class links
-docMethodHtmlWithGenericsTypesAndClasses :: TEnv -> Set Name -> Set Name -> Decl -> Doc
-docMethodHtmlWithGenericsTypesAndClasses tenv generics classNames (Def _ n q p k a b _ _ ddoc) =
-    let methodGenerics = Set.union generics (extractGenerics q)
-        -- Look up inferred type information
-        (paramsWithTypes, inferredRetType, constraints) = case lookup n tenv of
-            Just (NDef (TSchema _ qConstraints (TFun _ _ posRow kwdRow retType)) _ _) ->
-                (enrichParamsWithTypesHtmlAndClasses methodGenerics qConstraints classNames posRow kwdRow p k, Just retType, qConstraints)
-            Just (NSig (TSchema _ qConstraints (TFun _ _ posRow kwdRow retType)) _ _) ->
-                (enrichParamsWithTypesHtmlAndClasses methodGenerics qConstraints classNames posRow kwdRow p k, Just retType, qConstraints)
-            _ -> (docParamsHtmlWithGenericsAndClasses methodGenerics classNames p k, a, [])
-
-        -- Use inferred return type if available, otherwise use annotation
-        actualRetType = case inferredRetType of
-            Just t -> docRetTypeHtmlWithGenericsConstraintsAndClasses methodGenerics constraints classNames (Just t)
-            Nothing -> docRetTypeHtmlWithGenericsConstraintsAndClasses methodGenerics constraints classNames a
-
-        signature = text "<div class=\"method-signature type-context\"><code>" <> pretty n <> text "</code>" <>
-                    docGenericsHtmlWithHighlight methodGenerics q <> paramsWithTypes <> actualRetType <> text "</div>"
-        docstr = case ddoc of
-            Just ds -> text "<div class=\"method-doc\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
-            Nothing -> empty
-    in text "<li class=\"method-item\">" <> signature <> docstr <> text "</li>"
-  where
-    nl2br = intercalate "<br>" . lines
-docMethodHtmlWithGenericsTypesAndClasses _ _ _ _ = empty
-
--- | Document a method signature in HTML with generics
-docMethodSignatureHtmlWithGenerics :: Set Name -> [Name] -> TSchema -> Doc
-docMethodSignatureHtmlWithGenerics generics vs ts = docMethodSignatureHtmlWithGenericsAndClasses generics Set.empty vs ts
-
--- | Document a method signature in HTML with generics and class links
-docMethodSignatureHtmlWithGenericsAndClasses :: Set Name -> Set Name -> [Name] -> TSchema -> Doc
-docMethodSignatureHtmlWithGenericsAndClasses generics classNames vs (TSchema _ _ t) =
-    text "<li class=\"type-context\"><code>" <> commaList vs <> text "</code>: <span class=\"type\">" <>
-    text (renderTypeWithGenericsConstraintsAndClasses generics [] classNames t) <> text "</span></li>"
 
 -- | Generate HTML documentation index for a list of modules.
 -- The Bool marks whether a module page was generated.
