@@ -2250,7 +2250,7 @@ runCliPostCompile reporter gopts plan env = do
         rootTasks = M.findWithDefault [] rootProj selectedTasksByProj
         rootDepPathOverrides = projectDepPathOverrides projMap rootProj
     depModuleOptsByProj <- depModuleOptionsByProj selectedTasksByProj projMap
-    selectedModuleSources <- selectedCSourceEntriesForProj rootProj rootTasks
+    selectedModuleSources <- selectedSourceEntriesForProj rootProj rootTasks
     rootBuildLibraries <- explicitBuildLibraries env rootProj rootTasks rootSpec
     let rootModuleSources = excludeLibrarySources rootBuildLibraries selectedModuleSources
         rootDepModuleOpts = M.findWithDefault M.empty rootProj depModuleOptsByProj
@@ -2305,28 +2305,21 @@ generateProjectDocIndex sp gopts opts paths srcFiles = do
                      docIndexEntry opts paths mn <$> readModuleTask sp gopts opts facts paths mn f)
         DocP.generateDocIndex docDir entries
 
--- | Relative C source paths for selected tasks in one project.
-selectedCSourceEntriesForProj :: FilePath -> [GlobalTask] -> IO [FilePath]
-selectedCSourceEntriesForProj proj tasks = nub . concat <$> mapM (taskCSourceEntry proj) tasks
+-- | Selected translation units relative to their project root.
+selectedSourceEntriesForProj :: FilePath -> [GlobalTask] -> IO [FilePath]
+selectedSourceEntriesForProj proj tasks = nub . concat <$> mapM (taskSourceEntries proj) tasks
 
--- | The C sources of a task relative to the root of its project 'proj': the
--- C file of its module and, when the module embeds files, its data C file,
--- which the back job of such a module writes and that of any other module
--- removes.
-taskCSourceEntry :: FilePath -> GlobalTask -> IO [FilePath]
-taskCSourceEntry proj t = do
-    hasData <- doesFileExist (generated dataFile)
-    return (map (collapseDots . makeRelativeOrAbsolute proj) (generated cFile : [ generated dataFile | hasData ]))
-  where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
+taskSourceEntries :: FilePath -> GlobalTask -> IO [FilePath]
+taskSourceEntries proj t = map (collapseDots . makeRelativeOrAbsolute proj) <$> taskGeneratedSources t
 
 -- | The libraries of 'spec' that have a module among the selected tasks of
--- project 'proj'. The sources of a library are the C files of its modules
--- and the data C files of those that embed files. A dynamic library also
+-- project 'proj'. Each module brings its own data and loop files with
+-- it so they belong to the same library as its C code. A dynamic library also
 -- gets the init functions of the modules that its modules import from
 -- outside the library.
 explicitBuildLibraries :: Acton.Env.Env0 -> FilePath -> [GlobalTask] -> BuildSpec.BuildSpec -> IO [BuildLibrary]
 explicitBuildLibraries env proj tasks spec = do
-    entries <- mapM (taskCSourceEntry proj) tasks
+    entries <- mapM (taskSourceEntries proj) tasks
     return
       [ BuildLibrary libName linkage (nub (sources ++ concatMap snd members)) importInits
       | (libName, lib) <- M.toList (BuildSpec.libraries spec)
@@ -2369,7 +2362,7 @@ selectedRootStubEntriesForBins paths bins =
       | b <- bins
       ]
 
--- | For each consuming project, map dep name to selected C-source CSV.
+-- | For each consuming project, map dep name to selected source CSV.
 depModuleOptionsByProj :: M.Map FilePath [GlobalTask] -> M.Map FilePath ProjCtx -> IO (M.Map FilePath (M.Map String String))
 depModuleOptionsByProj tasksByProj projMap =
     mapM mkForProj projMap
@@ -2377,7 +2370,7 @@ depModuleOptionsByProj tasksByProj projMap =
     mkForProj ctx =
       M.fromList <$> forM (projDeps ctx) (\(depName, depProj) -> (,) depName <$> mkCsv depProj)
     mkCsv depProj =
-      intercalate "," <$> selectedCSourceEntriesForProj depProj (M.findWithDefault [] depProj tasksByProj)
+      intercalate "," <$> selectedSourceEntriesForProj depProj (M.findWithDefault [] depProj tasksByProj)
 
 -- | Canonical package dependency roots reachable from one project.
 --

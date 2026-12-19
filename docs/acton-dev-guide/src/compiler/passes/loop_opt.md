@@ -12,8 +12,19 @@ mut def combine(a: array[float], b: array[float], c: array[float], dst: array[fl
 The pass records the destination, the distinct inputs and the arithmetic
 expression under the iterator name allocated by the normalizer. The original
 loop remains available for checked execution. The expression can use addition,
-subtraction and multiplication of same-index loads. A shifted read, an
-arbitrary call or a second store prevents this transformation.
+subtraction and multiplication of same-index loads and unboxed float
+parameters or locals bound before the loop. For example, AXPY updates
+`y` in place using a scalar coefficient.
+
+```acton
+mut def axpy(alpha: float, x: array[float], y: array[float]):
+    for i in range(len(y)):
+        y[i] = alpha * x[i] + y[i]
+```
+
+The C loop uses `alpha` directly. The Zig kernel receives each distinct
+coefficient once by value. A coefficient updated in the loop, a shifted
+read, an arbitrary call or a second store prevents this transformation.
 
 [Codegen](codegen.md) confirms the counted range visits every destination
 index from zero in steps of one. If each input is at least as long as the
@@ -201,3 +212,34 @@ by division before multiplying and requests one pointer-free buffer
 from the runtime. If the size test fails or the allocator returns null,
 it uses the original-order hoisted loop. A failed bounds check still
 runs the original checked loop from the beginning.
+
+## Experimental Zig backend
+
+C is the default. To try the experimental backend, build the same Acton
+project with the following command.
+
+```sh
+acton build --fast --loop-backend=zig
+```
+
+The option also works with file compilation and `acton run`. Use
+`--loop-backend=c` or omit the option to return to C. Switching backends
+regenerates implementation files without changing the public interface.
+
+Both backends use the same LoopOpt analysis. For eligible pointwise
+expressions, interchanged reductions (including matrix products and
+squared distances), and full convolutions, `Acton.ZigGen` emits scalar
+Zig with strict floating-point arithmetic. The Zig compiler can vectorise
+independent iterations. Each sum keeps its original accumulation order.
+
+Generated C checks bounds, strides and aliasing as required and prepares
+any transpose before calling Zig once for the operation. Unsupported
+schedules retain the C implementation. Failed runtime checks take the same
+original-order or checked paths as the default backend, including writes
+preceding an error.
+
+A module that calls Zig kernels gets a sibling `*.loops.zig` file next to
+its generated C. The builder imports the selected modules' kernels under
+one Zig root per library. The C file records whether a companion is needed
+so an incremental build can regenerate a missing file and remove one that
+has become obsolete.

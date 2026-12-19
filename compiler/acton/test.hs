@@ -540,6 +540,85 @@ compilerTests =
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
   , fixedArrayWitnessTests
+  , testCase "loop backend selects kernels and invalidates their module outputs" $ do
+        withSystemTempDirectory "acton-loop-backend" $ \tmp -> do
+          let project = "loop_backend"
+              fp = Fingerprint.formatFingerprint $ Fingerprint.updateFingerprintPrefix
+                     (Fingerprint.fingerprintPrefixForName project) 1
+              types = tmp </> "out/types" </> project
+              zig = types </> "main.loops.zig"
+              build flags = do
+                (code,out,err) <- buildThing ("--skip-build " ++ flags) tmp
+                assertEqual (flags ++ "\n" ++ out ++ err) ExitSuccess code
+                BC.unpack <$> BS.readFile (types </> "main.c")
+              checkC flags = do
+                c <- build flags
+                assertBool "C needs no kernel declarations" (not ("extern void acton_pw_" `isInfixOf` c))
+                assertEqual "no companion file" False =<< doesFileExist zig
+                pure c
+              names prefix = sort . map (takeWhile (/= '(') . drop (length prefix)) .
+                             filter (isPrefixOf prefix) . map (dropWhile isSpace) . lines
+          createDirectory (tmp </> "src")
+          writeFile (tmp </> "Build.act") $ unlines
+            [ "name = \"" ++ project ++ "\"", "fingerprint = " ++ fp ]
+          copyFile "../../test/core_lang_auto/pointwise.act" (tmp </> "src/main.act")
+          original <- checkC ""
+          c <- build "--loop-backend=zig"
+          z <- BC.unpack <$> BS.readFile zig
+          let exports = names "export fn " z
+              scalarCounts = [ length (splitOn ": f64" line) - 1
+                             | line <- lines z, "export fn acton_pw_" `isPrefixOf` line ]
+          assertEqual "four distinct pointwise kernels" 4 (length (nub exports))
+          assertEqual "one scalar argument per distinct coefficient" [0,0,1,2] (sort scalarCounts)
+          assertEqual "one definition per selected call" (names "extern void " c) exports
+          assertBool "retain the checked fallback" ("$arrayD_U__getitem_float(" `isInfixOf` c)
+          removeFile zig
+          _ <- build "--loop-backend zig"
+          assertEqual "restore missing companion" z . BC.unpack =<< BS.readFile zig
+          assertEqual "explicit C matches the default" original =<< checkC "--loop-backend=c"
+          _ <- build "--loop-backend=zig"
+          copyFile "../../test/core_lang_auto/counted_range.act" (tmp </> "src/main.act")
+          _ <- build "--loop-backend=zig"
+          assertEqual "last eligible loop removed" False =<< doesFileExist zig
+  , testCase "loop backend links guarded pointwise and nested kernels across libraries" $ do
+        withSystemTempDirectory "acton-loop-link" $ \tmp -> do
+          let project = "loop_link"
+              fp = Fingerprint.formatFingerprint $ Fingerprint.updateFingerprintPrefix
+                     (Fingerprint.fingerprintPrefixForName project) 1
+              src = tmp </> "src"
+              types = tmp </> "out/types" </> project
+              kernels name = types </> name <.> "loops.zig"
+          createDirectory src
+          writeFile (tmp </> "Build.act") $ unlines
+            [ "name = \"" ++ project ++ "\"", "fingerprint = " ++ fp
+            , "libraries = {\"vectors\": (modules=[\"vectors\"], linkage=\"static\")}" ]
+          -- Reuse the numerical regressions, including short buffers, output
+          -- aliasing, empty dimensions, odd tails and rounding-sensitive sums.
+          copyFile "../../test/core_lang_auto/pointwise.act" (src </> "vectors.act")
+          copyFile "../../test/core_lang_auto/nested_arrays.act" (src </> "nested.act")
+          writeFile (src </> "main.act") $ unlines
+            [ "import vectors", "import nested", ""
+            , "actor main(env):"
+            , "    action def __startup__():"
+            , "        for n in [0, 1, 8, 9, 33]:"
+            , "            vectors.check(n)"
+            , "        nested.check_interchange()"
+            , "        nested.check_transpose()"
+            , "        nested.check_convolution()"
+            , "        nested.check_rounding(65)"
+            , "        env.exit(0)" ]
+          testBuildThing "--fast --loop-backend=zig" ExitSuccess False tmp
+          assertEqual "caller needs no companion" False =<< doesFileExist (kernels "main")
+          forM_ [("vectors","acton_pw_"), ("nested","acton_loop_")] $ \(name,prefix) -> do
+            zig <- BC.unpack <$> BS.readFile (kernels name)
+            assertBool (name ++ " exports a numerical kernel") (("export fn " ++ prefix) `isInfixOf` zig)
+            assertBool (name ++ " uses strict floating point") ("@setFloatMode(.strict)" `isInfixOf` zig)
+          (status,out,err) <- readCreateProcessWithExitCode
+            (proc (tmp </> "out/bin/main") ["--rts-wthreads","1"]) ""
+          assertEqual (out ++ err) (ExitSuccess,"","") (status,out,err)
+  , testCase "loop backend rejects unknown names" $ do
+        (code,_,err) <- buildThing "--loop-backend=unknown --cgen" "../../test/core_lang_auto/pointwise.act"
+        assertBool "unknown backend" (code /= ExitSuccess && "Expected c or zig" `isInfixOf` err)
   , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
         withSystemTempDirectory "acton-pointwise" $ \tmp -> do
           let src = tmp </> "pointwise.act"
@@ -561,7 +640,9 @@ compilerTests =
                 assertEqual (name ++ " fallback store") 1 (count "$arrayD_U__setitem_float(" (unlines slow))
           check "combine" 3 3
           check "repeated" 2 3
-          forM_ ["shifted", "other_bound", "strided"] $ \name -> do
+          check "axpy" 1 2
+          check "weighted" 1 3
+          forM_ ["shifted", "other_bound", "strided", "changing"] $ \name -> do
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))

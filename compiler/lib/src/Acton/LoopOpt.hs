@@ -1,9 +1,9 @@
 -- Numerical loops after Boxing. Keep the original module for the checked
 -- path and describe the proven fast paths separately, without C expressions.
 module Acton.LoopOpt
-    ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
-    , Pointwise(..), Scalar(..), pointwise
-    , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
+    ( LoopBackend(..), Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
+    , Pointwise(..), Scalar(..), pointwise, pointwisePlans
+    , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
     , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor, scheduleBounds
     ) where
@@ -19,6 +19,9 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (nubBy)
 import qualified Data.Map.Strict as Map
 
+-- Backend choice affects emission only. Both backends use the same proofs.
+data LoopBackend = CLoops | ZigLoops deriving (Eq, Show)
+
 -- Normalizer allocates a fresh iterator name for each for-loop in a module.
 -- Leave iterator representation, range argument evaluation and the checked
 -- consumer to the existing counted-loop lowering.
@@ -26,13 +29,21 @@ data Optimized = Optimized Module Plans
 type Plans = Map.Map Name Plan
 data Plan = Simple Pointwise | Nested Nest
 
--- The original assignment is the only store. All leaves read the current
--- index, so even identical input and output buffers are legal.
-data Scalar = Load Name | Arithmetic Binary Scalar Scalar
+pointwisePlans :: Plans -> [(Name, Pointwise)]
+pointwisePlans plans = [(n,p) | (n, Simple p) <- Map.toAscList plans]
+
+nestPlans :: Plans -> [(Name, Nest)]
+nestPlans plans = [(n,p) | (n, Nested p) <- Map.toAscList plans]
+
+-- The original assignment is the only store. Each array read uses the
+-- current index, so inputs may alias the destination. An unboxed float
+-- bound before the loop cannot change in the accepted loop body.
+data Scalar = Load Name | Coefficient Name | Arithmetic Binary Scalar Scalar
 data Pointwise = Pointwise
     { indexName :: Name
     , destination :: Name
     , inputs :: [Name]   -- distinct inputs other than the destination
+    , coefficients :: [Name]  -- distinct scalars, in order of first use
     , value :: Scalar
     }
 
@@ -70,7 +81,7 @@ optimize m = Optimized m (Map.fromList (declarations (mbody m)))
     -- Include locals such as a matrix's backing array, bound before entry.
     loops scope (initIter : rest@(loop : following))
       | Just (NormalizedFor iter _ _ _ _ _ consumer) <- normalizedFor initIter loop =
-          let simple = Simple <$> analyze (Map.keys (Map.filter (== tArray tFloat) scope)) consumer following
+          let simple = Simple <$> analyze scope consumer following
               nest = Nested <$> analyzeNest scope initIter loop following
               more = loops scope following
           in maybe more (\plan -> (iter, plan) : more) (simple <|> nest)
@@ -81,28 +92,32 @@ optimize m = Optimized m (Map.fromList (declarations (mbody m)))
 -- Recognize the boxed array primitives, never a user-defined indexing
 -- method. The index binding must be private to the loop. Its initializer
 -- is checked against the actual range payload by the counted-loop lowering.
-analyze :: [Name] -> Suite -> Suite -> Maybe Pointwise
-analyze params [Assign _ [PVar _ i (Just _)] _, Expr _ store] following = do
+analyze :: Scope -> Suite -> Suite -> Maybe Pointwise
+analyze scope [Assign _ [PVar _ i (Just _)] _, Expr _ store] following = do
     Call _ f (PosArg a (PosArg k (PosArg rhs PosNil))) KwdNil <- pure (unwrap store)
     guard (primitive f == Just primUArraySetFloat)
     dst <- indexed a k
     tree <- scalar rhs
     guard (i `notElem` free following)
-    let sources = filter (/= dst) (nubOrd (loads tree))
-    return (Pointwise i dst sources tree)
+    let leaves = operands tree
+        sources = filter (/= dst) (nubOrd [x | Load x <- leaves])
+        scalars = nubOrd [x | Coefficient x <- leaves]
+    return (Pointwise i dst sources scalars tree)
   where
     indexed a k = do
         x <- local a
-        guard (x `elem` params && local k == Just i)
+        guard (Map.lookup x scope == Just (tArray tFloat) && local k == Just i)
         return x
     scalar e = case unwrap e of
+        Var _ (NoQ n) | n /= i, Just (TUnboxed _ t) <- Map.lookup n scope, t == tFloat ->
+            Just (Coefficient n)
         Call _ g (PosArg x (PosArg j PosNil)) KwdNil
           | primitive g == Just primUArrayGetFloat -> Load <$> indexed x j
         BinOp _ x op y | op `elem` [Plus, Minus, Mult] ->
             Arithmetic op <$> scalar x <*> scalar y
         _ -> Nothing
-    loads (Load a) = [a]
-    loads (Arithmetic _ x y) = loads x ++ loads y
+    operands (Arithmetic _ x y) = operands x ++ operands y
+    operands leaf = [leaf]
 analyze _ _ _ = Nothing
 
 -- Complete the bounds proof once the counted range is known to be
