@@ -2050,13 +2050,16 @@ genPointwise env iter stop plan checked =
     pointer n = gen env (Derived iter (Derived n (globalName "storage")))
     binding n = text "double *const" <+> pointer n <+> equals <+> gen env n <> text "->data;"
     slot n = pointer n <> brackets counter
+    coefficient n = genRawExprAs env tFloat (eVar n)
     scalar (Loop.Load n) = slot n
+    scalar (Loop.Coefficient n) = coefficient n
     scalar (Loop.Arithmetic op l r) = parens (scalar l <+> binPretty op <+> scalar r)
     selected = fmap (\sym -> Zig.pointwise sym plan) (Map.lookup iter (zigSymbolsX (envX env)))
     fast = vcat (map binding (dst : inputs)) $+$ case selected of
         Nothing -> loop (slot dst <+> equals <+> scalar (Loop.value plan) <> semi)
         Just kernel ->
-            let args = hsep (punctuate comma (limit : map pointer (dst:inputs)))
+            let scalars = map coefficient (Loop.coefficients plan)
+                args = hsep (punctuate comma (limit : map pointer (dst:inputs) ++ scalars))
             in text (Zig.declaration kernel) $+$
                text "if" <+> parens (limit <+> text "> 0") <+> text (Zig.symbol kernel) <> parens args <> semi
     loop b = rangeHeader "int64_t" counter limit <+> lbrace $+$ nest 4 b $+$ rbrace

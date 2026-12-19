@@ -158,7 +158,8 @@ pointwise :: String -> L.Pointwise -> Kernel
 pointwise sym plan = Kernel sym [] decl body
   where
     decl = "extern void " ++ sym ++ "(int64_t, double *" ++
-           concatMap (const ", const double *") (L.inputs plan) ++ ");"
+           concatMap (const ", const double *") (L.inputs plan) ++
+           concatMap (const ", double") (L.coefficients plan) ++ ");"
     body = unlines $
         ["export fn " ++ sym ++ "(" ++ intercalate ", " args ++ ") callconv(.c) void {",
          "    @setFloatMode(.strict);",
@@ -168,9 +169,12 @@ pointwise sym plan = Kernel sym [] decl body
          "        dst[i] = " ++ expr (L.value plan) ++ ";",
          "    }", "}", ""]
     params = zip (L.inputs plan) ["a" ++ show j | j <- [0::Int ..]]
-    args = ["count: i64", "dst: [*]f64"] ++ [p ++ ": [*]const f64" | (_,p) <- params]
-    names = M.fromList ((L.destination plan, "dst"):params)
+    coeffs = zip (L.coefficients plan) ["s" ++ show j | j <- [0::Int ..]]
+    args = ["count: i64", "dst: [*]f64"] ++ [p ++ ": [*]const f64" | (_,p) <- params] ++
+           [p ++ ": f64" | (_,p) <- coeffs]
+    names = M.fromList ((L.destination plan, "dst") : params ++ coeffs)
     expr (L.Load n) = names M.! n ++ "[i]"
+    expr (L.Coefficient n) = names M.! n
     expr (L.Arithmetic op l r) = "(" ++ expr l ++ operator op ++ expr r ++ ")"
     operator Plus = " + "
     operator Minus = " - "

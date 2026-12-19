@@ -12,8 +12,19 @@ mut def combine(a: array[float], b: array[float], c: array[float], dst: array[fl
 The pass records the destination, the distinct inputs and the arithmetic
 expression under the iterator name allocated by the normalizer. The original
 loop remains available for checked execution. The expression can use addition,
-subtraction and multiplication of same-index loads. A shifted read, an
-arbitrary call or a second store prevents this transformation.
+subtraction and multiplication of same-index loads and unboxed float
+parameters or locals bound before the loop. For example, AXPY updates
+`y` in place using a scalar coefficient.
+
+```acton
+mut def axpy(alpha: float, x: array[float], y: array[float]):
+    for i in range(len(y)):
+        y[i] = alpha * x[i] + y[i]
+```
+
+The C loop uses `alpha` directly. The Zig kernel receives each distinct
+coefficient once by value. A coefficient updated in the loop, a shifted
+read, an arbitrary call or a second store prevents this transformation.
 
 [Codegen](codegen.md) confirms the counted range visits every destination
 index from zero in steps of one. If each input is at least as long as the

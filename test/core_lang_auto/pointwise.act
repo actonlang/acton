@@ -8,6 +8,25 @@ mut def repeated(x: array[float], y: array[float], dst: array[float]):
         dst[j] = (x[j] - y[j]) * x[j]
 
 
+mut def axpy(alpha: float, x: array[float], y: array[float]):
+    for i in range(len(y)):
+        y[i] = alpha * x[i] + y[i]
+
+
+mut def weighted(alpha: float, beta: float, x: array[float], y: array[float]):
+    # A local coefficient and a parameter used twice.
+    gamma = beta + beta
+    for i in range(len(y)):
+        y[i] = alpha * x[i] + gamma * y[i] - alpha * y[i]
+
+
+mut def changing(alpha: float, x: array[float], y: array[float]):
+    factor = alpha
+    for i in range(len(y)):
+        y[i] = factor * x[i] + y[i]
+        factor += alpha
+
+
 mut def shifted(src: array[float], dst: array[float]):
     for i in range(len(dst)):
         dst[i] = src[i + 1]
@@ -36,7 +55,41 @@ mut def check_short(a: array[float], b: array[float], c: array[float], n: int, k
         assert dst[i] == (10.0 if i < k else -1.0)
 
 
+mut def check_axpy(n: int):
+    # The product rounds to one. A fused update would leave -delta**2.
+    delta = 0.000000007450580596923828125
+    x: array[float] = array(n, 1.0 - delta)
+    y: array[float] = array(n, -1.0)
+    axpy(1.0 + delta, x, y)
+    for i in range(n):
+        assert y[i] == 0.0
+        x[i] = float(i) - 6.0
+        y[i] = 2.0
+
+    axpy(-0.25, x, x)
+    weighted(0.5, -0.625, x, y)
+    for i in range(n):
+        assert x[i] == (float(i) - 6.0) * 0.75
+        assert y[i] == 0.5 * x[i] - 3.5
+
+    changing(0.25, array(n, 4.0), y)
+    for i in range(n):
+        assert y[i] == 0.5 * x[i] - 3.5 + float(i + 1)
+
+    for k in range(n):
+        dst: array[float] = array(n, 2.0)
+        try:
+            axpy(0.5, array(k, 3.0), dst)
+        except IndexError as err:
+            assert err.index == k
+        else:
+            raise ValueError("short AXPY input did not raise IndexError")
+        for i in range(n):
+            assert dst[i] == (3.5 if i < k else 2.0)
+
+
 mut def check(n: int):
+    check_axpy(n)
     a: array[float] = array(n, 2.0)
     b: array[float] = array(n, 3.0)
     c: array[float] = array(n, 4.0)

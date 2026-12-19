@@ -566,7 +566,10 @@ compilerTests =
           c <- build "--loop-backend=zig"
           z <- BC.unpack <$> BS.readFile zig
           let exports = names "export fn " z
-          assertEqual "two distinct pointwise kernels" 2 (length (nub exports))
+              scalarCounts = [ length (splitOn ": f64" line) - 1
+                             | line <- lines z, "export fn acton_pw_" `isPrefixOf` line ]
+          assertEqual "four distinct pointwise kernels" 4 (length (nub exports))
+          assertEqual "one scalar argument per distinct coefficient" [0,0,1,2] (sort scalarCounts)
           assertEqual "one definition per selected call" (names "extern void " c) exports
           assertBool "retain the checked fallback" ("$arrayD_U__getitem_float(" `isInfixOf` c)
           removeFile zig
@@ -637,7 +640,9 @@ compilerTests =
                 assertEqual (name ++ " fallback store") 1 (count "$arrayD_U__setitem_float(" (unlines slow))
           check "combine" 3 3
           check "repeated" 2 3
-          forM_ ["shifted", "other_bound", "strided"] $ \name -> do
+          check "axpy" 1 2
+          check "weighted" 1 3
+          forM_ ["shifted", "other_bound", "strided", "changing"] $ \name -> do
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
