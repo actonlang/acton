@@ -1,9 +1,9 @@
 -- Numerical loops after Boxing. Keep the original module for the checked
 -- path and describe the proven fast paths separately, without C expressions.
 module Acton.LoopOpt
-    ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
-    , Pointwise(..), Scalar(..), pointwise
-    , Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
+    ( LoopBackend(..), Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
+    , Pointwise(..), Scalar(..), pointwise, pointwisePlans
+    , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
     , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor, scheduleBounds
     ) where
@@ -19,12 +19,21 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (nubBy)
 import qualified Data.Map.Strict as Map
 
+-- Backend choice affects emission only. Both backends use the same proofs.
+data LoopBackend = CLoops | ZigLoops deriving (Eq, Show)
+
 -- Normalizer allocates a fresh iterator name for each for-loop in a module.
 -- Leave iterator representation, range argument evaluation and the checked
 -- consumer to the existing counted-loop lowering.
 data Optimized = Optimized Module Plans
 type Plans = Map.Map Name Plan
 data Plan = Simple Pointwise | Nested Nest
+
+pointwisePlans :: Plans -> [(Name, Pointwise)]
+pointwisePlans plans = [(n,p) | (n, Simple p) <- Map.toAscList plans]
+
+nestPlans :: Plans -> [(Name, Nest)]
+nestPlans plans = [(n,p) | (n, Nested p) <- Map.toAscList plans]
 
 -- The original assignment is the only store. All leaves read the current
 -- index, so even identical input and output buffers are legal.

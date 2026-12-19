@@ -1,5 +1,5 @@
 // Acton Project Builder
-// Performs the final build of the project by compiling the generated C code.
+// Compile generated C sources and optional Zig numerical kernels.
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
@@ -62,6 +62,23 @@ fn selectedSourceExists(b: *std.Build, project_dir: std.Io.Dir, project_path: st
 // file for a source whose name ends with .embed.c, else those of the code.
 fn moduleSourceFlags(source: []const u8, code_flags: []const []const u8, data_flags: []const []const u8) []const []const u8 {
     return if (std.mem.endsWith(u8, source, ".embed.c")) data_flags else code_flags;
+}
+
+// Import only companions of the modules selected for this library.
+// A single Zig root amortises the compiler work over the whole library.
+fn attachLoopKernels(b: *std.Build, project_path: std.Build.LazyPath, mod: *std.Build.Module, sources: []const u8) void {
+    var imports = ArrayList(u8).empty;
+    var it = std.mem.splitScalar(u8, sources, ',');
+    var count: usize = 0;
+    while (it.next()) |raw| {
+        const path = std.mem.trim(u8, raw, " \t\r");
+        if (!std.mem.endsWith(u8, path, ".loops.zig")) continue;
+        const key = b.fmt("kernel_{d}", .{count});
+        mod.addImport(key, b.createModule(.{.root_source_file = project_path.path(b, path)}));
+        imports.appendSlice(b.allocator, b.fmt("comptime {{ _ = @import(\"{s}\"); }}\n", .{key})) catch @panic("OOM");
+        count += 1;
+    }
+    if (count != 0) mod.root_source_file = b.addWriteFiles().add("loops.zig", imports.items);
 }
 
 pub fn build(b: *std.Build) void {
@@ -272,6 +289,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    attachLoopKernels(b, project_path, libActonProject.root_module, acton_modules);
     if (enable_lto) libActonProject.lto = .thin;
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -367,6 +385,7 @@ pub fn build(b: *std.Build) void {
                 .optimize = optimize,
             }),
         });
+        attachLoopKernels(b, project_path, libActonExplicit.root_module, lib_sources);
         if (enable_lto) libActonExplicit.lto = .thin;
         if (lib_dynamic) {
             libActonExplicit.linker_allow_shlib_undefined = true;
@@ -384,7 +403,7 @@ pub fn build(b: *std.Build) void {
         var source_it = std.mem.splitScalar(u8, lib_sources, ',');
         while (source_it.next()) |raw_source| {
             const source = std.mem.trim(u8, raw_source, " \t\r");
-            if (source.len == 0) continue;
+            if (source.len == 0 or std.mem.endsWith(u8, source, ".loops.zig")) continue;
             libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, source), .flags = moduleSourceFlags(source, flags.items, data_flags.items) });
         }
         libActonExplicit.root_module.addIncludePath(project_path.path(b, "."));

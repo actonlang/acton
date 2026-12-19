@@ -201,3 +201,34 @@ by division before multiplying and requests one pointer-free buffer
 from the runtime. If the size test fails or the allocator returns null,
 it uses the original-order hoisted loop. A failed bounds check still
 runs the original checked loop from the beginning.
+
+## Experimental Zig backend
+
+C is the default. To try the experimental backend, build the same Acton
+project with the following command.
+
+```sh
+acton build --fast --loop-backend=zig
+```
+
+The option also works with file compilation and `acton run`. Use
+`--loop-backend=c` or omit the option to return to C. Switching backends
+regenerates implementation files without changing the public interface.
+
+Both backends use the same LoopOpt analysis. For eligible pointwise
+expressions, interchanged reductions (including matrix products and
+squared distances), and full convolutions, `Acton.ZigGen` emits scalar
+Zig with strict floating-point arithmetic. The Zig compiler can vectorise
+independent iterations. Each sum keeps its original accumulation order.
+
+Generated C checks bounds, strides and aliasing as required and prepares
+any transpose before calling Zig once for the operation. Unsupported
+schedules retain the C implementation. Failed runtime checks take the same
+original-order or checked paths as the default backend, including writes
+preceding an error.
+
+A module that calls Zig kernels gets a sibling `*.loops.zig` file next to
+its generated C. The builder imports the selected modules' kernels under
+one Zig root per library. The C file records whether a companion is needed
+so an incremental build can regenerate a missing file and remove one that
+has become obsolete.

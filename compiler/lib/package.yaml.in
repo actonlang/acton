@@ -94,6 +94,7 @@ library:
     - Acton.Kinds
     - Acton.LambdaLifter
     - Acton.LoopOpt
+    - Acton.ZigGen
     - Acton.NameInfo
     - Acton.Names
     - Acton.Normalizer

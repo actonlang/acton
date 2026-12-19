@@ -3,6 +3,7 @@
 module Acton.CommandLineParser where
 
 import Options.Applicative
+import Acton.LoopOpt (LoopBackend(..))
 import Options.Applicative.Help.Pretty (Doc, pretty, vsep)
 import Utils (trySync)
 import Data.Char (toLower)
@@ -143,6 +144,7 @@ data CompileOptions   = CompileOptions {
                          ccmd        :: Bool,
                          tydb        :: Bool,
                          dbg_no_lines:: Bool,
+                         loopBackend :: LoopBackend,
                          no_dbp      :: Bool,
                          optimize    :: OptimizeMode,
                          only_build  :: Bool,
@@ -185,6 +187,7 @@ defaultCompileOptions = CompileOptions
     , ccmd                    = False
     , tydb                    = False
     , dbg_no_lines            = False
+    , loopBackend             = CLoops
     , no_dbp                  = False
     , optimize                = Debug
     , only_build              = False
@@ -435,14 +438,15 @@ stepsHelp steps = Just (vsep (map pretty ("Steps in Build.act:" : [ "  " ++ pad 
 runOptions :: Parser RunOptions
 runOptions = RunOptions
         <$> (mkOptions <$> optimizeOption
+                       <*> loopBackendOption
                        <*> strOption (long "root" <> metavar "ACTOR" <> value "main" <> help "Root actor (default: main)")
                        <*> strOption (long "syspath" <> metavar "TARGETDIR" <> value "" <> help "Set syspath")
                        <*> many (strOption (long "searchpath" <> metavar "DIR" <> help "Add search path")))
         <*> argument str (metavar "FILE" <> help "Acton source file, with or without .act; following arguments go to the program")
         <*> many (argument str (metavar "ARG..."))
   where
-    mkOptions optimization root' sys search = defaultCompileOptions
-        { optimize = optimization, root = root', syspath = sys, searchpath = search, standalone = True }
+    mkOptions optimization backend root' sys search = defaultCompileOptions
+        { optimize = optimization, loopBackend = backend, root = root', syspath = sys, searchpath = search, standalone = True }
 
 installOptions :: Parser InstallOptions
 installOptions = InstallOptions
@@ -504,6 +508,7 @@ compileOptionsWith optimization = CompileOptions
         <*> switch (long "ccmd"         <> help "Show CC / LD commands")
         <*> switch (long "tydb"         <> help "Write .tydb directory to src file directory")
         <*> switch (long "dbg-no-lines" <> help "Disable emission of C #line directives (for debugging codegen)")
+        <*> loopBackendOption
         <*> switch (long "no-dbp"      <> help "Disable deferred back passes")
         <*> optimization
         <*> switch (long "only-build"   <> help "Only perform final build of .c files, do not compile .act files")
@@ -599,6 +604,15 @@ docOptions = DocOptions
           <|> flag' MarkdownFormat (long "md" <> long "markdown" <> help "Output in Markdown format")
           <|> flag' HtmlFormat (long "html" <> help "Output in HTML format")
         )
+
+loopBackendOption :: Parser LoopBackend
+loopBackendOption = option (eitherReader parseBackend)
+    (long "loop-backend" <> metavar "c|zig" <> value CLoops <>
+     help "Backend for supported numerical loops (default: c, zig is experimental)")
+  where
+    parseBackend "c"   = Right CLoops
+    parseBackend "zig" = Right ZigLoops
+    parseBackend _     = Left "Expected c or zig"
 
 optimizeOption :: Parser OptimizeMode
 optimizeOption = fromMaybe Debug <$> requestedOptimizeOption
