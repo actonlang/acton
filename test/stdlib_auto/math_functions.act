@@ -1,0 +1,23 @@
+import std.math
+
+
+actor main(env):
+    action def __startup__():
+        # Use a nonzero argument to distinguish the trigonometric and
+        # hyperbolic functions. Allow for small differences between libms.
+        x = 0.5
+        assert abs(std.math.exp(x) - 1.6487212707001282) < 1e-14
+        assert abs(std.math.log(x) + 0.6931471805599453) < 1e-14
+        assert abs(std.math.sin(x) - 0.479425538604203) < 1e-14
+        assert abs(std.math.cos(x) - 0.8775825618903728) < 1e-14
+        assert abs(std.math.tan(x) - 0.5463024898437905) < 1e-14
+        assert abs(std.math.asin(x) - 0.5235987755982988) < 1e-14
+        assert abs(std.math.acos(x) - 1.0471975511965976) < 1e-14
+        assert abs(std.math.atan(x) - 0.46364760900080615) < 1e-14
+        assert abs(std.math.sinh(x) - 0.5210953054937474) < 1e-14
+        assert abs(std.math.cosh(x) - 1.1276259652063807) < 1e-14
+        assert abs(std.math.tanh(x) - 0.46211715726000974) < 1e-14
+        assert abs(std.math.asinh(x) - 0.48121182505960347) < 1e-14
+        assert abs(std.math.acosh(2.0) - 1.3169578969248166) < 1e-14
+        assert abs(std.math.atanh(x) - 0.5493061443340549) < 1e-14
+        env.exit(0)

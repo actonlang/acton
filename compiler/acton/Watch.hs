@@ -3,7 +3,7 @@ Which file system events start a build under acton build --watch and acton
 test --watch.
 
 A project watch looks at its src directory.  A saved .act names the module
-that changed.  A saved .ext.c names the module whose NotImplemented bodies it
+that changed.  A saved .ext.c or .ext.h names the module whose NotImplemented bodies it
 implements, when that module's source exists, and any other saved file, such
 as a header that an .ext.c includes, asks for a full build: only the build
 can tell which module includes it.  So does an added or removed .act.  A
@@ -21,7 +21,7 @@ local dependency.  An event for one of them asks for a full build when the
 file's stamp changed, and the watch records the stamp when it starts to
 watch the file.
 
-A single-file watch looks at the file and its .ext.c.  Its directory may hold
+A single-file watch looks at the file and its .ext.c and .ext.h.  Its directory may hold
 anything, including the binary that the build copies there.
 
 An embedded file can lie anywhere in a project, and only a build tells which
@@ -90,7 +90,7 @@ import qualified System.FSNotify as FS
 
 import Acton.Derive (standsFor)
 import qualified Acton.Embed as Embed
-import Acton.ExtSource (extSourceFile, extSourceOwner)
+import Acton.ExtSource (extSourceFile, extHeaderFile, extSourceOwner)
 import Acton.Project (isActFile, isInterfaceCopy, isScratchFile)
 import InterfaceFiles (SourceFileMeta(..))
 
@@ -125,11 +125,11 @@ structural ev = case ev of
     _                            -> False
 
 -- | The trigger of an event for a single-file watch of 'target', if any:
--- the file itself or its .ext.c changes the file's module.
+-- the file itself, its .ext.c or its .ext.h changes the file's module.
 fileWatchTrigger :: FilePath -> FS.Event -> Maybe WatchTrigger
 fileWatchTrigger target ev
   | FS.ModifiedAttributes{} <- ev               = Nothing
-  | path == target || path == extSourceFile target = Just (WatchSave path (Just target))
+  | path == target || path == extSourceFile target || path == extHeaderFile target = Just (WatchSave path (Just target))
   | otherwise                                   = Nothing
   where path = normalise (FS.eventPath ev)
 

@@ -41,10 +41,11 @@ watchTriggerTests = testGroup "watch triggers"
   , testCase "an added or removed .act asks for a full build once it changed" $ do
       srcWatchTrigger (FS.Added "/p/src/a.act" t0 FS.IsFile) @?= Just (WatchSave "/p/src/a.act" Nothing)
       srcWatchTrigger (FS.Removed "/p/src/a.act" t0 FS.IsFile) @?= Just (WatchSave "/p/src/a.act" Nothing)
-  , testCase "a saved, added or removed .ext.c names the module it implements" $
+  , testCase "a saved, added or removed .ext.c or .ext.h names its module" $
       forM_ [FS.Modified, FS.Added, FS.Removed] $ \event ->
-        srcWatchTrigger (event "/p/src/x/native.ext.c" t0 FS.IsFile)
-          @?= Just (WatchSave "/p/src/x/native.ext.c" (Just "/p/src/x/native.act"))
+        forM_ ["/p/src/x/native.ext.c", "/p/src/x/native.ext.h"] $ \path ->
+          srcWatchTrigger (event path t0 FS.IsFile)
+            @?= Just (WatchSave path (Just "/p/src/x/native.act"))
   , testCase "another saved file asks for a full build once it changed" $
       srcWatchTrigger (FS.Modified "/p/src/inc/value.h" t0 FS.IsFile) @?= Just (WatchSave "/p/src/inc/value.h" Nothing)
   , testCase "files that editors leave next to the files they save are skipped" $
@@ -60,9 +61,10 @@ watchTriggerTests = testGroup "watch triggers"
       srcWatchTrigger (FS.Modified "/p/src/sub" t0 FS.IsDirectory) @?= Nothing
   , testCase "attribute changes are skipped" $
       srcWatchTrigger (FS.ModifiedAttributes "/p/src/native.ext.c" t0 FS.IsFile) @?= Nothing
-  , testCase "a single-file watch looks at the file and its .ext.c" $ do
+  , testCase "a single-file watch looks at the file and its .ext.c and .ext.h" $ do
       fileWatchTrigger "/d/a.act" (FS.Modified "/d/a.act" t0 FS.IsFile) @?= Just (WatchSave "/d/a.act" (Just "/d/a.act"))
       fileWatchTrigger "/d/a.act" (FS.Modified "/d/a.ext.c" t0 FS.IsFile) @?= Just (WatchSave "/d/a.ext.c" (Just "/d/a.act"))
+      fileWatchTrigger "/d/a.act" (FS.Modified "/d/a.ext.h" t0 FS.IsFile) @?= Just (WatchSave "/d/a.ext.h" (Just "/d/a.act"))
       fileWatchTrigger "/d/a.act" (FS.Modified "/d/a" t0 FS.IsFile) @?= Nothing
       fileWatchTrigger "/d/a.act" (FS.Modified "/d/value.h" t0 FS.IsFile) @?= Nothing
   , testCase "a save builds only when its file changed" $

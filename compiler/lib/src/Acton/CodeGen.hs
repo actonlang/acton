@@ -70,14 +70,14 @@ generateCode supportInclude env srcbase srcText emitLines =
 
 generateOptimized                   :: Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
 generateOptimized supportInclude env srcbase srcText emitLines opt = do
-    (n,h,c,s,_) <- generateWithLoops Loop.CLoops supportInclude env srcbase srcText emitLines opt
+    (n,h,c,s,_) <- generateWithLoops Loop.CLoops supportInclude Nothing env srcbase srcText emitLines opt
     return (n,h,c,s)
 
-generateWithLoops :: Loop.LoopBackend -> Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String,String)
-generateWithLoops mode supportInclude env srcbase srcText emitLines (Loop.Optimized m plans) =
+generateWithLoops :: Loop.LoopBackend -> Maybe FilePath -> Maybe String -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String,String)
+generateWithLoops mode supportInclude extHeader env srcbase srcText emitLines (Loop.Optimized m plans) =
     return (n,h,render cDoc,render supportDoc,zig)
   where n                           = modNameToString (modname m)
-        h                           = render $ hModule env0 m
+        h                           = render $ hModule extHeader env0 m
         ((cDoc,supportDoc), kernels) = runWriter $ cModuleParts supportInclude env0 srcbase srcText emitLines m
         zig | Map.null symbols      = ""
             | otherwise             = concatMap Zig.source (Map.elems kernels)
@@ -683,14 +683,21 @@ shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owner
 -- the top of the module's own .c (cModuleParts), since nothing else uses
 -- them.  So an edit of a body that selects no other name leaves the header
 -- as it is, and with it the objects of the modules that include it.
-hModule env (Module m imps _ stmts) = text "#pragma" <+> text "once" $+$
+hModule extHeader env (Module m imps _ stmts)
+                                    = text "#pragma" <+> text "once" $+$
                                       (if inBuiltin env
                                        then empty
                                        else text "#include \"builtin/builtin.h\"" $+$ -- TODO: can we include out/types/__builtin__.h instead?
                                             include env "rts" (modName ["rts"])) $+$
                                       vcat (map (include env "out/types") $ modNames imps) $+$
+                                      -- Define static inline functions before their generated
+                                      -- prototypes so the latter inherit internal linkage.
+                                      inlineDefs $+$
                                       hDecls (not . isInternal) (declEnv env stmts) stmts $+$
                                       text "void" <+> genTopName env initKW <+> parens empty <> semi
+  where inlineDefs
+          | Just body <- extHeader, hasNotImpl stmts = vcat (map text (lines body))
+          | otherwise                                = empty
 
 -- | The environment that a module's top-level names are declared in.
 declEnv env stmts                   = shareClosureAdapters (classdefine stmts env) stmts
@@ -4421,10 +4428,6 @@ instance Gen Expr where
       | Var _ q <- stripTApp f,
         Just w <- builtinCallPrimitive q
                                     = genBuiltinCall env c w p
-    -- The std.math wrapper forwards a raw double directly to C sqrt.
-    gen env (Call _ f (PosArg e PosNil) KwdNil)
-      | stdSqrt env f
-                                    = text "__builtin_sqrt" <> parens (genRawExprAs env tFloat e)
     gen env c@(Call _ f p KwdNil)
       | callIsClass env f,
         Just d <- genRawNumericConstructor env (boxedRepType $ typeOf env c) p
