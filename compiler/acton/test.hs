@@ -604,6 +604,7 @@ compilerTests =
             , "            vectors.check(n)"
             , "        nested.check_interchange()"
             , "        nested.check_transpose()"
+            , "        nested.check_reductions()"
             , "        nested.check_convolution()"
             , "        nested.check_rounding(65)"
             , "        env.exit(0)" ]
@@ -613,6 +614,36 @@ compilerTests =
             zig <- BC.unpack <$> BS.readFile (kernels name)
             assertBool (name ++ " exports a numerical kernel") (("export fn " ++ prefix) `isInfixOf` zig)
             assertBool (name ++ " uses strict floating point") ("@setFloatMode(.strict)" `isInfixOf` zig)
+          -- Follow the C declaration to its Zig export without depending
+          -- on the numbering of kernels in the module.
+          c <- BC.unpack <$> BS.readFile (types </> "nested.c")
+          z <- BC.unpack <$> BS.readFile (kernels "nested")
+          let body marker = takeWhile (/= "}") . dropWhile (not . isInfixOf marker) . lines
+              checkKernel name expected = do
+                let decls = [takeWhile (/= '(') sym | line <- body ("nestedQ_" ++ name ++ " (") c,
+                             "extern":"void":sym:_ <- [words line], "acton_loop_" `isPrefixOf` sym]
+                case decls of
+                  [sym] -> assertBool (name ++ " expected " ++ expected)
+                             (any (isInfixOf expected) (body ("export fn " ++ sym ++ "(") z))
+                  _ -> assertFailure (name ++ " expected one Zig kernel, found " ++ show decls)
+          forM_ ["product","distances_t"] $ \name ->
+            checkKernel name ".reduceRows(f64, 0.0,"
+          forM_ ["distances","row_dots","row_sums","weighted_distances"] $ \name -> do
+            let seed = if name == "weighted_distances" then "3.25" else "0.0"
+                region = body ("nestedQ_" ++ name ++ " (") c
+                count token = length (filter (isInfixOf token) region)
+            checkKernel name (".reducePanels(f64, " ++ seed ++ ",")
+            assertEqual (name ++ " allocates just one panel") 1 (count "acton_malloc_atomic(")
+            assertEqual (name ++ " no full transpose") 0 (count "G_transpose[k * nc + j]")
+            forM_ ["nk <= 1048576 / 64 &&", "acton_malloc_atomic(64 * nk * sizeof(double))) != NULL",
+                   "getitem_float(", "setitem_float("] $ \token ->
+              assertBool (name ++ " missing " ++ token) (count token > 0)
+          forM_ ["product","distances_t","mixed_reads"] $ \name ->
+            assertBool (name ++ " needs no transpose") $
+              not (any (isInfixOf "acton_malloc_atomic(") (body ("nestedQ_" ++ name ++ " (") c))
+          checkKernel "seeded_sum" ".reduceRows(f64, 3.25,"
+          forM_ ["padded_product","convolution"] $ \name ->
+            checkKernel name "while ("
           (status,out,err) <- readCreateProcessWithExitCode
             (proc (tmp </> "out/bin/main") ["--rts-wthreads","1"]) ""
           assertEqual (out ++ err) (ExitSuccess,"","") (status,out,err)
@@ -714,6 +745,8 @@ compilerTests =
               interchange = (True, False)
               transpose = (True, True)
           check "product" reduced (3, 3) interchange
+          check "seeded_sum" reduced (3, 5) interchange
+          check "padded_product" reduced (3, 3) interchange
           check "distances_t" reduced (3, 3) interchange
           check "distances" reduced (3, 3) transpose
           check "row_dots" reduced (3, 3) transpose

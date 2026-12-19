@@ -195,7 +195,7 @@ for i in range(nr):
         output[i * nc + j] = total
 ```
 
-If direct interchange is unavailable, LoopOpt can copy one read-only
+If direct interchange is unavailable, the default C backend can copy one read-only
 input into a temporary with `tmp[k * nc + j] = b[j * nk + k]` before the
 outer loop. All `nr` rows reuse that copy. The interchanged loop reads
 consecutive columns and preserves the order of terms in each sum.
@@ -232,11 +232,51 @@ squared distances), and full convolutions, `Acton.ZigGen` emits scalar
 Zig with strict floating-point arithmetic. The Zig compiler can vectorise
 independent iterations. Each sum keeps its original accumulation order.
 
-Generated C checks bounds, strides and aliasing as required and prepares
-any transpose before calling Zig once for the operation. Unsupported
-schedules retain the C implementation. Failed runtime checks take the same
-original-order or checked paths as the default backend, including writes
-preceding an error.
+For a dense output indexed by `i * cols + j`, an interchanged additive
+reduction can use `reduceRows` in `base/builtin/reduce.zig`. ZigGen emits
+a function for one contribution, such as `a * b` or `diff * diff`. Zig
+specialises the traversal at compile time for the element type, literal
+seed and contribution function. The dimensions, input pointers and strides
+remain runtime parameters. Only the output must be disjoint from the
+inputs.
+
+`reduceRows` keeps partial sums for 16 independent columns in a Zig
+vector, starting each lane at the seed. Each lane accumulates in increasing
+`k` order, with separate rounding of products and additions. The loop
+writes each block once per pass. If 8 to 15 columns remain, it processes
+one more block of 8. A scalar loop handles the last 0 to 7 columns without
+evaluating any out-of-range terms. These block sizes are internal to the
+Zig helper and can span several hardware registers.
+
+For at least 32 output rows, 128 terms per sum and 128 output columns,
+the helper divides the output into tiles of up to 32 rows by 64 columns.
+It processes 64 terms per pass, allowing successive rows to reuse the
+same input panel. The first pass starts at the seed. Each later pass
+loads the previous sum from the output and continues in order. Adding
+independent partial sums would change floating-point rounding.
+
+Smaller problems use one pass over the full reduction with the same
+register blocking. The thresholds are a performance heuristic.
+
+When LoopOpt proves that every read of one input is at
+`j * depth + k`, a dense reduction such as squared distances can use
+`reducePanels`. Generated C checks that `depth <= 16384` before allocating
+one buffer of `64 * depth` doubles, at most 8 MiB. Zig transposes up to 64
+columns at a time into that buffer and uses them for every output row
+before reusing the buffer. This works even when a full transpose would
+exceed the limit. The last panel may be short. Only the transposed input
+uses panel-local indices. Other inputs retain the original column index,
+and the output stride and cache-blocking decision use the full width.
+
+Other supported schedules, including padded outputs and full convolutions,
+still use loops emitted directly by ZigGen. Those schedules and the default
+C backend retain the full transpose where required, with the same 8 MiB cap.
+
+Generated C checks bounds, strides and aliasing before calling Zig once for
+the operation. Unsupported schedules retain the C implementation. If the
+workspace would exceed the limit or allocation fails, the original-order
+loop runs on the input buffers. Failed bounds checks select the checked
+loop from the start, preserving writes preceding an error.
 
 A module that calls Zig kernels gets a sibling `*.loops.zig` file next to
 its generated C. The builder imports the selected modules' kernels under
