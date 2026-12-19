@@ -31,12 +31,12 @@ Return the factor, whatever the values
 Call f with the arguments
 
 
-## `count`[A(__builtin__.Iterable[D]),C(__builtin__.Number),D](items: *A*, *more) → *C*
+## `count`[A(Iterable[D]), C(Number), D](items: *A*, *more) → *C*
 
 Count the items, whatever more there is
 
 
-## `keyed`[A,B](base: *A*, **extra) → *(A, (B))*
+## `keyed`[A, B](base: *A*, **extra) → *(A, (B))*
 
 Return the base and the extra keywords
 

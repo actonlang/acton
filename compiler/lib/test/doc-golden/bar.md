@@ -257,6 +257,6 @@ Process a list of processable items
     
 
 
-## `gt`[A(__builtin__.Minus,__builtin__.Plus),B(__builtin__.Plus)](a: *A*, b: *A*, c: *B*, d: *B*) → *(A, A, B)*
+## `gt`[A(Minus, Plus), B(Plus)](a: *A*, b: *A*, c: *B*, d: *B*) → *(A, A, B)*
 
 Function that takes generic types

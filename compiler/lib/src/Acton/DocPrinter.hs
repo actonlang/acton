@@ -22,7 +22,7 @@ module Acton.DocPrinter
 
 import Utils
 import Acton.Printer (Pretty(..), Doc, render, text, (<+>), ($+$), (<>), blank, vcat, empty,
-                      nest, brackets, parens, colon, comma, punctuate, commaList, isEmpty, hcat)
+                      nest, brackets, parens, colon, comma, punctuate, commaSep, commaList, isEmpty, hcat)
 import Acton.Syntax
 import Acton.Builtin (qnList, qnDict, qnSetT)
 import Acton.NameInfo
@@ -41,8 +41,9 @@ type DocTEnv = Map.Map Name NameInfo
 
 -- What a constraint on one of the operator protocols lets a generic type do.
 protocolExample :: TCon -> String
-protocolExample (TC (NoQ (Name _ t)) _)
-  | Just example <- lookup (TS.toString t) operatorExamples
+protocolExample (TC qn _)
+  | NoQ (Name _ t) <- simplifyQName qn,
+    Just example <- lookup (TS.toString t) operatorExamples
                                     = example
 protocolExample _                   = "protocol methods"
 
@@ -50,6 +51,14 @@ operatorExamples :: [(String, String)]
 operatorExamples                    = [ ("Plus", "+ operator"), ("Minus", "- operator"), ("Times", "* operator")
                                       , ("Divide", "/ operator"), ("Eq", "== operator"), ("Ord", "< > operators")
                                       , ("Hash", "hash function") ]
+
+-- | The tooltip of a generic type in HTML, with the protocols it must support
+genericTooltip :: String -> [TCon] -> String
+genericTooltip nameStr preds =
+    "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++ nameStr ++ "s must be the same type." ++
+    (if null preds then "" else "\n\n" ++ nameStr ++ " must support:\n" ++ concatMap protocolLine preds)
+  where
+    protocolLine p = "  • " ++ render (prettySimplifiedTCon p) ++ " protocol (" ++ protocolExample p ++ ")\n"
 
 -- Preserve TEnv's left-to-right lookup semantics when signatures and defs share a name.
 docTEnv :: TEnv -> DocTEnv
@@ -148,12 +157,7 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
             Just ds -> Just ds
             Nothing -> ddoc
 
-        -- Use cleaned up constraints for generics display
-        genericsDoc = if null cleanedQ
-                      then empty
-                      else docGenericsMarkdown cleanedQ
-
-        header = text "##" <+> text "`" <> pretty n <> text "`" <> genericsDoc <> paramsWithTypes <>
+        header = text "##" <+> text "`" <> pretty n <> text "`" <> docGenerics cleanedQ <> paramsWithTypes <>
                  docRetTypeFormatted retType
         docstrDoc = case docstr of
             Just ds -> blank $+$ text ds
@@ -232,19 +236,13 @@ docDeclWithTypes tenv (Extension _ q c a b ddoc) =
             Nothing -> empty
     in header $+$ docstrDoc
 
--- | Helper functions for Markdown generation
+-- | Generics with their protocols, printed like the other types: [A(Iterable[B]), B]
 docGenerics :: QBinds -> Doc
 docGenerics [] = empty
-docGenerics q = brackets (commaList q)
-
--- | Document generics for Markdown format
-docGenericsMarkdown :: QBinds -> Doc
-docGenericsMarkdown [] = empty
-docGenericsMarkdown qbs = brackets $ hcat $ punctuate comma $ map renderQBind qbs
+docGenerics q = brackets (commaSep docQBind q)
   where
-    renderQBind (QBind tv []) = pretty (tvname tv)
-    renderQBind (QBind tv constraints) =
-        pretty (tvname tv) <> parens (hcat $ punctuate comma $ map pretty constraints)
+    docQBind (QBind tv []) = pretty tv
+    docQBind (QBind tv ps) = pretty tv <> parens (commaSep prettySimplifiedTCon ps)
 
 docRetTypeFormatted :: Maybe Type -> Doc
 docRetTypeFormatted Nothing = empty
@@ -1467,21 +1465,10 @@ renderTypeWithGenericsConstraintsAndClassesAndModule currentModule generics cons
     renderTypeHtmlWithClassesAndModule curMod gens cons classes (TVar _ tv)
         | Set.member (tvname tv) gens =
             let nameStr = render (pretty (tvname tv))
-                -- Find constraints for this type variable
-                tvConstraints = [preds | QBind qtv preds <- cons, tvname qtv == tvname tv]
-                tooltip = case tvConstraints of
-                    [] -> "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                          nameStr ++ "s must be the same type."
-                    (preds:_) -> if null preds
-                        then "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type."
-                        else "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type.\n\n" ++ nameStr ++ " must support:\n" ++
-                             concatMap formatPredAsListItem preds
-                formatPredAsListItem p = "  • " ++ formatConstraintNameLocal p ++ " protocol (" ++ protocolExample p ++ ")\n"
-                formatConstraintNameLocal (TC qn _) = render . pretty . simplifyQName $ qn
+                -- The protocols this type variable must support
+                preds = fromMaybe [] (lookup (tvname tv) [(tvname qtv, ps) | QBind qtv ps <- cons])
             in "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
-               "\" data-tooltip=\"" ++ tooltip ++ "\">" ++ nameStr ++ "</span>"
+               "\" data-tooltip=\"" ++ genericTooltip nameStr preds ++ "\">" ++ nameStr ++ "</span>"
         | otherwise =
             let simplified = render (pretty (SimplifiedType (TVar NoLoc tv)))
             in if simplified == render (pretty (tvname tv))
@@ -1602,22 +1589,11 @@ renderTypeWithGenericsConstraintsClassesModuleAndScope currentModule generics co
     renderTypeHtmlWithClassesModuleAndScope curMod gens cons classes scope (TVar _ tv)
         | Set.member (tvname tv) gens =
             let nameStr = render (pretty (tvname tv))
-                -- Find constraints for this type variable
-                tvConstraints = [preds | QBind qtv preds <- cons, tvname qtv == tvname tv]
-                tooltip = case tvConstraints of
-                    [] -> "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                          nameStr ++ "s must be the same type."
-                    (preds:_) -> if null preds
-                        then "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type."
-                        else "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                             nameStr ++ "s must be the same type.\n\n" ++ nameStr ++ " must support:\n" ++
-                             concatMap formatPredAsListItem preds
-                formatPredAsListItem p = "  • " ++ formatConstraintNameLocal p ++ " protocol (" ++ protocolExample p ++ ")\n"
-                formatConstraintNameLocal (TC qn _) = render . pretty . simplifyQName $ qn
+                -- The protocols this type variable must support
+                preds = fromMaybe [] (lookup (tvname tv) [(tvname qtv, ps) | QBind qtv ps <- cons])
             in "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
                "\" data-scope=\"" ++ scope ++
-               "\" data-tooltip=\"" ++ tooltip ++ "\">" ++ nameStr ++ "</span>"
+               "\" data-tooltip=\"" ++ genericTooltip nameStr preds ++ "\">" ++ nameStr ++ "</span>"
         | otherwise =
             let simplified = render (pretty (SimplifiedType (TVar NoLoc tv)))
             in if simplified == render (pretty (tvname tv))
@@ -2251,8 +2227,7 @@ docGenericsHtmlWithHighlightAndScope generics scope q =
             in if Set.member name generics
                then text $ "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
                           "\" data-scope=\"" ++ scope ++
-                          "\" data-tooltip=\"Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                          nameStr ++ "s must be the same type.\">" ++ nameStr ++ "</span>"
+                          "\" data-tooltip=\"" ++ genericTooltip nameStr [] ++ "\">" ++ nameStr ++ "</span>"
                else text nameStr
         genericsDoc = punctuate (text ", ") (map renderGeneric q)
     in text "[" <> hcat genericsDoc <> text "]"
@@ -2268,23 +2243,15 @@ docConstraintsHtmlWithScope generics scope constraints =
     let renderConstraint (QBind tv preds) =
             let name = tvname tv
                 nameStr = render (pretty name)
-                tooltip = if null preds
-                    then "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                         nameStr ++ "s must be the same type."
-                    else "Generic type " ++ nameStr ++ "\n\nThis is a placeholder for any type.\nAll " ++
-                         nameStr ++ "s must be the same type.\n\n" ++ nameStr ++ " must support:\n" ++
-                         concatMap (\p -> "  • " ++ formatConstraintName p ++ " protocol (" ++ protocolExample p ++ ")\n") preds
                 nameDoc = if Set.member name generics
                     then text $ "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
                                "\" data-scope=\"" ++ scope ++
-                               "\" data-tooltip=\"" ++ tooltip ++ "\">" ++ nameStr ++ "</span>"
+                               "\" data-tooltip=\"" ++ genericTooltip nameStr preds ++ "\">" ++ nameStr ++ "</span>"
                     else text nameStr
-                formatConstraintName (TC qn _) = render . pretty . simplifyQName $ qn
                 -- Format predicates/constraints
                 predsDoc = if null preds
                     then empty
-                    else text "(" <> hcat (punctuate (text ", ") (map formatConstraint preds)) <> text ")"
-                formatConstraint (TC qn _) = text . render . pretty . simplifyQName $ qn
+                    else text "(" <> hcat (punctuate (text ", ") (map prettySimplifiedTCon preds)) <> text ")"
             in nameDoc <> predsDoc
         constraintsDoc = punctuate (text ", ") (map renderConstraint constraints)
     in text "[" <> hcat constraintsDoc <> text "]"
