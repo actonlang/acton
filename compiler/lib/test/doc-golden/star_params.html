@@ -370,7 +370,7 @@
 <body>
   <div class="container">
 <h1>star_params - Star parameters</h1>
-<div class="module-doc">The documentation shows the * and ** parameters of functions, actors and<br>methods.</div>
+<div class="module-doc">The documentation shows the * and ** parameters of functions, actors and<br>methods, and the types of the parameters before them.</div>
 <h2 class="type-context"><code>total</code>[<span class="generic-type" data-generic="A" data-scope="def-total" data-tooltip="Generic type A
 
 This is a placeholder for any type.
@@ -382,6 +382,27 @@ All As must be the same type.">A</span>] => (<span class="param-name">base</span
 This is a placeholder for any type.
 All As must be the same type.">A</span>] => (*<span class="param-name">items</span>) → <span class="type">int</span></h2>
 <div class="docstring">Return zero, whatever the items</div>
+
+<h2 class="type-context"><code>head</code>[<span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span>, <span class="generic-type" data-generic="B" data-scope="def-head" data-tooltip="Generic type B
+
+This is a placeholder for any type.
+All Bs must be the same type.">B</span>] => (<span class="param-name">first</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span></span>, *<span class="param-name">rest</span>) → <span class="type"><span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span></span></h2>
+<div class="docstring">Return the first argument, whatever the rest</div>
+
+<h2 class="type-context"><code>scale</code>[<span class="generic-type" data-generic="A" data-scope="def-scale" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span>] => (<span class="param-name">factor</span>: <span class="type">int</span>, *<span class="param-name">values</span>) → <span class="type">int</span></h2>
+<div class="docstring">Return the factor, whatever the values</div>
 
 <div class="declaration-block">
 <h2 id="class-Settings" class="type-context"><span class="keyword">class</span> <code>Settings</code>(<span class="type">object</span>)</h2>
@@ -395,6 +416,14 @@ All As must be the same type.">A</span>] => (*<span class="param-name">items</sp
 <div class="method-item">
 <div class="method-signature"><code>update</code>(<span class="param-name">self</span>, **<span class="param-name">values</span>)</div>
 <div class="method-doc">Take new values by keyword</div>
+</div>
+<div class="method-item">
+<div class="method-signature"><code>bump</code>(<span class="param-name">self</span>, <span class="param-name">step</span>: <span class="type">int</span>, *<span class="param-name">more</span>) → <span class="type">int</span></div>
+<div class="method-doc">Return the step, whatever more there is</div>
+</div>
+<div class="method-item">
+<div class="method-signature"><code>pair</code>(<span class="param-name">first</span>: <span class="type">int</span>, <span class="param-name">second</span>: <span class="type">int</span> = <span class="default-value">1</span>, *<span class="param-name">rest</span>) → <span class="type">int</span></div>
+<div class="method-doc">Add the first two</div>
 </div>
 </div>
 </div>

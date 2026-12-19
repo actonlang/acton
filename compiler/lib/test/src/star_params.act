@@ -1,7 +1,7 @@
 """Star parameters
 
 The documentation shows the * and ** parameters of functions, actors and
-methods.
+methods, and the types of the parameters before them.
 """
 
 def total(base: int, **extra) -> int:
@@ -12,6 +12,14 @@ def first(*items) -> int:
     """Return zero, whatever the items"""
     return 0
 
+def head(first, *rest):
+    """Return the first argument, whatever the rest"""
+    return first
+
+def scale(factor, *values) -> int:
+    """Return the factor, whatever the values"""
+    return factor
+
 class Settings(object):
     """Settings that take new values by keyword"""
     def __init__(self):
@@ -20,6 +28,15 @@ class Settings(object):
     def update(self, **values):
         """Take new values by keyword"""
         pass
+
+    def bump(self, step, *more) -> int:
+        """Return the step, whatever more there is"""
+        return step
+
+    @staticmethod
+    def pair(first, second=1, *rest):
+        """Add the first two"""
+        return first + second
 
 actor Logger(**tags):
     """A logger with tags"""

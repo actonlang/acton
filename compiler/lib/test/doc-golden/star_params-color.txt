@@ -1,7 +1,7 @@
 [1mstar_params[0m - Star parameters
 
 The documentation shows the * and ** parameters of functions, actors and
-methods.
+methods, and the types of the parameters before them.
 
 
 
@@ -11,6 +11,12 @@ methods.
 [1mfirst[0m(*items) -> [32mint[0m
   Return zero, whatever the items
 
+[1mhead[0m(first: [32mA[0m, *rest) -> [32mA[0m
+  Return the first argument, whatever the rest
+
+[1mscale[0m(factor: [32mint[0m, *values) -> [32mint[0m
+  Return the factor, whatever the values
+
 [36mclass[0m [1mSettings[0m(object)
   Settings that take new values by keyword
 
@@ -18,6 +24,10 @@ methods.
     [1m__init__[0m(self)
     [1mupdate[0m(self, **values)
       Take new values by keyword
+    [1mbump[0m(self, step: [32mint[0m, *more) -> [32mint[0m
+      Return the step, whatever more there is
+    [1mpair[0m(first: [32mint[0m, second: [32mint[0m = 1, *rest) -> [32mint[0m
+      Add the first two
 
 [36mactor[0m [1mLogger[0m(**tags)
   A logger with tags

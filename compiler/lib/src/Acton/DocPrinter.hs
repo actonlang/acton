@@ -28,6 +28,7 @@ import Acton.Builtin (qnList, qnDict, qnSetT, nBuiltin)
 import Acton.Prim
 import Acton.NameInfo
 import Acton.Names (extensionName)
+import Control.Applicative ((<|>))
 import Data.List (nub)
 import Prelude hiding ((<>))
 import Data.List (intercalate, intersperse, sortBy)
@@ -140,7 +141,7 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
                     cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
                     cleanRetType = cleanupTypeVars typeVarMapping resType
                     cleanConstraints = cleanupQBinds typeVarMapping qConstraints
-                in (enrichParamsMarkdown cleanPosRow cleanKwdRow p k, Just cleanRetType, if null q then cleanConstraints else q)
+                in (docParamsWithTypes (typedPosPars cleanPosRow p) (typedKwdPars cleanKwdRow k), Just cleanRetType, if null q then cleanConstraints else q)
             _ -> (docParamsWithTypes p k, a, q)
 
         -- Use docstring from AST declaration
@@ -162,60 +163,6 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
   where
     isJust (Just _) = True
     isJust Nothing = False
-
-    enrichParamsMarkdown :: PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-    enrichParamsMarkdown posRow kwdRow p k =
-        parens $ enrichPosParamsMarkdown posRow p <> kwdParSepLocal p k <> enrichKwdParamsMarkdown kwdRow k
-
-    kwdParSepLocal :: PosPar -> KwdPar -> Doc
-    kwdParSepLocal PosNIL KwdNIL = empty
-    kwdParSepLocal PosNIL _ = empty
-    kwdParSepLocal _ KwdNIL = empty
-    kwdParSepLocal _ _ = text ", "
-
-    enrichPosParamsMarkdown :: PosRow -> PosPar -> Doc
-    enrichPosParamsMarkdown _ PosNIL = empty
-    enrichPosParamsMarkdown posRow (PosPar n t e p) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichPosParamsMarkdown (advanceRow posRow) p
-        else
-            let inferredType = extractParamTypeFromRow (nstr n) posRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatType paramType <> formatDefault e
-                nextParams = enrichPosParamsMarkdown (advanceRow posRow) p
-            in case p of
-                PosNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-    enrichPosParamsMarkdown _ (PosSTAR n t) = text "*" <> pretty n <> formatType t
-
-    enrichKwdParamsMarkdown :: KwdRow -> KwdPar -> Doc
-    enrichKwdParamsMarkdown _ KwdNIL = empty
-    enrichKwdParamsMarkdown kwdRow (KwdPar n t e k) =
-        let inferredType = extractParamTypeFromRow (nstr n) kwdRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = pretty n <> formatType paramType <> formatDefault e
-        in case k of
-            KwdNIL -> param
-            _ -> param <> comma <+> enrichKwdParamsMarkdown kwdRow k
-    enrichKwdParamsMarkdown _ (KwdSTAR n t) = text "**" <> pretty n <> formatType t
-
-    extractParamTypeFromRow :: String -> Type -> Maybe Type
-    extractParamTypeFromRow _ (TNil _ _) = Nothing
-    extractParamTypeFromRow name (TRow _ _ n t _ rest)
-        | nstr n == name = Just t
-        | otherwise = extractParamTypeFromRow name rest
-    extractParamTypeFromRow _ _ = Nothing
-
-    advanceRow :: Type -> Type
-    advanceRow (TRow _ _ _ _ _ rest) = rest
-    advanceRow t = t
 
 docDeclWithTypes tenv (Actor _ n q (ActorParams a p k) us ini b deco ddoc) =
     let mdocstring = case lookup n tenv of
@@ -438,9 +385,9 @@ docMethodWithTypes :: TEnv -> Decl -> Doc
 docMethodWithTypes tenv (Def _ n q p k a b _ _ ddoc) =
     let (inferredType, paramsWithTypes, retType) = case lookup n tenv of
             Just (NDef (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
-                (Just t, enrichParamsMarkdown posRow kwdRow p k, Just resType)
+                (Just t, docParamsWithTypes (typedPosPars posRow p) (typedKwdPars kwdRow k), Just resType)
             Just (NSig (TSchema _ _ t@(TFun _ _ posRow kwdRow resType)) _ _) ->
-                (Just t, enrichParamsMarkdown posRow kwdRow p k, Just resType)
+                (Just t, docParamsWithTypes (typedPosPars posRow p) (typedKwdPars kwdRow k), Just resType)
             _ -> (Nothing, docParamsWithTypes p k, a)
         -- As in the terminal output, a method that returns None shows no return type
         shownRetType = case retType of
@@ -453,60 +400,6 @@ docMethodWithTypes tenv (Def _ n q p k a b _ _ ddoc) =
             Nothing -> empty
     in signature $+$
        (if isEmpty docstr then empty else blank $+$ docstr)
-  where
-    enrichParamsMarkdown :: PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-    enrichParamsMarkdown posRow kwdRow p k =
-        parens $ enrichPosParamsMarkdown posRow p <> kwdParSepLocal p k <> enrichKwdParamsMarkdown kwdRow k
-
-    kwdParSepLocal :: PosPar -> KwdPar -> Doc
-    kwdParSepLocal PosNIL KwdNIL = empty
-    kwdParSepLocal PosNIL _ = empty
-    kwdParSepLocal _ KwdNIL = empty
-    kwdParSepLocal _ _ = text ", "
-
-    enrichPosParamsMarkdown :: PosRow -> PosPar -> Doc
-    enrichPosParamsMarkdown _ PosNIL = empty
-    enrichPosParamsMarkdown posRow (PosPar n t e p) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichPosParamsMarkdown (advanceRow posRow) p
-        else
-            let inferredType = extractParamTypeFromRow (nstr n) posRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatType paramType <> formatDefault e
-                nextParams = enrichPosParamsMarkdown (advanceRow posRow) p
-            in case p of
-                PosNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-    enrichPosParamsMarkdown _ (PosSTAR n t) = text "*" <> pretty n <> formatType t
-
-    enrichKwdParamsMarkdown :: KwdRow -> KwdPar -> Doc
-    enrichKwdParamsMarkdown _ KwdNIL = empty
-    enrichKwdParamsMarkdown kwdRow (KwdPar n t e k) =
-        let inferredType = extractParamTypeFromRow (nstr n) kwdRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = pretty n <> formatType paramType <> formatDefault e
-        in case k of
-            KwdNIL -> param
-            _ -> param <> comma <+> enrichKwdParamsMarkdown kwdRow k
-    enrichKwdParamsMarkdown _ (KwdSTAR n t) = text "**" <> pretty n <> formatType t
-
-    extractParamTypeFromRow :: String -> Type -> Maybe Type
-    extractParamTypeFromRow _ (TNil _ _) = Nothing
-    extractParamTypeFromRow name (TRow _ _ n t _ rest)
-        | nstr n == name = Just t
-        | otherwise = extractParamTypeFromRow name rest
-    extractParamTypeFromRow _ _ = Nothing
-
-    advanceRow :: Type -> Type
-    advanceRow (TRow _ _ _ _ _ rest) = rest
-    advanceRow t = t
 docMethodWithTypes _ _ = empty
 
 -- | Print documentation as Markdown with type information
@@ -876,6 +769,30 @@ localNames m = map (fmap info)
     ty (TStar l k r) = TStar l k (ty r)
     ty t = t
 
+-- | Positional parameters with the types that the type checker gave them in
+-- place of their annotations. A positional row has no names, so parameters and
+-- row entries are paired by position. The type of an instance method has no
+-- self, so the row can have one entry fewer than the parameters, and they are
+-- paired from the end.
+typedPosPars :: PosRow -> PosPar -> PosPar
+typedPosPars posRow p = fill (replicate (np - nt) Nothing ++ map Just (drop (nt - np) ts)) p
+  where
+    ts = rowTypes posRow
+    nt = length ts
+    np = count p
+    rowTypes (TRow _ _ _ t _ r) = t : rowTypes r
+    rowTypes _ = []
+    count (PosPar _ _ _ p') = 1 + count p'
+    count _ = 0
+    fill (it : its) (PosPar n t e p') = PosPar n (it <|> t) e (fill its p')
+    fill _ p' = p'
+
+-- | Keyword parameters with the types that the type checker gave them in place
+-- of their annotations, found by name in the keyword row
+typedKwdPars :: KwdRow -> KwdPar -> KwdPar
+typedKwdPars kwdRow (KwdPar n t e k) = KwdPar n (extractParamTypeFromKwdRow (nstr n) kwdRow <|> t) e (typedKwdPars kwdRow k)
+typedKwdPars _ k = k
+
 -- | An attribute with its annotation, or else with the type it has among the
 -- names of its class or actor
 attrType :: TEnv -> (Name, Maybe Type) -> (Name, Maybe Type)
@@ -965,47 +882,7 @@ formatTypeStyled useBold useColor (Just t) =
 -- gave them in the rows, or else their annotations
 docParamsStyledWithRows :: Bool -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
 docParamsStyledWithRows useStyle posRow kwdRow p k =
-    parens $ enrichPosParams posRow p <> docKwdParSepAscii p k <> enrichKwdParams k
-  where
-    enrichPosParams _ PosNIL = empty
-    enrichPosParams posRow (PosPar n t e p) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichPosParams (advanceRow posRow) p
-        else
-            let inferredType = extractParamTypeFromRow (nstr n) posRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichPosParams (advanceRow posRow) p
-            in case p of
-                PosNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-    enrichPosParams _ (PosSTAR n t) = text "*" <> pretty n <> formatTypeStyled useStyle useStyle t
-
-    -- Each keyword parameter finds its type by name in the whole row, since the
-    -- row of a method has no self
-    enrichKwdParams KwdNIL = empty
-    enrichKwdParams (KwdPar n t e k) =
-        -- Skip witness parameters
-        if isWitnessParam n
-        then enrichKwdParams k
-        else
-            let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-                paramType = case inferredType of
-                    Just it -> Just it
-                    Nothing -> t
-                param = pretty n <> formatTypeStyled useStyle useStyle paramType <> formatDefault e
-                nextParams = enrichKwdParams k
-            in case k of
-                KwdNIL -> param
-                _ -> if isEmpty nextParams
-                     then param
-                     else param <> comma <+> nextParams
-    enrichKwdParams (KwdSTAR n t) = text "**" <> pretty n <> formatTypeStyled useStyle useStyle t
+    docParamsStyledAscii useStyle useStyle (typedPosPars posRow p) (typedKwdPars kwdRow k)
 
 docRetTypeStyled :: Bool -> Bool -> Maybe Type -> Doc
 docRetTypeStyled _ _ Nothing = empty
@@ -2817,106 +2694,75 @@ docDeclHtmlWithTypesAndClasses tenv classNames (Extension _ q c a b ddoc) =
   where
     nl2br = intercalate "<br>" . lines
 
--- | Module-aware helper functions for type rendering in HTML
+-- | Parameters in HTML, with the types that the type checker gave them in the
+-- rows, or else their annotations
 enrichParamsWithTypesHtmlAndClassesModule :: ModName -> Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
 enrichParamsWithTypesHtmlAndClassesModule curMod generics constraints classNames posRow kwdRow p k =
-    text "(" <> enrichPosParamsHtmlModule curMod generics constraints classNames posRow p <>
+    text "(" <> enrichPosParamsHtmlModule curMod generics constraints classNames (typedPosPars posRow p) <>
     docKwdParSepHtml p k <>
-    enrichKwdParamsHtmlModule curMod generics constraints classNames kwdRow k <> text ")"
+    enrichKwdParamsHtmlModule curMod generics constraints classNames (typedKwdPars kwdRow k) <> text ")"
 
--- | Enrich parameters with types from type environment in HTML format with scope
+-- | Parameters in HTML as above, with scope for generic type highlighting
 enrichParamsWithTypesHtmlAndClassesModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
 enrichParamsWithTypesHtmlAndClassesModuleAndScope curMod generics constraints classNames scope posRow kwdRow p k =
-    text "(" <> enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope posRow p <>
+    text "(" <> enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope (typedPosPars posRow p) <>
     docKwdParSepHtml p k <>
-    enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope kwdRow k <> text ")"
+    enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope (typedKwdPars kwdRow k) <> text ")"
 
-enrichPosParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> PosRow -> PosPar -> Doc
-enrichPosParamsHtmlModule _ _ _ _ _ PosNIL = empty
-enrichPosParamsHtmlModule curMod generics constraints classNames posRow (PosPar n t e p) =
-    -- Skip witness parameters
-    if isWitnessParam n
-    then enrichPosParamsHtmlModule curMod generics constraints classNames (advanceRow posRow) p
-    else
-        let inferredType = extractParamTypeFromRow (nstr n) posRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                    formatTypeHtmlModule curMod generics constraints classNames paramType <>
-                    formatDefaultHtml e
-            nextParams = enrichPosParamsHtmlModule curMod generics constraints classNames (advanceRow posRow) p
-        in if isEmpty nextParams
-           then param
-           else param <> text ", " <> nextParams
-enrichPosParamsHtmlModule curMod generics constraints classNames _ (PosSTAR n t) =
-    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-    formatTypeHtmlModule curMod generics constraints classNames t
-
-enrichKwdParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> KwdRow -> KwdPar -> Doc
-enrichKwdParamsHtmlModule _ _ _ _ _ KwdNIL = empty
-enrichKwdParamsHtmlModule curMod generics constraints classNames kwdRow (KwdPar n t e k) =
-    let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-        paramType = case inferredType of
-            Just it -> Just it
-            Nothing -> t
-        param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlModule curMod generics constraints classNames paramType <>
+enrichPosParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> PosPar -> Doc
+enrichPosParamsHtmlModule _ _ _ _ PosNIL = empty
+enrichPosParamsHtmlModule curMod generics constraints classNames (PosPar n t e p) =
+    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+                formatTypeHtmlModule curMod generics constraints classNames t <>
                 formatDefaultHtml e
-        nextParams = enrichKwdParamsHtmlModule curMod generics constraints classNames kwdRow k
+        nextParams = enrichPosParamsHtmlModule curMod generics constraints classNames p
     in if isEmpty nextParams
        then param
        else param <> text ", " <> nextParams
-enrichKwdParamsHtmlModule curMod generics constraints classNames _ (KwdSTAR n t) =
+enrichPosParamsHtmlModule curMod generics constraints classNames (PosSTAR n t) =
+    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+    formatTypeHtmlModule curMod generics constraints classNames t
+
+enrichKwdParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> KwdPar -> Doc
+enrichKwdParamsHtmlModule _ _ _ _ KwdNIL = empty
+enrichKwdParamsHtmlModule curMod generics constraints classNames (KwdPar n t e k) =
+    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+                formatTypeHtmlModule curMod generics constraints classNames t <>
+                formatDefaultHtml e
+        nextParams = enrichKwdParamsHtmlModule curMod generics constraints classNames k
+    in if isEmpty nextParams
+       then param
+       else param <> text ", " <> nextParams
+enrichKwdParamsHtmlModule curMod generics constraints classNames (KwdSTAR n t) =
     text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
     formatTypeHtmlModule curMod generics constraints classNames t
 
--- | Enrich positional parameters with types from row and add scope
-enrichPosParamsHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> PosRow -> PosPar -> Doc
-enrichPosParamsHtmlModuleAndScope _ _ _ _ _ _ PosNIL = empty
-enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope posRow (PosSTAR n t) =
-    let inferredType = extractParamTypeFromRow (nstr n) posRow
-        paramType = case inferredType of
-            Just it -> Just it
-            Nothing -> t
-    in text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-       formatTypeHtmlModuleAndScope curMod generics constraints classNames scope paramType
-enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope posRow (PosPar n t e p) =
-    -- Skip witness parameters
-    if isWitnessParam n
-    then enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope (advanceRow posRow) p
-    else
-        let inferredType = extractParamTypeFromRow (nstr n) posRow
-            paramType = case inferredType of
-                Just it -> Just it
-                Nothing -> t
-            param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                    formatTypeHtmlModuleAndScope curMod generics constraints classNames scope paramType <>
-                    formatDefaultHtml e
-            nextParams = enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope (advanceRow posRow) p
-        in if isEmpty nextParams
-           then param
-           else param <> text ", " <> nextParams
-
--- | Enrich keyword parameters with types from row and add scope
-enrichKwdParamsHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> KwdRow -> KwdPar -> Doc
-enrichKwdParamsHtmlModuleAndScope _ _ _ _ _ _ KwdNIL = empty
-enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope kwdRow (KwdSTAR n t) =
-    let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-        paramType = case inferredType of
-            Just it -> Just it
-            Nothing -> t
-    in text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-       formatTypeHtmlModuleAndScope curMod generics constraints classNames scope paramType
-enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope kwdRow (KwdPar n t e k) =
-    let inferredType = extractParamTypeFromKwdRow (nstr n) kwdRow
-        paramType = case inferredType of
-            Just it -> Just it
-            Nothing -> t
-        param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlModuleAndScope curMod generics constraints classNames scope paramType <>
+-- | Positional parameters in HTML with scope
+enrichPosParamsHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> PosPar -> Doc
+enrichPosParamsHtmlModuleAndScope _ _ _ _ _ PosNIL = empty
+enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope (PosSTAR n t) =
+    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+    formatTypeHtmlModuleAndScope curMod generics constraints classNames scope t
+enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope (PosPar n t e p) =
+    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+                formatTypeHtmlModuleAndScope curMod generics constraints classNames scope t <>
                 formatDefaultHtml e
-        nextParams = enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope kwdRow k
+        nextParams = enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope p
+    in if isEmpty nextParams
+       then param
+       else param <> text ", " <> nextParams
+
+-- | Keyword parameters in HTML with scope
+enrichKwdParamsHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> KwdPar -> Doc
+enrichKwdParamsHtmlModuleAndScope _ _ _ _ _ KwdNIL = empty
+enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope (KwdSTAR n t) =
+    text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+    formatTypeHtmlModuleAndScope curMod generics constraints classNames scope t
+enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope (KwdPar n t e k) =
+    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
+                formatTypeHtmlModuleAndScope curMod generics constraints classNames scope t <>
+                formatDefaultHtml e
+        nextParams = enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope k
     in if isEmpty nextParams
        then param
        else param <> text ", " <> nextParams
