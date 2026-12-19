@@ -167,7 +167,7 @@ actor DataProcessor()
             Dict with queue size and processed count
         
 
-sum_counts[T](items: list[T]) -> T
+sum_counts[T(Plus)](items: list[T]) -> T
   Sum a list of items that support addition
 
     Args:
@@ -220,5 +220,5 @@ process_items[T](items: list[A]) -> list[T]
         ["HELLO", "WORLD"]
     
 
-gt(a: A, b: A, c: B, d: B) -> (A, A, B)
+gt[A(Minus, Plus), B(Plus)](a: A, b: A, c: B, d: B) -> (A, A, B)
   Function that takes generic types

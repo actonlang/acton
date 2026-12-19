@@ -537,29 +537,24 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
         typeVarMapping = createTypeVarMapping allUglyTypeVars
 
         -- Transform the inferred types using the mapping
-        (paramsWithTypes, retType) = case inferredType of
+        (paramsWithTypes, retType, cleanedQ) = case inferredType of
             Just (TSchema _ _ (TFun _ _ posRow kwdRow resType)) ->
                 let cleanPosRow = cleanupTypeVars typeVarMapping posRow
                     cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
                     cleanRetType = cleanupTypeVars typeVarMapping resType
-                in (docParamsStyledWithRows useStyle cleanPosRow cleanKwdRow p k, Just cleanRetType)
-            _ -> (docParamsStyledAscii useStyle useStyle p k, a)
+                    typedP = typedPosPars cleanPosRow p
+                    typedK = typedKwdPars cleanKwdRow k
+                    cleanConstraints = shownQBinds (cleanupQBinds typeVarMapping qConstraints) typedP typedK (Just cleanRetType)
+                in (docParamsStyledAscii useStyle useStyle typedP typedK, Just cleanRetType, if null q then cleanConstraints else q)
+            _ -> (docParamsStyledAscii useStyle useStyle p k, a, q)
 
         -- Use docstring from AST declaration
         docstr = case docstringFromTEnv of
             Just ds -> Just ds
             Nothing -> ddoc
 
-        -- Show generics if we have them (either explicit or inferred)
-        allGenerics = if null q && not (null typeVarMapping)
-                      then map snd typeVarMapping  -- Use the nice names from mapping
-                      else map (\(QBind tv _) -> tvname tv) q
-        genericsDoc = if null allGenerics
-                      then empty
-                      else brackets $ hcat $ punctuate comma $ map pretty allGenerics
-
         header = text (bold useStyle) <> pretty n <> text (reset useStyle) <>
-                 genericsDoc <> paramsWithTypes <> docRetTypeStyled useStyle useStyle retType
+                 docGenerics cleanedQ <> paramsWithTypes <> docRetTypeStyled useStyle useStyle retType
         docstrDoc = case docstr of
             Just ds -> nest 2 (text ds)
             Nothing -> empty

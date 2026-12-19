@@ -12,19 +12,19 @@ total(base: int, **extra) -> int
 first(*items) -> int
   Return zero, whatever the items
 
-head(first: A, *rest) -> A
+head[A](first: A, *rest) -> A
   Return the first argument, whatever the rest
 
 scale(factor: int, *values) -> int
   Return the factor, whatever the values
 
-spread(f: (*args) -> B, *args) -> B
+spread[B](f: (*args) -> B, *args) -> B
   Call f with the arguments
 
-count(items: A, *more) -> C
+count[A(Iterable[D]), C(Number), D](items: A, *more) -> C
   Count the items, whatever more there is
 
-keyed(base: A, **extra) -> (A, (B))
+keyed[A, B](base: A, **extra) -> (A, (B))
   Return the base and the extra keywords
 
 class Settings(object)
