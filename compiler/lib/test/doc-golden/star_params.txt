@@ -1,7 +1,8 @@
 star_params - Star parameters
 
 The documentation shows the * and ** parameters of functions, actors and
-methods, and the types of the parameters before them.
+methods, and the types of the parameters before them. A type variable that
+only the row of a * or ** parameter has is not listed among the generics.
 
 
 
@@ -16,6 +17,15 @@ head(first: A, *rest) -> A
 
 scale(factor: int, *values) -> int
   Return the factor, whatever the values
+
+spread(f: (*args) -> B, *args) -> B
+  Call f with the arguments
+
+count(items: A, *more) -> C
+  Count the items, whatever more there is
+
+keyed(base: A, **extra) -> (A, (B))
+  Return the base and the extra keywords
 
 class Settings(object)
   Settings that take new values by keyword

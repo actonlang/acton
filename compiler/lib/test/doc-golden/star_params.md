@@ -1,28 +1,44 @@
 # `star_params`: Star parameters
 
 The documentation shows the * and ** parameters of functions, actors and
-methods, and the types of the parameters before them.
+methods, and the types of the parameters before them. A type variable that
+only the row of a * or ** parameter has is not listed among the generics.
 
 
 
-## `total`[A](base: *int*, **extra) → *int*
+## `total`(base: *int*, **extra) → *int*
 
 Return the base, whatever the extra keywords
 
 
-## `first`[A](*items) → *int*
+## `first`(*items) → *int*
 
 Return zero, whatever the items
 
 
-## `head`[A,B](first: *A*, *rest) → *A*
+## `head`[A](first: *A*, *rest) → *A*
 
 Return the first argument, whatever the rest
 
 
-## `scale`[A](factor: *int*, *values) → *int*
+## `scale`(factor: *int*, *values) → *int*
 
 Return the factor, whatever the values
+
+
+## `spread`[B](f: *(*args) -> B*, *args) → *B*
+
+Call f with the arguments
+
+
+## `count`[A(__builtin__.Iterable[D]),C(__builtin__.Number),D](items: *A*, *more) → *C*
+
+Count the items, whatever more there is
+
+
+## `keyed`[A,B](base: *A*, **extra) → *(A, (B))*
+
+Return the base and the extra keywords
 
 
 ## *class* `Settings`(object)

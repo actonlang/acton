@@ -1,7 +1,8 @@
 [1mstar_params[0m - Star parameters
 
 The documentation shows the * and ** parameters of functions, actors and
-methods, and the types of the parameters before them.
+methods, and the types of the parameters before them. A type variable that
+only the row of a * or ** parameter has is not listed among the generics.
 
 
 
@@ -16,6 +17,15 @@ methods, and the types of the parameters before them.
 
 [1mscale[0m(factor: [32mint[0m, *values) -> [32mint[0m
   Return the factor, whatever the values
+
+[1mspread[0m(f: [32m(*args) -> B[0m, *args) -> [32mB[0m
+  Call f with the arguments
+
+[1mcount[0m(items: [32mA[0m, *more) -> [32mC[0m
+  Count the items, whatever more there is
+
+[1mkeyed[0m(base: [32mA[0m, **extra) -> [32m(A, (B))[0m
+  Return the base and the extra keywords
 
 [36mclass[0m [1mSettings[0m(object)
   Settings that take new values by keyword

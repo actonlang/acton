@@ -370,26 +370,17 @@
 <body>
   <div class="container">
 <h1>star_params - Star parameters</h1>
-<div class="module-doc">The documentation shows the * and ** parameters of functions, actors and<br>methods, and the types of the parameters before them.</div>
-<h2 class="type-context"><code>total</code>[<span class="generic-type" data-generic="A" data-scope="def-total" data-tooltip="Generic type A
-
-This is a placeholder for any type.
-All As must be the same type.">A</span>] => (<span class="param-name">base</span>: <span class="type">int</span>, **<span class="param-name">extra</span>) → <span class="type">int</span></h2>
+<div class="module-doc">The documentation shows the * and ** parameters of functions, actors and<br>methods, and the types of the parameters before them. A type variable that<br>only the row of a * or ** parameter has is not listed among the generics.</div>
+<h2 class="type-context"><code>total</code>(<span class="param-name">base</span>: <span class="type">int</span>, **<span class="param-name">extra</span>) → <span class="type">int</span></h2>
 <div class="docstring">Return the base, whatever the extra keywords</div>
 
-<h2 class="type-context"><code>first</code>[<span class="generic-type" data-generic="A" data-scope="def-first" data-tooltip="Generic type A
-
-This is a placeholder for any type.
-All As must be the same type.">A</span>] => (*<span class="param-name">items</span>) → <span class="type">int</span></h2>
+<h2 class="type-context"><code>first</code>(*<span class="param-name">items</span>) → <span class="type">int</span></h2>
 <div class="docstring">Return zero, whatever the items</div>
 
 <h2 class="type-context"><code>head</code>[<span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
 
 This is a placeholder for any type.
-All As must be the same type.">A</span>, <span class="generic-type" data-generic="B" data-scope="def-head" data-tooltip="Generic type B
-
-This is a placeholder for any type.
-All Bs must be the same type.">B</span>] => (<span class="param-name">first</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
+All As must be the same type.">A</span>] => (<span class="param-name">first</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
 
 This is a placeholder for any type.
 All As must be the same type.">A</span></span>, *<span class="param-name">rest</span>) → <span class="type"><span class="generic-type" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
@@ -398,11 +389,72 @@ This is a placeholder for any type.
 All As must be the same type.">A</span></span></h2>
 <div class="docstring">Return the first argument, whatever the rest</div>
 
-<h2 class="type-context"><code>scale</code>[<span class="generic-type" data-generic="A" data-scope="def-scale" data-tooltip="Generic type A
+<h2 class="type-context"><code>scale</code>(<span class="param-name">factor</span>: <span class="type">int</span>, *<span class="param-name">values</span>) → <span class="type">int</span></h2>
+<div class="docstring">Return the factor, whatever the values</div>
+
+<h2 class="type-context"><code>spread</code>[<span class="generic-type" data-generic="B" data-scope="def-spread" data-tooltip="Generic type B
 
 This is a placeholder for any type.
-All As must be the same type.">A</span>] => (<span class="param-name">factor</span>: <span class="type">int</span>, *<span class="param-name">values</span>) → <span class="type">int</span></h2>
-<div class="docstring">Return the factor, whatever the values</div>
+All Bs must be the same type.">B</span>] => (<span class="param-name">f</span>: <span class="type">(*args) -> <span class="generic-type" data-generic="B" data-scope="def-spread" data-tooltip="Generic type B
+
+This is a placeholder for any type.
+All Bs must be the same type.">B</span></span>, *<span class="param-name">args</span>) → <span class="type"><span class="generic-type" data-generic="B" data-scope="def-spread" data-tooltip="Generic type B
+
+This is a placeholder for any type.
+All Bs must be the same type.">B</span></span></h2>
+<div class="docstring">Call f with the arguments</div>
+
+<h2 class="type-context"><code>count</code>[<span class="generic-type" data-generic="A" data-scope="def-count" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.
+
+A must support:
+  • Iterable protocol (protocol methods)
+">A</span>(Iterable), <span class="generic-type" data-generic="C" data-scope="def-count" data-tooltip="Generic type C
+
+This is a placeholder for any type.
+All Cs must be the same type.
+
+C must support:
+  • Number protocol (protocol methods)
+">C</span>(Number), <span class="generic-type" data-generic="D" data-scope="def-count" data-tooltip="Generic type D
+
+This is a placeholder for any type.
+All Ds must be the same type.">D</span>] => (<span class="param-name">items</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-count" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.
+
+A must support:
+  • Iterable protocol (protocol methods)
+">A</span></span>, *<span class="param-name">more</span>) → <span class="type"><span class="generic-type" data-generic="C" data-scope="def-count" data-tooltip="Generic type C
+
+This is a placeholder for any type.
+All Cs must be the same type.
+
+C must support:
+  • Number protocol (protocol methods)
+">C</span></span></h2>
+<div class="docstring">Count the items, whatever more there is</div>
+
+<h2 class="type-context"><code>keyed</code>[<span class="generic-type" data-generic="A" data-scope="def-keyed" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span>, <span class="generic-type" data-generic="B" data-scope="def-keyed" data-tooltip="Generic type B
+
+This is a placeholder for any type.
+All Bs must be the same type.">B</span>] => (<span class="param-name">base</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-keyed" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span></span>, **<span class="param-name">extra</span>) → <span class="type">(<span class="generic-type" data-generic="A" data-scope="def-keyed" data-tooltip="Generic type A
+
+This is a placeholder for any type.
+All As must be the same type.">A</span>, (<span class="generic-type" data-generic="B" data-scope="def-keyed" data-tooltip="Generic type B
+
+This is a placeholder for any type.
+All Bs must be the same type.">B</span>))</span></h2>
+<div class="docstring">Return the base and the extra keywords</div>
 
 <div class="declaration-block">
 <h2 id="class-Settings" class="type-context"><span class="keyword">class</span> <code>Settings</code>(<span class="type">object</span>)</h2>

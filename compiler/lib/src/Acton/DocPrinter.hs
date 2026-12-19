@@ -34,6 +34,7 @@ import Prelude hiding ((<>))
 import Data.List (intercalate, intersperse, sortBy)
 import Data.Ord (comparing)
 import Data.Char (isDigit)
+import Data.Maybe (catMaybes)
 import qualified Data.Text.Short as TS
 import qualified Data.Map.Strict as Map
 import Data.Set (Set)
@@ -140,8 +141,10 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
                 let cleanPosRow = cleanupTypeVars typeVarMapping posRow
                     cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
                     cleanRetType = cleanupTypeVars typeVarMapping resType
-                    cleanConstraints = cleanupQBinds typeVarMapping qConstraints
-                in (docParamsWithTypes (typedPosPars cleanPosRow p) (typedKwdPars cleanKwdRow k), Just cleanRetType, if null q then cleanConstraints else q)
+                    typedP = typedPosPars cleanPosRow p
+                    typedK = typedKwdPars cleanKwdRow k
+                    cleanConstraints = shownQBinds (cleanupQBinds typeVarMapping qConstraints) typedP typedK (Just cleanRetType)
+                in (docParamsWithTypes typedP typedK, Just cleanRetType, if null q then cleanConstraints else q)
             _ -> (docParamsWithTypes p k, a, q)
 
         -- Use docstring from AST declaration
@@ -792,6 +795,32 @@ typedPosPars posRow p = fill (replicate (np - nt) Nothing ++ map Just (drop (nt 
 typedKwdPars :: KwdRow -> KwdPar -> KwdPar
 typedKwdPars kwdRow (KwdPar n t e k) = KwdPar n (extractParamTypeFromKwdRow (nstr n) kwdRow <|> t) e (typedKwdPars kwdRow k)
 typedKwdPars _ k = k
+
+-- | The quantifiers that the signature of a function shows: those of the type
+-- variables in the printed types of its parameters and its result, and those
+-- that their constraints need. Rows after * and ** are not printed, so a type
+-- variable that only such a row has is left out.
+shownQBinds :: QBinds -> PosPar -> KwdPar -> Maybe Type -> QBinds
+shownQBinds q p k ret = [ b | b@(QBind v _) <- q, v `elem` vs ]
+  where
+    vs = grow (concatMap shown (catMaybes (posTypes p ++ kwdTypes k ++ [ret])))
+    posTypes (PosPar _ t _ p') = t : posTypes p'
+    posTypes (PosSTAR _ t) = [t]
+    posTypes PosNIL = []
+    kwdTypes (KwdPar _ t _ k') = t : kwdTypes k'
+    kwdTypes (KwdSTAR _ t) = [t]
+    kwdTypes KwdNIL = []
+    grow ws
+      | null new = ws
+      | otherwise = grow (ws ++ new)
+      where new = nub [ w | QBind v ps <- q, v `elem` ws, TC _ ts <- ps, w <- concatMap shown ts, w `notElem` ws ]
+    shown (TVar _ v) = [v]
+    shown (TCon _ (TC _ ts')) = concatMap shown ts'
+    shown (TFun _ _ p' k' t) = shown p' ++ shown k' ++ shown t
+    shown (TTuple _ p' k') = shown p' ++ shown k'
+    shown (TOpt _ t) = shown t
+    shown (TRow _ _ _ t _ r) = shown t ++ shown r
+    shown _ = []
 
 -- | An attribute with its annotation, or else with the type it has among the
 -- names of its class or actor
@@ -2443,7 +2472,8 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                     let cleanPosRow = cleanupTypeVars typeVarMapping posRow
                         cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
                         cleanRetType = cleanupTypeVars typeVarMapping retType
-                        cleanConstraints = cleanupQBinds typeVarMapping qConstraints
+                        cleanConstraints = shownQBinds (cleanupQBinds typeVarMapping qConstraints)
+                                                       (typedPosPars cleanPosRow p) (typedKwdPars cleanKwdRow k) (Just cleanRetType)
                         inferredGenerics = extractGenerics cleanConstraints
                         mappedGenerics = if null q && not (null typeVarMapping)
                                          then Set.fromList (map snd typeVarMapping)

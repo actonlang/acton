@@ -1,7 +1,8 @@
 """Star parameters
 
 The documentation shows the * and ** parameters of functions, actors and
-methods, and the types of the parameters before them.
+methods, and the types of the parameters before them. A type variable that
+only the row of a * or ** parameter has is not listed among the generics.
 """
 
 def total(base: int, **extra) -> int:
@@ -19,6 +20,21 @@ def head(first, *rest):
 def scale(factor, *values) -> int:
     """Return the factor, whatever the values"""
     return factor
+
+def spread(f, *args):
+    """Call f with the arguments"""
+    return f(*args)
+
+def count(items, *more):
+    """Count the items, whatever more there is"""
+    n = 0
+    for item in items:
+        n += 1
+    return n
+
+def keyed(base, **extra):
+    """Return the base and the extra keywords"""
+    return (base, extra)
 
 class Settings(object):
     """Settings that take new values by keyword"""
