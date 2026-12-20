@@ -69,6 +69,54 @@ storage select the original checked nest. This preserves partial writes
 and zero-length reductions. A data-dependent bound, unrecognised call or
 unsupported update leaves the nest unchanged.
 
+## Dense float matrices
+
+The same optimisation applies to ordinary two-coordinate indexing on
+`matrix[float]`. For example, a fill can use a scalar coefficient and
+expressions computed from the two loop counters.
+
+```acton
+for i in range(m):
+    for j in range(n):
+        a[i,j] = scale * float(i-j) * float(i+j)
+```
+
+LoopOpt recognises the concrete float accessors selected by Boxing.
+For a single store it keeps the original order, checks the destination
+once and emits a counted C loop over the backing array. Clang can
+vectorise this loop with either backend. A shifted destination, a
+changing coefficient or an unrecognised call keeps the checked loop.
+
+A product can use ordinary arithmetic or explicit FMA.
+
+```acton
+for i in range(m):
+    for j in range(n):
+        total = 0.0
+        for k in range(depth):
+            total = std.math.fma(a[i,k], b[k,j], total)
+        out[i,j] = total
+```
+
+The compiler checks that the ranges cover the exact matrix dimensions.
+Each receiver must be an instance of the standard matrix class, since a
+subclass can override indexing. The offset must be zero, the column
+stride one and the row stride equal to the column count. Checked integer
+arithmetic establishes that the last linear index fits the backing array.
+
+Under these guards the compiler can use the flat-array reduction schedule.
+The two inputs may share storage. Output storage must be distinct from
+both inputs, including when a reshape creates a different matrix object
+over the same array. The existing interchange and size checks still apply.
+The Zig backend can dispatch eligible explicit FMA products to SME, with
+a portable Zig implementation on other processors. Ordinary multiplication
+and addition keep separate rounding.
+
+Empty dimensions, unsuitable views, short backing arrays or failed
+separation checks select the original checked matrix operations in source
+order. This preserves virtual indexing, the first failing index and any
+writes preceding an exception.
+
 ## Varying inner bounds
 
 LoopOpt can also hoist checks from certain two-loop nests where the inner

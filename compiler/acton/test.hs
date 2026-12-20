@@ -600,12 +600,13 @@ compilerTests =
           copyFile "../../test/core_lang_auto/pointwise.act" (src </> "vectors.act")
           copyFile "../../test/core_lang_auto/nested_arrays.act" (src </> "nested.act")
           copyFile "../../test/core_lang_auto/fused_reductions.act" (src </> "reductions.act")
+          copyFile "../../test/core_lang_auto/dense_matrix.act" (src </> "dense.act")
           copyFile "../../test/core_lang_auto/vector_reductions.act" (src </> "dotprod.act")
           -- Put one eligible product on each side of the static library
           -- boundary. Both objects must be able to include the SME helper.
           copyFile "../../test/core_lang_auto/matrix_product.act" (src </> "matrices.act")
           writeFile (src </> "main.act") $ unlines
-            [ "import vectors", "import nested", "import reductions", "import matrices", "import dotprod", ""
+            [ "import vectors", "import nested", "import reductions", "import matrices", "import dense", "import dotprod", ""
             , "actor main(env):"
             , "    action def __startup__():"
             , "        for n in [0, 1, 8, 9, 33]:"
@@ -616,6 +617,7 @@ compilerTests =
             , "        nested.check_convolution()"
             , "        nested.check_rounding(65)"
             , "        reductions.check()"
+            , "        dense.check()"
             , "        dotprod.check()"
             , "        matrices.check()"
             , "        env.exit(0)" ]
@@ -690,6 +692,21 @@ compilerTests =
                 assertEqual (name ++ " only dispatches with a zero seed and no offset")
                   (name == "strided") (any (isInfixOf ".tryProduct(") kernel)
               decls -> assertFailure (name ++ " expected one reduction, found " ++ show decls)
+          denseC <- BC.unpack <$> BS.readFile (types </> "dense.c")
+          denseZ <- BC.unpack <$> BS.readFile (kernels "dense")
+          forM_ ["product","ordinary"] $ \name -> do
+            let label = "denseQ_" ++ name
+                caller = body (label ++ " (") denseC
+            case symbols label denseC of
+              [sym] -> do
+                let kernel = body ("export fn " ++ sym ++ "(") denseZ
+                    update = body ("fn " ++ sym ++ "_update(") denseZ
+                assertBool (name ++ " portable matrix kernel") (any (isInfixOf ".reduceRows(") kernel)
+                assertEqual (name ++ " explicit FMA") (name == "product") (any (isInfixOf "@mulAdd(") update)
+                assertEqual (name ++ " SME dispatch") (name == "product") (any (isInfixOf ".tryProduct(") kernel)
+              decls -> assertFailure (name ++ " expected one matrix kernel, found " ++ show decls)
+            forM_ ["->data !=", "matrixQ_get_float(", "matrixQ_set_float("] $ \token ->
+              assertBool (name ++ " missing " ++ token) (any (isInfixOf token) caller)
           dc <- BC.unpack <$> BS.readFile (types </> "dotprod.c")
           dz <- BC.unpack <$> BS.readFile (kernels "dotprod")
           forM_ [("dot", ".orderedDot(false,"), ("fused_dot", ".orderedDot(true,"),
@@ -771,6 +788,34 @@ compilerTests =
           assertEqual "dependent update keeps original order" 2 (count "recurrence")
           forM_ ["ordinary","unrelated"] $ \name ->
             assertEqual (name ++ " has no implicit FMA") 0 (count name)
+  , testCase "loop backend guards dense matrix fills and products in C" $ do
+        withSystemTempDirectory "acton-dense-matrix" $ \tmp -> do
+          let src = tmp </> "dense_matrix.act"
+          copyFile "../../test/core_lang_auto/dense_matrix.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual (generated ++ err) ExitSuccess code
+          let body name = takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("dense_matrixQ_" ++ name ++ " (")) (lines generated)
+              count token = length . filter (isInfixOf token)
+          forM_ [("fill",1),("product",3),("ordinary",3)] $ \(name,matrices) -> do
+            let (fast,slow) = break (isInfixOf "} else {") (body name)
+                (guards,loops) = break (isInfixOf "for (") fast
+            forM_ ["== &matrixQ_matrixG_methods", "->_offset == 0", "->_rows ==",
+                   "->_columns ==", "->_row_stride ==", "->_column_stride == 1",
+                   "__builtin_mul_overflow(", "__builtin_add_overflow(", "->length"] $ \token ->
+              assertEqual (name ++ " guards " ++ token) matrices (count token guards)
+            assertEqual (name ++ " checks output separation") (matrices - 1) (count "->data !=" guards)
+            assertBool (name ++ " directly indexes storage") (any (isInfixOf "G_storage[") loops)
+            forM_ ["matrixQ_set_float(", "matrixQ_get_float(", "->data", "->length"] $ \token ->
+              assertEqual (name ++ " fast loop avoids " ++ token) 0 (count token loops)
+            assertEqual (name ++ " checked store") 1 (count "matrixQ_set_float(" slow)
+            when (name /= "fill") $ do
+              assertBool (name ++ " checked reads") (any (isInfixOf "matrixQ_get_float(") slow)
+              assertEqual (name ++ " FMA only if explicit") (name == "product")
+                (any (isInfixOf "stdQ_mathQ_fma(") loops)
+          forM_ ["shifted","changing"] $ \name -> do
+            assertEqual (name ++ " stays checked") 1 (count "matrixQ_set_float(" (body name))
+            assertEqual (name ++ " no dense shortcut") 0 (count "G_storage[" (body name))
   , testCase "nested float loops guard interchange and transposition and retain both original-order paths" $ do
         withSystemTempDirectory "acton-nested" $ \tmp -> do
           let src = tmp </> "nested_arrays.act"

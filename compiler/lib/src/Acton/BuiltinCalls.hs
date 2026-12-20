@@ -28,6 +28,17 @@ import qualified Data.Map.Strict as Map
 mathFma :: QName
 mathFma = GName (modName ["std","math"]) (name "fma")
 
+-- Shared by Boxing and the dense matrix loop analysis.
+matrixModule                       :: ModName
+matrixModule                        = ModName [name "matrix"]
+qnMatrix, qnMatrixGetInt, qnMatrixSetInt, qnMatrixGetFloat,
+  qnMatrixSetFloat                 :: QName
+qnMatrix                            = GName matrixModule (name "matrix")
+qnMatrixGetInt                      = GName matrixModule (name "get_int")
+qnMatrixSetInt                      = GName matrixModule (name "set_int")
+qnMatrixGetFloat                    = GName matrixModule (name "get_float")
+qnMatrixSetFloat                    = GName matrixModule (name "set_float")
+
 primUGetItem        = gPrim "listD_U__getitem__"
 primUListAppend    = gPrim "listD_U_append"
 primUListLen       = gPrim "listD_U__len"
