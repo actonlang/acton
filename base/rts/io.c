@@ -63,15 +63,51 @@ void io_close_reset(uv_tcp_t *handle) {
         uv_close((uv_handle_t *)handle, io_close_cb);
 }
 
-int io_stream_write(uv_stream_t *stream, char *data, size_t len, void *req_data, uv_write_cb cb) {
+void *io_request_alloc(size_t size, void *owner, void *handle, void *value) {
+    uv_req_t *req = calloc(1, size);
+    if (req == NULL)
+        return NULL;
+    struct io_request_data *data = GC_malloc_uncollectable(sizeof(*data));
+    if (data == NULL) {
+        free(req);
+        return NULL;
+    }
+    data->owner = owner;
+    data->handle = handle;
+    data->value = value;
+    req->data = data;
+    return req;
+}
+
+void io_request_free(void *request) {
+    uv_req_t *req = request;
+    if (req != NULL) {
+        GC_free(req->data);
+        free(req);
+    }
+}
+
+// A write request with its buffer array, which lives as long as the request:
+// the documentation of WSASend says both that the array must stay valid until
+// the send completes and that the call copies it.
+struct io_write_req {
+    uv_write_t req;
+    uv_buf_t buf;
+};
+
+int io_stream_write(uv_stream_t *stream, char *data, size_t len, void *owner, uv_write_cb cb) {
     uv_buf_t bufs[io_nbufs(len)];
     unsigned int nbufs = io_bufs(bufs, data, len);
     for (unsigned int i = 0; i < nbufs; i++) {
-        uv_write_t *req = (uv_write_t *)acton_malloc_rescanned(sizeof(uv_write_t));
-        req->data = req_data;
-        int r = uv_write(req, stream, &bufs[i], 1, cb);
-        if (r < 0)
+        struct io_write_req *w = io_request_alloc(sizeof(*w), owner, stream, data);
+        if (w == NULL)
+            return UV_ENOMEM;
+        w->buf = bufs[i];
+        int r = uv_write(&w->req, stream, &w->buf, 1, cb);
+        if (r < 0) {
+            io_request_free(w);
             return r;
+        }
     }
     return 0;
 }

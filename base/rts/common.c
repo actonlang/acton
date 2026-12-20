@@ -238,7 +238,7 @@ struct GC_ms_entry *acton_gc_scan_entries(void *addr, GC_word descr, void *entri
 // requests, inside API calls and inside uv_run. libuv's own allocations are
 // uncollectable, which the collector also rescans at every read. Every
 // allocation from the kind takes the allocator lock, once per uv request such
-// as a TCP write, as GC_generic_malloc allocates from the global free lists
+// as a TCP connect, as GC_generic_malloc allocates from the global free lists
 // of the kind. In ordinary mode the functions below return ordinary GC memory
 // instead, which uv requests get from the thread's own free lists. GC_INIT
 // sets the mode, before the first of these allocations, and nothing changes
@@ -306,7 +306,8 @@ void acton_init_alloc() {
     // a free, so GC_free reclaims them deterministically.
     //
     // uv handles and requests allocated by Acton code are GC memory from
-    // acton_malloc_rescanned; libuv never frees those (caller-owned).
+    // acton_malloc_rescanned, except write requests, which are C library
+    // memory from io_request_alloc; libuv never frees those (caller-owned).
     //
     // mbedtls needs no setup: with MBEDTLS_PLATFORM_MEMORY its allocator
     // hooks default to calloc/free, which is the regime we want, and nothing

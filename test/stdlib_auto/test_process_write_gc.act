@@ -1,0 +1,92 @@
+# A process write of data that only the write refers to. cat writes it back,
+# and the reader collects and allocates while the rest of the data is still
+# queued for writing, so a write buffer that the collector freed is reused
+# and what comes back differs from what was written.
+
+PERIOD = 251
+COUNT = 65536
+TOTAL = PERIOD * COUNT
+
+# What is written: byte i is i % PERIOD, about 16 MB in all, far more
+# than a pipe buffer holds
+def payload() -> bytes:
+    return bytes(range(PERIOD)) * COUNT
+
+# What a piece of at most 64 KiB is compared to
+EXPECTED = bytes(range(PERIOD)) * (65536 // PERIOD + 2)
+
+# Whether data is the part of the payload from offset on
+def matches(data: bytes, offset: int) -> bool:
+    pos = 0
+    while pos < len(data):
+        n = len(data) - pos
+        if n > 65536:
+            n = 65536
+        start = (offset + pos) % PERIOD
+        if data[pos:pos + n] != EXPECTED[start:start + n]:
+            return False
+        pos += n
+    return True
+
+# Allocate what a freed write buffer would be reused for: bytearrays, as a
+# repeated bytes shares one small unit
+def scribble() -> int:
+    total = 0
+    for i in range(16):
+        total += len(bytearray(b"\xff") * (1024 * 1024))
+    return total
+
+actor main(env):
+    var received = 0
+    var reads = 0
+    var done = False
+
+    def finish(code: int):
+        if not done:
+            done = True
+            env.exit(code)
+
+    def on_stdout(p, data: ?bytes):
+        if data is not None:
+            receive(p, data)
+
+    def receive(p, data: bytes):
+        if done:
+            return
+        if not matches(data, received):
+            print("Received wrong data at offset", received)
+            finish(1)
+            return
+        received += len(data)
+        reads += 1
+        if received == TOTAL:
+            p.done_writing()
+        elif reads % 8 == 0:
+            env.rts.gc()
+            scribble()
+
+    def on_stderr(p, data: ?bytes):
+        if data is not None:
+            print("Unexpected output on stderr:", data)
+            finish(1)
+
+    def on_exit(p, exit_code, term_signal):
+        if received == TOTAL and exit_code == 0:
+            print("Received what was written")
+            finish(0)
+        else:
+            print("cat exited with", exit_code, "signal", term_signal, "after", received, "bytes")
+            finish(1)
+
+    def on_error(p, error):
+        print("Process error:", error)
+        finish(1)
+
+    def timeout():
+        print("Timeout after", received, "bytes")
+        finish(1)
+
+    action def __startup__():
+        p = env.process.spawn(["cat"], on_stdout, on_stderr, on_exit, on_error)
+        p.write(payload())
+        after 60: timeout()

@@ -1,0 +1,119 @@
+# TCP writes of data that only the write refers to, in both directions. The
+# receiving side collects and allocates while the rest of the data is still
+# queued for writing, so a write buffer that the collector freed is reused
+# and what arrives differs from what was written.
+
+import net
+
+PERIOD = 251
+COUNT = 65536
+TOTAL = PERIOD * COUNT
+
+# What is written: byte i is i % PERIOD, about 16 MB in all, far more
+# than a socket buffer holds
+def payload() -> bytes:
+    return bytes(range(PERIOD)) * COUNT
+
+# What a piece of at most 64 KiB is compared to
+EXPECTED = bytes(range(PERIOD)) * (65536 // PERIOD + 2)
+
+# Whether data is the part of the payload from offset on
+def matches(data: bytes, offset: int) -> bool:
+    pos = 0
+    while pos < len(data):
+        n = len(data) - pos
+        if n > 65536:
+            n = 65536
+        start = (offset + pos) % PERIOD
+        if data[pos:pos + n] != EXPECTED[start:start + n]:
+            return False
+        pos += n
+    return True
+
+# Allocate what a freed write buffer would be reused for: bytearrays, as a
+# repeated bytes shares one small unit
+def scribble() -> int:
+    total = 0
+    for i in range(16):
+        total += len(bytearray(b"\xff") * (1024 * 1024))
+    return total
+
+actor Receiver(env, name: str, on_done: action(str, bool) -> None):
+    var received = 0
+    var reads = 0
+    var finished = False
+
+    def receive(data: bytes) -> None:
+        if finished:
+            return
+        if not matches(data, received):
+            print(name, "received wrong data at offset", received)
+            finished = True
+            on_done(name, False)
+            return
+        received += len(data)
+        reads += 1
+        if received == TOTAL:
+            finished = True
+            on_done(name, True)
+        elif reads % 8 == 0:
+            env.rts.gc()
+            scribble()
+
+actor main(env):
+    var left = 2
+    var client: ?net.TCPConnection = None
+    var server_conn: ?net.TCPListenConnection = None
+
+    def done(name: str, ok: bool):
+        if not ok:
+            env.exit(1)
+            return
+        left -= 1
+        if left == 0:
+            print("Both sides received what was written")
+            env.exit(0)
+
+    server_rx = Receiver(env, "server", done)
+    client_rx = Receiver(env, "client", done)
+
+    def on_server_receive(c: net.TCPListenConnection, data: bytes):
+        server_rx.receive(data)
+
+    def on_server_error(c: net.TCPListenConnection, err: str):
+        print("Server connection error:", err)
+        env.exit(1)
+
+    def on_accept(c: net.TCPListenConnection):
+        server_conn = c
+        c.cb_install(on_server_receive, on_server_error)
+        c.write(payload())
+
+    def on_client_connect(c: net.TCPConnection):
+        c.write(payload())
+
+    def on_client_receive(c: net.TCPConnection, data: bytes):
+        client_rx.receive(data)
+
+    def on_client_error(c: net.TCPConnection, err: str):
+        print("Client connection error:", err)
+        env.exit(1)
+
+    def on_listen(l: net.TCPListener, err: ?str):
+        if err is not None:
+            print("Listen error:", err)
+            env.exit(1)
+            return
+        port = l.endpoint().port
+        connect_cap = net.TCPConnectCap(net.TCPCap(net.NetCap(env.cap)))
+        client = net.TCPConnection(connect_cap, "127.0.0.1", port, on_client_connect, on_client_receive, on_client_error)
+
+    def timeout():
+        print("Timeout, data left to receive:", left)
+        env.exit(1)
+
+    listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(env.cap)))
+    listener = net.TCPListener(listen_cap, "127.0.0.1", 0, on_listen, on_accept)
+
+    action def __startup__():
+        after 60: timeout()

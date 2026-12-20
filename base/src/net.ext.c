@@ -1298,9 +1298,13 @@ static void tcp_connection_write_failed(netQ_TCPConnection self, uv_stream_t *st
 }
 
 static void tcp_connection_write_cb(uv_write_t *req, int status) {
+    struct io_request_data *data = req->data;
+    netQ_TCPConnection self = data->owner;
+    uv_stream_t *stream = req->handle;
+    io_request_free(req);
     // UV_ECANCELED: the connection was closed with the write still queued
     if (status < 0 && status != UV_ECANCELED) {
-        tcp_connection_write_failed((netQ_TCPConnection)req->data, req->handle, status);
+        tcp_connection_write_failed(self, stream, status);
     }
 }
 
@@ -1577,9 +1581,13 @@ static void tcp_listen_conn_write_failed(netQ_TCPListenConnection self, uv_strea
 }
 
 static void tcp_listen_conn_write_cb(uv_write_t *req, int status) {
+    struct io_request_data *data = req->data;
+    netQ_TCPListenConnection self = data->owner;
+    uv_stream_t *stream = req->handle;
+    io_request_free(req);
     // UV_ECANCELED: the connection was closed with the write still queued
     if (status < 0 && status != UV_ECANCELED) {
-        tcp_listen_conn_write_failed((netQ_TCPListenConnection)req->data, req->handle, status);
+        tcp_listen_conn_write_failed(self, stream, status);
     }
 }
 

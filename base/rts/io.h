@@ -56,8 +56,26 @@ static inline unsigned int io_bufs(uv_buf_t *bufs, char *data, size_t len) {
     return n;
 }
 
+// The GC values of a pending libuv request. On Windows a request that the
+// kernel has queued is held only by the I/O completion port, which the
+// collector cannot scan, so the request itself is no root. The values stay
+// as they are until io_request_free.
+struct io_request_data {
+    void *owner;
+    void *handle;
+    void *value;
+};
+
+// A cleared request of size bytes from the C library heap, whose data is an
+// io_request_data in GC_malloc_uncollectable memory that holds owner, handle
+// and value. NULL if there is no memory. io_request_free frees both, once
+// libuv has called the request's callback or failed to queue it.
+void *io_request_alloc(size_t size, void *owner, void *handle, void *value);
+void io_request_free(void *request);
+
 // Write data[0..len] to stream with one uv_write per piece, since macOS
-// fails a writev of more than INT_MAX bytes in all. Every request gets
-// req_data as its data and cb as its callback. Returns 0, or the error of the
-// first piece that could not be queued.
-int io_stream_write(uv_stream_t *stream, char *data, size_t len, void *req_data, uv_write_cb cb);
+// fails a writev of more than INT_MAX bytes in all. Every request is an
+// io_request_alloc request that holds owner, stream and data until cb, which
+// must call io_request_free. Returns 0, or the error of the first piece that
+// could not be queued.
+int io_stream_write(uv_stream_t *stream, char *data, size_t len, void *owner, uv_write_cb cb);
