@@ -580,6 +580,9 @@ compilerTests =
           copyFile "../../test/core_lang_auto/counted_range.act" (tmp </> "src/main.act")
           _ <- build "--loop-backend=zig"
           assertEqual "last eligible loop removed" False =<< doesFileExist zig
+          copyFile "../../test/core_lang_auto/vector_reductions.act" (tmp </> "src/main.act")
+          _ <- checkC ""
+          pure ()
   , testCase "loop backend links guarded pointwise and nested kernels across libraries" $ do
         withSystemTempDirectory "acton-loop-link" $ \tmp -> do
           let project = "loop_link"
@@ -597,11 +600,12 @@ compilerTests =
           copyFile "../../test/core_lang_auto/pointwise.act" (src </> "vectors.act")
           copyFile "../../test/core_lang_auto/nested_arrays.act" (src </> "nested.act")
           copyFile "../../test/core_lang_auto/fused_reductions.act" (src </> "reductions.act")
+          copyFile "../../test/core_lang_auto/vector_reductions.act" (src </> "dotprod.act")
           -- Put one eligible product on each side of the static library
           -- boundary. Both objects must be able to include the SME helper.
           copyFile "../../test/core_lang_auto/matrix_product.act" (src </> "matrices.act")
           writeFile (src </> "main.act") $ unlines
-            [ "import vectors", "import nested", "import reductions", "import matrices", ""
+            [ "import vectors", "import nested", "import reductions", "import matrices", "import dotprod", ""
             , "actor main(env):"
             , "    action def __startup__():"
             , "        for n in [0, 1, 8, 9, 33]:"
@@ -612,6 +616,7 @@ compilerTests =
             , "        nested.check_convolution()"
             , "        nested.check_rounding(65)"
             , "        reductions.check()"
+            , "        dotprod.check()"
             , "        matrices.check()"
             , "        env.exit(0)" ]
           testBuildThing "--fast --loop-backend=zig" ExitSuccess False tmp
@@ -627,7 +632,8 @@ compilerTests =
           let body marker = takeWhile (/= "}") . dropWhile (not . isInfixOf marker) . lines
               symbols label source =
                 [takeWhile (/= '(') sym | line <- body (label ++ " (") source,
-                 "extern":"void":sym:_ <- [words line], "acton_loop_" `isPrefixOf` sym]
+                 "extern":_:sym:_ <- [words line],
+                 any (`isPrefixOf` sym) ["acton_loop_", "acton_dot_"]]
               checkKernel name expected = do
                 case symbols ("nestedQ_" ++ name) c of
                   [sym] -> assertBool (name ++ " expected " ++ expected)
@@ -684,6 +690,23 @@ compilerTests =
                 assertEqual (name ++ " only dispatches with a zero seed and no offset")
                   (name == "strided") (any (isInfixOf ".tryProduct(") kernel)
               decls -> assertFailure (name ++ " expected one reduction, found " ++ show decls)
+          dc <- BC.unpack <$> BS.readFile (types </> "dotprod.c")
+          dz <- BC.unpack <$> BS.readFile (kernels "dotprod")
+          forM_ [("dot", ".orderedDot(false,"), ("fused_dot", ".orderedDot(true,"),
+                 ("matvec", ".orderedRows(false,"), ("fused_matvec", ".orderedRows(true,")] $ \(name,expected) -> do
+            let label = "dotprodQ_" ++ name
+                caller = body (label ++ " (") dc
+                guards = if "matvec" `isInfixOf` name
+                         then ["m >= 8 && n >= 2", "G_storage !=", "setitem_float("]
+                         else ["a->length >= 8", "x->length >= a->length"]
+            case symbols label dc of
+              [sym] -> assertBool (name ++ " expected " ++ expected)
+                         (any (isInfixOf expected) (body ("export fn " ++ sym ++ "(") dz))
+              decls -> assertFailure (name ++ " expected one reduction, found " ++ show decls)
+            forM_ ("getitem_float(" : guards) $ \token ->
+              assertBool (name ++ " missing " ++ token) (any (isInfixOf token) caller)
+          forM_ ["shifted","recurrence","padded"] $ \name ->
+            assertEqual (name ++ " must stay in C") [] (symbols ("dotprodQ_" ++ name) dc)
           environment <- filter ((/= "ACTON_SME") . fst) <$> getEnvironment
           forM_ [environment, ("ACTON_SME","off") : environment] $ \vars -> do
             (status,out,err) <- readCreateProcessWithExitCode

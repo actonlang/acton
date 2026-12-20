@@ -303,6 +303,43 @@ one Zig root per library. The C file records whether a companion is needed
 so an incremental build can regenerate a missing file and remove one that
 has become obsolete.
 
+### Dot products and matrix-vector multiplication
+
+LoopOpt recognises two more reductions over `array[float]`. A dot product
+can start with any unboxed floating-point sum.
+
+```acton
+for k in range(len(a)):
+    total += a[k] * x[k]
+```
+
+With at least eight elements and a sufficiently long `x`, the Zig backend
+passes the incoming sum to `orderedDot`. This is a plain scalar loop in
+Zig. Its products can be computed in parallel while the additions stay in
+source order. Short inputs use the original checked C loop.
+
+For a dense row-major matrix, the following loop has independent sums
+provided that the output buffer is separate from both inputs.
+
+```acton
+for i in range(m):
+    total = 0.0
+    for k in range(n):
+        total += a[i*n+k] * x[k]
+    y[i] = total
+```
+
+`orderedRows` processes eight rows together using four pairs of doubles.
+Each SIMD lane accumulates one row from left to right. A final odd column
+updates all eight sums, and any remaining rows use `orderedDot`. Both
+kernels use separate multiplication and addition for ordinary arithmetic.
+An explicit `std.math.fma` update selects `@mulAdd` at compile time.
+
+With fewer than eight rows, fewer than two columns or overlapping output
+and input storage, the original row order runs in C. Failed bounds or
+overflow guards select checked C so that earlier rows are written before
+any indexing error is raised.
+
 ### Dense products on Apple silicon
 
 With `--loop-backend=zig`, a row-major matrix product can use Arm's

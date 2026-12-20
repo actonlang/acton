@@ -2074,6 +2074,23 @@ genPointwise env iter stop plan checked =
           | otherwise = text "if" <+> parens (hsep (punctuate (text " &&") (map fits inputs))) <+> lbrace
                         $+$ nest 4 fast $+$ text "} else {" $+$ nest 4 (loop checked) $+$ rbrace
 
+-- The accumulator is a live unboxed local. Pass its incoming value even
+-- for a nonzero seed. A short right input must fail at the original read.
+genDotProduct :: GenEnv -> String -> Loop.DotPlan -> Doc -> WithKernels Doc
+genDotProduct env sym (Loop.DotPlan _ acc p) checked =
+    withKernel (Just kernel) $
+        text "if" <+> parens ok <+> lbrace
+        $+$ nest 4 (text (Zig.declaration kernel) $+$ call)
+        $+$ text "} else {" $+$ nest 4 checked $+$ rbrace
+  where
+    kernel = Zig.dotKernel sym p
+    a = gen env (Loop.dotLeft p)
+    x = gen env (Loop.dotRight p)
+    size = a <> text "->length"
+    ok = size <+> text ">= 8 &&" <+> x <> text "->length >=" <+> size
+    args = [size, a <> text "->data", x <> text "->data", gen env acc]
+    call = gen env acc <+> equals <+> text sym <> parens (hsep (punctuate comma args)) <> semi
+
 -- Validate each dimension with the same range and payload checks as the
 -- normal counted loop. LoopOpt derives invariant bounds for these ranges.
 nestLimits :: GenEnv -> Loop.Nest -> Maybe Loop.Limits
@@ -2147,28 +2164,37 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
     requirement (Loop.FullSpan i k j) =
         limits Map.! i <+> text "-" <+> limits Map.! k <+> text "==" <+> limits Map.! j <+> text "- 1"
     choice = Loop.scheduleFor stops plan
-    zig = do
-        sym <- Map.lookup iter (zigSymbolsX (envX env))
-        interchange <- choice
-        Zig.schedule sym plan proof interchange
+    symbol = Map.lookup iter (zigSymbolsX (envX env))
+    rows = do
+        sym <- symbol
+        (p,requirements) <- Loop.rowPlan plan proof
+        return (Zig.rowKernel sym p,requirements)
+    zig = case choice of
+        Nothing -> fst <$> rows
+        Just interchange -> do
+            sym <- symbol
+            Zig.schedule sym plan proof interchange
+    guarded requirements extra body =
+        let eligible = hsep (punctuate (text " &&") (map requirement requirements ++ extra))
+        in text "if" <+> parens eligible <+> lbrace
+           $+$ nest 4 body
+           $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
+    callZig pointer kernel =
+        let actual (Zig.Limit i) = limits Map.! i
+            actual (Zig.Invariant e) = genRawExprAs env tInt e
+            actual (Zig.Buffer n) = pointer n
+            actual Zig.Workspace = tmp
+            args = hsep (punctuate comma (map actual (Zig.arguments kernel)))
+        in text (Zig.declaration kernel) $+$ text (Zig.symbol kernel) <> parens args <> semi
     verified = case choice of
+        Nothing | Just (kernel,requirements) <- rows ->
+            guarded requirements [] (callZig storage kernel)
         Nothing -> fast arrays
         Just (Loop.Interchange requirements copy schedule) ->
             let slots = Map.map arraySlot arrays
                 run layout = genSchedule (modX env $ \x -> x{verifiedArraysX = layout}) limits schedule
-                choose extra body =
-                    let eligible = hsep (punctuate (text " &&") (map requirement requirements ++ extra))
-                    in text "if" <+> parens eligible <+> lbrace
-                       $+$ nest 4 body
-                       $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
+                choose = guarded requirements
                 emit asC pointer = maybe asC (callZig pointer) zig
-                callZig pointer kernel =
-                    let actual (Zig.Limit i) = limits Map.! i
-                        actual (Zig.Invariant e) = genRawExprAs env tInt e
-                        actual (Zig.Buffer n) = pointer n
-                        actual Zig.Workspace = tmp
-                        args = hsep (punctuate comma (map actual (Zig.arguments kernel)))
-                    in text (Zig.declaration kernel) $+$ text (Zig.symbol kernel) <> parens args <> semi
             in case copy of
                 Nothing -> choose [] (emit (run slots) storage)
                 Just (Loop.Transpose _ _ k maxElems)
@@ -2260,6 +2286,13 @@ genFunctionSuite env (initIter : loop : ss)
           | Just nestPlan <- Loop.nested (loopPlansX (envX env)) n,
             Just limits <- nestLimits env nestPlan =
               finish <$> genNest env n nestPlan limits fast forLoop
+          | RangeTo stop <- bounds, stride == 1,
+            Just sym <- Map.lookup n (zigSymbolsX (envX env)),
+            Just dot@(Loop.DotPlan k _ _) <- Loop.dotPlan (loopPlansX (envX env)) n stop,
+            (Assign _ [PVar _ ix _] src : _) <- consumer,
+            ix == k, not (ix `HashSet.member` localDefined env),
+            maybeJustValueExpr consumerEnv src == Just payload =
+              finish <$> genDotProduct env sym dot forLoop
           | RangeTo stop <- bounds, stride == 1, rowInt stop == Just 8,
             Just store <- genFloatStore8 env payload consumerEnv consumer ss =
               pure (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
