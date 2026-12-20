@@ -58,7 +58,8 @@ static void bigint_set_str(zz_ptr a, B_str s, B_int base) {
 }
 
 B_bigint malloc_bigint() {
-    B_bigint res = acton_new(sizeof(struct B_bigint), &B_bigintG_methods, GC_I_NORMAL);
+    B_bigint res = acton_new(sizeof(struct B_bigint), &B_bigintG_methods,
+                             ACTON_GC_KIND(struct B_bigint, B_bigintG_GCFIELDS));
     // BSDNT supports an empty, allocation-free value. Operations allocate
     // limbs on demand through zz_fit().
     zz_init(&res->val);

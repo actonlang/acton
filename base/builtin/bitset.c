@@ -41,7 +41,8 @@ static void B_bitset_init_storage(B_bitset self, int64_t capacity) {
 }
 
 static B_bitset B_bitset_alloc(int64_t capacity) {
-    B_bitset self = acton_new(sizeof(struct B_bitset), &B_bitsetG_methods, GC_I_NORMAL);
+    B_bitset self = acton_new(sizeof(struct B_bitset), &B_bitsetG_methods,
+                              ACTON_GC_KIND(struct B_bitset, B_bitsetG_GCFIELDS));
     B_bitset_init_storage(self, capacity);
     return self;
 }
@@ -482,8 +483,7 @@ void B_bitsetD___serialize__(B_bitset self, $Serial$state state) {
 
 B_bitset B_bitsetD___deserialize__(B_bitset self, $Serial$state state) {
     if (!self) {
-        self = acton_new(sizeof(struct B_bitset), &B_bitsetG_methods, GC_I_NORMAL);
-        B_dictD_setitem(state->done, toB_int(state->row_no - 1), self);
+        self = $DNEW(B_bitset, state);
     } else {
         self->$class = &B_bitsetG_methods;
     }
