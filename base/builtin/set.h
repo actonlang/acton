@@ -1,7 +1,9 @@
 
+// The hash comes first: the first word of a table, the hash of slot 0, is the
+// class of the table
 typedef struct {
-    $WORD key;
     uint64_t hash;
+    $WORD key;
 } B_setentry;
 
 typedef struct {

@@ -19,6 +19,27 @@ $Serializable $SerializableG_new() {
 B_NoneType $SerializableD___init__ ($Serializable self) {
     return B_None;
 }
+
+void $TableG_init_classes(struct $TableG_class classes[64], char *name, GC_mark_proc scan) {
+    GC_word descr = acton_gc_scan_descriptor(scan);
+    for (unsigned i = 0; i < 64; i++)
+        classes[i] = (struct $TableG_class){name, descr, UINT64_C(1) << i};
+}
+
+static struct B_MemoryError $table_allocation_failed_error =
+    STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
+
+// Allocates as acton_new allocates an object of the class kind, but a table
+// can be too large for the memory there is
+void *$TableG_new(size_t size, struct $TableG_class *cls) {
+    void *p = acton_malloc_class(size);
+    if (p == NULL)
+        RAISE_EXC(&$table_allocation_failed_error);
+    *(struct $TableG_class **)p = cls;
+    // As in acton_new
+    __asm__ __volatile__("" : : : "memory");
+    return p;
+}
 /*
 B_value B_valueG_new() {
     return $NEW(B_value);

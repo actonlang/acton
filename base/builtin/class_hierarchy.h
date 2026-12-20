@@ -41,6 +41,29 @@ struct $SuperG_class {
 _Static_assert(offsetof(struct $SuperG_class, $GCdescr) == 8,
                "the GC descriptor of a class struct is at byte 8");
 
+// The class of a table that holds the entries of a dict, set or flatdict, an
+// object of the class kind too: the first two members of a class struct, and
+// the number of buckets of the tables of the class. Dicts, sets and flatdicts
+// each have a class for every size of table, which $register_builtin fills.
+// Its descriptor is a bitmap descriptor if the entries of the table end
+// within the words that one covers, or else the descriptor of the scan
+// function of the table (acton_gc_scan_descriptor in rts/common.h).
+struct $TableG_class {
+    char *$name;
+    GC_word $GCdescr;
+    uint64_t size;
+};
+_Static_assert(offsetof(struct $TableG_class, $GCdescr) == 8,
+               "the GC descriptor of a table class is at byte 8");
+
+// Fills classes, the classes of the tables of 2^i buckets, with name and the
+// descriptor of scan
+void $TableG_init_classes(struct $TableG_class classes[64], char *name, GC_mark_proc scan);
+
+// A table of size bytes of class cls, cleared but for its first word, which
+// points to cls. Raises MemoryError if there is no memory for it.
+void *$TableG_new(size_t size, struct $TableG_class *cls);
+
 struct $Super {
     $SuperG_class $class;
 };

@@ -24,20 +24,69 @@
 
 static struct B_MemoryError B_set_table_too_large_error =
     STATIC_EXCEPTION(B_MemoryError, "set table is too large");
-static struct B_MemoryError B_set_allocation_failed_error =
-    STATIC_EXCEPTION(B_MemoryError, "memory allocation failed");
 static struct B_ValueError B_set_empty_pop_error =
     STATIC_EXCEPTION(B_ValueError, "pop from an empty set");
 static struct B_ValueError B_set_invalid_iterator_source_error =
     STATIC_EXCEPTION(B_ValueError, "set iterator source is not a set");
+static struct B_ValueError B_set_invalid_serialized_error =
+    STATIC_EXCEPTION(B_ValueError, "invalid serialized set");
 
+// A table is an object of the class kind, of the class of its size. Its slot
+// 0 holds no element: its hash is the class, where the collector finds it,
+// and its key is dummy, the key of a deleted entry, so probes pass slot 0 as
+// they pass a deleted entry, and fill does not count it. No insertion may
+// take slot 0.
 static $WORD _dummy;
 #define dummy (&_dummy)
 #define ACTIVE_ENTRY(e) ((e)->key != NULL && (e)->key != dummy)
 
+// The classes of the tables of 2^i slots. The collector marks the keys of
+// slots 1 to the mask of a small table by the bitmap descriptor of its class,
+// and of a larger one by B_set_table_scan.
+struct $TableG_class B_set_tableG_classes[64];
+
+static struct GC_ms_entry *B_set_table_scan(GC_word *addr, struct GC_ms_entry *top,
+                                            struct GC_ms_entry *lim, GC_word env) {
+    B_setentry *table = (B_setentry *)addr;
+    struct $TableG_class *cls = (struct $TableG_class *)table[0].hash;
+    return acton_gc_scan_entries(addr, cls->$GCdescr, table + 1, env, cls->size - 1,
+                                 &acton_gc_hash_key, top, lim);
+}
+
+static void B_set_register_tables(void) {
+    $TableG_init_classes(B_set_tableG_classes, "set table", B_set_table_scan);
+    for (uint64_t size = MIN_SIZE;; size *= 2) {
+        GC_word descr = acton_gc_entries_descriptor(sizeof(B_setentry) / sizeof(GC_word),
+                                                    size - 1, &acton_gc_hash_key);
+        if (descr == 0)
+            break;
+        B_set_tableG_classes[__builtin_ctzll(size)].$GCdescr = descr;
+    }
+}
+
+// An empty table of size slots, size a power of two of at least MIN_SIZE
+static B_setentry *B_set_table_new(uint64_t size) {
+    B_setentry *table = $TableG_new(size * sizeof(B_setentry),
+                                    &B_set_tableG_classes[__builtin_ctzll(size)]);
+    table[0].key = dummy;
+    return table;
+}
+
 static uint64_t B_set_next_probe(uint64_t index, uint64_t *perturb, uint64_t mask) {
     *perturb >>= PERTURB_SHIFT;
     return (index * UINT64_C(5) + UINT64_C(1) + *perturb) & mask;
+}
+
+// The slot where a probe for hash starts, and its perturb. Slot 0 holds no
+// element, so a probe that would start there starts at the next slot that
+// B_set_next_probe gives, and visits the slots it would visit in a table that
+// did not reserve slot 0, but that one. Passing slot 0 as a step would add a
+// step to an eighth of the inserts into a small set.
+static uint64_t B_set_first_probe(uint64_t hash, uint64_t *perturb, uint64_t mask) {
+    uint64_t i = hash & mask;
+    uint64_t later = hash >> PERTURB_SHIFT;
+    *perturb = i == 0 ? later : hash;
+    return i == 0 ? (later + UINT64_C(1)) & mask : i;
 }
 
 static void B_set_table_init_empty(B_set_table *set, B_Hashable hashwit) {
@@ -46,8 +95,7 @@ static void B_set_table_init_empty(B_set_table *set, B_Hashable hashwit) {
     set->fill = 0;
     set->mask = MIN_SIZE - 1;
     set->finger = 0;
-    B_setentry *table = acton_malloc(MIN_SIZE * sizeof(B_setentry));
-    memset(table, 0, MIN_SIZE * sizeof(B_setentry));
+    B_setentry *table = B_set_table_new(MIN_SIZE);
     // set may be the table of an existing set (clear). Its object is not
     // known here, only the struct inside it.
     set->table = table;
@@ -55,8 +103,8 @@ static void B_set_table_init_empty(B_set_table *set, B_Hashable hashwit) {
 }
 
 static void B_set_insert_clean(B_setentry *table, uint64_t mask, $WORD key, uint64_t hash) {
-    uint64_t perturb = hash;
-    uint64_t i = hash & mask;
+    uint64_t perturb;
+    uint64_t i = B_set_first_probe(hash, &perturb, mask);
     while (true) {
         B_setentry *entry = &table[i];
         if (entry->key == NULL) {
@@ -80,45 +128,40 @@ static B_setentry *B_set_table_alloc(uint64_t minsize, uint64_t *mask) {
     if (size > SIZE_MAX / sizeof(B_setentry))
         RAISE_EXC(&B_set_table_too_large_error);
 
-    size_t table_size = (size_t)size * sizeof(B_setentry);
-    B_setentry *table = acton_malloc(table_size);
-    if (table == NULL)
-        RAISE_EXC(&B_set_allocation_failed_error);
-
-    memset(table, 0, table_size);
+    B_setentry *table = B_set_table_new(size);
     *mask = size - 1;
     return table;
 }
 
 static void B_set_table_resize(B_set_table *set, uint64_t minsize) {
-    B_setentry *oldtable = set->table;
     uint64_t oldmask = set->mask;
     B_setentry *newtable = B_set_table_alloc(minsize, &set->mask);
+    // Read after the allocation, as in B_dict_rebuild
+    B_setentry *oldtable = set->table;
     // newtable is filled below while a local holds it
     set->table = newtable;
     ACTON_WBAR(NULL, &set->table, newtable);
 
+    // From slot 1: slot 0 holds no element
     if (set->fill == set->numelements) {
-        for (B_setentry *entry = oldtable; entry <= oldtable + oldmask; entry++) {
+        for (B_setentry *entry = oldtable + 1; entry <= oldtable + oldmask; entry++) {
             if (entry->key != NULL)
                 B_set_insert_clean(newtable, set->mask, entry->key, entry->hash);
         }
     } else {
         set->fill = set->numelements;
-        for (B_setentry *entry = oldtable; entry <= oldtable + oldmask; entry++) {
+        for (B_setentry *entry = oldtable + 1; entry <= oldtable + oldmask; entry++) {
             if (ACTIVE_ENTRY(entry))
                 B_set_insert_clean(newtable, set->mask, entry->key, entry->hash);
         }
     }
-
-    acton_free(oldtable);
 }
 
 static B_setentry *B_set_table_lookkey(B_set_table *set, $WORD key, uint64_t hash) {
     B_Hashable hashwit = set->hashwit;
-    uint64_t perturb = hash;
     uint64_t mask = set->mask;
-    uint64_t i = hash & mask;
+    uint64_t perturb;
+    uint64_t i = B_set_first_probe(hash, &perturb, mask);
     B_setentry *entry = &set->table[i];
 
     if (entry->key == NULL)
@@ -149,9 +192,9 @@ bool B_set_table_contains(B_set_table *set, $WORD elem) {
 static void B_set_table_add_hash(B_set_table *set, $WORD key, uint64_t hash) {
     B_Hashable hashwit = set->hashwit;
     B_setentry *freeslot = NULL;
-    uint64_t perturb = hash;
     uint64_t mask = set->mask;
-    uint64_t i = hash & mask;
+    uint64_t perturb;
+    uint64_t i = B_set_first_probe(hash, &perturb, mask);
     B_setentry *entry = &set->table[i];
 
     if (entry->key == NULL)
@@ -160,7 +203,7 @@ static void B_set_table_add_hash(B_set_table *set, $WORD key, uint64_t hash) {
     while (true) {
         $WORD startkey = entry->key;
         if (startkey == dummy) {
-            if (freeslot == NULL)
+            if (freeslot == NULL && entry != set->table)
                 freeslot = entry;
         } else if (entry->hash == hash) {
             if (startkey == key || hashwit->$class->__eq__(hashwit, startkey, key))
@@ -218,7 +261,6 @@ static bool B_set_table_discard_hash(B_set_table *set, $WORD elem, uint64_t hash
 }
 
 static void B_set_table_clear(B_set_table *set) {
-    acton_free(set->table);
     B_set_table_init_empty(set, set->hashwit);
 }
 
@@ -227,8 +269,9 @@ static void B_set_table_clear(B_set_table *set) {
 static void B_set_table_copy_into(B_set_table *dst, B_set_table *src) {
     // The new table is filled while a local holds it
     if (src->numelements * UINT64_C(8) > src->mask) {
-        B_setentry *table = acton_malloc((src->mask + 1) * sizeof(B_setentry));
-        memcpy(table, src->table, (src->mask + 1) * sizeof(B_setentry));
+        // Slot 0 of the new table is set already
+        B_setentry *table = B_set_table_new(src->mask + 1);
+        memcpy(table + 1, src->table + 1, src->mask * sizeof(B_setentry));
         // The struct copy also installs the retained Hashable witness.
         ACTON_WBAR_RANGE(NULL, dst, sizeof(B_set_table));
         memcpy(dst, src, sizeof(B_set_table));
@@ -303,19 +346,38 @@ static void B_set_table_deserialize_payload(B_set_table *set, $ROW row, $Serial$
     set->fill = (uint64_t)(uintptr_t)row->blob[1];
     set->mask = (uint64_t)(uintptr_t)row->blob[2];
     set->finger = (uint64_t)(uintptr_t)row->blob[3];
+    // The class of the table, which the collector marks it by, is the class
+    // of a table of a power of two of slots, at least MIN_SIZE
+    if (set->mask < MIN_SIZE - 1 || (set->mask & (set->mask + 1)) != 0 ||
+        set->mask >= SIZE_MAX / sizeof(B_setentry))
+        RAISE_EXC(&B_set_invalid_serialized_error);
     // The table is filled while only a local holds it, then stored into the
     // set, which the --db restore may have allocated in an earlier pass
-    B_setentry *table = acton_malloc((set->mask + 1) * sizeof(B_setentry));
-    memset(table, 0, (set->mask + 1) * sizeof(B_setentry));
+    B_setentry *table = B_set_table_new(set->mask + 1);
+    $WORD first = NULL;
+    uint64_t first_hash = 0;
     for (uint64_t i = 0; i <= set->mask; i++) {
-        B_setentry *entry = &table[i];
-        entry->hash = fromB_u64((B_u64)$step_deserialize(state));
-        entry->key = $step_deserialize(state);
-        if (entry->key == NULL && entry->hash == UINT64_MAX) {
-            entry->key = dummy;
-            entry->hash = 0;
+        uint64_t hash = fromB_u64((B_u64)$step_deserialize(state));
+        $WORD key = $step_deserialize(state);
+        // A deleted entry
+        if (key == NULL && hash == UINT64_MAX) {
+            key = dummy;
+            hash = 0;
         }
+        if (i == 0) {
+            // Slot 0 holds no element. An element in slot 0 of the row, of a
+            // table that did not reserve it, goes in after the others.
+            if (key != NULL && key != dummy) {
+                first = key;
+                first_hash = hash;
+            }
+            continue;
+        }
+        table[i].key = key;
+        table[i].hash = hash;
     }
+    if (first != NULL)
+        B_set_insert_clean(table, set->mask, first, first_hash);
     set->table = table;
     ACTON_WBAR(NULL, &set->table, table);
 }
@@ -430,7 +492,6 @@ void B_set_table_iand(B_set_table *set, B_set_table *other) {
         if (ACTIVE_ENTRY(found))
             B_set_table_add_hash(&res, found->key, found->hash);
     }
-    acton_free(set->table);
     *set = res;
     ACTON_WBAR(NULL, &set->table, res.table);
 }
