@@ -129,7 +129,7 @@ A generic container that can hold items of any type
         
 
 
-## `process_data`(d: *bar.Data*) → *str*
+## `process_data`(d: *Data*) → *str*
 
 Process a data object and return summary
 
@@ -144,7 +144,7 @@ Process a data object and return summary
     
 
 
-## `combine_data`(d1: *bar.Data*, d2: *bar.Data*) → *bar.Data*
+## `combine_data`(d1: *Data*, d2: *Data*) → *Data*
 
 Combine two data objects
 
@@ -164,6 +164,35 @@ Actor that processes Data objects
     This actor maintains a queue of data objects
     and processes them asynchronously.
     
+
+**Internal Attributes:**
+
+- `queue`: *list[Data]*
+- `processed_count`: *int*
+
+**Methods:**
+
+- `enqueue`(d: *Data*)
+
+  Add data to processing queue
+
+        Args:
+            d: Data object to process
+        
+- `process_next`() → *?Data*
+
+  Process next item in queue
+
+        Returns:
+            Processed data or None if queue empty
+        
+- `get_stats`() → *dict[str, int]*
+
+  Get processing statistics
+
+        Returns:
+            Dict with queue size and processed count
+        
 
 
 ## `sum_counts`[T(Plus)](items: *list[T]*) → *T*
@@ -209,7 +238,7 @@ Makes Data implement the Processable protocol
     
 
 
-## `process_items`[T](items: *list[A]*) → *list[T]*
+## `process_items`[T, A(Processable[T])](items: *list[A]*) → *list[T]*
 
 Process a list of processable items
 
@@ -228,6 +257,6 @@ Process a list of processable items
     
 
 
-## `gt`[A(__builtin__.Minus,__builtin__.Plus),B(__builtin__.Plus)](a: *A*, b: *A*, c: *B*, d: *B*) → *(A, A, B)*
+## `gt`[A(Minus, Plus), B(Plus)](a: *A*, b: *A*, c: *B*, d: *B*) → *(A, A, B)*
 
 Function that takes generic types

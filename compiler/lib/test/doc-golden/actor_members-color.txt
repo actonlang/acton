@@ -1,0 +1,23 @@
+[1mactor_members[0m - Actor members
+
+The documentation lists the constants, attributes and methods of an actor.
+A member without an annotation shows the type that the type checker gave it.
+
+
+
+[36mactor[0m [1mGreeter[0m(name: [32mstr[0m)
+  Greets by name
+
+  [33mPublic Constants:[0m
+    greeting: str
+
+  [33mInternal Attributes:[0m
+    count: int
+
+  [33mMethods:[0m
+    [1mgreet[0m(punctuation: [32mstr[0m) -> [32mstr[0m
+      Count a greeting and return it
+    [1mreset[0m()
+      Start counting from zero
+    [1mconfigure[0m(**options)
+      Take options by keyword

@@ -1,0 +1,55 @@
+"""Member types
+
+The documentation shows the types that the type checker gave the members of
+classes, protocols, extensions and actors, also where a module function has
+the same name as a member.
+"""
+
+def scale(text: str) -> str:
+    """Return the text as it is"""
+    return text
+
+class Box(object):
+    """A box with a value"""
+    value: int
+
+    def __init__(self, value: int):
+        self.value = value
+
+    def scale(self, factor, offset=0):
+        """Scale the value"""
+        return self.value * factor + offset
+
+protocol Sized:
+    """Something with a size"""
+    size : () -> int
+    scale : (int) -> int
+
+    def scale(self, factor):
+        """Scale the size"""
+        return self.size() * factor
+
+class Rope(object):
+    """A rope of some length"""
+    length: int
+
+    def __init__(self, length: int):
+        self.length = length
+
+extension Rope(Sized):
+    """A rope has a size"""
+    def size(self):
+        """The length of the rope"""
+        return self.length
+
+    def scale(self, factor):
+        """Scale the length"""
+        return self.length * factor
+
+actor Counter():
+    """Counts in steps"""
+    var count = 0
+
+    def scale(factor):
+        """Scale the count"""
+        count = count * factor

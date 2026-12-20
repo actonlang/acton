@@ -1,0 +1,30 @@
+"""Final declarations
+
+The documentation marks the classes and actors that no class or actor can
+derive from with @final.
+"""
+
+@final
+class Point(object):
+    """A point in the plane"""
+    x: int
+    y: int
+
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+
+class Shape(object):
+    """A shape that other classes can derive from"""
+    def __init__(self):
+        pass
+
+@final
+actor Counter(start: int):
+    """A counter"""
+    var count: int = start
+
+    def increment() -> int:
+        """Add one to the count and return it"""
+        count += 1
+        return count

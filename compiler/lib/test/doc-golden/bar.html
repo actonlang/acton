@@ -433,7 +433,7 @@ All Ts must be the same type.">T</span></span>)</div>
 <div class="method-doc">Add an item to the container<br><br>        Args:<br>            item: Item to add<br><br>        Raises:<br>            ValueError: If container is full<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_all</code>(<span class="param-name">self</span>) → <span class="type">list[<span class="generic-type" data-generic="T" data-tooltip="Generic type T
+<div class="method-signature"><code>get_all</code>(<span class="param-name">self</span>) → <span class="type">[<span class="generic-type" data-generic="T" data-tooltip="Generic type T
 
 This is a placeholder for any type.
 All Ts must be the same type.">T</span>]</span></div>
@@ -449,7 +449,7 @@ This is a placeholder for any type.
 All Ts must be the same type.">T</span>) -> bool</span>, <span class="param-name">transform</span>: <span class="type">(<span class="generic-type" data-generic="T" data-tooltip="Generic type T
 
 This is a placeholder for any type.
-All Ts must be the same type.">T</span>) -> U</span>) → <span class="type">list[<span class="generic-type" data-generic="U" data-tooltip="Generic type U
+All Ts must be the same type.">T</span>) -> U</span>) → <span class="type">[<span class="generic-type" data-generic="U" data-tooltip="Generic type U
 
 This is a placeholder for any type.
 All Us must be the same type.">U</span>]</span></div>
@@ -462,10 +462,10 @@ All Us must be the same type.">U</span>]</span></div>
 </div>
 </div>
 
-<h2 class="type-context"><code>process_data</code>(<span class="param-name">d</span>: <span class="type"><a href="bar.html#class-Data" class="type-link">bar.Data</a></span>) → <span class="type">str</span></h2>
+<h2 class="type-context"><code>process_data</code>(<span class="param-name">d</span>: <span class="type"><a href="#class-Data" class="type-link">Data</a></span>) → <span class="type">str</span></h2>
 <div class="docstring">Process a data object and return summary<br><br>    Args:<br>        d: Data object to process<br><br>    Returns:<br>        Processed summary string<br><br>    See Also:<br>        Data.get_info: For detailed information<br>    </div>
 
-<h2 class="type-context"><code>combine_data</code>(<span class="param-name">d1</span>: <span class="type"><a href="bar.html#class-Data" class="type-link">bar.Data</a></span>, <span class="param-name">d2</span>: <span class="type"><a href="bar.html#class-Data" class="type-link">bar.Data</a></span>) → <span class="type"><a href="bar.html#class-Data" class="type-link">bar.Data</a></span></h2>
+<h2 class="type-context"><code>combine_data</code>(<span class="param-name">d1</span>: <span class="type"><a href="#class-Data" class="type-link">Data</a></span>, <span class="param-name">d2</span>: <span class="type"><a href="#class-Data" class="type-link">Data</a></span>) → <span class="type"><a href="#class-Data" class="type-link">Data</a></span></h2>
 <div class="docstring">Combine two data objects<br><br>    Args:<br>        d1: First data object<br>        d2: Second data object<br><br>    Returns:<br>        New Data object with combined values<br>    </div>
 
 <div class="declaration-block">
@@ -488,7 +488,7 @@ All Us must be the same type.">U</span>]</span></div>
 <div class="method-doc">Process next item in queue<br><br>        Returns:<br>            Processed data or None if queue empty<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_stats</code>() → <span class="type">dict[str, int]</span></div>
+<div class="method-signature"><code>get_stats</code>() → <span class="type">{str: int}</span></div>
 <div class="method-doc">Get processing statistics<br><br>        Returns:<br>            Dict with queue size and processed count<br>        </div>
 </div>
 </div>
@@ -500,21 +500,21 @@ This is a placeholder for any type.
 All Ts must be the same type.
 
 T must support:
-  • Plus protocol (protocol methods)
-">T</span>(Plus)] => (<span class="param-name">items</span>: <span class="type">[<span class="generic-type" data-generic="T" data-scope="def-sum_counts" data-tooltip="Generic type T
+  • Plus protocol (+ operator)
+">T</span>(Plus)](<span class="param-name">items</span>: <span class="type">[<span class="generic-type" data-generic="T" data-scope="def-sum_counts" data-tooltip="Generic type T
 
 This is a placeholder for any type.
 All Ts must be the same type.
 
 T must support:
-  • Plus protocol (protocol methods)
+  • Plus protocol (+ operator)
 ">T</span>]</span>) → <span class="type"><span class="generic-type" data-generic="T" data-scope="def-sum_counts" data-tooltip="Generic type T
 
 This is a placeholder for any type.
 All Ts must be the same type.
 
 T must support:
-  • Plus protocol (protocol methods)
+  • Plus protocol (+ operator)
 ">T</span></span></h2>
 <div class="docstring">Sum a list of items that support addition<br><br>    Args:<br>        items: List of summable items<br><br>    Returns:<br>        Sum of all items<br><br>    Raises:<br>        ValueError: If list is empty<br>    </div>
 
@@ -537,7 +537,7 @@ All Ts must be the same type.">T</span></span></div>
 <div class="method-signature"><code>validate</code>() → <span class="type">bool</span></div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_metadata</code>() → <span class="type">dict[str, str]</span></div>
+<div class="method-signature"><code>get_metadata</code>() → <span class="type">{str: str}</span></div>
 </div>
 </div>
 </div>
@@ -557,7 +557,7 @@ All Ts must be the same type.">T</span></span></div>
 <div class="method-doc">Check if data is non-empty<br><br>        Returns:<br>            True if data has content, False if empty<br>        </div>
 </div>
 <div class="method-item">
-<div class="method-signature"><code>get_metadata</code>(<span class="param-name">self</span>) → <span class="type">dict[str, str]</span></div>
+<div class="method-signature"><code>get_metadata</code>(<span class="param-name">self</span>) → <span class="type">{str: str}</span></div>
 <div class="method-doc">Get data metadata<br><br>        Returns:<br>            Metadata including label and access count<br>        </div>
 </div>
 </div>
@@ -572,14 +572,14 @@ This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • bar.Processable protocol (protocol methods)
-">A</span>(bar.Processable)] => (<span class="param-name">items</span>: <span class="type">[<span class="generic-type" data-generic="A" data-scope="def-process_items" data-tooltip="Generic type A
+  • Processable[T] protocol (protocol methods)
+">A</span>(Processable[T])](<span class="param-name">items</span>: <span class="type">[<span class="generic-type" data-generic="A" data-scope="def-process_items" data-tooltip="Generic type A
 
 This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • bar.Processable protocol (protocol methods)
+  • Processable[T] protocol (protocol methods)
 ">A</span>]</span>) → <span class="type">[<span class="generic-type" data-generic="T" data-scope="def-process_items" data-tooltip="Generic type T
 
 This is a placeholder for any type.
@@ -592,68 +592,68 @@ This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • Minus protocol (protocol methods)
-  • Plus protocol (protocol methods)
+  • Minus protocol (- operator)
+  • Plus protocol (+ operator)
 ">A</span>(Minus, Plus), <span class="generic-type" data-generic="B" data-scope="def-gt" data-tooltip="Generic type B
 
 This is a placeholder for any type.
 All Bs must be the same type.
 
 B must support:
-  • Plus protocol (protocol methods)
-">B</span>(Plus)] => (<span class="param-name">a</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-gt" data-tooltip="Generic type A
+  • Plus protocol (+ operator)
+">B</span>(Plus)](<span class="param-name">a</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-gt" data-tooltip="Generic type A
 
 This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • Minus protocol (protocol methods)
-  • Plus protocol (protocol methods)
+  • Minus protocol (- operator)
+  • Plus protocol (+ operator)
 ">A</span></span>, <span class="param-name">b</span>: <span class="type"><span class="generic-type" data-generic="A" data-scope="def-gt" data-tooltip="Generic type A
 
 This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • Minus protocol (protocol methods)
-  • Plus protocol (protocol methods)
+  • Minus protocol (- operator)
+  • Plus protocol (+ operator)
 ">A</span></span>, <span class="param-name">c</span>: <span class="type"><span class="generic-type" data-generic="B" data-scope="def-gt" data-tooltip="Generic type B
 
 This is a placeholder for any type.
 All Bs must be the same type.
 
 B must support:
-  • Plus protocol (protocol methods)
+  • Plus protocol (+ operator)
 ">B</span></span>, <span class="param-name">d</span>: <span class="type"><span class="generic-type" data-generic="B" data-scope="def-gt" data-tooltip="Generic type B
 
 This is a placeholder for any type.
 All Bs must be the same type.
 
 B must support:
-  • Plus protocol (protocol methods)
+  • Plus protocol (+ operator)
 ">B</span></span>) → <span class="type">(<span class="generic-type" data-generic="A" data-scope="def-gt" data-tooltip="Generic type A
 
 This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • Minus protocol (protocol methods)
-  • Plus protocol (protocol methods)
+  • Minus protocol (- operator)
+  • Plus protocol (+ operator)
 ">A</span>, <span class="generic-type" data-generic="A" data-scope="def-gt" data-tooltip="Generic type A
 
 This is a placeholder for any type.
 All As must be the same type.
 
 A must support:
-  • Minus protocol (protocol methods)
-  • Plus protocol (protocol methods)
+  • Minus protocol (- operator)
+  • Plus protocol (+ operator)
 ">A</span>, <span class="generic-type" data-generic="B" data-scope="def-gt" data-tooltip="Generic type B
 
 This is a placeholder for any type.
 All Bs must be the same type.
 
 B must support:
-  • Plus protocol (protocol methods)
+  • Plus protocol (+ operator)
 ">B</span>)</span></h2>
 <div class="docstring">Function that takes generic types</div>
   </div>
