@@ -96,7 +96,21 @@
   them, transposing a reused dense input when worthwhile. Each sum keeps
   its original term order and separate multiplication and addition rounding.
   Runtime guards retain the original checked loops when needed, preserving
-  partial writes before `IndexError`. [#3576]
+  partial writes before `IndexError`. Pointwise loops also accept `float`
+  coefficients that stay constant throughout the loop, such as a scaled
+  vector addition. [#3576] [#3579]
+- Try an experimental Zig backend for supported numerical loops with
+  `acton build --fast --loop-backend=zig`; the option also works with
+  `acton run` and single-file compilation. C remains the default. Dense
+  matrix products and pairwise squared distances use vectorized sums and
+  cache tiling; panel transposition handles inputs whose full transpose
+  would exceed the 8 MiB workspace limit. Each sum preserves accumulation
+  order and separate rounding, with checked fallbacks for unsupported
+  layouts, aliasing, short buffers, or unavailable workspace. [#3579] [#3581]
+- Put small native wrappers in optional `<module>.ext.h` files so importing
+  modules can inline them without link-time optimization. Incremental builds
+  and watch mode track header additions, edits, and removals, updating
+  callers as needed. [#3580]
 - Speed up arithmetic on `FixedArray[8, float]` with unboxed SIMD operations
   when the compiler knows the concrete type and arithmetic implementation.
   Recognized loads and stores of eight consecutive floats in `array[float]`
@@ -236,6 +250,9 @@
   while a progress report starts or finishes. [#3441] [#3543] [#3549] [#3557]
 
 ### Standard Library
+- Inline `std.math` wrappers across modules without link-time optimization,
+  including `sqrt` and `fma`, while preserving the existing API, exponent
+  checks, and floating-point rounding. [#3580]
 - Compute `x * y + z` with a single rounding using `std.math.fma(x, y, z)`.
   Ordinary multiplication and addition round separately,
   including in `--fast` builds. [#3574]
@@ -350,6 +367,14 @@
   without eagerly rendering the key. [#3449]
 
 ### Runtime
+- Reduce garbage-collection scanning by using object field types to identify
+  pointer fields. Pointer-free objects need no scanning, and mixed objects
+  scan only their pointer fields, so integer attributes no longer keep
+  unrelated objects alive by resembling their addresses. [#3566]
+- Prevent crashes and writes to freed memory while closing network sockets,
+  timers, and other I/O handles by keeping them alive until libuv finishes
+  closing them. Accepted TLS connections also detach their actor reference
+  on end-of-stream or read errors before closing. [#3578]
 - Exit reliably after a crash on Linux and macOS, including crashes while
   holding the garbage collector's allocator lock. Automatic backtraces
   stop the debugger after 30 seconds and end the crashed program within
@@ -417,7 +442,12 @@
   classes and actors. [#3497] [#3531] [#3567] [#3575]
 - Explain numerical loop optimization in the compiler guide, including
   bounds-check hoisting, independent reductions, input transposition,
-  convolution scheduling, and checked fallbacks. [#3576]
+  convolution scheduling, and checked fallbacks. Describe the experimental
+  Zig backend, vectorized reductions, cache tiling, and panel transposition.
+  [#3576] [#3579] [#3581]
+- Document garbage-collector field descriptions, allocation kinds, and
+  requirements for classes implemented in C, plus optional inline extension
+  headers. [#3566] [#3580]
 - Explain C-pointer storage and restore behavior, generating only needed
   derived modules, and how incremental builds resolve imports after local
   module or dependency changes. [#3509] [#3498] [#3488]
@@ -469,6 +499,16 @@
   to exclude newer commits already merged into `main`. [#3504]
 
 ### Compatibility Notes
+- C extensions: describe each instance field after `$class` in a class
+  implemented in C with its `<C>G_GCFIELDS` macro, and allocate objects with
+  `acton_new` using the class's `<C>G_GCKIND`. Pointer-free allocations are
+  not cleared, so constructors must initialize every field. Keep GC pointers in
+  pointer-typed fields such as `cptr`, never integer attributes. Classes
+  implemented in C cannot be subclassed and may inherit only from classes
+  without instance attributes; their methods and attributes can be used
+  only within their own module. Initialize descriptors for hand-written
+  method tables with `ACTON_GC_DESCRIBE`. Regenerate C sources and rebuild
+  native extensions with the matching compiler and runtime. [#3566]
 - Acton now rounds the product in `x * y + z` before adding `z`, even with
   `--fast`. Results can change on targets where the compiler previously
   fused these operations. Use `std.math.fma(x, y, z)` for a single rounding.
@@ -7213,6 +7253,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3562]: https://github.com/actonlang/acton/pull/3562
 [#3563]: https://github.com/actonlang/acton/pull/3563
 [#3564]: https://github.com/actonlang/acton/pull/3564
+[#3566]: https://github.com/actonlang/acton/pull/3566
 [#3567]: https://github.com/actonlang/acton/pull/3567
 [#3568]: https://github.com/actonlang/acton/pull/3568
 [#3570]: https://github.com/actonlang/acton/pull/3570
@@ -7221,6 +7262,10 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3575]: https://github.com/actonlang/acton/pull/3575
 [#3576]: https://github.com/actonlang/acton/pull/3576
 [#3577]: https://github.com/actonlang/acton/pull/3577
+[#3578]: https://github.com/actonlang/acton/pull/3578
+[#3579]: https://github.com/actonlang/acton/pull/3579
+[#3580]: https://github.com/actonlang/acton/pull/3580
+[#3581]: https://github.com/actonlang/acton/pull/3581
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
