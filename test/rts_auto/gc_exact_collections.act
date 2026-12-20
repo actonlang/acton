@@ -1,0 +1,72 @@
+# The collector marks the arrays of lists and the tables of dicts, sets and
+# flatdicts exactly: a slot that a list vacates, an entry that a dict pops
+# and the hash of an entry keep nothing alive.
+#
+# Every function below makes a collection in C with objects of its own, the
+# targets, as elements, keys and values, changes it as its comment in the C
+# extension says, and runs two full collections while static memory holds
+# the collection. It returns the numbers of the targets that survived.
+# Before the collections it zeroes the stack below its frame and the
+# caller-saved registers, as gc_descriptors does, so that no copy of an
+# address left there keeps a target alive. The hash functions write the
+# address of a target into the hash of every one of n entries: 4 entries
+# fit in a small table, which the bitmap descriptor of its class describes,
+# and 16 need a larger one, which a scan function marks. The large functions
+# check that the tables of many windows of entries keep every live one.
+
+def list_delslice() -> list[int]:
+    NotImplemented
+
+def list_setslice() -> list[int]:
+    NotImplemented
+
+def dict_pop() -> list[int]:
+    NotImplemented
+
+def dict_popitem() -> list[int]:
+    NotImplemented
+
+def dict_hash(n: int) -> list[int]:
+    NotImplemented
+
+def set_hash(n: int) -> list[int]:
+    NotImplemented
+
+def flatdict_hash(n: int) -> list[int]:
+    NotImplemented
+
+def dict_large() -> list[int]:
+    NotImplemented
+
+def set_large() -> list[int]:
+    NotImplemented
+
+def flatdict_large() -> list[int]:
+    NotImplemented
+
+def check(name: str, survivors: list[int], expected: list[int]) -> bool:
+    if survivors == expected:
+        return True
+    kept = [n for n in survivors if n not in expected]
+    lost = [n for n in expected if n not in survivors]
+    if kept != []:
+        print(name, "kept targets", kept)
+    if lost != []:
+        print(name, "lost live targets", lost)
+    return False
+
+actor main(env):
+    action def __startup__():
+        ok = check("list_delslice", list_delslice(), [0, 2, 4, 6, 7])
+        ok = check("list_setslice", list_setslice(), [0, 1, 6, 7]) and ok
+        ok = check("dict_pop", dict_pop(), [0, 1, 2, 3, 6, 7, 8, 9, 12, 13, 14, 15]) and ok
+        ok = check("dict_popitem", dict_popitem(), [0, 1, 2, 3]) and ok
+        for n in [4, 16]:
+            ok = check("dict_hash " + str(n), dict_hash(n), list(range(n))) and ok
+            ok = check("set_hash " + str(n), set_hash(n), list(range(n))) and ok
+            ok = check("flatdict_hash " + str(n), flatdict_hash(n), list(range(n))) and ok
+        live_entries = [n for n in range(2000) if (n // 2) % 3 != 0]
+        ok = check("dict_large", dict_large(), live_entries) and ok
+        ok = check("set_large", set_large(), [n for n in range(1000) if n % 3 != 0]) and ok
+        ok = check("flatdict_large", flatdict_large(), live_entries) and ok
+        env.exit(0 if ok else 1)

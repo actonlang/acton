@@ -1,0 +1,139 @@
+# Dicts, sets and flatdicts of new strings that grow, rehash, shrink, are
+# copied and lose entries by pop, popitem, del and discard, while new strings
+# are allocated, so that collections, marked in short steps in checker mode
+# (ACTON_GC_CHECK=1), scan the tables between the changes. The collector marks
+# the keys and values of a table by its scan function, from the entries that
+# the table counts. Every key and value is a new string "k<number>" or
+# "v<number>": a sum of the numbers in each table is checked against the
+# table at the end of every round, which fails if the collector freed a
+# string that a table holds.
+#
+# gc_tables_churn [N ROUNDS WORKERS]: WORKERS actors of their own tables, of
+# N entries each, and ROUNDS rounds.
+
+def num(s: str) -> int:
+    return int(s[1:])
+
+def key(i: int) -> str:
+    return "k" + str(i)
+
+def value(i: int) -> str:
+    return "v" + str(i)
+
+def dict_sum(d: dict[str, str]) -> int:
+    t = 0
+    for k, v in d.items():
+        if num(k) != num(v):
+            return -1
+        t += num(k)
+    return t
+
+def flatdict_sum(d: flatdict[str, str]) -> int:
+    t = 0
+    for k, v in d.items():
+        if num(k) != num(v):
+            return -1
+        t += num(k)
+    return t
+
+def set_sum(s: set[str]) -> int:
+    t = 0
+    for k in s:
+        t += num(k)
+    return t
+
+def work(seed: int, n: int, rounds: int) -> bool:
+    nxt = seed * 100000000
+    d: dict[str, str] = {}
+    f: flatdict[str, str] = flatdict()
+    s: set[str] = set()
+    dtotal = 0
+    ftotal = 0
+    stotal = 0
+    for r in range(rounds):
+        first = nxt
+        # Grow all three, which rehashes them into larger tables
+        for i in range(n):
+            d[key(nxt)] = value(nxt)
+            f[key(nxt)] = value(nxt)
+            s.add(key(nxt))
+            dtotal += nxt
+            ftotal += nxt
+            stotal += nxt
+            nxt += 1
+        # Delete every third of the new entries, by keys equal to theirs
+        for i in range(first, nxt, 3):
+            if d.pop(key(i)) is None:
+                print("FAIL pop", seed, r, i)
+                return False
+            del f[key(i)]
+            s.discard(key(i))
+            dtotal -= i
+            ftotal -= i
+            stotal -= i
+        # Pop entries from the end of the dict and any entries of the flatdict
+        for j in range(n // 10):
+            k, v = d.popitem()
+            dtotal -= num(k)
+            fk, fv = f.popitem()
+            ftotal -= num(fk)
+            stotal -= num(s.pop())
+        # A copy of the set while most of its table holds elements
+        dense = s | set([key(nxt)])
+        if set_sum(dense) != stotal + nxt:
+            print("FAIL dense copy", seed, r)
+            return False
+        nxt += 1
+        # Shrink the set and the flatdict to a fiftieth, which moves the
+        # flatdict to smaller tables
+        drop = [k for k in s if num(k) % 50 != 0]
+        for k in drop:
+            s.discard(k)
+            stotal -= num(k)
+        fdrop = [k for k in f.keys() if num(k) % 50 != 0]
+        for k in fdrop:
+            del f[k]
+            ftotal -= num(k)
+        # A copy of the set while little of its table holds elements
+        sparse = s | set()
+        # A dict built from the items of another, and the old dict dropped
+        d = dict(d.items())
+        if dict_sum(d) != dtotal:
+            print("FAIL dict", seed, r, dict_sum(d), dtotal)
+            return False
+        if flatdict_sum(f) != ftotal:
+            print("FAIL flatdict", seed, r, flatdict_sum(f), ftotal)
+            return False
+        if set_sum(s) != stotal or set_sum(sparse) != stotal:
+            print("FAIL set", seed, r, set_sum(s), set_sum(sparse), stotal)
+            return False
+    return True
+
+actor Worker(seed: int, n: int, rounds: int, done: action(int, bool) -> None):
+    def run():
+        done(seed, work(seed, n, rounds))
+
+    action def __startup__():
+        after 0: run()
+
+actor main(env):
+    n = int(env.argv[1]) if len(env.argv) > 1 else 20000
+    rounds = int(env.argv[2]) if len(env.argv) > 2 else 3
+    workers = int(env.argv[3]) if len(env.argv) > 3 else 2
+    var left = workers
+    var failed = False
+
+    def done(seed: int, ok: bool):
+        if not ok:
+            failed = True
+        left -= 1
+        if left == 0:
+            if failed:
+                print("FAIL")
+                env.exit(1)
+            else:
+                env.exit(0)
+
+    action def __startup__():
+        for w in range(workers):
+            Worker(w + 1, n, rounds, done)
