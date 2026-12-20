@@ -146,12 +146,10 @@ coreLangTests =
         assertEqual "should see 2 pongs" "pong\npong\n" cmdOut
   ]
 
--- The programs in test/perf-benchgames are the Acton programs of
--- actonlang/Programming-Language-Benchmarks, every .act file in a problem's
--- directory. Each case is one of the unit tests in that repository's
--- bench/bench.yaml: the program arguments and the file with the expected
--- output. Every program of the problem runs every case. As in that
--- repository, the output matches when it equals the expected output apart
+-- Run every .act file in each benchmark directory against each listed case.
+-- The cases come from actonlang/Programming-Language-Benchmarks (bench/bench.yaml)
+-- except for matrixmult, which comes from attractivechaos/plb2.
+-- As in PLB, the output matches when it equals the expected output apart
 -- from trailing whitespace. The input of knucleotide and regex-redux is the
 -- output of fasta, as in that repository's in.zip.
 benchgameTests =
@@ -167,6 +165,7 @@ benchgameTests =
   , benchgame "lru"              noInput [("10 1000", "10_1000_out"), ("77 7777", "77_7777_out"),
                                           ("100 10000", "100_10000_out")]
   , benchgame "mandelbrot"       noInput [("1", "1_out"), ("200", "200_out"), ("500", "500_out")]
+  , benchgame "matrixmult"       noInput [("1500", "1500_out")]
   , benchgame "merkletrees"      noInput [("9", "9_out"), ("10", "10_out")]
   , benchgame "nbody"            noInput [("1000", "1000_out"), ("10000", "10000_out")]
   , benchgame "nsieve"           noInput [("4", "4_out"), ("5", "5_out")]

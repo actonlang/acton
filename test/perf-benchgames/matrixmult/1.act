@@ -1,0 +1,41 @@
+# PLB2 matrix multiplication. The optional argument is the matrix size.
+from matrix import matrix
+import std.math
+
+mut def matgen(n: int) -> matrix[float]:
+    scale = 1.0 / float(n) / float(n)
+    a: matrix[float] = matrix(n, n)
+    for i in range(n):
+        for j in range(n):
+            a[i, j] = scale * float(i - j) * float(i + j)
+    return a
+
+
+mut def product(a: matrix[float], b: matrix[float]) -> matrix[float]:
+    m, depth = a.shape()
+    rows, n = b.shape()
+    if depth != rows:
+        raise ValueError("matrix dimensions do not match")
+
+    c: matrix[float] = matrix(m, n)
+    for i in range(m):
+        for j in range(n):
+            total = 0.0
+            for k in range(depth):
+                total = std.math.fma(a[i, k], b[k, j], total)
+#                total += a[i, k] * b[k, j]
+            c[i, j] = total
+    return c
+
+
+actor main(env):
+    action def __startup__():
+        n = int(env.argv[1]) if len(env.argv) > 1 else 1500
+        if n <= 0:
+            raise ValueError("matrix size must be positive")
+        a = matgen(n)
+        b = matgen(n)
+        c = product(a, b)
+        mid = n // 2
+        print("%.15f" % c[mid, mid])
+        env.exit(0)
