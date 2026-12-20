@@ -1,6 +1,6 @@
 -- Scalar emission of the already verified LoopOpt schedule.
 -- Keep arithmetic trees as written, in particular the order of reductions.
-module Acton.ZigGen (Argument(..), Kernel(..), panelColumns, symbols, schedule, pointwise) where
+module Acton.ZigGen (Argument(..), Kernel(..), panelColumns, symbols, schedule, pointwise, dotKernel, rowKernel) where
 
 import qualified Acton.LoopOpt as L
 import Acton.Syntax
@@ -31,7 +31,8 @@ symbols modName plans =
   where
     stem = concatMap ((++ "_") . show . ord) modName
     names = [(n,"pw") | (n,_) <- L.pointwisePlans plans] ++
-            [(n,"loop") | (n,_) <- L.nestPlans plans]
+            [(n,"loop") | (n,_) <- L.nestPlans plans] ++
+            [(n,"dot") | n <- L.dotIters plans]
 
 -- Small single-assignment representation. Track uses so that the original
 -- address calculations replaced by a transpose can be discarded. Zig
@@ -284,3 +285,27 @@ pointwise sym plan = Kernel sym [] decl body
     operator Minus = " - "
     operator Mult = " * "
     operator _ = error "non-pointwise operator in ZigGen"
+
+-- A dot returns its accumulator directly. Row products use the ordinary
+-- nested-kernel ABI, with disjoint output guaranteed by the caller.
+fusedFlag :: L.DotProduct -> String
+fusedFlag p = if L.dotFused p then "true" else "false"
+
+dotKernel :: String -> L.DotProduct -> Kernel
+dotKernel sym p = Kernel sym [] decl body
+  where
+    decl = "extern double " ++ sym ++ "(int64_t, const double *, const double *, double);"
+    body = unlines
+        [ "export fn " ++ sym ++ "(n: i64, a: [*]const f64, x: [*]const f64, acc: f64) callconv(.c) f64 {"
+        , "    return @import(\"acton_reduce\").orderedDot(" ++ fusedFlag p ++ ", @intCast(n), a, x, acc);"
+        , "}", "" ]
+
+rowKernel :: String -> L.RowPlan -> Kernel
+rowKernel sym (L.RowPlan i k y p) = Kernel sym args decl body
+  where
+    args = [Limit i, Limit k, Buffer (L.dotLeft p), Buffer (L.dotRight p), Buffer y]
+    decl = "extern void " ++ sym ++ "(int64_t, int64_t, const double *, const double *, double *);"
+    body = unlines
+        [ "export fn " ++ sym ++ "(m: i64, n: i64, a: [*]const f64, x: [*]const f64, noalias y: [*]f64) callconv(.c) void {"
+        , "    @import(\"acton_reduce\").orderedRows(" ++ fusedFlag p ++ ", @intCast(m), @intCast(n), a, x, y);"
+        , "}", "" ]

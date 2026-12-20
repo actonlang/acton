@@ -2,6 +2,7 @@
 -- path and describe the proven fast paths separately, without C expressions.
 module Acton.LoopOpt
     ( LoopBackend(..), Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
+    , DotProduct(..), DotPlan(..), RowPlan(..), dotIters, dotPlan, rowPlan
     , Pointwise(..), Scalar(..), pointwise, pointwisePlans
     , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
@@ -28,7 +29,7 @@ data LoopBackend = CLoops | ZigLoops deriving (Eq, Show)
 -- consumer to the existing counted-loop lowering.
 data Optimized = Optimized Module Plans
 type Plans = Map.Map Name Plan
-data Plan = Simple Pointwise | Nested Nest
+data Plan = Simple Pointwise | DotLoop DotPlan | Nested Nest
 
 pointwisePlans :: Plans -> [(Name, Pointwise)]
 pointwisePlans plans = [(n,p) | (n, Simple p) <- Map.toAscList plans]
@@ -83,9 +84,10 @@ optimize m = Optimized m (Map.fromList (declarations (mbody m)))
     loops scope (initIter : rest@(loop : following))
       | Just (NormalizedFor iter _ _ _ _ _ consumer) <- normalizedFor initIter loop =
           let simple = Simple <$> analyze scope consumer following
+              dot = DotLoop <$> analyzeDot scope consumer following
               nest = Nested <$> analyzeNest scope initIter loop following
               more = loops scope following
-          in maybe more (\plan -> (iter, plan) : more) (simple <|> nest)
+          in maybe more (\plan -> (iter, plan) : more) (simple <|> dot <|> nest)
     loops scope (Assign _ [PVar _ n (Just t)] _ : rest) = loops (Map.insert n t scope) rest
     loops scope (_:rest) = loops scope rest
     loops _ _ = []
@@ -139,7 +141,8 @@ arrayLength e = do
 -- leading into each child so the backend can validate each range and its
 -- payload in the same lexical environment as ordinary counted-loop lowering.
 type Scope = Map.Map Name Type
-data Nest = Nest Scope [Domain] [Check] (Maybe Schedule)
+data Nest = Nest Scope [Domain] [Check] (Maybe NestPlan)
+data NestPlan = Reordered Schedule | DenseRows Expr RowPlan
 data Domain = Domain Name Suite Stmt Stmt Suite
 
 -- A missing optional end changes range(start, None) into range(0, start).
@@ -254,7 +257,8 @@ analyzeNest :: Scope -> Stmt -> Stmt -> Suite -> Maybe Nest
 analyzeNest scope first loop following = do
     (domains, checks) <- descend Map.empty [] [] [] first loop []
     guard (length domains >= 2 && any isAccess checks)
-    return (Nest scope domains checks (interchange domains following))
+    let plan = (Reordered <$> interchange domains following) <|> analyzeRows scope domains following
+    return (Nest scope domains checks plan)
   where
     isAccess Fits{} = True
     isAccess _ = False
@@ -385,7 +389,7 @@ scheduleBounds proof = upperBounds proof `Map.union` Map.fromList
 -- Once the limits are known we can instead prove a dense layout and
 -- amortise one transpose over the outer iterations.
 scheduleFor :: Map.Map Name Expr -> Nest -> Maybe Interchange
-scheduleFor limits (Nest _ domains checks (Just schedule)) = do
+scheduleFor limits (Nest _ domains checks (Just (Reordered schedule))) = do
     [dst] <- pure [n | Fits WriteAt n _ <- checks]
     let sources = nubOrd [src | Fits ReadAt src _ <- checks]
     guard (not (null sources) && dst `notElem` sources)
@@ -564,6 +568,82 @@ contribution acc stmt = do
     let operands = case step of AddTerm x -> [x]; Fused x y -> [x,y]
     guard (acc `notElem` free operands)
     return step
+
+-- Both kernels accept exactly one product per update. Keep the operand
+-- order and remember whether the source explicitly requested one rounding.
+data DotProduct = DotProduct { dotLeft :: Name, dotRight :: Name, dotFused :: Bool }
+data DotPlan = DotPlan Name Name DotProduct  -- index, incoming accumulator, inputs
+data RowPlan = RowPlan Name Name Name DotProduct  -- row, depth, output, inputs
+
+productReads :: Scope -> Name -> Stmt -> Maybe (DotProduct, Expr, Expr)
+productReads scope acc stmt = do
+    step <- contribution acc stmt
+    (left,right,fused) <- case step of
+        Fused u v -> return (u,v,True)
+        AddTerm term -> do
+            BinOp _ u Mult v <- pure (unwrap term)
+            return (u,v,False)
+    let readAt e = do
+            Call _ f (PosArg arr (PosArg ix PosNil)) KwdNil <- pure (unwrap e)
+            guard (primitive f == Just primUArrayGetFloat)
+            x <- local arr
+            guard (Map.lookup x scope == Just (tArray tFloat))
+            return (x,unwrap ix)
+    (a,i) <- readAt left
+    (x,j) <- readAt right
+    return (DotProduct a x fused,i,j)
+
+analyzeDot :: Scope -> Suite -> Suite -> Maybe DotPlan
+analyzeDot scope [Assign _ [PVar _ k (Just _)] _, step] following = do
+    guard (Map.notMember k scope && k `notElem` free following)
+    acc <- case step of
+        AugAssign _ v PlusA _ -> local v
+        Assign _ [PVar _ n Nothing] _ -> Just n
+        _ -> Nothing
+    Just (TUnboxed _ t) <- pure (Map.lookup acc scope)
+    guard (t == tFloat)
+    (p,i,j) <- productReads scope acc step
+    guard (local i == Just k && local j == Just k)
+    return (DotPlan k acc p)
+analyzeDot _ _ _ = Nothing
+
+dotIters :: Plans -> [Name]
+dotIters plans = [n | (n, DotLoop _) <- Map.toAscList plans]
+
+dotPlan :: Plans -> Name -> Expr -> Maybe DotPlan
+dotPlan plans iter stop = do
+    DotLoop plan@(DotPlan _ _ p) <- Map.lookup iter plans
+    guard (arrayLength stop == Just (dotLeft p))
+    return plan
+
+-- For a[i*n+k] * x[k], save n until counted-loop validation supplies
+-- the inner limit. Blocking rows requires private sums and disjoint output.
+analyzeRows :: Scope -> [Domain] -> Suite -> Maybe NestPlan
+analyzeRows scope [Domain i [] _ outer [],
+                   Domain k [_,initial] start inner [Expr _ store]] following = do
+    guard (all (`notElem` free following) (assigned [outer]))
+    (acc,seed,out,pos) <- reduction initial store
+    Float _ z _ <- pure (unwrap seed)
+    guard (z == 0 && not (isNegativeZero z) && local pos == Just i)
+    y <- local out
+    NormalizedFor _ _ _ _ _ _ [_,step] <- normalizedFor start inner
+    (p,ix,j) <- productReads scope acc step
+    BinOp _ base Plus col <- pure ix
+    BinOp _ row Mult stride <- pure (unwrap base)
+    guard (local row == Just i && local col == Just k && local j == Just k)
+    guard (y /= dotLeft p && y /= dotRight p)
+    return (DenseRows stride (RowPlan i k y p))
+analyzeRows _ _ _ = Nothing
+
+rowPlan :: Nest -> Limits -> Maybe (RowPlan,[Requirement])
+rowPlan (Nest _ _ _ (Just (DenseRows stride plan@(RowPlan i k y p)))) proof = do
+    guard (Map.null (differenceBounds proof))
+    depth <- Map.lookup k (upperBounds proof)
+    guard (unwrap stride == unwrap depth)
+    -- Only enter the blocked traversal for at least one full group of
+    -- eight rows and one pair of consecutive columns.
+    return (plan,[AtLeast i 8, AtLeast k 2, Separate y (dotLeft p), Separate y (dotRight p)])
+rowPlan _ _ = Nothing
 
 -- Recover the two zero-offset, two-axis reads of an explicit FMA product
 -- after interchange. Running offsets have already been rewritten as

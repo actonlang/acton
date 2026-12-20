@@ -1,0 +1,160 @@
+import std.math
+from std.math import fma as fused
+
+
+def dot(a: array[float], x: array[float]) -> float:
+    total = 0.0
+    for k in range(len(a)):
+        total += a[k] * x[k]
+    return total
+
+
+def fused_dot(a: array[float], x: array[float], seed: float) -> float:
+    total = seed
+    for k in range(len(a)):
+        total = fused(a[k], x[k], total)
+    return total
+
+
+mut def matvec(a: array[float], x: array[float], y: array[float], m: int, n: int):
+    for i in range(m):
+        total = 0.0
+        for k in range(n):
+            total += a[i*n+k] * x[k]
+        y[i] = total
+
+
+mut def fused_matvec(a: array[float], x: array[float], y: array[float], m: int, n: int):
+    for i in range(m):
+        total = 0.0
+        for k in range(n):
+            total = std.math.fma(a[i*n+k], x[k], total)
+        y[i] = total
+
+
+# Each of these has a different recurrence or address calculation.
+def shifted(a: array[float], x: array[float]) -> float:
+    total = 0.0
+    for k in range(len(a)):
+        total += a[k] * x[k+1]
+    return total
+
+
+def recurrence(a: array[float], x: array[float]) -> float:
+    total = 1.0
+    for k in range(len(a)):
+        total = fused(total, x[k], a[k])
+    return total
+
+
+mut def padded(a: array[float], x: array[float], y: array[float], m: int, n: int, stride: int):
+    for i in range(m):
+        total = 0.0
+        for k in range(n):
+            total += a[i*stride+k] * x[k]
+        y[i] = total
+
+
+mut def check_rows(m: int, n: int):
+    a: array[float] = array(m*n)
+    x: array[float] = array(n)
+    y: array[float] = array(m+1, 123.0)
+    z: array[float] = array(m+1, 123.0)
+    for i in range(m*n):
+        a[i] = float(i%29-14) / 37.0
+    for j in range(n):
+        x[j] = float(j%23-11) / 19.0
+    matvec(a, x, y, m, n)
+    fused_matvec(a, x, z, m, n)
+    for i in range(m):
+        s = 0.0
+        t = 0.0
+        k = 0
+        while k < n:
+            s += a[i*n+k] * x[k]
+            t = fused(a[i*n+k], x[k], t)
+            k += 1
+        if y[i] != s or z[i] != t:
+            raise ValueError("matrix-vector result differs from sequential reference")
+    if y[m] != 123.0 or z[m] != 123.0:
+        raise ValueError("output overrun")
+
+
+mut def check_rounding(n: int):
+    # The last multiplication rounds to one before addition unless fused.
+    delta = 0.000000007450580596923828125
+    d: array[float] = array(n, 0.0)
+    x: array[float] = array(n, 1.0)
+    a: array[float] = array(17*n, 0.0)
+    y: array[float] = array(17)
+    z: array[float] = array(17)
+    d[n-2] = -1.0
+    d[n-1] = 1.0 + delta
+    x[n-1] = 1.0 - delta
+    for i in range(17):
+        a[i*n+n-2] = -1.0
+        a[i*n+n-1] = 1.0 + delta
+    matvec(a, x, y, 17, n)
+    fused_matvec(a, x, z, 17, n)
+    if dot(d, x) != 0.0 or fused_dot(d, x, 0.0) != -(delta*delta):
+        raise ValueError("dot rounding")
+    for i in range(17):
+        if y[i] != 0.0 or z[i] != -(delta*delta):
+            raise ValueError("row rounding")
+    # Reordering the additions can change this result.
+    x[n-1] = 1.0
+    d[n-2] = 0.0
+    d[n-1] = 0.0
+    d[0] = 18014398509481984.0
+    d[1] = 1.0
+    d[2] = -18014398509481984.0
+    d[3] = 1.0
+    if dot(d, x) != 1.0 or fused_dot(d, x, 0.0) != 1.0:
+        raise ValueError("dot reassociated")
+
+
+mut def check():
+    for m in [0, 1, 7, 8, 9, 15, 16, 17]:
+        for n in [0, 1, 2, 7, 8, 9, 67]:
+            check_rows(m, n)
+    for n in [7, 8, 9, 16, 17]:
+        check_rounding(n)
+
+    empty: array[float] = array(0)
+    v: array[float] = array(8, 1.0)
+    a: array[float] = array(64, 1.0)
+    y: array[float] = array(8, -1.0)
+    short: array[float] = array(5, 1.0)
+    if dot(empty, empty) != 0.0 or fused_dot(empty, empty, 3.25) != 3.25:
+        raise ValueError("empty dot")
+    if dot(v, v) != 8.0 or fused_dot(v, v, 3.25) != 11.25:
+        raise ValueError("dot lost its seed or aliased input")
+    try:
+        dot(v, short)
+    except IndexError as err:
+        assert err.index == 5
+    else:
+        raise ValueError("accepted short dot input")
+    try:
+        matvec(array(17, 1.0), v, y, 8, 8)
+    except IndexError as err:
+        assert err.index == 17 and y[0] == 8.0 and y[1] == 8.0 and y[2] == -1.0
+    else:
+        raise ValueError("accepted short matrix")
+    try:
+        fused_matvec(a, v, short, 8, 8)
+    except IndexError as err:
+        assert err.index == 5 and short[4] == 8.0
+    else:
+        raise ValueError("accepted short output")
+
+    # Later rows must see earlier writes when x and y alias.
+    fused_matvec(a, v, v, 8, 8)
+    if v[0] != 8.0 or v[1] != 15.0 or v[7] != 897.0:
+        raise ValueError("lost aliased writes")
+
+
+actor main(env):
+    action def __startup__():
+        check()
+        env.exit(0)

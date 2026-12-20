@@ -155,3 +155,67 @@ pub fn tryProduct(rows: i64, depth: i64, cols: i64, a: [*]const f64, b: [*]const
     if (comptime target.os.tag != .macos or target.cpu.arch != .aarch64) return false;
     return @import("sme.zig").product(rows, depth, cols, a, b, dst);
 }
+
+inline fn addProduct(comptime fused: bool, a: anytype, x: @TypeOf(a), s: @TypeOf(a)) @TypeOf(a) {
+    @setFloatMode(.strict);
+    return if (fused) @mulAdd(@TypeOf(a), a, x, s) else s + a * x;
+}
+
+// Keep a single ordered accumulator. LLVM may vectorize independent
+// products, but splitting the sum into partial sums would change rounding.
+pub inline fn orderedDot(
+    comptime fused: bool,
+    n: usize,
+    a: [*]const f64,
+    x: [*]const f64,
+    seed: f64,
+) f64 {
+    @setFloatMode(.strict);
+    var total = seed;
+    var k: usize = 0;
+    while (k < n) : (k += 1) total = addProduct(fused, a[k], x[k], total);
+    return total;
+}
+
+// Four pairs of rows share the input vector. Each lane accumulates one
+// complete dot product in source order. The caller checked the extents
+// and ruled out overlap between y and either input.
+pub inline fn orderedRows(
+    comptime fused: bool,
+    m: usize,
+    n: usize,
+    a: [*]const f64,
+    x: [*]const f64,
+    noalias y: [*]f64,
+) void {
+    @setFloatMode(.strict);
+    var i: usize = 0;
+    const V = @Vector(2, f64);
+    const pairs = 4;
+    while (m - i >= 2 * pairs) : (i += 2 * pairs) {
+        var sums: [pairs]V = @splat(@splat(0));
+        var k: usize = 0;
+        while (n - k >= 2) : (k += 2) {
+            const b0: V = @splat(x[k]);
+            const b1: V = @splat(x[k + 1]);
+            inline for (0..pairs) |q| {
+                const base = (i + 2 * q) * n + k;
+                const u: V = a[base..][0..2].*;
+                const v: V = a[base + n ..][0..2].*;
+                // Transpose a 2 by 2 block in registers.
+                const left = @shuffle(f64, u, v, @Vector(2, i32){ 0, -1 });
+                const right = @shuffle(f64, u, v, @Vector(2, i32){ 1, -2 });
+                sums[q] = addProduct(fused, left, b0, sums[q]);
+                sums[q] = addProduct(fused, right, b1, sums[q]);
+            }
+        }
+        if (k < n) {
+            inline for (0..pairs) |q| {
+                const off = (i + 2 * q) * n + k;
+                sums[q] = addProduct(fused, V{ a[off], a[off + n] }, @splat(x[k]), sums[q]);
+            }
+        }
+        inline for (0..pairs) |q| y[i + 2 * q ..][0..2].* = sums[q];
+    }
+    while (i < m) : (i += 1) y[i] = orderedDot(fused, n, a + i * n, x, 0.0);
+}
