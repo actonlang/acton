@@ -591,14 +591,17 @@ compilerTests =
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines
             [ "name = \"" ++ project ++ "\"", "fingerprint = " ++ fp
-            , "libraries = {\"vectors\": (modules=[\"vectors\"], linkage=\"static\")}" ]
+            , "libraries = {\"vectors\": (modules=[\"vectors\", \"matrices\"], linkage=\"static\")}" ]
           -- Reuse the numerical regressions, including short buffers, output
           -- aliasing, empty dimensions, odd tails and rounding-sensitive sums.
           copyFile "../../test/core_lang_auto/pointwise.act" (src </> "vectors.act")
           copyFile "../../test/core_lang_auto/nested_arrays.act" (src </> "nested.act")
           copyFile "../../test/core_lang_auto/fused_reductions.act" (src </> "reductions.act")
+          -- Put one eligible product on each side of the static library
+          -- boundary. Both objects must be able to include the SME helper.
+          copyFile "../../test/core_lang_auto/matrix_product.act" (src </> "matrices.act")
           writeFile (src </> "main.act") $ unlines
-            [ "import vectors", "import nested", "import reductions", ""
+            [ "import vectors", "import nested", "import reductions", "import matrices", ""
             , "actor main(env):"
             , "    action def __startup__():"
             , "        for n in [0, 1, 8, 9, 33]:"
@@ -609,6 +612,7 @@ compilerTests =
             , "        nested.check_convolution()"
             , "        nested.check_rounding(65)"
             , "        reductions.check()"
+            , "        matrices.check()"
             , "        env.exit(0)" ]
           testBuildThing "--fast --loop-backend=zig" ExitSuccess False tmp
           assertEqual "caller needs no companion" False =<< doesFileExist (kernels "main")
@@ -663,14 +667,28 @@ compilerTests =
                     hasFma = any (isInfixOf "@mulAdd(f64,") (kernel ++ update)
                 assertBool (name ++ " expected " ++ expected) (any (isInfixOf expected) kernel)
                 assertEqual (name ++ " emits FMA only when requested") (name /= "ordinary") hasFma
+                assertEqual (name ++ " offers dense matrix dispatch") (name == "product")
+                  (any (isInfixOf ".tryProduct(") kernel)
                 forM_ ["getitem_float(", "setitem_float("] $ \token ->
                   assertBool (name ++ " retains checked fallback") (any (isInfixOf token) caller)
               decls -> assertFailure (name ++ " expected one reduction, found " ++ show decls)
           forM_ ["unrelated","recurrence"] $ \name ->
             assertEqual (name ++ " must not interchange") [] (symbols ("reductionsQ_" ++ name) rc)
-          (status,out,err) <- readCreateProcessWithExitCode
-            (proc (tmp </> "out/bin/main") ["--rts-wthreads","1"]) ""
-          assertEqual (out ++ err) (ExitSuccess,"","") (status,out,err)
+          mc <- BC.unpack <$> BS.readFile (types </> "matrices.c")
+          mz <- BC.unpack <$> BS.readFile (kernels "matrices")
+          forM_ ["strided","seeded","shifted"] $ \name ->
+            case symbols ("matricesQ_" ++ name) mc of
+              [sym] -> do
+                let kernel = body ("export fn " ++ sym ++ "(") mz
+                assertBool (name ++ " keeps portable FMA") (any (isInfixOf ".reduceRows(") kernel)
+                assertEqual (name ++ " only dispatches with a zero seed and no offset")
+                  (name == "strided") (any (isInfixOf ".tryProduct(") kernel)
+              decls -> assertFailure (name ++ " expected one reduction, found " ++ show decls)
+          environment <- filter ((/= "ACTON_SME") . fst) <$> getEnvironment
+          forM_ [environment, ("ACTON_SME","off") : environment] $ \vars -> do
+            (status,out,err) <- readCreateProcessWithExitCode
+              (proc (tmp </> "out/bin/main") ["--rts-wthreads","1"]) {env = Just vars} ""
+            assertEqual (out ++ err) (ExitSuccess,"","") (status,out,err)
   , testCase "loop backend rejects unknown names" $ do
         (code,_,err) <- buildThing "--loop-backend=unknown --cgen" "../../test/core_lang_auto/pointwise.act"
         assertBool "unknown backend" (code /= ExitSuccess && "Expected c or zig" `isInfixOf` err)

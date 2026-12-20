@@ -5,7 +5,7 @@ module Acton.LoopOpt
     , Pointwise(..), Scalar(..), pointwise, pointwisePlans
     , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
-    , ReductionStep(..), splitUpdate, fmaArgs
+    , ReductionStep(..), productLayout, splitUpdate, fmaArgs
     , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor, scheduleBounds
     ) where
 
@@ -564,6 +564,50 @@ contribution acc stmt = do
     let operands = case step of AddTerm x -> [x]; Fused x y -> [x,y]
     guard (acc `notElem` free operands)
     return step
+
+-- Recover the two zero-offset, two-axis reads of an explicit FMA product
+-- after interchange. Running offsets have already been rewritten as
+-- initial + k * stride. A missing coefficient denotes one. The caller
+-- must still check the four strides against depth, 1, columns and 1.
+type MatrixInput = (Name, Maybe Expr, Maybe Expr)
+
+productLayout :: Name -> Name -> Name -> Suite -> ReductionStep
+              -> Maybe (MatrixInput, MatrixInput)
+productLayout i k j prefix (Fused lhs rhs) = do
+    offsets <- foldM bind (Map.fromList [(n,[(n,Nothing)]) | n <- [i,k,j]]) prefix
+    (,) <$> matrixRead offsets i k lhs <*> matrixRead offsets k j rhs
+  where
+    matrixRead env r c e = do
+        Call _ f (PosArg src (PosArg ix PosNil)) KwdNil <- pure (unwrap e)
+        guard (primitive f == Just primUArrayGetFloat)
+        a <- local src
+        terms <- index env ix
+        guard (length terms == 2)
+        (,,) a <$> lookup r terms <*> lookup c terms
+    bind env (Assign _ [PVar _ n (Just (TUnboxed _ t))] e) | t == tInt = do
+        terms <- index env e
+        return (Map.insert n terms env)
+    bind env (AugAssign _ target PlusA rhs) = do
+        n <- local target
+        old <- Map.lookup n env
+        terms <- combine old =<< index env rhs
+        return (Map.insert n terms env)
+    bind _ _ = Nothing
+    combine xs ys = do
+        guard (length xs + length ys <= 2)
+        return (xs ++ ys)
+    index env e = case unwrap e of
+        Var _ (NoQ n) -> Map.lookup n env
+        BinOp _ x Mult y -> do
+            n <- local x
+            guard (n `elem` [i,k,j])
+            -- The bounds proof has already established y is invariant.
+            return [(n,Just y)]
+        BinOp _ x Plus y -> do
+            xs <- index env x
+            combine xs =<< index env y
+        _ -> Nothing
+productLayout _ _ _ _ _ = Nothing
 
 data Stride = Invariant | Unit | Dynamic Expr | Other
 

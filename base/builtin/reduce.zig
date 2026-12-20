@@ -147,3 +147,11 @@ inline fn reduceTile(
         }
     }
 }
+
+// False leaves dst untouched. The caller can always run reduceRows.
+// Compile the assembly only for targets that support the runtime probe.
+pub fn tryProduct(rows: i64, depth: i64, cols: i64, a: [*]const f64, b: [*]const f64, dst: [*]f64) bool {
+    const target = @import("builtin").target;
+    if (comptime target.os.tag != .macos or target.cpu.arch != .aarch64) return false;
+    return @import("sme.zig").product(rows, depth, cols, a, b, dst);
+}
