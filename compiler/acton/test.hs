@@ -596,8 +596,9 @@ compilerTests =
           -- aliasing, empty dimensions, odd tails and rounding-sensitive sums.
           copyFile "../../test/core_lang_auto/pointwise.act" (src </> "vectors.act")
           copyFile "../../test/core_lang_auto/nested_arrays.act" (src </> "nested.act")
+          copyFile "../../test/core_lang_auto/fused_reductions.act" (src </> "reductions.act")
           writeFile (src </> "main.act") $ unlines
-            [ "import vectors", "import nested", ""
+            [ "import vectors", "import nested", "import reductions", ""
             , "actor main(env):"
             , "    action def __startup__():"
             , "        for n in [0, 1, 8, 9, 33]:"
@@ -607,6 +608,7 @@ compilerTests =
             , "        nested.check_reductions()"
             , "        nested.check_convolution()"
             , "        nested.check_rounding(65)"
+            , "        reductions.check()"
             , "        env.exit(0)" ]
           testBuildThing "--fast --loop-backend=zig" ExitSuccess False tmp
           assertEqual "caller needs no companion" False =<< doesFileExist (kernels "main")
@@ -619,13 +621,14 @@ compilerTests =
           c <- BC.unpack <$> BS.readFile (types </> "nested.c")
           z <- BC.unpack <$> BS.readFile (kernels "nested")
           let body marker = takeWhile (/= "}") . dropWhile (not . isInfixOf marker) . lines
+              symbols label source =
+                [takeWhile (/= '(') sym | line <- body (label ++ " (") source,
+                 "extern":"void":sym:_ <- [words line], "acton_loop_" `isPrefixOf` sym]
               checkKernel name expected = do
-                let decls = [takeWhile (/= '(') sym | line <- body ("nestedQ_" ++ name ++ " (") c,
-                             "extern":"void":sym:_ <- [words line], "acton_loop_" `isPrefixOf` sym]
-                case decls of
+                case symbols ("nestedQ_" ++ name) c of
                   [sym] -> assertBool (name ++ " expected " ++ expected)
                              (any (isInfixOf expected) (body ("export fn " ++ sym ++ "(") z))
-                  _ -> assertFailure (name ++ " expected one Zig kernel, found " ++ show decls)
+                  decls -> assertFailure (name ++ " expected one Zig kernel, found " ++ show decls)
           forM_ ["product","distances_t"] $ \name ->
             checkKernel name ".reduceRows(f64, 0.0,"
           forM_ ["distances","row_dots","row_sums","weighted_distances"] $ \name -> do
@@ -644,6 +647,27 @@ compilerTests =
           checkKernel "seeded_sum" ".reduceRows(f64, 3.25,"
           forM_ ["padded_product","convolution"] $ \name ->
             checkKernel name "while ("
+          rc <- BC.unpack <$> BS.readFile (types </> "reductions.c")
+          rz <- BC.unpack <$> BS.readFile (kernels "reductions")
+          forM_ ["product","ordinary","row_dots","convolution"] $ \name -> do
+            let label = "reductionsQ_" ++ name
+                caller = body (label ++ " (") rc
+            case symbols label rc of
+              [sym] -> do
+                let kernel = body ("export fn " ++ sym ++ "(") rz
+                    update = body ("fn " ++ sym ++ "_update(") rz
+                    expected = case name of
+                      "row_dots" -> ".reducePanels("
+                      "convolution" -> "while ("
+                      _ -> ".reduceRows("
+                    hasFma = any (isInfixOf "@mulAdd(f64,") (kernel ++ update)
+                assertBool (name ++ " expected " ++ expected) (any (isInfixOf expected) kernel)
+                assertEqual (name ++ " emits FMA only when requested") (name /= "ordinary") hasFma
+                forM_ ["getitem_float(", "setitem_float("] $ \token ->
+                  assertBool (name ++ " retains checked fallback") (any (isInfixOf token) caller)
+              decls -> assertFailure (name ++ " expected one reduction, found " ++ show decls)
+          forM_ ["unrelated","recurrence"] $ \name ->
+            assertEqual (name ++ " must not interchange") [] (symbols ("reductionsQ_" ++ name) rc)
           (status,out,err) <- readCreateProcessWithExitCode
             (proc (tmp </> "out/bin/main") ["--rts-wthreads","1"]) ""
           assertEqual (out ++ err) (ExitSuccess,"","") (status,out,err)
@@ -692,6 +716,20 @@ compilerTests =
                   assertBool (name ++ " avoids " ++ token) (not (token `isInfixOf` c))
           assertBool "dynamic steps retain the runtime iterator"
               ("$rangeD_U__next_i64" `isInfixOf` body "dynamic_step")
+  , testCase "loop backend preserves explicit FMA in C schedules and checked fallbacks" $ do
+        withSystemTempDirectory "acton-fused" $ \tmp -> do
+          let src = tmp </> "fused_reductions.act"
+          copyFile "../../test/core_lang_auto/fused_reductions.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual (generated ++ err) ExitSuccess code
+          let body name = takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("fused_reductionsQ_" ++ name ++ " (")) (lines generated)
+              count name = length (filter (isInfixOf "stdQ_mathQ_fma(") (body name))
+          forM_ ["product","row_dots","convolution"] $ \name ->
+            assertEqual (name ++ " fused in reordered, original and checked loops") 3 (count name)
+          assertEqual "dependent update keeps original order" 2 (count "recurrence")
+          forM_ ["ordinary","unrelated"] $ \name ->
+            assertEqual (name ++ " has no implicit FMA") 0 (count name)
   , testCase "nested float loops guard interchange and transposition and retain both original-order paths" $ do
         withSystemTempDirectory "acton-nested" $ \tmp -> do
           let src = tmp </> "nested_arrays.act"

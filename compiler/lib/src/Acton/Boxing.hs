@@ -1399,7 +1399,19 @@ instance Boxing Expr where
                                          return (ws1, Box tBool $ CompOp l (forceUnbox env rt e1) [OpArg NEq z])
     boxing env (Call l f p KwdNil)  = do (ws1,f1) <- boxing env f
                                          (ws2,p1) <- boxing env p
-                                         let c = eCallP f1 (fixargs env p1 r)
+                                         -- Resolve imported fma here, while local shadows and
+                                         -- import aliases are still in scope. LoopOpt only sees
+                                         -- the global std.math binding as an intrinsic.
+                                         let canonical = case (f1,p1) of
+                                                 (Var loc q, PosArg _ (PosArg _ (PosArg _ PosNil)))
+                                                   | imported q, unalias env q == mathFma -> Var loc mathFma
+                                                 _ -> f1
+                                             imported (QName _ n) = n == name "fma"
+                                             imported (NoQ n) = case lookupName n env of
+                                                 Just (NAlias _) -> True
+                                                 _ -> False
+                                             imported _ = False
+                                             c = eCallP canonical (fixargs env p1 r)
                                          return (HashSet.union ws1 ws2, tryBox (exposeMsg fx t) c)
         where  TFun _ fx r _ t      = rtypeOfFun env f
     boxing env (TApp l f ts)        = do (ws1,f1) <- boxing env f

@@ -1,17 +1,18 @@
 // Called only after LoopOpt's checks of the ranges, sizes and storage.
-// Each output sees the contributions in order of increasing k. Independent
-// columns form the innermost loop. Inputs may overlap one another.
+// The generated update receives the running sum so explicit FMA has just
+// one rounding. Each column advances in k order, independently of its peers.
+// Inputs may overlap one another.
 pub inline fn reduceRows(
     comptime T: type,
     comptime seed: T,
-    comptime term: anytype,
+    comptime update: anytype,
     rows: i64,
     depth: i64,
     cols: i64,
     noalias dst: [*]T,
     ctx: anytype,
 ) void {
-    reduceRegion(T, seed, term, rows, depth, cols, cols, dst, ctx);
+    reduceRegion(T, seed, update, rows, depth, cols, cols, dst, ctx);
 }
 
 // One caller-owned buffer of depth * pitch elements. The schedule proves
@@ -19,7 +20,7 @@ pub inline fn reduceRows(
 pub inline fn reducePanels(
     comptime T: type,
     comptime seed: T,
-    comptime term: anytype,
+    comptime update: anytype,
     rows: i64,
     depth: i64,
     cols: i64,
@@ -30,9 +31,9 @@ pub inline fn reducePanels(
     noalias work: [*]T,
 ) void {
     const Panel = struct {
-        inline fn contribution(p: anytype, i: i64, k: i64, j: i64) T {
+        inline fn step(p: anytype, i: i64, k: i64, j: i64, acc: T) T {
             const value = p.data[@intCast(k * pitch + j)];
-            return term(p.args, i, k, p.first + j, value);
+            return update(p.args, i, k, p.first + j, acc, value);
         }
     };
     var c: i64 = 0;
@@ -49,7 +50,7 @@ pub inline fn reducePanels(
         // Only the operation sees the original column index.
         const output = dst + @as(usize, @intCast(c));
         const panel = .{ .first = c, .data = @as([*]const T, work), .args = ctx };
-        reduceRegion(T, seed, Panel.contribution, rows, depth, count, cols, output, panel);
+        reduceRegion(T, seed, Panel.step, rows, depth, count, cols, output, panel);
         c += count;
     }
 }
@@ -59,7 +60,7 @@ pub inline fn reducePanels(
 inline fn reduceRegion(
     comptime T: type,
     comptime seed: T,
-    comptime term: anytype,
+    comptime update: anytype,
     rows: i64,
     depth: i64,
     cols: i64,
@@ -69,7 +70,7 @@ inline fn reduceRegion(
 ) void {
     const use_cache_blocks = rows >= 32 and depth >= 128 and stride >= 128;
     if (!use_cache_blocks) {
-        reduceTile(T, seed, term, .{ .end = rows }, .{ .end = depth }, .{ .end = cols }, stride, dst, ctx);
+        reduceTile(T, seed, update, .{ .end = rows }, .{ .end = depth }, .{ .end = cols }, stride, dst, ctx);
         return;
     }
 
@@ -83,7 +84,7 @@ inline fn reduceRegion(
             var kk: i64 = 0;
             while (kk < depth) {
                 const terms = tile(kk, depth, 64);
-                reduceTile(T, seed, term, row, terms, col, stride, dst, ctx);
+                reduceTile(T, seed, update, row, terms, col, stride, dst, ctx);
                 kk = terms.end;
             }
             jj = col.end;
@@ -106,7 +107,7 @@ fn tile(start: i64, limit: i64, size: i64) Range {
 inline fn reduceTile(
     comptime T: type,
     comptime seed: T,
-    comptime term: anytype,
+    comptime update: anytype,
     row: Range,
     terms: Range,
     col: Range,
@@ -127,11 +128,9 @@ inline fn reduceTile(
                 var sums: V = if (terms.start == 0) @splat(seed) else dst[base..][0..width].*;
                 var k = terms.start;
                 while (k < terms.end) : (k += 1) {
-                    var contribution: V = undefined;
                     inline for (0..width) |lane| {
-                        contribution[lane] = term(ctx, i, k, j + lane);
+                        sums[lane] = update(ctx, i, k, j + lane, sums[lane]);
                     }
-                    sums += contribution;
                 }
                 dst[base..][0..width].* = sums;
             }
@@ -142,7 +141,7 @@ inline fn reduceTile(
             var sum: T = if (terms.start == 0) seed else dst[base];
             var k = terms.start;
             while (k < terms.end) : (k += 1) {
-                sum += term(ctx, i, k, j);
+                sum = update(ctx, i, k, j, sum);
             }
             dst[base] = sum;
         }

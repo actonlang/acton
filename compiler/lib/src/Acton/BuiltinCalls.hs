@@ -24,6 +24,10 @@ import Acton.Prim (gPrim, mPrim, primBoolTuple)
 import Utils (SrcLoc(..))
 import qualified Data.Map.Strict as Map
 
+-- Retain the identity of this library operation through loop scheduling.
+mathFma :: QName
+mathFma = GName (modName ["std","math"]) (name "fma")
+
 primUGetItem        = gPrim "listD_U__getitem__"
 primUListAppend    = gPrim "listD_U_append"
 primUListLen       = gPrim "listD_U__len"

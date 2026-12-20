@@ -126,7 +126,9 @@ for k in range(m):
 For each `k`, the inner loop visits consecutive, independent output
 elements. The compiler can vectorise both multiplication and addition.
 Each output still receives its terms in increasing `k` order, with
-separate rounding. The output itself holds the partial sums.
+separate rounding for the expression above. Writing the update as
+`total = std.math.fma(a[k], b[i - k], total)` instead gives one rounding
+per update. In both cases the output itself holds the partial sums.
 
 LoopOpt requires a private sum with a literal float initial value, a
 product of the two indexed reads in either order, and a single final
@@ -145,9 +147,25 @@ bounds guard still selects the original checked loop.
 
 For three rectangular loops in `i, j, k` order, LoopOpt can recognise a
 private float sum per column `j`. The middle loop must initialise the sum
-with a literal, the inner loop must add an independent term at each `k`,
-and the only store must write the finished sum. Local float temporaries
-such as a difference being squared may contribute to the term.
+with a literal and the only store must write the finished sum. The inner
+loop can add a term at each `k` or use an explicit fused multiply-add.
+
+```acton
+total = total + x * y             # Round the product and then the sum.
+total = std.math.fma(x, y, total) # Round once for the whole update.
+```
+
+These are alternative updates. In both forms, the operands must be
+independent of the running sum. They can use local float temporaries,
+such as a difference being squared. For FMA the sum must be the third
+argument. For example, `total = std.math.fma(total, y, total)` stays
+in the original loop order.
+
+Boxing resolves imported aliases of `std.math.fma` while names are in
+scope. A local function named `fma` has no special meaning. LoopOpt
+checks the accesses in all three arguments and keeps the two factors
+separate until the fused update. The C backend uses the inline math
+wrapper for that update, including on the checked fallback.
 
 LoopOpt follows the coefficient of `j` through each affine index, including
 saved offsets and running indices. Unit stride in the output proves that
@@ -232,17 +250,18 @@ squared distances), and full convolutions, `Acton.ZigGen` emits scalar
 Zig with strict floating-point arithmetic. The Zig compiler can vectorise
 independent iterations. Each sum keeps its original accumulation order.
 
-For a dense output indexed by `i * cols + j`, an interchanged additive
-reduction can use `reduceRows` in `base/builtin/reduce.zig`. ZigGen emits
-a function for one contribution, such as `a * b` or `diff * diff`. Zig
-specialises the traversal at compile time for the element type, literal
-seed and contribution function. The dimensions, input pointers and strides
-remain runtime parameters. Only the output must be disjoint from the
-inputs.
+For a dense output indexed by `i * cols + j`, an interchanged reduction
+can use `reduceRows` in `base/builtin/reduce.zig`. ZigGen emits a function
+that takes the current sum and returns the next sum. For example, it
+returns `acc + x * y` for ordinary arithmetic and `@mulAdd(f64, x, y, acc)`
+for explicit FMA. Zig specialises the traversal at compile time for the
+element type, literal seed and update function. The dimensions, input
+pointers and strides remain runtime parameters. Only the output must be
+disjoint from the inputs.
 
 `reduceRows` keeps partial sums for 16 independent columns in a Zig
 vector, starting each lane at the seed. Each lane accumulates in increasing
-`k` order, with separate rounding of products and additions. The loop
+`k` order, with the rounding specified by the update function. The loop
 writes each block once per pass. If 8 to 15 columns remain, it processes
 one more block of 8. A scalar loop handles the last 0 to 7 columns without
 evaluating any out-of-range terms. These block sizes are internal to the
