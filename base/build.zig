@@ -43,14 +43,19 @@ pub fn build(b: *std.Build) void {
     }
     const buildroot_path = b.root.joinString(b.allocator, "") catch unreachable;
     const optimize = b.standardOptimizeOption(.{});
-    // A Debug build compiles base's own Zig and C optimized, with the safety
-    // checks kept. Unoptimized Zig vector code is many times slower than the
-    // C it replaced.
-    const base_optimize: @TypeOf(optimize) = if (optimize == .debug) .safe else optimize;
+    const debug_all = b.option(bool, "debug_all", "Build base and its C libraries in Debug mode too when optimize is Debug") orelse false;
+    // A Debug build compiles base's own Zig and C and its C libraries
+    // optimized, with the safety checks kept. Unoptimized, Zig vector code is
+    // many times slower than the C it replaced, mbedtls encrypts and decrypts
+    // a few MB/s, and the collector, pcre2 and libxml2 make tests take about
+    // twice as long. debug_all builds them in Debug mode, for a debugger.
+    // backend/build.zig, std/build.zig and builder/build.zig compute the same
+    // mode for their C libraries.
+    const base_optimize: @TypeOf(optimize) = if (optimize == .debug and !debug_all) .safe else optimize;
     const target = b.standardTargetOptions(.{});
-    // Must match the collector options in backend/build.zig, so that both
-    // resolve to the same libgc. The collector has parallel markers and
-    // thread-local allocation wherever it has threads.
+    // Must match the collector options and mode in backend/build.zig, so
+    // that both resolve to the same libgc. The collector has parallel
+    // markers and thread-local allocation wherever it has threads.
     const gc_enable_threads = !target.result.cpu.arch.isWasm();
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const use_db = b.option(bool, "db", "") orelse false;
@@ -163,12 +168,12 @@ pub fn build(b: *std.Build) void {
 
     const dep_libbsdnt = b.dependency("libbsdnt", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libgc = b.dependency("libgc", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
         .linkage = .static,
         .enable_threads = gc_enable_threads,
         .enable_large_config = true,
@@ -235,7 +240,7 @@ pub fn build(b: *std.Build) void {
         .name = "acton_gc_config",
         .root_module = b.createModule(.{
             .target = target,
-            .optimize = optimize,
+            .optimize = base_optimize,
             .link_libc = true,
         }),
     });
@@ -287,10 +292,8 @@ pub fn build(b: *std.Build) void {
     });
     gc_config.root_module.addIncludePath(dep_libgc.path("include"));
 
-    // A Debug build compiles the TLS stack optimized too. Unoptimized,
-    // mbedtls encrypts and decrypts a few MB/s. tlsuv links mbedtls and
-    // libuv itself, so all three get the same mode, or each would be built
-    // twice.
+    // tlsuv links mbedtls and libuv itself, so all three get the same mode,
+    // or each would be built twice.
     const dep_libmbedtls = b.dependency("libmbedtls", .{
         .target = target,
         .optimize = base_optimize,
@@ -298,7 +301,7 @@ pub fn build(b: *std.Build) void {
 
     const dep_libnetstring = b.dependency("libnetstring", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libtlsuv = b.dependency("libtlsuv", .{
@@ -310,12 +313,12 @@ pub fn build(b: *std.Build) void {
 
     const dep_libprotobuf_c = b.dependency("libprotobuf_c", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libutf8proc = b.dependency("libutf8proc", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
         .BUILD_SHARED_LIBS = false,
     });
 
@@ -326,7 +329,7 @@ pub fn build(b: *std.Build) void {
 
     const dep_libyyjson = b.dependency("libyyjson", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     b.dependOnDirectoryContents(b.path("out/types"));
@@ -524,6 +527,7 @@ pub fn build(b: *std.Build) void {
         const libactondb_dep = b.dependency("actondb", .{
             .target = target,
             .optimize = optimize,
+            .debug_all = debug_all,
             .gc_use_mark_bits = gc_use_mark_bits,
             .gc_mark_bit_per_object = gc_mark_bit_per_object,
             .gc_page_hash_table_log2 = gc_page_hash_table_log2,

@@ -7,6 +7,9 @@ pub fn build(b: *std.Build) void {
         b.root.root_dir.path = b.pathResolve(&.{path});
     }
     const optimize = b.standardOptimizeOption(.{});
+    const debug_all = b.option(bool, "debug_all", "Build the C libraries in Debug mode too when optimize is Debug") orelse false;
+    // The mode of the C libraries, the same as in base/build.zig.
+    const base_optimize: @TypeOf(optimize) = if (optimize == .debug and !debug_all) .safe else optimize;
     const target = b.standardTargetOptions(.{});
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
@@ -30,14 +33,14 @@ pub fn build(b: *std.Build) void {
 
     const dep_libargp = b.dependency("libargp", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
-    // Must match the collector options in base/build.zig, so that both
-    // resolve to the same libgc.
+    // Must match the collector options and mode in base/build.zig, so that
+    // both resolve to the same libgc.
     const dep_libgc = b.dependency("libgc", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
         .linkage = .static,
         .enable_threads = !target.result.cpu.arch.isWasm(),
         .enable_large_config = true,
@@ -68,22 +71,22 @@ pub fn build(b: *std.Build) void {
 
     const dep_libnetstring = b.dependency("libnetstring", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libprotobuf_c = b.dependency("libprotobuf_c", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libuuid = b.dependency("libuuid", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libyyjson = b.dependency("libyyjson", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const libactondb_sources = [_][]const u8 {

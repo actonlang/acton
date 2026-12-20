@@ -12,7 +12,8 @@ see [Application build options](compilation/build_options.md).
 
 Use these flags to select an optimization mode:
 
-- `--debug` compiles quickly and includes debug symbols.
+- `--debug` compiles quickly and includes debug symbols. The program's own code is not optimized. The Acton base library, which holds the run time system, and the C libraries that come with Acton, such as the garbage collector, are compiled like in a `--safe` build.
+- `--debug-all` is `--debug` with base and those C libraries unoptimized too, for stepping through them in a debugger. Programs run slower.
 - `--safe` selects an optimized build with backend safety checks enabled.
 - `--fast` optimizes for execution speed.
 - `--small` optimizes for a smaller binary size.

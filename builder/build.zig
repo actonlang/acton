@@ -103,6 +103,9 @@ pub fn build(b: *std.Build) void {
     };
     defer project_dir.close(io);
     const optimize = b.standardOptimizeOption(.{});
+    const debug_all = b.option(bool, "debug_all", "Build base and the C libraries in Debug mode too when optimize is Debug") orelse false;
+    // The mode of the C libraries, the same as in base/build.zig.
+    const base_optimize: @TypeOf(optimize) = if (optimize == .debug and !debug_all) .safe else optimize;
     const target = b.standardTargetOptions(.{});
     // LTO = ThinLTO, set in all packages explicitly
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
@@ -152,6 +155,7 @@ pub fn build(b: *std.Build) void {
     const actonbase_dep = b.dependency("base", .{
         .target = target,
         .optimize = optimize,
+        .debug_all = debug_all,
         .no_threads = no_threads,
         .db = db,
         .gc_use_mark_bits = gc_use_mark_bits,
@@ -179,7 +183,7 @@ pub fn build(b: *std.Build) void {
 
     const mimalloc = if (use_mimalloc) actonbase_dep.builder.dependency("mimalloc", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     }).artifact("mimalloc") else null;
 
     var c_files = ArrayList([]const u8).empty;
@@ -492,6 +496,7 @@ pub fn build(b: *std.Build) void {
         const maybe_actondb_dep = if (db) b.dependency("actondb", .{
             .target = target,
             .optimize = optimize,
+            .debug_all = debug_all,
             .gc_use_mark_bits = gc_use_mark_bits,
             .gc_mark_bit_per_object = gc_mark_bit_per_object,
             .gc_page_hash_table_log2 = gc_page_hash_table_log2,
