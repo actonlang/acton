@@ -1,0 +1,85 @@
+from std.math import fma as fused
+
+
+# The same loop may see contiguous or strided matrices at run time.
+mut def strided(a: array[float], b: array[float], out: array[float],
+                m: int, n: int, p: int, ar: int, ak: int, bk: int):
+    for i in range(m):
+        start = i * ar
+        for j in range(p):
+            left = start
+            right = j
+            total = 0.0
+            for k in range(n):
+                total = fused(a[left], b[right], total)
+                left += ak
+                right += bk
+            out[i*p+j] = total
+
+
+mut def seeded(a: array[float], b: array[float], out: array[float], m: int, n: int, p: int):
+    for i in range(m):
+        for j in range(p):
+            total = 3.25
+            for k in range(n):
+                total = fused(a[i*n+k], b[k*p+j], total)
+            out[i*p+j] = total
+
+
+mut def shifted(a: array[float], b: array[float], out: array[float], m: int, n: int, p: int):
+    for i in range(m):
+        for j in range(p):
+            total = 0.0
+            for k in range(n):
+                total = fused(a[i*n+k+1], b[k*p+j], total)
+            out[i*p+j] = total
+
+
+mut def check_layout(m: int, n: int, p: int, pad_a: int, ak: int, pad_b: int):
+    ar = n*ak + pad_a
+    bk = p + pad_b
+    a: array[float] = array(m*ar+1)
+    b: array[float] = array(n*bk)
+    out: array[float] = array(m*p+1, 123.0)
+    for t in range(len(a)):
+        a[t] = float(t%29-14) / 37.0
+    for t in range(len(b)):
+        b[t] = float(t%23-11) / 29.0
+    strided(a, b, out, m, n, p, ar, ak, bk)
+    for i in range(m):
+        for j in range(p):
+            total = 0.0
+            k = 0
+            while k < n:
+                total = fused(a[i*ar+k*ak], b[k*bk+j], total)
+                k += 1
+            if out[i*p+j] != total:
+                raise ValueError("matrix product differs from scalar FMA")
+    if out[m*p] != 123.0:
+        raise ValueError("matrix product overrun")
+
+
+mut def check():
+    # Partial row and column tiles, a full tile, then a second slab of A.
+    for p in [15, 16, 17, 24, 25, 31, 32, 33, 65]:
+        check_layout(17, 35, p, 0, 1, 0)
+    check_layout(16, 32, 32, 0, 1, 0)
+    check_layout(513, 3, 17, 0, 1, 0)
+    check_layout(9, 17, 33, 1, 1, 0)
+    check_layout(9, 17, 33, 0, 2, 0)
+    check_layout(9, 17, 33, 0, 1, 1)
+
+    a: array[float] = array(7, 1.0)
+    b: array[float] = array(3*17, 1.0)
+    out: array[float] = array(2*17)
+    a[6] = 4.0
+    seeded(a, b, out, 2, 3, 17)
+    assert out[0] == 6.25 and out[33] == 6.25
+    shifted(a, b, out, 2, 3, 17)
+    assert out[0] == 3.0 and out[33] == 6.0
+
+
+actor main(env):
+    action def __startup__():
+        check()
+        env.exit(0)

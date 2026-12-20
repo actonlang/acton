@@ -162,10 +162,29 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
             context = ".{ " ++ intercalate ", " ["." ++ n ++ " = " ++ n | n <- fields] ++ " }"
             bindings = ["    const " ++ n ++ " = ctx." ++ n ++ ";" | n <- fields]
             args = ["f64",show seed,fn,rows,depth,cols,out,context] ++ extra
+            -- Only a dense, untransposed product with a +0 seed can
+            -- bypass the general update. Use existing live arguments so
+            -- declining this optimisation never changes the kernel ABI.
+            productCall = do
+                guard (packed == Nothing && seed == 0 && not (isNegativeZero seed))
+                ((a,ar,ak),(b,bk,bc)) <- L.productLayout i k j (row ++ reverse revStmts) step
+                left <- lookup (Buffer a) params
+                right <- lookup (Buffer b) params
+                let stride Nothing = pure "1"
+                    stride (Just e) = do
+                        (V val deps,(_,ps)) <- runStateT (value Nothing M.empty e) (0,params)
+                        guard (length ps == length params && all (`elem` fields) deps)
+                        return val
+                ss <- mapM stride [ar,ak,bk,bc]
+                let guards = [v ++ " == " ++ want | (v,want) <- zip ss [depth,"1",cols,"1"], v /= want]
+                    operands = intercalate ", " [rows,depth,cols,left,right,out]
+                    invoke = "@import(\"acton_reduce\").tryProduct(" ++ operands ++ ")"
+                return ("    if (" ++ intercalate " and " (guards ++ [invoke]) ++ ") return;")
             render header = unlines $
                 ["fn " ++ fn ++ "(" ++ ctx ++ ": anytype, " ++ signature ++ ") f64 {",
                  "    @setFloatMode(.strict);"] ++ bindings ++ body ++
-                ["}",header,"    @import(\"acton_reduce\")." ++ helper ++ "(" ++ intercalate ", " args ++ ");","}",""]
+                ["}",header] ++ maybe [] (:[]) productCall ++
+                ["    @import(\"acton_reduce\")." ++ helper ++ "(" ++ intercalate ", " args ++ ");","}",""]
         guard (S.notMember out used)
         return (foldr S.insert used ([rows,depth,cols,out] ++ required),render)
 

@@ -302,3 +302,52 @@ its generated C. The builder imports the selected modules' kernels under
 one Zig root per library. The C file records whether a companion is needed
 so an incremental build can regenerate a missing file and remove one that
 has become obsolete.
+
+### Dense products on Apple silicon
+
+With `--loop-backend=zig`, a row-major matrix product can use Arm's
+Scalable Matrix Extension (SME) on supported macOS arm64 machines.
+The source requests single rounding explicitly.
+
+```acton
+for i in range(m):
+    for j in range(n):
+        total = 0.0
+        for k in range(depth):
+            total = std.math.fma(a[i*depth+k], b[k*n+j], total)
+        out[i*n+j] = total
+```
+
+LoopOpt recognises two direct array reads with zero base offsets after
+interchange. The accumulator must start at positive zero. The same
+analysis accepts running indices when their initial values and increments
+give the same addresses. ZigGen checks any dynamic strides against
+`(depth, 1)` for the left input and `(n, 1)` for the right. The existing
+bounds, storage, and minimum size checks still apply, including at least
+16 columns and two terms per sum. Ordinary multiply-add expressions,
+squared distances and transposed panels keep their existing schedules.
+
+The generated kernel tries `tryProduct` before `reduceRows`. On other
+targets the compiler removes that branch. On macOS arm64,
+`base/builtin/sme.zig` checks for SME2 and FP64 outer products before
+executing any SME instructions. The calling thread must have a 64-byte
+streaming vector length and no active streaming mode or live or pending
+matrix state. A call that cannot use SME returns before touching the
+output, so the portable Zig update can run with the original inputs.
+The same fallback applies if the workspace would exceed 8 MiB or its
+allocation fails. Failed bounds checks still use the original checked
+Acton accesses.
+
+The kernel packs up to 512 rows of the left input at a time, rounding
+the row count up to a multiple of 16 for storage. It reads the right
+input directly. Each 16 × 32 output tile accumulates FP64 outer products
+in increasing `k` order, with one fused update per element per step.
+Predicates mask the final rows and columns. The packing and multiplication
+routines each leave streaming mode before returning to Zig.
+
+Set `ACTON_SME=off` before launch to run the portable implementation in
+the same executable. On macOS arm64, `ACTON_SME=trace` reports the
+dispatch decision on standard error for each attempted product.
+`ACTON_SME=trace-off` traces while forcing portable execution.
+Hardware features and the environment setting are cached on first use.
+The thread state and workspace checks run for each eligible call.
