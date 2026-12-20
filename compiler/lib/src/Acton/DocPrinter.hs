@@ -148,8 +148,8 @@ docDeclWithTypes tenv (Def _ n q p k a b d x ddoc) =
                     cleanRetType = cleanupTypeVars typeVarMapping resType
                     typedP = typedPosPars cleanPosRow p
                     typedK = typedKwdPars cleanKwdRow k
-                    cleanConstraints = shownQBinds (cleanupQBinds typeVarMapping qConstraints) typedP typedK (Just cleanRetType)
-                in (docParamsWithTypes typedP typedK, Just cleanRetType, if null q then cleanConstraints else q)
+                    cleanConstraints = shownQBinds q (cleanupQBinds typeVarMapping qConstraints) typedP typedK (Just cleanRetType)
+                in (docParamsWithTypes typedP typedK, Just cleanRetType, cleanConstraints)
             _ -> (docParamsWithTypes p k, a, q)
 
         -- Use docstring from AST declaration
@@ -544,8 +544,8 @@ docDeclUnified useStyle tenv decl@(Def _ n q p k a b d x ddoc) =
                     cleanRetType = cleanupTypeVars typeVarMapping resType
                     typedP = typedPosPars cleanPosRow p
                     typedK = typedKwdPars cleanKwdRow k
-                    cleanConstraints = shownQBinds (cleanupQBinds typeVarMapping qConstraints) typedP typedK (Just cleanRetType)
-                in (docParamsStyledAscii useStyle useStyle typedP typedK, Just cleanRetType, if null q then cleanConstraints else q)
+                    cleanConstraints = shownQBinds q (cleanupQBinds typeVarMapping qConstraints) typedP typedK (Just cleanRetType)
+                in (docParamsStyledAscii useStyle useStyle typedP typedK, Just cleanRetType, cleanConstraints)
             _ -> (docParamsStyledAscii useStyle useStyle p k, a, q)
 
         -- Use docstring from AST declaration
@@ -723,14 +723,14 @@ typedKwdPars :: KwdRow -> KwdPar -> KwdPar
 typedKwdPars kwdRow (KwdPar n t e k) = KwdPar n (extractParamTypeFromKwdRow (nstr n) kwdRow <|> t) e (typedKwdPars kwdRow k)
 typedKwdPars _ k = k
 
--- | The quantifiers that the signature of a function shows: those of the type
--- variables in the printed types of its parameters and its result, and those
--- that their constraints need. Rows after * and ** are not printed, so a type
--- variable that only such a row has is left out.
-shownQBinds :: QBinds -> PosPar -> KwdPar -> Maybe Type -> QBinds
-shownQBinds q p k ret = [ b | b@(QBind v _) <- q, v `elem` vs ]
+-- | The quantifiers that the signature of a function shows: the written ones,
+-- those of the type variables in the printed types of its parameters and its
+-- result, and those that their constraints need. Rows after * and ** are not
+-- printed, so a type variable that only such a row has is left out.
+shownQBinds :: QBinds -> QBinds -> PosPar -> KwdPar -> Maybe Type -> QBinds
+shownQBinds written q p k ret = [ b | b@(QBind v _) <- q, v `elem` vs ]
   where
-    vs = grow (concatMap shown (catMaybes (posTypes p ++ kwdTypes k ++ [ret])))
+    vs = grow ([ v | QBind v _ <- written ] ++ concatMap shown (catMaybes (posTypes p ++ kwdTypes k ++ [ret])))
     posTypes (PosPar _ t _ p') = t : posTypes p'
     posTypes (PosSTAR _ t) = [t]
     posTypes PosNIL = []
@@ -1773,7 +1773,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                     let cleanPosRow = cleanupTypeVars typeVarMapping posRow
                         cleanKwdRow = cleanupTypeVars typeVarMapping kwdRow
                         cleanRetType = cleanupTypeVars typeVarMapping retType
-                        cleanConstraints = shownQBinds (cleanupQBinds typeVarMapping qConstraints)
+                        cleanConstraints = shownQBinds q (cleanupQBinds typeVarMapping qConstraints)
                                                        (typedPosPars cleanPosRow p) (typedKwdPars cleanKwdRow k) (Just cleanRetType)
                         inferredGenerics = extractGenerics cleanConstraints
                         mappedGenerics = if null q && not (null typeVarMapping)

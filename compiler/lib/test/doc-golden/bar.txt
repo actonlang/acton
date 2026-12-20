@@ -203,7 +203,7 @@ extension Data(Processable[str])
     string results.
     
 
-process_items[T](items: list[A]) -> list[T]
+process_items[T, A(Processable[T])](items: list[A]) -> list[T]
   Process a list of processable items
 
     Args:

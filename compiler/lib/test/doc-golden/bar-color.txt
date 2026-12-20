@@ -203,7 +203,7 @@ that are used across the application.
     string results.
     
 
-[1mprocess_items[0m[T](items: [32mlist[A][0m) -> [32mlist[T][0m
+[1mprocess_items[0m[T, A(Processable[T])](items: [32mlist[A][0m) -> [32mlist[T][0m
   Process a list of processable items
 
     Args:

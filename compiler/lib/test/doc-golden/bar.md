@@ -238,7 +238,7 @@ Makes Data implement the Processable protocol
     
 
 
-## `process_items`[T](items: *list[A]*) → *list[T]*
+## `process_items`[T, A(Processable[T])](items: *list[A]*) → *list[T]*
 
 Process a list of processable items
 
