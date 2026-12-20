@@ -1451,130 +1451,6 @@ prettySimplifiedKwdRow (TRow _ _ label rtype d rtail) =
 prettySimplifiedKwdRow (TStar _ _ _) = text "**kwargs"
 prettySimplifiedKwdRow t = prettySimplifiedType t
 
--- | Render type with generic type highlighting, constraints and class links (with current module for relative paths)
-renderTypeWithGenericsConstraintsAndClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> Type -> String
-renderTypeWithGenericsConstraintsAndClassesAndModule currentModule generics constraints classNames t =
-    renderTypeHtmlWithClassesAndModule currentModule generics constraints classNames t
-  where
-    renderTypeHtmlWithClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> Type -> String
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TVar _ tv)
-        | Set.member (tvname tv) gens =
-            let nameStr = render (pretty (tvname tv))
-                -- The protocols this type variable must support
-                preds = fromMaybe [] (lookup (tvname tv) [(tvname qtv, ps) | QBind qtv ps <- cons])
-            in "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
-               "\" data-tooltip=\"" ++ genericTooltip nameStr preds ++ "\">" ++ nameStr ++ "</span>"
-        | otherwise =
-            let simplified = render (pretty (SimplifiedType (TVar NoLoc tv)))
-            in if simplified == render (pretty (tvname tv))
-               then simplified  -- Already simplified
-               else simplified
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TCon _ tc) =
-        renderTConHtmlSimplifiedWithClassesAndModule curMod gens cons classes tc
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TFun _ _ posrow kwdrow restype) =
-        let args = renderFunArgsWithClassesAndModule curMod gens cons classes posrow kwdrow
-        in if null args
-           then renderTypeHtmlWithClassesAndModule curMod gens cons classes restype
-           else args ++ " -> " ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes restype
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TTuple _ posrow kwdrow) =
-        "(" ++ renderTupleArgsWithClassesAndModule curMod gens cons classes posrow kwdrow ++ ")"
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TOpt _ t) =
-        "?" ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes t
-    renderTypeHtmlWithClassesAndModule _ gens _ _ (TNone _) = "None"
-    renderTypeHtmlWithClassesAndModule _ gens _ _ (TWild _) = "_"
-    renderTypeHtmlWithClassesAndModule _ gens _ _ (TNil _ _) = ""
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TRow _ _ label rtype d rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes rtype ++ maybe "" renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes rtail
-    renderTypeHtmlWithClassesAndModule curMod gens cons classes (TStar _ _ rtail) =
-        "*" ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes rtail
-    renderTypeHtmlWithClassesAndModule _ gens _ _ (TFX _ fx) = render (pretty fx)
-    renderTypeHtmlWithClassesAndModule curMod gens _ classes t =
-        render (pretty (SimplifiedType t))  -- Fallback for any other type
-
-    renderTConHtmlSimplifiedWithClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> TCon -> String
-    renderTConHtmlSimplifiedWithClassesAndModule curMod gens cons classes (TC qn ts)
-        | qn == qnList && length ts == 1 = "[" ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes (head ts) ++ "]"
-        | qn == qnDict && length ts == 2 =
-            "{" ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes (head ts) ++ ": " ++
-            renderTypeHtmlWithClassesAndModule curMod gens cons classes (ts !! 1) ++ "}"
-        | qn == qnSetT && length ts == 1 = "{" ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes (head ts) ++ "}"
-        | otherwise =
-            let simpleName = simplifyQName qn
-                nameStr = render (pretty simpleName)
-                -- Generate link based on qualified name with relative paths
-                linkStr = case qn of
-                    NoQ n -> if Set.member n classes
-                            then "<a href=\"#class-" ++ nameStr ++ "\" class=\"type-link\">" ++ nameStr ++ "</a>"
-                            else nameStr
-                    QName m n ->
-                        -- This is a qualified name from another module
-                        let relativePath = computeRelativeModulePath curMod m
-                            url = relativePath ++ "#class-" ++ render (pretty n)
-                        in "<a href=\"" ++ url ++ "\" class=\"type-link\">" ++ nameStr ++ "</a>"
-                    GName m n ->
-                        -- Global name (e.g., from __builtin__)
-                        let modPathList = modPath m
-                        in if modPathList == ["__builtin__"]
-                           then nameStr  -- Don't link builtin types
-                           else
-                               let relativePath = computeRelativeModulePath curMod m
-                                   url = relativePath ++ "#class-" ++ render (pretty n)
-                               in "<a href=\"" ++ url ++ "\" class=\"type-link\">" ++ nameStr ++ "</a>"
-            in linkStr ++ if null ts then "" else "[" ++ intercalate ", " (map (renderTypeHtmlWithClassesAndModule curMod gens cons classes) ts) ++ "]"
-
-    renderFunArgsWithClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> String
-    renderFunArgsWithClassesAndModule curMod gens cons classes posrow kwdrow =
-        let posArgs = renderPosRowWithClassesAndModule curMod gens cons classes posrow
-            kwdArgs = renderKwdRowWithClassesAndModule curMod gens cons classes kwdrow
-        in case (posArgs, kwdArgs) of
-            ("", "") -> ""
-            (p, "") -> "(" ++ p ++ ")"
-            ("", k) -> "(" ++ k ++ ")"
-            (p, k) -> "(" ++ p ++ ", " ++ k ++ ")"
-
-    renderTupleArgsWithClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> String
-    renderTupleArgsWithClassesAndModule curMod gens cons classes posrow kwdrow =
-        let posArgs = renderPosRowWithClassesAndModule curMod gens cons classes posrow
-            kwdArgs = renderKwdRowWithClassesAndModule curMod gens cons classes kwdrow
-        in case (posArgs, kwdArgs) of
-            ("", "") -> ""
-            (p, "") -> p
-            ("", k) -> k
-            (p, k) -> p ++ ", " ++ k
-
-    renderPosRowWithClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> PosRow -> String
-    renderPosRowWithClassesAndModule _ _ _ _ (TNil _ _) = ""
-    renderPosRowWithClassesAndModule curMod gens cons classes (TRow _ _ _ rtype Nothing rtail) =
-        renderTypeHtmlWithClassesAndModule curMod gens cons classes rtype ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderPosRowWithClassesAndModule curMod gens cons classes rtail
-    renderPosRowWithClassesAndModule curMod gens cons classes (TRow _ _ label rtype (Just d) rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes rtype ++ renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderPosRowWithClassesAndModule curMod gens cons classes rtail
-    renderPosRowWithClassesAndModule _ _ _ _ (TStar _ _ _) = "*args"
-    renderPosRowWithClassesAndModule curMod gens cons classes t = renderTypeHtmlWithClassesAndModule curMod gens cons classes t
-
-    renderKwdRowWithClassesAndModule :: ModName -> Set Name -> QBinds -> Set Name -> KwdRow -> String
-    renderKwdRowWithClassesAndModule _ _ _ _ (TNil _ _) = ""
-    renderKwdRowWithClassesAndModule curMod gens cons classes (TRow _ _ label rtype Nothing rtail) =
-        render (pretty label) ++ "=" ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes rtype ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderKwdRowWithClassesAndModule curMod gens cons classes rtail
-    renderKwdRowWithClassesAndModule curMod gens cons classes (TRow _ _ label rtype (Just d) rtail) =
-        render (pretty label) ++ ": " ++ renderTypeHtmlWithClassesAndModule curMod gens cons classes rtype ++ renderDefaultSpec d ++
-        case rtail of
-            TNil _ _ -> ""
-            _ -> ", " ++ renderKwdRowWithClassesAndModule curMod gens cons classes rtail
-    renderKwdRowWithClassesAndModule _ _ _ _ (TStar _ _ _) = "**kwargs"
-    renderKwdRowWithClassesAndModule curMod gens cons classes t = renderTypeHtmlWithClassesAndModule curMod gens cons classes t
-
 -- | Render type with generic type highlighting, constraints, class links and scope
 renderTypeWithGenericsConstraintsClassesModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> Type -> String
 renderTypeWithGenericsConstraintsClassesModuleAndScope currentModule generics constraints classNames scope t =
@@ -1587,7 +1463,8 @@ renderTypeWithGenericsConstraintsClassesModuleAndScope currentModule generics co
                 -- The protocols this type variable must support
                 preds = fromMaybe [] (lookup (tvname tv) [(tvname qtv, ps) | QBind qtv ps <- cons])
             in "<span class=\"generic-type\" data-generic=\"" ++ nameStr ++
-               "\" data-scope=\"" ++ scope ++
+               -- Without a scope, hovering highlights no other generic
+               (if null scope then "" else "\" data-scope=\"" ++ scope) ++
                "\" data-tooltip=\"" ++ genericTooltip nameStr preds ++ "\">" ++ nameStr ++ "</span>"
         | otherwise =
             let simplified = render (pretty (SimplifiedType (TVar NoLoc tv)))
@@ -1740,8 +1617,8 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                 Just info -> (t, extractNameDocstring info)
                 _ -> (t, ddoc)
             header = text "<h2 class=\"type-context\"><span class=\"keyword\">type</span> <code>" <> pretty n <> text "</code>" <>
-                     docGenericsHtmlWithHighlight generics q <> text " = <span class=\"type\">" <>
-                     text (renderTypeWithGenericsConstraintsAndClassesAndModule curMod generics [] classNames targetType) <>
+                     docGenericsHtmlWithHighlightAndScope generics "" q <> text " = <span class=\"type\">" <>
+                     text (renderTypeWithGenericsConstraintsClassesModuleAndScope curMod generics [] classNames "" targetType) <>
                      text "</span></h2>"
             docstr = case mdocstring of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
@@ -1802,15 +1679,15 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                 Just (NAct qConstraints (ActorParams _ posRow kwdRow) us _ _ _) ->
                     let inferredGenerics = extractGenerics qConstraints
                         combinedGenerics = Set.union explicitGenerics inferredGenerics
-                    in (enrichParamsWithTypesHtmlAndClassesModule curMod combinedGenerics qConstraints classNames posRow kwdRow p k, combinedGenerics, qConstraints)
-                _ -> (docParamsHtmlWithGenericsAndClassesModule curMod explicitGenerics classNames p k, explicitGenerics, [])
+                    in (enrichParamsWithTypesHtmlAndClassesModuleAndScope curMod combinedGenerics qConstraints classNames "" posRow kwdRow p k, combinedGenerics, qConstraints)
+                _ -> (docParamsHtmlWithGenericsAndClassesModuleAndScope curMod explicitGenerics classNames "" p k, explicitGenerics, [])
 
-            -- Always use docConstraintsHtml for rich tooltips - it handles both constrained and unconstrained generics
+            -- Always use docConstraintsHtmlWithScope for rich tooltips - it handles both constrained and unconstrained generics
             genericsDoc = if null q && null constraints
                          then empty  -- No generics at all
                          else if null constraints
-                              then docConstraintsHtml allGenerics q
-                              else docConstraintsHtml allGenerics constraints
+                              then docConstraintsHtmlWithScope allGenerics "" q
+                              else docConstraintsHtmlWithScope allGenerics "" constraints
             header = text "<h2 class=\"type-context\"><span class=\"keyword\">" <> text (declKeyword deco "actor") <> text "</span> <code>" <> pretty n <> text "</code>" <>
                      genericsDoc <> (if a == Abstract then empty else paramsWithTypes) <> text "</h2>"
             docstr = case ddoc of
@@ -1825,7 +1702,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
 
     docClassHtmlWithModule tenv curMod classNames n q a b deco ddoc =
         let generics = extractGenerics q
-            -- Always use docConstraintsHtml for rich tooltips - it handles both constrained and unconstrained generics
+            -- Always use docConstraintsHtmlWithScope for rich tooltips - it handles both constrained and unconstrained generics
             classScope = "class-" ++ nstr n
             genericsDoc = if null q
                          then empty  -- No generics at all
@@ -1843,7 +1720,7 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
 
     docProtocolHtmlWithModule tenv curMod classNames n q a b ddoc =
         let generics = extractGenerics q
-            -- Always use docConstraintsHtml for rich tooltips - it handles both constrained and unconstrained generics
+            -- Always use docConstraintsHtmlWithScope for rich tooltips - it handles both constrained and unconstrained generics
             protocolScope = "protocol-" ++ nstr n
             genericsDoc = if null q
                          then empty  -- No generics at all
@@ -1861,10 +1738,10 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
 
     docExtensionHtmlWithModule tenv curMod classNames q c a b ddoc =
         let generics = extractGenerics q
-            -- Always use docConstraintsHtml for rich tooltips - it handles both constrained and unconstrained generics
+            -- Always use docConstraintsHtmlWithScope for rich tooltips - it handles both constrained and unconstrained generics
             genericsDoc = if null q
                          then empty  -- No generics at all
-                         else docConstraintsHtml generics q
+                         else docConstraintsHtmlWithScope generics "" q
             header = text "<h2 class=\"type-context\"><span class=\"keyword\">extension</span> <code>" <> pretty c <> text "</code>" <>
                      genericsDoc <> docAncestorsHtmlWithGenericsAndClassesModule curMod generics classNames a <> text "</h2>"
             docstr = case ddoc of
@@ -1880,47 +1757,12 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
     nl2br = intercalate "<br>" . lines
 
 -- | Parameters in HTML, with the types that the type checker gave them in the
--- rows, or else their annotations
-enrichParamsWithTypesHtmlAndClassesModule :: ModName -> Set Name -> QBinds -> Set Name -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
-enrichParamsWithTypesHtmlAndClassesModule curMod generics constraints classNames posRow kwdRow p k =
-    text "(" <> enrichPosParamsHtmlModule curMod generics constraints classNames (typedPosPars posRow p) <>
-    docKwdParSepHtml p k <>
-    enrichKwdParamsHtmlModule curMod generics constraints classNames (typedKwdPars kwdRow k) <> text ")"
-
--- | Parameters in HTML as above, with scope for generic type highlighting
+-- rows, or else their annotations, and the scope for generic type highlighting
 enrichParamsWithTypesHtmlAndClassesModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> PosRow -> KwdRow -> PosPar -> KwdPar -> Doc
 enrichParamsWithTypesHtmlAndClassesModuleAndScope curMod generics constraints classNames scope posRow kwdRow p k =
     text "(" <> enrichPosParamsHtmlModuleAndScope curMod generics constraints classNames scope (typedPosPars posRow p) <>
     docKwdParSepHtml p k <>
     enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope (typedKwdPars kwdRow k) <> text ")"
-
-enrichPosParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> PosPar -> Doc
-enrichPosParamsHtmlModule _ _ _ _ PosNIL = empty
-enrichPosParamsHtmlModule curMod generics constraints classNames (PosPar n t e p) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlModule curMod generics constraints classNames t <>
-                formatDefaultHtml e
-        nextParams = enrichPosParamsHtmlModule curMod generics constraints classNames p
-    in if isEmpty nextParams
-       then param
-       else param <> text ", " <> nextParams
-enrichPosParamsHtmlModule curMod generics constraints classNames (PosSTAR n t) =
-    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-    formatTypeHtmlModule curMod generics constraints classNames t
-
-enrichKwdParamsHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> KwdPar -> Doc
-enrichKwdParamsHtmlModule _ _ _ _ KwdNIL = empty
-enrichKwdParamsHtmlModule curMod generics constraints classNames (KwdPar n t e k) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlModule curMod generics constraints classNames t <>
-                formatDefaultHtml e
-        nextParams = enrichKwdParamsHtmlModule curMod generics constraints classNames k
-    in if isEmpty nextParams
-       then param
-       else param <> text ", " <> nextParams
-enrichKwdParamsHtmlModule curMod generics constraints classNames (KwdSTAR n t) =
-    text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-    formatTypeHtmlModule curMod generics constraints classNames t
 
 -- | Positional parameters in HTML with scope
 enrichPosParamsHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> PosPar -> Doc
@@ -1952,54 +1794,10 @@ enrichKwdParamsHtmlModuleAndScope curMod generics constraints classNames scope (
        then param
        else param <> text ", " <> nextParams
 
-formatTypeHtmlModule :: ModName -> Set Name -> QBinds -> Set Name -> Maybe Type -> Doc
-formatTypeHtmlModule _ _ _ _ Nothing = empty
-formatTypeHtmlModule curMod generics constraints classNames (Just t) =
-    text ": <span class=\"type\">" <> text (renderTypeWithGenericsConstraintsAndClassesAndModule curMod generics constraints classNames t) <> text "</span>"
-
 formatTypeHtmlModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> Maybe Type -> Doc
 formatTypeHtmlModuleAndScope _ _ _ _ _ Nothing = empty
 formatTypeHtmlModuleAndScope curMod generics constraints classNames scope (Just t) =
     text ": <span class=\"type\">" <> text (renderTypeWithGenericsConstraintsClassesModuleAndScope curMod generics constraints classNames scope t) <> text "</span>"
-
-docParamsHtmlWithGenericsAndClassesModule :: ModName -> Set Name -> Set Name -> PosPar -> KwdPar -> Doc
-docParamsHtmlWithGenericsAndClassesModule _ _ _ PosNIL KwdNIL = text "()"
-docParamsHtmlWithGenericsAndClassesModule curMod generics classNames p k =
-    text "(" <> docPosParamsHtmlWithGenericsAndClassesModule curMod generics classNames p <>
-    docKwdParSepHtml p k <>
-    docKwdParamsHtmlWithGenericsAndClassesModule curMod generics classNames k <> text ")"
-
-docPosParamsHtmlWithGenericsAndClassesModule :: ModName -> Set Name -> Set Name -> PosPar -> Doc
-docPosParamsHtmlWithGenericsAndClassesModule _ _ _ PosNIL = empty
-docPosParamsHtmlWithGenericsAndClassesModule curMod generics classNames (PosPar n t e p) =
-    -- Skip witness parameters
-    if isWitnessParam n
-    then docPosParamsHtmlWithGenericsAndClassesModule curMod generics classNames p
-    else
-        let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                    formatTypeHtmlModule curMod generics [] classNames t <>
-                    formatDefaultHtml e
-            nextParams = docPosParamsHtmlWithGenericsAndClassesModule curMod generics classNames p
-        in if isEmpty nextParams
-           then param
-           else param <> text ", " <> nextParams
-docPosParamsHtmlWithGenericsAndClassesModule curMod generics classNames (PosSTAR n t) =
-    text "*<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-    formatTypeHtmlModule curMod generics [] classNames t
-
-docKwdParamsHtmlWithGenericsAndClassesModule :: ModName -> Set Name -> Set Name -> KwdPar -> Doc
-docKwdParamsHtmlWithGenericsAndClassesModule _ _ _ KwdNIL = empty
-docKwdParamsHtmlWithGenericsAndClassesModule curMod generics classNames (KwdPar n t e k) =
-    let param = text "<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-                formatTypeHtmlModule curMod generics [] classNames t <>
-                formatDefaultHtml e
-        nextParams = docKwdParamsHtmlWithGenericsAndClassesModule curMod generics classNames k
-    in if isEmpty nextParams
-       then param
-       else param <> text ", " <> nextParams
-docKwdParamsHtmlWithGenericsAndClassesModule curMod generics classNames (KwdSTAR n t) =
-    text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
-    formatTypeHtmlModule curMod generics [] classNames t
 
 -- | Document parameters with scope for generic type highlighting
 docParamsHtmlWithGenericsAndClassesModuleAndScope :: ModName -> Set Name -> Set Name -> String -> PosPar -> KwdPar -> Doc
@@ -2041,11 +1839,6 @@ docKwdParamsHtmlWithGenericsAndClassesModuleAndScope curMod generics classNames 
     text "**<span class=\"param-name\">" <> pretty n <> text "</span>" <>
     formatTypeHtmlModuleAndScope curMod generics [] classNames scope t
 
-docRetTypeHtmlWithGenericsConstraintsAndClassesModule :: ModName -> Set Name -> QBinds -> Set Name -> Maybe Type -> Doc
-docRetTypeHtmlWithGenericsConstraintsAndClassesModule _ _ _ _ Nothing = empty
-docRetTypeHtmlWithGenericsConstraintsAndClassesModule curMod generics constraints classNames (Just t) =
-    text " → <span class=\"type\">" <> text (renderTypeWithGenericsConstraintsAndClassesAndModule curMod generics constraints classNames t) <> text "</span>"
-
 -- | Document return type in HTML format with scope
 docRetTypeHtmlWithGenericsConstraintsAndClassesModuleAndScope :: ModName -> Set Name -> QBinds -> Set Name -> String -> Maybe Type -> Doc
 docRetTypeHtmlWithGenericsConstraintsAndClassesModuleAndScope _ _ _ _ _ Nothing = empty
@@ -2056,7 +1849,7 @@ docAncestorsHtmlWithGenericsAndClassesModule :: ModName -> Set Name -> Set Name 
 docAncestorsHtmlWithGenericsAndClassesModule _ _ _ [] = empty
 docAncestorsHtmlWithGenericsAndClassesModule curMod generics classNames (a:_) =
     let (_, tc) = a
-    in text "(<span class=\"type\">" <> text (renderTypeWithGenericsConstraintsAndClassesAndModule curMod generics [] classNames (TCon NoLoc tc)) <> text "</span>)"
+    in text "(<span class=\"type\">" <> text (renderTypeWithGenericsConstraintsClassesModuleAndScope curMod generics [] classNames "" (TCon NoLoc tc)) <> text "</span>)"
 
 -- | Extract class members (attributes and methods) from a class body
 extractClassMembers :: Suite -> ([(Name, Maybe Type)], [(Name, QBinds, PosPar, KwdPar, Maybe Type, Maybe String)])
@@ -2147,7 +1940,7 @@ docProtocolBodyHtmlWithGenericsTypesAndClassesModule te curMod generics classNam
 docAttributeHtmlWithGenericsAndClassesModule :: ModName -> Set Name -> Set Name -> (Name, Maybe Type) -> Doc
 docAttributeHtmlWithGenericsAndClassesModule curMod generics classNames (n, t) =
     text "<div class=\"attribute-item\"><code>" <> pretty n <> text "</code>" <>
-    formatTypeHtmlModule curMod generics [] classNames t <> text "</div>"
+    formatTypeHtmlModuleAndScope curMod generics [] classNames "" t <> text "</div>"
 
 -- | The constants, attributes and methods of an actor in HTML, with the types
 -- they have among its names
@@ -2179,10 +1972,10 @@ docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames (n,
     let nl2br = intercalate "<br>" . lines
         inferredParams = case lookup n te of
             Just (NDef (TSchema _ _ (TFun _ _ posRow kwdRow retType)) _ _) ->
-                (enrichParamsWithTypesHtmlAndClassesModule curMod generics [] classNames posRow kwdRow p k, Just retType)
+                (enrichParamsWithTypesHtmlAndClassesModuleAndScope curMod generics [] classNames "" posRow kwdRow p k, Just retType)
             Just (NSig (TSchema _ _ (TFun _ _ posRow kwdRow retType)) _ _) ->
-                (enrichParamsWithTypesHtmlAndClassesModule curMod generics [] classNames posRow kwdRow p k, Just retType)
-            _ -> (docParamsHtmlWithGenericsAndClassesModule curMod generics classNames p k, ret)
+                (enrichParamsWithTypesHtmlAndClassesModuleAndScope curMod generics [] classNames "" posRow kwdRow p k, Just retType)
+            _ -> (docParamsHtmlWithGenericsAndClassesModuleAndScope curMod generics classNames "" p k, ret)
         (params, inferredRetType) = inferredParams
         -- As in the terminal and Markdown output, a method that returns None
         -- shows no return type
@@ -2194,18 +1987,14 @@ docMethodHtmlWithGenericsTypesAndClassesModule te curMod generics classNames (n,
         allGenerics = Set.union generics methodGenerics
         genericsDoc = if null q
                      then empty
-                     else docConstraintsHtml methodGenerics q
+                     else docConstraintsHtmlWithScope methodGenerics "" q
         methodSig = text "<div class=\"method-item\">" $+$
                     text "<div class=\"method-signature\"><code>" <> pretty n <> text "</code>" <>
-                    genericsDoc <> params <> docRetTypeHtmlWithGenericsConstraintsAndClassesModule curMod allGenerics [] classNames retType <> text "</div>"
+                    genericsDoc <> params <> docRetTypeHtmlWithGenericsConstraintsAndClassesModuleAndScope curMod allGenerics [] classNames "" retType <> text "</div>"
         methodDoc = case docstr of
             Just ds -> text "<div class=\"method-doc\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
             Nothing -> empty
     in methodSig $+$ methodDoc $+$ text "</div>"
-
--- | Render generics with highlighting for HTML
-docGenericsHtmlWithHighlight :: Set Name -> QBinds -> Doc
-docGenericsHtmlWithHighlight generics q = docGenericsHtmlWithHighlightAndScope generics "" q
 
 -- | Render generics with highlighting and scope for HTML
 docGenericsHtmlWithHighlightAndScope :: Set Name -> String -> QBinds -> Doc
@@ -2221,10 +2010,6 @@ docGenericsHtmlWithHighlightAndScope generics scope q =
                else text nameStr
         genericsDoc = punctuate (text ", ") (map renderGeneric q)
     in text "[" <> hcat genericsDoc <> text "]"
-
--- | Document type constraints in HTML format
-docConstraintsHtml :: Set Name -> QBinds -> Doc
-docConstraintsHtml generics constraints = docConstraintsHtmlWithScope generics "" constraints
 
 -- | Document type constraints in HTML format with scope
 docConstraintsHtmlWithScope :: Set Name -> String -> QBinds -> Doc
