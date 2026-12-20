@@ -99,7 +99,7 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         return (used,\header -> unlines ([header,"    @setFloatMode(.strict);"] ++ code ++ ["}",""]))
 
     -- The shared traversal owns the seed and the update of dst[i*cols+j].
-    -- Check all three addresses before extracting the scalar contribution.
+    -- Check all three addresses before extracting the accumulator update.
     -- Other layouts and convolution use the direct schedule emitter above.
     rowReduction dst = do
         L.Counted i [L.Run row, L.Counted j [L.Run [Expr _ initial]],
@@ -119,7 +119,8 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         Float _ seed _ <- store initial
         guard (not (isNaN seed || isInfinite seed))
         Expr _ write : revStmts <- pure (reverse inner)
-        BinOp _ old Plus term <- store write
+        rhs <- store write
+        Just (old,step) <- pure (L.splitUpdate rhs)
         Call _ f (PosArg src (PosArg ix PosNil)) KwdNil <- pure (L.unwrap old)
         guard (L.primitive f == Just primUArrayGetFloat)
         dense src ix
@@ -140,7 +141,9 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
         V depth _ <- argument (Limit k)
         let indices = M.insert k (ref "k") (M.insert j (ref "j") env)
         (env',innerCode) <- block (statement packed 1) indices (reverse revStmts)
-        V x ds <- value packed env' term
+        V x ds <- case step of
+            L.AddTerm term -> bin "+" (ref "acc") <$> value packed env' term
+            L.Fused u v -> mulAdd <$> value packed env' u <*> value packed env' v <*> pure (ref "acc")
         (_,params) <- get
         (helper,extra,required) <- case packed of
             Nothing -> pure ("reduceRows",[],[])
@@ -154,8 +157,8 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
             label n = if S.member n used then n else "_"
             ctx = if null fields then "_" else "ctx"
             signature = intercalate ", " $ [label n ++ ": i64" | n <- ["i","k","j"]] ++
-                        [label "panel_value" ++ ": f64" | Just _ <- [packed]]
-            fn = sym ++ "_term"
+                        ["acc: f64"] ++ [label "panel_value" ++ ": f64" | Just _ <- [packed]]
+            fn = sym ++ "_update"
             context = ".{ " ++ intercalate ", " ["." ++ n ++ " = " ++ n | n <- fields] ++ " }"
             bindings = ["    const " ++ n ++ " = ctx." ++ n ++ ";" | n <- fields]
             args = ["f64",show seed,fn,rows,depth,cols,out,context] ++ extra
@@ -182,7 +185,11 @@ schedule sym (L.Nest scope domains checks _) proof (L.Interchange requirements l
             _ -> value Nothing env sub
         return (V (p ++ "[@intCast(" ++ ix ++ ")]") (ps ++ deps))
     bound env n = maybe (fail "missing scheduled index") return (M.lookup n env)
+    mulAdd (V x xs) (V y ys) (V z zs) =
+        V ("@mulAdd(f64, " ++ x ++ ", " ++ y ++ ", " ++ z ++ ")") (xs ++ ys ++ zs)
     value packed env e = case L.unwrap e of
+        call | Just (x,y,z) <- L.fmaArgs call ->
+            mulAdd <$> value packed env x <*> value packed env y <*> value packed env z
         Var _ (NoQ n) | Just x <- M.lookup n env -> pure x
                       | M.member n scope -> invariant (L.unwrap e)
         dot@Dot{} -> invariant dot

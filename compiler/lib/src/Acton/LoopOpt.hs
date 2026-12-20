@@ -5,13 +5,14 @@ module Acton.LoopOpt
     , Pointwise(..), Scalar(..), pointwise, pointwisePlans
     , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
+    , ReductionStep(..), splitUpdate, fmaArgs
     , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor, scheduleBounds
     ) where
 
 import Acton.Syntax
 import Acton.Names (assigned, free)
 import Acton.Builtin (tArray, tFloat, tInt)
-import Acton.BuiltinCalls (primUArrayGetFloat, primUArraySetFloat, primUArrayLen)
+import Acton.BuiltinCalls (mathFma, primUArrayGetFloat, primUArraySetFloat, primUArrayLen)
 import Control.Monad (foldM, guard)
 import Control.Applicative ((<|>))
 import Data.Int (Int64)
@@ -245,7 +246,7 @@ clippedBound scope ix e = do
         _ -> Nothing
 
 -- Integer locals describe offsets. Float locals can carry reductions, but
--- cannot influence an address or a trip count. No calls, control transfers,
+-- cannot influence an address or a trip count. No opaque calls, control transfers,
 -- outer-variable assignments or changes of array identity are permitted.
 type Indices = Map.Map Name Bound
 
@@ -328,6 +329,8 @@ analyzeNest scope first loop following = do
 
     scalar ix fs e = case unwrap e of
         Float{} -> Just []
+        call | Just (x,y,z) <- fmaArgs call ->
+            concat <$> mapM (scalar ix fs) [x,y,z]
         Var _ (NoQ n) | n `elem` fs -> Just []
         BinOp _ x op y | op `elem` [Plus, Minus, Mult] ->
             (++) <$> scalar ix fs x <*> scalar ix fs y
@@ -454,8 +457,12 @@ interchange [ Domain i [] _ outer []
     (acc, seed, a, pos) <- reduction initial store
     guard (local pos == Just i)
     NormalizedFor _ _ _ _ _ _ [_, add] <- normalizedFor start inner
-    term <- contribution acc add
-    BinOp _ lhs Mult rhs <- pure (unwrap term)
+    step <- contribution acc add
+    (lhs,rhs) <- case step of
+        AddTerm term -> do
+            BinOp _ x Mult y <- pure (unwrap term)
+            return (x,y)
+        Fused x y -> return (x,y)
     let j = differenceIndex i k
         raw n = UnBox tInt (eVar n)
         -- Keep operand order, including for a reversed product.
@@ -473,7 +480,10 @@ interchange [ Domain i [] _ outer []
     let dest = eBinOp (raw k) Plus (raw j)
         write p value = Expr loc (eCallV primUArraySetFloat [a, p, value])
         partial = eCallV primUArrayGetFloat [a, dest]
-        update = write dest (eBinOp partial Plus (eBinOp x Mult y))
+        mapped = case step of
+            AddTerm _ -> AddTerm (eBinOp x Mult y)
+            Fused _ _ -> Fused x y
+        update = write dest (applyStep partial mapped)
     return (Then (Counted i [Run [write pos seed]]) (Counted k [Counted j [Run [update]]]))
 -- For one outer iteration, j must select a different output slot for
 -- every column. Reads may overlap one another but never the output.
@@ -489,14 +499,14 @@ interchange [ Domain i [] _ outer []
     NormalizedFor _ _ _ _ _ _ (_:body) <- normalizedFor start inner
     let (temps, step) = span (binding tFloat) body
     add : updates <- pure step
-    term <- contribution acc add
-    guard (acc `notElem` free temps && acc `notElem` free term)
+    stepOp <- contribution acc add
+    guard (acc `notElem` free temps)
     -- Stage 2 has verified the trailing increments, including the final
     -- update. Reconstruct each running index from its initial value at k.
     advances <- mapM (advanceAt k (assigned offsets)) updates
     let write e = Expr loc (eCallV primUArraySetFloat [a, pos, e])
         partial = eCallV primUArrayGetFloat [a, pos]
-        update = write (eBinOp partial Plus term)
+        update = write (applyStep partial stepOp)
         -- Avoid repeating input-only offsets in the initialisation loop.
         initOffsets = if any (`elem` free pos) (assigned offsets) then offsets else []
         initCols = Counted j [Run (initOffsets ++ [write initial])]
@@ -521,12 +531,39 @@ reduction (Assign _ [PVar _ acc (Just (TUnboxed _ t))] initial) store = do
     return (acc, initial, a, pos)
 reduction _ _ = Nothing
 
-contribution :: Name -> Stmt -> Maybe Expr
-contribution acc (AugAssign _ target PlusA rhs)
-  | local target == Just acc = Just rhs
-contribution acc (Assign _ [PVar _ n Nothing] rhs)
-  | n == acc, BinOp _ lhs Plus term <- unwrap rhs, local lhs == Just acc = Just term
-contribution _ _ = Nothing
+-- Keep the operands of an explicit FMA independent until combined with
+-- the partial sum. Building a multiplication node here would round too early.
+data ReductionStep = AddTerm Expr | Fused Expr Expr
+
+fmaArgs :: Expr -> Maybe (Expr,Expr,Expr)
+fmaArgs e = do
+    Call _ f (PosArg x (PosArg y (PosArg z PosNil))) KwdNil <- pure (unwrap e)
+    guard (primitive f == Just mathFma)
+    return (x,y,z)
+
+splitUpdate :: Expr -> Maybe (Expr,ReductionStep)
+splitUpdate e
+  | BinOp _ old Plus t <- unwrap e = Just (old, AddTerm t)
+  | Just (x,y,old) <- fmaArgs e = Just (old, Fused x y)
+  | otherwise = Nothing
+
+applyStep :: Expr -> ReductionStep -> Expr
+applyStep old (AddTerm term) = eBinOp old Plus term
+applyStep old (Fused x y) = eCallV mathFma [x,y,old]
+
+contribution :: Name -> Stmt -> Maybe ReductionStep
+contribution acc stmt = do
+    step <- case stmt of
+        AugAssign _ target PlusA rhs | local target == Just acc -> Just (AddTerm rhs)
+        Assign _ [PVar _ n Nothing] rhs | n == acc -> do
+            (old,op) <- splitUpdate rhs
+            guard (local old == Just acc)
+            return op
+        _ -> Nothing
+    -- A second read of acc through either operand would change the recurrence.
+    let operands = case step of AddTerm x -> [x]; Fused x y -> [x,y]
+    guard (acc `notElem` free operands)
+    return step
 
 data Stride = Invariant | Unit | Dynamic Expr | Other
 
