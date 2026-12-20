@@ -2,6 +2,7 @@
 -- path and describe the proven fast paths separately, without C expressions.
 module Acton.LoopOpt
     ( LoopBackend(..), Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
+    , MatrixAccess(..), lowerMatrices, fillSchedule
     , DotProduct(..), DotPlan(..), RowPlan(..), dotIters, dotPlan, rowPlan
     , Pointwise(..), Scalar(..), pointwise, pointwisePlans
     , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
@@ -12,13 +13,15 @@ module Acton.LoopOpt
 
 import Acton.Syntax
 import Acton.Names (assigned, free)
-import Acton.Builtin (tArray, tFloat, tInt)
-import Acton.BuiltinCalls (mathFma, primUArrayGetFloat, primUArraySetFloat, primUArrayLen)
+import Acton.Builtin (tArray, tFloat, tInt, qnFloat)
+import Utils (SrcLoc)
+import Acton.BuiltinCalls (qnMatrix, qnMatrixGetFloat, qnMatrixSetFloat, mathFma,
+                          primUArrayGetFloat, primUArraySetFloat, primUArrayLen)
 import Control.Monad (foldM, guard)
 import Control.Applicative ((<|>))
 import Data.Int (Int64)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (nubBy)
+import Data.List (nubBy, unsnoc)
 import qualified Data.Map.Strict as Map
 
 -- Backend choice affects emission only. Both backends use the same proofs.
@@ -85,7 +88,8 @@ optimize m = Optimized m (Map.fromList (declarations (mbody m)))
       | Just (NormalizedFor iter _ _ _ _ _ consumer) <- normalizedFor initIter loop =
           let simple = Simple <$> analyze scope consumer following
               dot = DotLoop <$> analyzeDot scope consumer following
-              nest = Nested <$> analyzeNest scope initIter loop following
+              nest = Nested <$> (analyzeNest scope initIter loop following <|>
+                                 matrixNest scope initIter loop following)
               more = loops scope following
           in maybe more (\plan -> (iter, plan) : more) (simple <|> dot <|> nest)
     loops scope (Assign _ [PVar _ n (Just t)] _ : rest) = loops (Map.insert n t scope) rest
@@ -143,6 +147,7 @@ arrayLength e = do
 type Scope = Map.Map Name Type
 data Nest = Nest Scope [Domain] [Check] (Maybe NestPlan)
 data NestPlan = Reordered Schedule | DenseRows Expr RowPlan
+              | Matrix Name SrcLoc MatrixLoop | InOrder Schedule
 data Domain = Domain Name Suite Stmt Stmt Suite
 
 -- A missing optional end changes range(start, None) into range(0, start).
@@ -247,6 +252,122 @@ clippedBound scope ix e = do
             local x == Just i, local y == Just n -> Just (LowerClip i rhs)
         _ | successorOf i yes && local no == Just n -> Just (UpperClip i rhs)
         _ -> Nothing
+
+-- Match the resolved two-coordinate accessors from Boxing. Retain the
+-- original range statements until CodeGen proves that all induction
+-- variables are zero-based, unit-stride counters with invariant limits.
+data MatrixLoop = Fill Expr | Multiply Expr DotProduct
+
+matrixNest :: Scope -> Stmt -> Stmt -> Suite -> Maybe Nest
+matrixNest scope start outer following = do
+    (i,bindI,[next,inner]) <- counter start outer
+    (j,bindJ,body) <- counter next inner
+    guard (i /= j)
+    (prefix, Expr loc store) <- unsnoc body
+    Call _ f (PosArg a (PosArg r (PosArg c (PosArg value PosNil)))) KwdNil <- pure (unwrap store)
+    guard (primitive f == Just qnMatrixSetFloat && local r == Just i && local c == Just j)
+    dst <- matrix a
+    guard (all (`notElem` free following) (assigned [outer]))
+    let rows = Domain i [] start outer []
+        cols = Domain j [bindI] next inner []
+        plan ds op = Nest scope (rows:cols:ds) [] (Just (Matrix dst loc op))
+    case prefix of
+        [] -> return (plan [] (Fill value))
+        [initial@(Assign _ [PVar _ acc (Just (TUnboxed _ t))] seed),initK,loopK] -> do
+            guard (t == tFloat && local value == Just acc && Map.notMember acc scope)
+            Float{} <- pure (unwrap seed)
+            (k,_,[step]) <- counter initK loopK
+            guard (k /= i && k /= j && acc `notElem` [i,j,k])
+            (x,y,fused) <- productOperands acc step
+            left <- readAt i k x
+            right <- readAt k j y
+            let depth = Domain k [bindJ,initial] initK loopK [Expr loc store]
+            return (plan [depth] (Multiply seed (DotProduct left right fused)))
+        _ -> Nothing
+  where
+    counter first loop = do
+        NormalizedFor _ _ _ _ _ _ (bind@(Assign _ [PVar _ i (Just _)] _) : rest) <-
+            normalizedFor first loop
+        guard (Map.notMember i scope)
+        return (i,bind,rest)
+    matrix e = do
+        n <- local e
+        TCon _ (TC q [t]) <- Map.lookup n scope
+        guard (q == qnMatrix && t == tFloat)
+        return n
+    readAt i j e = do
+        Call _ f (PosArg a (PosArg r (PosArg c PosNil))) KwdNil <- pure (unwrap e)
+        guard (primitive f == Just qnMatrixGetFloat && local r == Just i && local c == Just j)
+        matrix a
+
+-- A matrix can occur in two roles (e.g. a*a). Check the shape for each
+-- role, but give each receiver just one synthetic array binding.
+data MatrixAccess = MatrixAccess Name Name Name Name  -- receiver, array, row, column
+
+-- Use the same dimensions for the row-major address, the proof of its
+-- largest index, and the runtime layout checks. The original matrix
+-- operations are still available if any of the checks fail.
+lowerMatrices :: (QName -> QName) -> Nest -> Limits -> Maybe (Nest,[MatrixAccess])
+lowerMatrices resolve (Nest scope ds _ (Just (Matrix dst loc op))) proof = do
+    guard (Map.null (differenceBounds proof))
+    let limits = upperBounds proof
+        raw n = UnBox tInt (eVar n)
+        access mode m i j = do
+            width <- Map.lookup j limits
+            let slot = Derived m (globalName "matrix_buffer")
+                ix = eBinOp (eBinOp (raw i) Mult width) Plus (raw j)
+                bound = Sum (Scale (Counter i) (Fixed width)) (Counter j)
+            return ((eVar slot,ix),(MatrixAccess m slot i j,Fits mode slot bound))
+        finish accesses plan =
+            let (matrices,checks) = unzip accesses
+                arrays = Map.fromList [(slot,tArray tFloat) | MatrixAccess _ slot _ _ <- matrices]
+            in (Nest (arrays `Map.union` scope) ds checks (Just plan),matrices)
+    (Domain i _ _ _ _:Domain j _ _ _ _:rest) <- pure ds
+    ((out,pos),output) <- access WriteAt dst i j
+    case (rest,op) of
+        ([],Fill value) -> do
+            guard (fillValue resolve scope i j value)
+            let store = Expr loc (eCallV primUArraySetFloat [out,pos,value])
+            return (finish [output] (InOrder (Counted i [Counted j [Run [store]]])))
+        ([Domain k _ _ _ _],Multiply seed (DotProduct a b fused)) -> do
+            ((x,p),left) <- access ReadAt a i k
+            ((y,q),right) <- access ReadAt b k j
+            let u = eCallV primUArrayGetFloat [x,p]
+                v = eCallV primUArrayGetFloat [y,q]
+                step = if fused then Fused u v else AddTerm (eBinOp u Mult v)
+                schedule = reductionSchedule i j k [] [] [] loc out pos seed step
+                result = finish [left,right,output] (Reordered schedule)
+            -- Reuse the ordinary dependence, size and separation checks.
+            _ <- scheduleFor limits (fst result)
+            return result
+        _ -> Nothing
+lowerMatrices _ nest _ = Just (nest,[])
+
+-- A fill may compute negative values from counters. These arithmetic
+-- expressions do not form part of the proof for the store address.
+fillValue :: (QName -> QName) -> Scope -> Name -> Name -> Expr -> Bool
+fillValue resolve scope i j = scalar
+  where
+    invariant t n = case Map.lookup n scope of
+        Just (TUnboxed _ u) -> t == u
+        _ -> False
+    scalar e = case unwrap e of
+        Float{} -> True
+        Var _ (NoQ n) -> invariant tFloat n
+        BinOp _ x op y | op `elem` [Plus,Minus,Mult] -> scalar x && scalar y
+        Call _ f (PosArg arg PosNil) KwdNil
+          | Just q <- primitive f, resolve q == qnFloat -> integerValue arg
+        _ -> False
+    integerValue e = case unwrap e of
+        Int{} -> True
+        Var _ (NoQ n) -> n == i || n == j || invariant tInt n
+        BinOp _ x op y | op `elem` [Plus,Minus,Mult] -> integerValue x && integerValue y
+        _ -> False
+
+fillSchedule :: Nest -> Maybe Schedule
+fillSchedule (Nest _ _ _ (Just (InOrder s))) = Just s
+fillSchedule _ = Nothing
+
 
 -- Integer locals describe offsets. Float locals can carry reductions, but
 -- cannot influence an address or a trip count. No opaque calls, control transfers,
@@ -508,14 +629,10 @@ interchange [ Domain i [] _ outer []
     -- Stage 2 has verified the trailing increments, including the final
     -- update. Reconstruct each running index from its initial value at k.
     advances <- mapM (advanceAt k (assigned offsets)) updates
-    let write e = Expr loc (eCallV primUArraySetFloat [a, pos, e])
-        partial = eCallV primUArrayGetFloat [a, pos]
-        update = write (applyStep partial stepOp)
-        -- Avoid repeating input-only offsets in the initialisation loop.
-        initOffsets = if any (`elem` free pos) (assigned offsets) then offsets else []
-        initCols = Counted j [Run (initOffsets ++ [write initial])]
-        stepCols = Counted j [Run (offsets ++ advances ++ temps ++ [update])]
-    return (Counted i [Run row, initCols, Counted k [stepCols]])
+    -- Avoid repeating input-only offsets in the initialisation loop.
+    let initOffsets = if any (`elem` free pos) (assigned offsets) then offsets else []
+    return (reductionSchedule i j k row initOffsets (offsets ++ advances ++ temps)
+                              loc a pos initial stepOp)
   where
     binding ty (Assign _ [PVar _ _ (Just (TUnboxed _ t))] _) = ty == t
     binding _ _ = False
@@ -524,6 +641,17 @@ interchange [ Domain i [] _ outer []
         Just (AugAssign l target PlusA (eBinOp (UnBox tInt (eVar k)) Mult stride))
     advanceAt _ _ _ = Nothing
 interchange _ _ = Nothing
+
+-- Both flat arrays and dense matrices use the same increasing-k traversal.
+reductionSchedule :: Name -> Name -> Name -> Suite -> Suite -> Suite ->
+                     SrcLoc -> Expr -> Expr -> Expr -> ReductionStep -> Schedule
+reductionSchedule i j k row initializers steps loc a pos initial step =
+    Counted i [Run row, initCols, Counted k [stepCols]]
+  where
+    write e = Expr loc (eCallV primUArraySetFloat [a,pos,e])
+    partial = eCallV primUArrayGetFloat [a,pos]
+    initCols = Counted j [Run (initializers ++ [write initial])]
+    stepCols = Counted j [Run (steps ++ [write (applyStep partial step)])]
 
 -- A private float accumulator with a literal seed and one final store.
 reduction :: Stmt -> Expr -> Maybe (Name, Expr, Expr, Expr)
@@ -575,14 +703,18 @@ data DotProduct = DotProduct { dotLeft :: Name, dotRight :: Name, dotFused :: Bo
 data DotPlan = DotPlan Name Name DotProduct  -- index, incoming accumulator, inputs
 data RowPlan = RowPlan Name Name Name DotProduct  -- row, depth, output, inputs
 
-productReads :: Scope -> Name -> Stmt -> Maybe (DotProduct, Expr, Expr)
-productReads scope acc stmt = do
+productOperands :: Name -> Stmt -> Maybe (Expr,Expr,Bool)
+productOperands acc stmt = do
     step <- contribution acc stmt
-    (left,right,fused) <- case step of
+    case step of
         Fused u v -> return (u,v,True)
         AddTerm term -> do
             BinOp _ u Mult v <- pure (unwrap term)
             return (u,v,False)
+
+productReads :: Scope -> Name -> Stmt -> Maybe (DotProduct, Expr, Expr)
+productReads scope acc stmt = do
+    (left,right,fused) <- productOperands acc stmt
     let readAt e = do
             Call _ f (PosArg arr (PosArg ix PosNil)) KwdNil <- pure (unwrap e)
             guard (primitive f == Just primUArrayGetFloat)

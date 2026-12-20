@@ -2122,11 +2122,25 @@ genSchedule env _ (Loop.Run ss) = fst (genSuite env ss)
 
 -- Retain both the original checked nest and its hoisted version. Only a
 -- proven independent reduction may use the output as temporary storage.
-genNest :: GenEnv -> Name -> Loop.Nest -> Loop.Limits ->
+genNest :: GenEnv -> Name -> Loop.Nest -> Loop.Limits -> [Loop.MatrixAccess] ->
            (Map.Map Name Doc -> Doc) -> Doc -> WithKernels Doc
-genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
+genNest outer iter plan@(Loop.Nest _ _ checks _) proof matrices fast checked =
     withKernel zig $ lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
+    -- Project storage only for the standard class. In particular a subclass
+    -- can override _linear_index2, even if the declared type is matrix[float].
+    buffers = Map.fromList [(slot,m) | Loop.MatrixAccess m slot _ _ <- matrices]
+    env = ldefine [(slot,NVar (tArray tFloat)) | slot <- Map.keys buffers] outer
+    obj m = parens (parens (gen outer qnMatrix) <> parens (gen outer m))
+    project (slot,m) = text "B_array const" <+> gen env slot <+> equals <+>
+        obj m <> text "->" <> gen env classKW <+> text "== &" <> methodtable' env qnMatrix <+>
+        char '?' <+> obj m <> text "->_data : NULL;"
+    dense (Loop.MatrixAccess m slot i j) =
+        [gen env slot <> text " != NULL", obj m <> text "->_offset == 0",
+         obj m <> text "->_rows ==" <+> (limits Map.! i),
+         obj m <> text "->_columns ==" <+> (limits Map.! j),
+         obj m <> text "->_row_stride ==" <+> (limits Map.! j),
+         obj m <> text "->_column_stride == 1"]
     stops = Loop.scheduleBounds proof
     strict = Loop.strictColumn proof
     widths = Loop.differenceBounds proof
@@ -2149,19 +2163,27 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
     sameLimit a b = rowUnwrap a == rowUnwrap b
     (_, (num, tests)) = runState (foldM check Map.empty checks) (0, [])
     temp i = gen env (Derived iter (globalName ("bound" ++ show i)))
-    decls = vcat [text "int64_t" <+> temp i <> semi | i <- [0 .. num-1]]
-    condition = nest 4 (vcat (punctuate (text " &&") (positive ++ reverse tests)))
+    decls = vcat (map project (Map.toList buffers)) $+$
+            vcat [text "int64_t" <+> temp i <> semi | i <- [0 .. num-1]]
+    -- For a dense product there is a single checked fallback. Check
+    -- storage separation and minimum dimensions in the outer guard too.
+    matrixGuards = case choice of
+        Just (Loop.Interchange requirements Nothing _) | not (null matrices) ->
+            map (requirement (\n -> gen env n <> text "->data")) requirements
+        _ -> []
+    condition = nest 4 (vcat (punctuate (text " &&")
+                    (positive ++ concatMap dense matrices ++ reverse tests ++ matrixGuards)))
     paths = text "if" <+> parens condition <+> lbrace
             $+$ nest 4 (bindings $+$ verified)
             $+$ text "} else {" $+$ nest 4 checked $+$ rbrace
     -- Each builtin array owns one whole allocation. Views use the same
     -- base pointer with separate offsets and strides.
-    requirement (Loop.Separate a b) = storage a <+> text "!=" <+> storage b
-    requirement (Loop.UnitStride e) = genRawExprAs env tInt e <+> text "== 1"
-    requirement (Loop.AtLeast i n) = limits Map.! i <+> text ">=" <+> integer n
+    requirement ptr (Loop.Separate a b) = ptr a <+> text "!=" <+> ptr b
+    requirement _ (Loop.UnitStride e) = genRawExprAs env tInt e <+> text "== 1"
+    requirement _ (Loop.AtLeast i n) = limits Map.! i <+> text ">=" <+> integer n
     -- Positive extents make both differences safe even if m+n overflows.
     -- A full span also proves k+j fits and is a valid output index.
-    requirement (Loop.FullSpan i k j) =
+    requirement _ (Loop.FullSpan i k j) =
         limits Map.! i <+> text "-" <+> limits Map.! k <+> text "==" <+> limits Map.! j <+> text "- 1"
     choice = Loop.scheduleFor stops plan
     symbol = Map.lookup iter (zigSymbolsX (envX env))
@@ -2175,7 +2197,7 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
             sym <- symbol
             Zig.schedule sym plan proof interchange
     guarded requirements extra body =
-        let eligible = hsep (punctuate (text " &&") (map requirement requirements ++ extra))
+        let eligible = hsep (punctuate (text " &&") (map (requirement storage) requirements ++ extra))
         in text "if" <+> parens eligible <+> lbrace
            $+$ nest 4 body
            $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
@@ -2187,6 +2209,8 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
             args = hsep (punctuate comma (map actual (Zig.arguments kernel)))
         in text (Zig.declaration kernel) $+$ text (Zig.symbol kernel) <> parens args <> semi
     verified = case choice of
+        Nothing | Just fill <- Loop.fillSchedule plan ->
+            genSchedule (modX env $ \x -> x{verifiedArraysX = Map.map arraySlot arrays}) limits fill
         Nothing | Just (kernel,requirements) <- rows ->
             guarded requirements [] (callZig storage kernel)
         Nothing -> fast arrays
@@ -2196,7 +2220,8 @@ genNest env iter plan@(Loop.Nest _ _ checks _) proof fast checked =
                 choose = guarded requirements
                 emit asC pointer = maybe asC (callZig pointer) zig
             in case copy of
-                Nothing -> choose [] (emit (run slots) storage)
+                Nothing | not (null matrixGuards) -> emit (run slots) storage
+                        | otherwise -> choose [] (emit (run slots) storage)
                 Just (Loop.Transpose _ _ k maxElems)
                     | Just kernel <- zig, Zig.Workspace `elem` Zig.arguments kernel ->
                         let nk = limits Map.! k
@@ -2283,9 +2308,10 @@ genFunctionSuite env (initIter : loop : ss)
       (cs,vs) <- genFunctionSuite env ss
       emitLoop cs vs plan
   where emitLoop cs vs (bounds, stride, n, payload, consumerEnv, consumer)
-          | Just nestPlan <- Loop.nested (loopPlansX (envX env)) n,
-            Just limits <- nestLimits env nestPlan =
-              finish <$> genNest env n nestPlan limits fast forLoop
+          | Just candidate <- Loop.nested (loopPlansX (envX env)) n,
+            Just limits <- nestLimits env candidate,
+            Just (nestPlan,matrices) <- Loop.lowerMatrices (unalias env) candidate limits =
+              finish <$> genNest env n nestPlan limits matrices fast forLoop
           | RangeTo stop <- bounds, stride == 1,
             Just sym <- Map.lookup n (zigSymbolsX (envX env)),
             Just dot@(Loop.DotPlan k _ _) <- Loop.dotPlan (loopPlansX (envX env)) n stop,

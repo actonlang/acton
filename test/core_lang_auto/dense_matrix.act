@@ -1,0 +1,157 @@
+from matrix import matrix
+from std.math import fma
+
+
+# A subclass can change indexing without changing the physical layout.
+class ReversedColumns(matrix[float]):
+    def _linear_index2(self, row: int, column: int) -> int:
+        return row * self._columns + self._columns - 1 - column
+
+
+mut def fill(out: matrix[float], m: int, n: int, scale: float):
+    for i in range(m):
+        for j in range(n):
+            out[i,j] = scale * float(i-j) * float(i+j)
+
+
+mut def product(a: matrix[float], b: matrix[float], out: matrix[float],
+                m: int, depth: int, n: int):
+    for i in range(m):
+        for j in range(n):
+            total = 0.0
+            for k in range(depth):
+                total = fma(a[i,k], b[k,j], total)
+            out[i,j] = total
+
+
+mut def ordinary(a: matrix[float], b: matrix[float]) -> matrix[float]:
+    m, depth = a.shape()
+    rows, n = b.shape()
+    assert depth == rows
+    out: matrix[float] = matrix(m,n)
+    for i in range(m):
+        for j in range(n):
+            total = 0.0
+            for k in range(depth):
+                total += a[i,k] * b[k,j]
+            out[i,j] = total
+    return out
+
+
+# Neither loop is a full, independent fill.
+mut def shifted(out: matrix[float], m: int, n: int):
+    for i in range(m):
+        for j in range(n):
+            out[i,j+1] = float(i-j)
+
+
+mut def changing(out: matrix[float], m: int, n: int):
+    scale = 1.0
+    for i in range(m):
+        for j in range(n):
+            out[i,j] = scale
+            scale += 1.0
+
+
+mut def check_fill():
+    a: matrix[float] = matrix(5,11,99.0)
+    fill(a.view(1,4,2,10),3,8,0.25)
+    assert a[3,9] == -11.25 and a[1,1] == 99.0 and a[3,10] == 99.0
+    fill(a.transpose(),11,5,0.25)
+    assert a[1,10] == 24.75 and a[4,0] == -4.0
+    rev = ReversedColumns(2,7,99.0)
+    fill(rev,2,7,0.25)
+    assert rev._data[0] == -9.0 and rev._data[6] == 0.0
+
+    # The first invalid column is inside the backing allocation.
+    pad: matrix[float] = matrix(3,18,99.0)
+    try:
+        fill(pad.view(0,3,0,8),3,9,0.25)
+        assert False
+    except IndexError as e:
+        assert e.index == 8
+        assert pad[0,7] == -12.25 and pad[0,8] == 99.0 and pad[1,0] == 99.0
+
+    short: matrix[float] = matrix(3,9)
+    short._data = array(11,99.0)
+    try:
+        fill(short,3,9,0.25)
+        assert False
+    except IndexError as e:
+        assert e.index == 11 and short._data[9] == 0.25 and short._data[10] == 0.0
+
+    changing(a,5,11)
+    shifted(a,5,10)
+    assert a[1,0] == 12.0 and a[1,10] == -8.0
+
+
+mut def check():
+    check_fill()
+    a: matrix[float] = matrix(17,67)
+    b: matrix[float] = matrix(67,19)
+    out: matrix[float] = matrix(17,19)
+    fill(a,17,67,0.25)
+    fill(b,67,19,0.125)
+    product(a,b,out,17,67,19)
+    for i in range(17):
+        for j in range(19):
+            ref = 0.0
+            k = 0
+            while k < 67:
+                ref = fma(0.25 * float(i*i-k*k), 0.125 * float(k*k-j*j), ref)
+                k += 1
+            assert out[i,j] == ref
+
+    # Explicit FMA retains the residual -2**-54. Separate rounding loses it.
+    delta = 0.000000007450580596923828125
+    for i in range(17):
+        a[i,65] = -1.0
+        a[i,66] = 1.0 + delta
+    for k in range(65):
+        for j in range(19):
+            b[k,j] = 0.0
+    for j in range(19):
+        b[65,j] = 1.0
+        b[66,j] = 1.0 - delta
+    product(a,b,out,17,67,19)
+    separate = ordinary(a,b)
+    for i in range(17):
+        for j in range(19):
+            assert out[i,j] == -(delta*delta) and separate[i,j] == 0.0
+
+    # Views and subclasses require the original index calculation.
+    x: matrix[float] = matrix(2,2,1.0)
+    y: matrix[float] = matrix(2,16,1.0)
+    y[0,0] = 3.0
+    z: matrix[float] = matrix(16,2,-1.0)
+    product(x,y,z.transpose(),2,2,16)
+    assert z[0,1] == 4.0 and z[1,0] == 2.0
+    rev = ReversedColumns(2,16,1.0)
+    rev[0,0] = 4.0
+    dense: matrix[float] = matrix(2,16)
+    product(x,rev,dense,2,2,16)
+    assert dense[0,0] == 5.0 and dense[0,15] == 2.0
+
+    # Output aliases an input through a distinct wrapper. Later reads
+    # must see the preceding writes in i,j,k order.
+    left: matrix[float] = matrix(2,16,1.0)
+    right: matrix[float] = matrix(16,16,1.0)
+    product(left,right,left.reshape(2,16),2,16,16)
+    assert left[0,0] == 16.0 and left[0,1] == 31.0
+    product(x,y,y.reshape(2,16),2,2,16)
+    assert y[0,0] == 4.0 and y[1,0] == 5.0
+
+    dst: matrix[float] = matrix(2,16,-1.0)
+    try:
+        product(x,y.view(0,2,0,15),dst,2,2,16)
+        assert False
+    except IndexError as e:
+        assert e.index == 15 and dst[0,14] == 5.0 and dst[0,15] == -1.0 and dst[1,0] == -1.0
+    product(matrix(2,0),matrix(0,16),dst,2,0,16)
+    assert dst[0,0] == 0.0 and dst[1,15] == 0.0
+
+
+actor main(env):
+    action def __startup__():
+        check()
+        env.exit(0)

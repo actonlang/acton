@@ -692,16 +692,6 @@ builtinLengthWorkers               =
 -- syntactic tuple before CodeGen so the matrix module's concrete accessors can
 -- keep both coordinates and the element value unboxed.  An index already held
 -- in a tuple variable deliberately remains on the generic protocol path.
-matrixModule                       :: ModName
-matrixModule                        = ModName [name "matrix"]
-qnMatrix, qnMatrixGetInt, qnMatrixSetInt, qnMatrixGetFloat,
-  qnMatrixSetFloat                 :: QName
-qnMatrix                            = GName matrixModule (name "matrix")
-qnMatrixGetInt                      = GName matrixModule (name "get_int")
-qnMatrixSetInt                      = GName matrixModule (name "set_int")
-qnMatrixGetFloat                    = GName matrixModule (name "get_float")
-qnMatrixSetFloat                    = GName matrixModule (name "set_float")
-
 matrixCoordinates                  :: Expr -> Maybe (Expr, Expr)
 matrixCoordinates (Tuple _ (PosArg row (PosArg column PosNil)) KwdNil)
                                     = Just (row, column)
