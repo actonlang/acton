@@ -1781,20 +1781,15 @@ docDeclHtmlWithTypesAndClassesAndModule tenv currentModule classNames decl =
                                          else explicitGenerics
                         combinedGenerics = Set.union mappedGenerics inferredGenerics
                     in (enrichParamsWithTypesHtmlAndClassesModuleAndScope curMod combinedGenerics cleanConstraints classNames funcScope cleanPosRow cleanKwdRow p k, Just cleanRetType, cleanConstraints, combinedGenerics)
-                _ -> (docParamsHtmlWithGenericsAndClassesModuleAndScope curMod explicitGenerics classNames funcScope p k, a, [], explicitGenerics)
+                _ -> (docParamsHtmlWithGenericsAndClassesModuleAndScope curMod explicitGenerics classNames funcScope p k, a, q, explicitGenerics)
 
             -- Use inferred return type if available, otherwise use annotation
             actualRetType = case inferredRetType of
                 Just t -> docRetTypeHtmlWithGenericsConstraintsAndClassesModuleAndScope curMod allGenerics constraints classNames funcScope (Just t)
                 Nothing -> docRetTypeHtmlWithGenericsConstraintsAndClassesModuleAndScope curMod allGenerics constraints classNames funcScope a
 
-            -- Format constraints if present, or generics if no constraints
-            (constraintsDoc, genericsDoc) = if null constraints
-                then (empty, docGenericsHtmlWithHighlightAndScope allGenerics funcScope q)
-                else (docConstraintsHtmlWithScope allGenerics funcScope constraints <> text " => ", empty)
-
             header = text "<h2 class=\"type-context\"><code>" <> pretty n <> text "</code>" <>
-                     constraintsDoc <> genericsDoc <> paramsWithTypes <> actualRetType <> text "</h2>"
+                     docConstraintsHtmlWithScope allGenerics funcScope constraints <> paramsWithTypes <> actualRetType <> text "</h2>"
             docstr = case ddoc of
                 Just ds -> text "<div class=\"docstring\">" <> text (nl2br $ htmlEscape ds) <> text "</div>"
                 Nothing -> empty
