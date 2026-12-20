@@ -1165,8 +1165,10 @@ $R netQ_TCPConnectionD__pin_affinityG_local (netQ_TCPConnection self, $Cont c$co
 }
 
 static void tcp_connection_on_connect(uv_connect_t *connect_req, int status, int64_t family) {
-    netQ_TCPConnection self = (netQ_TCPConnection)connect_req->data;
+    struct io_request_data *data = connect_req->data;
+    netQ_TCPConnection self = data->owner;
     uv_stream_t *socket = connect_req->handle;
+    io_request_free(connect_req);
 
     // The attempt was abandoned and its socket closed, by close() or by
     // losing the Happy Eyeballs race
@@ -1215,9 +1217,11 @@ static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, in
     }
     if (r == 0) {
         ACTON_STORE(self, *sock, socket);
-        uv_connect_t *connect_req = (uv_connect_t *)acton_malloc_rescanned(sizeof(uv_connect_t));
-        connect_req->data = (void *)self;
-        r = uv_tcp_connect(connect_req, socket, (const struct sockaddr *)&dest, family == 4 ? on_connect4 : on_connect6);
+        uv_connect_t *connect_req = io_request_alloc(sizeof(*connect_req), self, socket, NULL);
+        r = connect_req == NULL ? UV_ENOMEM :
+            uv_tcp_connect(connect_req, socket, (const struct sockaddr *)&dest, family == 4 ? on_connect4 : on_connect6);
+        if (r != 0)
+            io_request_free(connect_req);
     }
     if (r != 0) {
         char errmsg[1024];
