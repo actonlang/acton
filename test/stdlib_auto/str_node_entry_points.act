@@ -1037,10 +1037,10 @@ actor main(env: Env):
     action def fs_op(fs: file.FS, op: str, a: str, b: str) -> str:
         try:
             if op == "mkdir":
-                fs.mkdir(a)
+                await async fs.mkdir(a)
                 return "ok"
             if op == "rmdir":
-                fs.rmdir(a)
+                await async fs.rmdir(a)
                 return "ok"
             if op == "listdir":
                 return "ok " + str(fs.listdir(a))
@@ -1051,17 +1051,17 @@ actor main(env: Env):
                 st = fs.lstat(a)
                 return "ok " + str(st.size) + " " + str(st.mode)
             if op == "remove":
-                fs.remove(a)
+                await async fs.remove(a)
                 return "ok"
             if op == "rename":
-                fs.rename(a, b)
+                await async fs.rename(a, b)
                 return "ok"
             if op == "copyfile":
-                fs.copyfile(a, b)
+                await async fs.copyfile(a, b)
                 return "ok"
             if op == "mktmpdir":
                 p = fs.mktmpdir(a)
-                fs.rmdir(p)
+                await async fs.rmdir(p)
                 return "ok"
             return "no such operation"
         except Exception as e:
