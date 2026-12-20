@@ -492,22 +492,71 @@ static void udp_close_initialized_handle(uv_udp_t *udp) {
     }
 }
 
-// Binds a UDP listener. With any, for the address "", an IPv6 socket takes
-// IPv4 too, also where IPV6_V6ONLY defaults to 1. With any, the socket must
-// be open already.
+#ifdef __APPLE__
+// macOS picks the port of a dual-stack socket that binds port 0 without
+// looking at IPv4 sockets. When an IPv4 socket has that port, datagrams to
+// an IPv4 address on the port go to the IPv4 socket. An IPv4 socket on
+// 0.0.0.0 that binds port 0 gets a port that no IPv4 or dual-stack socket
+// has. The dual-stack socket binds that port while the IPv4 socket still
+// has it, so no other socket takes the port in between. An IPv6 socket
+// can have the port, so the bind tries again on EADDRINUSE, up to 8 times.
+static int udp_bind_dual_stack_port_0(uv_udp_t *udp, const struct sockaddr_in6 *addr) {
+    for (int i = 0; i < 8; i++) {
+        int fd4 = socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd4 < 0) {
+            return uv_translate_sys_error(errno);
+        }
+        struct sockaddr_in addr4 = { .sin_len = sizeof(addr4), .sin_family = AF_INET };
+        socklen_t len = sizeof(addr4);
+        if (bind(fd4, (struct sockaddr *)&addr4, sizeof(addr4)) != 0
+            || getsockname(fd4, (struct sockaddr *)&addr4, &len) != 0) {
+            int r = uv_translate_sys_error(errno);
+            close(fd4);
+            return r;
+        }
+        struct sockaddr_in6 addr6 = *addr;
+        addr6.sin6_port = addr4.sin_port;
+        int r = uv_udp_bind(udp, (const struct sockaddr *)&addr6, 0);
+        close(fd4);
+        if (r != UV_EADDRINUSE) {
+            return r;
+        }
+    }
+    return UV_EADDRINUSE;
+}
+#endif
+
+// Binds a UDP listener. The socket must be open already. With any, for the
+// address "", an IPv6 socket takes IPv4 too, also where IPV6_V6ONLY
+// defaults to 1.
 static int udp_bind(uv_udp_t *udp, const struct sockaddr *addr, bool any) {
 #ifndef _WIN32
-    // On Windows, uv_udp_bind does it
-    if (any && addr->sa_family == AF_INET6) {
+    if (addr->sa_family == AF_INET6) {
         uv_os_fd_t fd;
         int r = uv_fileno((uv_handle_t *)udp, &fd);
         if (r != 0) {
             return r;
         }
-        int off = 0;
-        if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)) != 0) {
-            return uv_translate_sys_error(errno);
+        // On Windows, uv_udp_bind does it
+        if (any) {
+            int off = 0;
+            if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)) != 0) {
+                return uv_translate_sys_error(errno);
+            }
         }
+#ifdef __APPLE__
+        const struct sockaddr_in6 *addr6 = (const struct sockaddr_in6 *)addr;
+        if (addr6->sin6_port == 0 && IN6_IS_ADDR_UNSPECIFIED(&addr6->sin6_addr)) {
+            int v6only;
+            socklen_t len = sizeof(v6only);
+            if (getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, &len) != 0) {
+                return uv_translate_sys_error(errno);
+            }
+            if (!v6only) {
+                return udp_bind_dual_stack_port_0(udp, addr6);
+            }
+        }
+#endif
     }
 #endif
     return uv_udp_bind(udp, addr, 0);
@@ -686,7 +735,7 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
     }
 
     uv_udp_t *udp = (uv_udp_t *)acton_malloc_rescanned(sizeof(uv_udp_t));
-    r = uv_udp_init_ex(get_uv_loop(), udp, any ? AF_INET6 : AF_UNSPEC);
+    r = uv_udp_init_ex(get_uv_loop(), udp, bind_addr.ss_family);
     if (any && r == UV_EAFNOSUPPORT) {
         make_unspecified_sockaddr(AF_INET, self->port, &bind_addr);
         r = uv_udp_init_ex(get_uv_loop(), udp, AF_INET);
