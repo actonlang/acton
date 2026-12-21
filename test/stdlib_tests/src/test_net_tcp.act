@@ -290,6 +290,124 @@ actor _test_TCPListenerAnyAddress(t: testing.EnvT):
         net.TCPListener(net.TCPListenCap(tcp_cap), "", 0, on_listen, on_accept)
 
 
+actor tcp_port_0_beside_ipv4(t: testing.EnvT, address: str, optional: bool=False):
+    """Listeners on address with port 0 get ports that no IPv4 listener has, and accept connections to 127.0.0.1"""
+    # macOS gives out TCP ports in sequence. IPv4 listeners take some ports a
+    # bit ahead, and then new listeners go past them. The IPv4 listeners are on
+    # 0.0.0.0, since macOS lets a listener on 127.0.0.1 have the port of a
+    # dual-stack listener, and it would get the connections of another test.
+    ahead = 200
+    held_count = 50
+    new_count = 400
+    connect_count = 10
+    var first: ?net.TCPListener = None
+    var held: dict[int, net.TCPListener] = {}
+    var held_answers = 0
+    var listeners: dict[int, net.TCPListener] = {}
+    var clients: list[net.TCPConnection] = []
+    var accepted = 0
+    var done = False
+
+    action def __startup__():
+        tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
+
+        def finish(error: ?str):
+            if done:
+                return
+            done = True
+            if first is not None:
+                first.close()
+            for l in held.values():
+                l.close()
+            for l in listeners.values():
+                l.close()
+            for c in clients:
+                c.close(lambda c: None)
+            if error is not None:
+                t.failure(AssertionError(error))
+            else:
+                t.success()
+
+        def on_first_listen(l: net.TCPListener, error: ?str):
+            if error is not None:
+                finish("IPv4 listen error: " + error)
+                return
+            first = l
+            for i in range(held_count):
+                port = l.endpoint().port + ahead + i
+                if port > 65535:
+                    # The sequence goes on at 49152
+                    port -= 16384
+                net.TCPListener(net.TCPListenCap(tcp_cap), "0.0.0.0", port, on_held_listen, on_other_accept)
+
+        def on_held_listen(l: net.TCPListener, error: ?str):
+            if done:
+                l.close()
+                return
+            # Something else can have the port
+            if error is None:
+                held[l.endpoint().port] = l
+            held_answers += 1
+            if held_answers == held_count:
+                for i in range(new_count):
+                    net.TCPListener(net.TCPListenCap(tcp_cap), address, 0, on_listen, on_accept)
+
+        def on_listen(l: net.TCPListener, error: ?str):
+            if done:
+                l.close()
+                return
+            if error is not None:
+                if optional:
+                    # No IPv6 on this host
+                    finish(None)
+                else:
+                    finish("listen error: " + error)
+                return
+            port = l.endpoint().port
+            listeners[port] = l
+            if port in held:
+                finish("listener on " + repr(address) + " got port " + str(port) + ", which an IPv4 listener has")
+                return
+            if len(listeners) == new_count:
+                for port in list(listeners.keys())[:connect_count]:
+                    clients.append(net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", port, on_connect, on_receive, on_error))
+
+        def on_accept(s: net.TCPListenConnection):
+            s.close()
+            accepted += 1
+            if accepted == connect_count:
+                finish(None)
+
+        def on_other_accept(s: net.TCPListenConnection):
+            s.close()
+
+        def on_connect(c: net.TCPConnection):
+            pass
+
+        def on_receive(c: net.TCPConnection, data: bytes):
+            pass
+
+        def on_error(c: net.TCPConnection, errmsg: str):
+            finish("client error: " + errmsg)
+
+        def timed_out():
+            finish("timed out with %d listeners and %d of %d connections accepted" % (len(listeners), accepted, connect_count))
+
+        t.timeout(12.0)
+        after 10: timed_out()
+        net.TCPListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, on_first_listen, on_other_accept)
+
+
+actor _test_TCPAnyAddressPortFreeForIPv4(t: testing.EnvT):
+    action def __startup__():
+        tcp_port_0_beside_ipv4(t, "")
+
+
+actor _test_TCPDualStackPortFreeForIPv4(t: testing.EnvT):
+    action def __startup__():
+        tcp_port_0_beside_ipv4(t, "::", True)
+
+
 actor tcp_refused_once(t: testing.EnvT, address: str):
     """A connection to a closed listener is refused, reported exactly once
 
