@@ -1,0 +1,439 @@
+# An ilist is flat, a view of a flat one or a tree. Every operation on every
+# form is checked against a list that holds the same elements, and the nodes
+# of the trees against their rules.
+
+def form(il: ilist[int]) -> int:
+    """0 flat, 1 a view, 2 a tree"""
+    NotImplemented
+
+def same(a: ilist[int], b: ilist[int]) -> bool:
+    """Whether a and b are one object"""
+    NotImplemented
+
+def broken_rule(il: ilist[int]) -> str:
+    """'' when the nodes of il keep their rules, else the rule one breaks"""
+    NotImplemented
+
+def nodes_with_sizes(il: ilist[int]) -> int:
+    """The nodes of il that hold a table of sizes"""
+    NotImplemented
+
+def most_steps(il: ilist[int]) -> int:
+    """The most entries of a table of sizes that a lookup in il passes over"""
+    NotImplemented
+
+def collect() -> None:
+    """Run a full collection"""
+    NotImplemented
+
+def restore_iterator(data: bytes) -> Iterator[int]:
+    """The iterator that data, a serialized iterator over an ilist, holds"""
+    NotImplemented
+
+mut def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+class Rand(object):
+    """A linear congruential generator, which gives the same numbers at
+    every run"""
+    x: int
+
+    def __init__(self, seed: int):
+        self.x = seed
+
+    mut def below(self, n: int) -> int:
+        """A number from 0 to n - 1"""
+        self.x = (self.x * 1103515245 + 12345) % 2147483648
+        return (self.x // 256) % n
+
+# Ints above the shared boxes of small ints, so that each is an object
+BASE: int = 1000000
+
+def numbers(start: int, n: int) -> list[int]:
+    return [BASE + start + i for i in range(n)]
+
+def appended(xs: list[int]) -> ilist[int]:
+    """xs as a tree, built one element at a time"""
+    il: ilist[int] = ilist([])
+    for x in xs:
+        il += ilist([x])
+    return il
+
+def view(xs: list[int]) -> ilist[int]:
+    """xs as a view of a longer ilist, when it has more than 32 elements"""
+    il = ilist([-1, -2, -3] + xs + [-4, -5])
+    return il[3:len(xs) + 3]
+
+def joined(xs: list[int], r: Rand) -> ilist[int]:
+    """xs as a tree joined from pieces of uneven lengths"""
+    il: ilist[int] = ilist([])
+    i = 0
+    while i < len(xs):
+        n = 1 + r.below(1 + r.below(150))
+        il += ilist(xs[i:i + n])
+        i += n
+    return il
+
+mut def check_value(failures: list[str], il: ilist[int], xs: list[int], what: str, r: Rand):
+    """il holds the elements of xs"""
+    n = len(xs)
+    expect(failures, broken_rule(il) == "", what + ": " + broken_rule(il))
+    expect(failures, len(il) == n, what + ": len")
+    expect(failures, bool(il) == (n > 0), what + ": bool")
+    if len(il) != n:
+        return
+    i = 0
+    for x in il:
+        if x != xs[i]:
+            expect(failures, False, what + ": iteration at " + str(i))
+            break
+        i += 1
+    expect(failures, i == n, what + ": iteration length")
+    for k in range(min([n, 40])):
+        j = k if n <= 40 else r.below(n)
+        expect(failures, il[j] == xs[j], what + ": index " + str(j))
+        expect(failures, il[j - n] == xs[j], what + ": negative index " + str(j - n))
+
+mut def check_reads(failures: list[str], il: ilist[int], xs: list[int], what: str):
+    """Every operation that reads il, against the list xs"""
+    expect(failures, list(il) == xs, what + ": list()")
+    expect(failures, il == ilist(xs), what + ": ==")
+    expect(failures, not (il != ilist(xs)), what + ": !=")
+    expect(failures, il != ilist(xs + [0]), what + ": != longer")
+    expect(failures, str(il) == "ilist(" + str(xs) + ")", what + ": str")
+    expect(failures, repr(il) == "ilist(" + repr(xs) + ")", what + ": repr")
+    expect(failures, list(il.__reversed__()) == list(reversed(xs)), what + ": reversed")
+    expect(failures, sum(il, 0) == sum(xs, 0), what + ": sum")
+    expect(failures, sorted(il) == sorted(xs), what + ": sorted")
+    expect(failures, [x + 1 for x in il if x % 3 == 0] == [x + 1 for x in xs if x % 3 == 0],
+           what + ": comprehension")
+    expect(failures, list(enumerate(il)) == list(enumerate(xs)), what + ": enumerate")
+    expect(failures, not (il < il) and il <= il and not (il > il) and il >= il, what + ": order of itself")
+    expect(failures, il < ilist(xs + [0]) and not (ilist(xs + [0]) < il), what + ": order of a prefix")
+    if len(xs) > 0:
+        last = xs[-1]
+        bigger = xs[:-1] + [last + 1]
+        smaller = xs[:-1] + [last - 1]
+        expect(failures, il < ilist(bigger) and ilist(smaller) < il, what + ": order by the last element")
+        expect(failures, il != ilist(bigger) and ilist(smaller) != il, what + ": != by the last element")
+        expect(failures, last in il and xs[0] in il and xs[len(xs) // 2] in il, what + ": in")
+        expect(failures, not (last not in il), what + ": not in")
+    expect(failures, -99 not in il and not (-99 in il), what + ": absent")
+    restored = deserialize(serialize(il))
+    if isinstance(restored, ilist):
+        expect(failures, serialize(restored) == serialize(ilist(xs)), what + ": serialize")
+    else:
+        expect(failures, False, what + ": restored class")
+
+def bounds(n: int) -> list[?int]:
+    return [None, 0, 1, 5, 31, 32, 33, 64, n // 2, n - 33, n - 1, n, n + 3, -1, -2, -32, -33, -n, -n - 2]
+
+mut def check_slices(failures: list[str], il: ilist[int], xs: list[int], what: str, r: Rand):
+    for start in bounds(len(xs)):
+        for stop in bounds(len(xs)):
+            span = slice(start, stop)
+            part = il.__getslice__(span)
+            if list(part) != xs.__getslice__(span) or broken_rule(part) != "":
+                expect(failures, False, "{what}: [{start}:{stop}] {broken_rule(part)}")
+    for step in [1, 2, 3, 7, 40, -1, -2, -5, -33]:
+        expect(failures, list(il[::step]) == xs[::step], "{what}: [::{step}]")
+        for _ in range(20):
+            start = r.below(2 * len(xs) + 5) - len(xs) - 2
+            stop = r.below(2 * len(xs) + 5) - len(xs) - 2
+            if list(il[start:stop:step]) != xs[start:stop:step]:
+                expect(failures, False, "{what}: [{start}:{stop}:{step}]")
+
+mut def index_error(il: ilist[int], i: int) -> str:
+    try:
+        x = il[i]
+        return "got " + str(x)
+    except IndexError as e:
+        return str(e)
+
+mut def list_index_error(xs: list[int], i: int) -> str:
+    try:
+        x = xs[i]
+        return "got " + str(x)
+    except IndexError as e:
+        return str(e)
+
+mut def check_errors(failures: list[str], il: ilist[int], xs: list[int], what: str):
+    n = len(xs)
+    for i in [n, n + 1, -n - 1, -n - 40]:
+        expect(failures, index_error(il, i) == list_index_error(xs, i), what + ": error of index " + str(i))
+    try:
+        part = il[::0]
+        expect(failures, False, what + ": step 0 gave " + str(part))
+    except ValueError:
+        pass
+    if n > 0:
+        try:
+            huge = il * (2**62)
+            expect(failures, False, what + ": a huge repeat of length " + str(len(huge)))
+        except ValueError:
+            pass
+
+mut def check_forms(failures: list[str], n: int, r: Rand):
+    """Every operation over the forms of n elements, and + of each two forms"""
+    xs = numbers(0, n)
+    frozen = freeze(numbers(0, n))
+    values = [(ilist(xs), "flat"), (frozen, "frozen"), (view(xs), "view"),
+              (appended(xs), "appended"), (joined(xs, r), "joined"),
+              (appended(numbers(-40, n + 90))[40:n + 40], "cut")]
+    if n > 64:
+        expect(failures, form(values[0].0) == 0, "form of ilist(xs)")
+        expect(failures, form(frozen) == 0, "form of freeze(xs)")
+        expect(failures, form(values[2].0) == 1, "form of a slice")
+        expect(failures, form(values[3].0) == 2, "form of an appended one")
+        expect(failures, form(values[5].0) == 2, "form of a slice of a tree")
+    for il, name in values:
+        what = "{name} of {n}"
+        check_value(failures, il, xs, what, r)
+        check_reads(failures, il, xs, what)
+        check_slices(failures, il, xs, what, r)
+        check_errors(failures, il, xs, what)
+        for k in [-1, 0, 1, 2, 3]:
+            check_value(failures, il * k, xs * k, "{what} * {k}", r)
+        # ilist() gives a flat value of its own, and a flat one itself
+        flat = ilist(il)
+        expect(failures, form(flat) == 0 and list(flat) == xs, what + ": ilist()")
+        expect(failures, n == 0 or same(flat, il) == (form(il) == 0), what + ": ilist() of itself")
+        expect(failures, same(il[:], il) and same(il * 1, il) or n == 0, what + ": [:] and * 1")
+        expect(failures, same(il + ilist([]), il) and same(ilist([]) + il, il) or n == 0,
+               what + ": + an empty one")
+        for other, other_name in values:
+            both = il + other
+            check_value(failures, both, xs + xs, "{what} + {other_name}", r)
+        short = numbers(5000, 7)
+        check_value(failures, il + ilist(short), xs + short, what + " + a short one", r)
+        check_value(failures, ilist(short) + il, short + xs, "a short one + " + what, r)
+        # il is unchanged by all of this
+        check_value(failures, il, xs, what + " after", r)
+
+mut def check_model(failures: list[str], seed: int, ops: int, longest: int):
+    """Random operations over a pool of values, each beside a list"""
+    r = Rand(seed)
+    ils: list[ilist[int]] = [ilist([]) for _ in range(8)]
+    models: list[list[int]] = [[] for _ in range(8)]
+    fresh = 0
+    for op in range(ops):
+        a = r.below(8)
+        b = r.below(8)
+        n = len(models[a])
+        kind = r.below(10)
+        il = ils[a]
+        xs = models[a]
+        what = "op {op} seed {seed}: "
+        if kind == 0 or n == 0:
+            m = r.below([3, 40, 70, 1100, longest][r.below(5)])
+            xs = numbers(fresh, m)
+            fresh += m
+            il = [ilist(xs), freeze(numbers(fresh - m, m)), view(xs), ilist(iter(xs))][r.below(4)]
+            what += "new"
+        elif kind <= 3:
+            il = il + ils[b]
+            xs = xs + models[b]
+            what += "+"
+        elif kind == 4:
+            start = r.below(n)
+            stop = start + r.below(n - start + 1)
+            il = il[start:stop]
+            xs = xs[start:stop]
+            what += "slice"
+        elif kind == 5:
+            il = ilist(il)
+            what += "ilist"
+        elif kind == 6:
+            step = [2, 3, -1][r.below(3)]
+            il = il[::step]
+            xs = xs[::step]
+            what += "step"
+        else:
+            # One element replaced, inserted or removed, a few times in a row
+            for _ in range(1 + r.below(12)):
+                if len(xs) > 0:
+                    i = r.below(len(xs))
+                    if kind == 7:
+                        il = il[:i] + ilist([BASE + fresh]) + il[i + 1:]
+                        xs = xs[:i] + [BASE + fresh] + xs[i + 1:]
+                    elif kind == 8:
+                        il = il[:i] + ilist([BASE + fresh]) + il[i:]
+                        xs = xs[:i] + [BASE + fresh] + xs[i:]
+                    else:
+                        il = il[:i] + il[i + 1:]
+                        xs = xs[:i] + xs[i + 1:]
+                    fresh += 1
+            what += "edit"
+        check_value(failures, il, xs, what, r)
+        if op % 10 == 0:
+            check_value(failures, ils[b], models[b], what + ", the other operand", r)
+            expect(failures, il == ilist(xs), what + ": ==")
+            expect(failures, (il == ils[b]) == (xs == models[b]), what + ": == of two")
+            expect(failures, (il < ils[b]) == (xs < models[b]), what + ": < of two")
+        if op % 50 == 49:
+            collect()
+        if len(xs) > 2 * longest:
+            il = il[longest // 2:longest + longest // 2]
+            xs = xs[longest // 2:longest + longest // 2]
+        to = r.below(8)
+        ils[to] = il
+        models[to] = xs
+        if len(failures) > 20:
+            return
+    for k in range(8):
+        check_value(failures, ils[k], models[k], "end {k} seed {seed}", r)
+
+mut def check_limits(failures: list[str]):
+    """A + copies into one array up to 64 elements and else makes a tree"""
+    r = Rand(3)
+    for m, n in [(1, 63), (63, 1), (1, 64), (64, 1), (32, 32), (32, 33), (33, 32), (33, 33), (128, 128),
+                 (33, 224), (224, 33)]:
+        xs = numbers(0, m)
+        ys = numbers(m, n)
+        for a in [ilist(xs), view(xs), appended(xs)]:
+            for b in [ilist(ys), view(ys), appended(ys)]:
+                both = a + b
+                expect(failures, (form(both) == 2) == (m + n > 64), "form of {m} + {n}")
+                check_value(failures, both, xs + ys, "{m} + {n}", r)
+
+mut def check_replaces(failures: list[str], n: int):
+    """A tree whose leaves are full keeps full leaves when elements are
+    replaced with slices"""
+    r = Rand(n)
+    xs = numbers(0, n)
+    il = appended(xs)
+    expect(failures, nodes_with_sizes(il) == 0, "sizes in an appended tree of {n}")
+    for k in range(300):
+        i = r.below(n) if k > 70 else k % n
+        il = il[:i] + ilist([BASE - k]) + il[i + 1:]
+        xs[i] = BASE - k
+        if nodes_with_sizes(il) != 0:
+            expect(failures, False, "sizes after a replace at {i} of {n}")
+            return
+    check_value(failures, il, xs, "replaces in {n}", r)
+
+mut def check_flat_edits(failures: list[str], n: int):
+    """An element of an ilist in one array is replaced, inserted or deleted
+    with slices, and then others: the leaves of the tree stay full"""
+    r = Rand(n)
+    xs = numbers(0, n)
+    for flat, name in [(ilist(xs), "flat"), (view(xs), "view")]:
+        spots = [0, 1, 31, 32, 33, n // 2, n - 34, n - 33, n - 32, n - 2, n - 1] + [r.below(n) for _ in range(20)]
+        for i in spots:
+            what = "{name} of {n} at {i}"
+            values = [(flat[:i] + ilist([7]) + flat[i + 1:], xs[:i] + [7] + xs[i + 1:], "replace"),
+                      (flat[:i] + ilist([7]) + flat[i:], xs[:i] + [7] + xs[i:], "insert"),
+                      (flat[:i] + flat[i + 1:], xs[:i] + xs[i + 1:], "delete"),
+                      (flat + flat, xs + xs, "twice"),
+                      (flat[i:] + flat, xs[i:] + xs, "a part before")]
+            for value, want, edit in values:
+                il = value
+                ys = want
+                check_value(failures, il, ys, "{edit} in {what}", r)
+                expect(failures, nodes_with_sizes(il) == 0, "sizes after {edit} in {what}")
+                for _ in range(40):
+                    il += ilist([8])
+                    ys = ys + [8]
+                for _ in range(3):
+                    j = r.below(len(ys))
+                    il = il[:j] + ilist([9]) + il[j + 1:]
+                    ys[j] = 9
+                check_value(failures, il, ys, "{edit} and more in {what}", r)
+                expect(failures, nodes_with_sizes(il) == 0, "sizes after {edit} and more in {what}")
+
+mut def check_many_edits(failures: list[str], n: int, edits: int):
+    """Inserts and deletes in a row leave nodes that a lookup searches in a
+    few steps, where a node has up to 32 children"""
+    r = Rand(n)
+    xs = numbers(0, n)
+    il = appended(xs)
+    for k in range(edits):
+        i = r.below(len(xs))
+        if r.below(2) == 0:
+            il = il[:i] + ilist([k]) + il[i:]
+            xs.insert(i, k)
+        else:
+            il = il[:i] + il[i + 1:]
+            del xs[i]
+        if k % 1000 == 999:
+            check_value(failures, il, xs, "edit {k} of {n}", r)
+            expect(failures, most_steps(il) <= 12, "steps after {k} edits of {n}: {most_steps(il)}")
+
+mut def check_iterators(failures: list[str], n: int):
+    """An iterator that has read some elements is serialized and restored"""
+    xs = numbers(0, n)
+    for il in [ilist(xs), view(xs), appended(xs)]:
+        for read in [0, 1, 31, 32, 33, n - 1, n]:
+            it = iter(il)
+            for _ in range(min([read, n])):
+                _ = next(it)
+            rest = restore_iterator(serialize(it))
+            expect(failures, list(rest) == xs[read:], "iterator of {n} after {read}")
+            expect(failures, list(it) == xs[read:], "iterator of {n} read on after {read}")
+
+mut def check_shared_rows(failures: list[str]):
+    """Two references to one ilist are restored as two references"""
+    il = appended(numbers(0, 100))
+    restored = deserialize(serialize([il, il, il[1:]]))
+    if isinstance(restored, list):
+        expect(failures, len(restored) == 3 and serialize(restored[0]) == serialize(restored[1]),
+               "a shared ilist")
+        expect(failures, serialize(restored[2]) == serialize(ilist(numbers(1, 99))), "a slice of a shared ilist")
+
+mut def check_frozen_parts(failures: list[str]):
+    """A list that grew has spare room, which its ilist does not show, and
+    values made from the ilist stay as they are"""
+    xs: list[int] = []
+    for i in range(1000):
+        xs.append(BASE + i)
+    il = freeze(xs)
+    part = il[100:900]
+    tree = il + ilist([BASE + 1000])
+    expect(failures, form(il) == 0 and form(part) == 1 and form(tree) == 2, "forms of a frozen list")
+    r = Rand(5)
+    check_value(failures, il, numbers(0, 1000), "frozen", r)
+    check_value(failures, part, numbers(100, 800), "slice of frozen", r)
+    check_value(failures, part[1:700][5:600], numbers(106, 595), "slice of a slice", r)
+    check_value(failures, tree, numbers(0, 1001), "frozen and one more", r)
+
+mut def check_elements(failures: list[str]):
+    """Elements of other types, and str.join, which reads all in one run"""
+    words = ["w" + str(i) for i in range(200)]
+    il: ilist[str] = ilist([])
+    for w in words:
+        il += ilist([w])
+    expect(failures, ",".join(il) == ",".join(words), "join of a tree")
+    expect(failures, ",".join(il[3:150]) == ",".join(words[3:150]), "join of a slice of a tree")
+    expect(failures, ",".join(ilist(words)[3:150]) == ",".join(words[3:150]), "join of a view")
+    expect(failures, il[199] == "w199" and "w77" in il, "str elements")
+    floats: ilist[float] = ilist([])
+    for i in range(100):
+        floats += ilist([float(i) / 2.0])
+    expect(failures, sum(floats, 0.0) == 2475.0, "float elements")
+    nested = ilist([ilist([1, 2])] * 70) + ilist([ilist([3])])
+    expect(failures, nested[69] == ilist([1, 2]) and nested[70] == ilist([3]), "ilist elements")
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        r = Rand(42)
+        for n in [0, 1, 2, 31, 32, 33, 63, 64, 65, 66, 96, 97, 200, 1023, 1024, 1025, 1056, 1057, 1090]:
+            check_forms(failures, n, r)
+        check_limits(failures)
+        for n in [65, 97, 257, 1000, 1056, 1057, 2100, 33000]:
+            check_replaces(failures, n)
+        for n in [65, 97, 257, 1000, 1024, 1056, 1057, 2100, 32768, 33000]:
+            check_flat_edits(failures, n)
+        check_many_edits(failures, 1000, 30000)
+        for n in [40, 100, 1100]:
+            check_iterators(failures, n)
+        check_shared_rows(failures)
+        check_frozen_parts(failures)
+        check_elements(failures)
+        check_model(failures, 1, 1500, 300)
+        check_model(failures, 2, 600, 2100)
+        check_model(failures, 3, 120, 34000)
+        for f in failures[:20]:
+            print(f)
+        env.exit(1 if len(failures) > 0 else 0)

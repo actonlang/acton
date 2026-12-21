@@ -275,29 +275,31 @@ showBoolWorkers = concatMap scalar
 optionalShowWorker (_,w) = w{ bwName = GName mPrim (Derived (noq $ bwName w) initKW),
                              bwABI = case bwABI w of BoxedValue t -> OptionalShow t }
 
--- Reuse the existing boxing schemas. List and ilist differ only in the result
--- class for allocating operations; input Iterable witnesses remain explicit.
--- The IR names are private: generated C calls the B_list_* entry points below.
+-- Reuse the existing boxing schemas. Input Iterable witnesses remain explicit.
+-- The IR names are private: generated C calls the B_list_* and B_ilist_* entry
+-- points below. A list goes through its shared base struct, and an operation
+-- that allocates one is given its class; an ilist, whose elements need not lie
+-- in one array, has functions of its own.
 listBaseWorkers =
     [ make qnList "__getitem__" 2 primUGetItem scUGetItem "B_list_base_getitem" ListBase 1 []
-    , make qnIList "__getitem__" 2 primUIListGetItem scUIListGetItem "B_list_base_getitem" ListBase 1 []
+    , make qnIList "__getitem__" 2 primUIListGetItem scUIListGetItem "B_ilist_getitem" NativeArgs 0 []
     , make qnList "append" 2 primUListAppend scUListAppend "B_list_base_append" ListBase 1 []
     , make qnList "__setitem__" 3 primUListSetItem scUListSetItem "B_list_base_setitem" ListBase 1 []
     , make qnList "__delitem__" 2 primUListDelItem scUListDelItem "B_list_base_delitem" ListBase 1 []
     , make qnList "__len__" 1 primUListLen scUListLen "B_list_base_len" ListBase 1 []
-    , make qnIList "__len__" 1 primUIListLen scUIListLen "B_list_base_len" ListBase 1 []
+    , make qnIList "__len__" 1 primUIListLen scUIListLen "B_ilist_len" NativeArgs 0 []
     , make qnList "__getslice__" 2 primUListGetSlice scUListGetSlice "B_list_base_getslice" (ListBuild qnList) 1 []
-    , make qnIList "__getslice__" 2 primUIListGetSlice scUIListGetSlice "B_list_base_getslice" (ListBuild qnIList) 1 []
+    , make qnIList "__getslice__" 2 primUIListGetSlice scUIListGetSlice "B_ilist_getslice" NativeArgs 0 []
     , make qnList "__iter__" 1 primUListIter scUListIter "B_list_base_iter" ListBase 1 []
-    , make qnIList "__iter__" 1 primUIListIter scUIListIter "B_list_base_iter" ListBase 1 []
+    , make qnIList "__iter__" 1 primUIListIter scUIListIter "B_ilist_iter" NativeArgs 0 []
     , make qnList "__reversed__" 1 primUListReversed scUListReversed "B_list_base_reversed" (ListBuild qnList) 1 []
-    , make qnIList "__reversed__" 1 primUIListReversed scUIListReversed "B_list_base_reversed" (ListBuild qnIList) 1 []
+    , make qnIList "__reversed__" 1 primUIListReversed scUIListReversed "B_ilist_reversed" NativeArgs 0 []
     , make qnList "__add__" 2 primUListAdd scUListAdd "B_list_base_add" (ListBuild qnList) 2 []
-    , make qnIList "__add__" 2 primUIListAdd scUIListAdd "B_list_base_add" (ListBuild qnIList) 2 []
+    , make qnIList "__add__" 2 primUIListAdd scUIListAdd "B_ilist_add" NativeArgs 0 []
     , make qnList "__mul__" 2 primUListMul scUListMul "B_list_base_mul" (ListBuild qnList) 1 []
-    , make qnIList "__mul__" 2 primUIListMul scUIListMul "B_list_base_mul" (ListBuild qnIList) 1 []
+    , make qnIList "__mul__" 2 primUIListMul scUIListMul "B_ilist_mul" NativeArgs 0 []
     , make qnList "__zero__" 0 primUListZero scUListZero "B_list_base_new" (ListBuild qnList) 0 ["0"]
-    , make qnIList "__zero__" 0 primUIListZero scUIListZero "B_list_base_new" (ListBuild qnIList) 0 ["0"]
+    , make qnIList "__zero__" 0 primUIListZero scUIListZero "B_ilist_zero" NativeArgs 0 []
     , make qnList "__fromiter__" 2 primUListFromIter scUListFromIter "B_listG_new" NativeArgs 0 []
     , make qnIList "__fromiter__" 2 primUIListFromIter scUIListFromIter "B_ilistG_new" NativeArgs 0 []
     , make qnList "insert" 3 primUListInsert scUListInsert "B_list_base_insert" ListBase 1 []

@@ -113,6 +113,7 @@ typedef struct $Catcher *$Catcher;
 #include "bitarray.h"
 #include "bitset.h"
 #include "list.h"
+#include "ilist.h"
 #include "dict.h"
 #include "flatdict.h"
 #include "str.h"

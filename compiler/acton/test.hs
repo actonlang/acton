@@ -524,7 +524,7 @@ compilerTests =
           assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
           let body name = unlines $ takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("builtin_len_appendQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("list_length", "B_list_base_len"), ("ilist_length", "B_list_base_len")
+              workers = [ ("list_length", "B_list_base_len"), ("ilist_length", "B_ilist_len")
                         , ("dict_length", "$dictD_U__len"), ("idict_length", "$idictD_U__len")
                         , ("set_length", "$setD_U__len"), ("iset_length", "$isetD_U__len")
                         , ("str_length", "B_str_len"), ("bytes_length", "B_bytes_len")
@@ -1022,7 +1022,7 @@ compilerTests =
           assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
           let body name = unlines $ takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("builtin_sequence_opsQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("list_read", "B_list_base_getitem"), ("ilist_read", "B_list_base_getitem")
+              workers = [ ("list_read", "B_list_base_getitem"), ("ilist_read", "B_ilist_getitem")
                         , ("list_write", "B_list_base_setitem"), ("list_delete", "B_list_base_delitem")
                         , ("list_insert", "B_list_base_insert"), ("list_reverse", "B_list_base_reverse")
                         , ("list_slice", "B_list_base_getslice"), ("list_del_slice", "B_list_base_delslice")
@@ -1030,9 +1030,9 @@ compilerTests =
                         , ("list_add", "B_list_base_add"), ("list_repeat", "B_list_base_mul")
                         , ("list_iadd", "B_list_base_iadd"), ("list_irepeat", "B_list_base_irepeat")
                         , ("list_zero", "B_list_base_new")
-                        , ("ilist_slice", "B_list_base_getslice"), ("ilist_iterator", "B_list_base_iter")
-                        , ("ilist_reversed", "B_list_base_reversed"), ("ilist_add", "B_list_base_add")
-                        , ("ilist_repeat", "B_list_base_mul"), ("ilist_zero", "B_list_base_new") ]
+                        , ("ilist_slice", "B_ilist_getslice"), ("ilist_iterator", "B_ilist_iter")
+                        , ("ilist_reversed", "B_ilist_reversed"), ("ilist_add", "B_ilist_add")
+                        , ("ilist_repeat", "B_ilist_mul"), ("ilist_zero", "B_ilist_zero") ]
           forM_ workers $ \(name, worker) -> do
             let c = body name
             assertBool (name ++ " should call its witness-free worker") (worker `isInfixOf` c)
@@ -1041,9 +1041,7 @@ compilerTests =
           assertBool "list workers should not emit the old forwarding symbols"
             (not ("$listD_U" `isInfixOf` generated || "$ilistD_U" `isInfixOf` generated))
           forM_ [("list_slice", "B_list"), ("list_add", "B_list"),
-                 ("list_repeat", "B_list"), ("list_zero", "B_list"), ("list_reversed", "B_list"),
-                 ("ilist_slice", "B_ilist"), ("ilist_add", "B_ilist"),
-                 ("ilist_repeat", "B_ilist"), ("ilist_zero", "B_ilist"), ("ilist_reversed", "B_ilist")] $ \(name,cls) ->
+                 ("list_repeat", "B_list"), ("list_zero", "B_list"), ("list_reversed", "B_list")] $ \(name,cls) ->
             assertBool (name ++ " should select its concrete result class")
               (("&" ++ cls ++ "G_methods") `isInfixOf` body name)
           forM_ [("list_set_slice", "B_list_base_setslice"),
@@ -1053,12 +1051,13 @@ compilerTests =
               (worker `isInfixOf` c && "B_Iterable" `isInfixOf` c)
             assertBool (name ++ " should drop the receiver witness")
               (not ("G_witness" `isInfixOf` c || "B_Sequence" `isInfixOf` c || "B_Collection" `isInfixOf` c))
-          forM_ ["list_total", "ilist_total"] $ \name -> do
+          forM_ [("list_total", "B_IteratorD_list", "B_list_base_iter"),
+                 ("ilist_total", "B_IteratorD_ilist", "B_ilist_iter")] $ \(name, iterator, worker) -> do
             let c = body name
             assertBool (name ++ " should retain stack iterator storage")
-              ("struct B_IteratorD_list" `isInfixOf` c && "B_list_base_iter_init" `isInfixOf` c)
+              (("struct " ++ iterator ++ " ") `isInfixOf` c && (worker ++ "_init(") `isInfixOf` c)
             assertBool (name ++ " should not allocate its loop iterator")
-              (not ("B_list_base_iter(" `isInfixOf` c))
+              (not ((worker ++ "(") `isInfixOf` c))
           assertBool "generic reverse should retain dispatch" ("$class->reverse" `isInfixOf` body "generic_reverse")
           assertBool "generic slicing should retain dispatch" ("$class->__getslice__" `isInfixOf` body "generic_slice")
   , testCase "builtin slice temporaries stay within their native consumer" $ do
