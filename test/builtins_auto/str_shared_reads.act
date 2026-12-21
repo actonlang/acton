@@ -1,0 +1,201 @@
+# Many actors read the same str and bytes values at once: nodes, views,
+# flat values, module constants and nodes over them, CONST_B and CONST_D
+# being longer than the copy limit of 1024 bytes. Before and after each
+# round a C extension takes a checksum of every value's header, of the
+# nodes under it and of its bytes. Every reader must compute the same
+# results, and no checksum may change. An argument sets the number of
+# rounds.
+
+def checksum(s: str) -> int:
+    """A checksum of the header, nodes and bytes of s"""
+    NotImplemented
+
+def bytes_checksum(b: bytes) -> int:
+    """A checksum of the header, nodes and bytes of b"""
+    NotImplemented
+
+def node_depth(s: str) -> int:
+    """The depth of s, 0 when it is flat"""
+    NotImplemented
+
+def bytes_node_depth(b: bytes) -> int:
+    """The depth of b, 0 when it is flat"""
+    NotImplemented
+
+CONST_A = "a000é-a001é-a002é-a003é-a004é-a005é-a006é-a007é-a008é-a009é-a010é-a011é-a012é-a013é-a014é-a015é-a016é-a017é-a018é-a019é-a020é-a021é-a022é-a023é-a024é-a025é-a026é-a027é-a028é-a029é-a030é-a031é-a032é-a033é-a034é-a035é-a036é-a037é-a038é-a039é-a040é-a041é-a042é-a043é-a044é-a045é-a046é-a047é-a048é-a049é-a050é-a051é-a052é-a053é-a054é-a055é-a056é-a057é-a058é-a059é-a060é-a061é-a062é-a063é-a064é-a065é-a066é-a067é-a068é-a069é-a070é-a071é-a072é-a073é-a074é-a075é-a076é-a077é-a078é-a079é-a080é-a081é-a082é-a083é-a084é-a085é-a086é-a087é-a088é-a089é-a090é-a091é-a092é-a093é-a094é-a095é-a096é-a097é-a098é-a099é-a100é-a101é-a102é-a103é-a104é-a105é-a106é-a107é-a108é-a109é-"
+CONST_B = "b000😀-b001😀-b002😀-b003😀-b004😀-b005😀-b006😀-b007😀-b008😀-b009😀-b010😀-b011😀-b012😀-b013😀-b014😀-b015😀-b016😀-b017😀-b018😀-b019😀-b020😀-b021😀-b022😀-b023😀-b024😀-b025😀-b026😀-b027😀-b028😀-b029😀-b030😀-b031😀-b032😀-b033😀-b034😀-b035😀-b036😀-b037😀-b038😀-b039😀-b040😀-b041😀-b042😀-b043😀-b044😀-b045😀-b046😀-b047😀-b048😀-b049😀-b050😀-b051😀-b052😀-b053😀-b054😀-b055😀-b056😀-b057😀-b058😀-b059😀-b060😀-b061😀-b062😀-b063😀-b064😀-b065😀-b066😀-b067😀-b068😀-b069😀-b070😀-b071😀-b072😀-b073😀-b074😀-b075😀-b076😀-b077😀-b078😀-b079😀-b080😀-b081😀-b082😀-b083😀-b084😀-b085😀-b086😀-b087😀-b088😀-b089😀-b090😀-b091😀-b092😀-b093😀-b094😀-b095😀-b096😀-b097😀-b098😀-b099😀-b100😀-b101😀-b102😀-b103😀-b104😀-b105😀-b106😀-b107😀-b108😀-b109😀-b110😀-b111😀-b112😀-b113😀-b114😀-b115😀-b116😀-b117😀-b118😀-b119😀-b120😀-b121😀-b122😀-b123😀-b124😀-b125😀-b126😀-b127😀-b128😀-b129😀-"
+CONST_C = b"c000-c001-c002-c003-c004-c005-c006-c007-c008-c009-c010-c011-c012-c013-c014-c015-c016-c017-c018-c019-c020-c021-c022-c023-c024-c025-c026-c027-c028-c029-c030-c031-c032-c033-c034-c035-c036-c037-c038-c039-c040-c041-c042-c043-c044-c045-c046-c047-c048-c049-c050-c051-c052-c053-c054-c055-c056-c057-c058-c059-c060-c061-c062-c063-c064-c065-c066-c067-c068-c069-c070-c071-c072-c073-c074-c075-c076-c077-c078-c079-c080-c081-c082-c083-c084-c085-c086-c087-c088-c089-c090-c091-c092-c093-c094-c095-c096-c097-c098-c099-c100-c101-c102-c103-c104-c105-c106-c107-c108-c109-c110-c111-c112-c113-c114-c115-c116-c117-c118-c119-c120-c121-c122-c123-c124-c125-c126-c127-c128-c129-"
+CONST_D = b"d000.d001.d002.d003.d004.d005.d006.d007.d008.d009.d010.d011.d012.d013.d014.d015.d016.d017.d018.d019.d020.d021.d022.d023.d024.d025.d026.d027.d028.d029.d030.d031.d032.d033.d034.d035.d036.d037.d038.d039.d040.d041.d042.d043.d044.d045.d046.d047.d048.d049.d050.d051.d052.d053.d054.d055.d056.d057.d058.d059.d060.d061.d062.d063.d064.d065.d066.d067.d068.d069.d070.d071.d072.d073.d074.d075.d076.d077.d078.d079.d080.d081.d082.d083.d084.d085.d086.d087.d088.d089.d090.d091.d092.d093.d094.d095.d096.d097.d098.d099.d100.d101.d102.d103.d104.d105.d106.d107.d108.d109.d110.d111.d112.d113.d114.d115.d116.d117.d118.d119.d120.d121.d122.d123.d124.d125.d126.d127.d128.d129.d130.d131.d132.d133.d134.d135.d136.d137.d138.d139.d140.d141.d142.d143.d144.d145.d146.d147.d148.d149.d150.d151.d152.d153.d154.d155.d156.d157.d158.d159.d160.d161.d162.d163.d164.d165.d166.d167.d168.d169.d170.d171.d172.d173.d174.d175.d176.d177.d178.d179.d180.d181.d182.d183.d184.d185.d186.d187.d188.d189.d190.d191.d192.d193.d194.d195.d196.d197.d198.d199.d200.d201.d202.d203.d204.d205.d206.d207.d208.d209.d210.d211.d212.d213.d214.d215.d216.d217.d218.d219."
+
+def pieces(seed: int, n: int) -> list[str]:
+    alphabet = ["ab", "a", "é", "😀", " x ", "\n", "aab", "q" * 40, "b" * 200, "\r\n"]
+    out: list[str] = []
+    x = seed
+    for i in range(n):
+        x = (x * 1103515245 + 12345) % 2147483648
+        out.append(alphabet[(x // 256) % len(alphabet)])
+    return out
+
+def str_values(round: int) -> list[str]:
+    ps = pieces(round + 1, 400)
+    appended = ""
+    for p in ps:
+        appended = appended + p
+    prepended = ""
+    for p in ps:
+        prepended = p + prepended
+    flat = str(appended)
+    return [
+        appended,
+        prepended,
+        appended[100:len(appended) - 100],
+        appended + appended,
+        flat[5:3000],
+        "x" * 10 + str(round),
+        CONST_A,
+        CONST_A + CONST_B,
+        (CONST_A + CONST_B) + appended[:2000],
+    ]
+
+def bytes_values(round: int) -> list[bytes]:
+    ps = pieces(round + 7, 400)
+    appended = b""
+    for p in ps:
+        appended = appended + p.encode()
+    prepended = b""
+    for p in ps:
+        prepended = p.encode() + prepended
+    flat = bytes(appended)
+    return [
+        appended,
+        prepended,
+        appended[100:len(appended) - 100],
+        appended + appended,
+        flat[5:3000],
+        b"y" * 10,
+        CONST_C,
+        CONST_C + CONST_D,
+        (CONST_C + CONST_D) + appended[:2000],
+    ]
+
+def hashed(x: u64) -> int:
+    return int(x // 2)
+
+def str_digest(vals: list[str]) -> list[int]:
+    out: list[int] = []
+    n = len(vals)
+    for k in range(n):
+        v = vals[k]
+        w = vals[(k + 1) % n]
+        m = len(v)
+        out.append(m)
+        out.append(hashed(hash(v)))
+        out.append(ord(v[0]))
+        out.append(ord(v[m // 2]))
+        out.append(ord(v[-1]))
+        out.append(v.find("ab"))
+        out.append(v.rfind("é"))
+        out.append(v.count("a"))
+        out.append(v.count("aab"))
+        out.append(v.find(w[:40]))
+        out.append(1 if v.startswith(v[:10]) and v.endswith(v[-10:]) else 0)
+        out.append(hashed(hash(v[3:m - 3])))
+        out.append(hashed(hash(v[m // 3:m // 3 + 2000])))
+        total = 0
+        for c in v:
+            total += ord(c)
+        out.append(total)
+        out.append(1 if v == w else 0)
+        out.append(1 if v < w else 0)
+        out.append(hashed(hash(v + "tail")))
+        out.append(hashed(hash("head" + v)))
+        out.append(hashed(hash(v + w)))
+        out.append(len(v.split("a")))
+        out.append(len(v.splitlines()))
+        out.append(hashed(hash(v.strip("ab"))))
+        out.append(hashed(hash(v.upper())))
+        out.append(hashed(hash(serialize(v))))
+        l, mid, r = v.partition("aab")
+        out.append(hashed(hash(l)))
+        out.append(hashed(hash(r)))
+    return out
+
+def bytes_digest(vals: list[bytes]) -> list[int]:
+    out: list[int] = []
+    n = len(vals)
+    for k in range(n):
+        v = vals[k]
+        w = vals[(k + 1) % n]
+        m = len(v)
+        out.append(m)
+        out.append(hashed(hash(v)))
+        out.append(v[0])
+        out.append(v[m // 2])
+        out.append(v[-1])
+        out.append(v.find(b"ab"))
+        out.append(v.rfind(b"a"))
+        out.append(v.count(b"a"))
+        out.append(v.find(w[:40]))
+        out.append(hashed(hash(v[3:m - 3])))
+        out.append(hashed(hash(v[m // 3:m // 3 + 2000])))
+        total = 0
+        for c in v:
+            total += c
+        out.append(total)
+        out.append(1 if v == w else 0)
+        out.append(1 if v < w else 0)
+        out.append(hashed(hash(v + b"tail")))
+        out.append(hashed(hash(b"head" + v)))
+        out.append(hashed(hash(v + w)))
+        out.append(len(v.split(b"a")))
+        out.append(hashed(hash(v.strip(b"ab"))))
+        out.append(hashed(hash(v.upper())))
+        out.append(hashed(hash(serialize(v))))
+    return out
+
+actor Reader():
+    def read(svals: list[str], bvals: list[bytes]) -> list[int]:
+        return str_digest(svals) + bytes_digest(bvals)
+
+def shapes(svals: list[str], bvals: list[bytes]) -> bool:
+    """Whether the values have the forms the test needs: nodes where +
+    builds them, and flat values elsewhere"""
+    return (node_depth(svals[0]) > 0 and node_depth(svals[1]) > 0 and node_depth(svals[2]) > 0
+            and node_depth(svals[3]) > 0 and node_depth(svals[4]) == 0
+            and node_depth(svals[6]) == 0 and node_depth(svals[7]) == 1
+            and bytes_node_depth(bvals[0]) > 0 and bytes_node_depth(bvals[3]) > 0
+            and bytes_node_depth(bvals[4]) == 0 and bytes_node_depth(bvals[7]) == 1)
+
+actor main(env):
+    action def __startup__():
+        rounds = int(env.argv[1]) if len(env.argv) > 1 else 10
+        readers: list[Reader] = []
+        for i in range(16):
+            readers.append(Reader())
+        failures: list[str] = []
+        for round in range(rounds):
+            svals = str_values(round)
+            bvals = bytes_values(round)
+            if not shapes(svals, bvals):
+                failures.append("round %d: values of the wrong forms" % round)
+                break
+            sums_before = [checksum(v) for v in svals] + [bytes_checksum(b) for b in bvals]
+            msgs = []
+            for r in readers:
+                msgs.append(async r.read(svals, bvals))
+            results: list[list[int]] = []
+            for m in msgs:
+                results.append(await m)
+            sums_after = [checksum(v) for v in svals] + [bytes_checksum(b) for b in bvals]
+            if sums_after != sums_before:
+                failures.append("round %d: a value changed while actors read it" % round)
+            own = str_digest(svals) + bytes_digest(bvals)
+            for res in results:
+                if res != own:
+                    failures.append("round %d: a reader computed other results" % round)
+                    break
+            if len(failures) > 0:
+                break
+        for f in failures:
+            print(f)
+        env.exit(1 if len(failures) > 0 else 0)

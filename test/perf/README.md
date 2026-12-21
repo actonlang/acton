@@ -134,9 +134,64 @@ longer patterns. The two `key_str_part` cases use fixed keys and the backslash
 and comma escaping from gdata. Each body performs one replacement or key escape;
 fixtures and result checks stay outside the timed loop.
 
+In both modules a case that reads a value built by `+` or `*` copies it into
+one flat block with `str()` before `t.loop()`, as `+` and `*` can build a tree
+of nodes. Its twin, suffixed `_tree`, reads the value as built. Where `+` and
+`*` build flat values, a twin times the same work as its case.
+
 ```sh
 acton test perf --module string_replace --scale 32 --time 3s
 acton test perf --module string_replace --scale 4096 --time 3s
+```
+
+## Building, slicing and writing strings and bytes
+
+These modules time values built from many pieces and the reads of them.
+Pieces are flat values prepared before `t.loop()`: `flat_str` and
+`flat_bytes` copy a value through `encode` and `decode`.
+
+`string_building` appends, joins and adds str values. Scale is the number of
+appends for `str_iadd_{1,16,1024}`, whose suffix is the piece's size, and for
+`str_iadd_then_{eq,hash,encode,find,regex,iterate}`, which append 16-byte
+pieces and then read the result once. Scale is the number of keys for
+`str_short_concat`, which looks up `"dev-" + str(i)` in a dict, and of names
+for `prefix_names`, which adds each name to a 1 KiB prefix built by `+=`. For
+`join_{3,1000}_parts` and `oneshot_concat` scale is the result's size in
+bytes. Compare allocated bytes per body for `oneshot_concat` and
+`prefix_names`.
+
+`string_slicing` slices and indexes str values. Scale is the text's size in
+bytes. `consume_prefix` drops 64 characters at a time with `rest[64:]` until
+nothing is left; `slice_index_unicode` reads `s[i]` and `s[i:i + 8]` at 1,024
+fixed pseudo-random offsets of non-ASCII text. `small_slices_of_large` keeps a
+128-byte and a 64-byte slice of each of 100 parents of scale bytes and prints
+the collector's occupied heap above the start, as sliced and after `str()` of
+each slice; read it with `--show-log`.
+
+`bytes_buffers` accumulates, consumes and writes bytes. Scale is the buffer's
+size in bytes. `accumulate_chunks_{64B,4KiB,64KiB}` appends chunks of that size
+with `buf += chunk`; `consume_tail` drops 64-byte messages with `buf[64:]`.
+The write cases send a value over a loopback TCP pair once per body and wait
+until the peer has read every byte: `write_node_{256B,1KiB,4KiB,64KiB}` write
+a value of scale bytes built by `+=` from pieces of that size before the loop,
+and `large_concat` writes a 64-byte head added to a body of scale bytes in
+each body.
+
+`string_ropes` builds values from many pieces and reads them. Scale is the
+value's size in bytes. `tree_render_depth_{4,8,16}` renders a complete binary
+tree whose leaves hold scale bytes in all, as `"<t>" + left + right + "</t>"`,
+and hashes it. `prepend_loop` adds 16-byte pieces in front. `concat_pause`
+appends 1 KiB pieces, timing each `+=`, and prints the slowest. The `shape_`
+cases build their value before the loop, by appends or prepends of pieces of
+16, 1024, 1025 and 1536 bytes, by a balanced tree of 16-byte pieces or by a
+tree split at pseudo-random points, and time one read per body: `hash`,
+`encode`, `str()`, `==` against a flat copy, or iteration.
+`shape_flat_{hash,encode}` read a flat value of the same size.
+
+```sh
+acton test perf --module string_building --scale 4096 --time 3s
+acton test perf --module string_slicing --module bytes_buffers --module string_ropes --scale 1048576 --time 3s
+acton test scale --module string_building --name str_iadd_16 --start-scale 16 --end-scale 65536
 ```
 
 ## Regular expressions
@@ -145,7 +200,8 @@ acton test perf --module string_replace --scale 4096 --time 3s
 Scale is the number of `"é123 "` records, each six UTF-8 bytes with one match.
 Each loop body scans the complete subject; replacement includes output
 allocation. Pattern compilation, input construction and result checks are
-outside the timed loop.
+outside the timed loop. The subject is flat, made with `str()`;
+`count_dense_tree` and `replace_dense_tree` read it as `*` builds it.
 
 ```sh
 acton test perf --module regex_matching --scale 65536 --time 3s
@@ -159,6 +215,8 @@ and Unicode keys and values. Scale is the object field count, or the number
 of record/string pairs in an array. Each loop body converts one complete
 prepared document. Fixture construction and full content checks run outside
 `t.loop()`; conversion, output allocation and result-length accumulation are timed.
+The fixtures' strings and text are flat, made with `str()`; the `_tree` cases
+keep them as `+` and `join` build them.
 
 ```sh
 acton test perf --module json_strings --scale 64 --time 3s --record

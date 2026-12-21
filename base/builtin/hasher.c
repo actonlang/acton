@@ -4,8 +4,26 @@ B_NoneType B_hasherD___init__ (B_hasher self, uint64_t seed) {
 }
 
 B_NoneType B_hasherD_update (B_hasher self, B_bytes data) {
-    zig_hash_wyhash_update(self->_hasher, data->str, data->nbytes);
+    act_chunks it;
+    actBytesChunks(&it, data);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        zig_hash_wyhash_update(self->_hasher, p, n);
     return B_None;
+}
+
+// The one-shot Wyhash of a value's leaves, streamed: the same value as
+// zig_hash_wyhash_hash_buffer of all the bytes in one run
+uint64_t B_hash_chunks(act_chunks *it) {
+    _Alignas(16) unsigned char state[256];
+    assert(zig_hash_wyhash_size() <= sizeof(state));
+    void *h = zig_hash_wyhash_init_in_place(state, 0);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(it, &p, &n))
+        zig_hash_wyhash_update(h, p, n);
+    return zig_hash_wyhash_final(h);
 }
 
 uint64_t B_hasherD_finalize (B_hasher self) {
@@ -69,11 +87,19 @@ uint64_t B_hash(B_Hashable wit, $WORD value) {
 #endif
     if (wit == (B_Hashable)B_HashableD_strG_witness) {
         B_str str_value = (B_str)value;
-        return zig_hash_wyhash_hash_buffer(0, str_value->str, str_value->nbytes);
+        if (str_value->bytes != NULL)
+            return zig_hash_wyhash_hash_buffer(0, str_value->bytes, str_value->nbytes);
+        act_chunks it;
+        actStrChunks(&it, str_value);
+        return B_hash_chunks(&it);
     }
     if (wit == (B_Hashable)B_HashableD_bytesG_witness) {
         B_bytes bytes_value = (B_bytes)value;
-        return zig_hash_wyhash_hash_buffer(0, bytes_value->str, bytes_value->nbytes);
+        if (bytes_value->bytes != NULL)
+            return zig_hash_wyhash_hash_buffer(0, bytes_value->bytes, bytes_value->nbytes);
+        act_chunks it;
+        actBytesChunks(&it, bytes_value);
+        return B_hash_chunks(&it);
     }
     if (wit == (B_Hashable)B_HashableD_floatG_witness) {
         B_float float_value = (B_float)value;

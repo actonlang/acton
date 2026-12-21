@@ -392,7 +392,7 @@ static B_bytes $rows_to_bytes($ROW row) {
         RAISE_EXC(&B_serialize_graph_too_large_error);
     B_bytes res;
     NEW_UNFILLED_BYTES(res, size);
-    unsigned char *p = res->str;
+    unsigned char *p = res->bytes;
     for ($ROW r = row; r; r = r->next) {
         memcpy(p, &r->class_id, sizeof(int));  p += sizeof(int);
         memcpy(p, &r->blob_size, sizeof(int)); p += sizeof(int);
@@ -402,9 +402,7 @@ static B_bytes $rows_to_bytes($ROW row) {
     return res;
 }
 
-static $ROW $bytes_to_rows(B_bytes data) {
-    unsigned char *p = data->str;
-    int64_t remaining = data->nbytes;
+static $ROW $bytes_to_rows(const unsigned char *p, int64_t remaining) {
     struct $ROWLISTHEADER header = {NULL, NULL};
     while (remaining > 0) {
         if (remaining < 2 * (int64_t)sizeof(int))
@@ -439,5 +437,20 @@ B_bytes B_serialize(B_value obj) {
 }
 
 B_value B_deserialize(B_bytes data) {
-    return (B_value)$deserialize($bytes_to_rows(data), NULL);
+    // A node is read from a malloc'd copy, which the handler frees if the
+    // rows are malformed. copy is assigned after the setjmp of $PUSH and
+    // read in the handler, thus volatile.
+    unsigned char *volatile copy = NULL;
+    $ROW rows;
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        rows = $bytes_to_rows(actBytesRead(data, &copy), data->nbytes);
+        $DROP();
+    } else {
+        B_BaseException ex = $POP();
+        free(copy);
+        $RAISE(ex);
+    }
+    free(copy);
+    return (B_value)$deserialize(rows, NULL);
 }

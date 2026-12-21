@@ -323,13 +323,11 @@ B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values) {
             B_value value = (B_value)entry->value;
             B_str keystr = keys->$class->__repr__(keys, key);
             B_str valuestr = values->$class->__repr__(values, value);
-            B_str elem = acton_new(sizeof(struct B_str), &B_strG_methods, GC_I_NORMAL);
-            elem->nbytes = keystr->nbytes + valuestr->nbytes + 1;
-            elem->nchars = keystr->nchars + valuestr->nchars + 1;
-            elem->str = acton_malloc_atomic(elem->nbytes);
-            memcpy(elem->str, keystr->str, keystr->nbytes);
-            elem->str[keystr->nbytes] = ':';
-            memcpy(&elem->str[keystr->nbytes + 1], valuestr->str, valuestr->nbytes);
+            B_str elem = actStrUnfilled(keystr->nchars + valuestr->nchars + 1,
+                                        keystr->nbytes + valuestr->nbytes + 1);
+            actStrCopyTo(elem->bytes, keystr);
+            elem->bytes[keystr->nbytes] = ':';
+            actStrCopyTo(elem->bytes + keystr->nbytes + 1, valuestr);
             wit->$class->append(wit, parts, elem);
         }
     }

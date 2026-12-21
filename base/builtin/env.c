@@ -45,23 +45,39 @@ extern bool stdin_attr_changed;
 
 // Stdio ///////////////////////////////////////////////////////////////////////
 
+// A value is written with one fwrite, so that a node is not interleaved with
+// output from other threads; a node is copied into one buffer first.
+static void stdio_write_str(FILE *f, B_str s) {
+    unsigned char *copy = NULL;
+    const unsigned char *p = actStrRead(s, &copy);
+    fwrite(p, 1, s->nbytes, f);
+    free(copy);
+}
+
+static void stdio_write_bytes(FILE *f, B_bytes b) {
+    unsigned char *copy = NULL;
+    const unsigned char *p = actBytesRead(b, &copy);
+    fwrite(p, 1, b->nbytes, f);
+    free(copy);
+}
+
 $R B_StdioD_outG_local (B_Stdio self, $Cont c$cont, B_str s) {
-    fwrite(s->str, 1, s->nbytes, stdout);
+    stdio_write_str(stdout, s);
     return $R_CONT(c$cont, B_None);
 }
 
 $R B_StdioD_errG_local (B_Stdio self, $Cont c$cont, B_str s) {
-    fwrite(s->str, 1, s->nbytes, stderr);
+    stdio_write_str(stderr, s);
     return $R_CONT(c$cont, B_None);
 }
 
 $R B_StdioD_outbG_local (B_Stdio self, $Cont c$cont, B_bytes b) {
-    fwrite(b->str, 1, b->nbytes, stdout);
+    stdio_write_bytes(stdout, b);
     return $R_CONT(c$cont, B_None);
 }
 
 $R B_StdioD_errbG_local (B_Stdio self, $Cont c$cont, B_bytes b) {
-    fwrite(b->str, 1, b->nbytes, stderr);
+    stdio_write_bytes(stderr, b);
     return $R_CONT(c$cont, B_None);
 }
 

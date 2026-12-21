@@ -410,11 +410,11 @@ static int item_is(enum type t, B_list lst, int64_t k, const unsigned char *p, i
         return 0;
     if (t == STR) {
         B_str x = (B_str)lst->data[k];
-        return x->nbytes == n && x->nchars == n && memcmp(x->str, p, n) == 0;
+        return x->nbytes == n && x->nchars == n && memcmp(x->bytes, p, n) == 0;
     }
     if (t == BYTES) {
         B_bytes x = (B_bytes)lst->data[k];
-        return x->nbytes == n && memcmp(x->str, p, n) == 0;
+        return x->nbytes == n && memcmp(x->bytes, p, n) == 0;
     }
     B_bytearray x = (B_bytearray)lst->data[k];
     return x->nbytes == n && memcmp(x->str, p, n) == 0;
@@ -654,13 +654,13 @@ static B_str check_ascii_methods(const unsigned char *s, int64_t n) {
         for (int m = 0; m < 3; m++) {
             map_case(want, s, n, m);
             B_bytes got = m == 0 ? B_bytesD_upper(&bytes) : m == 1 ? B_bytesD_lower(&bytes) : B_bytesD_capitalize(&bytes);
-            if (got->nbytes != n || first_difference(got->str, want, n) < n)
-                return mismatch(names[m], s, n, first_difference(got->str, want, n), n);
+            if (got->nbytes != n || first_difference(got->bytes, want, n) < n)
+                return mismatch(names[m], s, n, first_difference(got->bytes, want, n), n);
             if (!ascii)
                 continue;
             B_str sgot = m == 0 ? B_strD_upper(&str) : m == 1 ? B_strD_lower(&str) : B_strD_capitalize(&str);
-            if (sgot->nbytes != n || first_difference(sgot->str, want, n) < n)
-                return mismatch(names[m], s, n, first_difference(sgot->str, want, n), n);
+            if (sgot->nbytes != n || first_difference(sgot->bytes, want, n) < n)
+                return mismatch(names[m], s, n, first_difference(sgot->bytes, want, n), n);
         }
         if (B_bytesD_isascii(&bytes) != ascii)
             return mismatch("isascii", s, n, B_bytesD_isascii(&bytes), ascii);
@@ -670,13 +670,13 @@ static B_str check_ascii_methods(const unsigned char *s, int64_t n) {
         B_str h = B_bytesD_hex(&bytes);
         for (int64_t i = 0; i < 2 * n; i++)
             want[i] = digits[i] | (digits[i] >= 'A' ? 0x20 : 0);
-        if (h->nbytes != 2 * n || first_difference(h->str, want, 2 * n) < 2 * n)
-            return mismatch("hex", s, n, first_difference(h->str, want, 2 * n), 2 * n);
+        if (h->nbytes != 2 * n || first_difference(h->bytes, want, 2 * n) < 2 * n)
+            return mismatch("hex", s, n, first_difference(h->bytes, want, 2 * n), 2 * n);
         unsigned char *q = at_end ? at_page_end(digits, 2 * n) : digits;
         struct B_str hs = {&B_strG_methods, 2 * n, 2 * n, q};
         B_bytes b = B_bytesD_from_hex(&hs);
-        if (b->nbytes != n || first_difference(b->str, s, n) < n)
-            return mismatch("from_hex", s, n, first_difference(b->str, s, n), n);
+        if (b->nbytes != n || first_difference(b->bytes, s, n) < n)
+            return mismatch("from_hex", s, n, first_difference(b->bytes, s, n), n);
     }
     return NULL;
 }

@@ -7,6 +7,12 @@ def check_bytes() -> bool:
 def from_c(data: bytes, mode: int) -> str:
     NotImplemented
 
+def is_block(s: str) -> bool:
+    NotImplemented
+
+def is_bytes_block(b: bytes) -> bool:
+    NotImplemented
+
 def check():
     assert check_strings()
     assert check_bytes()
@@ -38,6 +44,19 @@ def check():
     # C-string entry points stop at the first NUL.
     for mode in [0, 1]:
         assert from_c(b"before\x00\xff", mode) == "before"
+
+    # A str or bytes that the runtime makes is one block, its header and
+    # its bytes behind it.
+    parts = ["ab", "å🌍", "x" * 300]
+    made = [parts[0] + parts[1], parts[1] * 3, parts[2].upper(),
+            "-".join(parts), str(12345678901234567890), f"{parts[0]}:{12}",
+            from_c(b"copied", 1), from_c(b"copied", 3)]
+    for s in made:
+        assert is_block(s)
+    made_bytes = [parts[2].encode(), bytes([1, 2, 3]), b"ab" * 40,
+                  "å".encode() + b"x", bytes(range(5)), bytes([])]
+    for b in made_bytes:
+        assert is_bytes_block(b)
 
 actor main(env):
     action def __startup__():

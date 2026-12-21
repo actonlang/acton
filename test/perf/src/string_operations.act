@@ -4,6 +4,9 @@ import testing
 # Scale is the UTF-8 input byte count. Prepare text before t.loop(), then
 # measure one operation or comparison group per body. Short decode controls
 # keep their fixed inputs. Ordinary text makes both implementations do the same work.
+# The cases that read text built by + and * make it flat with str() before
+# t.loop(), as those can build a tree of nodes; a _tree twin keeps the text
+# as built.
 
 def ascii_text(size: int) -> str:
     return "x" * size
@@ -51,7 +54,10 @@ def decode_bytearray(t: testing.SyncT, expected: str):
     if repeats > 0:
         testing.assertEqual(last.encode(), wire)
 
-def equality(t: testing.SyncT, left: str, right: str, expected: bool):
+def equality(t: testing.SyncT, left: str, right: str, expected: bool, tree: bool=False):
+    if not tree:
+        left = str(left)
+        right = str(right)
     equal = 0
     unequal = 0
     repeats = 0
@@ -64,7 +70,10 @@ def equality(t: testing.SyncT, left: str, right: str, expected: bool):
     testing.assertEqual(equal, repeats if expected else 0)
     testing.assertEqual(unequal, 0 if expected else repeats)
 
-def ordering(t: testing.SyncT, lower: str, upper: str, same: bool=False):
+def ordering(t: testing.SyncT, lower: str, upper: str, same: bool=False, tree: bool=False):
+    if not tree:
+        lower = str(lower)
+        upper = str(upper)
     matches = 0
     repeats = 0
     for _ in t.loop():
@@ -122,23 +131,45 @@ def _test_equal_length_mismatch(t: testing.SyncT):
     left, right = mismatched_text(size)
     equality(t, left, right, size == 0)
 
+def _test_equal_length_mismatch_tree(t: testing.SyncT):
+    size = t.scale()
+    left, right = mismatched_text(size)
+    equality(t, left, right, size == 0, tree=True)
+
 def _test_unequal_length(t: testing.SyncT):
     prefix = ascii_text(t.scale())
     equality(t, prefix, prefix + "x", False)
+
+def _test_unequal_length_tree(t: testing.SyncT):
+    prefix = ascii_text(t.scale())
+    equality(t, prefix, prefix + "x", False, tree=True)
 
 def _test_order_late_difference(t: testing.SyncT):
     size = t.scale()
     lower, upper = mismatched_text(size)
     ordering(t, lower, upper, size == 0)
 
+def _test_order_late_difference_tree(t: testing.SyncT):
+    size = t.scale()
+    lower, upper = mismatched_text(size)
+    ordering(t, lower, upper, size == 0, tree=True)
+
 def _test_order_prefix(t: testing.SyncT):
     prefix = ascii_text(t.scale())
     ordering(t, prefix, prefix + "x")
 
-def _test_startswith(t: testing.SyncT):
+def _test_order_prefix_tree(t: testing.SyncT):
+    prefix = ascii_text(t.scale())
+    ordering(t, prefix, prefix + "x", tree=True)
+
+def starts_with(t: testing.SyncT, tree: bool):
     size = t.scale()
     matching, different = mismatched_text(size)
     text = matching + "tail"
+    if not tree:
+        matching = str(matching)
+        different = str(different)
+        text = str(text)
     matches = 0
     repeats = 0
     for _ in t.loop():
@@ -149,10 +180,20 @@ def _test_startswith(t: testing.SyncT):
             matches += 1
     testing.assertEqual(matches, repeats * (1 if size == 0 else 2))
 
-def _test_endswith(t: testing.SyncT):
+def _test_startswith(t: testing.SyncT):
+    starts_with(t, False)
+
+def _test_startswith_tree(t: testing.SyncT):
+    starts_with(t, True)
+
+def ends_with(t: testing.SyncT, tree: bool):
     size = t.scale()
     matching, different = mismatched_text(size)
     text = "head" + matching
+    if not tree:
+        matching = str(matching)
+        different = str(different)
+        text = str(text)
     matches = 0
     repeats = 0
     for _ in t.loop():
@@ -163,8 +204,16 @@ def _test_endswith(t: testing.SyncT):
             matches += 1
     testing.assertEqual(matches, repeats * (1 if size == 0 else 2))
 
-def _test_hash_string(t: testing.SyncT):
+def _test_endswith(t: testing.SyncT):
+    ends_with(t, False)
+
+def _test_endswith_tree(t: testing.SyncT):
+    ends_with(t, True)
+
+def hash_text(t: testing.SyncT, tree: bool):
     text = mixed_text(t.scale())
+    if not tree:
+        text = str(text)
     expected = hash(text.encode())
     matches = 0
     repeats = 0
@@ -174,7 +223,15 @@ def _test_hash_string(t: testing.SyncT):
             matches += 1
     testing.assertEqual(matches, repeats)
 
-def iterate(t: testing.SyncT, text: str, expected_count: int, expected_sum: int):
+def _test_hash_string(t: testing.SyncT):
+    hash_text(t, False)
+
+def _test_hash_string_tree(t: testing.SyncT):
+    hash_text(t, True)
+
+def iterate(t: testing.SyncT, text: str, expected_count: int, expected_sum: int, tree: bool=False):
+    if not tree:
+        text = str(text)
     count = 0
     total = 0
     repeats = 0
@@ -191,11 +248,22 @@ def _test_iterate_ascii(t: testing.SyncT):
     text = "ax" * (size // 2) + "a" * (size % 2)
     iterate(t, text, size, (97 + 120) * (size // 2) + 97 * (size % 2))
 
-def _test_iterate_unicode(t: testing.SyncT):
+def _test_iterate_ascii_tree(t: testing.SyncT):
+    size = t.scale()
+    text = "ax" * (size // 2) + "a" * (size % 2)
+    iterate(t, text, size, (97 + 120) * (size // 2) + 97 * (size % 2), tree=True)
+
+def iterate_unicode(t: testing.SyncT, tree: bool):
     size = t.scale()
     blocks = size // 8
     twobyte = (size % 8) // 2
     ascii_tail = size % 2
     count = blocks * 3 + twobyte + ascii_tail
     total = (229 + 229 + 127757) * blocks + 229 * twobyte + 120 * ascii_tail
-    iterate(t, unicode_text(size), count, total)
+    iterate(t, unicode_text(size), count, total, tree=tree)
+
+def _test_iterate_unicode(t: testing.SyncT):
+    iterate_unicode(t, False)
+
+def _test_iterate_unicode_tree(t: testing.SyncT):
+    iterate_unicode(t, True)

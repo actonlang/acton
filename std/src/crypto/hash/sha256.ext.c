@@ -11,35 +11,35 @@ void zig_crypto_hash_sha256_hash(const unsigned char *data, size_t len, unsigned
 
 void stdQ_cryptoQ_hashQ_sha256Q___ext_init__() {}
 
-// The state of a hasher and a digest hold no pointers, so they are allocated
-// atomic, which also gives the state its alignment of 16 bytes.
-static void *sha256_alloc(size_t size) {
-    void *buf = acton_malloc_atomic(size);
-    if (buf == NULL)
-        RAISE(B_MemoryError, actStrFromCString("Out of memory in SHA-256"));
-    return buf;
-}
-
+// The data of a new bytes value is aligned as the collector aligns an
+// object, to 16 bytes, which the state of a hasher needs.
 B_bytes stdQ_cryptoQ_hashQ_sha256Q__new_state () {
-    size_t size = zig_crypto_hash_sha256_size();
-    void *state = sha256_alloc(size);
-    zig_crypto_hash_sha256_init(state);
-    return actBytesFromCStringLength(state, (int64_t)size);
+    B_bytes state = actBytesUnfilled((int64_t)zig_crypto_hash_sha256_size());
+    zig_crypto_hash_sha256_init(state->bytes);
+    return state;
 }
 
 B_NoneType stdQ_cryptoQ_hashQ_sha256Q_HasherD_update (stdQ_cryptoQ_hashQ_sha256Q_Hasher self, B_bytes data) {
-    zig_crypto_hash_sha256_update(self->_state->str, data->str, (size_t)data->nbytes);
+    act_chunks it;
+    actBytesChunks(&it, data);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        zig_crypto_hash_sha256_update(self->_state->str, p, (size_t)n);
     return B_None;
 }
 
 B_bytes stdQ_cryptoQ_hashQ_sha256Q_HasherD_finalize (stdQ_cryptoQ_hashQ_sha256Q_Hasher self) {
-    unsigned char *digest = sha256_alloc(SHA256_DIGEST_SIZE);
-    zig_crypto_hash_sha256_finalize(self->_state->str, digest);
-    return actBytesFromCStringLength((const char *)digest, SHA256_DIGEST_SIZE);
+    B_bytes digest = actBytesUnfilled(SHA256_DIGEST_SIZE);
+    zig_crypto_hash_sha256_finalize(self->_state->str, digest->bytes);
+    return digest;
 }
 
 B_bytes stdQ_cryptoQ_hashQ_sha256Q_hash (B_bytes data) {
-    unsigned char *digest = sha256_alloc(SHA256_DIGEST_SIZE);
-    zig_crypto_hash_sha256_hash(data->str, (size_t)data->nbytes, digest);
-    return actBytesFromCStringLength((const char *)digest, SHA256_DIGEST_SIZE);
+    B_bytes digest = actBytesUnfilled(SHA256_DIGEST_SIZE);
+    unsigned char *copy = NULL;
+    const unsigned char *p = actBytesRead(data, &copy);
+    zig_crypto_hash_sha256_hash(p, (size_t)data->nbytes, digest->bytes);
+    free(copy);
+    return digest;
 }

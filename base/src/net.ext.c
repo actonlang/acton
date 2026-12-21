@@ -373,7 +373,7 @@ static struct udp_send_req_state *udp_send_req_state_new(B_bytes data, $WORD act
         return NULL;
     }
     if (state->len > 0) {
-        memcpy(state->buf, data->str, state->len);
+        actBytesCopyTo((unsigned char *)state->buf, data);
     }
     state->actor = actor;
     state->listener = listener;
@@ -585,7 +585,8 @@ $R netQ_UDPConnectionD__pin_affinityG_local (netQ_UDPConnection self, $Cont c$co
 }
 
 $R netQ_UDPConnectionD__connect4G_local (netQ_UDPConnection self, $Cont c$cont, B_str ip_address) {
-    log_debug("UDP connecting over IPv4 to %.*s", (int)ip_address->nbytes, (const char *)ip_address->str);
+    ip_address = actStrFlat(ip_address);
+    log_debug("UDP connecting over IPv4 to %.*s", (int)ip_address->nbytes, (const char *)ip_address->bytes);
     int r = udp_connection_start(self, ip_address, AF_INET);
     if (r != 0) {
         char errmsg[1024] = "Error in UDP setup over IPv4: ";
@@ -597,7 +598,8 @@ $R netQ_UDPConnectionD__connect4G_local (netQ_UDPConnection self, $Cont c$cont, 
 }
 
 $R netQ_UDPConnectionD__connect6G_local (netQ_UDPConnection self, $Cont c$cont, B_str ip_address) {
-    log_debug("UDP connecting over IPv6 to %.*s", (int)ip_address->nbytes, (const char *)ip_address->str);
+    ip_address = actStrFlat(ip_address);
+    log_debug("UDP connecting over IPv6 to %.*s", (int)ip_address->nbytes, (const char *)ip_address->bytes);
     int r = udp_connection_start(self, ip_address, AF_INET6);
     if (r != 0) {
         char errmsg[1024] = "Error in UDP setup over IPv6: ";
@@ -863,6 +865,18 @@ static void udp_listener_resolve_and_send(netQ_UDPListener self, uv_udp_t *udp, 
     }
 }
 
+// Whether s holds the byte c
+static bool str_has_byte(B_str s, int c) {
+    act_chunks it;
+    actStrChunks(&it, s);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        if (memchr(p, c, n) != NULL)
+            return true;
+    return false;
+}
+
 $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes data, B_str address, int64_t port) {
     uv_udp_t *udp = self->_sock;
     if (udp == NULL) {
@@ -874,7 +888,9 @@ $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes d
     if (addr == NULL) {
         // A str with a NUL in it is no address or host name. As a C string
         // its data ends at that NUL, which names the destination.
-        format_addr_port(dest_name, sizeof(dest_name), (const char *)address->str, port);
+        unsigned char *copy = NULL;
+        format_addr_port(dest_name, sizeof(dest_name), (const char *)actStrRead(address, &copy), port);
+        free(copy);
         udp_listener_send_error(self, dest_name, "address contains a NUL byte");
         return $R_CONT(c$cont, B_None);
     }
@@ -885,7 +901,7 @@ $R netQ_UDPListenerD_sendG_local (netQ_UDPListener self, $Cont c$cont, B_bytes d
         // The socket is IPv6 when its bind address is (has a colon). Linux
         // takes an IPv4 destination on it as is, macOS refuses that
         // (EINVAL); both take it as an IPv4-mapped address.
-        if (dest.ss_family == AF_INET && memchr(self->address->str, ':', self->address->nbytes) != NULL) {
+        if (dest.ss_family == AF_INET && str_has_byte(self->address, ':')) {
             map_ipv4_to_ipv6(&dest);
         }
         udp_listener_send_to(self, udp, data, (const struct sockaddr *)&dest, dest_name);
@@ -1083,7 +1099,8 @@ void on_connect6(uv_connect_t *connect_req, int status) {
 }
 
 static void tcp_connection_connect(netQ_TCPConnection self, B_str ip_address, int64_t family) {
-    log_debug("TCP connecting over IPv%lld to %.*s", (long long)family, (int)ip_address->nbytes, (const char *)ip_address->str);
+    ip_address = actStrFlat(ip_address);
+    log_debug("TCP connecting over IPv%lld to %.*s", (long long)family, (int)ip_address->nbytes, (const char *)ip_address->bytes);
     void **sock = family == 4 ? &self->_sock4 : &self->_sock6;
     *sock = NULL;
 
@@ -1194,7 +1211,8 @@ $R netQ_TCPConnectionD_writeG_local (netQ_TCPConnection self, $Cont c$cont, B_by
     if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
-    int r = io_stream_write(stream, (char *)data->str, data->nbytes, self, tcp_connection_write_cb);
+    B_bytes flat = actBytesFlat(data);
+    int r = io_stream_write(stream, (char *)flat->bytes, flat->nbytes, self, tcp_connection_write_cb);
     if (r < 0) {
         tcp_connection_write_failed(self, stream, r);
         return $R_CONT(c$cont, B_None);
@@ -1472,7 +1490,8 @@ $R netQ_TCPListenConnectionD_writeG_local (netQ_TCPListenConnection self, $Cont 
     if (stream == NULL)
         return $R_CONT(c$cont, B_None);
 
-    int r = io_stream_write(stream, (char *)data->str, data->nbytes, self, tcp_listen_conn_write_cb);
+    B_bytes flat = actBytesFlat(data);
+    int r = io_stream_write(stream, (char *)flat->bytes, flat->nbytes, self, tcp_listen_conn_write_cb);
     if (r < 0) {
         tcp_listen_conn_write_failed(self, stream, r);
     }
@@ -1742,10 +1761,12 @@ static const char *tls_alpn_error(int r) {
 }
 
 // Creates a TLS context that trusts the CA certificates in ca_pem, or the
-// system CA bundle without it, and presents cert_pem and key_pem if given
-static struct tls_owner *tls_owner_from_pem(B_bytes ca_pem, B_bytes cert_pem, B_bytes key_pem, char *errmsg, size_t errmsg_len) {
+// system CA bundle without it, and presents cert_pem and key_pem if given;
+// each is NULL or ca_len, cert_len or key_len bytes of PEM
+static struct tls_owner *tls_owner_from_pem_data(const char *ca_pem, int64_t ca_len, const char *cert_pem, int64_t cert_len,
+                                                 const char *key_pem, int64_t key_len, char *errmsg, size_t errmsg_len) {
     tls_context *tls = ca_pem != NULL
-        ? default_tls_context((const char *)ca_pem->str, ca_pem->nbytes)
+        ? default_tls_context(ca_pem, ca_len)
         : default_tls_context(NULL, 0);
     tlsuv_private_key_t key = NULL;
     tlsuv_certificate_t cert = NULL;
@@ -1758,7 +1779,7 @@ static struct tls_owner *tls_owner_from_pem(B_bytes ca_pem, B_bytes cert_pem, B_
         // The CA bundle is parsed again for every connection, check it once
         // here rather than fail every handshake
         tlsuv_certificate_t ca = NULL;
-        int rc = tls->load_cert(&ca, (const char *)ca_pem->str, ca_pem->nbytes);
+        int rc = tls->load_cert(&ca, ca_pem, ca_len);
         if (ca != NULL) {
             ca->free(ca);
         }
@@ -1775,13 +1796,13 @@ static struct tls_owner *tls_owner_from_pem(B_bytes ca_pem, B_bytes cert_pem, B_
             tls_release_resources(tls, key, cert);
             return NULL;
         }
-        int rc = tls->load_key(&key, (const char *)key_pem->str, key_pem->nbytes);
+        int rc = tls->load_key(&key, key_pem, key_len);
         if (rc != 0) {
             snprintf(errmsg, errmsg_len, "Failed to load TLS key: %s", tls->strerror(rc));
             tls_release_resources(tls, key, cert);
             return NULL;
         }
-        rc = tls->load_cert(&cert, (const char *)cert_pem->str, cert_pem->nbytes);
+        rc = tls->load_cert(&cert, cert_pem, cert_len);
         if (rc != 0) {
             snprintf(errmsg, errmsg_len, "Failed to load TLS cert: %s", tls->strerror(rc));
             tls_release_resources(tls, key, cert);
@@ -1800,6 +1821,37 @@ static struct tls_owner *tls_owner_from_pem(B_bytes ca_pem, B_bytes cert_pem, B_
         snprintf(errmsg, errmsg_len, "Failed to allocate TLS context owner");
         tls_release_resources(tls, key, cert);
     }
+    return owner;
+}
+
+// tls_owner_from_pem_data of the PEM values, each None or a bytes. A node is
+// read from a malloc'd copy, which the handler frees if a later copy cannot
+// be made. The copies are assigned after the setjmp of $PUSH and read in the
+// handler, thus volatile.
+static struct tls_owner *tls_owner_from_pem(B_bytes ca_pem, B_bytes cert_pem, B_bytes key_pem, char *errmsg, size_t errmsg_len) {
+    unsigned char *volatile ca_copy = NULL;
+    unsigned char *volatile cert_copy = NULL;
+    unsigned char *volatile key_copy = NULL;
+    struct tls_owner *owner;
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        const char *ca = ca_pem != NULL ? (const char *)actBytesRead(ca_pem, &ca_copy) : NULL;
+        const char *cert = cert_pem != NULL ? (const char *)actBytesRead(cert_pem, &cert_copy) : NULL;
+        const char *key = key_pem != NULL ? (const char *)actBytesRead(key_pem, &key_copy) : NULL;
+        owner = tls_owner_from_pem_data(ca, ca_pem != NULL ? ca_pem->nbytes : 0,
+                                        cert, cert_pem != NULL ? cert_pem->nbytes : 0,
+                                        key, key_pem != NULL ? key_pem->nbytes : 0, errmsg, errmsg_len);
+        $DROP();
+    } else {
+        B_BaseException ex = $POP();
+        free(ca_copy);
+        free(cert_copy);
+        free(key_copy);
+        $RAISE(ex);
+    }
+    free(ca_copy);
+    free(cert_copy);
+    free(key_copy);
     return owner;
 }
 
@@ -2752,8 +2804,9 @@ $R netQ_TLSListenConnectionD_writeG_local (netQ_TLSListenConnection self, $Cont 
         return $R_CONT(c$cont, B_None);
 
     // Write the pieces in order and stop at the first one that is not written
-    uv_buf_t bufs[io_nbufs(data->nbytes)];
-    unsigned int nbufs = io_bufs(bufs, (char *)data->str, data->nbytes);
+    B_bytes flat = actBytesFlat(data);
+    uv_buf_t bufs[io_nbufs(flat->nbytes)];
+    unsigned int nbufs = io_bufs(bufs, (char *)flat->bytes, flat->nbytes);
     for (unsigned int i = 0; i < nbufs; i++) {
         if (!tls_listen_write_piece(self, stream, bufs[i].base, bufs[i].len))
             break;
@@ -3031,8 +3084,9 @@ $R netQ_TLSConnectionD_writeG_local (netQ_TLSConnection self, $Cont c$cont, B_by
         return $R_CONT(c$cont, B_None);
 
     // Write the pieces in order and stop at the first one that is not written
-    uv_buf_t bufs[io_nbufs(data->nbytes)];
-    unsigned int nbufs = io_bufs(bufs, (char *)data->str, data->nbytes);
+    B_bytes flat = actBytesFlat(data);
+    uv_buf_t bufs[io_nbufs(flat->nbytes)];
+    unsigned int nbufs = io_bufs(bufs, (char *)flat->bytes, flat->nbytes);
     for (unsigned int i = 0; i < nbufs; i++) {
         if (!tls_write_piece(self, stream, bufs[i].base, bufs[i].len))
             break;

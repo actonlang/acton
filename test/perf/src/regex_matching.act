@@ -2,8 +2,13 @@ import std.re
 import testing
 
 
-def _test_count_dense(t: testing.SyncT):
+# The text is made flat with str() before t.loop(), as * can build a tree
+# of nodes; a _tree twin keeps it as built.
+
+def count_dense(t: testing.SyncT, tree: bool):
     text = "é123 " * t.scale()
+    if not tree:
+        text = str(text)
     pattern = std.re.compile(r"[0-9]+")
     total = 0
     repeats = 0
@@ -12,9 +17,17 @@ def _test_count_dense(t: testing.SyncT):
         repeats += 1
     testing.assertEqual(total, repeats * t.scale())
 
+def _test_count_dense(t: testing.SyncT):
+    count_dense(t, False)
 
-def _test_replace_dense(t: testing.SyncT):
+def _test_count_dense_tree(t: testing.SyncT):
+    count_dense(t, True)
+
+
+def replace_dense(t: testing.SyncT, tree: bool):
     text = "é123 " * t.scale()
+    if not tree:
+        text = str(text)
     expected = "é? " * t.scale()
     pattern = std.re.compile(r"[0-9]+")
     last = ""
@@ -24,3 +37,9 @@ def _test_replace_dense(t: testing.SyncT):
         repeats += 1
     if repeats > 0:
         testing.assertEqual(last, expected)
+
+def _test_replace_dense(t: testing.SyncT):
+    replace_dense(t, False)
+
+def _test_replace_dense_tree(t: testing.SyncT):
+    replace_dense(t, True)

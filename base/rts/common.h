@@ -67,11 +67,11 @@ int acton_replace_allocator(acton_malloc_func malloc_func,
 // when the function returns, and that the new object holds no pointers to
 // existing objects. A store into the new object therefore changes no other
 // memory. Without that, a byte store may change any memory, including the
-// fields the caller loaded s->str and res->str from, so a loop like
-// res->str[i] = s->str[t] has to load s->str and res->str again after every
-// byte. With it, the caller keeps loaded pointers and values in registers
-// across the stores, and the compiler can vectorize a loop that copies into the
-// new object. GC_ATTR_ALLOC_SIZE and GC_ATTR_CALLOC_SIZE give the size of the
+// fields the caller loaded s->bytes and res->bytes from, so a loop like
+// res->bytes[i] = s->bytes[t] has to load s->bytes and res->bytes again
+// after every byte. With it, the caller keeps loaded pointers and values in
+// registers across the stores, and the compiler can vectorize a loop that
+// copies into the new object. GC_ATTR_ALLOC_SIZE and GC_ATTR_CALLOC_SIZE give the size of the
 // returned object, which __builtin_object_size reports.
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc(size_t size);
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_atomic(size_t size);
@@ -111,10 +111,9 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
 // Always inlined: an out-of-line copy would store $class after a call that is
 // not a tail call, which costs a frame on every allocation.
 //
-// Zig code cannot call it, so unfilled and tuple3 in builtin/str.zig,
-// new_bytes in acton.zig and tuple2 in builtin/int.zig allocate as it does
-// for GC_I_NORMAL, and box and complex in builtin/int.zig as it does for
-// GC_I_PTRFREE: keep them in step.
+// Zig code cannot call it, so unfilled and tuple3 in builtin/str.zig and
+// tuple2 in builtin/int.zig allocate as it does for GC_I_NORMAL, and box and
+// complex in builtin/int.zig as it does for GC_I_PTRFREE: keep them in step.
 __attribute__((__always_inline__))
 static inline void *acton_new(size_t size, const void *methods, int kind) {
     void *p;
@@ -273,7 +272,10 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
     + (ACTON_GC_IS_POINTER(S, f) &&                                          \
        ACTON_GC_FIRST_WORD(S, f) >= ACTON_GC_BITMAP_WORDS)
 // Stores the descriptor of the objects of struct T into $GCdescr of the class
-// struct methods, from the pointer members of the field list FIELDS. Called
+// struct methods, from the pointer members of the field list FIELDS, unless
+// the class has a descriptor: one whose objects take forms that T does not
+// show, as str and bytes, gets its own from the extension initialization of
+// its module, which comes first (str_describe in builtin/str.c). Called
 // before the first object of the class is allocated from the collector. If
 // every pointer member lies in the first 62 words, the descriptor is a
 // constant: the bitmap descriptor of the pointer members, and for a struct
@@ -286,6 +288,8 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 // that bitmap.
 #define ACTON_GC_DESCRIBE(methods, T, FIELDS)                                \
     do {                                                                     \
+        if ((methods)->$GCdescr != 0)                                        \
+            break;                                                           \
         if ((0 FIELDS(ACTON_GC_COUNT_FAR_POINTER, 0)) == 0) {                \
             static const GC_word acton_gc_descr_ =                           \
                 (0 FIELDS(ACTON_GC_BITMAP_BIT, 0)) | GC_DS_BITMAP;           \

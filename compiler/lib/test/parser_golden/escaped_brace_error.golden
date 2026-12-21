@@ -1,1 +1,1 @@
-PARSED: "outer {broken %s" % str(x)
+PARSED: "outer {broken %s" % Show.__str__(x)

@@ -185,6 +185,13 @@ class range(Iterator[int]):
 
 @final
 class str (atom):
+    """A sequence of Unicode chars, which never changes
+
+    str(val) is the str of val, as its __str__ gives it, or "None". str(s) of
+    a str s is a str equal to s that keeps no other str's bytes alive: a
+    slice of a long str shares its bytes, and str() of such a slice copies
+    it. Whether str(s) is s itself is not specified.
+    """
     def __init__[A(Show)](self, val: ?A=None) -> None:
         NotImplemented
     def capitalize   (self) -> str:
@@ -258,6 +265,13 @@ class str (atom):
 
 @final
 class bytes (atom):
+    """A sequence of bytes, which never changes
+
+    bytes(iterable) is a bytes of the ints of iterable, each 0 to 255.
+    bytes(b) of a bytes b is a bytes equal to b that keeps no other bytes'
+    bytes alive: a slice of a long bytes shares its bytes, and bytes() of
+    such a slice copies it. Whether bytes(b) is b itself is not specified.
+    """
     def __init__     (self, iterable: Iterable[int]) -> None:
         NotImplemented
     def capitalize   (self) -> bytes:

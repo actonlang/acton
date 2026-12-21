@@ -1,0 +1,144 @@
+# Slices of 128 bytes or more of a str or bytes are views, headers of their
+# own over the bytes of the value sliced; shorter slices are copies. str(x)
+# and bytes(x) copy a view into a block of its own.
+
+def str_form(s: str) -> int:
+    NotImplemented
+
+def bytes_form(b: bytes) -> int:
+    NotImplemented
+
+def same_block(a: str, b: str) -> bool:
+    NotImplemented
+
+def same_bytes_block(a: bytes, b: bytes) -> bool:
+    NotImplemented
+
+def same_str(a: str, b: str) -> bool:
+    NotImplemented
+
+def same_bytes(a: bytes, b: bytes) -> bool:
+    NotImplemented
+
+BLOCK = 0
+VIEW = 1
+PERMANENT = 2
+
+def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+def chars_of(s: str) -> list[str]:
+    res = []
+    for c in s:
+        res.append(c)
+    return res
+
+def joined(cs: list[str]) -> str:
+    res = ""
+    for c in cs:
+        res += c
+    return res
+
+def check_str_views(failures: list[str]):
+    long = "abcdefghij" * 50
+    expect(failures, str_form(long) == BLOCK, "a product is a block")
+
+    v = long[10:400]
+    expect(failures, str_form(v) == VIEW, "a slice of 390 bytes is a view")
+    expect(failures, same_block(v, long), "a view lies in the block sliced")
+    expect(failures, len(v) == 390 and v == joined(chars_of(long)[10:400]), "a view's chars")
+    expect(failures, v[0] == "a" and v[-1] == "j", "the edges of a view")
+
+    vv = v[5:300]
+    expect(failures, str_form(vv) == VIEW, "a view of a view is a view")
+    expect(failures, same_block(vv, long), "a view of a view lies in the first block")
+    expect(failures, vv == long[15:310], "a view of a view's chars")
+
+    exact = long[0:128]
+    expect(failures, str_form(exact) == VIEW, "a slice of 128 bytes is a view")
+    short = long[0:127]
+    expect(failures, str_form(short) == BLOCK, "a slice of 127 bytes is a block of its own")
+    expect(failures, str_form(v[1:100]) == BLOCK, "a short slice of a view is a block")
+    expect(failures, same_str(long[:], long) and same_str(long[0:500], long), "a slice of all of a value is the value")
+
+    # str(x) copies a view, and is x itself for a block
+    copy = str(v)
+    expect(failures, str_form(copy) == BLOCK, "str() of a view is a block")
+    expect(failures, not same_block(copy, long), "str() of a view keeps not the block sliced")
+    expect(failures, copy == v, "str() of a view is equal to it")
+    expect(failures, same_str(str(long), long), "str() of a block is the block")
+
+    # Views behave as the values they equal
+    expect(failures, hash(v) == hash(copy), "a view hashes as its copy")
+    d = {copy: 1}
+    expect(failures, d[v] == 1, "a view finds its copy's key")
+    expect(failures, v.find("j", 5) == 9 and v.rfind("a") == 380, "find in a view")
+    expect(failures, v.upper() == copy.upper(), "methods on a view")
+    expect(failures, v + "!" == copy + "!", "+ on a view")
+    expect(failures, f"<{v}>" == "<" + copy + ">", "a view in an f-string")
+    expect(failures, "%s|" % v == copy + "|", "a view in a % format")
+    expect(failures, v.encode() == copy.encode(), "encode of a view")
+
+def check_permanent_views(failures: list[str]):
+    lit = "0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz"
+    expect(failures, str_form(lit) == PERMANENT, "a literal lies in permanent storage")
+    lv = lit[1:140]
+    expect(failures, str_form(lv) == PERMANENT, "a slice of a literal is a view of permanent storage")
+    expect(failures, len(lv) == 139 and lv == joined(chars_of(lit)[1:140]), "chars of a literal's view")
+    expect(failures, same_str(str(lv), lv), "str() of a view of permanent storage is the view")
+    expect(failures, same_str(str(lit), lit), "str() of a literal is the literal")
+    expect(failures, str_form(lit[1:20]) == BLOCK, "a short slice of a literal is a block")
+
+def check_non_ascii(failures: list[str]):
+    text = "åäö🌍z" * 100
+    tv = text[3:200]
+    expect(failures, str_form(tv) == VIEW, "a non-ASCII slice is a view")
+    expect(failures, len(tv) == 197 and tv == joined(chars_of(text)[3:200]), "a non-ASCII view's chars")
+    expect(failures, tv[-1] == chars_of(text)[199], "the last char of a non-ASCII view")
+    expect(failures, str_form(text[-130:]) == VIEW, "a slice to the end is a view")
+
+    # Consuming a prefix at a time leaves the text in order
+    rest = text
+    pieces = []
+    while len(rest) > 0:
+        pieces.append(rest[:7])
+        rest = rest[7:]
+    expect(failures, "".join(pieces) == text, "consumed prefixes join to the text")
+
+def check_bytes_views(failures: list[str]):
+    long = b"0123456789" * 50
+    expect(failures, bytes_form(long) == BLOCK, "a bytes product is a block")
+    v = long[10:400]
+    expect(failures, bytes_form(v) == VIEW, "a bytes slice of 390 bytes is a view")
+    expect(failures, same_bytes_block(v, long), "a bytes view lies in the block sliced")
+    expect(failures, v == bytes([48 + i % 10 for i in range(10, 400)]), "a bytes view's bytes")
+    vv = v[1:200]
+    expect(failures, bytes_form(vv) == VIEW and same_bytes_block(vv, long), "a bytes view of a view")
+    expect(failures, bytes_form(long[:127]) == BLOCK, "a short bytes slice is a block")
+
+    copy = bytes(v)
+    expect(failures, bytes_form(copy) == BLOCK and copy == v, "bytes() of a view is a block")
+    expect(failures, not same_bytes_block(copy, long), "bytes() of a view keeps not the block sliced")
+    expect(failures, same_bytes(bytes(long), long), "bytes() of a block is the block")
+    expect(failures, v.decode() == copy.decode() and hash(v) == hash(copy), "a bytes view decodes and hashes as its copy")
+    expect(failures, bytes(bytearray(v)) == v, "bytearray of a view")
+
+    lit = b"0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz"
+    lv = lit[2:142]
+    expect(failures, bytes_form(lv) == PERMANENT, "a slice of a bytes literal is a view of permanent storage")
+    expect(failures, same_bytes(bytes(lv), lv), "bytes() of a view of permanent storage is the view")
+
+    ba = bytearray(long)
+    expect(failures, len(ba[1:300]) == 299, "a bytearray slice")
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        check_str_views(failures)
+        check_permanent_views(failures)
+        check_non_ascii(failures)
+        check_bytes_views(failures)
+        for f in failures:
+            print("FAIL:", f)
+        env.exit(1 if len(failures) > 0 else 0)

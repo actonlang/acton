@@ -1,0 +1,257 @@
+import testing
+import time
+
+
+# Values built from many pieces, and reads of them. Scale is the value's
+# size in bytes. The shape cases build their value before t.loop() and time
+# one read per body, of the value as built and of a flat copy; the other
+# cases build their value in each body.
+
+def flat_str(s: str) -> str:
+    """s as one flat value on every build: decode copies into a new value"""
+    return s.encode().decode()
+
+def piece(size: int) -> str:
+    return flat_str(("abcdefghijklmnop" * (size // 16 + 1))[:size])
+
+def appended(p: str, count: int) -> str:
+    s = ""
+    for _ in range(count):
+        s += p
+    return s
+
+def prepended(p: str, count: int) -> str:
+    s = ""
+    for _ in range(count):
+        s = p + s
+    return s
+
+def balanced(p: str, count: int) -> str:
+    if count == 0:
+        return ""
+    if count == 1:
+        return p
+    half = count // 2
+    return balanced(p, half) + balanced(p, count - half)
+
+def random_tree(p: str, count: int, seed: int) -> str:
+    """count copies of p, added in a tree split at pseudo-random points"""
+    if count == 0:
+        return ""
+    if count == 1:
+        return p
+    split = 1 + seed % (count - 1)
+    following = (seed * 1103515245 + 12345) % 2147483648
+    return random_tree(p, split, following) + random_tree(p, count - split, following // 7 + 1)
+
+def render(depth: int, leaf: str) -> str:
+    if depth == 0:
+        return leaf
+    return "<t>" + render(depth - 1, leaf) + render(depth - 1, leaf) + "</t>"
+
+def tree_render(t: testing.SyncT, depth: int):
+    # A complete binary tree whose leaves hold scale bytes in all.
+    size = t.scale() >> depth
+    leaf = piece(size if size > 1 else 1)
+    expected = hash(flat_str(render(depth, leaf)))
+    matches = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if hash(render(depth, leaf)) == expected:
+            matches += 1
+    testing.assertEqual(matches, repeats)
+
+def _test_tree_render_depth_4(t: testing.SyncT):
+    tree_render(t, 4)
+
+def _test_tree_render_depth_8(t: testing.SyncT):
+    tree_render(t, 8)
+
+def _test_tree_render_depth_16(t: testing.SyncT):
+    tree_render(t, 16)
+
+def _test_prepend_loop(t: testing.SyncT):
+    p = piece(16)
+    count = t.scale() // 16
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(prepended(p, count))
+    testing.assertEqual(total, repeats * count * 16)
+
+def _test_concat_pause(t: testing.SyncT):
+    # The slowest single += of 1 KiB pieces, printed after the bodies.
+    p = piece(1024)
+    count = t.scale() // 1024
+    slowest = 0
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        s = ""
+        for _ in range(count):
+            t0 = time.monotonic_ns()
+            s += p
+            spent = time.monotonic_ns() - t0
+            if spent > slowest:
+                slowest = spent
+        total += len(s)
+    testing.assertEqual(total, repeats * count * 1024)
+    print("concat_pause: slowest += " + str(slowest) + " ns at scale " + str(t.scale()))
+
+
+def shape(kind: str, size: int, scale: int) -> str:
+    p = piece(size)
+    count = scale // size
+    if kind == "append":
+        return appended(p, count)
+    elif kind == "prepend":
+        return prepended(p, count)
+    elif kind == "balanced":
+        return balanced(p, count)
+    else:
+        return random_tree(p, count, 12345)
+
+def read_hash(t: testing.SyncT, value: str):
+    expected = hash(flat_str(value))
+    matches = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if hash(value) == expected:
+            matches += 1
+    testing.assertEqual(matches, repeats)
+
+def read_encode(t: testing.SyncT, value: str):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(value.encode())
+    testing.assertEqual(total, repeats * len(value))
+
+def read_flatten(t: testing.SyncT, value: str):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(str(value))
+    testing.assertEqual(total, repeats * len(value))
+
+def read_eq(t: testing.SyncT, value: str):
+    other = flat_str(value)
+    matches = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if value == other:
+            matches += 1
+    testing.assertEqual(matches, repeats)
+
+def read_iterate(t: testing.SyncT, value: str):
+    chars = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for c in value:
+            chars += 1
+    testing.assertEqual(chars, repeats * len(value))
+
+
+def _test_shape_flat_hash(t: testing.SyncT):
+    read_hash(t, piece(t.scale()))
+
+def _test_shape_flat_encode(t: testing.SyncT):
+    read_encode(t, piece(t.scale()))
+
+def _test_shape_append_16_hash(t: testing.SyncT):
+    read_hash(t, shape("append", 16, t.scale()))
+
+def _test_shape_append_16_encode(t: testing.SyncT):
+    read_encode(t, shape("append", 16, t.scale()))
+
+def _test_shape_append_16_flatten(t: testing.SyncT):
+    read_flatten(t, shape("append", 16, t.scale()))
+
+def _test_shape_append_1024_hash(t: testing.SyncT):
+    read_hash(t, shape("append", 1024, t.scale()))
+
+def _test_shape_append_1024_encode(t: testing.SyncT):
+    read_encode(t, shape("append", 1024, t.scale()))
+
+def _test_shape_append_1024_flatten(t: testing.SyncT):
+    read_flatten(t, shape("append", 1024, t.scale()))
+
+def _test_shape_append_1025_hash(t: testing.SyncT):
+    read_hash(t, shape("append", 1025, t.scale()))
+
+def _test_shape_append_1025_encode(t: testing.SyncT):
+    read_encode(t, shape("append", 1025, t.scale()))
+
+def _test_shape_append_1025_flatten(t: testing.SyncT):
+    read_flatten(t, shape("append", 1025, t.scale()))
+
+def _test_shape_append_1536_hash(t: testing.SyncT):
+    read_hash(t, shape("append", 1536, t.scale()))
+
+def _test_shape_append_1536_encode(t: testing.SyncT):
+    read_encode(t, shape("append", 1536, t.scale()))
+
+def _test_shape_append_1536_flatten(t: testing.SyncT):
+    read_flatten(t, shape("append", 1536, t.scale()))
+
+def _test_shape_prepend_16_hash(t: testing.SyncT):
+    read_hash(t, shape("prepend", 16, t.scale()))
+
+def _test_shape_prepend_16_encode(t: testing.SyncT):
+    read_encode(t, shape("prepend", 16, t.scale()))
+
+def _test_shape_prepend_16_flatten(t: testing.SyncT):
+    read_flatten(t, shape("prepend", 16, t.scale()))
+
+def _test_shape_prepend_1024_hash(t: testing.SyncT):
+    read_hash(t, shape("prepend", 1024, t.scale()))
+
+def _test_shape_prepend_1024_encode(t: testing.SyncT):
+    read_encode(t, shape("prepend", 1024, t.scale()))
+
+def _test_shape_prepend_1024_flatten(t: testing.SyncT):
+    read_flatten(t, shape("prepend", 1024, t.scale()))
+
+def _test_shape_prepend_1025_hash(t: testing.SyncT):
+    read_hash(t, shape("prepend", 1025, t.scale()))
+
+def _test_shape_prepend_1025_encode(t: testing.SyncT):
+    read_encode(t, shape("prepend", 1025, t.scale()))
+
+def _test_shape_prepend_1025_flatten(t: testing.SyncT):
+    read_flatten(t, shape("prepend", 1025, t.scale()))
+
+def _test_shape_prepend_1536_hash(t: testing.SyncT):
+    read_hash(t, shape("prepend", 1536, t.scale()))
+
+def _test_shape_prepend_1536_encode(t: testing.SyncT):
+    read_encode(t, shape("prepend", 1536, t.scale()))
+
+def _test_shape_prepend_1536_flatten(t: testing.SyncT):
+    read_flatten(t, shape("prepend", 1536, t.scale()))
+
+def _test_shape_balanced_hash(t: testing.SyncT):
+    read_hash(t, shape("balanced", 16, t.scale()))
+
+def _test_shape_balanced_eq(t: testing.SyncT):
+    read_eq(t, shape("balanced", 16, t.scale()))
+
+def _test_shape_balanced_iterate(t: testing.SyncT):
+    read_iterate(t, shape("balanced", 16, t.scale()))
+
+def _test_shape_random_hash(t: testing.SyncT):
+    read_hash(t, shape("random", 16, t.scale()))
+
+def _test_shape_random_eq(t: testing.SyncT):
+    read_eq(t, shape("random", 16, t.scale()))
+
+def _test_shape_random_iterate(t: testing.SyncT):
+    read_iterate(t, shape("random", 16, t.scale()))

@@ -44,6 +44,21 @@ static yyjson_mut_val *stdQ_jsonQ_encode_bigint(yyjson_mut_doc *doc, B_bigint va
 // A str value refers to the bytes of the str object without copying them. The
 // object is reachable from the data being encoded, which stdQ_jsonQ_encode_root
 // keeps reachable until the document has been written.
+// A JSON string of s: one that refers to the bytes of a flat s, which the
+// caller keeps reachable until the document is written, or a copy in the
+// document of a node's bytes. NULL when allocation fails.
+static yyjson_mut_val *stdQ_jsonQ_str(yyjson_mut_doc *doc, B_str s) {
+    if (s->bytes != NULL)
+        return yyjson_mut_strn(doc, (const char *)s->bytes, s->nbytes);
+    unsigned char *copy = malloc((size_t)s->nbytes);
+    if (copy == NULL)
+        return NULL;
+    actStrCopyTo(copy, s);
+    yyjson_mut_val *val = yyjson_mut_strncpy(doc, (const char *)copy, s->nbytes);
+    free(copy);
+    return val;
+}
+
 static yyjson_mut_val *stdQ_jsonQ_encode_value(yyjson_mut_doc *doc, B_value v, B_str key, bool bigint_as_string) {
     yyjson_mut_val *val;
     if (!v) {
@@ -60,7 +75,7 @@ static yyjson_mut_val *stdQ_jsonQ_encode_value(yyjson_mut_doc *doc, B_value v, B
                 val = yyjson_mut_bool(doc, fromB_bool((B_bool)v));
                 break;
             case STR_ID:
-                val = yyjson_mut_strn(doc, (char *)((B_str)v)->str, ((B_str)v)->nbytes);
+                val = stdQ_jsonQ_str(doc, (B_str)v);
                 break;
             case BIGINT_ID:
                 val = stdQ_jsonQ_encode_bigint(doc, (B_bigint)v, bigint_as_string);
@@ -131,7 +146,7 @@ static void stdQ_jsonQ_encode_dict(yyjson_mut_doc *doc, yyjson_mut_val *node, B_
         iter->$class->__next__(iter, &next);
         B_tuple item = (B_tuple)next;
         B_str name = (B_str)item->components[0];
-        yyjson_mut_val *key = yyjson_mut_strn(doc, (char *)name->str, name->nbytes);
+        yyjson_mut_val *key = stdQ_jsonQ_str(doc, name);
         if (!key)
             RAISE_EXC(&stdQ_jsonQ_allocation_failed_error);
         yyjson_mut_val *val = stdQ_jsonQ_encode_value(doc, item->components[1], name, bigint_as_string);
@@ -280,14 +295,18 @@ static B_list stdQ_jsonQ_decode_arr(yyjson_val *arr) {
 // Parses data and converts its root, which must be of type root_type: an
 // object for decode, an array for decode_list.
 static B_value stdQ_jsonQ_decode_root(B_str data, yyjson_type root_type) {
-    // doc is assigned after the setjmp of $PUSH and read in the handler, thus
-    // volatile. yyjson_doc_free accepts NULL.
+    // doc and copy are assigned after the setjmp of $PUSH and read in the
+    // handler, thus volatile. yyjson_doc_free accepts NULL. copy holds a
+    // node's bytes, which yyjson copies.
     yyjson_doc *volatile doc = NULL;
+    unsigned char *volatile copy = NULL;
     B_value res = NULL;
     struct JumpBuf frame;
     if ($PUSH(&frame)) {
         yyjson_read_err err;
-        doc = yyjson_read_opts((char *)data->str, data->nbytes, YYJSON_READ_BIGNUM_AS_RAW, NULL, &err);
+        doc = yyjson_read_opts((char *)actStrRead(data, &copy), data->nbytes, YYJSON_READ_BIGNUM_AS_RAW, NULL, &err);
+        free(copy);
+        copy = NULL;
         if (!doc) {
             char errmsg[1024];
             snprintf(errmsg, sizeof(errmsg), "JSON parsing error: %s (%u) at position %" PRIu64,
@@ -305,6 +324,7 @@ static B_value stdQ_jsonQ_decode_root(B_str data, yyjson_type root_type) {
     } else {
         B_BaseException ex = $POP();
         yyjson_doc_free(doc);
+        free(copy);
         $RAISE(ex);
     }
     yyjson_doc_free(doc);

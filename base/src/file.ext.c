@@ -352,7 +352,7 @@ $R fileQ_FSD_tmpdirG_local (fileQ_FS self, $Cont C_cont) {
             log_warn("%s", errmsg);
             RAISE(B_OSError, actStrFromCStringCopy(errmsg));
         }
-        return $R_CONT(C_cont, actStrFromCString(buffer));
+        return $R_CONT(C_cont, actStrFromCStringCopy(buffer));
     }
 }
 
@@ -483,8 +483,9 @@ $R fileQ_WriteFileD_closeG_local (fileQ_WriteFile self, $Cont c$cont) {
 
 $R fileQ_WriteFileD_writeG_local (fileQ_WriteFile self, $Cont c$cont, B_bytes data) {
     uv_fs_t req;
-    char *p = (char *)data->str;
-    size_t left = data->nbytes;
+    B_bytes flat = actBytesFlat(data);
+    char *p = (char *)flat->bytes;
+    size_t left = flat->nbytes;
 
     // Offset -1 writes at the current position, so each write continues where
     // the previous one ended. A write can write less than asked for, so write

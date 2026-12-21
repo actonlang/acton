@@ -10,36 +10,30 @@ extern fn actStrFromCString(str: [*:0]const u8) B_str;
 extern fn B_ValueErrorG_new(B_str) ?*B_ValueError;
 extern fn B_MemoryErrorG_new(B_str) ?*B_MemoryError;
 extern fn @"$RAISE"(?*B_BaseException) void;
-extern fn acton_malloc(size: usize) ?*anyopaque;
-extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
+extern fn actBytesUnfilled(nbytes: i64) *bytes;
+extern fn actBytesFlatten(b: *bytes) *bytes;
 
 // B_bytes
 pub const bytes = extern struct {
     class: usize,
-    nbytes: i64,              // length of str in bytes
-    str: [*]const u8            // nbytes bytes, not NUL-terminated
+    nbytes: i64,              // length in bytes
+    bytes: ?[*]const u8,      // nbytes bytes, not NUL-terminated; null in a node
+    base: ?*bytes,            // as in struct B_bytes in builtin/str.h
 };
 
-// Allocate a bytes object with room for nbytes payload bytes, the same way
-// NEW_UNFILLED_BYTES in builtin/str.c does it with acton_new and GC_I_NORMAL:
-// the object comes from acton_malloc (scanned, it holds the str pointer), with
-// class stored before any other field, the payload from acton_malloc_atomic
-// (pointer-free) and is exactly nbytes long, with no terminator. Keep the two
-// in step. An empty result still gets a real buffer from the collector instead
-// of the dangling pointer a zero-length Zig allocation yields. The caller
-// fills str[0..nbytes]; class is normally taken from an existing bytes value.
-pub fn new_bytes(class: usize, nbytes: usize) *bytes {
-    const res: *bytes = @ptrCast(@alignCast(acton_malloc(@sizeOf(bytes)) orelse {
-        raise_MemoryError("OOM while allocating bytes");
-        unreachable;
-    }));
-    res.class = class;
-    res.nbytes = @intCast(nbytes);
-    res.str = @ptrCast(acton_malloc_atomic(nbytes) orelse {
-        raise_MemoryError("OOM while allocating bytes");
-        unreachable;
-    });
-    return res;
+// The nbytes bytes of b, read from a flat copy, as actBytesFlat in
+// builtin/str.h makes it, when b is a node
+pub fn bytes_data(b: *bytes) []const u8 {
+    const f = if (b.bytes != null) b else actBytesFlatten(b);
+    return f.bytes.?[0..@intCast(f.nbytes)];
+}
+
+// A new bytes value of nbytes bytes from actBytesUnfilled in builtin/str.c,
+// whose data bytes[0..nbytes] the caller fills before anything else uses it.
+// An empty value still has a real buffer from the collector instead of the
+// dangling pointer a zero-length Zig allocation yields.
+pub fn new_bytes(nbytes: usize) *bytes {
+    return actBytesUnfilled(@intCast(nbytes));
 }
 
 // B_NoneType
@@ -52,7 +46,9 @@ pub const str = extern struct {
     class: usize,
     nbytes: i64,              // length of str in bytes
     nchars: i64,              // length of str in Unicode chars
-    str: [*]const u8            // nbytes bytes of UTF-8, not NUL-terminated
+    bytes: ?[*]const u8,      // nbytes bytes of UTF-8, not NUL-terminated;
+                              // null in a node
+    base: ?*str,              // as in struct B_str in builtin/str.h
 };
 
 // This is the equivalent of the expanded macro in C:
@@ -93,7 +89,7 @@ test "str struct" {
     // type to get to the struct type, then check the size of the nbytes field
     try expect(@sizeOf(@FieldType(str, "nbytes")) == 8);
     try expect(@sizeOf(@FieldType(str, "nchars")) == 8);
-    try expect(@sizeOf(str) == 32); // 8 + 8 + 8 + 8
+    try expect(@sizeOf(str) == 40); // 8 + 8 + 8 + 8 + 8
 //    std.debug.print("size of str: {d}\n", .{ @sizeOf(str) });
 //    std.debug.print("size of B_str: {d}\n", .{ @sizeOf(B_str) });
 //    std.debug.print("size of imported c_acton.B_str: {d}\n", .{ @sizeOf(c_acton.B_str.*) });

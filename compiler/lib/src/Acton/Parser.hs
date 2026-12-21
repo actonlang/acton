@@ -1161,7 +1161,7 @@ exprPart = do
                                 Just w -> S.Int NoLoc (read w) w
                                 Nothing -> S.Int NoLoc 0 "0"
                 -- First convert the expression to a string
-                strExpr = S.Call NoLoc (S.Var NoLoc (S.NoQ (S.name "str"))) (S.PosArg parsedExpr S.PosNil) S.KwdNil
+                strExpr = interpolatedStr parsedExpr
                 -- Then call the center method on the string
                 centerMethod = S.Dot NoLoc strExpr (S.name "center")
                 -- Call center(width)
@@ -1174,9 +1174,15 @@ exprPart = do
             -- This allows printf to apply the format directly to the value
             return parsedExpr
         -- For normal formatting, convert to str
-        else return $ S.Call NoLoc (S.Var NoLoc (S.NoQ (S.name "str"))) (S.PosArg parsedExpr S.PosNil) S.KwdNil
+        else return $ interpolatedStr parsedExpr
 
     return $ ExprPart finalExpr fmt
+
+-- | The str of an interpolated expression: Show's __str__, which gives a str
+-- itself, where str(e) would copy a slice that shares another str's bytes
+-- before the formatter copies it again
+interpolatedStr :: S.Expr -> S.Expr
+interpolatedStr e = S.Call NoLoc (S.Dot NoLoc (S.Var NoLoc (S.NoQ (S.name "Show"))) (S.name "__str__")) (S.PosArg e S.PosNil) S.KwdNil
 
 -- | Parse format specifier after the colon (colon is already consumed)
 formatSpec :: Parser (String, Bool, Maybe String, Maybe Char, Bool, Maybe String)  -- Returns (format, isZeroPadded, precision, typeSpec, isCenterAlign, width)

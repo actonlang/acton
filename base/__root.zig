@@ -9,32 +9,30 @@ comptime {
     _ = @import("builtin/str_simd.zig");
 }
 
-// Both base64 functions build their result with acton.new_bytes so that it
-// looks exactly like bytes built by the C runtime, with a real (non-dangling)
-// buffer even when the output is empty.
+// Both base64 functions build their result with acton.new_bytes, which gives
+// it a real (non-dangling) buffer even when the output is empty.
 export fn stdQ_base64Q_encode(data: *acton.bytes) callconv(.c) *acton.bytes {
     const encoder = std.base64.standard.Encoder;
     // For possible Unicode input, bytes and chars may not be 1:1
     const data_len: usize = @intCast(data.nbytes);
     const out_len = encoder.calcSize(data_len);
-    const res = acton.new_bytes(data.class, out_len);
-    const buffer: []u8 = @constCast(res.str[0..out_len]);
-    _ = encoder.encode(buffer, data.str[0..data_len]);
+    const res = acton.new_bytes(out_len);
+    const buffer: []u8 = @constCast(res.bytes.?[0..out_len]);
+    _ = encoder.encode(buffer, acton.bytes_data(data));
     return res;
 }
 
 export fn stdQ_base64Q_decode(data: *acton.bytes) callconv(.c) *acton.bytes {
     const decoder = std.base64.standard.Decoder;
     // Slice the input by its length for the decoder
-    const data_len: usize = @intCast(data.nbytes);
-    const data_slice = data.str[0..data_len];
+    const data_slice = acton.bytes_data(data);
     // And then compute the exact number of bytes we need to decode, without padding
     const out_len = decoder.calcSizeForSlice(data_slice) catch {
         acton.raise_ValueError("Invalid base64 input data");
         unreachable; // raise above does longjmp so this is unreachable
     };
-    const res = acton.new_bytes(data.class, out_len);
-    const buffer: []u8 = @constCast(res.str[0..out_len]);
+    const res = acton.new_bytes(out_len);
+    const buffer: []u8 = @constCast(res.bytes.?[0..out_len]);
     // calcSizeForSlice only validates the length and trailing padding, so
     // decode can still fail on characters outside the alphabet or on
     // misplaced padding.
@@ -73,8 +71,7 @@ fn flateDecompress(gpa: std.mem.Allocator, input: []const u8, container: flate.C
 }
 
 fn decompressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes {
-    const len: usize = @intCast(data.nbytes);
-    const out = flateDecompress(gc.atomicAllocator(), data.str[0..len], container) catch |err| {
+    const out = flateDecompress(gc.atomicAllocator(), acton.bytes_data(data), container) catch |err| {
         if (err == error.OutOfMemory) {
             acton.raise_MemoryError("OOM while decompressing");
         } else {
@@ -82,14 +79,13 @@ fn decompressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes 
         }
         unreachable; // raise above does longjmp so this is unreachable
     };
-    const res = acton.new_bytes(data.class, out.len);
-    @memcpy(@constCast(res.str[0..out.len]), out);
+    const res = acton.new_bytes(out.len);
+    @memcpy(@constCast(res.bytes.?[0..out.len]), out);
     return res;
 }
 
 fn compressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes {
-    const len: usize = @intCast(data.nbytes);
-    const out = flateCompress(gc.atomicAllocator(), data.str[0..len], container) catch |err| {
+    const out = flateCompress(gc.atomicAllocator(), acton.bytes_data(data), container) catch |err| {
         if (err == error.OutOfMemory) {
             acton.raise_MemoryError("OOM while compressing");
         } else {
@@ -97,8 +93,8 @@ fn compressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes {
         }
         unreachable; // raise above does longjmp so this is unreachable
     };
-    const res = acton.new_bytes(data.class, out.len);
-    @memcpy(@constCast(res.str[0..out.len]), out);
+    const res = acton.new_bytes(out.len);
+    @memcpy(@constCast(res.bytes.?[0..out.len]), out);
     return res;
 }
 
@@ -135,9 +131,7 @@ export fn zig_crypto_hash_md5_init(storage: *anyopaque) callconv(.c) void {
 }
 
 export fn zig_crypto_hash_md5_update(hasher: *Md5, data: *acton.bytes) callconv(.c) void {
-    const len: usize = @intCast(data.nbytes); // destination type from context
-    const slice = data.str[0..len];
-    hasher.update(slice);
+    hasher.update(acton.bytes_data(data));
 }
 
 export fn zig_crypto_hash_md5_finalize(hasher: *Md5, out: *[Md5.digest_length]u8) callconv(.c) void {
@@ -308,6 +302,6 @@ export fn zig_hash_wyhash_hash_buffer(seed: u64, ptr: [*]const u8, len: usize) c
 }
 
 export fn zig_hash_wyhash_hash(seed: u64, data: *acton.bytes) callconv(.c) u64 {
-    const len: usize = @intCast(data.nbytes); // destination type from context
-    return zig_hash_wyhash_hash_buffer(seed, data.str, len);
+    const d = acton.bytes_data(data);
+    return zig_hash_wyhash_hash_buffer(seed, d.ptr, d.len);
 }

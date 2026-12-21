@@ -64,7 +64,7 @@ double B_floatG_new(B_atom a) {
             if (cs == NULL)
                 RAISE_EXC(&B_float_allocation_failed_error);
         }
-        memcpy(cs, s->str, (size_t)s->nbytes);
+        actStrCopyTo((unsigned char *)cs, s);
         cs[s->nbytes] = '\0';
         double x;
         int c = -1;  // sscanf only sets c if it converted a number

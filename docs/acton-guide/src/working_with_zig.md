@@ -15,3 +15,5 @@ Regardless of the foreign language used, we need to consider a few things:
   - in general, we strive to only keep data per actor and since an actor executes sequentially, we do not need thread safety measures like locks - just make sure you don't try to share data between actors "under the hood"
   - libraries must not use global variables though
 - asynchronous I/O, the Acton RTS performs asynchronous I/O and any other library that performs I/O need to conform to this model
+- `str` and `bytes` values, read through the functions of [Reading strings and bytes](ext/integrating_c_library.md#reading-strings-and-bytes)
+  - a Zig mirror of `struct B_str` or `struct B_bytes` types their `bytes` field `?[*]const u8`, since it is null in a node

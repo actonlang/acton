@@ -20,8 +20,10 @@ uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_n
 // for deserialize, registered before its attributes are restored. C code
 // makes the objects of the classes that base writes in C with them, which
 // stay in the normal kind: their integer words are sizes and counts of their
-// own memory. Generated code allocates the objects of a class in the kind of
-// its field list, <C>G_GCKIND, as RAISE_SHOW does for an exception.
+// own memory. str.c allocates the values and iterators of str and bytes in
+// the kinds of their forms instead (str_describe). Generated code allocates
+// the objects of a class in the kind of its field list, <C>G_GCKIND, as
+// RAISE_SHOW does for an exception.
 #define $NEW($T, ...)       ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
                                $t->$class->__init__($t, ##__VA_ARGS__); \
                                $t; })

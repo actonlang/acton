@@ -6,20 +6,22 @@ void zig_hash_wyhash_update(void *hasher, const uint8_t *ptr, size_t len);
 uint64_t zig_hash_wyhash_final(void *hasher);
 uint64_t zig_hash_wyhash_hash(uint64_t seed, B_bytes data);
 
-// The state holds no pointers, so it is allocated atomic, which also gives it
-// the alignment that it needs. The bytearray of the Hasher copies it into
+// The data of a new bytes value is aligned as the collector aligns an
+// object, which the state needs. The bytearray of the Hasher copies it into
 // memory of the same kind.
 B_bytes stdQ_hashQ_wyhashQ__new_state (uint64_t seed) {
-    size_t size = zig_hash_wyhash_size();
-    void *state = acton_malloc_atomic(size);
-    if (state == NULL)
-        RAISE(B_MemoryError, actStrFromCString("Out of memory in Wyhash"));
-    zig_hash_wyhash_init_in_place(state, seed);
-    return actBytesFromCStringLength(state, (int64_t)size);
+    B_bytes state = actBytesUnfilled((int64_t)zig_hash_wyhash_size());
+    zig_hash_wyhash_init_in_place(state->bytes, seed);
+    return state;
 }
 
 B_NoneType stdQ_hashQ_wyhashQ_HasherD_update (stdQ_hashQ_wyhashQ_Hasher self, B_bytes data) {
-    zig_hash_wyhash_update(self->_state->str, data->str, data->nbytes);
+    act_chunks it;
+    actBytesChunks(&it, data);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        zig_hash_wyhash_update(self->_state->str, p, n);
     return B_None;
 }
 

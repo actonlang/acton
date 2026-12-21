@@ -35,7 +35,7 @@ def function_with_multiple_strings (x : int) -> int:
     return x
 
 def function_with_f_prefix_docstring () -> int:
-    "Not a docstring %s" % str(1)
+    "Not a docstring %s" % Show.__str__(1)
     return 1
 
 def function_with_single_quotes (x : int) -> int:

@@ -1,0 +1,11 @@
+def chain(a: str, b: str, c: str, d: str) -> str:
+    return a + b + c + d
+
+def grouped(a: str, b: str, c: str) -> str:
+    return a + (b + c)
+
+def pair(a: str, b: str) -> str:
+    return a + b
+
+def bytes_chain(a: bytes, b: bytes, c: bytes) -> bytes:
+    return a + b + c
