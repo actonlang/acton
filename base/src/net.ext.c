@@ -494,35 +494,74 @@ static void udp_close_initialized_handle(uv_udp_t *udp) {
 
 #ifdef __APPLE__
 // macOS picks the port of a dual-stack socket that binds port 0 without
-// looking at IPv4 sockets. When an IPv4 socket has that port, datagrams to
-// an IPv4 address on the port go to the IPv4 socket. An IPv4 socket on
-// 0.0.0.0 that binds port 0 gets a port that no IPv4 or dual-stack socket
-// has. The dual-stack socket binds that port while the IPv4 socket still
-// has it, so no other socket takes the port in between. An IPv6 socket
-// can have the port, so the bind tries again on EADDRINUSE, up to 8 times.
-static int udp_bind_dual_stack_port_0(uv_udp_t *udp, const struct sockaddr_in6 *addr) {
-    for (int i = 0; i < 8; i++) {
-        int fd4 = socket(AF_INET, SOCK_DGRAM, 0);
-        if (fd4 < 0) {
-            return uv_translate_sys_error(errno);
-        }
-        struct sockaddr_in addr4 = { .sin_len = sizeof(addr4), .sin_family = AF_INET };
-        socklen_t len = sizeof(addr4);
-        if (bind(fd4, (struct sockaddr *)&addr4, sizeof(addr4)) != 0
-            || getsockname(fd4, (struct sockaddr *)&addr4, &len) != 0) {
-            int r = uv_translate_sys_error(errno);
-            close(fd4);
-            return r;
-        }
-        struct sockaddr_in6 addr6 = *addr;
-        addr6.sin6_port = addr4.sin_port;
-        int r = uv_udp_bind(udp, (const struct sockaddr *)&addr6, 0);
-        close(fd4);
-        if (r != UV_EADDRINUSE) {
-            return r;
-        }
+// looking at IPv4 sockets. When an IPv4 socket has that port, datagrams and
+// connections to an IPv4 address on the port go to the IPv4 socket. An IPv4
+// socket on 0.0.0.0 that binds port 0 gets a port that no IPv4 or dual-stack
+// socket has. The dual-stack socket binds that port while the IPv4 socket
+// still has it, so no other socket takes the port in between. An IPv6 socket
+// can have the port, so the bind tries again on EADDRINUSE, up to
+// DUAL_STACK_BIND_TRIES times.
+#define DUAL_STACK_BIND_TRIES 8
+
+// Opens an IPv4 socket of type, SOCK_DGRAM or SOCK_STREAM, on 0.0.0.0 with
+// port 0. Sets fd, which the caller closes, and port, in network byte order.
+static int open_ipv4_port_0(int type, int *fd, in_port_t *port) {
+    int s = socket(AF_INET, type, 0);
+    if (s < 0) {
+        return uv_translate_sys_error(errno);
     }
-    return UV_EADDRINUSE;
+    struct sockaddr_in addr = { .sin_len = sizeof(addr), .sin_family = AF_INET };
+    socklen_t len = sizeof(addr);
+    if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) != 0
+        || getsockname(s, (struct sockaddr *)&addr, &len) != 0) {
+        int r = uv_translate_sys_error(errno);
+        close(s);
+        return r;
+    }
+    *fd = s;
+    *port = addr.sin_port;
+    return 0;
+}
+
+static bool is_unspecified_port_0(const struct sockaddr_in6 *addr) {
+    return addr->sin6_port == 0 && IN6_IS_ADDR_UNSPECIFIED(&addr->sin6_addr);
+}
+
+static int udp_bind_dual_stack_port_0(uv_udp_t *udp, const struct sockaddr_in6 *addr) {
+    struct sockaddr_in6 addr6 = *addr;
+    int r = UV_EADDRINUSE;
+    for (int i = 0; i < DUAL_STACK_BIND_TRIES && r == UV_EADDRINUSE; i++) {
+        int fd4;
+        r = open_ipv4_port_0(SOCK_DGRAM, &fd4, &addr6.sin6_port);
+        if (r != 0) {
+            return r;
+        }
+        r = uv_udp_bind(udp, (const struct sockaddr *)&addr6, 0);
+        close(fd4);
+    }
+    return r;
+}
+
+static int tcp_bind_dual_stack_port_0(uv_tcp_t *server, const struct sockaddr_in6 *addr) {
+    struct sockaddr_in6 addr6 = *addr;
+    int r = UV_EADDRINUSE;
+    for (int i = 0; i < DUAL_STACK_BIND_TRIES && r == UV_EADDRINUSE; i++) {
+        int fd4;
+        r = open_ipv4_port_0(SOCK_STREAM, &fd4, &addr6.sin6_port);
+        if (r != 0) {
+            return r;
+        }
+        r = uv_tcp_bind(server, (const struct sockaddr *)&addr6, 0);
+        if (r == 0) {
+            // uv_tcp_bind returns 0 on EADDRINUSE and keeps the error for
+            // later calls, such as this one
+            struct sockaddr_storage name;
+            int len = sizeof(name);
+            r = uv_tcp_getsockname(server, (struct sockaddr *)&name, &len);
+        }
+        close(fd4);
+    }
+    return r;
 }
 #endif
 
@@ -546,7 +585,7 @@ static int udp_bind(uv_udp_t *udp, const struct sockaddr *addr, bool any) {
         }
 #ifdef __APPLE__
         const struct sockaddr_in6 *addr6 = (const struct sockaddr_in6 *)addr;
-        if (addr6->sin6_port == 0 && IN6_IS_ADDR_UNSPECIFIED(&addr6->sin6_addr)) {
+        if (is_unspecified_port_0(addr6)) {
             int v6only;
             socklen_t len = sizeof(v6only);
             if (getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, &len) != 0) {
@@ -1037,6 +1076,17 @@ static void tcp_get_names(const uv_tcp_t *handle, struct tcp_names *names) {
     }
 }
 
+// Binds a TCP server handle. libuv makes an IPv6 socket dual-stack.
+static int tcp_bind(uv_tcp_t *server, const struct sockaddr *addr) {
+#ifdef __APPLE__
+    const struct sockaddr_in6 *addr6 = (const struct sockaddr_in6 *)addr;
+    if (addr->sa_family == AF_INET6 && is_unspecified_port_0(addr6)) {
+        return tcp_bind_dual_stack_port_0(server, addr6);
+    }
+#endif
+    return uv_tcp_bind(server, addr, 0);
+}
+
 // Binds and listens on a TCP server handle, errmsg is set on failure
 static int tcp_listen(uv_tcp_t *server, B_str address, int64_t port, uv_connection_cb cb, const char *proto, char *errmsg, size_t errmsg_len) {
     bool any = address->nbytes == 0;
@@ -1047,10 +1097,10 @@ static int tcp_listen(uv_tcp_t *server, B_str address, int64_t port, uv_connecti
         invalid_address_message(errmsg, errmsg_len, address);
         return r;
     }
-    r = uv_tcp_bind(server, (const struct sockaddr *)&addr, 0);
+    r = tcp_bind(server, (const struct sockaddr *)&addr);
     if (any && r == UV_EAFNOSUPPORT) {
         make_unspecified_sockaddr(AF_INET, port, &addr);
-        r = uv_tcp_bind(server, (const struct sockaddr *)&addr, 0);
+        r = tcp_bind(server, (const struct sockaddr *)&addr);
     }
     if (r != 0) {
         snprintf(errmsg, errmsg_len, "Error in %s bind: %s", proto, uv_strerror(r));
