@@ -46,9 +46,9 @@ pub fn build(b: *std.Build) void {
     const debug_all = b.option(bool, "debug_all", "Build base and its C libraries in Debug mode too when optimize is Debug") orelse false;
     // A Debug build compiles base's own Zig and C and its C libraries
     // optimized, with the safety checks kept. Unoptimized, Zig vector code is
-    // many times slower than the C it replaced, mbedtls encrypts and decrypts
-    // a few MB/s, and the collector, pcre2 and libxml2 make tests take about
-    // twice as long. debug_all builds them in Debug mode, for a debugger.
+    // many times slower, mbedtls encrypts and decrypts a few MB/s, and the
+    // collector, pcre2 and libxml2 make tests take about twice as long.
+    // debug_all builds them in Debug mode, for a debugger.
     // backend/build.zig, std/build.zig and builder/build.zig compute the same
     // mode for their C libraries.
     const base_optimize: @TypeOf(optimize) = if (optimize == .debug and !debug_all) .safe else optimize;

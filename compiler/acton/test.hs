@@ -2963,7 +2963,7 @@ parseFlagTests =
   , testCase "build parser help advertises native modes" $ do
       helpText <- renderParserHelp ["build", "--help"]
       forM_ ["--debug", "--debug-all", "--safe", "--fast", "--small"] $ \mode ->
-        assertBool ("help text should include " ++ mode) (mode `isInfixOf` helpText)
+        assertBool ("help text should include " ++ mode) (mode `elem` words helpText)
       assertBool "compatibility alias should stay out of help" (not ("--release" `isInfixOf` helpText))
       assertBool "generic optimization option uses native names"
         ("debug, debug-all, safe, fast, small" `isInfixOf` unwords (words helpText))

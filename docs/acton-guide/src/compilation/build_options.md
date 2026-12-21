@@ -14,9 +14,9 @@ can measure configuration changes.
 
 Compiler options such as target, CPU, optimization, database support and
 threading remain controlled by their existing command-line flags. Their Zig
-option names (`target`, `cpu`, `ofmt`, `dynamic-linker`, `optimize`, `db`,
-`no_threads` and names beginning with `acton_`) are reserved and cannot appear
-in `build_options`.
+option names (`target`, `cpu`, `ofmt`, `dynamic-linker`, `optimize`,
+`debug_all`, `db`, `no_threads` and names beginning with `acton_`) are
+reserved and cannot appear in `build_options`.
 
 ## C allocator
 
