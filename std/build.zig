@@ -95,6 +95,15 @@ pub fn build(b: *std.Build) void {
         .optimize = base_optimize,
     });
 
+    // No LTO in a Debug build, as in base/build.zig.
+    if (optimize == .debug) {
+        for ([_]*std.Build.Step.Compile{
+            dep_libpcre2.artifact("pcre2-8"),
+            dep_libxml2.artifact("xml2"),
+            dep_libyyjson.artifact("yyjson"),
+        }) |lib| lib.lto = .none;
+    }
+
     b.dependOnDirectoryContents(b.path("out/types"));
     var iter_dir = b.root.openDir(
         io,

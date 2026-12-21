@@ -185,6 +185,10 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = base_optimize,
     }).artifact("mimalloc") else null;
+    // No LTO in a Debug build, as in base/build.zig.
+    if (optimize == .debug) {
+        if (mimalloc) |lib| lib.lto = .none;
+    }
 
     var c_files = ArrayList([]const u8).empty;
     var root_c_files = ArrayList(*FilePath).empty;

@@ -2963,7 +2963,7 @@ parseFlagTests =
   , testCase "build parser help advertises native modes" $ do
       helpText <- renderParserHelp ["build", "--help"]
       forM_ ["--debug", "--debug-all", "--safe", "--fast", "--small"] $ \mode ->
-        assertBool ("help text should include " ++ mode) (mode `isInfixOf` helpText)
+        assertBool ("help text should include " ++ mode) (mode `elem` words helpText)
       assertBool "compatibility alias should stay out of help" (not ("--release" `isInfixOf` helpText))
       assertBool "generic optimization option uses native names"
         ("debug, debug-all, safe, fast, small" `isInfixOf` unwords (words helpText))
@@ -4422,7 +4422,7 @@ actonProjTests =
               ("info(verbose): " `isInfixOf` output)
             assertBool ("zig should not reject options passed to package deps\n" ++ output)
               (not ("invalid option" `isInfixOf` output))
-  , testCase "Debug builds compile the collector once, optimized unless --debug-all" $ do
+  , testCase "Debug builds compile each library once, optimized unless --debug-all, and nothing with LTO" $ do
         withSystemTempDirectory "acton-debug-all" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
           createDirectoryIfMissing True (proj </> "src")
@@ -4436,19 +4436,30 @@ actonProjTests =
             , "    action def __startup__():"
             , "        env.exit(0)"
             ]
-          -- With --db, base and backend both depend on the collector. Unless
-          -- they request it with the same options and mode, zig builds it twice.
+          -- With --db, base, backend and std request some of the same
+          -- libraries, such as the collector. Unless they use the same options
+          -- and mode, zig builds a library twice.
           forM_ [("--debug", "-Osafe"), ("--debug-all", "-Odebug")] $ \(flag, mode) -> do
             let args = ["build", flag, "--db", "--verbose-zig"]
                 cmd = unwords ("acton" : args)
             (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just proj } ""
             let output = cmdOut ++ cmdErr
-                gcSteps = [ ws | ws <- map words (lines output), "build-lib" `elem` ws, ["--name", "gc"] `isInfixOf` ws ]
-                shown = unlines (map unwords gcSteps)
+                commands = map words (lines output)
+                -- base and the C libraries. The code of the program, of std's
+                -- modules and of the DB client is always in the program's mode.
+                libs = [ (name, ws) | ws <- commands, "build-lib" `elem` ws, "--name" : name : _ <- tails ws
+                                    , name `notElem` ["ActonProject", "ActonDB"] ]
+                twice = [ name | name : _ : _ <- group (sort (map fst libs)) ]
+                otherMode = [ name | (name, ws) <- libs, mode `notElem` ws ]
+                ltoCommands = filter (any ("-flto" `isPrefixOf`)) commands
             assertEqual (cmd ++ " should succeed\n" ++ output) ExitSuccess returnCode
-            assertEqual (cmd ++ " should build the collector once\n" ++ shown) 1 (length gcSteps)
-            assertBool (cmd ++ " should build the collector with " ++ mode ++ "\n" ++ shown)
-              (all (mode `elem`) gcSteps)
+            assertBool (cmd ++ " should build base and the collector\n" ++ output)
+              (all (`elem` map fst libs) ["Acton", "gc"])
+            assertEqual (cmd ++ " should build each library once") [] twice
+            assertEqual (cmd ++ " should build base and the C libraries with " ++ mode) [] otherMode
+            -- Outside macOS each link would compile a library's LTO bitcode again.
+            assertBool (cmd ++ " should compile nothing with LTO\n" ++ unlines (map unwords ltoCommands))
+              (null ltoCommands)
   , testCase "transitive zig deps deduplicate by identity and split on collision" $ do
         withSystemTempDirectory "acton-zig-transitive-dedup" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"

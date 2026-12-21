@@ -89,6 +89,17 @@ pub fn build(b: *std.Build) void {
         .optimize = base_optimize,
     });
 
+    // No LTO in a Debug build, as in base/build.zig.
+    if (optimize == .debug) {
+        for ([_]*std.Build.Step.Compile{
+            dep_libargp.artifact("argp"),
+            dep_libnetstring.artifact("netstring"),
+            dep_libprotobuf_c.artifact("protobuf-c"),
+            dep_libuuid.artifact("uuid"),
+            dep_libyyjson.artifact("yyjson"),
+        }) |lib| lib.lto = .none;
+    }
+
     const libactondb_sources = [_][]const u8 {
         "comm.c",
         "hash_ring.c",

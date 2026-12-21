@@ -46,9 +46,9 @@ pub fn build(b: *std.Build) void {
     const debug_all = b.option(bool, "debug_all", "Build base and its C libraries in Debug mode too when optimize is Debug") orelse false;
     // A Debug build compiles base's own Zig and C and its C libraries
     // optimized, with the safety checks kept. Unoptimized, Zig vector code is
-    // many times slower than the C it replaced, mbedtls encrypts and decrypts
-    // a few MB/s, and the collector, pcre2 and libxml2 make tests take about
-    // twice as long. debug_all builds them in Debug mode, for a debugger.
+    // many times slower, mbedtls encrypts and decrypts a few MB/s, and the
+    // collector, pcre2 and libxml2 make tests take about twice as long.
+    // debug_all builds them in Debug mode, for a debugger.
     // backend/build.zig, std/build.zig and builder/build.zig compute the same
     // mode for their C libraries.
     const base_optimize: @TypeOf(optimize) = if (optimize == .debug and !debug_all) .safe else optimize;
@@ -331,6 +331,25 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = base_optimize,
     });
+
+    // A Debug build compiles these libraries optimized, and outside macOS
+    // their own build.zig then makes them ThinLTO bitcode, which every link
+    // of a Debug program would compile again. Turn LTO off for them.
+    // backend/build.zig, std/build.zig and builder/build.zig do the same.
+    if (optimize == .debug) {
+        for ([_]*std.Build.Step.Compile{
+            dep_libbsdnt.artifact("bsdnt"),
+            dep_libmbedtls.artifact("mbedcrypto"),
+            dep_libmbedtls.artifact("mbedtls"),
+            dep_libmbedtls.artifact("mbedx509"),
+            dep_libnetstring.artifact("netstring"),
+            dep_libprotobuf_c.artifact("protobuf-c"),
+            dep_libtlsuv.artifact("tlsuv"),
+            dep_libutf8proc.artifact("utf8proc"),
+            dep_libuv.artifact("uv"),
+            dep_libyyjson.artifact("yyjson"),
+        }) |lib| lib.lto = .none;
+    }
 
     b.dependOnDirectoryContents(b.path("out/types"));
     var iter_dir = b.root.openDir(
