@@ -758,6 +758,28 @@ compilerTests =
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
+  , testCase "float array row loops hoist bounds checks only for aligned rows" $ do
+        withSystemTempDirectory "acton-array-rows" $ \tmp -> do
+          let src = tmp </> "rows.act"
+          copyFile "../../test/builtins_auto/array.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual (generated ++ err) ExitSuccess code
+          let body name = takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("rowsQ_" ++ name ++ " (")) (lines generated)
+              count token = length . filter (isInfixOf token)
+          forM_ [("update_float_rows",1), ("update_counted_rows",2)] $ \(name,stores) -> do
+            let (fast,slow) = break (isInfixOf "} else {") (body name)
+                (guards,loops) = break (isInfixOf "for (") fast
+            forM_ ["size % 2 == 0", "INT64_MAX - 4", "->data"] $ \token ->
+              assertEqual (name ++ " hoists " ++ token) 1 (count token guards)
+            assertBool (name ++ " uses direct indexing") (any (isInfixOf "$verified_row_data[") loops)
+            forM_ ["$arrayD_U__", "->data"] $ \token ->
+              assertEqual (name ++ " fast loop avoids " ++ token) 0 (count token loops)
+            assertEqual (name ++ " checked stores") stores (count "$arrayD_U__setitem_float(" slow)
+            assertBool (name ++ " checked reads") (any (isInfixOf "$arrayD_U__getitem_float(") slow)
+          forM_ ["shifted_rows", "mixed_strides"] $ \name -> do
+            assertEqual (name ++ " stays checked") 1 (count "$arrayD_U__getitem_float(" (body name))
+            assertEqual (name ++ " no direct storage") 0 (count "->data" (body name))
   , testCase "counted ranges resolve optional stops before entering the loop" $ do
         withSystemTempDirectory "acton-counted-range" $ \tmp -> do
           let src = tmp </> "counted_range.act"
@@ -787,7 +809,7 @@ compilerTests =
           assertEqual "dependent update keeps original order" 2 (count "recurrence")
           forM_ ["ordinary","unrelated"] $ \name ->
             assertEqual (name ++ " has no implicit FMA") 0 (count name)
-  , testCase "loop backend guards dense matrix fills and products in C" $ do
+  , testCase "loop backend guards dense matrix fills, products and row updates in C" $ do
         withSystemTempDirectory "acton-dense-matrix" $ \tmp -> do
           let src = tmp </> "dense_matrix.act"
           copyFile "../../test/core_lang_auto/dense_matrix.act" src
@@ -815,6 +837,26 @@ compilerTests =
           forM_ ["shifted","changing"] $ \name -> do
             assertEqual (name ++ " stays checked") 1 (count "matrixQ_set_float(" (body name))
             assertEqual (name ++ " no dense shortcut") 0 (count "G_storage[" (body name))
+          let (fastRows, checkedRows) = break (isInfixOf "} else {") (body "update_rows")
+              (rowGuards, rowLoops) = break (isInfixOf "for (") fastRows
+          forM_ ["== &matrixQ_matrixG_methods", "->_offset == 0", "->_rows >=",
+                 "->_columns >= 3", "->_row_stride ==", "->_column_stride == 1",
+                 "__builtin_mul_overflow(", "->length", "->data"] $ \token ->
+            assertEqual ("matrix rows hoist " ++ token) 1 (count token rowGuards)
+          assertBool "row addressing uses the actual width"
+            (any (isInfixOf "* $row_width") rowLoops)
+          forM_ ["matrixQ_set_float(", "matrixQ_get_float(", "->data", "->length"] $ \token ->
+            assertEqual ("row loops avoid " ++ token) 0 (count token rowLoops)
+          assertEqual "both passes keep checked stores" 2 (count "matrixQ_set_float(" checkedRows)
+          assertBool "fallback keeps checked reads" (any (isInfixOf "matrixQ_get_float(") checkedRows)
+          assertEqual "dynamic row bound also hoists storage" 1
+            (count "->data" (body "dynamic_rows"))
+          let optionalGuards = takeWhile (not . isInfixOf "for (") (body "optional_rows")
+          forM_ [".present", "$verified_row_data"] $ \token ->
+            assertBool ("optional row bound checks " ++ token) (any (isInfixOf token) optionalGuards)
+          forM_ ["shifted_rows","variable_column"] $ \name -> do
+            assertEqual (name ++ " stays checked") 1 (count "matrixQ_set_float(" (body name))
+            assertEqual (name ++ " no row shortcut") 0 (count "$verified_row_data" (body name))
   , testCase "nested float loops guard interchange and transposition and retain both original-order paths" $ do
         withSystemTempDirectory "acton-nested" $ \tmp -> do
           let src = tmp </> "nested_arrays.act"
