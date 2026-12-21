@@ -29,3 +29,8 @@ The mode is chosen in `base/build.zig` as `base_optimize`, and
 same way from the `debug_all` option. They must agree: Zig builds a
 dependency once for each set of options and mode that packages request it
 with, so a mismatch gives a `--db` program two builds of the collector.
+
+The same files turn LTO off for the C libraries in a Debug build. The
+`build.zig` of every library but the collector turns on ThinLTO when the
+library is not built in Debug mode, except for macOS. In a Debug build, every
+link of a program would then compile the libraries' code again.

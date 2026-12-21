@@ -332,6 +332,25 @@ pub fn build(b: *std.Build) void {
         .optimize = base_optimize,
     });
 
+    // A Debug build compiles these libraries optimized, and outside macOS
+    // their own build.zig then makes them ThinLTO bitcode, which every link
+    // of a Debug program would compile again. Turn LTO off for them.
+    // backend/build.zig, std/build.zig and builder/build.zig do the same.
+    if (optimize == .debug) {
+        for ([_]*std.Build.Step.Compile{
+            dep_libbsdnt.artifact("bsdnt"),
+            dep_libmbedtls.artifact("mbedcrypto"),
+            dep_libmbedtls.artifact("mbedtls"),
+            dep_libmbedtls.artifact("mbedx509"),
+            dep_libnetstring.artifact("netstring"),
+            dep_libprotobuf_c.artifact("protobuf-c"),
+            dep_libtlsuv.artifact("tlsuv"),
+            dep_libutf8proc.artifact("utf8proc"),
+            dep_libuv.artifact("uv"),
+            dep_libyyjson.artifact("yyjson"),
+        }) |lib| lib.lto = .none;
+    }
+
     b.dependOnDirectoryContents(b.path("out/types"));
     var iter_dir = b.root.openDir(
         io,
