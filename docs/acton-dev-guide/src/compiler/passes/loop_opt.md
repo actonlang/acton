@@ -93,6 +93,20 @@ loads the storage pointer once and indexes it directly in the original
 loop order. Otherwise it runs the checked loops, preserving writes before
 the first invalid access.
 
+For a single `matrix[float]` parameter, the row loops can use unit steps
+and constant column indices, for example `xs[i,1] = xs[i,1] + xs[j,2]`.
+The compiler checks every read and write and derives the minimum width
+from the largest column index. Before the outer loop it checks that the
+saved row count is present and positive, the matrix has enough rows and
+columns, and the requested rows fit in the backing array without integer
+overflow. Extra rows and columns are allowed. The fast path uses the
+actual column count as the row stride and preserves the order of updates.
+
+This path requires the standard matrix class, zero offset and contiguous
+row-major layout. Other layouts, subclasses and failed bounds checks
+use the original checked accesses. A computed column or a shifted row
+index prevents the optimisation.
+
 ## Dense float matrices
 
 The same optimisation applies to ordinary two-coordinate indexing on

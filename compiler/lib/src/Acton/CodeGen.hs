@@ -281,7 +281,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , zigSymbolsX :: Map.Map Name String
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
-                                           , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- checked subscript to storage slot
+                                           , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- verified array element or matrix row
                                            , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
                                            , cStructsX :: [Name]
                                            }
@@ -1826,19 +1826,39 @@ preEscape str                       = "A_" ++ str
 
 word                                = text "$WORD"
 
--- Version loops over complete rows of a flat float array. The induction
--- variables prove a common stride, and the length guard ensures that every
--- offset within a visited row is in bounds. Other lengths use the ordinary
--- checked array accesses.
+-- A subclass can override _linear_index2. Only project storage when
+-- the receiver has the standard class and the expected dense layout.
+matrixObject :: GenEnv -> Name -> Doc
+matrixObject env m = parens (parens (gen env qnMatrix) <> parens (gen env m))
+
+standardMatrix :: GenEnv -> Doc -> Doc
+standardMatrix env obj = obj <> text "->" <> gen env classKW <+> text "== &" <> methodtable' env qnMatrix
+
+denseLayout :: Doc -> Doc -> [Doc]
+denseLayout obj width =
+    [obj <> text "->_offset == 0", obj <> text "->_row_stride ==" <+> width,
+     obj <> text "->_column_stride == 1"]
+
+-- Repeated passes over flat records or dense float matrices. A matrix
+-- index has a row counter and a constant column, and a flat index has
+-- an aligned counter and a constant offset. Keep the same loop schedule.
+data RowStorage = FlatRows | MatrixRows deriving Eq
+
 genVersionedRows :: GenEnv -> PosPar -> Suite -> Maybe (Doc, [Name])
 genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ (Just None{}))] = do
     (len, lenType, lenExpr) <- rowBinding lengthStmt
-    Call _ f (PosArg arrExpr PosNil) KwdNil <- pure lenExpr
-    Var _ lenFn <- pure (stripTApp f)
-    guard (lenFn == primUArrayLen && boxedRepType lenType == tInt)
-    arr <- rowLocal arrExpr
-    Just (NVar arrType) <- pure (lookup arr (envOf params))
-    guard (boxedRepType arrType == tArray tFloat)
+    (kind, arr) <- case Loop.arrayLength lenExpr of
+        Just a -> do
+            Just (NVar t) <- pure (lookup a (envOf params))
+            guard (boxedRepType t == tArray tFloat && boxedRepType lenType == tInt)
+            return (FlatRows, a)
+        Nothing -> do
+            guard (boxedRepType lenType == tInt ||
+                   (optionalScalar lenType == Just tInt && optionalLocal env len))
+            [a] <- pure [n | (n, NVar t) <- envOf params,
+                              TCon _ (TC q [elemT]) <- [unalias env t],
+                              q == qnMatrix, elemT == tFloat]
+            return (MatrixRows, a)
     let env1 = genEnvAfter env lengthStmt
     (RangeTo limit, 1, _, payload, inner, valueStmt : ignoredStmt : rows) <-
         countedRangeLoop env1 iterStmt timeLoop [end]
@@ -1851,22 +1871,50 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ 
     guard (arr `notElem` assigned body &&
            length (filter (== len) (assigned body)) == 1)
     let rowEnv = genEnvAfterSuite inner [valueStmt, ignoredStmt]
-    firstInit : firstLoop : rest <- pure rows
-    (_, stride, _, _) <- rowTraversal rowEnv len [] firstInit firstLoop rest
-    guard (stride > 0 && 2 * stride <= toInteger (maxBound :: Int64))
-    guard (verifyRows rowEnv arr len stride [] rows)
+    stride <- case kind of
+        MatrixRows -> return 1
+        FlatRows -> do
+            firstInit : firstLoop : rest <- pure rows
+            (_, step, _, _) <- rowTraversal kind rowEnv len [] firstInit firstLoop rest
+            guard (step > 0 && 2 * step <= toInteger (maxBound :: Int64))
+            return step
+    width <- verifyRows kind rowEnv arr len stride [] rows
     let lenDoc = gen env len
-        fastEnv = modX env1 $ \x -> x{ verifiedArraysX = Map.singleton arr (arraySlot rowDataName) }
+        storage base = text "double *const" <+> rowDataName <+> equals <+> text "(double *)" <> base <> text "->data;"
         (lengthDoc, vol0) = genSuite env [lengthStmt]
-        (fast, vol1) = genSuite fastEnv (tail body)
         (slow, vol2) = genSuite env1 (tail body)
-        aligned = lenDoc <+> text "%" <+> pretty stride <+> text "== 0"
-        -- Allow room for the induction update and the next loop condition.
-        fits = lenDoc <+> text ">= 0 &&" <+> lenDoc <+> text "<= INT64_MAX -" <+> pretty (2 * stride)
-        locals = text "double *" <> rowDataName <+> equals <+> text "(double *)" <> gen env arr <> text "->data;"
-        c = lengthDoc $+$ text "if" <+> parens (fits <+> text "&&" <+> aligned) <+> lbrace
-            $+$ nest 4 (locals $+$ fast) $+$ text "} else {" $+$ nest 4 slow $+$ rbrace
-    return (c, vol0 ++ vol1 ++ vol2)
+        emit decl tests locals slot =
+            let fastEnv = modX env1 $ \x -> x{ verifiedArraysX = Map.singleton arr slot }
+                (fast, vol1) = genSuite fastEnv (tail body)
+                cond = nest 4 (vcat (punctuate (text " &&") tests))
+                c = lengthDoc $+$ decl $+$ text "if" <+> parens cond <+> lbrace
+                    $+$ nest 4 (locals $+$ fast) $+$ text "} else {" $+$ nest 4 slow $+$ rbrace
+            in (c, vol0 ++ vol1 ++ vol2)
+    case kind of
+        FlatRows -> do
+            -- Allow room for the induction update and the next loop condition.
+            let tests = [lenDoc <+> text ">= 0", lenDoc <+> text "<= INT64_MAX -" <+> pretty (2 * stride),
+                         lenDoc <+> text "%" <+> pretty stride <+> text "== 0"]
+            return (emit empty tests (storage (gen env arr)) (arraySlot rowDataName))
+        MatrixRows -> do
+            guard (width > 0)
+            -- The largest column accessed determines the minimum width.
+            -- Index with the actual width, even when some columns are unused.
+            let obj = matrixObject env arr
+                cols = obj <> text "->_columns"
+                buf = obj <> text "->_data"
+                opt = optionalScalar lenType == Just tInt
+                height = if opt then lenDoc <> text ".value" else genRawExprAs env1 tInt (eVar len)
+                tests = [lenDoc <> text ".present" | opt] ++
+                    [height <+> text "> 0", height <+> text "<= INT64_MAX - 2",
+                     standardMatrix env obj, obj <> text "->_rows >=" <+> height,
+                     cols <+> text ">=" <+> pretty width] ++ denseLayout obj cols ++
+                    [buf <+> text "!= NULL",
+                     text "!__builtin_mul_overflow" <> parens (height <> comma <+> cols <> comma <+> text "&$row_extent"),
+                     text "$row_extent <=" <+> buf <> text "->length"]
+                locals = text "const int64_t $row_width =" <+> cols <> semi $+$ storage buf
+                rowAt i = parens (rowDataName <+> text "+" <+> parens i <+> text "* $row_width")
+            return (emit (text "int64_t $row_extent;") tests locals rowAt)
 genVersionedRows _ _ _ = Nothing
 
 rowDataName = text "$verified_row_data"
@@ -1915,9 +1963,9 @@ rowLoop _ _ _ = Nothing
 -- A counted range and an explicit induction variable can visit the same
 -- rows. Both must start at zero or one stride past a proven row. Reuse
 -- the counted-loop checks and verify that the target takes its payload.
-rowTraversal :: GenEnv -> Name -> [Name] -> Stmt -> Stmt -> Suite
+rowTraversal :: RowStorage -> GenEnv -> Name -> [Name] -> Stmt -> Stmt -> Suite
              -> Maybe (Name, Integer, GenEnv, Suite)
-rowTraversal env len active start loop rest
+rowTraversal kind env len active start loop rest
   | Just (bounds, step, _, payload, inner, bind : body) <-
         countedRangeLoop env start loop rest = do
       (i, t, rhs) <- rowBinding bind
@@ -1926,7 +1974,8 @@ rowTraversal env len active start loop rest
       case bounds of
           RangeTo stop -> guard (rowLocal stop == Just len)
           RangeFromTo first stop -> guard (rowLocal stop == Just len && validStart step first)
-          RangeOptional{} -> Nothing
+          -- Reaching the fast path proves the saved optional stop is present.
+          RangeOptional first stop -> guard (kind == MatrixRows && rowLocal stop == Just len && validStart step first)
       return (i, step, genEnvAfter inner bind, body)
   | otherwise = do
       (i, first) <- rowAssignment start
@@ -1938,40 +1987,49 @@ rowTraversal env len active start loop rest
         Just (n, off) -> n `elem` active && off == step
         Nothing -> False
 
--- Every loop uses the same stride. Only scalar temporaries and elements
--- within an active row may be written by its body.
-verifyRows :: GenEnv -> Name -> Name -> Integer -> [Name] -> Suite -> Bool
-verifyRows env arr len stride active = go env
+-- Compute the minimum width from all reads and writes. Reject the whole
+-- region if any access or effect cannot be verified.
+verifyRows :: RowStorage -> GenEnv -> Name -> Name -> Integer -> [Name] -> Suite -> Maybe Integer
+verifyRows kind env arr len stride active = go env
   where
-    go here (start : loop@While{} : rest) =
-        case rowTraversal here len active start loop rest of
-          Just (i, step, inner, body)
-            | i `notElem` (arr : len : active), step == stride ->
-                verifyRows inner arr len stride (i : active) body && go here rest
-          _ -> False
-    go here (stmt : rest) = validStmt stmt && go (genEnvAfter here stmt) rest
-    go _ [] = True
+    go here (start : loop@While{} : rest) = do
+        (i, step, inner, body) <- rowTraversal kind here len active start loop rest
+        guard (i `notElem` (arr : len : active) && step == stride)
+        max <$> verifyRows kind inner arr len stride (i:active) body <*> go here rest
+    go here (stmt:rest) = max <$> validStmt stmt <*> go (genEnvAfter here stmt) rest
+    go _ [] = Just 0
     validStmt stmt
-      | Just (n, e) <- rowAssignment stmt =
-          n `notElem` (arr : len : active) && scalar e
+      | Just (n, e) <- rowAssignment stmt, n `notElem` (arr : len : active) = scalar e
     validStmt (Expr _ (Call _ f (PosArg a (PosArg idx (PosArg value PosNil))) KwdNil))
-      | Var _ q <- stripTApp f, q == primUArraySetFloat =
-          rowLocal a == Just arr && validIndex idx && scalar value
-    validStmt _ = False
-    validIndex e = case rowOffset e of
-      Just (n, off) -> n `elem` active && off >= 0 && off < stride
-      Nothing -> False
+      | kind == FlatRows, Var _ q <- stripTApp f, q == primUArraySetFloat =
+          max <$> validIndex a idx <*> scalar value
+    validStmt (Expr _ (Call _ f (PosArg a (PosArg i (PosArg j (PosArg value PosNil)))) KwdNil))
+      | kind == MatrixRows, Var _ q <- stripTApp f, q == qnMatrixSetFloat =
+          max <$> cell a i j <*> scalar value
+    validStmt _ = Nothing
+    validIndex a idx = do
+        guard (rowLocal a == Just arr)
+        (n, off) <- rowOffset idx
+        guard (n `elem` active && off >= 0 && off < stride)
+        return (off + 1)
+    cell a i j = do
+        guard (rowLocal a == Just arr)
+        r <- rowLocal i
+        col <- rowInt j
+        guard (r `elem` active && col >= 0 && col < toInteger (maxBound :: Int64))
+        return (col + 1)
     scalar e = case rowUnwrap e of
-      Var _ (NoQ n) -> n /= arr
-      Int{} -> True
-      Float{} -> True
-      BinOp _ lhs op rhs -> op `elem` [Plus, Minus, Mult, Div] && scalar lhs && scalar rhs
+      Var _ (NoQ n) | n /= arr -> Just 0
+      Int{} -> Just 0
+      Float{} -> Just 0
+      BinOp _ lhs op rhs | op `elem` [Plus, Minus, Mult, Div] -> max <$> scalar lhs <*> scalar rhs
       Call _ f (PosArg value PosNil) KwdNil
         | stdSqrt env f -> scalar value
       Call _ f (PosArg a (PosArg idx PosNil)) KwdNil
-        | Var _ q <- stripTApp f, q == primUArrayGetFloat ->
-            rowLocal a == Just arr && validIndex idx
-      _ -> False
+        | kind == FlatRows, Var _ q <- stripTApp f, q == primUArrayGetFloat -> validIndex a idx
+      Call _ f (PosArg a (PosArg i (PosArg j PosNil))) KwdNil
+        | kind == MatrixRows, Var _ q <- stripTApp f, q == qnMatrixGetFloat -> cell a i j
+      _ -> Nothing
 
 stdSqrt :: GenEnv -> Expr -> Bool
 stdSqrt env f
@@ -1993,6 +2051,10 @@ genVerifiedAccess env f p = do
       PosNil | primitive == primUArrayGetFloat -> Just slot
       PosArg value PosNil | primitive == primUArraySetFloat ->
           Just (slot <+> equals <+> genRawExprAs env tFloat value)
+      PosArg col PosNil | primitive == qnMatrixGetFloat ->
+          Just (slot <> brackets (genRawExprAs env tInt col))
+      PosArg col (PosArg value PosNil) | primitive == qnMatrixSetFloat ->
+          Just (slot <> brackets (genRawExprAs env tInt col) <+> equals <+> genRawExprAs env tFloat value)
       _ -> Nothing
 
 -- Eight consecutive float reads in a FixedArray literal can share one range
@@ -2133,20 +2195,15 @@ genNest :: GenEnv -> Name -> Loop.Nest -> Loop.Limits -> [Loop.MatrixAccess] ->
 genNest outer iter plan@(Loop.Nest _ _ checks _) proof matrices fast checked =
     withKernel zig $ lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
-    -- Project storage only for the standard class. In particular a subclass
-    -- can override _linear_index2, even if the declared type is matrix[float].
     buffers = Map.fromList [(slot,m) | Loop.MatrixAccess m slot _ _ <- matrices]
     env = ldefine [(slot,NVar (tArray tFloat)) | slot <- Map.keys buffers] outer
-    obj m = parens (parens (gen outer qnMatrix) <> parens (gen outer m))
+    obj = matrixObject outer
     project (slot,m) = text "B_array const" <+> gen env slot <+> equals <+>
-        obj m <> text "->" <> gen env classKW <+> text "== &" <> methodtable' env qnMatrix <+>
-        char '?' <+> obj m <> text "->_data : NULL;"
+        standardMatrix env (obj m) <+> char '?' <+> obj m <> text "->_data : NULL;"
     dense (Loop.MatrixAccess m slot i j) =
-        [gen env slot <> text " != NULL", obj m <> text "->_offset == 0",
+        [gen env slot <> text " != NULL",
          obj m <> text "->_rows ==" <+> (limits Map.! i),
-         obj m <> text "->_columns ==" <+> (limits Map.! j),
-         obj m <> text "->_row_stride ==" <+> (limits Map.! j),
-         obj m <> text "->_column_stride == 1"]
+         obj m <> text "->_columns ==" <+> (limits Map.! j)] ++ denseLayout (obj m) (limits Map.! j)
     stops = Loop.scheduleBounds proof
     strict = Loop.strictColumn proof
     widths = Loop.differenceBounds proof

@@ -85,8 +85,101 @@ mut def check_fill():
     assert a[1,0] == 12.0 and a[1,10] == -8.0
 
 
+# Visit later rows, then make a second pass that sees the updates.
+mut def update_rows(xs: matrix[float], n: int):
+    size = 3
+    for _ in range(n):
+        for i in range(0, size):
+            for j in range(i + 1, size):
+                xs[i,1] = xs[i,1] + xs[j,2]
+        for i in range(0, size):
+            xs[i,0] = xs[i,0] + xs[i,1]
+
+
+mut def dynamic_rows(xs: matrix[float], n: int, count: int):
+    size = count
+    for _ in range(n):
+        for i in range(size):
+            xs[i,0] = xs[i,0] + xs[i,1]
+
+
+mut def optional_rows(xs: matrix[float], n: int, count: ?int):
+    size: ?int = count
+    for _ in range(n):
+        for i in range(0, size):
+            xs[i,0] = xs[i,0] + xs[i,1]
+
+
+mut def shifted_rows(xs: matrix[float], n: int):
+    size = 3
+    for _ in range(n):
+        for i in range(0, size):
+            xs[i,0] = xs[i+1,0]
+
+
+mut def variable_column(xs: matrix[float], n: int, column: int):
+    size = 3
+    for _ in range(n):
+        for i in range(0, size):
+            xs[i,0] = xs[i,column]
+
+
+mut def check_rows():
+    # The actual row stride is larger than the minimum width of three.
+    wide: matrix[float] = matrix(4,5,1.0)
+    update_rows(wide,2)
+    assert wide[0,0] == 9.0 and wide[0,1] == 5.0 and wide[1,0] == 6.0
+    assert wide[2,0] == 3.0 and wide[3,0] == 1.0 and wide[0,3] == 1.0
+    optional_rows(wide,1,None)
+    assert wide[0,0] == 9.0
+    optional_rows(wide,1,2)
+    assert wide[0,0] == 14.0 and wide[1,0] == 9.0 and wide[2,0] == 3.0
+
+    dynamic_rows(wide,1,3)
+    assert wide[0,0] == 19.0 and wide[2,0] == 4.0 and wide[3,0] == 1.0
+
+    offset: matrix[float] = matrix(5,5,1.0)
+    update_rows(offset.view(1,4,1,4),2)
+    assert offset[1,1] == 9.0 and offset[2,1] == 6.0 and offset[0,0] == 1.0
+    trans: matrix[float] = matrix(3,3,1.0)
+    update_rows(trans.transpose(),2)
+    assert trans[0,1] == 6.0 and trans[1,0] == 5.0
+    rev = ReversedColumns(3,3,1.0)
+    update_rows(rev,2)
+    assert rev._data[0] == 1.0 and rev._data[2] == 9.0
+
+    # Preserve the first invalid index and the writes that precede it.
+    short: matrix[float] = matrix(2,3,1.0)
+    update_rows(short,0)
+    try:
+        update_rows(short,1)
+        assert False
+    except IndexError as e:
+        assert e.index == 2 and short[0,1] == 2.0 and short[0,0] == 1.0
+    try:
+        update_rows(wide.view(0,3,0,2),1)
+        assert False
+    except IndexError as e:
+        assert e.index == 2 and wide[0,1] == 5.0
+    truncated: matrix[float] = matrix(3,3,1.0)
+    truncated._data = array(7,1.0)
+    try:
+        update_rows(truncated,1)
+        assert False
+    except IndexError as e:
+        assert e.index == 8 and truncated._data[1] == 2.0 and truncated._data[0] == 1.0
+
+    variable_column(trans,1,1)
+    try:
+        shifted_rows(trans,1)
+        assert False
+    except IndexError as e:
+        assert e.index == 3
+
+
 mut def check():
     check_fill()
+    check_rows()
     a: matrix[float] = matrix(17,67)
     b: matrix[float] = matrix(67,19)
     out: matrix[float] = matrix(17,19)
