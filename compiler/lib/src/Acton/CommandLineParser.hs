@@ -60,7 +60,10 @@ data CmdLineOptions = CompileOpt [String] GlobalOptions CompileOptions
 
 data ColorWhen = Auto | Always | Never deriving (Show, Eq)
 
-data OptimizeMode = Debug | ReleaseSafe | ReleaseSmall | ReleaseFast deriving (Show, Eq)
+-- | The optimization mode of a build.  DebugAll is Debug with base and the
+-- C libraries in Debug mode too, which a Debug build compiles with
+-- ReleaseSafe.
+data OptimizeMode = Debug | DebugAll | ReleaseSafe | ReleaseSmall | ReleaseFast deriving (Show, Eq)
 
 -- | compilerIdentity names the build of the compiler that runs.  The .tydb
 -- files, generated code and documentation pages that it writes record it,
@@ -393,6 +396,7 @@ optimizeReader :: ReadM OptimizeMode
 optimizeReader = eitherReader $ \s ->
     case map toLower s of
         "debug"        -> Right Debug
+        "debug-all"    -> Right DebugAll
         "safe"         -> Right ReleaseSafe
         "small"        -> Right ReleaseSmall
         "fast"         -> Right ReleaseFast
@@ -400,7 +404,7 @@ optimizeReader = eitherReader $ \s ->
         "releasesafe"  -> Right ReleaseSafe
         "releasesmall" -> Right ReleaseSmall
         "releasefast"  -> Right ReleaseFast
-        _              -> Left $ "Invalid optimize option: " ++ s ++ " (expected: debug, safe, fast, small)"
+        _              -> Left $ "Invalid optimize option: " ++ s ++ " (expected: debug, debug-all, safe, fast, small)"
 
 releaseModeReader :: ReadM OptimizeMode
 releaseModeReader = eitherReader $ \s ->
@@ -624,11 +628,12 @@ requestedOptimizeOption = resolveOptimizeOption
         (option optimizeReader
             (long "optimize"
              <> metavar "MODE"
-             <> help "Optimization mode (case-insensitive: debug, safe, fast, small)"
+             <> help "Optimization mode (case-insensitive: debug, debug-all, safe, fast, small)"
             ))
   where
     modeOption =
         flag' Debug (long "debug" <> help "Development build with debug information and RTS diagnostics")
+        <|> flag' DebugAll (long "debug-all" <> help "Like --debug, with base and the C libraries unoptimized too, for a debugger")
         <|> flag' ReleaseSafe (long "safe" <> help "Optimized build with backend safety checks")
         <|> flag' ReleaseFast (long "fast" <> help "Optimize for execution speed")
         <|> flag' ReleaseSmall (long "small" <> help "Optimize for binary size")

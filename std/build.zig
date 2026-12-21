@@ -25,6 +25,9 @@ pub fn build(b: *std.Build) void {
     }
     const buildroot_path = b.root.joinString(b.allocator, "") catch unreachable;
     const optimize = b.standardOptimizeOption(.{});
+    const debug_all = b.option(bool, "debug_all", "Build base and the C libraries in Debug mode too when optimize is Debug") orelse false;
+    // The mode of the C libraries, the same as in base/build.zig.
+    const base_optimize: @TypeOf(optimize) = if (optimize == .debug and !debug_all) .safe else optimize;
     const target = b.standardTargetOptions(.{});
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
@@ -52,6 +55,7 @@ pub fn build(b: *std.Build) void {
     const actonbase_dep = b.dependency("base", .{
         .target = target,
         .optimize = optimize,
+        .debug_all = debug_all,
         .no_threads = no_threads,
         .db = db,
         .gc_use_mark_bits = gc_use_mark_bits,
@@ -77,18 +81,18 @@ pub fn build(b: *std.Build) void {
 
     const dep_libpcre2 = b.dependency("libpcre2", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
         .linkage = .static,
     });
 
     const dep_libxml2 = b.dependency("libxml2", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     const dep_libyyjson = b.dependency("libyyjson", .{
         .target = target,
-        .optimize = optimize,
+        .optimize = base_optimize,
     });
 
     b.dependOnDirectoryContents(b.path("out/types"));

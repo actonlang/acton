@@ -7155,7 +7155,7 @@ main = do
 
       it "rejects invalid and compiler-owned build option names in source and JSON" $ do
         let invalid = ["", "-feature", "1feature", "feature=value", "feature name", "feature.name"] :: [String]
-            reserved = ["target", "cpu", "optimize", "ofmt", "dynamic-linker", "db", "no_threads", "acton_modules", "acton_custom"]
+            reserved = ["target", "cpu", "optimize", "debug_all", "ofmt", "dynamic-linker", "db", "no_threads", "acton_modules", "acton_custom"]
         forM_ ([(key, "names must start") | key <- invalid] ++ [(key, "managed by the Acton compiler") | key <- reserved]) $ \(key, message) -> do
           let opts = M.singleton key ("true" :: String)
           case BuildSpec.parseBuildAct (optionsBuildAct ("{" ++ show key ++ ": \"true\"}")) of

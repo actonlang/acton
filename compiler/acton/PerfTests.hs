@@ -91,7 +91,7 @@ perfTests = testGroup "performance baselines"
               _ -> Left "expected test options"
             defaultMode = if mode `elem` [["perf"], ["scale"]] then C.ReleaseFast else C.Debug
         assertEqual (unwords ("test" : mode) ++ " keeps its default mode") (Right defaultMode) (optimization [])
-        forM_ [("--debug", C.Debug), ("--safe", C.ReleaseSafe),
+        forM_ [("--debug", C.Debug), ("--debug-all", C.DebugAll), ("--safe", C.ReleaseSafe),
                ("--fast", C.ReleaseFast), ("--small", C.ReleaseSmall)] $ \(flag, expected) ->
           assertEqual (unwords ("test" : mode) ++ " accepts " ++ flag) (Right expected) (optimization [flag])
   , testCase "performance comparison targets and options compose" $ do

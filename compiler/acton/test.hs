@@ -2901,7 +2901,7 @@ parseFlagTests =
   , sampleGolden "test/parse/compare_assign.act" "sigs flag infers bool for comparison assignment" "test/parse/compare_assign.sigs.golden" ["--quiet", "--sigs"]
   , testCase "optimize parser accepts native modes" $ do
       assertParsedBuildOptimize ["build"] C.Debug
-      forM_ [("debug", C.Debug), ("safe", C.ReleaseSafe),
+      forM_ [("debug", C.Debug), ("debug-all", C.DebugAll), ("safe", C.ReleaseSafe),
              ("fast", C.ReleaseFast), ("small", C.ReleaseSmall)] $ \(mode, expected) -> do
         assertParsedBuildOptimize ["build", "--" ++ mode] expected
         assertParsedBuildOptimize ["build", "--optimize=" ++ mode] expected
@@ -2912,6 +2912,7 @@ parseFlagTests =
       assertParsedBuildOptimize ["build", "--optimize=SaFe"] C.ReleaseSafe
       assertParsedBuildOptimize ["build", "--optimize=FaSt"] C.ReleaseFast
       assertParsedBuildOptimize ["build", "--optimize=SmAlL"] C.ReleaseSmall
+      assertParsedBuildOptimize ["build", "--optimize=DeBuG-aLl"] C.DebugAll
   , testCase "optimize parser accepts release compatibility aliases" $ do
       assertParsedBuildOptimize ["build", "--release"] C.ReleaseFast
       assertParsedBuildOptimize ["build", "--release=safe"] C.ReleaseSafe
@@ -2927,14 +2928,14 @@ parseFlagTests =
       assertParsedBuildOptimize ["build", "--release=fast", "--optimize=debug"] C.Debug
       assertParsedBuildOptimize ["build", "--optimize=debug", "--release"] C.Debug
   , testCase "explicit --optimize overrides native mode flags" $ do
-      forM_ ["--safe", "--fast", "--small"] $ \mode -> do
+      forM_ ["--debug-all", "--safe", "--fast", "--small"] $ \mode -> do
         assertParsedBuildOptimize ["build", mode, "--optimize=debug"] C.Debug
         assertParsedBuildOptimize ["build", "--optimize=debug", mode] C.Debug
       assertParsedBuildOptimize ["build", "--debug", "--optimize=safe"] C.ReleaseSafe
       assertParsedBuildOptimize ["build", "--optimize=safe", "--debug"] C.ReleaseSafe
   , testCase "native mode flags are mutually exclusive" $
-      forM_ [[first, second] | first <- ["--debug", "--safe", "--fast", "--small"],
-                              second <- ["--debug", "--safe", "--fast", "--small"], first /= second] $ \modes ->
+      forM_ [[first, second] | first <- ["--debug", "--debug-all", "--safe", "--fast", "--small"],
+                              second <- ["--debug", "--debug-all", "--safe", "--fast", "--small"], first /= second] $ \modes ->
         case OA.execParserPure (C.cmdLinePrefs ("build" : modes)) parserInfo ("build" : modes) of
           OA.Failure _ -> return ()
           _ -> assertFailure ("parser should reject conflicting modes: " ++ unwords modes)
@@ -2961,11 +2962,11 @@ parseFlagTests =
           assertFailure "expected build command"
   , testCase "build parser help advertises native modes" $ do
       helpText <- renderParserHelp ["build", "--help"]
-      forM_ ["--debug", "--safe", "--fast", "--small"] $ \mode ->
+      forM_ ["--debug", "--debug-all", "--safe", "--fast", "--small"] $ \mode ->
         assertBool ("help text should include " ++ mode) (mode `isInfixOf` helpText)
       assertBool "compatibility alias should stay out of help" (not ("--release" `isInfixOf` helpText))
       assertBool "generic optimization option uses native names"
-        ("debug, safe, fast, small" `isInfixOf` unwords (words helpText))
+        ("debug, debug-all, safe, fast, small" `isInfixOf` unwords (words helpText))
   , testCase "build and sig reject --always-build" $ do
       assertParseFails ["build", "--always-build"]
       assertParseFails ["sig", "--always-build", "foo"]
@@ -4412,13 +4413,42 @@ actonProjTests =
             ]
           -- Zig only warns about options a dependency does not declare, and
           -- acton hides zig's stderr on success unless --verbose-zig is given.
-          (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe ["build", "--verbose-zig"]){ cwd = Just app } ""
-          let output = cmdOut ++ cmdErr
-          assertEqual ("acton build should succeed\n" ++ output) ExitSuccess returnCode
-          assertBool ("zig stderr should be shown\n" ++ output)
-            ("info(verbose): " `isInfixOf` output)
-          assertBool ("zig should not reject options passed to package deps\n" ++ output)
-            (not ("invalid option" `isInfixOf` output))
+          -- --debug-all and --db pass options on to base, std and backend.
+          forM_ [["build", "--verbose-zig"], ["build", "--debug-all", "--db", "--verbose-zig"]] $ \args -> do
+            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just app } ""
+            let output = cmdOut ++ cmdErr
+            assertEqual (unwords ("acton" : args) ++ " should succeed\n" ++ output) ExitSuccess returnCode
+            assertBool ("zig stderr should be shown\n" ++ output)
+              ("info(verbose): " `isInfixOf` output)
+            assertBool ("zig should not reject options passed to package deps\n" ++ output)
+              (not ("invalid option" `isInfixOf` output))
+  , testCase "Debug builds compile the collector once, optimized unless --debug-all" $ do
+        withSystemTempDirectory "acton-debug-all" $ \proj -> do
+          actonExe <- canonicalizePath "../../dist/bin/acton"
+          createDirectoryIfMissing True (proj </> "src")
+          writeFile (proj </> "Build.act") $ unlines
+            [ "name = \"app\""
+            , "fingerprint = " ++ Fingerprint.formatFingerprint
+                (Fingerprint.updateFingerprintPrefix (Fingerprint.fingerprintPrefixForName "app") 1)
+            ]
+          writeFile (proj </> "src" </> "app.act") $ unlines
+            [ "actor main(env):"
+            , "    action def __startup__():"
+            , "        env.exit(0)"
+            ]
+          -- With --db, base and backend both depend on the collector. Unless
+          -- they request it with the same options and mode, zig builds it twice.
+          forM_ [("--debug", "-Osafe"), ("--debug-all", "-Odebug")] $ \(flag, mode) -> do
+            let args = ["build", flag, "--db", "--verbose-zig"]
+                cmd = unwords ("acton" : args)
+            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just proj } ""
+            let output = cmdOut ++ cmdErr
+                gcSteps = [ ws | ws <- map words (lines output), "build-lib" `elem` ws, ["--name", "gc"] `isInfixOf` ws ]
+                shown = unlines (map unwords gcSteps)
+            assertEqual (cmd ++ " should succeed\n" ++ output) ExitSuccess returnCode
+            assertEqual (cmd ++ " should build the collector once\n" ++ shown) 1 (length gcSteps)
+            assertBool (cmd ++ " should build the collector with " ++ mode ++ "\n" ++ shown)
+              (all (mode `elem`) gcSteps)
   , testCase "transitive zig deps deduplicate by identity and split on collision" $ do
         withSystemTempDirectory "acton-zig-transitive-dedup" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"

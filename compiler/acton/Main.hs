@@ -246,6 +246,7 @@ ensureCapabilities gopts = do
 
 optimizeModeToZig :: C.OptimizeMode -> String
 optimizeModeToZig C.Debug        = "debug"
+optimizeModeToZig C.DebugAll     = "debug"
 optimizeModeToZig C.ReleaseSafe  = "safe"
 optimizeModeToZig C.ReleaseSmall = "small"
 optimizeModeToZig C.ReleaseFast  = "fast"
@@ -2884,6 +2885,7 @@ genBuildZig template sys spec zigDeps depModuleOpts =
       in unlines $ [ "    const actdep_" ++ name ++ " = b.dependency(\"" ++ pkgDepName name ++ "\", .{"
                    , "        .target = target,"
                    , "        .optimize = optimize,"
+                   , "        .debug_all = debug_all,"
                    , "        .no_threads = no_threads,"
                    , "        .db = db,"
                    , "        .gc_use_mark_bits = gc_use_mark_bits,"
@@ -3053,6 +3055,7 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
                    (_:_)                   -> defCpuFlag
                    []                      -> defCpuFlag
         optArgs = ["-Doptimize=" ++ optimizeModeToZig (C.optimize opts)]
+                  ++ (if C.optimize opts == C.DebugAll then ["-Ddebug_all"] else [])
         moduleSourcesCsv = intercalate "," moduleSources
         rootStubsCsv = intercalate "," (selectedRootStubEntriesForBins paths realBinTasks)
         buildLibrariesSpec = encodeBuildLibraries buildLibraries
