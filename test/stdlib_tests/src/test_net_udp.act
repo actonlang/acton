@@ -325,6 +325,110 @@ actor _test_UDPListenerAnyAddress(t: testing.EnvT):
         udp_send_to(t, "", "127.0.0.1", "127.0.0.1")
 
 
+actor udp_port_0_beside_ipv4(t: testing.EnvT, address: str, optional: bool=False):
+    """A listener on address with port 0 gets a port that no IPv4 listener has, and receives a datagram sent to 127.0.0.1 on it"""
+    # 500 held ports take 3% of the 16384 ephemeral ports, so each of 200
+    # listeners would get a held port 3% of the time if ports were picked
+    # without regard to IPv4 listeners
+    held_count = 500
+    rounds = 200
+    var payload = b""
+    var held: dict[int, net.UDPListener] = {}
+    var listener: ?net.UDPListener = None
+    var rounds_done = 0
+    var done = False
+
+    action def __startup__():
+        udp_cap = net.UDPCap(net.NetCap(t.env.cap))
+        # Datagrams of other programs, like this test in another process, can
+        # reach these listeners
+        payload = t.env.random.rand_bytes(16)
+
+        def finish(error: ?str):
+            if done:
+                return
+            done = True
+            for l in held.values():
+                l.close()
+            if listener is not None:
+                listener.close()
+            if error is not None:
+                t.failure(AssertionError(error))
+            else:
+                t.success()
+
+        def next_round():
+            if rounds_done == rounds:
+                finish(None)
+                return
+            rounds_done += 1
+            net.UDPListener(net.UDPListenCap(udp_cap), address, 0, on_listen, on_receive, on_error)
+
+        def on_listen(l: net.UDPListener, error: ?str):
+            if done:
+                l.close()
+                return
+            if error is not None:
+                if optional:
+                    # No IPv6 on this host
+                    finish(None)
+                else:
+                    finish("listen error: " + error)
+                return
+            listener = l
+            port = l.endpoint().port
+            if port in held:
+                finish("listener on " + repr(address) + " got port " + str(port) + ", which an IPv4 listener has")
+                return
+            for sender in held.values():
+                sender.send(payload, "127.0.0.1", port)
+                break
+
+        def on_receive(l: net.UDPListener, data: bytes, src_address: str, src_port: int):
+            if done or data != payload:
+                return
+            l.close()
+            listener = None
+            next_round()
+
+        def on_held_listen(l: net.UDPListener, error: ?str):
+            if done:
+                l.close()
+                return
+            if error is not None:
+                finish("IPv4 listen error: " + error)
+                return
+            held[l.endpoint().port] = l
+            if len(held) == held_count:
+                next_round()
+
+        def on_held_receive(l: net.UDPListener, data: bytes, src_address: str, src_port: int):
+            if data != payload:
+                return
+            finish("a datagram to 127.0.0.1:" + str(l.endpoint().port) + " reached an IPv4 listener")
+
+        def on_error(l: net.UDPListener, errmsg: str):
+            finish("error: " + errmsg)
+
+        def timed_out():
+            finish("timed out after " + str(rounds_done) + " listeners")
+
+        t.timeout(12.0)
+        after 10: timed_out()
+        for i in range(held_count):
+            net.UDPListener(net.UDPListenCap(udp_cap), "127.0.0.1" if i % 2 == 0 else "0.0.0.0", 0, on_held_listen, on_held_receive, on_error)
+
+
+actor _test_UDPAnyAddressPortFreeForIPv4(t: testing.EnvT):
+    action def __startup__():
+        udp_port_0_beside_ipv4(t, "")
+
+
+actor _test_UDPDualStackPortFreeForIPv4(t: testing.EnvT):
+    action def __startup__():
+        udp_port_0_beside_ipv4(t, "::", True)
+
+
 actor _test_UDPSendErrorNamesUnresolvableHost(t: testing.EnvT):
 
 
