@@ -16,23 +16,26 @@ int64_t $checked_int_from_u64(uint64_t value, int64_t max, const char *type_name
 uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_name);
 
 
-// An object of class $T in the normal kind, initialized by __init__, and one
-// for deserialize, registered before its attributes are restored. C code
-// makes the objects of the classes that base writes in C with them, which
-// stay in the normal kind: their integer words are sizes and counts of their
-// own memory. str.c allocates the values and iterators of str and bytes in
-// the kinds of their forms instead (str_describe). Generated code allocates
-// the objects of a class in the kind of its field list, <C>G_GCKIND, as
-// RAISE_SHOW does for an exception.
-#define $NEW($T, ...)       ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
-                               $t->$class->__init__($t, ##__VA_ARGS__); \
+// An object of class $T, initialized by __init__, and one for deserialize,
+// registered before its attributes are restored. Both are in the kind of the
+// field list of $T, as generated code allocates the objects of a class in
+// <C>G_GCKIND. str.c allocates the values and iterators of str and bytes in
+// the kinds of their forms instead (str_describe). Memory of the pointer-free
+// kind is not cleared, so __init__ or the deserializer writes every field of
+// such a class. $NEW calls __init__ from the methods of $T, not through
+// $t->$class, which the compiler would read back from the object after the
+// barrier in acton_new.
+#define $NEW($T, ...)       ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, \
+                                                 ACTON_GC_KIND(struct $T, $T ## G_GCFIELDS)); \
+                               $T ## G_methods.__init__($t, ##__VA_ARGS__); \
                                $t; })
 
 // Registers $obj, which a deserializer allocated, under the number of its
 // row, before its attributes are restored: they may lead back to it
 #define $DREGISTER($obj, $state) B_dictD_setitem($state->done, toB_int($state->row_no-1), $obj)
 
-#define $DNEW($T, $state)   ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, GC_I_NORMAL); \
+#define $DNEW($T, $state)   ({ $T $t = acton_new(sizeof(struct $T), &$T ## G_methods, \
+                                                 ACTON_GC_KIND(struct $T, $T ## G_GCFIELDS)); \
                                $DREGISTER($t, $state); \
                                $t; })
 

@@ -17,6 +17,22 @@
 #   nothing alive. The words get their values back after the collections,
 #   and the program checks them.
 #
+# Of the builtin classes that base writes in C, the objects that $NEW and
+# $DNEW make are in the kinds of their field lists, and so are all bigints,
+# arrays, bitarrays and bitsets and the iterators of str and bytes, which
+# str.c makes. An object of these that mixes pointers and scalars is in the
+# class kind, and both points above hold for it, where its pointer words
+# hold the only references to its data, its digits or what it iterates
+# over. The program checks this for:
+#
+# - bigints, arrays, bitarrays and bitsets, made by their constructors or
+#   other C code and by deserialize;
+# - the iterators of these and of a str, made by iter and by deserialize,
+#   those of bytes and a bytearray, made by iter, and those of a list, of the
+#   keys, values and items of a dict and of a set, made by deserialize;
+# - the lists, ilists, sets and isets that their constructors make, the
+#   isets that deserialize makes and the dict of env.rts.perf_info().
+#
 # Before the collections the program zeroes the stack below its frame and
 # the caller-saved registers, as a guard against copies of pointers that
 # calls that returned leave there, which the collector scans. test.hs runs
@@ -88,6 +104,87 @@ def vector_ok(v: FixedArray[8, float], n: int) -> bool:
         if v[j] != float(n + j):
             return False
     return True
+
+# A bigint of three digits, all of them n + 1
+def big(n: int) -> bigint:
+    return bigint(n + 1) * 340282366920938463481821351505477763073
+
+def ints(n: int) -> array[int]:
+    a: array[int] = array(16)
+    for j in range(16):
+        a[j] = n + j
+    return a
+
+def floats(n: int) -> array[float]:
+    a: array[float] = array(16)
+    for j in range(16):
+        a[j] = float(n + j)
+    return a
+
+def bits(n: int) -> bitarray:
+    b = bitarray(130)
+    b[n % 129] = True
+    b[129] = True
+    return b
+
+def members(n: int) -> bitset:
+    return bitset(130, [n % 129, 129])
+
+# An object of each builtin class written in C that mixes pointers and
+# scalars, made by its constructor, by other C code or by iter, but the
+# iterators of bytes and of a bytearray, which serialize does not know
+def builtins(n: int) -> list[value]:
+    objs: list[value] = []
+    objs.append(big(n))
+    objs.append(ints(n))
+    objs.append(floats(n))
+    objs.append(bits(n))
+    objs.append(members(n))
+    objs.append(bitset.full(130 + n))
+    objs.append(iter(ints(n)))
+    objs.append(iter(floats(n)))
+    objs.append(iter(bits(n)))
+    objs.append(iter(members(n)))
+    objs.append(iter(text(n)))
+    return objs
+
+def byte_iterators(n: int) -> list[Iterator[int]]:
+    return [iter(text(n).encode()), iter(bytearray(text(n).encode()))]
+
+# A dict of two entries, whose values are new lists
+def table(n: int) -> dict[int, list[int]]:
+    return {n: payload(n), n + 1: payload(n + 1)}
+
+# The iterators of a list, of the keys, values and items of a dict and of a
+# set, and an iset, with numbers from 10000 on, apart from those of the other
+# objects. iter() makes these iterators in the normal kind, and deserialize
+# makes them and the iset with $DNEW.
+def collection_objects(n: int) -> list[value]:
+    m = 10000 + n
+    objs: list[value] = []
+    objs.append(iter(payload(m)))
+    objs.append(iter(table(m)))
+    objs.append(table(m).values())
+    objs.append(table(m).items())
+    objs.append(iter({m, m + 1, m + 2}))
+    objs.append(iset(range(m, m + 16)))
+    return objs
+
+def copies(objs: list[value]) -> list[value]:
+    return [deserialize(serialize(o)) for o in objs]
+
+# The list, ilist, set and iset that their constructors make with $NEW
+def collections(n: int) -> list[value]:
+    m = 10000 + n
+    objs: list[value] = []
+    objs.append(list(range(m, m + 16)))
+    objs.append(ilist(range(m, m + 16)))
+    objs.append(set(range(m, m + 16)))
+    objs.append(iset(range(m, m + 16)))
+    return objs
+
+def same(a: value, b: value) -> bool:
+    return serialize(a) == serialize(b)
 
 
 class Point:
@@ -501,6 +598,22 @@ actor main(env):
         twophase_int_closures = [round_trip_alloc(int_closures[i]) for i in range(n)]
         twophase_vectors = [round_trip_alloc(vectors[i]) for i in range(n)]
         twophase_vector_closures = [round_trip_alloc(vector_closures[i]) for i in range(n)]
+        builtin_names = ["bigint", "array of ints", "array of floats", "bitarray", "bitset",
+                         "full bitset", "iterator of an array of ints",
+                         "iterator of an array of floats", "iterator of a bitarray",
+                         "iterator of a bitset", "iterator of a str"]
+        made = [builtins(i) for i in range(n)]
+        byte_iters = [byte_iterators(i) for i in range(n)]
+        copied: list[list[value]] = []
+        for i in range(n):
+            copied.append([deserialize(serialize(o)) for o in builtins(i)])
+        collection_names = ["iterator of a list", "iterator of the keys of a dict",
+                            "iterator of the values of a dict", "iterator of the items of a dict",
+                            "iterator of a set", "iset"]
+        copied_collections = [copies(collection_objects(i)) for i in range(n)]
+        container_names = ["list", "ilist", "set", "iset"]
+        containers = [collections(i) for i in range(n)]
+        infos = [env.rts.perf_info() for i in range(n)]
 
         check_kinds(errors, "Point", points, 0)
         check_kinds(errors, "OptScalars", opts, 0)
@@ -532,6 +645,16 @@ actor main(env):
         check_kinds(errors, "Vectors of two phases", twophase_vectors, 4)
         check_kinds(errors, "closure of a vector", vector_closures, 0)
         check_kinds(errors, "closure of a vector of two phases", twophase_vector_closures, 0)
+        for j in range(len(builtin_names)):
+            check_kinds(errors, builtin_names[j], [made[i][j] for i in range(n)], 4)
+            check_kinds(errors, "deserialized " + builtin_names[j], [copied[i][j] for i in range(n)], 4)
+        check_kinds(errors, "iterator of bytes", [byte_iters[i][0] for i in range(n)], 4)
+        check_kinds(errors, "iterator of a bytearray", [byte_iters[i][1] for i in range(n)], 4)
+        for j in range(len(collection_names)):
+            check_kinds(errors, "deserialized " + collection_names[j], [copied_collections[i][j] for i in range(n)], 4)
+        for j in range(len(container_names)):
+            check_kinds(errors, container_names[j] + " of its constructor", [containers[i][j] for i in range(n)], 4)
+        check_kinds(errors, "dict of perf_info", infos, 4)
 
         poisoned = (poison_all(points) + poison_all(opts) + poison_all(scalars) +
                     poison_all(fixeds) + poison_all(optionals) + poison_all(subs) +
@@ -548,13 +671,21 @@ actor main(env):
             poisoned += poison(w, wide_words())
         for c in counters:
             poisoned += poison_actor(c)
+        for i in range(n):
+            poisoned += poison_all(made[i]) + poison_all(copied[i]) + poison_all(byte_iters[i])
+            poisoned += poison_all(copied_collections[i]) + poison_all(containers[i])
+        poisoned += poison_all(infos)
 
         collect()
-        # Lists and strings of the sizes of those above, which take the memory
-        # that the collections reclaimed
+        # Lists, strings and builtin objects of the sizes of those above, which
+        # take the memory that the collections reclaimed
         for r in range(20):
             garbage = [payload(i) for i in range(2000)]
             names = [text(i) for i in range(2000)]
+            junk = [builtins(1000 + i) for i in range(100)]
+            byte_junk = [byte_iterators(1000 + i) for i in range(100)]
+            collection_junk = [copies(collection_objects(1000 + i)) for i in range(100)]
+            container_junk = [collections(1000 + i) for i in range(100)]
         collect()
 
         alive = unpoison()
@@ -632,6 +763,26 @@ actor main(env):
         for i in range(10):
             if not wides[i].ok(i):
                 errors.append("Wide " + str(i))
+        for i in range(n):
+            fresh = builtins(i)
+            for j in range(len(builtin_names)):
+                if not same(made[i][j], fresh[j]) or not same(copied[i][j], fresh[j]):
+                    errors.append(builtin_names[j] + " " + str(i))
+            for it in byte_iters[i]:
+                if list(it) != list(text(i).encode()):
+                    errors.append("iterator of bytes or of a bytearray " + str(i))
+            # A copy is compared with a fresh copy, since deserialize may give
+            # a set another table than the one that set() gives
+            fresh_copies = copies(collection_objects(i))
+            for j in range(len(collection_names)):
+                if not same(copied_collections[i][j], fresh_copies[j]):
+                    errors.append("deserialized " + collection_names[j] + " " + str(i))
+            fresh_containers = collections(i)
+            for j in range(len(container_names)):
+                if not same(containers[i][j], fresh_containers[j]):
+                    errors.append(container_names[j] + " " + str(i))
+            if not same(infos[i], env.rts.perf_info()):
+                errors.append("dict of perf_info " + str(i))
 
         for e in errors[:20]:
             print(e)

@@ -53,7 +53,8 @@ static int64_t B_bitarray_checked_index(B_bitarray self, int64_t index) {
 }
 
 B_bitarray B_bitarrayG_new(int64_t length, bool initial) {
-    B_bitarray self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods, GC_I_NORMAL);
+    B_bitarray self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods,
+                                ACTON_GC_KIND(struct B_bitarray, B_bitarrayG_GCFIELDS));
     B_bitarray_init_storage(self, length, initial);
     return self;
 }
@@ -347,8 +348,7 @@ B_bitarray B_bitarrayD___deserialize__(B_bitarray self, $Serial$state state) {
     // The generic deserializer consumed the object header before dispatching
     // here.  Register the object before consuming its packed payload.
     if (!self) {
-        self = acton_new(sizeof(struct B_bitarray), &B_bitarrayG_methods, GC_I_NORMAL);
-        B_dictD_setitem(state->done, toB_int(state->row_no - 1), self);
+        self = $DNEW(B_bitarray, state);
     } else {
         self->$class = &B_bitarrayG_methods;
     }
