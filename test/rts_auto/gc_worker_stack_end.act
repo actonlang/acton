@@ -1,0 +1,20 @@
+# A worker asks the C library for the size of its stack when it starts. With
+# glibc the answer also holds the address where the mapping of the stack ends,
+# and a section of the heap can start there. A copy of that address in the part
+# of the stack that the collector scans would keep the first object of that
+# section alive for as long as the program runs, and with it every object that
+# it leads to. An actor among them would never run its __cleanup__.
+#
+# stack_end_words returns how many words of the stack of the worker that runs
+# it hold that address, from its own frame up to where the collector stops
+# scanning. Other C libraries report an address inside the mapping, or none.
+
+def stack_end_words() -> int:
+    NotImplemented
+
+actor main(env):
+    action def __startup__():
+        words = stack_end_words()
+        if words != 0:
+            print("words that hold the address where the stack ends:", words)
+        env.exit(0 if words == 0 else 1)

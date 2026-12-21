@@ -2892,6 +2892,12 @@ static uint64_t current_stack_size(void) {
     size_t size = 0;
     int err = pthread_attr_getstacksize(&attr, &size);
     pthread_attr_destroy(&attr);
+    // With glibc the attributes hold the address where the mapping of the
+    // stack ends, and a section of the heap can start there. When this
+    // function is inlined into main_loop, the collector scans them for as
+    // long as the worker runs, and the first object of that section would
+    // never be freed.
+    explicit_bzero(&attr, sizeof(attr));
     return err ? 0 : (uint64_t)size;
 #else
     return 0;

@@ -20,6 +20,8 @@ static struct B_ValueError B_dict_invalid_iterator_source_error =
 
 static struct B_ValueError B_dict_invalid_reservation_error =
     STATIC_EXCEPTION(B_ValueError, "dict.reserve requires a nonnegative entry count");
+static struct B_ValueError B_dict_invalid_serialized_table_error =
+    STATIC_EXCEPTION(B_ValueError, "invalid serialized dict");
 
 // types //////////////////////////////////////////////////////////////////////////////////////
 
@@ -29,8 +31,10 @@ typedef struct $entry_struct {
     $WORD value;  // deleted entry has value DELETED
 } *$entry_t;
 
+// A table is an object of the class kind, of the class of its size in
+// B_dict_tableG_classes
 struct $table_struct {
-    char *$name;
+    struct $TableG_class *$class;
     int64_t tb_size;     // size of dk_indices array; must be power of 2
     int64_t tb_usable;   // nr of unused entries in tb_entries (deleted entries are counted as used)
     int64_t tb_nentries; // nr of used entries in tb_entries
@@ -38,6 +42,7 @@ struct $table_struct {
     // after this follows tb_entries array;
 };
 
+// A deleted entry holds DELETED as its value and NULL as its key
 #define DELETED (($WORD)1)
 #define INIT_SIZE 4
 #define DKIX_EMPTY (-1)
@@ -46,6 +51,49 @@ struct $table_struct {
     (($entry_t)(&((int*)((tb)->tb_indices))[(tb)->tb_size]))
 
 #define PERTURB_SHIFT 5
+
+// The classes of the tables of 2^i buckets. The collector marks the keys and
+// values of every entry of a small table, by the bitmap descriptor of its
+// class, and of the entries that a larger table counts in tb_nentries, by
+// B_dict_table_scan. The entries after those hold no pointer.
+struct $TableG_class B_dict_tableG_classes[64];
+
+static struct GC_ms_entry *B_dict_table_scan(GC_word *addr, struct GC_ms_entry *top,
+                                             struct GC_ms_entry *lim, GC_word env) {
+    $table table = ($table)addr;
+    return acton_gc_scan_entries(addr, table->$class->$GCdescr, TB_ENTRIES(table),
+                                 env, (size_t)table->tb_nentries,
+                                 &acton_gc_hash_key_value, top, lim);
+}
+
+static void B_dict_register_tables(void) {
+    $TableG_init_classes(B_dict_tableG_classes, "dict table", B_dict_table_scan);
+    for (int64_t size = INIT_SIZE;; size *= 2) {
+        // The entries start after the indices, in words from the start of the table
+        size_t start = (offsetof(struct $table_struct, tb_indices) + (size_t)size * sizeof(int))
+                       / sizeof(GC_word);
+        GC_word descr = acton_gc_entries_descriptor(start, 2 * size / 3, &acton_gc_hash_key_value);
+        if (descr == 0)
+            break;
+        B_dict_tableG_classes[__builtin_ctzll(size)].$GCdescr = descr;
+    }
+}
+
+// A table of size buckets, size a power of two of at least INIT_SIZE, with
+// room for 2 * size / 3 entries. The caller fills the counts and the indices.
+static $table B_dict_table_new(int64_t size) {
+    uint64_t entries = 2 * (uint64_t)size / 3;
+    size_t header_bytes = offsetof(struct $table_struct, tb_indices);
+    if (entries > INT_MAX || (uint64_t)size > (SIZE_MAX - header_bytes) / sizeof(int))
+        RAISE_EXC(&B_dict_allocation_failed_error);
+    size_t index_bytes = (size_t)size * sizeof(int);
+    if (entries > (SIZE_MAX - header_bytes - index_bytes) / sizeof(struct $entry_struct))
+        RAISE_EXC(&B_dict_allocation_failed_error);
+    $table table = $TableG_new(header_bytes + index_bytes + (size_t)entries * sizeof(struct $entry_struct),
+                               &B_dict_tableG_classes[__builtin_ctzll(size)]);
+    table->tb_size = size;
+    return table;
+}
 
 // Internal routines //////////////////////////////////////////////////////////////////
 
@@ -78,23 +126,15 @@ static void B_dict_build_indices(B_dict_base dict, $table oldtable, $table newta
 */
 
 static void B_dict_rebuild(B_dict_base d, int64_t newsize) {
+    $table newtable = B_dict_table_new(newsize);
+    // Read after the allocation, which can collect: a register that held the
+    // old table across it could leave a copy in a frame of the collector,
+    // which would keep the old table alive at a later collection
     $table oldtable = d->table;
     int64_t numelements = d->numelements;
-    uint64_t entries = 2 * (uint64_t)newsize / 3;
-    size_t header_bytes = offsetof(struct $table_struct, tb_indices);
-    if (entries > INT_MAX || (uint64_t)newsize > (SIZE_MAX - header_bytes) / sizeof(int))
-        RAISE_EXC(&B_dict_allocation_failed_error);
-    size_t index_bytes = (size_t)newsize * sizeof(int);
-    if (entries > (SIZE_MAX - header_bytes - index_bytes) / sizeof(struct $entry_struct))
-        RAISE_EXC(&B_dict_allocation_failed_error);
-
-    $table newtable = acton_malloc(header_bytes + index_bytes + (size_t)entries * sizeof(struct $entry_struct));
-    if (!newtable)
-        RAISE_EXC(&B_dict_allocation_failed_error);
-    newtable->tb_size = newsize;
-    newtable->tb_usable = (int64_t)entries - numelements;
+    newtable->tb_usable = 2 * newsize / 3 - numelements;
     newtable->tb_nentries = numelements;
-    memset(newtable->tb_indices, 0xff, index_bytes);
+    memset(newtable->tb_indices, 0xff, (size_t)newsize * sizeof(int));
     $entry_t newentries = TB_ENTRIES(newtable);
     if (numelements > 0) {
         $entry_t oldentries = TB_ENTRIES(oldtable);
@@ -383,13 +423,18 @@ static void B_dict_base_deserialize_payload(B_dict_base res, $ROW row,
         res->table = NULL;
         return;
     }
+    // The collector scans the entries that tb_nentries counts, and inserts
+    // fill the tb_usable entries after them, which must all be in the table
+    int64_t usable = (int64_t)row->blob[2];
+    int64_t nentries = (int64_t)row->blob[3];
+    if (tb_size < INIT_SIZE || (tb_size & (tb_size - 1)) != 0 ||
+        nentries < 0 || usable < 0 || nentries > 2 * tb_size / 3 - usable)
+        RAISE_EXC(&B_dict_invalid_serialized_table_error);
     // The table is filled while only a local holds it, then stored into
     // res, which the --db restore may have allocated in an earlier pass
-    $table table = acton_malloc(offsetof(struct $table_struct, tb_indices) + tb_size * sizeof(int)
-                                + (2 * tb_size / 3) * sizeof(struct $entry_struct));
-    table->tb_size = tb_size;
-    table->tb_usable = (int64_t)row->blob[2];
-    table->tb_nentries = (int64_t)row->blob[3];
+    $table table = B_dict_table_new(tb_size);
+    table->tb_usable = usable;
+    table->tb_nentries = nentries;
     memcpy(table->tb_indices, &row->blob[4], tb_size * sizeof(int));
     for (int i = 0; i < table->tb_nentries; i++) {
         $entry_t entry = &TB_ENTRIES(table)[i];
@@ -752,6 +797,7 @@ $WORD B_dict_base_pop(B_dict_base dict, $WORD key, $WORD deflt) {
     if (table->tb_size > INIT_SIZE)
         table->tb_indices[bucket] = DKIX_DUMMY;
     res = entry->value;
+    entry->key = NULL;
     entry->value = DELETED;
     dict->numelements--;
     if (10 * dict->numelements < dict->table->tb_size)
@@ -1023,7 +1069,10 @@ B_tuple B_dict_base_popitem(B_dict_base dict) {
             }
             dict->numelements--;
             table->tb_nentries = ix;
-            return $NEWTUPLE(2,entry->key,entry->value);
+            B_tuple item = $NEWTUPLE(2,entry->key,entry->value);
+            entry->key = NULL;
+            entry->value = NULL;
+            return item;
         }
         ix--;
     }

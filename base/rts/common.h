@@ -11,7 +11,8 @@
 #include <gc/gc_inline.h>
 // GC_make_descriptor and its bitmaps, for ACTON_GC_DESCRIBE
 #include <gc/gc_typed.h>
-// The tags of the collector's descriptors, for ACTON_GC_DESCRIBE
+// The tags of the collector's descriptors, for ACTON_GC_DESCRIBE, and its
+// mark procedures, for the scan functions of tables
 #include <gc/gc_mark.h>
 #include "wbar.h"
 
@@ -308,6 +309,49 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 // objects without a pointer, where GC_make_descriptor gives 0, it is a bitmap
 // descriptor that names no word, so that no described class holds 0.
 GC_descr acton_gc_descriptor(const GC_word *bm, size_t nwords);
+
+// The table of a dict, set or flatdict is an object of the class kind, of the
+// class of its size. A small table has a bitmap descriptor in its class. The
+// class of a larger one holds the descriptor of a scan function, a mark
+// procedure of the collector (gc/gc_mark.h), which can mark the part of the
+// table that holds entries. acton_gc_scan_descriptor registers scan and gives
+// the descriptor, which calls it with the table and the environment 0, which
+// names every entry. Only the collector frees a table: in generational mode
+// the program runs between steps of marking, while a call of the scan
+// function, which reads the class and the count of the table, can wait on
+// the mark stack.
+GC_word acton_gc_scan_descriptor(GC_mark_proc scan);
+
+// The layout of the entries of a table: stride words each, and bm, the bitmap
+// descriptor of the pointer words of a window of per entries
+struct acton_gc_entries {
+    size_t stride;
+    size_t per;
+    GC_word bm;
+};
+// Entries of a hash, a key and a value, as in a dict or a flatdict
+extern const struct acton_gc_entries acton_gc_hash_key_value;
+// Entries of a hash and a key, as in a set
+extern const struct acton_gc_entries acton_gc_hash_key;
+
+// The bitmap descriptor of a table whose n entries of layout e start at word
+// start, which names the pointer words of every entry, or 0 if they do not
+// end within the words that a bitmap descriptor covers
+GC_word acton_gc_entries_descriptor(size_t start, size_t n, const struct acton_gc_entries *e);
+
+// The body of a scan function: pushes onto the mark stack the pointer words
+// of the n entries of layout e, which start at entries in the table at addr,
+// whose class holds descr, or of the range of them that env, the environment
+// of the call, names. Each window of entries is one entry of the stack, with
+// a bitmap descriptor, which the collector marks from as it marks from an
+// object. A call pushes at most four windows. It splits a larger range into
+// at most 64 equal pieces, and pushes each piece but the first as a call of
+// the scan function, which another marker can take.
+struct GC_ms_entry *acton_gc_scan_entries(void *addr, GC_word descr, void *entries,
+                                          GC_word env, size_t n,
+                                          const struct acton_gc_entries *e,
+                                          struct GC_ms_entry *top,
+                                          struct GC_ms_entry *lim);
 
 int acton_sync_pause_begin(void);
 void acton_sync_pause_end(void);

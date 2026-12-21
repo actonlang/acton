@@ -42,6 +42,10 @@ void $register($WORD meths) {
  */
 void $register_builtin() {
   G_methods = B_listD_new(2*PREASSIGNED); //preallocate space for PREASSIGNED user classes before doubling needed
+  // The classes of the tables of dicts, sets and flatdicts
+  B_dict_register_tables();
+  B_set_register_tables();
+  B_flatdict_register_tables();
   // The class structs that base/builtin defines in C. The module
   // initialization of __builtin__ describes the others.
   ACTON_GC_DESCRIBE(&$SerializableG_methods, struct $Serializable, $SerializableG_GCFIELDS);

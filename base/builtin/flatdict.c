@@ -18,15 +18,42 @@ typedef struct {
     $WORD value;
 } B_flatdict_entry;
 
+// A table is an object of the class kind, of the class of its size in
+// B_flatdict_tableG_classes
 struct B_flatdict_table {
+    struct $TableG_class *$class;
     size_t reserved;
     size_t size;
     B_flatdict_entry buckets[];
 };
 
-// A bucket can hold B_None as either key or value.
+// A bucket can hold B_None as either key or value. An empty bucket holds
+// NULL as its key.
 #define FLATDICT_EMPTY (($WORD)1)
 #define FLATDICT_MIN_BUCKETS 4
+
+// The classes of the tables of 2^i buckets. The collector marks the keys and
+// values of the buckets of a small table by the bitmap descriptor of its
+// class, and of a larger one by B_flatdict_table_scan.
+struct $TableG_class B_flatdict_tableG_classes[64];
+
+static struct GC_ms_entry *B_flatdict_table_scan(GC_word *addr, struct GC_ms_entry *top,
+                                                 struct GC_ms_entry *lim, GC_word env) {
+    B_flatdict_table *table = (B_flatdict_table *)addr;
+    return acton_gc_scan_entries(addr, table->$class->$GCdescr, table->buckets,
+                                 env, table->size, &acton_gc_hash_key_value, top, lim);
+}
+
+static void B_flatdict_register_tables(void) {
+    $TableG_init_classes(B_flatdict_tableG_classes, "flatdict table", B_flatdict_table_scan);
+    for (size_t size = FLATDICT_MIN_BUCKETS;; size *= 2) {
+        GC_word descr = acton_gc_entries_descriptor(offsetof(B_flatdict_table, buckets) / sizeof(GC_word),
+                                                    size, &acton_gc_hash_key_value);
+        if (descr == 0)
+            break;
+        B_flatdict_tableG_classes[__builtin_ctzll(size)].$GCdescr = descr;
+    }
+}
 
 static struct B_MemoryError B_flatdict_allocation_error =
     STATIC_EXCEPTION(B_MemoryError, "flatdict allocation failed");
@@ -50,16 +77,13 @@ static size_t B_flatdict_bucket_count(uint64_t entries) {
 }
 
 static B_flatdict_table *B_flatdict_alloc_table(size_t size, size_t reserved) {
-    B_flatdict_table *table = acton_malloc(sizeof(*table) + size * sizeof(table->buckets[0]));
-    if (!table)
-        RAISE_EXC(&B_flatdict_allocation_error);
+    B_flatdict_table *table = $TableG_new(sizeof(*table) + size * sizeof(table->buckets[0]),
+                                          &B_flatdict_tableG_classes[__builtin_ctzll(size)]);
     table->size = size;
     table->reserved = reserved;
-    for (size_t i = 0; i < size; i++) {
-        table->buckets[i].hash = 0;
-        table->buckets[i].key = NULL;
+    // The table is cleared, which leaves the values of the buckets to set
+    for (size_t i = 0; i < size; i++)
         table->buckets[i].value = FLATDICT_EMPTY;
-    }
     return table;
 }
 
@@ -72,8 +96,9 @@ static size_t B_flatdict_empty_bucket(B_flatdict_table *table, uint64_t hash) {
 }
 
 static void B_flatdict_rebuild(B_flatdict self, size_t size, size_t reserved) {
-    B_flatdict_table *old = self->table;
     B_flatdict_table *table = B_flatdict_alloc_table(size, reserved);
+    // Read after the allocation, as in B_dict_rebuild
+    B_flatdict_table *old = self->table;
     if (old) {
         for (size_t i = 0; i < old->size; i++) {
             B_flatdict_entry *entry = &old->buckets[i];

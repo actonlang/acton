@@ -405,7 +405,10 @@ B_NoneType B_list_base_setslice(B_list_base lst, B_Iterable wit, B_slice slc, $W
                          (lst->length - start - slen) * sizeof($WORD));
         memmove(lst->data + start + copy, lst->data + start + slen,
                 (lst->length - start - slen) * sizeof($WORD));
-        lst->length -= slen - other->length;
+        // The collector scans the whole array, also the slots past the end
+        int64_t length = lst->length - (slen - other->length);
+        memset(lst->data + length, 0, (lst->length - length) * sizeof($WORD));
+        lst->length = length;
     } else {
         int64_t increment = other->length - slen;
         B_list_base_expand(lst, increment);
@@ -440,6 +443,8 @@ B_NoneType B_list_base_delslice(B_list_base lst, B_slice slc) {
         p += step - 1;
     }
     memmove(p, p + slen, (lst->length - 1 - (start + step * (slen - 1))) * sizeof($WORD));
+    // The collector scans the whole array, also the slots past the end
+    memset(lst->data + lst->length - slen, 0, slen * sizeof($WORD));
     lst->length -= slen;
     return B_None;
 }

@@ -152,6 +152,85 @@ GC_descr acton_gc_descriptor(const GC_word *bm, size_t nwords) {
     return d != 0 ? d : GC_DS_BITMAP;
 }
 
+GC_word acton_gc_scan_descriptor(GC_mark_proc scan) {
+    return GC_MAKE_PROC(GC_new_proc(scan), 0);
+}
+
+// The bit of word 0 is the most significant one. A bitmap descriptor covers
+// 62 words, so a window is 20 entries of 3 words, with the pointers in words
+// 1 and 2 of each, or 31 entries of 2 words, with the pointer in word 1.
+const struct acton_gc_entries acton_gc_hash_key_value = {3, 20, 0x6db6db6db6db6db0};
+const struct acton_gc_entries acton_gc_hash_key = {2, 31, 0x5555555555555554};
+
+GC_word acton_gc_entries_descriptor(size_t start, size_t n, const struct acton_gc_entries *e) {
+    if (n > e->per || start > 8 * sizeof(GC_word) - GC_DS_TAG_BITS - e->stride * n)
+        return 0;
+    // The bits of the first n entries of a window, moved to word start
+    return (e->bm & ~(~(GC_word)0 >> (e->stride * n))) >> start | GC_DS_BITMAP;
+}
+
+// A call pushes at most 2^ACTON_GC_SCAN_LOG_WINDOWS windows, about the 2 KiB
+// down to which parallel marking splits a large object, and splits a larger
+// range into at most 2^ACTON_GC_SCAN_LOG_PIECES pieces
+#define ACTON_GC_SCAN_LOG_WINDOWS 2
+#define ACTON_GC_SCAN_LOG_PIECES 6
+
+struct GC_ms_entry *acton_gc_scan_entries(void *addr, GC_word descr, void *entries,
+                                          GC_word env, size_t n,
+                                          const struct acton_gc_entries *e,
+                                          struct GC_ms_entry *top,
+                                          struct GC_ms_entry *lim) {
+    // The windows of the table, the last of which can end early
+    size_t windows = (n + e->per - 1) / e->per;
+    // The range of 2^k windows from lo, which can end past the table, also
+    // because the table can shrink between calls
+    size_t lo = 0;
+    size_t k = windows > 1 ? (size_t)(64 - __builtin_clzll(windows - 1)) : 0;
+    if (env != 0) {
+        lo = env >> 6;
+        k = (env & 63) - 1;
+    }
+    if (lo >= windows)
+        return top;
+    // Splits the range into equal pieces of 2^step windows, down to the
+    // windows of one call. Every piece but the first goes on the stack as a
+    // call of the scan function, which another marker can take, the last
+    // first, and the first is split in turn. A marker takes up to six calls
+    // at a time from the shared stack, but a large object alone, so the
+    // pieces are equal: halves of halves would give most of a table to one
+    // marker. The collector calls a mark procedure with at least one free
+    // entry on the stack, and GC_ms_push_obj_descr handles an overflow.
+    while (k > ACTON_GC_SCAN_LOG_WINDOWS) {
+        size_t step = k - ACTON_GC_SCAN_LOG_WINDOWS > ACTON_GC_SCAN_LOG_PIECES
+                          ? k - ACTON_GC_SCAN_LOG_PIECES : ACTON_GC_SCAN_LOG_WINDOWS;
+        for (size_t j = ((size_t)1 << (k - step)) - 1; j >= 1; j--) {
+            size_t piece = lo + (j << step);
+            if (piece < windows) {
+                // The environment of a procedure descriptor is in the bits
+                // above the index of the procedure
+                GC_word range = (GC_word)piece << 6 | (GC_word)(step + 1);
+                top = GC_ms_push_obj_descr(addr, descr + (range << (GC_LOG_MAX_MARK_PROCS + GC_DS_TAG_BITS)),
+                                           top, lim);
+            }
+        }
+        k = step;
+    }
+    size_t hi = lo + ((size_t)1 << k);
+    if (hi > windows)
+        hi = windows;
+    // From the last window to the first, so that the collector, which takes
+    // the top entry first, marks them in the order of the table, and then
+    // the pieces, the nearest first
+    for (size_t w = hi; w-- > lo;) {
+        size_t i = w * e->per;
+        // The entries of the window, fewer in the last one
+        size_t m = n - i < e->per ? n - i : e->per;
+        GC_word bm = m == e->per ? e->bm : e->bm & ~(~(GC_word)0 >> (e->stride * m));
+        top = GC_ms_push_obj_descr((GC_word *)entries + i * e->stride, bm | GC_DS_BITMAP, top, lim);
+    }
+    return top;
+}
+
 // The collector reads the dirty bits only in incremental mode (generational
 // mode). There, memory that code without the write barrier writes pointers
 // into comes from a collector kind that every read rescans
