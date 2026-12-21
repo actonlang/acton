@@ -161,12 +161,22 @@ jobs:
           path: |
             ~/.cache/acton/
           key: acton-zig-${{ matrix.os }}-${{ matrix.version }}-${{ matrix.arch }}-${{ hashFiles('Makefile') }}
-      - name: "Install build prerequisites"
+      # Homebrew has no Intel macOS bottle of haskell-stack, so a brew install
+      # there builds it and its build dependencies from source.
+      - name: "Install stack"
         run: |
-          # Retry network-bound installs so a transient mirror/CDN blip doesn't
-          # fail the whole job.
-          retry() { n=1; until "$@"; do [ $n -ge 3 ] && { echo "failed after 3 attempts: $*" >&2; return 1; }; echo "attempt $n failed, retrying in 15s: $*" >&2; sleep 15; n=$((n+1)); done; }
-          retry brew install haskell-stack
+          STACK_VERSION=3.11.1
+          case "$(uname -m)" in
+            x86_64) STACK_ARCH="x86_64" ;;
+            arm64) STACK_ARCH="aarch64" ;;
+            *) echo "Unsupported arch: $(uname -m)" >&2; exit 1 ;;
+          esac
+          STACK_URL="https://github.com/commercialhaskell/stack/releases/download/v${STACK_VERSION}/stack-${STACK_VERSION}-osx-${STACK_ARCH}-bin"
+          mkdir -p "${HOME}/.local/bin"
+          curl -fsSL --retry 3 --retry-delay 5 "${STACK_URL}" -o "${HOME}/.local/bin/stack"
+          chmod 0755 "${HOME}/.local/bin/stack"
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          "${HOME}/.local/bin/stack" --version
       - name: "Build Acton"
         id: build_acton
         run: |
@@ -510,10 +520,21 @@ jobs:
           path: |
             ~/.stack
           key: stack-macos-26-aarch64-${{ hashFiles('compiler/stack.yaml', 'compiler/stack.yaml.lock') }}
-      - name: "Install build prerequisites"
+      # See test-macos.
+      - name: "Install stack"
         run: |
-          retry() { n=1; until "$@"; do [ $n -ge 3 ] && { echo "failed after 3 attempts: $*" >&2; return 1; }; echo "attempt $n failed, retrying in 15s: $*" >&2; sleep 15; n=$((n+1)); done; }
-          retry brew install haskell-stack
+          STACK_VERSION=3.11.1
+          case "$(uname -m)" in
+            x86_64) STACK_ARCH="x86_64" ;;
+            arm64) STACK_ARCH="aarch64" ;;
+            *) echo "Unsupported arch: $(uname -m)" >&2; exit 1 ;;
+          esac
+          STACK_URL="https://github.com/commercialhaskell/stack/releases/download/v${STACK_VERSION}/stack-${STACK_VERSION}-osx-${STACK_ARCH}-bin"
+          mkdir -p "${HOME}/.local/bin"
+          curl -fsSL --retry 3 --retry-delay 5 "${STACK_URL}" -o "${HOME}/.local/bin/stack"
+          chmod 0755 "${HOME}/.local/bin/stack"
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          "${HOME}/.local/bin/stack" --version
       - name: "Build the compiler"
         run: make -j2 -C ${{ github.workspace }} dist/bin/acton
       - name: "Run online tests"
