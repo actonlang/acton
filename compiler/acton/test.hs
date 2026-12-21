@@ -758,6 +758,28 @@ compilerTests =
             let c = body name
             assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
                 "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
+  , testCase "float array row loops hoist bounds checks only for aligned rows" $ do
+        withSystemTempDirectory "acton-array-rows" $ \tmp -> do
+          let src = tmp </> "rows.act"
+          copyFile "../../test/builtins_auto/array.act" src
+          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
+          assertEqual (generated ++ err) ExitSuccess code
+          let body name = takeWhile (/= "}") $ dropWhile
+                (not . isInfixOf ("rowsQ_" ++ name ++ " (")) (lines generated)
+              count token = length . filter (isInfixOf token)
+          forM_ [("update_float_rows",1), ("update_counted_rows",2)] $ \(name,stores) -> do
+            let (fast,slow) = break (isInfixOf "} else {") (body name)
+                (guards,loops) = break (isInfixOf "for (") fast
+            forM_ ["size % 2 == 0", "INT64_MAX - 4", "->data"] $ \token ->
+              assertEqual (name ++ " hoists " ++ token) 1 (count token guards)
+            assertBool (name ++ " uses direct indexing") (any (isInfixOf "$verified_row_data[") loops)
+            forM_ ["$arrayD_U__", "->data"] $ \token ->
+              assertEqual (name ++ " fast loop avoids " ++ token) 0 (count token loops)
+            assertEqual (name ++ " checked stores") stores (count "$arrayD_U__setitem_float(" slow)
+            assertBool (name ++ " checked reads") (any (isInfixOf "$arrayD_U__getitem_float(") slow)
+          forM_ ["shifted_rows", "mixed_strides"] $ \name -> do
+            assertEqual (name ++ " stays checked") 1 (count "$arrayD_U__getitem_float(" (body name))
+            assertEqual (name ++ " no direct storage") 0 (count "->data" (body name))
   , testCase "counted ranges resolve optional stops before entering the loop" $ do
         withSystemTempDirectory "acton-counted-range" $ \tmp -> do
           let src = tmp </> "counted_range.act"

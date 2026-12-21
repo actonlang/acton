@@ -1831,7 +1831,7 @@ word                                = text "$WORD"
 -- offset within a visited row is in bounds. Other lengths use the ordinary
 -- checked array accesses.
 genVersionedRows :: GenEnv -> PosPar -> Suite -> Maybe (Doc, [Name])
-genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, Return _ (Just None{})] = do
+genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ (Just None{}))] = do
     (len, lenType, lenExpr) <- rowBinding lengthStmt
     Call _ f (PosArg arrExpr PosNil) KwdNil <- pure lenExpr
     Var _ lenFn <- pure (stripTApp f)
@@ -1839,35 +1839,23 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, Return _ (Just
     arr <- rowLocal arrExpr
     Just (NVar arrType) <- pure (lookup arr (envOf params))
     guard (boxedRepType arrType == tArray tFloat)
-    (iter, iterType, iterExpr) <- rowBinding iterStmt
-    guard (isNormalizedForIterator iter)
-    rangeExpr <- rangeIterSource env iterType iterExpr
-    RawRangeArgs Nothing limit (Just one) <- rawRangeArgs env rangeExpr
+    let env1 = genEnvAfter env lengthStmt
+    (RangeTo limit, 1, _, payload, inner, valueStmt : ignoredStmt : rows) <-
+        countedRangeLoop env1 iterStmt timeLoop [end]
     limitName <- rowLocal limit
-    guard (limitName `elem` bound params && rowInt one == Just 1)
-    While _ true [headCheck, nextStmt, If _ [Branch present (valueStmt : ignoredStmt : rows)] [Break _]] [] <- pure timeLoop
-    guard (rowTrue true && maybe False rowTrue (rowCondition headCheck))
-    (nextName, _, nextExpr) <- rowBinding nextStmt
-    iterator <- nextIterator env nextExpr
-    guard (rowLocal iterator == Just iter)
-    IsInstance _ tested justName <- pure (rowUnwrap present)
-    guard (rowLocal tested == Just nextName && unalias env justName == qnJust)
+    guard (limitName `elem` bound params)
     (value, _, valueExpr) <- rowBinding valueStmt
-    Dot _ (Call _ cast (PosArg nextValue PosNil) KwdNil) attr <- pure (rowUnwrap valueExpr)
-    Var _ castName <- pure (stripTApp cast)
-    guard (castName == primCAST && rowLocal nextValue == Just nextName && nstr attr == "val")
+    guard (maybeJustValueExpr inner valueExpr == Just payload)
     (_, _, ignored) <- rowBinding ignoredStmt
     guard (rowLocal ignored == Just value)
     guard (arr `notElem` assigned body &&
            length (filter (== len) (assigned body)) == 1)
-    firstInit : firstLoop : _ <- pure rows
-    (firstIndex, firstStart) <- rowAssignment firstInit
-    guard (rowInt firstStart == Just 0)
-    (_, stride, _) <- rowLoop len firstIndex firstLoop
+    let rowEnv = genEnvAfterSuite inner [valueStmt, ignoredStmt]
+    firstInit : firstLoop : rest <- pure rows
+    (_, stride, _, _) <- rowTraversal rowEnv len [] firstInit firstLoop rest
     guard (stride > 0 && 2 * stride <= toInteger (maxBound :: Int64))
-    guard (verifyRows env arr len stride [] rows)
+    guard (verifyRows rowEnv arr len stride [] rows)
     let lenDoc = gen env len
-        env1 = genEnvAfter env lengthStmt
         fastEnv = modX env1 $ \x -> x{ verifiedArraysX = Map.singleton arr (arraySlot rowDataName) }
         (lengthDoc, vol0) = genSuite env [lengthStmt]
         (fast, vol1) = genSuite fastEnv (tail body)
@@ -1924,26 +1912,45 @@ rowLoop len i (While _ true (test : body) []) = do
     return (margin, stride, statements)
 rowLoop _ _ _ = Nothing
 
--- The only writes in a row loop are scalar temporaries, its tail induction
--- update, and element stores. Starting from zero or a proven row plus one
--- stride, every visited row starts at a nonnegative multiple of the stride.
-verifyRows :: GenEnv -> Name -> Name -> Integer -> [Name] -> Suite -> Bool
-verifyRows env arr len stride active = go
+-- A counted range and an explicit induction variable can visit the same
+-- rows. Both must start at zero or one stride past a proven row. Reuse
+-- the counted-loop checks and verify that the target takes its payload.
+rowTraversal :: GenEnv -> Name -> [Name] -> Stmt -> Stmt -> Suite
+             -> Maybe (Name, Integer, GenEnv, Suite)
+rowTraversal env len active start loop rest
+  | Just (bounds, step, _, payload, inner, bind : body) <-
+        countedRangeLoop env start loop rest = do
+      (i, t, rhs) <- rowBinding bind
+      guard (boxedRepType t == tInt && maybeJustValueExpr inner rhs == Just payload)
+      guard (not (i `HashSet.member` localDefined env))
+      case bounds of
+          RangeTo stop -> guard (rowLocal stop == Just len)
+          RangeFromTo first stop -> guard (rowLocal stop == Just len && validStart step first)
+          RangeOptional{} -> Nothing
+      return (i, step, genEnvAfter inner bind, body)
+  | otherwise = do
+      (i, first) <- rowAssignment start
+      (margin, step, body) <- rowLoop len i loop
+      guard (margin `elem` [0, step] && validStart step first)
+      return (i, step, genEnvAfter env start, body)
   where
-    go (start : loop@While{} : rest)
-      | Just (i, initial) <- rowAssignment start = case rowLoop len i loop of
-          Just (margin, step, body)
-            | i `notElem` (arr : len : active),
-              margin `elem` [0, stride],
-              step == stride,
-              rowInt initial == Just 0 || validNextRow initial ->
-                verifyRows env arr len stride (i : active) body && go rest
+    validStart step e = rowInt e == Just 0 || case rowOffset e of
+        Just (n, off) -> n `elem` active && off == step
+        Nothing -> False
+
+-- Every loop uses the same stride. Only scalar temporaries and elements
+-- within an active row may be written by its body.
+verifyRows :: GenEnv -> Name -> Name -> Integer -> [Name] -> Suite -> Bool
+verifyRows env arr len stride active = go env
+  where
+    go here (start : loop@While{} : rest) =
+        case rowTraversal here len active start loop rest of
+          Just (i, step, inner, body)
+            | i `notElem` (arr : len : active), step == stride ->
+                verifyRows inner arr len stride (i : active) body && go here rest
           _ -> False
-    go (stmt : rest) = validStmt stmt && go rest
-    go [] = True
-    validNextRow e = case rowOffset e of
-      Just (n, off) -> n `elem` active && off == stride
-      Nothing -> False
+    go here (stmt : rest) = validStmt stmt && go (genEnvAfter here stmt) rest
+    go _ [] = True
     validStmt stmt
       | Just (n, e) <- rowAssignment stmt =
           n `notElem` (arr : len : active) && scalar e

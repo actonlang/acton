@@ -39,6 +39,31 @@ mut def update_float_rows(xs: array[float], n: int):
             xs[i + 1] = xs[i + 1] + xs[i]
             i += 2
 
+# Revisit pairs of rows, then make a second pass over the same storage.
+mut def update_counted_rows(xs: array[float], n: int):
+    size = len(xs)
+    for _ in range(n):
+        for i in range(0, size, 2):
+            for j in range(i + 2, size, 2):
+                xs[i + 1] = xs[i + 1] + xs[j + 1]
+        for i in range(0, size, 2):
+            xs[i] = xs[i] + xs[i + 1]
+
+# Even a whole number of rows does not justify these accesses.
+mut def shifted_rows(xs: array[float], n: int):
+    size = len(xs)
+    for _ in range(n):
+        for i in range(0, size, 2):
+            for j in range(i + 1, size, 2):
+                xs[i] = xs[j + 1]
+
+mut def mixed_strides(xs: array[float], n: int):
+    size = len(xs)
+    for _ in range(n):
+        for i in range(0, size, 2):
+            for j in range(0, size, 1):
+                xs[i] = xs[j + 1]
+
 actor main(env):
     action def __startup__():
         try:
@@ -115,6 +140,31 @@ actor main(env):
                 check(env, False, "expected IndexError in partial float row")
             except IndexError:
                 check(env, partial_row[1] == 2.0, "completed float row update was lost")
+
+            rows: array[float] = array(6, 1.0)
+            update_counted_rows(rows, 2)
+            check(env, list(rows) == [10.0, 6.0, 6.0, 3.0, 3.0, 1.0],
+                  "counted row updates failed")
+
+            incomplete: array[float] = array(5, 1.0)
+            update_counted_rows(incomplete, 0)
+            try:
+                update_counted_rows(incomplete, 1)
+                check(env, False, "expected IndexError in partial counted row")
+            except IndexError:
+                check(env, list(incomplete) == [1.0, 2.0, 1.0, 1.0, 1.0],
+                      "checked loop did not stop at the first invalid read")
+
+            try:
+                shifted_rows(rows, 1)
+                check(env, False, "expected IndexError for misaligned row start")
+            except IndexError:
+                pass
+            try:
+                mixed_strides(rows, 1)
+                check(env, False, "expected IndexError for mixed row strides")
+            except IndexError:
+                pass
 
             try:
                 bad: array[int] = array(-1)
