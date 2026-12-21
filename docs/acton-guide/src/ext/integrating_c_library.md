@@ -747,3 +747,23 @@ C code that returns the value, or a part of it, to Acton, or keeps it in an
 object, takes `actStrFlat(s)` or `actBytesFlat(b)`, the value itself when it
 is flat, and reads its `bytes` field after that. A pointer into the bytes of
 a value is valid while the value is reachable.
+
+## Reading lists
+
+The elements of a `list` lie in one array, `data`, which holds `length`
+elements. The elements of an `ilist` can be spread over many arrays, and its
+`data` is then `NULL`. C code reads an `ilist` one element at a time with
+`B_ilist_getitem(il, i)`, or one run of elements at a time:
+
+```c
+for (int64_t i = 0; i < il->length;) {
+    int64_t start, n;
+    $WORD *run = B_ilist_run(il, i, &start, &n);
+    for (; i < start + n; i++)
+        use(run[i - start]);
+}
+```
+
+`B_ilist_run` gives the run that holds element `i`, the index of its first
+element and its length. A run is never changed, and it is valid while the
+`ilist` is reachable.
