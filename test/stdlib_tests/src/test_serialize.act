@@ -48,6 +48,20 @@ class Narrow(object):
         self.c = c
 
 
+# A range, a second reference to it, and the iterators of bytes and of a
+# bytearray
+class Iterators(object):
+    r: range
+    again: range
+    b: Iterator[int]
+    a: Iterator[int]
+    def __init__(self, r: range, b: Iterator[int], a: Iterator[int]):
+        self.r = r
+        self.again = r
+        self.b = b
+        self.a = a
+
+
 actor SampleActor():
     def ping() -> int:
         return 1
@@ -142,6 +156,41 @@ def _test_set():
 def _test_tuple():
     # A bare tuple is not a `value` subtype, but it can be wrapped
     testing.assertTrue(roundtrips([([1, 2, 3], "hello", 42, True, b"raw")]), "tuple")
+
+
+def _test_range():
+    restored = deserialize(serialize(range(3, 20, 4)))
+    testing.assertTrue(isinstance(restored, range), "restored is a range")
+    if isinstance(restored, range):
+        testing.assertEqual(list(restored), [3, 7, 11, 15, 19])
+    testing.assertTrue(roundtrips(range(10, -5, -3)), "range with a negative step")
+    testing.assertTrue(roundtrips(range(0)), "empty range")
+
+
+def _test_iterators():
+    # Each one step on, so that the restored ones go on from there
+    r = range(3, 20, 4)
+    b = iter(b"abc")
+    a = iter(bytearray(b"xyz"))
+    next(r)
+    next(b)
+    next(a)
+    testing.assertTrue(roundtrips(b), "iterator of bytes")
+    testing.assertTrue(roundtrips(a), "iterator of a bytearray")
+    restored = deserialize(serialize(Iterators(r, b, a)))
+    testing.assertTrue(isinstance(restored, Iterators), "restored is an Iterators")
+    if isinstance(restored, Iterators):
+        # Both attributes hold the same range
+        next(restored.again)
+        testing.assertEqual(list(restored.r), [11, 15, 19])
+        testing.assertEqual(list(restored.b), [98, 99])
+        testing.assertEqual(list(restored.a), [121, 122])
+
+
+def _test_invalid_range_row():
+    # A range row of one word instead of three
+    row = b"\x0a\x00\x00\x00\x01\x00\x00\x00" + b"\x00" * 8
+    testing.assertTrue(raises_value_error(row), "short range row raises")
 
 
 def _test_optional():

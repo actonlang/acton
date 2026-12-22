@@ -1,0 +1,54 @@
+import time
+
+# Run with --db by test_db_restore, which kills the process after READY and
+# starts it again with the same database. A restored range and the restored
+# iterators of bytes and of a bytearray go on from where the first process
+# left them, and the attribute after them keeps its value.
+
+# Each process sets this when it starts, so a restored Walker finds another
+# value in it than the one it keeps
+STARTED = time.monotonic_ns()
+
+actor Walker(b: Iterator[int], a: Iterator[int]):
+    var started = STARTED
+    var n = 0
+    var r = range(3, 20, 4)
+    var last = "last"
+
+    def restored_errors() -> list[str]:
+        errors = []
+        if list(r) != [7, 11, 15, 19]:
+            errors.append("range")
+        if list(b) != [98, 99]:
+            errors.append("iterator of bytes")
+        if list(a) != [121, 122]:
+            errors.append("iterator of a bytearray")
+        if last != "last":
+            errors.append("last")
+        return errors
+
+    def tick():
+        n += 1
+        if started == STARTED:
+            if n == 1:
+                next(r)
+                next(b)
+                next(a)
+            if n == 3:
+                print("READY")
+        else:
+            started = STARTED
+            errors = restored_errors()
+            if len(errors) == 0:
+                print("RESTORED OK")
+            else:
+                print("RESTORED FAIL: " + ", ".join(errors))
+        # The first process is idle after READY, until the driver kills it
+        after (1.0 if n == 3 else 0.2): tick()
+
+    action def __startup__():
+        tick()
+
+actor main(env):
+    action def __startup__():
+        w = Walker(iter(b"abc"), iter(bytearray(b"xyz")))

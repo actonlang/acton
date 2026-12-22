@@ -14,6 +14,8 @@
 
 static struct B_ValueError B_range_zero_step_error =
     STATIC_EXCEPTION(B_ValueError, "range() step size must not be zero");
+static struct B_ValueError B_range_invalid_serialized_error =
+    STATIC_EXCEPTION(B_ValueError, "invalid serialized range");
 
 B_range B_rangeG_new(int64_t start, B_int stop, int64_t step) {
     B_range self = acton_new(sizeof(struct B_range), &B_rangeG_methods, GC_I_PTRFREE);
@@ -84,17 +86,37 @@ B_str B_range_str(B_range self) {
     return $FORMAT("<range object at %p>", self);
 }
 
+// RANGE_ID is not above ITEM_ID, so $step_serialize writes no row for a
+// range and leaves it all to this method. A range is one row that holds its
+// three fields, or a row that refers back to that row when the range was
+// serialized before: a range is an iterator, so two references to one range
+// must give one range back.
 void B_rangeD___serialize__(B_range self, $Serial$state state) {
-    $step_serialize(toB_int(self->nxt),state);
-    $step_serialize(toB_int(self->step),state);
-    $step_serialize(toB_int(self->remaining),state);
+    B_int prevkey = (B_int)B_dictD_get(state->done, self, NULL);
+    if (prevkey) {
+        int64_t pk = fromB_int(prevkey);
+        $val_serialize(-RANGE_ID, &pk, state);
+        return;
+    }
+    B_dictD_setitem(state->done, self, toB_int(state->row_no));
+    $ROW row = $add_header(RANGE_ID, 3, state);
+    row->blob[0] = ($WORD)(intptr_t)self->nxt;
+    row->blob[1] = ($WORD)(intptr_t)self->step;
+    row->blob[2] = ($WORD)(intptr_t)self->remaining;
 }
 
 B_range B_rangeD___deserialize__(B_range self, $Serial$state state) {
-    B_range res = $DNEW(B_range,state);
-    res->nxt = fromB_int((B_int)$step_deserialize(state));
-    res->step = fromB_int((B_int)$step_deserialize(state));
-    res->remaining = fromB_int((B_int)$step_deserialize(state));
+    $ROW row = state->row;
+    state->row = row->next;
+    state->row_no++;
+    if (row->class_id < 0)
+        return (B_range)B_dictD_get(state->done, toB_int((int64_t)(intptr_t)row->blob[0]), NULL);
+    if (row->blob_size != 3)
+        RAISE_EXC(&B_range_invalid_serialized_error);
+    B_range res = $DNEW(B_range, state);
+    res->nxt = (int64_t)(intptr_t)row->blob[0];
+    res->step = (int64_t)(intptr_t)row->blob[1];
+    res->remaining = (int64_t)(intptr_t)row->blob[2];
     return res;
 }
 

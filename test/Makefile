@@ -25,7 +25,7 @@ test:
 ddb-tests:
 	$(MAKE) $(DDB_TESTS)
 
-DDB_TESTS=test_db_app test_db_unresolvable_seed test_db_resume_tcp_server test_db_resume_tcp_client test_db_resume_net test_db_restore_cptr test_db_restore_std
+DDB_TESTS=test_db_app test_db_unresolvable_seed test_db_resume_tcp_server test_db_resume_tcp_client test_db_resume_net test_db_restore_cptr test_db_restore_std test_db_restore_iterators
 .PHONY: $(DDB_TESTS)
 
 .PHONY: tls-test-server
@@ -77,6 +77,13 @@ test_db_restore_std:
 	$(ACTON) --db rts_db/ddb_test_std.act
 	$(ACTON) --db rts_db/test_db_restore.act
 	@$(call RETRY,rts_db/test_db_restore ./rts_db/ddb_test_std)
+
+# A restored range and the restored iterators of bytes and of a bytearray go
+# on from where they were
+test_db_restore_iterators:
+	$(ACTON) --db rts_db/ddb_test_iterators.act
+	$(ACTON) --db rts_db/test_db_restore.act
+	@$(call RETRY,rts_db/test_db_restore ./rts_db/ddb_test_iterators)
 
 
 # Expect 9 threads given 7 workers + main process + IO
