@@ -94,19 +94,39 @@
   strided nested loops, triangular bounds, and clipped convolution ranges.
   Independent sums can advance together so the C compiler can vectorize
   them, transposing a reused dense input when worthwhile. Each sum keeps
-  its original term order and separate multiplication and addition rounding.
-  Runtime guards retain the original checked loops when needed, preserving
-  partial writes before `IndexError`. Pointwise loops also accept `float`
-  coefficients that stay constant throughout the loop, such as a scaled
-  vector addition. [#3576] [#3579]
+  its original term order. Ordinary multiplication and addition round
+  separately; explicit `std.math.fma` updates also qualify, rounding once
+  per update. Runtime guards retain the original checked loops when needed,
+  preserving partial writes before `IndexError`. Pointwise loops also accept
+  `float` coefficients that stay constant throughout the loop, such as a
+  scaled vector addition. [#3576] [#3579] [#3584]
+- Multiply dense `matrix[float]` values using ordinary loops with `a[i, k]`
+  indexing and get the same optimized kernels as flat float arrays. Dense
+  initialization loops also avoid per-element indexing overhead. Layout,
+  bounds, and alias checks preserve checked behavior for unsupported cases,
+  including views and overridden indexing. [#3590]
+- Optimize repeated passes over fixed-width rows using counted `for`
+  loops in `array[float]` and dense `matrix[float]`, including in-place
+  pairwise updates. Bounds and storage checks run before the outer loop;
+  updates keep their original order, and unsupported layouts or invalid
+  bounds use the checked loops. [#3596]
 - Try an experimental Zig backend for supported numerical loops with
   `acton build --fast --loop-backend=zig`; the option also works with
   `acton run` and single-file compilation. C remains the default. Dense
   matrix products and pairwise squared distances use vectorized sums and
   cache tiling; panel transposition handles inputs whose full transpose
-  would exceed the 8 MiB workspace limit. Each sum preserves accumulation
-  order and separate rounding, with checked fallbacks for unsupported
-  layouts, aliasing, short buffers, or unavailable workspace. [#3579] [#3581]
+  would exceed the 8 MiB workspace limit. Dot products and row-major
+  matrix-vector products also qualify; matrix-vector kernels vectorize
+  independent rows. Each sum preserves accumulation order and the requested
+  rounding, with checked fallbacks for unsupported layouts, aliasing, short
+  buffers, or unavailable workspace. [#3579] [#3581] [#3588]
+- Accelerate eligible dense matrix products with explicit `std.math.fma`
+  using Arm's Scalable Matrix Extension (SME) on supported Apple silicon
+  running macOS with the Zig loop backend. Products start their sums at
+  `0.0` and retain term order. Unsupported hardware, unsuitable thread state,
+  or unavailable workspace selects portable Zig before writing any output. Set
+  `ACTON_SME=off` to force portable execution or `ACTON_SME=trace` to inspect
+  dispatch on macOS arm64. [#3585]
 - Put small native wrappers in optional `<module>.ext.h` files so importing
   modules can inline them without link-time optimization. Incremental builds
   and watch mode track header additions, edits, and removals, updating
@@ -152,10 +172,13 @@
   `memcmp` with musl, compared one byte at a time, and glibc, macOS and
   Windows programs used the C library's `memcmp`.
   [#3545] [#3547] [#3551] [#3577]
-- Keep text operations and TLS fast in debug builds by compiling Acton's
-  base library, mbedTLS, tlsuv, and libuv with optimization and safety checks
-  (`ReleaseSafe`). Application code and other dependencies remain in Debug
-  mode. [#3546] [#3553]
+- Run debug programs and tests faster by compiling Acton's base library
+  and bundled C libraries, including the garbage collector, with
+  `ReleaseSafe` optimization. Debug builds disable link-time optimization
+  for these libraries, reducing repeated link work on Linux and Windows.
+  Application code remains unoptimized; use `--debug-all` to leave base and
+  the C libraries unoptimized too when stepping through them in a debugger.
+  [#3546] [#3553] [#3592] [#3597]
 - Speed up numeric code using `array[float]` and `std.math.sqrt`. Float
   array reads and writes can be inlined, and direct `sqrt` calls avoid the
   library wrapper. Recognized fixed-stride loops over complete rows of an
@@ -204,6 +227,11 @@
   generic code. [#3449]
 
 ### CLI & Project Workflow
+- Show final classes and actors, actor members, and inferred member and
+  parameter types in `acton doc`. Terminal, Markdown, and HTML output now
+  show the same generics. Handle `**kwargs` parameters without crashing and
+  resolve member types in their own scope instead of confusing them with
+  module-level definitions of the same name. [#3586]
 - Compile and run standalone programs with `acton run hello.act args...`,
   including source files without a `.act` extension. Build products stay in
   a private temporary directory and are removed after the program exits or
@@ -250,6 +278,13 @@
   while a progress report starts or finishes. [#3441] [#3543] [#3549] [#3557]
 
 ### Standard Library
+- Build large `str` and `bytes` values without repeatedly copying the
+  accumulated result. Concatenation, `join`, and repetition can share balanced
+  trees of chunks, and large contiguous slices share their source storage.
+  Iteration, comparison, hashing, and supported searches read chunks directly;
+  operations needing contiguous storage copy them first and can be slower.
+  A retained slice can keep a larger value alive; use `str(slice)` or
+  `bytes(slice)` to obtain independent storage. [#3589]
 - Inline `std.math` wrappers across modules without link-time optimization,
   including `sqrt` and `fma`, while preserving the existing API, exponent
   checks, and floating-point rounding. [#3580]
@@ -342,8 +377,10 @@
   stdin, `write()` and `done_writing()` do nothing.
 - Listen on all host addresses by passing `""` to `net.TCPListener`,
   `net.TLSListener`, or `net.UDPListener`. A single listener accepts IPv4
-  and IPv6, falling back to IPv4 on hosts without IPv6. Explicit addresses
-  such as `"::"` keep their existing behavior. [#3522]
+  and IPv6, falling back to IPv4 on hosts without IPv6. On macOS, port `0`
+  with `""` or `"::"` now avoids ports already held by IPv4 listeners, so
+  IPv4 traffic reaches the intended UDP, TCP, or TLS listener.
+  [#3522] [#3591] [#3598]
 - Treat empty writes on `net.TLSConnection` and `net.TLSListenConnection`
   as no-ops instead of reporting "software caused connection abort" through
   `on_error`, including when other writes are queued. [#3554]
@@ -370,7 +407,16 @@
 - Reduce garbage-collection scanning by using object field types to identify
   pointer fields. Pointer-free objects need no scanning, and mixed objects
   scan only their pointer fields, so integer attributes no longer keep
-  unrelated objects alive by resembling their addresses. [#3566]
+  unrelated objects alive by resembling their addresses. Descriptors whose
+  pointer fields fit in the first 62 machine words are computed at compile
+  time, reducing startup work. Builtin `bigint`, `array`, `bitarray`, and
+  `bitset` objects, plus objects allocated by `$NEW` and `$DNEW`, now use
+  these field descriptions too. [#3566] [#3583] [#3595]
+- Stop `dict`, `set`, and `flatdict` table hashes and unused slots from
+  keeping unrelated objects alive by scanning only element references.
+  Popped dictionary entries and vacated list slice slots release references
+  to removed objects. In generational mode, a dirty large table is rescanned
+  in full, which can increase collection pauses. [#3587]
 - Prevent crashes and writes to freed memory while closing network sockets,
   timers, and other I/O handles by keeping them alive until libuv finishes
   closing them. Accepted TLS connections also detach their actor reference
@@ -413,11 +459,12 @@
   startup and construction output runnable. Failed construction discards that
   output. [#3484]
 - Allow unreachable objects to be collected by clearing stale pointers left
-  by startup CPU discovery and signal-handler setup, recycled collector mark
-  stacks, and completed heap walks. Idle workers also clear caller-saved
-  registers, including vector registers, before waiting for I/O, allowing
-  handled messages and their actors to be collected. Such pointers could
-  otherwise keep unreachable objects alive. [#3478] [#3487] [#3491] [#3544]
+  by startup CPU discovery, worker stack-size queries, signal-handler setup,
+  recycled collector mark stacks, and completed heap walks. Idle workers also
+  clear caller-saved registers, including vector registers, before waiting
+  for I/O, allowing handled messages and their actors to be collected.
+  Such pointers could otherwise keep unreachable objects alive.
+  [#3478] [#3487] [#3491] [#3544] [#3587]
 - Keep generational collection progressing even with very small pause targets,
   preventing stalled collection and heap growth. Exiting threads wait for
   marking already in progress instead of being held up by a continuous stream
@@ -443,16 +490,19 @@
 - Explain numerical loop optimization in the compiler guide, including
   bounds-check hoisting, independent reductions, input transposition,
   convolution scheduling, and checked fallbacks. Describe the experimental
-  Zig backend, vectorized reductions, cache tiling, and panel transposition.
-  [#3576] [#3579] [#3581]
+  Zig backend, vectorized reductions, cache tiling, panel transposition,
+  and repeated passes over fixed-width rows. [#3576] [#3579] [#3581] [#3596]
 - Document garbage-collector field descriptions, allocation kinds, and
   requirements for classes implemented in C, plus optional inline extension
-  headers. [#3566] [#3580]
+  headers, shared string/byte storage, and buffer ownership.
+  [#3566] [#3580] [#3589] [#3595]
 - Explain C-pointer storage and restore behavior, generating only needed
   derived modules, and how incremental builds resolve imports after local
   module or dependency changes. [#3509] [#3498] [#3488]
 
 ### Testing & CI
+- Install prebuilt Stack releases in macOS CI instead of building Stack and
+  its dependencies through Homebrew. [#3594]
 - Check the strict-aliasing regression in a `--fast` build, exercising the
   optimization that makes the test fail without `-fno-strict-aliasing`.
   [#3563]
@@ -469,7 +519,8 @@
   reflection, and subclasses imported from other modules. [#3538]
 - Add a contiguous-array n-body benchmark alongside the object-based
   version, with regression tests for float-array indexing and `std.math.sqrt`.
-  [#3523]
+  Add dense-matrix multiplication and counted-row n-body benchmarks to
+  `make test-benchgames`. [#3523] [#3590] [#3596]
 - Fix the Homebrew formula's installation test by moving executable work
   into `__startup__`, allowing package checks to compile its test program.
   Run the check with Homebrew's standard include-path environment now that
@@ -499,6 +550,14 @@
   to exclude newer commits already merged into `main`. [#3504]
 
 ### Compatibility Notes
+- C extensions: `B_str` and `B_bytes` no longer guarantee a contiguous
+  buffer. Their `str` field is now `bytes`, which can be `NULL`; replace raw
+  reads and the removed `fromB_bytes` with `actStrRead`/`actBytesRead`, chunk
+  cursors, or `actStrFlat`/`actBytesFlat`. Free the read helpers' temporary
+  copy buffers on every exit path. The `actStrFromCString*` and
+  `actBytesFromCString*` constructors without `Copy` now require permanent
+  immutable storage; use `Copy` variants for other buffers, including
+  garbage-collected memory. [#3589]
 - C extensions: describe each instance field after `$class` in a class
   implemented in C with its `<C>G_GCFIELDS` macro, and allocate objects with
   `acton_new` using the class's `<C>G_GCKIND`. Pointer-free allocations are
@@ -7266,6 +7325,21 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3579]: https://github.com/actonlang/acton/pull/3579
 [#3580]: https://github.com/actonlang/acton/pull/3580
 [#3581]: https://github.com/actonlang/acton/pull/3581
+[#3583]: https://github.com/actonlang/acton/pull/3583
+[#3584]: https://github.com/actonlang/acton/pull/3584
+[#3585]: https://github.com/actonlang/acton/pull/3585
+[#3586]: https://github.com/actonlang/acton/pull/3586
+[#3587]: https://github.com/actonlang/acton/pull/3587
+[#3588]: https://github.com/actonlang/acton/pull/3588
+[#3589]: https://github.com/actonlang/acton/pull/3589
+[#3590]: https://github.com/actonlang/acton/pull/3590
+[#3591]: https://github.com/actonlang/acton/pull/3591
+[#3592]: https://github.com/actonlang/acton/pull/3592
+[#3594]: https://github.com/actonlang/acton/pull/3594
+[#3595]: https://github.com/actonlang/acton/pull/3595
+[#3596]: https://github.com/actonlang/acton/pull/3596
+[#3597]: https://github.com/actonlang/acton/pull/3597
+[#3598]: https://github.com/actonlang/acton/pull/3598
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
