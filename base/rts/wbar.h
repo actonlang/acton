@@ -111,21 +111,24 @@ acton_wbar_bits_(void) {
 #define ACTON_WBAR_INCREMENTAL_(bits)                                   \
     __builtin_expect((bits) != NULL, ACTON_GC_MODE_GENERATIONAL)
 
-// The bit of slot after the store of v into it, v kept live up to the bit.
+// The bit of slot after the store of v into it. The asm reads the table
+// word, so it comes after the OR, and it takes v and slot in registers, so
+// both stay live from the store up to the bit.
 #define ACTON_WBAR_SET_(slot, v) do {                                   \
         volatile uintptr_t *acton_wbar_w_ =                             \
             acton_wbar_dirty(acton_wbar_bits_(), (const void *)(slot)); \
-        __asm__ __volatile__("" : : "r"(v), "m"(*acton_wbar_w_));       \
+        __asm__ __volatile__("" : : "r"(v), "r"(slot),                  \
+                             "m"(*acton_wbar_w_));                      \
     } while (0)
 
 // After the store of v into *slot, in the object obj. slot and v are
 // evaluated once each, in that order. In ordinary mode only the test of the
 // table pointer. The collector stops a thread at an instruction boundary, and
-// either order of the store and the bit is correct as long as v stays live
-// until both are done: a stop before the bit is set marks v from the
-// registers, and the bit set after the thread resumes serves the next read.
-// The asm keeps v in a register up to the bit; it reads the table word, so it
-// comes after the OR.
+// either order of the store and the bit is correct as long as v and slot stay
+// live until both are done. A stop in between that pushes the roots finds
+// both in the registers or on the stack: it marks v and dirties the block of
+// slot, so the next read of the bits finds the block dirty even if the thread
+// has not run since.
 #define ACTON_WBAR(obj, slot, v) do {                                   \
         __typeof__(slot) acton_wbar_s_ = (slot);                        \
         __typeof__(v) acton_wbar_v_ = (v);                              \
