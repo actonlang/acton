@@ -140,6 +140,36 @@ def read_flatten(t: testing.SyncT, value: str):
         total += len(str(value))
     testing.assertEqual(total, repeats * len(value))
 
+def read_format(t: testing.SyncT, value: str):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len("<%s>" % value)
+    testing.assertEqual(total, repeats * (len(value) + 2))
+
+def lines_piece(size: int) -> str:
+    """size bytes of lines of 64 bytes, each ending in a line break"""
+    return flat_str(("abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0\n" * (size // 64 + 1))[:size])
+
+def read_splitlines(t: testing.SyncT, value: str):
+    expected = len(flat_str(value).splitlines())
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(value.splitlines())
+    testing.assertEqual(total, repeats * expected)
+
+def read_split(t: testing.SyncT, value: str):
+    expected = len(flat_str(value).split("\n"))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(value.split("\n"))
+    testing.assertEqual(total, repeats * expected)
+
 def read_eq(t: testing.SyncT, value: str):
     other = flat_str(value)
     matches = 0
@@ -203,6 +233,18 @@ def _test_shape_append_1024_encode(t: testing.SyncT):
 
 def _test_shape_append_1024_flatten(t: testing.SyncT):
     read_flatten(t, shape("append", 1024, t.scale()))
+
+def _test_shape_flat_format(t: testing.SyncT):
+    read_format(t, piece(t.scale()))
+
+def _test_shape_append_1024_format(t: testing.SyncT):
+    read_format(t, shape("append", 1024, t.scale()))
+
+def _test_lines_append_1024_splitlines(t: testing.SyncT):
+    read_splitlines(t, appended(lines_piece(1024), t.scale() // 1024))
+
+def _test_lines_append_1024_split(t: testing.SyncT):
+    read_split(t, appended(lines_piece(1024), t.scale() // 1024))
 
 def _test_shape_append_1025_hash(t: testing.SyncT):
     read_hash(t, shape("append", 1025, t.scale()))
