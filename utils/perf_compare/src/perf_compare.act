@@ -182,7 +182,8 @@ actor main(env: Env):
     rcap = file.ReadFileCap(fcap)
     wcap = file.WriteFileCap(fcap)
     fs = file.FS(fcap)
-    var args = std.argparse.Args()
+    var budget = ""
+    var fixed_scale: ?int = None
     var root = ""
     var benchmark = ""
     var cache = ""
@@ -298,15 +299,15 @@ actor main(env: Env):
             print("perf-compare: " + str(error), err=True)
         fail(OSError(message))
 
-    action def run(command: list[str], directory: str, log: str, done: proc(bytes) -> None) -> None:
+    action def _run(command: list[str], directory: str, log: str, done: proc(bytes) -> None) -> None:
         assert pending is None
         pending = done
         command_name = command[0]
         log_path = log
         child = env.process.run(command, command_done, command_error, workdir=directory)
 
-    action def git(checkout: str, command: list[str], done: proc(bytes) -> None) -> None:
-        run(["git", "-C", checkout] + command, checkout, output + "/git.log", done)
+    action def _git(checkout: str, command: list[str], done: proc(bytes) -> None) -> None:
+        _run(["git", "-C", checkout] + command, checkout, output + "/git.log", done)
 
     action def source_hash(path: str) -> str:
         digest = std.crypto.hash.md5.Hasher()
@@ -322,18 +323,18 @@ actor main(env: Env):
 
     action def baseline_resolved(data: bytes) -> None:
         manifest["baseline"] = data.decode().strip()
-        git(root, ["rev-parse", "HEAD"], current_resolved)
+        _git(root, ["rev-parse", "HEAD"], current_resolved)
 
     action def current_resolved(data: bytes) -> None:
         manifest["current"] = data.decode().strip()
-        git(root, ["status", "--porcelain"], current_status)
+        _git(root, ["status", "--porcelain"], current_status)
 
     action def current_status(data: bytes) -> None:
         manifest["dirty"] = bool(data.strip())
         print("Baseline: " + text(manifest["ref"]) + " (" + text(manifest["baseline"])[:12] + ")")
         print("Current: " + text(manifest["current"])[:12] + (" with local changes" if data.strip() else ""))
         save()
-        git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], repository_resolved)
+        _git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], repository_resolved)
 
     action def repository_resolved(data: bytes) -> None:
         repository = digest_text(std.crypto.hash.md5.hash(data.strip()))
@@ -343,16 +344,16 @@ actor main(env: Env):
         if exists(baseline):
             check_baseline(b"")
         else:
-            run(["git", "worktree", "add", "--detach", baseline, text(manifest["baseline"])],
-                root, output + "/worktree.log", check_baseline)
+            _run(["git", "worktree", "add", "--detach", baseline, text(manifest["baseline"])],
+                 root, output + "/worktree.log", check_baseline)
 
     action def check_baseline(data: bytes) -> None:
-        git(baseline, ["rev-parse", "HEAD"], baseline_head)
+        _git(baseline, ["rev-parse", "HEAD"], baseline_head)
 
     action def baseline_head(data: bytes) -> None:
         if data.decode().strip() != text(manifest["baseline"]):
             raise RuntimeError("Cached compiler checkout has changed: " + baseline)
-        git(baseline, ["status", "--porcelain"], baseline_status)
+        _git(baseline, ["status", "--porcelain"], baseline_status)
 
     action def baseline_status(data: bytes) -> None:
         if data.strip():
@@ -378,7 +379,7 @@ actor main(env: Env):
         checkout = baseline if side_index == 0 else root
         log = output + "/" + side + "-build.log"
         print(f"Building {side} Acton (log: {log})")
-        run(["make"], checkout, log, compiler_built)
+        _run(["make"], checkout, log, compiler_built)
 
     action def compiler_built(data: bytes) -> None:
         side_index += 1
@@ -397,8 +398,8 @@ actor main(env: Env):
     action def discover() -> None:
         side = ["baseline", "current"][side_index]
         checkout = baseline if side_index == 0 else root
-        run([checkout + "/dist/bin/acton", "test", "list", "--release", "--json"] + selection,
-            projects[side], output + "/" + side + "-list.json", discovered)
+        _run([checkout + "/dist/bin/acton", "test", "list", "--release", "--json"] + selection,
+             projects[side], output + "/" + side + "-list.json", discovered)
 
     action def discovered(data: bytes) -> None:
         found = selected(parse_report(data.decode()))
@@ -420,18 +421,18 @@ actor main(env: Env):
         side, module = builds[build_index]
         checkout = baseline if side == "baseline" else root
         source = projects[side] + "/src/" + module.replace(".", "/") + ".act"
-        run([checkout + "/dist/bin/acton", "build", "--test", "--release", source],
-            projects[side], output + f"/{side}-benchmark-build-{build_index}.log", benchmark_built)
+        _run([checkout + "/dist/bin/acton", "build", "--test", "--release", source],
+             projects[side], output + f"/{side}-benchmark-build-{build_index}.log", benchmark_built)
 
     action def benchmark_built(data: bytes) -> None:
         build_index += 1
         build_benchmark()
 
-    action def measure(side: str, filename: str, done: proc(bytes) -> None) -> None:
+    action def _measure(side: str, filename: str, done: proc(bytes) -> None) -> None:
         checkout = baseline if side == "baseline" else root
         command = [checkout + "/dist/bin/acton", "test", "perf", "--release", "--jobs", "1",
-                   "--json", "--time", args.get_str("time")] + flags
-        run(command, projects[side], output + "/" + filename, done)
+                   "--json", "--time", budget] + flags
+        _run(command, projects[side], output + "/" + filename, done)
 
     action def start_test() -> None:
         if test_index == len(tests):
@@ -443,13 +444,12 @@ actor main(env: Env):
         escaped = "".join(["\\" + c if c in r"\.^$*+?{{}}[]|()" else c for c in raw_name])
         flags = ["--module", module, "--name", escaped]
         reference = None
-        work_scale = None
-        if "scale" in args.options:
-            work_scale = args.get_int("scale")
+        work_scale = fixed_scale
+        if fixed_scale is not None:
             start_pairs()
         else:
             print("  Choosing workload scale (excluded pilot)")
-            measure("baseline", f"{test_index + 1}-pilot.json", pilot_done)
+            _measure("baseline", f"{test_index + 1}-pilot.json", pilot_done)
 
     action def pilot_done(data: bytes) -> None:
         pilot = measurement(parse_report(data.decode()), tests[test_index])
@@ -463,7 +463,7 @@ actor main(env: Env):
         scale = work_scale
         if scale is not None:
             flags += ["--scale", str(scale)]
-        print(f"  Scale {scale if scale is not None else 1}; four pairs; {args.get_str('time')} per process")
+        print(f"  Scale {scale if scale is not None else 1}; four pairs; {budget} per process")
         module, raw_name = tests[test_index]
         pairs = []
         order = []
@@ -490,7 +490,7 @@ actor main(env: Env):
         filename = f"{test_index + 1}-{pair_number}-{side}.json"
         order.append(filename)
         save()
-        measure(side, filename, measured)
+        _measure(side, filename, measured)
 
     action def measured(data: bytes) -> None:
         result = measurement(parse_report(data.decode()), tests[test_index])
@@ -507,30 +507,34 @@ actor main(env: Env):
         save()
         sample()
 
-    try:
-        args = parse_args(["perf-compare"] + env.argv[1:])
-        root = text(env.vars.getenv("ACTON_PERF_REPO"))
-        benchmark = args.get_str("project") if "project" in args.options else root + "/test/perf"
-        if not benchmark.startswith("/"):
-            benchmark = fs.cwd() + "/" + benchmark
-        if not exists(benchmark + "/Build.act") or not fs.stat(benchmark + "/Build.act").is_file():
-            raise ValueError("Benchmark project must contain Build.act: " + benchmark)
-        if not exists(benchmark + "/src") or not fs.stat(benchmark + "/src").is_dir():
-            raise ValueError("Benchmark project must contain a src directory: " + benchmark)
-        cache = fs.homedir() + "/.cache/acton"
-        mkdirs(cache)
-        lock = file.WriteFile(wcap, cache + "/perf-compare.lock", lock=True)
-        stamp = time.utcnow().str_iso8601_ns().replace(":", "-")
-        output = benchmark + "/out/perf_compare/" + stamp
-        mkdirs(output)
-        ref = args.get_str("ref") if "ref" in args.options else "main"
-        manifest = {"ref": ref, "project": benchmark, "time": args.get_str("time"), "tests": studies, "status": "incomplete"}
-        selection = [v for key in ["module", "name"] for item in args.get_strlist(key) for v in ["--" + key, item]]
-        print("Project: " + benchmark)
-        print("Results: " + output)
-        git(root, ["rev-parse", "--verify", ref + "^{{commit}}"], baseline_resolved)
-    except std.argparse.PrintUsage as error:
-        print(error.error_message)
-        finish(0)
-    except Exception as error:
-        fail(error)
+    action def __startup__():
+        try:
+            args = parse_args(["perf-compare"] + env.argv[1:])
+            budget = args.get_str("time")
+            if "scale" in args.options:
+                fixed_scale = args.get_int("scale")
+            root = text(env.vars.getenv("ACTON_PERF_REPO"))
+            benchmark = args.get_str("project") if "project" in args.options else root + "/test/perf"
+            if not benchmark.startswith("/"):
+                benchmark = fs.cwd() + "/" + benchmark
+            if not exists(benchmark + "/Build.act") or not fs.stat(benchmark + "/Build.act").is_file():
+                raise ValueError("Benchmark project must contain Build.act: " + benchmark)
+            if not exists(benchmark + "/src") or not fs.stat(benchmark + "/src").is_dir():
+                raise ValueError("Benchmark project must contain a src directory: " + benchmark)
+            cache = fs.homedir() + "/.cache/acton"
+            mkdirs(cache)
+            lock = file.WriteFile(wcap, cache + "/perf-compare.lock", lock=True)
+            stamp = time.utcnow().str_iso8601_ns().replace(":", "-")
+            output = benchmark + "/out/perf_compare/" + stamp
+            mkdirs(output)
+            ref = args.get_str("ref") if "ref" in args.options else "main"
+            manifest = {"ref": ref, "project": benchmark, "time": budget, "tests": studies, "status": "incomplete"}
+            selection = [v for key in ["module", "name"] for item in args.get_strlist(key) for v in ["--" + key, item]]
+            print("Project: " + benchmark)
+            print("Results: " + output)
+            _git(root, ["rev-parse", "--verify", ref + "^{{commit}}"], baseline_resolved)
+        except std.argparse.PrintUsage as error:
+            print(error.error_message)
+            finish(0)
+        except Exception as error:
+            fail(error)

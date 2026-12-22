@@ -195,14 +195,12 @@ def _test_pair_order_is_balanced():
 actor _test_comparison_preserves_checkout(t: testing.EnvT):
     fc = file.FileCap(t.env.cap)
     fs = file.FS(fc)
-    temporary = fs.mktmpdir(prefix="perf-compare-test-")
-    root = temporary + "/repo"
-    external = temporary + "/external project"
-    binary = "/".join(fs.exepath().split("/")[:-1]) + "/perf_compare"
-    recording_root = root + "/test/perf/out/perf_compare"
-    command = ["env", "ACTON_PERF_REPO=" + root, "HOME=" + temporary + "/home", "PERF_FIXTURE=" + temporary,
-               binary, "baseline", "--module", "nested.work", "--name", "touch"]
-    external_command = ["env", "PERF_FIXTURE_SNAPSHOT=" + temporary + "/external snapshot"] + command
+    var temporary = ""
+    var root = ""
+    var external = ""
+    var recording_root = ""
+    var command: list[str] = []
+    var external_command: list[str] = []
     var stage = "fixture setup"
     var pending: ?proc(bytes) -> None = None
     var log_path = ""
@@ -257,7 +255,7 @@ actor _test_comparison_preserves_checkout(t: testing.EnvT):
     action def on_error(p: Process, error: str) -> None:
         fail(OSError(error))
 
-    action def run(cmd: list[str], logfile: str, continuation: proc(bytes) -> None, success: bool=True) -> None:
+    action def _run(cmd: list[str], logfile: str, continuation: proc(bytes) -> None, success: bool=True) -> None:
         assert pending is None, "Fixture started overlapping commands"
         pending = continuation
         log_path = temporary + "/" + logfile
@@ -285,7 +283,7 @@ actor _test_comparison_preserves_checkout(t: testing.EnvT):
         assert "exited with 17" in output.decode()
         latest_incomplete(True)
         stage = "malformed report in process callback"
-        run(["env", "PERF_FIXTURE_MODE=parse"] + command + ["--scale", "257"], "parse.log", parse_failure_done, success=False)
+        _run(["env", "PERF_FIXTURE_MODE=parse"] + command + ["--scale", "257"], "parse.log", parse_failure_done, success=False)
 
     action def dirty_done(output: bytes) -> None:
         assert "Cached compiler checkout has changed" in output.decode()
@@ -293,13 +291,13 @@ actor _test_comparison_preserves_checkout(t: testing.EnvT):
         latest_incomplete(False)
         write(worktree_path + "/builtin.c", "old builtin\n")
         stage = "nonzero benchmark command"
-        run(["env", "PERF_FIXTURE_MODE=fail"] + command + ["--scale", "257"], "failure.log", command_failure_done, success=False)
+        _run(["env", "PERF_FIXTURE_MODE=fail"] + command + ["--scale", "257"], "failure.log", command_failure_done, success=False)
 
     action def checkout_verified(output: bytes) -> None:
         assert read(worktree_path + "/builtin.c") == "old builtin\n"
         write(worktree_path + "/builtin.c", "edited cached checkout\n")
         stage = "dirty cached checkout rejection"
-        run(command, "dirty.log", dirty_done, success=False)
+        _run(command, "dirty.log", dirty_done, success=False)
 
     action def measurements_done(output: bytes) -> None:
         worktrees: list[str] = []
@@ -359,44 +357,53 @@ actor _test_comparison_preserves_checkout(t: testing.EnvT):
             stage = "temporary project cleanup " + project
             assert not exists(project), "Temporary benchmark project was not removed"
         stage = "checkout preservation"
-        run(["sh", "verify.sh"], "verify.log", checkout_verified)
+        _run(["sh", "verify.sh"], "verify.log", checkout_verified)
 
     action def external_absolute_done(output: bytes) -> None:
         stage = "relative project path with spaces"
-        run(external_command + ["--project", "external project", "--scale", "257"], "relative.log", measurements_done)
+        _run(external_command + ["--project", "external project", "--scale", "257"], "relative.log", measurements_done)
 
     action def default_done(output: bytes) -> None:
         stage = "absolute project path with spaces"
-        run(external_command + ["--project", external], "absolute.log", external_absolute_done)
+        _run(external_command + ["--project", external], "absolute.log", external_absolute_done)
 
     action def automatic_done(output: bytes) -> None:
         # Only the expected snapshot changes; it must affect the input digest.
         write(root + "/test/perf/snapshots/expected/nested/work/touch", "updated expected output\n")
         write(temporary + "/snapshot/snapshots/expected/nested/work/touch", "updated expected output\n")
         stage = "explicit-scale comparison"
-        run(command + ["--scale", "257"], "run-1.log", default_done)
+        _run(command + ["--scale", "257"], "run-1.log", default_done)
 
     action def invalid_source_done(output: bytes) -> None:
         assert "Benchmark project must contain a src directory:" in output.decode()
         assert not exists(temporary + "/builds"), "Invalid project started a compiler build"
         assert not exists(temporary + "/invalid-src/out")
         stage = "automatic-scale comparison"
-        run(command, "run-0.log", automatic_done)
+        _run(command, "run-0.log", automatic_done)
 
     action def invalid_build_done(output: bytes) -> None:
         assert "Benchmark project must contain Build.act:" in output.decode()
         assert not exists(temporary + "/builds"), "Invalid project started a compiler build"
         assert not exists(temporary + "/invalid-build/out")
         stage = "missing source directory"
-        run(command + ["--project", "invalid-src"], "invalid-src.log", invalid_source_done, success=False)
+        _run(command + ["--project", "invalid-src"], "invalid-src.log", invalid_source_done, success=False)
 
     action def setup_done(output: bytes) -> None:
         stage = "missing Build.act"
-        run(command + ["--project", "invalid-build"], "invalid-build.log", invalid_build_done, success=False)
+        _run(command + ["--project", "invalid-build"], "invalid-build.log", invalid_build_done, success=False)
 
-    try:
-        # Fake compilers check the source snapshot and each invocation's arguments.
-        write(temporary + "/fake-acton", r"""#!/bin/sh
+    action def __startup__():
+        temporary = fs.mktmpdir(prefix="perf-compare-test-")
+        root = temporary + "/repo"
+        external = temporary + "/external project"
+        binary = "/".join(fs.exepath().split("/")[:-1]) + "/perf_compare"
+        recording_root = root + "/test/perf/out/perf_compare"
+        command = ["env", "ACTON_PERF_REPO=" + root, "HOME=" + temporary + "/home", "PERF_FIXTURE=" + temporary,
+                   binary, "baseline", "--module", "nested.work", "--name", "touch"]
+        external_command = ["env", "PERF_FIXTURE_SNAPSHOT=" + temporary + "/external snapshot"] + command
+        try:
+            # Fake compilers check the source snapshot and each invocation's arguments.
+            write(temporary + "/fake-acton", r"""#!/bin/sh
 set -eu
 checkout=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 side=baseline
@@ -444,7 +451,7 @@ case "$1 $2" in
     *) exit 1 ;;
 esac
 """)
-        write(temporary + "/setup.sh", r"""set -eu
+            write(temporary + "/setup.sh", r"""set -eu
 pwd -P > cwd
 mkdir -p repo/test/perf/src/nested home invalid-build/src invalid-src
 touch invalid-src/Build.act
@@ -497,7 +504,7 @@ printf 'existing output\n' > "../external project/out/preserved"
 cp "../external project/Build.act" "../external snapshot/Build.act"
 cp -R "../external project/src" "../external snapshot/src"
 """)
-        write(temporary + "/verify.sh", r"""set -eu
+            write(temporary + "/verify.sh", r"""set -eu
 cmp repo/.git/index index.before
 git -C repo rev-parse HEAD > head.after
 cmp head.before head.after
@@ -511,10 +518,10 @@ test "$(cat repo/test/perf/snapshots/output/preserved)" = 'previous snapshot out
 cmp "external project/Build.act" "external snapshot/Build.act"
 diff -r "external project/src" "external snapshot/src"
 """)
-        write(temporary + "/list.json", r'{"modules":[{"name":"nested.work","tests":[{"raw_name":"_test_touch"}]}]}' + "\n")
-        write(temporary + "/baseline.json", std.json.encode(std.json.decode(report_source())) + "\n")
-        write(temporary + "/current.json", std.json.encode(std.json.decode(report_source().replace('"avg_wall_duration":10.0', '"avg_wall_duration":8.0'))) + "\n")
-        write(temporary + "/pilot.json", std.json.encode(std.json.decode(report_source().replace('"avg_wall_duration":10.0', '"avg_wall_duration":1000.0'))) + "\n")
-        run(["sh", "setup.sh"], "setup.log", setup_done)
-    except Exception as error:
-        fail(error)
+            write(temporary + "/list.json", r'{"modules":[{"name":"nested.work","tests":[{"raw_name":"_test_touch"}]}]}' + "\n")
+            write(temporary + "/baseline.json", std.json.encode(std.json.decode(report_source())) + "\n")
+            write(temporary + "/current.json", std.json.encode(std.json.decode(report_source().replace('"avg_wall_duration":10.0', '"avg_wall_duration":8.0'))) + "\n")
+            write(temporary + "/pilot.json", std.json.encode(std.json.decode(report_source().replace('"avg_wall_duration":10.0', '"avg_wall_duration":1000.0'))) + "\n")
+            _run(["sh", "setup.sh"], "setup.log", setup_done)
+        except Exception as error:
+            fail(error)
