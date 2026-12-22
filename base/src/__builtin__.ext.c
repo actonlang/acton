@@ -160,7 +160,6 @@ struct child_process_data {
     B_Process process;
     $action on_stdout;
     $action on_stderr;
-    $action on_exit;
     struct terminate_slot *terminate_slot;
     uv_pipe_t stdin_pipe;
     uv_pipe_t stdout_pipe;
@@ -197,11 +196,15 @@ static void child_process_exit_handler(uv_process_t *req, int64_t exit_status, i
     // Close the process handle
     io_close((uv_handle_t *)req);
 
-    process_data->process->_p = NULL;
+    B_Process self = process_data->process;
+    self->_p = NULL;
 
-    // Trigger the on_exit callback
-    $action3 f = ($action3)process_data->on_exit;
-    f->$class->__asyn__(f, process_data->process, toB_int(exit_status), toB_int(term_signal));
+    // What the event loop sends goes out at once, while what actor code sends
+    // waits until the actor's message ends. _create_process sends the None of
+    // an inherited stdout or stderr as actor code, so on_exit goes out from
+    // the Process actor, which handles _report_exit only after the message
+    // that started the process.
+    self->$class->_report_exit(self, exit_status, term_signal);
 }
 
 static void child_process_read_stderr(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf) {
@@ -246,6 +249,12 @@ static void child_process_read_stdout(uv_stream_t *stream, ssize_t nread, const 
 
 $R B_ProcessD_aidG_local(B_Process self, $Cont c$cont) {
     return $R_CONT(c$cont, toB_int(self->$globkey));
+}
+
+$R B_ProcessD__report_exitG_local(B_Process self, $Cont c$cont, int64_t exit_code, int64_t term_signal) {
+    $action3 f = ($action3)self->on_exit;
+    f->$class->__asyn__(f, self, toB_int(exit_code), toB_int(term_signal));
+    return $R_CONT(c$cont, B_None);
 }
 
 // A process that cannot be started is reported through on_error like a failed
@@ -323,7 +332,6 @@ $R B_ProcessD__create_processG_local(B_Process self, $Cont c$cont) {
     process_data->process = self;
     process_data->on_stdout = self->on_stdout;
     process_data->on_stderr = self->on_stderr;
-    process_data->on_exit = self->on_exit;
     process_data->terminate_slot = NULL;
 
     uv_process_options_t *options = acton_calloc(1, sizeof(uv_process_options_t));
