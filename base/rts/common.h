@@ -97,9 +97,27 @@ GC_ATTR_MALLOC char *acton_strndup(const char *s, size_t n);
 // right after GC_INIT, so that the collector numbers it 4.
 #define ACTON_GC_CLASS_KIND 4
 
+// The count kinds, for objects whose pointers are exactly words 1 to p
+// (ACTON_GC_KIND): kind ACTON_GC_CLASS_KIND + p, for p from 1 to
+// ACTON_GC_COUNT_KINDS, has the bitmap descriptor of words 1 to p. The
+// collector scans an object of a count kind by the descriptor of the kind,
+// with no load of the object's class, which the class kind takes for every
+// object it marks. acton_init_alloc makes them right after the class kind,
+// so that the collector numbers them 5 to 11.
+#define ACTON_GC_COUNT_KINDS 7
+#define ACTON_GC_FIRST_COUNT_KIND (ACTON_GC_CLASS_KIND + 1)
+#define ACTON_GC_LAST_COUNT_KIND (ACTON_GC_CLASS_KIND + ACTON_GC_COUNT_KINDS)
+// Uses kind once, as a macro that takes a kind must (ACTON_GC_KIND)
+#define ACTON_GC_IS_COUNT_KIND(kind)                                         \
+    ((unsigned)(kind) - ACTON_GC_FIRST_COUNT_KIND < ACTON_GC_COUNT_KINDS)
+
 // Memory for an object of the class kind: from the C library while modules
 // initialize, like acton_malloc, else from the collector. Cleared.
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
+
+// Memory for an object of count kind kind, as acton_malloc_class gives it
+// for the class kind
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count(size_t size, int kind);
 
 // An object of a class: size bytes whose first word, $class, points to the
 // class struct methods. $class is stored before the caller writes any field.
@@ -107,10 +125,12 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
 // takes it from the layout of the closure: GC_I_NORMAL gives memory that the
 // collector scans whole, from acton_malloc, cleared, ACTON_GC_CLASS_KIND
 // memory that it scans by the descriptor of the class, from
-// acton_malloc_class, cleared, and GC_I_PTRFREE memory that it does not scan,
-// from acton_malloc_atomic, not cleared, so the caller writes every field.
-// Always inlined: an out-of-line copy would store $class after a call that is
-// not a tail call, which costs a frame on every allocation.
+// acton_malloc_class, cleared, a count kind memory that it scans by the
+// descriptor of the kind, from acton_malloc_count, cleared, and
+// GC_I_PTRFREE memory that it does not scan, from acton_malloc_atomic, not
+// cleared, so the caller writes every field. Always inlined: an out-of-line
+// copy would store $class after a call that is not a tail call, which costs
+// a frame on every allocation.
 //
 // Zig code cannot call it, so make in builtin/common.zig does the same,
 // unfilled and tuple3 in builtin/str.zig and tuple2 in builtin/int.zig
@@ -128,7 +148,10 @@ static inline void *acton_new(size_t size, const void *methods, int kind) {
         __asm__ __volatile__("" : : : "memory");
         return p;
     }
-    p = kind == GC_I_PTRFREE ? acton_malloc_atomic(size) : acton_malloc(size);
+    if (ACTON_GC_IS_COUNT_KIND(kind))
+        p = acton_malloc_count(size, kind);
+    else
+        p = kind == GC_I_PTRFREE ? acton_malloc_atomic(size) : acton_malloc(size);
     *(const void **)p = methods;
     return p;
 }
@@ -149,9 +172,10 @@ static inline void *acton_new(size_t size, const void *methods, int kind) {
 // also through $ROOT, and main() calls BOOTSTRAP and starts the event loops
 // only after module initialization. The deserializers of B_Msg and B_Actor
 // allocate with acton_new instead: the builtin deserialize(), which the top
-// level of a module can call, runs them. kind is a constant at every call.
-// GC_malloc_client_kind allocates the class kind, the client kind that the
-// collector is built for.
+// level of a module can call, runs them. kind is a constant at every call,
+// and never a count kind: the other three pass the class or the normal
+// kind, and $NEWACTOR checks the kind of the actor. GC_malloc_client_kind
+// allocates the class kind, the client kind that the collector is built for.
 __attribute__((__always_inline__))
 static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
     void *p;
@@ -249,14 +273,67 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
                    " the start of " #f ", the first member that " #T         \
                    " declares itself")
 
-// The collector kind for the objects of struct T: the pointer-free kind if no
-// member of the field list is a pointer, the normal kind, which scans every
-// word, if every word after $class is a pointer member, else the class kind
-#define ACTON_GC_POINTERS(FIELDS) ((size_t)(0 FIELDS(ACTON_GC_COUNT_POINTER, 0)))
-#define ACTON_GC_KIND(T, FIELDS)                                             \
-    (ACTON_GC_POINTERS(FIELDS) == 0 ? GC_I_PTRFREE                           \
-     : ACTON_GC_POINTERS(FIELDS) == ACTON_GC_WORDS(T) - 1 ? GC_I_NORMAL      \
+// The collector kind for the objects of struct T that are allocated by its
+// field list, as generated code, $NEW and $DNEW allocate them:
+// - the pointer-free kind if no member is a pointer;
+// - the normal kind, which scans every word, if every member is a pointer;
+// - count kind ACTON_GC_CLASS_KIND + p if the pointer members are exactly
+//   words 1 to p, for p from 1 to ACTON_GC_COUNT_KINDS, with scalars after
+//   them;
+// - the class kind for any other layout: a pointer after a scalar, or more
+//   than ACTON_GC_COUNT_KINDS pointers before one.
+// C code that allocates an object by hand names the kind at the site,
+// whatever the field list gives. Where the C code of base makes lists,
+// flatdicts and bytearrays, and the iterators of lists and flatdicts, by
+// hand, it names the normal kind, and for the iterators of str and bytes the
+// class kind. Zig code gives an object the kind of its struct, which kindOf
+// in builtin/common.zig computes as this macro does for a field list of the
+// same layout, or names a kind at the site: dict.zig and set.zig name the
+// normal kind for the dicts and sets that they make and for the iterators
+// that iter() of a dict or a set and keys(), values() and items() of a dict
+// give, and hash_table.zig and slot_table.zig name the class kind for the
+// tables of dicts, idicts, sets and isets.
+// Where every member is a pointer, every word after $class is a pointer
+// member: ACTON_GC_CHECK_FIELDS, which the build runs on every list, stops it
+// unless every such word lies in a member, and a pointer is a word of its own.
+// Every use of <C>G_GCKIND passes the field list again, and each pass costs
+// the C compiler about as much as the members of the list, so the macro
+// passes it once, with ACTON_GC_KIND_BIT, to a value v:
+// - bit 8, ACTON_GC_SCALAR, for a member that is not a pointer;
+// - bit 7, ACTON_GC_LATE, for a pointer after word 7, whatever its word;
+// - bit w - 1 for a pointer in word w, from 1 to 7.
+// ACTON_GC_KIND_OF reads v several times, so v is an enumeration constant,
+// which the macro declares in a struct, and the kind is the size of an
+// array in that struct, less 1. The C compiler computes both as it lays out
+// the struct, so it emits no code for them, also not the checks of
+// -fsanitize=undefined. __COUNTER__ gives each expansion of the macro a
+// constant of its own. The preprocessor expands a macro argument once and
+// copies the result to each use of the parameter, so a macro that takes a
+// kind uses it once: two copies declare one constant twice, which stops the
+// build.
+#define ACTON_GC_LATE (1 << ACTON_GC_COUNT_KINDS)
+#define ACTON_GC_SCALAR (2 << ACTON_GC_COUNT_KINDS)
+#define ACTON_GC_KIND_BIT(S, f, X)                                           \
+    | (!ACTON_GC_IS_POINTER(S, f) ? ACTON_GC_SCALAR                          \
+       : 1 << (ACTON_GC_FIRST_WORD(S, f) <= ACTON_GC_COUNT_KINDS             \
+               ? ACTON_GC_FIRST_WORD(S, f) - 1 : ACTON_GC_COUNT_KINDS))
+// The kind of v. Its pointer bits, the bits below ACTON_GC_SCALAR, name
+// words 1 to p, for p from 1 to 7, if they are the lowest p bits, which
+// adding 1 clears, and ACTON_GC_LATE is not one of them.
+#define ACTON_GC_KIND_OF(v)                                                  \
+    ((v) == 0 || (v) == ACTON_GC_SCALAR ? GC_I_PTRFREE                       \
+     : !((v) & ACTON_GC_SCALAR) ? GC_I_NORMAL                                \
+     : ((v) & ((v) + 1) & (ACTON_GC_SCALAR - 1)) == 0 && !((v) & ACTON_GC_LATE) \
+     ? ACTON_GC_CLASS_KIND + __builtin_popcount((v) & (ACTON_GC_SCALAR - 1))  \
      : ACTON_GC_CLASS_KIND)
+#define ACTON_GC_CAT(a, b) a##b
+#define ACTON_GC_KIND(T, FIELDS) ACTON_GC_KIND_N(FIELDS, __COUNTER__)
+#define ACTON_GC_KIND_N(FIELDS, n) ACTON_GC_KIND_V(FIELDS, ACTON_GC_CAT(acton_gc_v_, n))
+#define ACTON_GC_KIND_V(FIELDS, v)                                           \
+    ((int)sizeof(((struct {                                                  \
+        enum { v = 0 FIELDS(ACTON_GC_KIND_BIT, 0) } acton_gc_v_;             \
+        char acton_gc_kind_[1 + ACTON_GC_KIND_OF(v)];                        \
+    } *)0)->acton_gc_kind_) - 1)
 
 #define ACTON_GC_SET_BIT(S, f, bm)                                           \
     if (ACTON_GC_IS_POINTER(S, f))                                           \

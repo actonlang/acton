@@ -1,0 +1,390 @@
+# The count kinds are the collector kinds 5 to 11, which the RTS makes right
+# after the class kind (base/rts/common.h). Kind 4 + p has the bitmap
+# descriptor that names words 1 to p. An object allocated by its field list
+# whose pointers are exactly words 1 to p, for p from 1 to 7, with a scalar
+# after them, is of count kind 4 + p, and the collector scans it by the
+# descriptor of the kind, without a load of its class. Here, for a class of
+# each count kind, a subclass, a closure, an exception and objects of
+# builtin classes that base makes, by their field lists or by hand in C, and
+# by their structs or by hand in Zig:
+#
+# - an object has the kind that its field list gives, or for an object that
+#   Zig code makes, its struct (kindOf in base/builtin/common.zig), or the
+#   kind that base names where it allocates the object by hand;
+# - for an object of a count kind, scanned_words makes an object of 10 words
+#   of that kind, with the same $class, and in every other word the address
+#   of a new object of its own, runs two full collections and returns the
+#   words whose objects survived. These are the words that the descriptor of
+#   the kind names: the collector scans no other word.
+#
+# A class with a pointer after a scalar or with more than 7 pointers before
+# a scalar is of the class kind, a class whose words after $class are all
+# pointers is of the normal kind, which scans every word, and a class
+# without a pointer is of the pointer-free kind. count_kinds.ext.c checks
+# the kinds of the classes here, and of more layouts, at compile time.
+# Before the collections scanned_words zeroes the stack below its frame and
+# the caller-saved registers, so that no copy of an address that calls that
+# returned left there keeps the object of a word that the descriptor does
+# not name. test.hs runs the program in the ordinary mode, in the
+# generational mode and with the write barrier checker.
+
+# The collector kind of o
+def kind_of[T](o: T) -> int:
+    NotImplemented
+
+# The words of an object of 10 words of the kind of o whose objects survive
+# two full collections, as described above
+def scanned_words[T](o: T) -> list[int]:
+    NotImplemented
+
+# The collector kind of the struct that holds the root and the tail of il,
+# which is a tree
+def tree_kind(il: ilist[int]) -> int:
+    NotImplemented
+
+# The bytearrays that actBytearrayFromCStringNoCopy and
+# actBytearrayFromCStringLengthNoCopy make of "ab"
+def c_bytearray() -> bytearray:
+    NotImplemented
+
+def c_bytearray_length() -> bytearray:
+    NotImplemented
+
+
+class Words1:
+    s: str
+    a: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.a = 1
+
+class Words2:
+    s: str
+    t: str
+    a: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.a = 1
+
+class Words3:
+    s: str
+    t: str
+    u: str
+    a: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.a = 1
+
+class Words4:
+    s: str
+    t: str
+    u: str
+    v: str
+    a: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.v = s
+        self.a = 1
+
+class Words5:
+    s: str
+    t: str
+    u: str
+    v: str
+    w: str
+    a: float
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.v = s
+        self.w = s
+        self.a = 0.5
+
+class Words6:
+    s: str
+    t: str
+    u: str
+    v: str
+    w: str
+    x: str
+    a: bool
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.v = s
+        self.w = s
+        self.x = s
+        self.a = True
+
+class Words7:
+    s: str
+    t: str
+    u: str
+    v: str
+    w: str
+    x: str
+    y: str
+    a: int
+    b: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.v = s
+        self.w = s
+        self.x = s
+        self.y = s
+        self.a = 1
+        self.b = 2
+
+# A subclass of Words1 that adds a scalar
+class Words1Sub(Words1):
+    b: int
+
+    def __init__(self, s: str):
+        Words1.__init__(self, s)
+        self.b = 2
+
+# Of the class kind: 8 pointers before a scalar
+class Words8:
+    s: str
+    t: str
+    u: str
+    v: str
+    w: str
+    x: str
+    y: str
+    z: str
+    a: int
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.v = s
+        self.w = s
+        self.x = s
+        self.y = s
+        self.z = s
+        self.a = 1
+
+# Of count kind 2: the struct has the pointers before the scalar
+class Words13:
+    s: str
+    a: int
+    t: str
+
+    def __init__(self, s: str):
+        self.s = s
+        self.a = 1
+        self.t = s
+
+# Of count kind 1: the struct has the pointer before the scalar
+class Word2:
+    a: int
+    s: str
+
+    def __init__(self, s: str):
+        self.a = 1
+        self.s = s
+
+# Of the class kind: a subclass of Words1 that adds a pointer after its
+# scalar
+class Words1PtrSub(Words1):
+    t: str
+
+    def __init__(self, s: str):
+        Words1.__init__(self, s)
+        self.t = s
+
+# Of the normal kind: no scalar
+class Pointers:
+    s: str
+    t: str
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+
+class Pointers9:
+    s: str
+    t: str
+    u: str
+    v: str
+    w: str
+    x: str
+    y: str
+    z: str
+    r: str
+
+    def __init__(self, s: str):
+        self.s = s
+        self.t = s
+        self.u = s
+        self.v = s
+        self.w = s
+        self.x = s
+        self.y = s
+        self.z = s
+        self.r = s
+
+# Of the pointer-free kind: no pointer
+class Scalars:
+    a: int
+    b: float
+
+    def __init__(self):
+        self.a = 1
+        self.b = 0.5
+
+class Empty:
+    def __init__(self):
+        pass
+
+# error_message and _exception_show in words 1 and 2, the latter an atomic
+# pointer
+class Fault(Exception):
+    code: int
+
+    def __init__(self, code: int):
+        self.error_message = "fault"
+        self.code = code
+
+def capture(a: str, k: int) -> pure () -> (str, int):
+    return lambda: (a, k)
+
+# The count kind that names words 1 to p
+def count(p: int) -> int:
+    return 4 + p
+
+def check[T](name: str, o: T, p: int) -> bool:
+    kind = kind_of(o)
+    if kind != count(p):
+        print(name, "of kind", kind, "not", count(p))
+        return False
+    scanned = scanned_words(o)
+    if scanned != list(range(1, p + 1)):
+        print(name, "collections kept the objects of words", scanned, "but kind", kind, "names words 1 to", p)
+        return False
+    return True
+
+def check_kind[T](name: str, o: T, kind: int) -> bool:
+    if kind_of(o) != kind:
+        print(name, "of kind", kind_of(o), "not", kind)
+        return False
+    return True
+
+actor main(env):
+    action def __startup__():
+        ok = True
+        ok = check("Words1", Words1("s"), 1) and ok
+        ok = check("Words2", Words2("s"), 2) and ok
+        ok = check("Words3", Words3("s"), 3) and ok
+        ok = check("Words4", Words4("s"), 4) and ok
+        ok = check("Words5", Words5("s"), 5) and ok
+        ok = check("Words6", Words6("s"), 6) and ok
+        ok = check("Words7", Words7("s"), 7) and ok
+        ok = check("Words1Sub", Words1Sub("s"), 1) and ok
+        ok = check("closure of a str and an int", capture("s", 3), 1) and ok
+        ok = check("Fault", Fault(3), 2) and ok
+
+        big = bigint(3) * 340282366920938463481821351505477763073
+        ok = check("bigint", big, 1) and ok
+        ok = check("iterator of a bytearray", iter(bytearray(b"ab")), 1) and ok
+        ok = check_kind("list", [1, 2], 1) and ok
+        ok = check_kind("iterator of a list", iter([1, 2]), 1) and ok
+        ok = check_kind("iterator of a str", iter("ab"), 4) and ok
+        ok = check_kind("iterator of bytes", iter(b"ab"), 4) and ok
+        ok = check_kind("dict", {"a": 1}, 1) and ok
+        ok = check_kind("set", {1, 2}, 1) and ok
+        ok = check_kind("flatdict", flatdict([(1, "a")]), 1) and ok
+        ok = check_kind("iterator of a flatdict", iter(flatdict([(1, "a")])), 1) and ok
+
+        d = {"a": 1}
+        ok = check_kind("deserialized dict", deserialize(serialize(d)), 1) and ok
+        ok = check_kind("iterator of a dict", iter(d), 1) and ok
+        ok = check_kind("keys of a dict", d.keys(), 1) and ok
+        ok = check_kind("values of a dict", d.values(), 1) and ok
+        ok = check_kind("items of a dict", d.items(), 1) and ok
+
+        e = idict([("a", 1), ("b", 2)])
+        f = idict([("b", 3), ("c", 4)])
+        ok = check("idict", e, 2) and ok
+        ok = check("idict that freeze makes", freeze({"a": 1}), 2) and ok
+        ok = check("union of idicts", e | f, 2) and ok
+        ok = check("intersection of idicts", e & f, 2) and ok
+        ok = check("difference of idicts", e - f, 2) and ok
+        ok = check("symmetric difference of idicts", e ^ f, 2) and ok
+        ok = check("deserialized idict", deserialize(serialize(e)), 2) and ok
+        ok = check("iterator of an idict", iter(e), 1) and ok
+        ok = check("keys of an idict", e.keys(), 1) and ok
+        ok = check("values of an idict", e.values(), 1) and ok
+        ok = check("items of an idict", e.items(), 1) and ok
+        ok = check("deserialized iterator of an idict", deserialize(serialize(e.items())), 1) and ok
+
+        s = {1, 2}
+        t = {2, 3}
+        ok = check_kind("union of sets", s | t, 1) and ok
+        ok = check_kind("intersection of sets", s & t, 1) and ok
+        ok = check_kind("difference of sets", s - t, 1) and ok
+        ok = check_kind("symmetric difference of sets", s ^ t, 1) and ok
+        u = iset([1, 2])
+        v = iset([2, 3])
+        ok = check("iset", u, 2) and ok
+        ok = check("iset that freeze makes", freeze({1, 2}), 2) and ok
+        ok = check("union of isets", u | v, 2) and ok
+        ok = check("intersection of isets", u & v, 2) and ok
+        ok = check("difference of isets", u - v, 2) and ok
+        ok = check("symmetric difference of isets", u ^ v, 2) and ok
+        ok = check("deserialized iset", deserialize(serialize(u)), 2) and ok
+        ok = check("iterator of an iset", iter(u), 1) and ok
+        ok = check_kind("deserialized set", deserialize(serialize(s)), 1) and ok
+        ok = check_kind("iterator of a set", iter(s), 1) and ok
+
+        ba = bytearray(b"ab")
+        ok = check_kind("sum of bytearrays", ba + ba, 1) and ok
+        ok = check_kind("deserialized bytearray", deserialize(serialize(ba)), 1) and ok
+        made: bytearray = Collection.__fromiter__([97, 98])
+        ok = check_kind("bytearray of __fromiter__", made, 1) and ok
+        ok = check_kind("upper of a bytearray", ba.upper(), 1) and ok
+        ok = check_kind("bytearray times 3", ba * 3, 1) and ok
+        ok = check_kind("bytearray of a C string", c_bytearray(), 1) and ok
+        ok = check_kind("bytearray of a C string and a length", c_bytearray_length(), 1) and ok
+
+        il = ilist(range(100))
+        ok = check("ilist that freeze makes", freeze([1, 2]), 2) and ok
+        ok = check("view of an ilist", il[1:90], 2) and ok
+        joined = il + il
+        ok = check("tree of an ilist", joined, 2) and ok
+        ok = check("iterator of an ilist", iter(il), 1) and ok
+        # Not an object of a class: the normal kind scans all of it
+        if tree_kind(joined) != 1:
+            print("root and tail of a tree of kind", tree_kind(joined), "not 1")
+            ok = False
+
+        ok = check_kind("Words8", Words8("s"), 4) and ok
+        ok = check("Words13", Words13("s"), 2) and ok
+        ok = check("Word2", Word2("s"), 1) and ok
+        ok = check_kind("Words1PtrSub", Words1PtrSub("s"), 4) and ok
+        ok = check_kind("Pointers", Pointers("s"), 1) and ok
+        ok = check_kind("Pointers9", Pointers9("s"), 1) and ok
+        ok = check_kind("Scalars", Scalars(), 0) and ok
+        ok = check_kind("Empty", Empty(), 0) and ok
+
+        if ok:
+            print("count kinds OK")
+        env.exit(0 if ok else 1)

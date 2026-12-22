@@ -1,30 +1,34 @@
 # The objects of the classes, actors and closures of generated code are
 # allocated in the kind that the field list of their struct gives: the
 # pointer-free kind without a pointer member, the normal kind if every word
-# is a pointer member, else the class kind, which the collector scans by the
-# descriptor of the class. Here an object of each storage combination, made
-# by its constructor, by deserialize in one phase and in two, and by the C
-# code of the RTS where it raises an exception, has its expected kind, and:
+# is a pointer member, the count kind of the pointer words if they are
+# words 1 to p, for p up to 7, which the collector scans by the descriptor
+# of the kind, else the class kind, which it scans by the descriptor of the
+# class. Here an object of each storage combination, made by its
+# constructor, by deserialize in one phase and in two, and by the C code of
+# the RTS where it raises an exception, has its expected kind, and:
 #
 # - each of its pointer words holds the only reference to a new list or
 #   string, or with a cptr to a new object of C code, which survive full
 #   collections and the allocations after them, which reuse the memory of
 #   what the collections reclaim;
-# - each word of an object of the pointer-free or the class kind that the
-#   descriptor of its class does not name holds the address of a new object
-#   that nothing else refers to during the collections, and these objects
-#   are reclaimed: integer words and the words of a vector of floats keep
-#   nothing alive. The words get their values back after the collections,
-#   and the program checks them.
+# - each word of an object of the pointer-free kind, a count kind or the
+#   class kind that the descriptor of its class does not name holds the
+#   address of a new object that nothing else refers to during the
+#   collections, and these objects are reclaimed: integer words and the
+#   words of a vector of floats keep nothing alive. The words get their
+#   values back after the collections, and the program checks them.
 #
-# Of the builtin classes that base writes in C, the objects that $NEW and
-# $DNEW make are in the kinds of their field lists, and so are all bigints,
-# arrays, bitarrays and bitsets, the ilists that ilist.zig makes, the idicts
-# and isets that idict.zig and iset.zig make and their iterators, and the
-# iterators of str and bytes, which str.c makes. An object of these that mixes
-# pointers and scalars is in the class kind, and both points above hold for it,
-# where its pointer words hold the only references to its data, its digits or
-# what it iterates over. The program checks this for:
+# Of the builtin classes of base, the objects that $NEW and $DNEW make are in
+# the kinds of their field lists, and so are all bigints, arrays, bitarrays
+# and bitsets. The ilists that ilist.zig allocates, the idicts and isets that
+# idict.zig and iset.zig allocate and their iterators are in the kinds of
+# their structs, which kindOf in base/builtin/common.zig gives as for the
+# field lists of the same layouts. str.c makes the iterators of str and bytes
+# in the class kind. An object of these that mixes pointers and scalars is in
+# a count kind or the class kind, and both points above hold for it, where its
+# pointer words hold the only references to its data, its digits or what it
+# iterates over. The program checks this for:
 #
 # - bigints, arrays, bitarrays and bitsets, made by their constructors or
 #   other C code and by deserialize;
@@ -47,9 +51,14 @@
 
 from std.fixedarray import FixedArray, from_iterable
 
-# The collector kind of o: 0 pointer-free, 1 normal, 4 the class kind
+# The collector kind of o: 0 pointer-free, 1 normal, 4 the class kind, 5 to
+# 11 the count kinds
 def kind_of[T](o: T) -> int:
     NotImplemented
+
+# The count kind whose descriptor names words 1 to p (base/rts/common.h)
+def count(p: int) -> int:
+    return 4 + p
 
 # Stores the address of a new object into every word of o, up to the size of
 # the memory that the collector gave o, that the descriptor of its class does
@@ -204,7 +213,7 @@ def table(n: int) -> dict[int, list[int]]:
 # The iterators of a list, of the keys, values and items of a dict and of a
 # set, and an iset, with numbers from 10000 on, apart from those of the other
 # objects. iter() makes these iterators in the normal kind, and deserialize
-# makes them and the iset with $DNEW.
+# makes them and the iset in the kinds of their field lists or structs.
 def collection_objects(n: int) -> list[value]:
     m = 10000 + n
     objs: list[value] = []
@@ -663,6 +672,11 @@ actor main(env):
                          "iterator of the values of an idict",
                          "iterator of the items of an idict", "changed iset",
                          "iterator of an iset"]
+        # str.c makes the iterators of a str and of bytes in the class kind. A
+        # view, a tree, a changed idict and a changed iset have two pointers,
+        # and their iterators one
+        builtin_kinds = ([count(1) for _ in range(10)] + [4, 4, count(1)] +
+                         [count(p) for p in [2, 2, 1, 1, 2, 1, 1, 1, 2, 1]])
         made = [builtins(i) for i in range(n)]
         copied: list[list[value]] = []
         for i in range(n):
@@ -670,8 +684,10 @@ actor main(env):
         collection_names = ["iterator of a list", "iterator of the keys of a dict",
                             "iterator of the values of a dict", "iterator of the items of a dict",
                             "iterator of a set", "iset"]
+        collection_kinds = [count(2), count(2), count(2), count(2), count(1), count(2)]
         copied_collections = [copies(collection_objects(i)) for i in range(n)]
         container_names = ["list", "ilist", "iset"]
+        container_kinds = [count(1), count(2), count(2)]
         containers = [collections(i) for i in range(n)]
         infos = [env.rts.perf_info() for i in range(n)]
         idicts = [changed(i) for i in range(n)]
@@ -683,46 +699,46 @@ actor main(env):
 
         check_kinds(errors, "Point", points, 0)
         check_kinds(errors, "OptScalars", opts, 0)
-        check_kinds(errors, "Scalars", scalars, 4)
-        check_kinds(errors, "Fixed", fixeds, 4)
-        check_kinds(errors, "Optionals", optionals, 4)
+        check_kinds(errors, "Scalars", scalars, count(2))
+        check_kinds(errors, "Fixed", fixeds, count(1))
+        check_kinds(errors, "Optionals", optionals, count(2))
         check_kinds(errors, "SubOptionals", subs, 4)
-        check_kinds(errors, "Holder", holders, 4)
+        check_kinds(errors, "Holder", holders, count(1))
         check_kinds(errors, "IntHolder", intholders, 4)
         check_kinds(errors, "OptHolder", optholders, 4)
-        check_kinds(errors, "Fault", faults, 4)
+        check_kinds(errors, "Fault", faults, count(3))
         check_kinds(errors, "Pair", pairs, 1)
         check_kinds(errors, "Refs", refs, 1)
-        check_kinds(errors, "Handle", handles, 4)
-        check_kinds(errors, "Defaults", defaults, 4)
+        check_kinds(errors, "Handle", handles, count(2))
+        check_kinds(errors, "Defaults", defaults, count(1))
         check_kinds(errors, "Wider", wides, 4)
         check_kinds(errors, "Counter", counters, 4)
-        check_kinds(errors, "closure of an int and a list", closures, 4)
+        check_kinds(errors, "closure of an int and a list", closures, count(1))
         check_kinds(errors, "closure of ints", int_closures, 0)
         check_kinds(errors, "closure of a list", ref_closures, 1)
-        check_kinds(errors, "IndexError of the RTS", index_errors, 4)
-        check_kinds(errors, "deserialized Scalars", copied_scalars, 4)
+        check_kinds(errors, "IndexError of the RTS", index_errors, count(2))
+        check_kinds(errors, "deserialized Scalars", copied_scalars, count(2))
         check_kinds(errors, "deserialized OptScalars", copied_opts, 0)
-        check_kinds(errors, "Scalars of two phases", twophase_scalars, 4)
+        check_kinds(errors, "Scalars of two phases", twophase_scalars, count(2))
         check_kinds(errors, "OptScalars of two phases", twophase_opts, 0)
-        check_kinds(errors, "closure of two phases", twophase_closures, 4)
+        check_kinds(errors, "closure of two phases", twophase_closures, count(1))
         check_kinds(errors, "closure of ints of two phases", twophase_int_closures, 0)
-        check_kinds(errors, "Vectors", vectors, 4)
-        check_kinds(errors, "Vectors of two phases", twophase_vectors, 4)
+        check_kinds(errors, "Vectors", vectors, count(1))
+        check_kinds(errors, "Vectors of two phases", twophase_vectors, count(1))
         check_kinds(errors, "closure of a vector", vector_closures, 0)
         check_kinds(errors, "closure of a vector of two phases", twophase_vector_closures, 0)
         for j in range(len(builtin_names)):
-            check_kinds(errors, builtin_names[j], [made[i][j] for i in range(n)], 4)
-            check_kinds(errors, "deserialized " + builtin_names[j], [copied[i][j] for i in range(n)], 4)
+            check_kinds(errors, builtin_names[j], [made[i][j] for i in range(n)], builtin_kinds[j])
+            check_kinds(errors, "deserialized " + builtin_names[j], [copied[i][j] for i in range(n)], builtin_kinds[j])
         for j in range(len(collection_names)):
-            check_kinds(errors, "deserialized " + collection_names[j], [copied_collections[i][j] for i in range(n)], 4)
+            check_kinds(errors, "deserialized " + collection_names[j], [copied_collections[i][j] for i in range(n)], collection_kinds[j])
         for j in range(len(container_names)):
-            check_kinds(errors, container_names[j] + " of its constructor", [containers[i][j] for i in range(n)], 4)
-        check_kinds(errors, "dict of perf_info", infos, 4)
-        check_kinds(errors, "changes of an idict", idict_changes, 4)
-        check_kinds(errors, "changed entry of an idict", idict_entries, 4)
-        check_kinds(errors, "changes of an iset", iset_changes, 4)
-        check_kinds(errors, "changed entry of an iset", iset_entries, 4)
+            check_kinds(errors, container_names[j] + " of its constructor", [containers[i][j] for i in range(n)], container_kinds[j])
+        check_kinds(errors, "dict of perf_info", infos, count(2))
+        check_kinds(errors, "changes of an idict", idict_changes, count(3))
+        check_kinds(errors, "changed entry of an idict", idict_entries, count(2))
+        check_kinds(errors, "changes of an iset", iset_changes, count(3))
+        check_kinds(errors, "changed entry of an iset", iset_entries, count(1))
 
         poisoned = (poison_all(points) + poison_all(opts) + poison_all(scalars) +
                     poison_all(fixeds) + poison_all(optionals) + poison_all(subs) +

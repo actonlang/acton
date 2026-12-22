@@ -419,6 +419,13 @@ _Static_assert(offsetof(struct B_strN, left) == offsetof(struct B_str, base), "a
 _Static_assert(offsetof(struct B_strN, right) == sizeof(struct B_str), "a str node's right is past a view's struct");
 _Static_assert(offsetof(struct B_bytesN, left) == offsetof(struct B_bytes, base), "a bytes node's left is a view's base");
 _Static_assert(offsetof(struct B_bytesN, right) == sizeof(struct B_bytes), "a bytes node's right is past a view's struct");
+// The kind that the field list of str or bytes gives, as $NEW would allocate
+// a value in, is the class kind, which marks a value by these descriptors
+// whatever its form
+_Static_assert(ACTON_GC_KIND(struct B_str, B_strG_GCFIELDS) == ACTON_GC_CLASS_KIND,
+               "the field list of str must give the class kind");
+_Static_assert(ACTON_GC_KIND(struct B_bytes, B_bytesG_GCFIELDS) == ACTON_GC_CLASS_KIND,
+               "the field list of bytes must give the class kind");
 void str_describe(void) {
     GC_word str_bm[GC_BITMAP_SIZE(struct B_strN)] = {0};
     GC_set_bit(str_bm, offsetof(struct B_strN, left) / sizeof(GC_word));

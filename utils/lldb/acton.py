@@ -1097,13 +1097,16 @@ WORD = 8
 CHUNK = 1 << 24
 
 # Object kinds of the collector that need a name: GC_I_PTRFREE (0) from
-# gc_inline.h, UNCOLLECTABLE (2) and AUNCOLLECTABLE (3) from gc_priv.h, and
-# the class kind (4), ACTON_GC_CLASS_KIND in base/rts/common.h. The
-# collector does not scan the words of pointer-free objects. It never
-# collects uncollectable objects and scans those that hold pointers at every
-# collection, which makes them roots. In an object of the class kind it
-# scans only the words that the descriptor of the object's class names.
-GC_KIND_NAMES = {0: "pointer-free", 2: "uncollectable", 3: "uncollectable, pointer-free", 4: "class kind"}
+# gc_inline.h, UNCOLLECTABLE (2) and AUNCOLLECTABLE (3) from gc_priv.h, the
+# class kind (4), ACTON_GC_CLASS_KIND in base/rts/common.h, and the count
+# kinds (5 to 11) after it. The collector does not scan the words of
+# pointer-free objects. It never collects uncollectable objects and scans
+# those that hold pointers at every collection, which makes them roots. In
+# an object of the class kind it scans only the words that the descriptor of
+# the object's class names, and in an object of a count kind only the words
+# that the bitmap descriptor of the kind names.
+GC_KIND_NAMES = {0: "pointer-free", 2: "uncollectable", 3: "uncollectable, pointer-free", 4: "class kind",
+                 **{k: "count kind" for k in range(5, 12)}}
 GC_POINTER_FREE = (0, 3)
 GC_UNCOLLECTABLE = 2
 GC_CLASS_KIND = 4
@@ -1256,7 +1259,8 @@ class _Memory:
         self.found: dict = {}       # (start, end) -> address and value of the words that point there
         self.bases: dict = {}       # word address -> start of its GC object, or 0
         self.objects: dict = {}     # start of a GC object -> (size, kind, marked, class)
-        self.scans: dict = {}       # start of an object of the class kind -> its scanned words
+        self.scans: dict = {}       # start of an object of the class kind or a bitmap kind -> its scanned words
+        self.bitmaps: dict = {}     # kind -> its bitmap descriptor, or None
 
     def _read(self, start: int, end: int) -> int:
         """Copy the readable memory between start and end, and return its size"""
@@ -1365,15 +1369,33 @@ class _Memory:
             raise RuntimeError(f"0x{addr:x}: {err.GetCString()}")
         return value
 
-    def scanned(self, base: int, size: int) -> List[bool]:
-        """Whether the collector scans each word of the object of the class
-        kind at base: the words that the descriptor at byte 8 ($GCdescr) of
-        the class struct that the object's first word points to names, and
-        none while that word is NULL (GC_per_object_descr in bdwgc's
-        gc_pmark.h)"""
+    def kind_bitmap(self, kind: int) -> Optional[int]:
+        """The bitmap descriptor by which the collector scans every object
+        of kind, as for the count kinds, or None if the kind has another
+        descriptor (ok_descriptor of GC_obj_kinds in bdwgc's gc_priv.h,
+        which the size of an object is added to if ok_relocate_descr)"""
+        if kind not in self.bitmaps:
+            k = self.target.FindFirstGlobalVariable("GC_obj_kinds").GetValueForExpressionPath(f"[{kind}]")
+            if not k.IsValid():
+                raise RuntimeError("No debug info for GC_obj_kinds: is this a debug build of an Acton program?")
+            descr = k.GetChildMemberWithName("ok_descriptor").GetValueAsUnsigned()
+            relocate = k.GetChildMemberWithName("ok_relocate_descr").GetValueAsUnsigned()
+            self.bitmaps[kind] = descr if descr & 3 == GC_DS_BITMAP and not relocate else None
+        return self.bitmaps[kind]
+
+    def scanned(self, base: int, size: int, kind: int) -> List[bool]:
+        """Whether the collector scans each word of the object at base, of
+        the class kind or a kind with a bitmap descriptor: in the class kind
+        the words that the descriptor at byte 8 ($GCdescr) of the class
+        struct that the object's first word points to names, and none while
+        that word is NULL (GC_per_object_descr in bdwgc's gc_pmark.h), else
+        the words that the bitmap descriptor of the kind names"""
         if base not in self.scans:
-            cls = self._word(base)
-            descr = self._word(cls + WORD) if cls else 0
+            if kind == GC_CLASS_KIND:
+                cls = self._word(base)
+                descr = self._word(cls + WORD) if cls else 0
+            else:
+                descr = self.kind_bitmap(kind)
             self.scans[base] = self._described(descr, size // WORD)
         return self.scans[base]
 
@@ -1452,9 +1474,9 @@ def _referrers(mem: _Memory, start: int, end: int, depth: int, max_depth: int, p
             lines.append(f"{indent}<- free heap memory{count}")
             continue
         base, size, kind, marked, cls = obj
-        if kind == GC_CLASS_KIND:
+        if kind == GC_CLASS_KIND or mem.kind_bitmap(kind) is not None:
             # The words that the descriptor does not name keep nothing alive
-            scanned = mem.scanned(base, size)
+            scanned = mem.scanned(base, size, kind)
             unscanned = [w for w in words if not scanned[(w - base) // WORD]]
             words = [w for w in words if scanned[(w - base) // WORD]]
             if unscanned:
@@ -1497,10 +1519,12 @@ def cmd_refs(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutionC
     pointers. Each word is shown with what it is in: a GC object (with its
     start, class, size, mark bit and kind), a stack frame or register of a
     thread, or a static root. In an object of the class kind, the collector
-    scans only the words that the descriptor of its class names, and a word
-    that it does not name is shown as not scanned. For each marked GC object
-    among them that the collector scans the word of, the search repeats, up
-    to N objects deep (default 10), so that each branch ends at a root.
+    scans only the words that the descriptor of its class names, and in an
+    object of a count kind only the words that the descriptor of the kind
+    names: a word that it does not name is shown as not scanned. For each
+    marked GC object among them that the collector scans the word of, the
+    search repeats, up to N objects deep (default 10), so that each branch
+    ends at a root.
 
     -s/--summary: instead of the tree, one line per root, which counts the
                   words of the root that lead to ADDRESS and lists the

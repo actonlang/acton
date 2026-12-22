@@ -29,6 +29,10 @@ export fn acton_malloc_class(size: usize) callconv(.c) ?*anyopaque {
     return std.c.calloc(1, size);
 }
 
+export fn acton_malloc_count(size: usize, _: c_int) callconv(.c) ?*anyopaque {
+    return std.c.calloc(1, size);
+}
+
 export fn @"$RAISE"(e: *const common.Exception) callconv(.c) noreturn {
     @panic(e.error_message.bytes.?[0..@intCast(e.error_message.nbytes)]);
 }
@@ -317,4 +321,30 @@ test "few changes of isets" {
         }
         try expectEqual(0, count);
     }
+}
+
+// Kinds ///////////////////////////////////////////////////////////////////////
+
+// The kinds that kindOf gives, which are those that ACTON_GC_KIND gives for
+// field lists of the same layouts
+test "kinds of layouts" {
+    const P = ?*anyopaque;
+    const C = *Class;
+    const Kind = common.Kind;
+    const kindOf = common.kindOf;
+    try expectEqual(Kind.count(1), kindOf(extern struct { class: C, a: P, s: i64 }));
+    try expectEqual(Kind.count(2), kindOf(extern struct { class: C, a: P, b: P, s: u8 }));
+    try expectEqual(Kind.count(7), kindOf(extern struct { class: C, a: [7]P, s: f64 }));
+    // Pointers in a struct of their own, then a scalar
+    try expectEqual(Kind.count(2), kindOf(extern struct { class: C, e: extern struct { k: P, v: P, h: u64 } }));
+    // More than 7 pointers before a scalar, or a pointer after one
+    try expectEqual(Kind.class, kindOf(extern struct { class: C, a: [8]P, s: i64 }));
+    try expectEqual(Kind.class, kindOf(extern struct { class: C, a: P, s: i64, b: P }));
+    try expectEqual(Kind.class, kindOf(extern struct { class: C, s: i64, a: P }));
+    try expectEqual(Kind.normal, kindOf(extern struct { class: C, a: [9]P }));
+    try expectEqual(Kind.pointer_free, kindOf(extern struct { class: C, s: i64, t: f64 }));
+    try expectEqual(Kind.pointer_free, kindOf(extern struct { class: C }));
+    // A count kind does not scan word 0, where a struct without a class has a
+    // pointer
+    try expectEqual(Kind.normal, kindOf(extern struct { a: P, s: i64 }));
 }

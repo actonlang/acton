@@ -11,7 +11,8 @@ Acton processes contain two heaps with fundamentally different rules:
   objects of the normal kind: an integer there that holds a cast pointer value
   pins the object it points to, even though the type system thinks it is an
   integer. An integer field of an object of the class kind, every actor among
-  them, or of the pointer-free kind keeps nothing alive (see below).
+  them, of a count kind or of the pointer-free kind keeps nothing alive (see
+  below).
   Objects allocated pointer-free (`acton_malloc_atomic`) are not scanned at
   all: boxed scalars (`int`, `float`, `complex`, the fixed-width integers),
   ranges, slice bounds, bigint digits and string and byte data. A pointer
@@ -58,10 +59,10 @@ The deserializers of `B_Msg` and `B_Actor` allocate with `acton_new`, since
 the builtin `deserialize()`, which the top level of a module can call, runs
 them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
-stored first: `make` in `base/builtin/common.zig`, `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
-in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
-`GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
-`GC_I_PTRFREE`.
+stored first: `make` in `base/builtin/common.zig` for every kind, `unfilled`
+and `tuple3` in `base/builtin/str.zig`, `new_bytes` in `base/acton.zig` and
+`tuple2` in `base/builtin/int.zig` as for `GC_I_NORMAL`, and `box` and
+`complex` in `base/builtin/int.zig` as for `GC_I_PTRFREE`.
 The containers written in Zig make their objects with `newIn` and `cleared`
 of `base/builtin/common.zig`. These refuse to compile for a struct that has a
 scalar before a pointer, so that the pointers of an object are always the
@@ -71,29 +72,48 @@ struct for is allocated in the kind that the field list of the struct gives,
 `<C>G_GCKIND` (below): by its constructor, `$NEWACTOR`, its deserializer and
 `$closure_deserialize`, which reads the kind from the layout of the closure,
 and by the C functions that make such objects, `RAISE` for an exception and
-the generated constructors, such as `stdQ_xmlQ_NodeG_new`. Of the structs
-written in C, messages, the RTS's construction contexts and `Actor` are of
-the class kind, `ACTON_GC_CLASS_KIND`, and the boxed scalars of `toB_int`
-and its siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`,
-as their constructors write every field. `$NEW` and `$DNEW` allocate an
-object of a builtin class in the kind that its field list gives, and so
-does all code of base that makes an ilist, an idict, an iset, a bigint, an
-array, a bitarray or a bitset. So ilists, idicts, isets, the iterators of
-these and of bytearrays, arrays, bitarrays and bitsets, and the lists,
-dicts, bytearrays and iterators that `$NEW` and `$DNEW` make, such as the
-iterators of lists, dicts and sets that deserialize makes, are of the class
-kind. The nodes of an ilist, idict or iset are of the normal kind, and the
-object that holds the changes of an idict or iset and the entries it has
-beside its table are of the class kind, with
-descriptors of their own (`base/builtin/hash_tree.zig`). `str.c` allocates
-the values and iterators of strings and bytes in the kinds of their forms
-(`str_describe`). The classes of one word, such as `NoneType`, `$Cont` and
-`$Serializable`, and the ranges that `$DNEW` makes are of the pointer-free
-kind, which is not cleared. The lists, dicts, sets, their iterators and the
-bytearrays that other code makes, such as `iter()` of a list, and the
-payloads of the shared closures are of the normal kind, `GC_I_NORMAL`. Every
-class struct holds a word for a GC descriptor of its instances at byte 8
-(`$GCdescr`, see `base/builtin/class_hierarchy.h`).
+the generated constructors, such as `stdQ_xmlQ_NodeG_new`. `$NEW` and
+`$DNEW` allocate an object of a builtin class in the kind that its field
+list gives, and so does the C code that allocates an `Actor`, a bigint, an
+array, a bitarray or a bitset. Zig code allocates an object in the kind of
+its struct, which `kindOf` in `base/builtin/common.zig` computes by the
+rule below, as for a field list of the same layout, or in a kind that it
+names at the site. It allocates ilists, idicts, isets, their iterators and
+the iterators of dicts and sets that deserialize makes in the kinds of their
+structs. So the ilists, idicts and isets that it allocates, the iterators
+of these and of bytearrays, arrays, bitarrays and bitsets, the iterators of
+lists, dicts and sets that deserialize makes, and the lists, dicts,
+bytearrays and iterators that `$NEW` and `$DNEW` make are of a count kind
+or the class kind, as the rule below gives. The classes of one word, such as
+`NoneType`, `$Cont` and `$Serializable`, and the ranges that `$DNEW` makes
+are of the pointer-free kind, which is not cleared. The
+struct that holds the root and the tail of a tree, `struct B_ilist_tree`,
+which is not an object of a class, and the nodes of an ilist, idict or
+iset are of the normal kind. The objects that hold the changes of an idict
+or iset and the entries that they have beside their tables are in the
+count kinds of their structs (`base/builtin/hash_tree.zig`). The C code of
+base allocates the other builtin objects that it makes by hand, in the
+kind that it names at each site, whatever their field lists give. Messages
+and the RTS's construction contexts are of the class kind,
+`ACTON_GC_CLASS_KIND`, and the boxed scalars of `toB_int` and its
+siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`, as their
+constructors write every field.
+`str.c` allocates the values of strings and bytes in the kinds of their
+forms (`str_describe`), and their iterators in the class kind. The field
+lists of `struct B_str` and `struct B_bytes` do not show those forms, but
+they give the class kind, whose descriptors mark every form, and `str.c`
+checks that they do. The tuples, the payloads of the shared closures, and
+the lists and flatdicts, their iterators and the bytearrays that base makes
+by hand, such as a list display or `iter()` of a list, are of the normal
+kind, `GC_I_NORMAL`. Zig code names the normal kind for the dicts and sets
+that it makes, such as a display, the union of two sets or a dict or set
+that deserialize makes, and for the iterators that `iter()` of a dict or a
+set and `keys()`, `values()` and `items()` of a dict give
+(`base/builtin/dict.zig`, `base/builtin/set.zig`). It names the class kind
+for the tables of dicts, idicts, sets and isets, which have descriptors of
+their own (`base/builtin/hash_table.zig`, `base/builtin/slot_table.zig`).
+Every class struct holds a word for a GC descriptor of its instances at
+byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
 
 The class kind is kind 4, which the RTS makes right after `GC_INIT`, and
 which has thread-local free lists (`thread_freelists_kinds` in
@@ -103,10 +123,31 @@ that its first word leads to, so the integer fields of a message, such as
 does not read them. `acton_new` and `acton_new_gc` store `$class` behind a
 compiler barrier: the collector scans nothing in an object whose first
 word is still NULL.
-Messages, construction contexts, actors, and the objects of the generated
-classes and closures and of the builtin classes above whose field lists
-name both pointers and scalars are the objects of the class kind. The
-normal and the pointer-free kind do not read the descriptor.
+The count kinds are kinds 5 to 11, which the RTS makes right after the
+class kind, and which have thread-local free lists too. Kind 4 + p has the
+bitmap descriptor that names words 1 to p. The collector scans an object
+of a count kind by the descriptor of the kind, without the load of its
+class that the class kind takes for every object it marks. `acton_new`
+allocates the count kinds with `acton_malloc_count`, and so does `make` in
+`base/builtin/common.zig`, and `acton_new_gc` allocates none: `$NEWACTOR`
+checks that an actor is not of one.
+An object allocated by its field list gets the kind that the list gives
+(`ACTON_GC_KIND` in `base/rts/common.h`), and an object that Zig code
+allocates by its struct gets the kind that `kindOf` in
+`base/builtin/common.zig` gives by the same rule:
+
+- with no pointer, the pointer-free kind;
+- if every word after `$class` is a pointer, the normal kind;
+- if its pointers are exactly words 1 to p, for p from 1 to 7, with
+  scalars after them, count kind 4 + p;
+- with any other layout, where a pointer comes after a scalar or more than
+  seven pointers come before one, the class kind.
+
+So every actor is of the class kind: the actor header holds integers
+between its pointers. A Zig struct without a class, such as a node of a
+tree, is of the normal kind if it holds a pointer, as the count kinds do
+not scan word 0. The normal, the pointer-free and the count kinds do not
+read the descriptor of the class.
 
 Every instance struct has a field list, a macro `<C>G_GCFIELDS` that names
 the members after `$class`, in the struct that declares each of them:
@@ -118,7 +159,8 @@ are the words after `$class` unless a parent holds a scalar. The code
 generator emits the list of every class, actor, closure and continuation
 that it declares a struct for, next to the struct, together with
 `<C>G_GCKIND`, the kind that the list gives: pointer-free without a pointer
-member, normal if every word after `$class` is a pointer member, else
+member, normal if every word after `$class` is a pointer member, count
+kind 4 + p if its pointer members are exactly words 1 to p, p up to 7, else
 the class kind. The objects of the class are allocated in that kind. An
 object of the pointer-free kind is not cleared: its constructor sets the
 presence words of its optional scalars and its `__init__` writes every
@@ -212,11 +254,11 @@ declares it: no struct that holds the attribute is complete there, and the
 C compiler adds errors about the incomplete struct after the message.
 
 The descriptor names the words of pointer type only, and the collector
-scans no other word of an object of the class kind and no word of an object
-of the pointer-free kind. An integer field keeps nothing alive, so a C
-extension keeps a pointer to GC memory in a member of pointer type, such as
-a `cptr` or `?cptr` attribute, never in an integer field. The C extensions
-of base and std keep theirs in such attributes.
+scans no other word of an object of the class kind or a count kind and no
+word of an object of the pointer-free kind. An integer field keeps nothing
+alive, so a C extension keeps a pointer to GC memory in a member of pointer
+type, such as a `cptr` or `?cptr` attribute, never in an integer field. The
+C extensions of base and std keep theirs in such attributes.
 
 ## Write barrier
 

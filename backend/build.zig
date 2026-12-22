@@ -198,7 +198,7 @@ fn gcTinyFreelists(t: std.Target, size_limit: u32) u32 {
 
 // Same as gcThreadFreelistsKinds in base/build.zig.
 fn gcThreadFreelistsKinds(enable_threads: bool) u32 {
-    return if (enable_threads) 5 else 0;
+    return if (enable_threads) 12 else 0;
 }
 
 // Same as gc_tl_client_kind in base/build.zig.

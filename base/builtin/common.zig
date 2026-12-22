@@ -221,6 +221,7 @@ pub const Allocator = extern struct {
 
 extern var acton__allocator: Allocator;
 extern fn acton_malloc_class(size: usize) ?*anyopaque;
+extern fn acton_malloc_count(size: usize, kind: c_int) ?*anyopaque;
 
 // The words of an object that a bitmap descriptor covers
 pub const descriptor_words = 62;
@@ -257,8 +258,49 @@ pub fn descriptor(comptime T: type) usize {
     return pointerWords(T) | no_pointers;
 }
 
+// The number of count kinds, ACTON_GC_COUNT_KINDS in rts/common.h
+pub const count_kinds = 7;
+
+// The kinds of the collector that the memory of an object can come from, by
+// the numbers that the collector and the RTS give them: GC_I_PTRFREE and
+// GC_I_NORMAL in gc/gc_inline.h, ACTON_GC_CLASS_KIND and the count kinds
+// after it in rts/common.h
+pub const Kind = enum(c_int) {
+    // It scans nothing, and the memory is not cleared
+    pointer_free = 0,
+    // It scans every word
+    normal = 1,
+    // It scans the words that the descriptor of the class names
+    class = 4,
+    // The count kinds, count(1) to count(count_kinds)
+    _,
+
+    // The kind that scans words 1 to p of an object by a descriptor of its
+    // own, without a load of the class
+    pub fn count(comptime p: c_int) Kind {
+        comptime std.debug.assert(p >= 1 and p <= count_kinds);
+        return @enumFromInt(@intFromEnum(Kind.class) + p);
+    }
+};
+
+// The kind for a T, as ACTON_GC_KIND in rts/common.h gives it for the field
+// list of the same layout: pointer-free without a pointer, normal if every
+// word after the class is a pointer, count(p) if the pointers are exactly
+// words 1 to p, for p up to count_kinds, with a scalar after them, and the
+// class kind for any other layout. A T without a class is normal if it holds
+// a pointer, as a count kind does not scan word 0.
+pub fn kindOf(comptime T: type) Kind {
+    const words = comptime pointerWords(T);
+    const n = @popCount(words);
+    if (n == 0) return .pointer_free;
+    if (!@hasField(T, "class") or n == @sizeOf(T) / 8 - 1) return .normal;
+    // Whether the pointers are words 1 to n, as word w is bit 63 - w
+    if (n <= count_kinds and words == ((1 << n) - 1) << (63 - n)) return Kind.count(n);
+    return .class;
+}
+
 // Check that the pointers of an object of a class are the words after the
-// class, which lets the collector name them by their number
+// class, which lets a kind name them by their number
 fn checkPointersFirst(comptime T: type) void {
     const words = pointerWords(T);
     const n = @popCount(words);
@@ -266,29 +308,15 @@ fn checkPointersFirst(comptime T: type) void {
         @compileError("the pointers of " ++ @typeName(T) ++ " must come right after its class");
 }
 
-// The kinds of the collector that the memory of an object can come from
-pub const Kind = enum {
-    // It scans every word
-    normal,
-    // It scans the words that the descriptor of the class names
-    class,
-    // It scans nothing, and the memory is not cleared
-    pointer_free,
-};
-
-// The kind for a T (ACTON_GC_KIND in rts/common.h)
-pub fn kindOf(comptime T: type) Kind {
-    const n = @popCount(pointerWords(T));
-    if (n == 0) return .pointer_free;
-    if (!@hasField(T, "class") or n == @sizeOf(T) / 8 - 1) return .normal;
-    return .class;
-}
-
+// Memory for an object of kind, from where acton_new in rts/common.h takes
+// it: acton_malloc_class for the class kind, acton_malloc_count for a count
+// kind
 inline fn allocIn(comptime kind: Kind, bytes: usize) *anyopaque {
     return switch (kind) {
         .normal => acton__allocator.malloc_cleared(bytes),
         .class => acton_malloc_class(bytes),
         .pointer_free => acton__allocator.malloc_atomic(bytes),
+        _ => acton_malloc_count(bytes, @intFromEnum(kind)),
     } orelse raiseNoMemory();
 }
 
@@ -329,8 +357,10 @@ pub inline fn keep(p: anytype) @TypeOf(p) {
 }
 
 // An object of bytes bytes of a class, which is its first word, as acton_new
-// in rts/common.h makes it: with class stored before any other field, and
-// cleared but in the pointer-free kind. Keep the two in step.
+// in rts/common.h makes it: cleared but in the pointer-free kind, and with
+// class stored first. In the class kind, which the collector scans by the
+// class, a compiler barrier keeps every store of a field after that store.
+// The other kinds do not read the class. Keep the two in step.
 pub inline fn make(comptime kind: Kind, class: *const anyopaque, bytes: usize) *anyopaque {
     const p = allocIn(kind, bytes);
     @as(**const anyopaque, @ptrCast(@alignCast(p))).* = class;

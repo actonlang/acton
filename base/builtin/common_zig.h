@@ -1,6 +1,8 @@
 // The C layouts and constants that common.zig mirrors
 _Static_assert(UNASSIGNED == -1, "common.zig: Class");
 _Static_assert(GC_DS_BITMAP == 1, "common.zig: descriptor");
+_Static_assert(GC_I_PTRFREE == 0 && GC_I_NORMAL == 1 && ACTON_GC_CLASS_KIND == 4, "common.zig: Kind");
+_Static_assert(ACTON_GC_COUNT_KINDS == 7, "common.zig: count_kinds");
 _Static_assert(offsetof(struct $SuperG_class, $class_id) == 16, "common.zig: Class");
 _Static_assert(offsetof(struct $SuperG_class, $superclass) == 24, "common.zig: Class");
 _Static_assert(offsetof(struct B_str, nbytes) == 8, "common.zig: Str");
