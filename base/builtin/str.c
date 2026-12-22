@@ -478,49 +478,225 @@ B_bytes actBytesUnfilled(int64_t len) {
 
 // Reading str and bytes //////////////////////////////////////////////////////
 
-void actStrChunks(act_chunks *it, B_str s) {
-    it->value = s;
+// A walk of a value of ACT_CHUNKS_AHEAD_BYTES or more finds leaves up to
+// CHUNKS_FIND ahead of the one it hands out, each prefetched, and
+// prefetches the bytes of the leaf CHUNKS_LOAD ahead, whose header has
+// loaded by then, into the second level cache: in a tree larger than the
+// caches, the walk would otherwise wait on memory for the header and the
+// bytes of every leaf. It finds one leaf ahead at its first step and twice
+// as many at each step after, up to CHUNKS_FIND, so that a walk that stops
+// early, as a comparison of values that differ in their first leaf does,
+// reads no more than it hands out.
+//
+// A walk of a smaller value, whose leaves are likely in the caches, hands
+// out one leaf at a time with no prefetch. A walk where the leaf
+// CHUNKS_LOAD ahead has been the one before it CHUNKS_SAME times in a row,
+// as in a value repeated with *, stops finding leaves ahead, which there
+// cost more than they gain, and goes on one leaf at a time once it has
+// handed out those it found.
+//
+// The subtrees still to walk are the first sp entries of the stack, and
+// in a walk that finds leaves ahead the first asp, with sp 0. The step of
+// actChunkNext takes the next leaf from the first sp entries, and where
+// there are none, in a walk that finds leaves ahead, calls chunks_ahead,
+// out of line: so it is as small as a walk that finds no leaves ahead
+// needs, and inlines into the loops that call it.
+//
+// These numbers and ACT_CHUNKS_AHEAD_BYTES were measured on an Apple M4
+// Pro only, and another processor may want others. The bound follows the
+// size of the caches. CHUNKS_LOAD_BYTES follows how many misses the
+// processor keeps in flight and how far its own prefetcher runs ahead: a
+// leaf of 2048 bytes takes 17 prefetches with lines of 128 bytes, and 33
+// with lines of 64. CHUNKS_FIND and CHUNKS_LOAD follow how long memory
+// takes against the work at each leaf, and the hint into the second level
+// cache what the processor does with it (PREFETCHT1 on x86_64). The trees
+// of test/perf/src/string_ropes.act, balanced from 4 to 128 MiB and
+// random, show what each gains, and the trees of one shared leaf in
+// string_operations.act, at 8 KiB and 1 GiB, what a walk costs where the
+// work at each leaf is least.
+#define CHUNKS_FIND 8
+#define CHUNKS_LOAD 4
+#define CHUNKS_SAME 8
+// The bytes of a leaf prefetched, at most: all of a leaf that + copies
+// together from two of at most STR_COPY_LIMIT bytes
+#define CHUNKS_LOAD_BYTES 2048
+// The bytes that a prefetch loads, a cache line: 128 on Apple's arm64
+// processors and 64 on most others
+#if defined(__APPLE__) && defined(__aarch64__)
+#define CHUNKS_LINE 128
+#else
+#define CHUNKS_LINE 64
+#endif
+_Static_assert((CHUNKS_FIND & (CHUNKS_FIND - 1)) == 0, "want doubles up to CHUNKS_FIND");
+// The two leaves of a node of depth 1 are found together, one more than
+// CHUNKS_FIND at most
+_Static_assert(CHUNKS_FIND + 1 <= ACT_CHUNKS_AHEAD, "the leaves found fit in ahead");
+_Static_assert((ACT_CHUNKS_AHEAD & (ACT_CHUNKS_AHEAD - 1)) == 0, "ahead is a ring of a power of two");
+
+static void chunks_start(act_chunks *it, $WORD v, int64_t nbytes, bool is_bytes) {
+    it->value = v;
     it->pos = 0;
     it->sp = 0;
-    it->is_bytes = false;
-    if (s->nbytes > 0)
-        it->stack[it->sp++] = s;
+    it->asp = 0;
+    it->is_bytes = is_bytes;
+    it->want = 0;
+    it->head = 0;
+    it->count = 0;
+    it->same = 0;
+    it->loaded = NULL;
+    if (nbytes == 0)
+        return;
+    it->stack[0] = v;
+    if (nbytes >= ACT_CHUNKS_AHEAD_BYTES) {
+        it->asp = 1;
+        it->want = 1;
+    } else {
+        it->sp = 1;
+    }
+}
+
+void actStrChunks(act_chunks *it, B_str s) {
+    chunks_start(it, s, s->nbytes, false);
 }
 
 void actBytesChunks(act_chunks *it, B_bytes b) {
-    it->value = b;
-    it->pos = 0;
-    it->sp = 0;
-    it->is_bytes = true;
-    if (b->nbytes > 0)
-        it->stack[it->sp++] = b;
+    chunks_start(it, b, b->nbytes, true);
 }
 
-// The next leaf: the leftmost leaf of the subtree on top of the stack, whose
-// right children go on the stack on the way down. The stack holds subtrees
-// of distinct depths, so no more entries than the value is deep. A node's
-// children are never empty, so no leaf is.
-bool actChunkNext(act_chunks *it, const unsigned char **p, int64_t *n) {
-    if (it->sp == 0)
-        return false;
-    if (it->is_bytes) {
-        B_bytes b = it->stack[--it->sp];
-        while (b->bytes == NULL) {
-            it->stack[it->sp++] = ((B_bytesN)b)->right;
-            b = ((B_bytesN)b)->left;
+// The fields of a str or bytes that a walk reads
+static inline unsigned char *walk_bytes($WORD x, bool is_bytes) {
+    return is_bytes ? ((B_bytes)x)->bytes : ((B_str)x)->bytes;
+}
+
+static inline int64_t walk_nbytes($WORD x, bool is_bytes) {
+    return is_bytes ? ((B_bytes)x)->nbytes : ((B_str)x)->nbytes;
+}
+
+static inline $WORD walk_left($WORD x, bool is_bytes) {
+    return is_bytes ? (($WORD)((B_bytesN)x)->left) : (($WORD)((B_strN)x)->left);
+}
+
+static inline $WORD walk_right($WORD x, bool is_bytes) {
+    return is_bytes ? (($WORD)((B_bytesN)x)->right) : (($WORD)((B_strN)x)->right);
+}
+
+static inline int64_t walk_depth($WORD x, bool is_bytes) {
+    return is_bytes ? ((B_bytesN)x)->depth : ((B_strN)x)->depth;
+}
+
+static inline void chunks_found(act_chunks *it, $WORD leaf) {
+    it->ahead[(it->head + it->count++) & (ACT_CHUNKS_AHEAD - 1)] = leaf;
+}
+
+// Finds leaves until it->want of them wait or the walk ends: the leftmost
+// leaf of the subtree on top of the first asp entries, whose right children
+// go on the stack on the way down. Each entry is a child of a distinct node
+// on the path from the root to the next leaf, so the stack holds no more
+// entries than the value is deep, plus one. A node's children are never
+// empty, so no leaf is. Both children of a node of depth 1 are leaves,
+// found without reading them.
+static inline void chunks_find(act_chunks *it, bool is_bytes) {
+    while (it->count < it->want && it->asp > 0) {
+        $WORD x = it->stack[--it->asp];
+        while (walk_bytes(x, is_bytes) == NULL) {
+            $WORD left = walk_left(x, is_bytes);
+            $WORD right = walk_right(x, is_bytes);
+            __builtin_prefetch(right);
+            if (walk_depth(x, is_bytes) == 1) {
+                __builtin_prefetch(left);
+                chunks_found(it, left);
+                x = right;
+                break;
+            }
+            it->stack[it->asp++] = right;
+            x = left;
         }
-        *p = b->bytes;
-        *n = b->nbytes;
-    } else {
-        B_str s = it->stack[--it->sp];
-        while (s->bytes == NULL) {
-            it->stack[it->sp++] = ((B_strN)s)->right;
-            s = ((B_strN)s)->left;
-        }
-        *p = s->bytes;
-        *n = s->nbytes;
+        chunks_found(it, x);
     }
+}
+
+// Prefetches into the second level cache each line that holds some of the
+// first CHUNKS_LOAD_BYTES bytes of leaf y: one step of a line from the first
+// byte, and the line of the last byte, which the steps miss when the first
+// byte does not start a line
+static inline void chunks_load($WORD y, bool is_bytes) {
+    const unsigned char *d = walk_bytes(y, is_bytes);
+    int64_t m = walk_nbytes(y, is_bytes);
+    if (m > CHUNKS_LOAD_BYTES)
+        m = CHUNKS_LOAD_BYTES;
+    for (int64_t o = 0; o < m; o += CHUNKS_LINE)
+        __builtin_prefetch(d + o, 0, 2);
+    __builtin_prefetch(d + m - 1, 0, 2);
+}
+
+// The leftmost leaf of the subtree on top of the first sp entries, sp > 0,
+// whose right children go on the stack on the way down
+static inline $WORD chunks_step(act_chunks *it, bool is_bytes) {
+    $WORD x = it->stack[--it->sp];
+    while (walk_bytes(x, is_bytes) == NULL) {
+        it->stack[it->sp++] = walk_right(x, is_bytes);
+        x = walk_left(x, is_bytes);
+    }
+    return x;
+}
+
+// The next leaf where the first sp entries are none, or NULL after the
+// last: of a walk that finds leaves ahead, or at the end of the walk. A
+// walk that has stopped finding leaves ahead and has handed out those it
+// found moves the subtrees still to walk to the first sp entries.
+static inline $WORD chunks_ahead_next(act_chunks *it, bool is_bytes) {
+    if (it->same < CHUNKS_SAME) {
+        chunks_find(it, is_bytes);
+        if (it->want < CHUNKS_FIND)
+            it->want *= 2;
+        if (it->count > CHUNKS_LOAD) {
+            $WORD y = it->ahead[(it->head + CHUNKS_LOAD) & (ACT_CHUNKS_AHEAD - 1)];
+            if (y != it->loaded) {
+                it->loaded = y;
+                it->same = 0;
+                chunks_load(y, is_bytes);
+            } else {
+                it->same++;
+            }
+        }
+    }
+    if (it->count > 0) {
+        $WORD x = it->ahead[it->head];
+        it->head = (it->head + 1) & (ACT_CHUNKS_AHEAD - 1);
+        it->count--;
+        return x;
+    }
+    it->sp = it->asp;
+    it->asp = 0;
+    it->want = 0;
+    return it->sp > 0 ? chunks_step(it, is_bytes) : NULL;
+}
+
+// Out of line, and with the leaf as its result, so that the locals the
+// caller of actChunkNext passes stay in registers
+__attribute__((noinline)) static $WORD chunks_ahead(act_chunks *it) {
+    return it->is_bytes ? chunks_ahead_next(it, true) : chunks_ahead_next(it, false);
+}
+
+static inline void chunks_hand_out(act_chunks *it, $WORD x, const unsigned char **p, int64_t *n, bool is_bytes) {
+    *p = walk_bytes(x, is_bytes);
+    *n = walk_nbytes(x, is_bytes);
     it->pos += *n;
+}
+
+bool actChunkNext(act_chunks *it, const unsigned char **p, int64_t *n) {
+    if (it->sp == 0) {
+        if (it->want == 0)
+            return false;
+        $WORD x = chunks_ahead(it);
+        if (x == NULL)
+            return false;
+        chunks_hand_out(it, x, p, n, it->is_bytes);
+    } else if (it->is_bytes) {
+        chunks_hand_out(it, chunks_step(it, true), p, n, true);
+    } else {
+        chunks_hand_out(it, chunks_step(it, false), p, n, false);
+    }
     return true;
 }
 
@@ -533,7 +709,12 @@ static void copy_chunks(unsigned char *dst, act_chunks *it) {
     }
 }
 
-void actStrCopyTo(unsigned char *dst, B_str s) {
+// Out of line, as is actBytesCopyTo, so that the cursor is on the stack
+// only while they copy. Callers allocate dst first, and a cursor inlined
+// into one would be on the stack during that allocation with what earlier
+// calls left there: the collector scans it, and keeps alive what a stale
+// pointer in it points to, as an earlier result.
+__attribute__((noinline)) void actStrCopyTo(unsigned char *dst, B_str s) {
     if (s->bytes != NULL) {
         memcpy(dst, s->bytes, s->nbytes);
         return;
@@ -543,7 +724,7 @@ void actStrCopyTo(unsigned char *dst, B_str s) {
     copy_chunks(dst, &it);
 }
 
-void actBytesCopyTo(unsigned char *dst, B_bytes b) {
+__attribute__((noinline)) void actBytesCopyTo(unsigned char *dst, B_bytes b) {
     if (b->bytes != NULL) {
         memcpy(dst, b->bytes, b->nbytes);
         return;

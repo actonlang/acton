@@ -150,6 +150,26 @@ def read_eq(t: testing.SyncT, value: str):
             matches += 1
     testing.assertEqual(matches, repeats)
 
+def read_find(t: testing.SyncT, value: str):
+    # A search for a pattern that is not there, which reads every byte
+    misses = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if value.find("zz") == -1:
+            misses += 1
+    testing.assertEqual(misses, repeats)
+
+def read_count(t: testing.SyncT, value: str):
+    expected = flat_str(value).count("a")
+    matches = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        if value.count("a") == expected:
+            matches += 1
+    testing.assertEqual(matches, repeats)
+
 def read_iterate(t: testing.SyncT, value: str):
     chars = 0
     repeats = 0
@@ -246,6 +266,12 @@ def _test_shape_balanced_eq(t: testing.SyncT):
 
 def _test_shape_balanced_iterate(t: testing.SyncT):
     read_iterate(t, shape("balanced", 16, t.scale()))
+
+def _test_shape_balanced_find(t: testing.SyncT):
+    read_find(t, shape("balanced", 16, t.scale()))
+
+def _test_shape_balanced_count(t: testing.SyncT):
+    read_count(t, shape("balanced", 16, t.scale()))
 
 def _test_shape_random_hash(t: testing.SyncT):
     read_hash(t, shape("random", 16, t.scale()))
