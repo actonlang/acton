@@ -539,6 +539,26 @@ def check_leaf_boundaries(failures: list[str]):
     expect(failures, big.rfind(pat) == 500 and big.startswith("a" * 1999 + "b") == False, "rfind of a node pattern")
     expect(failures, big.endswith("b" + "c" * 2000) and big.startswith(big[:3000]), "startswith and endswith of nodes")
 
+def check_node_split(failures: list[str]):
+    # split on a node, with separators of one byte and of two, one of which
+    # crosses two leaves, up to each number of splits, and over separators
+    # in a row
+    p = "x, " * 400 + "x,"
+    q = " " + "y, " * 400
+    v = p + q
+    flat = str(v)
+    bv = p.encode() + q.encode()
+    bflat = bytes(bv)
+    expect(failures, node_depth(v) > 0 and bytes_node_depth(bv) > 0, "split on a node: nodes")
+    for m in [-1, 0, 1, 2, 399, 400, 401, 800, 801, 802]:
+        w = "split on a node, at most %d: " % m
+        expect(failures, v.split(", ", m) == flat.split(", ", m) and v.split(",", m) == flat.split(",", m), w + "str")
+        expect(failures, bv.split(b", ", m) == bflat.split(b", ", m) and bv.split(b",", m) == bflat.split(b",", m), w + "bytes")
+    for k in [1, 2, 64]:
+        u = "z" * 1100 + ";" * k
+        u = u + "z" * 1100
+        expect(failures, node_depth(u) > 0 and len(u.split(";")) == k + 1 and u.split(";") == str(u).split(";"), "split on a node over %d separators in a row" % k)
+
 def check_short_leaves(failures: list[str]):
     # Appends and prepends in turn leave short leaves, so a search for a
     # pattern of up to 1024 bytes gathers many of them, more than its
@@ -1003,6 +1023,7 @@ actor main(env):
         check_iterators(failures)
         check_node_counts(failures)
         check_short_leaves(failures)
+        check_node_split(failures)
         check_str_model(failures, 1, 300)
         check_str_model(failures, 2, 300)
         check_bytes_model(failures, 3, 200)

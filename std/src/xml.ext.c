@@ -13,7 +13,10 @@ static struct B_MemoryError stdQ_xmlQ_allocation_failed_error =
 // Returns the number of extra bytes needed to replace the special character
 // with encoded entity (not total bytes)
 //
-static int64_t count_xml_escape_extra(B_str str, int escape_quotes) {
+// Out of line, as is copy_with_xml_escape, so that the cursor is not in the
+// frame of a caller, which allocates
+//
+static __attribute__((noinline)) int64_t count_xml_escape_extra(B_str str, int escape_quotes) {
     int64_t extra = 0;
     // Note: It's safe to iterate byte-by-byte even for UTF-8 strings because we
     // only check for ASCII characters (&, <, "). The codepoints for ASCII
@@ -41,7 +44,7 @@ static int64_t count_xml_escape_extra(B_str str, int escape_quotes) {
 
 // Helper function to copy string with XML escaping
 // Returns pointer to position after copied data
-static unsigned char* copy_with_xml_escape(unsigned char *dst, B_str src, int escape_quotes) {
+static __attribute__((noinline)) unsigned char* copy_with_xml_escape(unsigned char *dst, B_str src, int escape_quotes) {
     act_chunks it;
     actStrChunks(&it, src);
     const unsigned char *p;

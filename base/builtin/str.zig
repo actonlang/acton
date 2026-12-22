@@ -740,7 +740,12 @@ comptime {
 }
 
 // A walk over the leaves of a node of T, a str or bytes: forward from the
-// leaf that holds a given byte, or back from it
+// leaf that holds a given byte, or back from it. The collector scans the
+// stack, so a pointer that an earlier call left in an entry of a walk that
+// is not written yet keeps alive what it points to, such as an earlier
+// result. A function that holds a walk is out of line where its callers
+// allocate, so that the walk is on the stack only while it runs, and one
+// that allocates while it holds a walk clears it first.
 fn Walk(comptime T: type, comptime forward: bool) type {
     return struct {
         const Self = @This();
@@ -770,10 +775,11 @@ fn Walk(comptime T: type, comptime forward: bool) type {
 
         // The leaf of s that holds byte b, b < s.nbytes, and the offset of
         // its first byte in s. The subtrees after it are left on the stack,
-        // or those before it in a walk back. A walk is declared undefined
-        // and start sets each field that it reads before it writes it:
-        // clearing the stack and the leaves found would cost each walk
-        // about a kilobyte of stores.
+        // or those before it in a walk back. A walk is declared undefined,
+        // and start sets each field that it reads before it writes it.
+        // Clearing the stack and the leaves found costs about a kilobyte of
+        // stores, so only a walk that is on the stack during an allocation
+        // is cleared, by clear.
         fn start(self: *Self, s: *T, b: usize) struct { *T, usize } {
             self.sp = 0;
             self.asp = 0;
@@ -804,6 +810,12 @@ fn Walk(comptime T: type, comptime forward: bool) type {
                 self.want = 1;
             }
             return .{ x, off };
+        }
+
+        // Zeroes the subtrees still to walk and the leaves found
+        fn clear(self: *Self) void {
+            @memset(std.mem.asBytes(&self.stack), 0);
+            @memset(std.mem.asBytes(&self.ahead), 0);
         }
 
         // The next leaf of the walk, or null after the last
@@ -1007,8 +1019,27 @@ fn nodeCharIndex(s: anytype, b: usize) i64 {
     return c + charIndex(x, b - off);
 }
 
-// Copies the bytes of s, a node, from offset b to offset e, b < e, to out
-fn copyRange(s: anytype, b: usize, e: usize, out: [*]u8) void {
+// The leaf of s, a node, that holds byte b, b < sizeOf(s), with the offset
+// in s of its first byte: a descent by the sizes of the children
+fn leafOfByte(s: anytype, b: usize) struct { @TypeOf(s), usize } {
+    var x = s;
+    var off: usize = 0;
+    while (isNode(x)) {
+        const n = nodeOf(x);
+        const ln = sizeOf(n.left);
+        if (b - off < ln) {
+            x = n.left;
+        } else {
+            off += ln;
+            x = n.right;
+        }
+    }
+    return .{ x, off };
+}
+
+// Copies the bytes of s, a node, from offset b to offset e, b < e, to out.
+// Out of line, for its walk: see Walk.
+noinline fn copyRange(s: anytype, b: usize, e: usize, out: [*]u8) void {
     var w: Walk(@TypeOf(s.*), true) = undefined;
     const first = w.start(s, b);
     var leaf = first[0];
@@ -1077,8 +1108,7 @@ fn nodeSlice(s: anytype, b: usize, e: usize, nchars: ?i64) @TypeOf(s) {
         return empty(T);
     if (b == 0 and e == sizeOf(s))
         return s;
-    var w: Walk(T, true) = undefined;
-    const leaf, const off = w.start(s, b);
+    const leaf, const off = leafOfByte(s, b);
     if (e - off <= data(leaf).len)
         return sliceOf(leaf, b - off, e - off, nchars orelse charsBetween(leaf, b - off, e - off));
     if (e - b > copy_limit)
@@ -1123,21 +1153,27 @@ const gather_size = 4 * copy_limit;
 
 // The matches of the pattern of pat in the bytes of s, a node, from offset
 // b to offset e, that do not overlap, from the first on: ctx.found(offset)
-// for each, which returns whether to go on. pat holds 1 to copy_limit bytes,
+// for each, which returns whether to go on. A ctx whose found allocates
+// declares allocates, and scan then clears its walk and its buffer first.
+// Out of line, for its walk: see Walk. pat holds 1 to copy_limit bytes,
 // m. The leaves are read as one stream: a leaf of m bytes or more is
 // searched in place, and the m - 1 bytes before it, gathered over as many
 // leaves as it takes, are searched together with its first m - 1 bytes.
 // The leaves shorter than m are gathered with them. A match resumes the
 // search after its end.
-fn scan(s: anytype, b: usize, e: usize, pat: *const Bmh, ctx: anytype) void {
+noinline fn scan(s: anytype, b: usize, e: usize, pat: *const Bmh, ctx: anytype) void {
     const m = pat.pat.len;
     const keep = m - 1;
     var w: Walk(@TypeOf(s.*), true) = undefined;
+    // The gathered bytes, which start at offset gb in s
+    var buf: [gather_size]u8 = undefined;
+    if (@hasDecl(@TypeOf(ctx.*), "allocates")) {
+        w.clear();
+        @memset(&buf, 0);
+    }
     const first = w.start(s, b);
     var leaf = first[0];
     var lb = b - first[1];
-    // The gathered bytes, which start at offset gb in s
-    var buf: [gather_size]u8 = undefined;
     var n: usize = 0;
     var gb = b;
     // Where the next match can start
@@ -1193,8 +1229,8 @@ fn searchIn(text: []const u8, t: usize, pat: *const Bmh, from: *usize, ctx: anyt
 
 // The offset in s, a node, of the last match of the pattern of pat in the
 // bytes from offset b to offset e: scan from the end, the gathered bytes
-// held at the end of the buffer
-fn lastMatch(s: anytype, b: usize, e: usize, pat: *const Rbmh) ?usize {
+// held at the end of the buffer. Out of line, for its walk: see Walk.
+noinline fn lastMatch(s: anytype, b: usize, e: usize, pat: *const Rbmh) ?usize {
     const m = pat.pat.len;
     const keep = m - 1;
     var w: Walk(@TypeOf(s.*), false) = undefined;
@@ -1667,8 +1703,9 @@ fn Methods(comptime T: type) type {
         }
 
         // The matches of sub, flat and of 1 to copy_limit bytes, that do not
-        // overlap in the bytes of s, a node, from offset b to offset e
-        fn nodeMatches(s: *T, sub: *T, b: usize, e: usize) u64 {
+        // overlap in the bytes of s, a node, from offset b to offset e. Out
+        // of line, for its walk: see Walk.
+        noinline fn nodeMatches(s: *T, sub: *T, b: usize, e: usize) u64 {
             if (e - b < data(sub).len)
                 return 0;
             if (sub.nbytes > 1) {
@@ -1868,8 +1905,9 @@ fn Methods(comptime T: type) type {
         // number found and, with emit, a copy of s to out with rep in place
         // of each. A match inside a leaf is found in the leaf, as the flat
         // path finds it; a match that crosses the end of a leaf, in a copy
-        // of the bytes around that end.
-        fn leafMatches(comptime emit: bool, s: *T, pat: *const Bmh, limit: i64, rep: []const u8, out: [*]u8) i64 {
+        // of the bytes around that end. Out of line, for its walk: see
+        // Walk.
+        noinline fn leafMatches(comptime emit: bool, s: *T, pat: *const Bmh, limit: i64, rep: []const u8, out: [*]u8) i64 {
             const m = pat.pat.len;
             const total = sizeOf(s);
             var found: i64 = 0;
@@ -2069,14 +2107,15 @@ fn Methods(comptime T: type) type {
         }
 
         // The words of s, a node, as splitWhitespace finds them, read leaf
-        // by leaf
-        fn nodeSplitWhitespace(s: *T, maxs: i64) *List {
+        // by leaf. Out of line, for its walk, which it clears: see Walk.
+        noinline fn nodeSplitWhitespace(s: *T, maxs: i64) *List {
+            var w: Walk(T, true) = undefined;
+            w.clear();
             const res = newList(0);
             const len = sizeOf(s);
             var words: i64 = 0;
             // The offset of the start of the word in progress
             var word: ?usize = null;
-            var w: Walk(T, true) = undefined;
             var leaf: ?*T = w.start(s, 0)[0];
             var off: usize = 0;
             while (leaf) |x| : (leaf = w.next()) {
@@ -2119,6 +2158,9 @@ fn Methods(comptime T: type) type {
             // The splits that may follow
             left: i64,
 
+            // found allocates each piece
+            pub const allocates = true;
+
             fn found(self: *Splitter, p: usize) bool {
                 _ = B_list_base_append(self.res, nodeSlice(self.s, self.b, p, null));
                 self.b = p + self.seplen;
@@ -2127,15 +2169,18 @@ fn Methods(comptime T: type) type {
             }
         };
 
-        // split, of a node s by a sep that streams
-        fn nodeSplit(s: *T, sep: *T, maxs: i64) *List {
+        // split, of a node s by a sep that streams. The pattern is on the
+        // stack while found allocates, so its skip table, which a pattern
+        // of one byte leaves unfilled, is zeroed first. Out of line, for
+        // the pattern: see Walk.
+        noinline fn nodeSplit(s: *T, sep: *T, maxs: i64) *List {
+            var pat: Bmh = undefined;
+            pat.skip = @splat(0);
+            pat.init(data(sep));
             const res = newList(0);
             var sp = Splitter{ .s = s, .res = res, .b = 0, .seplen = data(sep).len, .left = maxs };
-            if (maxs > 0 and sep.nbytes <= s.nbytes) {
-                var pat: Bmh = undefined;
-                pat.init(data(sep));
+            if (maxs > 0 and sep.nbytes <= s.nbytes)
                 scan(s, 0, sizeOf(s), &pat, &sp);
-            }
             _ = B_list_base_append(res, nodeSlice(s, sp.b, sizeOf(s), null));
             return res;
         }
@@ -2188,9 +2233,11 @@ fn Methods(comptime T: type) type {
             return res;
         }
 
-        // splitlines, of a node s, read leaf by leaf
-        fn nodeSplitlines(s: *T, keep: bool) *List {
+        // splitlines, of a node s, read leaf by leaf. Out of line, for its
+        // walk, which it clears: see Walk.
+        noinline fn nodeSplitlines(s: *T, keep: bool) *List {
             var w: Walk(T, true) = undefined;
+            w.clear();
             // Room for as many lines as there are \n, and one more if the
             // last line has none
             var lines: u64 = 0;
@@ -2348,8 +2395,9 @@ fn Methods(comptime T: type) type {
         }
 
         // The offset in s, a node, of its first char that is not in set,
-        // or its length if every char is
-        fn nodeStripStart(s: *T, set: *const CharSet) usize {
+        // or its length if every char is. Out of line, for its walk: see
+        // Walk.
+        noinline fn nodeStripStart(s: *T, set: *const CharSet) usize {
             var w: Walk(T, true) = undefined;
             var leaf: ?*T = w.start(s, 0)[0];
             var off: usize = 0;
@@ -2364,8 +2412,8 @@ fn Methods(comptime T: type) type {
         }
 
         // The offset in s, a node, after its last char that is not in set,
-        // or 0 if every char is
-        fn nodeStripEnd(s: *T, set: *const CharSet) usize {
+        // or 0 if every char is. Out of line, for its walk: see Walk.
+        noinline fn nodeStripEnd(s: *T, set: *const CharSet) usize {
             var w: Walk(T, false) = undefined;
             var leaf: ?*T = w.start(s, sizeOf(s) - 1)[0];
             var end = sizeOf(s);

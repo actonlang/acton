@@ -1875,6 +1875,17 @@ static void publish_bootstrap(struct ConstructionContext *ctx) {
     FLUSH_outgoing_local(root_actor, ctx->baseline, stamp_us(now_ns()));
 }
 
+// Writes the bytes of s to f. Out of line, so that the cursor is not in the
+// frame of print_unhandled_exception, whose calls allocate.
+static __attribute__((noinline)) void write_str_leaves(FILE *f, B_str s) {
+    act_chunks it;
+    actStrChunks(&it, s);
+    const unsigned char *p;
+    int64_t n;
+    while (actChunkNext(&it, &p, &n))
+        fwrite(p, 1, (size_t)n, f);
+}
+
 // Prints a line to stderr: a header that fmt and the arguments after it make,
 // like printf, and then the str of an unhandled exception. The str is written
 // by its length, so that a NUL in it does not end it, and the line in one
@@ -1895,12 +1906,7 @@ static void print_unhandled_exception(B_BaseException exception, const char *fmt
         va_start(ap, fmt);
         vfprintf(stderr, fmt, ap);
         va_end(ap);
-        act_chunks it;
-        actStrChunks(&it, msg);
-        const unsigned char *p;
-        int64_t n;
-        while (actChunkNext(&it, &p, &n))
-            fwrite(p, 1, (size_t)n, stderr);
+        write_str_leaves(stderr, msg);
         fputc('\n', stderr);
         return;
     }
