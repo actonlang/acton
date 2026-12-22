@@ -2358,6 +2358,15 @@ actor Process(envcap: _EnvCap,
         """
         NotImplemented
 
+    action def _report_exit(exit_code: int, term_signal: int) -> None:
+        """Report the exit of the process to on_exit
+
+        The exit handler sends this from the event loop. on_exit goes out from
+        here so that it follows what this actor sent before, such as the None
+        of an inherited stdout or stderr.
+        """
+        NotImplemented
+
     action def done_writing() -> None:
         """Close stdin of process
 
