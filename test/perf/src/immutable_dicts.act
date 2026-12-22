@@ -1,0 +1,214 @@
+import testing
+
+
+# idict values of scale entries, against a dict that does the same work. The
+# flat inputs are frozen dicts. An edit makes a new value from the input, and
+# each body makes EDITS of them, always from the same input. The rebuild cases
+# copy every entry into a new dict, change that and freeze it.
+EDITS = 16
+READS = 1000
+
+def random_indexes(count: int, n: int) -> list[int]:
+    """count pseudo-random numbers from 0 to n - 1"""
+    x = 42
+    res: list[int] = []
+    for _ in range(count):
+        x = (x * 1103515245 + 12345) % 2147483648
+        res.append((x // 256) % n)
+    return res
+
+def str_key(i: int) -> str:
+    return "device-{i}"
+
+def int_key(i: int) -> int:
+    return i
+
+def dict_of[K(Hashable,Show)](key: pure(int) -> K, n: int) -> dict[K,int]:
+    d: dict[K,int] = {}
+    for i in range(n):
+        d[key(i)] = i
+    return d
+
+def keys_of[K(Hashable,Show)](key: pure(int) -> K, count: int, n: int) -> list[K]:
+    """count random keys of a value of n entries, in objects of their own"""
+    return [key(i) for i in random_indexes(count, n)]
+
+
+# Edits of one entry, and of ten and a thousand at once
+
+def replace_rebuild[K(Hashable,Show)](t: testing.SyncT, key: pure(int) -> K):
+    d = freeze(dict_of(key, t.scale()))
+    keys = keys_of(key, EDITS, len(d))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            n: dict[K,int] = {}
+            for j, v in d.items():
+                n[j] = v
+            n[k] = -1
+            total += len(freeze(n))
+    testing.assertEqual(total, repeats * EDITS * len(d))
+
+def delete_rebuild[K(Hashable,Show)](t: testing.SyncT, key: pure(int) -> K):
+    d = freeze(dict_of(key, t.scale()))
+    keys = keys_of(key, EDITS, len(d))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            n: dict[K,int] = {}
+            for j, v in d.items():
+                n[j] = v
+            del n[k]
+            total += len(freeze(n))
+    testing.assertEqual(total, repeats * EDITS * (len(d) - 1))
+
+def _test_replace_rebuild_str(t: testing.SyncT):
+    replace_rebuild(t, str_key)
+
+def _test_replace_rebuild_int(t: testing.SyncT):
+    replace_rebuild(t, int_key)
+
+def _test_delete_rebuild_str(t: testing.SyncT):
+    delete_rebuild(t, str_key)
+
+
+# A thousand edits, each of the value that the one before made
+
+def chain_dict[K(Hashable,Show)](t: testing.SyncT, key: pure(int) -> K):
+    d = dict_of(key, t.scale())
+    n = len(d)
+    keys = keys_of(key, READS, n)
+    for _ in t.loop():
+        for k in keys:
+            d[k] = -1
+    testing.assertEqual(len(d), n)
+
+def _test_chain_dict_str(t: testing.SyncT):
+    chain_dict(t, str_key)
+
+def _test_chain_dict_int(t: testing.SyncT):
+    chain_dict(t, int_key)
+
+
+# Reads: READS entries with random keys, and one pass over every entry
+
+def lookup_dict[K(Hashable,Show)](t: testing.SyncT, d: dict[K,int], keys: list[K]):
+    expected = 0
+    for k in keys:
+        expected += d[k]
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            total += d[k]
+    testing.assertEqual(total, repeats * expected)
+
+def lookup_idict[K(Hashable,Show)](t: testing.SyncT, d: idict[K,int], keys: list[K]):
+    expected = 0
+    for k in keys:
+        expected += d[k]
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            total += d[k]
+    testing.assertEqual(total, repeats * expected)
+
+def _test_lookup_dict_str(t: testing.SyncT):
+    lookup_dict(t, dict_of(str_key, t.scale()), keys_of(str_key, READS, t.scale()))
+
+def _test_lookup_flat_str(t: testing.SyncT):
+    lookup_idict(t, freeze(dict_of(str_key, t.scale())), keys_of(str_key, READS, t.scale()))
+
+def _test_lookup_dict_int(t: testing.SyncT):
+    lookup_dict(t, dict_of(int_key, t.scale()), keys_of(int_key, READS, t.scale()))
+
+def _test_lookup_flat_int(t: testing.SyncT):
+    lookup_idict(t, freeze(dict_of(int_key, t.scale())), keys_of(int_key, READS, t.scale()))
+
+def _test_iterate_dict(t: testing.SyncT):
+    d = dict_of(int_key, t.scale())
+    n = len(d)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for v in d.values():
+            total += v
+    testing.assertEqual(total, repeats * (n * (n - 1) // 2))
+
+def iterate_idict(t: testing.SyncT, d: idict[int,int]):
+    expected = 0
+    for v in d.values():
+        expected += v
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for v in d.values():
+            total += v
+    testing.assertEqual(total, repeats * expected)
+
+def _test_iterate_flat(t: testing.SyncT):
+    iterate_idict(t, freeze(dict_of(int_key, t.scale())))
+
+
+# Comparisons of values built apart, and copies
+
+def _test_eq_dict(t: testing.SyncT):
+    a = dict_of(str_key, t.scale())
+    b = dict_of(str_key, t.scale())
+    equal = True
+    for _ in t.loop():
+        equal = equal and a == b
+    testing.assertTrue(equal)
+
+def _test_eq_flat(t: testing.SyncT):
+    a = freeze(dict_of(str_key, t.scale()))
+    b = freeze(dict_of(str_key, t.scale()))
+    equal = True
+    for _ in t.loop():
+        equal = equal and a == b
+    testing.assertTrue(equal)
+
+def _test_idict_from_items(t: testing.SyncT):
+    d = dict_of(str_key, t.scale())
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(idict(d.items()))
+    testing.assertEqual(total, repeats * len(d))
+
+def _test_dict_from_items(t: testing.SyncT):
+    d = freeze(dict_of(str_key, t.scale()))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(dict(d.items()))
+    testing.assertEqual(total, repeats * len(d))
+
+
+# scale maps of 1 to 16 entries, one of which is edited READS times
+
+def small_maps(n: int) -> list[idict[int,int]]:
+    return [freeze(dict_of(int_key, i % 16 + 1)) for i in range(n)]
+
+def _test_small_replace_rebuild(t: testing.SyncT):
+    maps = small_maps(t.scale())
+    indexes = random_indexes(READS, len(maps))
+    for _ in t.loop():
+        for i in indexes:
+            n: dict[int,int] = {}
+            for k, v in maps[i].items():
+                n[k] = v
+            n[0] = i
+            maps[i] = freeze(n)
+    testing.assertEqual(len(maps), t.scale())
