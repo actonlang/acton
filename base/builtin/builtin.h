@@ -115,6 +115,7 @@ typedef struct $Catcher *$Catcher;
 #include "list.h"
 #include "ilist.h"
 #include "dict.h"
+#include "idict.h"
 #include "flatdict.h"
 #include "str.h"
 #include "set.h"

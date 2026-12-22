@@ -19,9 +19,10 @@
 #
 # Of the builtin classes that base writes in C, the objects that $NEW and
 # $DNEW make are in the kinds of their field lists, and so are all bigints,
-# arrays, bitarrays and bitsets, the ilists that ilist.c makes and their
-# iterators and the iterators of str and bytes, which str.c makes. An object of these that mixes pointers and scalars is in the
-# class kind, and both points above hold for it, where its pointer words
+# arrays, bitarrays and bitsets, the ilists that ilist.c makes and the idicts
+# that idict.c makes and their iterators, and the iterators of str and bytes,
+# which str.c makes. An object of these that mixes pointers and scalars is in
+# the class kind, and both points above hold for it, where its pointer words
 # hold the only references to its data, its digits or what it iterates
 # over. The program checks this for:
 #
@@ -29,6 +30,8 @@
 #   other C code and by deserialize;
 # - ilists that are views and trees, made by slices and +, and the flat ones
 #   that deserialize makes of them;
+# - idicts with changes, made by |, with the objects of C code that hold the
+#   changes and an entry, and the flat ones that deserialize makes of them;
 # - the iterators of these and of a str, made by iter and by deserialize,
 #   those of bytes and a bytearray, made by iter, and those of a list, of the
 #   keys, values and items of a dict and of a set, made by deserialize;
@@ -140,6 +143,19 @@ def view(n: int) -> ilist[int]:
 def tree(n: int) -> ilist[int]:
     return ilist(payload(n)) * 10 + ilist([n])
 
+# An idict of 20 entries, whose values are new lists, in which | replaced the
+# value of n and added n + 100
+def changed(n: int) -> idict[int, list[int]]:
+    d = {n + j: payload(n + j) for j in range(20)}
+    return freeze(d) | idict([(n, payload(n + 50)), (n + 100, payload(n + 100))])
+
+# The object that holds the changes of d, and the entry that | replaced
+def changes_of(d: idict[int, list[int]]) -> value:
+    NotImplemented
+
+def replaced_entry_of(d: idict[int, list[int]]) -> value:
+    NotImplemented
+
 # An object of each builtin class written in C that mixes pointers and
 # scalars, made by its constructor, by other C code or by iter, but the
 # iterators of bytes and of a bytearray, which serialize does not know
@@ -160,6 +176,10 @@ def builtins(n: int) -> list[value]:
     objs.append(tree(n))
     objs.append(iter(view(n)))
     objs.append(iter(tree(n)))
+    objs.append(changed(n))
+    objs.append(changed(n).keys())
+    objs.append(changed(n).values())
+    objs.append(changed(n).items())
     return objs
 
 def byte_iterators(n: int) -> list[Iterator[int]]:
@@ -617,7 +637,10 @@ actor main(env):
                          "iterator of an array of floats", "iterator of a bitarray",
                          "iterator of a bitset", "iterator of a str", "view of an ilist",
                          "tree of an ilist", "iterator of a view of an ilist",
-                         "iterator of a tree of an ilist"]
+                         "iterator of a tree of an ilist", "changed idict",
+                         "iterator of the keys of an idict",
+                         "iterator of the values of an idict",
+                         "iterator of the items of an idict"]
         made = [builtins(i) for i in range(n)]
         byte_iters = [byte_iterators(i) for i in range(n)]
         copied: list[list[value]] = []
@@ -630,6 +653,9 @@ actor main(env):
         container_names = ["list", "ilist", "set", "iset"]
         containers = [collections(i) for i in range(n)]
         infos = [env.rts.perf_info() for i in range(n)]
+        idicts = [changed(i) for i in range(n)]
+        idict_changes = [changes_of(d) for d in idicts]
+        idict_entries = [replaced_entry_of(d) for d in idicts]
 
         check_kinds(errors, "Point", points, 0)
         check_kinds(errors, "OptScalars", opts, 0)
@@ -671,6 +697,8 @@ actor main(env):
         for j in range(len(container_names)):
             check_kinds(errors, container_names[j] + " of its constructor", [containers[i][j] for i in range(n)], 4)
         check_kinds(errors, "dict of perf_info", infos, 4)
+        check_kinds(errors, "changes of an idict", idict_changes, 4)
+        check_kinds(errors, "changed entry of an idict", idict_entries, 4)
 
         poisoned = (poison_all(points) + poison_all(opts) + poison_all(scalars) +
                     poison_all(fixeds) + poison_all(optionals) + poison_all(subs) +
@@ -691,6 +719,10 @@ actor main(env):
             poisoned += poison_all(made[i]) + poison_all(copied[i]) + poison_all(byte_iters[i])
             poisoned += poison_all(copied_collections[i]) + poison_all(containers[i])
         poisoned += poison_all(infos)
+        poisoned += poison_all(idict_changes) + poison_all(idict_entries)
+        # The idicts hold them, and nothing else does
+        idict_changes = []
+        idict_entries = []
 
         collect()
         # Lists, strings and builtin objects of the sizes of those above, which
@@ -799,6 +831,8 @@ actor main(env):
                     errors.append(container_names[j] + " " + str(i))
             if not same(infos[i], env.rts.perf_info()):
                 errors.append("dict of perf_info " + str(i))
+            if idicts[i] != changed(i) or not same(idicts[i], changed(i)):
+                errors.append("idict with changes " + str(i))
 
         for e in errors[:20]:
             print(e)

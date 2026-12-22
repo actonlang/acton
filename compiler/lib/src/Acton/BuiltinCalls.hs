@@ -447,7 +447,7 @@ textNativeWorkers =
 
 -- Hash-container factories keep their protocol witness, which supplies
 -- Hashable before there is a container. Dict comparisons retain value Eq.
-hashContainerWorkers = dictWorkers qnDict tDict True ++ dictWorkers qnIDict tIDict False ++
+hashContainerWorkers = dictWorkers ++ idictWorkers ++
                        flatdictWorkers ++ setWorkers qnSetT tSet True ++ setWorkers qnISetT tISet False
   where a = TV KType (name "A")
         b = TV KType (name "B")
@@ -461,30 +461,47 @@ hashContainerWorkers = dictWorkers qnDict tDict True ++ dictWorkers qnIDict tIDi
                 (gPrim (nstr (noq q) ++ "_base_" ++ attr))
                 (tSchema qs $ tFun fx (foldr posRow posNil args) kwdNil result)
                 native abi neg rev ["B_None" | def] (length $ takeWhile (== self) args)
-        dictWorkers q cons mutable =
-          let self = cons at bt
-              make attr fx args result native def = worker q self [qbind a,qbind b]
-                  attr fx args result native DictBase False False def
-          in [ (make "__getitem__" fxPure [self,at,tCon (TC qnShow [at])] bt "B_dict_base_getitem" False){bwArity=2}
-             , make "__contains__" fxPure [self,at] tBool "B_dict_base_contains" False
-             , (make "__containsnot__" fxPure [self,at] tBool "B_dict_base_contains" False){bwNegate=True}
-             , make "get" fxPure [self,at] (tOpt bt) "B_dict_base_get" True
-             , make "get_def" fxPure [self,at,bt] bt "B_dict_base_get" False
-             , make "__iter__" fxPure [self] (tIterator at) "B_dict_base_key_iterator" False
-             , make "keys" fxPure [self] (tIterator at) "B_dict_base_key_iterator" False
-             , make "values" fxPure [self] (tIterator bt) "B_dict_base_values_iterator" False
-             , make "items" fxPure [self] (tIterator pair) "B_dict_base_items_iterator" False
-             ] ++ if not mutable then [] else
-             [ make "__setitem__" fxMut [self,at,bt] tNone "B_dict_base_setitem" False
-             , make "__delitem__" fxMut [self,at] tNone "B_dict_base_delitem" False
-             , make "pop" fxMut [self,at] (tOpt bt) "B_dict_base_pop" True
-             , make "pop_def" fxMut [self,at,bt] bt "B_dict_base_pop" False
-             , make "popitem" fxMut [self] pair "B_dict_base_popitem" False
-             , make "setdefault" fxMut [self,at,bt] (tOpt bt) "B_dict_base_setdefault" False
-             , worker q self [qbind a,qbind b,qbind c] "update" fxMut
+        readWorkers make prefix =
+             [ (make "__getitem__" fxPure [at,tCon (TC qnShow [at])] bt (prefix ++ "getitem") False){bwArity=2}
+             , make "__contains__" fxPure [at] tBool (prefix ++ "contains") False
+             , (make "__containsnot__" fxPure [at] tBool (prefix ++ "contains") False){bwNegate=True}
+             , make "get" fxPure [at] (tOpt bt) (prefix ++ "get") True
+             , make "get_def" fxPure [at,bt] bt (prefix ++ "get") False
+             ]
+        dictWorkers =
+          let self = tDict at bt
+              make attr fx args result native def = worker qnDict self [qbind a,qbind b]
+                  attr fx (self:args) result native DictBase False False def
+          in readWorkers make "B_dict_base_" ++
+             [ make "__iter__" fxPure [] (tIterator at) "B_dict_base_key_iterator" False
+             , make "keys" fxPure [] (tIterator at) "B_dict_base_key_iterator" False
+             , make "values" fxPure [] (tIterator bt) "B_dict_base_values_iterator" False
+             , make "items" fxPure [] (tIterator pair) "B_dict_base_items_iterator" False
+             , make "__setitem__" fxMut [at,bt] tNone "B_dict_base_setitem" False
+             , make "__delitem__" fxMut [at] tNone "B_dict_base_delitem" False
+             , make "pop" fxMut [at] (tOpt bt) "B_dict_base_pop" True
+             , make "pop_def" fxMut [at,bt] bt "B_dict_base_pop" False
+             , make "popitem" fxMut [] pair "B_dict_base_popitem" False
+             , make "setdefault" fxMut [at,bt] (tOpt bt) "B_dict_base_setdefault" False
+             , worker qnDict self [qbind a,qbind b,qbind c] "update" fxMut
                  [self,tCon (TC qnIterable [ct,pair]),ct] tNone
                  "B_dict_base_update" DictBase False False False
              ]
+        -- An idict, whose entries need not lie in one table, has functions of
+        -- its own. The in-place operators give a new idict too.
+        idictWorkers =
+          let self = tIDict at bt
+              make attr fx args result native def = worker qnIDict self [qbind a,qbind b]
+                  attr fx (self:args) result native NativeArgs False False def
+          in readWorkers make "B_idict_" ++
+             [ make "__iter__" fxPure [] (tIterator at) "B_idict_keys" False
+             , make "keys" fxPure [] (tIterator at) "B_idict_keys" False
+             , make "values" fxPure [] (tIterator bt) "B_idict_values" False
+             , make "items" fxPure [] (tIterator pair) "B_idict_items" False
+             ] ++ [ make attr fx [self] self native False
+                    | (op,native) <- [("or","B_idict_or"),("and","B_idict_and"),
+                                      ("xor","B_idict_xor"),("sub","B_idict_sub")],
+                      (attr,fx) <- [("__" ++ op ++ "__",fxPure),("__i" ++ op ++ "__",fxMut)] ]
         flatdictWorkers =
           let self = tFlatdict at bt
               make attr fx args result native def = worker qnFlatdict self [qbind a,qbind b]

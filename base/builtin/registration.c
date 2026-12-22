@@ -60,6 +60,10 @@ void $register_builtin() {
   ACTON_GC_DESCRIBE(&B_IteratorD_dictG_methods, struct B_IteratorD_dict, B_IteratorD_dictG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_dict_valuesG_methods, struct B_IteratorD_dict_values, B_IteratorD_dict_valuesG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_dict_itemsG_methods, struct B_IteratorD_dict_items, B_IteratorD_dict_itemsG_GCFIELDS);
+  B_idict_describe();
+  ACTON_GC_DESCRIBE(&B_IteratorD_idict_keysG_methods, struct B_IteratorD_idict, B_IteratorD_idictG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_idict_valuesG_methods, struct B_IteratorD_idict, B_IteratorD_idictG_GCFIELDS);
+  ACTON_GC_DESCRIBE(&B_IteratorD_idict_itemsG_methods, struct B_IteratorD_idict, B_IteratorD_idictG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_flatdict_iterator_methods, B_flatdict_iter, B_flatdict_iterG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_setG_methods, struct B_IteratorD_set, B_IteratorD_setG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_arrayG_methods, struct B_IteratorD_array, B_IteratorD_arrayG_GCFIELDS);
@@ -117,6 +121,9 @@ void $register_builtin() {
   $register_force(DICTITERATOR_ID,&B_IteratorD_dictG_methods);
   $register_force(VALUESITERATOR_ID,&B_IteratorD_dict_valuesG_methods);
   $register_force(ITEMSITERATOR_ID,&B_IteratorD_dict_itemsG_methods);
+  $register_force(IDICTKEYSITERATOR_ID,&B_IteratorD_idict_keysG_methods);
+  $register_force(IDICTVALUESITERATOR_ID,&B_IteratorD_idict_valuesG_methods);
+  $register_force(IDICTITEMSITERATOR_ID,&B_IteratorD_idict_itemsG_methods);
   $register_force(SETITERATOR_ID,&B_IteratorD_setG_methods);
   $register_force(BITARRAYITERATOR_ID,&B_IteratorD_bitarrayG_methods);
   $register_force(BITSETITERATOR_ID,&B_IteratorD_bitsetG_methods);

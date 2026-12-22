@@ -244,6 +244,8 @@ hashWitnessOf env (Call _ f p KwdNil)
   where primary = [ (gBuiltin (Derived nMapping nDict),qnDict),
                     (gBuiltin (Derived nMapping nFlatdict),qnFlatdict),
                     (gBuiltin (Derived (name "IMapping") nIDict),qnIDict),
+                    (gBuiltin (Derived nLogical nIDict),qnIDict),
+                    (gBuiltin (Derived nMinus nIDict),qnIDict),
                     (gBuiltin (Derived nSetP nSetT),qnSetT),
                     (gBuiltin (Derived (name "ISet") nISetT),qnISetT),
                     (gBuiltin (Derived nHashable nISetT),qnISetT) ]

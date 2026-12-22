@@ -308,7 +308,11 @@ static void B_dict_insert(B_dict_base dict, uint64_t hash, $WORD key, $WORD valu
     }
 }
 
-// Generic dict/idict object implementation ///////////////////////////////////////////////////////
+// Generic dict object implementation /////////////////////////////////////////////////////////////
+
+// Copies the table under iterable if it is an iterator over all the items of
+// a dict or an idict with the hashing of dict. Whether it did. In idict.c.
+static bool B_dict_base_init_from_items(B_dict_base dict, $WORD iterable);
 
 static B_dict_base B_dict_base_new($SuperG_class cls, B_Hashable hashwit,
                                    B_Iterable wit, $WORD iterable) {
@@ -316,7 +320,7 @@ static B_dict_base B_dict_base_new($SuperG_class cls, B_Hashable hashwit,
     dict->hashwit = hashwit;
     dict->numelements = 0;
     dict->table = NULL;
-    if (wit && iterable) {
+    if (wit && iterable && !B_dict_base_init_from_items(dict, iterable)) {
         B_Iterator it = wit->$class->__iter__(wit, iterable);
         $WORD nxt;
         while (it->$class->__next__(it, &nxt)) {
@@ -334,7 +338,7 @@ static B_NoneType B_dict_base_init(B_dict_base dict, B_Hashable hashwit,
     ACTON_STORE(dict, dict->hashwit, hashwit);
     dict->numelements = 0;
     dict->table = NULL;
-    if (wit && iterable) {
+    if (wit && iterable && !B_dict_base_init_from_items(dict, iterable)) {
         B_Iterator it = wit->$class->__iter__(wit, iterable);
         $WORD nxt;
         while (it->$class->__next__(it, &nxt)) {
@@ -512,46 +516,6 @@ B_dict B_dictD___deserialize__(B_dict res, $Serial$state state) {
                                            ($SuperG_class)&B_dictG_methods, state);
 }
 
-// Freeze[dict] ////////////////////////////////////////////////////////////////////////////////////
-
-B_idict B_FreezeD_dictD_freeze(B_FreezeD_dict wit, B_dict self) {
-    B_idict frozen = (B_idict)self;
-    frozen->$class = &B_idictG_methods;
-    return frozen;
-}
-
-// idict object methods ///////////////////////////////////////////////////////////////////////////
-
-B_idict B_idictG_new(B_Hashable hashwit, B_Iterable wit, $WORD iterable) {
-    return (B_idict)B_dict_base_new(($SuperG_class)&B_idictG_methods, hashwit, wit, iterable);
-}
-
-B_NoneType B_idictD___init__(B_idict self, B_Hashable hashwit, B_Iterable wit, $WORD iterable) {
-    return B_dict_base_init((B_dict_base)self, hashwit, wit, iterable);
-}
-
-bool B_idict_bool(B_idict self) {
-    return B_dict_base_bool((B_dict_base)self);
-}
-
-void B_idictD___serialize__(B_idict self, $Serial$state state) {
-    B_dict_base_serialize_payload((B_dict_base)self, IDICT_ID, state);
-}
-
-B_idict B_idictD___deserialize__(B_idict res, $Serial$state state) {
-    if (!res) {
-        res = acton_new(sizeof(struct B_idict), &B_idictG_methods, GC_I_NORMAL);
-        B_dictD_setitem(state->done, toB_int(state->row_no - 1), res);
-    } else {
-        res->$class = &B_idictG_methods;
-    }
-    $ROW row = state->row;
-    state->row = row->next;
-    state->row_no++;
-    B_dict_base_deserialize_payload((B_dict_base)res, row, state);
-    return res;
-}
-
 // Generic equality and ordering //////////////////////////////////////////////////////////////////
 
 static bool B_dict_base_rel(bool directfalse, B_Eq valuewit,
@@ -605,37 +569,6 @@ bool B_OrdD_dictD___gt__(B_OrdD_dict wit, B_dict a, B_dict b) {
 
 bool B_OrdD_dictD___ge__(B_OrdD_dict wit, B_dict a, B_dict b) {
     return B_OrdD_dictD___le__(wit, b, a);
-}
-
-// Ord[idict] wrappers ////////////////////////////////////////////////////////////////////////////
-
-bool B_OrdD_idictD___eq__(B_OrdD_idict wit, B_idict a, B_idict b) {
-    if (a == b)
-        return true;
-    return B_dict_base_rel(a->numelements != b->numelements, wit->W_EqD_BD_OrdD_idict,
-                           (B_dict_base)a, (B_dict_base)b);
-}
-
-bool B_OrdD_idictD___ne__(B_OrdD_idict wit, B_idict a, B_idict b) {
-    return !B_OrdD_idictD___eq__(wit, a, b);
-}
-
-bool B_OrdD_idictD___lt__(B_OrdD_idict wit, B_idict a, B_idict b) {
-    return B_dict_base_rel(a->numelements >= b->numelements, wit->W_EqD_BD_OrdD_idict,
-                           (B_dict_base)a, (B_dict_base)b);
-}
-
-bool B_OrdD_idictD___le__(B_OrdD_idict wit, B_idict a, B_idict b) {
-    return B_dict_base_rel(a->numelements > b->numelements, wit->W_EqD_BD_OrdD_idict,
-                           (B_dict_base)a, (B_dict_base)b);
-}
-
-bool B_OrdD_idictD___gt__(B_OrdD_idict wit, B_idict a, B_idict b) {
-    return B_OrdD_idictD___lt__(wit, b, a);
-}
-
-bool B_OrdD_idictD___ge__(B_OrdD_idict wit, B_idict a, B_idict b) {
-    return B_OrdD_idictD___le__(wit, b, a);
 }
 
 // B_MappingD_dict ///////////////////////////////////////////////////////////////
@@ -996,49 +929,6 @@ B_Iterator B_MappingD_dictD_items (B_MappingD_dict wit, B_dict dict) {
     return (B_Iterator)B_dict_base_items_iterator((B_dict_base)dict);
 }
 
-// IMapping[idict] wrappers ///////////////////////////////////////////////////////////////////////
-
-B_Iterator B_IMappingD_idictD___iter__(B_IMappingD_idict wit, B_idict dict) {
-    return (B_Iterator)B_dict_base_key_iterator((B_dict_base)dict);
-}
-
-B_idict B_IMappingD_idictD___fromiter__(B_IMappingD_idict wit, B_Iterable wit2, $WORD iter) {
-    return B_idictG_new(wit->W_HashableD_AD_IMappingD_idict, wit2, iter);
-}
-
-int64_t B_IMappingD_idictD___len__(B_IMappingD_idict wit, B_idict dict) {
-    return B_dict_base_len((B_dict_base)dict);
-}
-
-bool B_IMappingD_idictD___contains__(B_IMappingD_idict wit, B_idict dict, $WORD key) {
-    return B_dict_base_contains((B_dict_base)dict, key);
-}
-
-bool B_IMappingD_idictD___containsnot__(B_IMappingD_idict wit, B_idict dict, $WORD key) {
-    return !B_IMappingD_idictD___contains__(wit, dict, key);
-}
-
-$WORD B_IMappingD_idictD_get(B_IMappingD_idict wit, B_idict dict, $WORD key) {
-    return B_dict_base_get((B_dict_base)dict, key, B_None);
-}
-
-$WORD B_IMappingD_idictD_get_def(B_IMappingD_idict wit, B_idict dict,
-                                 $WORD key, $WORD deflt) {
-    return B_dict_base_get((B_dict_base)dict, key, deflt);
-}
-
-B_Iterator B_IMappingD_idictD_keys(B_IMappingD_idict wit, B_idict dict) {
-    return (B_Iterator)B_dict_base_key_iterator((B_dict_base)dict);
-}
-
-B_Iterator B_IMappingD_idictD_values(B_IMappingD_idict wit, B_idict dict) {
-    return (B_Iterator)B_dict_base_values_iterator((B_dict_base)dict);
-}
-
-B_Iterator B_IMappingD_idictD_items(B_IMappingD_idict wit, B_idict dict) {
-    return (B_Iterator)B_dict_base_items_iterator((B_dict_base)dict);
-}
-
 B_NoneType B_dict_base_update(B_dict_base dict, B_Iterable wit2, $WORD other) {
     B_Iterator it = wit2->$class->__iter__(wit2,other);
     $WORD next;
@@ -1130,13 +1020,6 @@ B_NoneType B_IndexedD_MappingD_dictD___delitem__(B_IndexedD_MappingD_dict wit,
     return B_dict_base_delitem((B_dict_base)dict, key);
 }
 
-// IIndexed[IMapping[idict]] //////////////////////////////////////////////////////////////////////
-
-$WORD B_IIndexedD_IMappingD_idictD___getitem__(B_IIndexedD_IMappingD_idict wit,
-                                               B_idict dict, $WORD key) {
-    return B_dict_base_getitem((B_dict_base)dict, key, wit->W_ShowD_AD_IIndexed);
-}
-
 B_NoneType B_dict_base_setitem(B_dict_base dict, $WORD key, $WORD value) {
     uint64_t hash = 0;
     if (dict->table && dict->table->tb_size > INIT_SIZE) {
@@ -1169,7 +1052,6 @@ B_NoneType B_dictD_clear(B_dict dict, B_Hashable hashwit) {
 */
 
 B_DEFINE_BOOL(dict)
-B_DEFINE_BOOL(idict)
 
 
 
@@ -1179,18 +1061,4 @@ B_str B_ShowD_dictD___str__(B_ShowD_dict witness, B_dict self) {
 
 B_str B_ShowD_dictD___repr__(B_ShowD_dict witness, B_dict self) {
     return B_dict_base_str((B_dict_base)self, witness->W_ShowD_AD_ShowD_dict, witness->W_ShowD_BD_ShowD_dict);
-}
-
-B_str B_idict_str(B_idict self, B_Show keys, B_Show values) {
-    B_str contents = B_dict_base_str((B_dict_base)self, keys, values);
-    return $FORMAT_len("idict(%s)", 9, contents);
-}
-
-
-B_str B_ShowD_idictD___str__(B_ShowD_idict witness, B_idict self) {
-    return B_idict_str(self, witness->W_ShowD_AD_ShowD_idict, witness->W_ShowD_BD_ShowD_idict);
-}
-
-B_str B_ShowD_idictD___repr__(B_ShowD_idict witness, B_idict self) {
-    return B_idict_str(self, witness->W_ShowD_AD_ShowD_idict, witness->W_ShowD_BD_ShowD_idict);
 }

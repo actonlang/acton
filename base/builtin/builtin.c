@@ -40,6 +40,7 @@
 #include "list.c"
 #include "ilist.c"
 #include "dict.c"
+#include "idict.c"
 #include "flatdict.c"
 #include "str.c"
 #include "set.c"

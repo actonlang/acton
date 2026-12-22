@@ -382,10 +382,10 @@ compilerTests =
           assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
           let body name = unlines $ takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("keyerror_showQ_" ++ name ++ " (")) (lines generated)
-          forM_ ["direct_lookup", "frozen_lookup"] $ \name -> do
+          forM_ [("direct_lookup", "B_dict_base_getitem("), ("frozen_lookup", "B_idict_getitem(")] $ \(name, native) -> do
             let c = body name
-            assertBool (name ++ " passes key Show to the shared helper")
-              ("B_dict_base_getitem(" `isInfixOf` c && "W_ShowD_K" `isInfixOf` c)
+            assertBool (name ++ " passes key Show to the native lookup")
+              (native `isInfixOf` c && "W_ShowD_K" `isInfixOf` c)
             assertBool (name ++ " avoids allocating or dispatching on Mapping")
               (not $ any (`isInfixOf` c) ["G_new", "$class->", "B_Mapping", "B_IMapping"])
           assertBool "generic indexing keeps protocol dispatch"
@@ -1094,14 +1094,18 @@ compilerTests =
           assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
           let body name = unlines $ takeWhile (/= "}") $ dropWhile
                 (not . isInfixOf ("builtin_hash_container_opsQ_" ++ name ++ " (")) (lines generated)
-              direct = [("dict_lookup", "B_dict_base_getitem"), ("idict_lookup", "B_dict_base_getitem"),
-                        ("dict_contains", "B_dict_base_contains"), ("idict_missing", "B_dict_base_contains"),
-                        ("dict_get", "B_dict_base_get"), ("idict_get_default", "B_dict_base_get"),
+              direct = [("dict_lookup", "B_dict_base_getitem"), ("idict_lookup", "B_idict_getitem"),
+                        ("dict_contains", "B_dict_base_contains"), ("idict_missing", "B_idict_contains"),
+                        ("dict_get", "B_dict_base_get"), ("idict_get_default", "B_idict_get"),
                         ("dict_store", "B_dict_base_setitem"), ("dict_delete", "B_dict_base_delitem"),
                         ("dict_pop", "B_dict_base_pop"), ("dict_pop_default", "B_dict_base_pop"),
                         ("dict_default", "B_dict_base_setdefault"), ("dict_popitem", "B_dict_base_popitem"),
                         ("dict_keys", "B_dict_base_key_iterator"), ("dict_values", "B_dict_base_values_iterator"),
-                        ("dict_items", "B_dict_base_items_iterator"), ("idict_items", "B_dict_base_items_iterator"),
+                        ("dict_items", "B_dict_base_items_iterator"), ("idict_items", "B_idict_items"),
+                        ("idict_union", "B_idict_or"), ("idict_ior", "B_idict_or"),
+                        ("idict_intersection", "B_idict_and"), ("idict_iand", "B_idict_and"),
+                        ("idict_difference", "B_idict_sub"), ("idict_isub", "B_idict_sub"),
+                        ("idict_xor", "B_idict_xor"), ("idict_ixor", "B_idict_xor"),
                         ("set_contains", "B_set_table_contains"), ("set_missing", "B_set_table_contains"),
                         ("iset_contains", "B_set_table_contains"), ("set_add", "B_set_table_add"),
                         ("set_discard", "B_set_table_discard"), ("set_pop", "B_set_table_pop"),
@@ -1118,7 +1122,7 @@ compilerTests =
           forM_ direct $ \(name, native) -> do
             let c = body name
             assertBool (name ++ " should call the shared native implementation") (native `isInfixOf` c)
-            let unused = ["G_new", "$class->", "B_Mapping", "B_IMapping", "B_SetD", "B_ISetD"] ++
+            let unused = ["G_new", "$class->", "B_Mapping", "B_IMapping", "B_LogicalD", "B_MinusD", "B_SetD", "B_ISetD"] ++
                   ["G_witness" | name `notElem` ["dict_lookup", "idict_lookup"]]
             assertBool (name ++ " should discard its receiver witness")
               (not (any (`isInfixOf` c) unused))
@@ -1129,7 +1133,7 @@ compilerTests =
             assertBool (name ++ " discards its destination witness")
               (not (any (`isInfixOf` c) ["B_Mapping", "B_SetD", "G_new", "$class->"]))
           forM_ [("dict_total", "B_IteratorD_dict_items", "$dictD_U_items_init"),
-                 ("idict_total", "B_IteratorD_dict", "$dictD_U_keys_init"),
+                 ("idict_total", "B_IteratorD_idict", "B_idict_keys_init"),
                  ("set_total", "B_IteratorD_set", "$setD_U_iter_init"),
                  ("iset_total", "B_IteratorD_set", "$isetD_U_iter_init")] $ \(name,storage,init) -> do
             let c = body name

@@ -212,3 +212,171 @@ def _test_small_replace_rebuild(t: testing.SyncT):
             n[0] = i
             maps[i] = freeze(n)
     testing.assertEqual(len(maps), t.scale())
+
+
+# The same with the operators of idict. The changed inputs are flat ones in
+# which an eighth of the entries has been replaced.
+
+def changed[K(Hashable,Show)](key: pure(int) -> K, n: int) -> idict[K,int]:
+    changes: dict[K,int] = {}
+    for i in random_indexes(n // 8, n):
+        changes[key(i)] = i
+    return freeze(dict_of(key, n)) | freeze(changes)
+
+def replace[K(Hashable,Show)](t: testing.SyncT, d: idict[K,int], keys: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            total += len(d | idict([(k, -1)]))
+    testing.assertEqual(total, repeats * len(keys) * len(d))
+
+def insert[K(Hashable,Show)](t: testing.SyncT, d: idict[K,int], keys: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            total += len(d | idict([(k, -1)]))
+    testing.assertEqual(total, repeats * len(keys) * (len(d) + 1))
+
+def delete[K(Hashable,Show)](t: testing.SyncT, d: idict[K,int], keys: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for k in keys:
+            total += len(d - idict([(k, d[k])]))
+    testing.assertEqual(total, repeats * len(keys) * (len(d) - 1))
+
+def _test_replace_flat_str(t: testing.SyncT):
+    replace(t, freeze(dict_of(str_key, t.scale())), keys_of(str_key, EDITS, t.scale()))
+
+def _test_replace_changed_str(t: testing.SyncT):
+    replace(t, changed(str_key, t.scale()), keys_of(str_key, EDITS, t.scale()))
+
+def _test_replace_flat_int(t: testing.SyncT):
+    replace(t, freeze(dict_of(int_key, t.scale())), keys_of(int_key, EDITS, t.scale()))
+
+def _test_replace_changed_int(t: testing.SyncT):
+    replace(t, changed(int_key, t.scale()), keys_of(int_key, EDITS, t.scale()))
+
+def _test_insert_flat_str(t: testing.SyncT):
+    insert(t, freeze(dict_of(str_key, t.scale())), [str_key(t.scale() + i) for i in range(EDITS)])
+
+def _test_insert_changed_str(t: testing.SyncT):
+    insert(t, changed(str_key, t.scale()), [str_key(t.scale() + i) for i in range(EDITS)])
+
+def _test_delete_flat_str(t: testing.SyncT):
+    delete(t, freeze(dict_of(str_key, t.scale())), keys_of(str_key, EDITS, t.scale()))
+
+def _test_delete_changed_str(t: testing.SyncT):
+    delete(t, changed(str_key, t.scale()), keys_of(str_key, EDITS, t.scale()))
+
+def batch(t: testing.SyncT, count: int):
+    """Replace the entries of count keys at once"""
+    d = freeze(dict_of(str_key, t.scale()))
+    changes: dict[str,int] = {}
+    for k in keys_of(str_key, count, len(d)):
+        changes[k] = -1
+    frozen = freeze(changes)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(d | frozen)
+    testing.assertEqual(total, repeats * len(d))
+
+def _test_batch_10(t: testing.SyncT):
+    batch(t, 10)
+
+def _test_batch_1000(t: testing.SyncT):
+    batch(t, 1000)
+
+def batch_delete(t: testing.SyncT, count: int):
+    """Delete the entries of count keys at once"""
+    d = freeze(dict_of(str_key, t.scale()))
+    gone: dict[str,int] = {}
+    for k in keys_of(str_key, count, len(d)):
+        gone[k] = -1
+    frozen = freeze(gone)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(d - frozen)
+    testing.assertEqual(total, repeats * (len(d) - len(frozen)))
+
+def _test_batch_delete_10(t: testing.SyncT):
+    batch_delete(t, 10)
+
+def _test_batch_delete_1000(t: testing.SyncT):
+    batch_delete(t, 1000)
+
+def chain[K(Hashable,Show)](t: testing.SyncT, key: pure(int) -> K):
+    d = freeze(dict_of(key, t.scale()))
+    keys = keys_of(key, READS, len(d))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        e = d
+        for k in keys:
+            e |= idict([(k, -1)])
+        total += len(e)
+    testing.assertEqual(total, repeats * len(d))
+
+def _test_chain_str(t: testing.SyncT):
+    chain(t, str_key)
+
+def _test_chain_int(t: testing.SyncT):
+    chain(t, int_key)
+
+def _test_build_dict(t: testing.SyncT):
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(dict_of(int_key, n))
+    testing.assertEqual(total, repeats * n)
+
+def _test_build(t: testing.SyncT):
+    """Add one entry at a time to an empty idict"""
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        d: idict[int,int] = idict()
+        for i in range(n):
+            d |= idict([(i, i)])
+        total += len(d)
+    testing.assertEqual(total, repeats * n)
+
+def _test_lookup_changed_str(t: testing.SyncT):
+    lookup_idict(t, changed(str_key, t.scale()), keys_of(str_key, READS, t.scale()))
+
+def _test_lookup_changed_int(t: testing.SyncT):
+    lookup_idict(t, changed(int_key, t.scale()), keys_of(int_key, READS, t.scale()))
+
+def _test_iterate_changed(t: testing.SyncT):
+    iterate_idict(t, changed(int_key, t.scale()))
+
+def _test_eq_version(t: testing.SyncT):
+    """Compare a value with one in which an entry is replaced by an equal one"""
+    a = freeze(dict_of(str_key, t.scale()))
+    b = a | idict([(str_key(0), 1)]) | idict([(str_key(0), 0)])
+    equal = True
+    for _ in t.loop():
+        equal = equal and a == b
+    testing.assertTrue(equal)
+
+def _test_small_replace(t: testing.SyncT):
+    maps = small_maps(t.scale())
+    indexes = random_indexes(READS, len(maps))
+    for _ in t.loop():
+        for i in indexes:
+            maps[i] |= idict([(0, i)])
+    testing.assertEqual(len(maps), t.scale())

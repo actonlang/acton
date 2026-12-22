@@ -28,35 +28,14 @@ struct B_dict {
     F(struct B_dict, table, X)
 ACTON_GC_CHECK_FIELDS(struct B_dict, B_dictG_GCFIELDS, 1);
 
-struct B_idict {
-    struct B_idictG_class *$class;
-    B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    int64_t numelements;
-    $table table;
-};
-#define B_idictG_GCFIELDS(F, X)       \
-    F(struct B_idict, hashwit, X)     \
-    F(struct B_idict, numelements, X) \
-    F(struct B_idict, table, X)
-ACTON_GC_CHECK_FIELDS(struct B_idict, B_idictG_GCFIELDS, 1);
-
 _Static_assert(sizeof(struct B_dict_base) == sizeof(struct B_dict),
                "generic dict and dict must have the same size");
-_Static_assert(sizeof(struct B_dict_base) == sizeof(struct B_idict),
-               "generic dict and idict must have the same size");
 _Static_assert(offsetof(struct B_dict_base, numelements) == offsetof(struct B_dict, numelements),
                "generic dict and dict must have the same element-count offset");
-_Static_assert(offsetof(struct B_dict_base, numelements) == offsetof(struct B_idict, numelements),
-               "generic dict and idict must have the same element-count offset");
 _Static_assert(offsetof(struct B_dict_base, table) == offsetof(struct B_dict, table),
                "generic dict and dict must have the same table offset");
-_Static_assert(offsetof(struct B_dict_base, table) == offsetof(struct B_idict, table),
-               "generic dict and idict must have the same table offset");
-
 _Static_assert(offsetof(struct B_dict_base, hashwit) == offsetof(struct B_dict, hashwit),
                "generic dict and dict must have the same Hashable offset");
-_Static_assert(offsetof(struct B_dict_base, hashwit) == offsetof(struct B_idict, hashwit),
-               "generic dict and idict must have the same Hashable offset");
 
 // Iterators over dicts ///////////////////////////////////////////////////////
 
@@ -178,13 +157,8 @@ $WORD B_dictD_get(B_dict dict, $WORD key, $WORD deflt);
 static inline int64_t $dictD_U__len(B_dict self) {
     return (int64_t)self->numelements;
 }
-static inline int64_t $idictD_U__len(B_idict self) {
-    return (int64_t)self->numelements;
-}
 
 // Formatting uses the element Show witnesses, independently of stored hashing.
 bool B_dict_bool(B_dict self);
-bool B_idict_bool(B_idict self);
-B_str B_idict_str(B_idict self, B_Show keys, B_Show values);
 
 B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values);

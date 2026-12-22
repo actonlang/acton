@@ -1,0 +1,540 @@
+# An idict is flat, one hash table, or it holds the table of another one and
+# the entries that differ from it. Every operation on every form is checked
+# against a dict that holds the same entries in the same order, and the nodes
+# of the changes against their rules.
+
+def form[A(Hashable),B](d: idict[A,B]) -> int:
+    """0 flat, 1 a table with changes"""
+    NotImplemented
+
+def same[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> bool:
+    """Whether a and b are one object"""
+    NotImplemented
+
+def shares_table[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> bool:
+    """Whether a and b hold one hash table"""
+    NotImplemented
+
+def broken_rule[A(Hashable),B](d: idict[A,B]) -> str:
+    """'' when the table and the nodes of d keep their rules, else the rule
+    that one breaks"""
+    NotImplemented
+
+def changes[A(Hashable),B](d: idict[A,B]) -> int:
+    """The number of entries that d holds beside its table"""
+    NotImplemented
+
+def collect() -> None:
+    """Run a full collection"""
+    NotImplemented
+
+def restored[A(Hashable),B](d: idict[A,B]) -> idict[A,B]:
+    """d, serialized and restored"""
+    NotImplemented
+
+def restore_iterator(data: bytes) -> Iterator[int]:
+    """The iterator that data, a serialized iterator over an idict, holds"""
+    NotImplemented
+
+mut def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+class Rand(object):
+    """A linear congruential generator, which gives the same numbers at
+    every run"""
+    x: int
+
+    def __init__(self, seed: int):
+        self.x = seed
+
+    mut def below(self, n: int) -> int:
+        """A number from 0 to n - 1"""
+        self.x = (self.x * 1103515245 + 12345) % 2147483648
+        return (self.x // 256) % n
+
+POISON: int = -1000000
+
+class Key(value):
+    """A key with the hash of the number h"""
+    n: int
+    h: int
+
+    def __init__(self, n: int, h: int):
+        self.n = n
+        self.h = h
+
+extension Key(Hashable):
+    def __eq__(self, other: Key) -> bool:
+        if self.n == POISON or other.n == POISON:
+            raise ValueError("a key that is not compared")
+        return self.n == other.n
+
+    def hash(self, hasher):
+        self.h.hash(hasher)
+
+extension Key(Show):
+    def __str__(self) -> str:
+        return "Key({self.n})"
+    def __repr__(self) -> str:
+        return "Key({self.n})"
+
+def int_key(n: int) -> int:
+    # Above the shared boxes of small ints, so that each is an object
+    return 1000000 + n
+
+def str_key(n: int) -> str:
+    return "key-{n}"
+
+def good_key(n: int) -> Key:
+    return Key(n, n)
+
+def bad_key(n: int) -> Key:
+    """One of 9 hashes"""
+    return Key(n, n % 9)
+
+def twin_key(n: int) -> Key:
+    """Pairs of keys with one hash"""
+    return Key(n, n // 2)
+
+def filled[K(Hashable,Show)](key: pure(int) -> K, start: int, n: int) -> dict[K,int]:
+    d: dict[K,int] = {}
+    for i in range(start, start + n):
+        d[key(i)] = i
+    return d
+
+def copied[K(Hashable,Show)](d: dict[K,int]) -> dict[K,int]:
+    n: dict[K,int] = {}
+    for k, v in d.items():
+        n[k] = v
+    return n
+
+
+# The operators, on dicts
+
+def dict_or[K(Hashable,Show)](a: dict[K,int], b: dict[K,int]) -> dict[K,int]:
+    n = copied(a)
+    for k, v in b.items():
+        n[k] = v
+    return n
+
+def dict_sub[K(Hashable,Show)](a: dict[K,int], b: dict[K,int]) -> dict[K,int]:
+    n: dict[K,int] = {}
+    for k, v in a.items():
+        if k not in b:
+            n[k] = v
+    return n
+
+def dict_and[K(Hashable,Show)](a: dict[K,int], b: dict[K,int]) -> dict[K,int]:
+    n: dict[K,int] = {}
+    for k, v in a.items():
+        if k in b:
+            n[k] = v
+    return n
+
+def dict_xor[K(Hashable,Show)](a: dict[K,int], b: dict[K,int]) -> dict[K,int]:
+    return dict_or(dict_sub(a, b), dict_sub(b, a))
+
+
+# Checks of one value against a dict
+
+mut def check_value[K(Hashable,Show)](failures: list[str], d: idict[K,int], m: dict[K,int],
+                                      absent: list[K], what: str, r: Rand):
+    """d holds the entries of m, in their order, and no key of absent"""
+    n = len(m)
+    rule = broken_rule(d)
+    expect(failures, rule == "", what + ": " + rule)
+    expect(failures, len(d) == n, "{what}: len {len(d)}, not {n}")
+    expect(failures, bool(d) == (n > 0), what + ": bool")
+    if len(d) != n:
+        return
+    keys = list(m.keys())
+    values = list(m.values())
+    i = 0
+    for k, v in d.items():
+        if k != keys[i] or v != values[i]:
+            expect(failures, False, "{what}: entry {i} is {repr(k)}: {v}, not {repr(keys[i])}: {values[i]}")
+            break
+        i += 1
+    expect(failures, i == n, what + ": iteration length")
+    for j in range(min([n, 60])):
+        k = keys[j if n <= 60 else r.below(n)]
+        expect(failures, d[k] == m[k] and k in d and not (k not in d), "{what}: lookup of {repr(k)}")
+        expect(failures, d.get_def(k, -1) == m[k] and d.get(k) == m.get(k), "{what}: get of {repr(k)}")
+    for k in absent:
+        if k not in m:
+            expect(failures, k not in d and not (k in d), "{what}: absent {repr(k)}")
+            expect(failures, d.get_def(k, -7) == -7 and d.get(k) is None, "{what}: get of absent {repr(k)}")
+
+mut def key_error[K(Hashable,Show)](d: idict[K,int], k: K) -> str:
+    try:
+        v = d[k]
+        return "got " + str(v)
+    except KeyError as e:
+        return str(e)
+
+mut def dict_key_error[K(Hashable,Show)](d: dict[K,int], k: K) -> str:
+    try:
+        v = d[k]
+        return "got " + str(v)
+    except KeyError as e:
+        return str(e)
+
+mut def check_reads[K(Hashable,Show)](failures: list[str], d: idict[K,int], m: dict[K,int], absent: K, what: str):
+    """Every operation that reads d, against the dict m"""
+    expect(failures, list(d) == list(m), what + ": list()")
+    expect(failures, list(d.keys()) == list(m.keys()), what + ": keys")
+    expect(failures, list(d.values()) == list(m.values()), what + ": values")
+    expect(failures, str(d) == "idict(" + str(m) + ")", what + ": str")
+    expect(failures, repr(d) == "idict(" + repr(m) + ")", what + ": repr")
+    expect(failures, sum(d.values(), 0) == sum(m.values(), 0), what + ": sum")
+    expect(failures, {k: v + 1 for k, v in d.items() if v % 3 == 0} == {k: v + 1 for k, v in m.items() if v % 3 == 0},
+           what + ": comprehension")
+    expect(failures, key_error(d, absent) == dict_key_error(m, absent), what + ": KeyError")
+    flat = freeze(copied(m))
+    expect(failures, d == flat and flat == d and not (d != flat), what + ": ==")
+    expect(failures, d <= flat and flat <= d and not (d < flat) and not (d > flat), what + ": order of equal ones")
+    more = copied(m)
+    more[absent] = 1
+    bigger = freeze(more)
+    expect(failures, d != bigger and d < bigger and d <= bigger and bigger > d and not (bigger < d), what + ": < of a part")
+    expect(failures, d < d | idict([(absent, 1)]), what + ": < of a version")
+    if len(m) > 0:
+        first = list(m.keys())[0]
+        other = copied(m)
+        other[first] = -5
+        expect(failures, d != freeze(other) and not (freeze(other) <= d), what + ": != by a value")
+        expect(failures, d != d | idict([(first, -5)]), what + ": != of a version")
+        less = d - idict([(first, 0)])
+        expect(failures, less < d and not (d <= less) and d != less, what + ": > of a version")
+    # A flat value and a dict of their own
+    own = idict(d.items())
+    expect(failures, form(own) == 0 and not same(own, d) and list(own.items()) == list(m.items()), what + ": idict(items)")
+    expect(failures, broken_rule(own) == "", what + ": rules of idict(items)")
+    own_dict = dict(d.items())
+    expect(failures, list(own_dict.items()) == list(m.items()), what + ": dict(items)")
+    own_dict[absent] = 3
+    if len(m) > 0:
+        del own_dict[list(m.keys())[0]]
+    expect(failures, absent not in d and len(d) == len(m), what + ": a dict of its own")
+    back = restored(d)
+    expect(failures, form(back) == 0 and list(back.items()) == list(m.items()), what + ": restored")
+    expect(failures, broken_rule(back) == "" and back == d, what + ": rules of a restored one")
+
+mut def some_keys[K(Hashable,Show)](d: dict[K,int], r: Rand) -> list[K]:
+    """20 random keys of d"""
+    keys = list(d.keys())
+    return [keys[r.below(len(keys))] for _ in range(20)] if len(keys) > 0 else []
+
+mut def check_operators[K(Hashable,Show)](failures: list[str], a: idict[K,int], m: dict[K,int],
+                                          b: idict[K,int], o: dict[K,int], what: str, r: Rand):
+    # Keys that some of the results lack
+    ks = some_keys(m, r) + some_keys(o, r)
+    check_value(failures, a | b, dict_or(m, o), ks, what + ": |", r)
+    check_value(failures, a - b, dict_sub(m, o), ks, what + ": -", r)
+    check_value(failures, a & b, dict_and(m, o), ks, what + ": &", r)
+    check_value(failures, a ^ b, dict_xor(m, o), ks, what + ": ^", r)
+    check_value(failures, (a | b) - b, dict_sub(m, o), ks, what + ": | and -", r)
+    check_value(failures, a, m, ks, what + ": the left operand after", r)
+    check_value(failures, b, o, ks, what + ": the right operand after", r)
+
+def edited[K(Hashable,Show)](key: pure(int) -> K, n: int, r: Rand) -> (idict[K,int], dict[K,int]):
+    """An idict of the keys 0 to n - 1 and some more that holds changes, and
+    the dict that it equals"""
+    d = freeze(filled(key, 0, n))
+    m = filled(key, 0, n)
+    for i in range(1 + min([n // 9, 40])):
+        k = key(r.below(n + 1))
+        d |= idict([(k, i)])
+        m[k] = i
+        g = key(r.below(n + 1))
+        if g in m:
+            d -= idict([(g, 0)])
+            del m[g]
+        d |= idict([(key(n + i), i)])
+        m[key(n + i)] = i
+    return (d, m)
+
+mut def check_forms[K(Hashable,Show)](failures: list[str], key: pure(int) -> K, name: str, n: int, r: Rand):
+    """Every operation over the forms of n entries, and the operators over
+    values of many sizes"""
+    m = filled(key, 0, n)
+    holes = filled(key, -7, n + 7)
+    for i in range(-7, 0):
+        del holes[key(i)]
+    e, em = edited(key, n, r)
+    if n > 40:
+        expect(failures, form(e) == 1, "form of an edited {name} of {n}")
+    values = [(freeze(filled(key, 0, n)), m, "flat"), (freeze(holes), m, "with holes"),
+              (idict(m.items()), m, "copied"), (idict(list(m.items())), m, "from a list"), (e, em, "edited")]
+    absent = [key(-1), key(n + 1000), key(n + 1001)]
+    for d, dm, form_name in values:
+        what = "{form_name} {name} of {n}"
+        check_value(failures, d, dm, absent, what, r)
+        check_reads(failures, d, dm, absent[0], what)
+        for count in [0, 1, 2, 7, n // 8, n // 2, n, n + 20]:
+            start = r.below(n + 5)
+            o = filled(key, start, count)
+            check_operators(failures, d, dm, freeze(copied(o)), o, "{what} and {count} from {start}", r)
+        for other, om, other_name in values:
+            check_operators(failures, d, dm, other, om, "{what} and {other_name}", r)
+        empty: idict[K,int] = idict()
+        nothing: dict[K,int] = {}
+        check_operators(failures, d, dm, empty, nothing, what + " and an empty one", r)
+        check_operators(failures, empty, nothing, d, dm, "an empty one and " + what, r)
+        # What changes nothing gives the operand itself
+        expect(failures, same(d | empty, d) and same(d - empty, d) and same(d ^ empty, d), what + ": an empty operand")
+        expect(failures, same(d | d, d) and same(d & d, d), what + ": | and & of itself")
+        expect(failures, same(d - idict([(absent[0], 0)]), d), what + ": - an absent key")
+
+mut def check_model[K(Hashable,Show)](failures: list[str], key: pure(int) -> K, seed: int, ops: int, longest: int):
+    """Random operations over a pool of values, each beside a dict"""
+    r = Rand(seed)
+    none: list[K] = []
+    ds: list[idict[K,int]] = [idict() for _ in range(8)]
+    models: list[dict[K,int]] = [{} for _ in range(8)]
+    for op in range(ops):
+        a = r.below(8)
+        b = r.below(8)
+        d = ds[a]
+        m = models[a]
+        kind = r.below(12)
+        what = "op {op} seed {seed}: "
+        if kind == 0 or (len(m) == 0 and kind < 6):
+            n = r.below([4, 20, 60, 1100, longest][r.below(5)] + 1)
+            start = r.below(longest)
+            m = filled(key, start, n)
+            d = freeze(filled(key, start, n))
+            what += "new"
+        elif kind == 1:
+            d = d | ds[b]
+            m = dict_or(m, models[b])
+            what += "|"
+        elif kind == 2:
+            d = d - ds[b]
+            m = dict_sub(m, models[b])
+            what += "-"
+        elif kind == 3:
+            d = d & ds[b]
+            m = dict_and(m, models[b])
+            what += "&"
+        elif kind == 4:
+            d = d ^ ds[b]
+            m = dict_xor(m, models[b])
+            what += "^"
+        elif kind == 5:
+            d = idict(d.items())
+            what += "idict"
+        else:
+            # A few entries at a time are set or deleted, some times in a row
+            m = copied(m)
+            for _ in range(1 + r.below(40)):
+                some: dict[K,int] = {}
+                for _ in range(1 + r.below([1, 1, 3, 12][r.below(4)])):
+                    some[key(r.below(2 * longest))] = op
+                if kind < 9:
+                    d |= freeze(copied(some))
+                    for k, v in some.items():
+                        m[k] = v
+                else:
+                    if len(m) > 0:
+                        some[list(m.keys())[r.below(len(m))]] = 0
+                    d -= freeze(copied(some))
+                    for k in some:
+                        if k in m:
+                            del m[k]
+            what += "edits"
+        check_value(failures, d, m, [key(r.below(2 * longest)) for _ in range(20)], what, r)
+        if op % 10 == 0:
+            check_value(failures, ds[b], models[b], none, what + ", the other operand", r)
+            flat = freeze(copied(m))
+            expect(failures, d == flat and flat == d, what + ": ==")
+            expect(failures, (d == ds[b]) == (m == models[b]), what + ": == of two")
+            expect(failures, (d <= ds[b]) == (m <= models[b]), what + ": <= of two")
+        if op % 50 == 49:
+            collect()
+        if len(m) > 2 * longest:
+            d = idict()
+            m = {}
+        to = r.below(8)
+        ds[to] = d
+        models[to] = m
+        if len(failures) > 20:
+            return
+    for k in range(8):
+        check_value(failures, ds[k], models[k], none, "end {k} seed {seed}", r)
+
+mut def check_chain(failures: list[str], n: int, edits: int):
+    """Changes of one value in a row share a table, and make a new one in time"""
+    r = Rand(n)
+    none: list[str] = []
+    d = freeze(filled(str_key, 0, n))
+    m = filled(str_key, 0, n)
+    tables = 0
+    for i in range(edits):
+        k = str_key(r.below(n + n // 4))
+        old = d
+        if i % 3 == 0 and k in m:
+            d -= idict([(k, m[k])])
+            del m[k]
+        else:
+            d |= idict([(k, i)])
+            m[k] = i
+        if not shares_table(d, old):
+            tables += 1
+        expect(failures, changes(d) <= n // 2 + 32, "{changes(d)} changes in {n}")
+        if i % 997 == 0:
+            check_value(failures, d, m, [str_key(j) for j in range(n // 4)], "chain of {n} at {i}", r)
+    check_value(failures, d, m, [str_key(j) for j in range(n)], "chain of {n}", r)
+    expect(failures, tables > 0 and tables <= 1 + edits // (n // 8), "{tables} tables in {edits} edits of {n}")
+    # All of it goes, and comes back
+    d -= idict(d.items())
+    check_value(failures, d, {}, none, "nothing left", r)
+    d |= idict([("a", 1)])
+    check_value(failures, d, {"a": 1}, none, "one again", r)
+
+mut def check_limits(failures: list[str]):
+    """Few changes of up to 16 entries copy the table"""
+    for n in [1, 2, 3, 8, 15, 16, 17, 18, 40]:
+        d = freeze(filled(int_key, 0, n))
+        one = d | idict([(int_key(0), -1)])
+        expect(failures, form(one) == (1 if n > 16 else 0), "form after a replace in {n}")
+        expect(failures, shares_table(one, d) == (n > 16), "table after a replace in {n}")
+        expect(failures, form(d | idict([(int_key(n), 1)])) == (1 if n > 16 else 0), "form after an insert into {n}")
+        expect(failures, form(d - idict([(int_key(0), 1)])) == (1 if n > 16 else 0), "form after a delete from {n}")
+
+mut def check_iterators(failures: list[str], n: int):
+    """An iterator that has read some entries is serialized and restored"""
+    r = Rand(n)
+    d, m = edited(int_key, n, r)
+    flat = freeze(copied(m))
+    count = len(m)
+    for v, name in [(d, "changed"), (flat, "flat")]:
+        for read in [0, 1, 31, 32, 33, count - 1, count]:
+            it = v.keys()
+            for _ in range(min([read, count])):
+                _ = next(it)
+            rest = restore_iterator(serialize(it))
+            expect(failures, list(rest) == list(m.keys())[read:], "{name} keys of {n} after {read}")
+            expect(failures, list(it) == list(m.keys())[read:], "{name} keys of {n} read on after {read}")
+            its = v.values()
+            for _ in range(min([read, count])):
+                _ = next(its)
+            expect(failures, list(restore_iterator(serialize(its))) == list(m.values())[read:],
+                   "{name} values of {n} after {read}")
+            # The rest of an iterator over the items makes an idict of the rest
+            items = v.items()
+            for _ in range(min([read, count])):
+                _ = next(items)
+            expect(failures, list(idict(items).keys()) == list(m.keys())[read:], "{name} items of {n} after {read}")
+            expect(failures, not isinstance(next(items), just), "{name} items of {n} at the end")
+
+mut def raises(op: mut() -> idict[Key,int]) -> bool:
+    try:
+        d = op()
+        return False
+    except ValueError:
+        return True
+
+mut def check_raising_keys(failures: list[str]):
+    """A comparison of keys that raises leaves the operands as they are"""
+    r = Rand(9)
+    none: list[Key] = []
+    for n in [2, 10, 60, 500]:
+        d, m = edited(good_key, n, r)
+        flat = freeze(filled(good_key, 0, n))
+        for v, vm, name in [(d, m, "edited"), (flat, filled(good_key, 0, n), "flat")]:
+            # These have the hash of a key of v, or in a small table are
+            # compared with every key
+            poison = Key(POISON, list(vm.keys())[0].h)
+            one = idict([(poison, 1)])
+            # In a table of more than 4 buckets, poison is not compared with
+            # the keys of other hashes
+            more = filled(good_key, 100000, 10)
+            for k in vm.keys():
+                if k.h != poison.h and len(more) < 14:
+                    more[k] = -1
+            more[poison] = 1
+            some = freeze(more)
+            for o in [one, some]:
+                expect(failures, raises(lambda: v | o), "{name} of {n}: |")
+                expect(failures, raises(lambda: v - o), "{name} of {n}: -")
+                expect(failures, raises(lambda: v & o), "{name} of {n}: &")
+                expect(failures, raises(lambda: v ^ o), "{name} of {n}: ^")
+                check_value(failures, v, vm, none, "{name} of {n} after an error", r)
+            try:
+                found = poison in v
+                expect(failures, False, "{name} of {n}: in gave {found}")
+            except ValueError:
+                pass
+
+mut def check_shared_rows(failures: list[str]):
+    """Two references to one idict are restored as two references"""
+    r = Rand(4)
+    d, m = edited(str_key, 100, r)
+    three = deserialize(serialize([d, d, d | idict([("x", 1)])]))
+    if isinstance(three, list):
+        expect(failures, len(three) == 3 and serialize(three[0]) == serialize(three[1]), "a shared idict")
+        expect(failures, serialize(three[0]) == serialize(restored(d)), "entries of a shared idict")
+        expect(failures, serialize(three[2]) != serialize(three[0]), "a version of a shared idict")
+    else:
+        expect(failures, False, "a list of idicts")
+
+mut def check_values(failures: list[str]):
+    """Values of other types, None among them"""
+    d: idict[str,?str] = freeze({str_key(i): None if i % 2 == 0 else str(i) for i in range(100)})
+    e = d | idict([(str_key(1), None), (str_key(2), "two"), ("new", None)])
+    expect(failures, e[str_key(1)] is None and e[str_key(2)] == "two" and e["new"] is None, "optional values")
+    expect(failures, "new" in e and str_key(1) in e and len(e) == 101, "keys with None")
+    expect(failures, e != d and e - idict([("new", None)]) | idict([(str_key(1), "1"), (str_key(2), None)]) == d, "== of optional values")
+    f: idict[(int,int),float] = idict()
+    for i in range(80):
+        f |= idict([((i, i + 1), float(i) / 2.0)])
+    expect(failures, f[(7, 8)] == 3.5 and (8, 7) not in f and len(f) == 80, "tuple keys")
+    nested = freeze({i: freeze({"a": i}) for i in range(50)})
+    changed = nested | idict([(7, nested[7] | idict([("b", 1)]))])
+    expect(failures, changed[7] == freeze({"a": 7, "b": 1}) and nested[7] == freeze({"a": 7}), "nested idicts")
+    expect(failures, changed != nested and nested == freeze({i: freeze({"a": i}) for i in range(50)}), "== of nested idicts")
+
+mut def check_generic[D(Logical,Minus)](failures: list[str], d: D, e: D, one: D, len_of: pure(D) -> int):
+    """The operators through a protocol"""
+    x = d
+    x |= e
+    expect(failures, len_of(x) == len_of(d | e) and len_of(d - one) == len_of(d) - 1, "operators through a protocol")
+    x = d
+    x -= one
+    x ^= one
+    x &= d
+    expect(failures, len_of(x) == len_of(d), "in-place operators through a protocol")
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        r = Rand(42)
+        for n in [0, 1, 2, 3, 5, 6, 15, 16, 17, 18, 31, 32, 33, 64, 130, 1023, 1024, 1025]:
+            check_forms(failures, int_key, "int", n, r)
+        for n in [1, 3, 16, 17, 40, 300]:
+            check_forms(failures, str_key, "str", n, r)
+            check_forms(failures, good_key, "good", n, r)
+            check_forms(failures, twin_key, "twin", n, r)
+            check_forms(failures, bad_key, "bad", n, r)
+        check_forms(failures, int_key, "int", 32768, r)
+        check_limits(failures)
+        check_chain(failures, 40, 3000)
+        check_chain(failures, 1000, 20000)
+        check_chain(failures, 33000, 30000)
+        for n in [20, 40, 100, 1100]:
+            check_iterators(failures, n)
+        check_raising_keys(failures)
+        check_shared_rows(failures)
+        check_values(failures)
+        big = freeze(filled(int_key, 0, 50))
+        check_generic(failures, big, idict([(1, 1)]), idict([(int_key(3), 3)]), lambda d: len(d))
+        check_model(failures, int_key, 1, 1500, 300)
+        check_model(failures, str_key, 2, 500, 2100)
+        check_model(failures, twin_key, 3, 800, 200)
+        check_model(failures, bad_key, 4, 500, 80)
+        check_model(failures, int_key, 5, 60, 33000)
+        for f in failures[:20]:
+            print(f)
+        env.exit(1 if len(failures) > 0 else 0)
