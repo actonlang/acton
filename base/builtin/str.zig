@@ -7,6 +7,7 @@
 // that, so no defer or errdefer may wait in a function that can raise.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
 
 const Class = opaque {};
@@ -709,20 +710,78 @@ inline fn flat(s: anytype) @TypeOf(s) {
     };
 }
 
+// A walk of a value of walk_ahead_bytes or more finds leaves up to
+// walk_find ahead of the one it hands out, each prefetched, and prefetches
+// the bytes of the leaf walk_load ahead into the second level cache. A walk
+// of a smaller value hands out one leaf at a time with no prefetch. A walk
+// where the leaf walk_load ahead has been the one before it walk_same times
+// in a row stops finding leaves ahead, and goes on one leaf at a time once
+// it has handed out those it found. All as the C cursor act_chunks does,
+// with ACT_CHUNKS_AHEAD_BYTES in str.h and CHUNKS_FIND, CHUNKS_LOAD and
+// CHUNKS_SAME in str.c, where a note says what the numbers were measured
+// on and what they follow.
+const walk_ahead_bytes = 8 << 20;
+const walk_find = 8;
+const walk_load = 4;
+const walk_same = 8;
+// The bytes of a leaf prefetched, at most: all of a leaf that + copies
+// together from two of at most copy_limit bytes
+const walk_load_bytes = 2 * copy_limit;
+// The leaves found, which a node of depth 1 can take one past walk_find
+const walk_ahead = 16;
+// The bytes that a prefetch loads, a cache line: 128 on Apple's arm64
+// processors and 64 on most others, as CHUNKS_LINE in str.c
+const cache_line = if (builtin.cpu.arch == .aarch64 and builtin.os.tag.isDarwin()) 128 else 64;
+
+comptime {
+    std.debug.assert(std.math.isPowerOfTwo(walk_find));
+    std.debug.assert(walk_find + 1 <= walk_ahead);
+    std.debug.assert(std.math.isPowerOfTwo(walk_ahead));
+}
+
 // A walk over the leaves of a node of T, a str or bytes: forward from the
 // leaf that holds a given byte, or back from it
 fn Walk(comptime T: type, comptime forward: bool) type {
     return struct {
         const Self = @This();
 
-        // The subtrees still to walk, the next one on top
-        stack: [walk_depth]*T = undefined,
-        sp: usize = 0,
+        // The subtrees still to walk, the next one on top: the first sp
+        // entries, or in a walk that finds leaves ahead the first asp, with
+        // sp 0. next and following take the next leaf from the first sp
+        // entries, and where there are none, in a walk that finds leaves
+        // ahead, call nextAhead and followingAhead, out of line: so they
+        // are as small as a walk that finds no leaves ahead needs, and
+        // inline where they are called.
+        stack: [walk_depth]*T,
+        sp: usize,
+        asp: usize,
+        // The leaves found and not handed out, in order from head, and the
+        // number to find ahead, which doubles at each step up to walk_find
+        // so that a walk that stops early reads no more than it hands out,
+        // or 0 in a walk that hands out one leaf at a time
+        ahead: [walk_ahead]*T,
+        head: usize,
+        count: usize,
+        want: usize,
+        // The leaf whose bytes were prefetched last, and the times in a row
+        // that it came again
+        loaded: ?*T,
+        same: usize,
 
         // The leaf of s that holds byte b, b < s.nbytes, and the offset of
         // its first byte in s. The subtrees after it are left on the stack,
-        // or those before it in a walk back.
+        // or those before it in a walk back. A walk is declared undefined
+        // and start sets each field that it reads before it writes it:
+        // clearing the stack and the leaves found would cost each walk
+        // about a kilobyte of stores.
         fn start(self: *Self, s: *T, b: usize) struct { *T, usize } {
+            self.sp = 0;
+            self.asp = 0;
+            self.head = 0;
+            self.count = 0;
+            self.want = 0;
+            self.loaded = null;
+            self.same = 0;
             var x = s;
             var off: usize = 0;
             while (isNode(x)) {
@@ -739,13 +798,24 @@ fn Walk(comptime T: type, comptime forward: bool) type {
                     x = n.right;
                 }
             }
+            if (sizeOf(s) >= walk_ahead_bytes) {
+                self.asp = self.sp;
+                self.sp = 0;
+                self.want = 1;
+            }
             return .{ x, off };
         }
 
         // The next leaf of the walk, or null after the last
         fn next(self: *Self) ?*T {
             if (self.sp == 0)
-                return null;
+                return if (self.want > 0) self.nextAhead() else null;
+            return self.step();
+        }
+
+        // The first leaf of the subtree on top of the first sp entries,
+        // sp > 0, whose later children go on the stack on the way down
+        inline fn step(self: *Self) *T {
             self.sp -= 1;
             var x = self.stack[self.sp];
             while (isNode(x)) {
@@ -761,11 +831,55 @@ fn Walk(comptime T: type, comptime forward: bool) type {
             return x;
         }
 
+        // The next leaf where the first sp entries are none: of a walk that
+        // finds leaves ahead, or after the last. A walk that has stopped
+        // finding leaves ahead and has handed out those it found moves the
+        // subtrees still to walk to the first sp entries.
+        noinline fn nextAhead(self: *Self) ?*T {
+            if (self.same < walk_same) {
+                self.find();
+                if (self.want < walk_find)
+                    self.want *= 2;
+                if (self.count > walk_load) {
+                    const y = self.ahead[(self.head + walk_load) % walk_ahead];
+                    if (y != self.loaded) {
+                        self.loaded = y;
+                        self.same = 0;
+                        load(y);
+                    } else {
+                        self.same += 1;
+                    }
+                }
+            }
+            if (self.count > 0) {
+                const x = self.ahead[self.head];
+                self.head = (self.head + 1) % walk_ahead;
+                self.count -= 1;
+                return x;
+            }
+            self.handOver();
+            return if (self.sp > 0) self.step() else null;
+        }
+
+        // Moves the subtrees still to walk to the first sp entries, for the
+        // walk to go on one leaf at a time
+        inline fn handOver(self: *Self) void {
+            self.sp = self.asp;
+            self.asp = 0;
+            self.want = 0;
+        }
+
         // The leaf that next returns, or null after the last, which the
         // walk does not move to
-        fn following(self: *const Self) ?*T {
+        fn following(self: *Self) ?*T {
             if (self.sp == 0)
-                return null;
+                return if (self.want > 0) self.followingAhead() else null;
+            return self.followingStep();
+        }
+
+        // The first leaf of the subtree on top of the first sp entries,
+        // sp > 0
+        inline fn followingStep(self: *const Self) *T {
             var x = self.stack[self.sp - 1];
             while (isNode(x)) {
                 const n = nodeOf(x);
@@ -774,10 +888,66 @@ fn Walk(comptime T: type, comptime forward: bool) type {
             return x;
         }
 
+        // following where the first sp entries are none, as nextAhead
+        noinline fn followingAhead(self: *Self) ?*T {
+            if (self.same < walk_same)
+                self.find();
+            if (self.count > 0)
+                return self.ahead[self.head];
+            self.handOver();
+            return if (self.sp > 0) self.followingStep() else null;
+        }
+
         // The first byte of the leaf that next returns
-        fn peek(self: *const Self) ?u8 {
+        fn peek(self: *Self) ?u8 {
             const x = self.following() orelse return null;
             return bytesOf(x)[0];
+        }
+
+        // Finds leaves until want of them wait or the walk ends: the first
+        // leaf of the subtree on top of the first asp entries, whose later
+        // children go on the stack on the way down. Both children of a node
+        // of depth 1 are leaves, found without reading them.
+        fn find(self: *Self) void {
+            while (self.count < self.want and self.asp > 0) {
+                self.asp -= 1;
+                var x = self.stack[self.asp];
+                while (isNode(x)) {
+                    const n = nodeOf(x);
+                    const first = if (forward) n.left else n.right;
+                    const later = if (forward) n.right else n.left;
+                    @prefetch(later, .{});
+                    if (n.depth == 1) {
+                        @prefetch(first, .{});
+                        self.found(first);
+                        x = later;
+                        break;
+                    }
+                    self.stack[self.asp] = later;
+                    self.asp += 1;
+                    x = first;
+                }
+                self.found(x);
+            }
+        }
+
+        inline fn found(self: *Self, x: *T) void {
+            self.ahead[(self.head + self.count) % walk_ahead] = x;
+            self.count += 1;
+        }
+
+        // Prefetches into the second level cache each line that holds
+        // some of the bytes of leaf y read first, walk_load_bytes at most:
+        // one step of a line from the first of them, and the line of the
+        // last, which the steps miss when the first does not start a line
+        fn load(y: *T) void {
+            const d = data(y);
+            const m = @min(d.len, walk_load_bytes);
+            const from = d.ptr + (if (forward) 0 else d.len - m);
+            var o: usize = 0;
+            while (o < m) : (o += cache_line)
+                @prefetch(from + o, .{ .locality = 2 });
+            @prefetch(from + m - 1, .{ .locality = 2 });
         }
 
         inline fn push(self: *Self, x: *T) void {
@@ -839,7 +1009,7 @@ fn nodeCharIndex(s: anytype, b: usize) i64 {
 
 // Copies the bytes of s, a node, from offset b to offset e, b < e, to out
 fn copyRange(s: anytype, b: usize, e: usize, out: [*]u8) void {
-    var w: Walk(@TypeOf(s.*), true) = .{};
+    var w: Walk(@TypeOf(s.*), true) = undefined;
     const first = w.start(s, b);
     var leaf = first[0];
     var lb = b - first[1];
@@ -907,7 +1077,7 @@ fn nodeSlice(s: anytype, b: usize, e: usize, nchars: ?i64) @TypeOf(s) {
         return empty(T);
     if (b == 0 and e == sizeOf(s))
         return s;
-    var w: Walk(T, true) = .{};
+    var w: Walk(T, true) = undefined;
     const leaf, const off = w.start(s, b);
     if (e - off <= data(leaf).len)
         return sliceOf(leaf, b - off, e - off, nchars orelse charsBetween(leaf, b - off, e - off));
@@ -927,8 +1097,8 @@ fn eqlValueAt(s: anytype, b: usize, sub: @TypeOf(s)) bool {
     if (sub.nbytes == 0)
         return true;
     const T = @TypeOf(s.*);
-    var ws: Walk(T, true) = .{};
-    var wp: Walk(T, true) = .{};
+    var ws: Walk(T, true) = undefined;
+    var wp: Walk(T, true) = undefined;
     const first = ws.start(s, b);
     const first_sub = wp.start(sub, 0);
     var a = data(first[0])[b - first[1] ..];
@@ -962,7 +1132,7 @@ const gather_size = 4 * copy_limit;
 fn scan(s: anytype, b: usize, e: usize, pat: *const Bmh, ctx: anytype) void {
     const m = pat.pat.len;
     const keep = m - 1;
-    var w: Walk(@TypeOf(s.*), true) = .{};
+    var w: Walk(@TypeOf(s.*), true) = undefined;
     const first = w.start(s, b);
     var leaf = first[0];
     var lb = b - first[1];
@@ -1027,7 +1197,7 @@ fn searchIn(text: []const u8, t: usize, pat: *const Bmh, from: *usize, ctx: anyt
 fn lastMatch(s: anytype, b: usize, e: usize, pat: *const Rbmh) ?usize {
     const m = pat.pat.len;
     const keep = m - 1;
-    var w: Walk(@TypeOf(s.*), false) = .{};
+    var w: Walk(@TypeOf(s.*), false) = undefined;
     const first = w.start(s, e - 1);
     var leaf = first[0];
     var lstart = first[1];
@@ -1509,7 +1679,7 @@ fn Methods(comptime T: type) type {
                 return counter.n;
             }
             // Matches of one byte, counted leaf by leaf
-            var w: Walk(T, true) = .{};
+            var w: Walk(T, true) = undefined;
             const first = w.start(s, b);
             var leaf = first[0];
             var lb = b - first[1];
@@ -1703,7 +1873,7 @@ fn Methods(comptime T: type) type {
             const m = pat.pat.len;
             const total = sizeOf(s);
             var found: i64 = 0;
-            var w: Walk(T, true) = .{};
+            var w: Walk(T, true) = undefined;
             var leaf = w.start(s, 0)[0];
             var lstart: usize = 0;
             // The offset in s where the next match can start, which is the
@@ -1906,7 +2076,7 @@ fn Methods(comptime T: type) type {
             var words: i64 = 0;
             // The offset of the start of the word in progress
             var word: ?usize = null;
-            var w: Walk(T, true) = .{};
+            var w: Walk(T, true) = undefined;
             var leaf: ?*T = w.start(s, 0)[0];
             var off: usize = 0;
             while (leaf) |x| : (leaf = w.next()) {
@@ -2020,7 +2190,7 @@ fn Methods(comptime T: type) type {
 
         // splitlines, of a node s, read leaf by leaf
         fn nodeSplitlines(s: *T, keep: bool) *List {
-            var w: Walk(T, true) = .{};
+            var w: Walk(T, true) = undefined;
             // Room for as many lines as there are \n, and one more if the
             // last line has none
             var lines: u64 = 0;
@@ -2031,7 +2201,6 @@ fn Methods(comptime T: type) type {
                 last = bytesOf(x)[data(x).len - 1];
             }
             const res = newList(lines + @intFromBool(last != '\n'));
-            w = .{};
             leaf = w.start(s, 0)[0];
             // The offset of the leaf in s, the offset in the leaf where the
             // search goes on, and the start of the line
@@ -2181,7 +2350,7 @@ fn Methods(comptime T: type) type {
         // The offset in s, a node, of its first char that is not in set,
         // or its length if every char is
         fn nodeStripStart(s: *T, set: *const CharSet) usize {
-            var w: Walk(T, true) = .{};
+            var w: Walk(T, true) = undefined;
             var leaf: ?*T = w.start(s, 0)[0];
             var off: usize = 0;
             while (leaf) |x| : (leaf = w.next()) {
@@ -2197,7 +2366,7 @@ fn Methods(comptime T: type) type {
         // The offset in s, a node, after its last char that is not in set,
         // or 0 if every char is
         fn nodeStripEnd(s: *T, set: *const CharSet) usize {
-            var w: Walk(T, false) = .{};
+            var w: Walk(T, false) = undefined;
             var leaf: ?*T = w.start(s, sizeOf(s) - 1)[0];
             var end = sizeOf(s);
             while (leaf) |x| : (leaf = w.next()) {
@@ -2419,7 +2588,7 @@ fn Methods(comptime T: type) type {
 
         // Whether every char of s, a node, is in class, read leaf by leaf
         fn leavesInClass(comptime class: CharClass, s: *T) bool {
-            var w: Walk(T, true) = .{};
+            var w: Walk(T, true) = undefined;
             var leaf: ?*T = w.start(s, 0)[0];
             while (leaf) |x| : (leaf = w.next()) {
                 if (!allInClass(class, x))
@@ -2465,7 +2634,7 @@ fn Methods(comptime T: type) type {
             if (T == Str)
                 return oneByteChars(s);
             if (nodes and isNode(s)) {
-                var w: Walk(T, true) = .{};
+                var w: Walk(T, true) = undefined;
                 var leaf: ?*T = w.start(s, 0)[0];
                 while (leaf) |x| : (leaf = w.next()) {
                     if (!simd.isAscii(bytesOf(x), data(x).len))
@@ -2506,7 +2675,7 @@ fn Methods(comptime T: type) type {
         fn onlyCase(s: *T, comptime bad: Case) bool {
             var cased = false;
             if (nodes and isNode(s)) {
-                var w: Walk(T, true) = .{};
+                var w: Walk(T, true) = undefined;
                 var leaf: ?*T = w.start(s, 0)[0];
                 while (leaf) |x| : (leaf = w.next()) {
                     if (!noCase(x, bad, &cased))
@@ -2562,7 +2731,7 @@ fn Methods(comptime T: type) type {
             // upper case or title case letter
             var t = Title{};
             if (nodes and isNode(s)) {
-                var w: Walk(T, true) = .{};
+                var w: Walk(T, true) = undefined;
                 var leaf: ?*T = w.start(s, 0)[0];
                 while (leaf) |x| : (leaf = w.next()) {
                     if (!titleRuns(x, &t))

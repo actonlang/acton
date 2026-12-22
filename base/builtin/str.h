@@ -243,13 +243,30 @@ const unsigned char *actStrRead(B_str s, unsigned char *volatile *copy);
 const unsigned char *actBytesRead(B_bytes b, unsigned char *volatile *copy);
 
 // The chunk cursor: a value's bytes one leaf at a time, in order; a flat
-// value is one leaf, and an empty one none. It lives in C locals only, so
-// its stack is on the C stack, which the collector scans.
+// value is one leaf, and an empty one none. In a large value it finds
+// leaves ahead of the one it hands out, so that their headers and bytes
+// load while it hands out the ones before them. It lives in C locals only,
+// so its stack and the leaves it has found are on the C stack, which the
+// collector scans.
+#define ACT_CHUNKS_AHEAD 16
+// The bytes of a value from which a cursor finds leaves ahead: values of
+// fewer are likely in the caches
+#define ACT_CHUNKS_AHEAD_BYTES (8 << 20)
 typedef struct act_chunks {
     $WORD value;             // the str or bytes walked
     int64_t pos;             // the offset of the next leaf
-    int64_t sp;              // entries in use
+    int64_t sp;              // entries in use, or 0 in a walk that finds
+                             // leaves ahead
+    int64_t asp;             // entries in use in a walk that finds leaves
+                             // ahead, else 0
     bool is_bytes;           // whether value is a bytes, else a str
+    int32_t want;            // the leaves to find ahead, or 0 in a walk
+                             // that hands out one leaf at a time
+    int32_t head;            // the next leaf to hand out, in ahead
+    int32_t count;           // the leaves found and not handed out
+    int32_t same;            // the times in a row that loaded came again
+    $WORD loaded;            // the leaf whose bytes were prefetched last
+    $WORD ahead[ACT_CHUNKS_AHEAD]; // the leaves found, in order from head
     $WORD stack[96];         // the subtrees still to visit
 } act_chunks;
 void actStrChunks(act_chunks *it, B_str s);

@@ -192,9 +192,14 @@ def check_str_search(failures: list[str], r: Rand, v: str, flat: str, pat: str, 
 def check_str_value(failures: list[str], r: Rand, v: str, model: list[str], what: str):
     joined = "".join(model)
     flat = str(joined)
-    n = len(flat)
     expect(failures, str_form(flat) != 3, what + ": the model is flat")
     expect(failures, joined == flat and node_check(joined) == "" and node_depth(joined) < 48, what + ": the model joined")
+    expect(failures, chars_of(v) == model, what + ": iteration")
+    check_str_flat(failures, r, v, flat, what)
+
+def check_str_flat(failures: list[str], r: Rand, v: str, flat: str, what: str):
+    """Checks v against flat, a flat value of the same chars"""
+    n = len(flat)
     expect(failures, v == flat and flat == v, what + ": ==")
     expect(failures, hash(v) == hash(flat), what + ": hash")
     expect(failures, not (v < flat) and not (flat < v) and v <= flat and v >= flat, what + ": <")
@@ -202,7 +207,6 @@ def check_str_value(failures: list[str], r: Rand, v: str, model: list[str], what
     if n > 0:
         expect(failures, v[:n - 1] < v and not (v < v[:n - 1]), what + ": < of a prefix")
         expect(failures, v[-1] == flat[-1] and v[0] == flat[0], what + ": the ends")
-    expect(failures, chars_of(v) == model, what + ": iteration")
     expect(failures, serialize(v) == serialize(flat), what + ": serialize")
     expect(failures, v.encode() == flat.encode() and v.encode().decode() == flat, what + ": encode")
     s = str(v)
@@ -396,13 +400,17 @@ def check_bytes_search(failures: list[str], r: Rand, v: bytes, flat: bytes, pat:
 
 def check_bytes_value(failures: list[str], r: Rand, v: bytes, model: list[int], what: str):
     flat = bytes(model)
-    n = len(flat)
     expect(failures, bytes_form(flat) != 3, what + ": the model is flat")
+    expect(failures, bytes_of(v) == model, what + ": iteration")
+    check_bytes_flat(failures, r, v, flat, what)
+
+def check_bytes_flat(failures: list[str], r: Rand, v: bytes, flat: bytes, what: str):
+    """Checks v against flat, a flat value of the same bytes"""
+    n = len(flat)
     expect(failures, v == flat and flat == v, what + ": ==")
     expect(failures, hash(v) == hash(flat), what + ": hash")
     expect(failures, not (v < flat) and not (flat < v) and v <= flat and v >= flat, what + ": <")
     expect(failures, v < flat + b"b" and not (flat + b"b" < v), what + ": < of a longer value")
-    expect(failures, bytes_of(v) == model, what + ": iteration")
     expect(failures, serialize(v) == serialize(flat), what + ": serialize")
     b = bytes(v)
     expect(failures, b == flat and (bytes_form(v) != 3 or bytes_form(b) == 0), what + ": bytes(x)")
@@ -598,6 +606,112 @@ def check_many_pieces(failures: list[str]):
         bpieces.append(p)
     expect(failures, bytes_node_depth(bacc) > 0 and bytes_node_depth(bacc) < 48, "bytes pieces appended: depth")
     expect(failures, bytes_node_check(bacc) == "" and bacc == b"".join(bpieces), "bytes pieces appended")
+
+def large_piece(r: Rand) -> str:
+    """A new flat str like those of piece, with no white space but at the
+    end of one in 16 or so, so that a large value splits in hundreds of
+    parts, not millions"""
+    ls = lengths()
+    cs = ["a", "b", "a", "b", "a", "é", "€", "😀", "A"]
+    ends = [" ", "\n", "\r", "\r\n"]
+    n = ls[r.below(len(ls))]
+    chosen: list[str] = []
+    if r.below(3) == 0:
+        chosen.append(cs[r.below(len(cs))] * n)
+    else:
+        for i in range(n):
+            chosen.append(cs[r.below(len(cs))])
+    if r.below(16) == 0:
+        chosen.append(ends[r.below(len(ends))])
+    return str("".join(chosen))
+
+def large_bytes_piece(r: Rand) -> bytes:
+    """A new flat bytes like those of bytes_piece, with white space as in
+    large_piece"""
+    ls = lengths()
+    bs = [97, 98, 97, 98, 97, 0, 127, 200, 65]
+    ends = [32, 10, 13, 9]
+    n = ls[r.below(len(ls))]
+    chosen: list[int] = []
+    run = r.below(3) == 0
+    c = bs[r.below(len(bs))]
+    for i in range(n):
+        chosen.append(c if run else bs[r.below(len(bs))])
+    if r.below(16) == 0:
+        chosen.append(ends[r.below(len(ends))])
+    return bytes(chosen)
+
+def check_large_values(failures: list[str]):
+    # Values of 9 MiB, above the size from which the walks of a node find
+    # leaves ahead, built by prepending and appending pieces, and checked
+    # against flat values that a bytearray gathers from the same pieces,
+    # which no walk of a node reads
+    size = 9 * 1024 * 1024
+    r = Rand(13)
+    front: list[str] = []
+    back: list[str] = []
+    pre = ""
+    post = ""
+    gathered = 0
+    while gathered < size:
+        p = large_piece(r)
+        if r.below(2) == 0:
+            pre = p + pre
+            front.append(p)
+        else:
+            post = post + p
+            back.append(p)
+        gathered += len(p.encode())
+    gather = bytearray(b"")
+    for p in reversed(front):
+        gather += bytearray(p.encode())
+    for p in back:
+        gather += bytearray(p.encode())
+    v = pre + post
+    flat = gather.decode()
+    expect(failures, str_form(v) == 3 and str_form(flat) != 3 and len(gather) >= size, "a large value: its forms")
+    expect(failures, node_check(v) == "", "a large value: " + node_check(v))
+    check_str_flat(failures, r, v, flat, "a large value")
+
+    # A large value with a run of one leaf between a few hundred leaves at
+    # each end: the walks stop finding leaves ahead in the run, and go on
+    # one leaf at a time after it
+    unit = str("€a" * 750)
+    head = v[:300000]
+    tail = v[-300000:]
+    w = head + unit * 3000 + tail
+    gather = bytearray(head.encode())
+    for i in range(3000):
+        gather += bytearray(unit.encode())
+    gather += bytearray(tail.encode())
+    wflat = gather.decode()
+    expect(failures, str_form(w) == 3 and node_check(w) == "" and len(gather) >= size, "a large value of repeats: its form")
+    check_str_flat(failures, r, w, wflat, "a large value of repeats")
+
+    bfront: list[bytes] = []
+    bback: list[bytes] = []
+    bpre = b""
+    bpost = b""
+    gathered = 0
+    while gathered < size:
+        p = large_bytes_piece(r)
+        if r.below(2) == 0:
+            bpre = p + bpre
+            bfront.append(p)
+        else:
+            bpost = bpost + p
+            bback.append(p)
+        gathered += len(p)
+    gather = bytearray(b"")
+    for p in reversed(bfront):
+        gather += bytearray(p)
+    for p in bback:
+        gather += bytearray(p)
+    b = bpre + bpost
+    bflat = bytes(gather)
+    expect(failures, bytes_form(b) == 3 and bytes_form(bflat) != 3 and len(bflat) >= size, "a large bytes: its forms")
+    expect(failures, bytes_node_check(b) == "", "a large bytes: " + bytes_node_check(b))
+    check_bytes_flat(failures, r, b, bflat, "a large bytes")
 
 def take_chars(it: Iterator[str], n: int) -> list[str]:
     """The next n chars of it, or all that are left when fewer are"""
@@ -893,6 +1007,7 @@ actor main(env):
         check_str_model(failures, 2, 300)
         check_bytes_model(failures, 3, 200)
         check_many_pieces(failures)
+        check_large_values(failures)
         if len(failures) > 0:
             for f in failures[:20]:
                 print(f)
