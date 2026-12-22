@@ -1,8 +1,8 @@
  
 /*
- * Common prefix shared by list and ilist.  The concrete structs deliberately
- * retain their historical field layout: quite a bit of runtime C code reads
- * list fields directly. Shared base entry points serve both generic protocol
+ * The layout of a list, which quite a bit of runtime C code reads directly.
+ * Code that reads only data and length also takes an ilist whose elements lie
+ * in one array (ilist.h). Shared base entry points serve both generic protocol
  * wrappers and concrete calls in generated C.
  */
 typedef struct B_list_base *B_list_base;
@@ -32,34 +32,14 @@ struct B_list {
     F(struct B_list, capacity, X)
 ACTON_GC_CHECK_FIELDS(struct B_list, B_listG_GCFIELDS, 1);
 
-struct B_ilist {
-  struct B_ilistG_class *$class;
-  $WORD *data;
-  int64_t length;
-  int64_t capacity;
-};
-#define B_ilistG_GCFIELDS(F, X)  \
-    F(struct B_ilist, data, X)   \
-    F(struct B_ilist, length, X) \
-    F(struct B_ilist, capacity, X)
-ACTON_GC_CHECK_FIELDS(struct B_ilist, B_ilistG_GCFIELDS, 1);
-
 _Static_assert(sizeof(struct B_list_base) == sizeof(struct B_list),
                "generic list and list must have the same size");
-_Static_assert(sizeof(struct B_list_base) == sizeof(struct B_ilist),
-               "generic list and ilist must have the same size");
 _Static_assert(offsetof(struct B_list_base, data) == offsetof(struct B_list, data),
                "generic list and list must have the same data offset");
-_Static_assert(offsetof(struct B_list_base, data) == offsetof(struct B_ilist, data),
-               "generic list and ilist must have the same data offset");
 _Static_assert(offsetof(struct B_list_base, length) == offsetof(struct B_list, length),
                "generic list and list must have the same length offset");
-_Static_assert(offsetof(struct B_list_base, length) == offsetof(struct B_ilist, length),
-               "generic list and ilist must have the same length offset");
 _Static_assert(offsetof(struct B_list_base, capacity) == offsetof(struct B_list, capacity),
                "generic list and list must have the same capacity offset");
-_Static_assert(offsetof(struct B_list_base, capacity) == offsetof(struct B_ilist, capacity),
-               "generic list and ilist must have the same capacity offset");
 /*
 extern struct B_SequenceD_list *B_SequenceD_listG_witness;
 extern struct B_CollectionD_SequenceD_list *B_CollectionD_SequenceD_listG_witness;
@@ -99,7 +79,6 @@ B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src);
 //convenience functions used at various places.
 B_list B_listD_new(int64_t capacity);
 B_list B_listD_copy(B_list lst);
-B_ilist B_ilistD_new(int64_t capacity);
 
 // Shared operations called directly by generated code and protocol wrappers.
 B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls);
@@ -135,7 +114,5 @@ static inline __attribute__((always_inline)) B_list_base B_list_base_irepeat(B_l
 
 // Formatting uses the element Show witnesses, independently of stored hashing.
 bool B_list_bool(B_list self);
-bool B_ilist_bool(B_ilist self);
-B_str B_ilist_str(B_ilist self, B_Show elements);
 
 B_str B_list_base_str(B_list_base self, B_Show elements);

@@ -479,14 +479,10 @@ static bool B_list_base_contains(B_list_base lst, B_Eq eqwit, $WORD elem) {
     return false;
 }
 
-// list and ilist object methods ///////////////////////////////////////////////////////////////////
+// list object methods //////////////////////////////////////////////////////////////////////////////
 
 B_list B_listD_new(int64_t capacity) {
     return (B_list)B_list_base_new(capacity, ($SuperG_class)&B_listG_methods);
-}
-
-B_ilist B_ilistD_new(int64_t capacity) {
-    return (B_ilist)B_list_base_new(capacity, ($SuperG_class)&B_ilistG_methods);
 }
 
 B_list B_listG_new(B_Iterable wit, $WORD iterable) {
@@ -533,36 +529,10 @@ int64_t B_listD_count(B_list self, B_Eq eqwit, $WORD val) {
     return B_list_base_count((B_list_base)self, eqwit, val);
 }
 
-// Freeze[list] ////////////////////////////////////////////////////////////////////////////////////
-
-B_ilist B_FreezeD_listD_freeze(B_FreezeD_list wit, B_list self) {
-    B_ilist frozen = (B_ilist)self;
-    frozen->$class = &B_ilistG_methods;
-    return frozen;
-}
-
-B_ilist B_ilistG_new(B_Iterable wit, $WORD iterable) {
-    return $NEW(B_ilist, wit, iterable);
-}
-
-B_NoneType B_ilistD___init__(B_ilist self, B_Iterable wit, $WORD iterable) {
-    return B_list_base_init((B_list_base)self, wit, iterable);
-}
-
-bool B_ilist_bool(B_ilist self) {
-    return B_list_base_bool((B_list_base)self);
-}
-
-void B_ilistD___serialize__(B_ilist self, $Serial$state state) {
-    B_list_base_serialize((B_list_base)self, ILIST_ID, state);
-}
-
-B_ilist B_ilistD___deserialize__(B_ilist self, $Serial$state state) {
-    return (B_ilist)B_list_base_deserialize((B_list_base)self, ($SuperG_class)&B_ilistG_methods, state);
-}
-
 // Iterators ////////////////////////////////////////////////////////////////////////////////////////
 
+// The list of an iterator that is restored. A list that is frozen while an
+// iterator reads it is restored as an ilist whose elements lie in one array.
 static B_list_base B_list_base_from_iter_src($WORD src) {
     if (src == NULL)
         return NULL;
@@ -747,62 +717,6 @@ bool B_OrdD_listD___lt__(B_OrdD_list wit, B_list a, B_list b) {
     return B_list_base_lt((B_list_base)a, (B_list_base)b, wit->W_OrdD_AD_OrdD_list);
 }
 
-// ISequence[ilist] wrappers ///////////////////////////////////////////////////////////////////////
-
-$WORD B_ISequenceD_ilistD___getitem__(B_ISequenceD_ilist wit, B_ilist lst, B_int n) {
-    return B_list_base_getitem((B_list_base)lst, n->val);
-}
-
-B_ilist B_ISequenceD_ilistD___getslice__(B_ISequenceD_ilist wit, B_ilist lst, B_slice slc) {
-    return (B_ilist)B_list_base_getslice((B_list_base)lst, slc, ($SuperG_class)&B_ilistG_methods);
-}
-
-B_Iterator B_ISequenceD_ilistD___reversed__(B_ISequenceD_ilist wit, B_ilist lst) {
-    return B_list_base_reversed((B_list_base)lst, ($SuperG_class)&B_ilistG_methods);
-}
-
-B_Iterator B_CollectionD_ISequenceD_ilistD___iter__(B_CollectionD_ISequenceD_ilist wit, B_ilist lst) {
-    return B_list_base_iter((B_list_base)lst);
-}
-
-B_ilist B_CollectionD_ISequenceD_ilistD___fromiter__(B_CollectionD_ISequenceD_ilist wit,
-                                                      B_Iterable iterwit, $WORD iter) {
-    return B_ilistG_new(iterwit, iter);
-}
-
-int64_t B_CollectionD_ISequenceD_ilistD___len__(B_CollectionD_ISequenceD_ilist wit, B_ilist lst) {
-    return lst->length;
-}
-
-B_ilist B_TimesD_ISequenceD_ilistD___add__(B_TimesD_ISequenceD_ilist wit, B_ilist lst, B_ilist other) {
-    return (B_ilist)B_list_base_add((B_list_base)lst, (B_list_base)other,
-                                   ($SuperG_class)&B_ilistG_methods);
-}
-
-B_ilist B_TimesD_ISequenceD_ilistD___zero__(B_TimesD_ISequenceD_ilist wit) {
-    return B_ilistD_new(0);
-}
-
-B_ilist B_TimesD_ISequenceD_ilistD___mul__(B_TimesD_ISequenceD_ilist wit, B_ilist lst, B_int n) {
-    return (B_ilist)B_list_base_mul((B_list_base)lst, n->val, ($SuperG_class)&B_ilistG_methods);
-}
-
-bool B_ContainerD_ilistD___contains__(B_ContainerD_ilist wit, B_ilist lst, $WORD elem) {
-    return B_list_base_contains((B_list_base)lst, wit->W_EqD_AD_ContainerD_ilist, elem);
-}
-
-bool B_ContainerD_ilistD___containsnot__(B_ContainerD_ilist wit, B_ilist lst, $WORD elem) {
-    return !B_ContainerD_ilistD___contains__(wit, lst, elem);
-}
-
-bool B_EqD_ilistD___eq__(B_EqD_ilist wit, B_ilist a, B_ilist b) {
-    return B_list_base_eq((B_list_base)a, (B_list_base)b, wit->W_EqD_AD_EqD_ilist);
-}
-
-bool B_OrdD_ilistD___lt__(B_OrdD_ilist wit, B_ilist a, B_ilist b) {
-    return B_list_base_lt((B_list_base)a, (B_list_base)b, wit->W_OrdD_AD_OrdD_ilist);
-}
-
 // Witness needed while the method-table registry itself is being initialized. ////////////////////
 
 struct B_SequenceD_listG_class B_SequenceD_listG_methods = {
@@ -822,7 +736,6 @@ struct B_SequenceD_listG_class B_SequenceD_listG_methods = {
 };
 
 B_DEFINE_BOOL(list)
-B_DEFINE_BOOL(ilist)
 
 
 
@@ -832,18 +745,4 @@ B_str B_ShowD_listD___str__(B_ShowD_list witness, B_list self) {
 
 B_str B_ShowD_listD___repr__(B_ShowD_list witness, B_list self) {
     return B_list_base_str((B_list_base)self, witness->W_ShowD_AD_ShowD_list);
-}
-
-B_str B_ilist_str(B_ilist self, B_Show elements) {
-    B_str contents = B_list_base_str((B_list_base)self, elements);
-    return $FORMAT_len("ilist(%s)", 9, contents);
-}
-
-
-B_str B_ShowD_ilistD___str__(B_ShowD_ilist witness, B_ilist self) {
-    return B_ilist_str(self, witness->W_ShowD_AD_ShowD_ilist);
-}
-
-B_str B_ShowD_ilistD___repr__(B_ShowD_ilist witness, B_ilist self) {
-    return B_ilist_str(self, witness->W_ShowD_AD_ShowD_ilist);
 }

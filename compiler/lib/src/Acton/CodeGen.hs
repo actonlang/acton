@@ -2659,7 +2659,7 @@ genRawRangeNew env args             = text "$rangeD_U_new" <> parens (genRawRang
 -- Reversed iterators and combinators have additional construction semantics.
 builtinIteratorCalls               =
     [ ("CollectionD_SequenceD_listD___iter__", list)
-    , ("CollectionD_ISequenceD_ilistD___iter__", list)
+    , ("CollectionD_ISequenceD_ilistD___iter__", ("B_IteratorD_ilist", "B_ilist_iter_init"))
     , ("ContainerD_arrayD___iter__", ("B_IteratorD_array", "$arrayD_U_iter_init"))
     , ("ContainerD_bitarrayD___iter__", ("B_IteratorD_bitarray", "$bitarrayD_U_iter_init"))
     , ("SetD_bitsetD___iter__", ("B_IteratorD_bitset", "$bitsetD_U_iter_init"))
@@ -2687,6 +2687,7 @@ builtinCallIteratorCalls =
       | w <- builtinCallWorkers,
       Just spec <- [lookup (bwCName w)
         [("B_list_base_iter", ("B_IteratorD_list", "B_list_base_iter_init")),
+         ("B_ilist_iter", ("B_IteratorD_ilist", "B_ilist_iter_init")),
          ("B_dict_base_key_iterator", ("B_IteratorD_dict", "$dictD_U_keys_init")),
          ("B_dict_base_values_iterator", ("B_IteratorD_dict_values", "$dictD_U_values_init")),
          ("B_dict_base_items_iterator", ("B_IteratorD_dict_items", "$dictD_U_items_init")),

@@ -194,6 +194,28 @@ acton test perf --module string_slicing --module bytes_buffers --module string_r
 acton test scale --module string_building --name str_iadd_16 --start-scale 16 --end-scale 65536
 ```
 
+## Immutable lists
+
+`immutable_lists` does the same work on an `ilist` and on a `list`. Scale is the
+number of elements. The `_flat` cases start from `ilist(...)`, the `_tree` cases
+from an ilist built by appending one element at a time, and the `_edited` cases
+from one in which 10,000 elements were inserted and deleted at random places.
+
+- `build_*` builds the value one element at a time, and `build_ilist_from_list`
+  copies a list.
+- `replace_*`, `insert_*` and `delete_*` make 16 new values per body, each with
+  one element changed at a random index, written with slices and `+`.
+- `slice_*` takes three quarters of the value, and `add_*` adds it to itself.
+- `index_*` reads 1,000 random elements, and `iterate_*` reads all.
+  `index_replaced` reads a flat value in which one element was replaced.
+
+The list cases copy the whole list for every change, so they grow with scale:
+
+```sh
+acton test perf --module immutable_lists --scale 100000 --time 3s
+acton test scale --module immutable_lists --name replace_tree --start-scale 16 --end-scale 1000000
+```
+
 ## Regular expressions
 
 `regex_matching` counts and replaces dense matches with a compiled pattern.

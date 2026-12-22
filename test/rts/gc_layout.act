@@ -19,14 +19,16 @@
 #
 # Of the builtin classes that base writes in C, the objects that $NEW and
 # $DNEW make are in the kinds of their field lists, and so are all bigints,
-# arrays, bitarrays and bitsets and the iterators of str and bytes, which
-# str.c makes. An object of these that mixes pointers and scalars is in the
+# arrays, bitarrays and bitsets, the ilists that ilist.c makes and their
+# iterators and the iterators of str and bytes, which str.c makes. An object of these that mixes pointers and scalars is in the
 # class kind, and both points above hold for it, where its pointer words
 # hold the only references to its data, its digits or what it iterates
 # over. The program checks this for:
 #
 # - bigints, arrays, bitarrays and bitsets, made by their constructors or
 #   other C code and by deserialize;
+# - ilists that are views and trees, made by slices and +, and the flat ones
+#   that deserialize makes of them;
 # - the iterators of these and of a str, made by iter and by deserialize,
 #   those of bytes and a bytearray, made by iter, and those of a list, of the
 #   keys, values and items of a dict and of a set, made by deserialize;
@@ -130,6 +132,14 @@ def bits(n: int) -> bitarray:
 def members(n: int) -> bitset:
     return bitset(130, [n % 129, 129])
 
+# A slice of an ilist, which shares its elements
+def view(n: int) -> ilist[int]:
+    return (ilist(payload(n)) * 10)[3:70]
+
+# A tree of nodes, as + makes it
+def tree(n: int) -> ilist[int]:
+    return ilist(payload(n)) * 10 + ilist([n])
+
 # An object of each builtin class written in C that mixes pointers and
 # scalars, made by its constructor, by other C code or by iter, but the
 # iterators of bytes and of a bytearray, which serialize does not know
@@ -146,6 +156,10 @@ def builtins(n: int) -> list[value]:
     objs.append(iter(bits(n)))
     objs.append(iter(members(n)))
     objs.append(iter(text(n)))
+    objs.append(view(n))
+    objs.append(tree(n))
+    objs.append(iter(view(n)))
+    objs.append(iter(tree(n)))
     return objs
 
 def byte_iterators(n: int) -> list[Iterator[int]]:
@@ -601,7 +615,9 @@ actor main(env):
         builtin_names = ["bigint", "array of ints", "array of floats", "bitarray", "bitset",
                          "full bitset", "iterator of an array of ints",
                          "iterator of an array of floats", "iterator of a bitarray",
-                         "iterator of a bitset", "iterator of a str"]
+                         "iterator of a bitset", "iterator of a str", "view of an ilist",
+                         "tree of an ilist", "iterator of a view of an ilist",
+                         "iterator of a tree of an ilist"]
         made = [builtins(i) for i in range(n)]
         byte_iters = [byte_iterators(i) for i in range(n)]
         copied: list[list[value]] = []

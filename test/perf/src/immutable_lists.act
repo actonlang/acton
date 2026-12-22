@@ -1,0 +1,254 @@
+import testing
+
+
+# ilist values of scale elements, against a list that does the same work. The
+# flat inputs are made by ilist(), the tree inputs by appending one element at
+# a time, and the edited ones are trees in which EDITED elements have been
+# inserted and deleted at random places. An edit makes a new value from the
+# input, written with slices and +, and each body makes EDITS of them, always
+# from the same input. The list cases copy the whole list per edit.
+EDITS = 16
+EDITED = 10000
+READS = 1000
+
+def random_indexes(count: int, n: int) -> list[int]:
+    """count pseudo-random numbers from 0 to n - 1"""
+    x = 42
+    res: list[int] = []
+    for _ in range(count):
+        x = (x * 1103515245 + 12345) % 2147483648
+        res.append((x // 256) % n)
+    return res
+
+def appended(n: int) -> ilist[int]:
+    il: ilist[int] = ilist([])
+    for i in range(n):
+        il += ilist([i])
+    return il
+
+def edited(n: int) -> ilist[int]:
+    """A tree of n elements after inserts and deletes at random places"""
+    il = appended(n)
+    for i in random_indexes(EDITED, n):
+        il = il[:i] + ilist([i]) + il[i:]
+        j = (i * 7919) % (n + 1)
+        il = il[:j] + il[j + 1:]
+    return il
+
+
+# Building a value one element at a time
+
+def _test_build_list_append(t: testing.SyncT):
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        xs: list[int] = []
+        for i in range(n):
+            xs.append(i)
+        total += len(xs)
+    testing.assertEqual(total, repeats * n)
+
+def _test_build_list_add(t: testing.SyncT):
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        xs: list[int] = []
+        for i in range(n):
+            xs = xs + [i]
+        total += len(xs)
+    testing.assertEqual(total, repeats * n)
+
+def _test_build_ilist_add(t: testing.SyncT):
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(appended(n))
+    testing.assertEqual(total, repeats * n)
+
+def _test_build_ilist_from_list(t: testing.SyncT):
+    xs = list(range(t.scale()))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(ilist(xs))
+    testing.assertEqual(total, repeats * len(xs))
+
+
+# Edits of one element
+
+def replace[S(ISequence[int])](t: testing.SyncT, xs: S, one: S):
+    n = len(xs)
+    indexes = random_indexes(EDITS, n)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in indexes:
+            total += len(xs[:i] + one + xs[i + 1:])
+    testing.assertEqual(total, repeats * EDITS * n)
+
+def insert[S(ISequence[int])](t: testing.SyncT, xs: S, one: S):
+    n = len(xs)
+    indexes = random_indexes(EDITS, n)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in indexes:
+            total += len(xs[:i] + one + xs[i:])
+    testing.assertEqual(total, repeats * EDITS * (n + 1))
+
+def delete[S(ISequence[int])](t: testing.SyncT, xs: S):
+    n = len(xs)
+    indexes = random_indexes(EDITS, n)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in indexes:
+            total += len(xs[:i] + xs[i + 1:])
+    testing.assertEqual(total, repeats * EDITS * (n - 1))
+
+def _test_replace_list(t: testing.SyncT):
+    replace(t, list(range(t.scale())), [7])
+
+def _test_replace_flat(t: testing.SyncT):
+    replace(t, ilist(range(t.scale())), ilist([7]))
+
+def _test_replace_tree(t: testing.SyncT):
+    replace(t, appended(t.scale()), ilist([7]))
+
+def _test_insert_list(t: testing.SyncT):
+    insert(t, list(range(t.scale())), [7])
+
+def _test_insert_flat(t: testing.SyncT):
+    insert(t, ilist(range(t.scale())), ilist([7]))
+
+def _test_insert_tree(t: testing.SyncT):
+    insert(t, appended(t.scale()), ilist([7]))
+
+def _test_delete_list(t: testing.SyncT):
+    delete(t, list(range(t.scale())))
+
+def _test_delete_flat(t: testing.SyncT):
+    delete(t, ilist(range(t.scale())))
+
+def _test_delete_tree(t: testing.SyncT):
+    delete(t, appended(t.scale()))
+
+
+# A slice of three quarters of the value, and + of the value to itself
+
+def slice_most[S(ISequence[int])](t: testing.SyncT, xs: S):
+    n = len(xs)
+    start = n // 8
+    stop = n - n // 8
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(xs[start:stop])
+    testing.assertEqual(total, repeats * (stop - start))
+
+def add_large[S(ISequence[int])](t: testing.SyncT, xs: S):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(xs + xs)
+    testing.assertEqual(total, repeats * 2 * len(xs))
+
+def _test_slice_list(t: testing.SyncT):
+    slice_most(t, list(range(t.scale())))
+
+def _test_slice_flat(t: testing.SyncT):
+    slice_most(t, ilist(range(t.scale())))
+
+def _test_slice_tree(t: testing.SyncT):
+    slice_most(t, appended(t.scale()))
+
+def _test_add_list(t: testing.SyncT):
+    add_large(t, list(range(t.scale())))
+
+def _test_add_flat(t: testing.SyncT):
+    add_large(t, ilist(range(t.scale())))
+
+def _test_add_tree(t: testing.SyncT):
+    add_large(t, appended(t.scale()))
+
+
+# Reads: READS elements at random indexes, and one pass over every element
+
+def index_ilist(t: testing.SyncT, xs: ilist[int]):
+    indexes = random_indexes(READS, len(xs))
+    expected = sum([xs[i] for i in indexes], 0)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in indexes:
+            total += xs[i]
+    testing.assertEqual(total, repeats * expected)
+
+def iterate_ilist(t: testing.SyncT, xs: ilist[int]):
+    expected = sum(xs, 0)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in xs:
+            total += x
+    testing.assertEqual(total, repeats * expected)
+
+def _test_index_list(t: testing.SyncT):
+    xs = list(range(t.scale()))
+    indexes = random_indexes(READS, len(xs))
+    expected = sum([xs[i] for i in indexes], 0)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for i in indexes:
+            total += xs[i]
+    testing.assertEqual(total, repeats * expected)
+
+def _test_index_flat(t: testing.SyncT):
+    index_ilist(t, ilist(range(t.scale())))
+
+def _test_index_tree(t: testing.SyncT):
+    index_ilist(t, appended(t.scale()))
+
+def _test_index_edited(t: testing.SyncT):
+    index_ilist(t, edited(t.scale()))
+
+def _test_index_replaced(t: testing.SyncT):
+    xs = ilist(range(t.scale()))
+    i = len(xs) // 3
+    index_ilist(t, xs[:i] + ilist([7]) + xs[i + 1:])
+
+def _test_iterate_list(t: testing.SyncT):
+    xs = list(range(t.scale()))
+    expected = sum(xs, 0)
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in xs:
+            total += x
+    testing.assertEqual(total, repeats * expected)
+
+def _test_iterate_flat(t: testing.SyncT):
+    iterate_ilist(t, ilist(range(t.scale())))
+
+def _test_iterate_tree(t: testing.SyncT):
+    iterate_ilist(t, appended(t.scale()))
+
+def _test_iterate_edited(t: testing.SyncT):
+    iterate_ilist(t, edited(t.scale()))

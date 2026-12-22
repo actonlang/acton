@@ -73,11 +73,13 @@ the class kind, `ACTON_GC_CLASS_KIND`, and the boxed scalars of `toB_int`
 and its siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`,
 as their constructors write every field. `$NEW` and `$DNEW` allocate an
 object of a builtin class in the kind that its field list gives, and so
-does all C code that makes a bigint, an array, a bitarray or a bitset. So
-the iterators of bytearrays, arrays, bitarrays and bitsets, and the lists,
-ilists, sets, isets, dicts, bytearrays and iterators that `$NEW` and
-`$DNEW` make, such as the iterators of lists, dicts and sets that
-deserialize makes, are of the class kind. `str.c` allocates the values and
+does all C code that makes an ilist, a bigint, an array, a bitarray or a
+bitset. So ilists, the iterators of ilists, bytearrays, arrays, bitarrays
+and bitsets, and the lists, sets, isets, dicts, bytearrays and iterators
+that `$NEW` and `$DNEW` make, such as the iterators of lists, dicts and
+sets that deserialize makes, are of the class kind. An ilist that
+`freeze()` makes of a list keeps the kind of the list, and the nodes of an
+ilist are of the normal kind. `str.c` allocates the values and
 iterators of strings and bytes in the kinds of their forms
 (`str_describe`). The classes of one word, such as `NoneType`, `$Cont` and
 `$Serializable`, and the ranges that `$DNEW` makes are of the pointer-free

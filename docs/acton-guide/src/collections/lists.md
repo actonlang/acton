@@ -157,6 +157,61 @@ List comprehensions are the compact way to build a new list from an
 existing iterable. Read them as "make a list of this expression for
 each item that matches the condition".
 
+## Immutable lists
+
+An `ilist` is a list that never changes. Use one to share a sequence, for
+example with other actors, or to keep an old version while you make a new one.
+`freeze(items)` converts a list to an `ilist` in place, and `ilist(items)`
+copies any iterable:
+
+```python
+items = ["a", "b"]
+items.append("c")
+frozen = freeze(items)
+copied = ilist(["a", "b", "c"])
+print(frozen == copied)    # True
+```
+
+`freeze()` takes constant time: it changes the object's class and keeps the
+elements where they are. After calling it, use only the returned `ilist`. The
+original list and any aliases must no longer be used. The compiler does not yet
+enforce this. Use `ilist(items)` to keep a mutable list as well, and
+`list(frozen)` to make a new one.
+
+An `ilist` has no methods that change it. `+` and slices return a new `ilist`
+and leave their operands as they were:
+
+```python
+xs = ilist([10, 20, 30, 40])
+
+more = xs + ilist([50])                     # append
+changed = xs[:1] + ilist([21]) + xs[2:]     # replace element 1
+inserted = xs[:1] + ilist([15]) + xs[1:]    # insert before element 1
+shorter = xs[:1] + xs[2:]                   # delete element 1
+print(xs)                                   # ilist([10, 20, 30, 40])
+```
+
+These stay fast for long lists, because the new `ilist` shares most of its
+elements' storage with the old one. To delete many elements, filter them in one
+pass: `ilist(x for x in xs if keep(x))`.
+
+<div class="advanced-content">
+<p>A slice of more than 32 elements shares the storage of the
+<code>ilist</code> it is taken from, and a <code>+</code> with more than 64
+elements in its result builds a tree over the storage of its operands, with 32
+children per node. Appending, replacing, inserting or deleting an element of a
+tree copies a few nodes of it, so the cost grows with the logarithm of the
+length. The first such change of an <code>ilist</code> made by
+<code>freeze()</code> or <code>ilist()</code> also builds the nodes of the
+tree, one for every 32 elements.</p>
+<p>Iterating over a tree is about as fast as over a list, while
+<code>xs[i]</code> is slower, more so after many elements have been inserted or
+deleted in the middle. <code>ilist(xs)</code> of a slice or a tree copies it
+into storage of its own, which makes indexing as fast as in a list again. It
+also lets go of what the slice was taken from: a short slice otherwise keeps
+every element of a long <code>ilist</code> in memory.</p>
+</div>
+
 ## Generator expressions
 
 A generator expression uses parentheses to produce an `Iterator[A]`.
