@@ -1,0 +1,13 @@
+Building file test/typeerrors/immutable_as_object.act using temporary scratch directory
+   immutable_as_object  Parse done                                                               0.000 s
+[error]: Constraint violation
+     +--> immutable_as_object.act@7:9-7:33
+     |
+   2 | def change(xs: object) -> None:
+     :     ^----- 
+     :     `- change is defined here
+     :
+   7 |         change(ilist([1, 2, 3]))
+     :         ^-----------------------
+     :         `- Type incompatibility between definition of and call of change (__builtin__.ilist[_] must be a subclass of __builtin__.object)
+-----+

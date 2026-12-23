@@ -1,0 +1,8 @@
+# An object can change, so an immutable list is not one
+def change(xs: object) -> None:
+    pass
+
+actor main(env):
+    action def __startup__():
+        change(ilist([1, 2, 3]))
+        env.exit(0)
