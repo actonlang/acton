@@ -599,10 +599,15 @@ test-examples:
 
 # Also builds the test/perf project, which nothing else compiles, so its
 # benchmarks keep up with the language. It only builds: some of its
-# benchmarks fail on timing, which loaded CI machines may not meet.
+# benchmarks fail on timing, which loaded CI machines may not meet. The
+# utils/perf_compare tool, which compares test/perf between two Acton
+# builds, is built and its tests run for the same reason. Its tests run
+# the tool's program, which acton test does not build, so acton build
+# runs first.
 test-benchgames: dist/bin/acton dist/std
 	cd compiler && stack test acton:test_acton --ta '-p "Benchmark programs"'
 	cd test/perf && "$(ACTON)" build
+	cd utils/perf_compare && "$(ACTON)" build && "$(ACTON)" test
 
 test-lang:
 	cd compiler && stack test acton --ta '-p "Core language"'
