@@ -16,20 +16,20 @@ typedef struct B_list_base *B_list_base;
 struct __attribute__((__may_alias__)) B_list_base {
   $SuperG_class $class;
   $WORD *data;
-  int64_t length;
   int64_t capacity;
+  int64_t length;
 };
 
 struct B_list {
   struct B_listG_class *$class;
   $WORD *data;
-  int64_t length;
   int64_t capacity;
+  int64_t length;
 };
-#define B_listG_GCFIELDS(F, X)  \
-    F(struct B_list, data, X)   \
-    F(struct B_list, length, X) \
-    F(struct B_list, capacity, X)
+#define B_listG_GCFIELDS(F, X)    \
+    F(struct B_list, data, X)     \
+    F(struct B_list, capacity, X) \
+    F(struct B_list, length, X)
 ACTON_GC_CHECK_FIELDS(struct B_list, B_listG_GCFIELDS, 1);
 
 _Static_assert(sizeof(struct B_list_base) == sizeof(struct B_list),

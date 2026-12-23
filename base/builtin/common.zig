@@ -46,8 +46,8 @@ pub const Int = extern struct {
 pub const List = extern struct {
     class: *Class,
     data: ?[*]Word,
-    length: i64,
     capacity: i64,
+    length: i64,
 };
 
 // struct B_tuple in tuple.h, whose components follow size
