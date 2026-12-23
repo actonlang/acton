@@ -38,8 +38,6 @@
 //#include "hash.c"
 #include "timsort.c"
 #include "list.c"
-#include "dict.c"
-#include "idict.c"
 #include "flatdict.c"
 #include "str.c"
 #include "set.c"

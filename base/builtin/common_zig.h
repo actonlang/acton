@@ -1,5 +1,6 @@
 // The C layouts and constants that common.zig mirrors
 _Static_assert(UNASSIGNED == -1, "common.zig: Class");
+_Static_assert(GC_DS_BITMAP == 1, "common.zig: descriptor");
 _Static_assert(offsetof(struct $SuperG_class, $class_id) == 16, "common.zig: Class");
 _Static_assert(offsetof(struct $SuperG_class, $superclass) == 24, "common.zig: Class");
 _Static_assert(offsetof(struct B_str, nbytes) == 8, "common.zig: Str");
@@ -9,6 +10,8 @@ _Static_assert(offsetof(struct B_str, base) == 32, "common.zig: Str");
 _Static_assert(offsetof(struct B_list, data) == 8, "common.zig: List");
 _Static_assert(offsetof(struct B_list, length) == 16, "common.zig: List");
 _Static_assert(offsetof(struct B_list, capacity) == 24, "common.zig: List");
+_Static_assert(offsetof(struct B_tuple, size) == 8, "common.zig: Tuple");
+_Static_assert(offsetof(struct B_tuple, components) == 16, "common.zig: Tuple");
 _Static_assert(offsetof(struct B_EqG_class, __eq__) == 56, "common.zig: Eq");
 _Static_assert(offsetof(struct B_EqG_class, __ne__) == 64, "common.zig: Eq");
 _Static_assert(offsetof(struct B_OrdG_class, __eq__) == 56, "common.zig: Ord");
@@ -22,9 +25,16 @@ _Static_assert(offsetof(struct B_ValueError, error_message) == 8, "common.zig: E
 _Static_assert(offsetof(struct B_ValueError, _exception_show) == 16, "common.zig: Exception");
 _Static_assert(sizeof(struct B_ValueError) == 24, "common.zig: Exception");
 _Static_assert(sizeof(struct B_MemoryError) == 24, "common.zig: Exception");
+_Static_assert(offsetof(struct $ROW, class_id) == 8, "common.zig: Row");
+_Static_assert(offsetof(struct $ROW, blob_size) == 12, "common.zig: Row");
+_Static_assert(offsetof(struct $ROW, blob) == 16, "common.zig: Row");
 _Static_assert(offsetof(struct $Serial$state, done) == 8, "common.zig: State");
 _Static_assert(offsetof(struct $Serial$state, row_no) == 24, "common.zig: State");
 _Static_assert(offsetof(struct $Serial$state, row) == 32, "common.zig: State");
+_Static_assert(offsetof(struct B_HashableG_class, __eq__) == 56, "common.zig: Hashable");
+_Static_assert(offsetof(struct B_ShowG_class, __repr__) == 64, "common.zig: Show");
+_Static_assert(sizeof(struct B_tuple) == 16, "common.zig: Tuple");
 _Static_assert(offsetof(struct B_int, val) == 8, "common.zig: Int");
+_Static_assert(offsetof(struct B_u64, val) == 8, "common.zig: Int");
 _Static_assert(offsetof(acton__allocator_t, malloc_cleared) == 0, "common.zig: Allocator");
 _Static_assert(offsetof(acton__allocator_t, malloc_atomic) == 16, "common.zig: Allocator");

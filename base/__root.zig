@@ -4,6 +4,8 @@ const acton = @import("acton.zig");
 const gc = @import("rts/gc.zig");
 
 comptime {
+    _ = @import("builtin/dict.zig");
+    _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");
     _ = @import("builtin/int.zig");
     _ = @import("builtin/str.zig");

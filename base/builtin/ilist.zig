@@ -4,6 +4,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const ilist = @import("ilist_tree.zig");
+const dict = @import("dict.zig");
 const int = @import("int.zig");
 const wbar = @import("../rts/wbar.zig");
 
@@ -31,7 +32,6 @@ extern const list_getitem_msg: Str;
 extern fn B_IndexError_raise(index: i64, message: *const Str) noreturn;
 extern fn B_listG_new(wit: *Iterable, iterable: Word) *List;
 extern fn B_list_base_str(list: *List, show: *Show) *Str;
-extern fn B_dict_base_setitem(dict: *anyopaque, key: Word, value: Word) Word;
 extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 extern fn normalize_slice(slc: *anyopaque, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
 extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) void;
@@ -169,7 +169,7 @@ export fn B_ilistD___serialize__(il: *Ilist, state: *State) callconv(.c) void {
 // row before its attributes are restored, as they may lead back to it
 fn unfilled(comptime T: type, class: *const anyopaque, state: *State) *T {
     const x = common.cleared(T, common.kindOf(T), class);
-    _ = B_dict_base_setitem(state.done, int.boxed(state.row_no - 1), x);
+    dict.register(x, state);
     return x;
 }
 

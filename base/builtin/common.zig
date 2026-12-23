@@ -50,6 +50,16 @@ pub const List = extern struct {
     capacity: i64,
 };
 
+// struct B_tuple in tuple.h, whose components follow size
+pub const Tuple = extern struct {
+    class: *Class,
+    size: c_int,
+
+    pub inline fn components(t: *Tuple) [*]Word {
+        return @ptrCast(@alignCast(@as([*]Tuple, @ptrCast(t)) + 1));
+    }
+};
+
 // The start of the method table of a protocol
 fn Methods(comptime methods: type) type {
     return extern struct {
@@ -92,7 +102,26 @@ pub const Ord = extern struct {
     }
 };
 
-pub const Show = opaque {};
+pub const Hashable = extern struct {
+    class: *const Methods(extern struct {
+        __eq__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
+    }),
+
+    pub inline fn eq(w: *Hashable, a: Word, b: Word) bool {
+        return w.class.method.__eq__(w, a, b);
+    }
+};
+
+pub const Show = extern struct {
+    class: *const Methods(extern struct {
+        __str__: *const fn (*Show, Word) callconv(.c) *Str,
+        __repr__: *const fn (*Show, Word) callconv(.c) *Str,
+    }),
+
+    pub inline fn repr(w: *Show, x: Word) *Str {
+        return w.class.method.__repr__(w, x);
+    }
+};
 
 pub const Iterator = extern struct {
     class: *const Methods(extern struct {
@@ -125,6 +154,19 @@ pub const Iterable = extern struct {
         return w.class.method.__iter__(w, x);
     }
 };
+
+extern var B_tupleG_methods: Class;
+
+// A new tuple of a and b, made as $NEWTUPLE in tuple.h makes it with acton_new
+// and GC_I_NORMAL. Keep the two in step
+pub inline fn pair(a: Word, b: Word) *Tuple {
+    const bytes = @sizeOf(Tuple) + 2 * @sizeOf(Word);
+    const t: *Tuple = @ptrCast(@alignCast(make(.normal, &B_tupleG_methods, bytes)));
+    t.size = 2;
+    t.components()[0] = a;
+    t.components()[1] = b;
+    return t;
+}
 
 // Exceptions //////////////////////////////////////////////////////////////////
 
@@ -180,6 +222,9 @@ pub const Allocator = extern struct {
 extern var acton__allocator: Allocator;
 extern fn acton_malloc_class(size: usize) ?*anyopaque;
 
+// The words of an object that a bitmap descriptor covers
+pub const descriptor_words = 62;
+
 // The words of a T, which has at most 62, that hold pointers other than class,
 // with the first word in the highest bit, where a bitmap descriptor has it
 // (ACTON_GC_BITMAP_BIT in rts/common.h)
@@ -198,6 +243,14 @@ fn pointerWords(comptime T: type) usize {
         else => {},
     }
     return words;
+}
+
+// The bitmap descriptor that names no word, GC_DS_BITMAP in gc/gc_mark.h
+pub const no_pointers = 1;
+
+// The bitmap descriptor of a T for the collector
+pub fn descriptor(comptime T: type) usize {
+    return pointerWords(T) | no_pointers;
 }
 
 // The kinds of the collector that the memory of an object can come from
@@ -239,6 +292,12 @@ pub inline fn elems(n: usize) []Word {
     if (@inComptime()) return compileTime([n]Word);
     const p = allocIn(.normal, n * @sizeOf(Word));
     return @as([*]Word, @ptrCast(@alignCast(p)))[0..n];
+}
+
+// n values of T, which holds no pointers, to fill
+pub inline fn pointerFree(comptime T: type, n: usize) []T {
+    const p = allocIn(.pointer_free, n * @sizeOf(T));
+    return @as([*]T, @ptrCast(@alignCast(p)))[0..n];
 }
 
 fn compileTime(comptime T: type) *T {
@@ -292,14 +351,33 @@ pub fn cleared(comptime T: type, comptime kind: Kind, class: *const anyopaque) *
 
 // Serialization ///////////////////////////////////////////////////////////////
 
+// struct $ROW in serialize.h, whose blob follows blob_size
+pub const Row = extern struct {
+    next: ?*Row,
+    class_id: c_int,
+    blob_size: c_int,
+
+    pub inline fn blob(row: *Row) [*]Word {
+        return @ptrCast(@alignCast(@as([*]Row, @ptrCast(row)) + 1));
+    }
+};
+
 // struct $Serial$state in serialize.h
 pub const State = extern struct {
     name: ?[*:0]u8,
     done: *anyopaque,
     globmap: ?*const anyopaque,
     row_no: i64,
-    row: ?*anyopaque,
-    fst: ?*anyopaque,
+    row: ?*Row,
+    fst: ?*Row,
+
+    // The next row, which the state steps over
+    pub fn takeRow(state: *State) *Row {
+        const row = state.row.?;
+        state.row = row.next;
+        state.row_no += 1;
+        return row;
+    }
 };
 
 extern fn @"$step_serialize"(x: ?*const anyopaque, state: *State) void;

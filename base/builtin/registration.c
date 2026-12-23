@@ -60,7 +60,6 @@ void $register_builtin() {
   ACTON_GC_DESCRIBE(&B_IteratorD_dictG_methods, struct B_IteratorD_dict, B_IteratorD_dictG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_dict_valuesG_methods, struct B_IteratorD_dict_values, B_IteratorD_dict_valuesG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_dict_itemsG_methods, struct B_IteratorD_dict_items, B_IteratorD_dict_itemsG_GCFIELDS);
-  B_idict_describe();
   ACTON_GC_DESCRIBE(&B_IteratorD_idict_keysG_methods, struct B_IteratorD_idict, B_IteratorD_idictG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_idict_valuesG_methods, struct B_IteratorD_idict, B_IteratorD_idictG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_idict_itemsG_methods, struct B_IteratorD_idict, B_IteratorD_idictG_GCFIELDS);

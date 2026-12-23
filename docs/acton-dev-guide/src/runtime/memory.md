@@ -82,7 +82,7 @@ kind. An ilist or idict that `freeze()` makes of a list or dict keeps the
 kind that the object had. The nodes of an ilist or idict are of the normal
 kind, and the object that holds the changes of an idict and the entries it
 has beside its table are of the class kind, with descriptors of their own
-(`B_idict_describe`). `str.c` allocates the values and
+(`base/builtin/hash_tree.zig`). `str.c` allocates the values and
 iterators of strings and bytes in the kinds of their forms
 (`str_describe`). The classes of one word, such as `NoneType`, `$Cont` and
 `$Serializable`, and the ranges that `$DNEW` makes are of the pointer-free

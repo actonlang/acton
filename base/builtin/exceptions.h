@@ -39,6 +39,9 @@ _Noreturn B_value $RAISE(B_BaseException e);
 // and the store of its Show witness.
 __attribute__((noinline, cold))
 _Noreturn void B_IndexError_raise(int64_t ix, B_str msg);
+// Raises KeyError for key, which show_key shows, with the message msg
+__attribute__((noinline, cold))
+_Noreturn void B_KeyError_raise(B_Show show_key, $WORD key, B_str msg);
 B_BaseException $exceptionShow(B_Show, B_BaseException);
 B_str B_exception_str(B_BaseException);
 B_str B_exception_repr(B_BaseException);
