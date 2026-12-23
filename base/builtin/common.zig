@@ -257,6 +257,15 @@ pub fn descriptor(comptime T: type) usize {
     return pointerWords(T) | no_pointers;
 }
 
+// Check that the pointers of an object of a class are the words after the
+// class, which lets the collector name them by their number
+fn checkPointersFirst(comptime T: type) void {
+    const words = pointerWords(T);
+    const n = @popCount(words);
+    if (words != ((1 << n) - 1) << (63 - n))
+        @compileError("the pointers of " ++ @typeName(T) ++ " must come right after its class");
+}
+
 // The kinds of the collector that the memory of an object can come from
 pub const Kind = enum {
     // It scans every word
@@ -340,6 +349,7 @@ pub inline fn new(v: anytype) *@TypeOf(v) {
 
 pub inline fn newIn(comptime kind: Kind, v: anytype) *@TypeOf(v) {
     const T = @TypeOf(v);
+    comptime checkPointersFirst(T);
     const p: *T = @ptrCast(@alignCast(make(kind, v.class, @sizeOf(T))));
     inline for (comptime std.meta.fieldNames(T)) |name|
         if (comptime !std.mem.eql(u8, name, "class")) {
@@ -350,6 +360,7 @@ pub inline fn newIn(comptime kind: Kind, v: anytype) *@TypeOf(v) {
 
 // A new object of a class whose other fields are cleared
 pub fn cleared(comptime T: type, comptime kind: Kind, class: *const anyopaque) *T {
+    comptime checkPointersFirst(T);
     return @ptrCast(@alignCast(make(kind, class, @sizeOf(T))));
 }
 

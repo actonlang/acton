@@ -62,6 +62,10 @@ stored first: `make` in `base/builtin/common.zig`, `unfilled` and `tuple3` in `b
 in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
 `GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
 `GC_I_PTRFREE`.
+The containers written in Zig make their objects with `newIn` and `cleared`
+of `base/builtin/common.zig`. These refuse to compile for a struct that has a
+scalar before a pointer, so that the pointers of an object are always the
+words right after its class.
 An object of a class, actor or closure that the code generator declares a
 struct for is allocated in the kind that the field list of the struct gives,
 `<C>G_GCKIND` (below): by its constructor, `$NEWACTOR`, its deserializer and
