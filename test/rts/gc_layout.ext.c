@@ -146,3 +146,22 @@ $WORD gc_layoutQ_round_trip_alloc($WORD value) {
     B_dictD_setitem(state.done, toB_int(0), restored);
     return methods->__deserialize__(restored, &state);
 }
+
+// The start of the objects of base/builtin/idict.c
+struct idict_changes {
+    void *class;
+    int64_t zero;
+    void *base;
+    void **at;
+};
+
+B_value gc_layoutQ_changes_of(B_idict d) {
+    struct idict_changes *t = (struct idict_changes *)d->table;
+    if (t->zero != 0)
+        fail("an idict without changes");
+    return (B_value)t;
+}
+
+B_value gc_layoutQ_replaced_entry_of(B_idict d) {
+    return (B_value)((struct idict_changes *)gc_layoutQ_changes_of(d))->at[0];
+}

@@ -216,6 +216,31 @@ acton test perf --module immutable_lists --scale 100000 --time 3s
 acton test scale --module immutable_lists --name replace_tree --start-scale 16 --end-scale 1000000
 ```
 
+## Immutable dicts
+
+`immutable_dicts` does the same work on an `idict` and on a `dict`. Scale is the
+number of entries. The keys are strings in the `_str` cases and ints in the
+`_int` cases, and lookups use keys in objects of their own. The `_flat` cases
+start from a frozen dict, and the `_changed` cases from one in which an eighth
+of the entries was replaced with `|`.
+
+- `replace_*`, `insert_*` and `delete_*` make 16 new values per body, each with
+  one entry changed, written with `|` and `-`. The `_rebuild` cases copy all
+  entries into a new dict, change that and freeze it, so they grow with scale.
+- `batch_*` replaces or deletes 10 or 1,000 entries with one operator.
+- `chain_*` replaces 1,000 entries one after another, each in the value that
+  the one before gave, and `build` adds scale entries to an empty idict.
+- `lookup_*` reads 1,000 random keys, and `iterate_*` reads all values.
+- `eq_*` compares two equal values. They share nothing, but for `eq_version`,
+  where one was made from the other. `*_from_items` copies a value.
+- `small_*` keeps scale maps of 1 to 16 entries and changes one entry of 1,000
+  of them.
+
+```sh
+acton test perf --module immutable_dicts --scale 100000 --time 3s
+acton test scale --module immutable_dicts --name replace_flat_str --start-scale 16 --end-scale 1000000
+```
+
 ## Regular expressions
 
 `regex_matching` counts and replaces dense matches with a compiled pattern.

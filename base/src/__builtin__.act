@@ -1348,6 +1348,16 @@ extension idict[A(Hashable,Show),B] (IMapping[A,B]):
 extension idict[A(Hashable),B(Eq)] (Ord):
     NotImplemented
 
+extension idict[A(Hashable),B] (Logical):
+    # a | b has every key of both, with the values of b. The keys of a come
+    # first, in their order, and then the new ones of b. a & b has the entries
+    # of a whose key is in b, and a ^ b the entries whose key is in one of them.
+    NotImplemented
+
+extension idict[A(Hashable),B] (Minus):
+    # a - b has the entries of a whose key is not in b
+    NotImplemented
+
 extension set[A(Hashable)] (Set[A]):
     NotImplemented
 

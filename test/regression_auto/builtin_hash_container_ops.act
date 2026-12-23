@@ -33,6 +33,26 @@ def dict_items[A(Hashable),B](d: dict[A,B]) -> Iterator[(A,B)]:
     return d.items()
 def idict_items[A(Hashable),B](d: idict[A,B]) -> Iterator[(A,B)]:
     return d.items()
+def idict_union[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    return a | b
+def idict_intersection[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    return a & b
+def idict_difference[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    return a - b
+def idict_xor[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    return a ^ b
+mut def idict_ior[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    a |= b
+    return a
+mut def idict_iand[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    a &= b
+    return a
+mut def idict_isub[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    a -= b
+    return a
+mut def idict_ixor[A(Hashable),B](a: idict[A,B], b: idict[A,B]) -> idict[A,B]:
+    a ^= b
+    return a
 def set_contains[A(Hashable)](s: set[A], key: A) -> bool:
     return key in s
 def set_missing[A(Hashable)](s: set[A], key: A) -> bool:
@@ -150,6 +170,15 @@ actor main(env):
         assert idict_get_default(frozen, "missing", 4.5) == 4.5
         assert idict_missing(frozen, "missing")
         assert list(idict_items(frozen)) == [("c", 3.5)]
+        one = idict([("c", 4.5), ("d", 1.5)])
+        assert idict_union(frozen, one) == one and idict_ior(frozen, one) == one
+        assert idict_intersection(one, frozen) == idict([("c", 4.5)])
+        assert idict_iand(one, frozen) == idict([("c", 4.5)])
+        assert idict_difference(one, frozen) == idict([("d", 1.5)])
+        assert idict_isub(one, frozen) == idict([("d", 1.5)])
+        assert idict_xor(one, frozen) == idict([("d", 1.5)])
+        assert idict_ixor(one, frozen) == idict([("d", 1.5)])
+        assert frozen == idict([("c", 3.5)]) and len(one) == 2
         s = {1, 2}
         set_add(s, 3)
         set_discard(s, 2)

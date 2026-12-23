@@ -2667,10 +2667,10 @@ builtinIteratorCalls               =
     , ("MappingD_dictD_keys", keys)
     , ("MappingD_dictD_values", values)
     , ("MappingD_dictD_items", items)
-    , ("IMappingD_idictD___iter__", keys)
-    , ("IMappingD_idictD_keys", keys)
-    , ("IMappingD_idictD_values", values)
-    , ("IMappingD_idictD_items", items)
+    , ("IMappingD_idictD___iter__", idict "B_idict_keys_init")
+    , ("IMappingD_idictD_keys", idict "B_idict_keys_init")
+    , ("IMappingD_idictD_values", idict "B_idict_values_init")
+    , ("IMappingD_idictD_items", idict "B_idict_items_init")
     , ("SetD_setD___iter__", ("B_IteratorD_set", "$setD_U_iter_init"))
     , ("ISetD_isetD___iter__", ("B_IteratorD_set", "$isetD_U_iter_init"))
     , ("ContainerD_strD___iter__", ("B_IteratorD_str", "B_str_iter_init"))
@@ -2681,6 +2681,7 @@ builtinIteratorCalls               =
         keys                        = ("B_IteratorD_dict", "$dictD_U_keys_init")
         values                      = ("B_IteratorD_dict_values", "$dictD_U_values_init")
         items                       = ("B_IteratorD_dict_items", "$dictD_U_items_init")
+        idict init                  = ("B_IteratorD_idict", init)
 
 builtinCallIteratorCalls =
     [ (bwName w, if bwType w == qnISetT then ("B_IteratorD_set", "$isetD_U_iter_init") else spec)
@@ -2691,6 +2692,9 @@ builtinCallIteratorCalls =
          ("B_dict_base_key_iterator", ("B_IteratorD_dict", "$dictD_U_keys_init")),
          ("B_dict_base_values_iterator", ("B_IteratorD_dict_values", "$dictD_U_values_init")),
          ("B_dict_base_items_iterator", ("B_IteratorD_dict_items", "$dictD_U_items_init")),
+         ("B_idict_keys", ("B_IteratorD_idict", "B_idict_keys_init")),
+         ("B_idict_values", ("B_IteratorD_idict", "B_idict_values_init")),
+         ("B_idict_items", ("B_IteratorD_idict", "B_idict_items_init")),
          ("B_set_base_iter", ("B_IteratorD_set", "$setD_U_iter_init")),
          ("B_str_iter", ("B_IteratorD_str", "B_str_iter_init")),
          ("B_bytes_iter", ("B_IteratorD_bytes", "B_bytes_iter_init")),
