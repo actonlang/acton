@@ -147,11 +147,18 @@ $WORD gc_layoutQ_round_trip_alloc($WORD value) {
     return methods->__deserialize__(restored, &state);
 }
 
-// The start of the objects of base/builtin/hash_tree.zig
+// The start of the objects of base/builtin/hash_tree.zig, which differs for an
+// idict and an iset
 struct idict_changes {
     void *class;
     int64_t zero;
     void *base;
+    void **at;
+};
+
+struct iset_changes {
+    void *class;
+    struct $TableG_class **base;
     void **at;
 };
 
@@ -164,4 +171,18 @@ B_value gc_layoutQ_changes_of(B_idict d) {
 
 B_value gc_layoutQ_replaced_entry_of(B_idict d) {
     return (B_value)((struct idict_changes *)gc_layoutQ_changes_of(d))->at[0];
+}
+
+B_value gc_layoutQ_set_changes_of(B_iset s) {
+    if (s->mask != 0)
+        fail("an iset without changes");
+    return s->table;
+}
+
+B_value gc_layoutQ_added_entry_of(B_iset s) {
+    // The position of the entry is the first after those of the table, which
+    // the class of the table counts. at has two levels.
+    struct iset_changes *t = (struct iset_changes *)gc_layoutQ_set_changes_of(s);
+    uint64_t pos = (*t->base)->size;
+    return (B_value)((void **)t->at[pos >> 5])[pos & 31];
 }

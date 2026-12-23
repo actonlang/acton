@@ -1,0 +1,631 @@
+# An iset is flat, one hash table, or it holds the table of another one and the
+# elements that differ from it. Every operation on every form is checked
+# against a dict whose keys are the same elements, and the nodes of the changes
+# against their rules. A set is checked against such a dict too.
+
+def form[A(Hashable)](s: iset[A]) -> int:
+    """0 flat, 1 a table with changes"""
+    NotImplemented
+
+def same[A(Hashable)](a: iset[A], b: iset[A]) -> bool:
+    """Whether a and b are one object"""
+    NotImplemented
+
+def shares_table[A(Hashable)](a: iset[A], b: iset[A]) -> bool:
+    """Whether a and b hold one hash table"""
+    NotImplemented
+
+def broken_rule[A(Hashable)](s: iset[A]) -> str:
+    """'' when the table and the nodes of s keep their rules, else the rule
+    that one breaks"""
+    NotImplemented
+
+def broken_set_rule[A(Hashable)](s: set[A]) -> str:
+    """'' when the table of s keeps its rules, else the rule that it breaks"""
+    NotImplemented
+
+def changes[A(Hashable)](s: iset[A]) -> int:
+    """The number of entries that s holds beside its table"""
+    NotImplemented
+
+def collect() -> None:
+    """Run a full collection"""
+    NotImplemented
+
+def restored[A(Hashable)](s: iset[A]) -> iset[A]:
+    """s, serialized and restored"""
+    NotImplemented
+
+def restore_iterator(data: bytes) -> Iterator[int]:
+    """The iterator that data, a serialized iterator over an iset, holds"""
+    NotImplemented
+
+def hash_elements[A(Hashable)](elems: list[A], h: hasher) -> None:
+    """What the hash of an iset of elems, which differ, gives to h"""
+    NotImplemented
+
+mut def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+class Rand(object):
+    """A linear congruential generator, which gives the same numbers at
+    every run"""
+    x: int
+
+    def __init__(self, seed: int):
+        self.x = seed
+
+    mut def below(self, n: int) -> int:
+        """A number from 0 to n - 1"""
+        self.x = (self.x * 1103515245 + 12345) % 2147483648
+        return (self.x // 256) % n
+
+POISON: int = -1000000
+
+class Elem(value):
+    """An element with the hash of the number h"""
+    n: int
+    h: int
+
+    def __init__(self, n: int, h: int):
+        self.n = n
+        self.h = h
+
+extension Elem(Hashable):
+    def __eq__(self, other: Elem) -> bool:
+        if self.n == POISON or other.n == POISON:
+            raise ValueError("an element that is not compared")
+        return self.n == other.n
+
+    def hash(self, hasher):
+        self.h.hash(hasher)
+
+extension Elem(Show):
+    def __str__(self) -> str:
+        return "Elem({self.n})"
+    def __repr__(self) -> str:
+        return "Elem({self.n})"
+
+def int_elem(n: int) -> int:
+    # Above the shared boxes of small ints, so that each is an object
+    return 1000000 + n
+
+def str_elem(n: int) -> str:
+    return "elem-{n}"
+
+def tuple_elem(n: int) -> (int, str):
+    return (n // 7, str(n))
+
+def good_elem(n: int) -> Elem:
+    return Elem(n, n)
+
+def bad_elem(n: int) -> Elem:
+    """One of 9 hashes"""
+    return Elem(n, n % 9)
+
+def twin_elem(n: int) -> Elem:
+    """Pairs of elements with one hash"""
+    return Elem(n, n // 2)
+
+# The model of a set: a dict whose keys are the elements
+
+def filled[K(Hashable,Show)](elem: pure(int) -> K, start: int, n: int) -> dict[K,bool]:
+    d: dict[K,bool] = {}
+    for i in range(start, start + n):
+        d[elem(i)] = True
+    return d
+
+def frozen[K(Hashable,Show)](m: dict[K,bool]) -> iset[K]:
+    """A flat iset of the keys of m, frozen from a set"""
+    s: set[K] = set()
+    for k in m:
+        s.add(k)
+    return freeze(s)
+
+def one_of[K(Hashable,Show)](k: K) -> iset[K]:
+    return iset([k])
+
+def model_or[K(Hashable,Show)](a: dict[K,bool], b: dict[K,bool]) -> dict[K,bool]:
+    n: dict[K,bool] = {}
+    for k in a:
+        n[k] = True
+    for k in b:
+        n[k] = True
+    return n
+
+def model_sub[K(Hashable,Show)](a: dict[K,bool], b: dict[K,bool]) -> dict[K,bool]:
+    n: dict[K,bool] = {}
+    for k in a:
+        if k not in b:
+            n[k] = True
+    return n
+
+def model_and[K(Hashable,Show)](a: dict[K,bool], b: dict[K,bool]) -> dict[K,bool]:
+    n: dict[K,bool] = {}
+    for k in a:
+        if k in b:
+            n[k] = True
+    return n
+
+def model_xor[K(Hashable,Show)](a: dict[K,bool], b: dict[K,bool]) -> dict[K,bool]:
+    return model_or(model_sub(a, b), model_sub(b, a))
+
+def same_elements[K(Hashable,Show)](elems: list[K], m: dict[K,bool]) -> bool:
+    """Whether elems are the keys of m, each once"""
+    seen: dict[K,bool] = {}
+    for x in elems:
+        if x not in m or x in seen:
+            return False
+        seen[x] = True
+    return len(elems) == len(m)
+
+def model_hash[K(Hashable,Show)](m: dict[K,bool]) -> u64:
+    h = hasher(u64(7))
+    hash_elements(list(m), h)
+    return h.finalize()
+
+
+# Checks of one value against a model
+
+mut def check_value[K(Hashable,Show)](failures: list[str], s: iset[K], m: dict[K,bool],
+                                      absent: list[K], what: str, r: Rand):
+    """s holds the keys of m, and nothing of absent"""
+    n = len(m)
+    rule = broken_rule(s)
+    expect(failures, rule == "", what + ": " + rule)
+    expect(failures, len(s) == n, "{what}: len {len(s)}, not {n}")
+    expect(failures, bool(s) == (n > 0), what + ": bool")
+    if len(s) != n:
+        return
+    expect(failures, same_elements(list(s), m), what + ": iteration")
+    keys = list(m)
+    for j in range(min([n, 60])):
+        k = keys[j if n <= 60 else r.below(n)]
+        expect(failures, k in s and not (k not in s), "{what}: {repr(k)} is missing")
+    for k in absent:
+        if k not in m:
+            expect(failures, k not in s and not (k in s), "{what}: absent {repr(k)}")
+
+mut def check_reads[K(Hashable,Show)](failures: list[str], s: iset[K], m: dict[K,bool], absent: K, what: str):
+    """Every operation that reads s, against the model m"""
+    count = 0
+    for x in s:
+        count += 1
+    expect(failures, count == len(m), what + ": a loop")
+    expect(failures, same_elements([x for x in s], m), what + ": a comprehension")
+    # A value with changes is printed as a flat one with its elements
+    parts = list(iset(s))
+    expect(failures, str(s) == "iset({{" + ", ".join([repr(x) for x in parts]) + "}})", what + ": str " + str(s)[:80])
+    expect(failures, repr(s) == str(s), what + ": repr")
+    flat = frozen(m)
+    expect(failures, seed_hash(u64(7), s) == model_hash(m), what + ": hash")
+    expect(failures, hash(s) == hash(flat), what + ": hash of an equal one")
+    expect(failures, {s: 1}[flat] == 1 and flat in {s}, what + ": as a key")
+    expect(failures, s == flat and flat == s and not (s != flat), what + ": ==")
+    expect(failures, s <= flat and flat <= s and s >= flat and not (s < flat) and not (s > flat), what + ": order of equal ones")
+    more = frozen(model_or(m, {absent: True}))
+    expect(failures, s != more and s < more and s <= more and more > s and more >= s and not (more < s), what + ": < of a part")
+    grown = s | one_of(absent)
+    expect(failures, s < grown and grown > s and s != grown and grown == more, what + ": < of a version")
+    expect(failures, ISet.isdisjoint(s, one_of(absent)) and ISet.isdisjoint(one_of(absent), s), what + ": isdisjoint")
+    if len(m) > 0:
+        first = list(m)[0]
+        less = s - one_of(first)
+        expect(failures, less < s and not (s <= less) and s != less, what + ": > of a version")
+        expect(failures, hash(less | one_of(first)) == hash(s) and less | one_of(first) == s, what + ": hash of a version")
+        moved = less | one_of(absent)
+        expect(failures, s != moved and not (s <= moved) and not (moved <= s), what + ": != of the same size")
+        expect(failures, not ISet.isdisjoint(s, one_of(first)) and not ISet.isdisjoint(grown, s), what + ": not disjoint")
+    # Flat values and a set of their own
+    own = iset(s)
+    expect(failures, form(own) == 0 and own == s and broken_rule(own) == "", what + ": iset() of an iset")
+    expect(failures, same(own, s) == (form(s) == 0), what + ": iset() of a flat iset")
+    looped = iset(iter(s))
+    expect(failures, form(looped) == 0 and looped == s and broken_rule(looped) == "", what + ": iset() of an iterator")
+    own_set = set(s)
+    expect(failures, same_elements(list(own_set), m) and broken_set_rule(own_set) == "", what + ": set() of an iset")
+    own_set.add(absent)
+    if len(m) > 0:
+        own_set.discard(list(m)[0])
+    expect(failures, absent not in s and len(s) == len(m), what + ": a set of its own")
+    back = restored(s)
+    expect(failures, form(back) == 0 and same_elements(list(back), m), what + ": restored")
+    expect(failures, broken_rule(back) == "" and back == s, what + ": rules of a restored one")
+
+mut def some_elems[K(Hashable,Show)](m: dict[K,bool], r: Rand) -> list[K]:
+    """20 random keys of m"""
+    keys = list(m)
+    return [keys[r.below(len(keys))] for _ in range(20)] if len(keys) > 0 else []
+
+mut def check_operators[K(Hashable,Show)](failures: list[str], a: iset[K], m: dict[K,bool],
+                                          b: iset[K], o: dict[K,bool], what: str, r: Rand):
+    # Elements that some of the results lack
+    ks = some_elems(m, r) + some_elems(o, r)
+    either, less, both, one = model_or(m, o), model_sub(m, o), model_and(m, o), model_xor(m, o)
+    check_value(failures, a | b, either, ks, what + ": |", r)
+    check_value(failures, a - b, less, ks, what + ": -", r)
+    check_value(failures, a & b, both, ks, what + ": &", r)
+    check_value(failures, a ^ b, one, ks, what + ": ^", r)
+    check_value(failures, (a | b) - b, less, ks, what + ": | and -", r)
+    expect(failures, ISet.union(a, b) == a | b and ISet.intersection(a, b) == a & b, what + ": union, intersection")
+    expect(failures, ISet.difference(a, b) == a - b and ISet.symmetric_difference(a, b) == a ^ b, what + ": difference")
+    expect(failures, ISet.isdisjoint(a, b) == (len(both) == 0), what + ": isdisjoint")
+    expect(failures, (a <= b) == (len(less) == 0) and (a == b) == (len(one) == 0), what + ": <= and ==")
+    expect(failures, (a < b) == (len(less) == 0 and len(o) > len(m)), what + ": <")
+    # The same operators on sets
+    x, y = set(a), set(b)
+    check_set(failures, x | y, either, what + ": | of sets")
+    check_set(failures, x - y, less, what + ": - of sets")
+    check_set(failures, x & y, both, what + ": & of sets")
+    check_set(failures, x ^ y, one, what + ": ^ of sets")
+    check_set(failures, x, m, what + ": the left set after")
+    expect(failures, Set.isdisjoint(x, y) == (len(both) == 0) and (x <= y) == (len(less) == 0), what + ": isdisjoint and <= of sets")
+    expect(failures, (x == y) == (len(one) == 0) and (x < y) == (len(less) == 0 and len(o) > len(m)), what + ": == and < of sets")
+    v = set(x)
+    v |= y
+    check_set(failures, v, either, what + ": |= of sets")
+    v = set(x)
+    v -= y
+    check_set(failures, v, less, what + ": -= of sets")
+    v = set(x)
+    v &= y
+    check_set(failures, v, both, what + ": &= of sets")
+    v = set(x)
+    v ^= y
+    check_set(failures, v, one, what + ": ^= of sets")
+    v.update(y)
+    check_set(failures, v, either, what + ": update of sets")
+    check_set(failures, y, o, what + ": the right set after")
+    check_value(failures, a, m, ks, what + ": the left operand after", r)
+    check_value(failures, b, o, ks, what + ": the right operand after", r)
+
+mut def check_set[K(Hashable,Show)](failures: list[str], s: set[K], m: dict[K,bool], what: str):
+    rule = broken_set_rule(s)
+    expect(failures, rule == "", what + ": " + rule)
+    expect(failures, len(s) == len(m) and same_elements(list(s), m), what)
+
+def edited[K(Hashable,Show)](elem: pure(int) -> K, n: int, r: Rand) -> (iset[K], dict[K,bool]):
+    """An iset of the elements 0 to n - 1 and some more that holds changes, and
+    its model"""
+    s = frozen(filled(elem, 0, n))
+    m = filled(elem, 0, n)
+    for i in range(1 + min([n // 9, 40])):
+        k = elem(r.below(n + 1))
+        s |= one_of(k)
+        m[k] = True
+        g = elem(r.below(n + 1))
+        if g in m:
+            s -= one_of(g)
+            del m[g]
+        s |= one_of(elem(n + i))
+        m[elem(n + i)] = True
+    return (s, m)
+
+mut def check_forms[K(Hashable,Show)](failures: list[str], elem: pure(int) -> K, name: str, n: int, r: Rand):
+    """Every operation over the forms of n elements, and the operators over
+    values of many sizes"""
+    m = filled(elem, 0, n)
+    holes: set[K] = set()
+    for i in range(-7, n):
+        holes.add(elem(i))
+    for i in range(-7, 0):
+        holes.discard(elem(i))
+    e, em = edited(elem, n, r)
+    if n > 40:
+        expect(failures, form(e) == 1, "form of an edited {name} of {n}")
+    values = [(frozen(m), m, "frozen"), (freeze(holes), m, "with holes"),
+              (iset(list(m)), m, "from a list"), (iset(iter(m)), m, "from an iterator"), (e, em, "edited")]
+    absent = [elem(-1), elem(n + 1000), elem(n + 1001)]
+    for s, sm, form_name in values:
+        what = "{form_name} {name} of {n}"
+        check_value(failures, s, sm, absent, what, r)
+        check_reads(failures, s, sm, absent[0], what)
+        for count in [0, 1, 2, 7, n // 8, n // 2, n, n + 20]:
+            start = r.below(n + 5)
+            o = filled(elem, start, count)
+            check_operators(failures, s, sm, frozen(o), o, "{what} and {count} from {start}", r)
+        for other, om, other_name in values:
+            check_operators(failures, s, sm, other, om, "{what} and {other_name}", r)
+        empty: iset[K] = iset()
+        nothing: dict[K,bool] = {}
+        check_operators(failures, s, sm, empty, nothing, what + " and an empty one", r)
+        check_operators(failures, empty, nothing, s, sm, "an empty one and " + what, r)
+        # What changes nothing gives the operand itself
+        expect(failures, same(s | empty, s) and same(s - empty, s) and same(s ^ empty, s), what + ": an empty operand")
+        expect(failures, same(s | s, s) and same(s & s, s), what + ": | and & of itself")
+        expect(failures, same(s - one_of(absent[0]), s), what + ": - an absent element")
+        if n > 0:
+            expect(failures, same(s | one_of(list(sm)[0]), s), what + ": | an element that it has")
+
+mut def check_model[K(Hashable,Show)](failures: list[str], elem: pure(int) -> K, seed: int, ops: int, longest: int):
+    """Random operations over a pool of values, each beside a model"""
+    r = Rand(seed)
+    none: list[K] = []
+    ss: list[iset[K]] = [iset() for _ in range(8)]
+    models: list[dict[K,bool]] = [{} for _ in range(8)]
+    for op in range(ops):
+        a = r.below(8)
+        b = r.below(8)
+        s = ss[a]
+        m = models[a]
+        kind = r.below(12)
+        what = "op {op} seed {seed}: "
+        if kind == 0 or (len(m) == 0 and kind < 6):
+            n = r.below([4, 20, 60, 1100, longest][r.below(5)] + 1)
+            m = filled(elem, r.below(longest), n)
+            s = frozen(m)
+            what += "new"
+        elif kind == 1:
+            s = s | ss[b]
+            m = model_or(m, models[b])
+            what += "|"
+        elif kind == 2:
+            s = s - ss[b]
+            m = model_sub(m, models[b])
+            what += "-"
+        elif kind == 3:
+            s = s & ss[b]
+            m = model_and(m, models[b])
+            what += "&"
+        elif kind == 4:
+            s = s ^ ss[b]
+            m = model_xor(m, models[b])
+            what += "^"
+        elif kind == 5:
+            s = iset(s)
+            what += "iset"
+        else:
+            # A few elements at a time are added or removed, some times in a row
+            m = model_or(m, {})
+            for _ in range(1 + r.below(40)):
+                some: dict[K,bool] = {}
+                for _ in range(1 + r.below([1, 1, 3, 12][r.below(4)])):
+                    some[elem(r.below(2 * longest))] = True
+                if kind < 9:
+                    s |= frozen(some)
+                    for k in some:
+                        m[k] = True
+                else:
+                    if len(m) > 0:
+                        some[list(m)[r.below(len(m))]] = True
+                    s -= frozen(some)
+                    for k in some:
+                        if k in m:
+                            del m[k]
+            what += "edits"
+        check_value(failures, s, m, [elem(r.below(2 * longest)) for _ in range(20)], what, r)
+        if op % 10 == 0:
+            check_value(failures, ss[b], models[b], none, what + ", the other operand", r)
+            flat = frozen(m)
+            expect(failures, s == flat and flat == s and hash(s) == hash(flat), what + ": == and hash")
+            expect(failures, seed_hash(u64(7), s) == model_hash(m), what + ": hash of the model")
+            expect(failures, (s == ss[b]) == (len(model_xor(m, models[b])) == 0), what + ": == of two")
+            expect(failures, (s <= ss[b]) == (len(model_sub(m, models[b])) == 0), what + ": <= of two")
+            expect(failures, ISet.isdisjoint(s, ss[b]) == (len(model_and(m, models[b])) == 0), what + ": isdisjoint of two")
+        if op % 50 == 49:
+            collect()
+        if len(m) > 2 * longest:
+            s = iset()
+            m = {}
+        to = r.below(8)
+        ss[to] = s
+        models[to] = m
+        if len(failures) > 20:
+            return
+    for k in range(8):
+        check_value(failures, ss[k], models[k], none, "end {k} seed {seed}", r)
+
+mut def check_set_model[K(Hashable,Show)](failures: list[str], elem: pure(int) -> K, seed: int, ops: int, longest: int):
+    """Random changes of one set, beside a model"""
+    r = Rand(seed)
+    s: set[K] = set()
+    m: dict[K,bool] = {}
+    for op in range(ops):
+        kind = r.below(20)
+        what = "set op {op} of kind {kind}, seed {seed}"
+        k = elem(r.below(longest))
+        if kind < 8:
+            s.add(k)
+            m[k] = True
+        elif kind < 14:
+            s.discard(k)
+            if k in m:
+                del m[k]
+        elif kind < 16:
+            for _ in range(r.below(5)):
+                if len(m) > 0:
+                    x = s.pop()
+                    expect(failures, x in m and x not in s, what + ": pop gave {repr(x)}")
+                    del m[x]
+        elif op % 7 == 0:
+            o = filled(elem, r.below(longest), r.below(longest))
+            y = set(iter(o))
+            if kind == 16:
+                s |= y
+                m = model_or(m, o)
+            elif kind == 17:
+                s -= y
+                m = model_sub(m, o)
+            elif kind == 18:
+                s &= y
+                m = model_and(m, o)
+            else:
+                s ^= y
+                m = model_xor(m, o)
+        elif op % 71 == 0:
+            for x in list(m):
+                s.discard(x)
+            m = {}
+        expect(failures, len(s) == len(m) and (k in s) == (k in m), what)
+        if op % 40 == 0:
+            check_set(failures, s, m, what)
+        if op % 500 == 499:
+            collect()
+        if len(failures) > 20:
+            return
+    check_set(failures, s, m, "the last set of seed {seed}")
+    while len(m) > 0:
+        del m[s.pop()]
+    check_set(failures, s, m, "a set after the last pop")
+
+mut def check_chain(failures: list[str], n: int, edits: int):
+    """Changes of one value in a row share a table, and make a new one in time"""
+    r = Rand(n)
+    none: list[str] = []
+    s = frozen(filled(str_elem, 0, n))
+    m = filled(str_elem, 0, n)
+    tables = 0
+    for i in range(edits):
+        k = str_elem(r.below(n + n // 4))
+        old = s
+        if k in m:
+            s -= one_of(k)
+            del m[k]
+        else:
+            s |= one_of(k)
+            m[k] = True
+        if not shares_table(s, old):
+            tables += 1
+        expect(failures, changes(s) <= n // 2 + 32, "{changes(s)} changes in {n}")
+        if i % 997 == 0:
+            check_value(failures, s, m, [str_elem(j) for j in range(n // 4)], "chain of {n} at {i}", r)
+            expect(failures, seed_hash(u64(7), s) == model_hash(m), "hash in a chain of {n} at {i}")
+    check_value(failures, s, m, [str_elem(j) for j in range(n)], "chain of {n}", r)
+    expect(failures, tables > 0 and tables <= 1 + edits // (n // 8), "{tables} tables in {edits} edits of {n}")
+    # All of it goes, and comes back
+    s -= iset(list(s))
+    check_value(failures, s, {}, none, "nothing left", r)
+    s |= iset(["a"])
+    check_value(failures, s, {"a": True}, none, "one again", r)
+
+mut def check_limits(failures: list[str]):
+    """Few changes of up to 16 elements copy the table"""
+    for n in [1, 2, 3, 8, 15, 16, 17, 18, 40]:
+        s = frozen(filled(int_elem, 0, n))
+        one = s | one_of(int_elem(n))
+        expect(failures, form(one) == (1 if n > 16 else 0), "form after an add to {n}")
+        expect(failures, shares_table(one, s) == (n > 16), "table after an add to {n}")
+        expect(failures, form(s - one_of(int_elem(0))) == (1 if n > 16 else 0), "form after a removal from {n}")
+        # Either side can be the large one
+        expect(failures, form(one_of(int_elem(n)) | s) == (1 if n > 16 else 0), "form after | of a small one and {n}")
+
+mut def check_iterators(failures: list[str], n: int):
+    """An iterator that has read some elements is serialized and restored"""
+    r = Rand(n)
+    s, m = edited(int_elem, n, r)
+    flat = frozen(m)
+    count = len(m)
+    for v, name in [(s, "changed"), (flat, "flat")]:
+        order = list(v)
+        for read in [0, 1, 31, 32, 33, count - 1, count]:
+            it = iter(v)
+            for _ in range(min([read, count])):
+                _ = next(it)
+            # What is left can come in another order
+            rest = sorted(list(restore_iterator(serialize(it))))
+            expect(failures, rest == sorted(order[read:]), "{name} iterator of {n} after {read}")
+            expect(failures, list(it) == order[read:], "{name} iterator of {n} read on after {read}")
+
+mut def raises(op: mut() -> iset[Elem]) -> bool:
+    try:
+        s = op()
+        return False
+    except ValueError:
+        return True
+
+mut def check_raising_elems(failures: list[str]):
+    """A comparison of elements that raises leaves the operands as they are"""
+    r = Rand(9)
+    none: list[Elem] = []
+    for n in [2, 10, 60, 500]:
+        s, m = edited(good_elem, n, r)
+        flat = frozen(filled(good_elem, 0, n))
+        for v, vm, name in [(s, m, "edited"), (flat, filled(good_elem, 0, n), "flat")]:
+            # This has the hash of an element of v, or in a small table is
+            # compared with every element
+            poison = Elem(POISON, list(vm)[0].h)
+            one = one_of(poison)
+            expect(failures, raises(lambda: v | one), "{name} of {n}: |")
+            expect(failures, raises(lambda: v - one), "{name} of {n}: -")
+            expect(failures, raises(lambda: v & one), "{name} of {n}: &")
+            expect(failures, raises(lambda: v ^ one), "{name} of {n}: ^")
+            check_value(failures, v, vm, none, "{name} of {n} after an error", r)
+            x = set(v)
+            try:
+                x.add(poison)
+                expect(failures, False, "add to a set of {n}")
+            except ValueError:
+                pass
+            check_set(failures, x, vm, "a set of {n} after an error")
+
+mut def check_shared_rows(failures: list[str]):
+    """Two references to one iset are restored as two references"""
+    r = Rand(4)
+    s, m = edited(str_elem, 100, r)
+    three = deserialize(serialize([s, s, s | iset(["x"])]))
+    if isinstance(three, list):
+        expect(failures, len(three) == 3 and serialize(three[0]) == serialize(three[1]), "a shared iset")
+        expect(failures, serialize(three[0]) == serialize(restored(s)), "elements of a shared iset")
+        expect(failures, serialize(three[2]) != serialize(three[0]), "a version of a shared iset")
+    else:
+        expect(failures, False, "a list of isets")
+
+mut def check_nested(failures: list[str]):
+    """Isets of isets, and as keys"""
+    inner = [iset([i, i + 1]) for i in range(50)]
+    s = iset(inner)
+    t = s | iset([iset([1]) | iset([2]), iset([100])])
+    expect(failures, len(t) == 51 and iset([2, 1]) in t and iset([100]) in t, "an iset of isets")
+    big = frozen(filled(int_elem, 0, 100))
+    d = {big | one_of(5): "with 5", big: "without"}
+    expect(failures, d[iset(list(big) + [5])] == "with 5" and d[iset(list(big))] == "without", "isets as keys")
+
+mut def check_generic[D(Logical,Minus)](failures: list[str], s: D, e: D, one: D, len_of: pure(D) -> int):
+    """The operators through a protocol"""
+    x = s
+    x |= e
+    expect(failures, len_of(x) == len_of(s | e) and len_of(s - one) == len_of(s) - 1, "operators through a protocol")
+    x = s
+    x -= one
+    x ^= one
+    x &= s
+    expect(failures, len_of(x) == len_of(s), "in-place operators through a protocol")
+
+actor main(env):
+    action def __startup__():
+        failures: list[str] = []
+        r = Rand(42)
+        for n in [0, 1, 2, 3, 5, 6, 15, 16, 17, 18, 31, 32, 33, 64, 130, 1023, 1024, 1025]:
+            check_forms(failures, int_elem, "int", n, r)
+        for n in [1, 3, 16, 17, 40, 300]:
+            check_forms(failures, str_elem, "str", n, r)
+            check_forms(failures, tuple_elem, "tuple", n, r)
+            check_forms(failures, good_elem, "good", n, r)
+            check_forms(failures, twin_elem, "twin", n, r)
+            check_forms(failures, bad_elem, "bad", n, r)
+        check_forms(failures, int_elem, "int", 32768, r)
+        check_limits(failures)
+        check_chain(failures, 40, 3000)
+        check_chain(failures, 1000, 20000)
+        check_chain(failures, 33000, 30000)
+        for n in [20, 40, 100, 1100]:
+            check_iterators(failures, n)
+        check_raising_elems(failures)
+        check_shared_rows(failures)
+        check_nested(failures)
+        big = frozen(filled(int_elem, 0, 50))
+        check_generic(failures, big, iset([1]), iset([int_elem(3)]), lambda s: len(s))
+        check_model(failures, int_elem, 1, 1500, 300)
+        check_model(failures, str_elem, 2, 500, 2100)
+        check_model(failures, twin_elem, 3, 800, 200)
+        check_model(failures, bad_elem, 4, 500, 80)
+        check_model(failures, int_elem, 5, 60, 33000)
+        check_set_model(failures, int_elem, 6, 20000, 300)
+        check_set_model(failures, str_elem, 7, 20000, 40)
+        check_set_model(failures, twin_elem, 8, 10000, 100)
+        check_set_model(failures, bad_elem, 9, 10000, 50)
+        check_set_model(failures, int_elem, 10, 20000, 5000)
+        for f in failures[:20]:
+            print(f)
+        env.exit(1 if len(failures) > 0 else 0)
