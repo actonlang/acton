@@ -14,20 +14,20 @@ typedef struct B_dict_base *B_dict_base;
 struct __attribute__((__may_alias__)) B_dict_base {
     $SuperG_class $class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    int64_t numelements;
     $table table;
+    int64_t numelements;
 };
 
 struct B_dict {
     struct B_dictG_class *$class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    int64_t numelements;            // nr of elements in dictionary
     $table table;                   // the hashtable
+    int64_t numelements;            // nr of elements in dictionary
 };
 #define B_dictG_GCFIELDS(F, X)       \
     F(struct B_dict, hashwit, X)     \
-    F(struct B_dict, numelements, X) \
-    F(struct B_dict, table, X)
+    F(struct B_dict, table, X)       \
+    F(struct B_dict, numelements, X)
 ACTON_GC_CHECK_FIELDS(struct B_dict, B_dictG_GCFIELDS, 1);
 
 _Static_assert(sizeof(struct B_dict_base) == sizeof(struct B_dict),
@@ -174,8 +174,8 @@ B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values);
 // dict.zig and hash_table.zig mirror these C layouts and constants
 _Static_assert(DICT_ID == 8 && NONE_ID == 0, "dict.zig: class ids");
 _Static_assert(offsetof(struct B_dict, hashwit) == 8, "hash_table.zig: Header");
-_Static_assert(offsetof(struct B_dict, numelements) == 16, "hash_table.zig: Header");
-_Static_assert(offsetof(struct B_dict, table) == 24, "hash_table.zig: Header");
+_Static_assert(offsetof(struct B_dict, table) == 16, "hash_table.zig: Header");
+_Static_assert(offsetof(struct B_dict, numelements) == 24, "hash_table.zig: Header");
 _Static_assert(offsetof(struct $TableG_class, size) == 16, "hash_table.zig: TableClass");
 _Static_assert(offsetof(struct acton_gc_entries, per) == 8, "hash_table.zig: GcEntries");
 _Static_assert(offsetof(struct acton_gc_entries, bm) == 16, "hash_table.zig: GcEntries");

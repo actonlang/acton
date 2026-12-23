@@ -388,9 +388,9 @@ pub fn Header(comptime Entry_: type) type {
         class: *Class = undefined,
         // How to hash and compare the keys, set by the constructor
         hashwit: *Hashable,
+        table: ?*Table(Entry) = null,
         // The number of entries without the deleted ones
         numelements: i64 = 0,
-        table: ?*Table(Entry) = null,
 
         const Self = @This();
         pub const Entry = Entry_;

@@ -15,13 +15,13 @@
 struct B_idict {
     struct B_idictG_class *$class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction
-    int64_t numelements;
     $table table;
+    int64_t numelements;
 };
 #define B_idictG_GCFIELDS(F, X)       \
     F(struct B_idict, hashwit, X)     \
-    F(struct B_idict, numelements, X) \
-    F(struct B_idict, table, X)
+    F(struct B_idict, table, X)       \
+    F(struct B_idict, numelements, X)
 ACTON_GC_CHECK_FIELDS(struct B_idict, B_idictG_GCFIELDS, 1);
 
 _Static_assert(sizeof(struct B_dict) == sizeof(struct B_idict),
