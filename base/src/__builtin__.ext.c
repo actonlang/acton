@@ -445,6 +445,13 @@ $R B_ProcessD_signalG_local(B_Process self, $Cont c$cont, int64_t signal) {
     return $R_CONT(c$cont, B_None);
 }
 
+static void child_process_write_cb(uv_write_t *req, int status) {
+    io_request_free(req);
+    // UV_ECANCELED: stdin was closed with the write still queued
+    if (status < 0 && status != UV_ECANCELED)
+        log_warn("Error writing to stdin of process: %s", uv_strerror(status));
+}
+
 $R B_ProcessD_writeG_local(B_Process self, $Cont c$cont, B_bytes data) {
     uv_process_t *p = self->_p;
     if (p == NULL) {
@@ -460,7 +467,7 @@ $R B_ProcessD_writeG_local(B_Process self, $Cont c$cont, B_bytes data) {
     struct child_process_data *process_data = (struct child_process_data *)p->data;
     uv_stream_t *stdin_handle = (uv_stream_t *)&process_data->stdin_pipe;
 
-    int r = io_stream_write(stdin_handle, (char *)flat->bytes, flat->nbytes, NULL, NULL);
+    int r = io_stream_write(stdin_handle, (char *)flat->bytes, flat->nbytes, self, child_process_write_cb);
     if (r != 0) {
         char errmsg[1024] = "Error writing to stdin of process: ";
         uv_strerror_r(r, errmsg + strlen(errmsg), sizeof(errmsg) - strlen(errmsg));
