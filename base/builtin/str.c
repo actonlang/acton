@@ -1559,23 +1559,31 @@ B_str actStrFromCStringLengthCopy(const char *str, int64_t nbytes) {
     return str_from_c(str, nbytes, true);
 }
 
-const char *actStrToCString(B_str s, B_ValueError nul_error) {
-    char *res = (char *)alloc_data(s->nbytes + 1);
-    char *dst = res;
+// Copies the bytes of s to dst and returns true, or returns false at the
+// first leaf that holds a NUL. Out of line, as is actStrCopyTo, since the
+// caller allocates dst.
+static __attribute__((noinline)) bool str_copy_no_nul(unsigned char *dst, B_str s) {
     act_chunks it;
     actStrChunks(&it, s);
     const unsigned char *p;
     int64_t n;
     while (actChunkNext(&it, &p, &n)) {
-        if (memchr(p, 0, n)) {
-            if (nul_error == NULL)
-                return NULL;
-            RAISE_EXC(nul_error);
-        }
+        if (memchr(p, 0, n))
+            return false;
         memcpy(dst, p, n);
         dst += n;
     }
-    *dst = '\0';
+    return true;
+}
+
+const char *actStrToCString(B_str s, B_ValueError nul_error) {
+    char *res = (char *)alloc_data(s->nbytes + 1);
+    if (!str_copy_no_nul((unsigned char *)res, s)) {
+        if (nul_error == NULL)
+            return NULL;
+        RAISE_EXC(nul_error);
+    }
+    res[s->nbytes] = '\0';
     return res;
 }
 
@@ -3409,14 +3417,9 @@ static void format_pad(struct format_buf *b, int64_t n) {
     b->len += n;
 }
 
-// Append the first n bytes of s, a node leaf by leaf
-static void format_append_str(struct format_buf *b, B_str s, int64_t n) {
-    if (s->bytes != NULL) {
-        format_append(b, (const char *)s->bytes, n);
-        return;
-    }
-    format_reserve(b, n);
-    unsigned char *dst = b->res->bytes + b->len;
+// Copies the first n bytes of s, a node, to dst. Out of line, as is
+// actStrCopyTo, since the caller may allocate dst.
+static __attribute__((noinline)) void str_copy_start(unsigned char *dst, B_str s, int64_t n) {
     act_chunks it;
     actStrChunks(&it, s);
     const unsigned char *p;
@@ -3427,6 +3430,16 @@ static void format_append_str(struct format_buf *b, B_str s, int64_t n) {
         memcpy(dst + done, p, k);
         done += k;
     }
+}
+
+// Append the first n bytes of s
+static void format_append_str(struct format_buf *b, B_str s, int64_t n) {
+    if (s->bytes != NULL) {
+        format_append(b, (const char *)s->bytes, n);
+        return;
+    }
+    format_reserve(b, n);
+    str_copy_start(b->res->bytes + b->len, s, n);
     b->len += n;
 }
 

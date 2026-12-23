@@ -953,8 +953,9 @@ static void udp_listener_resolve_and_send(netQ_UDPListener self, uv_udp_t *udp, 
     }
 }
 
-// Whether s holds the byte c
-static bool str_has_byte(B_str s, int c) {
+// Whether s holds the byte c. Out of line, so that the cursor is not in the
+// frame of the caller, which allocates.
+static __attribute__((noinline)) bool str_has_byte(B_str s, int c) {
     act_chunks it;
     actStrChunks(&it, s);
     const unsigned char *p;

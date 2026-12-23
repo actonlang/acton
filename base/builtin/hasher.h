@@ -35,9 +35,8 @@ uint64_t zig_hash_wyhash_hash_buffer(uint64_t seed, const uint8_t *ptr, size_t l
 
 uint64_t zig_hash_wyhash_hash(uint64_t seed, B_bytes data);
 
-// The Wyhash, seed 0, of the leaves that a chunk cursor walks
-struct act_chunks;
-uint64_t B_hash_chunks(struct act_chunks *it);
+// The Wyhash, seed 0, of the leaves of value, a str or a bytes
+uint64_t B_hash_chunks($WORD value, bool is_bytes);
 
 // Witness-free formatting and truth workers.
 bool B_hasher_bool(B_hasher self);
