@@ -245,12 +245,15 @@ B_NoneType netQ__lookup_udp_aaaa (B_str name, $action on_resolve, $action on_err
     return net_lookup_address(name, on_resolve, on_error, PF_INET6, SOCK_DGRAM, IPPROTO_UDP, _lookup_aaaa__on_resolve);
 }
 
-struct udp_send_req_state {
-    char *buf;
-    size_t len;
-    $WORD actor;
+// A UDP send request from io_request_alloc, which holds the sending actor
+// as owner. The buffer array lives in the request, as for stream writes
+// (io_stream_write), and the datagram follows it.
+struct udp_send_req {
+    uv_udp_send_t req;
     bool listener;
     char dest[NET_DESTSTRLEN];
+    unsigned int nbufs;
+    uv_buf_t bufs[];
 };
 
 static void udp_call_receive($WORD cb, $WORD actor, B_bytes data, B_str address, B_int port) {
@@ -360,53 +363,42 @@ static int make_unspecified_sockaddr(int family, int64_t port, struct sockaddr_s
     return UV_EINVAL;
 }
 
-static struct udp_send_req_state *udp_send_req_state_new(B_bytes data, $WORD actor, bool listener, const char *dest) {
-    struct udp_send_req_state *state = (struct udp_send_req_state *)malloc(sizeof(*state));
-    if (state == NULL) {
+// A request to send data from actor on udp, NULL if there is no memory.
+// dest names the destination in errors.
+static struct udp_send_req *udp_send_req_new(B_bytes data, $WORD actor, uv_udp_t *udp, bool listener, const char *dest) {
+    size_t len = (size_t)data->nbytes;
+    unsigned int nbufs = io_nbufs(len);
+    struct udp_send_req *s = io_request_alloc(sizeof(*s) + nbufs * sizeof(uv_buf_t) + len, actor, udp, NULL);
+    if (s == NULL) {
         return NULL;
     }
-
-    state->len = data->nbytes;
-    state->buf = (char *)malloc(state->len > 0 ? state->len : 1);
-    if (state->buf == NULL) {
-        free(state);
-        return NULL;
-    }
-    if (state->len > 0) {
-        actBytesCopyTo((unsigned char *)state->buf, data);
-    }
-    state->actor = actor;
-    state->listener = listener;
-    snprintf(state->dest, sizeof(state->dest), "%s", dest);
-    return state;
-}
-
-static void udp_send_req_state_free(struct udp_send_req_state *state) {
-    if (state != NULL) {
-        free(state->buf);
-        free(state);
-    }
+    char *buf = (char *)&s->bufs[nbufs];
+    actBytesCopyTo((unsigned char *)buf, data);
+    s->nbufs = io_bufs(s->bufs, buf, len);
+    s->listener = listener;
+    snprintf(s->dest, sizeof(s->dest), "%s", dest);
+    return s;
 }
 
 static void udp_send_cb(uv_udp_send_t *req, int status) {
-    struct udp_send_req_state *state = (struct udp_send_req_state *)req->data;
-    if (status < 0 && status != UV_ECANCELED && state != NULL && state->actor != NULL) {
+    struct udp_send_req *s = (struct udp_send_req *)req;
+    struct io_request_data *data = req->data;
+    if (status < 0 && status != UV_ECANCELED) {
         char errmsg[1024];
-        snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", state->dest);
+        snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", s->dest);
         uv_strerror_r(status, errmsg + strlen(errmsg), sizeof(errmsg)-strlen(errmsg));
         log_warn("%s", errmsg);
-        if (state->listener) {
-            netQ_UDPListener self = (netQ_UDPListener)state->actor;
+        if (s->listener) {
+            netQ_UDPListener self = data->owner;
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         } else {
-            netQ_UDPConnection self = (netQ_UDPConnection)state->actor;
+            netQ_UDPConnection self = data->owner;
             $action2 f = ($action2)self->on_error;
             f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
         }
     }
-    udp_send_req_state_free(state);
-    free(req);
+    io_request_free(req);
 }
 
 static void udp_connection_on_receive(uv_udp_t *handle, ssize_t nread, const uv_buf_t *buf, const struct sockaddr *addr, unsigned flags) {
@@ -707,19 +699,13 @@ $R netQ_UDPConnectionD_writeG_local (netQ_UDPConnection self, $Cont c$cont, B_by
     // The address connected to, which has no NUL in it
     char dest[NET_ADDRPORTSTRLEN];
     format_addr_port(dest, sizeof(dest), actStrToCString(self->_remote_address, &netQ_address_nul_error), self->port);
-    uv_udp_send_t *req = (uv_udp_send_t *)malloc(sizeof(uv_udp_send_t));
-    struct udp_send_req_state *state = udp_send_req_state_new(data, ($WORD)self, false, dest);
-    if (req == NULL || state == NULL) {
-        free(req);
-        udp_send_req_state_free(state);
+    struct udp_send_req *s = udp_send_req_new(data, ($WORD)self, udp, false, dest);
+    if (s == NULL) {
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCString("Failed to allocate UDP send request"));
         return $R_CONT(c$cont, B_None);
     }
-    req->data = state;
-    uv_buf_t bufs[io_nbufs(state->len)];
-    unsigned int nbufs = io_bufs(bufs, state->buf, state->len);
-    int r = uv_udp_send(req, udp, bufs, nbufs, NULL, udp_send_cb);
+    int r = uv_udp_send(&s->req, udp, s->bufs, s->nbufs, NULL, udp_send_cb);
     if (r != 0) {
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", dest);
@@ -727,8 +713,7 @@ $R netQ_UDPConnectionD_writeG_local (netQ_UDPConnection self, $Cont c$cont, B_by
         log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
-        udp_send_req_state_free(state);
-        free(req);
+        io_request_free(s);
         return $R_CONT(c$cont, B_None);
     }
     self->_bytes_out += data->nbytes;
@@ -837,19 +822,13 @@ $R netQ_UDPListenerD__initG_local (netQ_UDPListener self, $Cont c$cont) {
 
 // Sends a datagram to a parsed address, dest_name names it in errors
 static void udp_listener_send_to(netQ_UDPListener self, uv_udp_t *udp, B_bytes data, const struct sockaddr *dest, const char *dest_name) {
-    uv_udp_send_t *req = (uv_udp_send_t *)malloc(sizeof(uv_udp_send_t));
-    struct udp_send_req_state *state = udp_send_req_state_new(data, ($WORD)self, true, dest_name);
-    if (req == NULL || state == NULL) {
-        free(req);
-        udp_send_req_state_free(state);
+    struct udp_send_req *s = udp_send_req_new(data, ($WORD)self, udp, true, dest_name);
+    if (s == NULL) {
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCString("Failed to allocate UDP send request"));
         return;
     }
-    req->data = state;
-    uv_buf_t bufs[io_nbufs(state->len)];
-    unsigned int nbufs = io_bufs(bufs, state->buf, state->len);
-    int r = uv_udp_send(req, udp, bufs, nbufs, dest, udp_send_cb);
+    int r = uv_udp_send(&s->req, udp, s->bufs, s->nbufs, dest, udp_send_cb);
     if (r != 0) {
         char errmsg[1024];
         snprintf(errmsg, sizeof(errmsg), "Failed to send UDP datagram to %s: ", dest_name);
@@ -857,8 +836,7 @@ static void udp_listener_send_to(netQ_UDPListener self, uv_udp_t *udp, B_bytes d
         log_warn("%s", errmsg);
         $action2 f = ($action2)self->on_error;
         f->$class->__asyn__(f, self, actStrFromCStringCopy(errmsg));
-        udp_send_req_state_free(state);
-        free(req);
+        io_request_free(s);
         return;
     }
     self->_bytes_out += data->nbytes;

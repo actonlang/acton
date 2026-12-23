@@ -306,9 +306,9 @@ void acton_init_alloc() {
     // a free, so GC_free reclaims them deterministically.
     //
     // uv handles and requests allocated by Acton code are GC memory from
-    // acton_malloc_rescanned, except write and connect requests, which are C
-    // library memory from io_request_alloc; libuv never frees those
-    // (caller-owned).
+    // acton_malloc_rescanned, except write, connect and UDP send requests,
+    // which are C library memory from io_request_alloc; libuv never frees
+    // those (caller-owned).
     //
     // mbedtls needs no setup: with MBEDTLS_PLATFORM_MEMORY its allocator
     // hooks default to calloc/free, which is the regime we want, and nothing
