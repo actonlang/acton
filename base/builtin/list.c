@@ -371,11 +371,17 @@ B_list_base B_list_base_getslice(B_list_base lst, B_slice slc, $SuperG_class cls
     int64_t start, stop, step, slen;
     normalize_slice(slc, lst->length, &slen, &start, &stop, &step);
     B_list_base res = B_list_base_new(slen, cls);
-    int64_t pos = start;
-    for (int64_t i = 0; i < slen; i++) {
-        B_list_base_append(res, lst->data[pos]);
-        pos += step;
-    }
+    if (slen == 0)
+        return res;
+    $WORD *from = lst->data + start, *to = res->data;
+    // The new array is reached through res
+    ACTON_WBAR_RANGE(to, to, slen * sizeof($WORD));
+    if (step == 1)
+        memcpy(to, from, slen * sizeof($WORD));
+    else
+        for (int64_t i = 0; i < slen; i++)
+            to[i] = from[i * step];
+    res->length = slen;
     return res;
 }
 
