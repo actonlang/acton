@@ -241,6 +241,33 @@ acton test perf --module immutable_dicts --scale 100000 --time 3s
 acton test scale --module immutable_dicts --name replace_flat_str --start-scale 16 --end-scale 1000000
 ```
 
+## Immutable sets
+
+`immutable_sets` does the same work on an `iset` and on a `set`. Scale is the
+number of elements. The elements are strings in the `_str` cases and ints in the
+`_int` cases, and lookups use objects of their own. The `_flat` cases start from
+a frozen set, and the `_changed` cases from one to which a sixteenth of the
+elements was added with `|`.
+
+- `add_*` and `remove_*` make 16 new values per body, each with one element more
+  or less, written with `|` and `-`. `add_rebuild_str` copies all elements into
+  a new set, changes that and freezes it, so it grows with scale.
+- `batch_*` adds 10 or 1,000 elements with one operator, and `*_half` combine two
+  values that have half of their elements in common.
+- `chain_*` removes 1,000 elements and adds them back, one after another, each
+  in the value that the one before gave. `build` adds scale elements to an empty
+  iset, and `build_set` adds them to a set.
+- `contains_*` looks up 1,000 random elements, and `iterate_*` and `hash_*` read
+  all. `eq_*` compares two equal values. They share nothing, but for
+  `eq_version`, where one was made from the other.
+- `small_*` keeps scale sets of 1 to 16 elements and reads or changes 1,000 of
+  them.
+
+```sh
+acton test perf --module immutable_sets --scale 100000 --time 3s
+acton test scale --module immutable_sets --name add_flat_str --start-scale 16 --end-scale 1000000
+```
+
 ## Regular expressions
 
 `regex_matching` counts and replaces dense matches with a compiled pattern.
