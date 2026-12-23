@@ -227,7 +227,8 @@ pub const descriptor_words = 62;
 
 // The words of a T, which has at most 62, that hold pointers other than class,
 // with the first word in the highest bit, where a bitmap descriptor has it
-// (ACTON_GC_BITMAP_BIT in rts/common.h)
+// (ACTON_GC_BITMAP_BIT in rts/common.h). A class must be the first word of an
+// object, which no descriptor names.
 fn pointerWords(comptime T: type) usize {
     var words: usize = 0;
     switch (@typeInfo(T)) {
@@ -237,8 +238,11 @@ fn pointerWords(comptime T: type) usize {
             words |= pointerWords(a.child) >> (i * @sizeOf(a.child) / 8);
         },
         .@"struct" => |info| for (info.field_names, info.field_types) |name, F| {
-            if (!std.mem.eql(u8, name, "class"))
-                words |= pointerWords(F) >> (@offsetOf(T, name) / 8);
+            const is_class = std.mem.eql(u8, name, "class");
+            const has_class = is_class or (@typeInfo(F) == .@"struct" and @hasField(F, "class"));
+            if (has_class and @offsetOf(T, name) != 0)
+                @compileError("a class that is not the first word of " ++ @typeName(T));
+            if (!is_class) words |= pointerWords(F) >> (@offsetOf(T, name) / 8);
         },
         else => {},
     }

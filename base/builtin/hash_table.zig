@@ -41,11 +41,11 @@ const deleted: Word = @ptrFromInt(1);
 
 // The entry of a dict or an idict
 pub const KeyValue = extern struct {
-    hash: u64,
     key: Word,
     value: Word,
+    hash: u64,
 
-    pub const none: KeyValue = .{ .hash = 0, .key = null, .value = deleted };
+    pub const none: KeyValue = .{ .key = null, .value = deleted, .hash = 0 };
     const classes = &B_dict_tableG_classes;
 
     pub inline fn isDeleted(e: *const KeyValue) bool {
@@ -65,12 +65,12 @@ pub const KeyValue = extern struct {
 // The entry of a set, whose tables have the classes table_classes
 pub fn Key(comptime table_classes: *[64]TableClass) type {
     return extern struct {
-        hash: u64,
         key: Word,
+        hash: u64,
 
         const Self = @This();
 
-        pub const none: Self = .{ .hash = 0, .key = deleted };
+        pub const none: Self = .{ .key = deleted, .hash = 0 };
         const classes = table_classes;
 
         pub inline fn isDeleted(e: *const Self) bool {
@@ -86,6 +86,16 @@ pub fn Key(comptime table_classes: *[64]TableClass) type {
         }
     };
 }
+
+// struct acton_gc_entries in rts/common.h
+const GcEntries = extern struct {
+    stride: usize,
+    per: usize,
+    bm: usize,
+};
+
+extern fn acton_gc_scan_descriptor(scan: *const anyopaque) usize;
+extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *anyopaque, limit: *anyopaque) *anyopaque;
 
 // The most entries of a table of size buckets
 fn capacity(size: usize) usize {
@@ -181,7 +191,7 @@ pub fn Table(comptime Entry: type) type {
         // file of a type. The collector marks the pointers of every entry of a
         // small table by the bitmap descriptor of its class, and those of the
         // entries that a larger table counts in nentries by a mark procedure,
-        // which setScan sets. The entries after those hold no pointer.
+        // which registerScan sets. The entries after those hold no pointer.
         pub fn classes(comptime name: [*:0]const u8) [64]TableClass {
             var res: [64]TableClass = undefined;
             for (&res, 0..) |*c, i| c.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
@@ -191,7 +201,21 @@ pub fn Table(comptime Entry: type) type {
             return res;
         }
 
-        pub fn setScan(descriptor: usize) void {
+        const stride = @sizeOf(Entry) / 8;
+        const per = common.descriptor_words / stride;
+        const gc_entries: GcEntries = .{
+            .stride = stride,
+            .per = per,
+            .bm = common.descriptor([per]Entry),
+        };
+
+        fn scan(t: *Self, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
+            return acton_gc_scan_entries(t, t.class.descriptor, t.entries(), env, @intCast(t.nentries), &gc_entries, top, limit);
+        }
+
+        // Called once, before the first table is made
+        pub fn registerScan() void {
+            const descriptor = acton_gc_scan_descriptor(&scan);
             for (Entry.classes) |*c| {
                 if (c.descriptor == 0) c.descriptor = descriptor;
             }

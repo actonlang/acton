@@ -330,7 +330,7 @@ struct acton_gc_entries {
     size_t per;
     GC_word bm;
 };
-// Entries of a hash, a key and a value, as in a dict or a flatdict
+// Entries of a hash, a key and a value, as in a flatdict
 extern const struct acton_gc_entries acton_gc_hash_key_value;
 // Entries of a hash and a key, as in a set
 extern const struct acton_gc_entries acton_gc_hash_key;

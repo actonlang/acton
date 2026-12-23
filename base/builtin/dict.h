@@ -177,6 +177,8 @@ _Static_assert(offsetof(struct B_dict, hashwit) == 8, "hash_table.zig: Header");
 _Static_assert(offsetof(struct B_dict, numelements) == 16, "hash_table.zig: Header");
 _Static_assert(offsetof(struct B_dict, table) == 24, "hash_table.zig: Header");
 _Static_assert(offsetof(struct $TableG_class, size) == 16, "hash_table.zig: TableClass");
+_Static_assert(offsetof(struct acton_gc_entries, per) == 8, "hash_table.zig: GcEntries");
+_Static_assert(offsetof(struct acton_gc_entries, bm) == 16, "hash_table.zig: GcEntries");
 _Static_assert(offsetof(struct B_IteratorD_dict, src) == 8, "dict.zig: DictIterator");
 _Static_assert(offsetof(struct B_IteratorD_dict, data) == 16, "dict.zig: DictIterator");
 _Static_assert(offsetof(struct B_IteratorD_dict, nxt) == 24, "dict.zig: DictIterator");

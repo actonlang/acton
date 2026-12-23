@@ -47,19 +47,9 @@ extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) voi
 
 export var B_dict_tableG_classes: [64]hash_table.TableClass = Table.classes("dict table");
 
-// struct acton_gc_entries in rts/common.h
-const GcEntries = opaque {};
-extern const acton_gc_hash_key_value: GcEntries;
-extern fn acton_gc_scan_descriptor(scan: *const anyopaque) usize;
-extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *anyopaque, limit: *anyopaque) *anyopaque;
-
-fn scan(t: *Table, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
-    return acton_gc_scan_entries(t, t.class.descriptor, t.entries(), env, @intCast(t.nentries), &acton_gc_hash_key_value, top, limit);
-}
-
 // Called by $register_builtin
 export fn B_dict_register_tables() callconv(.c) void {
-    Table.setScan(acton_gc_scan_descriptor(&scan));
+    Table.registerScan();
 }
 
 // Changes /////////////////////////////////////////////////////////////////////
