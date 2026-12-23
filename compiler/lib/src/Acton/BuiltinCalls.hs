@@ -208,7 +208,7 @@ primUNext           = gPrim "rangeD_U__next__"
 -- Compiler-private descriptions of concrete builtin calls. The schemas keep
 -- generic elements boxed; CodeGen adapts containers to their shared C views.
 -- NativeCompare uses the sign of an ordinary C comparison function's result.
-data BuiltinCallABI = DictBase | SetTable | SetObject | SetBuild QName
+data BuiltinCallABI = DictBase
                     | ListBase | ListBuild QName | ListInplace | NativeArgs | NativeCompare String
                     | BoxedValue String | OptionalShow String
 
@@ -448,7 +448,7 @@ textNativeWorkers =
 -- Hash-container factories keep their protocol witness, which supplies
 -- Hashable before there is a container. Dict comparisons retain value Eq.
 hashContainerWorkers = dictWorkers ++ idictWorkers ++
-                       flatdictWorkers ++ setWorkers qnSetT tSet True ++ setWorkers qnISetT tISet False
+                       flatdictWorkers ++ setWorkers qnSetT tSet "B_set_" True ++ setWorkers qnISetT tISet "B_iset_" False
   where a = TV KType (name "A")
         b = TV KType (name "B")
         c = TV KType (name "C")
@@ -511,36 +511,33 @@ hashContainerWorkers = dictWorkers ++ idictWorkers ++
              , make "__setitem__" fxMut [self,at,bt] tNone "B_flatdict_setitem" False
              , make "__delitem__" fxMut [self,at] tNone "B_flatdict_delitem" False
              ]
-        setWorkers q cons mutable =
+        -- The in-place operators of an iset give a new one
+        setWorkers q cons prefix mutable =
           let self = cons at
-              make attr fx args result native abi neg rev = worker q self [qbind a]
-                  attr fx args result native abi neg rev False
-          in [ make "__contains__" fxPure [self,at] tBool "B_set_table_contains" SetTable False False
-             , make "__containsnot__" fxPure [self,at] tBool "B_set_table_contains" SetTable True False
-             , make "__iter__" fxPure [self] (tIterator at) "B_set_base_iter" SetObject False False
-             ] ++ [make attr fxPure [self,self] tBool native SetTable neg rev
+              make attr fx args result native neg rev = worker q self [qbind a]
+                  attr fx args result (prefix ++ native) NativeArgs neg rev False
+          in [ make "__contains__" fxPure [self,at] tBool "contains" False False
+             , make "__containsnot__" fxPure [self,at] tBool "contains" True False
+             , make "__iter__" fxPure [self] (tIterator at) "iter" False False
+             ] ++ [make attr fxPure [self,self] tBool native neg rev
                    | (attr,native,neg,rev) <-
-                       [("__eq__","B_set_table_eq",False,False), ("__ne__","B_set_table_eq",True,False),
-                        ("__gt__","B_set_table_gt",False,False), ("__ge__","B_set_table_ge",False,False),
-                        ("__lt__","B_set_table_gt",False,True), ("__le__","B_set_table_ge",False,True),
-                        ("isdisjoint","B_set_table_isdisjoint",False,False)]] ++
-             [make attr fxPure [self,self] self native (SetBuild q) False False
-                   | (attrs,native) <- [(["__or__","union"],"B_set_base_union"),
-                        (["__and__","intersection"],"B_set_base_intersection"),
-                        (["__sub__","difference"],"B_set_base_difference"),
-                        (["__xor__","symmetric_difference"],"B_set_base_symmetric_difference")], attr <- attrs] ++
+                       [("__eq__","eq",False,False), ("__ne__","eq",True,False),
+                        ("__gt__","gt",False,False), ("__ge__","ge",False,False),
+                        ("__lt__","gt",False,True), ("__le__","ge",False,True),
+                        ("isdisjoint","isdisjoint",False,False)]] ++
+             [make attr fx [self,self] self native False False
+                   | (op,method) <- [("or","union"),("and","intersection"),
+                                     ("sub","difference"),("xor","symmetric_difference")],
+                     (attr,fx,native) <- [("__" ++ op ++ "__",fxPure,op), (method,fxPure,op),
+                                          ("__i" ++ op ++ "__",fxMut,if mutable then "i" ++ op else op)]] ++
              if not mutable then
-               [make "hash" fxPure [self,tCon (TC (gBuiltin (name "hasher")) [])] tNone
-                   "B_set_hash_table" SetTable False False]
-             else [make "add" fxMut [self,at] tNone "B_set_table_add" SetTable False False,
-                   make "discard" fxMut [self,at] tNone "B_set_table_discard" SetTable False False,
-                   make "pop" fxMut [self] at "B_set_table_pop" SetTable False False,
+               [make "hash" fxPure [self,tCon (TC (gBuiltin (name "hasher")) [])] tNone "hash" False False]
+             else [make "add" fxMut [self,at] tNone "add" False False,
+                   make "discard" fxMut [self,at] tNone "discard" False False,
+                   make "pop" fxMut [self] at "pop" False False,
                    worker q self [qbind a,qbind c] "update" fxMut
                      [self,tCon (TC qnIterable [ct,at]),ct] tNone
-                     "B_set_base_update" SetObject False False False] ++
-               [make attr fxMut [self,self] self native SetObject False False
-                   | (attr,native) <- [("__ior__","B_set_base_ior"), ("__iand__","B_set_base_iand"),
-                        ("__isub__","B_set_base_isub"), ("__ixor__","B_set_base_ixor")]]
+                     (prefix ++ "update") NativeArgs False False False]
 
 -- Keep the existing lookup precedence: table-driven native calls precede
 -- core primitives, and the older direct native entries follow them.

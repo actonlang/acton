@@ -2671,8 +2671,8 @@ builtinIteratorCalls               =
     , ("IMappingD_idictD_keys", idict "B_idict_keys_init")
     , ("IMappingD_idictD_values", idict "B_idict_values_init")
     , ("IMappingD_idictD_items", idict "B_idict_items_init")
-    , ("SetD_setD___iter__", ("B_IteratorD_set", "$setD_U_iter_init"))
-    , ("ISetD_isetD___iter__", ("B_IteratorD_set", "$isetD_U_iter_init"))
+    , ("SetD_setD___iter__", ("B_IteratorD_set", "B_set_iter_init"))
+    , ("ISetD_isetD___iter__", ("B_IteratorD_iset", "B_iset_iter_init"))
     , ("ContainerD_strD___iter__", ("B_IteratorD_str", "B_str_iter_init"))
     , ("ContainerD_bytesD___iter__", ("B_IteratorD_bytes", "B_bytes_iter_init"))
     , ("CollectionD_SequenceD_bytearrayD___iter__", ("B_IteratorD_bytearray", "B_bytearray_iter_init"))
@@ -2684,7 +2684,7 @@ builtinIteratorCalls               =
         idict init                  = ("B_IteratorD_idict", init)
 
 builtinCallIteratorCalls =
-    [ (bwName w, if bwType w == qnISetT then ("B_IteratorD_set", "$isetD_U_iter_init") else spec)
+    [ (bwName w, spec)
       | w <- builtinCallWorkers,
       Just spec <- [lookup (bwCName w)
         [("B_list_base_iter", ("B_IteratorD_list", "B_list_base_iter_init")),
@@ -2695,7 +2695,8 @@ builtinCallIteratorCalls =
          ("B_idict_keys", ("B_IteratorD_idict", "B_idict_keys_init")),
          ("B_idict_values", ("B_IteratorD_idict", "B_idict_values_init")),
          ("B_idict_items", ("B_IteratorD_idict", "B_idict_items_init")),
-         ("B_set_base_iter", ("B_IteratorD_set", "$setD_U_iter_init")),
+         ("B_set_iter", ("B_IteratorD_set", "B_set_iter_init")),
+         ("B_iset_iter", ("B_IteratorD_iset", "B_iset_iter_init")),
          ("B_str_iter", ("B_IteratorD_str", "B_str_iter_init")),
          ("B_bytes_iter", ("B_IteratorD_bytes", "B_bytes_iter_init")),
          ("B_bytearray_iter", ("B_IteratorD_bytearray", "B_bytearray_iter_init"))]] ]
@@ -4465,7 +4466,6 @@ genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <
         ordered = if bwReverse w then reverse converted else converted
         args = ordered ++ map text (bwExtraArgs w) ++ classArg
         cast ty e = parens (parens (text ty) <> gen env e)
-        table e = char '&' <> parens (cast "B_set_base" e <> text "->data")
         container e = case bwABI w of
             ListBase -> cast "B_list_base" e
             ListBuild _ -> cast "B_list_base" e
@@ -4475,12 +4475,8 @@ genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <
             BoxedValue ty -> cast ty e
             OptionalShow ty -> cast ty e
             DictBase -> cast "B_dict_base" e
-            SetTable -> table e
-            SetObject -> cast "B_set_base" e
-            SetBuild _ -> table e
         classArg = case bwABI w of
             ListBuild q -> resultClass q
-            SetBuild q -> resultClass q
             _ -> []
         resultClass q = [parens (text "$SuperG_class") <> char '&' <> gen env q <> text "G_methods"]
         negateResult d = if bwNegate w then char '!' <> parens d else d
@@ -4488,9 +4484,6 @@ genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <
             NativeCompare op -> parens (d <+> text op <+> char '0')
             ListBuild _ | bwMethod w /= reversedKW -> castResult d
             ListInplace -> castResult d
-            SetBuild _ -> castResult d
-            SetObject | bwMethod w `elem` map name ["__ior__","__iand__","__isub__","__ixor__"]
-                -> castResult d
             _ -> d
         castResult d = parens (parens (gen env $ boxedRepType $ typeOf env call) <> d)
 

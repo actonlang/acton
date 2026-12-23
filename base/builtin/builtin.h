@@ -123,6 +123,7 @@ typedef struct $Catcher *$Catcher;
 //#include "hash.h"
 #include "bigint.h"
 #include "hasher.h"
+#include "iset.h"
 // int.h checks the layouts of structs above
 #include "int.h"
 #include "common_zig.h"

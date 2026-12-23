@@ -40,7 +40,6 @@
 #include "list.c"
 #include "flatdict.c"
 #include "str.c"
-#include "set.c"
 #include "tuple.c"
 #include "range.c"
 #include "exceptions.c"

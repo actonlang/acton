@@ -6,6 +6,7 @@ const std = @import("std");
 const common = @import("common.zig");
 const ilist = @import("ilist_tree.zig");
 const hash_table = @import("hash_table.zig");
+const slot_table = @import("slot_table.zig");
 const hash_tree = @import("hash_tree.zig");
 
 const expect = std.testing.expect;
@@ -37,11 +38,13 @@ export var B_intG_methods: Class = .{ .name = "int" };
 export var B_tupleG_methods: Class = .{ .name = "tuple" };
 export var B_ilistG_methods: Class = .{ .name = "ilist" };
 export var B_idictG_methods: Class = .{ .name = "idict" };
+export var B_isetG_methods: Class = .{ .name = "iset" };
 export var B_MemoryErrorG_methods: Class = .{ .name = "MemoryError" };
 export var B_ValueErrorG_methods: Class = .{ .name = "ValueError" };
 export var B_IndexErrorG_methods: Class = .{ .name = "IndexError" };
 export var B_ShowD_BaseExceptionG_instance: Class = .{ .name = "Show" };
 export var B_dict_tableG_classes = hash_table.Table(KeyValue).classes("dict table");
+export var B_set_tableG_classes = slot_table.Table.classes("set table");
 
 // The Hashable witnesses of str and int
 fn Hashing(comptime T: type) type {
@@ -76,6 +79,8 @@ const KeyValue = hash_table.KeyValue;
 const str_hashing = &Hashing(Str).witness;
 const int_hashing = &Hashing(Int).witness;
 const Idict = hash_tree.Values(hash_table.Header(KeyValue), "idict", &B_idictG_methods);
+const Element = slot_table.Element;
+const Iset = hash_tree.Values(slot_table.Set, "iset", &B_isetG_methods);
 
 // Values //////////////////////////////////////////////////////////////////////
 
@@ -212,4 +217,104 @@ test "changes of an idict constant" {
     try expectEqual(null, Idict.lookup(f, word(key(17))));
     try expectEqual(null, Idict.lookup(f, word(key(5000))));
     try expectEqual(16, intOf(Idict.lookup(f, word(key(16))).?.value));
+}
+
+// An iset of the words of constants, each a str or an int
+fn elements(comptime constants: anytype) *const Iset.Value {
+    return comptime s: {
+        var es: [constants.len]Element = undefined;
+        for (&es, constants) |*e, x| e.* = .{ .key = word(x), .hash = hash_table.constantHash(x) };
+        break :s Iset.constant(if (@TypeOf(constants[0]) == *const Str) str_hashing else int_hashing, &es);
+    };
+}
+
+test "iset constants" {
+    const strs = elements(.{ key(0), key(1), key(2), key(3), key(4), key(5), key(6) });
+    try expectEqual(7, strs.numelements);
+    try std.testing.expectEqualStrings("iset", std.mem.span(strs.class.name.?));
+    var buf: [32]u8 = undefined;
+    for (0..20) |i| {
+        const text = try std.fmt.bufPrint(&buf, "key{d}", .{i});
+        var k: Str = common.staticStr("");
+        k.bytes = text.ptr;
+        k.nbytes = @intCast(text.len);
+        k.nchars = k.nbytes;
+        try expectEqual(i < 7, Iset.lookup(strs, &k) != null);
+    }
+    const n = 1000;
+    const large = comptime large: {
+        @setEvalBranchQuota(1000 * n);
+        var xs: [n]*const Int = undefined;
+        for (&xs, 0..) |*x, i| x.* = int(3 * i);
+        break :large elements(xs);
+    };
+    const small = elements(.{ int(3), int(6) });
+    const none_of = comptime Iset.constant(int_hashing, &.{});
+    try expect(none_of.table == null and none_of.numelements == 0);
+    var box: Int = .{ .class = &B_intG_methods, .val = 0 };
+    for (0..3 * n + 10) |i| {
+        box.val = @intCast(i);
+        try expectEqual(i < 3 * n and i % 3 == 0, Iset.lookup(large, &box) != null);
+        try expectEqual(i == 3 or i == 6, Iset.lookup(small, &box) != null);
+        try expectEqual(null, Iset.lookup(none_of, &box));
+    }
+    // Values built at run time share the table of the constant
+    const less = Iset.withoutFew(@constCast(large), small);
+    try expect(less.isChanged());
+    try expectEqual(n - 2, less.numelements);
+    try expect(Iset.isPart(less, large, {}) and !Iset.isPart(large, less, {}));
+    const again = Iset.eitherFew(less, small);
+    try expect(Iset.isPart(again, large, {}) and Iset.isPart(large, again, {}));
+    try expect(Iset.isApart(less, small) and !Iset.isApart(small, again));
+}
+
+test "few changes of isets" {
+    const n = 3000;
+    var boxes: [n]Int = undefined;
+    for (&boxes, 0..) |*b, i| b.* = .{ .class = &B_intG_methods, .val = @intCast(i) };
+    var model: [n]bool = @splat(false);
+    var random: std.Random.DefaultPrng = .init(1);
+    const r = random.random();
+    var start: slot_table.Set = .{ .hashwit = int_hashing };
+    for (0..n / 2) |i| {
+        model[i] = true;
+        start.add(hash_table.hashOf(int_hashing, &boxes[i]), &boxes[i]);
+    }
+    var s = Iset.newValue(start);
+    for (0..3000) |_| {
+        const m = r.uintLessThan(usize, 12);
+        var other: [n]bool = @splat(false);
+        var some: slot_table.Set = .{ .hashwit = int_hashing };
+        for (0..m) |_| {
+            const i = r.uintLessThan(usize, n);
+            other[i] = true;
+            some.add(hash_table.hashOf(int_hashing, &boxes[i]), &boxes[i]);
+        }
+        const o = Iset.newValue(some);
+        try expect(Iset.isFew(s, o.len()));
+        const op = r.uintLessThan(u8, 3);
+        s = switch (op) {
+            0 => Iset.eitherFew(s, o),
+            1 => Iset.withoutFew(s, o),
+            else => Iset.oneOfFew(s, o),
+        };
+        var count: i64 = 0;
+        for (&model, other) |*x, y| {
+            x.* = switch (op) {
+                0 => x.* or y,
+                1 => x.* and !y,
+                else => x.* != y,
+            };
+            count += @intFromBool(x.*);
+        }
+        try expectEqual(count, s.numelements);
+        for (model, 0..) |x, i| try expectEqual(x, Iset.lookup(s, &boxes[i]) != null);
+        var it: Iset.Iter = undefined;
+        it.start(s);
+        while (it.next()) |e| {
+            try expect(model[@intCast(intOf(e.key))]);
+            count -= 1;
+        }
+        try expectEqual(0, count);
+    }
 }

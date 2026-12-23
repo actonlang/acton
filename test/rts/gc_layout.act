@@ -35,8 +35,8 @@
 # - the iterators of these and of a str, made by iter and by deserialize,
 #   those of bytes and a bytearray, made by iter, and those of a list, of the
 #   keys, values and items of a dict and of a set, made by deserialize;
-# - the lists, ilists, sets and isets that their constructors make, the
-#   isets that deserialize makes and the dict of env.rts.perf_info().
+# - the lists, ilists and isets that their constructors make, the isets that
+#   deserialize makes and the dict of env.rts.perf_info().
 #
 # Before the collections the program zeroes the stack below its frame and
 # the caller-saved registers, as a guard against copies of pointers that
@@ -207,13 +207,12 @@ def collection_objects(n: int) -> list[value]:
 def copies(objs: list[value]) -> list[value]:
     return [deserialize(serialize(o)) for o in objs]
 
-# The list, ilist, set and iset that their constructors make with $NEW
+# The list, ilist and iset that their constructors make
 def collections(n: int) -> list[value]:
     m = 10000 + n
     objs: list[value] = []
     objs.append(list(range(m, m + 16)))
     objs.append(ilist(range(m, m + 16)))
-    objs.append(set(range(m, m + 16)))
     objs.append(iset(range(m, m + 16)))
     return objs
 
@@ -650,7 +649,7 @@ actor main(env):
                             "iterator of the values of a dict", "iterator of the items of a dict",
                             "iterator of a set", "iset"]
         copied_collections = [copies(collection_objects(i)) for i in range(n)]
-        container_names = ["list", "ilist", "set", "iset"]
+        container_names = ["list", "ilist", "iset"]
         containers = [collections(i) for i in range(n)]
         infos = [env.rts.perf_info() for i in range(n)]
         idicts = [changed(i) for i in range(n)]

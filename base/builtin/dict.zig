@@ -330,8 +330,8 @@ pub fn unboxed(state: *State) *common.Int {
     return @ptrCast(@alignCast(common.stepDeserialize(state).?));
 }
 
-// Serialize the number of the row of x, of class id, if it has been
-// serialized. Else register x under the number of the next row.
+// Serialize the number of the row of x, a dict or a set of class id, if it has
+// been serialized. Else register x under the number of the next row.
 pub fn serializedBefore(x: Word, id: c_int, state: *State) bool {
     if (B_dict_base_get(doneOf(state), x, null)) |row_no| {
         const row: *common.Int = @ptrCast(@alignCast(row_no));
@@ -349,7 +349,7 @@ pub fn restoredBefore(row: *Row, state: *State) ?*anyopaque {
     return B_dict_base_get(doneOf(state), int.boxed(row_no), null).?;
 }
 
-// The immutable value to restore, registered under the number of its row
+// The idict or iset to restore, registered under the number of its row
 pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *State) *D {
     const d = restored orelse d: {
         const d = common.cleared(D, common.kindOf(D), class);

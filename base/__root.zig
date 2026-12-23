@@ -8,6 +8,8 @@ comptime {
     _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");
     _ = @import("builtin/int.zig");
+    _ = @import("builtin/iset.zig");
+    _ = @import("builtin/set.zig");
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
 }

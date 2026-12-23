@@ -332,8 +332,6 @@ struct acton_gc_entries {
 };
 // Entries of a hash, a key and a value, as in a flatdict
 extern const struct acton_gc_entries acton_gc_hash_key_value;
-// Entries of a hash and a key, as in a set
-extern const struct acton_gc_entries acton_gc_hash_key;
 
 // The bitmap descriptor of a table whose n entries of layout e start at word
 // start, which names the pointer words of every entry, or 0 if they do not

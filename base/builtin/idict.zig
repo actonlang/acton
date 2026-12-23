@@ -180,7 +180,7 @@ fn serializeIter(it: *Iter, state: *State) callconv(.c) void {
 const Methods = common.IteratorClass(Iter, Idict);
 
 // The contents of class, the class struct of the iterators over the values of
-// V that give read of each entry
+// V, idicts or isets, that give read of each entry
 pub fn iteratorClass(
     comptime V: type,
     comptime class: *const common.IteratorClass(V.Iter, V.Value),

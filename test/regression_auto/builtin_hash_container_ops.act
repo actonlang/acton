@@ -95,6 +95,10 @@ def set_xor[A(Hashable)](a: set[A], b: set[A]) -> set[A]:
     return a ^ b
 def iset_union[A(Hashable)](a: iset[A], b: iset[A]) -> iset[A]:
     return a | b
+def iset_difference[A(Hashable)](a: iset[A], b: iset[A]) -> iset[A]:
+    return a - b
+def iset_equal[A(Hashable)](a: iset[A], b: iset[A]) -> bool:
+    return a == b
 def named_union[A(Hashable)](a: set[A], b: set[A]) -> set[A]:
     return ISet.union(a, b)
 mut def set_ior[A(Hashable)](a: set[A], b: set[A]) -> set[A]:
@@ -194,6 +198,8 @@ actor main(env):
         assert set_difference(s, {1, 4}) == {3, 5}
         assert set_xor({1, 2}, {2, 3}) == {1, 3}
         assert iset_union(iset([1]), iset([2])) == iset([1, 2])
+        assert iset_difference(iset([1, 2]), iset([2])) == iset([1])
+        assert iset_equal(iset([1, 2]), iset([2, 1]))
         assert iset_contains(iset([1]), 1)
         assert set_ior(s, {6}) == {1, 3, 4, 5, 6}
         assert set_iand(s, {3, 5, 6}) == {3, 5, 6}

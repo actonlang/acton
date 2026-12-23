@@ -73,24 +73,24 @@ the class kind, `ACTON_GC_CLASS_KIND`, and the boxed scalars of `toB_int`
 and its siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`,
 as their constructors write every field. `$NEW` and `$DNEW` allocate an
 object of a builtin class in the kind that its field list gives, and so
-does all code of base that makes an ilist, an idict, a bigint, an array, a
-bitarray or a bitset. So ilists, idicts, the iterators of ilists, idicts,
-bytearrays, arrays, bitarrays and bitsets, and the lists, sets, isets,
+does all code of base that makes an ilist, an idict, an iset, a bigint, an
+array, a bitarray or a bitset. So ilists, idicts, isets, the iterators of
+these and of bytearrays, arrays, bitarrays and bitsets, and the lists,
 dicts, bytearrays and iterators that `$NEW` and `$DNEW` make, such as the
 iterators of lists, dicts and sets that deserialize makes, are of the class
-kind. An ilist or idict that `freeze()` makes of a list or dict keeps the
-kind that the object had. The nodes of an ilist or idict are of the normal
-kind, and the object that holds the changes of an idict and the entries it
-has beside its table are of the class kind, with descriptors of their own
-(`base/builtin/hash_tree.zig`). `str.c` allocates the values and
-iterators of strings and bytes in the kinds of their forms
+kind. An ilist, idict or iset that `freeze()` makes of a list, dict or set
+keeps the kind that the object had. The nodes of an ilist, idict or iset are
+of the normal kind, and the object that holds the changes of an idict or
+iset and the entries it has beside its table are of the class kind, with
+descriptors of their own (`base/builtin/hash_tree.zig`). `str.c` allocates
+the values and iterators of strings and bytes in the kinds of their forms
 (`str_describe`). The classes of one word, such as `NoneType`, `$Cont` and
 `$Serializable`, and the ranges that `$DNEW` makes are of the pointer-free
-kind, which is not cleared. The lists, dicts, sets, their iterators and
-bytearrays that other C code makes, such as `iter()` of a list, and the
-payloads of the shared closures are of the normal kind, `GC_I_NORMAL`.
-Every class struct holds a word for a GC descriptor of its instances at
-byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
+kind, which is not cleared. The lists, dicts, sets, their iterators and the
+bytearrays that other code makes, such as `iter()` of a list, and the
+payloads of the shared closures are of the normal kind, `GC_I_NORMAL`. Every
+class struct holds a word for a GC descriptor of its instances at byte 8
+(`$GCdescr`, see `base/builtin/class_hierarchy.h`).
 
 The class kind is kind 4, which the RTS makes right after `GC_INIT`, and
 which has thread-local free lists (`thread_freelists_kinds` in

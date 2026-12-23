@@ -1,5 +1,6 @@
-// The immutable values over a hash table: the forms of an idict and the
-// operations on them.
+// The immutable values over a hash table: the forms of an idict and an iset and
+// the operations on them. An idict has the table of hash_table.zig, and an iset
+// that of slot_table.zig.
 //
 // An operator that changes few entries of a large value makes one that keeps
 // the hash table of its operand and holds the changes in trees, in the way of
@@ -117,8 +118,8 @@ inline fn posOf(slot: u64) usize {
     return @as(u32, @truncate(slot));
 }
 
-// The values with the header V, a struct of a flat value as in hash_table.zig,
-// and the class struct class, called name
+// The values with the header V, a struct of a flat value in hash_table.zig or
+// slot_table.zig, and the class struct class, called name
 pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Class) type {
     return struct {
         pub const Value = V;
@@ -388,9 +389,9 @@ pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Clas
             return treeOf(d).find(d.hashwit, hashOf(d.hashwit, key), key, &pos);
         }
 
-        // The entry of d with key. A flat value is looked up as a dict is, and
-        // the lookup in the trees is out of line to keep the frame of this one
-        // small.
+        // The entry of d with key. A flat value is looked up as a dict or a set
+        // is, and the lookup in the trees is out of line to keep the frame of
+        // this one small.
         pub inline fn lookup(d: *const Value, key: Word) ?*const Entry {
             if (d.isChanged()) return findChanged(d, key);
             return d.lookup(key);
@@ -407,7 +408,7 @@ pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Clas
 
         // Iteration ///////////////////////////////////////////////////////////
 
-        // struct B_IteratorD_idict in idict.h
+        // struct B_IteratorD_idict in idict.h and B_IteratorD_iset in iset.h
         pub const Iter = extern struct {
             class: *const common.IteratorClass(Iter, Value),
             src: *const Value,
