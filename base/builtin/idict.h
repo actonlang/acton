@@ -1,14 +1,13 @@
 // idict.zig and hash_tree.zig have the immutable dict. This is what C sees of
 // it.
 //
-// An immutable dict. It has one of two forms, which the object that table
-// points to tells apart:
+// An immutable dict. It has one of two forms, which the class of the object
+// that table points to tells apart:
 // - flat: table is the hash table of a dict, or NULL if the idict is empty.
-// - changed, made by the operators: table is a struct B_idict_tree, which
+// - changed, made by the operators: table is a Tree of hash_tree.zig, which
 //   holds the hash table of a flat idict and the entries that differ from it.
-// A lookup reads the size of the table, which is 0 in a struct B_idict_tree,
-// before anything else. Nothing reachable through table is written once the
-// idict is built, so idicts share tables, nodes and entries.
+// Nothing reachable through table is written once the idict is built, so
+// idicts share tables, nodes and entries.
 //
 // hash_tree.zig reads a dict as a flat idict, so the two structs have one
 // layout.

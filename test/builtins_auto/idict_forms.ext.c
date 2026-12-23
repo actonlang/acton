@@ -12,7 +12,7 @@ struct entry {
 };
 
 struct table {
-    void *class;
+    struct $TableG_class *class;
     int64_t size;
     int64_t usable;
     int64_t nentries;
@@ -36,7 +36,6 @@ struct index {
 
 struct tree {
     void *class;
-    int64_t size;
     struct table *base;
     struct at *at;
     struct index *index;
@@ -52,7 +51,7 @@ static struct entry *entries_of(struct table *t) {
 }
 
 int64_t idict_formsQ_form(B_Hashable wit, B_idict d) {
-    return d->table != NULL && ((struct table *)d->table)->size == 0;
+    return d->table != NULL && ((struct table *)d->table)->class->size == 0;
 }
 
 bool idict_formsQ_same(B_Hashable wit, B_idict a, B_idict b) {
