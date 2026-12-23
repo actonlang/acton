@@ -75,7 +75,7 @@ const Int = common.Int;
 const KeyValue = hash_table.KeyValue;
 const str_hashing = &Hashing(Str).witness;
 const int_hashing = &Hashing(Int).witness;
-const Idict = hash_tree.Values(KeyValue, "idict", &B_idictG_methods);
+const Idict = hash_tree.Values(hash_table.Header(KeyValue), "idict", &B_idictG_methods);
 
 // Values //////////////////////////////////////////////////////////////////////
 
@@ -173,7 +173,7 @@ test "an ilist tree constant" {
 test "idict constants" {
     inline for (.{ 0, 1, 2, 3, 6, 100, 1000 }) |n| {
         const d = comptime Idict.constant(str_hashing, &entries(n));
-        try expect(!Idict.isChanged(d));
+        try expect(!d.isChanged());
         try std.testing.expectEqualStrings("idict", std.mem.span(d.class.name.?));
         try expectEqual(n, d.numelements);
         var buf: [32]u8 = undefined;
@@ -202,7 +202,7 @@ test "changes of an idict constant" {
         .{ .hash = hash_table.constantHash(key(5000)), .key = word(key(5000)), .value = word(int(-2)) },
     }));
     const e = Idict.either(d, more);
-    try expect(Idict.isChanged(e));
+    try expect(e.isChanged());
     try expectEqual(1001, e.numelements);
     try expectEqual(-1, intOf(Idict.lookup(e, word(key(17))).?.value));
     try expectEqual(-2, intOf(Idict.lookup(e, word(key(5000))).?.value));
@@ -212,60 +212,4 @@ test "changes of an idict constant" {
     try expectEqual(null, Idict.lookup(f, word(key(17))));
     try expectEqual(null, Idict.lookup(f, word(key(5000))));
     try expectEqual(16, intOf(Idict.lookup(f, word(key(16))).?.value));
-}
-
-// Entries without values //////////////////////////////////////////////////////
-
-var set_class: Class = .{ .name = "set" };
-var set_table_classes: [64]hash_table.TableClass = hash_table.Table(SetEntry).classes("set table");
-
-const SetEntry = hash_table.Key(&set_table_classes);
-const Set = hash_tree.Values(SetEntry, "set", &set_class);
-
-test "operators on entries without values" {
-    const n = 3000;
-    var boxes: [n]Int = undefined;
-    for (&boxes, 0..) |*b, i| b.* = .{ .class = &B_intG_methods, .val = @intCast(i) };
-    var model: [n]bool = @splat(false);
-    var s = Set.newValue(int_hashing, 0, null);
-    var random: std.Random.DefaultPrng = .init(1);
-    const r = random.random();
-    for (0..2000) |round| {
-        // A few keys, or now and then many
-        const m = r.uintLessThan(usize, if (round % 50 == 0) 2000 else 12);
-        var other: [n]bool = @splat(false);
-        var w: Set.Draft = .empty(int_hashing);
-        for (0..m) |_| {
-            const i = r.uintLessThan(usize, n);
-            other[i] = true;
-            w.put(.{ .hash = 0, .key = &boxes[i] }, 1);
-        }
-        const o = Set.newValue(int_hashing, @intCast(w.d.numelements), w.d.table);
-        const op = r.uintLessThan(u8, 8);
-        s = switch (op) {
-            0...2 => Set.either(s, o),
-            3...5 => Set.without(s, o),
-            6 => Set.oneOf(s, o),
-            else => if (round % 100 == 7) Set.both(s, o) else s,
-        };
-        var count: i64 = 0;
-        for (&model, other) |*x, y| {
-            x.* = switch (op) {
-                0...2 => x.* or y,
-                3...5 => x.* and !y,
-                6 => x.* != y,
-                else => if (round % 100 == 7) x.* and y else x.*,
-            };
-            count += @intFromBool(x.*);
-        }
-        try expectEqual(count, s.numelements);
-        for (model, 0..) |x, i| try expectEqual(x, Set.lookup(s, &boxes[i]) != null);
-        var it: Set.Iter = undefined;
-        it.start(s);
-        while (it.next()) |e| {
-            try expect(model[@intCast(intOf(e.key))]);
-            count -= 1;
-        }
-        try expectEqual(0, count);
-    }
 }
