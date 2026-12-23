@@ -96,3 +96,7 @@ test "str struct" {
     //try expect(@sizeOf(c_acton.B_str) == 8);
     //try expect(@sizeOf(str) == @sizeOf(c_acton.B_str));
 }
+
+test {
+    _ = @import("builtin/containers_test.zig");
+}

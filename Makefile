@@ -517,7 +517,7 @@ dist/deps/libyyjson: deps/libyyjson $(DIST_ZIG)
 	cp -a "$</"* "$(TD)/$@"
 
 # top level targets
-.PHONY: test test-benchgames test-builtins test-compiler test-db test-examples test-lang test-regressions test-rts test-stdlib test-gc-check online-tests
+.PHONY: test test-base test-benchgames test-builtins test-compiler test-db test-examples test-lang test-regressions test-rts test-stdlib test-gc-check online-tests
 .PHONY: test-compiler-accept test-lib-accept test-acton-goldens-accept test-goldens-accept
 .PHONY: test-performance
 # These run stack against libacton/acton, which link liblmdb, so the bdeps
@@ -534,11 +534,16 @@ test: dist/bin/acton
 	# as a separate step.
 	cd compiler && stack test acton:test_acton --ta '-p "! /cross-compilation/ && ! /stdlib/ && ! /Benchmark programs/"'
 	$(MAKE) test-stdlib
+	$(MAKE) test-base
 	$(MAKE) -C backend test
 	$(MAKE) test-rts-db
 
 test-performance: dist/bin/acton
 	cd compiler && stack test acton:test_acton --ta '-p "/live performance/"'
+
+# The Zig tests of base, which run without the runtime
+test-base: dist/bin/acton dist/std
+	cd dist/base && "$(ZIG)" build test
 
 test-builtins:
 	cd compiler && stack test acton --ta '-p "Builtins"'

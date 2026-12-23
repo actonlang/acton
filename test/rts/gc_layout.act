@@ -19,7 +19,7 @@
 #
 # Of the builtin classes that base writes in C, the objects that $NEW and
 # $DNEW make are in the kinds of their field lists, and so are all bigints,
-# arrays, bitarrays and bitsets, the ilists that ilist.c makes and the idicts
+# arrays, bitarrays and bitsets, the ilists that ilist.zig makes and the idicts
 # that idict.c makes and their iterators, and the iterators of str and bytes,
 # which str.c makes. An object of these that mixes pointers and scalars is in
 # the class kind, and both points above hold for it, where its pointer words
