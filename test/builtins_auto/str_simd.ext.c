@@ -440,7 +440,7 @@ static B_str check_lines_words(enum type t, const unsigned char *s, int64_t n) {
         unsigned char *p = at_end ? at_page_end(s, n) : (unsigned char *)s;
         struct B_str str = {&B_strG_methods, n, n, p};
         struct B_bytes bytes = {&B_bytesG_methods, n, p};
-        struct B_bytearray bytearray = {&B_bytearrayG_methods, n, p, n};
+        struct B_bytearray bytearray = {&B_bytearrayG_methods, p, n, n};
         for (int keep = 0; keep < 2; keep++) {
             const char *what = keep ? "line with its break" : "line";
             B_bool keepends = keep ? B_True : B_False;
@@ -604,7 +604,7 @@ static int any_in(const unsigned char *s, int64_t n, int class) {
 // istitle, give what plain loops give for s at p
 static B_str check_classes(const unsigned char *s, unsigned char *p, int64_t n, int ascii) {
     struct B_bytes bytes = {&B_bytesG_methods, n, p};
-    struct B_bytearray bytearray = {&B_bytearrayG_methods, n, p, n};
+    struct B_bytearray bytearray = {&B_bytearrayG_methods, p, n, n};
     struct B_str str = {&B_strG_methods, n, n, p};
     int lower = any_in(s, n, 6) && !any_in(s, n, 7);
     int upper = any_in(s, n, 7) && !any_in(s, n, 6);

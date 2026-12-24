@@ -2,14 +2,14 @@
 
 struct B_bitarray {
     struct B_bitarrayG_class *$class;
+    uint64_t *data;
     int64_t length;
     int64_t count;
-    uint64_t *data;
 };
 #define B_bitarrayG_GCFIELDS(F, X)  \
+    F(struct B_bitarray, data, X)   \
     F(struct B_bitarray, length, X) \
-    F(struct B_bitarray, count, X)  \
-    F(struct B_bitarray, data, X)
+    F(struct B_bitarray, count, X)
 ACTON_GC_CHECK_FIELDS(struct B_bitarray, B_bitarrayG_GCFIELDS, 1);
 
 // Iterators over bitarrays yield every Boolean element in index order.

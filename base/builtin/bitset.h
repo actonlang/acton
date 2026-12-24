@@ -2,16 +2,16 @@
 
 struct B_bitset {
     struct B_bitsetG_class *$class;
+    uint64_t *data;
     int64_t capacity;
     int64_t count;
     uint64_t pop_cursor;
-    uint64_t *data;
 };
 #define B_bitsetG_GCFIELDS(F, X)      \
+    F(struct B_bitset, data, X)       \
     F(struct B_bitset, capacity, X)   \
     F(struct B_bitset, count, X)      \
-    F(struct B_bitset, pop_cursor, X) \
-    F(struct B_bitset, data, X)
+    F(struct B_bitset, pop_cursor, X)
 ACTON_GC_CHECK_FIELDS(struct B_bitset, B_bitsetG_GCFIELDS, 1);
 
 // Iterators over bitsets yield the contained integer elements in increasing order.

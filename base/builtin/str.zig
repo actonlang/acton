@@ -79,8 +79,8 @@ comptime {
 // struct B_bytearray in str.h
 const Bytearray = extern struct {
     class: *Class,
-    nbytes: i64,
     str: [*]u8,
+    nbytes: i64,
     capacity: i64,
 };
 
