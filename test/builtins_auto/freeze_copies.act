@@ -1,0 +1,79 @@
+# What is frozen stays as it is, whatever happens to the list, dict or set
+# afterwards, and an iterator over it goes on
+
+def list_goes_on(n: int):
+    xs = list(range(n))
+    frozen = freeze(xs)
+    it = iter(frozen)
+    tail = frozen[1:]
+    for i in range(2 * n + 1):
+        xs.append(-i)
+    xs[0] = 100
+    ys = freeze(xs)
+    while len(xs) > 0:
+        xs.pop()
+    assert_same(list(it), list(range(n)))
+    assert_same(list(tail), list(range(1, n)))
+    assert_same(list(frozen), list(range(n)))
+    if len(ys) != 3 * n + 1 or ys[0] != 100 or ys[3 * n] != -2 * n:
+        raise ValueError("the second ilist changed")
+
+def dict_goes_on(n: int):
+    d = {i: str(i) for i in range(n)}
+    frozen = freeze(d)
+    it = iter(frozen.items())
+    for i in range(2 * n + 1):
+        d[n + i] = "new"
+    for i in range(n):
+        del d[i]
+    if len(frozen) != n or len(d) != 2 * n + 1:
+        raise ValueError("wrong length")
+    for i in range(n):
+        if frozen[i] != str(i):
+            raise ValueError("the idict changed")
+    assert_same([k for k, v in it], list(range(n)))
+
+def set_goes_on(n: int):
+    s = set(range(n))
+    frozen = freeze(s)
+    it = iter(frozen)
+    for i in range(2 * n + 1):
+        s.add(n + i)
+    for i in range(n):
+        s.discard(i)
+    if frozen != iset(range(n)) or len(s) != 2 * n + 1:
+        raise ValueError("the iset changed")
+    assert_same(sorted(it), list(range(n)))
+
+def given(xs: list[int]) -> ilist[int]:
+    return freeze(xs)
+
+def built(n: int) -> ilist[int]:
+    xs = []
+    for i in range(n):
+        xs.append(i)
+    return freeze(xs)
+
+def assert_same(a: list[int], b: list[int]):
+    if a != b:
+        raise ValueError("expected " + str(b) + ", got " + str(a))
+
+actor main(env):
+    action def __startup__():
+        for n in [1, 3, 32, 100, 3000]:
+            list_goes_on(n)
+            dict_goes_on(n)
+            set_goes_on(n)
+            xs = list(range(n))
+            ys = given(xs)
+            zs = given(xs)
+            xs.append(n)
+            assert_same(list(ys), list(range(n)))
+            assert_same(list(zs), list(range(n)))
+            assert_same(list(built(n)), list(range(n)))
+        empty: list[int] = []
+        none = freeze(empty)
+        empty.append(1)
+        if len(none) != 0:
+            raise ValueError("the empty ilist changed")
+        env.exit(0)

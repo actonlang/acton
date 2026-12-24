@@ -60,9 +60,8 @@ implementation example.
 `freeze(value)` function calls this method and returns the immutable result
 of type `A`. For example, `set[T]` implements `Freeze[iset[T]]`.
 
-Freezing consumes the source value. The caller must own it exclusively and
-use only the result afterward. The compiler does not yet enforce this
-ownership requirement. See [Freezing a set](../../collections/sets.md#freezing-a-set).
+For a list, dict or set the result is a copy, so it does not change when the
+source does. See [Immutable lists](../../collections/lists.md#immutable-lists).
 
 ## Random numbers
 

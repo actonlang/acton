@@ -78,10 +78,9 @@ array, a bitarray or a bitset. So ilists, idicts, isets, the iterators of
 these and of bytearrays, arrays, bitarrays and bitsets, and the lists,
 dicts, bytearrays and iterators that `$NEW` and `$DNEW` make, such as the
 iterators of lists, dicts and sets that deserialize makes, are of the class
-kind. An ilist, idict or iset that `freeze()` makes of a list, dict or set
-keeps the kind that the object had. The nodes of an ilist, idict or iset are
-of the normal kind, and the object that holds the changes of an idict or
-iset and the entries it has beside its table are of the class kind, with
+kind. The nodes of an ilist, idict or iset are of the normal kind, and the
+object that holds the changes of an idict or iset and the entries it has
+beside its table are of the class kind, with
 descriptors of their own (`base/builtin/hash_tree.zig`). `str.c` allocates
 the values and iterators of strings and bytes in the kinds of their forms
 (`str_describe`). The classes of one word, such as `NoneType`, `$Cont` and

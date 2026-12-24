@@ -173,10 +173,9 @@ export fn B_isetD___init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, ite
     return null;
 }
 
-// The set becomes the iset
+// A flat iset with the elements of s in a table of its own
 export fn B_FreezeD_setD_freeze(_: *anyopaque, s: *Iset) callconv(.c) *Iset {
-    s.class = &B_isetG_methods;
-    return s;
+    return impl.newValue(impl.copy(s, 0));
 }
 
 export fn B_iset_str(s: *Iset, elements: *Show) callconv(.c) *Str {

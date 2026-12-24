@@ -11,9 +11,6 @@
 // Nothing reachable through data and part is written once the ilist is
 // built, so ilists share arrays, leaves and nodes. A view or a tree keeps
 // the whole arrays that it points into alive.
-//
-// freeze() turns a list into a flat ilist in place, so the two structs have
-// one layout, with part in the place of capacity.
 struct B_ilist {
     struct B_ilistG_class *$class;
     $WORD *data;
@@ -25,15 +22,6 @@ struct B_ilist {
     F(struct B_ilist, length, X) \
     F(struct B_ilist, part, X)
 ACTON_GC_CHECK_FIELDS(struct B_ilist, B_ilistG_GCFIELDS, 1);
-
-_Static_assert(sizeof(struct B_list) == sizeof(struct B_ilist),
-               "list and ilist must have the same size");
-_Static_assert(offsetof(struct B_list, data) == offsetof(struct B_ilist, data),
-               "list and ilist must have the same data offset");
-_Static_assert(offsetof(struct B_list, length) == offsetof(struct B_ilist, length),
-               "list and ilist must have the same length offset");
-_Static_assert(offsetof(struct B_list, capacity) == offsetof(struct B_ilist, part),
-               "part of an ilist must be in the place of capacity of a list");
 
 enum {
     ILIST_BITS = 5,

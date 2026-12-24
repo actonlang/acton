@@ -1509,11 +1509,7 @@ class filter[A](Iterator[A]):
         return nothing()
 
 mut def freeze[A](x: Freeze[A]) -> A:
-    """Consume an exclusively owned value and return its immutable form.
-
-    The caller must stop using x and any aliases after freezing it.
-    The compiler does not yet enforce this ownership requirement.
-    """
+    """Return an immutable copy of x, which stays as it is."""
     return x.freeze()
 
 def hash(x: Hashable) -> u64:
