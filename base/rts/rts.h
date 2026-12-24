@@ -182,6 +182,7 @@ struct B_Msg {
     B_Actor $to;
     $Cont $cont;
     B_Actor $waiting;
+    $WORD value;
     time_t $baseline;
     $Lock $wait_lock;
     // Ready stamp (stamp_us in rts.c), in the padding after $wait_lock: the
@@ -189,7 +190,6 @@ struct B_Msg {
     // message. That is the end of the continuation whose result the worker
     // was handling, or else a read of the worker clock by the caller.
     uint32_t $ready_us;
-    $WORD value;
     $int64 $globkey;
 };
 // Messages are objects of the class kind, so the collector does not scan
@@ -197,8 +197,8 @@ struct B_Msg {
 #define B_MsgG_GCFIELDS(F, X)                                               \
     F(struct B_Msg, $next, X) F(struct B_Msg, $to, X)                       \
     F(struct B_Msg, $cont, X) F(struct B_Msg, $waiting, X)                  \
-    F(struct B_Msg, $baseline, X) F(struct B_Msg, $wait_lock, X)            \
-    F(struct B_Msg, $ready_us, X) F(struct B_Msg, value, X)                 \
+    F(struct B_Msg, value, X) F(struct B_Msg, $baseline, X)                 \
+    F(struct B_Msg, $wait_lock, X) F(struct B_Msg, $ready_us, X)            \
     F(struct B_Msg, $globkey, X)
 ACTON_GC_CHECK_FIELDS(struct B_Msg, B_MsgG_GCFIELDS, 1);
 
