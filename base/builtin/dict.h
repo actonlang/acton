@@ -1,10 +1,12 @@
+// dict.zig and hash_table.zig have the dict. This is what C sees of it.
+
 typedef struct $table_struct *$table;
 
 /*
  * Common storage shared by dict and idict. Hashable is installed once by the
  * constructor, retained by freeze(), and serialized with the container.
  * Keep the concrete structures: C runtime clients access dict fields directly.
- * dict.c uses B_dict_base so the hash-table implementation is independent of
+ * dict.zig uses B_dict_base so the hash-table implementation is independent of
  * the public mutability wrapper.
  */
 typedef struct B_dict_base *B_dict_base;
@@ -133,6 +135,12 @@ B_IteratorD_dict_items B_IteratorD_dict_itemsG_new(B_dict);
 B_Iterator $dictD_U_items_init(B_IteratorD_dict_items iter, $WORD src);
 
 
+void B_dictD___serialize__(B_dict self, $Serial$state state);
+B_dict B_dictD___deserialize__(B_dict self, $Serial$state state);
+
+// Sets the descriptors of the classes of the tables
+void B_dict_register_tables(void);
+
 // Shared operations used directly by generated code and by protocol wrappers.
 bool B_dict_base_contains(B_dict_base, $WORD);
 $WORD B_dict_base_getitem(B_dict_base, $WORD, B_Show);
@@ -162,3 +170,21 @@ static inline int64_t $dictD_U__len(B_dict self) {
 bool B_dict_bool(B_dict self);
 
 B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values);
+
+// dict.zig and hash_table.zig mirror these C layouts and constants
+_Static_assert(DICT_ID == 8 && NONE_ID == 0, "dict.zig: class ids");
+_Static_assert(offsetof(struct B_dict, hashwit) == 8, "hash_table.zig: Header");
+_Static_assert(offsetof(struct B_dict, numelements) == 16, "hash_table.zig: Header");
+_Static_assert(offsetof(struct B_dict, table) == 24, "hash_table.zig: Header");
+_Static_assert(offsetof(struct $TableG_class, size) == 16, "hash_table.zig: TableClass");
+_Static_assert(offsetof(struct B_IteratorD_dict, src) == 8, "dict.zig: DictIterator");
+_Static_assert(offsetof(struct B_IteratorD_dict, data) == 16, "dict.zig: DictIterator");
+_Static_assert(offsetof(struct B_IteratorD_dict, nxt) == 24, "dict.zig: DictIterator");
+_Static_assert(sizeof(struct B_IteratorD_dict_values) == sizeof(struct B_IteratorD_dict), "dict.zig: DictIterator");
+_Static_assert(sizeof(struct B_IteratorD_dict_items) == sizeof(struct B_IteratorD_dict), "dict.zig: DictIterator");
+_Static_assert(offsetof(struct B_MappingD_dict, W_HashableD_AD_MappingD_dict) == 64, "dict.zig: MappingWitness");
+_Static_assert(offsetof(struct B_IndexedD_MappingD_dict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IndexedWitness");
+_Static_assert(offsetof(struct B_IIndexedD_MappingD_dict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IndexedWitness");
+_Static_assert(offsetof(struct B_OrdD_dict, W_EqD_BD_OrdD_dict) == 16, "dict.zig: OrdWitness");
+_Static_assert(offsetof(struct B_ShowD_dict, W_ShowD_AD_ShowD_dict) == 16, "dict.zig: ShowWitness");
+_Static_assert(offsetof(struct B_ShowD_dict, W_ShowD_BD_ShowD_dict) == 24, "dict.zig: ShowWitness");

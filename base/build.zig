@@ -494,6 +494,12 @@ pub fn build(b: *std.Build) void {
         }),
     });
     if (enable_lto) libActon.lto = .thin;
+    // What rts/wbar.zig needs of acton_gc_config.h
+    const gc_options = b.addOptions();
+    gc_options.addOption(u6, "log_block", @intCast(gc_log_block));
+    gc_options.addOption(u6, "log_pht", @intCast(gc_log_pht));
+    gc_options.addOption(bool, "generational", gc_mode_generational);
+    libActon.root_module.addOptions("acton_gc_config", gc_options);
     for (c_files.items) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }
@@ -596,6 +602,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     if (enable_lto) base_tests.lto = .thin;
+    base_tests.root_module.addOptions("acton_gc_config", gc_options);
     base_tests.root_module.addIncludePath(b.path("."));
     base_tests.root_module.addIncludePath(gc_config_files.getDirectory());
     base_tests.root_module.linkLibrary(dep_libbsdnt.artifact("bsdnt"));

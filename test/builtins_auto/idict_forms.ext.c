@@ -3,7 +3,7 @@
 
 void idict_formsQ___ext_init__() {}
 
-// The layouts of base/builtin/dict.c and idict.c, which no header has
+// The layouts of base/builtin/hash_table.zig and hash_tree.zig, which no header has
 
 struct entry {
     uint64_t hash;

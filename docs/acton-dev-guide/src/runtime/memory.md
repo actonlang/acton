@@ -58,7 +58,7 @@ The deserializers of `B_Msg` and `B_Actor` allocate with `acton_new`, since
 the builtin `deserialize()`, which the top level of a module can call, runs
 them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
-stored first: `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
+stored first: `make` in `base/builtin/common.zig`, `unfilled` and `tuple3` in `base/builtin/str.zig`, `new_bytes`
 in `base/acton.zig` and `tuple2` in `base/builtin/int.zig` as for
 `GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
 `GC_I_PTRFREE`.
@@ -73,7 +73,7 @@ the class kind, `ACTON_GC_CLASS_KIND`, and the boxed scalars of `toB_int`
 and its siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`,
 as their constructors write every field. `$NEW` and `$DNEW` allocate an
 object of a builtin class in the kind that its field list gives, and so
-does all C code that makes an ilist, an idict, a bigint, an array, a
+does all code of base that makes an ilist, an idict, a bigint, an array, a
 bitarray or a bitset. So ilists, idicts, the iterators of ilists, idicts,
 bytearrays, arrays, bitarrays and bitsets, and the lists, sets, isets,
 dicts, bytearrays and iterators that `$NEW` and `$DNEW` make, such as the
@@ -82,7 +82,7 @@ kind. An ilist or idict that `freeze()` makes of a list or dict keeps the
 kind that the object had. The nodes of an ilist or idict are of the normal
 kind, and the object that holds the changes of an idict and the entries it
 has beside its table are of the class kind, with descriptors of their own
-(`B_idict_describe`). `str.c` allocates the values and
+(`base/builtin/hash_tree.zig`). `str.c` allocates the values and
 iterators of strings and bytes in the kinds of their forms
 (`str_describe`). The classes of one word, such as `NoneType`, `$Cont` and
 `$Serializable`, and the ranges that `$DNEW` makes are of the pointer-free
@@ -254,7 +254,8 @@ out of line unless generational mode is the default. `ACTON_STORE_ELEM` stores
 an element of a pointer array, such as the data of a list, with the barrier,
 and evaluates the value first like `ACTON_STORE`. In ordinary mode it is the
 test and the plain store, so that loops of element stores keep no induction
-variables or spilled values for the barrier.
+variables or spilled values for the barrier. Zig code has the barrier in
+`base/rts/wbar.zig`.
 
 **Rule F: stores that need no barrier.** A store into an object that the
 storing code has held in a local variable continuously since the object was

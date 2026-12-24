@@ -332,7 +332,7 @@ void B_list_base_imul(B_list_base lst, int64_t count) {
 }
 
 static const char list_getitem_text[] = "getitem: index outside list";
-static const struct B_str list_getitem_msg = {&B_strG_methods, sizeof list_getitem_text - 1, sizeof list_getitem_text - 1, (unsigned char *)list_getitem_text};
+const struct B_str list_getitem_msg = {&B_strG_methods, sizeof list_getitem_text - 1, sizeof list_getitem_text - 1, (unsigned char *)list_getitem_text};
 static const char list_setitem_text[] = "setitem: index outside list";
 static const struct B_str list_setitem_msg = {&B_strG_methods, sizeof list_setitem_text - 1, sizeof list_setitem_text - 1, (unsigned char *)list_setitem_text};
 

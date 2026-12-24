@@ -555,6 +555,12 @@ fn Fixed(comptime t: IntType) type {
     };
 }
 
+// The box of x, an i64 or one of the other types
+pub inline fn boxed(x: anytype) *anyopaque {
+    inline for (types) |t| if (t.T == @TypeOf(x)) return Fixed(t).box(x);
+    comptime unreachable;
+}
+
 // Exports every pub fn of methods by its name after prefix
 fn exportStruct(comptime methods: type, comptime prefix: []const u8) void {
     for (@typeInfo(methods).@"struct".decl_names) |n|

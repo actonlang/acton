@@ -147,7 +147,7 @@ $WORD gc_layoutQ_round_trip_alloc($WORD value) {
     return methods->__deserialize__(restored, &state);
 }
 
-// The start of the objects of base/builtin/idict.c
+// The start of the objects of base/builtin/hash_tree.zig
 struct idict_changes {
     void *class;
     int64_t zero;

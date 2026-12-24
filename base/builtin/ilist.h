@@ -1,3 +1,6 @@
+// ilist.zig and ilist_tree.zig have the immutable list. This is what C sees of
+// it.
+//
 // An immutable list. It has one of three forms:
 // - flat: data points at its elements and part is NULL. An empty ilist has
 //   length 0 and may have data NULL.
@@ -69,6 +72,9 @@ $WORD *B_ilist_run(B_ilist il, int64_t i, int64_t *start, int64_t *n);
 // il itself if its elements lie in one array, else a flat copy
 B_ilist B_ilist_contiguous(B_ilist il);
 
+void B_ilistD___serialize__(B_ilist self, $Serial$state state);
+B_ilist B_ilistD___deserialize__(B_ilist self, $Serial$state state);
+
 // Operations that generated code and the protocol wrappers call
 static inline int64_t B_ilist_len(B_ilist il) {
     return il->length;
@@ -119,3 +125,22 @@ ACTON_GC_CHECK_FIELDS(struct B_IteratorD_ilist, B_IteratorD_ilistG_GCFIELDS, 1);
 
 extern struct B_IteratorD_ilistG_class B_IteratorD_ilistG_methods;
 B_Iterator B_ilist_iter_init(B_IteratorD_ilist iter, B_ilist src);
+
+// ilist_tree.zig and ilist.zig mirror these C layouts and constants
+_Static_assert(ILIST_ID == 71, "ilist.zig: class id");
+_Static_assert(ILIST_BITS == 5, "ilist_tree.zig: bits");
+_Static_assert(offsetof(struct B_ilist, data) == 8, "ilist_tree.zig: Ilist");
+_Static_assert(offsetof(struct B_ilist, length) == 16, "ilist_tree.zig: Ilist");
+_Static_assert(offsetof(struct B_ilist, part) == 24, "ilist_tree.zig: Ilist");
+_Static_assert(offsetof(struct B_ilist_tree, tail) == 8, "ilist_tree.zig: Tree");
+_Static_assert(offsetof(struct B_ilist_tree, shift) == 16, "ilist_tree.zig: Tree");
+_Static_assert(offsetof(struct B_ilist_tree, tail_len) == 17, "ilist_tree.zig: Tree");
+_Static_assert(offsetof(struct B_ilist_node, child) == 8, "ilist_tree.zig: Node");
+_Static_assert(offsetof(struct B_IteratorD_ilist, src) == 8, "ilist.zig: IlistIterator");
+_Static_assert(offsetof(struct B_IteratorD_ilist, nxt) == 16, "ilist.zig: IlistIterator");
+_Static_assert(offsetof(struct B_IteratorD_ilist, run_end) == 24, "ilist.zig: IlistIterator");
+_Static_assert(offsetof(struct B_IteratorD_ilist, base) == 32, "ilist.zig: IlistIterator");
+_Static_assert(offsetof(struct B_ContainerD_ilist, W_EqD_AD_ContainerD_ilist) == 32, "ilist.zig: ContainerWitness");
+_Static_assert(offsetof(struct B_EqD_ilist, W_EqD_AD_EqD_ilist) == 8, "ilist.zig: Witness");
+_Static_assert(offsetof(struct B_OrdD_ilist, W_OrdD_AD_OrdD_ilist) == 8, "ilist.zig: Witness");
+_Static_assert(offsetof(struct B_ShowD_ilist, W_ShowD_AD_ShowD_ilist) == 8, "ilist.zig: Witness");

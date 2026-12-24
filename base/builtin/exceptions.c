@@ -98,6 +98,10 @@ _Noreturn void B_IndexError_raise(int64_t ix, B_str msg) {
     RAISE(B_IndexError, ix, msg);
 }
 
+_Noreturn void B_KeyError_raise(B_Show show_key, $WORD key, B_str msg) {
+    RAISE(B_KeyError, show_key, key, msg);
+}
+
 B_DEFINE_SHOW(BaseException)
 B_DEFINE_SHOW(IndexError)
 B_DEFINE_SHOW(KeyError)
