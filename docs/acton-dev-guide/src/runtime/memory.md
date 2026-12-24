@@ -110,7 +110,11 @@ normal and the pointer-free kind do not read the descriptor.
 
 Every instance struct has a field list, a macro `<C>G_GCFIELDS` that names
 the members after `$class`, in the struct that declares each of them:
-the list of a subclass starts with the list of its parent. The code
+the list of a subclass starts with the list of its parent. In a struct that
+the code generator declares, a class puts its own attributes after those of
+its parent, first the pointers, then the optional scalars and then the
+other scalars (`memberProps` in `CodeGen.hs`). So the pointers of an object
+are the words after `$class` unless a parent holds a scalar. The code
 generator emits the list of every class, actor, closure and continuation
 that it declares a struct for, next to the struct, together with
 `<C>G_GCKIND`, the kind that the list gives: pointer-free without a pointer

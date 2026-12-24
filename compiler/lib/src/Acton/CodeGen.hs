@@ -557,18 +557,37 @@ shareClosureAdapters env stmts      = modX env $ \x -> x{ closureAdaptersX=metho
 closureProps env n q                = [ (i,sctype sc) | (i,NSig sc Property _) <- fullAttrEnv env tc ]
   where tc                          = TC (NoQ n) (map tVar $ qbound q)
 
--- The instance attributes of class n, in the order of the members of its
--- instance struct, each with the type that the class declaring it gives it,
--- which is what the objects of n store in it (see B.fieldType)
+-- The instance attributes of class n, those of its ancestors first, each with
+-- the type that the class declaring it gives it, which is what the objects of
+-- n store in it (see B.fieldType)
 declaredProps env n                 = case findQName (NoQ n) env of
                                         NClass q _ _ _ _ -> props (TC (NoQ n) (map tVar $ qbound q))
                                         _              -> error ("Internal error: declaredProps of " ++ prstr n ++ ", which is no class")
   where props tc                    = [ (i, B.fieldType env tc i) | (i, NSig _ Property _) <- fullAttrEnv env tc ]
 
+-- The attributes of declaredProps in the order of the members of the instance
+-- struct: each class puts its own after those of its parent, the ones held as
+-- pointers first. So where no ancestor holds a scalar, the pointers of an
+-- object are the words right after its class, which lets the collector name
+-- them by their number. A closure holds an optional scalar as a pointer to its
+-- box. A class holds it as a scalar, but as a pointer if it is written partly
+-- in C, and so it puts it between the two.
+memberProps env n                   = concatMap (Data.List.sortOn (rank . boxedRepType . snd)) $
+                                      Data.List.groupBy (\(i,_) (j,_) -> owner i == owner j) (declaredProps env n)
+  where (_,us,_)                    = findConName (NoQ n) env
+        owner i                     = listToMaybe (reverse [ tcname c | (_,c) <- us, hasAttr env c i ])
+        rank :: Type -> Int
+        rank t
+          | t `elem` B.pointerTypes = 0
+          | B.isUnboxable t         = 2
+          | isOptionalScalar t, not (isClosureName n)
+                                    = 1
+          | otherwise               = 0
+
 propSig _ (NSig sc Property _) i    = Just (i, sctype sc)
 propSig _ _ _                       = Nothing
 
--- The instance attributes that class q declares itself, in offset order
+-- The instance attributes that class q declares itself
 ownProps env q                      = [ p | p@(i,_) <- attributes' propSig env q, not (any (\(_,c) -> hasAttr env c i) us) ]
   where (_,us,_)                    = findConName q env
 
@@ -738,8 +757,7 @@ decl env (Class _ n q a b _ ddoc)
                                       optionalFields $+$ ownAccessors env n a b $+$ inst_struct
   where tc                          = TC (NoQ n) [ tVar v | QBind v _ <- q ]
         initdef : meths             = fields (setInClass env) tc
-        props                       = declaredProps env n
-        (optionalFields,properties,gcFields) = optionalFieldDecls env n a props (nativeLayout b) property
+        (optionalFields,properties,gcFields) = optionalFieldDecls env n a (memberProps env n) (nativeLayout b) property
         property i t
           | i == name "_exception_show", isExceptionClass env tc
                                     = text "_Atomic(B_value)" <+> gen env i
@@ -1048,7 +1066,7 @@ gcParentCheck env n a b
   | not (definedInC env n b), (Just c, f : _) <- gcFields
                                     = text "ACTON_GC_CHECK_PARENT" <> parens (instStruct env n <> comma <+> gcFieldsName env (tcname c) <> comma <+> f) <> semi
   | otherwise                       = empty
-  where (_,_,gcFields)              = optionalFieldDecls env n a (declaredProps env n) (nativeLayout b) (varsig env)
+  where (_,_,gcFields)              = optionalFieldDecls env n a (memberProps env n) (nativeLayout b) (varsig env)
 
 -- Stores the descriptor of the objects of the class of method table table,
 -- whose instance struct and field list are struct and fields, into the table

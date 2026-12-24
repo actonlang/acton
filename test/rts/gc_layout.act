@@ -548,6 +548,16 @@ class Wide:
                 self.f30 == n + 30 and intact(self.f31, n + 31) and self.f60 == n + 60 and intact(self.f61, n + 61) and
                 self.f64 == n + 64 and intact(self.f65, n + 65) and self.f68 == n + 68 and intact(self.f69, n + 69))
 
+# Its last pointer is past the words of a bitmap descriptor
+class Wider(Wide):
+    last: list[int]
+    def __init__(self, n: int):
+        Wide.__init__(self, n)
+        self.last = payload(n + 70)
+
+    def ok(self, n: int) -> bool:
+        return Wide.ok(self, n) and intact(self.last, n + 70)
+
 
 actor Counter(n: int):
     var count = n
@@ -577,8 +587,8 @@ def capture_vector(v: FixedArray[8, float]) -> pure () -> FixedArray[8, float]:
 
 
 def wide_words() -> list[int]:
-    # The int attributes of Wide, at the odd words
-    return list(range(1, 70, 2))
+    # The int attributes of Wide, after its pointers
+    return list(range(36, 71))
 
 def check_kinds[T](errors: list[str], name: str, objs: list[T], kind: int):
     for o in objs:
@@ -613,7 +623,7 @@ actor main(env):
         refs = [Refs(i) for i in range(n)]
         handles = [Handle(1000 * i) for i in range(n)]
         defaults = [Defaults(i) if i % 2 == 0 else Defaults(i, i) for i in range(n)]
-        wides = [Wide(i) for i in range(10)]
+        wides = [Wider(i) for i in range(10)]
         counters = [Counter(i) for i in range(n)]
         closures = [capture(i, payload(i)) for i in range(n)]
         int_closures = [capture_ints(i, 1) for i in range(n)]
@@ -688,7 +698,7 @@ actor main(env):
         check_kinds(errors, "Refs", refs, 1)
         check_kinds(errors, "Handle", handles, 4)
         check_kinds(errors, "Defaults", defaults, 4)
-        check_kinds(errors, "Wide", wides, 4)
+        check_kinds(errors, "Wider", wides, 4)
         check_kinds(errors, "Counter", counters, 4)
         check_kinds(errors, "closure of an int and a list", closures, 4)
         check_kinds(errors, "closure of ints", int_closures, 0)
@@ -832,7 +842,7 @@ actor main(env):
                 errors.append("closure of a vector " + str(i))
         for i in range(10):
             if not wides[i].ok(i):
-                errors.append("Wide " + str(i))
+                errors.append("Wider " + str(i))
         for i in range(n):
             fresh = builtins(i)
             for j in range(len(builtin_names)):
