@@ -1,6 +1,56 @@
 # Changelog
 
-## Unreleased
+## [0.33.0] - 2026-12-24
+
+Actors now support inheritance. A child actor gets its parent's state and
+methods and can override them, and an abstract parent can leave some of them
+for its children to fill in. Actors can implement protocols and be checked with
+`isinstance`, and `@final` closes a class or an actor to inheritance.
+
+Acton 0.31 introduced immutable collections, which enable a more functional
+style of programming. Now they are fast and efficient too. A change to an
+`ilist`, `idict` or `iset` makes a new value that shares storage with the old
+one instead of copying it, and `str` and `bytes` work the same way. On an Apple
+M4 Pro, replacing one entry of an `idict` with 100,000 entries went from 3.7 ms
+to about 100 ns, 35,000 times faster, and slicing and joining large strings are
+more than 1,000 times faster. Update an `idict` or `iset` with `|`, `-`, `&` and
+`^`, and an `ilist` with `+` and slices.
+
+Acton now turns ordinary numerical loops into vector and matrix instructions.
+Write a matrix product as three nested loops over `array[float]` or a dense
+`matrix[float]`, and the compiler checks bounds once before the loop and
+reorders it so the C compiler can compute independent sums side by side with
+SIMD instructions. With the experimental Zig backend (`--loop-backend=zig`) and
+`std.math.fma`, Apple silicon with SME runs the product on its matrix unit. On
+an Apple M4, a product of two 1,500 × 1,500 matrices runs at 428 billion
+floating-point operations a second on one thread, a little faster than Apple's
+own Accelerate library. Without these optimizations the same Acton program took
+12.89 seconds; it now takes 25 ms, about 500 times faster. Each sum still adds
+its terms in the written order, so the results match the plain loop. Arithmetic
+on `FixedArray[8, float]` uses SIMD instructions directly, and array lengths can
+be part of a type, as in `FixedArray[3, float]`, so the compiler rejects arrays
+of mismatched length.
+
+Printing and truth tests are now ordinary protocols, `Show` and `Bool`. A type
+supplies its own through an `extension`, and `str()`, f-strings, `print()` and
+conditions use it. The compiler picks the implementation from the static type,
+so builtin types format and test truth through direct native calls.
+
+Much of `dict`, `idict`, `ilist`, `set`, `iset`, the fixed-width integers and
+text search moved from C to Zig, and most of it is faster. New builtins are
+`flatdict`, a mapping without a fixed order, and `cptr`, a C pointer that C
+extensions keep in Acton values. The garbage collector now knows from an
+object's type which fields are pointers, so it scans less, and an integer field
+that happens to look like an address no longer keeps dead objects in memory.
+Optional scalars such as `?int` no longer need a box.
+
+Generators are new: `acton build <name>` runs a file generator named in
+`Build.act`, such as one that runs `npm`, and a derived module can embed the
+files it produces. Ordinary builds never run generators, so a fresh clone
+builds without their tools. In watch mode and in your editor, a new edit now
+interrupts a long type check instead of waiting for it to finish. Debug
+programs and tests run faster, because base and the bundled C libraries are
+built optimized.
 
 ### Language
 - Express array lengths and other nonnegative dimensions in types, such as
@@ -278,13 +328,58 @@
   while a progress report starts or finishes. [#3441] [#3543] [#3549] [#3557]
 
 ### Standard Library
+- Update immutable dictionaries with `|`, `-`, `&`, and `^`. Union uses
+  right-hand values for shared keys; difference and intersection compare
+  keys only, and `^` keeps keys present in just one operand. For example,
+  `d | idict([(key, value)])` sets an entry while preserving `d`. Augmented
+  assignments also produce a new `idict`; replaced keys keep their place
+  and new keys come last. Small updates to large mappings share storage,
+  and comparisons of related versions skip shared parts. Lookups in an
+  updated mapping can be slower, and shared tables retain replaced or
+  deleted values. Use `idict(d.items())` to make an independent flat copy;
+  long update sequences also rebuild the table periodically. [#3607]
+- Copy complete `dict` or `idict` item iterators with `dict(d.items())`
+  or `idict(d.items())` without hashing their keys again. Partly consumed
+  iterators still copy only the remaining entries. [#3607]
+- Build and edit long immutable lists with `+` and slices without copying
+  every element. Large `ilist` values share storage through views and trees,
+  making repeated appends, replacements, insertions, and deletions cheaper.
+  For example, `xs[:i] + ilist([v]) + xs[i+1:]` replaces an element while
+  preserving `xs`. Tree indexing can be slower; `ilist(xs)` makes a flat
+  copy of a view or tree, restoring direct indexing and releasing storage
+  retained outside a slice. Serialization now preserves immutable lists and
+  the position of their iterators. [#3601]
+- Update immutable sets with `|`, `-`, `&`, and `^` without copying their
+  hash table. A new `iset` shares the table and records its changes beside
+  it: on an Apple M4 Pro, adding or removing one element of an `iset` of
+  100,000 elements takes about 120 ns instead of about 165 µs, and comparing two
+  versions of one set skips their shared parts. Lookups in a changed `iset`
+  can be slower, and it gives its new elements last when iterated. Equal
+  sets still have equal hashes, and `freeze()` still turns a `set` into an
+  `iset` without copying. [#3611]
+- Speed up many `dict`, `idict`, and `ilist` operations by moving their
+  implementation from C to Zig. Behavior, C layouts, and the serialized
+  format are unchanged. On an Apple M4 Pro, inserting `str` keys into a `dict`
+  takes 9% to 17% less time, looping over the values of a large `dict` about
+  30% less, and concatenating or changing a large `ilist` 30% to 38% less.
+  Loops over dictionaries of about ten entries can be slightly slower on
+  macOS. On arm64 Linux, small `dict` literals, short runs of inserts, loops
+  over `ilist` trees, and large `dict(d.items())` copies can be slower.
+  [#3609]
+- Move `set` and `iset` from C to Zig as well. Most `set` operations take the
+  same time or less, and copying a set with `set(s)` is 7 to 15 times faster.
+  Adding an element that a large set already has takes about 1 ns more, and
+  changing or looping over an `iset` of ten or fewer elements a few
+  nanoseconds more. [#3611]
 - Build large `str` and `bytes` values without repeatedly copying the
   accumulated result. Concatenation, `join`, and repetition can share balanced
   trees of chunks, and large contiguous slices share their source storage.
   Iteration, comparison, hashing, and supported searches read chunks directly;
   operations needing contiguous storage copy them first and can be slower.
   A retained slice can keep a larger value alive; use `str(slice)` or
-  `bytes(slice)` to obtain independent storage. [#3589]
+  `bytes(slice)` to obtain independent storage. Prefetch upcoming chunks
+  when traversing trees of at least 8 MiB, speeding up comparisons, hashes,
+  and copies of large values. [#3589] [#3600]
 - Inline `std.math` wrappers across modules without link-time optimization,
   including `sqrt` and `fma`, while preserving the existing API, exponent
   checks, and floating-point rounding. [#3580]
@@ -371,10 +466,10 @@
   `inherit_stdin`, `inherit_stdout` and `inherit_stderr` on
   `env.process.spawn` and `env.process.run`. A command that a generator
   runs, such as `npm`, then prints as it runs, in colour on a terminal, and
-  can ask questions. Without them a child gets pipes, as before. [#3516]
+  can ask questions. Without them a child gets pipes, as before. [#3516] [#3599]
   For each inherited output stream, `spawn` calls its callback with `None`
-  after startup and `run` passes `b""` to its exit callback. With inherited
-  stdin, `write()` and `done_writing()` do nothing.
+  after startup, always before `on_exit`, and `run` passes `b""` to its exit
+  callback. With inherited stdin, `write()` and `done_writing()` do nothing.
 - Listen on all host addresses by passing `""` to `net.TCPListener`,
   `net.TLSListener`, or `net.UDPListener`. A single listener accepts IPv4
   and IPv6, falling back to IPv4 on hosts without IPv6. On macOS, port `0`
@@ -404,6 +499,15 @@
   without eagerly rendering the key. [#3449]
 
 ### Runtime
+- Keep pending TCP connects, UDP sends, and TCP or child-process stdin
+  writes alive until their completion callbacks run, including their owners,
+  streams, and write buffers. This prevents garbage collection from freeing
+  queued requests and corrupting output or crashing, especially on Windows.
+  A failed UDP send now reaches its actor even when the actor closes the
+  socket in the same turn. [#3603] [#3610]
+- Preserve newly stored references when generational collection pauses a
+  worker during an update. This also prevents intermittent write-barrier
+  checker failures. [#3602]
 - Reduce garbage-collection scanning by using object field types to identify
   pointer fields. Pointer-free objects need no scanning, and mixed objects
   scan only their pointer fields, so integer attributes no longer keep
@@ -463,8 +567,10 @@
   recycled collector mark stacks, and completed heap walks. Idle workers also
   clear caller-saved registers, including vector registers, before waiting
   for I/O, allowing handled messages and their actors to be collected.
-  Such pointers could otherwise keep unreachable objects alive.
-  [#3478] [#3487] [#3491] [#3544] [#3587]
+  String and byte traversal also avoids retaining unrelated objects through
+  stale stack entries during allocating operations such as formatting,
+  splitting, and XML escaping.
+  [#3478] [#3487] [#3491] [#3544] [#3587] [#3604]
 - Keep generational collection progressing even with very small pause targets,
   preventing stalled collection and heap growth. Exiting threads wait for
   marking already in progress instead of being held up by a continuous stream
@@ -472,6 +578,12 @@
   allocator for reuse, including those used for libuv allocations. [#3487]
 
 ### Documentation
+- Explain immutable-dictionary operators, insertion order, shared storage,
+  flattening, and the ownership rules for `freeze()`. [#3607]
+- Explain immutable-list updates with `+` and slices, shared storage,
+  flattening, and C access to elements spread across arrays. [#3601]
+- Explain what immutable sets are for and what their operators cost.
+  [#3611]
 - Document standalone programs with `acton run`, extensionless shebang
   scripts, argument forwarding, and temporary build cleanup. [#3525]
 - Document callback naming: use `on_` for callback parameters and
@@ -501,6 +613,14 @@
   module or dependency changes. [#3509] [#3498] [#3488]
 
 ### Testing & CI
+- Run the Zig tests of base with `make test-base`, also part of `make test`.
+  New tests build immutable lists, dictionaries, and sets at compile time,
+  read them at run time, and check the `idict` and `iset` operators against
+  a simple model. Benchmark immutable sets against sets in `test/perf`.
+  [#3609] [#3611]
+- Restore `utils/perf_compare` so it builds with the current actor rules
+  and can compare benchmarks between two Acton builds. Build it and run its
+  tests in `make test-benchgames` to catch future incompatibilities. [#3605]
 - Install prebuilt Stack releases in macOS CI instead of building Stack and
   its dependencies through Homebrew. [#3594]
 - Check the strict-aliasing regression in a `--fast` build, exercising the
@@ -550,6 +670,24 @@
   to exclude newer commits already merged into `main`. [#3504]
 
 ### Compatibility Notes
+- C extensions: `B_idict.table` may hold shared storage with recorded
+  changes rather than an ordinary dictionary table. Use `B_idict_getitem`,
+  `B_idict_get`, and the `B_idict_keys`/`B_idict_values`/`B_idict_items`
+  iterators instead of casting to `B_dict_base` or reading table entries
+  directly. [#3607]
+- `idict` comparisons treat identical value objects as equal without calling
+  their equality implementation. This includes shared values such as a
+  floating-point NaN that would compare unequal to themselves. [#3607]
+- C extensions: `B_ilist` elements may span several arrays and its `data`
+  field can be `NULL`. Replace direct array reads with `B_ilist_getitem`
+  or `B_ilist_run`, keeping the immutable list reachable while using a run.
+  [#3601]
+- C extensions: `B_set` and `B_iset` no longer hold a `B_set_table` in a
+  `data` field, and `B_set_base` is gone. Replace the `B_set_table_*` and
+  `B_set_base_*` functions with `B_set_*` and `B_iset_*` ones, such as
+  `B_set_contains`, `B_set_add`, `B_iset_contains`, and `B_iset_iter`.
+  `B_iset.table` may hold shared storage with recorded changes, so read an
+  `iset` through these functions rather than its table. [#3611]
 - C extensions: `B_str` and `B_bytes` no longer guarantee a contiguous
   buffer. Their `str` field is now `bytes`, which can be `NULL`; replace raw
   reads and the removed `fromB_bytes` with `actStrRead`/`actBytesRead`, chunk
@@ -587,7 +725,7 @@
 - Recreate persistent actor databases when upgrading. New builtin
   serialization classes shift the IDs assigned to application classes, so
   serialized application objects from older builds cannot be reused either.
-  [#3449] [#3509] [#3518]
+  [#3449] [#3509] [#3518] [#3601] [#3607] [#3611]
 - Default arguments exposed by public functions, methods, constructors, or
   callable type aliases may no longer refer to private names. Make names
   used in exported defaults public, or keep the callable private. [#3524]
@@ -7340,6 +7478,17 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3596]: https://github.com/actonlang/acton/pull/3596
 [#3597]: https://github.com/actonlang/acton/pull/3597
 [#3598]: https://github.com/actonlang/acton/pull/3598
+[#3599]: https://github.com/actonlang/acton/pull/3599
+[#3600]: https://github.com/actonlang/acton/pull/3600
+[#3601]: https://github.com/actonlang/acton/pull/3601
+[#3602]: https://github.com/actonlang/acton/pull/3602
+[#3603]: https://github.com/actonlang/acton/pull/3603
+[#3604]: https://github.com/actonlang/acton/pull/3604
+[#3605]: https://github.com/actonlang/acton/pull/3605
+[#3607]: https://github.com/actonlang/acton/pull/3607
+[#3609]: https://github.com/actonlang/acton/pull/3609
+[#3610]: https://github.com/actonlang/acton/pull/3610
+[#3611]: https://github.com/actonlang/acton/pull/3611
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
@@ -7489,6 +7638,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [0.30.0]: https://github.com/actonlang/acton/compare/v0.29.1...v0.30.0
 [0.31.0]: https://github.com/actonlang/acton/compare/v0.30.0...v0.31.0
 [0.32.0]: https://github.com/actonlang/acton/compare/v0.31.0...v0.32.0
+[0.33.0]: https://github.com/actonlang/acton/compare/v0.32.0...v0.33.0
 
 [homebrew-acton#7]: https://github.com/actonlang/homebrew-acton/pull/7
 [homebrew-acton#28]: https://github.com/actonlang/homebrew-acton/pull/28
