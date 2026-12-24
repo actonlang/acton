@@ -6,9 +6,9 @@ void idict_formsQ___ext_init__() {}
 // The layouts of base/builtin/hash_table.zig and hash_tree.zig, which no header has
 
 struct entry {
-    uint64_t hash;
     $WORD key;
     $WORD value;
+    uint64_t hash;
 };
 
 struct table {

@@ -23,7 +23,7 @@ bool container_hashableQ_native_checks(void) {
         B_list_base_append((B_list_base)pairs, $NEWTUPLE(2, key, toB_int(i + 1)));
         B_list_base_append((B_list_base)keys, key);
     }
-    if (dict->hashwit != hashwit || set->data.hashwit != hashwit)
+    if (dict->hashwit != hashwit || set->hashwit != hashwit)
         return false;
     // Shared native helpers need no receiver witness. Fresh boxes force
     // hashing/equality rather than the pointer-identity shortcut.
@@ -38,8 +38,8 @@ bool container_hashableQ_native_checks(void) {
         iterable, pairs);
     B_iset from_iset = B_ISetD_isetD___fromiter__(B_ISetD_isetG_new(hashwit),
         iterable, keys);
-    return from_mapping->hashwit == hashwit && from_set->data.hashwit == hashwit
-        && from_imapping->hashwit == hashwit && from_iset->data.hashwit == hashwit
+    return from_mapping->hashwit == hashwit && from_set->hashwit == hashwit
+        && from_imapping->hashwit == hashwit && from_iset->hashwit == hashwit
         && fromB_int(B_dictD_get(from_mapping, toB_int(17), NULL)) == 18
         && fromB_int(B_dict_base_getitem((B_dict_base)from_imapping, toB_int(17), showwit)) == 18
         && B_ISetD_isetD___contains__(NULL, from_iset, toB_int(17));

@@ -47,19 +47,9 @@ extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) voi
 
 export var B_dict_tableG_classes: [64]hash_table.TableClass = Table.classes("dict table");
 
-// struct acton_gc_entries in rts/common.h
-const GcEntries = opaque {};
-extern const acton_gc_hash_key_value: GcEntries;
-extern fn acton_gc_scan_descriptor(scan: *const anyopaque) usize;
-extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *anyopaque, limit: *anyopaque) *anyopaque;
-
-fn scan(t: *Table, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
-    return acton_gc_scan_entries(t, t.class.descriptor, t.entries(), env, @intCast(t.nentries), &acton_gc_hash_key_value, top, limit);
-}
-
 // Called by $register_builtin
 export fn B_dict_register_tables() callconv(.c) void {
-    Table.setScan(acton_gc_scan_descriptor(&scan));
+    hash_table.registerScan(&B_dict_tableG_classes, &Table.scan);
 }
 
 // Changes /////////////////////////////////////////////////////////////////////
@@ -69,14 +59,10 @@ fn rebuild(d: *Dict, size: usize) void {
     wbar.store(&d.table, .rebuilt(d, size));
 }
 
-fn len(d: *const Dict) usize {
-    return @intCast(d.numelements);
-}
-
 // Make room for more entries. When entries have been deleted, the new table
 // can be smaller than the old one.
 fn resize(d: *Dict) *Table {
-    rebuild(d, hash_table.bucketCount(3 * len(d), init_size));
+    rebuild(d, hash_table.bucketCount(3 * d.len(), init_size));
     return d.table.?;
 }
 
@@ -186,7 +172,7 @@ fn addItems(d: *Dict, iterable_wit: ?*Iterable, iterable: Word) void {
     var source: Dict = undefined;
     if (idict.itemsSource(d.hashwit, x, &source)) {
         d.numelements = source.numelements;
-        const n = len(d);
+        const n = d.len();
         if (n > 0) wbar.store(&d.table, idict.tableOf(&source, n / 2));
         return;
     }
@@ -195,7 +181,7 @@ fn addItems(d: *Dict, iterable_wit: ?*Iterable, iterable: Word) void {
 }
 
 export fn B_dictG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
-    const d = common.newIn(.normal, Dict{ .class = &B_dictG_methods, .hashwit = hashwit, .numelements = 0, .table = null });
+    const d = common.newIn(.normal, Dict{ .class = &B_dictG_methods, .hashwit = hashwit, .table = null, .numelements = 0 });
     addItems(d, wit, iterable);
     return d;
 }
@@ -210,25 +196,20 @@ export fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*Iterable, iterab
 
 // Reads ///////////////////////////////////////////////////////////////////////
 
-inline fn lookup(d: *const Dict, key: Word) ?*Entry {
-    const t = d.table orelse return null;
-    return t.find(d.hashwit, t.hashFor(d.hashwit, key), key);
-}
-
 export fn B_dict_bool(d: *Dict) callconv(.c) bool {
     return d.numelements > 0;
 }
 
 export fn B_dict_base_contains(d: *Dict, key: Word) callconv(.c) bool {
-    return d.numelements != 0 and lookup(d, key) != null;
+    return d.numelements != 0 and d.lookup(key) != null;
 }
 
 export fn B_dict_base_get(d: *Dict, key: Word, default: Word) callconv(.c) Word {
-    return (lookup(d, key) orelse return default).value;
+    return (d.lookup(key) orelse return default).value;
 }
 
 export fn B_dict_base_getitem(d: *Dict, key: Word, show_key: *Show) callconv(.c) Word {
-    return (lookup(d, key) orelse raiseKeyError(d.numelements, show_key, key)).value;
+    return (d.lookup(key) orelse raiseKeyError(d.numelements, show_key, key)).value;
 }
 
 // Constant messages, so that a raise allocates none
@@ -269,7 +250,7 @@ fn isPart(a: *const Dict, b: *const Dict, wit: *Eq) bool {
     const t = a.table.?;
     for (t.entries()[0..@intCast(t.nentries)]) |*e| {
         if (e.isDeleted()) continue;
-        const other = lookup(b, e.key) orelse return false;
+        const other = b.lookup(e.key) orelse return false;
         if (wit.ne(e.value, other.value)) return false;
     }
     return true;
@@ -345,25 +326,47 @@ fn doneOf(state: *State) *Dict {
     return @ptrCast(@alignCast(state.done));
 }
 
-fn unboxed(state: *State) *common.Int {
+pub fn unboxed(state: *State) *common.Int {
     return @ptrCast(@alignCast(common.stepDeserialize(state).?));
 }
 
-export fn B_dictD___serialize__(d: *Dict, state: *State) callconv(.c) void {
-    if (B_dict_base_get(doneOf(state), d, null)) |row_no| {
+// Serialize the number of the row of x, a dict or a set of class id, if it has
+// been serialized. Else register x under the number of the next row.
+pub fn serializedBefore(x: Word, id: c_int, state: *State) bool {
+    if (B_dict_base_get(doneOf(state), x, null)) |row_no| {
         const row: *common.Int = @ptrCast(@alignCast(row_no));
-        return @"$val_serialize"(-class_id, &row.val, state);
+        @"$val_serialize"(-id, &row.val, state);
+        return true;
     }
-    _ = B_dict_base_setitem(doneOf(state), d, int.boxed(state.row_no));
-    serializePayload(d, class_id, state);
+    _ = B_dict_base_setitem(doneOf(state), x, int.boxed(state.row_no));
+    return false;
+}
+
+// The object that row, from serializedBefore, stands for
+pub fn restoredBefore(row: *Row, state: *State) ?*anyopaque {
+    if (row.class_id >= 0) return null;
+    const row_no: i64 = @bitCast(@intFromPtr(row.blob()[0]));
+    return B_dict_base_get(doneOf(state), int.boxed(row_no), null).?;
+}
+
+// The idict or iset to restore, registered under the number of its row
+pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *State) *D {
+    const d = restored orelse d: {
+        const d = common.cleared(D, common.kindOf(D), class);
+        register(d, state);
+        break :d d;
+    };
+    d.class = class;
+    return d;
+}
+
+export fn B_dictD___serialize__(d: *Dict, state: *State) callconv(.c) void {
+    if (!serializedBefore(d, class_id, state)) serializePayload(d, class_id, state);
 }
 
 export fn B_dictD___deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
     const row = state.takeRow();
-    if (row.class_id < 0) {
-        const row_no: i64 = @bitCast(@intFromPtr(row.blob()[0]));
-        return @ptrCast(@alignCast(B_dict_base_get(doneOf(state), int.boxed(row_no), null).?));
-    }
+    if (restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
     const d = restored orelse common.cleared(Dict, .normal, &B_dictG_methods);
     d.class = &B_dictG_methods;
     register(d, state);
@@ -465,7 +468,7 @@ fn sourceOf(src: Word) ?*Dict {
     return d;
 }
 
-pub inline fn readKey(e: *const Entry) Word {
+pub inline fn readKey(e: anytype) Word {
     return e.key;
 }
 

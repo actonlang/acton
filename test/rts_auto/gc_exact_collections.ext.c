@@ -198,9 +198,9 @@ __attribute__((noinline, zero_call_used_regs("all-gpr")))
 static void make_set_hash(int64_t n) {
     B_set s = B_setG_new(ints(), NULL, NULL);
     for (int64_t i = 0; i < n; i++)
-        B_set_table_add(&s->data, target(i));
+        B_set_add(s, target(i));
     for (int64_t i = 0; i < n; i++)
-        hash_to_target(s->data.table, B_hash(ints(), same(i)), n + i);
+        hash_to_target(s->table, B_hash(ints(), same(i)), n + i);
     held = s;
 }
 
@@ -250,9 +250,9 @@ static void make_set_large(void) {
     B_set s = B_setG_new(ints(), NULL, NULL);
     held = s;
     for (int64_t i = 0; i < 1000; i++)
-        B_set_table_add(&s->data, target(i));
+        B_set_add(s, target(i));
     for (int64_t i = 0; i < 1000; i += 3)
-        B_set_table_discard(&s->data, same(i));
+        B_set_discard(s, same(i));
 }
 
 B_list gc_exact_collectionsQ_set_large(void) {

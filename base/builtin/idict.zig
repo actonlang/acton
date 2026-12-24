@@ -24,11 +24,10 @@ const Dict = dict.Dict;
 // IDICT_ID in registration.h
 const class_id = 72;
 
-const impl = @import("hash_tree.zig").Values(hash_table.KeyValue, "idict", &B_idictG_methods);
+const impl = @import("hash_tree.zig").Values(dict.Dict, "idict", &B_idictG_methods);
 const Idict = impl.Value;
-const Draft = impl.Draft;
+const Draft = Idict.Draft;
 const Iter = impl.Iter;
-pub const tableOf = impl.tableOf;
 
 extern var B_idictG_methods: Class;
 extern var B_IteratorG_methods: Class;
@@ -95,13 +94,10 @@ pub fn itemsSource(wit: *Hashable, iterable: *anyopaque, source: *Idict) bool {
 }
 
 export fn B_idictG_new(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Idict {
-    const wit = iterable_wit orelse return impl.newValue(hashwit, 0, null);
-    const x = iterable orelse return impl.newValue(hashwit, 0, null);
+    const wit = iterable_wit orelse return impl.newValue(.{ .hashwit = hashwit });
+    const x = iterable orelse return impl.newValue(.{ .hashwit = hashwit });
     var source: Idict = undefined;
-    if (itemsSource(hashwit, x, &source)) {
-        const n: usize = @intCast(source.numelements);
-        return impl.newValue(hashwit, n, if (n > 0) impl.tableOf(&source, 0) else null);
-    }
+    if (itemsSource(hashwit, x, &source)) return impl.newValue(impl.copy(&source, 0));
     var w: Draft = .empty(hashwit);
     if (wit == &B_CollectionD_SequenceD_listG_instance) {
         const list: *List = @ptrCast(@alignCast(x));
@@ -111,7 +107,15 @@ export fn B_idictG_new(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: W
         const it = wit.iter(x);
         while (it.next()) |item| put(&w, item, @intCast(w.d.numelements + 1));
     }
-    return impl.newValue(hashwit, @intCast(w.d.numelements), w.d.table);
+    return impl.newValue(w.d);
+}
+
+// A table with the entries of d, which has some, and with room for more. It is
+// no Idict, whose place on the stack could keep the table alive after its last
+// use.
+pub fn tableOf(d: *const Idict, room: usize) *hash_table.Table(hash_table.KeyValue) {
+    if (d.isChanged()) return impl.flat(d, room).table.?;
+    return .rebuilt(d, hash_table.sizeFor(d.len() + room, hash_table.init_size));
 }
 
 fn put(w: *Draft, item: Word, room: usize) void {
@@ -133,15 +137,8 @@ export fn B_FreezeD_dictD_freeze(_: *anyopaque, d: *Dict) callconv(.c) *Idict {
     return d;
 }
 
-// d with a table that holds all its entries
-fn flat(d: *const Idict) Idict {
-    var res = d.*;
-    if (impl.isChanged(d)) res.table = impl.tableOf(d, 0);
-    return res;
-}
-
 export fn B_idict_str(d: *Idict, keys: *Show, values: *Show) callconv(.c) *Str {
-    const f = flat(d);
+    const f = impl.flat(d, 0);
     return @"$FORMAT_len"("idict(%s)", 9, B_dict_base_str(&f, keys, values));
 }
 
@@ -149,19 +146,13 @@ export fn B_idict_str(d: *Idict, keys: *Show, values: *Show) callconv(.c) *Str {
 
 // An idict is restored flat
 export fn B_idictD___serialize__(d: *Idict, state: *State) callconv(.c) void {
-    var f = flat(d);
+    var f = impl.flat(d, 0);
     dict.serializePayload(&f, class_id, state);
 }
 
 export fn B_idictD___deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
-    const d = restored orelse d: {
-        const d = common.cleared(Idict, common.kindOf(Idict), &B_idictG_methods);
-        dict.register(d, state);
-        break :d d;
-    };
-    d.class = &B_idictG_methods;
-    const row = state.takeRow();
-    dict.deserializePayload(d, row, state);
+    const d = dict.restoredValue(Idict, &B_idictG_methods, restored, state);
+    dict.deserializePayload(d, state.takeRow(), state);
     return d;
 }
 
@@ -176,7 +167,7 @@ export fn B_idict_iter_start(it: *Iter, src: *Idict) callconv(.c) void {
 // entries before it. A flat idict keeps its positions.
 fn serializeIter(it: *Iter, state: *State) callconv(.c) void {
     var nxt = it.nxt;
-    if (impl.isChanged(it.src)) {
+    if (it.src.isChanged()) {
         var all: Iter = undefined;
         all.start(it.src);
         nxt = 0;
@@ -188,13 +179,23 @@ fn serializeIter(it: *Iter, state: *State) callconv(.c) void {
 
 const Methods = common.IteratorClass(Iter, Idict);
 
-// The contents of class, the class struct of the iterators that give read of
-// each entry
-fn methodsOf(comptime class: *const Methods, comptime name: [:0]const u8, comptime read: anytype) Methods {
+// The contents of class, the class struct of the iterators over the values of
+// V, idicts or isets, that give read of each entry
+pub fn iteratorClass(
+    comptime V: type,
+    comptime class: *const common.IteratorClass(V.Iter, V.Value),
+    comptime name: [:0]const u8,
+    comptime serialize: *const fn (*V.Iter, *State) callconv(.c) void,
+    comptime read: anytype,
+) common.IteratorClass(V.Iter, V.Value) {
     const own = struct {
-        fn deserialize(restored: ?*Iter, state: *State) callconv(.c) *Iter {
+        fn init(it: *V.Iter, src: *V.Value) callconv(.c) void {
+            it.start(src);
+        }
+
+        fn deserialize(restored: ?*V.Iter, state: *State) callconv(.c) *V.Iter {
             const it = restored orelse it: {
-                const it = common.cleared(Iter, common.kindOf(Iter), class);
+                const it = common.cleared(V.Iter, common.kindOf(V.Iter), class);
                 dict.register(it, state);
                 break :it it;
             };
@@ -211,37 +212,30 @@ fn methodsOf(comptime class: *const Methods, comptime name: [:0]const u8, compti
     };
     return .{
         .class = .{ .name = name, .superclass = &B_IteratorG_methods },
-        .__init__ = &B_idict_iter_start,
-        .__serialize__ = &serializeIter,
+        .__init__ = &own.init,
+        .__serialize__ = serialize,
         .__deserialize__ = &own.deserialize,
-        .__next__ = &Iter.Next(read).next,
+        .__next__ = &V.Iter.Next(read).next,
     };
 }
 
 export var B_IteratorD_idict_keysG_methods: Methods =
-    methodsOf(&B_IteratorD_idict_keysG_methods, "B_IteratorD_idict_keys", dict.readKey);
+    iteratorClass(impl, &B_IteratorD_idict_keysG_methods, "B_IteratorD_idict_keys", &serializeIter, dict.readKey);
 export var B_IteratorD_idict_valuesG_methods: Methods =
-    methodsOf(&B_IteratorD_idict_valuesG_methods, "B_IteratorD_idict_values", dict.readValue);
+    iteratorClass(impl, &B_IteratorD_idict_valuesG_methods, "B_IteratorD_idict_values", &serializeIter, dict.readValue);
 export var B_IteratorD_idict_itemsG_methods: Methods =
-    methodsOf(&B_IteratorD_idict_itemsG_methods, "B_IteratorD_idict_items", dict.readItem);
-
-fn newIter(class: *const Methods, src: *const Idict) *Iter {
-    var it: Iter = undefined;
-    it.start(src);
-    it.class = class;
-    return common.new(it);
-}
+    iteratorClass(impl, &B_IteratorD_idict_itemsG_methods, "B_IteratorD_idict_items", &serializeIter, dict.readItem);
 
 export fn B_idict_keys(d: *Idict) callconv(.c) *Iterator {
-    return @ptrCast(newIter(&B_IteratorD_idict_keysG_methods, d));
+    return @ptrCast(Iter.new(&B_IteratorD_idict_keysG_methods, d));
 }
 
 export fn B_idict_values(d: *Idict) callconv(.c) *Iterator {
-    return @ptrCast(newIter(&B_IteratorD_idict_valuesG_methods, d));
+    return @ptrCast(Iter.new(&B_IteratorD_idict_valuesG_methods, d));
 }
 
 export fn B_idict_items(d: *Idict) callconv(.c) *Iterator {
-    return @ptrCast(newIter(&B_IteratorD_idict_itemsG_methods, d));
+    return @ptrCast(Iter.new(&B_IteratorD_idict_itemsG_methods, d));
 }
 
 // Protocols ///////////////////////////////////////////////////////////////////

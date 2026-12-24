@@ -1,6 +1,6 @@
-// The immutable values over the hash table of hash_table.zig: the forms of an
-// idict and the operations on them, for entries with a value and for entries
-// without one, as an immutable set would have.
+// The immutable values over a hash table: the forms of an idict and an iset and
+// the operations on them. An idict has the table of hash_table.zig, and an iset
+// that of slot_table.zig.
 //
 // An operator that changes few entries of a large value makes one that keeps
 // the hash table of its operand and holds the changes in trees, in the way of
@@ -23,8 +23,6 @@ const alloc = common.alloc;
 const keep = common.keep;
 const hashOf = hash_table.hashOf;
 const sameHashing = hash_table.sameHashing;
-const sizeFor = hash_table.sizeFor;
-const init_size = hash_table.init_size;
 
 const bits = 5;
 // The children of a node
@@ -120,11 +118,13 @@ inline fn posOf(slot: u64) usize {
     return @as(u32, @truncate(slot));
 }
 
-// The values with entries of type Entry and the class struct class, called name
-pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *Class) type {
+// The values with the header V, a struct of a flat value in hash_table.zig or
+// slot_table.zig, and the class struct class, called name
+pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Class) type {
     return struct {
-        pub const Table = hash_table.Table(Entry);
-        pub const Value = hash_table.Header(Entry);
+        pub const Value = V;
+        const Entry = V.Entry;
+        const Base = V.Base;
 
         // An entry outside a table
         const Changed = extern struct {
@@ -149,15 +149,13 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
         // The entries of a value with changes. An entry has a position, and
         // the entries follow each other by position in an iteration. The
         // entries of base, the table that the changes started from, have the
-        // positions 0 to base.nentries - 1. at holds what differs from base:
+        // positions 0 to base.len() - 1. at holds what differs from base:
         // replaced entries, marks of deleted ones and the new entries, which
         // come after those of base. index holds the positions of the new
         // entries.
         pub const Tree = extern struct {
             class: *const TableClass = &tree_class,
-            // In the place of the size of a table
-            size: i64 = 0,
-            base: *const Table,
+            base: Base,
             at: ?*const At = null,
             index: ?*const Index = null,
             // The first unused position
@@ -167,20 +165,12 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             // Of the root of at
             shift: usize = 0,
 
-            comptime {
-                std.debug.assert(@offsetOf(Tree, "size") == @offsetOf(Table, "size"));
-            }
-
-            // The tree that a change of d, which has more than init_size
+            // The tree that a change of d, which has more than copy_limit
             // entries, starts from. A flat d is the base of the tree.
             fn open(d: *const Value) Tree {
-                if (isChanged(d)) return treeOf(d).*;
-                const t = d.table.?;
-                return .{ .base = t, .next = @intCast(t.nentries) };
-            }
-
-            inline fn baseLen(t: *const Tree) usize {
-                return @intCast(t.base.nentries);
+                if (d.isChanged()) return treeOf(d).*;
+                const base: Base = .of(d);
+                return .{ .base = base, .next = base.len() };
             }
 
             inline fn rootShift(t: *const Tree) Shift {
@@ -301,10 +291,8 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             // returned in a register, where a struct or an optional number
             // goes through memory, which took longer.
             fn find(t: *const Tree, wit: *Hashable, hash: u64, key: Word, pos: *usize) ?*const Entry {
-                const found = t.base.search(wit, hash, key, false);
-                if (found.entry) |e| {
-                    pos.* = found.ix;
-                    const changed = t.get(found.ix) orelse return e;
+                if (t.base.find(wit, hash, key, pos)) |e| {
+                    const changed = t.get(pos.*) orelse return e;
                     if (!changed.entry.isDeleted()) return &changed.entry;
                 }
                 return t.findNew(wit, hash, key, pos);
@@ -330,7 +318,7 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
 
             fn delete(t: *Tree, pos: usize, old: *const Entry) void {
                 t.set(pos, &deleted);
-                if (pos >= t.baseLen())
+                if (pos >= t.base.len())
                     t.index = removeSlot(t.index.?, 0, old.hash, pos);
             }
 
@@ -338,12 +326,11 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             // new table when t holds many changes, so that a chain of changes
             // makes one in every base / new_table of them.
             fn value(t: *const Tree, n: usize, a: *Value) *Value {
-                if (t.at == (if (isChanged(a)) treeOf(a).at else null)) return a;
-                if (n == 0) return newValue(a.hashwit, 0, null);
-                if (t.changed <= t.baseLen() / new_table + copy_limit)
-                    return newValue(a.hashwit, n, @ptrCast(common.new(t.*)));
-                const d = valueOf(a.hashwit, n, @ptrCast(t));
-                return newValue(a.hashwit, n, tableOf(&d, 0));
+                if (t.at == (if (a.isChanged()) treeOf(a).at else null)) return a;
+                if (n == 0) return newValue(.{ .hashwit = a.hashwit });
+                if (t.changed <= t.base.countFor(n) / new_table + copy_limit)
+                    return newValue(.ofChanges(a.hashwit, n, common.new(t.*)));
+                return newValue(flat(&.ofChanges(a.hashwit, n, t), 0));
             }
         };
 
@@ -379,34 +366,21 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
 
         // Values //////////////////////////////////////////////////////////////
 
-        pub inline fn isChanged(d: *const Value) bool {
-            const t = d.table orelse return false;
-            return t.size == 0;
-        }
-
         inline fn treeOf(d: *const Value) *const Tree {
             return @ptrCast(@alignCast(d.table.?));
         }
 
-        fn valueOf(wit: *Hashable, n: usize, t: ?*const Table) Value {
-            return .{ .class = class, .hashwit = wit, .numelements = @intCast(n), .table = @constCast(t) };
-        }
-
-        pub fn newValue(wit: *Hashable, n: usize, t: ?*const Table) *Value {
-            return common.new(valueOf(wit, n, t));
+        // A value with the header d
+        pub fn newValue(d: Value) *Value {
+            var v = d;
+            v.class = class;
+            return common.new(v);
         }
 
         // The flat value of the entries, whose keys differ and which hold the
         // hashes of their keys, as a constant
         pub fn constant(comptime wit: *Hashable, comptime entries: []const Entry) *const Value {
-            return comptime newValue(wit, entries.len, if (entries.len > 0) Table.constant(entries) else null);
-        }
-
-        // Whether the entries of d hold the hashes of their keys, which the
-        // entries of a table of init_size buckets may not
-        fn hasHashes(d: *const Value) bool {
-            const t = d.table orelse return false;
-            return t.size != init_size;
+            return comptime newValue(.constant(wit, entries));
         }
 
         // The entry of d, which has changes, with key
@@ -415,28 +389,26 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             return treeOf(d).find(d.hashwit, hashOf(d.hashwit, key), key, &pos);
         }
 
-        // The entry of d with key. A flat value is looked up as a dict is, and
-        // the lookup in the trees is out of line to keep the frame of this one
-        // small.
+        // The entry of d with key. A flat value is looked up as a dict or a set
+        // is, and the lookup in the trees is out of line to keep the frame of
+        // this one small.
         pub inline fn lookup(d: *const Value, key: Word) ?*const Entry {
-            const t = d.table orelse return null;
-            if (t.size == 0) return findChanged(d, key);
-            return t.find(d.hashwit, t.hashFor(d.hashwit, key), key);
+            if (d.isChanged()) return findChanged(d, key);
+            return d.lookup(key);
         }
 
         // The entry of d with the key of e. hashed tells whether e holds the
         // hash that d has for the key.
-        fn findEntry(d: *const Value, e: *const Entry, hashed: bool) ?*const Entry {
-            const t = d.table orelse return null;
-            const hash = if (hashed) e.hash else if (hasHashes(d)) hashOf(d.hashwit, e.key) else 0;
-            if (!isChanged(d)) return t.find(d.hashwit, hash, e.key);
+        pub fn findEntry(d: *const Value, e: *const Entry, hashed: bool) ?*const Entry {
+            const hash = if (hashed) e.hash else if (d.hasHashes()) hashOf(d.hashwit, e.key) else 0;
+            if (!d.isChanged()) return d.find(hash, e.key);
             var pos: usize = undefined;
             return treeOf(d).find(d.hashwit, hash, e.key, &pos);
         }
 
         // Iteration ///////////////////////////////////////////////////////////
 
-        // struct B_IteratorD_idict in idict.h
+        // struct B_IteratorD_idict in idict.h and B_IteratorD_iset in iset.h
         pub const Iter = extern struct {
             class: *const common.IteratorClass(Iter, Value),
             src: *const Value,
@@ -446,20 +418,28 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             base: usize,
             leaf: usize,
 
+            pub fn new(methods: *const common.IteratorClass(Iter, Value), src: *const Value) *Iter {
+                var it: Iter = undefined;
+                it.start(src);
+                it.class = methods;
+                return common.new(it);
+            }
+
             // Sets every field but class. The entries of a flat src are one
             // run.
             pub fn start(it: *Iter, src: *const Value) void {
                 it.src = src;
-                it.nxt = 0;
+                it.nxt = V.first;
                 it.run_end = 0;
                 it.base = 0;
                 it.leaf = 0;
                 it.end = 0;
-                const t = src.table orelse return;
-                if (t.size != 0) {
-                    it.end = t.nentries;
-                    it.run_end = t.nentries;
-                    it.base = @intFromPtr(t.entries());
+                if (src.table == null) return;
+                if (!src.isChanged()) {
+                    const base: Base = .of(src);
+                    it.end = @intCast(base.len());
+                    it.run_end = it.end;
+                    it.base = @intFromPtr(base.entries());
                 } else {
                     it.end = @intCast(treeOf(src).next);
                 }
@@ -469,7 +449,7 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             // set in run_end, base and leaf
             fn startRun(it: *Iter) bool {
                 if (it.nxt >= it.end) return false;
-                if (!isChanged(it.src)) {
+                if (!it.src.isChanged()) {
                     // it was restored
                     const nxt = it.nxt;
                     it.start(it.src);
@@ -547,6 +527,20 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             pub fn Next(comptime read: anytype) type {
                 return struct {
                     pub fn next(it: *Iter, out: *Word) callconv(.c) bool {
+                        // Go past empty places here, up to the end of a run
+                        // without changes
+                        if (V.sparse and it.leaf == 0) {
+                            var pos = it.nxt;
+                            while (pos < it.run_end) {
+                                const e: *const Entry = @ptrFromInt(it.base +% @as(usize, @intCast(pos)) *% @sizeOf(Entry));
+                                pos += 1;
+                                if (e.isDeleted()) continue;
+                                it.nxt = pos;
+                                out.* = read(e);
+                                return true;
+                            }
+                            it.nxt = pos;
+                        }
                         const e = it.step() orelse return it.nextAfterSeek(out);
                         out.* = read(e);
                         return true;
@@ -555,143 +549,50 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             }
         };
 
-        inline fn iterate(d: *const Value) Iter {
+        pub inline fn iterate(d: *const Value) Iter {
             var it: Iter = undefined;
             it.start(d);
             return it;
         }
 
-        // Tables //////////////////////////////////////////////////////////////
+        // Flat values //////////////////////////////////////////////////////////
 
-        // A table with the entries of d, without deleted ones, and with room
-        // for more entries
-        pub fn tableOf(d: *const Value, room: usize) *Table {
-            const size = sizeFor(len(d) + room, init_size);
-            if (!isChanged(d)) return .rebuilt(d, size);
-            const t: *Table = .init(size);
+        // d, or if it has changes, a flat value with its entries and with room
+        // for more
+        pub fn flat(d: *const Value, room: usize) Value {
+            if (!d.isChanged()) return d.*;
+            var res: Value = .sized(d.hashwit, d.len() + room);
             var it = iterate(d);
-            while (it.next()) |e| t.append(t.freeBucket(e.hash), e.*);
-            return t;
+            while (it.next()) |e| res.addNew(e.*);
+            return res;
         }
 
-        inline fn len(d: *const Value) usize {
-            return @intCast(d.numelements);
+        // The entries of d in a flat value with a table of its own, which has
+        // room for more
+        pub fn copy(d: *const Value, room: usize) Value {
+            if (d.numelements == 0) return .{ .hashwit = d.hashwit };
+            return if (d.isChanged()) flat(d, room) else d.copied(room);
         }
 
-        // A flat value that is being built. d has its entries, in a table that
-        // no other value holds if own is set.
-        pub const Draft = struct {
-            d: Value,
-            own: bool,
+        // A draft with the entries of a, and with room for more if it copies
+        // them
+        fn draftOf(a: *const Value, room: usize) V.Draft {
+            if (!a.isChanged()) return .{ .d = a.*, .own = false };
+            return .{ .d = flat(a, room) };
+        }
 
-            pub fn empty(wit: *Hashable) Draft {
-                return .{ .d = valueOf(wit, 0, null), .own = true };
-            }
-
-            // One with the entries of a, and with room for more if it copies
-            // them
-            fn open(a: *const Value, room: usize) Draft {
-                var w: Draft = .{ .d = a.*, .own = false };
-                if (isChanged(a)) {
-                    w.d.table = tableOf(a, room);
-                    w.own = true;
-                }
-                return w;
-            }
-
-            // Give w a table of its own with room for more entries, at the
-            // same indices unless it lacks the room
-            fn takeTable(w: *Draft, room: usize) void {
-                if (w.d.table) |t| {
-                    if (t.usable >= room) {
-                        if (!w.own) w.d.table = t.copy();
-                        w.own = true;
-                        return;
-                    }
-                }
-                w.d.table = .rebuilt(&w.d, sizeFor(len(&w.d) + room, init_size));
-                w.own = true;
-            }
-
-            fn hashFor(w: *const Draft, e: *const Entry, hashed: bool) u64 {
-                const t = w.d.table orelse return 0;
-                if (t.size == init_size) return 0;
-                return if (hashed) e.hash else hashOf(w.d.hashwit, e.key);
-            }
-
-            // The entry with the key of e
-            fn find(w: *const Draft, e: *const Entry, hashed: bool) ?*Entry {
-                const t = w.d.table orelse return null;
-                return t.find(w.d.hashwit, w.hashFor(e, hashed), e.key);
-            }
-
-            // old, an entry of w, in a table of w's own
-            fn ownEntry(w: *Draft, old: *Entry) *Entry {
-                if (w.own) return old;
-                const ix = w.d.table.?.indexOf(old);
-                w.takeTable(0);
-                return &w.d.table.?.entries()[ix];
-            }
-
-            // Add an entry with the key and value of e, whose key w does not
-            // have. room is the number of entries that w is expected to get,
-            // this one included.
-            fn append(w: *Draft, e: *const Entry, hashed: bool, room: usize) void {
-                if (!w.own or w.d.table == null or w.d.table.?.usable == 0)
-                    w.takeTable(@max(room, 1));
-                var entry = e.*;
-                entry.hash = w.hashFor(e, hashed);
-                const t = w.d.table.?;
-                t.append(t.freeBucket(entry.hash), entry);
-                w.d.numelements += 1;
-            }
-
-            // Give old, an entry of w, the value of e
-            fn replace(w: *Draft, old: *Entry, e: *const Entry) void {
-                if (old.sameValue(e)) return;
-                w.ownEntry(old).value = e.value;
-            }
-
-            // Delete old, an entry of w
-            fn delete(w: *Draft, old: *Entry) void {
-                const e = w.ownEntry(old);
-                const t = w.d.table.?;
-                if (t.size > init_size) t.clearBucket(t.bucketOf(e.hash, t.indexOf(e)));
-                e.* = .none;
-                w.d.numelements -= 1;
-            }
-
-            // Add an entry, or replace the one with its key
-            pub fn put(w: *Draft, entry: Entry, room: usize) void {
-                var e = entry;
-                e.hash = w.hashFor(&e, false);
-                if (w.find(&e, true)) |old| {
-                    if (@hasField(Entry, "value")) old.value = e.value;
-                    return;
-                }
-                // A table that grows from init_size buckets needs the hash
-                const hashed = w.d.table != null and w.d.table.?.size > init_size;
-                w.append(&e, hashed, room);
-            }
-
-            // The value of w, which was made from a
-            fn value(w: *Draft, a: *Value) *Value {
-                if (!w.own) return a;
-                const n = len(&w.d);
-                if (n == 0) return newValue(w.d.hashwit, 0, null);
-                const t = w.d.table.?;
-                const size = sizeFor(n, init_size);
-                if (2 * n < t.nentries or 4 * size <= t.size)
-                    w.d.table = .rebuilt(&w.d, size);
-                return newValue(w.d.hashwit, n, w.d.table);
-            }
-        };
+        // The value of w, which was made from a
+        fn finish(w: *V.Draft, a: *Value) *Value {
+            if (!w.own) return a;
+            w.trim();
+            return newValue(w.d);
+        }
 
         // Operators ///////////////////////////////////////////////////////////
 
         // Whether a change of n of the entries of a is made in a tree
-        fn isFew(a: *const Value, n: usize) bool {
-            return len(a) > copy_limit and n <= len(a) / few + 1;
+        pub fn isFew(a: *const Value, n: usize) bool {
+            return a.len() > copy_limit and n <= a.len() / few + 1;
         }
 
         // The entries of an operand b in an operation on a
@@ -705,7 +606,7 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
                 return .{
                     .it = iterate(b),
                     .wit = a.hashwit,
-                    .hashed = hasHashes(b) and sameHashing(a.hashwit, b.hashwit),
+                    .hashed = b.hasHashes() and sameHashing(a.hashwit, b.hashwit),
                 };
             }
 
@@ -717,92 +618,118 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             }
         };
 
+        // The operators that change a few entries of a, by its entries and those
+        // of b, in a tree
+
+        pub fn eitherFew(a: *Value, b: *const Value) *Value {
+            var from: Operand = .of(a, b);
+            var t: Tree = .open(a);
+            var n = a.len();
+            while (from.next()) |e| {
+                var pos: usize = undefined;
+                if (t.find(a.hashwit, e.hash, e.key, &pos)) |old| {
+                    if (!old.sameValue(&e)) t.replace(pos, old, &e);
+                } else {
+                    t.append(e);
+                    n += 1;
+                }
+            }
+            return t.value(n, a);
+        }
+
+        pub fn withoutFew(a: *Value, b: *const Value) *Value {
+            var from: Operand = .of(a, b);
+            var t: Tree = .open(a);
+            var n = a.len();
+            while (from.next()) |e| {
+                var pos: usize = undefined;
+                const old = t.find(a.hashwit, e.hash, e.key, &pos) orelse continue;
+                t.delete(pos, old);
+                n -= 1;
+            }
+            return t.value(n, a);
+        }
+
+        pub fn oneOfFew(a: *Value, b: *const Value) *Value {
+            var from: Operand = .of(a, b);
+            var t: Tree = .open(a);
+            var n = a.len();
+            while (from.next()) |e| {
+                var pos: usize = undefined;
+                if (t.find(a.hashwit, e.hash, e.key, &pos)) |old| {
+                    t.delete(pos, old);
+                    n -= 1;
+                } else {
+                    t.append(e);
+                    n += 1;
+                }
+            }
+            return t.value(n, a);
+        }
+
         // The entries of a, with the values of b for the keys that both have,
         // and then the entries of b with other keys
         pub fn either(a: *Value, b: *Value) *Value {
             if (b.numelements == 0 or a == b) return a;
             if (a.numelements == 0) return b;
-            var room = len(b);
+            var room = b.len();
+            if (isFew(a, room)) return eitherFew(a, b);
             var from: Operand = .of(a, b);
-            if (isFew(a, room)) {
-                var t: Tree = .open(a);
-                var n = len(a);
-                while (from.next()) |e| {
-                    var pos: usize = undefined;
-                    if (t.find(a.hashwit, e.hash, e.key, &pos)) |old| {
-                        if (!old.sameValue(&e)) t.replace(pos, old, &e);
-                    } else {
-                        t.append(e);
-                        n += 1;
-                    }
-                }
-                return t.value(n, a);
-            }
-            var w: Draft = .open(a, room);
+            var w = draftOf(a, room);
             while (from.it.next()) |e| : (room -= 1) {
                 if (w.find(e, from.hashed)) |old|
                     w.replace(old, e)
                 else
                     w.append(e, from.hashed, room);
             }
-            return w.value(a);
+            return finish(&w, a);
         }
 
         // The entries of a whose key is in b, if in is set, or else not in b.
         // They are at most limit.
         fn select(a: *Value, b: *const Value, in: bool, limit: usize) *Value {
-            var w: Draft = .empty(a.hashwit);
-            const hashed = hasHashes(a);
-            const same = hashed and hasHashes(b) and sameHashing(a.hashwit, b.hashwit);
+            var w: V.Draft = .empty(a.hashwit);
+            const hashed = a.hasHashes();
+            const same = hashed and b.hasHashes() and sameHashing(a.hashwit, b.hashwit);
             var it = iterate(a);
             while (it.next()) |e| {
                 if ((findEntry(b, e, same) != null) == in)
-                    w.append(e, hashed, limit - len(&w.d));
+                    w.append(e, hashed, limit - w.d.len());
             }
-            return if (w.d.numelements == a.numelements) a else w.value(a);
+            return if (w.d.numelements == a.numelements) a else finish(&w, a);
         }
 
         // The entries of a whose key is not in b
         pub fn without(a: *Value, b: *Value) *Value {
             if (a.numelements == 0 or b.numelements == 0) return a;
-            const is_few = isFew(a, len(b));
-            if (len(b) > len(a) or (len(a) > copy_limit and !is_few))
-                return select(a, b, false, len(a));
+            const is_few = isFew(a, b.len());
+            if (b.len() > a.len() or (a.len() > copy_limit and !is_few))
+                return select(a, b, false, a.len());
+            if (is_few) return withoutFew(a, b);
             var from: Operand = .of(a, b);
-            if (is_few) {
-                var t: Tree = .open(a);
-                var n = len(a);
-                while (from.next()) |e| {
-                    var pos: usize = undefined;
-                    const old = t.find(a.hashwit, e.hash, e.key, &pos) orelse continue;
-                    t.delete(pos, old);
-                    n -= 1;
-                }
-                return t.value(n, a);
-            }
-            var w: Draft = .open(a, 0);
+            var w = draftOf(a, 0);
             while (from.it.next()) |e| w.delete(w.find(e, from.hashed) orelse continue);
-            return w.value(a);
+            return finish(&w, a);
         }
 
         // The entries of a whose key is in b
         pub fn both(a: *Value, b: *Value) *Value {
             if (a.numelements == 0 or a == b) return a;
-            if (b.numelements == 0) return newValue(a.hashwit, 0, null);
-            if (!isFew(a, len(b))) return select(a, b, true, @min(len(a), len(b)));
+            if (b.numelements == 0) return newValue(.{ .hashwit = a.hashwit });
+            if (!isFew(a, b.len())) return select(a, b, true, @min(a.len(), b.len()));
             // The few entries of b are looked up in a and then put in the order
             // of a
             const t: Tree = .open(a);
-            const positions = common.pointerFree(usize, len(b));
+            const positions = common.pointerFree(usize, b.len());
             var n: usize = 0;
             var from: Operand = .of(a, b);
             while (from.next()) |e| {
                 if (t.find(a.hashwit, e.hash, e.key, &positions[n]) != null) n += 1;
             }
             std.mem.sortUnstable(usize, positions[0..n], {}, std.sort.asc(usize));
-            var w: Draft = .empty(a.hashwit);
+            var w: V.Draft = .empty(a.hashwit);
             for (positions[0..n], 0..) |pos, i| w.append(t.entryAt(pos), true, n - i);
-            return w.value(a);
+            return finish(&w, a);
         }
 
         // The entries of a whose key is not in b, and then those of b whose key
@@ -810,31 +737,17 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
         pub fn oneOf(a: *Value, b: *Value) *Value {
             if (b.numelements == 0) return a;
             if (a.numelements == 0) return b;
-            var room = len(b);
+            var room = b.len();
+            if (isFew(a, room)) return oneOfFew(a, b);
             var from: Operand = .of(a, b);
-            if (isFew(a, room)) {
-                var t: Tree = .open(a);
-                var n = len(a);
-                while (from.next()) |e| {
-                    var pos: usize = undefined;
-                    if (t.find(a.hashwit, e.hash, e.key, &pos)) |old| {
-                        t.delete(pos, old);
-                        n -= 1;
-                    } else {
-                        t.append(e);
-                        n += 1;
-                    }
-                }
-                return t.value(n, a);
-            }
-            var w: Draft = .open(a, room);
+            var w = draftOf(a, room);
             while (from.it.next()) |e| : (room -= 1) {
                 if (w.find(e, from.hashed)) |old|
                     w.delete(old)
                 else
                     w.append(e, from.hashed, room);
             }
-            return w.value(a);
+            return finish(&w, a);
         }
 
         // Comparisons /////////////////////////////////////////////////////////
@@ -842,7 +755,7 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
         // Whether d has the key of e with an equal value. An entry that holds
         // the same object as value in both is equal without a comparison, in
         // every form, as the parts are that two values share.
-        fn hasEntry(d: *const Value, e: *const Entry, hashed: bool, wit: *common.Eq) bool {
+        fn hasEntry(d: *const Value, e: *const Entry, hashed: bool, wit: Entry.ValueEq) bool {
             const other = findEntry(d, e, hashed) orelse return false;
             return e.equalValue(other, wit);
         }
@@ -850,7 +763,7 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
         // Whether d has the entries of t at the positions from from on that
         // node, at shift, stands for. Where other, the node of d there, is the
         // same object, both have the same entries.
-        fn hasNode(d: *const Value, t: *const Tree, node: ?*const At, other: ?*const At, shift: Shift, from: usize, wit: *common.Eq) bool {
+        fn hasNode(d: *const Value, t: *const Tree, node: ?*const At, other: ?*const At, shift: Shift, from: usize, wit: Entry.ValueEq) bool {
             if (node == other) return true;
             for (0..width) |k| {
                 const pos = from + (k << shift);
@@ -866,7 +779,7 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
                 const changed: ?*const Changed = @ptrCast(@alignCast(x));
                 const e = if (changed) |c| &c.entry else e: {
                     // d has a change here. Past its table, t can have no entry
-                    if (pos >= t.baseLen()) continue;
+                    if (pos >= t.base.len()) continue;
                     break :e &t.base.entries()[pos];
                 };
                 if (!e.isDeleted() and !hasEntry(d, e, true, wit)) return false;
@@ -875,16 +788,16 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
         }
 
         // Whether b has every entry of a
-        pub fn isPart(a: *const Value, b: *const Value, wit: *common.Eq) bool {
+        pub fn isPart(a: *const Value, b: *const Value, wit: Entry.ValueEq) bool {
             if (a.numelements == 0 or a.table == b.table) return true;
             if (b.numelements == 0) return false;
-            const hashed = hasHashes(a) and hasHashes(b) and sameHashing(a.hashwit, b.hashwit);
+            const hashed = a.hasHashes() and b.hasHashes() and sameHashing(a.hashwit, b.hashwit);
             if (hashed) {
                 // Values that come from one share its table and most of the
                 // changes
                 var t: Tree = .open(a);
                 var u: Tree = .open(b);
-                if (t.base == u.base) {
+                if (t.base.table == u.base.table) {
                     t.raise(u.shift);
                     u.raise(t.shift);
                     return hasNode(b, &t, t.at, u.at, t.rootShift(), 0, wit);
@@ -893,6 +806,16 @@ pub fn Values(comptime Entry: type, comptime name: []const u8, comptime class: *
             var it = iterate(a);
             while (it.next()) |e| {
                 if (!hasEntry(b, e, hashed, wit)) return false;
+            }
+            return true;
+        }
+
+        // Whether b has no key of a
+        pub fn isApart(a: *const Value, b: *const Value) bool {
+            const hashed = a.hasHashes() and sameHashing(a.hashwit, b.hashwit);
+            var it = iterate(a);
+            while (it.next()) |e| {
+                if (findEntry(b, e, hashed) != null) return false;
             }
             return true;
         }

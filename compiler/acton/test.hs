@@ -1106,19 +1106,20 @@ compilerTests =
                         ("idict_intersection", "B_idict_and"), ("idict_iand", "B_idict_and"),
                         ("idict_difference", "B_idict_sub"), ("idict_isub", "B_idict_sub"),
                         ("idict_xor", "B_idict_xor"), ("idict_ixor", "B_idict_xor"),
-                        ("set_contains", "B_set_table_contains"), ("set_missing", "B_set_table_contains"),
-                        ("iset_contains", "B_set_table_contains"), ("set_add", "B_set_table_add"),
-                        ("set_discard", "B_set_table_discard"), ("set_pop", "B_set_table_pop"),
-                        ("set_iterator", "B_set_base_iter"), ("iset_iterator", "B_set_base_iter"),
-                        ("set_equal", "B_set_table_eq"), ("set_not_equal", "B_set_table_eq"),
-                        ("set_lt", "B_set_table_gt"), ("set_le", "B_set_table_ge"),
-                        ("set_gt", "B_set_table_gt"), ("set_ge", "B_set_table_ge"),
-                        ("set_disjoint", "B_set_table_isdisjoint"), ("set_union", "B_set_base_union"),
-                        ("set_intersection", "B_set_base_intersection"), ("set_difference", "B_set_base_difference"),
-                        ("set_xor", "B_set_base_symmetric_difference"), ("iset_union", "B_set_base_union"),
-                        ("named_union", "B_set_base_union"), ("set_ior", "B_set_base_ior"),
-                        ("set_iand", "B_set_base_iand"), ("set_isub", "B_set_base_isub"),
-                        ("set_ixor", "B_set_base_ixor"), ("iset_hash", "B_set_hash_table")]
+                        ("set_contains", "B_set_contains"), ("set_missing", "B_set_contains"),
+                        ("iset_contains", "B_iset_contains"), ("set_add", "B_set_add"),
+                        ("set_discard", "B_set_discard"), ("set_pop", "B_set_pop"),
+                        ("set_iterator", "B_set_iter"), ("iset_iterator", "B_iset_iter"),
+                        ("set_equal", "B_set_eq"), ("set_not_equal", "B_set_eq"),
+                        ("set_lt", "B_set_gt"), ("set_le", "B_set_ge"),
+                        ("set_gt", "B_set_gt"), ("set_ge", "B_set_ge"),
+                        ("set_disjoint", "B_set_isdisjoint"), ("set_union", "B_set_or"),
+                        ("set_intersection", "B_set_and"), ("set_difference", "B_set_sub"),
+                        ("set_xor", "B_set_xor"), ("iset_union", "B_iset_or"),
+                        ("iset_difference", "B_iset_sub"), ("iset_equal", "B_iset_eq"),
+                        ("named_union", "B_set_or"), ("set_ior", "B_set_ior"),
+                        ("set_iand", "B_set_iand"), ("set_isub", "B_set_isub"),
+                        ("set_ixor", "B_set_ixor"), ("iset_hash", "B_iset_hash")]
           forM_ direct $ \(name, native) -> do
             let c = body name
             assertBool (name ++ " should call the shared native implementation") (native `isInfixOf` c)
@@ -1126,7 +1127,7 @@ compilerTests =
                   ["G_witness" | name `notElem` ["dict_lookup", "idict_lookup"]]
             assertBool (name ++ " should discard its receiver witness")
               (not (any (`isInfixOf` c) unused))
-          forM_ [("dict_update", "B_dict_base_update"), ("set_update", "B_set_base_update")] $ \(name,native) -> do
+          forM_ [("dict_update", "B_dict_base_update"), ("set_update", "B_set_update")] $ \(name,native) -> do
             let c = body name
             assertBool (name ++ " keeps its source Iterable witness")
               (native `isInfixOf` c && "B_Iterable" `isInfixOf` c)
@@ -1134,8 +1135,8 @@ compilerTests =
               (not (any (`isInfixOf` c) ["B_Mapping", "B_SetD", "G_new", "$class->"]))
           forM_ [("dict_total", "B_IteratorD_dict_items", "$dictD_U_items_init"),
                  ("idict_total", "B_IteratorD_idict", "B_idict_keys_init"),
-                 ("set_total", "B_IteratorD_set", "$setD_U_iter_init"),
-                 ("iset_total", "B_IteratorD_set", "$isetD_U_iter_init")] $ \(name,storage,init) -> do
+                 ("set_total", "B_IteratorD_set", "B_set_iter_init"),
+                 ("iset_total", "B_IteratorD_iset", "B_iset_iter_init")] $ \(name,storage,init) -> do
             let c = body name
             assertBool (name ++ " keeps its stack iterator")
               (("struct " ++ storage) `isInfixOf` c && init `isInfixOf` c)

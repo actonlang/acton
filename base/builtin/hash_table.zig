@@ -1,5 +1,4 @@
-// The hash table of dict and idict, for entries with a value and for entries
-// without one, as a set would have.
+// The hash table of dict and idict.
 //
 // A table is one object: a header, an array of indices of size buckets and an
 // array of entries. The entries lie in the order in which they were added.
@@ -41,11 +40,11 @@ const deleted: Word = @ptrFromInt(1);
 
 // The entry of a dict or an idict
 pub const KeyValue = extern struct {
-    hash: u64,
     key: Word,
     value: Word,
+    hash: u64,
 
-    pub const none: KeyValue = .{ .hash = 0, .key = null, .value = deleted };
+    pub const none: KeyValue = .{ .key = null, .value = deleted, .hash = 0 };
     const classes = &B_dict_tableG_classes;
 
     pub inline fn isDeleted(e: *const KeyValue) bool {
@@ -57,34 +56,42 @@ pub const KeyValue = extern struct {
         return e.value == other.value;
     }
 
-    pub inline fn equalValue(e: *const KeyValue, other: *const KeyValue, wit: *Eq) bool {
+    // What equalValue compares two values with
+    pub const ValueEq = *Eq;
+
+    pub inline fn equalValue(e: *const KeyValue, other: *const KeyValue, wit: ValueEq) bool {
         return e.sameValue(other) or !wit.ne(e.value, other.value);
     }
 };
 
-// The entry of a set, whose tables have the classes table_classes
-pub fn Key(comptime table_classes: *[64]TableClass) type {
-    return extern struct {
-        hash: u64,
-        key: Word,
+// struct acton_gc_entries in rts/common.h
+const GcEntries = extern struct {
+    stride: usize,
+    per: usize,
+    bm: usize,
+};
 
-        const Self = @This();
+extern fn acton_gc_scan_descriptor(scan: *const anyopaque) usize;
+extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *anyopaque, limit: *anyopaque) *anyopaque;
 
-        pub const none: Self = .{ .hash = 0, .key = deleted };
-        const classes = table_classes;
-
-        pub inline fn isDeleted(e: *const Self) bool {
-            return e.key == deleted;
-        }
-
-        pub inline fn sameValue(_: *const Self, _: *const Self) bool {
-            return true;
-        }
-
-        pub inline fn equalValue(_: *const Self, _: *const Self, _: *Eq) bool {
-            return true;
-        }
+// The body of the scan function of a table t, which marks n entries of type
+// Entry, from entries on, as env says
+pub inline fn scanEntries(comptime Entry: type, t: *anyopaque, class: *const TableClass, entries: [*]Entry, env: usize, n: usize, top: *anyopaque, limit: *anyopaque) *anyopaque {
+    const stride = @sizeOf(Entry) / 8;
+    const per = common.descriptor_words / stride;
+    const layout = struct {
+        const gc_entries: GcEntries = .{ .stride = stride, .per = per, .bm = common.descriptor([per]Entry) };
     };
+    return acton_gc_scan_entries(t, class.descriptor, entries, env, n, &layout.gc_entries, top, limit);
+}
+
+// Give the classes without a bitmap descriptor the scan function, a mark
+// procedure of the collector. Called once, before the first table is made.
+pub fn registerScan(classes: *[64]TableClass, scan: *const anyopaque) void {
+    const descriptor = acton_gc_scan_descriptor(scan);
+    for (classes) |*c| {
+        if (c.descriptor == 0) c.descriptor = descriptor;
+    }
 }
 
 // The most entries of a table of size buckets
@@ -181,7 +188,7 @@ pub fn Table(comptime Entry: type) type {
         // file of a type. The collector marks the pointers of every entry of a
         // small table by the bitmap descriptor of its class, and those of the
         // entries that a larger table counts in nentries by a mark procedure,
-        // which setScan sets. The entries after those hold no pointer.
+        // which calls scan. The entries after those hold no pointer.
         pub fn classes(comptime name: [*:0]const u8) [64]TableClass {
             var res: [64]TableClass = undefined;
             for (&res, 0..) |*c, i| c.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
@@ -191,10 +198,8 @@ pub fn Table(comptime Entry: type) type {
             return res;
         }
 
-        pub fn setScan(descriptor: usize) void {
-            for (Entry.classes) |*c| {
-                if (c.descriptor == 0) c.descriptor = descriptor;
-            }
+        pub fn scan(t: *Self, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
+            return scanEntries(Entry, t, t.class, t.entries(), env, @intCast(t.nentries), top, limit);
         }
 
         // A table of size buckets, a power of two of at least init_size, with
@@ -376,15 +381,217 @@ pub fn Table(comptime Entry: type) type {
     };
 }
 
-// struct B_dict and struct B_idict
-pub fn Header(comptime Entry: type) type {
+// struct B_dict and struct B_idict. An idict with changes has a Tree of
+// hash_tree.zig as table, whose size is 0.
+pub fn Header(comptime Entry_: type) type {
     return extern struct {
-        class: *Class,
+        class: *Class = undefined,
         // How to hash and compare the keys, set by the constructor
         hashwit: *Hashable,
         // The number of entries without the deleted ones
-        numelements: i64,
-        table: ?*Table(Entry),
+        numelements: i64 = 0,
+        table: ?*Table(Entry) = null,
+
+        const Self = @This();
+        pub const Entry = Entry_;
+
+        pub inline fn len(d: *const Self) usize {
+            return @intCast(d.numelements);
+        }
+
+        // The entry with key, of a flat value
+        pub inline fn lookup(d: *const Self, key: Word) ?*Entry {
+            const t = d.table orelse return null;
+            return t.find(d.hashwit, t.hashFor(d.hashwit, key), key);
+        }
+
+        // The rest is for hash_tree.zig ///////////////////////////////////////
+
+        // The first position that can have an entry
+        pub const first = 0;
+        // Whether many positions have none
+        pub const sparse = false;
+
+        pub inline fn isChanged(d: *const Self) bool {
+            const t = d.table orelse return false;
+            return t.size == 0;
+        }
+
+        // Whether the entries hold the hashes of their keys, which the entries
+        // of a table of init_size buckets may not
+        pub inline fn hasHashes(d: *const Self) bool {
+            const t = d.table orelse return false;
+            return t.size != init_size;
+        }
+
+        // The entry with key, of a flat value. hash is not read if the entries
+        // hold none.
+        pub inline fn find(d: *const Self, hash: u64, key: Word) ?*Entry {
+            const t = d.table orelse return null;
+            return t.find(d.hashwit, hash, key);
+        }
+
+        // The value of n entries in tree
+        pub fn ofChanges(hashwit: *Hashable, n: usize, tree: *const anyopaque) Self {
+            return .{ .hashwit = hashwit, .table = @ptrCast(@alignCast(@constCast(tree))), .numelements = @intCast(n) };
+        }
+
+        // An empty value with room for n entries
+        pub fn sized(hashwit: *Hashable, n: usize) Self {
+            return .{ .hashwit = hashwit, .table = .init(sizeFor(n, init_size)) };
+        }
+
+        // Add an entry with its hash and with a key that d does not have, for
+        // which d has room
+        pub inline fn addNew(d: *Self, e: Entry) void {
+            const t = d.table.?;
+            t.append(t.freeBucket(e.hash), e);
+            d.numelements += 1;
+        }
+
+        // A copy of a flat value in a table of its own, with room for more
+        pub fn copied(d: *const Self, room: usize) Self {
+            var res = d.*;
+            res.table = .rebuilt(d, sizeFor(d.len() + room, init_size));
+            return res;
+        }
+
+        pub fn constant(comptime hashwit: *Hashable, comptime from: []const Entry) Self {
+            return .{
+                .hashwit = hashwit,
+                .table = if (from.len > 0) @constCast(Table(Entry).constant(from)) else null,
+                .numelements = from.len,
+            };
+        }
+
+        // The table that a tree has the changes of
+        pub const Base = extern struct {
+            // In the place of the size of a table
+            size: i64 = 0,
+            table: *const Table(Entry),
+
+            pub inline fn of(d: *const Self) Base {
+                return .{ .table = d.table.? };
+            }
+
+            // The number of positions
+            pub inline fn len(b: Base) usize {
+                return @intCast(b.table.nentries);
+            }
+
+            // A value of n entries can have a part of this number as changes
+            pub inline fn countFor(b: Base, _: usize) usize {
+                return b.len();
+            }
+
+            pub inline fn entries(b: Base) [*]Entry {
+                return b.table.entries();
+            }
+
+            // The entry with key, and its position in pos
+            pub inline fn find(b: Base, hashwit: *Hashable, hash: u64, key: Word, pos: *usize) ?*Entry {
+                const found = b.table.search(hashwit, hash, key, false);
+                const e = found.entry orelse return null;
+                pos.* = found.ix;
+                return e;
+            }
+        };
+
+        // A flat value that is being built. d has its entries, in a table that
+        // no other value holds if own is set.
+        pub const Draft = struct {
+            d: Self,
+            own: bool = true,
+
+            pub fn empty(hashwit: *Hashable) Draft {
+                return .{ .d = .{ .hashwit = hashwit } };
+            }
+
+            // Give w a table of its own with room for more entries, at the
+            // same indices unless it lacks the room
+            fn takeTable(w: *Draft, room: usize) void {
+                if (w.d.table) |t| {
+                    if (t.usable >= room) {
+                        if (!w.own) w.d.table = t.copy();
+                        w.own = true;
+                        return;
+                    }
+                }
+                w.d.table = .rebuilt(&w.d, sizeFor(w.d.len() + room, init_size));
+                w.own = true;
+            }
+
+            fn hashFor(w: *const Draft, e: *const Entry, hashed: bool) u64 {
+                const t = w.d.table orelse return 0;
+                if (t.size == init_size) return 0;
+                return if (hashed) e.hash else hashOf(w.d.hashwit, e.key);
+            }
+
+            // The entry with the key of e. hashed tells whether e holds the
+            // hash that w has for the key.
+            pub fn find(w: *const Draft, e: *const Entry, hashed: bool) ?*Entry {
+                const t = w.d.table orelse return null;
+                return t.find(w.d.hashwit, w.hashFor(e, hashed), e.key);
+            }
+
+            // old, an entry of w, in a table of w's own
+            fn ownEntry(w: *Draft, old: *Entry) *Entry {
+                if (w.own) return old;
+                const ix = w.d.table.?.indexOf(old);
+                w.takeTable(0);
+                return &w.d.table.?.entries()[ix];
+            }
+
+            // Add an entry with the key and value of e, whose key w does not
+            // have. room is the number of entries that w is expected to get,
+            // this one included.
+            pub fn append(w: *Draft, e: *const Entry, hashed: bool, room: usize) void {
+                if (!w.own or w.d.table == null or w.d.table.?.usable == 0)
+                    w.takeTable(@max(room, 1));
+                var entry = e.*;
+                entry.hash = w.hashFor(e, hashed);
+                w.d.addNew(entry);
+            }
+
+            // Give old, an entry of w, the value of e
+            pub fn replace(w: *Draft, old: *Entry, e: *const Entry) void {
+                if (old.sameValue(e)) return;
+                w.ownEntry(old).value = e.value;
+            }
+
+            // Delete old, an entry of w
+            pub fn delete(w: *Draft, old: *Entry) void {
+                const e = w.ownEntry(old);
+                const t = w.d.table.?;
+                if (t.size > init_size) t.clearBucket(t.bucketOf(e.hash, t.indexOf(e)));
+                e.* = .none;
+                w.d.numelements -= 1;
+            }
+
+            // Add an entry, or replace the one with its key
+            pub fn put(w: *Draft, entry: Entry, room: usize) void {
+                var e = entry;
+                e.hash = w.hashFor(&e, false);
+                if (w.find(&e, true)) |old| {
+                    old.value = e.value;
+                    return;
+                }
+                // A table that grows from init_size buckets needs the hash
+                const hashed = w.d.table != null and w.d.table.?.size > init_size;
+                w.append(&e, hashed, room);
+            }
+
+            // Give w a smaller table if deletions have left many places in it
+            pub fn trim(w: *Draft) void {
+                const n = w.d.len();
+                const t = w.d.table orelse return;
+                const size = sizeFor(n, init_size);
+                if (n == 0)
+                    w.d.table = null
+                else if (2 * n < t.nentries or 4 * size <= t.size)
+                    w.d.table = .rebuilt(&w.d, size);
+            }
+        };
     };
 }
 

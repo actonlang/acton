@@ -13,12 +13,11 @@ B_list B_mk_list(int len, ...) {
 }
 
 B_set B_mk_set(int len, B_Hashable w,...) {
-    B_set res = B_setG_new(w, NULL, NULL);
+    B_set res = B_set_sized(w, len);
     va_list args;
     va_start(args, w);
     for (int i=0; i < len; i++) {
-        $WORD elem = va_arg(args, $WORD);
-        B_set_add_entry(res, elem, B_hash(w, elem));
+        B_set_add(res, va_arg(args, $WORD));
     }
     return res;
 }

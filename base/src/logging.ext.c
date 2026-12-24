@@ -60,7 +60,7 @@ static B_str logging_repr(B_Show witness, B_value value) {
         case ILIST_ID: return B_ilist_str((B_ilist)value, witness);
         case DICT_ID: return B_dict_base_str((B_dict_base)value, witness, witness);
         case IDICT_ID: return B_idict_str((B_idict)value, witness, witness);
-        case SET_ID: return B_set_table_str(&((B_set)value)->data, witness);
+        case SET_ID: return B_set_str((B_set)value, witness);
         case ISET_ID: return B_iset_str((B_iset)value, witness);
         case ARRAY_ID: return B_array_str((B_array)value, NULL);
         case TUPLE_ID: {

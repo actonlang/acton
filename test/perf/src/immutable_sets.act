@@ -1,0 +1,316 @@
+import testing
+
+
+# iset values of scale elements, against a set that does the same work. The
+# flat inputs are frozen sets. An edit makes a new value from the input, and
+# each body makes EDITS of them, always from the same input. The rebuild cases
+# copy every element into a new set, change that and freeze it.
+EDITS = 16
+READS = 1000
+
+def random_indexes(count: int, n: int) -> list[int]:
+    """count pseudo-random numbers from 0 to n - 1"""
+    x = 42
+    res: list[int] = []
+    for _ in range(count):
+        x = (x * 1103515245 + 12345) % 2147483648
+        res.append((x // 256) % n)
+    return res
+
+def str_elem(i: int) -> str:
+    return "device-{i}"
+
+def int_elem(i: int) -> int:
+    return i
+
+def set_of[K(Hashable)](elem: pure(int) -> K, n: int) -> set[K]:
+    return set([elem(i) for i in range(n)])
+
+def elems_of[K(Hashable)](elem: pure(int) -> K, count: int, n: int) -> list[K]:
+    """count random elements of a value of n, in objects of their own"""
+    return [elem(i) for i in random_indexes(count, n)]
+
+def new_elems[K(Hashable)](elem: pure(int) -> K, n: int) -> list[K]:
+    return [elem(n + i) for i in range(EDITS)]
+
+def changed[K(Hashable)](elem: pure(int) -> K, n: int) -> iset[K]:
+    """The elements 0 to n - 1, a sixteenth of which has been added to the
+    others"""
+    late = iset([elem(i) for i in range(n - n // 16, n)])
+    return freeze(set_of(elem, n - n // 16)) | late
+
+
+# Edits of one element, and of ten and a thousand at once
+
+def _test_add_rebuild_str(t: testing.SyncT):
+    s = freeze(set_of(str_elem, t.scale()))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in new_elems(str_elem, t.scale()):
+            n = set(s)
+            n.add(x)
+            total += len(freeze(n))
+    testing.assertEqual(total, repeats * EDITS * (len(s) + 1))
+
+def add_one[K(Hashable)](t: testing.SyncT, s: iset[K], elems: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in elems:
+            total += len(s | iset([x]))
+    testing.assertEqual(total, repeats * EDITS * (len(s) + 1))
+
+def remove_one[K(Hashable)](t: testing.SyncT, s: iset[K], elems: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in elems:
+            total += len(s - iset([x]))
+    testing.assertEqual(total, repeats * EDITS * (len(s) - 1))
+
+def _test_add_flat_str(t: testing.SyncT):
+    add_one(t, freeze(set_of(str_elem, t.scale())), new_elems(str_elem, t.scale()))
+
+def _test_add_flat_int(t: testing.SyncT):
+    add_one(t, freeze(set_of(int_elem, t.scale())), new_elems(int_elem, t.scale()))
+
+def _test_add_changed_str(t: testing.SyncT):
+    add_one(t, changed(str_elem, t.scale()), new_elems(str_elem, t.scale()))
+
+def _test_remove_flat_str(t: testing.SyncT):
+    remove_one(t, freeze(set_of(str_elem, t.scale())), elems_of(str_elem, EDITS, t.scale()))
+
+def _test_remove_changed_str(t: testing.SyncT):
+    remove_one(t, changed(str_elem, t.scale()), elems_of(str_elem, EDITS, t.scale()))
+
+def batch(t: testing.SyncT, count: int):
+    """Add count elements at once"""
+    s = freeze(set_of(str_elem, t.scale()))
+    more = iset([str_elem(t.scale() + i) for i in range(count)])
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(s | more)
+    testing.assertEqual(total, repeats * (len(s) + count))
+
+def _test_batch_10(t: testing.SyncT):
+    batch(t, 10)
+
+def _test_batch_1000(t: testing.SyncT):
+    batch(t, 1000)
+
+def halves(n: int) -> (a: iset[int], b: iset[int]):
+    """Two values of n elements that have half of them in common"""
+    return (a=freeze(set_of(int_elem, n)), b=iset(range(n // 2, n + n // 2)))
+
+def _test_or_half(t: testing.SyncT):
+    ab = halves(t.scale())
+    last = ab.a
+    for _ in t.loop():
+        last = ab.a | ab.b
+    testing.assertTrue(len(last) >= t.scale())
+
+def _test_and_half(t: testing.SyncT):
+    ab = halves(t.scale())
+    last = ab.a
+    for _ in t.loop():
+        last = ab.a & ab.b
+    testing.assertTrue(len(last) <= t.scale())
+
+def _test_sub_half(t: testing.SyncT):
+    ab = halves(t.scale())
+    last = ab.a
+    for _ in t.loop():
+        last = ab.a - ab.b
+    testing.assertTrue(len(last) <= t.scale())
+
+
+# A thousand edits, each of the value that the one before made
+
+def _test_chain_set_str(t: testing.SyncT):
+    s = set_of(str_elem, t.scale())
+    n = len(s)
+    elems = elems_of(str_elem, READS, n)
+    for _ in t.loop():
+        for x in elems:
+            s.discard(x)
+            s.add(x)
+    testing.assertEqual(len(s), n)
+
+def _test_chain_str(t: testing.SyncT):
+    s = freeze(set_of(str_elem, t.scale()))
+    elems = [iset([x]) for x in elems_of(str_elem, READS, len(s))]
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        e = s
+        for x in elems:
+            e -= x
+            e |= x
+        total += len(e)
+    testing.assertEqual(total, repeats * len(s))
+
+def _test_build_set(t: testing.SyncT):
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        s: set[int] = set([])
+        for i in range(n):
+            s.add(i)
+        total += len(s)
+    testing.assertEqual(total, repeats * n)
+
+def _test_build(t: testing.SyncT):
+    """Add one element at a time to an empty iset"""
+    n = t.scale()
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        s: iset[int] = iset()
+        for i in range(n):
+            s |= iset([i])
+        total += len(s)
+    testing.assertEqual(total, repeats * n)
+
+def _test_iset_from_list(t: testing.SyncT):
+    xs = list(range(t.scale()))
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(iset(xs))
+    testing.assertEqual(total, repeats * len(xs))
+
+def _test_iset_from_set(t: testing.SyncT):
+    s = set_of(int_elem, t.scale())
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        total += len(iset(s))
+    testing.assertEqual(total, repeats * len(s))
+
+
+# Reads: READS random elements, and one pass over every element
+
+def contains_set[K(Hashable)](t: testing.SyncT, s: set[K], elems: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in elems:
+            if x in s:
+                total += 1
+    testing.assertEqual(total, repeats * len(elems))
+
+def contains_iset[K(Hashable)](t: testing.SyncT, s: iset[K], elems: list[K]):
+    total = 0
+    repeats = 0
+    for _ in t.loop():
+        repeats += 1
+        for x in elems:
+            if x in s:
+                total += 1
+    testing.assertEqual(total, repeats * len(elems))
+
+def _test_contains_set_str(t: testing.SyncT):
+    contains_set(t, set_of(str_elem, t.scale()), elems_of(str_elem, READS, t.scale()))
+
+def _test_contains_flat_str(t: testing.SyncT):
+    contains_iset(t, freeze(set_of(str_elem, t.scale())), elems_of(str_elem, READS, t.scale()))
+
+def _test_contains_changed_str(t: testing.SyncT):
+    contains_iset(t, changed(str_elem, t.scale()), elems_of(str_elem, READS, t.scale()))
+
+def _test_contains_set_int(t: testing.SyncT):
+    contains_set(t, set_of(int_elem, t.scale()), elems_of(int_elem, READS, t.scale()))
+
+def _test_contains_flat_int(t: testing.SyncT):
+    contains_iset(t, freeze(set_of(int_elem, t.scale())), elems_of(int_elem, READS, t.scale()))
+
+def _test_contains_changed_int(t: testing.SyncT):
+    contains_iset(t, changed(int_elem, t.scale()), elems_of(int_elem, READS, t.scale()))
+
+def _test_iterate_set(t: testing.SyncT):
+    s = set_of(int_elem, t.scale())
+    total = 0
+    for _ in t.loop():
+        for x in s:
+            total += x
+    testing.assertTrue(total >= 0)
+
+def iterate_iset(t: testing.SyncT, s: iset[int]):
+    total = 0
+    for _ in t.loop():
+        for x in s:
+            total += x
+    testing.assertTrue(total >= 0)
+
+def _test_iterate_flat(t: testing.SyncT):
+    iterate_iset(t, freeze(set_of(int_elem, t.scale())))
+
+def _test_iterate_changed(t: testing.SyncT):
+    iterate_iset(t, changed(int_elem, t.scale()))
+
+def equal(t: testing.SyncT, a: iset[str], b: iset[str]):
+    same = True
+    for _ in t.loop():
+        same = same and a == b
+    testing.assertTrue(same)
+
+def _test_eq_flat(t: testing.SyncT):
+    equal(t, freeze(set_of(str_elem, t.scale())), freeze(set_of(str_elem, t.scale())))
+
+def _test_eq_version(t: testing.SyncT):
+    """Compare a value with one from which an element was removed and that got
+    it back"""
+    a = freeze(set_of(str_elem, t.scale()))
+    one = iset([str_elem(0)])
+    equal(t, a, a - one | one)
+
+def hash_of(t: testing.SyncT, s: iset[str]):
+    total = u64(0)
+    for _ in t.loop():
+        total ^= hash(s)
+    testing.assertTrue(total >= u64(0))
+
+def _test_hash_flat(t: testing.SyncT):
+    hash_of(t, freeze(set_of(str_elem, t.scale())))
+
+def _test_hash_changed(t: testing.SyncT):
+    hash_of(t, changed(str_elem, t.scale()))
+
+
+# Many small values: scale of 1 to 16 elements each, and READS edits of them
+
+def small_sets(n: int) -> list[iset[int]]:
+    return [freeze(set_of(int_elem, i % 16 + 1)) for i in range(n)]
+
+def _test_small_add(t: testing.SyncT):
+    sets = small_sets(t.scale())
+    indexes = random_indexes(READS, len(sets))
+    one = iset([-1])
+    total = 0
+    for _ in t.loop():
+        for i in indexes:
+            total += len(sets[i] | one)
+    testing.assertTrue(total >= 0)
+
+def _test_small_contains(t: testing.SyncT):
+    sets = small_sets(t.scale())
+    indexes = random_indexes(READS, len(sets))
+    total = 0
+    for _ in t.loop():
+        for i in indexes:
+            if 0 in sets[i]:
+                total += 1
+    testing.assertTrue(total >= 0)

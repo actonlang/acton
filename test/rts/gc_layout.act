@@ -19,24 +19,25 @@
 #
 # Of the builtin classes that base writes in C, the objects that $NEW and
 # $DNEW make are in the kinds of their field lists, and so are all bigints,
-# arrays, bitarrays and bitsets, the ilists that ilist.zig makes and the idicts
-# that idict.zig makes and their iterators, and the iterators of str and bytes,
-# which str.c makes. An object of these that mixes pointers and scalars is in
-# the class kind, and both points above hold for it, where its pointer words
-# hold the only references to its data, its digits or what it iterates
-# over. The program checks this for:
+# arrays, bitarrays and bitsets, the ilists that ilist.zig makes, the idicts
+# and isets that idict.zig and iset.zig make and their iterators, and the
+# iterators of str and bytes, which str.c makes. An object of these that mixes
+# pointers and scalars is in the class kind, and both points above hold for it,
+# where its pointer words hold the only references to its data, its digits or
+# what it iterates over. The program checks this for:
 #
 # - bigints, arrays, bitarrays and bitsets, made by their constructors or
 #   other C code and by deserialize;
 # - ilists that are views and trees, made by slices and +, and the flat ones
 #   that deserialize makes of them;
-# - idicts with changes, made by |, with the objects of C code that hold the
-#   changes and an entry, and the flat ones that deserialize makes of them;
+# - idicts and isets with changes, made by |, with the objects of hash_tree.zig
+#   that hold the changes and an entry, and the flat ones that deserialize
+#   makes of them;
 # - the iterators of these and of a str, made by iter and by deserialize,
 #   those of bytes and a bytearray, made by iter, and those of a list, of the
 #   keys, values and items of a dict and of a set, made by deserialize;
-# - the lists, ilists, sets and isets that their constructors make, the
-#   isets that deserialize makes and the dict of env.rts.perf_info().
+# - the lists, ilists and isets that their constructors make, the isets that
+#   deserialize makes and the dict of env.rts.perf_info().
 #
 # Before the collections the program zeroes the stack below its frame and
 # the caller-saved registers, as a guard against copies of pointers that
@@ -156,6 +157,17 @@ def changes_of(d: idict[int, list[int]]) -> value:
 def replaced_entry_of(d: idict[int, list[int]]) -> value:
     NotImplemented
 
+# An iset of 20 strs, to which | added another
+def changed_set(n: int) -> iset[str]:
+    return iset([text(n + j) for j in range(20)]) | iset([text(n + 100)])
+
+# The object that holds the changes of s, and the entry that | added
+def set_changes_of(s: iset[str]) -> value:
+    NotImplemented
+
+def added_entry_of(s: iset[str]) -> value:
+    NotImplemented
+
 # An object of each builtin class written in C that mixes pointers and
 # scalars, made by its constructor, by other C code or by iter, but the
 # iterators of bytes and of a bytearray, which serialize does not know
@@ -180,6 +192,8 @@ def builtins(n: int) -> list[value]:
     objs.append(changed(n).keys())
     objs.append(changed(n).values())
     objs.append(changed(n).items())
+    objs.append(changed_set(n))
+    objs.append(iter(changed_set(n)))
     return objs
 
 def byte_iterators(n: int) -> list[Iterator[int]]:
@@ -207,13 +221,12 @@ def collection_objects(n: int) -> list[value]:
 def copies(objs: list[value]) -> list[value]:
     return [deserialize(serialize(o)) for o in objs]
 
-# The list, ilist, set and iset that their constructors make with $NEW
+# The list, ilist and iset that their constructors make
 def collections(n: int) -> list[value]:
     m = 10000 + n
     objs: list[value] = []
     objs.append(list(range(m, m + 16)))
     objs.append(ilist(range(m, m + 16)))
-    objs.append(set(range(m, m + 16)))
     objs.append(iset(range(m, m + 16)))
     return objs
 
@@ -640,7 +653,8 @@ actor main(env):
                          "iterator of a tree of an ilist", "changed idict",
                          "iterator of the keys of an idict",
                          "iterator of the values of an idict",
-                         "iterator of the items of an idict"]
+                         "iterator of the items of an idict", "changed iset",
+                         "iterator of an iset"]
         made = [builtins(i) for i in range(n)]
         byte_iters = [byte_iterators(i) for i in range(n)]
         copied: list[list[value]] = []
@@ -650,12 +664,15 @@ actor main(env):
                             "iterator of the values of a dict", "iterator of the items of a dict",
                             "iterator of a set", "iset"]
         copied_collections = [copies(collection_objects(i)) for i in range(n)]
-        container_names = ["list", "ilist", "set", "iset"]
+        container_names = ["list", "ilist", "iset"]
         containers = [collections(i) for i in range(n)]
         infos = [env.rts.perf_info() for i in range(n)]
         idicts = [changed(i) for i in range(n)]
         idict_changes = [changes_of(d) for d in idicts]
         idict_entries = [replaced_entry_of(d) for d in idicts]
+        isets = [changed_set(i) for i in range(n)]
+        iset_changes = [set_changes_of(s) for s in isets]
+        iset_entries = [added_entry_of(s) for s in isets]
 
         check_kinds(errors, "Point", points, 0)
         check_kinds(errors, "OptScalars", opts, 0)
@@ -699,6 +716,8 @@ actor main(env):
         check_kinds(errors, "dict of perf_info", infos, 4)
         check_kinds(errors, "changes of an idict", idict_changes, 4)
         check_kinds(errors, "changed entry of an idict", idict_entries, 4)
+        check_kinds(errors, "changes of an iset", iset_changes, 4)
+        check_kinds(errors, "changed entry of an iset", iset_entries, 4)
 
         poisoned = (poison_all(points) + poison_all(opts) + poison_all(scalars) +
                     poison_all(fixeds) + poison_all(optionals) + poison_all(subs) +
@@ -720,9 +739,12 @@ actor main(env):
             poisoned += poison_all(copied_collections[i]) + poison_all(containers[i])
         poisoned += poison_all(infos)
         poisoned += poison_all(idict_changes) + poison_all(idict_entries)
-        # The idicts hold them, and nothing else does
+        poisoned += poison_all(iset_changes) + poison_all(iset_entries)
+        # The idicts and isets hold them, and nothing else does
         idict_changes = []
         idict_entries = []
+        iset_changes = []
+        iset_entries = []
 
         collect()
         # Lists, strings and builtin objects of the sizes of those above, which
@@ -833,6 +855,8 @@ actor main(env):
                 errors.append("dict of perf_info " + str(i))
             if idicts[i] != changed(i) or not same(idicts[i], changed(i)):
                 errors.append("idict with changes " + str(i))
+            if isets[i] != changed_set(i) or not same(isets[i], changed_set(i)):
+                errors.append("iset with changes " + str(i))
 
         for e in errors[:20]:
             print(e)
