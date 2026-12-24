@@ -115,8 +115,21 @@ GC_ATTR_MALLOC char *acton_strndup(const char *s, size_t n);
 // initialize, like acton_malloc, else from the collector. Cleared.
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_class(size_t size);
 
-// Memory for an object of count kind kind, as acton_malloc_class gives it
-// for the class kind
+// Memory for an object of count kind ACTON_GC_CLASS_KIND + 1 to
+// ACTON_GC_CLASS_KIND + 7, one function for each kind, as acton_malloc_class
+// gives it for the class kind. Each takes the memory from a function of the
+// collector that has the kind as a constant.
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count1(size_t size);
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count2(size_t size);
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count3(size_t size);
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count4(size_t size);
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count5(size_t size);
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count6(size_t size);
+GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count7(size_t size);
+
+// Memory for an object of count kind kind, as acton_malloc_count1 to
+// acton_malloc_count7 give it, where the kind is known only at run time.
+// The collector reads the kind from its argument.
 GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count(size_t size, int kind);
 
 // An object of a class: size bytes whose first word, $class, points to the
@@ -126,11 +139,17 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count(size_t size, int k
 // collector scans whole, from acton_malloc, cleared, ACTON_GC_CLASS_KIND
 // memory that it scans by the descriptor of the class, from
 // acton_malloc_class, cleared, a count kind memory that it scans by the
-// descriptor of the kind, from acton_malloc_count, cleared, and
-// GC_I_PTRFREE memory that it does not scan, from acton_malloc_atomic, not
-// cleared, so the caller writes every field. Always inlined: an out-of-line
-// copy would store $class after a call that is not a tail call, which costs
-// a frame on every allocation.
+// descriptor of the kind, from the one of acton_malloc_count1 to
+// acton_malloc_count7 for that kind, cleared, and GC_I_PTRFREE memory that it
+// does not scan, from acton_malloc_atomic, not cleared, so the caller writes
+// every field. A count kind that is not a constant after inlining takes
+// acton_malloc_count instead: the kind in $closure_deserialize, and every
+// count kind in C compiled without optimization, as the generated code of a
+// Debug build, where __builtin_constant_p is 0. The test of
+// __builtin_constant_p keeps the switch out of such a call, which would
+// otherwise keep every case of it. Always inlined: an out-of-line copy would
+// store $class after a call that is not a tail call, which costs a frame on
+// every allocation.
 //
 // Zig code cannot call it, so make in builtin/common.zig does the same,
 // unfilled and tuple3 in builtin/str.zig and tuple2 in builtin/int.zig
@@ -148,10 +167,39 @@ static inline void *acton_new(size_t size, const void *methods, int kind) {
         __asm__ __volatile__("" : : : "memory");
         return p;
     }
-    if (ACTON_GC_IS_COUNT_KIND(kind))
-        p = acton_malloc_count(size, kind);
-    else
+    if (ACTON_GC_IS_COUNT_KIND(kind)) {
+        if (__builtin_constant_p(kind)) {
+            switch (kind) {
+            case ACTON_GC_CLASS_KIND + 1:
+                p = acton_malloc_count1(size);
+                break;
+            case ACTON_GC_CLASS_KIND + 2:
+                p = acton_malloc_count2(size);
+                break;
+            case ACTON_GC_CLASS_KIND + 3:
+                p = acton_malloc_count3(size);
+                break;
+            case ACTON_GC_CLASS_KIND + 4:
+                p = acton_malloc_count4(size);
+                break;
+            case ACTON_GC_CLASS_KIND + 5:
+                p = acton_malloc_count5(size);
+                break;
+            case ACTON_GC_CLASS_KIND + 6:
+                p = acton_malloc_count6(size);
+                break;
+            case ACTON_GC_CLASS_KIND + 7:
+                p = acton_malloc_count7(size);
+                break;
+            default:
+                p = acton_malloc_count(size, kind);
+            }
+        } else {
+            p = acton_malloc_count(size, kind);
+        }
+    } else {
         p = kind == GC_I_PTRFREE ? acton_malloc_atomic(size) : acton_malloc(size);
+    }
     *(const void **)p = methods;
     return p;
 }

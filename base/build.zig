@@ -642,7 +642,9 @@ pub fn gcThreadFreelistsKinds(enable_threads: bool) u32 {
 
 // The collector's GC_TL_CLIENT_KIND: kind 4, the first kind that the RTS
 // makes, which GC_malloc_client_kind allocates with the kind as a constant,
-// as GC_malloc allocates the normal kind.
+// as GC_malloc allocates the normal kind. GC_malloc_client_kind1 to
+// GC_malloc_client_kind7 allocate the kinds after it in the same way, the
+// count kinds 5 to 11 (base/rts/common.c checks them).
 pub const gc_tl_client_kind: u32 = 4;
 
 // The collector's extra C flags. On Windows, CONSOLE_LOG makes the collector

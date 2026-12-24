@@ -42,9 +42,9 @@ acton__allocator_t acton__allocator = {
 
 // Whether the allocator table holds other functions than the collector's,
 // as while modules initialize. acton_replace_allocator sets it.
-// acton_malloc_class, acton_malloc_count and acton_malloc_rescanned test
-// it: one load and one branch, where a comparison of the table's calloc with
-// GC_calloc loads two addresses and compares them.
+// acton_malloc_class, the acton_malloc_count functions and
+// acton_malloc_rescanned test it: one load and one branch, where a comparison
+// of the table's calloc with GC_calloc loads two addresses and compares them.
 static bool acton_alloc_libc = true;
 
 // Cleared memory from the calloc of the table, for acton_malloc while the
@@ -172,7 +172,61 @@ _Static_assert(ACTON_GC_THREAD_FREELISTS_KINDS ==
                (ACTON_GC_THREADS ? ACTON_GC_LAST_COUNT_KIND + 1 : 0),
                "thread_freelists_kinds in base/build.zig must be the last count kind + 1");
 
-// As acton_malloc_class, from count kind kind
+// GC_malloc_client_kind1 to GC_malloc_client_kind7 allocate the seven kinds
+// after the client kind, each with its kind as a constant, as
+// GC_malloc_client_kind allocates the client kind, which is the class kind
+// (above). The count kinds must be those seven kinds.
+_Static_assert(ACTON_GC_TL_CLIENT_KIND + 1 == ACTON_GC_FIRST_COUNT_KIND &&
+               ACTON_GC_TL_CLIENT_KIND + 7 == ACTON_GC_LAST_COUNT_KIND,
+               "GC_malloc_client_kind1 to GC_malloc_client_kind7 must allocate the count kinds");
+
+// As acton_malloc_class, for count kind ACTON_GC_CLASS_KIND + 1 to
+// ACTON_GC_CLASS_KIND + 7, with the memory from GC_malloc_client_kind1 to
+// GC_malloc_client_kind7
+void *acton_malloc_count1(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind1(size);
+}
+
+void *acton_malloc_count2(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind2(size);
+}
+
+void *acton_malloc_count3(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind3(size);
+}
+
+void *acton_malloc_count4(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind4(size);
+}
+
+void *acton_malloc_count5(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind5(size);
+}
+
+void *acton_malloc_count6(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind6(size);
+}
+
+void *acton_malloc_count7(size_t size) {
+    if (__builtin_expect(acton_alloc_libc, 0))
+        return acton__allocator.malloc_cleared(size);
+    return GC_malloc_client_kind7(size);
+}
+
+// As acton_malloc_class, from count kind kind, which the collector reads from
+// its argument
 void *acton_malloc_count(size_t size, int kind) {
     if (__builtin_expect(acton_alloc_libc, 0))
         return acton__allocator.malloc_cleared(size);

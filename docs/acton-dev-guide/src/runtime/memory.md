@@ -128,9 +128,17 @@ class kind, and which have thread-local free lists too. Kind 4 + p has the
 bitmap descriptor that names words 1 to p. The collector scans an object
 of a count kind by the descriptor of the kind, without the load of its
 class that the class kind takes for every object it marks. `acton_new`
-allocates the count kinds with `acton_malloc_count`, and so does `make` in
-`base/builtin/common.zig`, and `acton_new_gc` allocates none: `$NEWACTOR`
-checks that an actor is not of one.
+allocates count kind 4 + p, for p from 1 to 7, with `acton_malloc_count1`
+to `acton_malloc_count7`, and so does `make` in `base/builtin/common.zig`.
+They take the memory from the collector's `GC_malloc_client_kind1` to
+`GC_malloc_client_kind7`, which allocate the seven kinds after the client
+kind that the collector is built for, each with its kind as a constant, as
+`GC_malloc_client_kind` allocates the client kind, the class kind, for
+`acton_malloc_class`. Where the kind is not a constant after inlining, in
+`$closure_deserialize` and in C compiled without optimization, as the
+generated code of a Debug build, `acton_new` takes `acton_malloc_count`,
+which passes the kind on to `GC_malloc_kind`. `acton_new_gc` allocates
+none: `$NEWACTOR` checks that an actor is not of one.
 An object allocated by its field list gets the kind that the list gives
 (`ACTON_GC_KIND` in `base/rts/common.h`), and an object that Zig code
 allocates by its struct gets the kind that `kindOf` in

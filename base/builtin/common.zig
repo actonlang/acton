@@ -221,7 +221,13 @@ pub const Allocator = extern struct {
 
 extern var acton__allocator: Allocator;
 extern fn acton_malloc_class(size: usize) ?*anyopaque;
-extern fn acton_malloc_count(size: usize, kind: c_int) ?*anyopaque;
+extern fn acton_malloc_count1(size: usize) ?*anyopaque;
+extern fn acton_malloc_count2(size: usize) ?*anyopaque;
+extern fn acton_malloc_count3(size: usize) ?*anyopaque;
+extern fn acton_malloc_count4(size: usize) ?*anyopaque;
+extern fn acton_malloc_count5(size: usize) ?*anyopaque;
+extern fn acton_malloc_count6(size: usize) ?*anyopaque;
+extern fn acton_malloc_count7(size: usize) ?*anyopaque;
 
 // The words of an object that a bitmap descriptor covers
 pub const descriptor_words = 62;
@@ -309,14 +315,22 @@ fn checkPointersFirst(comptime T: type) void {
 }
 
 // Memory for an object of kind, from where acton_new in rts/common.h takes
-// it: acton_malloc_class for the class kind, acton_malloc_count for a count
-// kind
+// it: acton_malloc_class for the class kind, acton_malloc_count1 to
+// acton_malloc_count7 for count(1) to count(7). The kind is known at compile
+// time, so the switch leaves the one call of that kind.
 inline fn allocIn(comptime kind: Kind, bytes: usize) *anyopaque {
     return switch (kind) {
         .normal => acton__allocator.malloc_cleared(bytes),
         .class => acton_malloc_class(bytes),
         .pointer_free => acton__allocator.malloc_atomic(bytes),
-        _ => acton_malloc_count(bytes, @intFromEnum(kind)),
+        Kind.count(1) => acton_malloc_count1(bytes),
+        Kind.count(2) => acton_malloc_count2(bytes),
+        Kind.count(3) => acton_malloc_count3(bytes),
+        Kind.count(4) => acton_malloc_count4(bytes),
+        Kind.count(5) => acton_malloc_count5(bytes),
+        Kind.count(6) => acton_malloc_count6(bytes),
+        Kind.count(7) => acton_malloc_count7(bytes),
+        _ => @compileError("a kind without an allocation function"),
     } orelse raiseNoMemory();
 }
 
