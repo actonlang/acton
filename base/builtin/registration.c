@@ -116,6 +116,8 @@ void $register_builtin() {
   $register_force(BYTEARRAY_ID,&B_bytearrayG_methods);
   $register_force(BYTES_ID,&B_bytesG_methods);
   $register_force(STRITERATOR_ID,&B_IteratorD_strG_methods);
+  $register_force(BYTESITERATOR_ID,&B_IteratorD_bytesG_methods);
+  $register_force(BYTEARRAYITERATOR_ID,&B_IteratorD_bytearrayG_methods);
   $register_force(LISTITERATOR_ID,&B_IteratorD_listG_methods);
   $register_force(ILISTITERATOR_ID,&B_IteratorD_ilistG_methods);
   $register_force(DICTITERATOR_ID,&B_IteratorD_dictG_methods);

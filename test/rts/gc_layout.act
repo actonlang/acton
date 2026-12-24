@@ -33,9 +33,9 @@
 # - idicts and isets with changes, made by |, with the objects of hash_tree.zig
 #   that hold the changes and an entry, and the flat ones that deserialize
 #   makes of them;
-# - the iterators of these and of a str, made by iter and by deserialize,
-#   those of bytes and a bytearray, made by iter, and those of a list, of the
-#   keys, values and items of a dict and of a set, made by deserialize;
+# - the iterators of these and of a str, bytes and a bytearray, made by iter
+#   and by deserialize, and those of a list, of the keys, values and items
+#   of a dict and of a set, made by deserialize;
 # - the lists, ilists and isets that their constructors make, the isets that
 #   deserialize makes and the dict of env.rts.perf_info().
 #
@@ -169,8 +169,7 @@ def added_entry_of(s: iset[str]) -> value:
     NotImplemented
 
 # An object of each builtin class written in C that mixes pointers and
-# scalars, made by its constructor, by other C code or by iter, but the
-# iterators of bytes and of a bytearray, which serialize does not know
+# scalars, made by its constructor, by other C code or by iter
 def builtins(n: int) -> list[value]:
     objs: list[value] = []
     objs.append(big(n))
@@ -184,6 +183,8 @@ def builtins(n: int) -> list[value]:
     objs.append(iter(bits(n)))
     objs.append(iter(members(n)))
     objs.append(iter(text(n)))
+    objs.append(iter(text(n).encode()))
+    objs.append(iter(bytearray(text(n).encode())))
     objs.append(view(n))
     objs.append(tree(n))
     objs.append(iter(view(n)))
@@ -195,9 +196,6 @@ def builtins(n: int) -> list[value]:
     objs.append(changed_set(n))
     objs.append(iter(changed_set(n)))
     return objs
-
-def byte_iterators(n: int) -> list[Iterator[int]]:
-    return [iter(text(n).encode()), iter(bytearray(text(n).encode()))]
 
 # A dict of two entries, whose values are new lists
 def table(n: int) -> dict[int, list[int]]:
@@ -648,15 +646,14 @@ actor main(env):
         builtin_names = ["bigint", "array of ints", "array of floats", "bitarray", "bitset",
                          "full bitset", "iterator of an array of ints",
                          "iterator of an array of floats", "iterator of a bitarray",
-                         "iterator of a bitset", "iterator of a str", "view of an ilist",
-                         "tree of an ilist", "iterator of a view of an ilist",
-                         "iterator of a tree of an ilist", "changed idict",
-                         "iterator of the keys of an idict",
+                         "iterator of a bitset", "iterator of a str", "iterator of bytes",
+                         "iterator of a bytearray", "view of an ilist", "tree of an ilist",
+                         "iterator of a view of an ilist", "iterator of a tree of an ilist",
+                         "changed idict", "iterator of the keys of an idict",
                          "iterator of the values of an idict",
                          "iterator of the items of an idict", "changed iset",
                          "iterator of an iset"]
         made = [builtins(i) for i in range(n)]
-        byte_iters = [byte_iterators(i) for i in range(n)]
         copied: list[list[value]] = []
         for i in range(n):
             copied.append([deserialize(serialize(o)) for o in builtins(i)])
@@ -707,8 +704,6 @@ actor main(env):
         for j in range(len(builtin_names)):
             check_kinds(errors, builtin_names[j], [made[i][j] for i in range(n)], 4)
             check_kinds(errors, "deserialized " + builtin_names[j], [copied[i][j] for i in range(n)], 4)
-        check_kinds(errors, "iterator of bytes", [byte_iters[i][0] for i in range(n)], 4)
-        check_kinds(errors, "iterator of a bytearray", [byte_iters[i][1] for i in range(n)], 4)
         for j in range(len(collection_names)):
             check_kinds(errors, "deserialized " + collection_names[j], [copied_collections[i][j] for i in range(n)], 4)
         for j in range(len(container_names)):
@@ -735,7 +730,7 @@ actor main(env):
         for c in counters:
             poisoned += poison_actor(c)
         for i in range(n):
-            poisoned += poison_all(made[i]) + poison_all(copied[i]) + poison_all(byte_iters[i])
+            poisoned += poison_all(made[i]) + poison_all(copied[i])
             poisoned += poison_all(copied_collections[i]) + poison_all(containers[i])
         poisoned += poison_all(infos)
         poisoned += poison_all(idict_changes) + poison_all(idict_entries)
@@ -753,7 +748,6 @@ actor main(env):
             garbage = [payload(i) for i in range(2000)]
             names = [text(i) for i in range(2000)]
             junk = [builtins(1000 + i) for i in range(100)]
-            byte_junk = [byte_iterators(1000 + i) for i in range(100)]
             collection_junk = [copies(collection_objects(1000 + i)) for i in range(100)]
             container_junk = [collections(1000 + i) for i in range(100)]
         collect()
@@ -838,9 +832,6 @@ actor main(env):
             for j in range(len(builtin_names)):
                 if not same(made[i][j], fresh[j]) or not same(copied[i][j], fresh[j]):
                     errors.append(builtin_names[j] + " " + str(i))
-            for it in byte_iters[i]:
-                if list(it) != list(text(i).encode()):
-                    errors.append("iterator of bytes or of a bytearray " + str(i))
             # A copy is compared with a fresh copy, since deserialize may give
             # a set another table than the one that set() gives
             fresh_copies = copies(collection_objects(i))
