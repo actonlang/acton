@@ -299,6 +299,28 @@
   copy of a view or tree, restoring direct indexing and releasing storage
   retained outside a slice. Serialization now preserves immutable lists and
   the position of their iterators. [#3601]
+- Update immutable sets with `|`, `-`, `&`, and `^` without copying their
+  hash table. A new `iset` shares the table and records its changes beside
+  it: on an Apple M4 Pro, adding or removing one element of an `iset` of
+  100,000 elements takes about 120 ns instead of about 165 µs, and comparing two
+  versions of one set skips their shared parts. Lookups in a changed `iset`
+  can be slower, and it gives its new elements last when iterated. Equal
+  sets still have equal hashes, and `freeze()` still turns a `set` into an
+  `iset` without copying. [#3611]
+- Speed up many `dict`, `idict`, and `ilist` operations by moving their
+  implementation from C to Zig. Behavior, C layouts, and the serialized
+  format are unchanged. On an Apple M4 Pro, inserting `str` keys into a `dict`
+  takes 9% to 17% less time, looping over the values of a large `dict` about
+  30% less, and concatenating or changing a large `ilist` 30% to 38% less.
+  Loops over dictionaries of about ten entries can be slightly slower on
+  macOS. On arm64 Linux, small `dict` literals, short runs of inserts, loops
+  over `ilist` trees, and large `dict(d.items())` copies can be slower.
+  [#3609]
+- Move `set` and `iset` from C to Zig as well. Most `set` operations take the
+  same time or less, and copying a set with `set(s)` is 7 to 15 times faster.
+  Adding an element that a large set already has takes about 1 ns more, and
+  changing or looping over an `iset` of ten or fewer elements a few
+  nanoseconds more. [#3611]
 - Build large `str` and `bytes` values without repeatedly copying the
   accumulated result. Concatenation, `join`, and repetition can share balanced
   trees of chunks, and large contiguous slices share their source storage.
@@ -427,11 +449,12 @@
   without eagerly rendering the key. [#3449]
 
 ### Runtime
-- Keep pending TCP connects and TCP or child-process stdin writes alive
-  until their completion callbacks run, including their owners, streams,
-  and write buffers. This prevents garbage collection from freeing queued
-  requests and corrupting output or crashing, especially on Windows.
-  [#3603]
+- Keep pending TCP connects, UDP sends, and TCP or child-process stdin
+  writes alive until their completion callbacks run, including their owners,
+  streams, and write buffers. This prevents garbage collection from freeing
+  queued requests and corrupting output or crashing, especially on Windows.
+  A failed UDP send now reaches its actor even when the actor closes the
+  socket in the same turn. [#3603] [#3610]
 - Preserve newly stored references when generational collection pauses a
   worker during an update. This also prevents intermittent write-barrier
   checker failures. [#3602]
@@ -509,6 +532,8 @@
   flattening, and the ownership rules for `freeze()`. [#3607]
 - Explain immutable-list updates with `+` and slices, shared storage,
   flattening, and C access to elements spread across arrays. [#3601]
+- Explain what immutable sets are for and what their operators cost.
+  [#3611]
 - Document standalone programs with `acton run`, extensionless shebang
   scripts, argument forwarding, and temporary build cleanup. [#3525]
 - Document callback naming: use `on_` for callback parameters and
@@ -538,6 +563,11 @@
   module or dependency changes. [#3509] [#3498] [#3488]
 
 ### Testing & CI
+- Run the Zig tests of base with `make test-base`, also part of `make test`.
+  New tests build immutable lists, dictionaries, and sets at compile time,
+  read them at run time, and check the `idict` and `iset` operators against
+  a simple model. Benchmark immutable sets against sets in `test/perf`.
+  [#3609] [#3611]
 - Restore `utils/perf_compare` so it builds with the current actor rules
   and can compare benchmarks between two Acton builds. Build it and run its
   tests in `make test-benchgames` to catch future incompatibilities. [#3605]
@@ -602,6 +632,12 @@
   field can be `NULL`. Replace direct array reads with `B_ilist_getitem`
   or `B_ilist_run`, keeping the immutable list reachable while using a run.
   [#3601]
+- C extensions: `B_set` and `B_iset` no longer hold a `B_set_table` in a
+  `data` field, and `B_set_base` is gone. Replace the `B_set_table_*` and
+  `B_set_base_*` functions with `B_set_*` and `B_iset_*` ones, such as
+  `B_set_contains`, `B_set_add`, `B_iset_contains`, and `B_iset_iter`.
+  `B_iset.table` may hold shared storage with recorded changes, so read an
+  `iset` through these functions rather than its table. [#3611]
 - C extensions: `B_str` and `B_bytes` no longer guarantee a contiguous
   buffer. Their `str` field is now `bytes`, which can be `NULL`; replace raw
   reads and the removed `fromB_bytes` with `actStrRead`/`actBytesRead`, chunk
@@ -639,7 +675,7 @@
 - Recreate persistent actor databases when upgrading. New builtin
   serialization classes shift the IDs assigned to application classes, so
   serialized application objects from older builds cannot be reused either.
-  [#3449] [#3509] [#3518] [#3601] [#3607]
+  [#3449] [#3509] [#3518] [#3601] [#3607] [#3611]
 - Default arguments exposed by public functions, methods, constructors, or
   callable type aliases may no longer refer to private names. Make names
   used in exported defaults public, or keep the callable private. [#3524]
@@ -7400,6 +7436,9 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3604]: https://github.com/actonlang/acton/pull/3604
 [#3605]: https://github.com/actonlang/acton/pull/3605
 [#3607]: https://github.com/actonlang/acton/pull/3607
+[#3609]: https://github.com/actonlang/acton/pull/3609
+[#3610]: https://github.com/actonlang/acton/pull/3610
+[#3611]: https://github.com/actonlang/acton/pull/3611
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
