@@ -1,6 +1,56 @@
 # Changelog
 
-## Unreleased
+## [0.33.0] - 2026-12-24
+
+Actors now support inheritance. A child actor gets its parent's state and
+methods and can override them, and an abstract parent can leave some of them
+for its children to fill in. Actors can implement protocols and be checked with
+`isinstance`, and `@final` closes a class or an actor to inheritance.
+
+Acton 0.31 introduced immutable collections, which enable a more functional
+style of programming. Now they are fast and efficient too. A change to an
+`ilist`, `idict` or `iset` makes a new value that shares storage with the old
+one instead of copying it, and `str` and `bytes` work the same way. On an Apple
+M4 Pro, replacing one entry of an `idict` with 100,000 entries went from 3.7 ms
+to about 100 ns, 35,000 times faster, and slicing and joining large strings are
+more than 1,000 times faster. Update an `idict` or `iset` with `|`, `-`, `&` and
+`^`, and an `ilist` with `+` and slices.
+
+Acton now turns ordinary numerical loops into vector and matrix instructions.
+Write a matrix product as three nested loops over `array[float]` or a dense
+`matrix[float]`, and the compiler checks bounds once before the loop and
+reorders it so the C compiler can compute independent sums side by side with
+SIMD instructions. With the experimental Zig backend (`--loop-backend=zig`) and
+`std.math.fma`, Apple silicon with SME runs the product on its matrix unit. On
+an Apple M4, a product of two 1,500 × 1,500 matrices runs at 428 billion
+floating-point operations a second on one thread, a little faster than Apple's
+own Accelerate library. Without these optimizations the same Acton program took
+12.89 seconds; it now takes 25 ms, about 500 times faster. Each sum still adds
+its terms in the written order, so the results match the plain loop. Arithmetic
+on `FixedArray[8, float]` uses SIMD instructions directly, and array lengths can
+be part of a type, as in `FixedArray[3, float]`, so the compiler rejects arrays
+of mismatched length.
+
+Printing and truth tests are now ordinary protocols, `Show` and `Bool`. A type
+supplies its own through an `extension`, and `str()`, f-strings, `print()` and
+conditions use it. The compiler picks the implementation from the static type,
+so builtin types format and test truth through direct native calls.
+
+Much of `dict`, `idict`, `ilist`, `set`, `iset`, the fixed-width integers and
+text search moved from C to Zig, and most of it is faster. New builtins are
+`flatdict`, a mapping without a fixed order, and `cptr`, a C pointer that C
+extensions keep in Acton values. The garbage collector now knows from an
+object's type which fields are pointers, so it scans less, and an integer field
+that happens to look like an address no longer keeps dead objects in memory.
+Optional scalars such as `?int` no longer need a box.
+
+Generators are new: `acton build <name>` runs a file generator named in
+`Build.act`, such as one that runs `npm`, and a derived module can embed the
+files it produces. Ordinary builds never run generators, so a fresh clone
+builds without their tools. In watch mode and in your editor, a new edit now
+interrupts a long type check instead of waiting for it to finish. Debug
+programs and tests run faster, because base and the bundled C libraries are
+built optimized.
 
 ### Language
 - Express array lengths and other nonnegative dimensions in types, such as
@@ -7588,6 +7638,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [0.30.0]: https://github.com/actonlang/acton/compare/v0.29.1...v0.30.0
 [0.31.0]: https://github.com/actonlang/acton/compare/v0.30.0...v0.31.0
 [0.32.0]: https://github.com/actonlang/acton/compare/v0.31.0...v0.32.0
+[0.33.0]: https://github.com/actonlang/acton/compare/v0.32.0...v0.33.0
 
 [homebrew-acton#7]: https://github.com/actonlang/homebrew-acton/pull/7
 [homebrew-acton#28]: https://github.com/actonlang/homebrew-acton/pull/28
