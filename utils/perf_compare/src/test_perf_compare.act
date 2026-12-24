@@ -393,6 +393,8 @@ actor _test_comparison_preserves_checkout(t: testing.EnvT):
         _run(command + ["--project", "invalid-build"], "invalid-build.log", invalid_build_done, success=False)
 
     action def __startup__():
+        # This runs a chain of git and shell processes, slow on a busy machine.
+        t.timeout(30.0)
         temporary = fs.mktmpdir(prefix="perf-compare-test-")
         root = temporary + "/repo"
         external = temporary + "/external project"
