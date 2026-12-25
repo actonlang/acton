@@ -123,13 +123,13 @@ B_Iterator B_str_iter_init(B_IteratorD_str iter, B_str src);
 
 struct B_bytearray {
     struct B_bytearrayG_class *$class;
-    int64_t nbytes;
     unsigned char *str;      // nbytes bytes, not NUL-terminated
+    int64_t nbytes;
     int64_t capacity;
 };
 #define B_bytearrayG_GCFIELDS(F, X)  \
-    F(struct B_bytearray, nbytes, X) \
     F(struct B_bytearray, str, X)    \
+    F(struct B_bytearray, nbytes, X) \
     F(struct B_bytearray, capacity, X)
 ACTON_GC_CHECK_FIELDS(struct B_bytearray, B_bytearrayG_GCFIELDS, 1);
 

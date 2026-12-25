@@ -5,13 +5,13 @@ typedef struct B_flatdict_table B_flatdict_table;
 struct B_flatdict {
     struct B_flatdictG_class *$class;
     B_Hashable hashwit;
-    size_t numelements;
     B_flatdict_table *table;
+    size_t numelements;
 };
 #define B_flatdictG_GCFIELDS(F, X)       \
     F(struct B_flatdict, hashwit, X)     \
-    F(struct B_flatdict, numelements, X) \
-    F(struct B_flatdict, table, X)
+    F(struct B_flatdict, table, X)       \
+    F(struct B_flatdict, numelements, X)
 ACTON_GC_CHECK_FIELDS(struct B_flatdict, B_flatdictG_GCFIELDS, 1);
 
 extern struct B_IteratorG_class B_flatdict_iterator_methods;

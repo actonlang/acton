@@ -381,16 +381,24 @@ pub fn Table(comptime Entry: type) type {
     };
 }
 
-// struct B_dict and struct B_idict. An idict with changes has a Tree of
-// hash_tree.zig as table, whose size is 0.
+// The class of a Tree of hash_tree.zig, which a value with changes has as
+// table. The pointers of every Tree are base, at and index, its first fields.
+pub const tree_class: TableClass = .{
+    .name = "tree of changes",
+    .descriptor = common.descriptor(extern struct { class: *const TableClass, pointers: [3]Word }),
+    .size = 0,
+};
+
+// struct B_dict and struct B_idict. An idict with changes has a Tree as table,
+// which the class tells apart.
 pub fn Header(comptime Entry_: type) type {
     return extern struct {
         class: *Class = undefined,
         // How to hash and compare the keys, set by the constructor
         hashwit: *Hashable,
+        table: ?*Table(Entry) = null,
         // The number of entries without the deleted ones
         numelements: i64 = 0,
-        table: ?*Table(Entry) = null,
 
         const Self = @This();
         pub const Entry = Entry_;
@@ -414,14 +422,14 @@ pub fn Header(comptime Entry_: type) type {
 
         pub inline fn isChanged(d: *const Self) bool {
             const t = d.table orelse return false;
-            return t.size == 0;
+            return t.class == &tree_class;
         }
 
         // Whether the entries hold the hashes of their keys, which the entries
         // of a table of init_size buckets may not
         pub inline fn hasHashes(d: *const Self) bool {
             const t = d.table orelse return false;
-            return t.size != init_size;
+            return d.isChanged() or t.size != init_size;
         }
 
         // The entry with key, of a flat value. hash is not read if the entries
@@ -466,8 +474,6 @@ pub fn Header(comptime Entry_: type) type {
 
         // The table that a tree has the changes of
         pub const Base = extern struct {
-            // In the place of the size of a table
-            size: i64 = 0,
             table: *const Table(Entry),
 
             pub inline fn of(d: *const Self) Base {

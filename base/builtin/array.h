@@ -8,14 +8,14 @@ enum B_array_kind {
 
 struct B_array {
     struct B_arrayG_class *$class;
+    void *data;
     enum B_array_kind kind;
     int64_t length;
-    void *data;
 };
 #define B_arrayG_GCFIELDS(F, X)  \
+    F(struct B_array, data, X)   \
     F(struct B_array, kind, X)   \
-    F(struct B_array, length, X) \
-    F(struct B_array, data, X)
+    F(struct B_array, length, X)
 ACTON_GC_CHECK_FIELDS(struct B_array, B_arrayG_GCFIELDS, 1);
 
 // Iterators over arrays yield boxed elements in index order.

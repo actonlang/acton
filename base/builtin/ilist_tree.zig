@@ -37,8 +37,8 @@ extern var B_ValueErrorG_methods: Class;
 pub const Ilist = extern struct {
     class: *Class = &B_ilistG_methods,
     data: ?[*]const Word = null,
-    length: i64 = 0,
     part: ?*const anyopaque = null,
+    length: i64 = 0,
 
     pub inline fn len(il: *const Ilist) usize {
         return @intCast(il.length);

@@ -9,6 +9,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
+const List = @import("common.zig").List;
 
 const Class = opaque {};
 const Exception = opaque {};
@@ -78,8 +79,8 @@ comptime {
 // struct B_bytearray in str.h
 const Bytearray = extern struct {
     class: *Class,
-    nbytes: i64,
     str: [*]u8,
+    nbytes: i64,
     capacity: i64,
 };
 
@@ -101,14 +102,6 @@ const Int = extern struct {
 const Bool = extern struct {
     class: *Class,
     val: bool,
-};
-
-// struct B_list_base in list.h, which B_list shares
-const List = extern struct {
-    class: *Class,
-    data: ?[*]*anyopaque,
-    length: i64,
-    capacity: i64,
 };
 
 // The start of utf8proc_property_t in utf8proc.h

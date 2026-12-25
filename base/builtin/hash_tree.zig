@@ -138,12 +138,6 @@ pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Clas
             .size = 0,
         };
 
-        const tree_class: TableClass = .{
-            .name = name ++ " tree",
-            .descriptor = common.descriptor(Tree),
-            .size = 0,
-        };
-
         const deleted: Changed = .{ .entry = .none };
 
         // The entries of a value with changes. An entry has a position, and
@@ -154,7 +148,7 @@ pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Clas
         // come after those of base. index holds the positions of the new
         // entries.
         pub const Tree = extern struct {
-            class: *const TableClass = &tree_class,
+            class: *const TableClass = &hash_table.tree_class,
             base: Base,
             at: ?*const At = null,
             index: ?*const Index = null,
@@ -164,6 +158,10 @@ pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Clas
             changed: usize = 0,
             // Of the root of at
             shift: usize = 0,
+
+            comptime {
+                std.debug.assert(common.descriptor(Tree) == hash_table.tree_class.descriptor);
+            }
 
             // The tree that a change of d, which has more than copy_limit
             // entries, starts from. A flat d is the base of the tree.

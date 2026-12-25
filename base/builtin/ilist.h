@@ -14,13 +14,13 @@
 struct B_ilist {
     struct B_ilistG_class *$class;
     $WORD *data;
-    int64_t length;
     void *part;
+    int64_t length;
 };
 #define B_ilistG_GCFIELDS(F, X)  \
     F(struct B_ilist, data, X)   \
-    F(struct B_ilist, length, X) \
-    F(struct B_ilist, part, X)
+    F(struct B_ilist, part, X)   \
+    F(struct B_ilist, length, X)
 ACTON_GC_CHECK_FIELDS(struct B_ilist, B_ilistG_GCFIELDS, 1);
 
 enum {
@@ -118,8 +118,8 @@ B_Iterator B_ilist_iter_init(B_IteratorD_ilist iter, B_ilist src);
 _Static_assert(ILIST_ID == 71, "ilist.zig: class id");
 _Static_assert(ILIST_BITS == 5, "ilist_tree.zig: bits");
 _Static_assert(offsetof(struct B_ilist, data) == 8, "ilist_tree.zig: Ilist");
-_Static_assert(offsetof(struct B_ilist, length) == 16, "ilist_tree.zig: Ilist");
-_Static_assert(offsetof(struct B_ilist, part) == 24, "ilist_tree.zig: Ilist");
+_Static_assert(offsetof(struct B_ilist, part) == 16, "ilist_tree.zig: Ilist");
+_Static_assert(offsetof(struct B_ilist, length) == 24, "ilist_tree.zig: Ilist");
 _Static_assert(offsetof(struct B_ilist_tree, tail) == 8, "ilist_tree.zig: Tree");
 _Static_assert(offsetof(struct B_ilist_tree, shift) == 16, "ilist_tree.zig: Tree");
 _Static_assert(offsetof(struct B_ilist_tree, tail_len) == 17, "ilist_tree.zig: Tree");
