@@ -81,12 +81,32 @@ generateWithLoops mode supportInclude extHeader env srcbase srcText emitLines (L
         ((cDoc,supportDoc), kernels) = runWriter $ cModuleParts supportInclude env0 srcbase srcText emitLines m
         zig | Map.null symbols      = ""
             | otherwise             = concatMap Zig.source (Map.elems kernels)
-        Module _ _ _ stmts          = m
-        env0                        = setCStructs stmts $ shareClosureLayouts (classdefine stmts moduleEnv) stmts
+        env0                        = moduleGenEnv env plans symbols m
         symbols                     = case mode of
                                         Loop.CLoops   -> Map.empty
                                         Loop.ZigLoops -> Zig.symbols n plans
-        moduleEnv                   = modX (genEnv $ setMod (modname m) env) $ \x -> x{loopPlansX = plans, zigSymbolsX = symbols}
+
+-- | The environment that the code of module 'm' is generated in, with the
+-- loop plans of the module and the Zig symbols of the loops that a kernel
+-- in Zig runs.
+moduleGenEnv                        :: Acton.Env.Env0 -> Loop.Plans -> Map.Map Name String -> Module -> GenEnv
+moduleGenEnv env plans symbols (Module m _ _ stmts)
+                                    = setCStructs stmts $ shareClosureLayouts (classdefine stmts moduleEnv) stmts
+  where moduleEnv                   = modX (genEnv $ setMod m env) $ \x -> x{loopPlansX = plans, zigSymbolsX = symbols}
+
+-- | The environment that the top-level declarations 'stmts' of module 'm'
+-- are generated in, from its environment 'env' (moduleGenEnv): the
+-- closures that share a field table and the witnesses of the module.
+moduleDeclEnv                       :: GenEnv -> ModName -> [Stmt] -> GenEnv
+moduleDeclEnv env m stmts           = modX (shareClosureFields (declEnv env stmts) stmts) $ \x -> x
+                                        { moduleWitnessesX = Map.mapMaybe unique $ Map.fromListWith (++)
+                                            [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n],
+                                          unboxedModuleWitnessesX = Map.fromList
+                                            [(GName m n,e) | Assign _ [PVar _ n _] e <- stmts, isWitness n,
+                                                 Map.lookup n moduleWrites == Just 1] }
+  where moduleWrites                = Map.fromListWith (+) [(n,1 :: Int) | n <- assigned stmts, isWitness n]
+        unique [e]                  = Just e
+        unique _                    = Nothing
 
 -- | The first line of each generated file of a module starts with this tag:
 -- of its .c, its .h, its closure support file and its data C file.  The
@@ -222,7 +242,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       closureFieldsX = Map.empty,
                                                       sharedClosuresX = Map.empty,
                                                       closureAdaptersX = Map.empty,
-                                                      closureAdapterDocsX = [],
+                                                      closureAdapterDefsX = [],
                                                       stackIteratorsX = [], iteratorWitnessesX = [],
                                                       moduleWitnessesX = Map.empty,
                                                       unboxedCallWitnessesX = Map.empty,
@@ -268,7 +288,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , closureFieldsX :: Map.Map Name (Name, [Name])
                                            , sharedClosuresX :: Map.Map QName (SharedClosure, [(Name, Type)])
                                            , closureAdaptersX :: Map.Map (Name, Name) Name
-                                           , closureAdapterDocsX :: [WithKernels Doc]
+                                           , closureAdapterDefsX :: [(Name, QBinds, Decl)]
                                            , stackIteratorsX :: [(Name, StackIteratorSpec)]
                                            , iteratorWitnessesX :: [(Name, Expr)]
                                            , moduleWitnessesX :: Map.Map QName Expr
@@ -538,18 +558,18 @@ adapterArgName (Box _ e)             = adapterArgName e
 adapterArgName (UnBox _ e)           = adapterArgName e
 adapterArgName _                    = Nothing
 
-shareClosureAdapters env stmts      = modX env $ \x -> x{ closureAdaptersX=methods, closureAdapterDocsX=reverse docs }
-  where (_,methods,docs)            = Data.List.foldl' add (Map.empty,Map.empty,[])
+shareClosureAdapters env stmts      = modX env $ \x -> x{ closureAdaptersX=methods, closureAdapterDefsX=reverse defs }
+  where (_,methods,defs)            = Data.List.foldl' add (Map.empty,Map.empty,[])
                                         [ (n,q,d) | Decl _ ds <- stmts, Class _ n q _ b _ _ <- ds, isClosureName n,
                                           isNothing (sharedClosureSpec env (NoQ n)),
                                           Decl _ ms <- b, d@Def{} <- vsubst [(tvSelf,tCon (TC (NoQ n) (map tVar $ qbound q)))] ms ]
-        add acc@(seen,methods,docs) (c,q,d)
+        add acc@(seen,methods,defs) (c,q,d)
           | Just adapter <- closureAdapter env c q d,
             let key = render $ fst $ runWriter $ declFunction env1 (text "$adapter") adapter
                                     = case Map.lookup key seen of
-                                        Just owner -> (seen,Map.insert (c,dname d) owner methods,docs)
+                                        Just owner -> (seen,Map.insert (c,dname d) owner methods,defs)
                                         Nothing -> (Map.insert key helper seen,Map.insert (c,dname d) helper methods,
-                                                    declFunctionWithStorage env1 (text "static") (genTopName env helper) adapter : docs)
+                                                    (helper,q,adapter) : defs)
           | otherwise               = acc
           where env1                = setInClass (defineTVars q env)
                 helper              = Internal Tempvar (packText "closure_adapter") (Map.size seen + 1)
@@ -560,9 +580,11 @@ closureProps env n q                = [ (i,sctype sc) | (i,NSig sc Property _) <
 -- The instance attributes of class n, those of its ancestors first, each with
 -- the type that the class declaring it gives it, which is what the objects of
 -- n store in it (see B.fieldType)
-declaredProps env n                 = case findQName (NoQ n) env of
-                                        NClass q _ _ _ _ -> props (TC (NoQ n) (map tVar $ qbound q))
-                                        _              -> error ("Internal error: declaredProps of " ++ prstr n ++ ", which is no class")
+declaredProps env n                 = classProps env (NoQ n)
+
+classProps env c                    = case findQName c env of
+                                        NClass q _ _ _ _ -> props (TC c (map tVar $ qbound q))
+                                        _              -> error ("Internal error: classProps of " ++ prstr c ++ ", which is no class")
   where props tc                    = [ (i, B.fieldType env tc i) | (i, NSig _ Property _) <- fullAttrEnv env tc ]
 
 -- The attributes of declaredProps in the order of the members of the instance
@@ -1143,7 +1165,8 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
   where mainDefs                    = declModuleSelect (\d -> not split || not (closureDecl d)) True envWithLine stmts
         supportDefs | split         = declModuleSelect closureDecl False envWithLine stmts
                     | otherwise     = pure empty
-        adapters                    = vcat <$> sequence (closureAdapterDocsX $ envX envWithFields)
+        adapters                    = vcat <$> sequence [ declFunctionWithStorage (setInClass (defineTVars q env1)) (text "static") (genTopName env helper) adapter
+                                                        | (helper,q,adapter) <- closureAdapterDefsX $ envX envWithFields ]
         assemble main support ad    = (mainDoc main ad, supportDoc support ad)
         split                       = isJust supportInclude
         mainDoc defs adapterDocs    = (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
@@ -1154,7 +1177,7 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
                                       hDecls isInternal envDecl stmts $+$
                                       ext_include $+$
                                       gcChecks envDecl stmts $+$
-                                      embedDecls $+$
+                                      embedDecls env m stmts $+$
                                       (if split then empty else adapterDocs) $+$
                                       defs $+$
                                       maybe globalChunkDefs (\file -> text "#include" <+> doubleQuotes (text file)) supportInclude $+$
@@ -1189,10 +1212,6 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
         ext_include                 = if notImpl then text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c") else empty
         ext_init                    = if notImpl then genTopName env (name "__ext_init__") <+> parens empty <> semi else empty
         notImpl                     = hasNotImpl stmts
-        -- The arrays of the module's data C file that the embed expressions
-        -- of these statements name.  A file without content has no array.
-        embedDecls                  = vcat [ text "extern const unsigned char" <+> embedName env m p <> text "[]" <> semi
-                                           | p <- Data.Set.toList (Data.Set.fromList [ p | Embed _ p (Just (size,_)) <- embedExprs stmts, size > 0 ]) ]
         env1                        = classdefine stmts env
         envDecl                     = declEnv env stmts
         -- Emit a C #line directive for a given Acton SrcLoc if available
@@ -1211,16 +1230,14 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
         emitLine NoLoc              = empty
         emitLine (Loc startOffset _) =
             text "#line" <+> pretty (offsetToLine startOffset) <+> doubleQuotes (text actFile)
-        envWithFields               = modX (shareClosureFields envDecl stmts) $ \x -> x
-                                        { moduleWitnessesX = Map.mapMaybe unique $ Map.fromListWith (++)
-                                            [(GName m n,[e]) | Assign _ [PVar _ n _] e <- stmts, isWitness n],
-                                          unboxedModuleWitnessesX = Map.fromList
-                                            [(GName m n,e) | Assign _ [PVar _ n _] e <- stmts, isWitness n,
-                                                 Map.lookup n moduleWrites == Just 1] }
-        moduleWrites                = Map.fromListWith (+) [(n,1 :: Int) | n <- assigned stmts, isWitness n]
-        unique [e]                  = Just e
-        unique _                    = Nothing
+        envWithFields               = moduleDeclEnv env m stmts
         envWithLine                 = if emitLines then setLineEmit emitLine envWithFields else envWithFields
+
+
+-- | The arrays of the module's data C file that the embed expressions of
+-- 'stmts' name.  A file without content has no array.
+embedDecls env m stmts              = vcat [ text "extern const unsigned char" <+> embedName env m p <> text "[]" <> semi
+                                           | p <- Data.Set.toList (Data.Set.fromList [ p | Embed _ p (Just (size,_)) <- embedExprs stmts, size > 0 ]) ]
 
 
 declModule                         = declModuleSelect (const True) True
@@ -3091,9 +3108,11 @@ optionalFieldDecls env n parents props native property
         own i                       = [mask p | Just p <- [position i], p `mod` 64 == 0] ++ [gen env i]
         candidates                  = filter (optionalFieldCandidate . snd) props
         payloads                    = Map.fromList [(i,s) | (i,t) <- props, Just s <- [optionalScalar t]]
-        packed                      = [i | (i,t) <- props, isOptionalScalar t, not native, isNothing (parent i)]
-        positions                   = Map.fromList (zip packed [0 :: Int ..])
-        position i                  = Map.lookup i positions
+        position i
+          | native                  = Nothing
+          | otherwise               = do (c,p) <- optionalFieldPosition env q i
+                                         guard (c == q)
+                                         return p
         mask p                      = text "$optional_" <> genTopName env n <> char '_' <> pretty (p `div` 64)
         bit p                       = text "UINT64_C(1)" <+> text "<<" <+> pretty (p `mod` 64)
         field op i                  = optionalFieldName env q op i
@@ -3154,6 +3173,24 @@ optionalFieldDecls env n parents props native property
           | null inits              = empty
           | otherwise               = macro (optionalInitName env q) (text "($receiver)")
                                       (text "do {" <+> hsep [field "init" i <> text "($receiver);" | (i,_) <- inits] <+> text "} while (0)")
+
+-- The class whose header macros own the storage of field i of class c: the
+-- macros of a class delegate to the first parent that has the field, up to
+-- the class that declares it (optionalFieldDecls).
+optionalFieldOwner env c i          = case [ p | (_,p) <- us, hasAttr env p i ] of
+                                        p : _ -> optionalFieldOwner env (tcname p) i
+                                        []    -> c
+  where NClass _ us _ _ _           = findQName c env
+
+-- The declaring class of field i of class c, and the position of i among
+-- the optional scalars that class packs, bit p `mod` 64 of mask word p `div`
+-- 64. A class with a native layout keeps them boxed, which only its header
+-- shows: it declares no mask words.
+optionalFieldPosition env c i       = do p <- Data.List.elemIndex i packed
+                                         return (owner, p)
+  where owner                       = optionalFieldOwner env c i
+        packed                      = [ j | (j,t) <- classProps env owner, isOptionalScalar t,
+                                            optionalFieldOwner env owner j == owner ]
 
 optionalMaskInit env n receiver
   | not (isClosureName n), any (optionalFieldCandidate . snd) (structProps env n)
