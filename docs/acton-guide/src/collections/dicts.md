@@ -126,8 +126,8 @@ from the old data directly.
 
 An `idict` is a dictionary that never changes. Use one to share a mapping, for
 example with other actors, or to keep an old version while you make a new one.
-`freeze(d)` converts a `dict` to an `idict` in place, and `idict(pairs)` makes
-one from any iterable of key/value pairs:
+`freeze(d)` makes an `idict` of a `dict`, and `idict(pairs)` makes one of any
+iterable of key/value pairs:
 
 ```python
 counts = {"apples": 2}
@@ -137,11 +137,8 @@ copied = idict([("apples", 2), ("bananas", 4)])
 print(frozen == copied)    # True
 ```
 
-`freeze()` takes constant time: it changes the object's class and keeps the
-entries where they are. After calling it, use only the returned `idict`. The
-original dictionary and any aliases must no longer be used. The compiler does
-not yet enforce this. Use `idict(d.items())` to keep a mutable dictionary as
-well, and `dict(frozen.items())` to make a new one.
+Both copy, so the `idict` does not change when `counts` does afterwards.
+`dict(frozen.items())` makes a new dictionary of it.
 
 An `idict` has no methods that change it. The operators return a new `idict`
 and leave their operands as they were:

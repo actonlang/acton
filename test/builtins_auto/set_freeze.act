@@ -1,15 +1,5 @@
-def object_address(value: object) -> u64:
-    NotImplemented
-
-def table_address(value: object) -> u64:
-    NotImplemented
-
 def check_freeze[A(Hashable)](source: set[A], expected: iset[A]):
-    obj = object_address(source)
-    table = table_address(source)
     frozen = freeze(source)
-    if object_address(frozen) != obj or table_address(frozen) != table:
-        raise ValueError("freeze copied the set or its table")
     if type(frozen) != type(expected):
         raise ValueError("freeze did not change the set class")
     if frozen != expected or iset(iter(frozen)) != expected:

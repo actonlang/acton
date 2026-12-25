@@ -10,8 +10,8 @@
 // before anything else. Nothing reachable through table is written once the
 // idict is built, so idicts share tables, nodes and entries.
 //
-// freeze() turns a dict into a flat idict in place, so the two structs have
-// one layout.
+// hash_tree.zig reads a dict as a flat idict, so the two structs have one
+// layout.
 struct B_idict {
     struct B_idictG_class *$class;
     B_Hashable hashwit;             // key hashing/equality policy, set at construction

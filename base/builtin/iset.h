@@ -10,7 +10,7 @@
 // Nothing reachable through table is written once the iset is built, so isets
 // share tables, nodes and entries.
 //
-// freeze() turns a set into a flat iset in place, so the two structs have one
+// hash_tree.zig reads a set as a flat iset, so the two structs have one
 // layout.
 struct B_iset {
     struct B_isetG_class *$class;

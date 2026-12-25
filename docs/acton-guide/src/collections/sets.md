@@ -112,8 +112,8 @@ removing duplicates.
 
 An `iset` is a set that never changes. Use one to share a set, for example with
 other actors, to keep an old version while you make a new one, or as a
-dictionary key or an element of another set. `freeze(s)` converts a `set` to an
-`iset` in place, and `iset(items)` makes one from any iterable:
+dictionary key or an element of another set. `freeze(s)` makes an `iset` of
+a `set`, and `iset(items)` makes one of any iterable:
 
 ```python
 tags = {"docs", "guide"}
@@ -123,11 +123,8 @@ copied = iset(["api", "docs", "guide"])
 print(frozen == copied)    # True
 ```
 
-`freeze()` takes constant time: it changes the object's class and keeps the
-elements where they are. After calling it, use only the returned `iset`. The
-original set and any aliases must no longer be used. The compiler does not yet
-enforce this. Use `iset(tags)` to keep a mutable set as well, and `set(frozen)`
-to make a new one.
+Both copy, so the `iset` does not change when `tags` does afterwards.
+`set(frozen)` makes a new set of it.
 
 An `iset` has no methods that change it. The operators return a new `iset` and
 leave their operands as they were:

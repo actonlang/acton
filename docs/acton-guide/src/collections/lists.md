@@ -161,8 +161,8 @@ each item that matches the condition".
 
 An `ilist` is a list that never changes. Use one to share a sequence, for
 example with other actors, or to keep an old version while you make a new one.
-`freeze(items)` converts a list to an `ilist` in place, and `ilist(items)`
-copies any iterable:
+`freeze(items)` makes an `ilist` of a list, and `ilist(items)` makes one of any
+iterable:
 
 ```python
 items = ["a", "b"]
@@ -172,11 +172,8 @@ copied = ilist(["a", "b", "c"])
 print(frozen == copied)    # True
 ```
 
-`freeze()` takes constant time: it changes the object's class and keeps the
-elements where they are. After calling it, use only the returned `ilist`. The
-original list and any aliases must no longer be used. The compiler does not yet
-enforce this. Use `ilist(items)` to keep a mutable list as well, and
-`list(frozen)` to make a new one.
+Both copy, so the `ilist` does not change when `items` does afterwards.
+`list(frozen)` makes a new list of it.
 
 An `ilist` has no methods that change it. `+` and slices return a new `ilist`
 and leave their operands as they were:

@@ -118,16 +118,12 @@ fn contains(il: *Ilist, wit: *Eq, x: Word) bool {
 
 // Construction, freeze and serialization //////////////////////////////////////
 
-// The list becomes the ilist. A list that is used after this has no capacity,
-// so an append gives it another array.
-fn freeze(list: *List) *Ilist {
-    list.capacity = 0;
-    list.class = &B_ilistG_methods;
-    return @ptrCast(list);
-}
-
+// A flat ilist with the elements of list in an array of its own
 export fn B_FreezeD_listD_freeze(_: *anyopaque, list: *List) callconv(.c) *Ilist {
-    return freeze(list);
+    if (list.length == 0) return B_ilist_zero();
+    const data = common.elems(@intCast(list.length));
+    @memcpy(data, list.data.?[0..data.len]);
+    return ilist.fromElems(data);
 }
 
 // A flat ilist of the elements of iterable: iterable itself if it is one
@@ -138,14 +134,11 @@ export fn B_ilistG_new(iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *I
         const il: *Ilist = @ptrCast(@alignCast(x));
         return if (il.data != null and il.part == null) il else ilist.copy(il, 0, il.len());
     }
-    if (wit == &B_CollectionD_SequenceD_listG_instance) {
-        const list: *List = @ptrCast(@alignCast(x));
-        if (list.length == 0) return B_ilist_zero();
-        const data = common.elems(@intCast(list.length));
-        @memcpy(data, list.data.?[0..data.len]);
-        return ilist.fromElems(data);
-    }
-    return freeze(B_listG_new(wit, x));
+    if (wit == &B_CollectionD_SequenceD_listG_instance)
+        return B_FreezeD_listD_freeze(wit, @ptrCast(@alignCast(x)));
+    // Nothing else has the array of this list
+    const list = B_listG_new(wit, x);
+    return if (list.length == 0) B_ilist_zero() else ilist.fromElems(list.data.?[0..@intCast(list.length)]);
 }
 
 export fn B_ilistD___init__(self: *Ilist, wit: ?*Iterable, iterable: Word) callconv(.c) Word {

@@ -131,10 +131,9 @@ export fn B_idictD___init__(self: *Idict, hashwit: *Hashable, wit: ?*Iterable, i
     return null;
 }
 
-// The dict becomes the idict
+// A flat idict with the entries of d in a table of its own
 export fn B_FreezeD_dictD_freeze(_: *anyopaque, d: *Dict) callconv(.c) *Idict {
-    d.class = &B_idictG_methods;
-    return d;
+    return impl.newValue(impl.copy(d, 0));
 }
 
 export fn B_idict_str(d: *Idict, keys: *Show, values: *Show) callconv(.c) *Str {
