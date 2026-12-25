@@ -4464,6 +4464,35 @@ actonProjTests =
             -- Outside macOS each link would compile a library's LTO bitcode again.
             assertBool (cmd ++ " should compile nothing with LTO\n" ++ unlines (map unwords ltoCommands))
               (null ltoCommands)
+  , testCase "projects in different directories share compiled libraries" $ do
+        withSystemTempDirectory "acton-shared-libraries" $ \tmp -> do
+          actonExe <- canonicalizePath "../../dist/bin/acton"
+          let build name = do
+                let proj = tmp </> name
+                createDirectoryIfMissing True (proj </> "src")
+                writeFile (proj </> "Build.act") $ unlines
+                  [ "name = \"app\""
+                  , "fingerprint = " ++ Fingerprint.formatFingerprint
+                      (Fingerprint.updateFingerprintPrefix (Fingerprint.fingerprintPrefixForName "app") 1)
+                  ]
+                writeFile (proj </> "src" </> "app.act") $ unlines
+                  [ "actor main(env):"
+                  , "    action def __startup__():"
+                  , "        env.exit(0)"
+                  ]
+                (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe ["build", "--timing"]){ cwd = Just proj } ""
+                assertEqual ("acton build should succeed\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
+                return cmdOut
+          _ <- build "one"
+          summary <- build "two"
+          -- The first line of a library has the result, later ones only refer
+          -- to it. The code of a project is always in its own library.
+          let libs = nubBy (\a b -> fst a == fst b)
+                [ (name, line) | line <- lines summary, "compile" : kind : name : _ <- tails (words line)
+                               , kind `elem` ["lib", "obj"], name /= "ActonProject" ]
+          assertBool ("zig's summary should name base\n" ++ summary) ("Acton" `elem` map fst libs)
+          assertEqual ("the second project should build no library again\n" ++ summary) []
+            [ name | (name, line) <- libs, not (" cached " `isInfixOf` line) ]
   , testCase "transitive zig deps deduplicate by identity and split on collision" $ do
         withSystemTempDirectory "acton-zig-transitive-dedup" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"

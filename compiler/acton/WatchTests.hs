@@ -286,7 +286,7 @@ watchProcessTests :: TestTree
 watchProcessTests = testGroup "watch subprocesses"
   [ testCase "Zig inherits open stdin at EOF" $
       withProcessProject $ \acton proj system -> do
-        writeExecutable (system </> "zig/zig")
+        writeZig proj
           [ "if ! true 3<&0; then exit 1; fi"
           , "if read -r line; then exit 1; fi"
           , "touch stdin-checked"
@@ -298,7 +298,7 @@ watchProcessTests = testGroup "watch subprocesses"
           assertBool "Zig should receive a valid stdin descriptor at EOF" =<< doesFileExist (proj </> "stdin-checked")
   , testCase "stopping build watch stops Zig descendants" $
       withProcessProject $ \acton proj system -> do
-        writeExecutable (system </> "zig/zig") (childProcess True ++ waitingParent)
+        writeZig proj (childProcess True ++ waitingParent)
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           child <- awaitPid run "child.pid"
           leader <- awaitPid run "leader.pid"
@@ -310,7 +310,7 @@ watchProcessTests = testGroup "watch subprocesses"
           assertBool "interrupted build should not report success" . not . isInfixOf "Final compilation done" =<< runOutput run
   , testGroup "successful Zig exit stops descendants"
       [ testCase pipes $ withProcessProject $ \acton proj system -> do
-          writeExecutable (system </> "zig/zig") (childProcess redirected ++ ["exit 0"])
+          writeZig proj (childProcess redirected ++ ["exit 0"])
           withActon acton proj ["build", "--syspath", system] $ \run -> do
             child <- awaitPid run "child.pid"
             assertStopped "Zig descendant" child
@@ -347,7 +347,7 @@ watchProcessTests = testGroup "watch subprocesses"
   , testCase "failed final build skips retained test binary and recovers" $
       withProcessProject $ \acton proj system -> do
         writeFile (proj </> "fail-build") ""
-        writeExecutable (system </> "zig/zig")
+        writeZig proj
           [ "touch build-started"
           , "while [ ! -e finish-build ]; do sleep 0.01; done"
           , "if [ -e fail-build ]; then exit 1; fi"
@@ -400,7 +400,7 @@ watchProcessTests = testGroup "watch subprocesses"
   , testCase "build watch rebuilds after a save of an .ext.c or a file it includes" $
       withProcessProject $ \acton proj system -> do
         writeNativeModule proj
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--verbose", "--syspath", system] $ \run -> do
           awaitZigRuns run 1
           awaitGeneration run
@@ -437,7 +437,7 @@ watchProcessTests = testGroup "watch subprocesses"
           assertRunning run "watch should remain running"
   , testCase "build watch with --tydb settles" $
       withProcessProject $ \acton proj system -> do
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         -- --tydb writes a copy of each module's interface next to its
         -- source, which the watch must not take for an edit.
         withActon acton proj ["build", "--watch", "--tydb", "--syspath", system] $ \run -> do
@@ -449,7 +449,7 @@ watchProcessTests = testGroup "watch subprocesses"
           assertRunning run "watch should remain running"
   , testCase "build watch rebuilds only when Build.act changes" $
       withProcessProject $ \acton proj system -> do
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           awaitZigRuns run 1
           awaitGeneration run
@@ -464,7 +464,7 @@ watchProcessTests = testGroup "watch subprocesses"
           assertRunning run "watch should remain running"
   , testCase "build watch reports a root actor that the module does not define and builds again after a save" $
       withProcessProject $ \acton proj system -> do
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--root", "main.app", "--syspath", system] $ \run -> do
           awaitOutput run "the report of the missing root actor"
             ("acton: Cannot use main.app as the root actor: module main does not define app" `isInfixOf`)
@@ -517,7 +517,7 @@ watchProcessTests = testGroup "watch subprocesses"
         createDirectory (proj </> "data")
         writeFile text "one\n"
         writeFile (proj </> "src/page.act") "text = embed(\"data/text.txt\")\n"
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--verbose", "--syspath", system] $ \run -> do
           let compiles = count "Stale page: source changed" <$> runOutput run
           awaitZigRuns run 1
@@ -558,7 +558,7 @@ watchProcessTests = testGroup "watch subprocesses"
         writeFile (proj </> "data/text.txt") "one\n"
         writeFile (proj </> "more/text.txt") "three\n"
         writeFile (proj </> "src/page.act") "text = embed(\"data/text.txt\")\n"
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           awaitZigRuns run 1
           awaitGeneration run
@@ -582,7 +582,7 @@ watchProcessTests = testGroup "watch subprocesses"
           writeFile (proj </> dir </> "text.txt") "one\n"
         writeFile (proj </> "src/page.act") $ unlines
           [ "text" ++ show n ++ " = embed(\"" ++ dir ++ "/text.txt\")" | (n, dir) <- zip [1 :: Int ..] dirs ]
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--verbose", "--syspath", system] $ \run -> do
           awaitZigRuns run 1
           awaitGeneration run
@@ -600,7 +600,7 @@ watchProcessTests = testGroup "watch subprocesses"
   , testCase "build watch builds again when a missing embedded file is created" $
       withProcessProject $ \acton proj system -> do
         writeFile (proj </> "src/page.act") "text = embed(\"data/sub/text.txt\")\n"
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           await run "the message for the missing file" $ do
             logText <- runOutput run
@@ -633,7 +633,7 @@ watchProcessTests = testGroup "watch subprocesses"
         -- is after the build looked at the file and before the watch looks
         -- at its directory.  The first build reports the file, and the watch
         -- builds again.
-        writeExecutable (system </> "zig/zig")
+        writeZig proj
           [ "if [ ! -e changed ]; then"
           , "    touch changed"
           , "    printf 'two two\\n' > text.new"
@@ -670,7 +670,7 @@ watchProcessTests = testGroup "watch subprocesses"
           , "        print(lib.page.text)"
           , "        env.exit(0)"
           ]
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           awaitZigRuns run 1
           awaitGeneration run
@@ -713,7 +713,7 @@ watchProcessTests = testGroup "watch subprocesses"
         let text = proj </> "src/text.act"
         writeFile text "value = 1\n"
         writeFile (proj </> "src/page.act") "text = embed(\"src/text.act\")\n"
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           awaitZigRuns run 1
           awaitGeneration run
@@ -728,7 +728,7 @@ watchProcessTests = testGroup "watch subprocesses"
         createDirectory (proj </> "data")
         writeFile (proj </> "data/text.txt") "one\n"
         writeFile (proj </> "src/page.act") "text = embed(\"data/Text.txt\")\n"
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         withActon acton proj ["build", "--watch", "--syspath", system] $ \run -> do
           -- The message names the path: no file there, or, on a file system
           -- that takes one spelling of a name for another, a file with
@@ -749,7 +749,7 @@ watchProcessTests = testGroup "watch subprocesses"
         createDirectoryIfMissing True sub
         writeFile (sub </> "text.txt") "one\n"
         writeFile (proj </> "src/page.act") "text = embed(\"data/sub/text.txt\")\n"
-        writeExecutable (system </> "zig/zig") ["echo run >> zig-runs"]
+        writeZig proj ["echo run >> zig-runs"]
         -- Linux refuses the watch of a directory without read permission.
         -- The build fails for a user who cannot list the directory, and
         -- succeeds for one who can read every file.
@@ -1008,6 +1008,13 @@ replaceFile :: FilePath -> String -> IO ()
 replaceFile path content = do
     writeFile (path <.> "new") content
     renameFile (path <.> "new") path
+
+-- | The zig of a project of withProcessProject becomes a shell script of the
+-- given lines. Acton runs zig in out/zig. The script goes to the project
+-- first, where the test looks for its files.
+writeZig :: FilePath -> [String] -> IO ()
+writeZig proj body =
+    writeExecutable (proj </> "system/zig/zig") (showCommandForUser "cd" [proj] : body)
 
 -- | Write a shell script for acton to run. Linux refuses to run a file that
 -- any process holds open for writing (ETXTBSY). Tests run in parallel, and
