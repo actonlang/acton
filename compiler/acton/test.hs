@@ -1580,9 +1580,11 @@ compilerTests =
             [ "def foo() -> str:"
             , "    return \"hello\""
             ]
+          -- A string of one character is an element of a table in base, so liba
+          -- has pointers to two elements of one table.
           writeFile (srcDir </> "c.act") $ unlines
             [ "def bar() -> str:"
-            , "    return \"kept\""
+            , "    return \"k\" + \"e\" + \"pt\""
             ]
           writeFile (srcDir </> "b.act") $ unlines
             [ "import a"
