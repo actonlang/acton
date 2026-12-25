@@ -797,9 +797,11 @@ dist/lldb/acton.py: utils/lldb/acton.py
 	@mkdir -p dist/lldb
 	cp -a $< $@
 
+# The files of the package get no later time than the date in the changelog, and
+# Zig takes a file of the same size and time for unchanged.
 .PHONY: debian/changelog
 debian/changelog: debian/changelog.in CHANGELOG.md
-	cat $< | sed -e 's/VERSION/$(VERSION_INFO)/' -e 's/DEB_DIST/$(DEB_DIST)/' > $@
+	cat $< | sed -e 's/VERSION/$(VERSION_INFO)/' -e 's/DEB_DIST/$(DEB_DIST)/' -e "s/BUILD_DATE/$$(date -R)/" > $@
 
 PACKAGE_VERSION_INFO := $(shell test -x dist/bin/acton && dist/bin/acton version || true)
 
