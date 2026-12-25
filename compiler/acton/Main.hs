@@ -3073,7 +3073,9 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
         zigArgs = baseArgs ++ prefixArgs ++ targetArgs ++ cpuArgs ++ optArgs ++ moduleArgs ++ featureArgs ++ buildOptionArgs
 
     logTiming gopts opts (maybe putStrLn progressLogLine mProgressUI) "root and build file preparation" prepStart
-    success <- runZig gopts opts zigExe zigArgs (BuildSpec.build_options rootSpec) plan (Just (projPath paths)) mProgressUI
+    -- Zig keeps paths in its cache relative to the build root when it runs
+    -- there, so that projects in different directories share what it built.
+    success <- runZig gopts opts zigExe zigArgs (BuildSpec.build_options rootSpec) plan (Just (takeDirectory buildFile)) mProgressUI
     -- Copy retained scratch executables beside their sources; acton run keeps them private.
     if (success && isTmp paths && binDir paths /= projectBinDir (projPath paths) && not (null realBinTasks))
       then do

@@ -559,9 +559,9 @@ actonResult dir args = do
 -- content and prints the content.  The action gets the project root and a
 -- function that makes a system directory for --syspath: the distribution
 -- with a zig that is a shell script of the given lines.  The script runs in
--- the working directory of the build, which is the project root, and
--- compiles nothing.  So its lines change a file at the time zig runs, after
--- the front passes looked at the file, and its exit code is that of zig.
+-- the project root and compiles nothing.  So its lines change a file at the
+-- time zig runs, after the front passes looked at the file, and its exit
+-- code is that of zig.
 withShop :: (FilePath -> ([String] -> IO FilePath) -> IO ()) -> IO ()
 withShop action = withSystemTempDirectory "acton-embed-changed" $ \tmp -> do
     root <- canonicalizePath tmp
@@ -588,7 +588,7 @@ withShop action = withSystemTempDirectory "acton-embed-changed" $ \tmp -> do
       , "        env.exit(0)"
       ]
     action shop $ \script -> do
-      writeExecutable zig script
+      writeExecutable zig (showCommandForUser "cd" [shop] : script)
       return system
 
 -- | Other content of the same size is written to an embedded file while zig

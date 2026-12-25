@@ -59,6 +59,7 @@ import qualified TestRetry
 import qualified ZigProgressTests
 import qualified PerfScalingTests
 import qualified TestGolden
+import TestProjects (ownHome)
 
 -- The default is to build and run each test program with the expectation that
 -- both compilation and running the program is successful as determined by exit
@@ -2398,7 +2399,8 @@ compilerTests =
               depProj = tmp </> "dep"
               depArchive = tmp </> "dep.tar.gz"
               hashCwd = tmp </> "hash-cwd"
-              hashCache = tmp </> "hash-cache"
+              zigCache = homeDir </> ".cache/acton/zig-global-cache"
+              packageCache = zigCache </> "p"
               envWithHome = ("HOME", homeDir) : filter ((/= "HOME") . fst) env0
               mkFp name = Fingerprint.formatFingerprint
                 (Fingerprint.updateFingerprintPrefix
@@ -2407,7 +2409,7 @@ compilerTests =
           createDirectoryIfMissing True (rootProj </> "src")
           createDirectoryIfMissing True (depProj </> "src")
           createDirectoryIfMissing True hashCwd
-          createDirectoryIfMissing True hashCache
+          createDirectoryIfMissing True zigCache
           writeFile (depProj </> "Build.act") $ unlines
             [ "name = \"dep\""
             , "fingerprint = " ++ mkFp "dep"
@@ -2427,11 +2429,13 @@ compilerTests =
           (hashCode, hashOut, hashErr) <- readCreateProcessWithExitCode
             (proc zigExe ["fetch", depArchive])
               { cwd = Just hashCwd
-              , env = Just (("ZIG_GLOBAL_CACHE_DIR", hashCache) : filter ((/= "ZIG_GLOBAL_CACHE_DIR") . fst) env0)
+              , env = Just (("ZIG_GLOBAL_CACHE_DIR", zigCache) : filter ((/= "ZIG_GLOBAL_CACHE_DIR") . fst) env0)
               } ""
           assertEqual ("zig fetch should calculate dependency hash\nstdout:\n" ++ hashOut ++ "\nstderr:\n" ++ hashErr)
             ExitSuccess hashCode
           let depHash = dropWhileEnd isSpace (dropWhile isSpace hashOut)
+          -- acton fetch has to fetch the archive itself.
+          removePathForcibly packageCache
           writeFile (rootProj </> "Build.act") $ unlines
             [ "name = \"root\""
             , "fingerprint = " ++ mkFp "root"
@@ -2455,8 +2459,7 @@ compilerTests =
           -- Zig 0.16 could leave only an extracted global package directory.
           -- Zig 0.17 consumes the recompressed archive, including for packages
           -- reached through a local Zig dependency's manifest.
-          let packageCache = homeDir </> ".cache/acton/zig-global-cache/p"
-              legacyCache = packageCache </> depHash
+          let legacyCache = packageCache </> depHash
               cachedArchive = legacyCache ++ ".tar.gz"
               wrapper = tmp </> "wrapper"
               fetchZigDeps label zigDeps = do
@@ -2492,13 +2495,11 @@ compilerTests =
   , testCase "build.zig.zon uses canonical dep roots" $ do
         withSystemTempDirectory "acton-buildzig-zon-dedup" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
-          env0 <- getEnvironment
-          let homeDir = tmp </> "home"
-              rootProj = tmp </> "root"
+          envWithHome <- ownHome tmp
+          let rootProj = tmp </> "root"
               depKeep = rootProj </> "dep_keep"
               midProj = rootProj </> "mid"
               depDrop = tmp </> "dep_drop"
-              envWithHome = ("HOME", homeDir) : filter ((/= "HOME") . fst) env0
               mkFp name = Fingerprint.formatFingerprint
                 (Fingerprint.updateFingerprintPrefix
                   (Fingerprint.fingerprintPrefixForName name) 1)
@@ -2525,8 +2526,6 @@ compilerTests =
                   ]
               runBuild dir = readCreateProcessWithExitCode
                 (proc actonExe ["build"]) { cwd = Just dir, env = Just envWithHome } ""
-
-          createDirectoryIfMissing True homeDir
 
           writeBuildActAt depKeep "dep" []
           writeFile (depKeep </> "src" </> "lib.act") $ unlines
@@ -2569,13 +2568,11 @@ compilerTests =
         withSystemTempDirectory "acton-stale-path-dep" $ \tmp ->
           do
             actonExe <- canonicalizePath "../../dist/bin/acton"
-            createDirectoryIfMissing True (tmp </> "home")
-            env0 <- getEnvironment
+            envWithHome <- ownHome tmp
             let depV1 = tmp </> "dep_v1"
                 depV2 = tmp </> "dep_v2"
                 midProj = tmp </> "mid"
                 appProj = tmp </> "app"
-                envWithHome = ("HOME", tmp </> "home") : filter ((/= "HOME") . fst) env0
                 mkFp name = Fingerprint.formatFingerprint
                   (Fingerprint.updateFingerprintPrefix
                     (Fingerprint.fingerprintPrefixForName name) 1)
@@ -4464,6 +4461,35 @@ actonProjTests =
             -- Outside macOS each link would compile a library's LTO bitcode again.
             assertBool (cmd ++ " should compile nothing with LTO\n" ++ unlines (map unwords ltoCommands))
               (null ltoCommands)
+  , testCase "projects in different directories share compiled libraries" $ do
+        withSystemTempDirectory "acton-shared-libraries" $ \tmp -> do
+          actonExe <- canonicalizePath "../../dist/bin/acton"
+          let build name = do
+                let proj = tmp </> name
+                createDirectoryIfMissing True (proj </> "src")
+                writeFile (proj </> "Build.act") $ unlines
+                  [ "name = \"app\""
+                  , "fingerprint = " ++ Fingerprint.formatFingerprint
+                      (Fingerprint.updateFingerprintPrefix (Fingerprint.fingerprintPrefixForName "app") 1)
+                  ]
+                writeFile (proj </> "src" </> "app.act") $ unlines
+                  [ "actor main(env):"
+                  , "    action def __startup__():"
+                  , "        env.exit(0)"
+                  ]
+                (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe ["build", "--timing"]){ cwd = Just proj } ""
+                assertEqual ("acton build should succeed\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
+                return cmdOut
+          _ <- build "one"
+          summary <- build "two"
+          -- The first line of a library has the result, later ones only refer
+          -- to it. The code of a project is always in its own library.
+          let libs = nubBy (\a b -> fst a == fst b)
+                [ (name, line) | line <- lines summary, "compile" : kind : name : _ <- tails (words line)
+                               , kind `elem` ["lib", "obj"], name /= "ActonProject" ]
+          assertBool ("zig's summary should name base\n" ++ summary) ("Acton" `elem` map fst libs)
+          assertEqual ("the second project should build no library again\n" ++ summary) []
+            [ name | (name, line) <- libs, not (" cached " `isInfixOf` line) ]
   , testCase "transitive zig deps deduplicate by identity and split on collision" $ do
         withSystemTempDirectory "acton-zig-transitive-dedup" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
@@ -6449,14 +6475,13 @@ archiveDependencyTests =
     withFixture action = withSystemTempDirectory "acton-archive-subdir" $ \tmp -> do
       acton <- canonicalizePath "../../dist/bin/acton"
       env0 <- getEnvironment
+      ownEnv <- ownHome tmp
       let app = tmp </> "app"
           repo = tmp </> "monorepo-snapshot"
           archive = tmp </> "monorepo.tar.gz"
           homeDir = tmp </> "home"
-          env = ("HOME", homeDir) : filter ((/= "HOME") . fst) env0
-          run dir args = readCreateProcessWithExitCode (proc acton args){ cwd = Just dir, env = Just env } ""
+          run dir args = readCreateProcessWithExitCode (proc acton args){ cwd = Just dir, env = Just ownEnv } ""
           packages = repo </> "packages"
-      createDirectoryIfMissing True homeDir
       writeProject (packages </> "common") "common" []
       writeFile (packages </> "common/src/lib.act") "def value() -> int:\n    return 20\n"
       writeProject (packages </> "widgets") "widgets" [("common", "../common")]
