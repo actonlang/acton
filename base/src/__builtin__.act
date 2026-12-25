@@ -115,7 +115,7 @@ class slice(value):
         NotImplemented
 
 @final
-class ilist[A](object):
+class ilist[A](value):
     def __init__(self, val: ?Iterable[A]=None) -> None:
         NotImplemented
 
@@ -675,7 +675,7 @@ class complex (atom):
         NotImplemented
 
 @final
-class idict[A(Hashable),B] (object):
+class idict[A(Hashable),B] (value):
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
         NotImplemented
 
@@ -709,7 +709,7 @@ class set[A(Hashable)] (object):
         NotImplemented
 
 @final
-class iset[A(Hashable)] (object):
+class iset[A(Hashable)] (value):
     def __init__(self, iterable: ?Iterable[A]=None) -> None:
         NotImplemented
 
