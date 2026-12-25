@@ -502,23 +502,3 @@ static inline uint8_t u1_MOD(uint8_t a, uint8_t b) {
         RAISE_EXC(&B_u1_mod_zero_error);
     return a % b;
 }
-
-// int.zig mirrors these C layouts and serializes with these class ids
-
-_Static_assert(INT_ID == 2 && I32_ID == 56 && I16_ID == 55 && I8_ID == 54, "int.zig: class ids");
-_Static_assert(U64_ID == 62 && U32_ID == 61 && U16_ID == 60 && U8_ID == 59 && U1_ID == 58, "int.zig: class ids");
-_Static_assert(offsetof(struct B_tuple, size) == 8, "int.zig: Tuple");
-_Static_assert(offsetof(struct B_tuple, components) == 16, "int.zig: Tuple");
-_Static_assert(offsetof(struct B_bigint, val.n) == 8, "int.zig: Bigint");
-_Static_assert(offsetof(struct B_bigint, val.size) == 16, "int.zig: Bigint");
-_Static_assert(offsetof(struct B_hasher, _hasher) == 8, "int.zig: Hasher");
-_Static_assert(offsetof(struct B_complex, val) == 8, "int.zig: Complex");
-_Static_assert(sizeof(struct B_complex) == 24, "int.zig: Complex");
-_Static_assert(offsetof(struct B_ZeroDivisionError, error_message) == 8, "int.zig: ExceptionObject");
-_Static_assert(offsetof(struct B_ZeroDivisionError, _exception_show) == 16, "int.zig: ExceptionObject");
-_Static_assert(sizeof(struct B_ZeroDivisionError) == 24, "int.zig: ExceptionObject");
-_Static_assert(offsetof(struct B_ValueError, error_message) == 8, "int.zig: ExceptionObject");
-_Static_assert(offsetof(struct B_ValueError, _exception_show) == 16, "int.zig: ExceptionObject");
-_Static_assert(offsetof(struct B_RealG_class, __fromatom__) == 96, "int.zig: ProtocolClass");
-_Static_assert(offsetof(struct B_IntegralG_class, __fromatom__) == 96, "int.zig: ProtocolClass");
-_Static_assert(offsetof(acton__allocator_t, malloc_atomic) == 16, "int.zig: Allocator");

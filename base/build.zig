@@ -35,6 +35,31 @@ fn cSourceFlags(lib: *std.Build.Step.Compile) []const []const u8 {
     @panic("no C sources in libgc");
 }
 
+// Compiles into lib the C that c_checks.zig writes for the target of lib, which
+// checks what the Zig code of base shares with C against the C headers
+fn addCChecks(b: *std.Build, lib: *std.Build.Step.Compile, gc_options: *std.Build.Step.Options, flags: []const []const u8) void {
+    const checks = b.addObject(.{
+        .name = "c_checks",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("c_checks.zig"),
+            .target = lib.root_module.resolved_target,
+            // The text comes out the same, and Debug compiles the fastest
+            .optimize = .Debug,
+            .strip = true,
+        }),
+    });
+    checks.root_module.addOptions("acton_gc_config", gc_options);
+    const copy = b.addRunArtifact(b.addExecutable(.{
+        .name = "c_checks_copy",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("c_checks_copy.zig"),
+            .target = b.graph.host,
+        }),
+    }));
+    copy.addFileArg(checks.getEmittedBin());
+    lib.root_module.addCSourceFile(.{ .file = copy.addOutputFileArg("c_checks.c"), .flags = flags });
+}
+
 pub fn build(b: *std.Build) void {
     const io = b.graph.io;
     // Normalize the serialized package root so C inputs and prefix maps agree.
@@ -504,6 +529,7 @@ pub fn build(b: *std.Build) void {
     for (c_files.items) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }
+    addCChecks(b, libActon, gc_options, flags.items);
     libActon.installHeadersDirectory(b.path("builtin"), "builtin", .{});
 
     // TODO: We should install out/types/*.h with installHeadersDirectory, but
