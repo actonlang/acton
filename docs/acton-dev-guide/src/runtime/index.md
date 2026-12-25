@@ -9,3 +9,4 @@ that the compiler targets.
 - [Actors](actors.md)
 - [Memory and GC](memory.md)
 - [IO memory management](io_memory.md)
+- [Zig in base](zig.md)

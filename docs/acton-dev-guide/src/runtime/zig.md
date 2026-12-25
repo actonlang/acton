@@ -1,0 +1,199 @@
+# Zig in base
+
+Base moves from C to Zig one piece at a time. For a piece that has moved,
+the Zig file is the source. Its C header stays and is written by hand: the
+rest of base and the generated C include it, and C code inlines what the
+header defines, such as the box functions in `builtin/int.h`.
+
+A Zig file shares three things with C:
+
+- the structs that both read, which the Zig file mirrors as `extern struct`
+  types with the same fields
+- the functions and variables that C defines and the Zig file uses
+- the functions and variables that the Zig file exports for C
+
+Nothing checks these by itself: Zig reads its own mirror, C reads its
+header, and a difference between the two gives a program that reads the
+wrong memory. `base/c_checks.zig` makes the build check them.
+
+## The checks
+
+`base/build.zig` compiles `c_checks.zig` to an object for the target that
+it builds base for. At compile time `c_checks.zig` walks the Zig files that
+it lists in `files` and writes C:
+
+- for every tagged mirror, a `_Static_assert` on `offsetof` and the size of
+  each field, and on `sizeof` of the struct, with the numbers that
+  `@offsetOf` and `@sizeOf` give in Zig
+- for every function that the file imports or exports, a C prototype, which
+  conflicts with the declaration in the header when a type differs
+- for every variable that the file imports or exports, a check of its size
+- for every constant in `c_values`, a check of its value
+
+The text lies in a constant of the object. `c_checks_copy.zig`, a tool
+built for the host, copies it out to `c_checks.c`, and base compiles that
+file with the C headers and the flags of its other C files. A difference
+stops the build, with a message that names the mirror and the field, or
+the function and its Zig file. The checks cost about a second for each
+target, once; Zig caches the object.
+
+The checks do not see:
+
+- the type of a field beyond its size: an `int64_t` that Zig reads as an
+  `f64` passes
+- declarations outside the headers that `c_checks.c` includes, such as
+  those in the `.ext.c` files of std and in `__builtin__.ext.c`
+- a Zig file that is not in `files`
+
+## Tags
+
+A Zig file tells the checks what it shares with declarations next to the
+code.
+
+`c_name` names the C struct that a mirror is. A tuple of names says that
+the mirror is the whole of each of them, as one Zig `Exception` stands for
+`struct B_BaseException`, `struct B_ValueError` and `struct B_MemoryError`.
+A pointer to the mirror becomes a pointer to the first name in a prototype.
+
+```zig
+pub const Row = extern struct {
+    next: ?*Row,
+    class_id: c_int,
+    blob_size: c_int,
+
+    pub const c_name = "struct $ROW";
+};
+```
+
+`c_start` names a C struct that the mirror is the start of: the fields are
+checked, and the C struct is at least as large as the mirror. A Zig file
+uses it for the part of a struct that it reads, such as the first methods
+of a class struct.
+
+`c_fields` gives the C names of fields whose Zig names differ. A field
+named `class` is `$class` in C without a rename. An empty name says that a
+field, itself a struct, has no member of its own in C: its fields are
+members of the C struct itself, as the fields of `struct $SuperG_class` are
+in every class struct. Any other struct field is a C member, and its fields
+are checked as `member.field`.
+
+```zig
+pub const Class = extern struct {
+    name: ?[*:0]const u8,
+    descriptor: usize = 0,
+    class_id: c_int = unassigned,
+    superclass: ?*const Class = null,
+
+    pub const c_name = "struct $SuperG_class";
+    pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr", .class_id = "$class_id", .superclass = "$superclass" };
+};
+```
+
+`c` is a namespace that holds what the file uses of C, by the C names:
+
+```zig
+pub const c = struct {
+    pub extern var acton__allocator: Allocator;
+    pub extern fn @"$RAISE"(e: *Exception) noreturn;
+};
+```
+
+The file calls them as `c.acton__allocator` and `c.@"$RAISE"`. A C type
+that the file only passes pointers to is an opaque with a C name:
+`common.Opaque("struct B_float")`.
+
+`c_exports` lists what the file exports, and `common.exportAll` exports
+that list:
+
+```zig
+pub const c_exports = .{
+    .{ "B_int_small", &B_int_small },
+    .{ "B_IntegralD_", Integral },
+};
+
+comptime {
+    common.exportAll(c_exports);
+}
+```
+
+An entry with a pointer exports one symbol under its name. An entry with a
+type exports every public declaration of the type, under the name with the
+declaration's name appended. An entry can also be another list, or a type
+that has a `c_exports` of its own.
+
+`c_values` lists C constants with their values in Zig:
+
+```zig
+pub const c_values = .{
+    .{ "UNASSIGNED", Class.unassigned },
+};
+```
+
+The checks find mirrors among the public types of a file and in the types
+of what it imports and exports. A struct or opaque in a prototype needs a
+C name: without one the check stops with "has no c_name".
+
+## Types
+
+A function's parameter and return types must be the C types of its
+declaration:
+
+| Zig | C |
+| --- | --- |
+| `void`, `anyopaque` | `void` |
+| `bool` | `bool` |
+| `f32`, `f64` | `float`, `double` |
+| `c_int`, `c_long`, ... | `int`, `long`, ... |
+| `usize`, `isize` | `size_t`, `ptrdiff_t` |
+| `i8` to `i64`, `u8` to `u64` | `int8_t` to `int64_t`, `uint8_t` to `uint64_t` |
+| an enum | its tag type |
+| `*T`, `?*T` | `T *`, with `const` and `volatile` carried over |
+| `[*:0]u8` | `char *` |
+| `*const fn (...) callconv(.c) R` | `R (*)(...)` |
+| a mirror | its first C name |
+
+`$WORD`, any Acton value or `NULL` for `None`, is `void *`, so Zig has it as
+`?*anyopaque` (`common.Word`). A pointer to a struct that Zig does not read
+is a pointer to an opaque with that struct's C name, not `anyopaque`, so
+that the prototype matches.
+
+A function that does not return has `noreturn` in Zig and keeps the return
+type of its C declaration: `$RAISE` returns `B_value` in C. Only its
+parameters are checked.
+
+## Rules for Zig in base
+
+A raise longjmps out of the Zig frames that called it, and Zig knows
+nothing of that. No `defer` or `errdefer` may wait in a function that can
+raise, since it would never run.
+
+In an object with a class, the pointer fields come right after the class.
+The collector names them by their number. `common.new` and
+`common.cleared` check this at compile time.
+
+Objects come from the allocation functions of `builtin/common.zig`:
+`alloc`, `elems`, `pointerFree`, `make`, `new` and `cleared`. They take the
+memory from the runtime's allocator, in the collector kind that the type
+needs, and raise `MemoryError` when there is none. The code that builds a
+value with them also runs at compile time, where the value becomes a
+constant of the program.
+
+Every struct that C also reads is a tagged mirror, and every function that
+C defines is declared in `c`.
+
+## Porting a piece
+
+1. Look for branches and sessions that change the same files.
+2. Write the Zig file next to the C file, and import it from the
+   `comptime` block of `base/__root.zig`.
+3. Mirror and tag each C struct that it reads, declare in `c` what it uses
+   of C, and list in `c_exports` what C calls.
+4. Keep the header, written by hand: the structs, the prototypes and the
+   inline functions. Remove the C file from the C sources in
+   `base/build.zig`.
+5. Add the Zig file to `files` in `base/c_checks.zig`.
+6. Build base for the native target and cross-compile it for
+   `x86_64-linux-gnu` and `x86_64-windows-gnu`, and fix what the checks
+   report.
+7. Run the tests of the type and `make test`. For hot code, compare
+   `test/perf` against main.
