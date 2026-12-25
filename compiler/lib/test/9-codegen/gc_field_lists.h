@@ -41,16 +41,16 @@ struct gc_field_listsQ_ScalarsG_class {
 };
 struct gc_field_listsQ_Scalars {
     struct gc_field_listsQ_ScalarsG_class *$class;
+    B_str s;
     int64_t i;
     double f;
     bool b;
-    B_str s;
 };
 #define gc_field_listsQ_ScalarsG_GCFIELDS($F, $X) \
+    $F(struct gc_field_listsQ_Scalars, s, $X) \
     $F(struct gc_field_listsQ_Scalars, i, $X) \
     $F(struct gc_field_listsQ_Scalars, f, $X) \
-    $F(struct gc_field_listsQ_Scalars, b, $X) \
-    $F(struct gc_field_listsQ_Scalars, s, $X)
+    $F(struct gc_field_listsQ_Scalars, b, $X)
 #define gc_field_listsQ_ScalarsG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_Scalars, gc_field_listsQ_ScalarsG_GCFIELDS)
 struct gc_field_listsQ_FixedG_class {
     char *$name;
@@ -65,6 +65,7 @@ struct gc_field_listsQ_FixedG_class {
 };
 struct gc_field_listsQ_Fixed {
     struct gc_field_listsQ_FixedG_class *$class;
+    B_str s;
     int8_t a;
     int16_t b;
     int32_t c;
@@ -73,9 +74,9 @@ struct gc_field_listsQ_Fixed {
     uint32_t f;
     uint64_t g;
     uint8_t h;
-    B_str s;
 };
 #define gc_field_listsQ_FixedG_GCFIELDS($F, $X) \
+    $F(struct gc_field_listsQ_Fixed, s, $X) \
     $F(struct gc_field_listsQ_Fixed, a, $X) \
     $F(struct gc_field_listsQ_Fixed, b, $X) \
     $F(struct gc_field_listsQ_Fixed, c, $X) \
@@ -83,8 +84,7 @@ struct gc_field_listsQ_Fixed {
     $F(struct gc_field_listsQ_Fixed, e, $X) \
     $F(struct gc_field_listsQ_Fixed, f, $X) \
     $F(struct gc_field_listsQ_Fixed, g, $X) \
-    $F(struct gc_field_listsQ_Fixed, h, $X) \
-    $F(struct gc_field_listsQ_Fixed, s, $X)
+    $F(struct gc_field_listsQ_Fixed, h, $X)
 #define gc_field_listsQ_FixedG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_Fixed, gc_field_listsQ_FixedG_GCFIELDS)
 struct gc_field_listsQ_OptionalsG_class {
     char *$name;
@@ -120,22 +120,22 @@ struct gc_field_listsQ_OptionalsG_class {
 #define gc_field_listsQ_OptionalsG_optional_init($receiver) do { gc_field_listsQ_OptionalsG_optional_init_oi($receiver); gc_field_listsQ_OptionalsG_optional_init_of($receiver); gc_field_listsQ_OptionalsG_optional_init_ob($receiver); gc_field_listsQ_OptionalsG_optional_init_o8($receiver); } while (0)
 struct gc_field_listsQ_Optionals {
     struct gc_field_listsQ_OptionalsG_class *$class;
+    B_str s;
+    B_list ol;
     uint64_t $optional_gc_field_listsQ_Optionals_0;
     int64_t oi;
     double of;
     bool ob;
     uint8_t o8;
-    B_str s;
-    B_list ol;
 };
 #define gc_field_listsQ_OptionalsG_GCFIELDS($F, $X) \
+    $F(struct gc_field_listsQ_Optionals, s, $X) \
+    $F(struct gc_field_listsQ_Optionals, ol, $X) \
     $F(struct gc_field_listsQ_Optionals, $optional_gc_field_listsQ_Optionals_0, $X) \
     $F(struct gc_field_listsQ_Optionals, oi, $X) \
     $F(struct gc_field_listsQ_Optionals, of, $X) \
     $F(struct gc_field_listsQ_Optionals, ob, $X) \
-    $F(struct gc_field_listsQ_Optionals, o8, $X) \
-    $F(struct gc_field_listsQ_Optionals, s, $X) \
-    $F(struct gc_field_listsQ_Optionals, ol, $X)
+    $F(struct gc_field_listsQ_Optionals, o8, $X)
 #define gc_field_listsQ_OptionalsG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_Optionals, gc_field_listsQ_OptionalsG_GCFIELDS)
 struct gc_field_listsQ_PointG_class {
     char *$name;
@@ -212,13 +212,13 @@ struct gc_field_listsQ_IntHolder {
     struct gc_field_listsQ_IntHolderG_class *$class;
     gc_field_listsQ_IntHolderG_optional_layout_item
     int64_t count;
-    int64_t extra;
     B_str name;
+    int64_t extra;
 };
 #define gc_field_listsQ_IntHolderG_GCFIELDS($F, $X) \
     gc_field_listsQ_HolderG_GCFIELDS($F, $X) \
-    $F(struct gc_field_listsQ_IntHolder, extra, $X) \
-    $F(struct gc_field_listsQ_IntHolder, name, $X)
+    $F(struct gc_field_listsQ_IntHolder, name, $X) \
+    $F(struct gc_field_listsQ_IntHolder, extra, $X)
 #define gc_field_listsQ_IntHolderG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_IntHolder, gc_field_listsQ_IntHolderG_GCFIELDS)
 struct gc_field_listsQ_OptHolderG_class {
     char *$name;
@@ -352,148 +352,148 @@ struct gc_field_listsQ_WideG_class {
 };
 struct gc_field_listsQ_Wide {
     struct gc_field_listsQ_WideG_class *$class;
-    int64_t f0;
     B_str f1;
-    int64_t f2;
     B_str f3;
-    int64_t f4;
     B_str f5;
-    int64_t f6;
     B_str f7;
-    int64_t f8;
     B_str f9;
-    int64_t f10;
     B_str f11;
-    int64_t f12;
     B_str f13;
-    int64_t f14;
     B_str f15;
-    int64_t f16;
     B_str f17;
-    int64_t f18;
     B_str f19;
-    int64_t f20;
     B_str f21;
-    int64_t f22;
     B_str f23;
-    int64_t f24;
     B_str f25;
-    int64_t f26;
     B_str f27;
-    int64_t f28;
     B_str f29;
-    int64_t f30;
     B_str f31;
-    int64_t f32;
     B_str f33;
-    int64_t f34;
     B_str f35;
-    int64_t f36;
     B_str f37;
-    int64_t f38;
     B_str f39;
-    int64_t f40;
     B_str f41;
-    int64_t f42;
     B_str f43;
-    int64_t f44;
     B_str f45;
-    int64_t f46;
     B_str f47;
-    int64_t f48;
     B_str f49;
-    int64_t f50;
     B_str f51;
-    int64_t f52;
     B_str f53;
-    int64_t f54;
     B_str f55;
-    int64_t f56;
     B_str f57;
-    int64_t f58;
     B_str f59;
-    int64_t f60;
     B_str f61;
-    int64_t f62;
     B_str f63;
-    int64_t f64;
     B_str f65;
-    int64_t f66;
     B_str f67;
-    int64_t f68;
     B_str f69;
+    int64_t f0;
+    int64_t f2;
+    int64_t f4;
+    int64_t f6;
+    int64_t f8;
+    int64_t f10;
+    int64_t f12;
+    int64_t f14;
+    int64_t f16;
+    int64_t f18;
+    int64_t f20;
+    int64_t f22;
+    int64_t f24;
+    int64_t f26;
+    int64_t f28;
+    int64_t f30;
+    int64_t f32;
+    int64_t f34;
+    int64_t f36;
+    int64_t f38;
+    int64_t f40;
+    int64_t f42;
+    int64_t f44;
+    int64_t f46;
+    int64_t f48;
+    int64_t f50;
+    int64_t f52;
+    int64_t f54;
+    int64_t f56;
+    int64_t f58;
+    int64_t f60;
+    int64_t f62;
+    int64_t f64;
+    int64_t f66;
+    int64_t f68;
 };
 #define gc_field_listsQ_WideG_GCFIELDS($F, $X) \
-    $F(struct gc_field_listsQ_Wide, f0, $X) \
     $F(struct gc_field_listsQ_Wide, f1, $X) \
-    $F(struct gc_field_listsQ_Wide, f2, $X) \
     $F(struct gc_field_listsQ_Wide, f3, $X) \
-    $F(struct gc_field_listsQ_Wide, f4, $X) \
     $F(struct gc_field_listsQ_Wide, f5, $X) \
-    $F(struct gc_field_listsQ_Wide, f6, $X) \
     $F(struct gc_field_listsQ_Wide, f7, $X) \
-    $F(struct gc_field_listsQ_Wide, f8, $X) \
     $F(struct gc_field_listsQ_Wide, f9, $X) \
-    $F(struct gc_field_listsQ_Wide, f10, $X) \
     $F(struct gc_field_listsQ_Wide, f11, $X) \
-    $F(struct gc_field_listsQ_Wide, f12, $X) \
     $F(struct gc_field_listsQ_Wide, f13, $X) \
-    $F(struct gc_field_listsQ_Wide, f14, $X) \
     $F(struct gc_field_listsQ_Wide, f15, $X) \
-    $F(struct gc_field_listsQ_Wide, f16, $X) \
     $F(struct gc_field_listsQ_Wide, f17, $X) \
-    $F(struct gc_field_listsQ_Wide, f18, $X) \
     $F(struct gc_field_listsQ_Wide, f19, $X) \
-    $F(struct gc_field_listsQ_Wide, f20, $X) \
     $F(struct gc_field_listsQ_Wide, f21, $X) \
-    $F(struct gc_field_listsQ_Wide, f22, $X) \
     $F(struct gc_field_listsQ_Wide, f23, $X) \
-    $F(struct gc_field_listsQ_Wide, f24, $X) \
     $F(struct gc_field_listsQ_Wide, f25, $X) \
-    $F(struct gc_field_listsQ_Wide, f26, $X) \
     $F(struct gc_field_listsQ_Wide, f27, $X) \
-    $F(struct gc_field_listsQ_Wide, f28, $X) \
     $F(struct gc_field_listsQ_Wide, f29, $X) \
-    $F(struct gc_field_listsQ_Wide, f30, $X) \
     $F(struct gc_field_listsQ_Wide, f31, $X) \
-    $F(struct gc_field_listsQ_Wide, f32, $X) \
     $F(struct gc_field_listsQ_Wide, f33, $X) \
-    $F(struct gc_field_listsQ_Wide, f34, $X) \
     $F(struct gc_field_listsQ_Wide, f35, $X) \
-    $F(struct gc_field_listsQ_Wide, f36, $X) \
     $F(struct gc_field_listsQ_Wide, f37, $X) \
-    $F(struct gc_field_listsQ_Wide, f38, $X) \
     $F(struct gc_field_listsQ_Wide, f39, $X) \
-    $F(struct gc_field_listsQ_Wide, f40, $X) \
     $F(struct gc_field_listsQ_Wide, f41, $X) \
-    $F(struct gc_field_listsQ_Wide, f42, $X) \
     $F(struct gc_field_listsQ_Wide, f43, $X) \
-    $F(struct gc_field_listsQ_Wide, f44, $X) \
     $F(struct gc_field_listsQ_Wide, f45, $X) \
-    $F(struct gc_field_listsQ_Wide, f46, $X) \
     $F(struct gc_field_listsQ_Wide, f47, $X) \
-    $F(struct gc_field_listsQ_Wide, f48, $X) \
     $F(struct gc_field_listsQ_Wide, f49, $X) \
-    $F(struct gc_field_listsQ_Wide, f50, $X) \
     $F(struct gc_field_listsQ_Wide, f51, $X) \
-    $F(struct gc_field_listsQ_Wide, f52, $X) \
     $F(struct gc_field_listsQ_Wide, f53, $X) \
-    $F(struct gc_field_listsQ_Wide, f54, $X) \
     $F(struct gc_field_listsQ_Wide, f55, $X) \
-    $F(struct gc_field_listsQ_Wide, f56, $X) \
     $F(struct gc_field_listsQ_Wide, f57, $X) \
-    $F(struct gc_field_listsQ_Wide, f58, $X) \
     $F(struct gc_field_listsQ_Wide, f59, $X) \
-    $F(struct gc_field_listsQ_Wide, f60, $X) \
     $F(struct gc_field_listsQ_Wide, f61, $X) \
-    $F(struct gc_field_listsQ_Wide, f62, $X) \
     $F(struct gc_field_listsQ_Wide, f63, $X) \
-    $F(struct gc_field_listsQ_Wide, f64, $X) \
     $F(struct gc_field_listsQ_Wide, f65, $X) \
-    $F(struct gc_field_listsQ_Wide, f66, $X) \
     $F(struct gc_field_listsQ_Wide, f67, $X) \
-    $F(struct gc_field_listsQ_Wide, f68, $X) \
-    $F(struct gc_field_listsQ_Wide, f69, $X)
+    $F(struct gc_field_listsQ_Wide, f69, $X) \
+    $F(struct gc_field_listsQ_Wide, f0, $X) \
+    $F(struct gc_field_listsQ_Wide, f2, $X) \
+    $F(struct gc_field_listsQ_Wide, f4, $X) \
+    $F(struct gc_field_listsQ_Wide, f6, $X) \
+    $F(struct gc_field_listsQ_Wide, f8, $X) \
+    $F(struct gc_field_listsQ_Wide, f10, $X) \
+    $F(struct gc_field_listsQ_Wide, f12, $X) \
+    $F(struct gc_field_listsQ_Wide, f14, $X) \
+    $F(struct gc_field_listsQ_Wide, f16, $X) \
+    $F(struct gc_field_listsQ_Wide, f18, $X) \
+    $F(struct gc_field_listsQ_Wide, f20, $X) \
+    $F(struct gc_field_listsQ_Wide, f22, $X) \
+    $F(struct gc_field_listsQ_Wide, f24, $X) \
+    $F(struct gc_field_listsQ_Wide, f26, $X) \
+    $F(struct gc_field_listsQ_Wide, f28, $X) \
+    $F(struct gc_field_listsQ_Wide, f30, $X) \
+    $F(struct gc_field_listsQ_Wide, f32, $X) \
+    $F(struct gc_field_listsQ_Wide, f34, $X) \
+    $F(struct gc_field_listsQ_Wide, f36, $X) \
+    $F(struct gc_field_listsQ_Wide, f38, $X) \
+    $F(struct gc_field_listsQ_Wide, f40, $X) \
+    $F(struct gc_field_listsQ_Wide, f42, $X) \
+    $F(struct gc_field_listsQ_Wide, f44, $X) \
+    $F(struct gc_field_listsQ_Wide, f46, $X) \
+    $F(struct gc_field_listsQ_Wide, f48, $X) \
+    $F(struct gc_field_listsQ_Wide, f50, $X) \
+    $F(struct gc_field_listsQ_Wide, f52, $X) \
+    $F(struct gc_field_listsQ_Wide, f54, $X) \
+    $F(struct gc_field_listsQ_Wide, f56, $X) \
+    $F(struct gc_field_listsQ_Wide, f58, $X) \
+    $F(struct gc_field_listsQ_Wide, f60, $X) \
+    $F(struct gc_field_listsQ_Wide, f62, $X) \
+    $F(struct gc_field_listsQ_Wide, f64, $X) \
+    $F(struct gc_field_listsQ_Wide, f66, $X) \
+    $F(struct gc_field_listsQ_Wide, f68, $X)
 #define gc_field_listsQ_WideG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_Wide, gc_field_listsQ_WideG_GCFIELDS)
 struct gc_field_listsQ_SubOptionalsG_class {
     char *$name;
@@ -566,21 +566,21 @@ struct gc_field_listsQ_SubOptionalsG_class {
 #define gc_field_listsQ_SubOptionalsG_optional_init($receiver) do { gc_field_listsQ_SubOptionalsG_optional_init_oi($receiver); gc_field_listsQ_SubOptionalsG_optional_init_of($receiver); gc_field_listsQ_SubOptionalsG_optional_init_ob($receiver); gc_field_listsQ_SubOptionalsG_optional_init_o8($receiver); gc_field_listsQ_SubOptionalsG_optional_init_oj($receiver); } while (0)
 struct gc_field_listsQ_SubOptionals {
     struct gc_field_listsQ_SubOptionalsG_class *$class;
+    B_str s;
+    B_list ol;
     gc_field_listsQ_SubOptionalsG_optional_layout_oi
     gc_field_listsQ_SubOptionalsG_optional_layout_of
     gc_field_listsQ_SubOptionalsG_optional_layout_ob
     gc_field_listsQ_SubOptionalsG_optional_layout_o8
-    B_str s;
-    B_list ol;
+    B_str t;
     uint64_t $optional_gc_field_listsQ_SubOptionals_0;
     int64_t oj;
-    B_str t;
 };
 #define gc_field_listsQ_SubOptionalsG_GCFIELDS($F, $X) \
     gc_field_listsQ_OptionalsG_GCFIELDS($F, $X) \
+    $F(struct gc_field_listsQ_SubOptionals, t, $X) \
     $F(struct gc_field_listsQ_SubOptionals, $optional_gc_field_listsQ_SubOptionals_0, $X) \
-    $F(struct gc_field_listsQ_SubOptionals, oj, $X) \
-    $F(struct gc_field_listsQ_SubOptionals, t, $X)
+    $F(struct gc_field_listsQ_SubOptionals, oj, $X)
 #define gc_field_listsQ_SubOptionalsG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_SubOptionals, gc_field_listsQ_SubOptionalsG_GCFIELDS)
 struct gc_field_listsQ_FaultG_class {
     char *$name;
@@ -748,16 +748,16 @@ struct gc_field_listsQ_Counter {
     $Catcher $catcher;
     $int64 $globkey;
     gc_field_listsQ_Worker CounterD_gc_field_listsD_wG_capture;
+    B_str label;
     int64_t count;
     double ratio;
-    B_str label;
 };
 #define gc_field_listsQ_CounterG_GCFIELDS($F, $X) \
     B_ActorG_GCFIELDS($F, $X) \
     $F(struct gc_field_listsQ_Counter, CounterD_gc_field_listsD_wG_capture, $X) \
+    $F(struct gc_field_listsQ_Counter, label, $X) \
     $F(struct gc_field_listsQ_Counter, count, $X) \
-    $F(struct gc_field_listsQ_Counter, ratio, $X) \
-    $F(struct gc_field_listsQ_Counter, label, $X)
+    $F(struct gc_field_listsQ_Counter, ratio, $X)
 #define gc_field_listsQ_CounterG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_Counter, gc_field_listsQ_CounterG_GCFIELDS)
 gc_field_listsQ_Worker gc_field_listsQ_WorkerG_newact ();
 gc_field_listsQ_Counter gc_field_listsQ_CounterG_newact (gc_field_listsQ_Worker);

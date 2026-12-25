@@ -1367,18 +1367,18 @@ compilerTests =
         -- (ACTON_GC_CHECK_FIELDS and ACTON_GC_CHECK_WORDS in
         -- base/rts/common.h). The generated header without the str member of
         -- Holder's list, at word 1, must not compile, and neither must the
-        -- header without the str member of Wide's list, at word 65, which
-        -- only the check of chunk 1 covers, nor the header without the str
-        -- member of Vectored's list, at word 66, after the vector of eight
-        -- floats of its FixedArray[8, float] at words 58 to 65: the check of
+        -- header without the member f62 of Wide's list, at word 64, which
+        -- only the check of chunk 1 covers, nor the header without the
+        -- member z of Vectored's list, at word 67, after the vector of eight
+        -- floats of its FixedArray[8, float] at words 59 to 66: the check of
         -- chunk 1 exists only if the vector counts as eight words.
         -- --only-build compiles the C that is in out/types as it is.
         withFieldListProject $ \header build -> do
           (code, out, err) <- build ["build"]
           assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
           h <- readFile header
-          let leftOut struct check = do
-                let member = "$F(struct " ++ struct ++ ", s, $X)"
+          let leftOut struct name check = do
+                let member = "$F(struct " ++ struct ++ ", " ++ name ++ ", $X)"
                     hasMember = isInfixOf member
                     -- The line of the member becomes empty, or a bare line
                     -- continuation if it ends in one, so that the macro of
@@ -1395,11 +1395,11 @@ compilerTests =
                   ((struct ++ ": a member is missing from the field list") `isInfixOf` (out' ++ err'))
                 assertBool ("the check that fails is " ++ check ++ "\n" ++ ctx) (check `isInfixOf` (out' ++ err'))
                 assertEqual ("the check is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out' ++ err')))
-          leftOut "gc_field_listQ_fieldsQ_Holder"
+          leftOut "gc_field_listQ_fieldsQ_Holder" "s"
             "ACTON_GC_CHECK_FIELDS(struct gc_field_listQ_fieldsQ_Holder, gc_field_listQ_fieldsQ_HolderG_GCFIELDS, 1)"
-          leftOut "gc_field_listQ_fieldsQ_Wide"
+          leftOut "gc_field_listQ_fieldsQ_Wide" "f62"
             "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Wide, gc_field_listQ_fieldsQ_WideG_GCFIELDS, 1)"
-          leftOut "gc_field_listQ_fieldsQ_Vectored"
+          leftOut "gc_field_listQ_fieldsQ_Vectored" "z"
             "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Vectored, gc_field_listQ_fieldsQ_VectoredG_GCFIELDS, 1)"
   , testCase "a subclass struct that lacks a member of its parent stops the build" $ do
         -- The list of Child starts with the list of Parent, whose entries name
@@ -6709,10 +6709,10 @@ withFieldListProject act = withSystemTempDirectory "acton-gc-field-list" $ \proj
     ] ++ setInts 0 63 ++ ["        self.s = s"] ++ setInts 64 68 ++
     [ ""
     , "class Vectored:"
-    ] ++ ints 0 56 ++ ["    v: FixedArray[8, float]", "    s: str"] ++
+    ] ++ ints 0 56 ++ ["    v: FixedArray[8, float]", "    z: int", "    s: str"] ++
     [ ""
     , "    def __init__(self, s: str, n: int):"
-    ] ++ setInts 0 56 ++ ["        self.v = filled(0.5)", "        self.s = s"] ++
+    ] ++ setInts 0 56 ++ ["        self.v = filled(0.5)", "        self.z = n", "        self.s = s"] ++
     [ ""
     , "class Parent:"
     , "    o: ?int"

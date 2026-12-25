@@ -17,11 +17,12 @@
 # makes an object of the class kind with the same $class as the object and
 # the address of a new object of its own in every other word, runs two full
 # collections and returns the words whose objects survived, which are the
-# words that the descriptor names. Wide, of 71 words, has a descriptor of
-# the typed mark procedure, which scanned_words reads that way too. Before
-# the collections it zeroes the stack below its frame and the caller-saved
-# registers, so that no copy of an address that calls that returned left
-# there keeps the object of a word that the descriptor does not name.
+# words that the descriptor names. Wider, whose last pointer is past the
+# words of a bitmap, has a descriptor of the typed mark procedure, which
+# scanned_words reads that way too. Before the collections it zeroes the
+# stack below its frame and the caller-saved registers, so that no copy of an
+# address that calls that returned left there keeps the object of a word that
+# the descriptor does not name.
 
 def check_registry() -> int:
     NotImplemented
@@ -286,6 +287,13 @@ class Wide:
         self.f68 = n + 68
         self.f69 = s
 
+class Wider(Wide):
+    last: str
+
+    def __init__(self, n: int, s: str):
+        Wide.__init__(self, n, s)
+        self.last = s
+
 actor Counter(name: str):
     var count = 0
     var ratio = 0.5
@@ -320,28 +328,31 @@ actor main(env):
         c = Counter("c")
         c.bump(1)
         wide = Wide(1, "w")
+        wider = Wider(1, "w")
 
-        # $class is word 0 of every struct. A scalar of fewer than 8 bytes shares
+        # $class is word 0 of every struct. A class puts its pointers first, then
+        # its optional scalars and its scalars. A scalar of fewer than 8 bytes shares
         # its word with those after it that fit, and the packed optional scalars
         # of a class start with a presence word. A subclass keeps those of its
         # parent and packs its own behind a presence word of its own. An
         # exception holds error_message and the atomic pointer _exception_show.
         ok = check("Point", named_words(Point(1)), scanned_words(Point(1)), []) and ok
-        ok = check("Scalars", named_words(Scalars(1, "s")), scanned_words(Scalars(1, "s")), [4]) and ok
-        ok = check("Fixed", named_words(Fixed("s")), scanned_words(Fixed("s")), [5]) and ok
-        ok = check("Optionals", named_words(Optionals("s")), scanned_words(Optionals("s")), [5, 6]) and ok
-        ok = check("SubOptionals", named_words(SubOptionals("s")), scanned_words(SubOptionals("s")), [5, 6, 9]) and ok
+        ok = check("Scalars", named_words(Scalars(1, "s")), scanned_words(Scalars(1, "s")), [1]) and ok
+        ok = check("Fixed", named_words(Fixed("s")), scanned_words(Fixed("s")), [1]) and ok
+        ok = check("Optionals", named_words(Optionals("s")), scanned_words(Optionals("s")), [1, 2]) and ok
+        ok = check("SubOptionals", named_words(SubOptionals("s")), scanned_words(SubOptionals("s")), [1, 2, 7]) and ok
         ok = check("Holder", named_words(Holder("x")), scanned_words(Holder("x")), [1]) and ok
-        ok = check("IntHolder", named_words(IntHolder(1, "n")), scanned_words(IntHolder(1, "n")), [1, 4]) and ok
+        ok = check("IntHolder", named_words(IntHolder(1, "n")), scanned_words(IntHolder(1, "n")), [1, 3]) and ok
         ok = check("OptHolder", named_words(OptHolder(3)), scanned_words(OptHolder(3)), [1]) and ok
         ok = check("Fault", named_words(Fault(3)), scanned_words(Fault(3)), [1, 2]) and ok
         ok = check("Pair", named_words(Pair(1, "b")), scanned_words(Pair(1, "b")), [1, 2]) and ok
         ok = check("Flags", named_words(Flags()), scanned_words(Flags()), [1, 2]) and ok
-        ok = check("Counter", named_words(c), scanned_words(c), [1, 2, 3, 6, 7, 8, 10, 14]) and ok
-        ok = check("closure", named_words(capture(3, "s")), scanned_words(capture(3, "s")), [2]) and ok
-        if named_words(wide) is not None:
-            print("Wide has a bitmap descriptor")
+        ok = check("Counter", named_words(c), scanned_words(c), [1, 2, 3, 6, 7, 8, 10, 12]) and ok
+        ok = check("closure", named_words(capture(3, "s")), scanned_words(capture(3, "s")), [1]) and ok
+        ok = check("Wide", named_words(wide), scanned_words(wide), list(range(1, 36))) and ok
+        if named_words(wider) is not None:
+            print("Wider has a bitmap descriptor")
             ok = False
-        ok = check("Wide", None, scanned_words(wide), list(range(2, 71, 2))) and ok
+        ok = check("Wider", None, scanned_words(wider), list(range(1, 36)) + [71]) and ok
 
         env.exit(0 if ok else 1)

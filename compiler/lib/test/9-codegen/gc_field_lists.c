@@ -17,12 +17,12 @@ struct gc_field_listsQ_L_1pureG_class {
 };
 struct gc_field_listsQ_L_1pure {
     struct gc_field_listsQ_L_1pureG_class *$class;
-    int64_t k;
     B_str s;
+    int64_t k;
 };
 #define gc_field_listsQ_L_1pureG_GCFIELDS($F, $X) \
-    $F(struct gc_field_listsQ_L_1pure, k, $X) \
-    $F(struct gc_field_listsQ_L_1pure, s, $X)
+    $F(struct gc_field_listsQ_L_1pure, s, $X) \
+    $F(struct gc_field_listsQ_L_1pure, k, $X)
 #define gc_field_listsQ_L_1pureG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_L_1pure, gc_field_listsQ_L_1pureG_GCFIELDS)
 extern struct gc_field_listsQ_L_1pureG_class gc_field_listsQ_L_1pureG_methods;
 gc_field_listsQ_L_1pure gc_field_listsQ_L_1pureG_new(int64_t, B_str);
@@ -71,16 +71,16 @@ struct gc_field_listsQ_L_7ContG_class {
 };
 struct gc_field_listsQ_L_7Cont {
     struct gc_field_listsQ_L_7ContG_class *$class;
-    int64_t total;
     B_Iterator N_2iter;
     gc_field_listsQ_Counter self;
     $Cont C_cont;
+    int64_t total;
 };
 #define gc_field_listsQ_L_7ContG_GCFIELDS($F, $X) \
-    $F(struct gc_field_listsQ_L_7Cont, total, $X) \
     $F(struct gc_field_listsQ_L_7Cont, N_2iter, $X) \
     $F(struct gc_field_listsQ_L_7Cont, self, $X) \
-    $F(struct gc_field_listsQ_L_7Cont, C_cont, $X)
+    $F(struct gc_field_listsQ_L_7Cont, C_cont, $X) \
+    $F(struct gc_field_listsQ_L_7Cont, total, $X)
 #define gc_field_listsQ_L_7ContG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_L_7Cont, gc_field_listsQ_L_7ContG_GCFIELDS)
 $R gc_field_listsQ_L_6C_8cont (B_Iterator, gc_field_listsQ_Counter, $Cont, int64_t, int64_t);
 struct gc_field_listsQ_L_8ContG_class {
@@ -95,16 +95,16 @@ struct gc_field_listsQ_L_8ContG_class {
 };
 struct gc_field_listsQ_L_8Cont {
     struct gc_field_listsQ_L_8ContG_class *$class;
-    int64_t total;
     B_Iterator N_2iter;
     gc_field_listsQ_Counter self;
     $Cont C_cont;
+    int64_t total;
 };
 #define gc_field_listsQ_L_8ContG_GCFIELDS($F, $X) \
-    $F(struct gc_field_listsQ_L_8Cont, total, $X) \
     $F(struct gc_field_listsQ_L_8Cont, N_2iter, $X) \
     $F(struct gc_field_listsQ_L_8Cont, self, $X) \
-    $F(struct gc_field_listsQ_L_8Cont, C_cont, $X)
+    $F(struct gc_field_listsQ_L_8Cont, C_cont, $X) \
+    $F(struct gc_field_listsQ_L_8Cont, total, $X)
 #define gc_field_listsQ_L_8ContG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_L_8Cont, gc_field_listsQ_L_8ContG_GCFIELDS)
 struct gc_field_listsQ_L_9ContG_class {
     char *$name;
@@ -119,13 +119,13 @@ struct gc_field_listsQ_L_9ContG_class {
 struct gc_field_listsQ_L_9Cont {
     struct gc_field_listsQ_L_9ContG_class *$class;
     gc_field_listsQ_Counter self;
-    int64_t total;
     $Cont C_cont;
+    int64_t total;
 };
 #define gc_field_listsQ_L_9ContG_GCFIELDS($F, $X) \
     $F(struct gc_field_listsQ_L_9Cont, self, $X) \
-    $F(struct gc_field_listsQ_L_9Cont, total, $X) \
-    $F(struct gc_field_listsQ_L_9Cont, C_cont, $X)
+    $F(struct gc_field_listsQ_L_9Cont, C_cont, $X) \
+    $F(struct gc_field_listsQ_L_9Cont, total, $X)
 #define gc_field_listsQ_L_9ContG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_L_9Cont, gc_field_listsQ_L_9ContG_GCFIELDS)
 $R gc_field_listsQ_L_5C_6cont (B_Iterator, gc_field_listsQ_Counter, $Cont, B_NoneType, int64_t);
 struct gc_field_listsQ_L_10ContG_class {
@@ -140,16 +140,16 @@ struct gc_field_listsQ_L_10ContG_class {
 };
 struct gc_field_listsQ_L_10Cont {
     struct gc_field_listsQ_L_10ContG_class *$class;
-    int64_t total;
     B_Iterator N_2iter;
     gc_field_listsQ_Counter self;
     $Cont C_cont;
+    int64_t total;
 };
 #define gc_field_listsQ_L_10ContG_GCFIELDS($F, $X) \
-    $F(struct gc_field_listsQ_L_10Cont, total, $X) \
     $F(struct gc_field_listsQ_L_10Cont, N_2iter, $X) \
     $F(struct gc_field_listsQ_L_10Cont, self, $X) \
-    $F(struct gc_field_listsQ_L_10Cont, C_cont, $X)
+    $F(struct gc_field_listsQ_L_10Cont, C_cont, $X) \
+    $F(struct gc_field_listsQ_L_10Cont, total, $X)
 #define gc_field_listsQ_L_10ContG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_L_10Cont, gc_field_listsQ_L_10ContG_GCFIELDS)
 $R gc_field_listsQ_L_4C_4loop (B_Iterator, gc_field_listsQ_Counter, $Cont, B_NoneType, int64_t);
 struct gc_field_listsQ_L_11procG_class {
@@ -196,7 +196,7 @@ ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Optionals, gc_field_listsQ_Optional
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Point, gc_field_listsQ_PointG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Holder, gc_field_listsQ_HolderG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_IntHolder, gc_field_listsQ_IntHolderG_GCFIELDS, 1);
-ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_IntHolder, gc_field_listsQ_HolderG_GCFIELDS, extra);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_IntHolder, gc_field_listsQ_HolderG_GCFIELDS, name);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_OptHolder, gc_field_listsQ_OptHolderG_GCFIELDS, 1);
 ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_OptHolder, gc_field_listsQ_HolderG_GCFIELDS, $optional_gc_field_listsQ_OptHolder_0);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Pair, gc_field_listsQ_PairG_GCFIELDS, 1);
@@ -204,7 +204,7 @@ ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Flags, gc_field_listsQ_FlagsG_GCFIE
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Wide, gc_field_listsQ_WideG_GCFIELDS, 2);
 ACTON_GC_CHECK_WORDS(struct gc_field_listsQ_Wide, gc_field_listsQ_WideG_GCFIELDS, 1);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_SubOptionals, gc_field_listsQ_SubOptionalsG_GCFIELDS, 1);
-ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_SubOptionals, gc_field_listsQ_OptionalsG_GCFIELDS, $optional_gc_field_listsQ_SubOptionals_0);
+ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_SubOptionals, gc_field_listsQ_OptionalsG_GCFIELDS, t);
 ACTON_GC_CHECK_FIELDS(struct gc_field_listsQ_Fault, gc_field_listsQ_FaultG_GCFIELDS, 1);
 ACTON_GC_CHECK_PARENT(struct gc_field_listsQ_Fault, B_ExceptionG_GCFIELDS, code);
 #ifndef gc_field_listsQ_NativeG_GCFIELDS

@@ -83,14 +83,14 @@ struct deactQ_L_19procG_class {
 };
 struct deactQ_L_19proc {
     struct deactQ_L_19procG_class *$class;
-    int64_t G_1;
     B_Show W_Apa_455;
     deactQ_main self;
+    int64_t G_1;
 };
 #define deactQ_L_19procG_GCFIELDS($F, $X) \
-    $F(struct deactQ_L_19proc, G_1, $X) \
     $F(struct deactQ_L_19proc, W_Apa_455, $X) \
-    $F(struct deactQ_L_19proc, self, $X)
+    $F(struct deactQ_L_19proc, self, $X) \
+    $F(struct deactQ_L_19proc, G_1, $X)
 #define deactQ_L_19procG_GCKIND ACTON_GC_KIND(struct deactQ_L_19proc, deactQ_L_19procG_GCFIELDS)
 struct deactQ_L_20actionG_class {
     char *$name;

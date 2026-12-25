@@ -101,14 +101,14 @@ struct linesQ_L_19procG_class {
 };
 struct linesQ_L_19proc {
     struct linesQ_L_19procG_class *$class;
-    int64_t G_1;
     B_Show W_Apa_741;
     linesQ_main self;
+    int64_t G_1;
 };
 #define linesQ_L_19procG_GCFIELDS($F, $X) \
-    $F(struct linesQ_L_19proc, G_1, $X) \
     $F(struct linesQ_L_19proc, W_Apa_741, $X) \
-    $F(struct linesQ_L_19proc, self, $X)
+    $F(struct linesQ_L_19proc, self, $X) \
+    $F(struct linesQ_L_19proc, G_1, $X)
 #define linesQ_L_19procG_GCKIND ACTON_GC_KIND(struct linesQ_L_19proc, linesQ_L_19procG_GCFIELDS)
 struct linesQ_L_20actionG_class {
     char *$name;
