@@ -41,7 +41,6 @@ export var B_idictG_methods: Class = .{ .name = "idict" };
 export var B_isetG_methods: Class = .{ .name = "iset" };
 export var B_MemoryErrorG_methods: Class = .{ .name = "MemoryError" };
 export var B_ValueErrorG_methods: Class = .{ .name = "ValueError" };
-export var B_IndexErrorG_methods: Class = .{ .name = "IndexError" };
 export var B_ShowD_BaseExceptionG_instance: Class = .{ .name = "Show" };
 export var B_dict_tableG_classes = hash_table.Table(KeyValue).classes("dict table");
 export var B_set_tableG_classes = slot_table.Table.classes("set table");

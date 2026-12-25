@@ -190,7 +190,8 @@ pub fn staticStr(comptime s: []const u8) Str {
 }
 
 // Raises the exception of class with message, one object for every raise, as
-// STATIC_EXCEPTION in exceptions.h makes it
+// STATIC_EXCEPTION in exceptions.h makes it. A class with fields of its own,
+// such as IndexError, needs a larger object.
 pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
     @branchHint(.cold);
     const static = struct {
