@@ -5,6 +5,7 @@ module TestProjects
   , overrideFiles
   , writeFiles
   , withProject
+  , ownHome
   , runActon
   , succeeds
   , fails
@@ -15,6 +16,7 @@ module TestProjects
 
 import Control.Monad
 import System.Directory
+import System.Environment (getEnvironment)
 import System.Exit
 import System.FilePath
 import System.IO.Temp (withSystemTempDirectory)
@@ -49,6 +51,22 @@ withProject name files test =
       let proj = tmp </> name
       writeFiles proj files
       test acton proj
+
+-- | The environment of the test process with HOME set to a new home directory
+-- below 'dir', whose Zig caches are links to those of the user's home
+-- directory.  With empty caches, a build compiles base and all its C
+-- libraries, and zig a part of itself.
+ownHome :: FilePath -> IO [(String, String)]
+ownHome dir = do
+    user <- getHomeDirectory
+    let home = dir </> "home"
+    createDirectoryIfMissing True (home </> ".cache/acton")
+    forM_ ["zig-global-cache", "zig-local-cache"] $ \cache -> do
+      let shared = user </> ".cache/acton" </> cache
+      createDirectoryIfMissing True shared
+      createDirectoryLink shared (home </> ".cache/acton" </> cache)
+    environment <- getEnvironment
+    return (("HOME", home) : filter ((/= "HOME") . fst) environment)
 
 -- | Run acton in a project and return its exit code and what it printed.
 runActon :: FilePath -> FilePath -> [String] -> IO (ExitCode, String)
