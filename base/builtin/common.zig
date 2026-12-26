@@ -1,4 +1,4 @@
-// What the containers written in Zig share: the structs of the C runtime that
+// What the builtins written in Zig share: the structs of the C runtime that
 // they read, the functions that they call, and the allocation of objects.
 // ../c_checks.zig checks what this file shares with C against the C headers:
 // the layouts of the mirrors, tagged with c_name or c_start, the types of
@@ -49,6 +49,8 @@ pub const c = struct {
     pub extern var B_MemoryErrorG_methods: Class;
     pub extern var B_ShowD_BaseExceptionG_instance: Show;
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
+    pub extern fn B_ValueErrorG_new(message: *Str) *ValueError;
+    pub extern fn @"$FORMAT"(format: [*:0]const u8, ...) *Str;
     pub extern var acton__allocator: Allocator;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count1(size: usize) ?*anyopaque;
@@ -224,6 +226,92 @@ pub const Iterable = extern struct {
     }
 };
 
+pub const Bool = extern struct {
+    class: *const Methods("struct B_BoolG_class", extern struct {
+        __bool__: *const fn (*Bool, Word) callconv(.c) bool,
+    }),
+
+    pub const c_name = "struct B_Bool";
+
+    pub inline fn isTrue(w: *Bool, x: Word) bool {
+        return w.class.method.__bool__(w, x);
+    }
+};
+
+// The methods that the table of Number holds, and those of Real and Integral,
+// which extend it, start with
+fn NumberMethods(comptime W: type) type {
+    return extern struct {
+        __add__: ?*const anyopaque,
+        __iadd__: ?*const anyopaque,
+        __zero__: ?*const anyopaque,
+        __mul__: ?*const anyopaque,
+        __imul__: ?*const anyopaque,
+        // The atom is a B_atom
+        __fromatom__: *const fn (*W, Word) callconv(.c) Word,
+        // The result is a B_complex
+        __complx__: *const fn (*W, Word) callconv(.c) Word,
+        __pow__: ?*const anyopaque,
+        __ipow__: ?*const anyopaque,
+        __neg__: ?*const anyopaque,
+        __pos__: ?*const anyopaque,
+        real: ?*const anyopaque,
+        imag: ?*const anyopaque,
+        __abs__: ?*const anyopaque,
+        conjugate: ?*const anyopaque,
+    };
+}
+
+// The methods that the tables of Real and Integral start with
+fn RealMethods(comptime W: type) type {
+    return extern struct {
+        number: NumberMethods(W),
+        __float__: *const fn (*W, Word) callconv(.c) f64,
+
+        pub const c_fields = .{ .number = "" };
+    };
+}
+
+// The struct of a witness starts with its class, and witnesses of the
+// protocols that it extends follow
+pub const Number = extern struct {
+    class: *const Methods("struct B_NumberG_class", NumberMethods(Number)),
+
+    pub const c_start = "struct B_Number";
+
+    pub inline fn complex(w: *Number, x: Word) Word {
+        return w.class.method.__complx__(w, x);
+    }
+};
+
+fn RealWitness(comptime class: []const u8, comptime name: []const u8) type {
+    return extern struct {
+        class: *const Methods(class, RealMethods(@This())),
+
+        pub const c_start = name;
+
+        pub inline fn fromatom(w: *@This(), a: Word) Word {
+            return w.class.method.number.__fromatom__(w, a);
+        }
+
+        pub inline fn float(w: *@This(), x: Word) f64 {
+            return w.class.method.__float__(w, x);
+        }
+    };
+}
+
+pub const Real = RealWitness("struct B_RealG_class", "struct B_Real");
+pub const Integral = RealWitness("struct B_IntegralG_class", "struct B_Integral");
+
+// struct B_hasher in hasher.h
+pub const Hasher = extern struct {
+    class: *Class,
+    wyhash: *std.hash.Wyhash,
+
+    pub const c_name = "struct B_hasher";
+    pub const c_fields = .{ .wyhash = "_hasher" };
+};
+
 // A new tuple of a and b, made as $NEWTUPLE in tuple.h makes it with acton_new
 // and GC_I_NORMAL. Keep the two in step
 pub inline fn pair(a: Word, b: Word) *Tuple {
@@ -237,7 +325,10 @@ pub inline fn pair(a: Word, b: Word) *Tuple {
 
 // Exceptions //////////////////////////////////////////////////////////////////
 
-// The start of an exception object, all of one without fields of its own
+// The start of an exception object, all of one without fields of its own. A
+// static one is a var: a raise statement calls $exceptionShow in
+// exceptions.c, whose compare-exchange on exception_show faults on read-only
+// memory even when the compare fails.
 pub const Exception = extern struct {
     class: *Class,
     error_message: *const Str,
@@ -272,6 +363,17 @@ pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
 
 pub fn raiseNoMemory() noreturn {
     raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
+}
+
+const ValueError = Opaque("struct B_ValueError");
+
+// Raises a new ValueError with message, as RAISE in common.h raises it
+pub fn raiseValueError(message: *Str) noreturn {
+    @branchHint(.cold);
+    const e: *Exception = @ptrCast(@alignCast(c.B_ValueErrorG_new(message)));
+    // No write barrier: e is new and the witness is static (rts/wbar.h)
+    @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
+    c.@"$RAISE"(e);
 }
 
 // Allocation //////////////////////////////////////////////////////////////////

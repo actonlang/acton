@@ -5,6 +5,14 @@
  */
 #include <complex.h>
 
+// The type complex. complex.zig has its methods, constructors, str and
+// serialization, and the functions below that generated C calls. What C
+// needs inline is here: the box struct and the box function.
+//
+// A box is allocated pointer-free: the only pointer in it is $class, which
+// points to a static method table. box in complex.zig makes boxes the same
+// way: keep the two in step.
+
 struct B_complex {
     struct B_complexG_class *$class;
     complex double val;
@@ -12,6 +20,7 @@ struct B_complex {
 #define B_complexG_GCFIELDS(F, X) F(struct B_complex, val, X)
 ACTON_GC_CHECK_FIELDS(struct B_complex, B_complexG_GCFIELDS, 1);
 
+// The parts of value as hashed, with -0.0 as 0.0 since the two are equal
 static inline void B_complex_hash_parts(complex double value, double parts[2]) {
     parts[0] = creal(value);
     parts[1] = cimag(value);
@@ -21,9 +30,14 @@ static inline void B_complex_hash_parts(complex double value, double parts[2]) {
         parts[1] = 0.0;
 }
 
-B_complex toB_complex(complex double c);
+static inline B_complex toB_complex(complex double c) {
+    B_complex res = acton_new(sizeof(struct B_complex), &B_complexG_methods, GC_I_PTRFREE);
+    res->val = c;
+    return res;
+}
 
-// Witness-free numeric protocol workers; result-conversion witnesses remain explicit.
+// What generated C calls for the methods; the conversions to Real still take
+// their witness
 B_complex B_complex_add(B_complex a, B_complex b);
 B_complex B_complex_zero(void);
 B_complex B_complex_complex(B_complex c);
@@ -42,7 +56,8 @@ bool B_complex_eq(B_complex a, B_complex b);
 bool B_complex_ne(B_complex a, B_complex b);
 B_NoneType B_complex_hash(B_complex a, B_hasher h);
 
-// Witness-free formatting and truth workers.
+void B_complexD___serialize__(B_complex self, $Serial$state state);
+B_complex B_complexD___deserialize__(B_complex self, $Serial$state state);
 bool B_complex_bool(B_complex self);
 B_str B_complex_str(B_complex self);
 B_str B_complex_repr(B_complex self);
