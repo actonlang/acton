@@ -692,10 +692,10 @@ dist/backend%: backend/%
 	cp -a "$<" "$@"
 
 .PHONY: dist/base
-dist/base: base base/.build base/__root.zig base/acton.zig base/build.zig base/build.zig.zon base/acton.zig dist/bin/acton $(DEPS) dist/backend/Build.act
+dist/base: base base/.build base/__root.zig base/acton.zig base/build.zig base/c_checks.zig base/c_checks_copy.zig base/build.zig.zon base/acton.zig dist/bin/acton $(DEPS) dist/backend/Build.act
 	mkdir -p "$@" "$@/.build" "$@/out"
 	rm -rf "$@/src" "$@/out/types/std"
-	cp -a base/__root.zig base/Build.act base/acton.zig base/build.zig base/build.zig.zon base/builtin base/rts base/src dist/base/
+	cp -a base/__root.zig base/Build.act base/acton.zig base/build.zig base/c_checks.zig base/c_checks_copy.zig base/build.zig.zon base/builtin base/rts base/src dist/base/
 	cd dist/base && ../bin/acton build --skip-build --no-dbp && rm -rf .build
 	find "$@/out/types" -name lock.mdb -type f -delete
 	find "$@/out/types" -name data.mdb -type f -exec chmod 0644 {} +

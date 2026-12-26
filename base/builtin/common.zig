@@ -1,6 +1,8 @@
 // What the containers written in Zig share: the structs of the C runtime that
 // they read, the functions that they call, and the allocation of objects.
-// common_zig.h checks the layouts.
+// ../c_checks.zig checks what this file shares with C against the C headers:
+// the layouts of the mirrors, tagged with c_name or c_start, the types of
+// what C defines, in the namespace c, and the values in c_values.
 //
 // The code that builds a value, from alloc to keep, runs at run time and at
 // compile time. At run time its memory comes from the runtime's allocator. At
@@ -25,7 +27,47 @@ pub const Class = extern struct {
 
     // UNASSIGNED in registration.h
     pub const unassigned = -1;
+
+    pub const c_name = "struct $SuperG_class";
+    pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr", .class_id = "$class_id", .superclass = "$superclass" };
 };
+
+// The values of C constants
+pub const c_values = .{
+    .{ "UNASSIGNED", Class.unassigned },
+    .{ "GC_DS_BITMAP", no_pointers },
+    .{ "GC_I_PTRFREE", @intFromEnum(Kind.pointer_free) },
+    .{ "GC_I_NORMAL", @intFromEnum(Kind.normal) },
+    .{ "ACTON_GC_CLASS_KIND", @intFromEnum(Kind.class) },
+    .{ "ACTON_GC_COUNT_KINDS", count_kinds },
+};
+
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_tupleG_methods: Class;
+    pub extern var B_strG_methods: Class;
+    pub extern var B_MemoryErrorG_methods: Class;
+    pub extern var B_ShowD_BaseExceptionG_instance: Show;
+    pub extern fn @"$RAISE"(e: *Exception) noreturn;
+    pub extern var acton__allocator: Allocator;
+    pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count1(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count2(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count3(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count4(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count5(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count6(size: usize) ?*anyopaque;
+    pub extern fn acton_malloc_count7(size: usize) ?*anyopaque;
+    pub extern fn @"$step_serialize"(x: Word, state: *State) void;
+    pub extern fn @"$step_deserialize"(state: *State) Word;
+};
+
+// A C type that Zig code only passes pointers to
+pub fn Opaque(comptime name: []const u8) type {
+    return opaque {
+        pub const c_name = name;
+    };
+}
 
 // struct B_str in str.h
 pub const Str = extern struct {
@@ -34,12 +76,16 @@ pub const Str = extern struct {
     nchars: i64,
     bytes: ?[*]const u8,
     base: ?*const Str = null,
+
+    pub const c_name = "struct B_str";
 };
 
 // struct B_int in int.h
 pub const Int = extern struct {
     class: *Class,
     val: i64,
+
+    pub const c_name = "struct B_int";
 };
 
 // struct B_list in list.h
@@ -48,6 +94,8 @@ pub const List = extern struct {
     data: ?[*]Word,
     capacity: i64,
     length: i64,
+
+    pub const c_name = "struct B_list";
 };
 
 // struct B_tuple in tuple.h, whose components follow size
@@ -55,27 +103,34 @@ pub const Tuple = extern struct {
     class: *Class,
     size: c_int,
 
+    pub const c_name = "struct B_tuple";
+
     pub inline fn components(t: *Tuple) [*]Word {
         return @ptrCast(@alignCast(@as([*]Tuple, @ptrCast(t)) + 1));
     }
 };
 
-// The start of the method table of a protocol
-fn Methods(comptime methods: type) type {
+// The start of the method table of a protocol, C struct name
+fn Methods(comptime name: []const u8, comptime methods: type) type {
     return extern struct {
         class: Class,
         __init__: ?*const anyopaque,
         __serialize__: ?*const anyopaque,
         __deserialize__: ?*const anyopaque,
         method: methods,
+
+        pub const c_start = name;
+        pub const c_fields = .{ .class = "", .method = "" };
     };
 }
 
 pub const Eq = extern struct {
-    class: *const Methods(extern struct {
+    class: *const Methods("struct B_EqG_class", extern struct {
         __eq__: *const fn (*Eq, Word, Word) callconv(.c) bool,
         __ne__: *const fn (*Eq, Word, Word) callconv(.c) bool,
     }),
+
+    pub const c_name = "struct B_Eq";
 
     pub inline fn eq(w: *Eq, a: Word, b: Word) bool {
         return w.class.method.__eq__(w, a, b);
@@ -87,11 +142,13 @@ pub const Eq = extern struct {
 };
 
 pub const Ord = extern struct {
-    class: *const Methods(extern struct {
+    class: *const Methods("struct B_OrdG_class", extern struct {
         __eq__: *const fn (*Ord, Word, Word) callconv(.c) bool,
         __ne__: *const fn (*Ord, Word, Word) callconv(.c) bool,
         __lt__: *const fn (*Ord, Word, Word) callconv(.c) bool,
     }),
+
+    pub const c_name = "struct B_Ord";
 
     pub inline fn eq(w: *Ord, a: Word, b: Word) bool {
         return w.class.method.__eq__(w, a, b);
@@ -103,9 +160,11 @@ pub const Ord = extern struct {
 };
 
 pub const Hashable = extern struct {
-    class: *const Methods(extern struct {
+    class: *const Methods("struct B_HashableG_class", extern struct {
         __eq__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
     }),
+
+    pub const c_name = "struct B_Hashable";
 
     pub inline fn eq(w: *Hashable, a: Word, b: Word) bool {
         return w.class.method.__eq__(w, a, b);
@@ -113,10 +172,12 @@ pub const Hashable = extern struct {
 };
 
 pub const Show = extern struct {
-    class: *const Methods(extern struct {
+    class: *const Methods("struct B_ShowG_class", extern struct {
         __str__: *const fn (*Show, Word) callconv(.c) *Str,
         __repr__: *const fn (*Show, Word) callconv(.c) *Str,
     }),
+
+    pub const c_name = "struct B_Show";
 
     pub inline fn repr(w: *Show, x: Word) *Str {
         return w.class.method.__repr__(w, x);
@@ -124,9 +185,11 @@ pub const Show = extern struct {
 };
 
 pub const Iterator = extern struct {
-    class: *const Methods(extern struct {
+    class: *const Methods("struct B_IteratorG_class", extern struct {
         __next__: *const fn (*Iterator, *Word) callconv(.c) bool,
     }),
+
+    pub const c_name = "struct B_Iterator";
 
     pub inline fn next(it: *Iterator) ?Word {
         var out: Word = undefined;
@@ -142,26 +205,30 @@ pub fn IteratorClass(comptime It: type, comptime Src: type) type {
         __serialize__: *const fn (*It, *State) callconv(.c) void,
         __deserialize__: *const fn (?*It, *State) callconv(.c) *It,
         __next__: *const fn (*It, *Word) callconv(.c) bool,
+
+        // The class struct of every iterator starts as that of Iterator
+        pub const c_start = "struct B_IteratorG_class";
+        pub const c_fields = .{ .class = "" };
     };
 }
 
 pub const Iterable = extern struct {
-    class: *const Methods(extern struct {
+    class: *const Methods("struct B_IterableG_class", extern struct {
         __iter__: *const fn (*Iterable, Word) callconv(.c) *Iterator,
     }),
+
+    pub const c_name = "struct B_Iterable";
 
     pub inline fn iter(w: *Iterable, x: Word) *Iterator {
         return w.class.method.__iter__(w, x);
     }
 };
 
-extern var B_tupleG_methods: Class;
-
 // A new tuple of a and b, made as $NEWTUPLE in tuple.h makes it with acton_new
 // and GC_I_NORMAL. Keep the two in step
 pub inline fn pair(a: Word, b: Word) *Tuple {
     const bytes = @sizeOf(Tuple) + 2 * @sizeOf(Word);
-    const t: *Tuple = @ptrCast(@alignCast(make(.normal, &B_tupleG_methods, bytes)));
+    const t: *Tuple = @ptrCast(@alignCast(make(.normal, &c.B_tupleG_methods, bytes)));
     t.size = 2;
     t.components()[0] = a;
     t.components()[1] = b;
@@ -176,17 +243,15 @@ pub const Exception = extern struct {
     error_message: *const Str,
     // _Atomic(B_value) in C
     exception_show: ?*const anyopaque,
-};
 
-extern var B_strG_methods: Class;
-extern var B_MemoryErrorG_methods: Class;
-extern var B_ShowD_BaseExceptionG_instance: Class;
-extern fn @"$RAISE"(e: *const Exception) noreturn;
+    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_MemoryError" };
+    pub const c_fields = .{ .exception_show = "_exception_show" };
+};
 
 // A str of the ASCII chars of s
 pub fn staticStr(comptime s: []const u8) Str {
-    comptime for (s) |c| if (c >= 0x80) @compileError("not ASCII: " ++ s);
-    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .bytes = s.ptr };
+    comptime for (s) |ch| if (ch >= 0x80) @compileError("not ASCII: " ++ s);
+    return .{ .class = &c.B_strG_methods, .nbytes = s.len, .nchars = s.len, .bytes = s.ptr };
 }
 
 // Raises the exception of class with message, one object for every raise, as
@@ -199,14 +264,14 @@ pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
         var exception: Exception = .{
             .class = class,
             .error_message = &str,
-            .exception_show = &B_ShowD_BaseExceptionG_instance,
+            .exception_show = &c.B_ShowD_BaseExceptionG_instance,
         };
     };
-    @"$RAISE"(&static.exception);
+    c.@"$RAISE"(&static.exception);
 }
 
 pub fn raiseNoMemory() noreturn {
-    raise(&B_MemoryErrorG_methods, "memory allocation failed");
+    raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
 }
 
 // Allocation //////////////////////////////////////////////////////////////////
@@ -218,17 +283,9 @@ pub const Allocator = extern struct {
     malloc_cleared: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc_atomic: *const fn (usize) callconv(.c) ?*anyopaque,
-};
 
-extern var acton__allocator: Allocator;
-extern fn acton_malloc_class(size: usize) ?*anyopaque;
-extern fn acton_malloc_count1(size: usize) ?*anyopaque;
-extern fn acton_malloc_count2(size: usize) ?*anyopaque;
-extern fn acton_malloc_count3(size: usize) ?*anyopaque;
-extern fn acton_malloc_count4(size: usize) ?*anyopaque;
-extern fn acton_malloc_count5(size: usize) ?*anyopaque;
-extern fn acton_malloc_count6(size: usize) ?*anyopaque;
-extern fn acton_malloc_count7(size: usize) ?*anyopaque;
+    pub const c_start = "acton__allocator_t";
+};
 
 // The words of an object that a bitmap descriptor covers
 pub const descriptor_words = 62;
@@ -321,16 +378,16 @@ fn checkPointersFirst(comptime T: type) void {
 // time, so the switch leaves the one call of that kind.
 inline fn allocIn(comptime kind: Kind, bytes: usize) *anyopaque {
     return switch (kind) {
-        .normal => acton__allocator.malloc_cleared(bytes),
-        .class => acton_malloc_class(bytes),
-        .pointer_free => acton__allocator.malloc_atomic(bytes),
-        Kind.count(1) => acton_malloc_count1(bytes),
-        Kind.count(2) => acton_malloc_count2(bytes),
-        Kind.count(3) => acton_malloc_count3(bytes),
-        Kind.count(4) => acton_malloc_count4(bytes),
-        Kind.count(5) => acton_malloc_count5(bytes),
-        Kind.count(6) => acton_malloc_count6(bytes),
-        Kind.count(7) => acton_malloc_count7(bytes),
+        .normal => c.acton__allocator.malloc_cleared(bytes),
+        .class => c.acton_malloc_class(bytes),
+        .pointer_free => c.acton__allocator.malloc_atomic(bytes),
+        Kind.count(1) => c.acton_malloc_count1(bytes),
+        Kind.count(2) => c.acton_malloc_count2(bytes),
+        Kind.count(3) => c.acton_malloc_count3(bytes),
+        Kind.count(4) => c.acton_malloc_count4(bytes),
+        Kind.count(5) => c.acton_malloc_count5(bytes),
+        Kind.count(6) => c.acton_malloc_count6(bytes),
+        Kind.count(7) => c.acton_malloc_count7(bytes),
         _ => @compileError("a kind without an allocation function"),
     } orelse raiseNoMemory();
 }
@@ -386,8 +443,8 @@ pub inline fn make(comptime kind: Kind, class: *const anyopaque, bytes: usize) *
 // A new object with the fields of v, which is constant from then on
 pub inline fn new(v: anytype) *@TypeOf(v) {
     if (@inComptime()) {
-        const c = v;
-        return @constCast(&c);
+        const value = v;
+        return @constCast(&value);
     }
     return newIn(comptime kindOf(@TypeOf(v)), v);
 }
@@ -417,6 +474,8 @@ pub const Row = extern struct {
     class_id: c_int,
     blob_size: c_int,
 
+    pub const c_name = "struct $ROW";
+
     pub inline fn blob(row: *Row) [*]Word {
         return @ptrCast(@alignCast(@as([*]Row, @ptrCast(row)) + 1));
     }
@@ -431,6 +490,9 @@ pub const State = extern struct {
     row: ?*Row,
     fst: ?*Row,
 
+    pub const c_name = "struct $Serial$state";
+    pub const c_fields = .{ .name = "$name" };
+
     // The next row, which the state steps over
     pub fn takeRow(state: *State) *Row {
         const row = state.row.?;
@@ -440,8 +502,60 @@ pub const State = extern struct {
     }
 };
 
-extern fn @"$step_serialize"(x: ?*const anyopaque, state: *State) void;
-extern fn @"$step_deserialize"(state: *State) Word;
+pub inline fn stepSerialize(x: ?*const anyopaque, state: *State) void {
+    c.@"$step_serialize"(@constCast(x), state);
+}
 
-pub const stepSerialize = @"$step_serialize";
-pub const stepDeserialize = @"$step_deserialize";
+pub const stepDeserialize = c.@"$step_deserialize";
+
+// Exports /////////////////////////////////////////////////////////////////////
+
+// What an entry of an export list exports, by name: holder.ptr
+pub const Export = struct {
+    name: []const u8,
+    holder: type,
+};
+
+fn Holder(comptime p: anytype) type {
+    return struct {
+        pub const ptr = p;
+    };
+}
+
+// The exports of a list. An entry is .{ name, &value }, .{ prefix, Namespace }
+// for every pub declaration of Namespace by prefix ++ its name, a type with a
+// list c_exports of its own, or a list.
+pub fn exports(comptime list: anytype) []const Export {
+    comptime var out: []const Export = &.{};
+    inline for (list) |e| {
+        const E = @TypeOf(e);
+        if (E == type) {
+            out = out ++ exports(e.c_exports);
+        } else if (@typeInfo(E) == .@"struct" and e.len == 2 and isName(@TypeOf(e[0]))) {
+            if (@TypeOf(e[1]) == type) {
+                for (@typeInfo(e[1]).@"struct".decl_names) |n|
+                    out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
+            } else {
+                out = out ++ [_]Export{.{ .name = e[0], .holder = Holder(e[1]) }};
+            }
+        } else {
+            out = out ++ exports(e);
+        }
+    }
+    return out;
+}
+
+fn isName(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => |p| p.child == u8 or (@typeInfo(p.child) == .array and @typeInfo(p.child).array.child == u8),
+        else => false,
+    };
+}
+
+// Exports what a list names, unless the root of the compilation is
+// ../c_checks.zig, which only reads the list
+pub fn exportAll(comptime list: anytype) void {
+    @setEvalBranchQuota(100_000);
+    if (@hasDecl(@import("root"), "acton_c_checks")) return;
+    for (exports(list)) |e| @export(e.holder.ptr, .{ .name = e.name });
+}

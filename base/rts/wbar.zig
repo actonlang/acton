@@ -7,12 +7,15 @@ const config = @import("acton_gc_config");
 
 const Bits = [*]volatile usize;
 
-extern var acton_gc_dirty_bits: ?Bits;
+// What this file uses of C
+pub const c = struct {
+    pub extern var acton_gc_dirty_bits: ?Bits;
+};
 
 // Whether the collector reads the dirty bits, which it does in incremental
 // mode only
 inline fn incremental() bool {
-    if (acton_gc_dirty_bits != null) {
+    if (c.acton_gc_dirty_bits != null) {
         @branchHint(if (config.generational) .likely else .unlikely);
         return true;
     }
@@ -34,7 +37,7 @@ inline fn dirty(bits: Bits, addr: usize) void {
 pub inline fn store(slot: anytype, v: @TypeOf(slot.*)) void {
     slot.* = v;
     if (incremental()) {
-        dirty(@as(*const volatile ?Bits, &acton_gc_dirty_bits).*.?, @intFromPtr(slot));
+        dirty(@as(*const volatile ?Bits, &c.acton_gc_dirty_bits).*.?, @intFromPtr(slot));
         // v and slot stay live up to the bit
         asm volatile (""
             :

@@ -4,19 +4,22 @@ const testing = std.testing;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 
-extern fn GC_is_init_called() c_int;
-extern fn GC_init() void;
-extern fn GC_set_all_interior_pointers(c_int) void;
-extern fn GC_get_heap_size() usize;
-extern fn GC_disable() void;
-extern fn GC_enable() void;
-extern fn GC_gcollect() void;
-extern fn GC_collect_a_little() c_int;
-extern fn GC_set_find_leak(c_int) void;
-extern fn GC_malloc(usize) ?*anyopaque;
-extern fn GC_malloc_atomic(usize) ?*anyopaque;
-extern fn GC_free(?*anyopaque) void;
-extern fn GC_size(?*const anyopaque) usize;
+// What this file uses of the collector
+pub const c = struct {
+    pub extern fn GC_is_init_called() c_int;
+    pub extern fn GC_init() void;
+    pub extern fn GC_set_all_interior_pointers(c_int) void;
+    pub extern fn GC_get_heap_size() usize;
+    pub extern fn GC_disable() void;
+    pub extern fn GC_enable() void;
+    pub extern fn GC_gcollect() void;
+    pub extern fn GC_collect_a_little() c_int;
+    pub extern fn GC_set_find_leak(c_int) void;
+    pub extern fn GC_malloc(usize) ?*anyopaque;
+    pub extern fn GC_malloc_atomic(usize) ?*anyopaque;
+    pub extern fn GC_free(?*anyopaque) void;
+    pub extern fn GC_size(?*const anyopaque) usize;
+};
 
 /// Returns the Allocator used for APIs in Zig. The collector scans its
 /// memory. In generational mode a store of a GC pointer into it, after the
@@ -26,8 +29,8 @@ extern fn GC_size(?*const anyopaque) usize;
 /// out of it and uses atomicAllocator.
 pub fn allocator() Allocator {
     // Initialize libgc
-    if (GC_is_init_called() == 0) {
-        GC_init();
+    if (c.GC_is_init_called() == 0) {
+        c.GC_init();
     }
 
     return Allocator{
@@ -39,8 +42,8 @@ pub fn allocator() Allocator {
 /// Returns an Allocator for pointer-free data. Its memory is not scanned by
 /// the collector and not zeroed, so it must never hold pointers to GC memory.
 pub fn atomicAllocator() Allocator {
-    if (GC_is_init_called() == 0) {
-        GC_init();
+    if (c.GC_is_init_called() == 0) {
+        c.GC_init();
     }
 
     return Allocator{
@@ -52,39 +55,39 @@ pub fn atomicAllocator() Allocator {
 /// Enable or disable interior pointers.
 /// If used, this must be called before the first allocator() call.
 pub fn setAllInteriorPointers(enable_interior_pointers: bool) void {
-    GC_set_all_interior_pointers(@intFromBool(enable_interior_pointers));
+    c.GC_set_all_interior_pointers(@intFromBool(enable_interior_pointers));
 }
 
 /// Returns the current heap size of used memory.
 pub fn getHeapSize() u64 {
-    return GC_get_heap_size();
+    return c.GC_get_heap_size();
 }
 
 /// Disable garbage collection.
 pub fn disable() void {
-    GC_disable();
+    c.GC_disable();
 }
 
 /// Enables garbage collection. GC is enabled by default so this is
 /// only useful if you called disable earlier.
 pub fn enable() void {
-    GC_enable();
+    c.GC_enable();
 }
 
 // Performs a full, stop-the-world garbage collection. With leak detection
 // enabled this will output any leaks as well.
 pub fn collect() void {
-    GC_gcollect();
+    c.GC_gcollect();
 }
 
 /// Perform some garbage collection. Returns zero when work is done.
 pub fn collectLittle() u8 {
-    return @as(u8, @intCast(GC_collect_a_little()));
+    return @as(u8, @intCast(c.GC_collect_a_little()));
 }
 
 /// Enables leak-finding mode. See the libgc docs for more details.
 pub fn setFindLeak(v: bool) void {
-    return GC_set_find_leak(@intFromBool(v));
+    return c.GC_set_find_leak(@intFromBool(v));
 }
 
 // TODO(mitchellh): there are so many more functions to add here
@@ -167,7 +170,7 @@ pub const GcAllocator = struct {
         // Thin wrapper around regular malloc, overallocate to account for
         // alignment padding and store the orignal malloc()'ed pointer before
         // the aligned address.
-        const raw_ptr = if (atomic) GC_malloc_atomic(size) else GC_malloc(size);
+        const raw_ptr = if (atomic) c.GC_malloc_atomic(size) else c.GC_malloc(size);
         const unaligned_ptr = @as([*]u8, @ptrCast(raw_ptr orelse return null));
         const unaligned_addr = @intFromPtr(unaligned_ptr);
         const aligned_addr = mem.alignForward(usize, unaligned_addr + @sizeOf(usize), alignment_bytes);
@@ -179,13 +182,13 @@ pub const GcAllocator = struct {
 
     fn alignedFree(ptr: [*]u8) void {
         const unaligned_ptr = getHeader(ptr).*;
-        GC_free(unaligned_ptr);
+        c.GC_free(unaligned_ptr);
     }
 
     fn alignedAllocSize(ptr: [*]u8) usize {
         const unaligned_ptr = getHeader(ptr).*;
         const delta = @intFromPtr(ptr) - @intFromPtr(unaligned_ptr);
-        return GC_size(unaligned_ptr) - delta;
+        return c.GC_size(unaligned_ptr) - delta;
     }
 
     fn remap(

@@ -37,6 +37,7 @@
   - [Actors](runtime/actors.md)
   - [Memory and GC](runtime/memory.md)
   - [IO memory management](runtime/io_memory.md)
+  - [Zig in base](runtime/zig.md)
 - [Tooling](tooling/index.md)
   - [Testing harness](tooling/testing.md)
 - [Design notes](design/index.md)
