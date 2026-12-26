@@ -1,5 +1,57 @@
 # Changelog
 
+## Unreleased
+
+### Language
+- Treat `ilist`, `idict`, and `iset` as subclasses of `value`, like `str`
+  and `bytes`. Parameters typed as `object` no longer accept them; use
+  `value` or a suitable collection protocol for APIs that accept immutable
+  collections. [#3617]
+
+### Compiler & Build
+- Reuse compiled base and bundled C libraries across projects in different
+  directories, reducing the cost of building a new project. Zig now runs
+  in the build root, `out/zig`, so library cache keys no longer depend on the
+  project's absolute path. [#3618]
+- Fix incorrect one-character strings in project dynamic libraries on
+  macOS, where `"k" + "e" + "pt"` could become `"kkpt"`. Update the bundled
+  Zig to `0.18.0-dev.1240+acton.8` with the linker fix. [#3621]
+- Pack generated class instances more tightly by placing each class's
+  pointer fields before its optional and other scalar fields, after the
+  inherited fields. Closures and continuations use the same ordering for
+  captured values. [#3616]
+
+### Standard Library
+- Make `freeze()` copy lists, dictionaries, and sets into independent
+  `ilist`, `idict`, and `iset` values. The source and its aliases remain
+  usable; later mutations cannot change the frozen collection or invalidate
+  its slices and iterators. Freezing now takes time proportional to the
+  collection's size instead of converting it in place. [#3613]
+- Speed up list slicing by copying elements directly into the result,
+  using a single bulk copy for contiguous slices instead of appending each
+  element separately. [#3614]
+
+### Packages & Distribution
+- Date Debian packages with their build time so upgrades replace source
+  timestamps as well as file contents. This prevents Zig from reusing stale
+  compiled base code when an updated source file keeps the same size.
+  [#3620]
+
+### Testing & CI
+- Reuse the user's Zig caches in tests that isolate their home directory,
+  avoiding repeated compilation of base and the bundled C libraries.
+  [#3618]
+
+### Compatibility Notes
+- C extensions: builtin containers, runtime messages, and generated instance
+  structs have reordered fields. Regenerate C sources and rebuild native
+  extensions against the matching headers. Update positional struct
+  initializers and code that assumes field offsets. Constructor arguments
+  and serialized attributes retain their source order. [#3614] [#3616]
+- Commands run by a Zig dependency's build script without an explicit
+  working directory now run in `out/zig`. Set the directory explicitly if
+  the command needs files relative to the project root. [#3618]
+
 ## [0.33.0] - 2026-12-24
 
 Actors now support inheritance. A child actor gets its parent's state and
@@ -7489,6 +7541,13 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3609]: https://github.com/actonlang/acton/pull/3609
 [#3610]: https://github.com/actonlang/acton/pull/3610
 [#3611]: https://github.com/actonlang/acton/pull/3611
+[#3613]: https://github.com/actonlang/acton/pull/3613
+[#3614]: https://github.com/actonlang/acton/pull/3614
+[#3616]: https://github.com/actonlang/acton/pull/3616
+[#3617]: https://github.com/actonlang/acton/pull/3617
+[#3618]: https://github.com/actonlang/acton/pull/3618
+[#3620]: https://github.com/actonlang/acton/pull/3620
+[#3621]: https://github.com/actonlang/acton/pull/3621
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
