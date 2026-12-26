@@ -112,7 +112,6 @@ struct $Serializable {
 ACTON_GC_CHECK_FIELDS(struct $Serializable, $SerializableG_GCFIELDS, 1);
 
 extern struct $SerializableG_class $SerializableG_methods;
-$Serializable $SerializableG_new();
   
 
 // Stateless protocol entry points share the native, witness-free workers.

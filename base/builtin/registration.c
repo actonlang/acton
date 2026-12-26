@@ -48,7 +48,6 @@ void $register_builtin() {
   B_flatdict_register_tables();
   // The class structs that base/builtin defines in C. The module
   // initialization of __builtin__ describes the others.
-  ACTON_GC_DESCRIBE(&$SerializableG_methods, struct $Serializable, $SerializableG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_NoneTypeG_methods, struct B_NoneType, B_NoneTypeG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$CellG_methods, struct $Cell, $CellG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_tupleG_methods, struct B_tuple, B_tupleG_GCFIELDS);
@@ -69,10 +68,6 @@ void $register_builtin() {
   ACTON_GC_DESCRIBE(&B_IteratorD_arrayG_methods, struct B_IteratorD_array, B_IteratorD_arrayG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_bitarrayG_methods, struct B_IteratorD_bitarray, B_IteratorD_bitarrayG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_IteratorD_bitsetG_methods, struct B_IteratorD_bitset, B_IteratorD_bitsetG_GCFIELDS);
-  ACTON_GC_DESCRIBE(&$SEQG_methods, struct $SEQ, $SEQG_GCFIELDS);
-  ACTON_GC_DESCRIBE(&$BRKG_methods, struct $BRK, $BRKG_GCFIELDS);
-  ACTON_GC_DESCRIBE(&$CNTG_methods, struct $CNT, $CNTG_GCFIELDS);
-  ACTON_GC_DESCRIBE(&$RETG_methods, struct $RET, $RETG_GCFIELDS);
   ACTON_GC_DESCRIBE(&B_HashableD_WORDG_methods, struct B_HashableD_WORD, B_HashableD_WORDG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$ContG_methods, struct $Cont, $ContG_GCFIELDS);
   ACTON_GC_DESCRIBE(&$procG_methods, struct $proc, $procG_GCFIELDS);

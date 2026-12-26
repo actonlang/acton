@@ -5,8 +5,10 @@ const gc = @import("rts/gc.zig");
 
 comptime {
     _ = @import("builtin/bool.zig");
+    _ = @import("builtin/class_hierarchy.zig");
     _ = @import("builtin/complex.zig");
     _ = @import("builtin/dict.zig");
+    _ = @import("builtin/exceptions.zig");
     _ = @import("builtin/float.zig");
     _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");

@@ -36,6 +36,12 @@ inline fn dirty(bits: Bits, addr: usize) void {
 // scans (ACTON_STORE)
 pub inline fn store(slot: anytype, v: @TypeOf(slot.*)) void {
     slot.* = v;
+    after(slot, v);
+}
+
+// The barrier after a store of v into slot that store cannot make, such as a
+// compare-exchange (ACTON_WBAR)
+pub inline fn after(slot: anytype, v: anytype) void {
     if (incremental()) {
         dirty(@as(*const volatile ?Bits, &c.acton_gc_dirty_bits).*.?, @intFromPtr(slot));
         // v and slot stay live up to the bit

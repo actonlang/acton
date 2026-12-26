@@ -1,0 +1,185 @@
+// The roots of the class hierarchy: $Serializable, how value and object show
+// and test true, and the classes and allocation of the tables that C code
+// keeps the entries of a hash table in.
+//
+// class_hierarchy.h is what C sees: the structs that every class struct and
+// table class starts with, $Serializable, the macros that define Show and
+// Bool witnesses by native functions, and the declarations of what this file
+// exports. ../c_checks.zig checks them against the Zig code.
+//
+// A raise longjmps out of the Zig frames that called it. Zig knows nothing of
+// that, so no defer or errdefer may wait in a function that can raise.
+
+const common = @import("common.zig");
+
+const Class = common.Class;
+const Str = common.Str;
+const State = common.State;
+const NoneType = common.Opaque("struct B_NoneType");
+
+// struct $Serializable in class_hierarchy.h
+const Serializable = extern struct {
+    class: *const SerializableClass,
+
+    pub const c_name = "struct $Serializable";
+};
+
+const SerializableClass = extern struct {
+    class: Class,
+    __init__: *const fn (*Serializable) callconv(.c) ?*NoneType,
+    __serialize__: ?*const fn (*Serializable, *State) callconv(.c) void,
+    __deserialize__: ?*const fn (*Serializable, *State) callconv(.c) *Serializable,
+
+    pub const c_name = "struct $SerializableG_class";
+    pub const c_fields = .{ .class = "" };
+};
+
+// struct B_value and struct B_object in the generated __builtin__.h
+fn Root(comptime name: []const u8) type {
+    return extern struct {
+        class: *const Class,
+
+        pub const c_name = "struct " ++ name;
+    };
+}
+
+const Value = Root("B_value");
+const Object = Root("B_object");
+
+// struct $TableG_class in class_hierarchy.h
+const TableClass = extern struct {
+    name: [*:0]const u8,
+    descriptor: usize,
+    // The number of buckets of a table of the class
+    size: u64,
+
+    pub const c_name = "struct $TableG_class";
+    pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr" };
+};
+
+const MsEntry = common.Opaque("struct GC_ms_entry");
+
+// GC_mark_proc in gc/gc_mark.h, where the words are GC_word
+const MarkProc = *const fn ([*]usize, *MsEntry, *MsEntry, usize) callconv(.c) *MsEntry;
+
+// What this file uses of C
+pub const c = struct {
+    pub extern const B_None_str: *Str;
+    pub extern fn unmangle_name(input: ?[*:0]u8) ?[*:0]u8;
+    pub extern fn acton_gc_scan_descriptor(scan: MarkProc) usize;
+};
+
+fn serializableInit(_: *Serializable) callconv(.c) ?*NoneType {
+    return null;
+}
+
+var serializable_class: SerializableClass = .{
+    .class = .{ .name = "$Serializable", .descriptor = common.descriptor(Serializable) },
+    .__init__ = serializableInit,
+    .__serialize__ = null,
+    .__deserialize__ = null,
+};
+
+// Fills classes, the classes of the tables of 2^i buckets, with name and the
+// descriptor of scan
+fn tableInitClasses(classes: [*]TableClass, name: [*:0]u8, scan: MarkProc) callconv(.c) void {
+    const descriptor = c.acton_gc_scan_descriptor(scan);
+    for (classes[0..64], 0..) |*class, i| class.* = .{ .name = name, .descriptor = descriptor, .size = @as(u64, 1) << @intCast(i) };
+}
+
+// A table of size bytes of class, cleared but for its first word, class. It
+// is an object of the class kind, like those of acton_new, but it can be too
+// large for the memory there is, which raises MemoryError.
+fn tableNew(size: usize, class: *TableClass) callconv(.c) *anyopaque {
+    return common.make(.class, class, size);
+}
+
+// Value and object ////////////////////////////////////////////////////////////
+
+// <name object at address>, the name without the prefix B_
+fn text(class: *const Class, self: *const anyopaque) *Str {
+    return common.c.@"$FORMAT"("<%s object at %p>", c.unmangle_name(@constCast(class.name)), self);
+}
+
+fn valueStr(self: ?*Value) callconv(.c) *Str {
+    const v = self orelse return c.B_None_str;
+    return text(v.class, v);
+}
+
+fn valueRepr(self: ?*Value) callconv(.c) *Str {
+    return valueStr(self);
+}
+
+fn objectStr(self: *Object) callconv(.c) *Str {
+    return text(self.class, self);
+}
+
+fn valueBool(self: ?*Value) callconv(.c) bool {
+    return self != null;
+}
+
+fn objectBool(_: *Object) callconv(.c) bool {
+    return true;
+}
+
+// The Show and Bool witnesses of value and object, whose protocols take the
+// native functions as their defaults
+const ShowValue = struct {
+    const W = common.Opaque("struct B_ShowD_value");
+
+    pub fn __str__(_: ?*W, self: ?*Value) callconv(.c) *Str {
+        return valueStr(self);
+    }
+
+    pub fn __repr__(_: ?*W, self: ?*Value) callconv(.c) *Str {
+        return valueRepr(self);
+    }
+};
+
+const BoolValue = struct {
+    const W = common.Opaque("struct B_BoolD_value");
+
+    pub fn __bool__(_: ?*W, self: ?*Value) callconv(.c) bool {
+        return valueBool(self);
+    }
+};
+
+const ShowObject = struct {
+    const W = common.Opaque("struct B_ShowD_object");
+
+    pub fn __str__(_: ?*W, self: *Object) callconv(.c) *Str {
+        return objectStr(self);
+    }
+
+    pub fn __repr__(_: ?*W, self: *Object) callconv(.c) *Str {
+        return valueRepr(@ptrCast(self));
+    }
+};
+
+const BoolObject = struct {
+    const W = common.Opaque("struct B_BoolD_object");
+
+    pub fn __bool__(_: ?*W, self: *Object) callconv(.c) bool {
+        return objectBool(self);
+    }
+};
+
+// What this file exports
+pub const c_exports = .{
+    .{ "$SerializableG_methods", &serializable_class },
+    .{ "$TableG_init_classes", &tableInitClasses },
+    .{ "$TableG_new", &tableNew },
+    .{ "B_valueD___str__", &valueStr },
+    .{ "B_valueD___repr__", &valueRepr },
+    .{ "B_objectD___str__", &objectStr },
+    .{ "B_valueD___bool__", &valueBool },
+    .{ "B_objectD___bool__", &objectBool },
+    .{ "B_ShowD_valueD_", ShowValue },
+    .{ "B_BoolD_valueD_", BoolValue },
+    .{ "B_ShowD_objectD_", ShowObject },
+    .{ "B_BoolD_objectD_", BoolObject },
+};
+
+comptime {
+    common.exportAll(c_exports);
+}
