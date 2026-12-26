@@ -37,7 +37,6 @@
 #include "str.c"
 #include "tuple.c"
 #include "serialize.c"
-#include "registration.c"
 #include "function.c"
 #include "builtin_functions.c"
 #include "env.c"

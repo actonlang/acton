@@ -59,6 +59,7 @@ const files = .{
     .{ "builtin/float.zig", @import("builtin/float.zig") },
     .{ "builtin/int.zig", @import("builtin/int.zig") },
     .{ "builtin/range.zig", @import("builtin/range.zig") },
+    .{ "builtin/registration.zig", @import("builtin/registration.zig") },
     .{ "builtin/slice.zig", @import("builtin/slice.zig") },
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },

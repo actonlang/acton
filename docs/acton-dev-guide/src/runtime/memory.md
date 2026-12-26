@@ -205,9 +205,12 @@ its own. At start-up
 `ACTON_GC_DESCRIBE` sets `$GCdescr` of every class struct from its list,
 before the first object of the class is allocated from the collector: the
 module initialization for the classes that the code generator initializes,
-`$register_builtin` and `$register_rts` for the static class structs of
-`base/builtin` and the RTS, and the C extension of a module for a class
-struct that it defines, as `logging` does for its witness. If every pointer
+`$register_rts` for the static class structs of the RTS, and the C
+extension of a module for a class struct that it defines, as `logging` does
+for its witness. `$register_builtin` (`builtin/registration.zig`) sets the
+descriptors of the C class structs of `base/builtin` from Zig mirrors of
+their instance structs, and a class struct that Zig defines holds its
+descriptor from the start. If every pointer
 member lies in the first 62 words, the descriptor is a constant that the
 compiler computes from the list: the bitmap descriptor that
 `GC_make_descriptor` makes. For a larger object `GC_make_descriptor` makes

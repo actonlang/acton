@@ -44,7 +44,7 @@ static struct GC_ms_entry *B_flatdict_table_scan(GC_word *addr, struct GC_ms_ent
                                  env, table->size, &acton_gc_hash_key_value, top, lim);
 }
 
-static void B_flatdict_register_tables(void) {
+void B_flatdict_register_tables(void) {
     $TableG_init_classes(B_flatdict_tableG_classes, "flatdict table", B_flatdict_table_scan);
     for (size_t size = FLATDICT_MIN_BUCKETS;; size *= 2) {
         GC_word descr = acton_gc_entries_descriptor(offsetof(B_flatdict_table, buckets) / sizeof(GC_word),
@@ -247,21 +247,6 @@ B_flatdict B_flatdictG_new(B_Hashable hashwit, B_Iterable wit, $WORD iterable) {
     B_flatdictD___init__(self, hashwit, wit, iterable);
     return self;
 }
-
-// One bucket cursor serves all three iterator views.
-enum B_flatdict_iter_kind { FLATDICT_KEYS, FLATDICT_VALUES, FLATDICT_ITEMS };
-
-typedef struct {
-    struct B_IteratorG_class *$class;
-    B_flatdict source;
-    size_t cursor;
-    enum B_flatdict_iter_kind kind;
-} B_flatdict_iter;
-#define B_flatdict_iterG_GCFIELDS(F, X) \
-    F(B_flatdict_iter, source, X)       \
-    F(B_flatdict_iter, cursor, X)       \
-    F(B_flatdict_iter, kind, X)
-ACTON_GC_CHECK_FIELDS(B_flatdict_iter, B_flatdict_iterG_GCFIELDS, 1);
 
 static B_Iterator B_flatdict_iterator(B_flatdict self, enum B_flatdict_iter_kind kind) {
     B_flatdict_iter *iter = acton_new(sizeof(*iter), &B_flatdict_iterator_methods, GC_I_NORMAL);
