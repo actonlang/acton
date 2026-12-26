@@ -23,6 +23,8 @@
 const std = @import("std");
 const common = @import("common.zig");
 const str = @import("str.zig");
+const float = @import("float.zig");
+const complex = @import("complex.zig");
 
 const IntType = struct {
     T: type,
@@ -32,7 +34,7 @@ const IntType = struct {
     serial_id: c_int,
 };
 
-const types = [_]IntType{
+pub const types = [_]IntType{
     .{ .T = i64, .name = "int", .serial_id = 2 },
     .{ .T = i32, .name = "i32", .serial_id = 56 },
     .{ .T = i16, .name = "i16", .serial_id = 55 },
@@ -75,7 +77,6 @@ const Class = opaque {};
 const Exception = common.Opaque("struct B_BaseException");
 const Atom = common.Opaque("struct B_atom");
 const NoneType = common.Opaque("struct B_NoneType");
-const Float = common.Opaque("struct B_float");
 const Str = common.Opaque("struct B_str");
 const State = common.Opaque("struct $Serial$state");
 
@@ -117,64 +118,18 @@ const Bigint = extern struct {
     pub const c_name = "struct B_bigint";
 };
 
-// struct B_hasher in hasher.h
-const Hasher = extern struct {
-    class: *Class,
-    wyhash: *std.hash.Wyhash,
-
-    pub const c_name = "struct B_hasher";
-    pub const c_fields = .{ .wyhash = "_hasher" };
-};
-
-// struct B_complex in complx.h, whose val is a complex double: the real
-// part, then the imaginary part
-const Complex = extern struct {
-    class: *Class,
-    val: [2]f64,
-
-    pub const c_name = "struct B_complex";
-};
-
-// struct B_ValueError and struct B_ZeroDivisionError in __builtin__.h
+// struct B_ValueError and struct B_ZeroDivisionError in __builtin__.h. A
+// static one is a var, as common.Exception says.
 const ExceptionObject = extern struct {
     class: *Class,
     // A B_str
-    error_message: *anyopaque,
+    error_message: *const anyopaque,
     // _Atomic(B_value) in C
     exception_show: ?*anyopaque,
 
     pub const c_name = .{ "struct B_ValueError", "struct B_ZeroDivisionError" };
     pub const c_fields = .{ .exception_show = "_exception_show" };
 };
-
-// The start of the method table of a witness of Real or Integral
-const ProtocolClass = extern struct {
-    class: common.Class,
-    __init__: ?*const anyopaque,
-    __serialize__: ?*const anyopaque,
-    __deserialize__: ?*const anyopaque,
-    __add__: ?*const anyopaque,
-    __iadd__: ?*const anyopaque,
-    __zero__: ?*const anyopaque,
-    __mul__: ?*const anyopaque,
-    __imul__: ?*const anyopaque,
-    __fromatom__: *const fn (*anyopaque, *Atom) callconv(.c) *anyopaque,
-
-    pub const c_start = .{ "struct B_RealG_class", "struct B_IntegralG_class" };
-    pub const c_fields = .{ .class = "" };
-};
-
-// The start of a witness of Real or Integral, C struct name
-fn Witness(comptime name: []const u8) type {
-    return extern struct {
-        class: *const ProtocolClass,
-
-        pub const c_start = name;
-    };
-}
-
-const RealWitness = Witness("struct B_Real");
-const IntegralWitness = Witness("struct B_Integral");
 
 // The start of acton__allocator_t in rts/common.h
 const Allocator = extern struct {
@@ -190,15 +145,12 @@ pub const c = struct {
     pub extern var acton__allocator: Allocator;
     pub extern var B_tupleG_methods: Class;
     pub extern var B_intG_methods: Class;
-    pub extern var B_complexG_methods: Class;
     pub extern var B_ZeroDivisionErrorG_methods: Class;
     pub extern var B_ShowD_BaseExceptionG_instance: Class;
 
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
     pub extern fn acton_malloc(size: usize) ?*anyopaque;
-    pub extern fn toB_float(x: f64) *Float;
     pub extern fn B_bigintG_new(a: *Atom, base: ?*Int) *Bigint;
-    pub extern fn B_ValueErrorG_new(message: *Str) *ExceptionObject;
     pub extern fn get_str(n: *Zz) [*:0]u8;
     pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
     pub extern fn @"$val_deserialize"(state: *State) ?*anyopaque;
@@ -217,29 +169,9 @@ fn tuple2(a: *anyopaque, b: *anyopaque) *Tuple {
     return t;
 }
 
-// toB_complex in complex.c makes complex boxes the same way, with acton_new
-// and GC_I_PTRFREE: from malloc_atomic of the allocator, with class stored
-// before any other field. Keep the two in step
-fn complex(x: f64) *Complex {
-    const z: *Complex = @ptrCast(@alignCast(c.acton__allocator.malloc_atomic(@sizeOf(Complex)).?));
-    z.class = &c.B_complexG_methods;
-    z.val = .{ x, 0 };
-    return z;
-}
-
-// The value of atom a, which may be a box of this file, as a value of the
-// type of witness wit
-fn fromatom(wit: anytype, a: anytype) *anyopaque {
-    return wit.class.__fromatom__(wit, @ptrCast(a));
-}
-
-// Raises ValueError with a message of the ASCII parts, as RAISE in common.h
-// raises it
+// Raises ValueError with a message of the ASCII parts
 fn raiseValueError(parts: []const []const u8) noreturn {
-    const e = c.B_ValueErrorG_new(@ptrCast(str.asciiStr(parts)));
-    // No write barrier: e is new and the witness is static (rts/wbar.h)
-    @atomicStore(?*anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
-    c.@"$RAISE"(@ptrCast(e));
+    common.raiseValueError(@ptrCast(str.asciiStr(parts)));
 }
 
 // The shared boxes of the ints from small_min to small_max, which toB_int
@@ -287,9 +219,9 @@ fn Fixed(comptime t: IntType) type {
         // B_<name>_truediv_zero_error and the others, as STATIC_EXCEPTION in
         // exceptions.h makes them
         const Errors = struct {
-            var truediv_message = str.staticStr(name ++ " truediv: division by zero");
-            var floordiv_message = str.staticStr(name ++ " floordiv: division by zero");
-            var mod_message = str.staticStr(name ++ " mod: division by zero");
+            const truediv_message = str.staticStr(name ++ " truediv: division by zero");
+            const floordiv_message = str.staticStr(name ++ " floordiv: division by zero");
+            const mod_message = str.staticStr(name ++ " mod: division by zero");
             var truediv: ExceptionObject = .{
                 .class = &c.B_ZeroDivisionErrorG_methods,
                 .error_message = &truediv_message,
@@ -430,8 +362,8 @@ fn Fixed(comptime t: IntType) type {
                 return box(@truncate(new(a, null)));
             }
 
-            pub fn __complex__(_: ?*W, a: *B) callconv(.c) *Complex {
-                return complex(@floatFromInt(v(a)));
+            pub fn __complex__(_: ?*W, a: *B) callconv(.c) *complex.Complex {
+                return complex.box(@floatFromInt(v(a)), 0.0);
             }
 
             pub fn __pow__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
@@ -446,17 +378,17 @@ fn Fixed(comptime t: IntType) type {
                 return a;
             }
 
-            pub fn real(_: ?*W, a: *B, wit: *RealWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, a);
+            pub fn real(_: ?*W, a: *B, wit: *common.Real) callconv(.c) common.Word {
+                return wit.fromatom(a);
             }
 
-            pub fn imag(_: ?*W, _: *B, wit: *RealWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, box(0));
+            pub fn imag(_: ?*W, _: *B, wit: *common.Real) callconv(.c) common.Word {
+                return wit.fromatom(box(0));
             }
 
             // abs(MIN) wraps to MIN
-            pub fn __abs__(_: ?*W, a: *B, wit: *RealWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, box(@bitCast(@abs(v(a)))));
+            pub fn __abs__(_: ?*W, a: *B, wit: *common.Real) callconv(.c) common.Word {
+                return wit.fromatom(box(@bitCast(@abs(v(a)))));
             }
 
             pub fn conjugate(_: ?*W, a: *B) callconv(.c) *B {
@@ -467,16 +399,16 @@ fn Fixed(comptime t: IntType) type {
                 return @floatFromInt(v(a));
             }
 
-            pub fn __trunc__(_: ?*W, a: *B, wit: *IntegralWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, a);
+            pub fn __trunc__(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+                return wit.fromatom(a);
             }
 
-            pub fn __floor__(_: ?*W, a: *B, wit: *IntegralWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, a);
+            pub fn __floor__(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+                return wit.fromatom(a);
             }
 
-            pub fn __ceil__(_: ?*W, a: *B, wit: *IntegralWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, a);
+            pub fn __ceil__(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+                return wit.fromatom(a);
             }
 
             // Rounds to a multiple of 10^-ndigits, a half towards zero, on
@@ -496,12 +428,12 @@ fn Fixed(comptime t: IntType) type {
                 return box(if (signed and x < 0) 0 -% r else r);
             }
 
-            pub fn numerator(_: ?*W, a: *B, wit: *IntegralWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, a);
+            pub fn numerator(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+                return wit.fromatom(a);
             }
 
-            pub fn denominator(_: ?*W, _: *B, wit: *IntegralWitness) callconv(.c) *anyopaque {
-                return fromatom(wit, box(1));
+            pub fn denominator(_: ?*W, _: *B, wit: *common.Integral) callconv(.c) common.Word {
+                return wit.fromatom(box(1));
             }
 
             // u64 values of 2^63 and up wrap to negative ints
@@ -572,11 +504,11 @@ fn Fixed(comptime t: IntType) type {
         const Div = struct {
             const W = common.Opaque("struct B_DivD_" ++ name);
 
-            pub fn __truediv__(_: ?*W, a: *B, b: *B) callconv(.c) *Float {
+            pub fn __truediv__(_: ?*W, a: *B, b: *B) callconv(.c) *float.Float {
                 if (v(b) == 0) c.@"$RAISE"(@ptrCast(&Errors.truediv));
                 const x: f64 = @floatFromInt(v(a));
                 const y: f64 = @floatFromInt(v(b));
-                return c.toB_float(x / y);
+                return float.box(x / y);
             }
         };
 
@@ -597,7 +529,7 @@ fn Fixed(comptime t: IntType) type {
         const Hashable = struct {
             const W = common.Opaque("struct B_HashableD_" ++ name);
 
-            pub fn hash(_: ?*W, a: *B, h: *Hasher) callconv(.c) ?*NoneType {
+            pub fn hash(_: ?*W, a: *B, h: *common.Hasher) callconv(.c) ?*NoneType {
                 h.wyhash.update(std.mem.asBytes(&a.val));
                 return null;
             }
@@ -627,6 +559,12 @@ fn Fixed(comptime t: IntType) type {
 // The box of x, an i64 or one of the other types
 pub inline fn boxed(x: anytype) *anyopaque {
     inline for (types) |t| if (t.T == @TypeOf(x)) return Fixed(t).box(x);
+    comptime unreachable;
+}
+
+// The value in a, a box of the type T
+pub inline fn value(comptime T: type, a: anytype) T {
+    inline for (types) |t| if (t.T == T) return Fixed(t).v(@ptrCast(@alignCast(a)));
     comptime unreachable;
 }
 
