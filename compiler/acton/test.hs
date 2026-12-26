@@ -4480,6 +4480,9 @@ actonProjTests =
             assertEqual (cmd ++ " program output") "started\n" runOut
             program <- BS.readFile (proj </> "app")
             assertEqual (cmd ++ " program loads base from a shared library") shared (loadsSharedBase program)
+            -- Part of a message of the handlers of undefined behaviour in C code
+            let hasHandlers = BC.pack "out of bounds for type" `BS.isInfixOf` program
+            when shared $ assertBool (cmd ++ " program should use the handlers of the shared library") (not hasHandlers)
   , testCase "projects in different directories share compiled libraries" $ do
         withSystemTempDirectory "acton-shared-libraries" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
