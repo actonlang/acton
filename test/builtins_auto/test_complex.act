@@ -153,9 +153,32 @@ def test_complex() -> bool:
 
     return True
 
+def check_round_trip(x: complex) -> bool:
+    data = serialize(x)
+    back = deserialize(data)
+    if isinstance(back, complex):
+        if back.real() != x.real() or back.imag() != x.imag() or serialize(back) != data:
+            print("Round trip failed - expected", x.real(), "+", x.imag(), "i, got:", back.real(), "+", back.imag(), "i")
+            return False
+        return True
+    print("Round trip failed - not a complex:", x.real(), "+", x.imag(), "i")
+    return False
+
+def test_serialize() -> bool:
+    for x in [complex.from_real_imag(3.0, 4.0), complex.from_real_imag(-1.5, -0.25), complex.from_real_imag(0.0, 0.0)]:
+        if not check_round_trip(x):
+            return False
+    # Complex numbers in a list
+    c = complex.from_real_imag(1.0, -2.0)
+    data = serialize([c, complex.from_real_imag(0.5, 8.0), c])
+    if serialize(deserialize(data)) != data:
+        print("List round trip failed")
+        return False
+    return True
+
 actor main(env):
     action def __startup__():
-        if test_complex():
+        if test_complex() and test_serialize():
             print("All complex number tests passed!")
             env.exit(0)
         env.exit(1)
