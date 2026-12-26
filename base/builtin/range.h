@@ -12,7 +12,7 @@ struct B_range {
     struct B_rangeG_class *$class;
     int64_t nxt;
     int64_t step;
-    int64_t remaining;
+    uint64_t remaining;
 };
 #define B_rangeG_GCFIELDS(F, X) \
     F(struct B_range, nxt, X)   \
@@ -29,11 +29,19 @@ static inline void $rangeD_U_init(B_range self, int64_t start, int64_t stop, int
 
     self->$class = &B_rangeG_methods;
     self->step = step;
-    int64_t distance = stop - start;
     self->nxt = start - step; // __next__ will add step
-    self->remaining = step > 0
-        ? (distance > 0 ? distance / step + (distance % step != 0) : 0)
-        : (distance < 0 ? distance / step + (distance % step != 0) : 0);
+    // The span and the size of the step in uint64_t, which holds the
+    // distance between any two int64_t and the size of INT64_MIN.
+    // range(INT64_MIN, INT64_MAX) has 2^64 - 1 values.
+    uint64_t span, size;
+    if (step > 0) {
+        span = stop > start ? (uint64_t)stop - (uint64_t)start : 0;
+        size = (uint64_t)step;
+    } else {
+        span = start > stop ? (uint64_t)start - (uint64_t)stop : 0;
+        size = -(uint64_t)step;
+    }
+    self->remaining = span / size + (span % size != 0);
 }
 
 static inline B_range $rangeD_U_new(int64_t start, int64_t stop, int64_t step) {
@@ -43,8 +51,9 @@ static inline B_range $rangeD_U_new(int64_t start, int64_t stop, int64_t step) {
 }
 
 static inline bool $rangeD_U__next_i64(B_range self, int64_t *out) {
-    if (self->remaining-- <= 0)
+    if (self->remaining == 0)
         return false;
+    self->remaining--;
     *out = self->nxt += self->step;
     return true;
 }
