@@ -3,7 +3,7 @@
 #include "rts/common.h"
 
 // The links are in C library memory, which the collector does not scan
-#define MAX_LINKS 16384
+#define MAX_LINKS 32768
 static void **links;
 static int64_t n_links;
 
@@ -14,7 +14,8 @@ int64_t wbar_int_fields_class_kindQ_kind_of($WORD o) {
 }
 
 // Poisons the words from word first to the end of the memory of o that the
-// bitmap descriptor of its class does not name
+// bitmap descriptor of its class does not name. For an object of a count
+// kind these are the words that the descriptor of the kind does not name.
 static int64_t poison_from(B_value o, size_t first) {
     GC_word d = o->$class->$GCdescr;
     assert((d & GC_DS_TAGS) == GC_DS_BITMAP);

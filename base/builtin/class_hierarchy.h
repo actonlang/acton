@@ -11,11 +11,15 @@
 // module initialization for the classes that the code generator initializes,
 // $register_builtin and $register_rts for the class structs of base/builtin
 // and the RTS, and the C extension of a module for a class struct that it
-// defines, as logging does for its witness. Messages, the construction
-// contexts of the RTS, actors and the objects of the generated classes and
-// closures whose field lists name both pointers and scalars are objects of
-// the class kind. The objects of the other classes are allocated from the
-// normal and the pointer-free kind, which do not read it.
+// defines, as logging does for its witness. The objects of the class kind
+// are those allocated by their field lists (ACTON_GC_KIND in rts/common.h),
+// or in Zig by their structs (kindOf in builtin/common.zig), with a pointer
+// after a scalar or more than seven pointers before one, actors among them,
+// and those that base allocates by hand in the class kind, such as messages,
+// the construction contexts of the RTS, the views, nodes and iterators of str
+// and bytes and the tables of dicts and sets.
+// The other objects are of the normal kind, the pointer-free kind or a
+// count kind, which do not read it.
 //
 // $GCdescr is at byte 8 because the collector also scans slots that are on
 // a free list as if they held objects. Every collection marks the slots on

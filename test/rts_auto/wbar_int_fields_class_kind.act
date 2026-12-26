@@ -1,12 +1,16 @@
-# The variants of wbar_int_fields that reach the class kind: the integer
-# words of old objects of the class kind hold the addresses of young objects
-# that nothing else refers to, in an object of a class with a str field next
-# to its int fields, in a closure that captures an int and a str, and in the
-# state of an actor. The collector scans an object of the class kind by the
-# descriptor of its class, which names its pointer words only: in checker
-# mode (ACTON_GC_CHECK=1) no store is reported, where objects of the normal
-# kind made the checker report stores without their barrier and exit with
-# status 70, and in every mode the young objects are reclaimed.
+# The variants of wbar_int_fields that reach the class kind and the count
+# kinds: the integer words of old objects of these kinds hold the addresses
+# of young objects that nothing else refers to, in objects of classes with a
+# str field next to their int fields, in closures that capture an int and a
+# str, and in the state of an actor. ClassMixed has a str after the int
+# fields of its parent, so it is of the class kind. The str of Mixed is word
+# 1, and so is that of the closures, whichever they capture first, so they
+# are of count kind 5. The collector scans an object of the class kind by the
+# descriptor of its class and an object of a count kind by the descriptor of
+# the kind, which name its pointer words only: in checker mode
+# (ACTON_GC_CHECK=1) no store is reported, where objects of the normal kind
+# made the checker report stores without their barrier and exit with status
+# 70, and in every mode the young objects are reclaimed.
 
 # The collector kind of o
 def kind_of[T](o: T) -> int:
@@ -42,8 +46,18 @@ class Mixed(object):
         self.w2 = 2
         self.w3 = 3
 
+class ClassMixed(Mixed):
+    t: str
+
+    def __init__(self, s: str):
+        Mixed.__init__(self, s)
+        self.t = s
+
 def capture(k: int, s: str) -> pure () -> (int, str):
     return lambda: (k, s)
+
+def capture_first(a: str, k: int) -> pure () -> (str, int):
+    return lambda: (a, k)
 
 actor State(name: str):
     var v = 0
@@ -56,7 +70,9 @@ actor State(name: str):
 
 actor main(env):
     var mixeds: list[Mixed] = []
+    var class_mixeds: list[ClassMixed] = []
     var closures: list[pure () -> (int, str)] = []
+    var first_closures: list[pure () -> (str, int)] = []
     var states: list[State] = []
     var poisoned = 0
     var rounds = 0
@@ -84,13 +100,18 @@ actor main(env):
         n = 0
         for m in mixeds:
             n += poison(m)
+        for m in class_mixeds:
+            n += poison(m)
         for c in closures:
+            n += poison(c)
+        for c in first_closures:
             n += poison(c)
         for a in states:
             n += poison_actor(a)
-        # Mixed has 4 int words, the closure 1, State 2, and the memory of an
-        # object can end in words after its struct
-        if n < 1000 * 4 + 1000 * 1 + 100 * 2:
+        # Mixed and ClassMixed have 4 int words each, the closures 1 each,
+        # State 2, and the memory of an object can end in words after its
+        # struct
+        if n < 1000 * 4 + 1000 * 4 + 1000 * 1 + 1000 * 1 + 100 * 2:
             print(n, "integer words poisoned")
             env.exit(1)
             return
@@ -99,13 +120,19 @@ actor main(env):
 
     action def __startup__():
         mixeds = [Mixed(str(i)) for i in range(1000)]
+        class_mixeds = [ClassMixed(str(i)) for i in range(1000)]
         closures = [capture(i, str(i)) for i in range(1000)]
+        first_closures = [capture_first(str(i), i) for i in range(1000)]
         states = [State(str(i)) for i in range(100)]
         total = 0
         for a in states:
             total += a.get()
-        if kind_of(mixeds[0]) != 4 or kind_of(closures[0]) != 4 or kind_of(states[0]) != 4:
-            print("kinds", kind_of(mixeds[0]), kind_of(closures[0]), kind_of(states[0]), "where the class kind is 4")
+        if kind_of(class_mixeds[0]) != 4 or kind_of(states[0]) != 4:
+            print("kinds", kind_of(class_mixeds[0]), kind_of(states[0]), "where the class kind is 4")
+            env.exit(1)
+            return
+        if kind_of(mixeds[0]) != 5 or kind_of(closures[0]) != 5 or kind_of(first_closures[0]) != 5:
+            print("kinds", kind_of(mixeds[0]), kind_of(closures[0]), kind_of(first_closures[0]), "where count kind 5 names word 1")
             env.exit(1)
             return
         env.rts.gc()

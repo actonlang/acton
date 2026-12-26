@@ -217,7 +217,7 @@ struct B_Actor {
     $int64 $globkey;
 };
 // The field list of the actor header, which the field list of every actor
-// starts with. The header holds integers next to its pointers, so every
+// starts with. The header holds integers between its pointers, so every
 // actor is an object of the class kind, which the collector scans by the
 // descriptor of its class.
 #define B_ActorG_GCFIELDS(F, X)                                             \
@@ -290,7 +290,14 @@ void register_actor(int64_t key);
 #define REGISTER_ACTOR(key)
 #endif
 
-#define $NEWACTOR($T)       ({ $T $t = acton_new_gc(sizeof(struct $T), &$T ## G_methods, $T ## G_GCKIND); \
+// The field list of an actor starts with that of the actor header, which
+// names integers between pointers, so an actor is never of a count kind,
+// which acton_new_gc does not allocate. The kind is an enumeration constant,
+// so that the check and the allocation pass the field list once.
+#define $NEWACTOR($T)       ({ enum { acton_actor_kind_ = $T ## G_GCKIND }; \
+                               _Static_assert(!ACTON_GC_IS_COUNT_KIND(acton_actor_kind_), \
+                                              #$T ": acton_new_gc allocates no count kind"); \
+                               $T $t = acton_new_gc(sizeof(struct $T), &$T ## G_methods, acton_actor_kind_); \
                                $ActorHeaderInit((B_Actor)$t); \
                                $ConstructionRegister((B_Actor)$t); \
                                $t; })

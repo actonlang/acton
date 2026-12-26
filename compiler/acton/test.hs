@@ -6150,6 +6150,29 @@ rtsTests =
                       assertEqual (mode ++ "\n" ++ out ++ err) ExitSuccess code
                       assertEqual mode "layout OK\n" out
 
+  -- The collector scans an object of a count kind by the bitmap descriptor
+  -- of the kind, which names words 1 to p. Each run chooses its GC mode, as
+  -- above. The generated code of a Debug build allocates a count kind with
+  -- the kind as an argument, and that of a release build with the function
+  -- of its kind.
+  ,   testCase "objects of the count kinds across collections in ordinary and generational mode and with the checker" $ do
+          environment <- getEnvironment
+          let runEnv = filter (\(k, _) -> not ("GC_" `isPrefixOf` k || "ACTON_GC_" `isPrefixOf` k)) environment
+          forM_ [("Debug build", ""), ("release build", "--fast")] $ \(build, opts) -> do
+              testBuildThing opts ExitSuccess False "../../test/rts/count_kinds.act"
+              exe <- canonicalizePath "../../test/rts/count_kinds"
+              forM_ [("ordinary mode", [("ACTON_GC_MODE", "ordinary")]),
+                     ("generational mode", [("ACTON_GC_MODE", "generational")]),
+                     ("write-barrier checker", [("ACTON_GC_CHECK", "1")])] $ \(mode, gcEnv) -> do
+                  result <- System.Timeout.timeout (120*1000000) $ readCreateProcessWithExitCode
+                      (proc exe []) { env = Just (gcEnv ++ runEnv) } ""
+                  let what = build ++ ", " ++ mode
+                  case result of
+                      Nothing -> assertFailure (what ++ ": timed out")
+                      Just (code, out, err) -> do
+                          assertEqual (what ++ "\n" ++ out ++ err) ExitSuccess code
+                          assertEqual what "count kinds OK\n" out
+
   ,   testCase "arg parsing: --rts-verbose --rts-wthreads 7 foo --bar" $ do
           testBuildAndRun "" "--rts-verbose --rts-wthreads 7 foo --bar" ExitSuccess False "../../test/rts/argv2.act"
 

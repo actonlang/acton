@@ -217,6 +217,7 @@ pub fn build(b: *std.Build) void {
         \\#define ACTON_GC_LOG_PHT {d}
         \\#define ACTON_GC_MODE_GENERATIONAL {d}
         \\#define ACTON_GC_TL_CLIENT_KIND {d}
+        \\#define ACTON_GC_THREAD_FREELISTS_KINDS {d}
         \\#ifdef __cplusplus
         \\extern "C" {{
         \\#endif
@@ -232,7 +233,7 @@ pub fn build(b: *std.Build) void {
         \\#endif
         \\#endif
         \\
-    , .{ @intFromBool(gc_enable_threads), gc_log_block, gc_log_pht, @intFromBool(gc_mode_generational), gc_tl_client_kind }));
+    , .{ @intFromBool(gc_enable_threads), gc_log_block, gc_log_pht, @intFromBool(gc_mode_generational), gc_tl_client_kind, gcThreadFreelistsKinds(gc_enable_threads) }));
     // The effective settings depend on the collector defaults and its
     // configuration macros, so read them from the collector's private header,
     // compiled with the C flags of libgc itself.
@@ -631,16 +632,19 @@ pub fn gcTinyFreelists(t: std.Target, size_limit: u32) u32 {
 }
 
 // The collector's THREAD_FREELISTS_KINDS, the number of kinds from 0 up that
-// have thread-local free lists: the predefined kinds 0 to 3 and kind 4, the
-// first kind that the RTS makes, right after GC_INIT. Without threads the
+// have thread-local free lists: the predefined kinds 0 to 3, the class kind
+// 4 and the count kinds 5 to 11, which the RTS makes in that order right
+// after GC_INIT (base/rts/common.c checks the count). Without threads the
 // collector has no thread-local free lists, and 0 keeps its default.
 pub fn gcThreadFreelistsKinds(enable_threads: bool) u32 {
-    return if (enable_threads) 5 else 0;
+    return if (enable_threads) 12 else 0;
 }
 
 // The collector's GC_TL_CLIENT_KIND: kind 4, the first kind that the RTS
 // makes, which GC_malloc_client_kind allocates with the kind as a constant,
-// as GC_malloc allocates the normal kind.
+// as GC_malloc allocates the normal kind. GC_malloc_client_kind1 to
+// GC_malloc_client_kind7 allocate the kinds after it in the same way, the
+// count kinds 5 to 11 (base/rts/common.c checks them).
 pub const gc_tl_client_kind: u32 = 4;
 
 // The collector's extra C flags. On Windows, CONSOLE_LOG makes the collector

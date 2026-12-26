@@ -19,14 +19,65 @@ const Hashable = common.Hashable;
 
 export var acton_gc_dirty_bits: ?[*]volatile usize = null;
 
+// The kind of the latest allocation: 0 pointer-free, 1 normal, 4 the class
+// kind and 5 to 11 the count kinds. malloc has no kind and sets -1.
+var last_kind: c_int = -1;
+
+fn mallocKind(kind: c_int, size: usize) ?*anyopaque {
+    last_kind = kind;
+    return std.c.calloc(1, size);
+}
+
+fn mallocNormal(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(1, size);
+}
+
+fn mallocAtomic(size: usize) callconv(.c) ?*anyopaque {
+    last_kind = 0;
+    return std.c.malloc(size);
+}
+
+fn mallocPlain(size: usize) callconv(.c) ?*anyopaque {
+    last_kind = -1;
+    return std.c.malloc(size);
+}
+
 export var acton__allocator: common.Allocator = .{
-    .malloc_cleared = &acton_malloc_class,
-    .malloc = &std.c.malloc,
-    .malloc_atomic = &std.c.malloc,
+    .malloc_cleared = &mallocNormal,
+    .malloc = &mallocPlain,
+    .malloc_atomic = &mallocAtomic,
 };
 
 export fn acton_malloc_class(size: usize) callconv(.c) ?*anyopaque {
-    return std.c.calloc(1, size);
+    return mallocKind(4, size);
+}
+
+export fn acton_malloc_count1(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(5, size);
+}
+
+export fn acton_malloc_count2(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(6, size);
+}
+
+export fn acton_malloc_count3(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(7, size);
+}
+
+export fn acton_malloc_count4(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(8, size);
+}
+
+export fn acton_malloc_count5(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(9, size);
+}
+
+export fn acton_malloc_count6(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(10, size);
+}
+
+export fn acton_malloc_count7(size: usize) callconv(.c) ?*anyopaque {
+    return mallocKind(11, size);
 }
 
 export fn @"$RAISE"(e: *const common.Exception) callconv(.c) noreturn {
@@ -316,4 +367,71 @@ test "few changes of isets" {
         }
         try expectEqual(0, count);
     }
+}
+
+// Kinds ///////////////////////////////////////////////////////////////////////
+
+// The kinds that kindOf gives, which are those that ACTON_GC_KIND gives for
+// field lists of the same layouts
+test "kinds of layouts" {
+    const P = ?*anyopaque;
+    const C = *Class;
+    const Kind = common.Kind;
+    const kindOf = common.kindOf;
+    try expectEqual(Kind.count(1), kindOf(extern struct { class: C, a: P, s: i64 }));
+    try expectEqual(Kind.count(2), kindOf(extern struct { class: C, a: P, b: P, s: u8 }));
+    try expectEqual(Kind.count(7), kindOf(extern struct { class: C, a: [7]P, s: f64 }));
+    // Pointers in a struct of their own, then a scalar
+    try expectEqual(Kind.count(2), kindOf(extern struct { class: C, e: extern struct { k: P, v: P, h: u64 } }));
+    // More than 7 pointers before a scalar, or a pointer after one
+    try expectEqual(Kind.class, kindOf(extern struct { class: C, a: [8]P, s: i64 }));
+    try expectEqual(Kind.class, kindOf(extern struct { class: C, a: P, s: i64, b: P }));
+    try expectEqual(Kind.class, kindOf(extern struct { class: C, s: i64, a: P }));
+    try expectEqual(Kind.normal, kindOf(extern struct { class: C, a: [9]P }));
+    try expectEqual(Kind.pointer_free, kindOf(extern struct { class: C, s: i64, t: f64 }));
+    try expectEqual(Kind.pointer_free, kindOf(extern struct { class: C }));
+    // A count kind does not scan word 0, where a struct without a class has a
+    // pointer
+    try expectEqual(Kind.normal, kindOf(extern struct { a: P, s: i64 }));
+}
+
+test "make allocates each kind with the function of its kind" {
+    const Kind = common.Kind;
+    const cls: Class = .{ .name = "cls" };
+    inline for (.{ Kind.pointer_free, Kind.normal, Kind.class }, .{ 0, 1, 4 }) |k, want| {
+        last_kind = -1;
+        const p = common.make(k, &cls, 64);
+        try expectEqual(@as(c_int, want), last_kind);
+        try expectEqual(@as(*const anyopaque, &cls), @as(*const *const anyopaque, @ptrCast(@alignCast(p))).*);
+    }
+    inline for (1..8) |n| {
+        last_kind = -1;
+        const p = common.make(Kind.count(n), &cls, 64);
+        try expectEqual(@as(c_int, 4 + n), last_kind);
+        try expectEqual(@as(*const anyopaque, &cls), @as(*const *const anyopaque, @ptrCast(@alignCast(p))).*);
+    }
+}
+
+// An object of its class, n pointers and a scalar
+fn PointersThenScalar(comptime n: usize) type {
+    return extern struct { class: *const Class, ptrs: [n]?*anyopaque, x: u64 };
+}
+
+test "new allocates n pointers then a scalar in count kind n" {
+    const Kind = common.Kind;
+    const cls: Class = .{ .name = "cls" };
+    inline for (1..8) |n| {
+        const T = PointersThenScalar(n);
+        try expectEqual(Kind.count(n), common.kindOf(T));
+        last_kind = -1;
+        const o = common.new(T{ .class = &cls, .ptrs = @splat(null), .x = 7 });
+        try expectEqual(@as(c_int, 4 + n), last_kind);
+        try expectEqual(@as(*const Class, &cls), o.class);
+        try expectEqual(@as(u64, 7), o.x);
+    }
+    // Eight pointers before the scalar give the class kind
+    last_kind = -1;
+    const o = common.new(PointersThenScalar(8){ .class = &cls, .ptrs = @splat(null), .x = 7 });
+    try expectEqual(@as(c_int, 4), last_kind);
+    try expectEqual(@as(*const Class, &cls), o.class);
 }

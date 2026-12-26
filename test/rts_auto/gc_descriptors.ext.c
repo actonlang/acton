@@ -6,14 +6,18 @@
 #include <gc/gc_mark.h>
 
 // The kinds that the field lists give: pointer-free without a pointer
-// member, normal when every word after $class is a pointer, else the class
-// kind
+// member, normal when every word after $class is a pointer, count kind
+// ACTON_GC_CLASS_KIND + p when the pointer words are words 1 to p, else the
+// class kind
 _Static_assert(gc_descriptorsQ_PointG_GCKIND == GC_I_PTRFREE, "Point");
 _Static_assert(gc_descriptorsQ_PairG_GCKIND == GC_I_NORMAL, "Pair");
 _Static_assert(gc_descriptorsQ_FlagsG_GCKIND == GC_I_NORMAL, "Flags");
-_Static_assert(gc_descriptorsQ_ScalarsG_GCKIND == ACTON_GC_CLASS_KIND, "Scalars");
+_Static_assert(gc_descriptorsQ_ScalarsG_GCKIND == ACTON_GC_CLASS_KIND + 1, "Scalars");
+_Static_assert(gc_descriptorsQ_FixedG_GCKIND == ACTON_GC_CLASS_KIND + 1, "Fixed");
+_Static_assert(gc_descriptorsQ_HolderG_GCKIND == ACTON_GC_CLASS_KIND + 1, "Holder");
 _Static_assert(gc_descriptorsQ_IntHolderG_GCKIND == ACTON_GC_CLASS_KIND, "IntHolder");
-_Static_assert(gc_descriptorsQ_FaultG_GCKIND == ACTON_GC_CLASS_KIND, "Fault");
+_Static_assert(gc_descriptorsQ_OptHolderG_GCKIND == ACTON_GC_CLASS_KIND + 1, "OptHolder");
+_Static_assert(gc_descriptorsQ_FaultG_GCKIND == ACTON_GC_CLASS_KIND + 2, "Fault");
 _Static_assert(gc_descriptorsQ_CounterG_GCKIND == ACTON_GC_CLASS_KIND, "Counter");
 _Static_assert(gc_descriptorsQ_WideG_GCKIND == ACTON_GC_CLASS_KIND, "Wide");
 
