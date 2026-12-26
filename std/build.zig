@@ -31,6 +31,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
+    const static = b.option(bool, "static", "Put base into each Debug program, not into a shared library") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
     const gc_mark_bit_per_object = b.option(bool, "gc_mark_bit_per_object", "Track GC marks per object") orelse false;
@@ -58,6 +59,7 @@ pub fn build(b: *std.Build) void {
         .debug_all = debug_all,
         .no_threads = no_threads,
         .db = db,
+        .static = static,
         .gc_use_mark_bits = gc_use_mark_bits,
         .gc_mark_bit_per_object = gc_mark_bit_per_object,
         .gc_page_hash_table_log2 = gc_page_hash_table_log2,

@@ -35,7 +35,15 @@ mode names and takes precedence over a mode flag or compatibility alias.
 
 In a `--debug` or `--debug-all` build, base and the C libraries that come with it are in one shared library, `libActon.dylib` on macOS and `libActon.so` on Linux. All programs load the same library from Acton's cache, `~/.cache/acton`, so they are smaller and quicker to build. If you clear the cache, build the programs again.
 
-Build with `--safe`, `--fast` or `--small` for a program that you can copy on its own. Debug builds for musl, for Windows and for another kind of machine than your own also have base in the program.
+For a debug program that you can copy on its own, for example into a container, use `--static`, which puts base in the program:
+
+```sh
+acton build --static
+```
+
+A `--static` program still loads the C library of the system. For a program without any run time dependencies, see [musl](#statically-linked-executables-using-musl-for-portability).
+
+The `--safe`, `--fast` and `--small` modes always put base in the program, and so do debug builds for musl, for Windows and for another kind of machine than your own.
 
 ## Optimized for native CPU features
 

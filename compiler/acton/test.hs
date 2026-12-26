@@ -4463,7 +4463,7 @@ actonProjTests =
             -- Outside macOS each link would compile a library's LTO bitcode again.
             assertBool (cmd ++ " should compile nothing with LTO\n" ++ unlines (map unwords ltoCommands))
               (null ltoCommands)
-  , testCase "Debug programs load base from a shared library and release programs contain it" $ do
+  , testCase "Debug programs load base from a shared library, --static and release programs contain it" $ do
         withSystemTempDirectory "acton-shared-library" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
           writeFile (proj </> "app.act") $ unlines
@@ -4472,13 +4472,14 @@ actonProjTests =
             , "        print(\"started\")"
             , "        env.exit(0)"
             ]
-          forM_ [("--debug", True), ("--release", False)] $ \(flag, shared) -> do
-            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe [flag, "app.act"]){ cwd = Just proj } ""
-            assertEqual ("acton " ++ flag ++ " should succeed\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
+          forM_ [(["--debug"], True), (["--debug", "--static"], False), (["--release"], False)] $ \(flags, shared) -> do
+            let cmd = unwords ("acton" : flags)
+            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe (flags ++ ["app.act"])){ cwd = Just proj } ""
+            assertEqual (cmd ++ " should succeed\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
             (_, runOut, _) <- readCreateProcessWithExitCode (proc (proj </> "app") []) ""
-            assertEqual (flag ++ " program output") "started\n" runOut
+            assertEqual (cmd ++ " program output") "started\n" runOut
             program <- BS.readFile (proj </> "app")
-            assertEqual (flag ++ " program loads base from a shared library") shared (loadsSharedBase program)
+            assertEqual (cmd ++ " program loads base from a shared library") shared (loadsSharedBase program)
   , testCase "projects in different directories share compiled libraries" $ do
         withSystemTempDirectory "acton-shared-libraries" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"

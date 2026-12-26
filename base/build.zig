@@ -58,13 +58,14 @@ pub fn build(b: *std.Build) void {
     // markers and thread-local allocation wherever it has threads.
     const gc_enable_threads = !target.result.cpu.arch.isWasm();
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
+    const static = b.option(bool, "static", "Put base into each Debug program, not into a shared library") orelse false;
     // A Debug program loads base and its C libraries from one shared library,
     // which all Debug programs of a configuration use, instead of holding its
-    // own copy. The other modes link them into each program, and so does a
-    // Debug build for another kind of machine, where its programs are copied
-    // to. A static musl program cannot load a shared library.
+    // own copy. The other modes link them into each program, and so do -Dstatic
+    // and a Debug build for another kind of machine, whose programs are copied
+    // elsewhere. A static musl program cannot load a shared library.
     const host = b.graph.host.result;
-    const shared = optimize == .debug and
+    const shared = optimize == .debug and !static and
         target.result.os.tag == host.os.tag and
         target.result.cpu.arch == host.cpu.arch and
         (target.result.os.tag == .macos or (target.result.os.tag == .linux and !target.result.abi.isMusl()));
