@@ -26,9 +26,13 @@
 //   C defines, by their C names
 // - c_exports: the list of what a file exports (common.exportAll)
 // - c_values: a list of C constants by name, with their values in Zig
+// - c_type: the C type that an extern struct is when that type is no C
+//   struct, such as double _Complex. Only its size and alignment are
+//   checked.
 //
 // A function that does not return keeps the return type of its C
 // declaration, as $RAISE has B_value, and only its parameters are checked.
+// A variadic function ends its C parameters with "...".
 //
 // A function's types must be the C types of its declaration. A pointer is a
 // pointer to a mirror, void * for anyopaque ($WORD), char * for a [*:0]u8,
@@ -45,7 +49,12 @@ pub const acton_c_checks = true;
 // The files that the check covers, with their names for the messages
 const files = .{
     .{ "builtin/common.zig", @import("builtin/common.zig") },
+    .{ "builtin/bool.zig", @import("builtin/bool.zig") },
+    .{ "builtin/complex.zig", @import("builtin/complex.zig") },
+    .{ "builtin/float.zig", @import("builtin/float.zig") },
     .{ "builtin/int.zig", @import("builtin/int.zig") },
+    .{ "builtin/range.zig", @import("builtin/range.zig") },
+    .{ "builtin/slice.zig", @import("builtin/slice.zig") },
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
     .{ "acton.zig", @import("acton.zig") },
@@ -89,6 +98,7 @@ fn text() []const u8 {
     }
     for (mirrors) |T| {
         for (names(T)) |cname| out = out ++ .{ "\n", layout(T, cname, @hasDecl(T, "c_start")) };
+        if (@hasDecl(T, "c_type")) out = out ++ .{ "\n", size(T, T.c_type) };
     }
     return join(out);
 }
@@ -129,7 +139,7 @@ fn symbol(comptime file: []const u8, comptime name: []const u8, comptime T: type
     const where = file ++ ": " ++ name;
     switch (@typeInfo(T)) {
         .@"fn" => |f| {
-            if (!f.attrs.@"callconv".eql(.c) or f.attrs.varargs or f.is_generic)
+            if (!f.attrs.@"callconv".eql(.c) or f.is_generic)
                 @compileError(where ++ " is not a C function");
             comptime var params: []const u8 = "";
             comptime var zeros: []const u8 = "";
@@ -138,6 +148,7 @@ fn symbol(comptime file: []const u8, comptime name: []const u8, comptime T: type
                 params = params ++ sep ++ cType(P.?, where);
                 zeros = zeros ++ sep ++ "(" ++ cType(P.?, where) ++ ")0";
             }
+            if (f.attrs.varargs) params = params ++ ", ...";
             if (f.param_types.len == 0) params = "void";
             // A function that does not return has the return type of its C
             // declaration, as $RAISE has B_value
@@ -208,7 +219,9 @@ fn cType(comptime T: type, comptime where: []const u8) []const u8 {
                 const child = if (string) "char" else cType(p.child, where);
                 break :blk child ++ quals ++ " *";
             },
-            .@"struct", .@"opaque" => if (names(T).len > 0)
+            .@"struct", .@"opaque" => if (@hasDecl(T, "c_type"))
+                T.c_type
+            else if (names(T).len > 0)
                 names(T)[0]
             else
                 @compileError(where ++ ": " ++ @typeName(T) ++ " has no c_name"),
@@ -249,7 +262,7 @@ fn addTypes(comptime list: []const type, comptime T: type) []const type {
         },
         .@"struct" => |s| blk: {
             if (s.layout != .@"extern") break :blk list;
-            comptime var l: []const type = if (names(T).len > 0) list ++ .{T} else list;
+            comptime var l: []const type = if (names(T).len > 0 or @hasDecl(T, "c_type")) list ++ .{T} else list;
             for (s.field_types) |F| l = addTypes(l, F);
             break :blk l;
         },
@@ -275,6 +288,13 @@ fn layout(comptime T: type, comptime cname: []const u8, comptime start: bool) []
         check("sizeof(" ++ cname ++ ")" ++ op ++ number(@sizeOf(T)), where);
 }
 
+// The checks of the size and alignment of T against C type ctype
+fn size(comptime T: type, comptime ctype: []const u8) []const u8 {
+    const where = @typeName(T) ++ " as " ++ ctype;
+    return check("sizeof(" ++ ctype ++ ") == " ++ number(@sizeOf(T)), where) ++
+        check("_Alignof(" ++ ctype ++ ") == " ++ number(@alignOf(T)), where);
+}
+
 fn fields(comptime T: type, comptime cname: []const u8, comptime path: []const u8, comptime base: usize, comptime where: []const u8) []const u8 {
     const s = @typeInfo(T).@"struct";
     if (s.layout != .@"extern") @compileError(where ++ ": " ++ @typeName(T) ++ " is not an extern struct");
@@ -282,7 +302,7 @@ fn fields(comptime T: type, comptime cname: []const u8, comptime path: []const u
     for (s.field_names, s.field_types) |n, F| {
         const offset = base + @offsetOf(T, n);
         const c = fieldName(T, n);
-        const nested = @typeInfo(F) == .@"struct";
+        const nested = @typeInfo(F) == .@"struct" and !@hasDecl(F, "c_type");
         if (c.len == 0) {
             if (!nested) @compileError(where ++ ": field " ++ n ++ " has an empty C name but is no struct");
             out = out ++ fields(F, cname, path, offset, where);

@@ -4,12 +4,17 @@ const acton = @import("acton.zig");
 const gc = @import("rts/gc.zig");
 
 comptime {
+    _ = @import("builtin/bool.zig");
+    _ = @import("builtin/complex.zig");
     _ = @import("builtin/dict.zig");
+    _ = @import("builtin/float.zig");
     _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");
     _ = @import("builtin/int.zig");
     _ = @import("builtin/iset.zig");
+    _ = @import("builtin/range.zig");
     _ = @import("builtin/set.zig");
+    _ = @import("builtin/slice.zig");
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
 }

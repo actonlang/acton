@@ -1,0 +1,171 @@
+// The type range: its constructor, __init__, __next__, serialization, str and
+// repr, and the ValueError for a step of zero.
+//
+// range.h is what C sees of range: the struct and what generated C inlines
+// for a for loop over a range, $rangeD_U_init, $rangeD_U_new and
+// $rangeD_U__next_i64, and the declarations of what this file exports.
+// ../c_checks.zig checks them against the Zig code.
+//
+// A raise longjmps out of the Zig frames that called it. Zig knows nothing of
+// that, so no defer or errdefer may wait in a function that can raise.
+
+const std = @import("std");
+const common = @import("common.zig");
+const int = @import("int.zig");
+const dict = @import("dict.zig");
+
+const Word = common.Word;
+const Class = common.Class;
+const Str = common.Str;
+const State = common.State;
+const Row = common.Row;
+const NoneType = common.Opaque("struct B_NoneType");
+
+// RANGE_ID in registration.h
+const serial_id = 10;
+
+pub const c_values = .{.{ "RANGE_ID", serial_id }};
+
+// struct B_range in range.h: the next value less step, the step and the
+// number of values left
+pub const Range = extern struct {
+    class: *Class,
+    nxt: i64,
+    step: i64,
+    remaining: i64,
+
+    pub const c_name = "struct B_range";
+};
+
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_rangeG_methods: Class;
+    pub extern var B_ValueErrorG_methods: Class;
+
+    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
+};
+
+// B_range_zero_step_error, which $rangeD_U_init in range.h raises, as
+// STATIC_EXCEPTION in exceptions.h makes it
+const zero_step_message = common.staticStr("range() step size must not be zero");
+var zero_step_error: common.Exception = .{
+    .class = &c.B_ValueErrorG_methods,
+    .error_message = &zero_step_message,
+    .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
+};
+
+// $rangeD_U_init in range.h, which generated C inlines: keep the two in step.
+// A range holds no heap pointers, so it is allocated pointer-free and not
+// zeroed: this writes every field. Arithmetic wraps, as C is built with
+// -fwrapv.
+fn init(self: *Range, start: i64, stop: i64, step: i64) void {
+    if (step == 0) common.c.@"$RAISE"(&zero_step_error);
+    self.class = &c.B_rangeG_methods;
+    self.step = step;
+    const distance = stop -% start;
+    // __next__ adds step
+    self.nxt = start -% step;
+    const ahead = if (step > 0) distance > 0 else distance < 0;
+    self.remaining = if (ahead) @divTrunc(distance, step) + @intFromBool(@rem(distance, step) != 0) else 0;
+}
+
+// B_rangeG_new
+fn new(start: i64, stop: ?*common.Int, step: i64) callconv(.c) *Range {
+    const self: *Range = @ptrCast(@alignCast(common.make(.pointer_free, &c.B_rangeG_methods, @sizeOf(Range))));
+    _ = Methods.__init__(self, start, stop, step);
+    return self;
+}
+
+fn isTrue(_: *Range) callconv(.c) bool {
+    return true;
+}
+
+// B_range_str and B_range_repr, which are the same
+fn text(self: *Range) callconv(.c) *Str {
+    return common.c.@"$FORMAT"("<range object at %p>", self);
+}
+
+// B_rangeD_: the methods of the class
+const Methods = struct {
+    // range(stop) when stop is None. Returns None, which is NULL.
+    pub fn __init__(self: *Range, start: i64, stop: ?*common.Int, step: i64) callconv(.c) ?*NoneType {
+        if (stop) |s| init(self, start, s.val, step) else init(self, 0, start, step);
+        return null;
+    }
+
+    // As $rangeD_U__next_i64 in range.h, with the value boxed. remaining
+    // goes on counting down past the end.
+    pub fn __next__(self: *Range, out: *Word) callconv(.c) bool {
+        const left = self.remaining;
+        self.remaining = left -% 1;
+        if (left <= 0) return false;
+        self.nxt +%= self.step;
+        out.* = int.boxed(self.nxt);
+        return true;
+    }
+
+    // RANGE_ID is not above ITEM_ID, so $step_serialize writes no row for a
+    // range and leaves it all to this method. A range is one row that holds
+    // its three fields, or a row that refers back to that row when the range
+    // was serialized before: a range is an iterator, so two references to
+    // one range must give one range back.
+    pub fn __serialize__(self: *Range, state: *State) callconv(.c) void {
+        if (dict.serializedBefore(self, serial_id, state)) return;
+        const row = c.@"$add_header"(serial_id, 3, state);
+        row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.nxt)));
+        row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.step)));
+        row.blob()[2] = @ptrFromInt(@as(usize, @bitCast(self.remaining)));
+    }
+
+    pub fn __deserialize__(_: ?*Range, state: *State) callconv(.c) *Range {
+        const row = state.takeRow();
+        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (row.blob_size != 3) common.raise(&c.B_ValueErrorG_methods, "invalid serialized range");
+        const res = common.new(Range{
+            .class = &c.B_rangeG_methods,
+            .nxt = @bitCast(@intFromPtr(row.blob()[0])),
+            .step = @bitCast(@intFromPtr(row.blob()[1])),
+            .remaining = @bitCast(@intFromPtr(row.blob()[2])),
+        });
+        dict.register(res, state);
+        return res;
+    }
+};
+
+// B_ShowD_range
+const Show = struct {
+    const W = common.Opaque("struct B_ShowD_range");
+
+    pub fn __str__(_: ?*W, self: *Range) callconv(.c) *Str {
+        return text(self);
+    }
+
+    pub fn __repr__(_: ?*W, self: *Range) callconv(.c) *Str {
+        return text(self);
+    }
+};
+
+// B_BoolD_range
+const BoolWitness = struct {
+    const W = common.Opaque("struct B_BoolD_range");
+
+    pub fn __bool__(_: ?*W, _: *Range) callconv(.c) bool {
+        return true;
+    }
+};
+
+// What this file exports
+pub const c_exports = .{
+    .{ "B_rangeD_", Methods },
+    .{ "B_ShowD_rangeD_", Show },
+    .{ "B_BoolD_rangeD_", BoolWitness },
+    .{ "B_rangeG_new", &new },
+    .{ "B_range_bool", &isTrue },
+    .{ "B_range_str", &text },
+    .{ "B_range_repr", &text },
+    .{ "B_range_zero_step_error", &zero_step_error },
+};
+
+comptime {
+    common.exportAll(c_exports);
+}

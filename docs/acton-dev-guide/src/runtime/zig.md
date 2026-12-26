@@ -129,6 +129,19 @@ pub const c_values = .{
 };
 ```
 
+`c_type` names the C type that an extern struct is when that type is no C
+struct, as a complex double of C is two doubles. Only the size and the
+alignment are checked, and the struct stands for the type in prototypes:
+
+```zig
+pub const Value = extern struct {
+    re: f64,
+    im: f64,
+
+    pub const c_type = "double _Complex";
+};
+```
+
 The checks find mirrors among the public types of a file and in the types
 of what it imports and exports. A struct or opaque in a prototype needs a
 C name: without one the check stops with "has no c_name".
@@ -151,6 +164,7 @@ declaration:
 | `[*:0]u8` | `char *` |
 | `*const fn (...) callconv(.c) R` | `R (*)(...)` |
 | a mirror | its first C name |
+| a struct with `c_type` | that type |
 
 `$WORD`, any Acton value or `NULL` for `None`, is `void *`, so Zig has it as
 `?*anyopaque` (`common.Word`). A pointer to a struct that Zig does not read
@@ -159,7 +173,8 @@ that the prototype matches.
 
 A function that does not return has `noreturn` in Zig and keeps the return
 type of its C declaration: `$RAISE` returns `B_value` in C. Only its
-parameters are checked.
+parameters are checked. A variadic function, such as `$FORMAT`, ends its
+parameters with `...` in both.
 
 ## Rules for Zig in base
 
@@ -190,7 +205,7 @@ C defines is declared in `c`.
    of C, and list in `c_exports` what C calls.
 4. Keep the header, written by hand: the structs, the prototypes and the
    inline functions. Remove the C file from the C sources in
-   `base/build.zig`.
+   `base/build.zig`, or its `#include` from `builtin/builtin.c`.
 5. Add the Zig file to `files` in `base/c_checks.zig`.
 6. Build base for the native target and cross-compile it for
    `x86_64-linux-gnu` and `x86_64-windows-gnu`, and fix what the checks
