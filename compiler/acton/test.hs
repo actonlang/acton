@@ -4414,8 +4414,9 @@ actonProjTests =
             ]
           -- Zig only warns about options a dependency does not declare, and
           -- acton hides zig's stderr on success unless --verbose-zig is given.
-          -- --debug-all and --db pass options on to base, std and backend.
-          forM_ [["build", "--verbose-zig"], ["build", "--debug-all", "--db", "--verbose-zig"]] $ \args -> do
+          -- --debug-all, --static and --db pass options on to base, std and
+          -- backend.
+          forM_ [["build", "--verbose-zig"], ["build", "--debug-all", "--static", "--db", "--verbose-zig"]] $ \args -> do
             (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just app } ""
             let output = cmdOut ++ cmdErr
             assertEqual (unwords ("acton" : args) ++ " should succeed\n" ++ output) ExitSuccess returnCode
@@ -4440,8 +4441,8 @@ actonProjTests =
           -- With --db, base, backend and std request some of the same
           -- libraries, such as the collector. Unless they use the same options
           -- and mode, zig builds a library twice.
-          forM_ [("--debug", "-Osafe"), ("--debug-all", "-Odebug")] $ \(flag, mode) -> do
-            let args = ["build", flag, "--db", "--verbose-zig"]
+          forM_ [(["--debug"], "-Osafe"), (["--debug-all", "--static"], "-Odebug")] $ \(flags, mode) -> do
+            let args = ["build"] ++ flags ++ ["--db", "--verbose-zig"]
                 cmd = unwords ("acton" : args)
             (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just proj } ""
             let output = cmdOut ++ cmdErr
@@ -4463,7 +4464,11 @@ actonProjTests =
             -- Outside macOS each link would compile a library's LTO bitcode again.
             assertBool (cmd ++ " should compile nothing with LTO\n" ++ unlines (map unwords ltoCommands))
               (null ltoCommands)
-  , testCase "Debug programs load base from a shared library, --static and release programs contain it" $ do
+            program <- BS.readFile (proj </> "out" </> "bin" </> "app")
+            assertEqual (cmd ++ " program loads base from a shared library") ("--static" `notElem` flags) (loadsSharedBase program)
+            (runCode, runOut, runErr) <- readCreateProcessWithExitCode (proc (proj </> "out" </> "bin" </> "app") []) ""
+            assertEqual (cmd ++ " program should run\n" ++ runOut ++ runErr) ExitSuccess runCode
+  , testCase "Debug programs load base from a shared library, release programs contain it" $ do
         withSystemTempDirectory "acton-shared-library" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
           writeFile (proj </> "app.act") $ unlines
@@ -4472,9 +4477,9 @@ actonProjTests =
             , "        print(\"started\")"
             , "        env.exit(0)"
             ]
-          forM_ [(["--debug"], True), (["--debug", "--static"], False), (["--release"], False)] $ \(flags, shared) -> do
-            let cmd = unwords ("acton" : flags)
-            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe (flags ++ ["app.act"])){ cwd = Just proj } ""
+          forM_ [("--debug", True), ("--release", False)] $ \(flag, shared) -> do
+            let cmd = unwords ["acton", flag]
+            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe [flag, "app.act"]){ cwd = Just proj } ""
             assertEqual (cmd ++ " should succeed\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
             (_, runOut, _) <- readCreateProcessWithExitCode (proc (proj </> "app") []) ""
             assertEqual (cmd ++ " program output") "started\n" runOut
