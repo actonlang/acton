@@ -753,10 +753,11 @@ runProjectTests useColorOut gopts opts paths topts mode modules maxParallel = do
       , trcZigDependencies = zigDependencies
       }
     -- The compile options besides target and optimize that change the code
-    -- of a test binary: --cpu, --db, --no-threads and --no-dbp.
+    -- of a test binary: --cpu, --db, --static, --no-threads and --no-dbp.
     testBuildFlags opts' = M.fromList $
          [ ("cpu", C.cpu opts') | not (null (C.cpu opts')) ]
       ++ [ ("db", "true") | C.db opts' ]
+      ++ [ ("static", "true") | C.static opts' ]
       ++ [ ("no_threads", "true") | C.no_threads opts' ]
       ++ [ ("no_dbp", "true") | C.no_dbp opts' ]
 

@@ -31,6 +31,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
+    const static = b.option(bool, "static", "Put base into each Debug program, not into a shared library") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
     const gc_mark_bit_per_object = b.option(bool, "gc_mark_bit_per_object", "Track GC marks per object") orelse false;
@@ -58,6 +59,7 @@ pub fn build(b: *std.Build) void {
         .debug_all = debug_all,
         .no_threads = no_threads,
         .db = db,
+        .static = static,
         .gc_use_mark_bits = gc_use_mark_bits,
         .gc_mark_bit_per_object = gc_mark_bit_per_object,
         .gc_page_hash_table_log2 = gc_page_hash_table_log2,
@@ -78,6 +80,10 @@ pub fn build(b: *std.Build) void {
         .gc_mode = gc_mode,
         .max_wthreads = max_wthreads,
     });
+
+    const libActon = actonbase_dep.artifact("Acton");
+    // Whether programs load base from a shared library, see base/build.zig
+    const shared = libActon.linkage == .dynamic;
 
     const dep_libpcre2 = b.dependency("libpcre2", .{
         .target = target,
@@ -230,6 +236,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .target = target,
             .optimize = optimize,
+            .pic = if (shared) true else null,
         }),
     });
     if (enable_lto) libActonProject.lto = .thin;
@@ -241,7 +248,11 @@ pub fn build(b: *std.Build) void {
     libActonProject.root_module.addIncludePath(b.path("."));
     libActonProject.root_module.addIncludePath(b.path("../base"));
 
-    libActonProject.root_module.linkLibrary(actonbase_dep.artifact("Acton"));
+    if (shared) {
+        libActonProject.root_module.include_dirs.append(b.allocator, .{ .other_step = libActon }) catch @panic("OOM");
+    } else {
+        libActonProject.root_module.linkLibrary(libActon);
+    }
     libActonProject.root_module.linkLibrary(dep_libpcre2.artifact("pcre2-8"));
     libActonProject.root_module.linkLibrary(dep_libxml2.artifact("xml2"));
     libActonProject.root_module.linkLibrary(dep_libyyjson.artifact("yyjson"));

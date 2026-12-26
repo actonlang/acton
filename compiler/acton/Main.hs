@@ -549,7 +549,7 @@ buildSteps gopts opts names = do
 stepOptionErrors :: C.CompileOptions -> [String]
 stepOptionErrors opts =
     [ flag | (flag, given) <- [ ("--watch", C.watch opts), ("--root", not (null (C.root opts))), ("--test", C.test opts)
-                              , ("--target", C.target opts /= C.defTarget), ("--cpu", not (null (C.cpu opts))), ("--db", C.db opts)
+                              , ("--target", C.target opts /= C.defTarget), ("--cpu", not (null (C.cpu opts))), ("--db", C.db opts), ("--static", C.static opts)
                               , ("--no-threads", C.no_threads opts), ("--only-build", C.only_build opts), ("--skip-build", C.skip_build opts)
                               , ("--tempdir", not (null (C.tempdir opts))), ("a flag that shows a pass, --parse to --cgen", C.altOutput opts) ]
            , given ]
@@ -2888,6 +2888,7 @@ genBuildZig template sys spec zigDeps depModuleOpts =
                    , "        .debug_all = debug_all,"
                    , "        .no_threads = no_threads,"
                    , "        .db = db,"
+                   , "        .static = static,"
                    , "        .gc_use_mark_bits = gc_use_mark_bits,"
                    , "        .gc_mark_bit_per_object = gc_mark_bit_per_object,"
                    , "        .gc_page_hash_table_log2 = gc_page_hash_table_log2,"
@@ -3067,6 +3068,7 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
                      , "-Dacton_project_root=" ++ projAbs
                      ]
         featureArgs = concat [ if C.db opts then ["-Ddb"] else []
+                             , if C.static opts then ["-Dstatic"] else []
                              , if no_threads then ["-Dno_threads"] else []
                              ]
         buildOptionArgs = ["-D" ++ key ++ "=" ++ value | (key, value) <- M.toList (BuildSpec.build_options rootSpec)]

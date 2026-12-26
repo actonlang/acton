@@ -19,7 +19,7 @@ without changing source code:
   collector read at startup (`testRunEnvironment`), except `ACTON_GC_CHECK`,
   which the runner sets from `--gc-check`
 - the compile options besides target and optimize mode that change the test
-  binary: `--cpu`, `--db`, `--no-threads` and `--no-dbp`
+  binary: `--cpu`, `--db`, `--static`, `--no-threads` and `--no-dbp`
 - for each Zig dependency of the project and of its Acton dependencies, a hash
   of its declaration and, for one at a local path, of the paths, sizes and
   modification times of its files (`zigDependencyStamps`); the directories that

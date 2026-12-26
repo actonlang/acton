@@ -1492,7 +1492,7 @@ checkBuildOptions opts = do
 -- Build.act may not set it.
 reservedBuildOption :: String -> Bool
 reservedBuildOption key =
-  key `elem` ["target", "cpu", "optimize", "debug_all", "ofmt", "dynamic-linker", "db", "no_threads"]
+  key `elem` ["target", "cpu", "optimize", "debug_all", "ofmt", "dynamic-linker", "db", "static", "no_threads"]
   || "acton_" `L.isPrefixOf` key
 
 -- | Whether a text has the form of the name of a build option or of a

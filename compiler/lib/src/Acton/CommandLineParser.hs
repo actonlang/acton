@@ -129,6 +129,7 @@ data NewOptions     = NewOptions {
 data CompileOptions   = CompileOptions {
                          ignore_compiler_version :: Bool,
                          db          :: Bool,
+                         static      :: Bool,
                          parse       :: Bool,
                          parse_ast   :: Bool,
                          kinds       :: Bool,
@@ -172,6 +173,7 @@ defaultCompileOptions :: CompileOptions
 defaultCompileOptions = CompileOptions
     { ignore_compiler_version = False
     , db                      = False
+    , static                  = False
     , parse                   = False
     , parse_ast               = False
     , kinds                   = False
@@ -494,6 +496,7 @@ compileOptionsWith :: Parser OptimizeMode -> Parser CompileOptions
 compileOptionsWith optimization = CompileOptions
         <$> switch (long "ignore-compiler-version" <> help "Trust .tydb files, generated code and doc pages that another build of the compiler wrote or that are older than the compiler binary")
         <*> switch (long "db"           <> help "Enable DB backend")
+        <*> switch (long "static"       <> help "Put base into a debug program, so that the program can be copied on its own")
         <*> switch (long "parse"        <> help "Show the result of parsing")
         <*> switch (long "parse-ast"    <> help "Show the raw AST (Haskell Show)")
         <*> switch (long "kinds"        <> help "Show all the result after kind-checking")
