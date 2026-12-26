@@ -35,7 +35,7 @@ const few = 8;
 // A new table is made at base / new_table changes
 const new_table = 4;
 
-extern var B_IndexErrorG_methods: Class;
+extern var B_ValueErrorG_methods: Class;
 
 const Shift = u6;
 
@@ -299,7 +299,7 @@ pub fn Values(comptime V: type, comptime name: []const u8, comptime class: *Clas
             fn append(t: *Tree, e: Entry) void {
                 // A slot has 32 bits for the position
                 if (t.next > std.math.maxInt(u32))
-                    common.raise(&B_IndexErrorG_methods, name ++ ": too many entries");
+                    common.raise(&B_ValueErrorG_methods, name ++ ": too many entries");
                 const pos = t.next;
                 t.next += 1;
                 t.set(pos, common.new(Changed{ .entry = e }));
