@@ -179,6 +179,10 @@ pub fn build(b: *std.Build) void {
         .max_wthreads = max_wthreads,
     });
 
+    const libActon = actonbase_dep.artifact("Acton");
+    // Whether programs load base from a shared library, see base/build.zig
+    const shared = libActon.linkage == .dynamic;
+
     // Dependencies from Build.act
 
     const mimalloc = if (use_mimalloc) actonbase_dep.builder.dependency("mimalloc", .{
@@ -297,6 +301,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .target = target,
             .optimize = optimize,
+            .pic = if (shared) true else null,
         }),
     });
     const reduce = b.createModule(.{ .root_source_file = actonbase_dep.path("builtin/reduce.zig") });
@@ -394,6 +399,7 @@ pub fn build(b: *std.Build) void {
             .root_module = b.createModule(.{
                 .target = target,
                 .optimize = optimize,
+                .pic = if (shared) true else null,
             }),
         });
         attachLoopKernels(b, project_path, reduce, libActonExplicit.root_module, lib_sources);
@@ -418,7 +424,7 @@ pub fn build(b: *std.Build) void {
             libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, source), .flags = moduleSourceFlags(source, flags.items, data_flags.items) });
         }
         libActonExplicit.root_module.addIncludePath(project_path.path(b, "."));
-        libActonExplicit.root_module.include_dirs.append(b.allocator, .{ .other_step = actonbase_dep.artifact("Acton") }) catch |err| {
+        libActonExplicit.root_module.include_dirs.append(b.allocator, .{ .other_step = libActon }) catch |err| {
             std.log.err("Error appending base include path for explicit library: {}", .{err});
             std.process.exit(1);
         };
@@ -436,12 +442,18 @@ pub fn build(b: *std.Build) void {
 
     // lib: link with dependencies / get headers from Build.act
 
-    libActonProject.root_module.linkLibrary(actonbase_dep.artifact("Acton"));
+    if (shared) {
+        libActonProject.root_module.include_dirs.append(b.allocator, .{ .other_step = libActon }) catch @panic("OOM");
+    } else {
+        libActonProject.root_module.linkLibrary(libActon);
+    }
     libActonProject.root_module.link_libc = true;
     b.installArtifact(libActonProject);
 
-    for (explicit_static_libraries.items) |libActonExplicit| {
-        libActonExplicit.root_module.linkLibrary(actonbase_dep.artifact("Acton"));
+    if (!shared) {
+        for (explicit_static_libraries.items) |libActonExplicit| {
+            libActonExplicit.root_module.linkLibrary(libActon);
+        }
     }
 
     for (explicit_libraries.items) |libActonExplicit| {
@@ -497,7 +509,8 @@ pub fn build(b: *std.Build) void {
     }
 
     if (root_c_files.items.len > 0) {
-        const maybe_actondb_dep = if (db) b.dependency("actondb", .{
+        // The shared library of base holds the database client.
+        const maybe_actondb_dep = if (db and !shared) b.dependency("actondb", .{
             .target = target,
             .optimize = optimize,
             .debug_all = debug_all,
@@ -549,6 +562,7 @@ pub fn build(b: *std.Build) void {
                 .root_module = b.createModule(.{
                     .target = target,
                     .optimize = optimize,
+                    .pic = if (shared) true else null,
                 }),
             });
             if (enable_lto) executable.lto = .thin;
@@ -617,7 +631,7 @@ pub fn build(b: *std.Build) void {
                 }
             }
 
-            executable.root_module.linkLibrary(actonbase_dep.artifact("Acton"));
+            executable.root_module.linkLibrary(libActon);
             if (maybe_actondb_dep) |actondb_dep| {
                 executable.root_module.linkLibrary(actondb_dep.artifact("ActonDB"));
             }

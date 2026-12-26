@@ -58,6 +58,16 @@ pub fn build(b: *std.Build) void {
     // markers and thread-local allocation wherever it has threads.
     const gc_enable_threads = !target.result.cpu.arch.isWasm();
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
+    // A Debug program loads base and its C libraries from one shared library,
+    // which all Debug programs of a configuration use, instead of holding its
+    // own copy. The other modes link them into each program, and so does a
+    // Debug build for another kind of machine, where its programs are copied
+    // to. A static musl program cannot load a shared library.
+    const host = b.graph.host.result;
+    const shared = optimize == .debug and
+        target.result.os.tag == host.os.tag and
+        target.result.cpu.arch == host.cpu.arch and
+        (target.result.os.tag == .macos or (target.result.os.tag == .linux and !target.result.abi.isMusl()));
     const use_db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
@@ -487,7 +497,7 @@ pub fn build(b: *std.Build) void {
 
     const libActon = b.addLibrary(.{
         .name = "Acton",
-        .linkage = .static,
+        .linkage = if (shared) .dynamic else .static,
         .root_module = b.createModule(.{
             .root_source_file = b.path("__root.zig"),
             .target = target,
@@ -593,6 +603,12 @@ pub fn build(b: *std.Build) void {
     libActon.installLibraryHeaders(dep_libuv.artifact("uv"));
 
     libActon.root_module.link_libc = true;
+    if (shared) {
+        // The program defines $ROOTINIT and $ROOT.
+        libActon.linker_allow_shlib_undefined = true;
+        var modules: std.array_hash_map.Auto(*std.Build.Module, *std.Build.Module) = .empty;
+        libActon.root_module = sharedModule(b, libActon.root_module, &modules);
+    }
     b.installArtifact(libActon);
 
     const base_tests = b.addTest(.{
@@ -612,6 +628,40 @@ pub fn build(b: *std.Build) void {
     const run_base_tests = b.addRunArtifact(base_tests);
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_base_tests.step);
+}
+
+// A copy of a module for the shared library: compiled as position independent
+// code, and with the modules of its static libraries as imports in place of
+// the libraries. The linker takes from a static library only what the shared
+// library itself uses, but a C extension can call any function of the C
+// libraries of base. The static libraries keep their own modules.
+fn sharedModule(b: *std.Build, source: *std.Build.Module, modules: *std.array_hash_map.Auto(*std.Build.Module, *std.Build.Module)) *std.Build.Module {
+    if (modules.get(source)) |module| return module;
+    const module = b.allocator.create(std.Build.Module) catch @panic("OOM");
+    module.init(source.owner, .{ .existing = source });
+    module.pic = true;
+    module.import_table = .empty;
+    module.include_dirs = .empty;
+    module.link_objects = .empty;
+    modules.put(b.allocator, source, module) catch @panic("OOM");
+    for (source.include_dirs.items) |dir| {
+        // Only the headers, or zig would build the static library too.
+        module.include_dirs.append(b.allocator, switch (dir) {
+            .other_step => |lib| .{ .path = lib.getEmittedIncludeTree() },
+            else => dir,
+        }) catch @panic("OOM");
+    }
+    for (source.import_table.keys(), source.import_table.values()) |name, imported| {
+        module.addImport(name, sharedModule(b, imported, modules));
+    }
+    for (source.link_objects.items, 0..) |object, i| {
+        if (object == .other_step) {
+            module.addImport(b.fmt("linked_{d}", .{i}), sharedModule(b, object.other_step.root_module, modules));
+        } else {
+            module.link_objects.append(b.allocator, object) catch @panic("OOM");
+        }
+    }
+    return module;
 }
 
 pub fn gcModeGenerational(mode: []const u8) bool {

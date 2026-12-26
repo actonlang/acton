@@ -31,6 +31,12 @@ The compatibility aliases `--release` and `--release=fast` select `--fast`.
 The mode flags are mutually exclusive. `--optimize MODE` accepts the same
 mode names and takes precedence over a mode flag or compatibility alias.
 
+## Shared library in debug builds
+
+In a `--debug` or `--debug-all` build, base and the C libraries that come with it are in one shared library, `libActon.dylib` on macOS and `libActon.so` on Linux. All programs load the same library from Acton's cache, `~/.cache/acton`, so they are smaller and quicker to build. If you clear the cache, build the programs again.
+
+Build with `--safe`, `--fast` or `--small` for a program that you can copy on its own. Debug builds for musl, for Windows and for another kind of machine than your own also have base in the program.
+
 ## Optimized for native CPU features
 
 The default target is somewhat conservative to ensure a reasonable amount of compatibility. On Linux, the default target is GNU Libc version 2.27 which makes it possible to run Acton programs on Ubuntu 18.04 and similar old operating systems. Similarly, a generic x86_64 CPU is assumed which means that newer extra CPU instruction sets are not used.

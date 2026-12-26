@@ -79,6 +79,10 @@ pub fn build(b: *std.Build) void {
         .max_wthreads = max_wthreads,
     });
 
+    const libActon = actonbase_dep.artifact("Acton");
+    // Whether programs load base from a shared library, see base/build.zig
+    const shared = libActon.linkage == .dynamic;
+
     const dep_libpcre2 = b.dependency("libpcre2", .{
         .target = target,
         .optimize = base_optimize,
@@ -230,6 +234,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .target = target,
             .optimize = optimize,
+            .pic = if (shared) true else null,
         }),
     });
     if (enable_lto) libActonProject.lto = .thin;
@@ -241,7 +246,11 @@ pub fn build(b: *std.Build) void {
     libActonProject.root_module.addIncludePath(b.path("."));
     libActonProject.root_module.addIncludePath(b.path("../base"));
 
-    libActonProject.root_module.linkLibrary(actonbase_dep.artifact("Acton"));
+    if (shared) {
+        libActonProject.root_module.include_dirs.append(b.allocator, .{ .other_step = libActon }) catch @panic("OOM");
+    } else {
+        libActonProject.root_module.linkLibrary(libActon);
+    }
     libActonProject.root_module.linkLibrary(dep_libpcre2.artifact("pcre2-8"));
     libActonProject.root_module.linkLibrary(dep_libxml2.artifact("xml2"));
     libActonProject.root_module.linkLibrary(dep_libyyjson.artifact("yyjson"));

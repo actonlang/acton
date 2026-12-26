@@ -1623,8 +1623,6 @@ compilerTests =
             ("@executable_path/lib" `isInfixOf` rpathOut)
           assertBool "dynamic executable should search executable directory"
             ("path @executable_path (offset" `isInfixOf` rpathOut)
-          assertBool "dynamic executable should not search Zig cache directory"
-            (not ("zig-local-cache" `isInfixOf` rpathOut))
 #endif
   , testCase "release dynamic module library build" $ do
         -- liba resolves the symbols of base it uses against the executable
@@ -4447,8 +4445,11 @@ actonProjTests =
                 cmd = unwords ("acton" : args)
             (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just proj } ""
             let output = cmdOut ++ cmdErr
-                commands = map words (lines output)
-                -- base and the C libraries. The code of the program, of std's
+                -- Zig passes the arguments of a long command in a file.
+                arguments ('@':file) | "/args/" `isInfixOf` file = map (filter (/= '"')) . words <$> readFile file
+                arguments word                                   = return [word]
+            commands <- mapM (fmap concat . mapM arguments . words) (lines output)
+            let -- base and the C libraries. The code of the program, of std's
                 -- modules and of the DB client is always in the program's mode.
                 libs = [ (name, ws) | ws <- commands, "build-lib" `elem` ws, "--name" : name : _ <- tails ws
                                     , name `notElem` ["ActonProject", "ActonDB"] ]
@@ -4456,13 +4457,28 @@ actonProjTests =
                 otherMode = [ name | (name, ws) <- libs, mode `notElem` ws ]
                 ltoCommands = filter (any ("-flto" `isPrefixOf`)) commands
             assertEqual (cmd ++ " should succeed\n" ++ output) ExitSuccess returnCode
-            assertBool (cmd ++ " should build base and the collector\n" ++ output)
-              (all (`elem` map fst libs) ["Acton", "gc"])
+            assertBool (cmd ++ " should build base\n" ++ output) ("Acton" `elem` map fst libs)
             assertEqual (cmd ++ " should build each library once") [] twice
             assertEqual (cmd ++ " should build base and the C libraries with " ++ mode) [] otherMode
             -- Outside macOS each link would compile a library's LTO bitcode again.
             assertBool (cmd ++ " should compile nothing with LTO\n" ++ unlines (map unwords ltoCommands))
               (null ltoCommands)
+  , testCase "Debug programs load base from a shared library and release programs contain it" $ do
+        withSystemTempDirectory "acton-shared-library" $ \proj -> do
+          actonExe <- canonicalizePath "../../dist/bin/acton"
+          writeFile (proj </> "app.act") $ unlines
+            [ "actor main(env):"
+            , "    action def __startup__():"
+            , "        print(\"started\")"
+            , "        env.exit(0)"
+            ]
+          forM_ [("--debug", True), ("--release", False)] $ \(flag, shared) -> do
+            (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe [flag, "app.act"]){ cwd = Just proj } ""
+            assertEqual ("acton " ++ flag ++ " should succeed\n" ++ cmdOut ++ cmdErr) ExitSuccess returnCode
+            (_, runOut, _) <- readCreateProcessWithExitCode (proc (proj </> "app") []) ""
+            assertEqual (flag ++ " program output") "started\n" runOut
+            program <- BS.readFile (proj </> "app")
+            assertEqual (flag ++ " program loads base from a shared library") shared (loadsSharedBase program)
   , testCase "projects in different directories share compiled libraries" $ do
         withSystemTempDirectory "acton-shared-libraries" $ \tmp -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
@@ -6376,25 +6392,28 @@ stdlibTests =
   ]
 
 crossCompileTests =
-  testGroup "cross-compilation tests"
-  [
-    testCase "build helloworld --target aarch64-macos-none --db" $ do
-        runActon "build --target aarch64-macos-none --db" ExitSuccess False "../../test/compiler/hello/"
-  , testCase "build helloworld --target aarch64-windows-gnu --no-threads" $ do
-        runActon "build --target aarch64-windows-gnu --no-threads" ExitSuccess False "../../test/compiler/hello/"
-  , testCase "build helloworld --target x86_64-macos-none --db" $ do
-        runActon "build --target x86_64-macos-none --db" ExitSuccess False "../../test/compiler/hello/"
-  , testCase "build helloworld --target x86_64-linux-gnu.2.27 --db" $ do
-        runActon "build --target x86_64-linux-gnu.2.27 --db" ExitSuccess False "../../test/compiler/hello/"
-  , testCase "build helloworld --target x86_64-linux-musl --db" $ do
-        runActon "build --target x86_64-linux-musl --db" ExitSuccess False "../../test/compiler/hello/"
-  , testCase "build helloworld --target x86_64-windows-gnu --no-threads" $ do
-        runActon "build --target x86_64-windows-gnu --no-threads" ExitSuccess False "../../test/compiler/hello/"
-  , testCase "build C header names --target x86_64-linux-musl" $ do
+  testGroup "cross-compilation tests" $
+  [ testCase ("build helloworld --target " ++ target ++ " " ++ flags) $ do
+        runActon ("build --target " ++ target ++ " " ++ flags) ExitSuccess False "../../test/compiler/hello/"
+        program <- BS.readFile ("../../test/compiler/hello/out/bin/helloworld" ++ if "windows" `isInfixOf` target then ".exe" else "")
+        -- A program for another machine is copied there on its own.
+        assertEqual "program loads base from a shared library" (runsHere target) (loadsSharedBase program)
+  | (target, flags) <- [ ("aarch64-macos-none", "--db")
+                       , ("aarch64-windows-gnu", "--no-threads")
+                       , ("x86_64-macos-none", "--db")
+                       , ("x86_64-linux-gnu.2.27", "--db")
+                       , ("x86_64-linux-musl", "--db")
+                       , ("x86_64-windows-gnu", "--no-threads")
+                       ]
+  ] ++
+  [ testCase "build C header names --target x86_64-linux-musl" $ do
         testBuildThing "--target x86_64-linux-musl" ExitSuccess False "../../test/regression_auto/c_header_names.act"
   , testCase "build C header names --target x86_64-windows-gnu --no-threads" $ do
         testBuildThing "--target x86_64-windows-gnu --no-threads" ExitSuccess False "../../test/regression_auto/c_header_names.act"
   ]
+  where
+    runsHere target = (System.Info.arch ++ "-" ++ hostOs) `isPrefixOf` target && not ("musl" `isSuffixOf` target)
+    hostOs = if System.Info.os == "darwin" then "macos" else System.Info.os
 
 archiveDependencyTests =
   testGroup "archive dependencies"
@@ -6947,6 +6966,9 @@ buildThing opts thing = do
     (returnCode, cmdOut, cmdErr) <- readCreateProcessWithExitCode (proc actonExe args){ cwd = Just wd } ""
     return (returnCode, cmdOut, cmdErr)
 
+
+-- Whether a program has the name of the shared library of base, which it loads
+loadsSharedBase program = any ((`BS.isInfixOf` program) . BC.pack) ["libActon.dylib", "libActon.so"]
 
 runActon opts expRet expFail proj = do
     actonExe <- canonicalizePath "../../dist/bin/acton"
