@@ -10,12 +10,14 @@ comptime {
     _ = @import("builtin/dict.zig");
     _ = @import("builtin/exceptions.zig");
     _ = @import("builtin/float.zig");
+    _ = @import("builtin/function.zig");
     _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");
     _ = @import("builtin/int.zig");
     _ = @import("builtin/iset.zig");
     _ = @import("builtin/range.zig");
     _ = @import("builtin/registration.zig");
+    _ = @import("builtin/serialize.zig");
     _ = @import("builtin/set.zig");
     _ = @import("builtin/slice.zig");
     _ = @import("builtin/str.zig");

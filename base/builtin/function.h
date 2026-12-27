@@ -1,5 +1,8 @@
 #pragma once
 
+// function.zig defines what this header declares, but the inline
+// constructors of the shared closures.
+
 struct $ContG_class {
     char *$name;
     GC_word $GCdescr;
@@ -151,7 +154,7 @@ void $cont_serialize($Cont self, $Serial$state state);
 $Cont $cont_restore(const struct $ContClass *cls, $Cont self, $Serial$state state);
 
 // Keep these small allocation-and-store bodies visible to the C optimizer.
-// Shapes, serialization and class initialization remain in function.c.
+// Shapes, serialization and class initialization are in function.zig.
 struct $Cont_R1 {
     struct $ContG_class *$class;
     $WORD ref0;

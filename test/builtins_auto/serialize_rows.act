@@ -1,0 +1,83 @@
+# serialize() keeps an object that a graph reaches more than once, and a
+# cycle, as references to the first rows of the object. deserialize() checks
+# its input row by row and raises ValueError for a malformed one, also when
+# the input is a node of parts, whose bytes it reads from a copy.
+
+class Node(object):
+    name: str
+    next: ?Node
+
+    def __init__(self, name: str, next: ?Node):
+        self.name = name
+        self.next = next
+
+class Pair(object):
+    first: Node
+    second: Node
+
+    def __init__(self, first: Node, second: Node):
+        self.first = first
+        self.second = second
+
+def parts(flat: bytes, piece: int) -> bytes:
+    """flat built by + from pieces of piece bytes, a node when it holds
+    more than 1024 bytes"""
+    v = b""
+    i = 0
+    while i < len(flat):
+        v += flat[i:i + piece]
+        i += piece
+    return v
+
+def outcome(data: bytes) -> str:
+    try:
+        x = deserialize(data)
+        return "None" if x is None else "a value"
+    except ValueError as e:
+        return "ValueError " + e.error_message
+
+def expect(what: str, got: str, want: str):
+    if got != want:
+        raise ValueError(what + " is " + got + ", expected " + want)
+
+def check_shared():
+    a = Node("a", None)
+    b = Node("b", a)
+    a.next = b
+    r = deserialize(serialize(Pair(a, a)))
+    if isinstance(r, Pair):
+        expect("first", r.first.name, "a")
+        expect("first.next", r.first.next!.name, "b")
+        r.first.name = "changed"
+        expect("second, the same object as first", r.second.name, "changed")
+        expect("first.next.next, the cycle back to first", r.first.next!.next!.name, "changed")
+    else:
+        raise ValueError("deserialize did not return a Pair")
+
+def check_rows():
+    # A row is its class id and the number of words of its blob, both ints,
+    # and then the blob. Class id 0 is None, with no blob.
+    none_row = b"\x00\x00\x00\x00\x00\x00\x00\x00"
+    expect("None", outcome(none_row), "None")
+    expect("empty", outcome(b""), "ValueError deserialize: empty input")
+    expect("3 bytes", outcome(b"\x00\x00\x00"), "ValueError deserialize: truncated row header")
+    expect("blob size -1", outcome(b"\x00\x00\x00\x00\xff\xff\xff\xff"), "ValueError deserialize: invalid blob size")
+    expect("blob size 1 without data", outcome(b"\x00\x00\x00\x00\x01\x00\x00\x00"), "ValueError deserialize: truncated row data")
+
+    # 200 rows of None, of which deserialize() returns the first
+    nones = bytes([0 for _ in range(1600)])
+    expect("node of None rows", outcome(parts(nones, 100)), "None")
+    for _ in range(100):
+        expect("node of 3 more bytes", outcome(parts(nones + b"\x00\x00\x00", 100)), "ValueError deserialize: truncated row header")
+        expect("node with blob size -1", outcome(parts(nones + b"\x00\x00\x00\x00\xff\xff\xff\xff", 100)), "ValueError deserialize: invalid blob size")
+        expect("node with blob size 1 without data", outcome(parts(nones + b"\x00\x00\x00\x00\x01\x00\x00\x00", 100)), "ValueError deserialize: truncated row data")
+
+actor main(env):
+    action def __startup__():
+        try:
+            check_shared()
+            check_rows()
+            env.exit(0)
+        except Exception as e:
+            print(e)
+            env.exit(1)

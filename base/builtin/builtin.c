@@ -36,8 +36,6 @@
 #include "flatdict.c"
 #include "str.c"
 #include "tuple.c"
-#include "serialize.c"
-#include "function.c"
 #include "builtin_functions.c"
 #include "env.c"
 #include "staticWitnesses.c"
