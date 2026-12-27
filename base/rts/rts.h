@@ -120,6 +120,17 @@ struct wt_stat {
     uint64_t balance_stale;
 } __attribute__((aligned(128)));    // see struct mpmcq
 extern struct wt_stat wt_stats[MAX_WTHREADS];
+// The exit code of the process
+extern int return_val;
+#ifndef _WIN32
+// Whether the settings of the terminal of stdin were changed, which the RTS
+// then puts back at exit
+extern bool stdin_attr_changed;
+#endif
+// The names of the states of a worker, by its state
+extern const char *WT_State_name[4];
+// Whether the workers record how long the actors they take waited
+extern bool record_waits;
 
 // Only the worker that an entry belongs to writes it. Other threads read
 // entries while the workers run (stats_to_json on the monitor threads,

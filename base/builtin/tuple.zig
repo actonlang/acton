@@ -42,6 +42,16 @@ pub const c = struct {
     pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
 };
 
+// A new tuple of values, made as $NEWTUPLE in tuple.h makes it with acton_new
+// and GC_I_NORMAL. Keep the two in step
+pub fn make(values: []const Word) *Tuple {
+    const bytes = @sizeOf(Tuple) + values.len * @sizeOf(Word);
+    const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
+    t.size = @intCast(values.len);
+    @memcpy(t.components()[0..values.len], values);
+    return t;
+}
+
 // B_tuple_bool
 pub fn isTrue(self: *Tuple) callconv(.c) bool {
     return self.size > 0;

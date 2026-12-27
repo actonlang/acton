@@ -59,6 +59,8 @@ const files = .{
     .{ "builtin/bigint.zig", @import("builtin/bigint.zig") },
     .{ "builtin/bitarray.zig", @import("builtin/bitarray.zig") },
     .{ "builtin/bitset.zig", @import("builtin/bitset.zig") },
+    .{ "builtin/env.zig", @import("builtin/env.zig") },
+    .{ "builtin/env_rts.zig", @import("builtin/env_rts.zig") },
     .{ "builtin/bool.zig", @import("builtin/bool.zig") },
     .{ "builtin/builtin_functions.zig", @import("builtin/builtin_functions.zig") },
     .{ "builtin/cell.zig", @import("builtin/cell.zig") },
@@ -92,7 +94,10 @@ fn text() []const u8 {
         "// The checks of base/c_checks.zig for " ++ @tagName(builtin.cpu.arch) ++ "-" ++
             @tagName(builtin.os.tag) ++ "-" ++ @tagName(builtin.abi) ++ ".\n" ++
             "#ifdef __linux__\n#define _GNU_SOURCE 1\n#endif\n" ++
-            "#include \"builtin/builtin.h\"\n#include \"rts/rts.h\"\n\n",
+            "#include \"builtin/builtin.h\"\n#include \"rts/rts.h\"\n" ++
+            "#include \"rts/io.h\"\n#include \"rts/log.h\"\n#include \"rts/perf.h\"\n" ++
+            "#include \"builtin/env.h\"\n#include <acton_gc_config.h>\n" ++
+            "#ifndef _WIN32\n#include <dirent.h>\n#include <sys/ioctl.h>\n#include <termios.h>\n#endif\n\n",
     };
     comptime var mirrors: []const type = &.{};
     for (files) |f| {

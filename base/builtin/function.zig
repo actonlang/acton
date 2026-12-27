@@ -29,6 +29,19 @@ pub const R = extern struct {
     value: Word,
 
     pub const c_name = "struct $R";
+
+    // $R_CONT in builtin.h: go on with cont and value
+    pub inline fn proceed(cont: ?*Cont, value: Word) R {
+        return .{ .tag = r_cont, .cont = cont, .value = value };
+    }
+};
+
+// $RCONT of enum $RTAG in builtin.h
+const r_cont = 2;
+
+// The values of C constants
+pub const c_values = .{
+    .{ "$RCONT", r_cont },
 };
 
 // The objects of the classes, all of them their class alone
