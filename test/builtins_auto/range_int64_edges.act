@@ -1,0 +1,172 @@
+# Ranges whose start, stop or step lie at the edges of int64, where
+# stop - start does not fit an int64. Each goes through list() and next()
+# on a range object, a for loop over a range in a variable, a for loop over
+# range(start, stop, step) and, with a step of 1, the counted loop that such
+# a for loop becomes.
+#
+# range(start, stop, step) with ints is set up by $rangeD_U_init in
+# range.h, inlined in the generated C. With an optional stop it goes
+# through the constructor, init in range.zig. __next__ in range.zig gives
+# the values to list() and next(), $rangeD_U__next_i64 in range.h to the
+# for loops.
+
+MAX = 9223372036854775807
+MIN = -MAX - 1
+
+mut def expect(failures: list[str], ok: bool, what: str):
+    if not ok:
+        failures.append(what)
+
+def by_next(r: Iterator[int]) -> list[int]:
+    res = []
+    going = True
+    while going:
+        x = next(r)
+        if isinstance(x, just):
+            res.append(x.val)
+        else:
+            going = False
+    return res
+
+def by_for(r: range) -> list[int]:
+    res = []
+    for x in r:
+        res.append(x)
+    return res
+
+# The range of this loop is kept in the C frame
+def direct_for(start: int, stop: int, step: int) -> list[int]:
+    res = []
+    for x in range(start, stop, step):
+        res.append(x)
+    return res
+
+# A counted loop, with no range
+def counted(start: int, stop: int) -> list[int]:
+    res = []
+    for x in range(start, stop):
+        res.append(x)
+    return res
+
+def take(r: Iterator[int], n: int) -> list[int]:
+    res = []
+    for i in range(n):
+        x = next(r)
+        if isinstance(x, just):
+            res.append(x.val)
+    return res
+
+def optional_stop(start: int, stop: ?int, step: int) -> range:
+    return range(start, stop, step)
+
+def ended(r: Iterator[int]) -> bool:
+    for i in range(3):
+        if isinstance(next(r), just):
+            return False
+    return True
+
+mut def check(failures: list[str], start: int, stop: int, step: int, want: list[int]):
+    what = "range({start}, {stop}, {step})"
+    expect(failures, list(range(start, stop, step)) == want, what + " list")
+    expect(failures, list(optional_stop(start, stop, step)) == want, what + " list, optional stop")
+    expect(failures, by_next(range(start, stop, step)) == want, what + " next")
+    expect(failures, by_next(optional_stop(start, stop, step)) == want, what + " next, optional stop")
+    expect(failures, by_for(range(start, stop, step)) == want, what + " for over a variable")
+    expect(failures, direct_for(start, stop, step) == want, what + " for over range()")
+    if step == 1:
+        expect(failures, counted(start, stop) == want, what + " counted for")
+    r = range(start, stop, step)
+    by_next(r)
+    expect(failures, ended(r), what + " ends")
+
+# A range with more values than a list holds: its first values, then a copy
+# from serialize and deserialize goes on from there
+mut def check_long(failures: list[str], start: int, stop: int, step: int, want: list[int]):
+    what = "range({start}, {stop}, {step})"
+    expect(failures, take(range(start, stop, step), len(want)) == want, what + " first values")
+    expect(failures, take(optional_stop(start, stop, step), len(want)) == want, what + " first values, optional stop")
+    r = range(start, stop, step)
+    first = take(r, 2)
+    restored = deserialize(serialize(r))
+    if isinstance(restored, range):
+        expect(failures, first + take(restored, len(want) - 2) == want, what + " restored")
+    else:
+        failures.append(what + " restored is no range")
+
+# A copy from serialize and deserialize after n values gives the rest
+mut def check_restored(failures: list[str], start: int, stop: int, step: int, n: int, want: list[int]):
+    what = "range({start}, {stop}, {step}) after {n}"
+    r = range(start, stop, step)
+    take(r, n)
+    restored = deserialize(serialize(r))
+    if isinstance(restored, range):
+        expect(failures, list(restored) == want, what + " restored")
+    else:
+        failures.append(what + " restored is no range")
+
+actor main(env):
+    action def __startup__():
+        failures = []
+        # stop - start overflows int64
+        check(failures, -MAX, MAX, MAX, [-MAX, 0])
+        check(failures, MAX, -MAX, -MAX, [MAX, 0])
+        check(failures, MIN, MAX, MAX, [MIN, -1, MAX - 1])
+        check(failures, MAX, MIN, -MAX, [MAX, 0, -MAX])
+        check(failures, -MAX + 10, MAX, -3, [])
+        check(failures, MAX - 10, -MAX, 3, [])
+        check(failures, MIN, MAX, -1, [])
+        check(failures, MAX, MIN, 1, [])
+
+        # A step of int64's minimum
+        check(failures, MAX, MIN, MIN, [MAX, -1])
+        check(failures, 0, MIN, MIN, [0])
+        check(failures, -1, MIN, MIN, [-1])
+        check(failures, MIN + 1, MIN, MIN, [MIN + 1])
+        check(failures, 0, MAX, MIN, [])
+        check(failures, MIN, 0, MIN, [])
+
+        # Steps of int64's maximum
+        check(failures, 0, MAX, MAX, [0])
+        check(failures, 1, MAX, MAX, [1])
+        check(failures, -1, MAX, MAX, [-1, MAX - 1])
+        check(failures, 0, MIN, -MAX, [0, -MAX])
+
+        # Values at the edges, where start - step and the step after the
+        # last value overflow
+        check(failures, MAX - 2, MAX, 1, [MAX - 2, MAX - 1])
+        check(failures, MAX - 1, MAX, 1, [MAX - 1])
+        check(failures, MAX, MAX, 1, [])
+        check(failures, MAX, MAX - 2, -1, [MAX, MAX - 1])
+        check(failures, MIN, MIN + 2, 1, [MIN, MIN + 1])
+        check(failures, MIN, MIN + 1, 1, [MIN])
+        check(failures, MIN + 1, MIN, -1, [MIN + 1])
+        check(failures, MIN + 2, MIN, -1, [MIN + 2, MIN + 1])
+        check(failures, MIN, MIN, -1, [])
+        check(failures, MAX - 5, MAX, 2, [MAX - 5, MAX - 3, MAX - 1])
+        check(failures, MIN + 5, MIN, -2, [MIN + 5, MIN + 3, MIN + 1])
+
+        # Empty ranges
+        check(failures, 0, 0, 1, [])
+        check(failures, 5, 0, 1, [])
+        check(failures, 0, 5, -1, [])
+        check(failures, 0, 0, MIN, [])
+        check(failures, 0, 0, MAX, [])
+        expect(failures, list(range(0)) == [], "range(0)")
+        expect(failures, list(range(-5)) == [], "range(-5)")
+
+        # 2^64 - 1 and 2^63 values
+        check_long(failures, MIN, MAX, 1, [MIN, MIN + 1, MIN + 2, MIN + 3])
+        check_long(failures, MAX, MIN, -1, [MAX, MAX - 1, MAX - 2, MAX - 3])
+        check_long(failures, MIN, MAX, 2, [MIN, MIN + 2, MIN + 4, MIN + 6])
+        check_long(failures, MAX, MIN, -2, [MAX, MAX - 2, MAX - 4, MAX - 6])
+        check_long(failures, 0, MAX, 1, [0, 1, 2, 3])
+
+        # Restored copies
+        check_restored(failures, MAX, MIN, -MAX, 1, [0, -MAX])
+        check_restored(failures, MIN, MAX, MAX, 2, [MAX - 1])
+        check_restored(failures, MAX, MIN, MIN, 2, [])
+        check_restored(failures, -MAX, MAX, MAX, 5, [])
+
+        for f in failures:
+            print(f)
+        env.exit(1 if len(failures) > 0 else 0)

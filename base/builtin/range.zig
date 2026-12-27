@@ -32,7 +32,7 @@ pub const Range = extern struct {
     class: *Class,
     nxt: i64,
     step: i64,
-    remaining: i64,
+    remaining: u64,
 
     pub const c_name = "struct B_range";
 };
@@ -62,11 +62,17 @@ fn init(self: *Range, start: i64, stop: i64, step: i64) void {
     if (step == 0) common.c.@"$RAISE"(&zero_step_error);
     self.class = &c.B_rangeG_methods;
     self.step = step;
-    const distance = stop -% start;
     // __next__ adds step
     self.nxt = start -% step;
-    const ahead = if (step > 0) distance > 0 else distance < 0;
-    self.remaining = if (ahead) @divTrunc(distance, step) + @intFromBool(@rem(distance, step) != 0) else 0;
+    // The span and the size of the step in u64, which holds the distance
+    // between any two i64 and the size of minInt(i64).
+    // range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
+    const span: u64 = if (step > 0)
+        (if (stop > start) @as(u64, @bitCast(stop)) -% @as(u64, @bitCast(start)) else 0)
+    else
+        (if (start > stop) @as(u64, @bitCast(start)) -% @as(u64, @bitCast(stop)) else 0);
+    const size: u64 = @abs(step);
+    self.remaining = span / size + @intFromBool(span % size != 0);
 }
 
 // B_rangeG_new
@@ -93,12 +99,10 @@ const Methods = struct {
         return null;
     }
 
-    // As $rangeD_U__next_i64 in range.h, with the value boxed. remaining
-    // goes on counting down past the end.
+    // As $rangeD_U__next_i64 in range.h, with the value boxed
     pub fn __next__(self: *Range, out: *Word) callconv(.c) bool {
-        const left = self.remaining;
-        self.remaining = left -% 1;
-        if (left <= 0) return false;
+        if (self.remaining == 0) return false;
+        self.remaining -= 1;
         self.nxt +%= self.step;
         out.* = int.boxed(self.nxt);
         return true;
