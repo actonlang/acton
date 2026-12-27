@@ -269,7 +269,7 @@ inline fn make(comptime T: type, comptime kind: common.Kind, class: *const anyop
     return @ptrCast(@alignCast(common.make(kind, class, @sizeOf(T))));
 }
 
-fn raiseIndexError(index: i64, message: ?*Str) callconv(.c) noreturn {
+pub fn raiseIndexError(index: i64, message: ?*Str) callconv(.c) noreturn {
     @branchHint(.cold);
     const e = make(IndexError, index_error_kind, &c.B_IndexErrorG_methods);
     _ = c.B_IndexErrorG_methods.__init__(e, index, message);

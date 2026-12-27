@@ -120,7 +120,7 @@ fn tableNew(size: usize, class: *TableClass) callconv(.c) *anyopaque {
 // Value and object ////////////////////////////////////////////////////////////
 
 // <name object at address>, the name without the prefix B_
-fn text(class: *const Class, self: *const anyopaque) *Str {
+pub fn text(class: *const Class, self: *const anyopaque) *Str {
     return common.c.@"$FORMAT"("<%s object at %p>", unmangleName(@constCast(class.name)), self);
 }
 
