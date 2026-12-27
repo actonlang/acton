@@ -6156,10 +6156,11 @@ rtsTests =
                       assertEqual mode "class kind OK\n" out
 
   -- The objects of generated code are allocated in the kinds of their field
-  -- lists, and so are bigints, arrays, bitarrays, bitsets, lists, flatdicts,
-  -- the iterators of lists and flatdicts and the objects of the builtin
-  -- classes in C that $NEW and $DNEW make. Zig code allocates ilists, dicts,
-  -- idicts, sets, isets and their iterators in the kinds of their structs.
+  -- lists, and so are bigints, arrays, bitarrays, bitsets, bytearrays, lists,
+  -- flatdicts, the iterators of lists and flatdicts and the objects of the
+  -- builtin classes in C that $NEW and $DNEW make. Zig code allocates
+  -- bytearrays, and ilists, dicts, idicts, sets, isets and their iterators,
+  -- in the kinds of their structs.
   -- Each run chooses its GC mode, as above.
   ,   testCase "objects of every storage combination across collections in ordinary and generational mode and with the checker" $ do
           testBuildThing "" ExitSuccess False "../../test/rts/gc_layout.act"

@@ -152,9 +152,9 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count(size_t size, int k
 // every allocation.
 //
 // Zig code cannot call it, so make in builtin/common.zig does the same,
-// unfilled and tuple3 in builtin/str.zig and tuple2 in builtin/int.zig
-// allocate as it does for GC_I_NORMAL, and box and complex in builtin/int.zig
-// as it does for GC_I_PTRFREE: keep them in step.
+// tuple3 in builtin/str.zig and tuple2 in builtin/int.zig allocate as it
+// does for GC_I_NORMAL, and box and complex in builtin/int.zig as it does
+// for GC_I_PTRFREE: keep them in step.
 __attribute__((__always_inline__))
 static inline void *acton_new(size_t size, const void *methods, int kind) {
     void *p;
@@ -331,15 +331,15 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 // - the class kind for any other layout: a pointer after a scalar, or more
 //   than ACTON_GC_COUNT_KINDS pointers before one.
 // C code that allocates an object by hand names the kind at the site,
-// whatever the field list gives. Where the C code of base makes lists and
-// flatdicts, and the iterators of lists and flatdicts, by hand, it names the
-// kind that this macro gives for their field lists, for bytearrays the
-// normal kind, and for the iterators of str and bytes the class kind. Zig
-// code gives an object the kind of its struct, which kindOf in
-// builtin/common.zig computes as this macro does for a field list of the
-// same layout, as for dicts, sets and their iterators, or names a kind at
-// the site: hash_table.zig and slot_table.zig name the class kind for the
-// tables of dicts, idicts, sets and isets.
+// whatever the field list gives. Where the C code of base makes bytearrays,
+// lists and flatdicts, and the iterators of lists and flatdicts, by hand, it
+// names the kind that this macro gives for their field lists, and for the
+// iterators of str and bytes the class kind. Zig code gives an object the
+// kind of its struct, which kindOf in builtin/common.zig computes as this
+// macro does for a field list of the same layout, as for bytearrays, and for
+// dicts, sets and their iterators, or names a kind at the site:
+// hash_table.zig and slot_table.zig name the class kind for the tables of
+// dicts, idicts, sets and isets.
 // Where every member is a pointer, every word after $class is a pointer
 // member: ACTON_GC_CHECK_FIELDS, which the build runs on every list, stops it
 // unless every such word lies in a member, and a pointer is a word of its own.

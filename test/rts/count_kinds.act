@@ -366,14 +366,15 @@ actor main(env):
         ok = check("deserialized iterator of a set", deserialize(serialize(iter(s))), 1) and ok
 
         ba = bytearray(b"ab")
-        ok = check_kind("sum of bytearrays", ba + ba, 1) and ok
-        ok = check_kind("deserialized bytearray", deserialize(serialize(ba)), 1) and ok
+        ok = check("bytearray", ba, 1) and ok
+        ok = check("sum of bytearrays", ba + ba, 1) and ok
+        ok = check("deserialized bytearray", deserialize(serialize(ba)), 1) and ok
         made: bytearray = Collection.__fromiter__([97, 98])
-        ok = check_kind("bytearray of __fromiter__", made, 1) and ok
-        ok = check_kind("upper of a bytearray", ba.upper(), 1) and ok
-        ok = check_kind("bytearray times 3", ba * 3, 1) and ok
-        ok = check_kind("bytearray of a C string", c_bytearray(), 1) and ok
-        ok = check_kind("bytearray of a C string and a length", c_bytearray_length(), 1) and ok
+        ok = check("bytearray of __fromiter__", made, 1) and ok
+        ok = check("upper of a bytearray", ba.upper(), 1) and ok
+        ok = check("bytearray times 3", ba * 3, 1) and ok
+        ok = check("bytearray of a C string", c_bytearray(), 1) and ok
+        ok = check("bytearray of a C string and a length", c_bytearray_length(), 1) and ok
 
         il = ilist(range(100))
         ok = check("ilist that freeze makes", freeze([1, 2]), 2) and ok

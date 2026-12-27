@@ -449,7 +449,8 @@ void str_describe(void) {
     (nm)->bytes = (unsigned char *)(nm) + BLOCK_HEADER
 
 #define NEW_UNFILLED_BYTEARRAY(nm, nbtes)       \
-    nm = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL); \
+    nm = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, \
+                   ACTON_GC_KIND(struct B_bytearray, B_bytearrayG_GCFIELDS)); \
     (nm)->nbytes = (nbtes);                     \
     (nm)->capacity = (nbtes);                   \
     (nm)->str = alloc_data(nbtes)
@@ -2243,7 +2244,8 @@ B_bytearray actBytearrayFromCString(char *str) {
 }
 
 B_bytearray actBytearrayFromCStringNoCopy(char *str) {
-    B_bytearray res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
+    B_bytearray res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods,
+                                ACTON_GC_KIND(struct B_bytearray, B_bytearrayG_GCFIELDS));
     res->nbytes = strlen(str);
     res->str = (unsigned char*)str;
     return res;
@@ -2257,7 +2259,8 @@ B_bytearray actBytearrayFromCStringLength(char *str, int64_t len) {
 }
 
 B_bytearray actBytearrayFromCStringLengthNoCopy(char *str, int64_t length) {
-    B_bytearray res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
+    B_bytearray res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods,
+                                ACTON_GC_KIND(struct B_bytearray, B_bytearrayG_GCFIELDS));
     res->nbytes = length;
     res->str = (unsigned char*)str;
     return res;
@@ -2355,7 +2358,8 @@ B_bytearray B_bytearrayD___deserialize__(B_bytearray res, $Serial$state state) {
     state->row =this->next;
     state->row_no++;
     if(!res)
-        res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
+        res = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods,
+                        ACTON_GC_KIND(struct B_bytearray, B_bytearrayG_GCFIELDS));
     else
         res->$class = &B_bytearrayG_methods;
     int64_t nbytes;
@@ -2714,7 +2718,8 @@ B_bytearray B_CollectionD_SequenceD_bytearrayD___fromiter__(B_CollectionD_Sequen
 
 B_bytearray B_bytearray_fromiter(B_Iterable wit2, $WORD iter) {
     struct bytes_buffer b = bytes_from_iter(wit2, iter, 0);
-    B_bytearray result = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods, GC_I_NORMAL);
+    B_bytearray result = acton_new(sizeof(struct B_bytearray), &B_bytearrayG_methods,
+                                   ACTON_GC_KIND(struct B_bytearray, B_bytearrayG_GCFIELDS));
     result->nbytes = b.length;
     result->str = b.data;
     result->capacity = b.capacity;
