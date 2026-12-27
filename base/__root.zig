@@ -7,8 +7,10 @@ comptime {
     _ = @import("builtin/bigint.zig");
     _ = @import("builtin/bool.zig");
     _ = @import("builtin/builtin_functions.zig");
+    _ = @import("builtin/cell.zig");
     _ = @import("builtin/class_hierarchy.zig");
     _ = @import("builtin/complex.zig");
+    _ = @import("builtin/cptr.zig");
     _ = @import("builtin/dict.zig");
     _ = @import("builtin/exceptions.zig");
     _ = @import("builtin/float.zig");
@@ -17,7 +19,9 @@ comptime {
     _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");
     _ = @import("builtin/int.zig");
+    _ = @import("builtin/iterator.zig");
     _ = @import("builtin/iset.zig");
+    _ = @import("builtin/none.zig");
     _ = @import("builtin/range.zig");
     _ = @import("builtin/registration.zig");
     _ = @import("builtin/serialize.zig");
@@ -26,6 +30,7 @@ comptime {
     _ = @import("builtin/staticWitnesses.zig");
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
+    _ = @import("builtin/tuple.zig");
 }
 
 // Both base64 functions build their result with acton.new_bytes, which gives

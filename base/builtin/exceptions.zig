@@ -11,6 +11,7 @@
 // that, so no defer or errdefer may wait in a function that can raise.
 
 const common = @import("common.zig");
+const none = @import("none.zig");
 const bool_ = @import("bool.zig");
 const dict = @import("dict.zig");
 const wbar = @import("../rts/wbar.zig");
@@ -133,7 +134,6 @@ pub const c = struct {
     pub extern var B_ShowD_ExceptionG_methods: common.Opaque("struct B_ShowD_ExceptionG_class");
     pub extern var B_ShowD_IndexErrorG_witness: *common.Opaque("struct B_ShowD_IndexError");
     pub extern var B_ShowD_KeyErrorG_witness: *common.Opaque("struct B_ShowD_KeyError");
-    pub extern const B_None_str: *Str;
     pub extern var B_IndexErrorG_methods: IndexErrorClass;
     pub extern var B_KeyErrorG_methods: KeyErrorClass;
     pub extern fn B_BaseExceptionD___serialize__(self: *BaseException, state: *State) void;
@@ -173,7 +173,7 @@ const Native = struct {
     // called only here, so the key shows only if the exception does, and never
     // by the class of the key.
     fn keyText(self: *KeyError, repr: bool) Word {
-        if (self.key == null) return c.B_None_str;
+        if (self.key == null) return none.str;
         const r = self._key_render;
         return r.class.__eval__(r, bool_.box(repr));
     }

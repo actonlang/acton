@@ -149,6 +149,19 @@ fn setItem(state: *State, key: Word, value: Word) void {
     _ = c.B_dict_base_setitem(@ptrCast(doneOf(state)), key, value);
 }
 
+// The number of the first row of an earlier serialization of x, or null
+// after it records that the rows of x start at the next row
+pub fn previous(x: Word, state: *State) ?i64 {
+    if (c.B_dictD_get(doneOf(state), x, null)) |prev| return @as(*common.Int, @ptrCast(@alignCast(prev))).val;
+    setItem(state, x, int.boxed(state.row_no));
+    return null;
+}
+
+// The object that a deserialization made of the rows from row on
+pub fn byRow(row: i64, state: *State) Word {
+    return c.B_dictD_get(doneOf(state), int.boxed(row), null);
+}
+
 // $DREGISTER in common.h: registers x, which a deserializer allocated, under
 // the number of its row, before its attributes are restored: they may lead
 // back to it
@@ -240,11 +253,10 @@ fn stepSerialize(self: Word, state: *State) callconv(.c) void {
         var key: i64 = @bitCast(@intFromPtr(globmap(self)));
         if (key < 0) return valSerialize(-class_id, &key, state);
     }
-    if (c.B_dictD_get(doneOf(state), self, null)) |prev| {
-        const prevkey: *common.Int = @ptrCast(@alignCast(prev));
-        return valSerialize(-class_id, &prevkey.val, state);
+    if (previous(self, state)) |first| {
+        var row = first;
+        return valSerialize(-class_id, &row, state);
     }
-    setItem(state, self, int.boxed(state.row_no));
     _ = addHeader(class_id, 0, state);
     x.class.__serialize__.?(x, state);
 }
@@ -256,7 +268,7 @@ fn stepDeserialize(state: *State) callconv(.c) Word {
     if (row.class_id < 0) {
         const key: i64 = @bitCast(@intFromPtr(row.blob()[0]));
         if (key < 0) return state.globmap.?(@ptrFromInt(@as(usize, @bitCast(key))));
-        return c.B_dictD_get(doneOf(state), int.boxed(key), null);
+        return byRow(key, state);
     }
     const key = state.row_no - 1;
     const res: Word = @ptrCast(methodsOf(row.class_id).__deserialize__.?(null, state));
