@@ -550,9 +550,43 @@ pub inline fn value(comptime T: type, a: anytype) T {
     comptime unreachable;
 }
 
+// The checked conversions of generated code between the ints of 64 bits and
+// the types of fewer: x if it is in the range of type name, otherwise a
+// ValueError
+
+fn rangeError(x: anytype, name: [*:0]const u8) noreturn {
+    var buf: [24]u8 = undefined;
+    const n = std.mem.span(name);
+    raiseValueError(&.{ n, "(): value ", std.fmt.bufPrint(&buf, "{d}", .{x}) catch unreachable, " out of range for type ", n });
+}
+
+fn checkedIntFromI64(x: i64, min: i64, max: i64, name: [*:0]const u8) callconv(.c) i64 {
+    if (x < min or x > max) rangeError(x, name);
+    return x;
+}
+
+fn checkedUintFromI64(x: i64, max: u64, name: [*:0]const u8) callconv(.c) u64 {
+    if (x < 0 or @as(u64, @intCast(x)) > max) rangeError(x, name);
+    return @intCast(x);
+}
+
+fn checkedIntFromU64(x: u64, max: i64, name: [*:0]const u8) callconv(.c) i64 {
+    if (x > @as(u64, @bitCast(max))) rangeError(x, name);
+    return @bitCast(x);
+}
+
+fn checkedUintFromU64(x: u64, max: u64, name: [*:0]const u8) callconv(.c) u64 {
+    if (x > max) rangeError(x, name);
+    return x;
+}
+
 // What this file exports
 pub const c_exports = .{
     .{ "B_int_small", &B_int_small },
+    .{ "$checked_int_from_i64", &checkedIntFromI64 },
+    .{ "$checked_uint_from_i64", &checkedUintFromI64 },
+    .{ "$checked_int_from_u64", &checkedIntFromU64 },
+    .{ "$checked_uint_from_u64", &checkedUintFromU64 },
     blk: {
         var list: [types.len]type = undefined;
         for (types, &list) |t, *l| l.* = Fixed(t);

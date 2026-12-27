@@ -18,6 +18,7 @@ const Word = common.Word;
 const Class = common.Class;
 const List = common.List;
 const ListBase = common.Opaque("struct B_list_base");
+const NoneType = common.Opaque("struct B_NoneType");
 
 // The number of fixed class ids, which the table holds from the start.
 // Registered classes follow them.
@@ -133,37 +134,6 @@ pub const c = struct {
 // structs that Zig defines carry theirs from the start, and the module
 // initialization of __builtin__ describes the generated ones.
 
-// An object of its class alone
-fn Bare(comptime name: []const u8) type {
-    return extern struct {
-        class: *const anyopaque,
-
-        pub const c_name = name;
-    };
-}
-
-// An object of its class and one pointer, the C member field
-fn OnePointer(comptime name: []const u8, comptime field: []const u8) type {
-    return extern struct {
-        class: *const anyopaque,
-        pointer: ?*anyopaque,
-
-        pub const c_name = name;
-        pub const c_fields = .{ .pointer = field };
-    };
-}
-
-pub const NoneType = Bare("struct B_NoneType");
-pub const Cell = OnePointer("struct $Cell", "cell");
-
-// The components that follow size are no member of the C struct
-pub const Tuple = extern struct {
-    class: *const anyopaque,
-    size: c_int,
-
-    pub const c_name = "struct B_tuple";
-};
-
 // The iterators of str and bytes
 pub const StrIterator = extern struct {
     class: *const anyopaque,
@@ -263,9 +233,6 @@ pub const BitsetIterator = extern struct {
 // The class structs that registerBuiltin describes, by name, with the
 // mirrors of their objects
 const described = .{
-    .{ "B_NoneTypeG_methods", NoneType },
-    .{ "$CellG_methods", Cell },
-    .{ "B_tupleG_methods", Tuple },
     .{ "B_IteratorD_strG_methods", StrIterator },
     .{ "B_IteratorD_bytearrayG_methods", BytearrayIterator },
     .{ "B_IteratorD_bytesG_methods", StrIterator },

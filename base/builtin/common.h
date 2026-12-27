@@ -5,11 +5,12 @@ typedef void *$WORD;
 #define $long long
 #define $int64 int64_t
 
+// The __init__ of a class whose objects need none, in none.zig
 void $default__init__($WORD);
 
 // Checked conversions used by generated code for fixed-width integer
-// constructors.  Keeping the source value raw avoids the old atom -> bigint
-// path; the caller casts the checked wide result to its destination type.
+// constructors, in int.zig. The caller casts the checked wide result to its
+// destination type.
 int64_t $checked_int_from_i64(int64_t value, int64_t min, int64_t max, const char *type_name);
 uint64_t $checked_uint_from_i64(int64_t value, uint64_t max, const char *type_name);
 int64_t $checked_int_from_u64(uint64_t value, int64_t max, const char *type_name);
@@ -80,4 +81,5 @@ uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_n
 
 // $FORMAT is now a C function in str.c
 
+// The name of a class as Acton writes it, in class_hierarchy.zig
 char *unmangle_name(char *input);

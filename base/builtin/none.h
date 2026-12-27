@@ -1,3 +1,4 @@
+// The type of None. none.zig has its class, str and serialization.
 struct B_NoneTypeG_class {
     char *$name;
     GC_word $GCdescr;

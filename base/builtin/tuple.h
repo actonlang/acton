@@ -19,7 +19,10 @@ struct B_tuple {
 #define B_tupleG_GCFIELDS(F, X) F(struct B_tuple, size, X)
 ACTON_GC_CHECK_FIELDS(struct B_tuple, B_tupleG_GCFIELDS, 1);
 
+// The builtin tuple. tuple.zig has its class, serialization, str and truth,
+// utils.c its __init__, which is variadic.
 extern struct B_tupleG_class B_tupleG_methods;
+B_NoneType B_tupleD___init__(B_tuple, int, ...);
 B_tuple B_tupleG_new(int,...);
 
 // tuple3 in str.zig makes tuples of three as $NEWTUPLE does: keep the two in

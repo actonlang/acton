@@ -10,6 +10,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("common.zig");
+const none = @import("none.zig");
+const tuple = @import("tuple.zig");
 const serialize = @import("serialize.zig");
 const wbar = @import("../rts/wbar.zig");
 const witnesses = @import("staticWitnesses.zig");
@@ -35,9 +37,6 @@ const File = common.Opaque("FILE");
 // What this file uses of C
 pub const c = struct {
     pub extern var B_AssertionErrorG_methods: AssertionErrorClass;
-    pub extern const B_None_str: *Str;
-    pub extern fn B_tuple_str(self: *Tuple, witnesses: *Tuple) *Str;
-    pub extern fn B_tuple_bool(self: *Tuple) bool;
     pub extern fn B_CollectionD_SequenceD_listD___fromiter__(w: *witnesses.B_CollectionD_SequenceD_list, wit: *Iterable, iter: Word) *List;
     pub extern fn B_tim_sort(w: *Ord, dst: ?[*]Word, size: usize) void;
     pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
@@ -274,11 +273,11 @@ fn eqOptNew(w: *Eq) callconv(.c) *EqOpt {
 }
 
 fn showOptStr(self: *ShowOpt, value: Word) callconv(.c) *Str {
-    return if (value != null) self.w.str(value) else c.B_None_str;
+    return if (value != null) self.w.str(value) else none.str;
 }
 
 fn showOptRepr(self: *ShowOpt, value: Word) callconv(.c) *Str {
-    return if (value != null) self.w.repr(value) else c.B_None_str;
+    return if (value != null) self.w.repr(value) else none.str;
 }
 
 var show_opt_class: ShowOpt.ClassStruct = ShowOpt.classStruct("$ShowOpt", &show_opt_class, .{ .__str__ = showOptStr, .__repr__ = showOptRepr });
@@ -404,7 +403,7 @@ fn hashableTupleNew(w: *Tuple) callconv(.c) *HashableTuple {
 }
 
 fn showTupleStr(self: *ShowTuple, value: Word) callconv(.c) *Str {
-    return c.B_tuple_str(@ptrCast(@alignCast(value)), self.w);
+    return tuple.text(@ptrCast(@alignCast(value)), self.w);
 }
 
 var show_tuple_class: ShowTuple.ClassStruct = ShowTuple.classStruct("$ShowTuple", &show_tuple_class, .{ .__str__ = showTupleStr, .__repr__ = showTupleStr });
@@ -471,7 +470,7 @@ pub const BoolTupleClass = extern struct {
 fn boolTupleInit(_: *BoolTuple) callconv(.c) void {}
 
 fn boolTupleBool(_: *BoolTuple, value: Word) callconv(.c) bool {
-    return c.B_tuple_bool(@ptrCast(@alignCast(value)));
+    return tuple.isTrue(@ptrCast(@alignCast(value)));
 }
 
 var bool_tuple_class: BoolTupleClass = .{
@@ -544,7 +543,7 @@ const eq_none: EqNone = .{ .class = &eq_none_class };
 const eq_none_ref: *const EqNone = &eq_none;
 
 fn showNoneStr(_: *ShowNone, _: Word) callconv(.c) *Str {
-    return c.B_None_str;
+    return none.str;
 }
 
 var show_none_class: ShowNone.ClassStruct = ShowNone.classStruct("$wShowNone", &show_none, .{ .__str__ = showNoneStr, .__repr__ = showNoneStr });

@@ -10,7 +10,9 @@
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
 // that, so no defer or errdefer may wait in a function that can raise.
 
+const std = @import("std");
 const common = @import("common.zig");
+const none = @import("none.zig");
 
 const Class = common.Class;
 const Str = common.Str;
@@ -66,10 +68,29 @@ const MarkProc = *const fn ([*]usize, *MsEntry, *MsEntry, usize) callconv(.c) *M
 
 // What this file uses of C
 pub const c = struct {
-    pub extern const B_None_str: *Str;
-    pub extern fn unmangle_name(input: ?[*:0]u8) ?[*:0]u8;
     pub extern fn acton_gc_scan_descriptor(scan: MarkProc) usize;
 };
+
+// unmangle_name: the name of a class as Acton writes it, without the prefix
+// B_ and with a dot for each Q_ of a nested module, in a new string
+fn unmangleName(input: ?[*:0]u8) callconv(.c) ?[*:0]u8 {
+    const in = std.mem.span(input orelse return null);
+    const src = if (std.mem.startsWith(u8, in, "B_")) in[2..] else in;
+    const out = common.pointerFree(u8, in.len + 1);
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < src.len) : (n += 1) {
+        if (src[i] == 'Q' and i + 1 < src.len and src[i + 1] == '_') {
+            out[n] = '.';
+            i += 2;
+        } else {
+            out[n] = src[i];
+            i += 1;
+        }
+    }
+    out[n] = 0;
+    return out[0..n :0].ptr;
+}
 
 fn serializableInit(_: *Serializable) callconv(.c) ?*NoneType {
     return null;
@@ -100,11 +121,11 @@ fn tableNew(size: usize, class: *TableClass) callconv(.c) *anyopaque {
 
 // <name object at address>, the name without the prefix B_
 fn text(class: *const Class, self: *const anyopaque) *Str {
-    return common.c.@"$FORMAT"("<%s object at %p>", c.unmangle_name(@constCast(class.name)), self);
+    return common.c.@"$FORMAT"("<%s object at %p>", unmangleName(@constCast(class.name)), self);
 }
 
 fn valueStr(self: ?*Value) callconv(.c) *Str {
-    const v = self orelse return c.B_None_str;
+    const v = self orelse return none.str;
     return text(v.class, v);
 }
 
@@ -168,6 +189,7 @@ const BoolObject = struct {
 
 // What this file exports
 pub const c_exports = .{
+    .{ "unmangle_name", &unmangleName },
     .{ "$SerializableG_methods", &serializable_class },
     .{ "$TableG_init_classes", &tableInitClasses },
     .{ "$TableG_new", &tableNew },

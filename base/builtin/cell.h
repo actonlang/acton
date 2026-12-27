@@ -1,3 +1,4 @@
+// $Cell, a box of one value. cell.zig has its class and serialization.
 struct $Cell;
 
 typedef struct $Cell *$Cell;
