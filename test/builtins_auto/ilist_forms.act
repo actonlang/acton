@@ -329,12 +329,11 @@ mut def check_flat_edits(failures: list[str], n: int):
                       (flat[i:] + flat, xs[i:] + xs, "a part before")]
             for value, want, edit in values:
                 il = value
-                ys = want
-                check_value(failures, il, ys, "{edit} in {what}", r)
+                check_value(failures, il, want, "{edit} in {what}", r)
                 expect(failures, nodes_with_sizes(il) == 0, "sizes after {edit} in {what}")
                 for _ in range(40):
                     il += ilist([8])
-                    ys = ys + [8]
+                ys = want + [8] * 40
                 for _ in range(3):
                     j = r.below(len(ys))
                     il = il[:j] + ilist([9]) + il[j + 1:]
