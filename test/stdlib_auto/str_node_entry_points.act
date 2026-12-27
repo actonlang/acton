@@ -1165,7 +1165,8 @@ actor main(env: Env):
     action def child_raise():
         r = Raiser()
         async r.boom(str_node(raise_message(), 70))
-        r.ping()
+        # Raiser takes the ping once the exception of boom is printed
+        await async r.ping()
         env.exit(0)
 
     def run_all():
