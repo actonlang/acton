@@ -173,7 +173,8 @@ Zig, in `<module>.ext.zig` next to `<module>.act`, in place of an
 `__ext_init__` hook and does not include an extension. The structs and
 prototypes that the C of the module needs from the Zig, such as the
 instance struct of a class whose `__init__` is `NotImplemented`, go in the
-`.ext.h`, which the generated header copies.
+`.ext.h`, which the generated header copies. `std/src/fixedarray.ext.zig`
+is one, with `fixedarray.ext.h`.
 
 An `.ext.zig` lists what it defines in `c_exports` and exports nothing
 itself. The Zig of a library has one root, which exports the lists of all

@@ -31,6 +31,8 @@ struct $Serial$state {
 
 void $step_serialize($WORD self, $Serial$state state);
 $WORD $step_deserialize($Serial$state state);
+// $DREGISTER in common.h, for Zig outside base, which cannot use the macro
+void $dregister($WORD obj, $Serial$state state);
 
 void $val_serialize(int class_id, $WORD val, $Serial$state state);
 $WORD $val_deserialize($Serial$state state);
