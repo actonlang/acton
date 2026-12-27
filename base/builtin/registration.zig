@@ -31,6 +31,7 @@ const fixed = .{
     .{ "NONE_ID", 0, "B_NoneTypeG_methods" },
     .{ "INT_ID", 2, "B_intG_methods" },
     .{ "FLOAT_ID", 3, "B_floatG_methods" },
+    .{ "COMPLEX_ID", 4, "B_complexG_methods" },
     .{ "BOOL_ID", 5, "B_boolG_methods" },
     .{ "STR_ID", 6, "B_strG_methods" },
     .{ "LIST_ID", 7, "B_listG_methods" },
