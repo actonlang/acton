@@ -6,7 +6,7 @@
 # descriptor of the kind, without a load of its class. Here, for a class of
 # each count kind, a subclass, a closure, an exception and objects of
 # builtin classes that base makes, by their field lists or by hand in C, and
-# by their structs or by hand in Zig:
+# by their structs in Zig:
 #
 # - an object has the kind that its field list gives, or for an object that
 #   Zig code makes, its struct (kindOf in base/builtin/common.zig), or the
@@ -305,21 +305,29 @@ actor main(env):
         big = bigint(3) * 340282366920938463481821351505477763073
         ok = check("bigint", big, 1) and ok
         ok = check("iterator of a bytearray", iter(bytearray(b"ab")), 1) and ok
-        ok = check_kind("list", [1, 2], 1) and ok
-        ok = check_kind("iterator of a list", iter([1, 2]), 1) and ok
         ok = check_kind("iterator of a str", iter("ab"), 4) and ok
         ok = check_kind("iterator of bytes", iter(b"ab"), 4) and ok
-        ok = check_kind("dict", {"a": 1}, 1) and ok
-        ok = check_kind("set", {1, 2}, 1) and ok
-        ok = check_kind("flatdict", flatdict([(1, "a")]), 1) and ok
-        ok = check_kind("iterator of a flatdict", iter(flatdict([(1, "a")])), 1) and ok
+
+        l = [1, 2]
+        ok = check("list", l, 1) and ok
+        ok = check("deserialized list", deserialize(serialize(l)), 1) and ok
+        ok = check("iterator of a list", iter(l), 2) and ok
+        ok = check("deserialized iterator of a list", deserialize(serialize(iter(l))), 2) and ok
+        fd = flatdict([(1, "a")])
+        ok = check("flatdict", fd, 2) and ok
+        ok = check("deserialized flatdict", deserialize(serialize(fd)), 2) and ok
+        ok = check("iterator of a flatdict", iter(fd), 1) and ok
+        ok = check("items of a flatdict", fd.items(), 1) and ok
+        ok = check("deserialized iterator of a flatdict", deserialize(serialize(iter(fd))), 1) and ok
 
         d = {"a": 1}
-        ok = check_kind("deserialized dict", deserialize(serialize(d)), 1) and ok
-        ok = check_kind("iterator of a dict", iter(d), 1) and ok
-        ok = check_kind("keys of a dict", d.keys(), 1) and ok
-        ok = check_kind("values of a dict", d.values(), 1) and ok
-        ok = check_kind("items of a dict", d.items(), 1) and ok
+        ok = check("dict", d, 2) and ok
+        ok = check("deserialized dict", deserialize(serialize(d)), 2) and ok
+        ok = check("iterator of a dict", iter(d), 2) and ok
+        ok = check("keys of a dict", d.keys(), 2) and ok
+        ok = check("values of a dict", d.values(), 2) and ok
+        ok = check("items of a dict", d.items(), 2) and ok
+        ok = check("deserialized iterator of a dict", deserialize(serialize(d.items())), 2) and ok
 
         e = idict([("a", 1), ("b", 2)])
         f = idict([("b", 3), ("c", 4)])
@@ -338,10 +346,11 @@ actor main(env):
 
         s = {1, 2}
         t = {2, 3}
-        ok = check_kind("union of sets", s | t, 1) and ok
-        ok = check_kind("intersection of sets", s & t, 1) and ok
-        ok = check_kind("difference of sets", s - t, 1) and ok
-        ok = check_kind("symmetric difference of sets", s ^ t, 1) and ok
+        ok = check("set", s, 2) and ok
+        ok = check("union of sets", s | t, 2) and ok
+        ok = check("intersection of sets", s & t, 2) and ok
+        ok = check("difference of sets", s - t, 2) and ok
+        ok = check("symmetric difference of sets", s ^ t, 2) and ok
         u = iset([1, 2])
         v = iset([2, 3])
         ok = check("iset", u, 2) and ok
@@ -352,8 +361,9 @@ actor main(env):
         ok = check("symmetric difference of isets", u ^ v, 2) and ok
         ok = check("deserialized iset", deserialize(serialize(u)), 2) and ok
         ok = check("iterator of an iset", iter(u), 1) and ok
-        ok = check_kind("deserialized set", deserialize(serialize(s)), 1) and ok
-        ok = check_kind("iterator of a set", iter(s), 1) and ok
+        ok = check("deserialized set", deserialize(serialize(s)), 2) and ok
+        ok = check("iterator of a set", iter(s), 1) and ok
+        ok = check("deserialized iterator of a set", deserialize(serialize(iter(s))), 1) and ok
 
         ba = bytearray(b"ab")
         ok = check_kind("sum of bytearrays", ba + ba, 1) and ok

@@ -331,15 +331,14 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 // - the class kind for any other layout: a pointer after a scalar, or more
 //   than ACTON_GC_COUNT_KINDS pointers before one.
 // C code that allocates an object by hand names the kind at the site,
-// whatever the field list gives. Where the C code of base makes lists,
-// flatdicts and bytearrays, and the iterators of lists and flatdicts, by
-// hand, it names the normal kind, and for the iterators of str and bytes the
-// class kind. Zig code gives an object the kind of its struct, which kindOf
-// in builtin/common.zig computes as this macro does for a field list of the
-// same layout, or names a kind at the site: dict.zig and set.zig name the
-// normal kind for the dicts and sets that they make and for the iterators
-// that iter() of a dict or a set and keys(), values() and items() of a dict
-// give, and hash_table.zig and slot_table.zig name the class kind for the
+// whatever the field list gives. Where the C code of base makes lists and
+// flatdicts, and the iterators of lists and flatdicts, by hand, it names the
+// kind that this macro gives for their field lists, for bytearrays the
+// normal kind, and for the iterators of str and bytes the class kind. Zig
+// code gives an object the kind of its struct, which kindOf in
+// builtin/common.zig computes as this macro does for a field list of the
+// same layout, as for dicts, sets and their iterators, or names a kind at
+// the site: hash_table.zig and slot_table.zig name the class kind for the
 // tables of dicts, idicts, sets and isets.
 // Where every member is a pointer, every word after $class is a pointer
 // member: ACTON_GC_CHECK_FIELDS, which the build runs on every list, stops it
