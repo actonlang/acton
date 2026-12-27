@@ -1,5 +1,95 @@
 # Changelog
 
+## Unreleased
+
+### Language
+- Treat `ilist`, `idict`, and `iset` as subclasses of `value`, like `str`
+  and `bytes`. Parameters typed as `object` no longer accept them; use
+  `value` or a suitable collection protocol for APIs that accept immutable
+  collections. [#3617]
+
+### Compiler & Build
+- Make debug programs smaller and quicker to build by loading base and its
+  bundled C libraries from one cached shared library, `libActon`, per build
+  configuration. This is the default for native macOS and Linux builds,
+  except musl targets. [#3626]
+- Reuse compiled base and bundled C libraries across projects in different
+  directories, reducing the cost of building a new project. Zig now runs
+  in the build root, `out/zig`, so library cache keys no longer depend on the
+  project's absolute path. [#3618]
+- Update the bundled Zig to `0.18.0-dev.1240+acton.10`, fixing incorrect
+  one-character strings in project dynamic libraries on macOS, where
+  `"k" + "e" + "pt"` could become `"kkpt"`. C-header translation also handles
+  inline assembly memory barriers, vector subscripts, same-width integer
+  casts, and `__builtin_classify_type`. [#3621] [#3627]
+- Pack generated class instances more tightly by placing each class's
+  pointer fields before its optional and other scalar fields, after the
+  inherited fields. Closures and continuations use the same ordering for
+  captured values. [#3616]
+- Check the layouts, function declarations, variable sizes, and constants
+  shared by base's Zig code and C headers when building base. Mismatches in
+  the checked declarations now stop the build. [#3624]
+
+### CLI & Project Workflow
+- Add `--static` to embed base in a debug program so it can be copied
+  without the cached `libActon`. System libraries remain runtime
+  dependencies. [#3626]
+
+### Standard Library
+- Make `freeze()` copy lists, dictionaries, and sets into independent
+  `ilist`, `idict`, and `iset` values. The source and its aliases remain
+  usable; later mutations cannot change the frozen collection or invalidate
+  its slices and iterators. Freezing now takes time proportional to the
+  collection's size instead of converting it in place. [#3613]
+- Speed up list slicing by copying elements directly into the result,
+  using a single bulk copy for contiguous slices instead of appending each
+  element separately. [#3614]
+- Speed up parsing strings as floats while moving the `float`, `bool`,
+  `complex`, `range`, and `slice` builtins to Zig. Float truncation, floor,
+  and ceiling clamp results to signed 64-bit limits and return zero for
+  NaN; slice deserialization preserves all 64 bits of each component on
+  Windows. [#3625]
+- Raise `ValueError` when an `idict` or `iset` exhausts its 32-bit entry
+  positions, fixing an incorrectly constructed `IndexError` that could read
+  beyond the exception when displayed. [#3623]
+
+### Runtime
+- Reduce garbage-collector marking overhead for objects with one to seven
+  leading pointer fields followed by scalars. Their allocation kind
+  identifies the pointer words directly, avoiding a class-descriptor lookup
+  for each object marked. [#3619]
+
+### Packages & Distribution
+- Date Debian packages with their build time so upgrades replace source
+  timestamps as well as file contents. This prevents Zig from reusing stale
+  compiled base code when an updated source file keeps the same size.
+  [#3620]
+
+### Documentation
+- Document how to write Zig code in base, including shared C declarations,
+  automatic layout checks, allocation, and exception handling. Update the
+  memory guide for pointer-count allocation kinds. [#3619] [#3624] [#3625]
+
+### Testing & CI
+- Reuse the user's Zig caches in tests that isolate their home directory,
+  avoiding repeated compilation of base and the bundled C libraries.
+  [#3618]
+
+### Compatibility Notes
+- Debug programs on supported native targets need the cached `libActon` at
+  runtime. Rebuild them after clearing the cache, or use `--static` before
+  copying a program on its own. `--safe`, `--fast`, and `--small` builds,
+  and debug builds for musl, Windows, or another OS or architecture, still
+  embed base. [#3626]
+- C extensions: builtin containers, runtime messages, and generated instance
+  structs have reordered fields. Regenerate C sources and rebuild native
+  extensions against the matching headers. Update positional struct
+  initializers and code that assumes field offsets. Constructor arguments
+  and serialized attributes retain their source order. [#3614] [#3616]
+- Commands run by a Zig dependency's build script without an explicit
+  working directory now run in `out/zig`. Set the directory explicitly if
+  the command needs files relative to the project root. [#3618]
+
 ## [0.33.0] - 2026-12-24
 
 Actors now support inheritance. A child actor gets its parent's state and
@@ -7489,6 +7579,19 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3609]: https://github.com/actonlang/acton/pull/3609
 [#3610]: https://github.com/actonlang/acton/pull/3610
 [#3611]: https://github.com/actonlang/acton/pull/3611
+[#3613]: https://github.com/actonlang/acton/pull/3613
+[#3614]: https://github.com/actonlang/acton/pull/3614
+[#3616]: https://github.com/actonlang/acton/pull/3616
+[#3617]: https://github.com/actonlang/acton/pull/3617
+[#3618]: https://github.com/actonlang/acton/pull/3618
+[#3619]: https://github.com/actonlang/acton/pull/3619
+[#3620]: https://github.com/actonlang/acton/pull/3620
+[#3621]: https://github.com/actonlang/acton/pull/3621
+[#3623]: https://github.com/actonlang/acton/pull/3623
+[#3624]: https://github.com/actonlang/acton/pull/3624
+[#3625]: https://github.com/actonlang/acton/pull/3625
+[#3626]: https://github.com/actonlang/acton/pull/3626
+[#3627]: https://github.com/actonlang/acton/pull/3627
 
 
 [0.3.0]: https://github.com/actonlang/acton/releases/tag/v0.3.0
