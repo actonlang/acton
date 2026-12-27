@@ -25,6 +25,9 @@ it lists in `files` and writes C:
 - for every tagged mirror, a `_Static_assert` on `offsetof` and the size of
   each field, and on `sizeof` of the struct, with the numbers that
   `@offsetOf` and `@sizeOf` give in Zig
+- for every field of a mirror that is a pointer or a scalar, whether it is
+  a pointer in C as well, as `ACTON_GC_IS_POINTER` in `rts/common.h` tells:
+  Zig takes the descriptors and kinds of the collector from the mirrors
 - for every function that the file imports or exports, a C prototype, which
   conflicts with the declaration in the header when a type differs
 - for every variable that the file imports or exports, a check of its size
@@ -39,8 +42,8 @@ target, once; Zig caches the object.
 
 The checks do not see:
 
-- the type of a field beyond its size: an `int64_t` that Zig reads as an
-  `f64` passes
+- the type of a field beyond its size and whether it is a pointer: an
+  `int64_t` that Zig reads as an `f64` passes
 - declarations outside the headers that `c_checks.c` includes, such as
   those in the `.ext.c` files of std and in `__builtin__.ext.c`
 - a Zig file that is not in `files`
@@ -195,6 +198,10 @@ constant of the program.
 
 Every struct that C also reads is a tagged mirror, and every function that
 C defines is declared in `c`.
+
+A class struct that Zig defines holds the descriptor of its objects from
+the start, `.descriptor = common.descriptor(T)` in its `Class`, so that
+`$register_builtin` need not describe it.
 
 ## Porting a piece
 

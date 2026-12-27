@@ -21,7 +21,6 @@
 #include "builtin.h"
 
 #include "common.c"
-#include "class_hierarchy.c"
 #include "none.c"
 #include "cell.c"
 // #include "atom.c"
@@ -37,9 +36,7 @@
 #include "flatdict.c"
 #include "str.c"
 #include "tuple.c"
-#include "exceptions.c"
 #include "serialize.c"
-#include "registration.c"
 #include "function.c"
 #include "builtin_functions.c"
 #include "env.c"

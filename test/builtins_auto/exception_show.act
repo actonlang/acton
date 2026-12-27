@@ -1,0 +1,98 @@
+# How native exceptions, objects and the hidden exceptions of finally behave.
+
+def check(env, got: str, expected: str) -> None:
+    if got != expected:
+        print("got " + repr(got) + ", expected " + repr(expected))
+        env.exit(1)
+
+def check_true(env, condition: bool, what: str) -> None:
+    if not condition:
+        print("failed: " + what)
+        env.exit(1)
+
+class Plain:
+    def __init__(self):
+        pass
+
+def caught(e: Exception) -> Exception:
+    try:
+        raise e
+    except Exception as error:
+        return error
+
+def index_error() -> Exception:
+    try:
+        x = [1][3]
+        return ValueError("no exception " + str(x))
+    except Exception as error:
+        return error
+
+def key_error() -> Exception:
+    try:
+        d: dict[str, int] = {}
+        x = d["missing"]
+        return ValueError("no exception " + str(x))
+    except Exception as error:
+        return error
+
+def none_key[A](key: ?A) -> KeyError:
+    return KeyError(key)
+
+# A return, break and continue through a finally pass as hidden exceptions
+def finally_return(log: list[str]) -> int:
+    try:
+        return 1
+    finally:
+        log.append("return")
+
+def finally_loop(log: list[str]) -> int:
+    n = 0
+    for i in range(10):
+        try:
+            if i == 1:
+                continue
+            if i == 3:
+                break
+            n += i
+        finally:
+            log.append(str(i))
+    return n
+
+actor main(env):
+    action def __startup__():
+        v = ValueError("bad value")
+        check(env, str(v), "ValueError: bad value")
+        check(env, repr(v), "ValueError('bad value')")
+        check(env, str(caught(v)), "ValueError: bad value")
+        check(env, repr(caught(v)), "ValueError('bad value')")
+        check(env, str(ValueError()), "ValueError: ")
+
+        i = IndexError(3, "out of range")
+        check(env, str(i), "IndexError: out of range, index: 3")
+        check(env, repr(i), "IndexError(3, 'out of range')")
+        check(env, str(index_error()), "IndexError: getitem: index outside list, index: 3")
+
+        k = KeyError("k1", "no such key")
+        check(env, str(k), "KeyError: no such key, key: k1")
+        check(env, repr(k), "KeyError('k1', 'no such key')")
+        check(env, str(none_key(None)), "KeyError: Key not found, key: None")
+        check(env, repr(none_key(None)), "KeyError(None, 'Key not found')")
+        check_true(env, "key: missing" in str(key_error()), "key_error: " + str(key_error()))
+
+        f = FileNotFoundError("/no/such/file")
+        check(env, str(f), "FileNotFoundError: No such file or directory: '/no/such/file'")
+        check(env, repr(f), "FileNotFoundError('/no/such/file')")
+        # Its first raise is that of an Exception, whose witness shows it as a
+        # plain exception
+        check(env, str(caught(f)), "FileNotFoundError: ")
+
+        p = Plain()
+        check_true(env, str(p).startswith("<") and "Plain object at 0x" in str(p), "str of object: " + str(p))
+        check_true(env, repr(p) == str(p), "repr of object: " + repr(p))
+        check_true(env, bool(p), "bool of object")
+
+        log = []
+        check(env, str(finally_return(log)), "1")
+        check(env, str(finally_loop(log)), "2")
+        check(env, str(log), "['return', '0', '1', '2', '3']")
+        env.exit(0)

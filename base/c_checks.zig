@@ -6,7 +6,10 @@
 //
 // - a mirror, an extern struct or opaque with c_name or c_start, gets the
 //   offset and the size of each field, and its size, from @offsetOf and
-//   @sizeOf, in _Static_asserts against offsetof and sizeof of the C struct
+//   @sizeOf, in _Static_asserts against offsetof and sizeof of the C struct,
+//   and for each field of a pointer or a scalar type whether it is a
+//   pointer, as ACTON_GC_IS_POINTER in rts/common.h tells for the C member:
+//   Zig takes the descriptors and kinds of the collector from the mirrors
 // - an imported or exported function gets a C prototype, which conflicts
 //   with the declaration in a header if the types differ
 // - an imported or exported variable gets its size checked
@@ -50,10 +53,13 @@ pub const acton_c_checks = true;
 const files = .{
     .{ "builtin/common.zig", @import("builtin/common.zig") },
     .{ "builtin/bool.zig", @import("builtin/bool.zig") },
+    .{ "builtin/class_hierarchy.zig", @import("builtin/class_hierarchy.zig") },
     .{ "builtin/complex.zig", @import("builtin/complex.zig") },
+    .{ "builtin/exceptions.zig", @import("builtin/exceptions.zig") },
     .{ "builtin/float.zig", @import("builtin/float.zig") },
     .{ "builtin/int.zig", @import("builtin/int.zig") },
     .{ "builtin/range.zig", @import("builtin/range.zig") },
+    .{ "builtin/registration.zig", @import("builtin/registration.zig") },
     .{ "builtin/slice.zig", @import("builtin/slice.zig") },
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
@@ -206,8 +212,8 @@ fn cType(comptime T: type, comptime where: []const u8) []const u8 {
             .pointer => |p| blk: {
                 if (p.size == .slice) @compileError(where ++ ": a slice has no C type");
                 const quals = (if (p.attrs.@"const") " const" else "") ++ (if (p.attrs.@"volatile") " volatile" else "");
+                // A Zig function is const, a C function has no qualifier
                 if (@typeInfo(p.child) == .@"fn") {
-                    if (quals.len > 0) @compileError(where ++ ": a function pointer is const in C");
                     const f = @typeInfo(p.child).@"fn";
                     comptime var params: []const u8 = "";
                     for (f.param_types, 0..) |P, i|
@@ -312,7 +318,20 @@ fn fields(comptime T: type, comptime cname: []const u8, comptime path: []const u
         out = out ++ check("offsetof(" ++ cname ++ ", " ++ member ++ ") == " ++ number(offset), where ++ ": " ++ member);
         if (@sizeOf(F) > 0)
             out = out ++ check("sizeof(((" ++ cname ++ " *)0)->" ++ member ++ ") == " ++ number(@sizeOf(F)), where ++ ": " ++ member);
+        if (isPointer(F)) |p|
+            out = out ++ check("ACTON_GC_IS_POINTER(" ++ cname ++ ", " ++ member ++ ") == " ++ (if (p) "1" else "0"), where ++ ": " ++ member ++ (if (p) " is a pointer" else " is no pointer"));
         if (nested) out = out ++ fields(F, cname, member ++ ".", offset, where);
     }
     return out;
+}
+
+// Whether a field of type F is a pointer, which the collector scans, or null
+// for a type that is neither a pointer nor a scalar
+fn isPointer(comptime F: type) ?bool {
+    return switch (@typeInfo(F)) {
+        .pointer => |p| p.size != .slice,
+        .optional => |o| if (@typeInfo(o.child) == .pointer) true else null,
+        .int, .float, .bool, .@"enum" => false,
+        else => null,
+    };
 }

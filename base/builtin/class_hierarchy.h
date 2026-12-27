@@ -6,18 +6,21 @@
 // the class's instances in the collector's format (gc/gc_mark.h), for the
 // class kind (ACTON_GC_CLASS_KIND in rts/common.h), whose objects the
 // collector scans by the descriptor that their first word leads to. Every
-// class struct holds the descriptor of its instance struct, which
-// ACTON_GC_DESCRIBE sets at start-up from the field list of that struct: the
-// module initialization for the classes that the code generator initializes,
-// $register_builtin and $register_rts for the class structs of base/builtin
-// and the RTS, and the C extension of a module for a class struct that it
-// defines, as logging does for its witness. The objects of the class kind
-// are those allocated by their field lists (ACTON_GC_KIND in rts/common.h),
-// or in Zig by their structs (kindOf in builtin/common.zig), with a pointer
-// after a scalar or more than seven pointers before one, actors among them,
-// and those that base allocates by hand in the class kind, such as messages,
-// the construction contexts of the RTS, the views, nodes and iterators of str
-// and bytes and the tables of dicts and sets.
+// class struct holds the descriptor of its instance struct. ACTON_GC_DESCRIBE
+// sets it at start-up from the field list of that struct: the module
+// initialization for the classes that the code generator initializes,
+// $register_rts for the class structs of the RTS, and the C extension of a
+// module for a class struct that it defines, as logging does for its witness.
+// $register_builtin (builtin/registration.zig) sets those of the C class
+// structs of base/builtin from Zig mirrors of their instance structs, and a
+// class struct that Zig defines holds its descriptor from the start. The
+// objects of the class kind are those allocated by their field lists
+// (ACTON_GC_KIND in rts/common.h), or in Zig by their structs (kindOf in
+// builtin/common.zig), with a pointer after a scalar or more than seven
+// pointers before one, actors among them, and those that base allocates by
+// hand in the class kind, such as messages, the construction contexts of
+// the RTS, the views, nodes and iterators of str and bytes and the tables of
+// dicts and sets.
 // The other objects are of the normal kind, the pointer-free kind or a
 // count kind, which do not read it.
 //
@@ -112,7 +115,6 @@ struct $Serializable {
 ACTON_GC_CHECK_FIELDS(struct $Serializable, $SerializableG_GCFIELDS, 1);
 
 extern struct $SerializableG_class $SerializableG_methods;
-$Serializable $SerializableG_new();
   
 
 // Stateless protocol entry points share the native, witness-free workers.

@@ -24,7 +24,7 @@ pub const c = struct {
 
 // B_bytes
 pub const bytes = extern struct {
-    class: usize,
+    class: *const anyopaque,
     nbytes: i64,              // length in bytes
     bytes: ?[*]const u8,      // nbytes bytes, not NUL-terminated; null in a node
     base: ?*bytes,            // as in struct B_bytes in builtin/str.h
@@ -49,14 +49,14 @@ pub fn new_bytes(nbytes: usize) *bytes {
 
 // B_NoneType
 pub const none = extern struct {
-    class: usize,
+    class: *const anyopaque,
 
     pub const c_name = "struct B_NoneType";
 };
 
 // B_str
 pub const str = extern struct {
-    class: usize,
+    class: *const anyopaque,
     nbytes: i64,              // length of str in bytes
     nchars: i64,              // length of str in Unicode chars
     bytes: ?[*]const u8,      // nbytes bytes of UTF-8, not NUL-terminated;
