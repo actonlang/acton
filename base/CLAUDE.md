@@ -37,13 +37,13 @@ cd base && zig build
 - Interfaces to C builtins
 - Env and its service actors: env.vars (EnvVar), env.stdio (Stdio) and
   env.process (EnvProcess, which starts Process and RunProcess), with their
-  C in `__builtin__.ext.c` and `builtin/env.c`
+  code in `__builtin__.ext.c` and `builtin/env.zig`
 - env.random (EnvRandom), a class whose methods run in the calling actor,
   with secure random bytes from a per-thread ChaCha8 generator in
   `base/__root.zig`, and the Random protocol it implements
 - An extension written in `__builtin__.act`, such as EnvRandom(Random), needs
   its witness object (`B_RandomD_EnvRandomG_witness`) defined by hand in
-  `builtin/staticWitnesses.c` and declared in `builtin/staticWitnesses.h`;
+  `builtin/staticWitnesses.zig` and declared in `builtin/staticWitnesses.h`;
   the compiler generates only its class
 - A method in `__builtin__.act` cannot share its name with a builtin type
   (`int`, `bytes`, `u64`, ...): inside the class or protocol body the method
@@ -107,19 +107,19 @@ typedef struct {
   comptime. `int.h` has what C inlines: their box structs, the box
   functions and the `/`, `//` and `%` functions, written out for each type,
   and checks of the C layouts that `int.zig` mirrors. There is no `int.c`
-- `bigint.c/h` - Arbitrary precision integers
-- `float.c/h` - 64-bit floating point
-- `complex.c/h` - Complex numbers
+- `bigint.zig`, `bigint.h` - Arbitrary precision integers
+- `float.zig`, `float.h` - 64-bit floating point
+- `complex.zig` - Complex numbers
 
 #### Collections
 - `list.c/h` - Dynamic arrays
-- `dict.c/h` - Hash maps
-- `set.c/h` - Hash sets
-- `tuple.c/h` - Immutable sequences
+- `dict.zig`, `dict.h` - Hash maps
+- `set.zig`, `set.h` - Hash sets
+- `tuple.zig`, `tuple.h` - Immutable sequences
 
 #### Text and Binary
-- `str.c/h` - Unicode strings
-- `bytes.c/h` - Binary data
+- `str.c`, `str.zig`, `str.h` - Unicode strings (str) and binary data
+  (bytes and bytearray)
 
 ### Memory Management
 All builtin types follow Acton's memory model:
