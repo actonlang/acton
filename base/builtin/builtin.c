@@ -25,7 +25,6 @@
 #include "cell.c"
 // #include "atom.c"
 #include "cptr.c"
-#include "bigint.c"
 #include "array.c"
 #include "bitarray.c"
 #include "bitset.c"

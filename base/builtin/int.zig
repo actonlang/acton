@@ -25,6 +25,7 @@ const common = @import("common.zig");
 const str = @import("str.zig");
 const float = @import("float.zig");
 const complex = @import("complex.zig");
+const bigint = @import("bigint.zig");
 
 const IntType = struct {
     T: type,
@@ -101,23 +102,6 @@ const Tuple = extern struct {
     pub const c_name = "struct B_tuple";
 };
 
-// A zz_struct of bsdnt, the value of a bigint
-const Zz = extern struct {
-    n: [*]u64,
-    size: i64,
-    alloc: i64,
-
-    pub const c_name = "zz_struct";
-};
-
-// struct B_bigint in bigint.h
-const Bigint = extern struct {
-    class: *Class,
-    val: Zz,
-
-    pub const c_name = "struct B_bigint";
-};
-
 // struct B_ValueError and struct B_ZeroDivisionError in __builtin__.h. A
 // static one is a var, as common.Exception says.
 const ExceptionObject = extern struct {
@@ -150,8 +134,6 @@ pub const c = struct {
 
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
     pub extern fn acton_malloc(size: usize) ?*anyopaque;
-    pub extern fn B_bigintG_new(a: *Atom, base: ?*Int) *Bigint;
-    pub extern fn get_str(n: *Zz) [*:0]u8;
     pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
     pub extern fn @"$val_deserialize"(state: *State) ?*anyopaque;
 };
@@ -277,14 +259,14 @@ fn Fixed(comptime t: IntType) type {
         // B_<name>G_new: the atom a, read in base, as a T. ValueError if it
         // is out of range.
         fn new(a: *Atom, base: ?*Int) callconv(.c) S {
-            const b = c.B_bigintG_new(a, base);
-            const n: u64 = if (b.val.size == 0) 0 else b.val.n[0];
+            const b = bigint.new(a, @ptrCast(base));
+            const n: u64 = if (b.val.size == 0) 0 else b.val.n.?[0];
             if (b.val.size == 0 or b.val.size == 1) {
                 if (n <= std.math.maxInt(T)) return @intCast(n);
             } else if (signed and b.val.size == -1) {
                 if (n <= @abs(@as(i128, std.math.minInt(T)))) return @intCast(-@as(i128, n));
             }
-            raiseValueError(&.{ name ++ "(): value ", std.mem.span(c.get_str(&b.val)), " out of range for type " ++ name });
+            raiseValueError(&.{ name ++ "(): value ", std.mem.span(bigint.getStr(&b.val)), " out of range for type " ++ name });
         }
 
         // B_<name>_str and B_<name>_repr, which are the same

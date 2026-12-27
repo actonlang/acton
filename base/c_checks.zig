@@ -55,6 +55,7 @@ pub const acton_c_checks = true;
 // The files that the check covers, with their names for the messages
 const files = .{
     .{ "builtin/common.zig", @import("builtin/common.zig") },
+    .{ "builtin/bigint.zig", @import("builtin/bigint.zig") },
     .{ "builtin/bool.zig", @import("builtin/bool.zig") },
     .{ "builtin/builtin_functions.zig", @import("builtin/builtin_functions.zig") },
     .{ "builtin/class_hierarchy.zig", @import("builtin/class_hierarchy.zig") },
