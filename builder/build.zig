@@ -568,6 +568,8 @@ pub fn build(b: *std.Build) void {
                 }),
             });
             if (enable_lto) executable.lto = .thin;
+            // The shared library of base has the handlers of undefined behaviour.
+            if (shared) executable.bundle_ubsan_rt = false;
             if (mimalloc) |allocator| executable.root_module.addObject(allocator);
             // Build relative path for the executable source file
             const exe_rel_path = b.allocator.alloc(u8, 9 + entry.file_path.len) catch @panic("OOM");

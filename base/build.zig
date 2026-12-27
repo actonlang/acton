@@ -633,6 +633,8 @@ pub fn build(b: *std.Build) void {
     if (shared) {
         // The program defines $ROOTINIT and $ROOT.
         libActon.linker_allow_shlib_undefined = true;
+        // The handlers of undefined behaviour, for the C code of programs
+        libActon.bundle_ubsan_rt = true;
         var modules: std.array_hash_map.Auto(*std.Build.Module, *std.Build.Module) = .empty;
         libActon.root_module = sharedModule(b, libActon.root_module, &modules);
     }
