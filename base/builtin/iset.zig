@@ -32,11 +32,11 @@ extern var B_isetG_methods: Class;
 extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 extern fn zig_hash_wyhash_update(hasher: *anyopaque, bytes: [*]const u8, n: usize) void;
 
-export fn B_iset_bool(s: *Iset) callconv(.c) bool {
+fn B_iset_bool(s: *Iset) callconv(.c) bool {
     return s.numelements > 0;
 }
 
-export fn B_iset_contains(s: *Iset, x: Word) callconv(.c) bool {
+fn B_iset_contains(s: *Iset, x: Word) callconv(.c) bool {
     return impl.lookup(s, x) != null;
 }
 
@@ -70,26 +70,26 @@ fn result(res: *Iset, a: *Iset) *Iset {
     return if (res.numelements == a.numelements) a else res;
 }
 
-export fn B_iset_or(a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_iset_or(a: *Iset, b: *Iset) callconv(.c) *Iset {
     if (b.numelements > a.numelements) return B_iset_or(b, a);
     if (a == b or b.numelements == 0) return a;
     if (impl.isFew(a, b.len())) return impl.eitherFew(a, b);
     return result(set.B_set_ior(copied(a, b.len()), flat(b)), a);
 }
 
-export fn B_iset_and(a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_iset_and(a: *Iset, b: *Iset) callconv(.c) *Iset {
     if (b.numelements < a.numelements) return B_iset_and(b, a);
     if (a == b) return a;
     return result(if (areFlat(a, b)) impl.newValue(set.both(a, b)) else filtered(a, b, true), a);
 }
 
-export fn B_iset_sub(a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_iset_sub(a: *Iset, b: *Iset) callconv(.c) *Iset {
     if (b.numelements == 0) return a;
     if (impl.isFew(a, b.len())) return impl.withoutFew(a, b);
     return result(if (areFlat(a, b)) set.B_set_isub(copied(a, 0), b) else filtered(a, b, false), a);
 }
 
-export fn B_iset_xor(a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_iset_xor(a: *Iset, b: *Iset) callconv(.c) *Iset {
     if (b.numelements > a.numelements) return B_iset_xor(b, a);
     if (b.numelements == 0) return a;
     if (impl.isFew(a, b.len())) return impl.oneOfFew(a, b);
@@ -101,21 +101,21 @@ fn isPart(a: *const Iset, b: *const Iset) bool {
     return if (areFlat(a, b)) set.isPart(a, b) else impl.isPart(a, b, {});
 }
 
-export fn B_iset_eq(a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_iset_eq(a: *Iset, b: *Iset) callconv(.c) bool {
     if (a == b) return true;
     if (areFlat(a, b)) return a.table == b.table or set.equal(a, b);
     return a.numelements == b.numelements and impl.isPart(a, b, {});
 }
 
-export fn B_iset_gt(a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_iset_gt(a: *Iset, b: *Iset) callconv(.c) bool {
     return a.numelements > b.numelements and isPart(b, a);
 }
 
-export fn B_iset_ge(a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_iset_ge(a: *Iset, b: *Iset) callconv(.c) bool {
     return a.numelements >= b.numelements and isPart(b, a);
 }
 
-export fn B_iset_isdisjoint(a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_iset_isdisjoint(a: *Iset, b: *Iset) callconv(.c) bool {
     if (areFlat(a, b)) return set.isApart(a, b);
     return if (b.numelements < a.numelements) impl.isApart(b, a) else impl.isApart(a, b);
 }
@@ -139,7 +139,7 @@ const Hashes = struct {
     }
 };
 
-export fn B_iset_hash(s: *Iset, hasher: *Hasher) callconv(.c) Word {
+fn B_iset_hash(s: *Iset, hasher: *Hasher) callconv(.c) Word {
     const n: u64 = @bitCast(s.numelements);
     var hashes: Hashes = .{ .xors = Hashes.odd ^ n };
     if (s.isChanged()) {
@@ -156,7 +156,7 @@ export fn B_iset_hash(s: *Iset, hasher: *Hasher) callconv(.c) Word {
 // Construction, freeze and formatting /////////////////////////////////////////
 
 // A flat iset of the elements of iterable: iterable itself if it is one
-export fn B_isetG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
+fn B_isetG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
     if (wit != null and iterable != null) {
         if (set.asSet(hashwit, iterable.?)) |s| {
             if (s.class == &B_isetG_methods and !s.isChanged()) return s;
@@ -165,7 +165,7 @@ export fn B_isetG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callc
     return impl.newValue(set.collected(hashwit, wit, iterable));
 }
 
-export fn B_isetD___init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+fn B_isetD___init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
     const s = B_isetG_new(hashwit, wit, iterable);
     const class = self.class;
     self.* = s.*;
@@ -174,22 +174,22 @@ export fn B_isetD___init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, ite
 }
 
 // A flat iset with the elements of s in a table of its own
-export fn B_FreezeD_setD_freeze(_: *anyopaque, s: *Iset) callconv(.c) *Iset {
+fn B_FreezeD_setD_freeze(_: *anyopaque, s: *Iset) callconv(.c) *Iset {
     return impl.newValue(impl.copy(s, 0));
 }
 
-export fn B_iset_str(s: *Iset, elements: *Show) callconv(.c) *Str {
+fn B_iset_str(s: *Iset, elements: *Show) callconv(.c) *Str {
     return @"$FORMAT_len"("iset(%s)", 8, set.B_set_str(flat(s), elements));
 }
 
 // Serialization ///////////////////////////////////////////////////////////////
 
 // An iset is restored flat
-export fn B_isetD___serialize__(s: *Iset, state: *State) callconv(.c) void {
+fn B_isetD___serialize__(s: *Iset, state: *State) callconv(.c) void {
     set.serializePayload(flat(s), class_id, state);
 }
 
-export fn B_isetD___deserialize__(restored: ?*Iset, state: *State) callconv(.c) *Iset {
+fn B_isetD___deserialize__(restored: ?*Iset, state: *State) callconv(.c) *Iset {
     const s = dict.restoredValue(Iset, &B_isetG_methods, restored, state);
     set.deserializePayload(s, state.takeRow(), state);
     return s;
@@ -197,7 +197,7 @@ export fn B_isetD___deserialize__(restored: ?*Iset, state: *State) callconv(.c) 
 
 // Iterators ///////////////////////////////////////////////////////////////////
 
-export fn B_iset_iter_start(it: *Iter, src: *Iset) callconv(.c) void {
+fn B_iset_iter_start(it: *Iter, src: *Iset) callconv(.c) void {
     it.start(src);
 }
 
@@ -218,10 +218,10 @@ fn serializeIter(it: *Iter, state: *State) callconv(.c) void {
     common.stepSerialize(int.boxed(nxt), state);
 }
 
-export var B_IteratorD_isetG_methods: common.IteratorClass(Iter, Iset) =
+var B_IteratorD_isetG_methods: common.IteratorClass(Iter, Iset) =
     idict.iteratorClass(impl, &B_IteratorD_isetG_methods, "B_IteratorD_iset", &serializeIter, dict.readKey);
 
-export fn B_iset_iter(s: *Iset) callconv(.c) *Iterator {
+fn B_iset_iter(s: *Iset) callconv(.c) *Iterator {
     return @ptrCast(Iter.new(&B_IteratorD_isetG_methods, s));
 }
 
@@ -234,82 +234,130 @@ const SetWitness = extern struct {
     element: *Hashable,
 };
 
-export fn B_ISetD_isetD___iter__(_: *anyopaque, s: *Iset) callconv(.c) *Iterator {
+fn B_ISetD_isetD___iter__(_: *anyopaque, s: *Iset) callconv(.c) *Iterator {
     return B_iset_iter(s);
 }
 
-export fn B_ISetD_isetD___fromiter__(wit: *SetWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
+fn B_ISetD_isetD___fromiter__(wit: *SetWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
     return B_isetG_new(wit.element, iterable_wit, iterable);
 }
 
-export fn B_ISetD_isetD___len__(_: *anyopaque, s: *Iset) callconv(.c) i64 {
+fn B_ISetD_isetD___len__(_: *anyopaque, s: *Iset) callconv(.c) i64 {
     return s.numelements;
 }
 
-export fn B_ISetD_isetD___contains__(_: *anyopaque, s: *Iset, x: Word) callconv(.c) bool {
+fn B_ISetD_isetD___contains__(_: *anyopaque, s: *Iset, x: Word) callconv(.c) bool {
     return B_iset_contains(s, x);
 }
 
-export fn B_ISetD_isetD___containsnot__(_: *anyopaque, s: *Iset, x: Word) callconv(.c) bool {
+fn B_ISetD_isetD___containsnot__(_: *anyopaque, s: *Iset, x: Word) callconv(.c) bool {
     return !B_iset_contains(s, x);
 }
 
-export fn B_ISetD_isetD_isdisjoint(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_ISetD_isetD_isdisjoint(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return B_iset_isdisjoint(a, b);
 }
 
-export fn B_OrdD_ISetD_isetD___eq__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_OrdD_ISetD_isetD___eq__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return B_iset_eq(a, b);
 }
 
-export fn B_OrdD_ISetD_isetD___ne__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_OrdD_ISetD_isetD___ne__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return !B_iset_eq(a, b);
 }
 
-export fn B_OrdD_ISetD_isetD___lt__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_OrdD_ISetD_isetD___lt__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return B_iset_gt(b, a);
 }
 
-export fn B_OrdD_ISetD_isetD___le__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_OrdD_ISetD_isetD___le__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return B_iset_ge(b, a);
 }
 
-export fn B_OrdD_ISetD_isetD___gt__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_OrdD_ISetD_isetD___gt__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return B_iset_gt(a, b);
 }
 
-export fn B_OrdD_ISetD_isetD___ge__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
+fn B_OrdD_ISetD_isetD___ge__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
     return B_iset_ge(a, b);
 }
 
-export fn B_MinusD_ISetD_isetD___sub__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_MinusD_ISetD_isetD___sub__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
     return B_iset_sub(a, b);
 }
 
-export fn B_LogicalD_ISetD_isetD___and__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_LogicalD_ISetD_isetD___and__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
     return B_iset_and(a, b);
 }
 
-export fn B_LogicalD_ISetD_isetD___or__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_LogicalD_ISetD_isetD___or__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
     return B_iset_or(a, b);
 }
 
-export fn B_LogicalD_ISetD_isetD___xor__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
+fn B_LogicalD_ISetD_isetD___xor__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
     return B_iset_xor(a, b);
 }
 
-export fn B_HashableD_isetD_hash(_: *anyopaque, s: *Iset, hasher: *Hasher) callconv(.c) Word {
+fn B_HashableD_isetD_hash(_: *anyopaque, s: *Iset, hasher: *Hasher) callconv(.c) Word {
     return B_iset_hash(s, hasher);
 }
 
-export fn B_BoolD_isetD___bool__(_: *anyopaque, s: *Iset) callconv(.c) bool {
+fn B_BoolD_isetD___bool__(_: *anyopaque, s: *Iset) callconv(.c) bool {
     return s.numelements > 0;
 }
 
-export fn B_ShowD_isetD___str__(wit: *set.ShowWitness, s: *Iset) callconv(.c) *Str {
+fn B_ShowD_isetD___str__(wit: *set.ShowWitness, s: *Iset) callconv(.c) *Str {
     return B_iset_str(s, wit.element);
 }
 
-export fn B_ShowD_isetD___repr__(wit: *set.ShowWitness, s: *Iset) callconv(.c) *Str {
+fn B_ShowD_isetD___repr__(wit: *set.ShowWitness, s: *Iset) callconv(.c) *Str {
     return B_iset_str(s, wit.element);
+}
+
+// What this file exports
+pub const c_exports = .{
+    .{ "B_iset_bool", &B_iset_bool },
+    .{ "B_iset_contains", &B_iset_contains },
+    .{ "B_iset_or", &B_iset_or },
+    .{ "B_iset_and", &B_iset_and },
+    .{ "B_iset_sub", &B_iset_sub },
+    .{ "B_iset_xor", &B_iset_xor },
+    .{ "B_iset_eq", &B_iset_eq },
+    .{ "B_iset_gt", &B_iset_gt },
+    .{ "B_iset_ge", &B_iset_ge },
+    .{ "B_iset_isdisjoint", &B_iset_isdisjoint },
+    .{ "B_iset_hash", &B_iset_hash },
+    .{ "B_isetG_new", &B_isetG_new },
+    .{ "B_isetD___init__", &B_isetD___init__ },
+    .{ "B_FreezeD_setD_freeze", &B_FreezeD_setD_freeze },
+    .{ "B_iset_str", &B_iset_str },
+    .{ "B_isetD___serialize__", &B_isetD___serialize__ },
+    .{ "B_isetD___deserialize__", &B_isetD___deserialize__ },
+    .{ "B_iset_iter_start", &B_iset_iter_start },
+    .{ "B_IteratorD_isetG_methods", &B_IteratorD_isetG_methods },
+    .{ "B_iset_iter", &B_iset_iter },
+    .{ "B_ISetD_isetD___iter__", &B_ISetD_isetD___iter__ },
+    .{ "B_ISetD_isetD___fromiter__", &B_ISetD_isetD___fromiter__ },
+    .{ "B_ISetD_isetD___len__", &B_ISetD_isetD___len__ },
+    .{ "B_ISetD_isetD___contains__", &B_ISetD_isetD___contains__ },
+    .{ "B_ISetD_isetD___containsnot__", &B_ISetD_isetD___containsnot__ },
+    .{ "B_ISetD_isetD_isdisjoint", &B_ISetD_isetD_isdisjoint },
+    .{ "B_OrdD_ISetD_isetD___eq__", &B_OrdD_ISetD_isetD___eq__ },
+    .{ "B_OrdD_ISetD_isetD___ne__", &B_OrdD_ISetD_isetD___ne__ },
+    .{ "B_OrdD_ISetD_isetD___lt__", &B_OrdD_ISetD_isetD___lt__ },
+    .{ "B_OrdD_ISetD_isetD___le__", &B_OrdD_ISetD_isetD___le__ },
+    .{ "B_OrdD_ISetD_isetD___gt__", &B_OrdD_ISetD_isetD___gt__ },
+    .{ "B_OrdD_ISetD_isetD___ge__", &B_OrdD_ISetD_isetD___ge__ },
+    .{ "B_MinusD_ISetD_isetD___sub__", &B_MinusD_ISetD_isetD___sub__ },
+    .{ "B_LogicalD_ISetD_isetD___and__", &B_LogicalD_ISetD_isetD___and__ },
+    .{ "B_LogicalD_ISetD_isetD___or__", &B_LogicalD_ISetD_isetD___or__ },
+    .{ "B_LogicalD_ISetD_isetD___xor__", &B_LogicalD_ISetD_isetD___xor__ },
+    .{ "B_HashableD_isetD_hash", &B_HashableD_isetD_hash },
+    .{ "B_BoolD_isetD___bool__", &B_BoolD_isetD___bool__ },
+    .{ "B_ShowD_isetD___str__", &B_ShowD_isetD___str__ },
+    .{ "B_ShowD_isetD___repr__", &B_ShowD_isetD___repr__ },
+};
+
+comptime {
+    common.exportAll(@This());
 }

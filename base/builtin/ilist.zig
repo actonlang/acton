@@ -37,28 +37,28 @@ extern fn normalize_slice(slc: *anyopaque, len: i64, slen: *i64, start: *i64, st
 extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) void;
 extern fn @"$val_deserialize"(state: *State) usize;
 
-export fn B_ilist_run(il: *Ilist, i: i64, start: *i64, n: *i64) callconv(.c) [*]const Word {
+fn B_ilist_run(il: *Ilist, i: i64, start: *i64, n: *i64) callconv(.c) [*]const Word {
     const run = ilist.runAt(il, @intCast(i));
     start.* = @intCast(run.start);
     n.* = @intCast(run.data.len);
     return run.data.ptr;
 }
 
-export fn B_ilist_contiguous(il: *Ilist) callconv(.c) *Ilist {
+fn B_ilist_contiguous(il: *Ilist) callconv(.c) *Ilist {
     return ilist.contiguous(il);
 }
 
-export fn B_ilist_bool(il: *Ilist) callconv(.c) bool {
+fn B_ilist_bool(il: *Ilist) callconv(.c) bool {
     return il.length > 0;
 }
 
-export fn B_ilist_getitem(il: *Ilist, n: i64) callconv(.c) Word {
+fn B_ilist_getitem(il: *Ilist, n: i64) callconv(.c) Word {
     const i = if (n < 0) il.length + n else n;
     if (i < 0 or i >= il.length) B_IndexError_raise(i, &list_getitem_msg);
     return ilist.get(il, @intCast(i));
 }
 
-export fn B_ilist_getslice(il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
+fn B_ilist_getslice(il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
     var start: i64 = undefined;
     var stop: i64 = undefined;
     var step: i64 = undefined;
@@ -72,19 +72,19 @@ export fn B_ilist_getslice(il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
     return ilist.fromElems(data);
 }
 
-export fn B_ilist_add(a: *Ilist, b: *Ilist) callconv(.c) *Ilist {
+fn B_ilist_add(a: *Ilist, b: *Ilist) callconv(.c) *Ilist {
     return ilist.add(a, b);
 }
 
-export fn B_ilist_mul(il: *Ilist, count: i64) callconv(.c) *Ilist {
+fn B_ilist_mul(il: *Ilist, count: i64) callconv(.c) *Ilist {
     return ilist.mul(il, count);
 }
 
-export fn B_ilist_zero() callconv(.c) *Ilist {
+fn B_ilist_zero() callconv(.c) *Ilist {
     return @constCast(&ilist.empty);
 }
 
-export fn B_ilist_str(il: *Ilist, elements: *Show) callconv(.c) *Str {
+fn B_ilist_str(il: *Ilist, elements: *Show) callconv(.c) *Str {
     const flat: *List = @ptrCast(ilist.contiguous(il));
     return @"$FORMAT_len"("ilist(%s)", 9, B_list_base_str(flat, elements));
 }
@@ -119,7 +119,7 @@ fn contains(il: *Ilist, wit: *Eq, x: Word) bool {
 // Construction, freeze and serialization //////////////////////////////////////
 
 // A flat ilist with the elements of list in an array of its own
-export fn B_FreezeD_listD_freeze(_: *anyopaque, list: *List) callconv(.c) *Ilist {
+fn B_FreezeD_listD_freeze(_: *anyopaque, list: *List) callconv(.c) *Ilist {
     if (list.length == 0) return B_ilist_zero();
     const data = common.elems(@intCast(list.length));
     @memcpy(data, list.data.?[0..data.len]);
@@ -127,7 +127,7 @@ export fn B_FreezeD_listD_freeze(_: *anyopaque, list: *List) callconv(.c) *Ilist
 }
 
 // A flat ilist of the elements of iterable: iterable itself if it is one
-export fn B_ilistG_new(iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Ilist {
+fn B_ilistG_new(iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Ilist {
     const x = iterable orelse return B_ilist_zero();
     const wit = iterable_wit orelse return B_ilist_zero();
     if (wit == &B_CollectionD_ISequenceD_ilistG_instance) {
@@ -141,7 +141,7 @@ export fn B_ilistG_new(iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *I
     return if (list.length == 0) B_ilist_zero() else ilist.fromElems(list.data.?[0..@intCast(list.length)]);
 }
 
-export fn B_ilistD___init__(self: *Ilist, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+fn B_ilistD___init__(self: *Ilist, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
     const il = B_ilistG_new(wit, iterable);
     self.data = il.data;
     self.length = il.length;
@@ -152,7 +152,7 @@ export fn B_ilistD___init__(self: *Ilist, wit: ?*Iterable, iterable: Word) callc
 // class_id is above ITEM_ID, so $step_serialize has emitted the header row and
 // $step_deserialize has read it. The next row holds the length, and the rows
 // of the elements follow.
-export fn B_ilistD___serialize__(il: *Ilist, state: *State) callconv(.c) void {
+fn B_ilistD___serialize__(il: *Ilist, state: *State) callconv(.c) void {
     @"$val_serialize"(class_id, &il.length, state);
     var r: ilist.Reader = .{ .il = il };
     for (0..il.len()) |i| common.stepSerialize(r.read(i), state);
@@ -167,7 +167,7 @@ fn unfilled(comptime T: type, class: *const anyopaque, state: *State) *T {
 }
 
 // Every form is restored flat
-export fn B_ilistD___deserialize__(restored: ?*Ilist, state: *State) callconv(.c) *Ilist {
+fn B_ilistD___deserialize__(restored: ?*Ilist, state: *State) callconv(.c) *Ilist {
     const self = restored orelse unfilled(Ilist, &B_ilistG_methods, state);
     const len: i64 = @bitCast(@"$val_deserialize"(state));
     ilist.checkLen(len);
@@ -235,7 +235,7 @@ const IlistIterator = extern struct {
     }
 };
 
-export var B_IteratorD_ilistG_methods: common.IteratorClass(IlistIterator, Ilist) = .{
+var B_IteratorD_ilistG_methods: common.IteratorClass(IlistIterator, Ilist) = .{
     .class = .{ .name = "B_IteratorD_ilist", .superclass = &B_IteratorG_methods },
     .__init__ = IlistIterator.init,
     .__serialize__ = IlistIterator.serialize,
@@ -243,16 +243,16 @@ export var B_IteratorD_ilistG_methods: common.IteratorClass(IlistIterator, Ilist
     .__next__ = IlistIterator.next,
 };
 
-export fn B_ilist_iter_init(it: *IlistIterator, src: *Ilist) callconv(.c) *Iterator {
+fn B_ilist_iter_init(it: *IlistIterator, src: *Ilist) callconv(.c) *Iterator {
     it.* = .{ .src = src };
     return @ptrCast(it);
 }
 
-export fn B_ilist_iter(il: *Ilist) callconv(.c) *Iterator {
+fn B_ilist_iter(il: *Ilist) callconv(.c) *Iterator {
     return @ptrCast(common.new(IlistIterator{ .src = il }));
 }
 
-export fn B_ilist_reversed(il: *Ilist) callconv(.c) *Iterator {
+fn B_ilist_reversed(il: *Ilist) callconv(.c) *Iterator {
     if (il.length == 0) return B_ilist_iter(il);
     const data = common.elems(il.len());
     var r: ilist.Reader = .{ .il = il };
@@ -262,39 +262,39 @@ export fn B_ilist_reversed(il: *Ilist) callconv(.c) *Iterator {
 
 // Protocols ///////////////////////////////////////////////////////////////////
 
-export fn B_ISequenceD_ilistD___getitem__(_: *anyopaque, il: *Ilist, n: *common.Int) callconv(.c) Word {
+fn B_ISequenceD_ilistD___getitem__(_: *anyopaque, il: *Ilist, n: *common.Int) callconv(.c) Word {
     return B_ilist_getitem(il, n.val);
 }
 
-export fn B_ISequenceD_ilistD___getslice__(_: *anyopaque, il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
+fn B_ISequenceD_ilistD___getslice__(_: *anyopaque, il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
     return B_ilist_getslice(il, slc);
 }
 
-export fn B_ISequenceD_ilistD___reversed__(_: *anyopaque, il: *Ilist) callconv(.c) *Iterator {
+fn B_ISequenceD_ilistD___reversed__(_: *anyopaque, il: *Ilist) callconv(.c) *Iterator {
     return B_ilist_reversed(il);
 }
 
-export fn B_CollectionD_ISequenceD_ilistD___iter__(_: *anyopaque, il: *Ilist) callconv(.c) *Iterator {
+fn B_CollectionD_ISequenceD_ilistD___iter__(_: *anyopaque, il: *Ilist) callconv(.c) *Iterator {
     return B_ilist_iter(il);
 }
 
-export fn B_CollectionD_ISequenceD_ilistD___fromiter__(_: *anyopaque, wit: ?*Iterable, iterable: Word) callconv(.c) *Ilist {
+fn B_CollectionD_ISequenceD_ilistD___fromiter__(_: *anyopaque, wit: ?*Iterable, iterable: Word) callconv(.c) *Ilist {
     return B_ilistG_new(wit, iterable);
 }
 
-export fn B_CollectionD_ISequenceD_ilistD___len__(_: *anyopaque, il: *Ilist) callconv(.c) i64 {
+fn B_CollectionD_ISequenceD_ilistD___len__(_: *anyopaque, il: *Ilist) callconv(.c) i64 {
     return il.length;
 }
 
-export fn B_TimesD_ISequenceD_ilistD___add__(_: *anyopaque, a: *Ilist, b: *Ilist) callconv(.c) *Ilist {
+fn B_TimesD_ISequenceD_ilistD___add__(_: *anyopaque, a: *Ilist, b: *Ilist) callconv(.c) *Ilist {
     return ilist.add(a, b);
 }
 
-export fn B_TimesD_ISequenceD_ilistD___zero__(_: *anyopaque) callconv(.c) *Ilist {
+fn B_TimesD_ISequenceD_ilistD___zero__(_: *anyopaque) callconv(.c) *Ilist {
     return B_ilist_zero();
 }
 
-export fn B_TimesD_ISequenceD_ilistD___mul__(_: *anyopaque, il: *Ilist, n: *common.Int) callconv(.c) *Ilist {
+fn B_TimesD_ISequenceD_ilistD___mul__(_: *anyopaque, il: *Ilist, n: *common.Int) callconv(.c) *Ilist {
     return ilist.mul(il, n.val);
 }
 
@@ -305,11 +305,11 @@ const ContainerWitness = extern struct {
     elem: *Eq,
 };
 
-export fn B_ContainerD_ilistD___contains__(wit: *ContainerWitness, il: *Ilist, x: Word) callconv(.c) bool {
+fn B_ContainerD_ilistD___contains__(wit: *ContainerWitness, il: *Ilist, x: Word) callconv(.c) bool {
     return contains(il, wit.elem, x);
 }
 
-export fn B_ContainerD_ilistD___containsnot__(wit: *ContainerWitness, il: *Ilist, x: Word) callconv(.c) bool {
+fn B_ContainerD_ilistD___containsnot__(wit: *ContainerWitness, il: *Ilist, x: Word) callconv(.c) bool {
     return !contains(il, wit.elem, x);
 }
 
@@ -321,22 +321,64 @@ fn Witness(comptime Elem: type) type {
     };
 }
 
-export fn B_EqD_ilistD___eq__(wit: *Witness(Eq), a: *Ilist, b: *Ilist) callconv(.c) bool {
+fn B_EqD_ilistD___eq__(wit: *Witness(Eq), a: *Ilist, b: *Ilist) callconv(.c) bool {
     return equal(a, b, wit.elem);
 }
 
-export fn B_OrdD_ilistD___lt__(wit: *Witness(Ord), a: *Ilist, b: *Ilist) callconv(.c) bool {
+fn B_OrdD_ilistD___lt__(wit: *Witness(Ord), a: *Ilist, b: *Ilist) callconv(.c) bool {
     return less(a, b, wit.elem);
 }
 
-export fn B_BoolD_ilistD___bool__(_: *anyopaque, il: *Ilist) callconv(.c) bool {
+fn B_BoolD_ilistD___bool__(_: *anyopaque, il: *Ilist) callconv(.c) bool {
     return il.length > 0;
 }
 
-export fn B_ShowD_ilistD___str__(wit: *Witness(Show), il: *Ilist) callconv(.c) *Str {
+fn B_ShowD_ilistD___str__(wit: *Witness(Show), il: *Ilist) callconv(.c) *Str {
     return B_ilist_str(il, wit.elem);
 }
 
-export fn B_ShowD_ilistD___repr__(wit: *Witness(Show), il: *Ilist) callconv(.c) *Str {
+fn B_ShowD_ilistD___repr__(wit: *Witness(Show), il: *Ilist) callconv(.c) *Str {
     return B_ilist_str(il, wit.elem);
+}
+
+// What this file exports
+pub const c_exports = .{
+    .{ "B_ilist_run", &B_ilist_run },
+    .{ "B_ilist_contiguous", &B_ilist_contiguous },
+    .{ "B_ilist_bool", &B_ilist_bool },
+    .{ "B_ilist_getitem", &B_ilist_getitem },
+    .{ "B_ilist_getslice", &B_ilist_getslice },
+    .{ "B_ilist_add", &B_ilist_add },
+    .{ "B_ilist_mul", &B_ilist_mul },
+    .{ "B_ilist_zero", &B_ilist_zero },
+    .{ "B_ilist_str", &B_ilist_str },
+    .{ "B_FreezeD_listD_freeze", &B_FreezeD_listD_freeze },
+    .{ "B_ilistG_new", &B_ilistG_new },
+    .{ "B_ilistD___init__", &B_ilistD___init__ },
+    .{ "B_ilistD___serialize__", &B_ilistD___serialize__ },
+    .{ "B_ilistD___deserialize__", &B_ilistD___deserialize__ },
+    .{ "B_IteratorD_ilistG_methods", &B_IteratorD_ilistG_methods },
+    .{ "B_ilist_iter_init", &B_ilist_iter_init },
+    .{ "B_ilist_iter", &B_ilist_iter },
+    .{ "B_ilist_reversed", &B_ilist_reversed },
+    .{ "B_ISequenceD_ilistD___getitem__", &B_ISequenceD_ilistD___getitem__ },
+    .{ "B_ISequenceD_ilistD___getslice__", &B_ISequenceD_ilistD___getslice__ },
+    .{ "B_ISequenceD_ilistD___reversed__", &B_ISequenceD_ilistD___reversed__ },
+    .{ "B_CollectionD_ISequenceD_ilistD___iter__", &B_CollectionD_ISequenceD_ilistD___iter__ },
+    .{ "B_CollectionD_ISequenceD_ilistD___fromiter__", &B_CollectionD_ISequenceD_ilistD___fromiter__ },
+    .{ "B_CollectionD_ISequenceD_ilistD___len__", &B_CollectionD_ISequenceD_ilistD___len__ },
+    .{ "B_TimesD_ISequenceD_ilistD___add__", &B_TimesD_ISequenceD_ilistD___add__ },
+    .{ "B_TimesD_ISequenceD_ilistD___zero__", &B_TimesD_ISequenceD_ilistD___zero__ },
+    .{ "B_TimesD_ISequenceD_ilistD___mul__", &B_TimesD_ISequenceD_ilistD___mul__ },
+    .{ "B_ContainerD_ilistD___contains__", &B_ContainerD_ilistD___contains__ },
+    .{ "B_ContainerD_ilistD___containsnot__", &B_ContainerD_ilistD___containsnot__ },
+    .{ "B_EqD_ilistD___eq__", &B_EqD_ilistD___eq__ },
+    .{ "B_OrdD_ilistD___lt__", &B_OrdD_ilistD___lt__ },
+    .{ "B_BoolD_ilistD___bool__", &B_BoolD_ilistD___bool__ },
+    .{ "B_ShowD_ilistD___str__", &B_ShowD_ilistD___str__ },
+    .{ "B_ShowD_ilistD___repr__", &B_ShowD_ilistD___repr__ },
+};
+
+comptime {
+    common.exportAll(@This());
 }

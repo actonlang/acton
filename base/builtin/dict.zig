@@ -45,10 +45,10 @@ extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) voi
 
 // The classes of the tables //////////////////////////////////////////////////
 
-export var B_dict_tableG_classes: [64]hash_table.TableClass = Table.classes("dict table");
+var B_dict_tableG_classes: [64]hash_table.TableClass = Table.classes("dict table");
 
 // Called by $register_builtin
-export fn B_dict_register_tables() callconv(.c) void {
+fn B_dict_register_tables() callconv(.c) void {
     hash_table.registerScan(&B_dict_tableG_classes, &Table.scan);
 }
 
@@ -72,7 +72,7 @@ inline fn hasRoom(d: *const Dict) bool {
     return t.usable > 0;
 }
 
-export fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) callconv(.c) Word {
+fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) callconv(.c) Word {
     const t = if (hasRoom(d)) d.table.? else resize(d);
     const hash = t.hashFor(d.hashwit, key);
     const found = t.search(d.hashwit, hash, key, true);
@@ -85,7 +85,7 @@ export fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) callconv(.c) Wor
     return null;
 }
 
-export fn B_dict_base_setdefault(d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_dict_base_setdefault(d: *Dict, key: Word, default: Word) callconv(.c) Word {
     const hash = hashOf(d.hashwit, key);
     var bucket: usize = undefined;
     if (d.table) |t| {
@@ -103,7 +103,7 @@ export fn B_dict_base_setdefault(d: *Dict, key: Word, default: Word) callconv(.c
     return default;
 }
 
-export fn B_dict_base_pop(d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_dict_base_pop(d: *Dict, key: Word, default: Word) callconv(.c) Word {
     if (d.numelements == 0) return default;
     const t = d.table.?;
     const found = t.search(d.hashwit, t.hashFor(d.hashwit, key), key, false);
@@ -117,12 +117,12 @@ export fn B_dict_base_pop(d: *Dict, key: Word, default: Word) callconv(.c) Word 
     return value;
 }
 
-export fn B_dict_base_delitem(d: *Dict, key: Word) callconv(.c) Word {
+fn B_dict_base_delitem(d: *Dict, key: Word) callconv(.c) Word {
     _ = B_dict_base_pop(d, key, null);
     return null;
 }
 
-export fn B_dict_base_popitem(d: *Dict) callconv(.c) ?*common.Tuple {
+fn B_dict_base_popitem(d: *Dict) callconv(.c) ?*common.Tuple {
     if (d.numelements == 0) return null;
     const t = d.table.?;
     var ix: usize = @intCast(t.nentries - 1);
@@ -137,7 +137,7 @@ export fn B_dict_base_popitem(d: *Dict) callconv(.c) ?*common.Tuple {
     return item;
 }
 
-export fn B_dict_base_update(d: *Dict, wit: *Iterable, other: Word) callconv(.c) Word {
+fn B_dict_base_update(d: *Dict, wit: *Iterable, other: Word) callconv(.c) Word {
     const it = wit.iter(other);
     while (it.next()) |item| setItem(d, item);
     return null;
@@ -148,7 +148,7 @@ inline fn setItem(d: *Dict, item: Word) void {
     _ = B_dict_base_setitem(d, kv[0], kv[1]);
 }
 
-export fn B_dictD_reserve(d: *Dict, n: i64) callconv(.c) Word {
+fn B_dictD_reserve(d: *Dict, n: i64) callconv(.c) Word {
     if (n < 0) common.raise(&B_ValueErrorG_methods, "dict.reserve requires a nonnegative entry count");
     const more = n - d.numelements;
     if (more <= 0) return null;
@@ -180,13 +180,13 @@ fn addItems(d: *Dict, iterable_wit: ?*Iterable, iterable: Word) void {
     while (it.next()) |item| setItem(d, item);
 }
 
-export fn B_dictG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
+fn B_dictG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
     const d = common.new(Dict{ .class = &B_dictG_methods, .hashwit = hashwit, .table = null, .numelements = 0 });
     addItems(d, wit, iterable);
     return d;
 }
 
-export fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
     wbar.store(&d.hashwit, hashwit);
     d.numelements = 0;
     d.table = null;
@@ -196,19 +196,19 @@ export fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*Iterable, iterab
 
 // Reads ///////////////////////////////////////////////////////////////////////
 
-export fn B_dict_bool(d: *Dict) callconv(.c) bool {
+fn B_dict_bool(d: *Dict) callconv(.c) bool {
     return d.numelements > 0;
 }
 
-export fn B_dict_base_contains(d: *Dict, key: Word) callconv(.c) bool {
+fn B_dict_base_contains(d: *Dict, key: Word) callconv(.c) bool {
     return d.numelements != 0 and d.lookup(key) != null;
 }
 
-export fn B_dict_base_get(d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_dict_base_get(d: *Dict, key: Word, default: Word) callconv(.c) Word {
     return (d.lookup(key) orelse return default).value;
 }
 
-export fn B_dict_base_getitem(d: *Dict, key: Word, show_key: *Show) callconv(.c) Word {
+fn B_dict_base_getitem(d: *Dict, key: Word, show_key: *Show) callconv(.c) Word {
     return (d.lookup(key) orelse raiseKeyError(d.numelements, show_key, key)).value;
 }
 
@@ -221,11 +221,11 @@ pub fn raiseKeyError(numelements: i64, show_key: *Show, key: Word) noreturn {
     B_KeyError_raise(show_key, key, if (numelements == 0) &empty_message else &key_message);
 }
 
-export fn B_dictD_get(d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_dictD_get(d: *Dict, key: Word, default: Word) callconv(.c) Word {
     return B_dict_base_get(d, key, default);
 }
 
-export fn B_dict_base_str(d: *Dict, keys: *Show, values: *Show) callconv(.c) *Str {
+fn B_dict_base_str(d: *Dict, keys: *Show, values: *Show) callconv(.c) *Str {
     const parts = B_listD_new(d.numelements);
     if (d.table) |t| {
         for (t.entries()[0..@intCast(t.nentries)]) |*e| {
@@ -360,11 +360,11 @@ pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *Sta
     return d;
 }
 
-export fn B_dictD___serialize__(d: *Dict, state: *State) callconv(.c) void {
+fn B_dictD___serialize__(d: *Dict, state: *State) callconv(.c) void {
     if (!serializedBefore(d, class_id, state)) serializePayload(d, class_id, state);
 }
 
-export fn B_dictD___deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
+fn B_dictD___deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
     const row = state.takeRow();
     if (restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
     const d = restored orelse common.cleared(Dict, common.kindOf(Dict), &B_dictG_methods);
@@ -450,13 +450,6 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
             it.nxt = @truncate(unboxed(state).val);
             return it;
         }
-
-        fn exportAs(comptime new_name: []const u8, comptime init_name: []const u8) void {
-            @export(&methods, .{ .name = name ++ "G_methods" });
-            @export(&new, .{ .name = name ++ "G_new" });
-            @export(&new, .{ .name = new_name });
-            @export(&start, .{ .name = init_name });
-        }
     };
 }
 
@@ -484,12 +477,6 @@ const Keys = DictIterator("B_IteratorD_dict", readKey);
 const Values = DictIterator("B_IteratorD_dict_values", readValue);
 pub const Items = DictIterator("B_IteratorD_dict_items", readItem);
 
-comptime {
-    Keys.exportAs("B_dict_base_key_iterator", "$dictD_U_keys_init");
-    Values.exportAs("B_dict_base_values_iterator", "$dictD_U_values_init");
-    Items.exportAs("B_dict_base_items_iterator", "$dictD_U_items_init");
-}
-
 // Protocols ///////////////////////////////////////////////////////////////////
 
 // struct B_MappingD_dict
@@ -499,63 +486,63 @@ const MappingWitness = extern struct {
     key: *Hashable,
 };
 
-export fn B_MappingD_dictD___iter__(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
+fn B_MappingD_dictD___iter__(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
     return @ptrCast(Keys.new(d));
 }
 
-export fn B_MappingD_dictD___fromiter__(wit: *MappingWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
+fn B_MappingD_dictD___fromiter__(wit: *MappingWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
     return B_dictG_new(wit.key, iterable_wit, iterable);
 }
 
-export fn B_MappingD_dictD___len__(_: *anyopaque, d: *Dict) callconv(.c) i64 {
+fn B_MappingD_dictD___len__(_: *anyopaque, d: *Dict) callconv(.c) i64 {
     return d.numelements;
 }
 
-export fn B_MappingD_dictD___contains__(_: *anyopaque, d: *Dict, key: Word) callconv(.c) bool {
+fn B_MappingD_dictD___contains__(_: *anyopaque, d: *Dict, key: Word) callconv(.c) bool {
     return B_dict_base_contains(d, key);
 }
 
-export fn B_MappingD_dictD___containsnot__(_: *anyopaque, d: *Dict, key: Word) callconv(.c) bool {
+fn B_MappingD_dictD___containsnot__(_: *anyopaque, d: *Dict, key: Word) callconv(.c) bool {
     return !B_dict_base_contains(d, key);
 }
 
-export fn B_MappingD_dictD_get(_: *anyopaque, d: *Dict, key: Word) callconv(.c) Word {
+fn B_MappingD_dictD_get(_: *anyopaque, d: *Dict, key: Word) callconv(.c) Word {
     return B_dict_base_get(d, key, null);
 }
 
-export fn B_MappingD_dictD_get_def(_: *anyopaque, d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_MappingD_dictD_get_def(_: *anyopaque, d: *Dict, key: Word, default: Word) callconv(.c) Word {
     return B_dict_base_get(d, key, default);
 }
 
-export fn B_MappingD_dictD_pop(_: *anyopaque, d: *Dict, key: Word) callconv(.c) Word {
+fn B_MappingD_dictD_pop(_: *anyopaque, d: *Dict, key: Word) callconv(.c) Word {
     return B_dict_base_pop(d, key, null);
 }
 
-export fn B_MappingD_dictD_pop_def(_: *anyopaque, d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_MappingD_dictD_pop_def(_: *anyopaque, d: *Dict, key: Word, default: Word) callconv(.c) Word {
     return B_dict_base_pop(d, key, default);
 }
 
-export fn B_MappingD_dictD_keys(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
+fn B_MappingD_dictD_keys(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
     return @ptrCast(Keys.new(d));
 }
 
-export fn B_MappingD_dictD_values(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
+fn B_MappingD_dictD_values(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
     return @ptrCast(Values.new(d));
 }
 
-export fn B_MappingD_dictD_items(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
+fn B_MappingD_dictD_items(_: *anyopaque, d: *Dict) callconv(.c) *Iterator {
     return @ptrCast(Items.new(d));
 }
 
-export fn B_MappingD_dictD_update(_: *anyopaque, d: *Dict, wit: *Iterable, other: Word) callconv(.c) Word {
+fn B_MappingD_dictD_update(_: *anyopaque, d: *Dict, wit: *Iterable, other: Word) callconv(.c) Word {
     return B_dict_base_update(d, wit, other);
 }
 
-export fn B_MappingD_dictD_popitem(_: *anyopaque, d: *Dict) callconv(.c) ?*common.Tuple {
+fn B_MappingD_dictD_popitem(_: *anyopaque, d: *Dict) callconv(.c) ?*common.Tuple {
     return B_dict_base_popitem(d);
 }
 
-export fn B_MappingD_dictD_setdefault(_: *anyopaque, d: *Dict, key: Word, default: Word) callconv(.c) Word {
+fn B_MappingD_dictD_setdefault(_: *anyopaque, d: *Dict, key: Word, default: Word) callconv(.c) Word {
     return B_dict_base_setdefault(d, key, default);
 }
 
@@ -567,19 +554,19 @@ pub const IndexedWitness = extern struct {
     key_show: *Show,
 };
 
-export fn B_IndexedD_MappingD_dictD___getitem__(wit: *IndexedWitness, d: *Dict, key: Word) callconv(.c) Word {
+fn B_IndexedD_MappingD_dictD___getitem__(wit: *IndexedWitness, d: *Dict, key: Word) callconv(.c) Word {
     return B_dict_base_getitem(d, key, wit.key_show);
 }
 
-export fn B_IIndexedD_MappingD_dictD___getitem__(wit: *IndexedWitness, d: *Dict, key: Word) callconv(.c) Word {
+fn B_IIndexedD_MappingD_dictD___getitem__(wit: *IndexedWitness, d: *Dict, key: Word) callconv(.c) Word {
     return B_dict_base_getitem(d, key, wit.key_show);
 }
 
-export fn B_IndexedD_MappingD_dictD___setitem__(_: *anyopaque, d: *Dict, key: Word, value: Word) callconv(.c) Word {
+fn B_IndexedD_MappingD_dictD___setitem__(_: *anyopaque, d: *Dict, key: Word, value: Word) callconv(.c) Word {
     return B_dict_base_setitem(d, key, value);
 }
 
-export fn B_IndexedD_MappingD_dictD___delitem__(_: *anyopaque, d: *Dict, key: Word) callconv(.c) Word {
+fn B_IndexedD_MappingD_dictD___delitem__(_: *anyopaque, d: *Dict, key: Word) callconv(.c) Word {
     return B_dict_base_delitem(d, key);
 }
 
@@ -590,31 +577,31 @@ pub const OrdWitness = extern struct {
     value: *Eq,
 };
 
-export fn B_OrdD_dictD___eq__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
+fn B_OrdD_dictD___eq__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
     return a == b or (a.numelements == b.numelements and isPart(a, b, wit.value));
 }
 
-export fn B_OrdD_dictD___ne__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
+fn B_OrdD_dictD___ne__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
     return !B_OrdD_dictD___eq__(wit, a, b);
 }
 
-export fn B_OrdD_dictD___lt__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
+fn B_OrdD_dictD___lt__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
     return a.numelements < b.numelements and isPart(a, b, wit.value);
 }
 
-export fn B_OrdD_dictD___le__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
+fn B_OrdD_dictD___le__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
     return a.numelements <= b.numelements and isPart(a, b, wit.value);
 }
 
-export fn B_OrdD_dictD___gt__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
+fn B_OrdD_dictD___gt__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
     return B_OrdD_dictD___lt__(wit, b, a);
 }
 
-export fn B_OrdD_dictD___ge__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
+fn B_OrdD_dictD___ge__(wit: *OrdWitness, a: *Dict, b: *Dict) callconv(.c) bool {
     return B_OrdD_dictD___le__(wit, b, a);
 }
 
-export fn B_BoolD_dictD___bool__(_: *anyopaque, d: *Dict) callconv(.c) bool {
+fn B_BoolD_dictD___bool__(_: *anyopaque, d: *Dict) callconv(.c) bool {
     return d.numelements > 0;
 }
 
@@ -626,10 +613,77 @@ pub const ShowWitness = extern struct {
     value: *Show,
 };
 
-export fn B_ShowD_dictD___str__(wit: *ShowWitness, d: *Dict) callconv(.c) *Str {
+fn B_ShowD_dictD___str__(wit: *ShowWitness, d: *Dict) callconv(.c) *Str {
     return B_dict_base_str(d, wit.key, wit.value);
 }
 
-export fn B_ShowD_dictD___repr__(wit: *ShowWitness, d: *Dict) callconv(.c) *Str {
+fn B_ShowD_dictD___repr__(wit: *ShowWitness, d: *Dict) callconv(.c) *Str {
     return B_dict_base_str(d, wit.key, wit.value);
+}
+
+// What this file exports
+pub const c_exports = .{
+    .{ "B_dict_tableG_classes", &B_dict_tableG_classes },
+    .{ "B_dict_register_tables", &B_dict_register_tables },
+    .{ "B_dict_base_setitem", &B_dict_base_setitem },
+    .{ "B_dict_base_setdefault", &B_dict_base_setdefault },
+    .{ "B_dict_base_pop", &B_dict_base_pop },
+    .{ "B_dict_base_delitem", &B_dict_base_delitem },
+    .{ "B_dict_base_popitem", &B_dict_base_popitem },
+    .{ "B_dict_base_update", &B_dict_base_update },
+    .{ "B_dictD_reserve", &B_dictD_reserve },
+    .{ "B_dictG_new", &B_dictG_new },
+    .{ "B_dictD___init__", &B_dictD___init__ },
+    .{ "B_dict_bool", &B_dict_bool },
+    .{ "B_dict_base_contains", &B_dict_base_contains },
+    .{ "B_dict_base_get", &B_dict_base_get },
+    .{ "B_dict_base_getitem", &B_dict_base_getitem },
+    .{ "B_dictD_get", &B_dictD_get },
+    .{ "B_dict_base_str", &B_dict_base_str },
+    .{ "B_dictD___serialize__", &B_dictD___serialize__ },
+    .{ "B_dictD___deserialize__", &B_dictD___deserialize__ },
+    .{ "B_MappingD_dictD___iter__", &B_MappingD_dictD___iter__ },
+    .{ "B_MappingD_dictD___fromiter__", &B_MappingD_dictD___fromiter__ },
+    .{ "B_MappingD_dictD___len__", &B_MappingD_dictD___len__ },
+    .{ "B_MappingD_dictD___contains__", &B_MappingD_dictD___contains__ },
+    .{ "B_MappingD_dictD___containsnot__", &B_MappingD_dictD___containsnot__ },
+    .{ "B_MappingD_dictD_get", &B_MappingD_dictD_get },
+    .{ "B_MappingD_dictD_get_def", &B_MappingD_dictD_get_def },
+    .{ "B_MappingD_dictD_pop", &B_MappingD_dictD_pop },
+    .{ "B_MappingD_dictD_pop_def", &B_MappingD_dictD_pop_def },
+    .{ "B_MappingD_dictD_keys", &B_MappingD_dictD_keys },
+    .{ "B_MappingD_dictD_values", &B_MappingD_dictD_values },
+    .{ "B_MappingD_dictD_items", &B_MappingD_dictD_items },
+    .{ "B_MappingD_dictD_update", &B_MappingD_dictD_update },
+    .{ "B_MappingD_dictD_popitem", &B_MappingD_dictD_popitem },
+    .{ "B_MappingD_dictD_setdefault", &B_MappingD_dictD_setdefault },
+    .{ "B_IndexedD_MappingD_dictD___getitem__", &B_IndexedD_MappingD_dictD___getitem__ },
+    .{ "B_IIndexedD_MappingD_dictD___getitem__", &B_IIndexedD_MappingD_dictD___getitem__ },
+    .{ "B_IndexedD_MappingD_dictD___setitem__", &B_IndexedD_MappingD_dictD___setitem__ },
+    .{ "B_IndexedD_MappingD_dictD___delitem__", &B_IndexedD_MappingD_dictD___delitem__ },
+    .{ "B_OrdD_dictD___eq__", &B_OrdD_dictD___eq__ },
+    .{ "B_OrdD_dictD___ne__", &B_OrdD_dictD___ne__ },
+    .{ "B_OrdD_dictD___lt__", &B_OrdD_dictD___lt__ },
+    .{ "B_OrdD_dictD___le__", &B_OrdD_dictD___le__ },
+    .{ "B_OrdD_dictD___gt__", &B_OrdD_dictD___gt__ },
+    .{ "B_OrdD_dictD___ge__", &B_OrdD_dictD___ge__ },
+    .{ "B_BoolD_dictD___bool__", &B_BoolD_dictD___bool__ },
+    .{ "B_ShowD_dictD___str__", &B_ShowD_dictD___str__ },
+    .{ "B_ShowD_dictD___repr__", &B_ShowD_dictD___repr__ },
+    .{ "B_IteratorD_dictG_methods", &Keys.methods },
+    .{ "B_IteratorD_dictG_new", &Keys.new },
+    .{ "B_dict_base_key_iterator", &Keys.new },
+    .{ "$dictD_U_keys_init", &Keys.start },
+    .{ "B_IteratorD_dict_valuesG_methods", &Values.methods },
+    .{ "B_IteratorD_dict_valuesG_new", &Values.new },
+    .{ "B_dict_base_values_iterator", &Values.new },
+    .{ "$dictD_U_values_init", &Values.start },
+    .{ "B_IteratorD_dict_itemsG_methods", &Items.methods },
+    .{ "B_IteratorD_dict_itemsG_new", &Items.new },
+    .{ "B_dict_base_items_iterator", &Items.new },
+    .{ "$dictD_U_items_init", &Items.start },
+};
+
+comptime {
+    common.exportAll(@This());
 }

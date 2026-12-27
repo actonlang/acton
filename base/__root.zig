@@ -3,6 +3,10 @@ const std = @import("std");
 const acton = @import("acton.zig");
 const gc = @import("rts/gc.zig");
 
+// This is base's own compilation, where common.exportAll exports the
+// symbols of base's Zig files
+pub const acton_base = {};
+
 comptime {
     _ = @import("builtin/array.zig");
     _ = @import("builtin/bigint.zig");

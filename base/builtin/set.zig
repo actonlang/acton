@@ -41,31 +41,31 @@ extern fn B_list_base_append(list: *List, x: Word) Word;
 extern fn B_strD_join_par(left: u8, elems: *List, right: u8) *Str;
 extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 
-export var B_set_tableG_classes: [64]hash_table.TableClass = Table.classes("set table");
+var B_set_tableG_classes: [64]hash_table.TableClass = Table.classes("set table");
 
 // Called by $register_builtin
-export fn B_set_register_tables() callconv(.c) void {
+fn B_set_register_tables() callconv(.c) void {
     hash_table.registerScan(&B_set_tableG_classes, &Table.scan);
 }
 
 // Changes /////////////////////////////////////////////////////////////////////
 
-export fn B_set_add(s: *Set, x: Word) callconv(.c) Word {
+fn B_set_add(s: *Set, x: Word) callconv(.c) Word {
     s.add(hashOf(s.hashwit, x), x);
     return null;
 }
 
-export fn B_set_discard(s: *Set, x: Word) callconv(.c) Word {
+fn B_set_discard(s: *Set, x: Word) callconv(.c) Word {
     _ = s.discard(hashOf(s.hashwit, x), x);
     return null;
 }
 
-export fn B_set_pop(s: *Set) callconv(.c) Word {
+fn B_set_pop(s: *Set) callconv(.c) Word {
     if (s.numelements == 0) common.raise(&B_ValueErrorG_methods, "pop from an empty set");
     return s.pop();
 }
 
-export fn B_set_update(s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
+fn B_set_update(s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
     if (other == @as(Word, s)) return null;
     const it = wit.iter(other);
     while (it.next()) |x| _ = B_set_add(s, x);
@@ -75,7 +75,7 @@ export fn B_set_update(s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
 // The in-place operators walk the table of b, or the smaller of the two if the
 // result allows either
 
-pub export fn B_set_ior(a: *Set, b: *Set) callconv(.c) *Set {
+pub fn B_set_ior(a: *Set, b: *Set) callconv(.c) *Set {
     if (a == b) return a;
     for (b.entries()) |*e| {
         if (!e.isDeleted()) a.add(e.hash, e.key);
@@ -90,7 +90,7 @@ fn deleteWhere(s: *Set, other: *const Set, in: bool) void {
     }
 }
 
-pub export fn B_set_isub(a: *Set, b: *Set) callconv(.c) *Set {
+pub fn B_set_isub(a: *Set, b: *Set) callconv(.c) *Set {
     if (a == b) {
         a.clear();
     } else if (b.mask > a.mask) {
@@ -103,7 +103,7 @@ pub export fn B_set_isub(a: *Set, b: *Set) callconv(.c) *Set {
     return a;
 }
 
-export fn B_set_iand(a: *Set, b: *Set) callconv(.c) *Set {
+fn B_set_iand(a: *Set, b: *Set) callconv(.c) *Set {
     if (a == b) return a;
     if (a.mask <= b.mask) {
         deleteWhere(a, b, false);
@@ -123,7 +123,7 @@ export fn B_set_iand(a: *Set, b: *Set) callconv(.c) *Set {
     return a;
 }
 
-pub export fn B_set_ixor(a: *Set, b: *Set) callconv(.c) *Set {
+pub fn B_set_ixor(a: *Set, b: *Set) callconv(.c) *Set {
     if (a == b) {
         a.clear();
         return a;
@@ -154,20 +154,20 @@ pub fn both(a: *const Set, b: *const Set) Set {
     return res;
 }
 
-export fn B_set_or(a: *Set, b: *Set) callconv(.c) *Set {
+fn B_set_or(a: *Set, b: *Set) callconv(.c) *Set {
     if (b.numelements > a.numelements) return B_set_or(b, a);
     return B_set_ior(new(a.copied(0)), b);
 }
 
-export fn B_set_and(a: *Set, b: *Set) callconv(.c) *Set {
+fn B_set_and(a: *Set, b: *Set) callconv(.c) *Set {
     return new(both(a, b));
 }
 
-export fn B_set_sub(a: *Set, b: *Set) callconv(.c) *Set {
+fn B_set_sub(a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_isub(new(a.copied(0)), b);
 }
 
-export fn B_set_xor(a: *Set, b: *Set) callconv(.c) *Set {
+fn B_set_xor(a: *Set, b: *Set) callconv(.c) *Set {
     if (b.numelements > a.numelements) return B_set_xor(b, a);
     return B_set_ixor(new(a.copied(0)), b);
 }
@@ -192,16 +192,16 @@ pub fn collected(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: Word) S
     return s;
 }
 
-export fn B_setG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Set {
+fn B_setG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Set {
     return new(collected(hashwit, wit, iterable));
 }
 
 // An empty set with a table that has room for n elements
-export fn B_set_sized(hashwit: *Hashable, n: usize) callconv(.c) *Set {
+fn B_set_sized(hashwit: *Hashable, n: usize) callconv(.c) *Set {
     return new(.sized(hashwit, n));
 }
 
-export fn B_setD___init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+fn B_setD___init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
     const from = collected(hashwit, wit, iterable);
     wbar.store(&s.hashwit, hashwit);
     s.numelements = from.numelements;
@@ -213,11 +213,11 @@ export fn B_setD___init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable
 
 // Reads ///////////////////////////////////////////////////////////////////////
 
-export fn B_set_bool(s: *Set) callconv(.c) bool {
+fn B_set_bool(s: *Set) callconv(.c) bool {
     return s.numelements > 0;
 }
 
-export fn B_set_contains(s: *Set, x: Word) callconv(.c) bool {
+fn B_set_contains(s: *Set, x: Word) callconv(.c) bool {
     return s.lookup(x) != null;
 }
 
@@ -244,23 +244,23 @@ pub fn isApart(a: *const Set, b: *const Set) bool {
     return true;
 }
 
-export fn B_set_eq(a: *Set, b: *Set) callconv(.c) bool {
+fn B_set_eq(a: *Set, b: *Set) callconv(.c) bool {
     return a == b or equal(a, b);
 }
 
-export fn B_set_gt(a: *Set, b: *Set) callconv(.c) bool {
+fn B_set_gt(a: *Set, b: *Set) callconv(.c) bool {
     return a.numelements > b.numelements and isPart(b, a);
 }
 
-export fn B_set_ge(a: *Set, b: *Set) callconv(.c) bool {
+fn B_set_ge(a: *Set, b: *Set) callconv(.c) bool {
     return a == b or (a.numelements >= b.numelements and isPart(b, a));
 }
 
-export fn B_set_isdisjoint(a: *Set, b: *Set) callconv(.c) bool {
+fn B_set_isdisjoint(a: *Set, b: *Set) callconv(.c) bool {
     return isApart(a, b);
 }
 
-pub export fn B_set_str(s: *const Set, elements: *Show) callconv(.c) *Str {
+pub fn B_set_str(s: *const Set, elements: *Show) callconv(.c) *Str {
     const parts = B_listD_new(s.numelements);
     for (s.entries()) |*e| {
         if (!e.isDeleted()) _ = B_list_base_append(parts, elements.repr(e.key));
@@ -320,11 +320,11 @@ pub fn deserializePayload(s: *Set, row: *Row, state: *State) void {
     wbar.store(&s.table, t);
 }
 
-export fn B_setD___serialize__(s: *Set, state: *State) callconv(.c) void {
+fn B_setD___serialize__(s: *Set, state: *State) callconv(.c) void {
     if (!dict.serializedBefore(s, class_id, state)) serializePayload(s, class_id, state);
 }
 
-export fn B_setD___deserialize__(restored: ?*Set, state: *State) callconv(.c) *Set {
+fn B_setD___deserialize__(restored: ?*Set, state: *State) callconv(.c) *Set {
     const row = state.takeRow();
     if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
     const s = restored orelse common.cleared(Set, common.kindOf(Set), &B_setG_methods);
@@ -360,7 +360,7 @@ fn next(it: *SetIterator, out: *Word) callconv(.c) bool {
     return false;
 }
 
-export fn B_set_iter(s: *Set) callconv(.c) *Iterator {
+fn B_set_iter(s: *Set) callconv(.c) *Iterator {
     return @ptrCast(common.new(SetIterator{ .src = s }));
 }
 
@@ -388,7 +388,7 @@ fn deserializeIterator(restored: ?*SetIterator, state: *State) callconv(.c) *Set
     return it;
 }
 
-export var B_IteratorD_setG_methods: Methods = .{
+var B_IteratorD_setG_methods: Methods = .{
     .class = .{ .name = "B_IteratorD_set", .superclass = &B_IteratorG_methods },
     .__init__ = &initIterator,
     .__serialize__ = &serializeIterator,
@@ -405,103 +405,103 @@ const SetWitness = extern struct {
     element: *Hashable,
 };
 
-export fn B_SetD_setD___iter__(_: *anyopaque, s: *Set) callconv(.c) *Iterator {
+fn B_SetD_setD___iter__(_: *anyopaque, s: *Set) callconv(.c) *Iterator {
     return B_set_iter(s);
 }
 
-export fn B_SetD_setD___fromiter__(wit: *SetWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Set {
+fn B_SetD_setD___fromiter__(wit: *SetWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Set {
     return B_setG_new(wit.element, iterable_wit, iterable);
 }
 
-export fn B_SetD_setD___len__(_: *anyopaque, s: *Set) callconv(.c) i64 {
+fn B_SetD_setD___len__(_: *anyopaque, s: *Set) callconv(.c) i64 {
     return s.numelements;
 }
 
-export fn B_SetD_setD___contains__(_: *anyopaque, s: *Set, x: Word) callconv(.c) bool {
+fn B_SetD_setD___contains__(_: *anyopaque, s: *Set, x: Word) callconv(.c) bool {
     return B_set_contains(s, x);
 }
 
-export fn B_SetD_setD___containsnot__(_: *anyopaque, s: *Set, x: Word) callconv(.c) bool {
+fn B_SetD_setD___containsnot__(_: *anyopaque, s: *Set, x: Word) callconv(.c) bool {
     return !B_set_contains(s, x);
 }
 
-export fn B_SetD_setD_isdisjoint(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_SetD_setD_isdisjoint(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return B_set_isdisjoint(a, b);
 }
 
-export fn B_SetD_setD_add(_: *anyopaque, s: *Set, x: Word) callconv(.c) Word {
+fn B_SetD_setD_add(_: *anyopaque, s: *Set, x: Word) callconv(.c) Word {
     return B_set_add(s, x);
 }
 
-export fn B_SetD_setD_discard(_: *anyopaque, s: *Set, x: Word) callconv(.c) Word {
+fn B_SetD_setD_discard(_: *anyopaque, s: *Set, x: Word) callconv(.c) Word {
     return B_set_discard(s, x);
 }
 
-export fn B_SetD_setD_pop(_: *anyopaque, s: *Set) callconv(.c) Word {
+fn B_SetD_setD_pop(_: *anyopaque, s: *Set) callconv(.c) Word {
     return B_set_pop(s);
 }
 
-export fn B_SetD_setD_update(_: *anyopaque, s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
+fn B_SetD_setD_update(_: *anyopaque, s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
     return B_set_update(s, wit, other);
 }
 
-export fn B_OrdD_SetD_setD___eq__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_OrdD_SetD_setD___eq__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return B_set_eq(a, b);
 }
 
-export fn B_OrdD_SetD_setD___ne__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_OrdD_SetD_setD___ne__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return !B_set_eq(a, b);
 }
 
-export fn B_OrdD_SetD_setD___lt__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_OrdD_SetD_setD___lt__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return B_set_gt(b, a);
 }
 
-export fn B_OrdD_SetD_setD___le__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_OrdD_SetD_setD___le__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return B_set_ge(b, a);
 }
 
-export fn B_OrdD_SetD_setD___gt__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_OrdD_SetD_setD___gt__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return B_set_gt(a, b);
 }
 
-export fn B_OrdD_SetD_setD___ge__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
+fn B_OrdD_SetD_setD___ge__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) bool {
     return B_set_ge(a, b);
 }
 
-export fn B_MinusD_SetD_setD___sub__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_MinusD_SetD_setD___sub__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_sub(a, b);
 }
 
-export fn B_MinusD_SetD_setD___isub__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_MinusD_SetD_setD___isub__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_isub(a, b);
 }
 
-export fn B_LogicalD_SetD_setD___and__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_LogicalD_SetD_setD___and__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_and(a, b);
 }
 
-export fn B_LogicalD_SetD_setD___or__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_LogicalD_SetD_setD___or__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_or(a, b);
 }
 
-export fn B_LogicalD_SetD_setD___xor__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_LogicalD_SetD_setD___xor__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_xor(a, b);
 }
 
-export fn B_LogicalD_SetD_setD___iand__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_LogicalD_SetD_setD___iand__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_iand(a, b);
 }
 
-export fn B_LogicalD_SetD_setD___ior__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_LogicalD_SetD_setD___ior__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_ior(a, b);
 }
 
-export fn B_LogicalD_SetD_setD___ixor__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
+fn B_LogicalD_SetD_setD___ixor__(_: *anyopaque, a: *Set, b: *Set) callconv(.c) *Set {
     return B_set_ixor(a, b);
 }
 
-export fn B_BoolD_setD___bool__(_: *anyopaque, s: *Set) callconv(.c) bool {
+fn B_BoolD_setD___bool__(_: *anyopaque, s: *Set) callconv(.c) bool {
     return s.numelements > 0;
 }
 
@@ -512,10 +512,73 @@ pub const ShowWitness = extern struct {
     element: *Show,
 };
 
-export fn B_ShowD_setD___str__(wit: *ShowWitness, s: *Set) callconv(.c) *Str {
+fn B_ShowD_setD___str__(wit: *ShowWitness, s: *Set) callconv(.c) *Str {
     return B_set_str(s, wit.element);
 }
 
-export fn B_ShowD_setD___repr__(wit: *ShowWitness, s: *Set) callconv(.c) *Str {
+fn B_ShowD_setD___repr__(wit: *ShowWitness, s: *Set) callconv(.c) *Str {
     return B_set_str(s, wit.element);
+}
+
+// What this file exports
+pub const c_exports = .{
+    .{ "B_set_tableG_classes", &B_set_tableG_classes },
+    .{ "B_set_register_tables", &B_set_register_tables },
+    .{ "B_set_add", &B_set_add },
+    .{ "B_set_discard", &B_set_discard },
+    .{ "B_set_pop", &B_set_pop },
+    .{ "B_set_update", &B_set_update },
+    .{ "B_set_ior", &B_set_ior },
+    .{ "B_set_isub", &B_set_isub },
+    .{ "B_set_iand", &B_set_iand },
+    .{ "B_set_ixor", &B_set_ixor },
+    .{ "B_set_or", &B_set_or },
+    .{ "B_set_and", &B_set_and },
+    .{ "B_set_sub", &B_set_sub },
+    .{ "B_set_xor", &B_set_xor },
+    .{ "B_setG_new", &B_setG_new },
+    .{ "B_set_sized", &B_set_sized },
+    .{ "B_setD___init__", &B_setD___init__ },
+    .{ "B_set_bool", &B_set_bool },
+    .{ "B_set_contains", &B_set_contains },
+    .{ "B_set_eq", &B_set_eq },
+    .{ "B_set_gt", &B_set_gt },
+    .{ "B_set_ge", &B_set_ge },
+    .{ "B_set_isdisjoint", &B_set_isdisjoint },
+    .{ "B_set_str", &B_set_str },
+    .{ "B_setD___serialize__", &B_setD___serialize__ },
+    .{ "B_setD___deserialize__", &B_setD___deserialize__ },
+    .{ "B_set_iter", &B_set_iter },
+    .{ "B_IteratorD_setG_methods", &B_IteratorD_setG_methods },
+    .{ "B_SetD_setD___iter__", &B_SetD_setD___iter__ },
+    .{ "B_SetD_setD___fromiter__", &B_SetD_setD___fromiter__ },
+    .{ "B_SetD_setD___len__", &B_SetD_setD___len__ },
+    .{ "B_SetD_setD___contains__", &B_SetD_setD___contains__ },
+    .{ "B_SetD_setD___containsnot__", &B_SetD_setD___containsnot__ },
+    .{ "B_SetD_setD_isdisjoint", &B_SetD_setD_isdisjoint },
+    .{ "B_SetD_setD_add", &B_SetD_setD_add },
+    .{ "B_SetD_setD_discard", &B_SetD_setD_discard },
+    .{ "B_SetD_setD_pop", &B_SetD_setD_pop },
+    .{ "B_SetD_setD_update", &B_SetD_setD_update },
+    .{ "B_OrdD_SetD_setD___eq__", &B_OrdD_SetD_setD___eq__ },
+    .{ "B_OrdD_SetD_setD___ne__", &B_OrdD_SetD_setD___ne__ },
+    .{ "B_OrdD_SetD_setD___lt__", &B_OrdD_SetD_setD___lt__ },
+    .{ "B_OrdD_SetD_setD___le__", &B_OrdD_SetD_setD___le__ },
+    .{ "B_OrdD_SetD_setD___gt__", &B_OrdD_SetD_setD___gt__ },
+    .{ "B_OrdD_SetD_setD___ge__", &B_OrdD_SetD_setD___ge__ },
+    .{ "B_MinusD_SetD_setD___sub__", &B_MinusD_SetD_setD___sub__ },
+    .{ "B_MinusD_SetD_setD___isub__", &B_MinusD_SetD_setD___isub__ },
+    .{ "B_LogicalD_SetD_setD___and__", &B_LogicalD_SetD_setD___and__ },
+    .{ "B_LogicalD_SetD_setD___or__", &B_LogicalD_SetD_setD___or__ },
+    .{ "B_LogicalD_SetD_setD___xor__", &B_LogicalD_SetD_setD___xor__ },
+    .{ "B_LogicalD_SetD_setD___iand__", &B_LogicalD_SetD_setD___iand__ },
+    .{ "B_LogicalD_SetD_setD___ior__", &B_LogicalD_SetD_setD___ior__ },
+    .{ "B_LogicalD_SetD_setD___ixor__", &B_LogicalD_SetD_setD___ixor__ },
+    .{ "B_BoolD_setD___bool__", &B_BoolD_setD___bool__ },
+    .{ "B_ShowD_setD___str__", &B_ShowD_setD___str__ },
+    .{ "B_ShowD_setD___repr__", &B_ShowD_setD___repr__ },
+};
+
+comptime {
+    common.exportAll(@This());
 }

@@ -48,10 +48,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("builtin/common.zig");
 
-// The root of the compilation: common.exportAll exports nothing when it has
-// this declaration, so the object holds the text and no code
-pub const acton_c_checks = true;
-
 // The files that the check covers, with their names for the messages
 const files = .{
     .{ "builtin/common.zig", @import("builtin/common.zig") },

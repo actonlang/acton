@@ -6,6 +6,8 @@
 // The helpers are inline, as a Debug build, which compiles this file without
 // optimization, would otherwise call them for every block.
 
+const common = @import("common.zig");
+
 const V = @Vector(16, u8);
 const VI = @Vector(16, i8);
 
@@ -515,7 +517,7 @@ inline fn asciiTail(p: [*]const u8, r: usize) bool {
 
 /// The number of chars in p[0..n), or -1 if p[0..n) breaks the rules of
 /// utf8proc_iterate. NUL is a char like any other.
-export fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
+fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
     const p = ptr orelse return 0;
     const len: usize = @intCast(n);
     var i: usize = 0;
@@ -574,7 +576,7 @@ pub inline fn charStarts(p: [*]const u8, len: usize) u64 {
     return len - countMasked(p, len, 0xc0, 0x80);
 }
 
-export fn zig_str_char_starts(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
+fn zig_str_char_starts(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
     const p = ptr orelse return 0;
     return @intCast(charStarts(p, @intCast(n)));
 }
@@ -616,7 +618,7 @@ pub inline fn skipChars(p: [*]const u8, len: usize, k: u64) usize {
     return len;
 }
 
-export fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64 {
+fn zig_str_skip_chars(ptr: ?[*]const u8, n: i64, k: i64) callconv(.c) i64 {
     const p = ptr orelse return 0;
     return @intCast(skipChars(p, @intCast(n), @intCast(k)));
 }
@@ -656,7 +658,19 @@ pub inline fn skipCharsBack(p: [*]const u8, end: usize, k: u64) usize {
     return i;
 }
 
-export fn zig_str_skip_chars_back(ptr: ?[*]const u8, end: i64, k: i64) callconv(.c) i64 {
+fn zig_str_skip_chars_back(ptr: ?[*]const u8, end: i64, k: i64) callconv(.c) i64 {
     const p = ptr orelse return 0;
     return @intCast(skipCharsBack(p, @intCast(end), @intCast(k)));
+}
+
+// What this file exports
+pub const c_exports = .{
+    .{ "zig_str_utf8_chars", &zig_str_utf8_chars },
+    .{ "zig_str_char_starts", &zig_str_char_starts },
+    .{ "zig_str_skip_chars", &zig_str_skip_chars },
+    .{ "zig_str_skip_chars_back", &zig_str_skip_chars_back },
+};
+
+comptime {
+    common.exportAll(@This());
 }

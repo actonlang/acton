@@ -225,5 +225,5 @@ pub const c_exports = .{
 };
 
 comptime {
-    common.exportAll(c_exports);
+    common.exportAll(@This());
 }
