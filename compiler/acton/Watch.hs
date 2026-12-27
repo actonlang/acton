@@ -90,7 +90,7 @@ import qualified System.FSNotify as FS
 
 import Acton.Derive (standsFor)
 import qualified Acton.Embed as Embed
-import Acton.ExtSource (extSourceFile, extHeaderFile, extSourceOwner)
+import Acton.ExtSource (extSourceFile, extZigFile, extHeaderFile, extSourceOwner)
 import Acton.Project (isActFile, isInterfaceCopy, isScratchFile)
 import InterfaceFiles (SourceFileMeta(..))
 
@@ -125,11 +125,12 @@ structural ev = case ev of
     _                            -> False
 
 -- | The trigger of an event for a single-file watch of 'target', if any:
--- the file itself, its .ext.c or its .ext.h changes the file's module.
+-- the file itself, its .ext.c, .ext.zig or .ext.h changes the file's module.
 fileWatchTrigger :: FilePath -> FS.Event -> Maybe WatchTrigger
 fileWatchTrigger target ev
   | FS.ModifiedAttributes{} <- ev               = Nothing
-  | path == target || path == extSourceFile target || path == extHeaderFile target = Just (WatchSave path (Just target))
+  | path `elem` [target, extSourceFile target, extZigFile target, extHeaderFile target]
+                                                = Just (WatchSave path (Just target))
   | otherwise                                   = Nothing
   where path = normalise (FS.eventPath ev)
 

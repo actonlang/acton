@@ -72,7 +72,10 @@ function or method, or as a module-level value) is partly implemented in C, in
 a file `<module>.ext.c` next to `<module>.act`. The generated C file for the
 module includes the `.ext.c` file and calls its hook as step 1 above. For a
 module without `NotImplemented`, the compiler neither includes the `.ext.c`
-file nor calls a hook.
+file nor calls a hook. A module can have its `NotImplemented` bodies in Zig
+instead, in `<module>.ext.zig`, which defines and exports the hook (see
+[Zig in base](zig.md)): the generated C file then declares the hook and
+calls it the same way.
 
 The hook takes no arguments and returns nothing. Its name is the module's C
 prefix followed by `___ext_init__`, for example `stdQ_jsonQ___ext_init__` in

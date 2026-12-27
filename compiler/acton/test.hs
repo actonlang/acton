@@ -1480,6 +1480,30 @@ compilerTests =
               ++ struct ++ "G_GCFIELDS next to struct " ++ struct ++ " "
               ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
           assertEqual ("the message is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out ++ err)))
+  , testCase "NotImplemented bodies written in Zig" $ do
+        -- In test/project/zig_ext, main.ext.zig writes twice of main.act in
+        -- Zig and imports helper.zig, which holds the number that twice adds.
+        -- The program prints twice(20). After an edit of helper.zig, which
+        -- neither main.act nor main.ext.zig sees, the next build compiles
+        -- the Zig again and the program prints the new sum. With a
+        -- main.ext.c next to the .ext.zig, the build stops with a message
+        -- that names both.
+        withCProject "zig_ext" $ \proj build -> do
+          let buildAndRun label = do
+                (code, out, err) <- build
+                assertEqual (label ++ ": the project builds\n" ++ out ++ err) ExitSuccess code
+                (runCode, runOut, runErr) <- readCreateProcessWithExitCode
+                  (proc (proj </> "out" </> "bin" </> "main") []){ cwd = Just proj } ""
+                assertEqual (label ++ ": the program runs\n" ++ runOut ++ runErr) ExitSuccess runCode
+                return runOut
+          buildAndRun "the first build" >>= assertEqual "twice(20) with 2 added" "42\n"
+          writeFile (proj </> "src" </> "helper.zig") "pub const extra = 3;\n"
+          buildAndRun "the build after an edit of helper.zig" >>= assertEqual "twice(20) with 3 added" "43\n"
+          writeFile (proj </> "src" </> "main.ext.c") ""
+          (code, out, err) <- build
+          assertBool ("the build of a module with both fails\n" ++ out ++ err) (code /= ExitSuccess)
+          assertBool ("the message names both files\n" ++ out ++ err)
+            ("has both main.ext.c and main.ext.zig" `isInfixOf` (out ++ err))
   , testCase "a class written in C cannot be subclassed" $ do
         -- In test/project/c_subclass, the C extension of module base writes
         -- the instance structs of Base and Plain, Base with two attributes

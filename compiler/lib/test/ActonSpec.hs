@@ -3133,12 +3133,69 @@ main = do
           ExtSource.resolveCRef root ext (ref False "near.h") >>= (`shouldBe` Nothing)
           ExtSource.resolveCRef root ext (ref False "both.h") >>= (`shouldBe` Just (root </> "both.h"))
           ExtSource.resolveCRef root ext (ref True "stdio.h") >>= (`shouldBe` Nothing)
-      it "names the module source of an .ext.c" $ do
+      it "finds the files that Zig code imports and embeds by text" $ do
+        let code = B8.pack $ unlines
+              [ "const std = @import(\"std\");"
+              , "const a = @import(\"a.zig\");"
+              , "const cfg = @import(\"build.zon\");"
+              , "const data = @embedFile(\"data.bin\");"
+              , "// const c = @import(\"commented.zig\");"
+              , "const s = \"// no comment\"; const b = @import(\"b/c.zig\");"
+              , "const t ="
+              , "    \\\\@import(\"in_string.zig\")"
+              , ";"
+              , "const m = @import( \"spaced.zig\" );\r"
+              ]
+        ExtSource.zigFileRefs code `shouldBe`
+          ( [ ExtSource.CRef True "a.zig" True, ExtSource.CRef True "build.zon" False
+            , ExtSource.CRef True "data.bin" False, ExtSource.CRef True "b/c.zig" True
+            , ExtSource.CRef True "spaced.zig" True ]
+          , False )
+      it "flags an @embedFile that names its file through an expression" $ do
+        snd (ExtSource.zigFileRefs (B8.pack "const d = @embedFile(name);\n")) `shouldBe` True
+        snd (ExtSource.zigFileRefs (B8.pack "// const d = @embedFile(name);\n")) `shouldBe` False
+      it "resolves a Zig reference next to the importing file" $
+        withSystemTempDirectory "acton-ext-source" $ \root -> do
+          createDirectoryIfMissing True (root </> "src" </> "sub")
+          forM_ ["src/near.zig", "src/sub/deep.zig", "top.zig"] $ \f -> writeFile (root </> f) ""
+          let ext = root </> "src" </> "native.ext.zig"
+              ref name = ExtSource.CRef True name True
+          ExtSource.resolveZigRef ext (ref "near.zig") >>= (`shouldBe` Just (root </> "src" </> "near.zig"))
+          ExtSource.resolveZigRef ext (ref "sub/deep.zig") >>= (`shouldBe` Just (root </> "src" </> "sub/deep.zig"))
+          ExtSource.resolveZigRef ext (ref "top.zig") >>= (`shouldBe` Nothing)
+      it "names the module source of an extension file" $ do
         ExtSource.extSourceOwner "/p/src/a/native.ext.c" `shouldBe` Just "/p/src/a/native.act"
+        ExtSource.extSourceOwner "/p/src/a/native.ext.zig" `shouldBe` Just "/p/src/a/native.act"
         ExtSource.extSourceOwner "/p/src/.ext.c" `shouldBe` Nothing
+        ExtSource.extSourceOwner "/p/src/.ext.zig" `shouldBe` Nothing
         ExtSource.extSourceOwner "/p/src/native.c" `shouldBe` Nothing
+        ExtSource.extSourceOwner "/p/src/native.zig" `shouldBe` Nothing
       it "keeps the hash of an .ext.c that includes no project file" $
         ExtSource.extClosureHash (B8.pack "own") [] `shouldBe` B8.pack "own"
+      it "never gives an .ext.zig the hash of an .ext.c" $
+        ExtSource.zigClosureHash (B8.pack "own") [] `shouldNotBe` ExtSource.extClosureHash (B8.pack "own") []
+      it "reads an .ext.zig with what it imports, and refuses a module with an .ext.c too" $
+        withSystemTempDirectory "acton-ext-source" $ \root -> do
+          createDirectoryIfMissing True (root </> "src")
+          let paths = Project.Paths
+                { Project.searchPath = [], Project.sysPath = root, Project.sysTypes = root
+                , Project.projPath = root, Project.projOut = root </> "out", Project.projTypes = root </> "out" </> "types"
+                , Project.binDir = root </> "out" </> "bin", Project.srcDir = root </> "src", Project.derived = Set.empty
+                , Project.isTmp = False, Project.projName = "p", Project.runSource = Nothing }
+              source = root </> "src" </> "m.act"
+              mn = S.ModName [S.name "m"]
+              hashOf = fmap (fmap ExtSource.extHash) (ExtSource.readExtSource paths mn source)
+          writeFile (root </> "src" </> "m.ext.zig") "const helper = @import(\"helper.zig\");\n"
+          writeFile (root </> "src" </> "helper.zig") "pub const x = 1;\n"
+          ExtSource.readExtLang source >>= (`shouldBe` ExtSource.ExtZig)
+          fmap (fmap ExtSource.extLang) (ExtSource.readExtSource paths mn source) >>= (`shouldBe` Just ExtSource.ExtZig)
+          before <- hashOf
+          writeFile (root </> "src" </> "helper.zig") "pub const x = 2;\n"
+          after <- hashOf
+          after `shouldNotBe` before
+          writeFile (root </> "src" </> "m.ext.c") ""
+          ExtSource.readExtLang source >>= (`shouldBe` ExtSource.ExtC)
+          ExtSource.readExtSource paths mn source `shouldThrow` (\(_ :: Project.ProjectError) -> True)
       it "tells the files that editors leave next to the files they save" $ do
         forM_ [".x.swp", "x~", "#x#", "4913", ".DS_Store", ".#x.c", "x.c___jb_tmp___"] $ \f ->
           Project.isScratchFile ("/p/src" </> f) `shouldBe` True

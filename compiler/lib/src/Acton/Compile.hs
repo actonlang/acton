@@ -348,7 +348,7 @@ module Acton.Compile
   ( TaskKey(..)
   , GlobalTask(..)
   , taskSourceFile
-  , taskGeneratedSources
+  , taskSources
   , CompileTask(..)
   , CacheMiss(..)
   , importsOf
@@ -532,17 +532,20 @@ data GlobalTask = GlobalTask
 taskSourceFile                          :: GlobalTask -> FilePath
 taskSourceFile t                        = srcFile (gtPaths t) (tkMod (gtKey t))
 
--- | The translation units to link for this task. A back job writes the .c
+-- | The translation units to link for this task: its generated files and
+-- the .ext.zig next to its source, if it has one. A back job writes the .c
 -- last. A stray Zig file from an interrupted job is only usable if the
 -- current .c actually requests it. Most modules have no companion.
-taskGeneratedSources :: GlobalTask -> IO [FilePath]
-taskGeneratedSources t = do
+taskSources :: GlobalTask -> IO [FilePath]
+taskSources t = do
     hasData <- doesFileExist (generated dataFile)
     hasZig <- doesFileExist (generated zigLoopFile)
     usesZig <- if hasZig then maybe False snd <$> recordedCodegenInfo (generated cFile)
                          else pure False
-    return (generated cFile : [generated dataFile | hasData] ++ [generated zigLoopFile | usesZig])
+    hasExt <- doesFileExist ext
+    return (generated cFile : [generated dataFile | hasData] ++ [generated zigLoopFile | usesZig] ++ [ext | hasExt])
   where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
+        ext       = ExtSource.extZigFile (taskSourceFile t)
 
 -- | A module as discovery found it.  A module read from its source carries
 -- why its .tydb header was not used.
@@ -582,7 +585,7 @@ data ModuleSource = ModuleSource
   { sourceText    :: String
   , sourceBytes   :: B.ByteString
   , sourceMeta    :: Maybe InterfaceFiles.SourceFileMeta     -- Nothing for an editor overlay
-  , sourceExt     :: Maybe ExtSource.ExtSource                         -- Nothing without an .ext.c
+  , sourceExt     :: Maybe ExtSource.ExtSource                         -- Nothing without an .ext.c or .ext.zig
   }
 
 sourceExtHash :: ModuleSource -> Maybe B.ByteString
@@ -597,6 +600,7 @@ data BackJob = BackJob
   , bjModule      :: A.Module           -- typed; only the selected names for a deferred module
   , bjSource      :: String             -- for #line directives
   , bjExtHeader   :: Maybe String       -- inline C definitions for callers
+  , bjExtLang     :: ExtSource.ExtLang  -- the language of the NotImplemented bodies
   , bjCodegenTag  :: B.ByteString       -- tagged into the first line of the .c and the closure support file
   , bjEmbeds      :: [InterfaceFiles.EmbeddedFile]   -- the files the whole module embeds, as its .tydb records them
   }
@@ -2852,6 +2856,7 @@ loadBackJob build base key paths opts embeds typed tag = do
     let file = srcFile paths (tkMod key)
     snap  <- Source.readSource (buildSources build) file
     header <- if A.hasNotImpl (A.mbody typed) then ExtSource.readExtHeader file else return Nothing
+    lang   <- ExtSource.readExtLang file
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
     -- Restore this module's own namespace for qualified references in defaults.
     ownScope <- if tkMod key == mBuiltin then return scope else do
@@ -2861,7 +2866,7 @@ loadBackJob build base key paths opts embeds typed tag = do
                   Acton.Env.moduleLookupName = Acton.Env.memoLookup (\n -> snd <$> Acton.Env.tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)) }
       return (Acton.Env.addModuleInfo (tkMod key) own scope)
     return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = Converter.convEnvProtos ownScope
-                   , bjModule = typed, bjSource = Source.ssText snap, bjExtHeader = header
+                   , bjModule = typed, bjSource = Source.ssText snap, bjExtHeader = header, bjExtLang = lang
                    , bjCodegenTag = tag, bjEmbeds = embeds }
 
 
@@ -2975,6 +2980,7 @@ runFrontPasses env source written = do
           -- later build computes the same tag from the header.
           job    = BackJob { bjKey = keyOf env, bjPaths = pathsOf env, bjOpts = opts, bjTypeEnv = typeEnv
                            , bjModule = typed, bjSource = sourceText source, bjExtHeader = sourceExt source >>= ExtSource.extHeader
+                           , bjExtLang = maybe ExtSource.ExtC ExtSource.extLang (sourceExt source)
                            , bjCodegenTag = codegenTag opts (pathsOf env) mn (A.hasNotImpl (A.mbody typed)) (hashedSource hashed) (hashedImpl hashed)
                                                        (map fst (hashedImports hashed)) WholeModule
                            , bjEmbeds = embeds }
@@ -3720,7 +3726,7 @@ runBackPasses gopts job shouldWrite onProgress = do
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 lifted >>= witnessStats env4 lifted)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
       (_, hBody, cBody, supportBody, zigBody)
-                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job)
+                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job) (bjExtLang job)
                                                                env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized)
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody

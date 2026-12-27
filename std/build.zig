@@ -17,6 +17,114 @@ fn joinPath(allocator: std.mem.Allocator, base: []const u8, relative: []const u8
     return path;
 }
 
+// The Zig of the modules, src/**/<module>.ext.zig, under one Zig root that
+// exports what each lists in c_exports, as attachZigSources in
+// builder/build.zig does for the modules of a project, and the checks of
+// what the files share with C (base/c_checker.zig), as base/build.zig runs
+// those of base's Zig, against base's headers and the generated header of
+// each module. The root is an object of lib, built in mode optimize, that of
+// base, so that a Debug program runs it optimized, as it runs base's Zig.
+fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, optimize: std.builtin.OptimizeMode, acton_zig: *std.Build.Module, copy_source: std.Build.LazyPath, flags: []const []const u8) void {
+    const io = b.graph.io;
+    b.dependOnDirectoryContents(b.path("src"));
+    var dir = b.root.openDir(io, "src", .{ .iterate = true }) catch |err| {
+        std.log.err("Error opening src: {}", .{err});
+        std.process.exit(1);
+    };
+    defer dir.close(io);
+    var walker = dir.walk(b.allocator) catch |err| {
+        std.log.err("Error walking src: {}", .{err});
+        std.process.exit(1);
+    };
+    defer walker.deinit(io);
+    var paths = ArrayList([]const u8).empty;
+    while (walker.next(io) catch |err| {
+        std.log.err("Error walking src: {}", .{err});
+        std.process.exit(1);
+    }) |entry| {
+        if (entry.kind == .directory) b.dependOnDirectoryContents(b.path(b.pathJoin(&.{ "src", entry.path })));
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".ext.zig")) continue;
+        // With slashes on every host, as the generated roots quote the path
+        const path = b.fmt("src/{s}", .{entry.path});
+        std.mem.replaceScalar(u8, path, '\\', '/');
+        paths.append(b.allocator, path) catch @panic("OOM");
+    }
+    if (paths.items.len == 0) return;
+    // In the same order on every build, so that the root stays the same
+    std.mem.sort([]const u8, paths.items, {}, lessThan);
+    const mod = lib.root_module;
+    const zig = b.addObject(.{
+        .name = "acton_std_zig",
+        .root_module = b.createModule(.{
+            .target = mod.resolved_target,
+            .optimize = optimize,
+            .pic = mod.pic,
+            // The program links libc, through which Zig's std then reads the
+            // auxiliary vector and makes thread-local storage
+            .link_libc = true,
+        }),
+    });
+    zig.lto = lib.lto;
+    const checks = b.addObject(.{
+        .name = "c_checks",
+        .root_module = b.createModule(.{
+            .target = mod.resolved_target,
+            // The text comes out the same, and Debug compiles the fastest
+            .optimize = .Debug,
+            .strip = true,
+        }),
+    });
+    var imports = ArrayList(u8).empty;
+    var files = ArrayList(u8).empty;
+    var headers = ArrayList(u8).empty;
+    for (paths.items, 0..) |path, i| {
+        const key = b.fmt("ext_{d}", .{i});
+        const file = b.createModule(.{ .root_source_file = b.path(path) });
+        file.addImport("acton_zig", acton_zig);
+        zig.root_module.addImport(key, file);
+        checks.root_module.addImport(key, file);
+        imports.appendSlice(b.allocator, b.fmt("comptime {{ @import(\"acton_zig\").common.exportList(@import(\"{s}\").c_exports); }}\n", .{key})) catch @panic("OOM");
+        files.appendSlice(b.allocator, b.fmt("    .{{ \"{s}\", @import(\"{s}\") }},\n", .{ path, key })) catch @panic("OOM");
+        // src/a/b.ext.zig is the extension of the module a.b
+        const module = path["src/".len .. path.len - ".ext.zig".len];
+        headers.appendSlice(b.allocator, b.fmt("    \\\\#include \"out/types/std/{s}.h\"\n", .{module})) catch @panic("OOM");
+    }
+    const wf = b.addWriteFiles();
+    zig.root_module.addImport("acton_zig", acton_zig);
+    zig.root_module.root_source_file = wf.add("ext.zig", imports.items);
+    mod.addObject(zig);
+
+    checks.root_module.addImport("acton_zig", acton_zig);
+    checks.root_module.root_source_file = wf.add("c_checks.zig", b.fmt(
+        \\const checker = @import("acton_zig").c_checker;
+        \\
+        \\const files = .{{
+        \\{s}}};
+        \\
+        \\const prelude =
+        \\    \\#include "builtin/builtin.h"
+        \\    \\#include "rts/rts.h"
+        \\{s}
+        \\;
+        \\
+        \\export const acton_c_checks_text = ("@@ACTON-C-CHECKS-BEGIN@@\n" ++ checker.text(files, prelude) ++ "@@ACTON-C-CHECKS-END@@").*;
+        \\
+    , .{ files.items, headers.items }));
+    const copy = b.addRunArtifact(b.addExecutable(.{
+        .name = "c_checks_copy",
+        .root_module = b.createModule(.{
+            .root_source_file = copy_source,
+            .target = b.graph.host,
+        }),
+    }));
+    copy.addFileArg(checks.getEmittedBin());
+    mod.addCSourceFile(.{ .file = copy.addOutputFileArg("c_checks.c"), .flags = flags });
+}
+
+fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
 pub fn build(b: *std.Build) void {
     const io = b.graph.io;
     // Normalize the serialized package root so C inputs and prefix maps agree.
@@ -240,6 +348,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     if (enable_lto) libActonProject.lto = .thin;
+    attachModuleZig(b, libActonProject, base_optimize, actonbase_dep.module("acton_zig"), actonbase_dep.path("c_checks_copy.zig"), flags.items);
 
     for (c_files.items) |entry| {
         libActonProject.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });

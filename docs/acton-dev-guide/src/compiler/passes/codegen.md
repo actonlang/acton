@@ -25,7 +25,8 @@ that import it use. The names that the compiler makes up are `Internal` names,
 such as the closures, functions and continuations that lambda lifting moves to
 the top level and the witness variables of top-level expressions. Their
 declarations, made by the same code as the header's (`hDecls`), come right
-after the `.c` includes its own `.h`, before the `.ext.c` and every
+after the `.c` includes its own `.h`, before the `.ext.c` (or the
+declaration of the `__ext_init__` of an `.ext.zig`) and every
 definition, and the `.closures.inc` shares them, since it is part of the same
 translation unit. No other module and no hand-written C names them, so an edit
 that adds, removes or changes a closure or a top-level witness changes the `.c`

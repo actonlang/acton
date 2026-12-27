@@ -1,0 +1,9 @@
+# twice is written in Zig, in main.ext.zig
+
+pure def twice(n: int) -> int:
+    NotImplemented
+
+actor main(env):
+    action def __startup__():
+        print(twice(20))
+        env.exit(0)

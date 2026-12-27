@@ -34,6 +34,7 @@ import Acton.QuickType
 import Acton.Subst
 import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
+import Acton.ExtSource (ExtLang(..))
 import qualified Acton.Boxing as B
 import qualified Acton.LoopOpt as Loop
 import qualified Acton.ZigGen as Zig
@@ -70,15 +71,18 @@ generateCode supportInclude env srcbase srcText emitLines =
 
 generateOptimized                   :: Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
 generateOptimized supportInclude env srcbase srcText emitLines opt = do
-    (n,h,c,s,_) <- generateWithLoops Loop.CLoops supportInclude Nothing env srcbase srcText emitLines opt
+    (n,h,c,s,_) <- generateWithLoops Loop.CLoops supportInclude Nothing ExtC env srcbase srcText emitLines opt
     return (n,h,c,s)
 
-generateWithLoops :: Loop.LoopBackend -> Maybe FilePath -> Maybe String -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String,String)
-generateWithLoops mode supportInclude extHeader env srcbase srcText emitLines (Loop.Optimized m plans) =
+-- | The code of a module, given the contents of its .ext.h, which the header
+-- copies, and the language of its extension, which decides whether the .c
+-- includes the .ext.c.
+generateWithLoops :: Loop.LoopBackend -> Maybe FilePath -> Maybe String -> ExtLang -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String,String)
+generateWithLoops mode supportInclude extHeader extLang env srcbase srcText emitLines (Loop.Optimized m plans) =
     return (n,h,render cDoc,render supportDoc,zig)
   where n                           = modNameToString (modname m)
         h                           = render $ hModule extHeader env0 m
-        ((cDoc,supportDoc), kernels) = runWriter $ cModuleParts supportInclude env0 srcbase srcText emitLines m
+        ((cDoc,supportDoc), kernels) = runWriter $ cModuleParts supportInclude extLang env0 srcbase srcText emitLines m
         zig | Map.null symbols      = ""
             | otherwise             = concatMap Zig.source (Map.elems kernels)
         env0                        = moduleGenEnv env plans symbols m
@@ -1158,9 +1162,9 @@ primNEWTUPLE0                       = gPrim "NEWTUPLE0"
 
 -- Implementation -----------------------------------------------------------------------------------
 
-cModule env srcbase srcText emitLines m = fst $ fst $ runWriter $ cModuleParts Nothing env srcbase srcText emitLines m
+cModule env srcbase srcText emitLines m = fst $ fst $ runWriter $ cModuleParts Nothing ExtC env srcbase srcText emitLines m
 
-cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmts)
+cModuleParts supportInclude extLang env0 srcbase srcText emitLines (Module m imps _ stmts)
                                     = assemble <$> mainDefs <*> supportDefs <*> adapters
   where mainDefs                    = declModuleSelect (\d -> not split || not (closureDecl d)) True envWithLine stmts
         supportDefs | split         = declModuleSelect closureDecl False envWithLine stmts
@@ -1209,7 +1213,13 @@ cModuleParts supportInclude env0 srcbase srcText emitLines (Module m imps _ stmt
         initImports                 = vcat [ initName env m <> parens empty <> semi | m <- modNames imps ]
         (globalChunkDefs, globalChunkCalls) = initGlobalChunks env1 stmts
         external                    = notImpl && not (inBuiltin env)
-        ext_include                 = if notImpl then text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c") else empty
+        -- The NotImplemented bodies: an .ext.c, which the .c includes, or an
+        -- .ext.zig, which the build compiles on its own and whose __ext_init__
+        -- the .c declares
+        ext_include
+          | not notImpl             = empty
+          | extLang == ExtZig       = text "void" <+> genTopName env (name "__ext_init__") <+> parens (text "void") <> semi
+          | otherwise               = text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c")
         ext_init                    = if notImpl then genTopName env (name "__ext_init__") <+> parens empty <> semi else empty
         notImpl                     = hasNotImpl stmts
         env1                        = classdefine stmts env
