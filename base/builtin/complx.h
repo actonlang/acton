@@ -20,16 +20,6 @@ struct B_complex {
 #define B_complexG_GCFIELDS(F, X) F(struct B_complex, val, X)
 ACTON_GC_CHECK_FIELDS(struct B_complex, B_complexG_GCFIELDS, 1);
 
-// The parts of value as hashed, with -0.0 as 0.0 since the two are equal
-static inline void B_complex_hash_parts(complex double value, double parts[2]) {
-    parts[0] = creal(value);
-    parts[1] = cimag(value);
-    if (parts[0] == 0.0)
-        parts[0] = 0.0;
-    if (parts[1] == 0.0)
-        parts[1] = 0.0;
-}
-
 static inline B_complex toB_complex(complex double c) {
     B_complex res = acton_new(sizeof(struct B_complex), &B_complexG_methods, GC_I_PTRFREE);
     res->val = c;

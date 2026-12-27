@@ -154,18 +154,6 @@ fn OnePointer(comptime name: []const u8, comptime field: []const u8) type {
 
 pub const NoneType = Bare("struct B_NoneType");
 pub const Cell = OnePointer("struct $Cell", "cell");
-pub const Eq = Bare("struct B_Eq");
-pub const Show = Bare("struct B_Show");
-pub const Bool = Bare("struct B_Bool");
-pub const EqOpt = OnePointer("struct $EqOpt", "W_Eq$A");
-pub const EqTuple = OnePointer("struct $EqTuple", "W_Eq");
-pub const OrdTuple = OnePointer("struct $OrdTuple", "W_Ord");
-pub const HashableTuple = OnePointer("struct $HashableTuple", "W_Hashable");
-pub const ShowOpt = OnePointer("struct $ShowOpt", "W_Show");
-pub const BoolOpt = OnePointer("struct $BoolOpt", "W_Bool");
-pub const ShowTuple = OnePointer("struct $ShowTuple", "W_Show");
-pub const BoolTuple = Bare("struct $BoolTuple");
-pub const IdentityActor = Bare("struct $IdentityActor");
 
 // The components that follow size are no member of the C struct
 pub const Tuple = extern struct {
@@ -294,18 +282,6 @@ const described = .{
     .{ "B_IteratorD_arrayG_methods", ArrayIterator },
     .{ "B_IteratorD_bitarrayG_methods", ArrayIterator },
     .{ "B_IteratorD_bitsetG_methods", BitsetIterator },
-    .{ "$EqOptG_methods", EqOpt },
-    .{ "$EqTupleG_methods", EqTuple },
-    .{ "$OrdTupleG_methods", OrdTuple },
-    .{ "$HashableTupleG_methods", HashableTuple },
-    .{ "$wEqNoneG_class", Eq },
-    .{ "$ShowOptG_methods", ShowOpt },
-    .{ "$BoolOptG_methods", BoolOpt },
-    .{ "$ShowTupleG_methods", ShowTuple },
-    .{ "$BoolTupleG_methods", BoolTuple },
-    .{ "$wShowNoneG_class", Show },
-    .{ "$wBoolNoneG_class", Bool },
-    .{ "$IdentityActorG_methods", IdentityActor },
 };
 
 // Gives each class of described that has no descriptor yet the one of its
