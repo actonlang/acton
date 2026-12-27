@@ -1,5 +1,10 @@
 #include <bsdnt/zz.h>
 
+// The type bigint, the int of any size. bigint.zig has its methods,
+// constructors, str and serialization, and the functions below that
+// generated C calls. What C needs inline is here: the box struct and the
+// macros that generated C compares bigints with.
+
 struct B_bigint {
     struct B_bigintG_class *$class;
     zz_struct val;
@@ -10,22 +15,24 @@ struct B_bigint {
     F(struct B_bigint, val.alloc, X)
 ACTON_GC_CHECK_FIELDS(struct B_bigint, B_bigintG_GCFIELDS, 1);
 
-// B_int zz$to$int(zz_ptr val);
-
 int64_t fromB_bigint(B_bigint n);
+// The bigints 0 to 255 are shared, and nothing may write them
 B_bigint toB_bigint(int64_t n);
 B_bigint toB_bigint2(char *str);
 
+// The decimal digits of n, as a C string
 char *get_str(zz_ptr n);
 
 B_bigint B_bigintG_new(B_atom a, B_int base);
+// The generated __builtin__.closures.inc puts these in the class struct
+void B_bigintD___serialize__(B_bigint, $Serial$state);
+B_bigint B_bigintD___deserialize__(B_bigint, $Serial$state);
 
 B_bigint B_gcd(B_bigint, B_bigint);
 B_tuple B_xgcd(B_bigint, B_bigint);
 
-extern struct B_bigint B_bigint_strs[256];
 
-
+// Generated C compares bigints with these in place of the Ord witness
 #define ORD_B_bigint__eq__(a,b)  (zz_equal(&a->val,&b->val))
 #define ORD_B_bigint__ne__(a,b)  (1-zz_equal(&a->val,&b->val))
 #define ORD_B_bigint__lt__(a,b)  (zz_cmp(&a->val,&b->val) < 0)

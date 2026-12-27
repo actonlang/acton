@@ -13,6 +13,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
+const bigint = @import("bigint.zig");
 const complex = @import("complex.zig");
 
 const Word = common.Word;
@@ -33,23 +34,6 @@ pub const Float = extern struct {
     val: f64,
 
     pub const c_name = "struct B_float";
-};
-
-// A zz_struct of bsdnt, the value of a bigint
-const Zz = extern struct {
-    n: [*]u64,
-    size: i64,
-    alloc: i64,
-
-    pub const c_name = "zz_struct";
-};
-
-// struct B_bigint in bigint.h
-const Bigint = extern struct {
-    class: *Class,
-    val: Zz,
-
-    pub const c_name = "struct B_bigint";
 };
 
 // struct B_bool in bool.h
@@ -88,7 +72,7 @@ pub inline fn box(x: f64) *Float {
 
 // $ISINSTANCE0 in common.h: whether a is an instance of class or a subclass.
 // None, which is NULL, is an instance of no class.
-fn isInstance(a: ?*Atom, class: *Class) bool {
+pub fn isInstance(a: ?*Atom, class: *Class) bool {
     var k: ?*const Class = if (a) |x| @as(*const *Class, @ptrCast(@alignCast(x))).* else null;
     while (k) |cl| : (k = cl.superclass) if (cl == class) return true;
     return false;
@@ -106,7 +90,7 @@ fn new(a: ?*Atom) callconv(.c) f64 {
         const class = @extern(*Class, .{ .name = "B_" ++ t.name ++ "G_methods" });
         if (isInstance(a, class)) return @floatFromInt(int.value(t.T, a));
     }
-    if (isInstance(a, &c.B_bigintG_methods)) return fromBigint(&@as(*Bigint, @ptrCast(@alignCast(a))).val);
+    if (isInstance(a, &c.B_bigintG_methods)) return fromBigint(&@as(*bigint.Bigint, @ptrCast(@alignCast(a))).val);
     if (isInstance(a, &c.B_floatG_methods)) return @as(*Float, @ptrCast(@alignCast(a))).val;
     if (isInstance(a, &c.B_boolG_methods)) return if (@as(*Bool, @ptrCast(@alignCast(a))).val) 1.0 else 0.0;
     if (isInstance(a, &c.B_strG_methods)) return fromStr(@ptrCast(@alignCast(a)));
@@ -114,13 +98,12 @@ fn new(a: ?*Atom) callconv(.c) f64 {
 }
 
 // The bigint z as a float, summed from its lowest limb up
-fn fromBigint(z: *const Zz) f64 {
+pub fn fromBigint(z: *const bigint.Zz) f64 {
     if (z.size == 0) return 0.0;
-    const n = @abs(z.size);
-    if (n > 16) common.raise(&c.B_ValueErrorG_methods, "float(): int value too big for type float");
+    if (@abs(z.size) > 16) common.raise(&c.B_ValueErrorG_methods, "float(): int value too big for type float");
     var p: f64 = 1.0;
     var r: f64 = 0.0;
-    for (z.n[0..n]) |limb| {
+    for (z.limbs()) |limb| {
         r += @as(f64, @floatFromInt(limb)) * p;
         p *= 18446744073709551616.0; // 2^64
     }

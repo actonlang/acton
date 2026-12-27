@@ -4,6 +4,7 @@ const acton = @import("acton.zig");
 const gc = @import("rts/gc.zig");
 
 comptime {
+    _ = @import("builtin/bigint.zig");
     _ = @import("builtin/bool.zig");
     _ = @import("builtin/builtin_functions.zig");
     _ = @import("builtin/class_hierarchy.zig");
