@@ -134,9 +134,11 @@ pub const c_values = .{
 };
 ```
 
-`c_type` names the C type that an extern struct is when that type is no C
-struct, as a complex double of C is two doubles. Only the size and the
-alignment are checked, and the struct stands for the type in prototypes:
+`c_type` names the C type that an extern struct is when Zig does not
+mirror its members: a type that is no C struct, as a complex double of C is
+two doubles, or a struct whose members Zig does not name, as the compiler
+numbers some members of a witness struct. Only the size and the alignment
+are checked, and the struct stands for the type in prototypes:
 
 ```zig
 pub const Value = extern struct {

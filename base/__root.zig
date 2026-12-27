@@ -5,12 +5,14 @@ const gc = @import("rts/gc.zig");
 
 comptime {
     _ = @import("builtin/bool.zig");
+    _ = @import("builtin/builtin_functions.zig");
     _ = @import("builtin/class_hierarchy.zig");
     _ = @import("builtin/complex.zig");
     _ = @import("builtin/dict.zig");
     _ = @import("builtin/exceptions.zig");
     _ = @import("builtin/float.zig");
     _ = @import("builtin/function.zig");
+    _ = @import("builtin/hasher.zig");
     _ = @import("builtin/idict.zig");
     _ = @import("builtin/ilist.zig");
     _ = @import("builtin/int.zig");
@@ -20,6 +22,7 @@ comptime {
     _ = @import("builtin/serialize.zig");
     _ = @import("builtin/set.zig");
     _ = @import("builtin/slice.zig");
+    _ = @import("builtin/staticWitnesses.zig");
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
 }
@@ -272,28 +275,14 @@ export fn zig_env_random_fill(buf: ?[*]u8, len: usize) callconv(.c) bool {
     return true;
 }
 
-export fn zig_hash_wyhash_init(seed: u64) callconv(.c) *std.hash.Wyhash {
-    // Wyhash state is only integers and bytes, so it need not be scanned
-    const alloc = gc.atomicAllocator();
-    const hasher_ptr = alloc.create(std.hash.Wyhash) catch {
-        acton.raise_MemoryError("OOM while allocating Wyhash hasher");
-        unreachable; // raise above does longjmp so this is unreachable
-    };
-    hasher_ptr.* = std.hash.Wyhash.init(seed);
-
-    return hasher_ptr;
-}
-
-/// Size of the private Wyhash state used by the C runtime.  The ordinary
-/// hasher constructor allocates this state on the GC heap because the
-/// resulting Acton object may escape.  B_hash uses this size to reserve
-/// suitably aligned automatic storage for its non-escaping hasher.
+/// Size of the Wyhash state, for C code that keeps one in storage of its
+/// own, as the Wyhash class of std.hash.wyhash does.
 export fn zig_hash_wyhash_size() callconv(.c) usize {
     return @sizeOf(std.hash.Wyhash);
 }
 
 /// Initialize Wyhash in caller-owned storage.  The pointer must have the
-/// alignment of std.hash.Wyhash; B_hash supplies max_align_t storage.
+/// alignment of std.hash.Wyhash.
 export fn zig_hash_wyhash_init_in_place(storage: *anyopaque, seed: u64) callconv(.c) *std.hash.Wyhash {
     const hasher_ptr: *std.hash.Wyhash = @ptrCast(@alignCast(storage));
     hasher_ptr.* = std.hash.Wyhash.init(seed);
@@ -302,10 +291,6 @@ export fn zig_hash_wyhash_init_in_place(storage: *anyopaque, seed: u64) callconv
 
 export fn zig_hash_wyhash_update(hasher: *std.hash.Wyhash, ptr: [*]const u8, len: usize) callconv(.c) void {
     hasher.update(ptr[0..len]);
-}
-
-export fn zig_hash_wyhash_total_len(hasher: *std.hash.Wyhash) callconv(.c) u64 {
-    return hasher.total_len;
 }
 
 export fn zig_hash_wyhash_final(hasher: *std.hash.Wyhash) callconv(.c) u64 {

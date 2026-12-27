@@ -1,5 +1,10 @@
 #pragma once
- 
+
+// The witnesses that the compiler makes for optional values and tuples, those
+// of None, IdentityActor and $ASSERT, which builtin_functions.zig defines,
+// with print and sorted, which the generated __builtin__.h declares.
+// ../c_checks.zig checks these declarations against builtin_functions.zig.
+
 // EqOpt //////////////////////////////////////////////////////
 
 struct $EqOpt;
@@ -253,6 +258,9 @@ struct $IdentityActor {
 ACTON_GC_CHECK_FIELDS(struct $IdentityActor, $IdentityActorG_GCFIELDS, 1);
 
 extern struct $IdentityActorG_class $IdentityActorG_methods;
-$IdentityActor $IdentityActorG_new();
+$IdentityActor $IdentityActorG_new(void);
 
 $WORD $ASSERT(bool, B_str);
+
+// sorted sorts by the timsort of timsort.c
+void B_tim_sort(B_Ord, $WORD *, size_t);

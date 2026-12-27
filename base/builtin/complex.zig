@@ -38,6 +38,12 @@ pub const Value = extern struct {
     pub const c_type = "double _Complex";
 };
 
+// The parts of z as a hash takes them, with -0.0 as 0.0 since the two are
+// equal. B_hash in hasher.zig hashes the same.
+pub fn hashParts(z: Value) [2]f64 {
+    return .{ if (z.re == 0.0) 0.0 else z.re, if (z.im == 0.0) 0.0 else z.im };
+}
+
 // struct B_complex in complx.h
 pub const Complex = extern struct {
     class: *Class,
@@ -147,14 +153,8 @@ const Functions = struct {
         return !eq(a, b);
     }
 
-    // The bytes of the parts, with -0.0 as 0.0 since the two are equal, as
-    // B_complex_hash_parts in complx.h gives them to the hash of a value
     pub fn hash(a: *Complex, h: *common.Hasher) callconv(.c) ?*NoneType {
-        const parts = [2]f64{
-            if (a.val.re == 0.0) 0.0 else a.val.re,
-            if (a.val.im == 0.0) 0.0 else a.val.im,
-        };
-        h.wyhash.update(std.mem.asBytes(&parts));
+        h.wyhash.update(std.mem.asBytes(&hashParts(a.val)));
         return null;
     }
 

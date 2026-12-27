@@ -1513,8 +1513,8 @@ mut def freeze[A](x: Freeze[A]) -> A:
     return x.freeze()
 
 def hash(x: Hashable) -> u64:
-    # Implemented in C, with allocation-free specializations for builtins that
-    # hash one contiguous buffer.
+    # Implemented in builtin/hasher.zig, with allocation-free specializations
+    # for builtins that hash one contiguous buffer.
     NotImplemented
 
 def seed_hash(seed: u64, x: Hashable) -> u64:

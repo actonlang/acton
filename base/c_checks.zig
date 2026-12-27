@@ -31,9 +31,10 @@
 //   C defines, by their C names
 // - c_exports: the list of what a file exports (common.exportAll)
 // - c_values: a list of C constants by name, with their values in Zig
-// - c_type: the C type that an extern struct is when that type is no C
-//   struct, such as double _Complex. Only its size and alignment are
-//   checked.
+// - c_type: the C type that an extern struct is when Zig does not mirror
+//   its members: a type that is no C struct, such as double _Complex, or a
+//   struct whose members Zig does not name, such as a witness struct whose
+//   members the compiler numbers. Only its size and alignment are checked.
 //
 // A function that does not return keeps the return type of its C
 // declaration, as $RAISE has B_value, and only its parameters are checked.
@@ -55,16 +56,19 @@ pub const acton_c_checks = true;
 const files = .{
     .{ "builtin/common.zig", @import("builtin/common.zig") },
     .{ "builtin/bool.zig", @import("builtin/bool.zig") },
+    .{ "builtin/builtin_functions.zig", @import("builtin/builtin_functions.zig") },
     .{ "builtin/class_hierarchy.zig", @import("builtin/class_hierarchy.zig") },
     .{ "builtin/complex.zig", @import("builtin/complex.zig") },
     .{ "builtin/exceptions.zig", @import("builtin/exceptions.zig") },
     .{ "builtin/float.zig", @import("builtin/float.zig") },
     .{ "builtin/function.zig", @import("builtin/function.zig") },
+    .{ "builtin/hasher.zig", @import("builtin/hasher.zig") },
     .{ "builtin/int.zig", @import("builtin/int.zig") },
     .{ "builtin/range.zig", @import("builtin/range.zig") },
     .{ "builtin/registration.zig", @import("builtin/registration.zig") },
     .{ "builtin/serialize.zig", @import("builtin/serialize.zig") },
     .{ "builtin/slice.zig", @import("builtin/slice.zig") },
+    .{ "builtin/staticWitnesses.zig", @import("builtin/staticWitnesses.zig") },
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
     .{ "acton.zig", @import("acton.zig") },

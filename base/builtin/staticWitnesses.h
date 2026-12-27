@@ -1,3 +1,7 @@
+// The witnesses that exist from the start, which staticWitnesses.zig
+// defines: the pointers that the compiler names, and the objects that C
+// names.
+
 extern B_ShowD_int B_ShowD_intG_witness;
 extern B_BoolD_int B_BoolD_intG_witness;
 extern B_ShowD_i32 B_ShowD_i32G_witness;
@@ -75,12 +79,7 @@ extern B_TimesD_str B_TimesD_strG_witness;
 extern B_ISliceableD_str B_ISliceableD_strG_witness;
 extern B_ContainerD_str B_ContainerD_strG_witness;
 extern B_OrdD_str B_OrdD_strG_witness;
-// extern B_IterableD_range B_IterableD_rangeG_witness;
 extern B_IterableD_Iterator B_IterableD_IteratorG_witness;
-extern B_MinusD_SetD_set B_MinusD_SetD_setG_witness;
-extern B_LogicalD_SetD_set B_LogicalD_SetD_setG_witness;
-extern B_OrdD_SetD_set B_OrdD_SetD_setG_witness;
-extern B_IndexedD_MappingD_dict B_IndexedD_MappingD_dictG_witness;
 extern B_TimesD_SequenceD_list B_TimesD_SequenceD_listG_witness;
 extern B_CollectionD_SequenceD_list B_CollectionD_SequenceD_listG_witness;
 extern B_SequenceD_list B_SequenceD_listG_witness;
@@ -176,6 +175,8 @@ extern B_SetD_set B_SetD_SetD_intG_witness;
 extern B_SetD_set B_SetD_SetD_bytesG_witness;
 extern B_SetD_set B_SetD_SetD_u64G_witness;
 
+extern struct B_CollectionD_SequenceD_list B_CollectionD_SequenceD_listG_instance;
+extern struct B_CollectionD_ISequenceD_ilist B_CollectionD_ISequenceD_ilistG_instance;
 
 #define $SequenceD_listG_witness B_SequenceD_listG_witness
 #define $CollectionD_listG_witness B_CollectionD_SequenceD_listG_witness
