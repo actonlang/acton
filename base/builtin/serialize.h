@@ -2,8 +2,9 @@
 
 // Types for serialization ////////////////////////////////////////////////////////////////////////////
 
-
 // The serialization of an Acton object/value is a linked list of $ROW:s.
+// serialize.zig defines what this header declares, but $total_rowsize, which
+// rts/rts.c defines.
 
 
 typedef struct $ROW *$ROW;
@@ -13,11 +14,6 @@ struct $ROW {
     int class_id;
     int blob_size;
     $WORD blob[];
-};
-
-struct $ROWLISTHEADER {
-    $ROW fst;
-    $ROW last;
 };
 
 //typedef struct $Serial$state *$Serial$state;
@@ -75,41 +71,6 @@ int64_t $total_rowsize($ROW);
 
 $ROW $serialize($Serializable s, $WORD (*globmap)($WORD));
 $ROW $glob_serialize($Serializable s, $WORD (*globmap)($WORD));
-void $write_serialized($ROW row, char *file);
-// $serialize_file just calls the above two functions
-void $serialize_file($Serializable s, char *file);
 
 $Serializable $deserialize($ROW row, $WORD (*globmap)($WORD));
 $Serializable $glob_deserialize($Serializable s, $ROW row, $WORD (*globmap)($WORD));
-$ROW $read_serialized(char *file);
-// $deserialize_file just calls the above two functions
-$Serializable $deserialize_file(char *file);
-
-// B_HashableD_WORD (for pointers) ////////////////////////////////////////////////////////////////////////
-
-// B_HashableD_WORDG_witness is needed to create the MappingB_dict witness necessary for serialization.
-
-typedef struct B_HashableD_WORD *B_HashableD_WORD;
-
-struct B_HashableD_WORDG_class {
-    char *$name;
-    GC_word $GCdescr;
-    int $class_id;
-    $SuperG_class superclass;
-    void (*__init__)(B_HashableD_WORD);
-    void (*__serialize__)(B_HashableD_WORD,$Serial$state);
-    B_HashableD_WORD (*__deserialize__)(B_HashableD_WORD,$Serial$state);
-    bool (*__eq__)(B_HashableD_WORD, $WORD, $WORD);
-    bool (*__ne__)(B_HashableD_WORD, $WORD, $WORD);
-    B_NoneType (* hash)(B_HashableD_WORD, $WORD, B_hasher);
-};
-
-struct B_HashableD_WORD {
-    struct B_HashableD_WORDG_class *$class;
-};
-#define B_HashableD_WORDG_GCFIELDS(F, X)
-ACTON_GC_CHECK_FIELDS(struct B_HashableD_WORD, B_HashableD_WORDG_GCFIELDS, 1);
-
-extern struct B_HashableD_WORDG_class B_HashableD_WORDG_methods;
-B_HashableD_WORD B_HashableD_WORDG_new();
-extern struct B_HashableD_WORD *B_HashableD_WORDG_witness;

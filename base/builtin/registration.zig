@@ -11,6 +11,7 @@
 // table and the declarations of what this file exports. ../c_checks.zig
 // checks them against the Zig code.
 
+const std = @import("std");
 const common = @import("common.zig");
 
 const Word = common.Word;
@@ -109,6 +110,12 @@ const fixed = .{
 // each entry
 pub const c_values = fixed ++ .{.{ "PREASSIGNED", preassigned }};
 
+// The fixed class id of name, such as BOOL_ID
+pub fn id(comptime name: []const u8) c_int {
+    inline for (fixed) |f| if (comptime std.mem.eql(u8, f[0], name)) return f[1];
+    @compileError("no fixed class id " ++ name);
+}
+
 // What this file uses of C
 pub const c = struct {
     pub extern fn B_listD_new(capacity: i64) *List;
@@ -147,12 +154,6 @@ fn OnePointer(comptime name: []const u8, comptime field: []const u8) type {
 
 pub const NoneType = Bare("struct B_NoneType");
 pub const Cell = OnePointer("struct $Cell", "cell");
-pub const HashableWord = Bare("struct B_HashableD_WORD");
-pub const Cont = Bare("struct $Cont");
-pub const Proc = Bare("struct $proc");
-pub const Action = Bare("struct $action");
-pub const Mut = Bare("struct $mut");
-pub const Pure = Bare("struct $pure");
 pub const Eq = Bare("struct B_Eq");
 pub const Show = Bare("struct B_Show");
 pub const Bool = Bare("struct B_Bool");
@@ -293,12 +294,6 @@ const described = .{
     .{ "B_IteratorD_arrayG_methods", ArrayIterator },
     .{ "B_IteratorD_bitarrayG_methods", ArrayIterator },
     .{ "B_IteratorD_bitsetG_methods", BitsetIterator },
-    .{ "B_HashableD_WORDG_methods", HashableWord },
-    .{ "$ContG_methods", Cont },
-    .{ "$procG_methods", Proc },
-    .{ "$actionG_methods", Action },
-    .{ "$mutG_methods", Mut },
-    .{ "$pureG_methods", Pure },
     .{ "$EqOptG_methods", EqOpt },
     .{ "$EqTupleG_methods", EqTuple },
     .{ "$OrdTupleG_methods", OrdTuple },
@@ -343,7 +338,7 @@ fn registerForce(class_id: c_int, methods: Word) callconv(.c) void {
 }
 
 // Registers the class struct methods under the next free id
-fn register(methods: Word) callconv(.c) void {
+pub fn register(methods: Word) callconv(.c) void {
     _ = c.B_list_base_append(@ptrCast(table()), methods);
     classOf(methods).class_id = @intCast(table().length - 1);
 }
@@ -363,8 +358,13 @@ fn registerBuiltin() callconv(.c) void {
     inline for (fixed) |f| registerForce(f[1], @extern(*anyopaque, .{ .name = f[2] }));
 }
 
+// The class struct of class_id, $GET_METHODS in registration.h
+pub fn methodsOf(class_id: c_int) *anyopaque {
+    return table().data.?[@intCast(class_id)].?;
+}
+
 // Whether the class of id sub_id is that of id ancestor_id or a subclass of it
-fn issubtype(sub_id: c_int, ancestor_id: c_int) callconv(.c) bool {
+pub fn issubtype(sub_id: c_int, ancestor_id: c_int) callconv(.c) bool {
     if (sub_id == ancestor_id) return true;
     var class = classOf(table().data.?[@intCast(sub_id)]).superclass;
     while (class) |s| : (class = s.superclass) {

@@ -332,8 +332,8 @@ pub inline fn pair(a: Word, b: Word) *Tuple {
 
 // The start of an exception object, all of one without fields of its own. A
 // static one is a var: a raise statement calls $exceptionShow in
-// exceptions.c, whose compare-exchange on exception_show faults on read-only
-// memory even when the compare fails.
+// exceptions.zig, whose compare-exchange on exception_show faults on
+// read-only memory even when the compare fails.
 pub const Exception = extern struct {
     class: *Class,
     error_message: *const Str,
@@ -602,7 +602,8 @@ pub const Row = extern struct {
 pub const State = extern struct {
     name: ?[*:0]u8,
     done: *anyopaque,
-    globmap: ?*const anyopaque,
+    // The key of an actor that has one, which serializes in place of the actor
+    globmap: ?*const fn (Word) callconv(.c) Word,
     row_no: i64,
     row: ?*Row,
     fst: ?*Row,

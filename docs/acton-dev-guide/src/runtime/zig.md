@@ -78,7 +78,9 @@ named `class` is `$class` in C without a rename. An empty name says that a
 field, itself a struct, has no member of its own in C: its fields are
 members of the C struct itself, as the fields of `struct $SuperG_class` are
 in every class struct. Any other struct field is a C member, and its fields
-are checked as `member.field`.
+are checked as `member.field`. A list of names for an array field names one
+C member for each element: the closures of `function.zig` hold `refs`, an
+array of words, which is `ref0` to `ref7` in C.
 
 ```zig
 pub const Class = extern struct {

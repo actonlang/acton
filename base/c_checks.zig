@@ -24,7 +24,9 @@
 //   class is $class. An empty name stands for no C member: the fields of
 //   the field, a struct, are members of the C struct itself, as the fields
 //   of $SuperG_class are in every class struct. Another struct field is a C
-//   struct member, whose fields are checked as member.field.
+//   struct member, whose fields are checked as member.field. A list of
+//   names for an array field names one C member for each element, as
+//   ref0 to ref7 for the elements of refs.
 // - c: a namespace of the extern functions and variables of a file, which
 //   C defines, by their C names
 // - c_exports: the list of what a file exports (common.exportAll)
@@ -57,9 +59,11 @@ const files = .{
     .{ "builtin/complex.zig", @import("builtin/complex.zig") },
     .{ "builtin/exceptions.zig", @import("builtin/exceptions.zig") },
     .{ "builtin/float.zig", @import("builtin/float.zig") },
+    .{ "builtin/function.zig", @import("builtin/function.zig") },
     .{ "builtin/int.zig", @import("builtin/int.zig") },
     .{ "builtin/range.zig", @import("builtin/range.zig") },
     .{ "builtin/registration.zig", @import("builtin/registration.zig") },
+    .{ "builtin/serialize.zig", @import("builtin/serialize.zig") },
     .{ "builtin/slice.zig", @import("builtin/slice.zig") },
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
@@ -307,6 +311,12 @@ fn fields(comptime T: type, comptime cname: []const u8, comptime path: []const u
     comptime var out: []const u8 = "";
     for (s.field_names, s.field_types) |n, F| {
         const offset = base + @offsetOf(T, n);
+        if (elementNames(T, n)) |list| {
+            const a = @typeInfo(F).array;
+            if (a.len != list.len) @compileError(where ++ ": field " ++ n ++ " has " ++ number(a.len) ++ " elements and " ++ number(list.len) ++ " C names");
+            for (list, 0..) |m, i| out = out ++ member(cname, path ++ m, a.child, offset + i * @sizeOf(a.child), where);
+            continue;
+        }
         const c = fieldName(T, n);
         const nested = @typeInfo(F) == .@"struct" and !@hasDecl(F, "c_type");
         if (c.len == 0) {
@@ -314,15 +324,30 @@ fn fields(comptime T: type, comptime cname: []const u8, comptime path: []const u
             out = out ++ fields(F, cname, path, offset, where);
             continue;
         }
-        const member = path ++ c;
-        out = out ++ check("offsetof(" ++ cname ++ ", " ++ member ++ ") == " ++ number(offset), where ++ ": " ++ member);
-        if (@sizeOf(F) > 0)
-            out = out ++ check("sizeof(((" ++ cname ++ " *)0)->" ++ member ++ ") == " ++ number(@sizeOf(F)), where ++ ": " ++ member);
-        if (isPointer(F)) |p|
-            out = out ++ check("ACTON_GC_IS_POINTER(" ++ cname ++ ", " ++ member ++ ") == " ++ (if (p) "1" else "0"), where ++ ": " ++ member ++ (if (p) " is a pointer" else " is no pointer"));
-        if (nested) out = out ++ fields(F, cname, member ++ ".", offset, where);
+        out = out ++ member(cname, path ++ c, F, offset, where);
+        if (nested) out = out ++ fields(F, cname, path ++ c ++ ".", offset, where);
     }
     return out;
+}
+
+// The checks of C member m of cname, which the Zig field of type F at offset
+// stands for
+fn member(comptime cname: []const u8, comptime m: []const u8, comptime F: type, comptime offset: usize, comptime where: []const u8) []const u8 {
+    comptime var out = check("offsetof(" ++ cname ++ ", " ++ m ++ ") == " ++ number(offset), where ++ ": " ++ m);
+    if (@sizeOf(F) > 0)
+        out = out ++ check("sizeof(((" ++ cname ++ " *)0)->" ++ m ++ ") == " ++ number(@sizeOf(F)), where ++ ": " ++ m);
+    if (isPointer(F)) |p|
+        out = out ++ check("ACTON_GC_IS_POINTER(" ++ cname ++ ", " ++ m ++ ") == " ++ (if (p) "1" else "0"), where ++ ": " ++ m ++ (if (p) " is a pointer" else " is no pointer"));
+    return out;
+}
+
+// The C names of the elements of field n of T, an array, if its entry in
+// c_fields is a list
+fn elementNames(comptime T: type, comptime n: []const u8) ?[]const []const u8 {
+    if (!@hasDecl(T, "c_fields") or !@hasField(@TypeOf(T.c_fields), n)) return null;
+    const list = @field(T.c_fields, n);
+    if (@typeInfo(@TypeOf(list)) != .array) return null;
+    return &list;
 }
 
 // Whether a field of type F is a pointer, which the collector scans, or null

@@ -18,17 +18,19 @@ const State = common.State;
 const NoneType = common.Opaque("struct B_NoneType");
 
 // struct $Serializable in class_hierarchy.h
-const Serializable = extern struct {
+pub const Serializable = extern struct {
     class: *const SerializableClass,
 
     pub const c_name = "struct $Serializable";
 };
 
-const SerializableClass = extern struct {
+pub const SerializableClass = extern struct {
     class: Class,
     __init__: *const fn (*Serializable) callconv(.c) ?*NoneType,
     __serialize__: ?*const fn (*Serializable, *State) callconv(.c) void,
-    __deserialize__: ?*const fn (*Serializable, *State) callconv(.c) *Serializable,
+    // self is null but in the restore of an actor, and the result null for
+    // None
+    __deserialize__: ?*const fn (?*Serializable, ?*State) callconv(.c) ?*Serializable,
 
     pub const c_name = "struct $SerializableG_class";
     pub const c_fields = .{ .class = "" };
