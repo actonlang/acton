@@ -20,9 +20,6 @@
 
 #include "builtin.h"
 
-#include "array.c"
-#include "bitarray.c"
-#include "bitset.c"
 //#include "hash.c"
 #include "timsort.c"
 #include "list.c"

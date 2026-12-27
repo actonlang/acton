@@ -213,23 +213,6 @@ pub const SetIterator = extern struct {
     pub const c_name = "struct B_IteratorD_set";
 };
 
-// The iterators of array and bitarray
-pub const ArrayIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    next: i64,
-
-    pub const c_name = .{ "struct B_IteratorD_array", "struct B_IteratorD_bitarray" };
-};
-
-pub const BitsetIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    next: u64,
-
-    pub const c_name = "struct B_IteratorD_bitset";
-};
-
 // The class structs that registerBuiltin describes, by name, with the
 // mirrors of their objects
 const described = .{
@@ -247,9 +230,6 @@ const described = .{
     .{ "B_flatdict_iterator_methods", FlatdictIterator },
     .{ "B_IteratorD_setG_methods", SetIterator },
     .{ "B_IteratorD_isetG_methods", TreeIterator },
-    .{ "B_IteratorD_arrayG_methods", ArrayIterator },
-    .{ "B_IteratorD_bitarrayG_methods", ArrayIterator },
-    .{ "B_IteratorD_bitsetG_methods", BitsetIterator },
 };
 
 // Gives each class of described that has no descriptor yet the one of its

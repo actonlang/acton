@@ -1,6 +1,13 @@
 #pragma once
 #include "vec8_raw.h"
 
+// The builtin array, an unboxed array of ints or floats of fixed length.
+// array.zig has its constructor, __init__, serialization, str, iterator
+// class and witness methods. What C needs inline is here: the structs, the
+// checked element access, the length and the iteration of a for loop in
+// generated C. The witness methods in array.zig do the same: keep the two in
+// step.
+
 enum B_array_kind {
     B_ARRAY_INT,
     B_ARRAY_FLOAT
@@ -44,19 +51,34 @@ ACTON_GC_CHECK_FIELDS(struct B_IteratorD_array, B_IteratorD_arrayG_GCFIELDS, 1);
 
 extern struct B_IteratorD_arrayG_class B_IteratorD_arrayG_methods;
 B_IteratorD_array B_IteratorD_arrayG_new(B_array src);
-B_Iterator $arrayD_U_iter_init(B_IteratorD_array iter, B_array src);
+
+// Generated code calls this for a loop. It sets $class last, so that the
+// compiler knows what __next__ is.
+static inline B_Iterator $arrayD_U_iter_init(B_IteratorD_array iter, B_array src) {
+    iter->src = src;
+    iter->next = 0;
+    iter->$class = &B_IteratorD_arrayG_methods;
+    return (B_Iterator)iter;
+}
 
 // Raw iteration workers selected for loops over a concretely typed array.
-// The generic iterator slot below continues to box at polymorphic boundaries.
-bool $arrayD_U__next_int(B_IteratorD_array self, int64_t *out);
-bool $arrayD_U__next_float(B_IteratorD_array self, double *out);
+// The generic __next__ of the iterator class boxes.
+static inline bool $arrayD_U__next_int(B_IteratorD_array self, int64_t *out) {
+    if (self->next >= self->src->length)
+        return false;
+    *out = ((int64_t *)self->src->data)[self->next++];
+    return true;
+}
+
+static inline bool $arrayD_U__next_float(B_IteratorD_array self, double *out) {
+    if (self->next >= self->src->length)
+        return false;
+    *out = ((double *)self->src->data)[self->next++];
+    return true;
+}
 
 // Raw entry points selected by the compiler when the element type is known.
 // They preserve bounds checks while avoiding the boxed generic method ABI.
-int64_t $arrayD_U__getitem_int(B_array self, int64_t index);
-B_NoneType $arrayD_U__setitem_int(B_array self, int64_t index, int64_t value);
-int64_t $arrayD_U__len(B_array self);
-
 _Noreturn void B_array_index_error(int64_t index) __attribute__((cold, noinline));
 
 static inline __attribute__((always_inline))
@@ -64,6 +86,21 @@ int64_t B_array_checked_index(B_array self, int64_t index) {
     if (index < 0 || index >= self->length)
         B_array_index_error(index);
     return index;
+}
+
+static inline int64_t $arrayD_U__getitem_int(B_array self, int64_t index) {
+    index = B_array_checked_index(self, index);
+    return ((int64_t *)self->data)[index];
+}
+
+static inline B_NoneType $arrayD_U__setitem_int(B_array self, int64_t index, int64_t value) {
+    index = B_array_checked_index(self, index);
+    ((int64_t *)self->data)[index] = value;
+    return B_None;
+}
+
+static inline int64_t $arrayD_U__len(B_array self) {
+    return self->length;
 }
 
 static inline
@@ -110,6 +147,10 @@ void $arrayD_U_store8_float(B_array self, int64_t start, acton_vec8 lanes) {
 $WORD B_arrayD___getitem__(B_array self, int64_t index);
 B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
 
+// The methods of the class, which the generated closures.inc names
+void B_arrayD___serialize__(B_array self, $Serial$state state);
+B_array B_arrayD___deserialize__(B_array self, $Serial$state state);
+
 struct stdQ_fixedarrayQ_FixedArray;
 double $fixedarrayD_U__getitem_float(struct stdQ_fixedarrayQ_FixedArray *self, int64_t index);
 B_array $fixedarrayD_U_try_storage(struct stdQ_fixedarrayQ_FixedArray *self);
@@ -127,8 +168,6 @@ static inline acton_vec8 $fixedarray8_make(double a0, double a1, double a2, doub
                                          double a4, double a5, double a6, double a7) {
     return B_vec8_make(a0, a1, a2, a3, a4, a5, a6, a7);
 }
-
-// Concrete inherited-method symbols required by C-defined builtin classes.
 
 // Formatting uses the element Show witnesses, independently of stored hashing.
 bool B_array_bool(B_array self);
