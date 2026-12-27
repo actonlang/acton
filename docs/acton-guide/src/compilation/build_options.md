@@ -703,7 +703,14 @@ thread alone, one estimated at 10 MiB by three markers, and a phase of a large
 heap by all of them. The estimate is the pointer-containing data found live by
 the previous collection, plus all that the program allocated since then, plus
 the roots and the thread stacks, so it also grows with the allocation budget
-and the initial heap size. The value can be changed:
+and the initial heap size.
+
+Before it scans the thread stacks, each collection walks the thread-local free
+lists and marks the objects on them. This walk follows the same value. It gets
+one walker per 4 MiB that the lists are estimated to hold, rounded down, and one
+per list at most: a walk estimated at under 8 MiB is done by the collecting
+thread alone. Each list is estimated at the size of the heap blocks that its
+latest refill took. The value can be changed:
 
 ```python
 build_options = {
@@ -712,9 +719,10 @@ build_options = {
 ```
 
 The value is a number of bytes that fits in the target's `size_t`. `"0"`
-gives every mark phase all the markers, as BDWGC does. The
-`GC_BYTES_PER_MARKER` environment variable overrides the setting when the
-program starts, and accepts a `k`, `M` or `G` suffix:
+gives every mark phase all the markers, as BDWGC does, and every walk of the
+free lists one walker per list, up to all the markers. The `GC_BYTES_PER_MARKER`
+environment variable overrides the setting when the program starts, and accepts
+a `k`, `M` or `G` suffix:
 
 ```sh
 GC_BYTES_PER_MARKER=0 ./out/bin/myapp
