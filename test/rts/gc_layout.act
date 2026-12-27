@@ -20,15 +20,17 @@
 #   values back after the collections, and the program checks them.
 #
 # Of the builtin classes of base, the objects that $NEW and $DNEW make are in
-# the kinds of their field lists, and so are all bigints, arrays, bitarrays
-# and bitsets. The ilists that ilist.zig allocates, the idicts and isets that
-# idict.zig and iset.zig allocate and their iterators are in the kinds of
-# their structs, which kindOf in base/builtin/common.zig gives as for the
-# field lists of the same layouts. str.c makes the iterators of str and bytes
-# in the class kind. An object of these that mixes pointers and scalars is in
-# a count kind or the class kind, and both points above hold for it, where its
-# pointer words hold the only references to its data, its digits or what it
-# iterates over. The program checks this for:
+# the kinds of their field lists, and so are all bigints, arrays, bitarrays,
+# bitsets, lists and flatdicts and the iterators of lists and flatdicts. The
+# ilists that ilist.zig allocates, the dicts, idicts, sets and isets that
+# dict.zig, idict.zig, set.zig and iset.zig allocate and their iterators are
+# in the kinds of their structs, which kindOf in base/builtin/common.zig
+# gives as for the field lists of the same layouts. str.c makes the iterators
+# of str and bytes in the class kind. An object of these that mixes pointers
+# and scalars is in a count kind or the class kind, and both points above
+# hold for it, where its pointer words hold the only references to its data,
+# its digits, its table or what it iterates over. The program checks this
+# for:
 #
 # - bigints, arrays, bitarrays and bitsets, made by their constructors or
 #   other C code and by deserialize;
@@ -37,11 +39,14 @@
 # - idicts and isets with changes, made by |, with the objects of hash_tree.zig
 #   that hold the changes and an entry, and the flat ones that deserialize
 #   makes of them;
-# - the iterators of these and of a str, bytes and a bytearray, made by iter
-#   and by deserialize, and those of a list, of the keys, values and items
-#   of a dict and of a set, made by deserialize;
-# - the lists, ilists and isets that their constructors make, the isets that
-#   deserialize makes and the dict of env.rts.perf_info().
+# - the iterators of these, of a str, bytes and a bytearray, of a list, of
+#   the keys, values and items of a dict, of a set and of the keys and items
+#   of a flatdict, made by iter, keys, values and items and by deserialize;
+# - lists, dicts, sets and flatdicts made by their constructors, displays,
+#   comprehensions, copies, slices, sums, products, sorted(), str.split()
+#   and set operations, the ilists and isets that their constructors make,
+#   the copies that deserialize makes of all of these and the dict of
+#   env.rts.perf_info().
 #
 # Before the collections the program zeroes the stack below its frame and
 # the caller-saved registers, as a guard against copies of pointers that
@@ -210,10 +215,13 @@ def builtins(n: int) -> list[value]:
 def table(n: int) -> dict[int, list[int]]:
     return {n: payload(n), n + 1: payload(n + 1)}
 
-# The iterators of a list, of the keys, values and items of a dict and of a
-# set, and an iset, with numbers from 10000 on, apart from those of the other
-# objects. iter() makes these iterators in the normal kind, and deserialize
-# makes them and the iset in the kinds of their field lists or structs.
+# A flatdict of two entries, whose values are new lists
+def flat(n: int) -> flatdict[int, list[int]]:
+    return flatdict([(n, payload(n)), (n + 1, payload(n + 1))])
+
+# The iterators of a list, of the keys, values and items of a dict, of a set
+# and of the keys and items of a flatdict, and an iset, with numbers from
+# 10000 on, apart from those of the other objects
 def collection_objects(n: int) -> list[value]:
     m = 10000 + n
     objs: list[value] = []
@@ -222,17 +230,39 @@ def collection_objects(n: int) -> list[value]:
     objs.append(table(m).values())
     objs.append(table(m).items())
     objs.append(iter({m, m + 1, m + 2}))
+    objs.append(iter(flat(m)))
+    objs.append(flat(m).items())
     objs.append(iset(range(m, m + 16)))
     return objs
 
 def copies(objs: list[value]) -> list[value]:
     return [deserialize(serialize(o)) for o in objs]
 
-# The list, ilist and iset that their constructors make
+# The lists, dicts, sets and flatdicts that their constructors, displays,
+# comprehensions and operations make, and the ilist and iset that their
+# constructors make
 def collections(n: int) -> list[value]:
     m = 10000 + n
     objs: list[value] = []
     objs.append(list(range(m, m + 16)))
+    objs.append([m, m + 1, m + 2])
+    objs.append(payload(m))
+    objs.append(payload(m).copy())
+    objs.append(payload(m)[2:10])
+    objs.append(payload(m) + payload(m + 1))
+    objs.append(payload(m) * 2)
+    objs.append(sorted(payload(m)))
+    objs.append(text(m).split(" "))
+    objs.append(table(m))
+    objs.append(dict([(m, payload(m)), (m + 1, payload(m + 1))]))
+    objs.append({m + j: payload(m + j) for j in range(4)})
+    objs.append({m, m + 1, m + 2})
+    objs.append(set(range(m, m + 16)))
+    objs.append({m, m + 1} | {m + 2})
+    objs.append({m, m + 1} & {m + 1, m + 2})
+    objs.append({m, m + 1} - {m + 1})
+    objs.append({m, m + 1} ^ {m + 1, m + 2})
+    objs.append(flat(m))
     objs.append(ilist(range(m, m + 16)))
     objs.append(iset(range(m, m + 16)))
     return objs
@@ -683,12 +713,21 @@ actor main(env):
             copied.append([deserialize(serialize(o)) for o in builtins(i)])
         collection_names = ["iterator of a list", "iterator of the keys of a dict",
                             "iterator of the values of a dict", "iterator of the items of a dict",
-                            "iterator of a set", "iset"]
-        collection_kinds = [count(2), count(2), count(2), count(2), count(1), count(2)]
+                            "iterator of a set", "iterator of the keys of a flatdict",
+                            "iterator of the items of a flatdict", "iset"]
+        collection_kinds = [count(p) for p in [2, 2, 2, 2, 1, 1, 1, 2]]
+        made_collections = [collection_objects(i) for i in range(n)]
         copied_collections = [copies(collection_objects(i)) for i in range(n)]
-        container_names = ["list", "ilist", "iset"]
-        container_kinds = [count(1), count(2), count(2)]
+        container_names = ["list", "list display", "list comprehension", "copy of a list",
+                           "slice of a list", "sum of lists", "list times 2", "sorted list",
+                           "split of a str", "dict display", "dict", "dict comprehension",
+                           "set display", "set", "union of sets", "intersection of sets",
+                           "difference of sets", "symmetric difference of sets", "flatdict",
+                           "ilist", "iset"]
+        # A list has one pointer, the others two
+        container_kinds = [count(1) for _ in range(9)] + [count(2) for _ in range(12)]
         containers = [collections(i) for i in range(n)]
+        copied_containers = [copies(collections(i)) for i in range(n)]
         infos = [env.rts.perf_info() for i in range(n)]
         idicts = [changed(i) for i in range(n)]
         idict_changes = [changes_of(d) for d in idicts]
@@ -731,9 +770,11 @@ actor main(env):
             check_kinds(errors, builtin_names[j], [made[i][j] for i in range(n)], builtin_kinds[j])
             check_kinds(errors, "deserialized " + builtin_names[j], [copied[i][j] for i in range(n)], builtin_kinds[j])
         for j in range(len(collection_names)):
+            check_kinds(errors, collection_names[j], [made_collections[i][j] for i in range(n)], collection_kinds[j])
             check_kinds(errors, "deserialized " + collection_names[j], [copied_collections[i][j] for i in range(n)], collection_kinds[j])
         for j in range(len(container_names)):
-            check_kinds(errors, container_names[j] + " of its constructor", [containers[i][j] for i in range(n)], container_kinds[j])
+            check_kinds(errors, container_names[j], [containers[i][j] for i in range(n)], container_kinds[j])
+            check_kinds(errors, "deserialized " + container_names[j], [copied_containers[i][j] for i in range(n)], container_kinds[j])
         check_kinds(errors, "dict of perf_info", infos, count(2))
         check_kinds(errors, "changes of an idict", idict_changes, count(3))
         check_kinds(errors, "changed entry of an idict", idict_entries, count(2))
@@ -757,7 +798,8 @@ actor main(env):
             poisoned += poison_actor(c)
         for i in range(n):
             poisoned += poison_all(made[i]) + poison_all(copied[i])
-            poisoned += poison_all(copied_collections[i]) + poison_all(containers[i])
+            poisoned += poison_all(made_collections[i]) + poison_all(copied_collections[i])
+            poisoned += poison_all(containers[i]) + poison_all(copied_containers[i])
         poisoned += poison_all(infos)
         poisoned += poison_all(idict_changes) + poison_all(idict_entries)
         poisoned += poison_all(iset_changes) + poison_all(iset_entries)
@@ -860,14 +902,20 @@ actor main(env):
                     errors.append(builtin_names[j] + " " + str(i))
             # A copy is compared with a fresh copy, since deserialize may give
             # a set another table than the one that set() gives
+            fresh_objects = collection_objects(i)
             fresh_copies = copies(collection_objects(i))
             for j in range(len(collection_names)):
+                if not same(made_collections[i][j], fresh_objects[j]):
+                    errors.append(collection_names[j] + " " + str(i))
                 if not same(copied_collections[i][j], fresh_copies[j]):
                     errors.append("deserialized " + collection_names[j] + " " + str(i))
             fresh_containers = collections(i)
+            fresh_container_copies = copies(collections(i))
             for j in range(len(container_names)):
                 if not same(containers[i][j], fresh_containers[j]):
                     errors.append(container_names[j] + " " + str(i))
+                if not same(copied_containers[i][j], fresh_container_copies[j]):
+                    errors.append("deserialized " + container_names[j] + " " + str(i))
             if not same(infos[i], env.rts.perf_info()):
                 errors.append("dict of perf_info " + str(i))
             if idicts[i] != changed(i) or not same(idicts[i], changed(i)):

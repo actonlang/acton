@@ -32,6 +32,21 @@ _Static_assert(KIND(B_iset) == ACTON_GC_CLASS_KIND + 2, "iset");
 _Static_assert(KIND(B_IteratorD_ilist) == ACTON_GC_CLASS_KIND + 1, "iterator of an ilist");
 _Static_assert(KIND(B_IteratorD_idict) == ACTON_GC_CLASS_KIND + 1, "iterator of an idict");
 _Static_assert(KIND(B_IteratorD_iset) == ACTON_GC_CLASS_KIND + 1, "iterator of an iset");
+_Static_assert(KIND(B_dict) == ACTON_GC_CLASS_KIND + 2, "dict");
+_Static_assert(KIND(B_set) == ACTON_GC_CLASS_KIND + 2, "set");
+_Static_assert(KIND(B_IteratorD_dict) == ACTON_GC_CLASS_KIND + 2, "iterator of the keys of a dict");
+_Static_assert(KIND(B_IteratorD_dict_values) == ACTON_GC_CLASS_KIND + 2,
+               "iterator of the values of a dict");
+_Static_assert(KIND(B_IteratorD_dict_items) == ACTON_GC_CLASS_KIND + 2,
+               "iterator of the items of a dict");
+_Static_assert(KIND(B_IteratorD_set) == ACTON_GC_CLASS_KIND + 1, "iterator of a set");
+
+// The kinds of the lists, flatdicts and iterators of lists that list.c and
+// flatdict.c make by these field lists. The iterator of a flatdict has its
+// struct and field list in flatdict.c, and count_kinds.act checks its kind.
+_Static_assert(KIND(B_list) == ACTON_GC_CLASS_KIND + 1, "list");
+_Static_assert(KIND(B_flatdict) == ACTON_GC_CLASS_KIND + 2, "flatdict");
+_Static_assert(KIND(B_IteratorD_list) == ACTON_GC_CLASS_KIND + 2, "iterator of a list");
 
 // Layouts that no class above has. Word 65 is 64 words after word 1, so a
 // rule that took word numbers modulo 64 would take it for word 1.

@@ -181,7 +181,7 @@ fn addItems(d: *Dict, iterable_wit: ?*Iterable, iterable: Word) void {
 }
 
 export fn B_dictG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
-    const d = common.newIn(.normal, Dict{ .class = &B_dictG_methods, .hashwit = hashwit, .table = null, .numelements = 0 });
+    const d = common.new(Dict{ .class = &B_dictG_methods, .hashwit = hashwit, .table = null, .numelements = 0 });
     addItems(d, wit, iterable);
     return d;
 }
@@ -367,7 +367,7 @@ export fn B_dictD___serialize__(d: *Dict, state: *State) callconv(.c) void {
 export fn B_dictD___deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
     const row = state.takeRow();
     if (restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
-    const d = restored orelse common.cleared(Dict, .normal, &B_dictG_methods);
+    const d = restored orelse common.cleared(Dict, common.kindOf(Dict), &B_dictG_methods);
     d.class = &B_dictG_methods;
     register(d, state);
     deserializePayload(d, row, state);
@@ -420,7 +420,7 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         }
 
         fn new(d: *Dict) callconv(.c) *Self {
-            return common.newIn(.normal, Self{ .src = d, .data = d });
+            return common.new(Self{ .src = d, .data = d });
         }
 
         fn start(it: *Self, src: *Dict) callconv(.c) *Iterator {

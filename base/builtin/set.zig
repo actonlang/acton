@@ -140,7 +140,7 @@ pub export fn B_set_ixor(a: *Set, b: *Set) callconv(.c) *Set {
 fn new(s: Set) *Set {
     var v = s;
     v.class = &B_setG_methods;
-    return common.newIn(.normal, v);
+    return common.new(v);
 }
 
 // The elements that two flat values have in common, in a flat set of their own.
@@ -327,7 +327,7 @@ export fn B_setD___serialize__(s: *Set, state: *State) callconv(.c) void {
 export fn B_setD___deserialize__(restored: ?*Set, state: *State) callconv(.c) *Set {
     const row = state.takeRow();
     if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
-    const s = restored orelse common.cleared(Set, .normal, &B_setG_methods);
+    const s = restored orelse common.cleared(Set, common.kindOf(Set), &B_setG_methods);
     s.class = &B_setG_methods;
     dict.register(s, state);
     deserializePayload(s, row, state);
@@ -361,7 +361,7 @@ fn next(it: *SetIterator, out: *Word) callconv(.c) bool {
 }
 
 export fn B_set_iter(s: *Set) callconv(.c) *Iterator {
-    return @ptrCast(common.newIn(.normal, SetIterator{ .src = s }));
+    return @ptrCast(common.new(SetIterator{ .src = s }));
 }
 
 fn initIterator(it: *SetIterator, s: *Set) callconv(.c) void {
