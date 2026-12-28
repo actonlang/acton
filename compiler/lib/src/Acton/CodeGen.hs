@@ -4384,11 +4384,12 @@ genStoreAttr env recv attr value    = text "ACTON_STORE_ATTR" <> parens (recv <>
 
 -- A store into an attribute of a heap object sets the dirty bit of the
 -- object's block for generational collection, unless the attribute holds a
--- raw scalar, the value is None, or the object is the fresh self of an
--- __init__ or G_init method (see setPlainClass). A raw cptr or ?cptr is a
--- pointer, which can point into the collector's heap.
+-- raw scalar or the eight floats of a FixedArray, the value is None, or the
+-- object is the fresh self of an __init__ or G_init method (see
+-- setPlainClass). A raw cptr or ?cptr is a pointer, which can point into the
+-- collector's heap.
 needsWriteBarrier env r t v
-  | boxedRepType t `elem` B.scalarTypes = False
+  | boxedRepType t `elem` tFixed8 : B.scalarTypes = False
   | None{} <- stripBoxing v         = False
   | isFreshSelf env r               = False
   | otherwise                       = True
