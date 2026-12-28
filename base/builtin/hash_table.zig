@@ -407,6 +407,12 @@ pub fn Header(comptime Entry_: type) type {
             return @intCast(d.numelements);
         }
 
+        // The entries, deleted ones included, of a flat value
+        pub inline fn entries(d: *const Self) []Entry {
+            const t = d.table orelse return &.{};
+            return t.entries()[0..@intCast(t.nentries)];
+        }
+
         // The entry with key, of a flat value
         pub inline fn lookup(d: *const Self, key: Word) ?*Entry {
             const t = d.table orelse return null;

@@ -2,6 +2,7 @@
 // rendering of the data of a message
 
 const common = @import("../builtin/common.zig");
+const class_hierarchy = @import("../builtin/class_hierarchy.zig");
 const registration = @import("../builtin/registration.zig");
 const slice = @import("../builtin/slice.zig");
 
@@ -22,11 +23,11 @@ pub const Message = opaque {
     pub const c_name = "struct loggingQ_Message";
 
     pub fn _get_actor_id(_: *Message) callconv(.c) i64 {
-        return c.get_self().?.globkey;
+        return c.get_self().?.fields.globkey;
     }
 
     pub fn _get_actor_class(_: *Message) callconv(.c) *Str {
-        return c.actStrFromCStringCopy(c.unmangle_name(@constCast(c.get_self().?.class.name)));
+        return class_hierarchy.nameOf(c.get_self().?.fields.class);
     }
 };
 
@@ -35,42 +36,8 @@ fn Box(comptime name: []const u8) type {
     return common.Opaque("struct " ++ name);
 }
 
-// struct B_Actor in rts/rts.h, the header of every actor
-const Actor = extern struct {
-    class: *Class,
-    next: ?*Actor,
-    msg: Word,
-    msg_tail: Word,
-    // $Lock
-    msg_lock: u8,
-    affinity: i64,
-    outgoing: Word,
-    newborns: Word,
-    waitsfor: Word,
-    consume_hd: i64,
-    catcher: Word,
-    globkey: i64,
-
-    pub const c_name = "struct B_Actor";
-    pub const c_fields = .{
-        .next = "$next",
-        .msg = "B_Msg",
-        .msg_tail = "B_Msg_tail",
-        .msg_lock = "B_Msg_lock",
-        .affinity = "$affinity",
-        .outgoing = "$outgoing",
-        .newborns = "$newborns",
-        .waitsfor = "$waitsfor",
-        .consume_hd = "$consume_hd",
-        .catcher = "$catcher",
-        .globkey = "$globkey",
-    };
-};
-
 pub const c = struct {
-    pub extern fn get_self() ?*Actor;
-    pub extern fn unmangle_name(input: ?[*:0]u8) ?[*:0]u8;
-    pub extern fn actStrFromCStringCopy(str: ?[*:0]const u8) *Str;
+    pub extern fn get_self() ?*common.Actor;
     pub extern const B_None_str: *Str;
     pub extern var B_ShowD_strG_witness: *Box("B_ShowD_str");
     pub extern fn B_valueD___repr__(value: *Box("B_value")) *Str;

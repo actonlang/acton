@@ -47,7 +47,7 @@ fn Root(comptime name: []const u8) type {
     };
 }
 
-const Value = Root("B_value");
+pub const Value = Root("B_value");
 const Object = Root("B_object");
 
 // struct $TableG_class in class_hierarchy.h
@@ -68,6 +68,7 @@ const MarkProc = *const fn ([*]usize, *MsEntry, *MsEntry, usize) callconv(.c) *M
 
 // What this file uses of C
 pub const c = struct {
+    pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
     pub extern fn acton_gc_scan_descriptor(scan: MarkProc) usize;
 };
 
@@ -90,6 +91,11 @@ fn unmangleName(input: ?[*:0]u8) callconv(.c) ?[*:0]u8 {
     }
     out[n] = 0;
     return out[0..n :0].ptr;
+}
+
+// The name of class as Acton writes it
+pub fn nameOf(class: *const Class) *Str {
+    return c.actStrFromCStringCopy(unmangleName(@constCast(class.name)).?);
 }
 
 fn serializableInit(_: *Serializable) callconv(.c) ?*NoneType {

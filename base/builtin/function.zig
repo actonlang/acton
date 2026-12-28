@@ -62,6 +62,18 @@ pub const Action = extern struct {
     class: *const ActionClass,
 
     pub const c_name = "struct $action";
+
+    // Calls self, an action of 2 parameters
+    pub fn call2(self: *Action, a: Word, b: Word) *Msg {
+        const class: *const Action2Class = @ptrCast(self.class);
+        return class.__asyn__.?(self, a, b);
+    }
+
+    // Calls self, an action of 3 parameters
+    pub fn call3(self: *Action, a: Word, b: Word, c_: Word) *Msg {
+        const class: *const Action3Class = @ptrCast(self.class);
+        return class.__asyn__.?(self, a, b, c_);
+    }
 };
 
 pub const Mut = extern struct {

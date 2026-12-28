@@ -163,6 +163,11 @@ pub const List = extern struct {
     length: i64,
 
     pub const c_name = "struct B_list";
+
+    // The elements. An empty list can have null for data.
+    pub fn elements(list: *const List) []Word {
+        return if (list.length == 0) &.{} else list.data.?[0..@intCast(list.length)];
+    }
 };
 
 // struct B_tuple in tuple.h, whose components follow size
@@ -394,8 +399,7 @@ pub inline fn pair(a: Word, b: Word) *Tuple {
 
 // Exceptions //////////////////////////////////////////////////////////////////
 
-// The fields that the struct of every actor starts with in a generated header,
-// those of struct B_Actor in rts/rts.h
+// The fields that the struct of every actor starts with in a generated header
 pub const ActorFields = extern struct {
     class: *Class,
     next: ?*anyopaque,
@@ -424,6 +428,13 @@ pub const ActorFields = extern struct {
         .catcher = "$catcher",
         .globkey = "$globkey",
     };
+};
+
+// struct B_Actor in rts/rts.h, which has other names for some of the fields
+pub const Actor = extern struct {
+    fields: ActorFields,
+
+    pub const c_type = "struct B_Actor";
 };
 
 // The start of an exception object, all of one without fields of its own. A

@@ -11,6 +11,7 @@
 // that, so no defer or errdefer may wait in a function that can raise.
 
 const common = @import("common.zig");
+const class_hierarchy = @import("class_hierarchy.zig");
 const none = @import("none.zig");
 const bool_ = @import("bool.zig");
 const dict = @import("dict.zig");
@@ -54,6 +55,11 @@ const BaseException = extern struct {
 
     pub const c_name = "struct B_BaseException";
     pub const c_fields = .{ .exception_show = "_exception_show" };
+
+    // The name of the class of the exception
+    pub fn _name(self: *BaseException) callconv(.c) *Str {
+        return class_hierarchy.nameOf(&self.class.class);
+    }
 };
 
 const IndexError = extern struct {
@@ -439,6 +445,7 @@ const Ret = struct {
 
 // What this file exports
 pub const c_exports = .{
+    .{ "B_BaseExceptionD__name", &BaseException._name },
     .{ "B_BaseException_str", &Native.baseStr },
     .{ "B_BaseException_repr", &Native.baseRepr },
     .{ "B_IndexError_str", &Native.indexStr },

@@ -107,8 +107,7 @@ pub const PerfLoop = extern struct {
     pub fn _report(self: *PerfLoop, success: *Bool, exception: ?*ExceptionArg, output: *Str) callconv(.c) ?*Msg {
         _ = close(self);
         const action = self._report_result orelse fail(self, "No test result callback for this loop");
-        const class: *const function.Action3Class = @ptrCast(action.class);
-        return class.__asyn__.?(action, success, exception, output);
+        return action.call3(success, exception, output);
     }
 
     pub fn status(self: *PerfLoop) callconv(.c) i64 {

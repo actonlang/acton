@@ -3419,7 +3419,7 @@ void rts_shutdown() {
     }
 }
 
-// Defined in __builtin__.ext.c, next to the code that starts processes
+// Defined in builtin/process.zig, next to the code that starts processes
 void terminate_child_processes(void);
 
 

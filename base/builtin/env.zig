@@ -1,6 +1,7 @@
-// The Stdio and Env actors of env, which write stdout and stderr, read
-// stdin, set the terminal of stdin, tell the size of the terminal and exit,
-// and WorldCap.
+// Env and what it holds, but for env.process (process.zig) and env.rts
+// (env_rts.zig): Stdio, which writes stdout and stderr, reads stdin and sets
+// and describes the terminal, EnvVar, the environment variables, and
+// EnvRandom, secure randomness. And WorldCap.
 //
 // __builtin__.h, which the compiler generates from __builtin__.act, and
 // env.h declare what this file exports. ../c_checks.zig checks the mirrors
@@ -22,15 +23,13 @@ const Cont = function.Cont;
 const Action = function.Action;
 const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
-const Stdio = common.Opaque("struct B_Stdio");
-const Env = common.Opaque("struct B_Env");
 const Bool = boolean.Bool;
 const File = common.Opaque("FILE");
 pub const Loop = common.Opaque("uv_loop_t");
-const Handle = common.Opaque("uv_handle_t");
-const Stream = common.Opaque("uv_stream_t");
+pub const Handle = common.Opaque("uv_handle_t");
+pub const Stream = common.Opaque("uv_stream_t");
 const Tty = common.Opaque("uv_tty_t");
-const Pipe = common.Opaque("uv_pipe_t");
+pub const Pipe = common.Opaque("uv_pipe_t");
 const Tcp = common.Opaque("uv_tcp_t");
 
 const windows = builtin.os.tag == .windows;
@@ -49,6 +48,10 @@ const OsSock = if (windows) usize else c_int;
 pub const c_values = .{
     .{ "UV_EOF", uv_eof },
     .{ "UV_ENOMEM", uv_enomem },
+    .{ "UV_ENOENT", uv_enoent },
+    .{ "UV_ENOBUFS", uv_enobufs },
+    .{ "UV_UNKNOWN_HANDLE", @intFromEnum(HandleType.unknown) },
+    .{ "UV_PROCESS", @intFromEnum(HandleType.process) },
     .{ "UV_FILE", @intFromEnum(HandleType.file) },
     .{ "UV_TTY", @intFromEnum(HandleType.tty) },
     .{ "UV_NAMED_PIPE", @intFromEnum(HandleType.named_pipe) },
@@ -60,6 +63,8 @@ pub const c_values = .{
 // What this file uses of C
 pub const c = struct {
     pub extern var B_WorldCapG_methods: Class;
+    pub extern var B_ValueErrorG_methods: Class;
+    pub extern var B_OSErrorG_methods: Class;
     pub extern var return_val: c_int;
     pub extern fn rts_shutdown() void;
     pub extern fn pin_actor_affinity() void;
@@ -70,13 +75,19 @@ pub const c = struct {
     pub extern fn acton_malloc_rescanned(size: usize) ?*anyopaque;
     pub extern fn malloc(size: usize) ?*anyopaque;
     pub extern fn free(p: ?*anyopaque) void;
+    pub extern fn isatty(fd: c_int) c_int;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
 
     pub extern fn actStrRead(s: *Str, copy: *volatile ?[*]u8) [*]const u8;
     pub extern fn actBytesRead(b: *Bytes, copy: *volatile ?[*]u8) [*]const u8;
+    pub extern fn actBytesCopyTo(dst: [*]u8, b: *Bytes) void;
+    pub extern fn actBytesFromCStringCopy(s: [*:0]const u8) *Bytes;
     pub extern fn actBytesFromCStringLengthCopy(s: [*]const c_char, len: i64) *Bytes;
 
     pub extern fn uv_strerror(err: c_int) [*:0]const u8;
+    pub extern fn uv_os_getenv(name: [*:0]const u8, buffer: [*:0]u8, size: *usize) c_int;
+    pub extern fn uv_os_setenv(name: [*:0]const u8, value: [*:0]const u8) c_int;
+    pub extern fn uv_os_unsetenv(name: [*:0]const u8) c_int;
     pub extern fn uv_guess_handle(file: c_int) HandleType;
     pub extern fn uv_handle_size(t: HandleType) usize;
     pub extern fn uv_tty_init(loop: *Loop, tty: *Tty, fd: c_int, readable: c_int) c_int;
@@ -120,25 +131,71 @@ fn writeBytes(to_stderr: bool, b: *Bytes) void {
     c.free(copy);
 }
 
-fn out(_: *Stdio, cont: ?*Cont, s: *Str) callconv(.c) R {
-    writeStr(false, s);
-    return R.proceed(cont, null);
-}
+// struct B_Stdio in the generated __builtin__.h, which Zig only points to
+pub const Stdio = opaque {
+    pub const c_name = "struct B_Stdio";
 
-fn err(_: *Stdio, cont: ?*Cont, s: *Str) callconv(.c) R {
-    writeStr(true, s);
-    return R.proceed(cont, null);
-}
+    pub fn outG_local(_: *Stdio, cont: ?*Cont, s: *Str) callconv(.c) R {
+        writeStr(false, s);
+        return R.proceed(cont, null);
+    }
 
-fn outb(_: *Stdio, cont: ?*Cont, b: *Bytes) callconv(.c) R {
-    writeBytes(false, b);
-    return R.proceed(cont, null);
-}
+    pub fn errG_local(_: *Stdio, cont: ?*Cont, s: *Str) callconv(.c) R {
+        writeStr(true, s);
+        return R.proceed(cont, null);
+    }
 
-fn errb(_: *Stdio, cont: ?*Cont, b: *Bytes) callconv(.c) R {
-    writeBytes(true, b);
-    return R.proceed(cont, null);
-}
+    pub fn outbG_local(_: *Stdio, cont: ?*Cont, b: *Bytes) callconv(.c) R {
+        writeBytes(false, b);
+        return R.proceed(cont, null);
+    }
+
+    pub fn errbG_local(_: *Stdio, cont: ?*Cont, b: *Bytes) callconv(.c) R {
+        writeBytes(true, b);
+        return R.proceed(cont, null);
+    }
+
+    pub fn stdin_is_ttyG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
+        return R.proceed(cont, boolean.box(c.isatty(0) != 0));
+    }
+
+    pub fn stdout_is_ttyG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
+        return R.proceed(cont, boolean.box(c.isatty(1) != 0));
+    }
+
+    pub fn stderr_is_ttyG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
+        return R.proceed(cont, boolean.box(c.isatty(2) != 0));
+    }
+
+    pub fn set_stdinG_local(_: *Stdio, cont: ?*Cont, canonical: ?*Bool, echo: ?*Bool, raw: ?*Bool) callconv(.c) R {
+        term.setStdin(canonical, echo, raw);
+        return R.proceed(cont, null);
+    }
+
+    // A terminal that reports no size gives 0 columns and 0 rows, like a new
+    // pseudo terminal.
+    pub fn term_sizeG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
+        var columns: i64 = 0;
+        var rows: i64 = 0;
+        term.size(&columns, &rows);
+        if (columns <= 0 or rows <= 0) return R.proceed(cont, null);
+        return R.proceed(cont, tuple.make(&.{ int.boxed(columns), int.boxed(rows) }));
+    }
+
+    pub fn _install_stdin_bytesG_local(_: *Stdio, cont: ?*Cont, cb: *Action) callconv(.c) R {
+        stdin_cb = cb;
+        if (stdin_reading) return R.proceed(cont, null);
+        // This should be the only call in Stdio that uses the libuv loop, so it
+        // is safe to pin affinity here (and not earlier).
+        c.pin_actor_affinity();
+        const r = startStdin(c.get_uv_loop());
+        if (r < 0) {
+            c.log_log(log_error_level, @src().file, line(@src()), "Unable to read stdin: %s", c.uv_strerror(r));
+            endStdin();
+        }
+        return R.proceed(cont, null);
+    }
+};
 
 fn isTrue(b: *Bool) bool {
     return b.val;
@@ -306,21 +363,6 @@ const term = if (windows) struct {
     }
 };
 
-fn setStdin(_: *Stdio, cont: ?*Cont, canonical: ?*Bool, echo: ?*Bool, raw: ?*Bool) callconv(.c) R {
-    term.setStdin(canonical, echo, raw);
-    return R.proceed(cont, null);
-}
-
-// A terminal that reports no size gives 0 columns and 0 rows, like a new
-// pseudo terminal.
-fn termSize(_: *Stdio, cont: ?*Cont) callconv(.c) R {
-    var columns: i64 = 0;
-    var rows: i64 = 0;
-    term.size(&columns, &rows);
-    if (columns <= 0 or rows <= 0) return R.proceed(cont, null);
-    return R.proceed(cont, tuple.make(&.{ int.boxed(columns), int.boxed(rows) }));
-}
-
 // The one stdin reader of the process: a libuv handle, or for a file a chain
 // of read requests, chosen by what file descriptor 0 refers to. It passes each
 // read to stdin_cb, the callback of the last stdin_install, and then None once
@@ -353,17 +395,25 @@ pub const UvBuf = if (windows) extern struct {
     pub const c_name = "uv_buf_t";
 };
 
-// uv_handle_type in uv.h, of the kinds that stdin can be
-const HandleType = enum(c_uint) {
+// uv_handle_type in uv.h, of the kinds that base uses
+pub const HandleType = enum(c_uint) {
+    unknown = 0,
     named_pipe = 7,
+    process = 10,
     tcp = 12,
     tty = 14,
     file = 17,
     _,
 };
 
-const uv_eof = -4095;
+pub const uv_eof = -4095;
 const uv_enomem = if (windows) -4057 else -12;
+const uv_enoent = if (windows) -4058 else -2;
+const uv_enobufs = switch (builtin.os.tag) {
+    .windows => -4060,
+    .macos => -55,
+    else => -105,
+};
 
 // LOG_ERROR in rts/log.h
 const log_error_level = 4;
@@ -439,10 +489,10 @@ fn startStdinFile(loop: *Loop) c_int {
     return 0;
 }
 
-// The handle of a terminal, pipe or TCP socket. libuv links it into the loop
+// A new handle of libuv, with 0 in every byte. libuv links it into the loop
 // and writes pointers into it, so it is rescanned memory. io_close keeps a
 // closed handle alive until libuv has closed it.
-fn newHandle(comptime T: type, t: HandleType) *T {
+pub fn newHandle(comptime T: type, t: HandleType) *T {
     return @ptrCast(c.acton_malloc_rescanned(c.uv_handle_size(t)).?);
 }
 
@@ -488,26 +538,119 @@ fn startStdin(loop: *Loop) c_int {
     return 0;
 }
 
-fn installStdinBytes(_: *Stdio, cont: ?*Cont, cb: *Action) callconv(.c) R {
-    stdin_cb = cb;
-    if (stdin_reading) return R.proceed(cont, null);
-    // This should be the only call in Stdio that uses the libuv loop, so it is
-    // safe to pin affinity here (and not earlier).
-    c.pin_actor_affinity();
-    const r = startStdin(c.get_uv_loop());
-    if (r < 0) {
-        c.log_log(log_error_level, @src().file, line(@src()), "Unable to read stdin: %s", c.uv_strerror(r));
-        endStdin();
-    }
-    return R.proceed(cont, null);
-}
-
 // Env /////////////////////////////////////////////////////////////////////////
 
-fn exit(_: *Env, cont: ?*Cont, n: i64) callconv(.c) R {
-    c.return_val = @truncate(n);
-    c.rts_shutdown();
-    return R.proceed(cont, null);
+// struct B_Env in the generated __builtin__.h, which Zig only points to
+pub const Env = opaque {
+    pub const c_name = "struct B_Env";
+
+    pub fn exitG_local(_: *Env, cont: ?*Cont, n: i64) callconv(.c) R {
+        c.return_val = @truncate(n);
+        c.rts_shutdown();
+        return R.proceed(cont, null);
+    }
+};
+
+// struct B_EnvVar in the generated __builtin__.h, which Zig only points to.
+// The functions of libuv for the environment are not thread safe, but all
+// calls of them come from here, and the messages of the one EnvVar actor are
+// handled one at a time.
+pub const EnvVar = opaque {
+    pub const c_name = "struct B_EnvVar";
+
+    // b, the name or the value of a variable, as a C string. One with a NUL in
+    // it raises rather than being cut short there.
+    fn cString(b: *Bytes, comptime what: []const u8) [*:0]const u8 {
+        const res = common.pointerFree(u8, @intCast(b.nbytes + 1));
+        c.actBytesCopyTo(res.ptr, b);
+        if (std.mem.indexOfScalar(u8, res[0 .. res.len - 1], 0) != null)
+            common.raise(&c.B_ValueErrorG_methods, "environment variable " ++ what ++ " contains a NUL byte");
+        res[res.len - 1] = 0;
+        return @ptrCast(res.ptr);
+    }
+
+    // Raises RuntimeError if r, the result of libuv for the variable name, is
+    // an error
+    fn check(r: c_int, comptime doing: []const u8, name: [*:0]const u8) void {
+        if (r < 0)
+            common.raiseRuntimeError(common.c.@"$FORMAT"("Failed to " ++ doing ++ " the environment variable %s: %s", name, c.uv_strerror(r)));
+    }
+
+    pub fn getenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes) callconv(.c) R {
+        const n = cString(name, "name");
+        // Most values fit here
+        var buf: [256]u8 = undefined;
+        var value: [*]u8 = &buf;
+        var size: usize = buf.len;
+        var r = c.uv_os_getenv(n, @ptrCast(value), &size);
+        if (r == uv_enoent) return R.proceed(cont, null);
+        if (r == uv_enobufs) {
+            // size is now the size that the value needs
+            value = common.pointerFree(u8, size).ptr;
+            r = c.uv_os_getenv(n, @ptrCast(value), &size);
+        }
+        check(r, "read", n);
+        return R.proceed(cont, c.actBytesFromCStringCopy(@ptrCast(value)));
+    }
+
+    pub fn setenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes, value: *Bytes) callconv(.c) R {
+        const n = cString(name, "name");
+        check(c.uv_os_setenv(n, cString(value, "value")), "set", n);
+        return R.proceed(cont, null);
+    }
+
+    pub fn unsetenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes) callconv(.c) R {
+        const n = cString(name, "name");
+        check(c.uv_os_unsetenv(n), "unset", n);
+        return R.proceed(cont, null);
+    }
+};
+
+// Secure randomness: each thread has its own ChaCha8 generator with forward
+// secrecy, seeded on first use from the operating system through std.Io's
+// randomSecure, which makes a syscall every time and has no weak fallback.
+// The per-thread state avoids the global mutex that std.Io.random takes on
+// threads that Zig did not start, which is all of ours.
+const Csprng = std.Random.DefaultCsprng;
+threadlocal var csprng: ?Csprng = null;
+
+// struct B_EnvRandom in the generated __builtin__.h, which Zig only points to
+pub const EnvRandom = opaque {
+    pub const c_name = "struct B_EnvRandom";
+
+    // Fills buf from the generator of the thread, or raises OSError if the
+    // system cannot seed it, and then a later call tries to seed it again
+    fn fill(buf: []u8) void {
+        if (buf.len == 0) return;
+        if (csprng == null) {
+            var seed: [Csprng.secret_seed_length]u8 = undefined;
+            const io = std.Io.Threaded.global_single_threaded.io();
+            io.randomSecure(&seed) catch
+                common.raise(&c.B_OSErrorG_methods, "Unable to get secure random bytes from the operating system");
+            csprng = Csprng.init(seed);
+            std.crypto.secureZero(u8, &seed);
+        }
+        csprng.?.fill(buf);
+    }
+
+    pub fn rand_u64(_: *EnvRandom) callconv(.c) u64 {
+        var res: u64 = undefined;
+        fill(std.mem.asBytes(&res));
+        return res;
+    }
+
+    pub fn rand_bytes(_: *EnvRandom, n: i64) callconv(.c) *common.Bytes {
+        if (n < 0)
+            common.raiseValueError(common.c.@"$FORMAT"("rand_bytes: n must not be negative, got %lld", @as(c_longlong, n)));
+        const res = common.newBytes(@intCast(n));
+        fill(common.bytesBuffer(res));
+        return res;
+    }
+};
+
+// B_EnvRandom_fill in env.h: EnvRandom.fill for code outside base
+fn envRandomFill(buf: *anyopaque, len: usize) callconv(.c) void {
+    EnvRandom.fill(@as([*]u8, @ptrCast(buf))[0..len]);
 }
 
 // struct B_WorldCap in __builtin__.h
@@ -515,28 +658,37 @@ pub const WorldCap = extern struct {
     class: *Class,
 
     pub const c_name = "struct B_WorldCap";
+
+    fn new() callconv(.c) *WorldCap {
+        return common.cleared(WorldCap, common.kindOf(WorldCap), &c.B_WorldCapG_methods);
+    }
+
+    pub fn __init__(_: *WorldCap) callconv(.c) ?*NoneType {
+        return null;
+    }
 };
-
-fn newWorldCap() callconv(.c) *WorldCap {
-    return common.cleared(WorldCap, common.kindOf(WorldCap), &c.B_WorldCapG_methods);
-}
-
-fn initWorldCap(_: *WorldCap) callconv(.c) ?*NoneType {
-    return null;
-}
 
 // What this file exports
 pub const c_exports = .{
-    .{ "B_StdioD_outG_local", &out },
-    .{ "B_StdioD_errG_local", &err },
-    .{ "B_StdioD_outbG_local", &outb },
-    .{ "B_StdioD_errbG_local", &errb },
-    .{ "B_StdioD_set_stdinG_local", &setStdin },
-    .{ "B_StdioD_term_sizeG_local", &termSize },
-    .{ "B_StdioD__install_stdin_bytesG_local", &installStdinBytes },
-    .{ "B_EnvD_exitG_local", &exit },
-    .{ "B_WorldCapG_new", &newWorldCap },
-    .{ "B_WorldCapD___init__", &initWorldCap },
+    .{ "B_StdioD_outG_local", &Stdio.outG_local },
+    .{ "B_StdioD_errG_local", &Stdio.errG_local },
+    .{ "B_StdioD_outbG_local", &Stdio.outbG_local },
+    .{ "B_StdioD_errbG_local", &Stdio.errbG_local },
+    .{ "B_StdioD_stdin_is_ttyG_local", &Stdio.stdin_is_ttyG_local },
+    .{ "B_StdioD_stdout_is_ttyG_local", &Stdio.stdout_is_ttyG_local },
+    .{ "B_StdioD_stderr_is_ttyG_local", &Stdio.stderr_is_ttyG_local },
+    .{ "B_StdioD_set_stdinG_local", &Stdio.set_stdinG_local },
+    .{ "B_StdioD_term_sizeG_local", &Stdio.term_sizeG_local },
+    .{ "B_StdioD__install_stdin_bytesG_local", &Stdio._install_stdin_bytesG_local },
+    .{ "B_EnvD_exitG_local", &Env.exitG_local },
+    .{ "B_EnvVarD_getenvbG_local", &EnvVar.getenvbG_local },
+    .{ "B_EnvVarD_setenvbG_local", &EnvVar.setenvbG_local },
+    .{ "B_EnvVarD_unsetenvbG_local", &EnvVar.unsetenvbG_local },
+    .{ "B_EnvRandomD_rand_u64", &EnvRandom.rand_u64 },
+    .{ "B_EnvRandomD_rand_bytes", &EnvRandom.rand_bytes },
+    .{ "B_EnvRandom_fill", &envRandomFill },
+    .{ "B_WorldCapG_new", &WorldCap.new },
+    .{ "B_WorldCapD___init__", &WorldCap.__init__ },
 };
 
 comptime {

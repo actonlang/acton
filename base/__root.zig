@@ -34,6 +34,7 @@ comptime {
     _ = @import("builtin/iterator.zig");
     _ = @import("builtin/iset.zig");
     _ = @import("builtin/none.zig");
+    _ = @import("builtin/process.zig");
     _ = @import("builtin/range.zig");
     _ = @import("builtin/registration.zig");
     _ = @import("builtin/serialize.zig");
@@ -51,29 +52,6 @@ comptime {
     // The processors that sme.zig has a matrix product for
     const target = @import("builtin").target;
     if (target.os.tag == .macos and target.cpu.arch == .aarch64) _ = @import("builtin/sme.zig");
-}
-
-// Secure randomness behind env.random. Each thread has its own ChaCha8
-// generator with forward secrecy, seeded on first use from the operating
-// system through std.Io's randomSecure, which makes a syscall every time and
-// has no weak fallback. The per-thread state avoids the global mutex that
-// std.Io.random takes on threads that Zig did not start, which is all of ours.
-// Returns false if the operating system could not provide a seed; the buffer
-// is then left untouched and a later call tries to seed again.
-const Csprng = std.Random.DefaultCsprng;
-threadlocal var env_random_csprng: ?Csprng = null;
-
-export fn zig_env_random_fill(buf: ?[*]u8, len: usize) callconv(.c) bool {
-    if (len == 0) return true;
-    if (env_random_csprng == null) {
-        var seed: [Csprng.secret_seed_length]u8 = undefined;
-        const io = std.Io.Threaded.global_single_threaded.io();
-        io.randomSecure(&seed) catch return false;
-        env_random_csprng = Csprng.init(seed);
-        std.crypto.secureZero(u8, &seed);
-    }
-    env_random_csprng.?.fill(buf.?[0..len]);
-    return true;
 }
 
 // Wyhash.update for the hasher class of base, which str.c and iset.zig call
