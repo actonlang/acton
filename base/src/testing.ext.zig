@@ -8,7 +8,6 @@ const wbar = @import("../rts/wbar.zig");
 const Word = common.Word;
 const Int = common.Int;
 const Str = common.Str;
-const Exception = common.Exception;
 const Action = function.Action;
 const NoneType = common.Opaque("struct B_NoneType");
 const Bool = common.Opaque("struct B_bool");
@@ -82,8 +81,7 @@ pub const PerfLoop = extern struct {
         }
         const completed: u64 = if (state & started != 0) self._batch_size else 0;
         var a: Advance = .{ .self = self, .completed = completed, .counters_valid = completed == 0 or end(self) };
-        var tag: c_int = 0;
-        if (c.@"$sync_try"(advance, &a, &tag)) |e| {
+        if (common.catching(&a, advance)) |e| {
             _ = @atomicRmw(u64, &self._state, .Or, invalid, .monotonic);
             _ = @atomicRmw(u64, &self._state, .And, ~busy, .release);
             common.c.@"$RAISE"(e);
@@ -141,8 +139,6 @@ pub const c = struct {
     pub extern fn rts_perf_read(sample: *Sample) void;
     pub extern fn GC_get_full_gc_total_time() c_ulong;
     pub extern fn GC_get_total_bytes() usize;
-    pub extern fn @"$sync_try"(body: *const fn (Word) callconv(.c) c_int, ctx: Word, tag: *c_int) ?*Exception;
-    pub extern fn @"$DROP"() void;
     pub extern fn testingQ_PerfLoopD__advance(self: *PerfLoop, completed: i64) ?*Int;
 };
 
@@ -247,7 +243,7 @@ fn batch(self: *PerfLoop, completed: u64) void {
     self._batch_size = count;
 }
 
-// What next hands the work between two batches, under $sync_try
+// What next hands the work between two batches, which can raise
 const Advance = struct {
     self: *PerfLoop,
     completed: u64,
@@ -255,8 +251,7 @@ const Advance = struct {
     scale: ?*Int = null,
 };
 
-fn advance(ctx: Word) callconv(.c) c_int {
-    const a: *Advance = @ptrCast(@alignCast(ctx));
+fn advance(a: *Advance) void {
     const self = a.self;
     if (!a.counters_valid) fail(self, "Runtime counters decreased during t.loop()");
     if (a.completed != 0) batch(self, a.completed);
@@ -271,8 +266,6 @@ fn advance(ctx: Word) callconv(.c) c_int {
     } else {
         _ = @atomicRmw(u64, &self._state, .Or, exhausted, .release);
     }
-    c.@"$DROP"();
-    return 0;
 }
 
 pub const c_exports = .{

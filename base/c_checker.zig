@@ -32,6 +32,8 @@
 //   C defines, by their C names
 // - c_exports: the list of what a file exports (common.exportAll)
 // - c_values: a list of C constants by name, with their values in Zig
+// - c_include: C that includes the headers of a library that only this file
+//   uses
 // - c_type: the C type that an extern struct is when Zig does not mirror
 //   its members: a type that is no C struct, such as double _Complex, or a
 //   struct whose members Zig does not name, such as a witness struct whose
@@ -62,6 +64,7 @@ pub fn text(comptime files: anytype, comptime prelude: []const u8) []const u8 {
     for (files) |f| {
         const name = f[0];
         const file = f[1];
+        if (@hasDecl(file, "c_include")) out = out ++ .{ file.c_include, "\n" };
         if (@hasDecl(file, "c_values")) {
             for (file.c_values) |v| out = out ++ .{check(v[0] ++ " == " ++ number(v[1]), name ++ ": " ++ v[0])};
         }

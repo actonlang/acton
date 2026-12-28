@@ -52,6 +52,8 @@ pub const c = struct {
     pub extern var B_MemoryErrorG_methods: Class;
     pub extern var B_ShowD_BaseExceptionG_instance: Show;
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
+    pub extern fn @"$sync_try"(body: *const fn (Word) callconv(.c) c_int, ctx: Word, tag: *c_int) ?*Exception;
+    pub extern fn @"$DROP"() void;
     pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
     pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
     pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
@@ -473,6 +475,22 @@ pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
     c.@"$RAISE"(&static.exception);
 }
 
+// Calls f(context), context a pointer, and gives the exception that it raises,
+// or null. What f leaves for the caller, such as memory to free, belongs in
+// context.*: a raise jumps over the frames of f, whose defers do not run.
+pub fn catching(context: anytype, comptime f: fn (@TypeOf(context)) void) ?*Exception {
+    const body = struct {
+        fn run(p: Word) callconv(.c) c_int {
+            f(@ptrCast(@alignCast(p)));
+            // The body takes its frame down on a normal exit
+            c.@"$DROP"();
+            return 0;
+        }
+    }.run;
+    var tag: c_int = undefined;
+    return c.@"$sync_try"(body, context, &tag);
+}
+
 pub fn raiseNoMemory() noreturn {
     raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
 }
@@ -667,6 +685,15 @@ pub inline fn elems(n: usize) []Word {
 pub inline fn pointerFree(comptime T: type, n: usize) []T {
     const p = allocIn(.pointer_free, n * @sizeOf(T));
     return @as([*]T, @ptrCast(@alignCast(p)))[0..n];
+}
+
+// Keeps the object p reachable up to here (GC_reachable_here in gc.h), for one
+// that owns memory which its finalizer frees
+pub inline fn reachable(p: anytype) void {
+    asm volatile (""
+        :
+        : [p] "r" (p),
+        : .{ .memory = true });
 }
 
 fn compileTime(comptime T: type) *T {

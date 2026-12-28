@@ -146,6 +146,17 @@ pub const c_values = .{
 };
 ```
 
+`c_include` is C that comes before the checks of the file, to include the
+headers of a library that only this file uses:
+
+```zig
+pub const c_include =
+    \\#define PCRE2_CODE_UNIT_WIDTH 8
+    \\#define PCRE2_STATIC
+    \\#include <pcre2.h>
+;
+```
+
 `c_type` names the C type that an extern struct is when Zig does not
 mirror its members: a type that is no C struct, as a complex double of C is
 two doubles, or a struct whose members Zig does not name, as the compiler
