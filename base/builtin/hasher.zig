@@ -24,24 +24,8 @@ const NoneType = common.Opaque("struct B_NoneType");
 const ShowWitness = common.Opaque("struct B_ShowD_hasher");
 const BoolWitness = common.Opaque("struct B_BoolD_hasher");
 
-// The start of struct B_bytes in str.h
-const Bytes = extern struct {
-    class: *const anyopaque,
-    nbytes: i64,
-    // null in a node, whose bytes lie in its leaves
-    bytes: ?[*]const u8,
-
-    pub const c_start = "struct B_bytes";
-};
-
-// act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
-// lives on the stack of the walk. Zig only holds it, for the functions of
-// str.c.
-const Chunks = extern struct {
-    words: [120]u64,
-
-    pub const c_type = "act_chunks";
-};
+const Bytes = common.Bytes;
+const Chunks = common.Chunks;
 
 // struct B_Hashable, a Hashable witness, with all the methods of its class:
 // common.Hashable leaves out those that only hashing calls

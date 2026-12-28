@@ -18,13 +18,7 @@ B_hasher B_hasherG_new(uint64_t);
 void B_hasherD___serialize__(B_hasher, $Serial$state);
 B_hasher B_hasherD___deserialize__(B_hasher, $Serial$state);
 
-size_t zig_hash_wyhash_size(void);
-void *zig_hash_wyhash_init_in_place(void *storage, uint64_t seed);
 void zig_hash_wyhash_update(void *hasher, const uint8_t *ptr, size_t len);
-uint64_t zig_hash_wyhash_final(void *hasher);
-uint64_t zig_hash_wyhash_hash_buffer(uint64_t seed, const uint8_t *ptr, size_t len);
-
-uint64_t zig_hash_wyhash_hash(uint64_t seed, B_bytes data);
 
 // Witness-free formatting and truth workers.
 bool B_hasher_bool(B_hasher self);

@@ -63,6 +63,10 @@ pub const c = struct {
     pub extern fn acton_malloc_count7(size: usize) ?*anyopaque;
     pub extern fn @"$step_serialize"(x: Word, state: *State) void;
     pub extern fn @"$step_deserialize"(state: *State) Word;
+    pub extern fn actBytesUnfilled(len: i64) *Bytes;
+    pub extern fn actBytesFlatten(b: *Bytes) *Bytes;
+    pub extern fn actBytesChunks(it: *Chunks, b: *Bytes) void;
+    pub extern fn actChunkNext(it: *Chunks, p: *[*]const u8, n: *i64) bool;
 };
 
 // A C type that Zig code only passes pointers to
@@ -82,6 +86,62 @@ pub const Str = extern struct {
 
     pub const c_name = "struct B_str";
 };
+
+// The start of struct B_bytes in str.h
+pub const Bytes = extern struct {
+    class: *const anyopaque,
+    nbytes: i64,
+    // null in a node, whose bytes lie in its leaves
+    bytes: ?[*]const u8,
+
+    pub const c_start = "struct B_bytes";
+};
+
+// The start of struct B_bytearray in str.h
+pub const Bytearray = extern struct {
+    class: *const anyopaque,
+    str: [*]u8,
+    nbytes: i64,
+
+    pub const c_start = "struct B_bytearray";
+};
+
+// act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
+// lives on the stack of the walk. Zig only holds it, for the functions of
+// str.c.
+pub const Chunks = extern struct {
+    words: [120]u64,
+
+    pub const c_type = "act_chunks";
+};
+
+// The bytes of b, read from a flat copy, as actBytesFlat in str.h makes it,
+// when b is a node
+pub fn bytesData(b: *Bytes) []const u8 {
+    const flat = if (b.bytes != null) b else c.actBytesFlatten(b);
+    return flat.bytes.?[0..@intCast(flat.nbytes)];
+}
+
+// A new bytes value of n bytes, which the caller fills through bytesBuffer
+// before anything else reads it. Its data is aligned as the collector aligns
+// an object, also when it is empty.
+pub fn newBytes(n: usize) *Bytes {
+    return c.actBytesUnfilled(@intCast(n));
+}
+
+// The data of a new bytes value from newBytes, to fill
+pub fn bytesBuffer(b: *Bytes) []u8 {
+    return @constCast(b.bytes.?[0..@intCast(b.nbytes)]);
+}
+
+// Calls f(context, chunk) for each leaf of b, in order
+pub fn eachChunk(b: *Bytes, context: anytype, comptime f: fn (@TypeOf(context), []const u8) void) void {
+    var it: Chunks = undefined;
+    c.actBytesChunks(&it, b);
+    var p: [*]const u8 = undefined;
+    var n: i64 = 0;
+    while (c.actChunkNext(&it, &p, &n)) f(context, p[0..@intCast(n)]);
+}
 
 // struct B_int in int.h
 pub const Int = extern struct {
@@ -389,6 +449,13 @@ pub fn raiseValueError(message: *Str) noreturn {
     // No write barrier: e is new and the witness is static (rts/wbar.h)
     @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
     c.@"$RAISE"(e);
+}
+
+// Raises a new ValueError with the ASCII message
+pub fn raiseValueErrorText(comptime message: []const u8) noreturn {
+    @branchHint(.cold);
+    const text = comptime staticStr(message);
+    raiseValueError(@constCast(&text));
 }
 
 // Allocation //////////////////////////////////////////////////////////////////

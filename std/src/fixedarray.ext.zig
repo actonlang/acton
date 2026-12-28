@@ -127,11 +127,7 @@ pub const c = struct {
     pub extern fn @"$dregister"(obj: Word, state: *State) void;
 };
 
-fn raise(comptime message: []const u8) noreturn {
-    @branchHint(.cold);
-    const text = comptime common.staticStr(message);
-    common.raiseValueError(@constCast(&text));
-}
+const raise = common.raiseValueErrorText;
 
 fn hasLayout(self: ?*FixedArray) bool {
     const s = self orelse return false;
