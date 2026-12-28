@@ -1,0 +1,23 @@
+class Native(object):
+    value: int
+    def __init__(self, value: int):
+        NotImplemented
+    def increment(self) -> int:
+        self.value += 1
+        return self.value
+
+def increment(value: Native) -> int:
+    return value.increment()
+
+def round_trip(value: Native) -> Native:
+    NotImplemented
+
+actor main(env):
+    action def __startup__():
+        value = Native(41)
+        print(value.increment())
+        restored = round_trip(value)
+        print(restored.value)
+        restored.value = 43
+        print(restored.increment())
+        env.exit(0)

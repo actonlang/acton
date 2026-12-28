@@ -1,0 +1,258 @@
+# A class whose instance struct has more words than a bitmap descriptor
+# names (62), with pointers after word 61: the struct has 70 str attributes,
+# which come first, then 5 int attributes. Its objects are of the class kind,
+# whose descriptor the collector makes at run time. The program keeps
+# objects through collections and checks every attribute, so an attribute
+# that the descriptor leaves out is collected and read back wrong.
+
+class Big(object):
+    s0: str
+    s1: str
+    s2: str
+    s3: str
+    s4: str
+    s5: str
+    s6: str
+    s7: str
+    s8: str
+    s9: str
+    s10: str
+    s11: str
+    s12: str
+    s13: str
+    s14: str
+    s15: str
+    s16: str
+    s17: str
+    s18: str
+    s19: str
+    s20: str
+    s21: str
+    s22: str
+    s23: str
+    s24: str
+    s25: str
+    s26: str
+    s27: str
+    s28: str
+    s29: str
+    s30: str
+    s31: str
+    s32: str
+    s33: str
+    s34: str
+    s35: str
+    s36: str
+    s37: str
+    s38: str
+    s39: str
+    s40: str
+    s41: str
+    s42: str
+    s43: str
+    s44: str
+    s45: str
+    s46: str
+    s47: str
+    s48: str
+    s49: str
+    s50: str
+    s51: str
+    s52: str
+    s53: str
+    s54: str
+    s55: str
+    s56: str
+    s57: str
+    s58: str
+    s59: str
+    s60: str
+    s61: str
+    s62: str
+    s63: str
+    s64: str
+    s65: str
+    s66: str
+    s67: str
+    s68: str
+    s69: str
+    n0: int
+    n1: int
+    n2: int
+    n3: int
+    n4: int
+    def __init__(self, seed: int):
+        self.s0 = str(seed * 100 + 0)
+        self.s1 = str(seed * 100 + 1)
+        self.s2 = str(seed * 100 + 2)
+        self.s3 = str(seed * 100 + 3)
+        self.s4 = str(seed * 100 + 4)
+        self.s5 = str(seed * 100 + 5)
+        self.s6 = str(seed * 100 + 6)
+        self.s7 = str(seed * 100 + 7)
+        self.s8 = str(seed * 100 + 8)
+        self.s9 = str(seed * 100 + 9)
+        self.s10 = str(seed * 100 + 10)
+        self.s11 = str(seed * 100 + 11)
+        self.s12 = str(seed * 100 + 12)
+        self.s13 = str(seed * 100 + 13)
+        self.s14 = str(seed * 100 + 14)
+        self.s15 = str(seed * 100 + 15)
+        self.s16 = str(seed * 100 + 16)
+        self.s17 = str(seed * 100 + 17)
+        self.s18 = str(seed * 100 + 18)
+        self.s19 = str(seed * 100 + 19)
+        self.s20 = str(seed * 100 + 20)
+        self.s21 = str(seed * 100 + 21)
+        self.s22 = str(seed * 100 + 22)
+        self.s23 = str(seed * 100 + 23)
+        self.s24 = str(seed * 100 + 24)
+        self.s25 = str(seed * 100 + 25)
+        self.s26 = str(seed * 100 + 26)
+        self.s27 = str(seed * 100 + 27)
+        self.s28 = str(seed * 100 + 28)
+        self.s29 = str(seed * 100 + 29)
+        self.s30 = str(seed * 100 + 30)
+        self.s31 = str(seed * 100 + 31)
+        self.s32 = str(seed * 100 + 32)
+        self.s33 = str(seed * 100 + 33)
+        self.s34 = str(seed * 100 + 34)
+        self.s35 = str(seed * 100 + 35)
+        self.s36 = str(seed * 100 + 36)
+        self.s37 = str(seed * 100 + 37)
+        self.s38 = str(seed * 100 + 38)
+        self.s39 = str(seed * 100 + 39)
+        self.s40 = str(seed * 100 + 40)
+        self.s41 = str(seed * 100 + 41)
+        self.s42 = str(seed * 100 + 42)
+        self.s43 = str(seed * 100 + 43)
+        self.s44 = str(seed * 100 + 44)
+        self.s45 = str(seed * 100 + 45)
+        self.s46 = str(seed * 100 + 46)
+        self.s47 = str(seed * 100 + 47)
+        self.s48 = str(seed * 100 + 48)
+        self.s49 = str(seed * 100 + 49)
+        self.s50 = str(seed * 100 + 50)
+        self.s51 = str(seed * 100 + 51)
+        self.s52 = str(seed * 100 + 52)
+        self.s53 = str(seed * 100 + 53)
+        self.s54 = str(seed * 100 + 54)
+        self.s55 = str(seed * 100 + 55)
+        self.s56 = str(seed * 100 + 56)
+        self.s57 = str(seed * 100 + 57)
+        self.s58 = str(seed * 100 + 58)
+        self.s59 = str(seed * 100 + 59)
+        self.s60 = str(seed * 100 + 60)
+        self.s61 = str(seed * 100 + 61)
+        self.s62 = str(seed * 100 + 62)
+        self.s63 = str(seed * 100 + 63)
+        self.s64 = str(seed * 100 + 64)
+        self.s65 = str(seed * 100 + 65)
+        self.s66 = str(seed * 100 + 66)
+        self.s67 = str(seed * 100 + 67)
+        self.s68 = str(seed * 100 + 68)
+        self.s69 = str(seed * 100 + 69)
+        self.n0 = seed + 0
+        self.n1 = seed + 1
+        self.n2 = seed + 2
+        self.n3 = seed + 3
+        self.n4 = seed + 4
+
+    def check(self, seed: int) -> bool:
+        ok = True
+        ok = ok and self.s0 == str(seed * 100 + 0)
+        ok = ok and self.s1 == str(seed * 100 + 1)
+        ok = ok and self.s2 == str(seed * 100 + 2)
+        ok = ok and self.s3 == str(seed * 100 + 3)
+        ok = ok and self.s4 == str(seed * 100 + 4)
+        ok = ok and self.s5 == str(seed * 100 + 5)
+        ok = ok and self.s6 == str(seed * 100 + 6)
+        ok = ok and self.s7 == str(seed * 100 + 7)
+        ok = ok and self.s8 == str(seed * 100 + 8)
+        ok = ok and self.s9 == str(seed * 100 + 9)
+        ok = ok and self.s10 == str(seed * 100 + 10)
+        ok = ok and self.s11 == str(seed * 100 + 11)
+        ok = ok and self.s12 == str(seed * 100 + 12)
+        ok = ok and self.s13 == str(seed * 100 + 13)
+        ok = ok and self.s14 == str(seed * 100 + 14)
+        ok = ok and self.s15 == str(seed * 100 + 15)
+        ok = ok and self.s16 == str(seed * 100 + 16)
+        ok = ok and self.s17 == str(seed * 100 + 17)
+        ok = ok and self.s18 == str(seed * 100 + 18)
+        ok = ok and self.s19 == str(seed * 100 + 19)
+        ok = ok and self.s20 == str(seed * 100 + 20)
+        ok = ok and self.s21 == str(seed * 100 + 21)
+        ok = ok and self.s22 == str(seed * 100 + 22)
+        ok = ok and self.s23 == str(seed * 100 + 23)
+        ok = ok and self.s24 == str(seed * 100 + 24)
+        ok = ok and self.s25 == str(seed * 100 + 25)
+        ok = ok and self.s26 == str(seed * 100 + 26)
+        ok = ok and self.s27 == str(seed * 100 + 27)
+        ok = ok and self.s28 == str(seed * 100 + 28)
+        ok = ok and self.s29 == str(seed * 100 + 29)
+        ok = ok and self.s30 == str(seed * 100 + 30)
+        ok = ok and self.s31 == str(seed * 100 + 31)
+        ok = ok and self.s32 == str(seed * 100 + 32)
+        ok = ok and self.s33 == str(seed * 100 + 33)
+        ok = ok and self.s34 == str(seed * 100 + 34)
+        ok = ok and self.s35 == str(seed * 100 + 35)
+        ok = ok and self.s36 == str(seed * 100 + 36)
+        ok = ok and self.s37 == str(seed * 100 + 37)
+        ok = ok and self.s38 == str(seed * 100 + 38)
+        ok = ok and self.s39 == str(seed * 100 + 39)
+        ok = ok and self.s40 == str(seed * 100 + 40)
+        ok = ok and self.s41 == str(seed * 100 + 41)
+        ok = ok and self.s42 == str(seed * 100 + 42)
+        ok = ok and self.s43 == str(seed * 100 + 43)
+        ok = ok and self.s44 == str(seed * 100 + 44)
+        ok = ok and self.s45 == str(seed * 100 + 45)
+        ok = ok and self.s46 == str(seed * 100 + 46)
+        ok = ok and self.s47 == str(seed * 100 + 47)
+        ok = ok and self.s48 == str(seed * 100 + 48)
+        ok = ok and self.s49 == str(seed * 100 + 49)
+        ok = ok and self.s50 == str(seed * 100 + 50)
+        ok = ok and self.s51 == str(seed * 100 + 51)
+        ok = ok and self.s52 == str(seed * 100 + 52)
+        ok = ok and self.s53 == str(seed * 100 + 53)
+        ok = ok and self.s54 == str(seed * 100 + 54)
+        ok = ok and self.s55 == str(seed * 100 + 55)
+        ok = ok and self.s56 == str(seed * 100 + 56)
+        ok = ok and self.s57 == str(seed * 100 + 57)
+        ok = ok and self.s58 == str(seed * 100 + 58)
+        ok = ok and self.s59 == str(seed * 100 + 59)
+        ok = ok and self.s60 == str(seed * 100 + 60)
+        ok = ok and self.s61 == str(seed * 100 + 61)
+        ok = ok and self.s62 == str(seed * 100 + 62)
+        ok = ok and self.s63 == str(seed * 100 + 63)
+        ok = ok and self.s64 == str(seed * 100 + 64)
+        ok = ok and self.s65 == str(seed * 100 + 65)
+        ok = ok and self.s66 == str(seed * 100 + 66)
+        ok = ok and self.s67 == str(seed * 100 + 67)
+        ok = ok and self.s68 == str(seed * 100 + 68)
+        ok = ok and self.s69 == str(seed * 100 + 69)
+        ok = ok and self.n0 == seed + 0
+        ok = ok and self.n1 == seed + 1
+        ok = ok and self.n2 == seed + 2
+        ok = ok and self.n3 == seed + 3
+        ok = ok and self.n4 == seed + 4
+        return ok
+
+def garbage(n: int, seed: int) -> int:
+    total = 0
+    for i in range(n):
+        total += len(str(seed + i) * 500)
+    return total
+
+actor main(env):
+    action def __startup__():
+        keep = []
+        for i in range(200):
+            keep.append(Big(i))
+            garbage(50, i)
+        bad = 0
+        for i in range(200):
+            if not keep[i].check(i):
+                bad += 1
+        print("bad", bad)
+        print(keep[199].s69, keep[199].n4)
+        env.exit(0)

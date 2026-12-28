@@ -145,6 +145,7 @@ data CompileOptions   = CompileOptions {
                          box         :: Bool,
                          hgen        :: Bool,
                          cgen        :: Bool,
+                         zigCodegen  :: Bool,
                          ccmd        :: Bool,
                          tydb        :: Bool,
                          dbg_no_lines:: Bool,
@@ -189,6 +190,7 @@ defaultCompileOptions = CompileOptions
     , box                     = False
     , hgen                    = False
     , cgen                    = False
+    , zigCodegen              = False
     , ccmd                    = False
     , tydb                    = False
     , dbg_no_lines            = False
@@ -512,6 +514,7 @@ compileOptionsWith optimization = CompileOptions
         <*> switch (long "box"          <> help "Show the result of (un)boxing")
         <*> switch (long "hgen"         <> help "Show the generated .h header")
         <*> switch (long "cgen"         <> help "Show the generated .c code")
+        <*> switch (long "zig-codegen"  <> help "Generate and compile Zig instead of C (experimental)")
         <*> switch (long "ccmd"         <> help "Show CC / LD commands")
         <*> switch (long "tydb"         <> help "Write .tydb directory to src file directory")
         <*> switch (long "dbg-no-lines" <> help "Disable emission of C #line directives (for debugging codegen)")

@@ -57,6 +57,7 @@ import qualified PerfTests
 import qualified TestOutputTests
 import qualified TestRetry
 import qualified ZigProgressTests
+import qualified ZigCodeGenTests
 import qualified PerfScalingTests
 import qualified TestGolden
 import TestProjects (ownHome)
@@ -124,6 +125,7 @@ main = do
       , PerfTests.perfTests
       , TestOutputTests.testOutputTests
       , ZigProgressTests.zigProgressTests
+      , ZigCodeGenTests.zigCodeGenTests
       , PerfScalingTests.scaleOptionTests
       , PerfScalingTests.scaleTests
       , PerfScalingTests.perfMemoryTests

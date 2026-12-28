@@ -1,0 +1,91 @@
+# Pointer stores into old objects, which need the write barrier: a field
+# assignment, and an explicit __init__ call, which stores without barriers,
+# so that its caller sets the barrier on the whole object first. The fixture
+# runs in the barrier checker's mode (ACTON_GC_CHECK=1), where a store
+# without its barrier makes the program exit with status 70. The setup
+# follows test/rts_auto/wbar_init_call.act, which explains it.
+
+class Pad(object):
+    def __init__(self):
+        pass
+
+class Thing(object):
+    def __init__(self, n: int):
+        # 300 items: larger than the objects of the thread-local free lists,
+        # so a new tuple is not marked already
+        self.vals = (
+            n, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None)
+
+def store(t: Thing, n: int):
+    t.vals = Thing(n).vals
+
+def reinit(t: Thing, n: int):
+    Thing.__init__(t, n)
+
+def fill(pads: list[Pad]):
+    # More Pads than a block of 16 KiB holds, so that each Thing gets a
+    # block of its own
+    for i in range(1100):
+        pads.append(Pad())
+
+def garbage(n: int, seed: int) -> int:
+    total = 0
+    for i in range(n):
+        total += len(str(seed + i) * 500)
+    return total
+
+actor main(env):
+    action def __startup__():
+        nkeep = 8
+        keep = []
+        pads = []
+        for i in range(nkeep):
+            fill(pads)
+            t = Thing(i)
+            fill(pads)
+            keep.append(t)
+        expect = list(range(nkeep))
+        # A full collection marks every Thing and leaves their blocks clean
+        env.rts.gc()
+        for r in range(200):
+            if r % 2 == 0:
+                store(keep[r % nkeep], r)
+            else:
+                reinit(keep[r % nkeep], r)
+            expect[r % nkeep] = r
+            garbage(400, r)
+        for i in range(nkeep):
+            if keep[i].vals.0 != expect[i] or keep[i].vals.299 is not None:
+                print("wrong tuple", i, keep[i].vals.0)
+                env.exit(1)
+        print("stores kept", nkeep)
+        env.exit(0)

@@ -1,0 +1,54 @@
+# A class stores the optional scalars that it declares inline: the payloads
+# in place and the presence bits in mask words of that class. A subclass in
+# another module, optional_consumer, lays them out as this class does, and
+# may be compiled with the other backend.
+
+class Base(object):
+    count: ?int
+    ratio: ?float
+
+    def __init__(self, count: ?int, ratio: ?float):
+        self.count = count
+        self.ratio = ratio
+
+    def total(self) -> float:
+        result = 0.0
+        count = self.count
+        if count is not None:
+            result += float(count)
+        ratio = self.ratio
+        if ratio is not None:
+            result += ratio
+        return result
+
+class Box[T](object):
+    item: T
+
+    def __init__(self, item: T):
+        self.item = item
+
+def int_text(value: ?int) -> str:
+    if value is not None:
+        return str(value)
+    return "None"
+
+def float_text(value: ?float) -> str:
+    if value is not None:
+        return str(value)
+    return "None"
+
+def describe(b: Base) -> str:
+    return "count " + int_text(b.count) + ", ratio " + float_text(b.ratio)
+
+actor main(env):
+    action def __startup__():
+        b = Base(3, None)
+        print(describe(b), b.total())
+        b.count = None
+        b.ratio = 1.5
+        print(describe(b), b.total())
+        b.count = -9
+        restored = deserialize(serialize(b))
+        if isinstance(restored, Base):
+            print("restored", describe(restored))
+        env.exit(0)

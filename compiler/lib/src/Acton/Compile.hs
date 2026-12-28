@@ -349,6 +349,7 @@ module Acton.Compile
   , GlobalTask(..)
   , taskSourceFile
   , taskSources
+  , moduleSourceFile
   , CompileTask(..)
   , CacheMiss(..)
   , importsOf
@@ -458,6 +459,7 @@ import Acton.Analytics
 import qualified Acton.Boxing
 import qualified Acton.LoopOpt
 import qualified Acton.CodeGen
+import qualified Acton.CodeGenZig
 import Acton.Builtin (mBuiltin)
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Acton.DocPrinter as DocP
@@ -536,16 +538,21 @@ taskSourceFile t                        = srcFile (gtPaths t) (tkMod (gtKey t))
 -- the .ext.zig next to its source, if it has one. A back job writes the .c
 -- last. A stray Zig file from an interrupted job is only usable if the
 -- current .c actually requests it. Most modules have no companion.
-taskSources :: GlobalTask -> IO [FilePath]
-taskSources t = do
+taskSources :: C.CompileOptions -> GlobalTask -> IO [FilePath]
+taskSources opts t = do
     hasData <- doesFileExist (generated dataFile)
     hasZig <- doesFileExist (generated zigLoopFile)
-    usesZig <- if hasZig then maybe False snd <$> recordedCodegenInfo (generated cFile)
-                         else pure False
+    usesZig <- if hasZig && not (C.zigCodegen opts) then maybe False snd <$> recordedCodegenInfo (generated cFile)
+                                                    else pure False
     hasExt <- doesFileExist ext
-    return (generated cFile : [generated dataFile | hasData] ++ [generated zigLoopFile | usesZig] ++ [ext | hasExt])
+    return (generated (moduleSourceFile opts) : [generated dataFile | hasData] ++ [generated zigLoopFile | usesZig] ++ [ext | hasExt])
   where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
         ext       = ExtSource.extZigFile (taskSourceFile t)
+
+-- | The generated file that the build compiles for a module: its .c, or its
+-- Zig file with --zig-codegen.
+moduleSourceFile :: C.CompileOptions -> GeneratedFile
+moduleSourceFile opts = if C.zigCodegen opts then zigFile else cFile
 
 -- | A module as discovery found it.  A module read from its source carries
 -- why its .tydb header was not used.
@@ -3594,6 +3601,11 @@ headerCodegenTag opts paths mn header hasNotImpl implHash =
 headerTag :: String -> B.ByteString
 headerTag text = SHA256.hash (BL.toStrict (encode ("header" :: String, text)))
 
+-- | The tag of a file of the Zig backend that changes with its own text only,
+-- as the header's.
+textTag :: String -> String -> B.ByteString
+textTag label text = SHA256.hash (BL.toStrict (encode (label, text)))
+
 -- | The word on the first line of a generated .c that the tag of its header
 -- follows.
 recordedHeaderLabel :: String
@@ -3725,19 +3737,29 @@ runBackPasses gopts job shouldWrite onProgress = do
       (lifted, env4)      <- transform BackPassLLift      fst (Acton.LambdaLifter.liftModule env3 converted)
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 lifted >>= witnessStats env4 lifted)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
-      (_, hBody, cBody, supportBody, zigBody)
-                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job) (bjExtLang job)
-                                                               env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized)
+      ((_, hBody, cBody, supportBody, zigBody), zigBodies)
+                          <- pass BackPassCodeGen             (do generated <- Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job) (bjExtLang job)
+                                                                                   env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized
+                                                                  let zigOf f = f env4 (isJust (bjExtHeader job)) (bjExtLang job)
+                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls boxed, zigOf Acton.CodeGenZig.generate boxed,
+                                                                                        zigOf Acton.CodeGenZig.generateNative relSrcBase boxed) | zigSelected ]))
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
           c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header ++ (if null zigBody then "" else " zig")) cBody
           support = Acton.CodeGen.tagged (stampedHex gopts code) supportBody
+          -- What the Zig backend writes: the Zig counterpart of the header and
+          -- the native C file, tagged with the hash of their own text, as the
+          -- header is, and the Zig file, tagged as the .c is
+          zig     = [ (ownTag Acton.CodeGenZig.tagged "zig header" hText, Acton.CodeGenZig.tagged (stampedHex gopts code) zText, ownTag Acton.CodeGen.tagged "native" nText)
+                    | (hText, zText, nText) <- zigBodies ]
+          ownTag tagged label text = tagged (stampedHex gopts (textTag label text)) text
+          renderAll = render h >> render c >> render support >> render zigBody >> mapM_ (\(zh, z, n) -> render zh >> render z >> render n) zig
       case output of
         PrintHeader -> pass BackPassRender (render h) >> putStrLn h
         PrintCode   -> pass BackPassRender (render c) >> putStrLn c
-        RenderOnly  -> pass BackPassRender (render h >> render c >> render support >> render zigBody)
+        RenderOnly  -> pass BackPassRender renderAll
         WriteFiles  -> do
-          pass BackPassRender (render h >> render c >> render support >> render zigBody)
+          pass BackPassRender renderAll
           current <- shouldWrite
           if current
             then pass BackPassWrite (do writeDataFile gopts job
@@ -3746,7 +3768,11 @@ runBackPasses gopts job shouldWrite onProgress = do
                                           then doesFileExist zp >>= \exists -> when exists (removeFile zp)
                                           else writeGenerated zigLoopFile (zigTagPrefix ++ " " ++ stampedHex gopts code ++ "\n" ++ zigBody)
                                         writeGenerated closureSupportFile support
-                                        writeHeader h
+                                        writeUnchanged headerFile h
+                                        forM_ zig $ \(zh, z, n) -> do
+                                          writeUnchanged zigHeaderFile zh
+                                          writeUnchanged nativeFile n
+                                          writeGenerated zigFile z
                                         writeGenerated cFile c)
             else report BackPassWrite (fromEnum BackPassWrite + 1) BackPassSkipped
     timing <- reverse <$> readIORef laps
@@ -3762,14 +3788,15 @@ runBackPasses gopts job shouldWrite onProgress = do
     supportInclude = if output == WriteFiles then Just (takeFileName (generatedPath paths mn closureSupportFile)) else Nothing
     relSrcBase     = generatedSrcBase paths mn
     code           = bjCodegenTag job
+    zigSelected    = C.zigCodegen opts
     total          = fromEnum (maxBound :: BackPass) + (if output == WriteFiles then 1 else 0)
     writeGenerated file text = writeFileUtf8Atomic (generatedPath paths mn file) text
-    -- A header with the same text is left as it is: the C compiler's cache
-    -- then sees no change in any module that includes it.  Its tag is the
-    -- hash of its text, so it needs no newer file to show that this
-    -- compiler generated it (codegenStatus).
-    writeHeader text = do
-      let path = generatedPath paths mn headerFile
+    -- A header, or a native C file, with the same text is left as it is:
+    -- the C compiler's cache then sees no change in any module that
+    -- includes it.  Its tag is the hash of its text, so it needs no newer
+    -- file to show that this compiler generated it (codegenStatus).
+    writeUnchanged file text = do
+      let path = generatedPath paths mn file
       existing <- trySync (withFile path ReadMode (\hdl -> hSetEncoding hdl utf8 >> hGetContents' hdl))
       unless (either (const False) (== text) existing) (writeFileUtf8Atomic path text)
     -- --witness-stats reports the module after sharing inside the boxing
@@ -4295,7 +4322,7 @@ zigTagPrefix = "// Acton impl hash:"
 -- .c records no header, as a missing .c or one that another build of the
 -- compiler wrote does not, the .c decides, and the header only has to
 -- carry a tag.  A module that embeds files has one more file, its data C
--- file, which should carry dataTag. A Zig companion carries the same
+-- file, which should carry dataTag. A Zig loop companion carries the same
 -- codegen tag as the .c and must be regenerated with it if missing.
 codegenStatus :: C.GlobalOptions -> C.CompileOptions -> Paths -> A.ModName -> B.ByteString -> [InterfaceFiles.EmbeddedFile] -> IO OutputStatus
 codegenStatus gopts opts paths mn code embeds = do
@@ -4307,12 +4334,21 @@ codegenStatus gopts opts paths mn code embeds = do
     dataFiles <- if null embeds then return []
                  else do prefix <- embedPrefix paths mn
                          return [dataFileOutput paths mn (dataTag mn prefix embeds)]
-    outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ dataFiles ++ zigFiles)
+    outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ zigOutputs ++ dataFiles ++ zigFiles)
   where
     outputOf file recorded
       | generatedLabel file == generatedLabel headerFile = output file recorded False
       | otherwise                                        = output file (Just (Hashing.hashHex code)) True
     output file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) Acton.CodeGen.implHashTag
+    -- With --zig-codegen a module also has its Zig file, which should carry
+    -- the codegen tag, and the Zig counterpart of its header and its native C
+    -- file, whose tags are the hashes of their own text, as the header's is.
+    zigOutputs
+      | C.zigCodegen opts                                = [ zigOutput zigFile (Just (Hashing.hashHex code)) True
+                                                           , zigOutput zigHeaderFile Nothing False
+                                                           , output nativeFile Nothing False ]
+      | otherwise                                        = []
+    zigOutput file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) Acton.CodeGenZig.zigHashTag
 
 -- | Read the matching header tag and the optional Zig companion flag
 -- from the first line of the generated .c.

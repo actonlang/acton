@@ -1,0 +1,24 @@
+class Base[T](object):
+    def __init__(self):
+        pass
+    def get(self, value: T) -> T:
+        return value
+
+class Derived(Base[int]):
+    def get(self, value: int) -> int:
+        try:
+            try:
+                if value < 0:
+                    raise ValueError("negative")
+                return value
+            except ValueError:
+                return 7
+        except:
+            return 0
+
+actor main(env):
+    action def __startup__():
+        value: Base[int] = Derived()
+        print(value.get(42))
+        print(value.get(-1))
+        env.exit(0)

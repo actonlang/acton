@@ -1,0 +1,7 @@
+ZeroDivisionError: int truediv: division by zero
+ZeroDivisionError: int floordiv: division by zero
+ZeroDivisionError: int mod: division by zero
+512
+-2
+-1
+0.75

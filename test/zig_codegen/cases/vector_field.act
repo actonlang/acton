@@ -1,0 +1,30 @@
+# A FixedArray[8, float] attribute, which the instance struct holds as a
+# vector of eight floats between scalar and pointer members, read, replaced
+# and used in arithmetic
+
+from std.fixedarray import FixedArray, filled, dot
+
+class Vectored(object):
+    a: int
+    v: FixedArray[8, float]
+    z: int
+    s: str
+
+    def __init__(self, s: str, n: int):
+        self.a = n
+        self.v = filled(0.5)
+        self.z = n + 1
+        self.s = s
+
+    def scaled(self, k: float) -> FixedArray[8, float]:
+        return self.v * filled(k)
+
+actor main(env):
+    action def __startup__():
+        x = Vectored("x", 3)
+        print(x.a, x.z, x.s, x.v[0], x.v[7])
+        x.v = x.scaled(4.0)
+        print(x.v[3], dot(x.v, filled(1.0)))
+        y = x.v + filled(1.0)
+        print(y[5], x.s)
+        env.exit(0)

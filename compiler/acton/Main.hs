@@ -2250,9 +2250,9 @@ runCliPostCompile reporter gopts plan env = do
         selectedTasksByProj = M.fromListWith (++) [ (tkProj (gtKey t), [t]) | t <- neededTasks ]
         rootTasks = M.findWithDefault [] rootProj selectedTasksByProj
         rootDepPathOverrides = projectDepPathOverrides projMap rootProj
-    depModuleOptsByProj <- depModuleOptionsByProj selectedTasksByProj projMap
-    selectedModuleSources <- selectedSourceEntriesForProj rootProj rootTasks
-    rootBuildLibraries <- explicitBuildLibraries env rootProj rootTasks rootSpec
+    depModuleOptsByProj <- depModuleOptionsByProj opts' selectedTasksByProj projMap
+    selectedModuleSources <- selectedSourceEntriesForProj opts' rootProj rootTasks
+    rootBuildLibraries <- explicitBuildLibraries opts' env rootProj rootTasks rootSpec
     let rootModuleSources = excludeLibrarySources rootBuildLibraries selectedModuleSources
         rootDepModuleOpts = M.findWithDefault M.empty rootProj depModuleOptsByProj
 
@@ -2307,25 +2307,25 @@ generateProjectDocIndex sp gopts opts paths srcFiles = do
         DocP.generateDocIndex docDir entries
 
 -- | Selected translation units relative to their project root.
-selectedSourceEntriesForProj :: FilePath -> [GlobalTask] -> IO [FilePath]
-selectedSourceEntriesForProj proj tasks = nub . concat <$> mapM (taskSourceEntries proj) tasks
+selectedSourceEntriesForProj :: C.CompileOptions -> FilePath -> [GlobalTask] -> IO [FilePath]
+selectedSourceEntriesForProj opts proj tasks = nub . concat <$> mapM (taskSourceEntries opts proj) tasks
 
-taskSourceEntries :: FilePath -> GlobalTask -> IO [FilePath]
-taskSourceEntries proj t = map (collapseDots . makeRelativeOrAbsolute proj) <$> taskSources t
+taskSourceEntries :: C.CompileOptions -> FilePath -> GlobalTask -> IO [FilePath]
+taskSourceEntries opts proj t = map (collapseDots . makeRelativeOrAbsolute proj) <$> taskSources opts t
 
 -- | The libraries of 'spec' that have a module among the selected tasks of
 -- project 'proj'. Each module brings its own data, loop and .ext.zig files
 -- with it so they belong to the same library as its C code. A dynamic
 -- library also gets the init functions of the modules that its modules
 -- import from outside the library.
-explicitBuildLibraries :: Acton.Env.Env0 -> FilePath -> [GlobalTask] -> BuildSpec.BuildSpec -> IO [BuildLibrary]
-explicitBuildLibraries env proj tasks spec = do
-    entries <- mapM (taskSourceEntries proj) tasks
+explicitBuildLibraries :: C.CompileOptions -> Acton.Env.Env0 -> FilePath -> [GlobalTask] -> BuildSpec.BuildSpec -> IO [BuildLibrary]
+explicitBuildLibraries opts env proj tasks spec = do
+    entries <- mapM (taskSourceEntries opts proj) tasks
     return
       [ BuildLibrary libName linkage (nub (sources ++ concatMap snd members)) importInits
       | (libName, lib) <- M.toList (BuildSpec.libraries spec)
       , let linkage = BuildSpec.libLinkage lib
-            sources = map moduleCSource (BuildSpec.libModules lib)
+            sources = map moduleSource (BuildSpec.libModules lib)
             members = [ member | member@(_, entry) <- zip tasks entries, any (`elem` sources) entry ]
             inLibrary mn = mn `elem` map (tkMod . gtKey . fst) members
             importInits
@@ -2343,8 +2343,9 @@ explicitBuildLibraries env proj tasks spec = do
     -- module names. A cached interface also lists __builtin__, which every
     -- executable contains.
     providerName t mn = maybe mn tkMod (M.lookup mn (gtImportProviders t))
-    moduleCSource modName =
-      collapseDots ("out/types/" ++ BuildSpec.specName spec ++ "/" ++ map dotToSlash modName ++ ".c")
+    moduleSource modName =
+      collapseDots ("out/types/" ++ BuildSpec.specName spec ++ "/" ++ map dotToSlash modName ++
+                    generatedSuffix (moduleSourceFile opts))
     dotToSlash c
       | c == '.'  = '/'
       | otherwise = c
@@ -2364,14 +2365,14 @@ selectedRootStubEntriesForBins paths bins =
       ]
 
 -- | For each consuming project, map dep name to selected source CSV.
-depModuleOptionsByProj :: M.Map FilePath [GlobalTask] -> M.Map FilePath ProjCtx -> IO (M.Map FilePath (M.Map String String))
-depModuleOptionsByProj tasksByProj projMap =
+depModuleOptionsByProj :: C.CompileOptions -> M.Map FilePath [GlobalTask] -> M.Map FilePath ProjCtx -> IO (M.Map FilePath (M.Map String String))
+depModuleOptionsByProj opts tasksByProj projMap =
     mapM mkForProj projMap
   where
     mkForProj ctx =
       M.fromList <$> forM (projDeps ctx) (\(depName, depProj) -> (,) depName <$> mkCsv depProj)
     mkCsv depProj =
-      intercalate "," <$> selectedSourceEntriesForProj depProj (M.findWithDefault [] depProj tasksByProj)
+      intercalate "," <$> selectedSourceEntriesForProj opts depProj (M.findWithDefault [] depProj tasksByProj)
 
 -- | Canonical package dependency roots reachable from one project.
 --
@@ -2875,13 +2876,16 @@ genBuildZig template sys spec zigDeps depModuleOpts =
           -- Distribution packages have a checked-in build.zig instead of one
           -- generated from the builder template (see zigBuildDir). The only
           -- one that is a package dependency is std, which always builds all
-          -- of its modules and, like base, declares only the options above.
-          -- Zig reports any other option as invalid.
+          -- of its modules and, like base, declares only the options above
+          -- and zig_codegen. Zig reports any other option as invalid. Every
+          -- project passes zig_codegen on, so that base is configured once.
           moduleOpts
-            | maybe False (isSysProject sys) (BuildSpec.path dep) = []
+            | maybe False (isSysProject sys) (BuildSpec.path dep) = [ zigOpt ]
             | otherwise = [ "        .acton_modules = " ++ show selectedCsv ++ ","
                           , "        .acton_root_stubs = \"\","
+                          , zigOpt
                           ]
+          zigOpt = "        .zig_codegen = zig_codegen,"
       in unlines $ [ "    const actdep_" ++ name ++ " = b.dependency(\"" ++ pkgDepName name ++ "\", .{"
                    , "        .target = target,"
                    , "        .optimize = optimize,"
@@ -3061,6 +3065,7 @@ zigBuild env gopts plan rootSpec binTasks moduleSources buildLibraries depModule
         rootStubsCsv = intercalate "," (selectedRootStubEntriesForBins paths realBinTasks)
         buildLibrariesSpec = encodeBuildLibraries buildLibraries
         moduleArgs = [ "-Dacton_modules=" ++ moduleSourcesCsv
+                     , "-Dzig_codegen=" ++ (if C.zigCodegen opts then "true" else "false")
                      , "-Dacton_root_stubs=" ++ rootStubsCsv
                      , "-Dacton_libraries=" ++ buildLibrariesSpec
                      -- Zig keys the configure cache on -D options and on

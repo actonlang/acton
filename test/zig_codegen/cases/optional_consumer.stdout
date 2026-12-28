@@ -1,0 +1,7 @@
+count None, ratio 0.5, small -4, flag None
+count 12, ratio None, small None, flag False 12
+count 12, ratio 2.25
+None
+5
+restored count 12, ratio None, small None, flag False
+2
