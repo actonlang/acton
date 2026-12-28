@@ -8,6 +8,8 @@ comptime {
     _ = @import("builtin/bigint.zig");
     _ = @import("builtin/bitarray.zig");
     _ = @import("builtin/bitset.zig");
+    _ = @import("builtin/env.zig");
+    _ = @import("builtin/env_rts.zig");
     _ = @import("builtin/bool.zig");
     _ = @import("builtin/builtin_functions.zig");
     _ = @import("builtin/cell.zig");

@@ -25,5 +25,4 @@
 #include "list.c"
 #include "flatdict.c"
 #include "str.c"
-#include "env.c"
 #include "utils.c"

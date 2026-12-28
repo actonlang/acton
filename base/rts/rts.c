@@ -144,7 +144,7 @@ struct wt_stat wt_stats[MAX_WTHREADS];
 
 // Conveys current thread status, like what is it doing?
 enum WT_State {WT_NoExist = 0, WT_Working = 1, WT_Idle = 2, WT_Sleeping = 3};
-static const char *WT_State_name[] = {"poof", "work", "idle", "sleep"};
+const char *WT_State_name[4] = {"poof", "work", "idle", "sleep"};
 
 /*
  * Custom printf macros for printing verbose and debug information
@@ -2300,7 +2300,7 @@ static void init_counter(void) {
 // waited (note_wait). Only the RTS mon output shows these statistics, so
 // this is set when the mon output is on: a mon log, a mon socket or the
 // dump at exit. main() sets it before the workers start.
-static bool record_waits = false;
+bool record_waits = false;
 
 // The worker with statistics s took an actor whose ready stamp was d
 // nanoseconds before the start of its continuation. A negative d counts

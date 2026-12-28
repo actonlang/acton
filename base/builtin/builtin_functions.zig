@@ -52,11 +52,11 @@ pub const c_values = .{
 // print ///////////////////////////////////////////////////////////////////////
 
 // stdout and stderr of C, which stdio.h names differently on each system
-const streams = switch (builtin.os.tag) {
+pub const streams = switch (builtin.os.tag) {
     .windows => struct {
         extern fn __acrt_iob_func(index: c_uint) *File;
 
-        fn get(to_stderr: bool) *File {
+        pub fn get(to_stderr: bool) *File {
             return __acrt_iob_func(if (to_stderr) 2 else 1);
         }
     },
@@ -64,14 +64,14 @@ const streams = switch (builtin.os.tag) {
         extern var __stdoutp: *File;
         extern var __stderrp: *File;
 
-        fn get(to_stderr: bool) *File {
+        pub fn get(to_stderr: bool) *File {
             return if (to_stderr) __stderrp else __stdoutp;
         }
     } else struct {
         extern var stdout: *File;
         extern var stderr: *File;
 
-        fn get(to_stderr: bool) *File {
+        pub fn get(to_stderr: bool) *File {
             return if (to_stderr) stderr else stdout;
         }
     },
