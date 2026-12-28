@@ -36,35 +36,35 @@ extern var B_CollectionD_SequenceD_listG_instance: Iterable;
 extern fn B_dict_base_str(d: *const Dict, keys: *Show, values: *Show) *Str;
 extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 
-export fn B_idict_bool(d: *Idict) callconv(.c) bool {
+fn B_idict_bool(d: *Idict) callconv(.c) bool {
     return d.numelements > 0;
 }
 
-export fn B_idict_contains(d: *Idict, key: Word) callconv(.c) bool {
+fn B_idict_contains(d: *Idict, key: Word) callconv(.c) bool {
     return impl.lookup(d, key) != null;
 }
 
-export fn B_idict_get(d: *Idict, key: Word, default: Word) callconv(.c) Word {
+fn B_idict_get(d: *Idict, key: Word, default: Word) callconv(.c) Word {
     return (impl.lookup(d, key) orelse return default).value;
 }
 
-export fn B_idict_getitem(d: *Idict, key: Word, show_key: *Show) callconv(.c) Word {
+fn B_idict_getitem(d: *Idict, key: Word, show_key: *Show) callconv(.c) Word {
     return (impl.lookup(d, key) orelse dict.raiseKeyError(d.numelements, show_key, key)).value;
 }
 
-export fn B_idict_or(a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_idict_or(a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.either(a, b);
 }
 
-export fn B_idict_and(a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_idict_and(a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.both(a, b);
 }
 
-export fn B_idict_sub(a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_idict_sub(a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.without(a, b);
 }
 
-export fn B_idict_xor(a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_idict_xor(a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.oneOf(a, b);
 }
 
@@ -93,7 +93,7 @@ pub fn itemsSource(wit: *Hashable, iterable: *anyopaque, source: *Idict) bool {
     return true;
 }
 
-export fn B_idictG_new(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Idict {
+fn B_idictG_new(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Idict {
     const wit = iterable_wit orelse return impl.newValue(.{ .hashwit = hashwit });
     const x = iterable orelse return impl.newValue(.{ .hashwit = hashwit });
     var source: Idict = undefined;
@@ -123,7 +123,7 @@ fn put(w: *Draft, item: Word, room: usize) void {
     w.put(.{ .hash = 0, .key = kv[0], .value = kv[1] }, room);
 }
 
-export fn B_idictD___init__(self: *Idict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+fn B_idictD___init__(self: *Idict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
     const d = B_idictG_new(hashwit, wit, iterable);
     self.hashwit = d.hashwit;
     self.numelements = d.numelements;
@@ -132,11 +132,11 @@ export fn B_idictD___init__(self: *Idict, hashwit: *Hashable, wit: ?*Iterable, i
 }
 
 // A flat idict with the entries of d in a table of its own
-export fn B_FreezeD_dictD_freeze(_: *anyopaque, d: *Dict) callconv(.c) *Idict {
+fn B_FreezeD_dictD_freeze(_: *anyopaque, d: *Dict) callconv(.c) *Idict {
     return impl.newValue(impl.copy(d, 0));
 }
 
-export fn B_idict_str(d: *Idict, keys: *Show, values: *Show) callconv(.c) *Str {
+fn B_idict_str(d: *Idict, keys: *Show, values: *Show) callconv(.c) *Str {
     const f = impl.flat(d, 0);
     return @"$FORMAT_len"("idict(%s)", 9, B_dict_base_str(&f, keys, values));
 }
@@ -144,12 +144,12 @@ export fn B_idict_str(d: *Idict, keys: *Show, values: *Show) callconv(.c) *Str {
 // Serialization ///////////////////////////////////////////////////////////////
 
 // An idict is restored flat
-export fn B_idictD___serialize__(d: *Idict, state: *State) callconv(.c) void {
+fn B_idictD___serialize__(d: *Idict, state: *State) callconv(.c) void {
     var f = impl.flat(d, 0);
     dict.serializePayload(&f, class_id, state);
 }
 
-export fn B_idictD___deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
+fn B_idictD___deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
     const d = dict.restoredValue(Idict, &B_idictG_methods, restored, state);
     dict.deserializePayload(d, state.takeRow(), state);
     return d;
@@ -157,7 +157,7 @@ export fn B_idictD___deserialize__(restored: ?*Idict, state: *State) callconv(.c
 
 // Iterators ///////////////////////////////////////////////////////////////////
 
-export fn B_idict_iter_start(it: *Iter, src: *Idict) callconv(.c) void {
+fn B_idict_iter_start(it: *Iter, src: *Idict) callconv(.c) void {
     it.start(src);
 }
 
@@ -218,22 +218,22 @@ pub fn iteratorClass(
     };
 }
 
-export var B_IteratorD_idict_keysG_methods: Methods =
+var B_IteratorD_idict_keysG_methods: Methods =
     iteratorClass(impl, &B_IteratorD_idict_keysG_methods, "B_IteratorD_idict_keys", &serializeIter, dict.readKey);
-export var B_IteratorD_idict_valuesG_methods: Methods =
+var B_IteratorD_idict_valuesG_methods: Methods =
     iteratorClass(impl, &B_IteratorD_idict_valuesG_methods, "B_IteratorD_idict_values", &serializeIter, dict.readValue);
-export var B_IteratorD_idict_itemsG_methods: Methods =
+var B_IteratorD_idict_itemsG_methods: Methods =
     iteratorClass(impl, &B_IteratorD_idict_itemsG_methods, "B_IteratorD_idict_items", &serializeIter, dict.readItem);
 
-export fn B_idict_keys(d: *Idict) callconv(.c) *Iterator {
+fn B_idict_keys(d: *Idict) callconv(.c) *Iterator {
     return @ptrCast(Iter.new(&B_IteratorD_idict_keysG_methods, d));
 }
 
-export fn B_idict_values(d: *Idict) callconv(.c) *Iterator {
+fn B_idict_values(d: *Idict) callconv(.c) *Iterator {
     return @ptrCast(Iter.new(&B_IteratorD_idict_valuesG_methods, d));
 }
 
-export fn B_idict_items(d: *Idict) callconv(.c) *Iterator {
+fn B_idict_items(d: *Idict) callconv(.c) *Iterator {
     return @ptrCast(Iter.new(&B_IteratorD_idict_itemsG_methods, d));
 }
 
@@ -246,98 +246,151 @@ const MappingWitness = extern struct {
     key: *Hashable,
 };
 
-export fn B_IMappingD_idictD___iter__(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
+fn B_IMappingD_idictD___iter__(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
     return B_idict_keys(d);
 }
 
-export fn B_IMappingD_idictD___fromiter__(wit: *MappingWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Idict {
+fn B_IMappingD_idictD___fromiter__(wit: *MappingWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Idict {
     return B_idictG_new(wit.key, iterable_wit, iterable);
 }
 
-export fn B_IMappingD_idictD___len__(_: *anyopaque, d: *Idict) callconv(.c) i64 {
+fn B_IMappingD_idictD___len__(_: *anyopaque, d: *Idict) callconv(.c) i64 {
     return d.numelements;
 }
 
-export fn B_IMappingD_idictD___contains__(_: *anyopaque, d: *Idict, key: Word) callconv(.c) bool {
+fn B_IMappingD_idictD___contains__(_: *anyopaque, d: *Idict, key: Word) callconv(.c) bool {
     return B_idict_contains(d, key);
 }
 
-export fn B_IMappingD_idictD___containsnot__(_: *anyopaque, d: *Idict, key: Word) callconv(.c) bool {
+fn B_IMappingD_idictD___containsnot__(_: *anyopaque, d: *Idict, key: Word) callconv(.c) bool {
     return !B_idict_contains(d, key);
 }
 
-export fn B_IMappingD_idictD_get(_: *anyopaque, d: *Idict, key: Word) callconv(.c) Word {
+fn B_IMappingD_idictD_get(_: *anyopaque, d: *Idict, key: Word) callconv(.c) Word {
     return B_idict_get(d, key, null);
 }
 
-export fn B_IMappingD_idictD_get_def(_: *anyopaque, d: *Idict, key: Word, default: Word) callconv(.c) Word {
+fn B_IMappingD_idictD_get_def(_: *anyopaque, d: *Idict, key: Word, default: Word) callconv(.c) Word {
     return B_idict_get(d, key, default);
 }
 
-export fn B_IMappingD_idictD_keys(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
+fn B_IMappingD_idictD_keys(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
     return B_idict_keys(d);
 }
 
-export fn B_IMappingD_idictD_values(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
+fn B_IMappingD_idictD_values(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
     return B_idict_values(d);
 }
 
-export fn B_IMappingD_idictD_items(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
+fn B_IMappingD_idictD_items(_: *anyopaque, d: *Idict) callconv(.c) *Iterator {
     return B_idict_items(d);
 }
 
-export fn B_IIndexedD_IMappingD_idictD___getitem__(wit: *dict.IndexedWitness, d: *Idict, key: Word) callconv(.c) Word {
+fn B_IIndexedD_IMappingD_idictD___getitem__(wit: *dict.IndexedWitness, d: *Idict, key: Word) callconv(.c) Word {
     return B_idict_getitem(d, key, wit.key_show);
 }
 
-export fn B_LogicalD_idictD___and__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_LogicalD_idictD___and__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.both(a, b);
 }
 
-export fn B_LogicalD_idictD___or__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_LogicalD_idictD___or__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.either(a, b);
 }
 
-export fn B_LogicalD_idictD___xor__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_LogicalD_idictD___xor__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.oneOf(a, b);
 }
 
-export fn B_MinusD_idictD___sub__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
+fn B_MinusD_idictD___sub__(_: *anyopaque, a: *Idict, b: *Idict) callconv(.c) *Idict {
     return impl.without(a, b);
 }
 
-export fn B_OrdD_idictD___eq__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
+fn B_OrdD_idictD___eq__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
     return a == b or (a.numelements == b.numelements and impl.isPart(a, b, wit.value));
 }
 
-export fn B_OrdD_idictD___ne__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
+fn B_OrdD_idictD___ne__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
     return !B_OrdD_idictD___eq__(wit, a, b);
 }
 
-export fn B_OrdD_idictD___lt__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
+fn B_OrdD_idictD___lt__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
     return a.numelements < b.numelements and impl.isPart(a, b, wit.value);
 }
 
-export fn B_OrdD_idictD___le__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
+fn B_OrdD_idictD___le__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
     return a.numelements <= b.numelements and impl.isPart(a, b, wit.value);
 }
 
-export fn B_OrdD_idictD___gt__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
+fn B_OrdD_idictD___gt__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
     return B_OrdD_idictD___lt__(wit, b, a);
 }
 
-export fn B_OrdD_idictD___ge__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
+fn B_OrdD_idictD___ge__(wit: *dict.OrdWitness, a: *Idict, b: *Idict) callconv(.c) bool {
     return B_OrdD_idictD___le__(wit, b, a);
 }
 
-export fn B_BoolD_idictD___bool__(_: *anyopaque, d: *Idict) callconv(.c) bool {
+fn B_BoolD_idictD___bool__(_: *anyopaque, d: *Idict) callconv(.c) bool {
     return d.numelements > 0;
 }
 
-export fn B_ShowD_idictD___str__(wit: *dict.ShowWitness, d: *Idict) callconv(.c) *Str {
+fn B_ShowD_idictD___str__(wit: *dict.ShowWitness, d: *Idict) callconv(.c) *Str {
     return B_idict_str(d, wit.key, wit.value);
 }
 
-export fn B_ShowD_idictD___repr__(wit: *dict.ShowWitness, d: *Idict) callconv(.c) *Str {
+fn B_ShowD_idictD___repr__(wit: *dict.ShowWitness, d: *Idict) callconv(.c) *Str {
     return B_idict_str(d, wit.key, wit.value);
+}
+
+// What this file exports
+pub const c_exports = .{
+    .{ "B_idict_bool", &B_idict_bool },
+    .{ "B_idict_contains", &B_idict_contains },
+    .{ "B_idict_get", &B_idict_get },
+    .{ "B_idict_getitem", &B_idict_getitem },
+    .{ "B_idict_or", &B_idict_or },
+    .{ "B_idict_and", &B_idict_and },
+    .{ "B_idict_sub", &B_idict_sub },
+    .{ "B_idict_xor", &B_idict_xor },
+    .{ "B_idictG_new", &B_idictG_new },
+    .{ "B_idictD___init__", &B_idictD___init__ },
+    .{ "B_FreezeD_dictD_freeze", &B_FreezeD_dictD_freeze },
+    .{ "B_idict_str", &B_idict_str },
+    .{ "B_idictD___serialize__", &B_idictD___serialize__ },
+    .{ "B_idictD___deserialize__", &B_idictD___deserialize__ },
+    .{ "B_idict_iter_start", &B_idict_iter_start },
+    .{ "B_IteratorD_idict_keysG_methods", &B_IteratorD_idict_keysG_methods },
+    .{ "B_IteratorD_idict_valuesG_methods", &B_IteratorD_idict_valuesG_methods },
+    .{ "B_IteratorD_idict_itemsG_methods", &B_IteratorD_idict_itemsG_methods },
+    .{ "B_idict_keys", &B_idict_keys },
+    .{ "B_idict_values", &B_idict_values },
+    .{ "B_idict_items", &B_idict_items },
+    .{ "B_IMappingD_idictD___iter__", &B_IMappingD_idictD___iter__ },
+    .{ "B_IMappingD_idictD___fromiter__", &B_IMappingD_idictD___fromiter__ },
+    .{ "B_IMappingD_idictD___len__", &B_IMappingD_idictD___len__ },
+    .{ "B_IMappingD_idictD___contains__", &B_IMappingD_idictD___contains__ },
+    .{ "B_IMappingD_idictD___containsnot__", &B_IMappingD_idictD___containsnot__ },
+    .{ "B_IMappingD_idictD_get", &B_IMappingD_idictD_get },
+    .{ "B_IMappingD_idictD_get_def", &B_IMappingD_idictD_get_def },
+    .{ "B_IMappingD_idictD_keys", &B_IMappingD_idictD_keys },
+    .{ "B_IMappingD_idictD_values", &B_IMappingD_idictD_values },
+    .{ "B_IMappingD_idictD_items", &B_IMappingD_idictD_items },
+    .{ "B_IIndexedD_IMappingD_idictD___getitem__", &B_IIndexedD_IMappingD_idictD___getitem__ },
+    .{ "B_LogicalD_idictD___and__", &B_LogicalD_idictD___and__ },
+    .{ "B_LogicalD_idictD___or__", &B_LogicalD_idictD___or__ },
+    .{ "B_LogicalD_idictD___xor__", &B_LogicalD_idictD___xor__ },
+    .{ "B_MinusD_idictD___sub__", &B_MinusD_idictD___sub__ },
+    .{ "B_OrdD_idictD___eq__", &B_OrdD_idictD___eq__ },
+    .{ "B_OrdD_idictD___ne__", &B_OrdD_idictD___ne__ },
+    .{ "B_OrdD_idictD___lt__", &B_OrdD_idictD___lt__ },
+    .{ "B_OrdD_idictD___le__", &B_OrdD_idictD___le__ },
+    .{ "B_OrdD_idictD___gt__", &B_OrdD_idictD___gt__ },
+    .{ "B_OrdD_idictD___ge__", &B_OrdD_idictD___ge__ },
+    .{ "B_BoolD_idictD___bool__", &B_BoolD_idictD___bool__ },
+    .{ "B_ShowD_idictD___str__", &B_ShowD_idictD___str__ },
+    .{ "B_ShowD_idictD___repr__", &B_ShowD_idictD___repr__ },
+};
+
+comptime {
+    common.exportAll(@This());
 }

@@ -19,8 +19,9 @@ wrong memory. `base/c_checks.zig` makes the build check them.
 ## The checks
 
 `base/build.zig` compiles `c_checks.zig` to an object for the target that
-it builds base for. At compile time `c_checks.zig` walks the Zig files that
-it lists in `files` and writes C:
+it builds base for. `c_checks.zig` lists base's Zig files in `files` and
+the headers that the checks include in `prelude`, and hands both to
+`c_checker.zig`, which at compile time walks the files and writes C:
 
 - for every tagged mirror, a `_Static_assert` on `offsetof` and the size of
   each field, and on `sizeof` of the struct, with the numbers that
@@ -33,9 +34,12 @@ it lists in `files` and writes C:
 - for every variable that the file imports or exports, a check of its size
 - for every constant in `c_values`, a check of its value
 
-The text lies in a constant of the object. `c_checks_copy.zig`, a tool
-built for the host, copies it out to `c_checks.c`, and base compiles that
-file with the C headers and the flags of its other C files. A difference
+The text lies in a constant of the object, between two markers.
+`c_checks_copy.zig`, a tool built for the host, copies it out to
+`c_checks.c`, and base compiles that file with the C headers and the flags
+of its other C files. A backend can leave more than one copy of the text in
+the object, and parts of it without the end marker, as Zig's own x86_64
+backend does: the copies must be the same, and the parts don't count. A difference
 stops the build, with a message that names the mirror and the field, or
 the function and its Zig file. The checks cost about a second for each
 target, once; Zig caches the object.
@@ -47,6 +51,8 @@ The checks do not see:
 - declarations outside the headers that `c_checks.c` includes, such as
   those in the `.ext.c` files of std and in `__builtin__.ext.c`
 - a Zig file that is not in `files`
+- the `.ext.zig` of a project: only base's files and std's `.ext.zig` are
+  checked
 
 ## Tags
 
@@ -108,7 +114,7 @@ that the file only passes pointers to is an opaque with a C name:
 `common.Opaque("struct B_float")`.
 
 `c_exports` lists what the file exports, and `common.exportAll` exports
-that list:
+the list of the file that it is given:
 
 ```zig
 pub const c_exports = .{
@@ -117,7 +123,7 @@ pub const c_exports = .{
 };
 
 comptime {
-    common.exportAll(c_exports);
+    common.exportAll(@This());
 }
 ```
 
@@ -125,6 +131,12 @@ An entry with a pointer exports one symbol under its name. An entry with a
 type exports every public declaration of the type, under the name with the
 declaration's name appended. An entry can also be another list, or a type
 that has a `c_exports` of its own.
+
+`exportAll` exports only in base's own compilation, whose root,
+`base/__root.zig`, declares `acton_base`. Elsewhere it returns before it
+reads the list, so a compilation that imports a file of base for its types,
+as std's Zig does, neither exports base's symbols a second time nor holds,
+in a Debug build, the functions and variables that the list names.
 
 `c_values` lists C constants with their values in Zig:
 
@@ -152,6 +164,38 @@ pub const Value = extern struct {
 The checks find mirrors among the public types of a file and in the types
 of what it imports and exports. A struct or opaque in a prototype needs a
 C name: without one the check stops with "has no c_name".
+
+## Zig outside base: `.ext.zig`
+
+A module of std or of a project can have its `NotImplemented` bodies in
+Zig, in `<module>.ext.zig` next to `<module>.act`, in place of an
+`.ext.c`. A module with both is refused. The generated `.c` declares the
+`__ext_init__` hook and does not include an extension. The structs and
+prototypes that the C of the module needs from the Zig, such as the
+instance struct of a class whose `__init__` is `NotImplemented`, go in the
+`.ext.h`, which the generated header copies. `std/src/fixedarray.ext.zig`
+is one, with `fixedarray.ext.h`.
+
+An `.ext.zig` lists what it defines in `c_exports` and exports nothing
+itself. The Zig of a library has one root, which exports the lists of all
+its `.ext.zig` files with `common.exportList`: `builder/build.zig` makes
+the root of a project from the `.ext.zig` files that the compiler names in
+`-Dacton_modules`, and `std/build.zig` makes std's from the files under
+`std/src`.
+
+The file imports base's Zig as the module `acton_zig`
+(`base/generated.zig`): `common`, `wbar` and `array`, for their types and
+for the functions of `common` and `wbar`, which define no variables. It
+calls everything else of base through externs in `c`, by the C names. A
+call of a function of base by its Zig name would compile a private copy of
+the function into the library, with copies of the variables it reads, such
+as a methods table, and so a second class that the rest of the program
+does not know.
+
+`std/build.zig` checks std's `.ext.zig` files as `base/build.zig` checks
+base's files: it makes a `c_checks.zig` that lists them and includes the
+generated header of each module, from which `c_checker.zig` writes the C.
+Their tags are the same as those of base's files.
 
 ## Types
 

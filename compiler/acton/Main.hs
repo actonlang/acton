@@ -2311,13 +2311,13 @@ selectedSourceEntriesForProj :: FilePath -> [GlobalTask] -> IO [FilePath]
 selectedSourceEntriesForProj proj tasks = nub . concat <$> mapM (taskSourceEntries proj) tasks
 
 taskSourceEntries :: FilePath -> GlobalTask -> IO [FilePath]
-taskSourceEntries proj t = map (collapseDots . makeRelativeOrAbsolute proj) <$> taskGeneratedSources t
+taskSourceEntries proj t = map (collapseDots . makeRelativeOrAbsolute proj) <$> taskSources t
 
 -- | The libraries of 'spec' that have a module among the selected tasks of
--- project 'proj'. Each module brings its own data and loop files with
--- it so they belong to the same library as its C code. A dynamic library also
--- gets the init functions of the modules that its modules import from
--- outside the library.
+-- project 'proj'. Each module brings its own data, loop and .ext.zig files
+-- with it so they belong to the same library as its C code. A dynamic
+-- library also gets the init functions of the modules that its modules
+-- import from outside the library.
 explicitBuildLibraries :: Acton.Env.Env0 -> FilePath -> [GlobalTask] -> BuildSpec.BuildSpec -> IO [BuildLibrary]
 explicitBuildLibraries env proj tasks spec = do
     entries <- mapM (taskSourceEntries proj) tasks

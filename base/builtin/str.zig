@@ -1291,7 +1291,7 @@ const Counter = struct {
     }
 };
 
-export fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
+fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
     // A negative index counts from the end
     const ix = if (i < 0) i + s.nchars else i;
     if (ix < 0 or ix >= s.nchars)
@@ -1303,7 +1303,7 @@ export fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
     return charAt(s, charOffset(s, ix));
 }
 
-export fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
+fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
     if (isNode(s) or isNode(sub)) {
         if (!isNode(s) or isNode(sub) or sub.nbytes > copy_limit)
             return search(data(flat(s)), data(flat(sub))) != null;
@@ -2786,11 +2786,11 @@ fn Methods(comptime T: type) type {
 }
 
 // The methods of str that bytes and bytearray do not have
-export fn B_strD_isdecimal(s: *Str) callconv(.c) bool {
+fn B_strD_isdecimal(s: *Str) callconv(.c) bool {
     return Methods(Str).allInClass(.decimal, s);
 }
 
-export fn B_strD_isprintable(s: *Str) callconv(.c) bool {
+fn B_strD_isprintable(s: *Str) callconv(.c) bool {
     return Methods(Str).allInClass(.printable, s);
 }
 
@@ -2918,19 +2918,23 @@ fn Operators(comptime T: type) type {
     };
 }
 
-// Exports every pub fn of methods by its name after prefix
-fn exportAll(comptime methods: type, comptime prefix: []const u8) void {
-    for (@typeInfo(methods).@"struct".decl_names) |name|
-        @export(&@field(methods, name), .{ .name = prefix ++ name });
-}
+// What this file exports
+pub const c_exports = .{
+    // Every pub fn of a struct, by its name after the prefix
+    .{ "B_strD_", Methods(Str) },
+    .{ "B_bytesD_", Methods(Bytes) },
+    .{ "B_bytearrayD_", Methods(Bytearray) },
+    .{ "B_bytesD_", ByteMethods(Bytes) },
+    .{ "B_bytearrayD_", ByteMethods(Bytearray) },
+    .{ "B_str_", Operators(Str) },
+    .{ "B_bytes_", Operators(Bytes) },
+    .{ "B_bytearray_", Operators(Bytearray) },
+    .{ "B_str_getitem", &B_str_getitem },
+    .{ "B_str_contains", &B_str_contains },
+    .{ "B_strD_isdecimal", &B_strD_isdecimal },
+    .{ "B_strD_isprintable", &B_strD_isprintable },
+};
 
 comptime {
-    exportAll(Methods(Str), "B_strD_");
-    exportAll(Methods(Bytes), "B_bytesD_");
-    exportAll(Methods(Bytearray), "B_bytearrayD_");
-    exportAll(ByteMethods(Bytes), "B_bytesD_");
-    exportAll(ByteMethods(Bytearray), "B_bytearrayD_");
-    exportAll(Operators(Str), "B_str_");
-    exportAll(Operators(Bytes), "B_bytes_");
-    exportAll(Operators(Bytearray), "B_bytearray_");
+    common.exportAll(@This());
 }

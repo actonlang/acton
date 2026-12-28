@@ -169,6 +169,11 @@ pub fn register(x: Word, state: *State) void {
     setItem(state, int.boxed(state.row_no - 1), x);
 }
 
+// $dregister, register for Zig outside base, which cannot use the macro
+fn dregister(x: Word, state: *State) callconv(.c) void {
+    register(x, state);
+}
+
 // A new state, whose dict of done finds its keys by hashwit
 fn newState(hashwit: *anyopaque, globmap: ?*const Globmap, row_no: i64, row: ?*Row) *State {
     const state: *State = @ptrCast(@alignCast(c.acton_malloc(@sizeOf(State)) orelse common.raiseNoMemory()));
@@ -494,6 +499,7 @@ pub const c_exports = .{
     .{ "$add_header", &addHeader },
     .{ "$step_serialize", &stepSerialize },
     .{ "$step_deserialize", &stepDeserialize },
+    .{ "$dregister", &dregister },
     .{ "$val_serialize", &valSerialize },
     .{ "$val_deserialize", &valDeserialize },
     .{ "$closure_serialize", &closureSerialize },
@@ -507,5 +513,5 @@ pub const c_exports = .{
 };
 
 comptime {
-    common.exportAll(c_exports);
+    common.exportAll(@This());
 }

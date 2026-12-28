@@ -151,16 +151,30 @@ B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
 void B_arrayD___serialize__(B_array self, $Serial$state state);
 B_array B_arrayD___deserialize__(B_array self, $Serial$state state);
 
+// FixedArray of std.fixedarray, whose struct only the module's header has,
+// in std/src/fixedarray.ext.zig
 struct stdQ_fixedarrayQ_FixedArray;
 double $fixedarrayD_U__getitem_float(struct stdQ_fixedarrayQ_FixedArray *self, int64_t index);
 B_array $fixedarrayD_U_try_storage(struct stdQ_fixedarrayQ_FixedArray *self);
-struct stdQ_fixedarrayQ_FixedArray *toB_FixedArray8Float(acton_vec8 value);
-acton_vec8 fromB_FixedArray8Float(struct stdQ_fixedarrayQ_FixedArray *value);
-_Noreturn void $fixedarray8_index_error(int64_t index);
+struct stdQ_fixedarrayQ_FixedArray *$fixedarray8_box(const double *values);
+void $fixedarray8_unbox(struct stdQ_fixedarrayQ_FixedArray *value, double *values);
+
+// A new FixedArray of the eight floats of value, and the eight floats of a
+// FixedArray. The Zig takes them by pointer, as Zig need not pass a vector
+// as clang passes acton_vec8.
+static inline struct stdQ_fixedarrayQ_FixedArray *toB_FixedArray8Float(acton_vec8 value) {
+    return $fixedarray8_box((const double *)&value);
+}
+
+static inline acton_vec8 fromB_FixedArray8Float(struct stdQ_fixedarrayQ_FixedArray *value) {
+    acton_vec8 values;
+    $fixedarray8_unbox(value, (double *)&values);
+    return values;
+}
 
 static inline double $fixedarray8_index(acton_vec8 value, int64_t index) {
     if (index < 0 || index >= 8)
-        $fixedarray8_index_error(index);
+        B_array_index_error(index);
     return value[index];
 }
 

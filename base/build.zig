@@ -537,6 +537,11 @@ pub fn build(b: *std.Build) void {
     gc_options.addOption(u6, "log_pht", @intCast(gc_log_pht));
     gc_options.addOption(bool, "generational", gc_mode_generational);
     libActon.root_module.addOptions("acton_gc_config", gc_options);
+    // base's Zig for the Zig of a module outside base (generated.zig), with
+    // the configuration of the collector that rts/wbar.zig reads. The module
+    // takes its target and optimization from the compilation that imports it.
+    const acton_zig = b.addModule("acton_zig", .{ .root_source_file = b.path("generated.zig") });
+    acton_zig.addOptions("acton_gc_config", gc_options);
     for (c_files.items) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }

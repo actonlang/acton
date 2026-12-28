@@ -670,10 +670,20 @@ fn isName(comptime T: type) bool {
     };
 }
 
-// Exports what a list names, unless the root of the compilation is
-// ../c_checks.zig, which only reads the list
-pub fn exportAll(comptime list: anytype) void {
+// Exports what the list c_exports of a file names, in base's own compilation,
+// whose root, ../__root.zig, declares acton_base. Another compilation that
+// imports the file, such as the Zig of a std module, does not read the list,
+// so it analyzes none of the functions and variables that the list names and
+// holds no copies of them: it calls base through the symbols of base's
+// library. ../c_checks.zig reads the lists itself.
+pub fn exportAll(comptime file: type) void {
+    if (!@hasDecl(@import("root"), "acton_base")) return;
+    exportList(file.c_exports);
+}
+
+// Exports what a list names. The Zig root of a library outside base calls it
+// with the list c_exports of each <module>.ext.zig that the root imports.
+pub fn exportList(comptime list: anytype) void {
     @setEvalBranchQuota(100_000);
-    if (@hasDecl(@import("root"), "acton_c_checks")) return;
     for (exports(list)) |e| @export(e.holder.ptr, .{ .name = e.name });
 }

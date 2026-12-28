@@ -64,23 +64,35 @@ fn moduleSourceFlags(source: []const u8, code_flags: []const []const u8, data_fl
     return if (std.mem.endsWith(u8, source, ".embed.c")) data_flags else code_flags;
 }
 
-// Import only companions of the modules selected for this library.
-// A single Zig root amortises the compiler work over the whole library.
-fn attachLoopKernels(b: *std.Build, project_path: std.Build.LazyPath, reduce: *std.Build.Module, mod: *std.Build.Module, sources: []const u8) void {
+// Import only the Zig of the modules selected for this library: the loop
+// kernels that the compiler generates (.loops.zig), which import
+// acton_reduce, and the NotImplemented bodies of a module written in Zig
+// (.ext.zig), which import base's Zig as acton_zig and list what the root
+// exports for them in c_exports. A single Zig root amortises the compiler
+// work over the whole library.
+fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, reduce: *std.Build.Module, acton_zig: *std.Build.Module, mod: *std.Build.Module, sources: []const u8) void {
     var imports = ArrayList(u8).empty;
     var it = std.mem.splitScalar(u8, sources, ',');
     var count: usize = 0;
     while (it.next()) |raw| {
         const path = std.mem.trim(u8, raw, " \t\r");
-        if (!std.mem.endsWith(u8, path, ".loops.zig")) continue;
-        const key = b.fmt("kernel_{d}", .{count});
-        const kernel = b.createModule(.{ .root_source_file = project_path.path(b, path) });
-        kernel.addImport("acton_reduce", reduce);
-        mod.addImport(key, kernel);
-        imports.appendSlice(b.allocator, b.fmt("comptime {{ _ = @import(\"{s}\"); }}\n", .{key})) catch @panic("OOM");
+        const kernel = std.mem.endsWith(u8, path, ".loops.zig");
+        if (!kernel and !std.mem.endsWith(u8, path, ".ext.zig")) continue;
+        const key = b.fmt("zig_{d}", .{count});
+        const file = b.createModule(.{ .root_source_file = project_path.path(b, path) });
+        mod.addImport(key, file);
+        if (kernel) {
+            file.addImport("acton_reduce", reduce);
+            imports.appendSlice(b.allocator, b.fmt("comptime {{ _ = @import(\"{s}\"); }}\n", .{key})) catch @panic("OOM");
+        } else {
+            file.addImport("acton_zig", acton_zig);
+            imports.appendSlice(b.allocator, b.fmt("comptime {{ @import(\"acton_zig\").common.exportList(@import(\"{s}\").c_exports); }}\n", .{key})) catch @panic("OOM");
+        }
         count += 1;
     }
-    if (count != 0) mod.root_source_file = b.addWriteFiles().add("loops.zig", imports.items);
+    if (count == 0) return;
+    mod.addImport("acton_zig", acton_zig);
+    mod.root_source_file = b.addWriteFiles().add("zig.zig", imports.items);
 }
 
 pub fn build(b: *std.Build) void {
@@ -307,7 +319,8 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const reduce = b.createModule(.{ .root_source_file = actonbase_dep.path("builtin/reduce.zig") });
-    attachLoopKernels(b, project_path, reduce, libActonProject.root_module, acton_modules);
+    const acton_zig = actonbase_dep.module("acton_zig");
+    attachZigSources(b, project_path, reduce, acton_zig, libActonProject.root_module, acton_modules);
     if (enable_lto) libActonProject.lto = .thin;
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -404,7 +417,7 @@ pub fn build(b: *std.Build) void {
                 .pic = if (shared) true else null,
             }),
         });
-        attachLoopKernels(b, project_path, reduce, libActonExplicit.root_module, lib_sources);
+        attachZigSources(b, project_path, reduce, acton_zig, libActonExplicit.root_module, lib_sources);
         if (enable_lto) libActonExplicit.lto = .thin;
         if (lib_dynamic) {
             libActonExplicit.linker_allow_shlib_undefined = true;
@@ -422,7 +435,7 @@ pub fn build(b: *std.Build) void {
         var source_it = std.mem.splitScalar(u8, lib_sources, ',');
         while (source_it.next()) |raw_source| {
             const source = std.mem.trim(u8, raw_source, " \t\r");
-            if (source.len == 0 or std.mem.endsWith(u8, source, ".loops.zig")) continue;
+            if (source.len == 0 or std.mem.endsWith(u8, source, ".zig")) continue;
             libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, source), .flags = moduleSourceFlags(source, flags.items, data_flags.items) });
         }
         libActonExplicit.root_module.addIncludePath(project_path.path(b, "."));

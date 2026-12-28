@@ -35,7 +35,9 @@ hardware and hashing is typically running at roughly the same speed on modern
 CPUs.
 
 A module with `NotImplemented` bodies has their C code in a hand-written
-`.ext.c` next to its source, which its generated `.c` includes. When a module
+`.ext.c` next to its source, which its generated `.c` includes, or their Zig
+code in an `.ext.zig`, which the build compiles with the module. What
+follows of the `.ext.c` holds for the `.ext.zig` as well. When a module
 has an `.ext.c`, the recorded hash combines the source-bytes hash with the
 `.ext.c` hash, so an edit of only the `.ext.c` also invalidates the header. The
 `.ext.c` hash is also part of the `implHash` of each `NotImplemented` name, so
@@ -65,6 +67,15 @@ includes, through the project root on the include path, and, in a scratch build,
 one that a directive names through a macro. An `.ext.c` that includes no project file keeps the plain
 SHA-256 of its content. For `__builtin__`, whose generated `.c` also includes
 `builtin/builtin.c`, that file counts as if its `.ext.c` included it.
+
+The hash of an `.ext.zig` covers the project files that it imports and
+embeds, directly or not, found by text as well: the operand of every
+`@import` that names a `.zig` or `.zon` file and of every `@embedFile`,
+outside comments and multiline string literals, next to the importing
+file, as Zig resolves it. An `@embedFile` whose operand is no string
+literal counts as a directive that names its file through a macro. The
+hash of an `.ext.zig` never equals the hash of an `.ext.c`, so a module
+whose extension moves from C to Zig is redone.
 
 A module that embeds files (`embed("path")`) records each of them in the row
 `embeds` of its `.tydb`: the path, the size and the SHA-256 of the content, and
