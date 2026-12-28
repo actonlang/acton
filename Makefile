@@ -517,13 +517,13 @@ dist/deps/libyyjson: deps/libyyjson $(DIST_ZIG)
 	cp -a "$</"* "$(TD)/$@"
 
 # top level targets
-.PHONY: test test-base test-benchgames test-builtins test-compiler test-db test-examples test-lang test-regressions test-rts test-stdlib test-gc-check online-tests
+.PHONY: test test-base test-benchgames test-builtins test-compiler test-db test-examples test-lang test-regressions test-rts test-stdlib test-gc-check test-zig-codegen online-tests
 .PHONY: test-compiler-accept test-lib-accept test-acton-goldens-accept test-goldens-accept
 .PHONY: test-performance
 # These run stack against libacton/acton, which link liblmdb, so the bdeps
 # archives must exist first. (test, test-stdlib, test-incremental, online-tests
 # already pull it in transitively via dist/bin/acton[c].)
-test-benchgames test-builtins test-compiler test-lib-accept test-acton-goldens-accept test-cross-compile test-syntaxerrors test-syntaxerrors-accept test-typeerrors test-typeerrors-accept test-db test-examples test-lang test-regressions test-rts: $(BDEPS)
+test-benchgames test-builtins test-compiler test-lib-accept test-acton-goldens-accept test-cross-compile test-syntaxerrors test-syntaxerrors-accept test-typeerrors test-typeerrors-accept test-db test-examples test-lang test-regressions test-rts test-zig-codegen: $(BDEPS)
 test: dist/bin/acton
 	cd compiler && stack test libacton acton:incremental
 	# Exclude the cross-compilation group from the default run: it builds for
@@ -531,8 +531,8 @@ test: dist/bin/acton
 	# Exclude stdlib here because `test-stdlib` below runs the same compiler
 	# stdlib group before the standalone stdlib_tests project. Exclude the
 	# benchmark programs too: `make test-benchgames` runs them, and CI runs that
-	# as a separate step.
-	cd compiler && stack test acton:test_acton --ta '-p "! /cross-compilation/ && ! /stdlib/ && ! /Benchmark programs/"'
+	# as a separate step, as it does `make test-zig-codegen`.
+	cd compiler && stack test acton:test_acton --ta '-p "! /cross-compilation/ && ! /stdlib/ && ! /Benchmark programs/ && ! /Programs with Zig/"'
 	$(MAKE) test-stdlib
 	$(MAKE) test-base
 	$(MAKE) -C backend test
@@ -614,6 +614,11 @@ test-benchgames: dist/bin/acton dist/std
 	cd test/perf && "$(ACTON)" build
 	cd utils/perf_compare && "$(ACTON)" build && "$(ACTON)" test
 
+# The programs of the auto test directories, compiled from the Zig that
+# --zig-codegen generates
+test-zig-codegen: dist/bin/acton dist/std
+	cd compiler && stack test acton:test_acton --ta '-p "Programs with Zig"'
+
 test-lang:
 	cd compiler && stack test acton --ta '-p "Core language"'
 
@@ -627,7 +632,7 @@ test-rts-db:
 	$(MAKE) -C test
 
 test-stdlib: dist/bin/acton dist/std
-	cd compiler && stack test acton --ta '-p "stdlib"'
+	cd compiler && stack test acton --ta '-p "/stdlib/ && ! /Programs with Zig/"'
 	$(MAKE) -C test tls-test-server
 	cd test/stdlib_tests && "$(ACTON)" test
 	# The cleanup tests once more in an optimized build. There the worker

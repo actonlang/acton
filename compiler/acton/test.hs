@@ -82,6 +82,8 @@ main = do
     regressionSegfaultTests <- createTests "Regression segfaults" "../../test/regression_segfault" False [] (testBuild "" ExitSuccess)
     rtsAutoTests <- createAutoTests "RTS auto" "../../test/rts_auto"
     stdlibAutoTests <- createAutoTests "stdlib auto" "../../test/stdlib_auto"
+    zigProgramTests <- testGroup "Programs with Zig" . concat <$>
+      mapM zigPrograms ["builtins_auto", "core_lang_auto", "regression_auto", "rts_auto", "stdlib_auto"]
     syntaxErrorAutoTests <- createGoldenErrorAutoTests "syntax errors" "test/syntaxerrors" ""
     typeErrorAutoTests <- createGoldenErrorAutoTests "type errors" "test/typeerrors" ""
     -- Root actor errors come after type checking, so --quiet keeps the
@@ -126,6 +128,7 @@ main = do
       , TestOutputTests.testOutputTests
       , ZigProgressTests.zigProgressTests
       , ZigCodeGenTests.zigCodeGenTests
+      , zigProgramTests
       , PerfScalingTests.scaleOptionTests
       , PerfScalingTests.scaleTests
       , PerfScalingTests.perfMemoryTests
@@ -6676,9 +6679,29 @@ createTest allExpFail fails testFunc file = do
 
 createAutoTests name dir = do
     actFiles <- findThings dir
-    return $ testGroup name $ map createAutoTest actFiles
+    return $ testGroup name $ map (createAutoTest "" ($)) actFiles
 
-createAutoTest file = do
+-- The programs of a directory of auto tests, compiled with --zig-codegen. The
+-- other groups build the same programs in place, so each gets a copy here.
+zigPrograms dir = map (createAutoTest "--zig-codegen" withCopy) <$> findThings ("../../test/" ++ dir)
+
+-- Passes a copy of a test program: of its project, or of its .act file with
+-- the files that start with the same name, such as its extension
+withCopy :: (FilePath -> IO a) -> FilePath -> IO a
+withCopy act thing = withSystemTempDirectory "acton-test-copy" $ \tmp -> do
+    isProj <- doesDirectoryExist thing
+    let from = if isProj then thing else takeDirectory thing
+        to   = if isProj then tmp </> takeFileName thing else tmp
+        base = takeWhile (/= '.') . takeFileName
+    files <- if isProj
+               then filter ((/= "out") . head . splitDirectories) . map (makeRelative from) <$> getFilesRecursive from
+               else filter (\f -> base thing `isPrefixOf` f && hasExtension f) <$> listDirectory from
+    forM_ files $ \file -> do
+      createDirectoryIfMissing True (takeDirectory (to </> file))
+      copyFile (from </> file) (to </> file)
+    act (if isProj then to else tmp </> takeFileName thing)
+
+createAutoTest opts place file = do
     -- guesstimate how to run this test
     -- no suffix = compile and run test program and expect success (exit 0)
     -- __bf = build failure, expect acton to exit 1
@@ -6691,13 +6714,13 @@ createAutoTest file = do
                       then head fileParts
                       else (head fileParts) ++ " (" ++testExp ++ ")"
         testFunc  = case testExp of
-                        "bf" -> testBuild ""
-                        _    -> testBuildAndRunRepeat "" "" 2
+                        "bf" -> testBuild opts
+                        _    -> testBuildAndRunRepeat opts "" 2
         expRet    = case testExp of
                         "bf" -> (ExitFailure 1)
                         "rf" -> (ExitFailure 1)
                         _    -> ExitSuccess
-    testCase testName $ testFunc expRet False file
+    testCase testName $ place (testFunc expRet False) file
   where (fileBody, fileExt) = splitExtension $ takeFileName file
 
 createGoldenErrorAutoTests name dir opts = do
