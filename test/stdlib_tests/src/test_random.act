@@ -118,6 +118,32 @@ def _test_random_large_values():
         r = std.random.randint(low, high)
         testing.assertTrue(r >= low and r <= high, "std.random.randint() returned a value outside of the range")
 
+def _test_randint_empty_range():
+    """randint returns a value below max, so min must be below max"""
+    for low, high in [(5, 5), (7, 3), (-1, -1)]:
+        try:
+            std.random.randint(low, high)
+        except ValueError as e:
+            testing.assertEqual(e.error_message, "min value must be smaller than max")
+        else:
+            testing.error(f"randint accepted {low} and {high}")
+
+def _test_randint_one_value():
+    for i in range(100):
+        testing.assertEqual(std.random.randint(41, 42), 41)
+
+def _test_randint_full_range():
+    """A range wider than an int can hold, from the bottom of int to the top"""
+    low = -9223372036854775807
+    high = 9223372036854775807
+    negative = 0
+    for i in range(1000):
+        r = std.random.randint(low, high)
+        testing.assertTrue(r >= low and r < high, "std.random.randint() returned a value outside of the range")
+        if r < 0:
+            negative += 1
+    testing.assertTrue(negative > 400 and negative < 600, f"{negative} of 1000 values were negative")
+
 def _test_randstr():
     a = std.random.randstr(8)
     testing.assertEqual(8, len(a))
