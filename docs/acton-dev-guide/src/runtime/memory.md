@@ -59,10 +59,10 @@ The deserializers of `B_Msg` and `B_Actor` allocate with `acton_new`, since
 the builtin `deserialize()`, which the top level of a module can call, runs
 them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
-stored first: `make` in `base/builtin/common.zig` for every kind, `unfilled`
-and `tuple3` in `base/builtin/str.zig`, `new_bytes` in `base/acton.zig` and
-`tuple2` in `base/builtin/int.zig` as for `GC_I_NORMAL`, and `box` and
-`complex` in `base/builtin/int.zig` as for `GC_I_PTRFREE`.
+stored first: `make` in `base/builtin/common.zig` for every kind, `tuple3`
+in `base/builtin/str.zig`, `new_bytes` in `base/acton.zig` and `tuple2` in
+`base/builtin/int.zig` as for `GC_I_NORMAL`, and `box` and `complex` in
+`base/builtin/int.zig` as for `GC_I_PTRFREE`.
 The containers written in Zig make their objects with `new` and `cleared`
 of `base/builtin/common.zig`. These refuse to compile for a struct that has a
 scalar before a pointer, so that the pointers of an object are always the
@@ -75,16 +75,16 @@ and by the C functions that make such objects, `RAISE` for an exception and
 the generated constructors, such as `stdQ_xmlQ_NodeG_new`. `$NEW` and
 `$DNEW` allocate an object of a builtin class in the kind that its field
 list gives, and so does the C code that allocates an `Actor`, a bigint, an
-array, a bitarray, a bitset, a list, a flatdict or an iterator of a list
-or a flatdict. Zig code allocates an object in the kind of its struct,
-which `kindOf` in `base/builtin/common.zig` computes by the rule below,
-as for a field list of the same layout, or in a kind that it names at
-the site. It allocates ilists, dicts, idicts, sets, isets and their
-iterators in the kinds of their structs. So the lists, ilists, dicts,
-idicts, sets, isets and flatdicts, the iterators of these and of
-bytearrays, arrays, bitarrays and bitsets, and the bytearrays and
-iterators that `$NEW` and `$DNEW` make are of a count kind or the class
-kind, as the rule below gives. The classes of one word, such as
+array, a bitarray, a bitset, a bytearray, a list, a flatdict or an
+iterator of a list or a flatdict. Zig code allocates an object in the kind
+of its struct, which `kindOf` in `base/builtin/common.zig` computes by the
+rule below, as for a field list of the same layout, or in a kind that it
+names at the site. It allocates bytearrays, and ilists, dicts, idicts,
+sets, isets and their iterators, in the kinds of their structs. So the
+bytearrays, lists, ilists, dicts, idicts, sets, isets and flatdicts, the
+iterators of these and of arrays, bitarrays and bitsets, and the iterators
+that `$NEW` and `$DNEW` make are of a count kind or the class kind, as the
+rule below gives. The classes of one word, such as
 `NoneType`, `$Cont` and `$Serializable`, and the ranges that `$DNEW` makes
 are of the pointer-free kind, which is not cleared. The
 struct that holds the root and the tail of a tree, `struct B_ilist_tree`,
@@ -102,11 +102,11 @@ constructors write every field.
 forms (`str_describe`), and their iterators in the class kind. The field
 lists of `struct B_str` and `struct B_bytes` do not show those forms, but
 they give the class kind, whose descriptors mark every form, and `str.c`
-checks that they do. The tuples, the payloads of the shared closures and
-the bytearrays that base makes by hand are of the normal kind,
-`GC_I_NORMAL`. Zig code names the class kind for the tables of dicts,
-idicts, sets and isets, which have descriptors of their own
-(`base/builtin/hash_table.zig`, `base/builtin/slot_table.zig`).
+checks that they do. The tuples and the payloads of the shared closures
+that base makes by hand are of the normal kind, `GC_I_NORMAL`. Zig code
+names the class kind for the tables of dicts, idicts, sets and isets,
+which have descriptors of their own (`base/builtin/hash_table.zig`,
+`base/builtin/slot_table.zig`).
 Every class struct holds a word for a GC descriptor of its instances at
 byte 8 (`$GCdescr`, see `base/builtin/class_hierarchy.h`).
 

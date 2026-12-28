@@ -21,7 +21,8 @@
 #
 # Of the builtin classes of base, the objects that $NEW and $DNEW make are in
 # the kinds of their field lists, and so are all bigints, arrays, bitarrays,
-# bitsets, lists and flatdicts and the iterators of lists and flatdicts. The
+# bitsets, lists and flatdicts, the iterators of lists and flatdicts and the
+# bytearrays that str.c makes. The bytearrays that str.zig allocates, the
 # ilists that ilist.zig allocates, the dicts, idicts, sets and isets that
 # dict.zig, idict.zig, set.zig and iset.zig allocate and their iterators are
 # in the kinds of their structs, which kindOf in base/builtin/common.zig
@@ -32,8 +33,9 @@
 # its digits, its table or what it iterates over. The program checks this
 # for:
 #
-# - bigints, arrays, bitarrays and bitsets, made by their constructors or
-#   other C code and by deserialize;
+# - bigints, arrays, bitarrays, bitsets and bytearrays, made by their
+#   constructors or other C code and by deserialize, and bytearrays that
+#   upper() makes in str.zig;
 # - ilists that are views and trees, made by slices and +, and the flat ones
 #   that deserialize makes of them;
 # - idicts and isets with changes, made by |, with the objects of hash_tree.zig
@@ -183,7 +185,7 @@ def added_entry_of(s: iset[str]) -> value:
     NotImplemented
 
 # An object of each builtin class written in C that mixes pointers and
-# scalars, made by its constructor, by other C code or by iter
+# scalars, made by its constructor, by other C or Zig code or by iter
 def builtins(n: int) -> list[value]:
     objs: list[value] = []
     objs.append(big(n))
@@ -209,6 +211,9 @@ def builtins(n: int) -> list[value]:
     objs.append(changed(n).items())
     objs.append(changed_set(n))
     objs.append(iter(changed_set(n)))
+    objs.append(bytearray(text(n).encode()))
+    objs.append(bytearray(text(n).encode()) + bytearray(b"!"))
+    objs.append(bytearray(text(n).encode()).upper())
     return objs
 
 # A dict of two entries, whose values are new lists
@@ -701,12 +706,13 @@ actor main(env):
                          "changed idict", "iterator of the keys of an idict",
                          "iterator of the values of an idict",
                          "iterator of the items of an idict", "changed iset",
-                         "iterator of an iset"]
+                         "iterator of an iset", "bytearray", "sum of bytearrays",
+                         "upper of a bytearray"]
         # str.c makes the iterators of a str and of bytes in the class kind. A
         # view, a tree, a changed idict and a changed iset have two pointers,
-        # and their iterators one
+        # and their iterators and a bytearray one
         builtin_kinds = ([count(1) for _ in range(10)] + [4, 4, count(1)] +
-                         [count(p) for p in [2, 2, 1, 1, 2, 1, 1, 1, 2, 1]])
+                         [count(p) for p in [2, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1]])
         made = [builtins(i) for i in range(n)]
         copied: list[list[value]] = []
         for i in range(n):

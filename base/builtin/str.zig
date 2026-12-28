@@ -9,7 +9,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
-const List = @import("common.zig").List;
+const common = @import("common.zig");
+const List = common.List;
 
 const Class = opaque {};
 const Exception = opaque {};
@@ -241,7 +242,7 @@ inline fn viewOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
 // A new T of nchars chars in nbytes bytes, which the caller fills in. It is
 // made as NEW_UNFILLED_STR, NEW_UNFILLED_BYTES and NEW_UNFILLED_BYTEARRAY in
 // str.c make it: a str or bytes as one block from the pointer-free kind, a
-// bytearray as a header from acton_malloc and its data, each with class
+// bytearray as its data and a header in the kind of its struct. Class is
 // stored before any other field, as acton_new stores it. Keep the two in
 // step.
 inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
@@ -261,8 +262,7 @@ inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
             return res;
         },
         Bytearray => {
-            const res: *T = @ptrCast(@alignCast(acton_malloc(@sizeOf(T)).?));
-            res.class = &B_bytearrayG_methods;
+            const res = common.cleared(T, common.kindOf(T), &B_bytearrayG_methods);
             res.capacity = @intCast(nbytes);
             res.nbytes = @intCast(nbytes);
             res.str = allocData(nbytes);
