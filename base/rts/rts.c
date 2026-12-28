@@ -1259,6 +1259,14 @@ $R $AWAIT($Cont cont, B_Msg m) {
     return $R_WAIT(cont, m);
 }
 
+// Function form of $NEWACTOR for generated Zig code.
+B_Actor $newactor(size_t size, $WORD methods, int kind) {
+    B_Actor t = acton_new_gc(size, methods, kind);
+    $ActorHeaderInit(t);
+    $ConstructionRegister(t);
+    return t;
+}
+
 $R $PUSH_C($Cont cont) {
     B_Actor self = GET_SELF();
     $Catcher c = $NEW($Catcher, cont);
@@ -1276,6 +1284,17 @@ B_BaseException $POP_C() {
 void $DROP_C() {
     B_Actor self = GET_SELF();
     POP_catcher(self);
+}
+
+// Zig cannot express setjmp's returns-twice semantics. Keep its frame alive
+// while the lifted try body runs, just as the C backend does inline.
+B_BaseException $sync_try(int (*body)($WORD), $WORD ctx, int *tag) {
+    struct JumpBuf frame;
+    if ($PUSH(&frame)) {
+        *tag = body(ctx);
+        return NULL;
+    }
+    return $POP();
 }
 
 JumpBuf $PUSH_BUF(JumpBuf frame) {

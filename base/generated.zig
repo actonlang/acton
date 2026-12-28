@@ -12,6 +12,9 @@ pub const common = @import("builtin/common.zig");
 pub const wbar = @import("rts/wbar.zig");
 pub const array = @import("builtin/array.zig");
 
+// What the Zig that the compiler generates uses of the runtime
+pub const rt = @import("rt.zig");
+
 // The checks of what Zig shares with C, for the checks of the Zig of
 // modules outside base
 pub const c_checker = @import("c_checker.zig");

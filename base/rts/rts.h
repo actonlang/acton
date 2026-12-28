@@ -351,6 +351,10 @@ struct ConstructionContext {
 ACTON_GC_CHECK_FIELDS(struct ConstructionContext, ConstructionContextG_GCFIELDS, 1);
 extern struct $SuperG_class ConstructionContextG_methods;
 
+// Function form of $NEWACTOR for generated Zig code, which gives the kind
+// of the collector for the actor's struct.
+B_Actor $newactor(size_t size, $WORD methods, int kind);
+
 #ifdef ACTON_THREADS
 // A thread that is not a worker runs no continuation
 #define GET_SELF() (thread_wctx ? thread_wctx->actor : NULL)
@@ -359,6 +363,10 @@ extern struct $SuperG_class ConstructionContextG_methods;
 #define GET_SELF() self_actor
 #define SET_SELF(a) self_actor = a
 #endif
+
+// The body drops its frame on normal exits and reports return/break/continue
+// through tag. A raised exception is popped here and returned to the caller.
+B_BaseException $sync_try(int (*body)($WORD), $WORD ctx, int *tag);
 
 $R $PUSH_C($Cont);
 B_BaseException $POP_C();
