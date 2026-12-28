@@ -220,7 +220,8 @@ generated Zig of the module calls it by the C names, as it calls C.
 The file imports base's Zig as the module `acton_zig`
 (`base/generated.zig`): `common`, `wbar`, `array` and `gc`, for their types
 and for the functions of `common`, `wbar` and `gc`, which define no
-variables. It
+variables. From `rt` it takes the boxes of the scalar types, as in
+`rt.native.int.box(x)` and `rt.unbox(rt.native.int, v)`. It
 calls everything else of base through externs in `c`, by the C names. A
 call of a function of base by its Zig name would compile a private copy of
 the function into the library, with copies of the variables it reads, such
