@@ -319,15 +319,14 @@ struct GC_ms_entry *acton_gc_scan_entries(void *addr, GC_word descr, void *entri
 // The collector reads the dirty bits only in incremental mode (generational
 // mode). There, memory that code without the write barrier writes pointers
 // into comes from a collector kind that every read rescans
-// (GC_set_kind_always_rescanned): libuv writes into the uv loops, handles and
-// requests, inside API calls and inside uv_run. libuv's own allocations are
+// (GC_set_kind_always_rescanned): libuv writes into the uv loops and handles,
+// inside API calls and inside uv_run. libuv's own allocations are
 // uncollectable, which the collector also rescans at every read. Every
-// allocation from the kind takes the allocator lock, once per uv request such
-// as a TCP shutdown, as GC_generic_malloc allocates from the global free lists
-// of the kind. In ordinary mode the functions below return ordinary GC memory
-// instead, which uv requests get from the thread's own free lists. GC_INIT
-// sets the mode, before the first of these allocations, and nothing changes
-// it afterwards.
+// allocation from the kind takes the allocator lock, once per uv handle, as
+// GC_generic_malloc allocates from the global free lists of the kind. In
+// ordinary mode the functions below return ordinary GC memory instead, which
+// uv handles get from the thread's own free lists. GC_INIT sets the mode,
+// before the first of these allocations, and nothing changes it afterwards.
 static int acton_rescanned_kind = -1;
 
 static void acton_init_rescanned_kind(void) {
@@ -374,7 +373,7 @@ void acton_init_alloc() {
     //
     // tlsuv and mbedtls live on the libc heap with real malloc/free. tlsuv
     // objects (the per-connection TLS engine especially) are reachable only
-    // through libc-allocated structs owned by net.ext.c, and Boehm GC does
+    // through libc-allocated structs owned by net.ext.zig, and Boehm GC does
     // not scan libc memory: a GC-allocated engine looks unreachable and is
     // collected mid-connection, leaving a dangling pointer behind. Real
     // malloc/free ties their lifetimes to explicit close calls (with GC
@@ -390,10 +389,9 @@ void acton_init_alloc() {
     // collector cannot see them. libuv pairs every internal allocation with
     // a free, so GC_free reclaims them deterministically.
     //
-    // uv handles and requests allocated by Acton code are GC memory from
-    // acton_malloc_rescanned, except write, connect and UDP send requests,
-    // which are C library memory from io_request_alloc; libuv never frees
-    // those (caller-owned).
+    // uv handles allocated by Acton code are GC memory from
+    // acton_malloc_rescanned, and the requests are C library memory, from
+    // io_request_alloc or malloc; libuv never frees either (caller-owned).
     //
     // mbedtls needs no setup: with MBEDTLS_PLATFORM_MEMORY its allocator
     // hooks default to calloc/free, which is the regime we want, and nothing

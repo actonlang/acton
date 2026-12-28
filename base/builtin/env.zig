@@ -30,7 +30,7 @@ pub const Handle = common.Opaque("uv_handle_t");
 pub const Stream = common.Opaque("uv_stream_t");
 const Tty = common.Opaque("uv_tty_t");
 pub const Pipe = common.Opaque("uv_pipe_t");
-const Tcp = common.Opaque("uv_tcp_t");
+pub const Tcp = common.Opaque("uv_tcp_t");
 
 const windows = builtin.os.tag == .windows;
 
@@ -42,7 +42,7 @@ pub const FsReq = extern struct {
 };
 
 // uv_os_sock_t in uv.h
-const OsSock = if (windows) usize else c_int;
+pub const OsSock = if (windows) usize else c_int;
 
 // The values of C constants
 pub const c_values = .{
@@ -56,6 +56,8 @@ pub const c_values = .{
     .{ "UV_TTY", @intFromEnum(HandleType.tty) },
     .{ "UV_NAMED_PIPE", @intFromEnum(HandleType.named_pipe) },
     .{ "UV_TCP", @intFromEnum(HandleType.tcp) },
+    .{ "UV_TIMER", @intFromEnum(HandleType.timer) },
+    .{ "UV_UDP", @intFromEnum(HandleType.udp) },
     .{ "LOG_ERROR", log_error_level },
     .{ "B_WorldCapG_GCKIND", @intFromEnum(common.kindOf(WorldCap)) },
 } ++ term.c_values;
@@ -401,7 +403,9 @@ pub const HandleType = enum(c_uint) {
     named_pipe = 7,
     process = 10,
     tcp = 12,
+    timer = 13,
     tty = 14,
+    udp = 15,
     file = 17,
     _,
 };
