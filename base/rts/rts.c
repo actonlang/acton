@@ -1297,6 +1297,10 @@ B_BaseException $sync_try(int (*body)($WORD), $WORD ctx, int *tag) {
     return $POP();
 }
 
+B_Actor get_self(void) {
+    return GET_SELF();
+}
+
 JumpBuf $PUSH_BUF(JumpBuf frame) {
     WorkerCtx wctx = GET_WCTX();
     assert(wctx != NULL);

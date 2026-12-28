@@ -35,6 +35,7 @@ const files = .{
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
     .{ "rt.zig", @import("rt.zig") },
+    .{ "src/logging.ext.zig", @import("src/logging.ext.zig") },
 };
 
 const prelude =
@@ -44,6 +45,7 @@ const prelude =
     \\#include "rts/log.h"
     \\#include "rts/perf.h"
     \\#include "builtin/env.h"
+    \\#include "out/types/logging.h"
     \\#include <acton_gc_config.h>
     \\#ifndef _WIN32
     \\#include <dirent.h>

@@ -363,6 +363,8 @@ B_Actor $newactor(size_t size, $WORD methods, int kind);
 #define GET_SELF() self_actor
 #define SET_SELF(a) self_actor = a
 #endif
+// GET_SELF for code that cannot expand the macro, such as Zig
+B_Actor get_self(void);
 
 // The body drops its frame on normal exits and reports return/break/continue
 // through tag. A raised exception is popped here and returned to the caller.

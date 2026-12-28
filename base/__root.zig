@@ -43,6 +43,7 @@ comptime {
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
     _ = @import("builtin/tuple.zig");
+    _ = @import("src/logging.ext.zig");
 
     // The processors that sme.zig has a matrix product for
     const target = @import("builtin").target;

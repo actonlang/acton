@@ -3732,9 +3732,9 @@ runBackPasses gopts job shouldWrite onProgress = do
       ((_, hBody, cBody, supportBody), zigBodies)
                           <- pass BackPassCodeGen             (do generated <- Acton.CodeGen.generateModule supportInclude (bjExtHeader job) (bjExtLang job)
                                                                                    env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized
-                                                                  let zigOf f = f env4 (isJust (bjExtHeader job)) (bjExtLang job)
-                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls boxed, zigOf Acton.CodeGenZig.generate optimized,
-                                                                                        zigOf Acton.CodeGenZig.generateNative relSrcBase boxed) | zigSelected ]))
+                                                                  let zigOf f = f env4 (isJust (bjExtHeader job))
+                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls zigExtLang boxed, zigOf Acton.CodeGenZig.generate zigExtLang optimized,
+                                                                                        zigOf Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed) | zigSelected ]))
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
           c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header) cBody
@@ -3777,6 +3777,12 @@ runBackPasses gopts job shouldWrite onProgress = do
     relSrcBase     = generatedSrcBase paths mn
     code           = bjCodegenTag job
     zigSelected    = C.zigCodegen opts
+    -- base compiles the .ext.zig files of its modules with the rest of its
+    -- Zig, so the generated Zig calls what they define by the C names, as it
+    -- calls C
+    zigExtLang
+      | projName (bjPaths job) == "base" = ExtSource.ExtC
+      | otherwise                        = bjExtLang job
     total          = fromEnum (maxBound :: BackPass) + (if output == WriteFiles then 1 else 0)
     writeGenerated file text = writeFileUtf8Atomic (generatedPath paths mn file) text
     -- A header, or a native C file, with the same text is left as it is:

@@ -201,6 +201,11 @@ Acton names. With `--zig-codegen` no class can have its struct in C: the build
 stops at a class whose `__init__` is `NotImplemented` in a module with an
 `.ext.c`.
 
+A module of base has its `.ext.zig` in `base/src`, as a part of base's own
+Zig: it imports the files of base by their paths and exports its own
+`c_exports`, and `base/__root.zig` and `base/c_checks.zig` name it. The
+generated Zig of the module calls it by the C names, as it calls C.
+
 The file imports base's Zig as the module `acton_zig`
 (`base/generated.zig`): `common`, `wbar`, `array` and `gc`, for their types
 and for the functions of `common`, `wbar` and `gc`, which define no
