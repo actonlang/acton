@@ -3935,7 +3935,7 @@ copyDistBase tmp = do
   dist <- distPath
   let proj = tmp </> "base"
   createDirectoryIfMissing True proj
-  forM_ ["Build.act", "build.zig", "build.zig.zon", "__root.zig", "acton.zig", "builtin", "rts", "src"] $ \entry ->
+  forM_ ["Build.act", "build.zig", "build.zig.zon", "__root.zig", "tests.zig", "builtin", "rts", "src"] $ \entry ->
     callProcess "cp" ["-R", dist </> "base" </> entry, proj </> entry]
   createDirectoryLink (dist </> "backend") (tmp </> "backend")
   createDirectoryLink (dist </> "deps") (tmp </> "deps")

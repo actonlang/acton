@@ -35,7 +35,6 @@ const files = .{
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
     .{ "rt.zig", @import("rt.zig") },
-    .{ "acton.zig", @import("acton.zig") },
 };
 
 const prelude =

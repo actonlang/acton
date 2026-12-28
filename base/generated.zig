@@ -1,6 +1,7 @@
 // What the Zig of a module outside base, its <module>.ext.zig, takes from
-// base's Zig: types and constants, and the inline helpers of common and
-// wbar. base/build.zig gives this file to that Zig as the module acton_zig.
+// base's Zig: types and constants, the inline helpers of common and wbar,
+// and the allocators of gc, which hold no state of their own. base/build.zig
+// gives this file to that Zig as the module acton_zig.
 //
 // That Zig calls base's functions and reads base's variables by their C
 // names, as extern declarations, which c_checks checks against base's
@@ -11,6 +12,7 @@
 pub const common = @import("builtin/common.zig");
 pub const wbar = @import("rts/wbar.zig");
 pub const array = @import("builtin/array.zig");
+pub const gc = @import("rts/gc.zig");
 
 // What the Zig that the compiler generates uses of the runtime
 pub const rt = @import("rt.zig");

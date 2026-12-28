@@ -1,8 +1,5 @@
 const std = @import("std");
 
-const acton = @import("acton.zig");
-const gc = @import("rts/gc.zig");
-
 // This is base's own compilation, where common.exportAll exports the
 // symbols of base's Zig files
 pub const acton_base = {};
@@ -50,77 +47,6 @@ comptime {
     // The processors that sme.zig has a matrix product for
     const target = @import("builtin").target;
     if (target.os.tag == .macos and target.cpu.arch == .aarch64) _ = @import("builtin/sme.zig");
-}
-
-const flate = std.compress.flate;
-
-fn flateCompress(gpa: std.mem.Allocator, input: []const u8, container: flate.Container) ![]u8 {
-    // Text often compresses to less than a quarter, so start there
-    var out = try std.Io.Writer.Allocating.initCapacity(gpa, input.len / 4 + 64);
-    errdefer out.deinit();
-    const window = try gpa.alloc(u8, flate.max_window_len);
-    defer gpa.free(window);
-    var compress = try flate.Compress.init(&out.writer, window, container, .default);
-    try compress.writer.writeAll(input);
-    try compress.finish();
-    return out.written();
-}
-
-// Decompress one stream, which must be all of input
-fn flateDecompress(gpa: std.mem.Allocator, input: []const u8, container: flate.Container) ![]u8 {
-    var in: std.Io.Reader = .fixed(input);
-    const window = try gpa.alloc(u8, flate.max_window_len);
-    defer gpa.free(window);
-    var decompress: flate.Decompress = .init(&in, container, window);
-    const out = try decompress.reader.allocRemaining(gpa, .unlimited);
-    if (in.bufferedLen() != 0) {
-        return error.TrailingData;
-    }
-    return out;
-}
-
-fn decompressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes {
-    const out = flateDecompress(gc.atomicAllocator(), acton.bytes_data(data), container) catch |err| {
-        if (err == error.OutOfMemory) {
-            acton.raise_MemoryError("OOM while decompressing");
-        } else {
-            acton.raise_ValueError("Invalid compressed data");
-        }
-        unreachable; // raise above does longjmp so this is unreachable
-    };
-    const res = acton.new_bytes(out.len);
-    @memcpy(@constCast(res.bytes.?[0..out.len]), out);
-    return res;
-}
-
-fn compressBytes(data: *acton.bytes, container: flate.Container) *acton.bytes {
-    const out = flateCompress(gc.atomicAllocator(), acton.bytes_data(data), container) catch |err| {
-        if (err == error.OutOfMemory) {
-            acton.raise_MemoryError("OOM while compressing");
-        } else {
-            acton.raise_ValueError("Cannot compress the data");
-        }
-        unreachable; // raise above does longjmp so this is unreachable
-    };
-    const res = acton.new_bytes(out.len);
-    @memcpy(@constCast(res.bytes.?[0..out.len]), out);
-    return res;
-}
-
-export fn stdQ_compressQ_gzipQ_compress(data: *acton.bytes) callconv(.c) *acton.bytes {
-    return compressBytes(data, .gzip);
-}
-
-export fn stdQ_compressQ_zlibQ_compress(data: *acton.bytes) callconv(.c) *acton.bytes {
-    return compressBytes(data, .zlib);
-}
-
-export fn stdQ_compressQ_gzipQ_decompress(data: *acton.bytes) callconv(.c) *acton.bytes {
-    return decompressBytes(data, .gzip);
-}
-
-export fn stdQ_compressQ_zlibQ_decompress(data: *acton.bytes) callconv(.c) *acton.bytes {
-    return decompressBytes(data, .zlib);
 }
 
 // Secure randomness behind env.random. Each thread has its own ChaCha8

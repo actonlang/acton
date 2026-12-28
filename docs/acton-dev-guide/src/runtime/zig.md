@@ -202,8 +202,9 @@ stops at a class whose `__init__` is `NotImplemented` in a module with an
 `.ext.c`.
 
 The file imports base's Zig as the module `acton_zig`
-(`base/generated.zig`): `common`, `wbar` and `array`, for their types and
-for the functions of `common` and `wbar`, which define no variables. It
+(`base/generated.zig`): `common`, `wbar`, `array` and `gc`, for their types
+and for the functions of `common`, `wbar` and `gc`, which define no
+variables. It
 calls everything else of base through externs in `c`, by the C names. A
 call of a function of base by its Zig name would compile a private copy of
 the function into the library, with copies of the variables it reads, such
