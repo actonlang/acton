@@ -42,6 +42,7 @@ pub const c_values = .{
     .{ "ACTON_GC_COUNT_KINDS", count_kinds },
     .{ "B_ValueErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
     .{ "B_RuntimeErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
+    .{ "B_OSErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
 };
 
 // What this file uses of C
@@ -53,6 +54,7 @@ pub const c = struct {
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
     pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
     pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
+    pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
     pub extern fn @"$FORMAT"(format: [*:0]const u8, ...) *Str;
     pub extern var acton__allocator: Allocator;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
@@ -392,6 +394,38 @@ pub inline fn pair(a: Word, b: Word) *Tuple {
 
 // Exceptions //////////////////////////////////////////////////////////////////
 
+// The fields that the struct of every actor starts with in a generated header,
+// those of struct B_Actor in rts/rts.h
+pub const ActorFields = extern struct {
+    class: *Class,
+    next: ?*anyopaque,
+    msg: ?*anyopaque,
+    msg_tail: ?*anyopaque,
+    // $Lock
+    msg_lock: u8,
+    affinity: i64,
+    outgoing: ?*anyopaque,
+    newborns: ?*anyopaque,
+    waitsfor: ?*anyopaque,
+    consume_hd: i64,
+    catcher: ?*anyopaque,
+    globkey: i64,
+
+    pub const c_fields = .{
+        .next = "$next",
+        .msg = "$msg",
+        .msg_tail = "$msg_tail",
+        .msg_lock = "$msg_lock",
+        .affinity = "$affinity",
+        .outgoing = "$outgoing",
+        .newborns = "$newborns",
+        .waitsfor = "$waitsfor",
+        .consume_hd = "$consume_hd",
+        .catcher = "$catcher",
+        .globkey = "$globkey",
+    };
+};
+
 // The start of an exception object, all of one without fields of its own. A
 // static one is a var: a raise statement calls $exceptionShow in
 // exceptions.zig, whose compare-exchange on exception_show faults on
@@ -402,7 +436,7 @@ pub const Exception = extern struct {
     // _Atomic(B_value) in C
     exception_show: ?*const anyopaque,
 
-    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_RuntimeError", "struct B_MemoryError" };
+    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_RuntimeError", "struct B_OSError", "struct B_MemoryError" };
     pub const c_fields = .{ .exception_show = "_exception_show" };
 };
 
@@ -463,6 +497,11 @@ pub fn raiseValueError(message: *Str) noreturn {
 // Raises a new RuntimeError with message
 pub fn raiseRuntimeError(message: *Str) noreturn {
     raiseNew(&c.B_RuntimeErrorG_methods, message);
+}
+
+// Raises a new OSError with message
+pub fn raiseOSError(message: *Str) noreturn {
+    raiseNew(&c.B_OSErrorG_methods, message);
 }
 
 // Raises a new ValueError with the ASCII message

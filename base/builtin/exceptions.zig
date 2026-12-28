@@ -82,8 +82,8 @@ const FileNotFoundError = extern struct {
     pub const c_fields = .{ .base = "" };
 };
 
-// The starts of the class structs of IndexError and KeyError, with the types
-// of their __init__
+// The starts of the class structs of IndexError, KeyError and
+// FileNotFoundError, with the types of their __init__
 const IndexErrorClass = extern struct {
     class: Class,
     __init__: *const fn (*IndexError, i64, ?*Str) callconv(.c) ?*NoneType,
@@ -100,13 +100,23 @@ const KeyErrorClass = extern struct {
     pub const c_fields = .{ .class = "" };
 };
 
-// The kinds of IndexError and KeyError in the generated __builtin__.h
+const FileNotFoundErrorClass = extern struct {
+    class: Class,
+    __init__: *const fn (*FileNotFoundError, *Str) callconv(.c) ?*NoneType,
+
+    pub const c_start = "struct B_FileNotFoundErrorG_class";
+    pub const c_fields = .{ .class = "" };
+};
+
+// The kinds of the three in the generated __builtin__.h
 const index_error_kind = common.Kind.count(2);
 const key_error_kind = common.Kind.normal;
+const file_not_found_error_kind = common.Kind.normal;
 
 pub const c_values = .{
     .{ "B_IndexErrorG_GCKIND", @intFromEnum(index_error_kind) },
     .{ "B_KeyErrorG_GCKIND", @intFromEnum(key_error_kind) },
+    .{ "B_FileNotFoundErrorG_GCKIND", @intFromEnum(file_not_found_error_kind) },
 };
 
 const Exception = common.Opaque("struct B_Exception");
@@ -134,8 +144,10 @@ pub const c = struct {
     pub extern var B_ShowD_ExceptionG_methods: common.Opaque("struct B_ShowD_ExceptionG_class");
     pub extern var B_ShowD_IndexErrorG_witness: *common.Opaque("struct B_ShowD_IndexError");
     pub extern var B_ShowD_KeyErrorG_witness: *common.Opaque("struct B_ShowD_KeyError");
+    pub extern var B_ShowD_FileNotFoundErrorG_witness: *common.Opaque("struct B_ShowD_FileNotFoundError");
     pub extern var B_IndexErrorG_methods: IndexErrorClass;
     pub extern var B_KeyErrorG_methods: KeyErrorClass;
+    pub extern var B_FileNotFoundErrorG_methods: FileNotFoundErrorClass;
     pub extern fn B_BaseExceptionD___serialize__(self: *BaseException, state: *State) void;
     pub extern fn B_BaseExceptionD___deserialize__(self: *BaseException, state: ?*State) *BaseException;
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
@@ -281,6 +293,13 @@ fn raiseKeyError(show_key: *Show, key: Word, message: ?*Str) callconv(.c) noretu
     const e = make(KeyError, key_error_kind, &c.B_KeyErrorG_methods);
     _ = c.B_KeyErrorG_methods.__init__(e, show_key, key, message);
     raiseWith(&e.base, c.B_ShowD_KeyErrorG_witness);
+}
+
+pub fn raiseFileNotFoundError(filename: *Str) noreturn {
+    @branchHint(.cold);
+    const e = make(FileNotFoundError, file_not_found_error_kind, &c.B_FileNotFoundErrorG_methods);
+    _ = c.B_FileNotFoundErrorG_methods.__init__(e, filename);
+    raiseWith(&e.base, c.B_ShowD_FileNotFoundErrorG_witness);
 }
 
 // The code of x! raises ValueError by this when x is None

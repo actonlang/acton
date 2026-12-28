@@ -43,6 +43,7 @@ comptime {
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
     _ = @import("builtin/tuple.zig");
+    _ = @import("src/file.ext.zig");
     _ = @import("src/logging.ext.zig");
     _ = @import("src/testing.ext.zig");
     _ = @import("src/time.ext.zig");

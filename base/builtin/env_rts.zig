@@ -684,38 +684,13 @@ fn workerStats(_: *EnvRTS) callconv(.c) *Dict {
     return res;
 }
 
-// The start of struct B__RTSWorkerMonitor, which __builtin__.h generates: the
-// fields of an actor, then those of the worker monitor
+// struct B__RTSWorkerMonitor in the generated __builtin__.h
 pub const WorkerMonitor = extern struct {
-    class: *anyopaque,
-    next: ?*anyopaque,
-    msg: ?*anyopaque,
-    msg_tail: ?*anyopaque,
-    // $Lock
-    msg_lock: u8,
-    affinity: i64,
-    outgoing: ?*anyopaque,
-    newborns: ?*anyopaque,
-    waitsfor: ?*anyopaque,
-    consume_hd: i64,
-    catcher: ?*anyopaque,
-    globkey: i64,
+    actor: common.ActorFields,
     wthread_id: i64,
 
     pub const c_name = "struct B__RTSWorkerMonitor";
-    pub const c_fields = .{
-        .next = "$next",
-        .msg = "$msg",
-        .msg_tail = "$msg_tail",
-        .msg_lock = "$msg_lock",
-        .affinity = "$affinity",
-        .outgoing = "$outgoing",
-        .newborns = "$newborns",
-        .waitsfor = "$waitsfor",
-        .consume_hd = "$consume_hd",
-        .catcher = "$catcher",
-        .globkey = "$globkey",
-    };
+    pub const c_fields = .{ .actor = "" };
 };
 
 // Pin the worker monitor to its worker

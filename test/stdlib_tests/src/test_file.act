@@ -335,6 +335,185 @@ actor _test_write_file_append(t: testing.EnvT):
         except Exception as exc:
             t.error(exc)
 
+actor _test_read_file_in_pieces(t: testing.EnvT):
+    """read returns the whole of a file that is larger than one read, and then
+    nothing, as the position is at the end of the file"""
+
+    action def __startup__():
+        try:
+            fc = file.FileCap(t.env.cap)
+            fs = file.FS(fc)
+            tmpdir = fs.mktmpdir()
+            for size in [0, 1, 1023, 1024, 1025, 4096, 4097, 300000]:
+                filename = file.join_path([tmpdir, str(size)])
+                data = bytes([(i * 7 + i // 256) % 256 for i in range(size)])
+                wf = file.WriteFile(file.WriteFileCap(fc), filename)
+                # A concatenation, whose bytes may lie in several pieces
+                await async wf.write(data[:size // 3] + data[size // 3:])
+                await async wf.close()
+                testing.assertEqual(u64(size), fs.stat(filename).size)
+                rf = file.ReadFile(file.ReadFileCap(fc), filename)
+                testing.assertTrue(data == rf.read(), "content of a file of {size} bytes")
+                testing.assertEqual(b"", rf.read())
+                rf.close()
+            await async fs.rmtree(tmpdir)
+            t.success()
+        except AssertionError as exc:
+            t.failure(exc)
+        except Exception as exc:
+            t.error(exc)
+
+actor _test_fs_paths(t: testing.EnvT):
+    """The paths that the system gives name what they should"""
+
+    action def __startup__():
+        try:
+            fs = file.FS(file.FileCap(t.env.cap))
+            testing.assertTrue(fs.stat(fs.cwd()).is_dir())
+            testing.assertTrue(fs.stat(fs.exepath()).is_file())
+            testing.assertTrue(fs.stat(fs.tmpdir()).is_dir())
+            testing.assertTrue(len(fs.homedir()) > 0)
+            t.success()
+        except AssertionError as exc:
+            t.failure(exc)
+        except Exception as exc:
+            t.error(exc)
+
+def _file_kinds(st: file.FileStat) -> list[bool]:
+    return [st.is_dir(), st.is_file(), st.is_symlink(), st.is_block_device(), st.is_char_device(), st.is_fifo(), st.is_socket()]
+
+actor _test_file_kinds(t: testing.EnvT):
+    """A file is of one kind, by the mode that stat gives it"""
+
+    action def __startup__():
+        fs = file.FS(file.FileCap(t.env.cap))
+        tmpdir = fs.mktmpdir()
+
+        action def on_exit(p: Process, code: int, sig: int, stdout: bytes, stderr: bytes) -> None:
+            try:
+                try:
+                    testing.assertEqual(0, code, stderr.decode())
+                    testing.assertEqual([True, False, False, False, False, False, False], _file_kinds(fs.stat(tmpdir)))
+                    testing.assertEqual([False, True, False, False, False, False, False], _file_kinds(fs.stat(tmpdir + "/link")))
+                    testing.assertEqual([False, False, True, False, False, False, False], _file_kinds(fs.lstat(tmpdir + "/link")))
+                    testing.assertEqual([False, False, False, False, True, False, False], _file_kinds(fs.stat("/dev/null")))
+                    testing.assertEqual([False, False, False, False, False, True, False], _file_kinds(fs.stat(tmpdir + "/fifo")))
+                    st = fs.stat(tmpdir + "/file")
+                    testing.assertEqual(tmpdir + "/file", st.name)
+                    testing.assertEqual(u64(5), st.size)
+                    testing.assertEqual(u64(2), st.nlink)
+                    testing.assertEqual(u64(0o100640), st.mode)
+                    testing.assertEqual(1000000000.0, st.mtime)
+                finally:
+                    await async fs.rmtree(tmpdir)
+                t.success()
+            except AssertionError as exc:
+                t.failure(exc)
+            except Exception as exc:
+                t.error(exc)
+
+        action def on_error(p: Process, error: str) -> None:
+            await async fs.rmtree(tmpdir)
+            t.error(OSError(error))
+
+        t.env.process.run(["sh", "-c", "printf 12345 > file && chmod 640 file && ln file hard && ln -s file link && mkfifo fifo && TZ=UTC touch -t 200109090146.40 file"],
+                          on_exit, on_error, workdir=tmpdir)
+
+actor _test_file_errors(t: testing.EnvT):
+    """The errors of the operations, most of them on a missing file"""
+
+    action def __startup__():
+        try:
+            fc = file.FileCap(t.env.cap)
+            fs = file.FS(fc)
+            tmpdir = fs.mktmpdir()
+            missing = tmpdir + "/missing"
+            errors: list[str] = []
+
+            try:
+                await async fs.stat(missing)
+            except FileNotFoundError as exc:
+                errors.append(str(exc))
+            try:
+                await async fs.rename(missing, tmpdir + "/new")
+            except FileNotFoundError as exc:
+                errors.append(str(exc))
+            try:
+                await async fs.lstat(missing)
+            except OSError as exc:
+                errors.append(str(exc))
+            try:
+                await async fs.remove(missing)
+            except OSError as exc:
+                errors.append(str(exc))
+            try:
+                await async fs.listdir(missing)
+            except OSError as exc:
+                errors.append(str(exc))
+            try:
+                await async fs.copyfile(missing, tmpdir + "/new")
+            except OSError as exc:
+                errors.append(str(exc))
+            try:
+                await async fs.mkdir(missing + "/dir")
+            except OSError as exc:
+                errors.append(str(exc))
+            # A directory that is not empty
+            await async fs.mkdir(tmpdir + "/dir")
+            await async fs.mkdir(tmpdir + "/dir/dir")
+            try:
+                await async fs.rmdir(tmpdir + "/dir")
+            except OSError as exc:
+                errors.append(str(exc))
+            # A directory opens as a file, but has no content to read
+            rf = file.ReadFile(file.ReadFileCap(fc), tmpdir)
+            try:
+                await async rf.read()
+            except OSError as exc:
+                errors.append(str(exc))
+            await async rf.close()
+            await async fs.rmtree(tmpdir)
+            no_file = "FileNotFoundError: No such file or directory: '{missing}'"
+            testing.assertEqual([
+                no_file,
+                no_file,
+                "OSError: Error getting file stat: no such file or directory",
+                "OSError: Error removing file: no such file or directory",
+                "OSError: Error listing directory: no such file or directory",
+                "OSError: Error copying file: no such file or directory",
+                "OSError: Error creating directory: no such file or directory",
+                "OSError: Error removing directory: directory not empty",
+                "OSError: Error reading from file: illegal operation on a directory",
+            ], errors)
+            t.success()
+        except AssertionError as exc:
+            t.failure(exc)
+        except Exception as exc:
+            t.error(exc)
+
+actor _test_file_lock(t: testing.EnvT):
+    """Closing a file gives up its lock"""
+
+    action def __startup__():
+        try:
+            fc = file.FileCap(t.env.cap)
+            fs = file.FS(fc)
+            tmpdir = fs.mktmpdir()
+            filename = tmpdir + "/file"
+            for data in [b"one", b"two"]:
+                wf = file.WriteFile(file.WriteFileCap(fc), filename, lock=True)
+                await async wf.write(data)
+                await async wf.close()
+                rf = file.ReadFile(file.ReadFileCap(fc), filename, lock=True)
+                testing.assertEqual(data, rf.read())
+                await async rf.close()
+            await async fs.rmtree(tmpdir)
+            t.success()
+        except AssertionError as exc:
+            t.failure(exc)
+        except Exception as exc:
+            t.error(exc)
+
 actor _test_fs_rename(t: testing.EnvT):
     """rename replaces an existing target and reports a missing source."""
 

@@ -26,15 +26,21 @@ const Stdio = common.Opaque("struct B_Stdio");
 const Env = common.Opaque("struct B_Env");
 const Bool = boolean.Bool;
 const File = common.Opaque("FILE");
-const Loop = common.Opaque("uv_loop_t");
+pub const Loop = common.Opaque("uv_loop_t");
 const Handle = common.Opaque("uv_handle_t");
 const Stream = common.Opaque("uv_stream_t");
 const Tty = common.Opaque("uv_tty_t");
 const Pipe = common.Opaque("uv_pipe_t");
 const Tcp = common.Opaque("uv_tcp_t");
-const FsReq = common.Opaque("uv_fs_t");
 
 const windows = builtin.os.tag == .windows;
+
+// uv_fs_t in uv.h, which Zig reads through functions of libuv
+pub const FsReq = extern struct {
+    words: [if (windows) 57 else 55]u64,
+
+    pub const c_type = "uv_fs_t";
+};
 
 // uv_os_sock_t in uv.h
 const OsSock = if (windows) usize else c_int;
@@ -49,7 +55,6 @@ pub const c_values = .{
     .{ "UV_TCP", @intFromEnum(HandleType.tcp) },
     .{ "LOG_ERROR", log_error_level },
     .{ "B_WorldCapG_GCKIND", @intFromEnum(common.kindOf(WorldCap)) },
-    .{ "sizeof(uv_fs_t) <= " ++ std.fmt.comptimePrint("{d}", .{fs_req_room}) ++ " && _Alignof(uv_fs_t) <= 16", 1 },
 } ++ term.c_values;
 
 // What this file uses of C
@@ -375,14 +380,9 @@ fn line(comptime src: std.builtin.SourceLocation) c_int {
 // The request is static: while read() runs, only the stack of a pool thread
 // refers to it, and the collector does not scan those stacks.
 const stdin_file_buf_size = 65536;
-const fs_req_room = 1024;
-var stdin_file_req: [fs_req_room]u8 align(16) = undefined;
+var stdin_file_req: FsReq = undefined;
 // libc memory, since the kernel writes into it (see alloc_buffer)
 var stdin_file_buf: ?[*]u8 = null;
-
-fn fileReq() *FsReq {
-    return @ptrCast(&stdin_file_req);
-}
 
 fn deliverStdin(data: [*]const u8, nread: isize) void {
     const cb = stdin_cb.?;
@@ -408,7 +408,7 @@ fn readStdin(stream: *Stream, nread: isize, buf: *const UvBuf) callconv(.c) void
 
 fn readStdinFileNext(loop: *Loop) c_int {
     const buf = c.uv_buf_init(@ptrCast(stdin_file_buf), stdin_file_buf_size);
-    return c.uv_fs_read(loop, fileReq(), 0, @ptrCast(&buf), 1, -1, readStdinFile);
+    return c.uv_fs_read(loop, &stdin_file_req, 0, @ptrCast(&buf), 1, -1, readStdinFile);
 }
 
 fn readStdinFile(req: *FsReq) callconv(.c) void {
