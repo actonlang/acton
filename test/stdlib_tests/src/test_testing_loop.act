@@ -72,3 +72,34 @@ def _test_context_defaults(t: testing.EnvT):
 
 def _test_without_context():
     loop_work(1)
+
+
+def _test_loop_claimed_twice():
+    # A loop of its own, which no runner judges, yields its scale once
+    loop = testing.PerfLoop()
+    testing.assertEqual(loop.status(), 0)
+    testing.assertEqual(list(loop.claim()), [1])
+    testing.assertEqual(loop.status(), 2)
+    try:
+        loop.claim()
+    except ValueError as e:
+        testing.assertEqual(e.error_message, "Use t.loop() once per test invocation")
+    else:
+        testing.error("a loop was claimed twice")
+    testing.assertEqual(loop.status(), 3)
+
+
+def _test_loop_closed():
+    loop = testing.PerfLoop()
+    it = loop.claim()
+    testing.assertEqual(loop.status(), 1)
+    loop.close()
+    try:
+        for scale in it:
+            testing.error("a closed loop advanced")
+    except ValueError as e:
+        testing.assertEqual(e.error_message, "Cannot advance a closed or concurrent t.loop()")
+    else:
+        testing.error("a closed loop ended without an error")
+    # A closed loop stays valid
+    testing.assertEqual(loop.status(), 1)

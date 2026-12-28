@@ -44,6 +44,7 @@ comptime {
     _ = @import("builtin/str_simd.zig");
     _ = @import("builtin/tuple.zig");
     _ = @import("src/logging.ext.zig");
+    _ = @import("src/testing.ext.zig");
     _ = @import("src/time.ext.zig");
 
     // The processors that sme.zig has a matrix product for
