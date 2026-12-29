@@ -4,40 +4,38 @@ The documentation shows the * and ** parameters of functions, actors and
 methods, and the types of the parameters before them. A type variable that
 only the row of a * or ** parameter has is not listed among the generics.
 
-
-
-[1mtotal[0m(base: [32mint[0m, **extra) -> [32mint[0m
+[1mtotal[0m(base: [35mint[0m, **extra) -> [35mint[0m
   Return the base, whatever the extra keywords
 
-[1mfirst[0m(*items) -> [32mint[0m
+[1mfirst[0m(*items) -> [35mint[0m
   Return zero, whatever the items
 
-[1mhead[0m[A](first: [32mA[0m, *rest) -> [32mA[0m
+[1mhead[0m[[1;33mA[0m](first: [1;33mA[0m, *rest) -> [1;33mA[0m
   Return the first argument, whatever the rest
 
-[1mscale[0m(factor: [32mint[0m, *values) -> [32mint[0m
+[1mscale[0m(factor: [35mint[0m, *values) -> [35mint[0m
   Return the factor, whatever the values
 
-[1mspread[0m[B](f: [32m(*args) -> B[0m, *args) -> [32mB[0m
+[1mspread[0m[[1;33mB[0m](f: (*args) -> [1;33mB[0m, *args) -> [1;33mB[0m
   Call f with the arguments
 
-[1mcount[0m[A(Iterable[D]), C(Number), D](items: [32mA[0m, *more) -> [32mC[0m
+[1mcount[0m[[1;33mA[0m([35mIterable[0m[[1;33mD[0m]), [1;33mC[0m([35mNumber[0m), [1;33mD[0m](items: [1;33mA[0m, *more) -> [1;33mC[0m
   Count the items, whatever more there is
 
-[1mkeyed[0m[A, B](base: [32mA[0m, **extra) -> [32m(A, (B))[0m
+[1mkeyed[0m[[1;33mA[0m, [1;33mB[0m](base: [1;33mA[0m, **extra) -> ([1;33mA[0m, ([1;33mB[0m))
   Return the base and the extra keywords
 
-[36mclass[0m [1mSettings[0m(object)
+[31mclass[0m [1mSettings[0m([35mobject[0m)
   Settings that take new values by keyword
 
-  [33mMethods:[0m
+  [1mMethods:[0m
     [1m__init__[0m(self)
     [1mupdate[0m(self, **values)
       Take new values by keyword
-    [1mbump[0m(self, step: [32mint[0m, *more) -> [32mint[0m
+    [1mbump[0m(self, step: [35mint[0m, *more) -> [35mint[0m
       Return the step, whatever more there is
-    [1mpair[0m(first: [32mint[0m, second: [32mint[0m = 1, *rest) -> [32mint[0m
+    [1mpair[0m(first: [35mint[0m, second: [35mint[0m = 1, *rest) -> [35mint[0m
       Add the first two
 
-[36mactor[0m [1mLogger[0m(**tags)
+[31mactor[0m [1mLogger[0m(**tags)
   A logger with tags

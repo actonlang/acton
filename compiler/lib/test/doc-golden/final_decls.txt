@@ -3,8 +3,6 @@ final_decls - Final declarations
 The documentation marks the classes and actors that no class or actor can
 derive from with @final.
 
-
-
 @final class Point(object)
   A point in the plane
 

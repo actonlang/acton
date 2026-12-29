@@ -3,30 +3,28 @@
 The documentation marks the classes and actors that no class or actor can
 derive from with @final.
 
-
-
-[36m@final class[0m [1mPoint[0m(object)
+[31m@final class[0m [1mPoint[0m([35mobject[0m)
   A point in the plane
 
-  [33mAttributes:[0m
-    x: int
-    y: int
+  [1mAttributes:[0m
+    [1mx[0m: [35mint[0m
+    [1my[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1m__init__[0m(self, x: [32mint[0m, y: [32mint[0m)
+  [1mMethods:[0m
+    [1m__init__[0m(self, x: [35mint[0m, y: [35mint[0m)
 
-[36mclass[0m [1mShape[0m(object)
+[31mclass[0m [1mShape[0m([35mobject[0m)
   A shape that other classes can derive from
 
-  [33mMethods:[0m
+  [1mMethods:[0m
     [1m__init__[0m(self)
 
-[36m@final actor[0m [1mCounter[0m(start: [32mint[0m)
+[31m@final actor[0m [1mCounter[0m(start: [35mint[0m)
   A counter
 
-  [33mInternal Attributes:[0m
-    count: int
+  [1mInternal Attributes:[0m
+    [1mcount[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1mincrement[0m() -> [32mint[0m
+  [1mMethods:[0m
+    [1mincrement[0m() -> [35mint[0m
       Add one to the count and return it

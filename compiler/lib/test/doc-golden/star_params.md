@@ -4,61 +4,52 @@ The documentation shows the * and ** parameters of functions, actors and
 methods, and the types of the parameters before them. A type variable that
 only the row of a * or ** parameter has is not listed among the generics.
 
-
-
-## `total`(base: *int*, **extra) → *int*
+## `total`(base: *int*, \*\*extra) → *int*
 
 Return the base, whatever the extra keywords
 
-
-## `first`(*items) → *int*
+## `first`(\*items) → *int*
 
 Return zero, whatever the items
 
-
-## `head`[A](first: *A*, *rest) → *A*
+## `head`\[*A*\](first: *A*, \*rest) → *A*
 
 Return the first argument, whatever the rest
 
-
-## `scale`(factor: *int*, *values) → *int*
+## `scale`(factor: *int*, \*values) → *int*
 
 Return the factor, whatever the values
 
-
-## `spread`[B](f: *(*args) -> B*, *args) → *B*
+## `spread`\[*B*\](f: (\*args) → *B*, \*args) → *B*
 
 Call f with the arguments
 
-
-## `count`[A(Iterable[D]), C(Number), D](items: *A*, *more) → *C*
+## `count`\[*A*(*Iterable*\[*D*\]), *C*(*Number*), *D*\](items: *A*, \*more) → *C*
 
 Count the items, whatever more there is
 
-
-## `keyed`[A, B](base: *A*, **extra) → *(A, (B))*
+## `keyed`\[*A*, *B*\](base: *A*, \*\*extra) → (*A*, (*B*))
 
 Return the base and the extra keywords
 
-
-## *class* `Settings`(object)
+## class `Settings`(*object*)
 
 Settings that take new values by keyword
 
-**Methods:**
+### `__init__`(self)
 
-- `__init__`(self)
-- `update`(self, **values)
+### `update`(self, \*\*values)
 
-  Take new values by keyword
-- `bump`(self, step: *int*, *more) → *int*
+Take new values by keyword
 
-  Return the step, whatever more there is
-- `pair`(first: *int*, second: *int* = 1, *rest) → *int*
+### `bump`(self, step: *int*, \*more) → *int*
 
-  Add the first two
+Return the step, whatever more there is
 
+### `pair`(first: *int*, second: *int* = 1, \*rest) → *int*
 
-## *actor* `Logger`(**tags)
+Add the first two
+
+## actor `Logger`(\*\*tags)
 
 A logger with tags

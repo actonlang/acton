@@ -4,8 +4,6 @@ The documentation shows the types that the type checker gave the members of
 classes, protocols, extensions and actors, also where a module function has
 the same name as a member.
 
-
-
 scale(text: str) -> str
   Return the text as it is
 
@@ -24,9 +22,8 @@ protocol Sized
   Something with a size
 
   Methods:
-    size: int
-    scale: int
-    scale: ()
+    size: () -> int
+    scale(self, factor: int) -> int
       Scale the size
 
 class Rope(object)
@@ -40,6 +37,12 @@ class Rope(object)
 
 extension Rope(Sized)
   A rope has a size
+
+  Methods:
+    size(self) -> int
+      The length of the rope
+    scale(self, factor: int) -> int
+      Scale the length
 
 actor Counter()
   Counts in steps

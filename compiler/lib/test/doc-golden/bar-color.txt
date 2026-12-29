@@ -3,222 +3,216 @@
 This module provides common data structures and utilities
 that are used across the application.
 
-
-
-[36mclass[0m [1mData[0m(object)
+[31mclass[0m [1mData[0m([35mobject[0m)
   A data container with metadata
 
-    This class holds arbitrary data along with metadata
-    about when it was created and last modified.
+  This class holds arbitrary data along with metadata
+  about when it was created and last modified.
 
-    Examples:
-        >>> d = Data("hello", "test-data")
-        >>> d.get_value()
-        "hello"
-    
+  Examples:
+      >>> d = Data("hello", "test-data")
+      >>> d.get_value()
+      "hello"
 
-  [33mAttributes:[0m
-    value: str
-    label: str
-    count: int
+  [1mAttributes:[0m
+    [1mvalue[0m: [35mstr[0m
+    [1mlabel[0m: [35mstr[0m
+    [1mcount[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1m__init__[0m(self, value: [32mstr[0m, label: [32mstr[0m)
+  [1mMethods:[0m
+    [1m__init__[0m(self, value: [35mstr[0m, label: [35mstr[0m)
       Initialize data with value and label
 
-        Args:
-            value: The data value
-            label: A descriptive label
-        
-    [1mget_value[0m(self) -> [32mstr[0m
+      Args:
+          value: The data value
+          label: A descriptive label
+    [1mget_value[0m(self) -> [35mstr[0m
       Get the stored value
 
-        Returns:
-            The data value
-        
-    [1mupdate[0m(self, new_value: [32mstr[0m)
+      Returns:
+          The data value
+    [1mupdate[0m(self, new_value: [35mstr[0m)
       Update the value
 
-        Args:
-            new_value: New value to store
+      Args:
+          new_value: New value to store
 
-        Note:
-            This increments the access count
-        
-    [1mget_info[0m(self) -> [32mstr[0m
+      Note:
+          This increments the access count
+    [1mget_info[0m(self) -> [35mstr[0m
       Get formatted information about this data
 
-        Returns:
-            A string with label, value, and count
-        
+      Returns:
+          A string with label, value, and count
 
-[36mclass[0m [1mContainer[0m[T](object)
+[31mclass[0m [1mContainer[0m[[1;33mT[0m]([35mobject[0m)
   A generic container that can hold items of any type
 
-    This container maintains a list of items with various
-    operations for manipulation and querying.
+  This container maintains a list of items with various
+  operations for manipulation and querying.
 
-    Type Args:
-        T: The type of items stored in the container
-    
+  Type Args:
+      T: The type of items stored in the container
 
-  [33mAttributes:[0m
-    items: list[T]
-    name: str
+  [1mAttributes:[0m
+    [1mitems[0m: [35mlist[0m[[1;33mT[0m]
+    [1mname[0m: [35mstr[0m
 
-  [33mMethods:[0m
-    [1m__init__[0m(self, name: [32mstr[0m)
+  [1mMethods:[0m
+    [1m__init__[0m(self, name: [35mstr[0m)
       Create an empty container
 
-        Args:
-            name: Container name for identification
-        
-    [1madd[0m(self, item: [32mT[0m)
+      Args:
+          name: Container name for identification
+    [1madd[0m(self, item: [1;33mT[0m)
       Add an item to the container
 
-        Args:
-            item: Item to add
+      Args:
+          item: Item to add
 
-        Raises:
-            ValueError: If container is full
-        
-    [1mget_all[0m(self) -> [32mlist[T][0m
+      Raises:
+          ValueError: If container is full
+    [1mget_all[0m(self) -> [35mlist[0m[[1;33mT[0m]
       Get all items
 
-        Returns:
-            List of all items in the container
-        
-    [1mfilter[0m[U](self, predicate: [32m(T) -> bool[0m, transform: [32m(T) -> U[0m) -> [32mlist[U][0m
+      Returns:
+          List of all items in the container
+    [1mfilter[0m[[1;33mU[0m](self, predicate: ([1;33mT[0m) -> [35mbool[0m, transform: ([1;33mT[0m) -> [1;33mU[0m) -> [35mlist[0m[[1;33mU[0m]
       Filter and transform items
 
-        Args:
-            predicate: Function to test each item
-            transform: Function to transform matching items
+      Args:
+          predicate: Function to test each item
+          transform: Function to transform matching items
 
-        Returns:
-            List of transformed items that match predicate
+      Returns:
+          List of transformed items that match predicate
 
-        Examples:
-            >>> c = Container[int]("numbers")
-            >>> c.add(1)
-            >>> c.add(2)
-            >>> c.filter(lambda x: x > 1, lambda x: str(x))
-            ["2"]
-        
-    [1mcount[0m(self) -> [32mint[0m
+      Examples:
+          >>> c = Container[int]("numbers")
+          >>> c.add(1)
+          >>> c.add(2)
+          >>> c.filter(lambda x: x > 1, lambda x: str(x))
+          ["2"]
+    [1mcount[0m(self) -> [35mint[0m
       Get number of items in container
 
-        Returns:
-            Number of items
-        
+      Returns:
+          Number of items
 
-[1mprocess_data[0m(d: [32mData[0m) -> [32mstr[0m
+[1mprocess_data[0m(d: [35mData[0m) -> [35mstr[0m
   Process a data object and return summary
 
-    Args:
-        d: Data object to process
+  Args:
+      d: Data object to process
 
-    Returns:
-        Processed summary string
+  Returns:
+      Processed summary string
 
-    See Also:
-        Data.get_info: For detailed information
-    
+  See Also:
+      Data.get_info: For detailed information
 
-[1mcombine_data[0m(d1: [32mData[0m, d2: [32mData[0m) -> [32mData[0m
+[1mcombine_data[0m(d1: [35mData[0m, d2: [35mData[0m) -> [35mData[0m
   Combine two data objects
 
-    Args:
-        d1: First data object
-        d2: Second data object
+  Args:
+      d1: First data object
+      d2: Second data object
 
-    Returns:
-        New Data object with combined values
-    
+  Returns:
+      New Data object with combined values
 
-[36mactor[0m [1mDataProcessor[0m()
+[31mactor[0m [1mDataProcessor[0m()
   Actor that processes Data objects
 
-    This actor maintains a queue of data objects
-    and processes them asynchronously.
-    
+  This actor maintains a queue of data objects
+  and processes them asynchronously.
 
-  [33mInternal Attributes:[0m
-    queue: list[Data]
-    processed_count: int
+  [1mInternal Attributes:[0m
+    [1mqueue[0m: [35mlist[0m[[35mData[0m]
+    [1mprocessed_count[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1menqueue[0m(d: [32mData[0m)
+  [1mMethods:[0m
+    [1menqueue[0m(d: [35mData[0m)
       Add data to processing queue
 
-        Args:
-            d: Data object to process
-        
-    [1mprocess_next[0m() -> [32m?Data[0m
+      Args:
+          d: Data object to process
+    [1mprocess_next[0m() -> ?[35mData[0m
       Process next item in queue
 
-        Returns:
-            Processed data or None if queue empty
-        
-    [1mget_stats[0m() -> [32mdict[str, int][0m
+      Returns:
+          Processed data or None if queue empty
+    [1mget_stats[0m() -> [35mdict[0m[[35mstr[0m, [35mint[0m]
       Get processing statistics
 
-        Returns:
-            Dict with queue size and processed count
-        
+      Returns:
+          Dict with queue size and processed count
 
-[1msum_counts[0m[T(Plus)](items: [32mlist[T][0m) -> [32mT[0m
+[1msum_counts[0m[[1;33mT[0m([35mPlus[0m)](items: [35mlist[0m[[1;33mT[0m]) -> [1;33mT[0m
   Sum a list of items that support addition
 
-    Args:
-        items: List of summable items
+  Args:
+      items: List of summable items
 
-    Returns:
-        Sum of all items
+  Returns:
+      Sum of all items
 
-    Raises:
-        ValueError: If list is empty
-    
+  Raises:
+      ValueError: If list is empty
 
-[36mprotocol[0m [1mProcessable[0m[T]
+[31mprotocol[0m [1mProcessable[0m[[1;33mT[0m]
   Protocol for objects that can be processed
 
-    This protocol defines the interface for objects that
-    can be processed and transformed into a result of type T.
+  This protocol defines the interface for objects that
+  can be processed and transformed into a result of type T.
 
-    Type Args:
-        T: The type of the processing result
-    
+  Type Args:
+      T: The type of the processing result
 
-  [33mMethods:[0m
-    process: T
-    validate: bool
-    get_metadata: dict[str,str]
+  [1mMethods:[0m
+    [1mprocess[0m: () -> [1;33mT[0m
+    [1mvalidate[0m: () -> [35mbool[0m
+    [1mget_metadata[0m: () -> [35mdict[0m[[35mstr[0m, [35mstr[0m]
 
-[36mextension[0m Data(Processable[str])
+[31mextension[0m [35mData[0m([35mProcessable[0m[[35mstr[0m])
   Makes Data implement the Processable protocol
 
-    This extension allows Data objects to be processed
-    according to the Processable protocol, returning
-    string results.
-    
+  This extension allows Data objects to be processed
+  according to the Processable protocol, returning
+  string results.
 
-[1mprocess_items[0m[T, A(Processable[T])](items: [32mlist[A][0m) -> [32mlist[T][0m
+  [1mMethods:[0m
+    [1mprocess[0m(self) -> [35mstr[0m
+      Process data by converting to uppercase
+
+      Returns:
+          Uppercase version of the data value
+    [1mvalidate[0m(self) -> [35mbool[0m
+      Check if data is non-empty
+
+      Returns:
+          True if data has content, False if empty
+    [1mget_metadata[0m(self) -> [35mdict[0m[[35mstr[0m, [35mstr[0m]
+      Get data metadata
+
+      Returns:
+          Metadata including label and access count
+
+[1mprocess_items[0m[[1;33mT[0m](items: [35mlist[0m[[35mProcessable[0m[[1;33mT[0m]]) -> [35mlist[0m[[1;33mT[0m]
   Process a list of processable items
 
-    Args:
-        items: List of items implementing Processable protocol
+  Args:
+      items: List of items implementing Processable protocol
 
-    Returns:
-        List of processed results
+  Returns:
+      List of processed results
 
-    Examples:
-        >>> d1 = Data("hello", "test")
-        >>> d2 = Data("world", "test2")
-        >>> results = process_items([d1, d2])
-        >>> results
-        ["HELLO", "WORLD"]
-    
+  Examples:
+      >>> d1 = Data("hello", "test")
+      >>> d2 = Data("world", "test2")
+      >>> results = process_items([d1, d2])
+      >>> results
+      ["HELLO", "WORLD"]
 
-[1mgt[0m[A(Minus, Plus), B(Plus)](a: [32mA[0m, b: [32mA[0m, c: [32mB[0m, d: [32mB[0m) -> [32m(A, A, B)[0m
+[1mgt[0m[[1;33mA[0m([35mMinus[0m, [35mPlus[0m), [1;33mB[0m([35mPlus[0m)](a: [1;33mA[0m, b: [1;33mA[0m, c: [1;33mB[0m, d: [1;33mB[0m) -> ([1;33mA[0m, [1;33mA[0m, [1;33mB[0m)
   Function that takes generic types

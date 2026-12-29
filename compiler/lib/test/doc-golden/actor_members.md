@@ -3,28 +3,26 @@
 The documentation lists the constants, attributes and methods of an actor.
 A member without an annotation shows the type that the type checker gave it.
 
-
-
-## *actor* `Greeter`(name: *str*)
+## actor `Greeter`(name: *str*)
 
 Greets by name
 
-**Public Constants:**
+**Public constants**
 
-- `greeting`: *str*
+- **`greeting`**: *str*
 
-**Internal Attributes:**
+**Internal attributes**
 
-- `count`: *int*
+- **`count`**: *int*
 
-**Methods:**
+### `greet`(punctuation: *str*) → *str*
 
-- `greet`(punctuation: *str*) → *str*
+Count a greeting and return it
 
-  Count a greeting and return it
-- `reset`()
+### `reset`()
 
-  Start counting from zero
-- `configure`(**options)
+Start counting from zero
 
-  Take options by keyword
+### `configure`(\*\*options)
+
+Take options by keyword

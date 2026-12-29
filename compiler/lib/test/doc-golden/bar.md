@@ -3,260 +3,255 @@
 This module provides common data structures and utilities
 that are used across the application.
 
-
-
-## *class* `Data`(object)
+## class `Data`(*object*)
 
 A data container with metadata
 
-    This class holds arbitrary data along with metadata
-    about when it was created and last modified.
+This class holds arbitrary data along with metadata
+about when it was created and last modified.
 
-    Examples:
-        >>> d = Data("hello", "test-data")
-        >>> d.get_value()
-        "hello"
-    
+Examples:
 
-**Attributes:**
+    >>> d = Data("hello", "test-data")
+    >>> d.get_value()
+    "hello"
 
-- `value`: *str*
-- `label`: *str*
-- `count`: *int*
+**Attributes**
 
-**Methods:**
+- **`value`**: *str*
+- **`label`**: *str*
+- **`count`**: *int*
 
-- `__init__`(self, value: *str*, label: *str*)
+### `__init__`(self, value: *str*, label: *str*)
 
-  Initialize data with value and label
+Initialize data with value and label
 
-        Args:
-            value: The data value
-            label: A descriptive label
-        
-- `get_value`(self) → *str*
+Args:
+    value: The data value
+    label: A descriptive label
 
-  Get the stored value
+### `get_value`(self) → *str*
 
-        Returns:
-            The data value
-        
-- `update`(self, new_value: *str*)
+Get the stored value
 
-  Update the value
+Returns:
+    The data value
 
-        Args:
-            new_value: New value to store
+### `update`(self, new_value: *str*)
 
-        Note:
-            This increments the access count
-        
-- `get_info`(self) → *str*
+Update the value
 
-  Get formatted information about this data
+Args:
+    new_value: New value to store
 
-        Returns:
-            A string with label, value, and count
-        
+Note:
+    This increments the access count
 
+### `get_info`(self) → *str*
 
-## *class* `Container`[T](object)
+Get formatted information about this data
+
+Returns:
+    A string with label, value, and count
+
+## class `Container`\[*T*\](*object*)
 
 A generic container that can hold items of any type
 
-    This container maintains a list of items with various
-    operations for manipulation and querying.
+This container maintains a list of items with various
+operations for manipulation and querying.
 
-    Type Args:
-        T: The type of items stored in the container
-    
+Type Args:
+    T: The type of items stored in the container
 
-**Attributes:**
+**Attributes**
 
-- `items`: *list[T]*
-- `name`: *str*
+- **`items`**: *list*\[*T*\]
+- **`name`**: *str*
 
-**Methods:**
+### `__init__`(self, name: *str*)
 
-- `__init__`(self, name: *str*)
+Create an empty container
 
-  Create an empty container
+Args:
+    name: Container name for identification
 
-        Args:
-            name: Container name for identification
-        
-- `add`(self, item: *T*)
+### `add`(self, item: *T*)
 
-  Add an item to the container
+Add an item to the container
 
-        Args:
-            item: Item to add
+Args:
+    item: Item to add
 
-        Raises:
-            ValueError: If container is full
-        
-- `get_all`(self) → *list[T]*
+Raises:
+    ValueError: If container is full
 
-  Get all items
+### `get_all`(self) → *list*\[*T*\]
 
-        Returns:
-            List of all items in the container
-        
-- `filter`[U](self, predicate: *(T) -> bool*, transform: *(T) -> U*) → *list[U]*
+Get all items
 
-  Filter and transform items
+Returns:
+    List of all items in the container
 
-        Args:
-            predicate: Function to test each item
-            transform: Function to transform matching items
+### `filter`\[*U*\](self, predicate: (*T*) → *bool*, transform: (*T*) → *U*) → *list*\[*U*\]
 
-        Returns:
-            List of transformed items that match predicate
+Filter and transform items
 
-        Examples:
-            >>> c = Container[int]("numbers")
-            >>> c.add(1)
-            >>> c.add(2)
-            >>> c.filter(lambda x: x > 1, lambda x: str(x))
-            ["2"]
-        
-- `count`(self) → *int*
+Args:
+    predicate: Function to test each item
+    transform: Function to transform matching items
 
-  Get number of items in container
+Returns:
+    List of transformed items that match predicate
 
-        Returns:
-            Number of items
-        
+Examples:
 
+    >>> c = Container[int]("numbers")
+    >>> c.add(1)
+    >>> c.add(2)
+    >>> c.filter(lambda x: x > 1, lambda x: str(x))
+    ["2"]
+
+### `count`(self) → *int*
+
+Get number of items in container
+
+Returns:
+    Number of items
 
 ## `process_data`(d: *Data*) → *str*
 
 Process a data object and return summary
 
-    Args:
-        d: Data object to process
+Args:
+    d: Data object to process
 
-    Returns:
-        Processed summary string
+Returns:
+    Processed summary string
 
-    See Also:
-        Data.get_info: For detailed information
-    
-
+See Also:
+    Data.get_info: For detailed information
 
 ## `combine_data`(d1: *Data*, d2: *Data*) → *Data*
 
 Combine two data objects
 
-    Args:
-        d1: First data object
-        d2: Second data object
+Args:
+    d1: First data object
+    d2: Second data object
 
-    Returns:
-        New Data object with combined values
-    
+Returns:
+    New Data object with combined values
 
-
-## *actor* `DataProcessor`()
+## actor `DataProcessor`()
 
 Actor that processes Data objects
 
-    This actor maintains a queue of data objects
-    and processes them asynchronously.
-    
+This actor maintains a queue of data objects
+and processes them asynchronously.
 
-**Internal Attributes:**
+**Internal attributes**
 
-- `queue`: *list[Data]*
-- `processed_count`: *int*
+- **`queue`**: *list*\[*Data*\]
+- **`processed_count`**: *int*
 
-**Methods:**
+### `enqueue`(d: *Data*)
 
-- `enqueue`(d: *Data*)
+Add data to processing queue
 
-  Add data to processing queue
+Args:
+    d: Data object to process
 
-        Args:
-            d: Data object to process
-        
-- `process_next`() → *?Data*
+### `process_next`() → ?*Data*
 
-  Process next item in queue
+Process next item in queue
 
-        Returns:
-            Processed data or None if queue empty
-        
-- `get_stats`() → *dict[str, int]*
+Returns:
+    Processed data or None if queue empty
 
-  Get processing statistics
+### `get_stats`() → *dict*\[*str*, *int*\]
 
-        Returns:
-            Dict with queue size and processed count
-        
+Get processing statistics
 
+Returns:
+    Dict with queue size and processed count
 
-## `sum_counts`[T(Plus)](items: *list[T]*) → *T*
+## `sum_counts`\[*T*(*Plus*)\](items: *list*\[*T*\]) → *T*
 
 Sum a list of items that support addition
 
-    Args:
-        items: List of summable items
+Args:
+    items: List of summable items
 
-    Returns:
-        Sum of all items
+Returns:
+    Sum of all items
 
-    Raises:
-        ValueError: If list is empty
-    
+Raises:
+    ValueError: If list is empty
 
-
-## *protocol* `Processable`[T]
+## protocol `Processable`\[*T*\]
 
 Protocol for objects that can be processed
 
-    This protocol defines the interface for objects that
-    can be processed and transformed into a result of type T.
+This protocol defines the interface for objects that
+can be processed and transformed into a result of type T.
 
-    Type Args:
-        T: The type of the processing result
-    
+Type Args:
+    T: The type of the processing result
 
-**Methods:**
+### `process`: () → *T*
 
-- `process`: *T*
-- `validate`: *bool*
-- `get_metadata`: *dict[str,str]*
+### `validate`: () → *bool*
 
+### `get_metadata`: () → *dict*\[*str*, *str*\]
 
-## *extension* `Data`(Processable[str])
+## extension `Data`(*Processable*\[*str*\])
 
 Makes Data implement the Processable protocol
 
-    This extension allows Data objects to be processed
-    according to the Processable protocol, returning
-    string results.
-    
+This extension allows Data objects to be processed
+according to the Processable protocol, returning
+string results.
 
+### `process`(self) → *str*
 
-## `process_items`[T, A(Processable[T])](items: *list[A]*) → *list[T]*
+Process data by converting to uppercase
+
+Returns:
+    Uppercase version of the data value
+
+### `validate`(self) → *bool*
+
+Check if data is non-empty
+
+Returns:
+    True if data has content, False if empty
+
+### `get_metadata`(self) → *dict*\[*str*, *str*\]
+
+Get data metadata
+
+Returns:
+    Metadata including label and access count
+
+## `process_items`\[*T*\](items: *list*\[*Processable*\[*T*\]\]) → *list*\[*T*\]
 
 Process a list of processable items
 
-    Args:
-        items: List of items implementing Processable protocol
+Args:
+    items: List of items implementing Processable protocol
 
-    Returns:
-        List of processed results
+Returns:
+    List of processed results
 
-    Examples:
-        >>> d1 = Data("hello", "test")
-        >>> d2 = Data("world", "test2")
-        >>> results = process_items([d1, d2])
-        >>> results
-        ["HELLO", "WORLD"]
-    
+Examples:
 
+    >>> d1 = Data("hello", "test")
+    >>> d2 = Data("world", "test2")
+    >>> results = process_items([d1, d2])
+    >>> results
+    ["HELLO", "WORLD"]
 
-## `gt`[A(Minus, Plus), B(Plus)](a: *A*, b: *A*, c: *B*, d: *B*) → *(A, A, B)*
+## `gt`\[*A*(*Minus*, *Plus*), *B*(*Plus*)\](a: *A*, b: *A*, c: *B*, d: *B*) → (*A*, *A*, *B*)
 
 Function that takes generic types

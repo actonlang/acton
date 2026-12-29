@@ -4,49 +4,52 @@ The documentation shows the types that the type checker gave the members of
 classes, protocols, extensions and actors, also where a module function has
 the same name as a member.
 
-
-
-[1mscale[0m(text: [32mstr[0m) -> [32mstr[0m
+[1mscale[0m(text: [35mstr[0m) -> [35mstr[0m
   Return the text as it is
 
-[36mclass[0m [1mBox[0m(object)
+[31mclass[0m [1mBox[0m([35mobject[0m)
   A box with a value
 
-  [33mAttributes:[0m
-    value: int
+  [1mAttributes:[0m
+    [1mvalue[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1m__init__[0m(self, value: [32mint[0m)
-    [1mscale[0m(self, factor: [32mint[0m, offset: [32mint[0m = 0) -> [32mint[0m
+  [1mMethods:[0m
+    [1m__init__[0m(self, value: [35mint[0m)
+    [1mscale[0m(self, factor: [35mint[0m, offset: [35mint[0m = 0) -> [35mint[0m
       Scale the value
 
-[36mprotocol[0m [1mSized[0m
+[31mprotocol[0m [1mSized[0m
   Something with a size
 
-  [33mMethods:[0m
-    size: int
-    scale: int
-    scale: ()
+  [1mMethods:[0m
+    [1msize[0m: () -> [35mint[0m
+    [1mscale[0m(self, factor: [35mint[0m) -> [35mint[0m
       Scale the size
 
-[36mclass[0m [1mRope[0m(object)
+[31mclass[0m [1mRope[0m([35mobject[0m)
   A rope of some length
 
-  [33mAttributes:[0m
-    length: int
+  [1mAttributes:[0m
+    [1mlength[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1m__init__[0m(self, length: [32mint[0m)
+  [1mMethods:[0m
+    [1m__init__[0m(self, length: [35mint[0m)
 
-[36mextension[0m Rope(Sized)
+[31mextension[0m [35mRope[0m([35mSized[0m)
   A rope has a size
 
-[36mactor[0m [1mCounter[0m()
+  [1mMethods:[0m
+    [1msize[0m(self) -> [35mint[0m
+      The length of the rope
+    [1mscale[0m(self, factor: [35mint[0m) -> [35mint[0m
+      Scale the length
+
+[31mactor[0m [1mCounter[0m()
   Counts in steps
 
-  [33mInternal Attributes:[0m
-    count: int
+  [1mInternal Attributes:[0m
+    [1mcount[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1mscale[0m(factor: [32mint[0m)
+  [1mMethods:[0m
+    [1mscale[0m(factor: [35mint[0m)
       Scale the count
