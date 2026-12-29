@@ -228,10 +228,6 @@ prettyOrPass te
   | otherwise                   = doc
   where doc                     = pretty te
 
-prettyDocstring :: Maybe String -> Doc
-prettyDocstring Nothing         = empty
-prettyDocstring (Just docstring) = text "\"\"\"" <> text docstring <> text "\"\"\""
-
 instance VFree NameInfo where
     vfree (NVar t)              = vfree t
     vfree (NSVar t)             = vfree t

@@ -28,7 +28,7 @@ import Acton.Printer ()
 import Acton.Syntax
 import Utils
 import Control.Applicative ((<|>))
-import Data.Char (isAlphaNum, isSpace, toLower)
+import Data.Char (isAlphaNum, toLower)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import System.FilePath ((</>))
@@ -400,7 +400,7 @@ members ctx env scope actor body = attrs ++ [("Methods", concatMap methods body)
     -- adds parameter names and a docstring and needs only one listing.
     defined = Set.fromList [dname d | Decl _ ds <- body, d@Def{} <- ds]
     methodScope n = scope ++ "." ++ nstr n
-    methods (Decl _ ds) = [(function ctx env (methodScope (dname d)) d, cleanDocstring <$> ddoc d) | d@Def{} <- ds]
+    methods (Decl _ ds) = [(function ctx env (methodScope (dname d)) d, ddoc d) | d@Def{} <- ds]
     methods (Signature _ ns (TSchema _ q t@TFun{}) _) =
         [(identifier fmt n ++ renderBinds inner q ++ ": " ++ renderType inner t, Nothing)
          | n <- ns, Set.notMember n defined, let inner = bind ctx (methodScope n) q]
@@ -413,7 +413,7 @@ declarations = concatMap extract
         extract _ = []
 
 renderDecl :: Context -> DocTEnv -> Decl -> String
-renderDecl outer tenv d = declaration fmt scope header (cleanDocstring <$> ddoc d) sections
+renderDecl outer tenv d = declaration fmt scope header (ddoc d) sections
   where
     fmt = format outer
     n = dname' d
@@ -460,21 +460,6 @@ renderDecl outer tenv d = declaration fmt scope header (cleanDocstring <$> ddoc 
 
 -- Layout -----------------------------------------------------------------
 
--- The line beside the opening quotes starts at a different column. Remove
--- the common margin of the remaining lines, preserving relative indentation
--- (e.g. code examples) and blank lines inside the docstring.
-cleanDocstring :: String -> String
-cleanDocstring input = case lines input of
-    [] -> ""
-    first:rest -> intercalate "\n" $ trim (dropWhile isSpace first : map dedent rest)
-      where
-        margin = case [length (takeWhile isSpace l) | l <- rest, not (all isSpace l)] of
-            [] -> 0
-            widths -> minimum widths
-        dedent l | all isSpace l = ""
-                 | otherwise = drop margin l
-        trim = dropWhileEnd null . dropWhile null
-
 declaration :: Format -> String -> String -> Maybe String -> [Section] -> String
 declaration fmt scope header doc sections = blocks (intro : map section nonempty)
   where
@@ -510,7 +495,7 @@ renderModule fmt (NModule _ te moduleDoc) (Module mn imports _ stmts) = case fmt
         ] ++ ["<section class=\"declaration-block\">\n" ++ e ++ "\n</section>" | e <- entries]
   where
     label = prstr mn
-    (title, body) = case maybe [] (lines . cleanDocstring) moduleDoc of
+    (title, body) = case maybe [] lines moduleDoc of
         [] -> ("", "")
         first:rest -> (first, intercalate "\n" (dropWhile null rest))
     titled prefix separator = prefix ++ if null title then "" else separator ++ title
@@ -565,7 +550,7 @@ generateDocIndex docDir tasks =
     entry (mn, doc, hasPage) = "<li class=\"module-item\">" ++ content ++ "</li>"
       where
         label = "<span class=\"module-path\">" ++ htmlEscape (modNameToString mn) ++ "</span>"
-             ++ maybe "" (htmlDoc "module-doc" . takeWhile (/= '\n') . cleanDocstring) doc
+             ++ maybe "" (htmlDoc "module-doc" . takeWhile (/= '\n')) doc
         content | hasPage = "<a href=\"" ++ htmlEscape (moduleFile mn) ++ "\" class=\"module-link\">" ++ label ++ "</a>"
                 | otherwise = "<div class=\"module-link\">" ++ label
                            ++ htmlDoc "module-doc" "Documentation skipped for large module." ++ "</div>"

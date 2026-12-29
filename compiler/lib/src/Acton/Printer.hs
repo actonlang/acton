@@ -24,7 +24,7 @@ import Prelude hiding ((<>))
 
 instance Pretty Module where
     pretty (Module qn imps doc stmts)
-                                    = joinSections [prHead qn, prettyModDoc doc, vpretty imps, vpretty stmts]
+                                    = joinSections [prHead qn, prettyDocstring doc, vpretty imps, vpretty stmts]
 
 prHead qn                           = empty
 --prHead qn                           = text "module" <+> pretty qn <> colon $+$ blank
@@ -39,14 +39,22 @@ prettySuite ss                      = nest 4 $ vcat $ map pretty ss
 joinSections :: [Doc] -> Doc
 joinSections = vcat . punctuate blank . filter (not . isEmpty)
 
-prettyModDoc :: Maybe String -> Doc
-prettyModDoc Nothing                = empty
-prettyModDoc (Just doc)             = text "\"\"\"" <> text (escapeDocstring doc) <> text "\"\"\""
+prettyDocstring :: Maybe String -> Doc
+prettyDocstring Nothing             = empty
+prettyDocstring (Just doc)
+    -- Include the first line in the common margin when parsing the output.
+    -- Otherwise an indented example after a title can lose its indentation.
+    | '\n' `elem` doc               = foldl' addLine quotes (lines body) $+$ quotes
+    | otherwise                    = quotes <> text body <> quotes
+  where
+    quotes = text "\"\"\""
+    body = escapeDocstring doc
+    addLine acc "" = acc <> text "\n"  -- Don't indent blank lines.
+    addLine acc line = acc $+$ text line
 
 -- Pretty print a suite with optional docstring at the beginning
 prettyDocSuite :: Maybe String -> Suite -> Doc
-prettyDocSuite Nothing ss           = prettySuite ss
-prettyDocSuite (Just doc) ss        = nest 4 $ vcat $ text "\"\"\"" <> text (escapeDocstring doc) <> text "\"\"\"" : map pretty ss
+prettyDocSuite doc ss               = nest 4 $ vcat $ prettyDocstring doc : map pretty ss
 
 -- Escape special characters in docstrings for pretty printing
 escapeDocstring :: String -> String
@@ -97,9 +105,7 @@ instance Pretty Decl where
     pretty (Protocol _ n q a b doc) = text "protocol" <+> pretty n <> nonEmpty brackets commaList q <+>
                                       nonEmpty parens commaList a <> colon $+$ prettyDocSuite doc b
     pretty (Typedef _ n q t doc)    = text "type" <+> pretty n <> nonEmpty brackets commaList q <+>
-                                      equals <+> pretty t $+$ prettyDoc doc
-      where prettyDoc Nothing       = empty
-            prettyDoc (Just s)      = nest 4 $ text "\"\"\"" <> text (escapeDocstring s) <> text "\"\"\""
+                                      equals <+> pretty t $+$ nest 4 (prettyDocstring doc)
     pretty (Extension _ q c a b doc)
       | tvs == tcargs c             = text "extension" <+> pretty (tcname c) <> nonEmpty brackets commaList q <+>
                                       nonEmpty parens commaList a <> colon $+$ prettyDocSuite doc b
