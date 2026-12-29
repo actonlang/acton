@@ -39,6 +39,43 @@ named `foo` exposes this project's `src/lib.act` root module as
 `import foo`, and exposes `src/parser.act` as `import foo.parser`.
 Currently, the dependency name must match this project's `name`.
 
+## API documentation
+
+`acton build` generates an HTML index at `out/doc/index.html`. Run
+`acton doc` from the project root to open it. On a module page,
+hover over a generic type or focus it with the keyboard to see its
+constraints and highlight the other uses of that type parameter.
+
+To read one module in the terminal or save it in another format, pass
+its source file. Build the project first so Acton can read the type
+information for imported modules.
+
+```console
+acton doc -t src/hello.act
+acton doc --md src/hello.act -o hello.md
+acton doc --html src/hello.act -o hello.html
+```
+
+The terminal uses its own palette by default. When `COLORTERM` reports
+true color and `COLORFGBG` identifies a light or dark background, Acton
+uses the corresponding HTML colors. Use `--color always` to keep colors
+when piping output. Setting `NO_COLOR` disables them.
+
+Start a module or declaration with a docstring to describe it. Acton
+removes the common indentation from continuation lines and keeps any
+extra indentation inside examples.
+
+```python
+def identity[T](value: T) -> T:
+    """Return the argument unchanged.
+
+    Example
+
+        identity(42)
+    """
+    return value
+```
+
 ## Build configuration and lineage
 
 Projects must include a `Build.act` file. Two common fields are `name` and `fingerprint`, where the fingerprint captures the project’s **lineage**:

@@ -3,41 +3,31 @@
 The documentation marks the classes and actors that no class or actor can
 derive from with @final.
 
-
-
-## *@final class* `Point`(object)
+## @final class `Point`(*object*)
 
 A point in the plane
 
-**Attributes:**
+**Attributes**
 
-- `x`: *int*
-- `y`: *int*
+- **`x`**: *int*
+- **`y`**: *int*
 
-**Methods:**
+### `__init__`(self, x: *int*, y: *int*)
 
-- `__init__`(self, x: *int*, y: *int*)
-
-
-## *class* `Shape`(object)
+## class `Shape`(*object*)
 
 A shape that other classes can derive from
 
-**Methods:**
+### `__init__`(self)
 
-- `__init__`(self)
-
-
-## *@final actor* `Counter`(start: *int*)
+## @final actor `Counter`(start: *int*)
 
 A counter
 
-**Internal Attributes:**
+**Internal attributes**
 
-- `count`: *int*
+- **`count`**: *int*
 
-**Methods:**
+### `increment`() → *int*
 
-- `increment`() → *int*
-
-  Add one to the count and return it
+Add one to the count and return it

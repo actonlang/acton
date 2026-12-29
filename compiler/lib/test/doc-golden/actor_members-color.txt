@@ -3,19 +3,17 @@
 The documentation lists the constants, attributes and methods of an actor.
 A member without an annotation shows the type that the type checker gave it.
 
-
-
-[36mactor[0m [1mGreeter[0m(name: [32mstr[0m)
+[31mactor[0m [1mGreeter[0m(name: [35mstr[0m)
   Greets by name
 
-  [33mPublic Constants:[0m
-    greeting: str
+  [1mPublic Constants:[0m
+    [1mgreeting[0m: [35mstr[0m
 
-  [33mInternal Attributes:[0m
-    count: int
+  [1mInternal Attributes:[0m
+    [1mcount[0m: [35mint[0m
 
-  [33mMethods:[0m
-    [1mgreet[0m(punctuation: [32mstr[0m) -> [32mstr[0m
+  [1mMethods:[0m
+    [1mgreet[0m(punctuation: [35mstr[0m) -> [35mstr[0m
       Count a greeting and return it
     [1mreset[0m()
       Start counting from zero

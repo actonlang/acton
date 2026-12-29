@@ -3851,6 +3851,9 @@ writeBoxesModule title = do
     , "protocol Named:"
     , "    name : () -> str"
     , ""
+    , "def identity(x):"
+    , "    return x"
+    , ""
     , "def origin() -> shapes.Point:"
     , "    \"\"\"The point at zero.\"\"\""
     , "    return shapes.Point(0)"
@@ -3870,6 +3873,8 @@ p73_doc_page_written_after_builds_without_docs =
     _ <- buildOutIn proj
     written <- T.readFile page
     assertBool "expected the page to show the first title" ("First title" `T.isInfixOf` written)
+    -- identity[A](x: A) -> A lists the inferred generic and links both uses to it.
+    T.count "data-generic=\"A\" data-scope=\"def-identity\"" written @?= 3
     -- A deleted page is written again, as the front passes wrote it, while
     -- the index still links to it.
     removeFile page

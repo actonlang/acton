@@ -4861,6 +4861,102 @@ main = do
     describe "Documentation Generation" $ do
       testDocGen env0 ["bar", "foo", "final_decls", "star_params", "actor_members", "member_types"]
 
+      it "dedents module and declaration docs and preserves relative example indentation" $ do
+        let src = unlines
+              [ "\"\"\""
+              , "    Title"
+              , "    "
+              , "    Body"
+              , "\"\"\""
+              , "def example():"
+              , "    \"\"\"Summary"
+              , ""
+              , "    Example"
+              , "        if True:"
+              , "            pass"
+              , "    \"\"\""
+              , "    pass"
+              ]
+        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>" src Nothing
+        let nm = I.NModule [] [] (S.mdoc parsed)
+        DocP.printAsciiDoc False nm parsed `shouldBe`
+          "example - Title\n\nBody\n\nexample()\n  Summary\n\n  Example\n      if True:\n          pass\n"
+        DocP.printHtmlDoc nm parsed `shouldContain` "Summary\n\nExample\n    if True:\n        pass"
+        DocP.printMdDoc nm parsed `shouldContain` "Summary\n\nExample\n    if True:\n        pass"
+
+      it "links generic uses to the enclosing class or method that introduced them" $ do
+        let src = unlines
+              [ "class Box[T(Ord)]:"
+              , "    value: T"
+              , "    def pair[U](self, other: U) -> (T, U):"
+              , "        return (self.value, other)"
+              , "def identity[T](value: T) -> T:"
+              , "    return value"
+              ]
+        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>" src Nothing
+        let html = T.pack (DocP.printHtmlDoc (I.NModule [] [] Nothing) parsed)
+        T.count "data-generic=\"T\" data-scope=\"class-Box\"" html `shouldBe` 3
+        T.count "data-generic=\"U\" data-scope=\"class-Box.pair\"" html `shouldBe` 3
+        T.count "data-generic=\"T\" data-scope=\"def-identity\"" html `shouldBe` 3
+        T.count "Requires Ord (&lt; &gt;)" html `shouldBe` 3
+
+      it "selects a theme only when the terminal reports its background and true colour support" $ do
+        DocP.terminalStyle (Just "truecolor") (Just "0;15") `shouldBe` DocP.Light
+        DocP.terminalStyle (Just "24bit") (Just "15;default;0") `shouldBe` DocP.Dark
+        DocP.terminalStyle Nothing (Just "0;15") `shouldBe` DocP.Ansi
+        DocP.terminalStyle (Just "truecolor") Nothing `shouldBe` DocP.Ansi
+
+      it "shares the HTML palette and keeps 4.5:1 contrast on light and dark terminals" $ do
+        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>"
+          "class Box[T](object):\n    value: T\n" Nothing
+        let nm = I.NModule [] [] Nothing
+            html = T.pack (DocP.printHtmlDoc nm parsed)
+            -- WCAG relative luminance in linear sRGB.
+            linear n = let x = n / 255 in if x <= 0.04045 then x / 12.92 else ((x + 0.055) / 1.055) ** 2.4
+            luminance :: [Double] -> Double
+            luminance = sum . zipWith (*) [0.2126, 0.7152, 0.0722] . map linear
+            contrast a b = (max a b + 0.05) / (min a b + 0.05)
+            solarized = [(DocP.Light, [253, 246, 227]), (DocP.Dark, [0, 43, 54])]
+        forM_ solarized $ \(style, bg) -> do
+          let output = T.pack (DocP.printTerminalDoc style nm parsed)
+              colors = nub [T.takeWhile (/= 'm') s | s <- drop 1 (T.splitOn "\ESC[38;2;" output)]
+          length colors `shouldBe` 3
+          forM_ colors $ \color -> do
+            let channels = T.splitOn ";" color
+            html `shouldSatisfy` T.isInfixOf ("rgb(" <> T.intercalate ", " channels <> ")")
+            contrast (luminance bg) (luminance (map (read . T.unpack) channels)) `shouldSatisfy` (>= 4.5)
+
+      it "keeps explicit generics and protocol annotations in the presence of inferred types" $ do
+        let src = unlines
+              [ "def first_or[A](items: Iterable[A], fallback: A) -> A:"
+              , "    \"\"\"Find an item."
+              , ""
+              , "    Return fallback if empty."
+              , "    \"\"\""
+              , "    for item in items:"
+              , "        return item"
+              , "    return fallback"
+              ]
+        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>" src Nothing
+        env <- liftIO $ Acton.Env.mkEnv systemTypes env0 parsed
+        kinded <- liftIO $ Acton.Kinds.check env parsed
+        (nm, _, _, _) <- liftIO $ Acton.Types.reconstruct Nothing Nothing env kinded Nothing
+        let signature = "first_or[A](items: Iterable[A], fallback: A) -> A"
+        DocP.printAsciiDoc False nm parsed `shouldContain` (signature ++ "\n  Find an item.\n\n  Return fallback if empty.")
+        DocP.printMdDoc nm parsed `shouldContain`
+          "## `first_or`\\[*A*\\](items: *Iterable*\\[*A*\\], fallback: *A*) → *A*\n\nFind an item.\n\nReturn fallback if empty."
+        let html = T.pack (DocP.printHtmlDoc nm parsed)
+        T.count "data-generic=\"A\" data-scope=\"def-first_or\"" html `shouldBe` 4
+
+      it "keeps Markdown punctuation in default values separate from signature formatting" $ do
+        let src = unlines
+              [ "def greet(new_value: str = \"[hello](world) *text* `code` __init__\") -> str:"
+              , "    return new_value"
+              ]
+        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>" src Nothing
+        DocP.printMdDoc (I.NModule [] [] Nothing) parsed `shouldContain`
+          "## `greet`(new_value: *str* = \"\\[hello\\](world) \\*text\\* \\`code\\` \\_\\_init\\_\\_\") → *str*"
+
     describe "Pass 2: Kinds" $ do
       testKinds env0 ["deact"]
 

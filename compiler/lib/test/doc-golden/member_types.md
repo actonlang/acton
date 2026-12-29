@@ -4,70 +4,64 @@ The documentation shows the types that the type checker gave the members of
 classes, protocols, extensions and actors, also where a module function has
 the same name as a member.
 
-
-
 ## `scale`(text: *str*) → *str*
 
 Return the text as it is
 
-
-## *class* `Box`(object)
+## class `Box`(*object*)
 
 A box with a value
 
-**Attributes:**
+**Attributes**
 
-- `value`: *int*
+- **`value`**: *int*
 
-**Methods:**
+### `__init__`(self, value: *int*)
 
-- `__init__`(self, value: *int*)
-- `scale`(self, factor: *int*, offset: *int* = 0) → *int*
+### `scale`(self, factor: *int*, offset: *int* = 0) → *int*
 
-  Scale the value
+Scale the value
 
-
-## *protocol* `Sized`
+## protocol `Sized`
 
 Something with a size
 
-**Methods:**
+### `size`: () → *int*
 
-- `size`: *int*
-- `scale`: *(int) -> int*
-- `scale`(self, factor) → *int*
+### `scale`(self, factor: *int*) → *int*
 
-  Scale the size
+Scale the size
 
-
-## *class* `Rope`(object)
+## class `Rope`(*object*)
 
 A rope of some length
 
-**Attributes:**
+**Attributes**
 
-- `length`: *int*
+- **`length`**: *int*
 
-**Methods:**
+### `__init__`(self, length: *int*)
 
-- `__init__`(self, length: *int*)
-
-
-## *extension* `Rope`(Sized)
+## extension `Rope`(*Sized*)
 
 A rope has a size
 
+### `size`(self) → *int*
 
-## *actor* `Counter`()
+The length of the rope
+
+### `scale`(self, factor: *int*) → *int*
+
+Scale the length
+
+## actor `Counter`()
 
 Counts in steps
 
-**Internal Attributes:**
+**Internal attributes**
 
-- `count`: *int*
+- **`count`**: *int*
 
-**Methods:**
+### `scale`(factor: *int*)
 
-- `scale`(factor: *int*)
-
-  Scale the count
+Scale the count

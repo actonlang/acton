@@ -4,8 +4,6 @@ The documentation shows the * and ** parameters of functions, actors and
 methods, and the types of the parameters before them. A type variable that
 only the row of a * or ** parameter has is not listed among the generics.
 
-
-
 total(base: int, **extra) -> int
   Return the base, whatever the extra keywords
 
