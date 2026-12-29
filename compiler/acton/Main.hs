@@ -1517,7 +1517,10 @@ printDocs gopts opts = do
                 C.HtmlFormat -> return $ DocP.printHtmlDoc nmod parsed
                 C.AsciiFormat -> do
                     shouldColor <- useColor gopts
-                    return $ DocP.printAsciiDoc shouldColor nmod parsed
+                    style <- if shouldColor
+                      then DocP.terminalStyle <$> lookupEnv "COLORTERM" <*> lookupEnv "COLORFGBG"
+                      else return DocP.Plain
+                    return $ DocP.printTerminalDoc style nmod parsed
                 C.MarkdownFormat -> return $ DocP.printMdDoc nmod parsed
 
             -- Handle output destination
