@@ -23,6 +23,7 @@
     - [Deactorize](compiler/passes/deactorize.md)
     - [CPS](compiler/passes/cps.md)
     - [Lambda lift](compiler/passes/lambda_lift.md)
+    - [Numeric specialisation](compiler/passes/specialise.md)
     - [Boxing](compiler/passes/boxing.md)
     - [Loop optimisation](compiler/passes/loop_opt.md)
     - [Codegen](compiler/passes/codegen.md)

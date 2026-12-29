@@ -52,6 +52,7 @@ import Acton.Embed (embedExprs)
 import Acton.ExtSource (ExtLang(..))
 import qualified Acton.Boxing as B
 import qualified Acton.CodeGen as CG
+import qualified Acton.Specialise as Spec
 import Acton.ZigTidy (tidy, plainNames, importModules, zigKeywords, zigPrimitive)
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
 import qualified Acton.LoopOpt as Loop
@@ -75,10 +76,10 @@ import Data.Char (isDigit)
 -- Entry point --------------------------------------------------------------------------------------
 
 -- | The Zig file of a module, given the module with the plans for its loops.
-generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Loop.Optimized -> String
-generate env ext lang (Loop.Optimized m plans)
+generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Spec.Plans -> Loop.Optimized -> String
+generate env ext lang specialisations (Loop.Optimized m plans)
                                     = importModules True $ plainNames (const True) $ ownNamespace $ tidy $ render $ zModule env1 m
-  where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans }
+  where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans, CG.specialisationsX = specialisations }
 
 -- | The environment that module m is generated in. ext says whether the module
 -- has an .ext.h, and lang is the language of its NotImplemented bodies.
@@ -1061,12 +1062,31 @@ extCall env f result args           = text "return rt.call" <> parens (result <>
           | contextIs env CtxClass  = text "ext." <> genTopName env c <> dot <> gen env n
         implementation n            = text "ext." <> genTopName env n
 
+-- The public function accepts arbitrary witnesses. Compare their addresses
+-- before converting any argument, leaving the original body as the fallback.
+workerDispatch :: GenEnv -> Name -> Doc
+workerDispatch env n
+    | not (contextIs env CtxClass),
+      Just (Spec.Dispatch calls) <- Map.lookup n (CG.specialisationsX (envX env)) = vcat (map dispatch calls)
+    | otherwise = empty
+  where
+    dispatch plan = text "if" <+> parens condition <+> text "return" <+> result <> semi
+      where condition = hsep (punctuate (text " and") (map same (Spec.checks plan)))
+            call = genTopName env (Spec.targetName plan) <> parens (commaSep arg (Spec.arguments plan))
+            result = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
+    address p = text "@intFromPtr" <> parens p
+    same (v,q) = address (genLocal env v) <+> text "==" <+> address (staticwitness env q)
+    arg (v,Nothing) = genLocal env v
+    arg (v,Just ty) = zUnboxVal env ty (genLocal env v)
+
 declFunction env f def@(Def dloc n q p KwdNIL (Just t) b d fx ddoc)
   | hasNotImpl b, not (extZig env)  = zForeign env f def
+  | Just Spec.PrivateWorker <- Map.lookup f (CG.specialisationsX (envX env))
+                                    = decl
   | otherwise                       = decl $+$ zExport env f
   where (params, t1, t3)            = defSignature env def
         decl                        = text "fn" <+> defName env f <> parens (commaSep (\(x,a) -> x <> colon <+> a) params) <+> text "callconv(.c)" <+> t3 <+> char '{' $+$
-                                      nest 4 (prologue $+$ retslot $+$ body $+$ capstone) $+$
+                                      nest 4 (prologue $+$ workerDispatch env2 f $+$ retslot $+$ body $+$ capstone) $+$
                                       char '}'
         -- The C backend lets control fall off the end (UB that never happens:
         -- the front end guarantees all paths return).  Zig must be told.

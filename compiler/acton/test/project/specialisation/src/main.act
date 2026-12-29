@@ -1,0 +1,63 @@
+import kernels as k
+
+
+def forward[A(ArrayElement, Times[A], Eq)](a: array[A], b: array[A]) -> A:
+    return k.dot(a, b)
+
+
+actor main(env):
+    action def __startup__():
+        empty: array[int] = array(0)
+        if k.total(empty) != 0 or k.alternate(empty) != 37:
+            raise ValueError("wrong Plus witness")
+        a: array[int] = array(9, -2)
+        b: array[float] = array(9, 1.5)
+        if k.total(a) != -18 or forward(a, a) != 36 or k.general(a) != -18:
+            raise ValueError("int reduction")
+        if k.total(b) != 13.5 or forward(b, b) != 20.25 or k.general(b) != 13.5:
+            raise ValueError("float reduction")
+        large: array[int] = array(2, 9223372036854775807)
+        if k.total(large) != -2 or k.dot(large, large) != 2:
+            raise ValueError("integer operations must wrap")
+        k.scale(a, -3)
+        k.scale(b, 0.5)
+        for i in range(9):
+            if a[i] != 6 or b[i] != 0.75:
+                raise ValueError("element argument or in-place write")
+        two: k.Size[2] = k.Size()
+        three: k.Size[3] = k.Size()
+        if k.rows(two, a, 3) != 36 or k.rows(three, b, 3) != 6.75:
+            raise ValueError("length argument")
+        for n in [2, 9]:
+            x: array[float] = array(n)
+            y: array[float] = array(n, 1.0)
+            x[0] = -1.0
+            x[1] = 1.0000000074505806
+            y[1] = 0.9999999925494194
+            if k.dot(x, y) != 0.0:
+                raise ValueError("multiply and add must round separately")
+        b[0] = 1e20
+        b[1] = -1e20
+        if k.total(b) != 5.25:
+            raise ValueError("sum must preserve order")
+        try:
+            k.dot(a, empty)
+        except IndexError:
+            pass
+        else:
+            raise ValueError("missing int bounds check")
+        try:
+            k.dot(b, array(8, 0.0))
+        except IndexError:
+            pass
+        else:
+            raise ValueError("missing float bounds check")
+        dst: array[float] = array(4, 1.0)
+        try:
+            k.add_to(dst, array(2, 3.0))
+        except IndexError:
+            if dst[0] != 4.0 or dst[1] != 4.0 or dst[2] != 1.0 or dst[3] != 1.0:
+                raise ValueError("wrong writes before bounds error")
+        else:
+            raise ValueError("missing bounds error on update")
+        env.exit(0)

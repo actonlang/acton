@@ -545,6 +545,61 @@ compilerTests =
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
   , fixedArrayWitnessTests
+  , testCase "numeric specialisation preserves the generic entry and checked loops" $ do
+        withSystemTempDirectory "acton-specialise" $ \tmp -> do
+          let src = tmp </> "src"
+              types = tmp </> "out/types/numeric"
+              readOutput file = BC.unpack <$> BS.readFile (types </> file)
+              fp = Fingerprint.formatFingerprint $ Fingerprint.updateFingerprintPrefix
+                     (Fingerprint.fingerprintPrefixForName "numeric") 1
+          createDirectory src
+          writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
+          forM_ ["main.act", "kernels.act", "kernels.ext.c"] $ \file ->
+            copyFile ("test/project/specialisation/src" </> file) (src </> file)
+          forM_ [False, True] $ \zig -> do
+            let flags = if zig then "--fast --zig-codegen" else "--fast"
+                suffix = if zig then ".zig" else ".c"
+                both = ["int","float"]
+                witness cls = if zig then "B." ++ cls ++ ".witness.*" else "B_" ++ cls ++ "G_witness"
+                prefix modName = if zig then "" else "numericQ_" ++ modName ++ "Q_"
+                definition modName name = if zig then "fn " ++ name ++ "(" else prefix modName ++ name ++ " ("
+                -- C also emits forward declarations for private workers.
+                body modName source name = unlines $ takeWhile (/= "}") $ dropWhile
+                  (\line -> '{' `notElem` line || not (definition modName name `isInfixOf` line)) (lines source)
+                checkSelection modName source (name,expected) = do
+                  let entry = body modName source name
+                  assertBool (flags ++ " missing " ++ name) (not (null entry))
+                  forM_ both $ \ty -> do
+                    let worker = "U_" ++ ty ++ "_worker_" ++ name
+                        wanted = ty `elem` expected
+                    assertEqual (flags ++ " definition of " ++ worker) wanted
+                      (not (null (body modName source worker)))
+                    assertEqual (flags ++ " dispatch to " ++ worker) wanted
+                      ((prefix modName ++ worker ++ "(") `isInfixOf` entry)
+            testBuildThing flags ExitSuccess False tmp
+            header <- readOutput (if zig then "kernels.h.zig" else "kernels.h")
+            kernels <- readOutput ("kernels" ++ suffix)
+            caller <- readOutput ("main" ++ suffix)
+            mapM_ (checkSelection "kernels" kernels)
+              [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[]) ]
+            assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
+            assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
+            forM_ ["total","dot","scale","rows"] $ \name -> do
+              let entry = body "kernels" kernels name
+              assertBool (name ++ " keeps its generic loop") ("__getitem__" `isInfixOf` entry)
+              forM_ both $ \ty ->
+                assertBool (name ++ " guards " ++ ty) (witness ("ArrayElementD_" ++ ty) `isInfixOf` entry)
+            forM_ both $ \ty -> do
+              assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` kernels)
+            when zig $ do
+              assertBool "no exported worker" (not (any (\l -> "@export(" `isInfixOf` l && "_worker_" `isInfixOf` l) (lines kernels)))
+              assertBool "specialised dot has its own reduction plan"
+                ("rt.orderedDot(false," `isInfixOf` body "kernels" kernels "U_float_worker_dot")
+              assertBool "specialised scale has its own pointwise plan"
+                ("|*a_item|" `isInfixOf` body "kernels" kernels "U_float_worker_scale")
+            (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
+            assertEqual (flags ++ "\n" ++ out ++ err) ExitSuccess status
+
   , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
         withSystemTempDirectory "acton-pointwise" $ \tmp -> do
           let src = tmp </> "pointwise.act"
