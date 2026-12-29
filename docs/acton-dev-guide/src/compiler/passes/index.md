@@ -18,6 +18,7 @@ read and understand what each transformation does.
 | [Deactorize](deactorize.md) | `compiler/lib/src/Acton/Deactorizer.hs` | |
 | [CPS](cps.md) | `compiler/lib/src/Acton/CPS.hs` | |
 | [Lambda lift](lambda_lift.md) | `compiler/lib/src/Acton/LambdaLifter.hs` | |
+| [Numeric specialisation](specialise.md) | `compiler/lib/src/Acton/Specialise.hs` | Generate guarded workers for numeric loops. |
 | [Boxing](boxing.md) | `compiler/lib/src/Acton/Boxing.hs` | |
 | [Loop optimisation](loop_opt.md) | `compiler/lib/src/Acton/LoopOpt.hs` | Plan guarded pointwise loops. |
 | [Codegen](codegen.md) | `compiler/lib/src/Acton/CodeGen.hs` | |
@@ -53,12 +54,13 @@ rebuilds. The front passes also define the cross-module dependency edges: a
 module's front passes after parsing start only once its imports have completed
 theirs, while its parse can run alongside them.
 
-### Back passes (4–10)
+### Back passes (4–11)
 
 - Normalize
 - Deactorize
 - CPS
 - Lambda lift
+- Numeric specialisation
 - Boxing
 - Loop optimisation
 - Codegen

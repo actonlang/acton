@@ -545,6 +545,36 @@ compilerTests =
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
   , fixedArrayWitnessTests
+  , testCase "numeric specialisation preserves the generic entry and checked loops" $ do
+        withSystemTempDirectory "acton-specialise" $ \tmp -> do
+          let src = tmp </> "src"
+              types = tmp </> "out/types/numeric"
+              readOutput file = BC.unpack <$> BS.readFile (types </> file)
+              fp = Fingerprint.formatFingerprint $ Fingerprint.updateFingerprintPrefix
+                     (Fingerprint.fingerprintPrefixForName "numeric") 1
+          createDirectory src
+          writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
+          forM_ ["main.act", "kernels.act", "kernels.ext.c"] $ \file ->
+            copyFile ("test/project/specialisation/src" </> file) (src </> file)
+          testBuildThing "--fast" ExitSuccess False tmp
+          header <- readOutput "kernels.h"
+          c <- readOutput "kernels.c"
+          caller <- readOutput "main.c"
+          assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
+          assertBool "constrained fallback only" (not ("_worker_general" `isInfixOf` c))
+          assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
+          forM_ ["total","dot","scale","rows"] $ \name -> do
+            let entry = unlines $ takeWhile (/= "}") $ dropWhile
+                  (not . isInfixOf ("numericQ_kernelsQ_" ++ name ++ " (")) (lines c)
+            assertBool (name ++ " keeps its generic loop") ("$class->__getitem__" `isInfixOf` entry)
+            forM_ ["int","float"] $ \ty -> do
+              let worker = "U_" ++ ty ++ "_worker_" ++ name
+              assertBool (name ++ " calls " ++ worker) (worker `isInfixOf` entry)
+              assertBool (name ++ " guards " ++ ty) (("B_ArrayElementD_" ++ ty ++ "G_witness") `isInfixOf` entry)
+          forM_ ["int","float"] $ \ty ->
+            assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` c)
+          (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
+          assertEqual (out ++ err) ExitSuccess status
   , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
         withSystemTempDirectory "acton-pointwise" $ \tmp -> do
           let src = tmp </> "pointwise.act"

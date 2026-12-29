@@ -106,6 +106,7 @@ library:
     - Acton.QuickType
     - Acton.Solver
     - Acton.SourceProvider
+    - Acton.Specialise
     - Acton.Syntax
     - Acton.Testing
     - Acton.Types
