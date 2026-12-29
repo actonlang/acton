@@ -3396,6 +3396,37 @@ p60_plan_after_failed_fetch_fetches_again =
             (fetchError `isInfixOf` msg)
         Right _ -> assertFailure ("expected the " ++ which ++ " plan to fetch and fail")
 
+p96_doc_unfetched_dependency :: TestTree
+p96_doc_unfetched_dependency =
+  testCase "96-acton doc fetches a dependency when the module imports it" $
+    withSystemTempDirectory "doc-fetch" $ \tmp -> do
+      home <- canonicalizePath tmp
+      let proj = home </> "app"
+          src = proj </> "src" </> "example.act"
+          doc = runActonInEnv [("HOME", home)] proj ["doc", "--html", "src/example.act"]
+          package = Project.zigGlobalCacheDir home </> "p" </> "abcd"
+      createDirectoryIfMissing True (proj </> "src")
+      writeFileUtf8 (proj </> "Build.act") $ T.unlines $ buildActHeader "app" ++
+        [ "dependencies = {\"shapes\": (hash=\"abcd\")}" ]
+      -- No package in either cache. A system import still works.
+      writeFileUtf8 src "import net\n\ndef keep(c: net.TCPConnection):\n    return c\n"
+      system <- doc
+      assertExitSuccess "acton doc with an unused, unfetched dependency" system
+      assertBool "expected the system type" ("net.TCPConnection" `T.isInfixOf` snd system)
+      writeFileUtf8 src "import shapes\n\ndef origin():\n    return shapes.Point()\n"
+      missing <- doc
+      assertExitFailure "acton doc with an unavailable import" 1 missing
+      assertBool ("expected the missing dependency and a build hint\n" ++ T.unpack (snd missing)) $
+        all (`T.isInfixOf` snd missing) ["shapes", "acton build"] && not ("Missing Build.act" `T.isInfixOf` snd missing)
+      -- Acton can now fetch the package from Zig's cache without network access.
+      createDirectoryIfMissing True (package </> "src")
+      writeBuildAct package "shapes" []
+      writeFileUtf8 (package </> "src" </> "lib.act") "class Point:\n    def __init__(self):\n        pass\n"
+      fetched <- doc
+      assertExitSuccess "acton doc with a dependency in the Zig cache" fetched
+      assertBool "expected HTML with the inferred return type and no fetch output" $
+        "<!DOCTYPE html>" `T.isPrefixOf` snd fetched && "Point" `T.isInfixOf` snd fetched
+
 p64_ext_c_edit_rebuilds_module :: TestTree
 p64_ext_c_edit_rebuilds_module =
   testCase "64-edit of only an .ext.c rebuilds its module and the binary" $ do
@@ -3836,6 +3867,7 @@ writeBoxesModule title = do
     , "The module of the doc page tests."
     , "\"\"\""
     , "import shapes"
+    , "import net"
     , ""
     , "class Box[T]:"
     , "    \"\"\"A box around one value.\"\"\""
@@ -3854,6 +3886,9 @@ writeBoxesModule title = do
     , "def identity(x):"
     , "    return x"
     , ""
+    , "def keep(c: net.TCPConnection) -> net.TCPConnection:"
+    , "    return c"
+    , ""
     , "def origin() -> shapes.Point:"
     , "    \"\"\"The point at zero.\"\"\""
     , "    return shapes.Point(0)"
@@ -3870,11 +3905,24 @@ p73_doc_page_written_after_builds_without_docs =
         index = proj </> "out" </> "doc" </> "index.html"
     ensureCasesProject
     writeBoxesModule "First title"
+    missing <- runActonIn casesSrcDir ["doc", "--html", "boxes.act"]
+    assertExitFailure "acton doc before building shapes" 1 missing
+    assertBool "expected a hint to build the missing interface" $
+      all (`T.isInfixOf` snd missing) ["incremental_cases.shapes", "acton build"]
     _ <- buildOutIn proj
     written <- T.readFile page
     assertBool "expected the page to show the first title" ("First title" `T.isInfixOf` written)
     -- identity[A](x: A) -> A lists the inferred generic and links both uses to it.
     T.count "data-generic=\"A\" data-scope=\"def-identity\"" written @?= 3
+    assertBool "expected a link to the project page for shapes.Point" $
+      "href=\"../incremental_cases/shapes.html#class-Point\"" `T.isInfixOf` written
+    assertBool "expected a type name without a link to a missing net page" $
+      "net.TCPConnection" `T.isInfixOf` written && not ("net.html#" `T.isInfixOf` written)
+    -- From inside src/ we should get the same page, apart from the build's hash.
+    direct <- runActonIn casesSrcDir ["doc", "--html", "boxes.act"]
+    assertExitSuccess "acton doc from src" direct
+    assertBool "expected acton doc and the build to render the same page" $
+      T.lines (snd direct) == drop 1 (T.lines written)
     -- A deleted page is written again, as the front passes wrote it, while
     -- the index still links to it.
     removeFile page
@@ -5630,6 +5678,6 @@ main = defaultMain $ localOption (NumThreads 1) $ testGroup "incremental"
       , p58_full_build_drops_undeclared_root_stub
       , p59_full_build_keeps_nested_module_binary
       ]
-  , testGroup "incremental-fetch-cases" [ p60_plan_after_failed_fetch_fetches_again ]
+  , testGroup "incremental-fetch-cases" [ p60_plan_after_failed_fetch_fetches_again, p96_doc_unfetched_dependency ]
   , testGroup "incremental-generation-cases" [ p92_new_generation_stops_type_check, p93_run_exception_reaches_failure_handler ]
   ]

@@ -74,6 +74,7 @@ module Acton.Project
   , zigLocalCacheDir
   , existingDependencyDir
   , discoverProjects
+  , discoverAvailableProjects
   , discoverBuildProjects
   , localProjects
   , BackgroundCompilerLock
@@ -107,7 +108,7 @@ import Data.Bits (shiftL, shiftR, (.|.))
 import Data.Char (isAlpha, isDigit)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (intercalate, isPrefixOf, isSuffixOf, nub, sort)
-import Data.Maybe (isJust)
+import Data.Maybe (catMaybes, isJust)
 import qualified Data.Map as M
 import qualified Data.Set
 import Data.Time.Clock (UTCTime)
@@ -972,7 +973,17 @@ localProjects sys root projects = do
     return (M.filterWithKey (\dir _ -> dir == root || not (dir `isUnder` cache || compilers dir)) projects)
 
 discoverProjects :: C.GlobalOptions -> FilePath -> FilePath -> [(String, FilePath)] -> IO (M.Map FilePath ProjCtx)
-discoverProjects gopts sysAbs rootProj depOverrides = do
+discoverProjects = discoverProjectsWith (\base name dep -> Just <$> resolveDepBase base name dep)
+
+-- | Look up imports before a fetch. As in findPaths, leave out packages
+-- that have not been fetched yet, but report a broken local path.
+discoverAvailableProjects :: C.GlobalOptions -> Paths -> IO (M.Map FilePath ProjCtx)
+discoverAvailableProjects gopts paths =
+    discoverProjectsWith existingDependencyDir gopts (sysPath paths) (projPath paths) []
+
+discoverProjectsWith :: (FilePath -> String -> BuildSpec.PkgDep -> IO (Maybe FilePath))
+                     -> C.GlobalOptions -> FilePath -> FilePath -> [(String, FilePath)] -> IO (M.Map FilePath ProjCtx)
+discoverProjectsWith dependencyDir gopts sysAbs rootProj depOverrides = do
     rootAbs <- normalizePathSafe rootProj
     rootSpec <- loadOverriddenSpec depOverrides rootAbs
     (projects, _) <- go (rootPins rootAbs rootSpec) Data.Set.empty (M.empty, M.empty) rootAbs (Just rootSpec)
@@ -1000,25 +1011,29 @@ discoverProjects gopts sysAbs rootProj depOverrides = do
 
     collectDep pins base (accDeps, fpMap) (depName, dep) = do
       selected <- selectDepAndWarn gopts pins base depName dep
-      depAbs <- resolveDepBase base depName selected
-      (depPath, fpMap', spec) <- canonicalDep depOverrides fpMap depAbs
-      when (depPath /= depAbs && not (C.quiet gopts)) $
-        putStrLn ("Warning: dependency fingerprint " ++ fingerprintKeyFromSpec spec
-                  ++ " at " ++ depAbs ++ " deduplicated to " ++ depPath)
-      let depSpec = if depPath == depAbs then Just spec else Nothing
-      return ((depName, depPath, depSpec) : accDeps, fpMap')
+      found <- dependencyDir base depName selected
+      case found of
+        Nothing -> return (accDeps, fpMap)
+        Just depAbs -> do
+          (depPath, fpMap', spec) <- canonicalDep depOverrides fpMap depAbs
+          when (depPath /= depAbs && not (C.quiet gopts)) $
+            putStrLn ("Warning: dependency fingerprint " ++ fingerprintKeyFromSpec spec
+                      ++ " at " ++ depAbs ++ " deduplicated to " ++ depPath)
+          let depSpec = if depPath == depAbs then Just spec else Nothing
+          return ((depName, depPath, depSpec) : accDeps, fpMap')
 
 -- | Bind passive dependency references after concrete selection and deduplication.
 -- A follows entry contributes neither a source nor a root pin. Every segment
--- traverses the selected project's own dependency declarations.
+-- traverses the selected project's own dependency declarations. A path
+-- through an unfetched package is itself unavailable until the fetch.
 resolveFollows :: M.Map FilePath ProjCtx -> IO (M.Map FilePath ProjCtx)
 resolveFollows projects = M.traverseWithKey resolveProject projects
   where
     resolveProject root ctx = do
       deps <- forM (M.keys (BuildSpec.dependencies (projBuildSpec ctx))) $ \name -> do
         target <- resolve [] root name
-        return (name, target)
-      return ctx { projDeps = deps }
+        return (fmap ((,) name) target)
+      return ctx { projDeps = catMaybes deps }
 
     resolve seen root name
       | (root, name) `elem` seen =
@@ -1033,19 +1048,20 @@ resolveFollows projects = M.traverseWithKey resolveProject projects
                                                ++ "' is not declared in " ++ root ++ "/Build.act")
                 Just dep ->
                   case BuildSpec.follows dep of
-                    Nothing -> case lookup name (projDeps ctx) of
-                                 Just target -> return target
-                                 Nothing -> throwProjectError ("Unresolved dependency '" ++ name ++ "' in " ++ root)
+                    Nothing -> return (lookup name (projDeps ctx))
                     Just ref -> do
-                      target <- foldM (resolve ((root, name) : seen)) root (A.dottedNames ref)
+                      let step Nothing _ = return Nothing
+                          step (Just dir) n = resolve ((root, name) : seen) dir n
+                      target <- foldM step (Just root) (A.dottedNames ref)
                                 `catch` \(ProjectError msg) ->
                                   throwProjectError ("Dependency '" ++ name ++ "' follows '" ++ ref
                                                      ++ "' in " ++ root ++ "/Build.act:\n" ++ msg)
-                      let targetName = BuildSpec.specName (projBuildSpec (projects M.! target))
-                      unless (name == targetName) $
-                        throwProjectError ("Dependency '" ++ name ++ "' follows '" ++ ref
-                                           ++ "', which resolves to project '" ++ targetName
-                                           ++ "'. Use the project name as the dependency name.")
+                      forM_ target $ \dir -> do
+                        let targetName = BuildSpec.specName (projBuildSpec (projects M.! dir))
+                        unless (name == targetName) $
+                          throwProjectError ("Dependency '" ++ name ++ "' follows '" ++ ref
+                                             ++ "', which resolves to project '" ++ targetName
+                                             ++ "'. Use the project name as the dependency name.")
                       return target
 
 -- | The name of the project at 'projDir' and the types directories of the

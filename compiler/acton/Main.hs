@@ -1234,22 +1234,19 @@ sigCommand gopts sigOpts = do
       lockDependencies locks waitForDependency (dependencyDirs cctx projMap)
       target <- resolveSigTarget opts paths rootProj projMap (C.sigTarget sigOpts)
       tyFile <- case target of
-        SigSourceTarget ctx mn _ srcPath ->
-          compileSigTarget gopts queryGopts cctx' ctx mn srcPath
+        SigSourceTarget ctx mn _ srcPath -> do
+          compileQueryTarget gopts queryGopts cctx' srcPath
+          return (tyDbPath (projectPaths opts projMap ctx) mn)
         SigTyTarget _ _ tyPath ->
           return tyPath
       case target of
         SigSourceTarget _ mn mName _ -> printSigInterface paths mn mName tyFile
         SigTyTarget mn mName _       -> printSigInterface paths mn mName tyFile
 
-compileSigTarget :: C.GlobalOptions
-                 -> C.GlobalOptions
-                 -> CompileContext
-                 -> ProjCtx
-                 -> A.ModName
-                 -> FilePath
-                 -> IO FilePath
-compileSigTarget gopts queryGopts cctx targetCtx mn srcPath = do
+-- | Type check a source file and its imports for acton sig or acton doc.
+-- The caller holds the project lock and has fetched the dependencies.
+compileQueryTarget :: C.GlobalOptions -> C.GlobalOptions -> CompileContext -> FilePath -> IO ()
+compileQueryTarget gopts queryGopts cctx srcPath = do
     let sp = Source.diskSourceProvider
     plan <- planFetched sp queryGopts cctx (PlanRequest [srcPath] SelectedFiles Nothing)
     let onEvent (Diagnostics _ diags) = printDiagnostics gopts diags
@@ -1259,7 +1256,6 @@ compileSigTarget gopts queryGopts cctx targetCtx mn srcPath = do
     case compileRes of
       Left err -> printErrorAndExit (compileFailureMessage err)
       Right (_, hadErrors) -> when hadErrors System.Exit.exitFailure
-    return (tyDbPath (projectPaths (ccOpts cctx) (cpProjMap plan) targetCtx) mn)
 
 fixupTarget locals deps paths mn
   | mn `elem` locals            = return $ addProjPrefix paths mn
@@ -1455,7 +1451,27 @@ openFileInGui path = do
           "linux" -> "xdg-open"
           _ -> ""
     unless (null openCmd) $
-      void $ system $ openCmd ++ " " ++ path
+      void $ rawSystem openCmd [path]
+
+-- | A package fetch installs sources. Use the same check as acton sig
+-- to make the interfaces, keeping fetch and build output out of the docs.
+fetchDocInterface :: C.GlobalOptions -> Paths -> FilePath -> A.ModName -> IO I.NModule
+fetchDocInterface gopts paths filename missing = do
+    spec <- loadBuildSpec (projPath paths)
+    let hint = "Missing type information for " ++ A.modNameToString missing ++
+               ". Run 'acton build' before generating documentation."
+        opts = C.defaultCompileOptions { C.skip_build = True }
+        quietOpts = gopts { C.quiet = True, C.verbose = False }
+    case A.modPath missing of
+      name:_ | M.member name (BuildSpec.dependencies spec) ->
+        withProjectLockNotice quietOpts (projPath paths) $ withDependencyLocks $ \locks -> do
+          fetchDependencies quietOpts paths [] `catch` \(ProjectError msg) ->
+            throwProjectError (msg ++ "\n" ++ hint)
+          ctx <- prepareCompileContext opts [filename]
+          let locked = ctx { ccLockDependencies = lockDependencies locks (const (return ())) }
+          compileQueryTarget gopts quietOpts locked filename
+          InterfaceFiles.readModuleIface (tyDbPath paths (ccRootModule ctx))
+      _ -> printErrorAndExit hint
 
 -- | Generate and display documentation based on CLI options and environment.
 printDocs :: C.GlobalOptions -> C.DocOptions -> IO ()
@@ -1471,9 +1487,8 @@ printDocs gopts opts = do
               curDir <- getCurrentDirectory
               projDir <- findProjectDir curDir
               case projDir of
-                Just _ -> do
-                  -- We're in a project - open the documentation index
-                  let indexFile = "out/doc/index.html"
+                Just root -> do
+                  let indexFile = projectDocDir root </> "index.html"
                   indexExists <- doesFileExist indexFile
                   if indexExists
                     then openFileInGui indexFile
@@ -1481,30 +1496,32 @@ printDocs gopts opts = do
                 Nothing ->
                   printErrorAndExit "Not in an Acton project. Please specify a file to document."
       filename -> do
-        let (fileBody,fileExt) = splitExtension $ takeFileName filename
-
-        case fileExt of
+        case takeExtension filename of
           ".tydb" -> do
             (paths, mn) <- findPaths filename C.defaultCompileOptions
             env0 <- Acton.Env.initEnv (sysTypes paths) False
             Acton.Types.showTyFile env0 mn filename (C.verbose gopts)
 
           ".act" -> do
-            let modname = A.modName $ map (replace ".act" "") $ splitOn "/" $ fileBody
-            (paths, _) <- findPaths filename C.defaultCompileOptions
+            (paths, modname) <- findPaths filename C.defaultCompileOptions
             parsedRes <- parseActFile C.defaultCompileOptions Source.diskSourceProvider modname filename Nothing
-            (_snap, parsed) <- case parsedRes of
+            (_snap, written) <- case parsedRes of
               Left diags -> do
                 printDiagnostics gopts diags
                 System.Exit.exitFailure
               Right res -> return res
 
-            -- Run compiler passes to get type information
+            (parsed, targets) <- adjustDocImports gopts paths written
             env0 <- Acton.Env.initEnv (sysTypes paths) False
-            env <- Acton.Env.mkEnv (searchPath paths) env0 parsed
-            kchecked <- Acton.Kinds.check env parsed
-            (nmod, _, env', _) <- Acton.Types.reconstruct Nothing Nothing env kchecked (Just (moduleLabel paths modname))
-            let I.NModule _ tenv mdoc = nmod
+            scope <- try (Acton.Env.mkEnv (searchPath paths) env0 parsed)
+            nmod <- case scope of
+              Left (Acton.Env.FileNotFound mn) | not (isTmp paths) ->
+                fetchDocInterface gopts paths filename mn
+              Left err -> throw err
+              Right env -> do
+                kchecked <- Acton.Kinds.check env parsed
+                (interface, _, _, _) <- Acton.Types.reconstruct Nothing Nothing env kchecked (Just (moduleLabel paths modname))
+                return interface
 
             -- 1. If format is explicitly set (via -t, --html, --markdown), use it
             -- 2. Otherwise, check if we're in a GUI environment
@@ -1514,7 +1531,7 @@ printDocs gopts opts = do
                     Nothing -> if inGui then C.HtmlFormat else C.AsciiFormat
 
             docOutput <- case format of
-                C.HtmlFormat -> return $ DocP.printHtmlDoc nmod parsed
+                C.HtmlFormat -> return $ DocP.printProjectHtmlDoc targets nmod parsed
                 C.AsciiFormat -> do
                     shouldColor <- useColor gopts
                     style <- if shouldColor
@@ -1539,29 +1556,13 @@ printDocs gopts opts = do
                     putStr docOutput
                 | otherwise -> do
                     -- Auto-detected HTML (DISPLAY set), write to file and open browser
-                    curDir <- getCurrentDirectory
-                    projDir <- findProjectDir curDir
-                    outputPath <- case projDir of
-                      Just _ -> do
-                        -- In project: use out/doc/
-                        let modPath = map (replace ".act" "") $ splitOn "/" filename
-                            cleanPath = case modPath of
-                                "src":rest -> rest
-                                path -> path
-                            docFile = if null cleanPath
-                                      then "out/doc/unnamed.html"
-                                      else joinPath ("out" : "doc" : init cleanPath) </> last cleanPath <.> "html"
-                        return docFile
-                      Nothing ->
-                        -- Outside project: use temp file
-                        writeSystemTempFile "acton-doc.html" docOutput
-
-                    case projDir of
-                      Just _ -> do
-                        createDirectoryIfMissing True (takeDirectory outputPath)
-                        writeFile outputPath docOutput
-                      Nothing -> return ()
-
+                    outputPath <- if isTmp paths
+                      then writeSystemTempFile "acton-doc.html" docOutput
+                      else do
+                        let path = docPagePath paths modname
+                        createDirectoryIfMissing True (takeDirectory path)
+                        writeFile path docOutput
+                        return path
                     putStrLn $ "HTML documentation written to: " ++ outputPath
                     openFileInGui outputPath
 
