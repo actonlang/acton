@@ -1,0 +1,51 @@
+def total[A(ArrayElement, Plus, Eq)](a: array[A]) -> A:
+    s: A = Plus.__zero__()
+    for i in range(len(a)):
+        s = s + a[i]
+    return s
+
+
+def dot[A(Times[A], Eq, ArrayElement)](a: array[A], b: array[A]) -> A:
+    s: A = Plus.__zero__()
+    for i in range(len(a)):
+        s = s + a[i] * b[i]
+    return s
+
+
+mut def scale[A(ArrayElement, Times[A], Eq)](a: array[A], factor: A):
+    for i in range(len(a)):
+        a[i] = a[i] * factor
+
+
+class Size[N](object):
+    def __init__(self):
+        pass
+
+    def size(self) -> int:
+        return length[N]()
+
+
+# Keep the length witness, an ordinary int and both nested loops.
+def rows[N, A(ArrayElement, Plus)](shape: Size[N], a: array[A], count: int) -> A:
+    s: A = Plus.__zero__()
+    for i in range(count):
+        for j in range(length[N]()):
+            s = s + a[i * shape.size() + j]
+    return s
+
+
+# An additional protocol is outside the first set of supported witnesses.
+def general[A(ArrayElement, Plus, Eq, Show)](a: array[A]) -> A:
+    s: A = Plus.__zero__()
+    for i in range(len(a)):
+        s = s + a[i]
+    return s
+
+
+mut def add_to[A(ArrayElement, Plus, Eq)](a: array[A], b: array[A]):
+    for i in range(len(a)):
+        a[i] = a[i] + b[i]
+
+
+def alternate(a: array[int]) -> int:
+    NotImplemented

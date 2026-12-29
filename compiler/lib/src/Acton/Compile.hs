@@ -454,6 +454,7 @@ import qualified Acton.Normalizer
 import qualified Acton.CPS
 import qualified Acton.Deactorizer
 import qualified Acton.LambdaLifter
+import qualified Acton.Specialise
 import Acton.Analytics
 import qualified Acton.Boxing
 import qualified Acton.LoopOpt
@@ -684,6 +685,7 @@ data BackPass
   | BackPassDeactorize
   | BackPassCPS
   | BackPassLLift
+  | BackPassSpecialise
   | BackPassBoxing
   | BackPassLoopOpt
   | BackPassCodeGen
@@ -697,6 +699,7 @@ backPassName BackPassNormalize  = "normalize"
 backPassName BackPassDeactorize = "deactorize"
 backPassName BackPassCPS        = "cps"
 backPassName BackPassLLift      = "llift"
+backPassName BackPassSpecialise = "specialise"
 backPassName BackPassBoxing     = "boxing"
 backPassName BackPassLoopOpt    = "loopopt"
 backPassName BackPassCodeGen    = "codegen"
@@ -3570,8 +3573,8 @@ data CodegenScope = WholeModule | SelectedNames (Data.Set.Set A.Name)
 codegenTag :: C.CompileOptions -> Paths -> A.ModName -> Bool -> B.ByteString -> B.ByteString -> [A.ModName] -> CodegenScope -> B.ByteString
 codegenTag opts paths mn hasNotImpl sourceHash implHash imports scope =
     let backend = case C.loopBackend opts of
-            Acton.LoopOpt.CLoops   -> "codegen-loop-c-v3"
-            Acton.LoopOpt.ZigLoops -> "codegen-loop-zig-v7"
+            Acton.LoopOpt.CLoops   -> "codegen-loop-c-v4"
+            Acton.LoopOpt.ZigLoops -> "codegen-loop-zig-v8"
     in SHA256.hash (BL.toStrict (encode (backend :: String, implHash, map modNameToString imports, selection, sourcePath, lineSource)))
   where emitLines  = not (C.dbg_no_lines opts)
         selection  = case scope of
@@ -3723,10 +3726,11 @@ runBackPasses gopts job shouldWrite onProgress = do
       (deactorized, env2) <- transform BackPassDeactorize fst (Acton.Deactorizer.deactorize env1 normalized)
       (converted, env3)   <- transform BackPassCPS        fst (Acton.CPS.convert env2 deactorized)
       (lifted, env4)      <- transform BackPassLLift      fst (Acton.LambdaLifter.liftModule env3 converted)
-      boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 lifted >>= witnessStats env4 lifted)
+      (specialised,plans) <- pass BackPassSpecialise          (pure (Acton.Specialise.specialise env4 lifted))
+      boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 specialised >>= witnessStats env4 specialised)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
       (_, hBody, cBody, supportBody, zigBody)
-                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job) (bjExtLang job)
+                          <- pass BackPassCodeGen             (Acton.CodeGen.generateWithLoops (C.loopBackend opts) plans supportInclude (bjExtHeader job) (bjExtLang job)
                                                                env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized)
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody

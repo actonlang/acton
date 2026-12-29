@@ -540,6 +540,41 @@ compilerTests =
           assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
           assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
   , fixedArrayWitnessTests
+  , testCase "numeric specialisation preserves the generic entry and checked loops" $ do
+        withSystemTempDirectory "acton-specialise" $ \tmp -> do
+          let src = tmp </> "src"
+              types = tmp </> "out/types/numeric"
+              readOutput file = BC.unpack <$> BS.readFile (types </> file)
+              fp = Fingerprint.formatFingerprint $ Fingerprint.updateFingerprintPrefix
+                     (Fingerprint.fingerprintPrefixForName "numeric") 1
+          createDirectory src
+          writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
+          forM_ ["main.act", "kernels.act", "kernels.ext.c"] $ \file ->
+            copyFile ("test/project/specialisation/src" </> file) (src </> file)
+          forM_ ["c","zig"] $ \backend -> do
+            testBuildThing ("--fast --loop-backend=" ++ backend) ExitSuccess False tmp
+            header <- readOutput "kernels.h"
+            c <- readOutput "kernels.c"
+            caller <- readOutput "main.c"
+            assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
+            assertBool "constrained fallback only" (not ("_worker_general" `isInfixOf` c))
+            assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
+            forM_ ["total","dot","scale","rows"] $ \name -> do
+              let entry = unlines $ takeWhile (/= "}") $ dropWhile
+                    (not . isInfixOf ("numericQ_kernelsQ_" ++ name ++ " (")) (lines c)
+              assertBool (name ++ " keeps its generic loop") ("$class->__getitem__" `isInfixOf` entry)
+              forM_ ["int","float"] $ \ty -> do
+                let worker = "U_" ++ ty ++ "_worker_" ++ name
+                assertBool (name ++ " calls " ++ worker) (worker `isInfixOf` entry)
+                assertBool (name ++ " guards " ++ ty) (("B_ArrayElementD_" ++ ty ++ "G_witness") `isInfixOf` entry)
+            forM_ ["int","float"] $ \ty ->
+              assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` c)
+            when (backend == "zig") $ do
+              z <- readOutput "kernels.loops.zig"
+              assertBool "specialised dot has its own reduction plan" (".orderedDot(false," `isInfixOf` z)
+              assertBool "specialised scale has its own pointwise plan" ("export fn acton_pw_" `isInfixOf` z)
+            (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
+            assertEqual (backend ++ "\n" ++ out ++ err) ExitSuccess status
   , testCase "loop backend selects kernels and invalidates their module outputs" $ do
         withSystemTempDirectory "acton-loop-backend" $ \tmp -> do
           let project = "loop_backend"
