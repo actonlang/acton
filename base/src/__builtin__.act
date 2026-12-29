@@ -1443,30 +1443,74 @@ _stdin_bytes_on_error_error = ValueError("on_error must not be set when on_stdin
 ## Builtin functions #####################################################
 
 def abs(x : Number) -> Real:
+    """Return the absolute value of x.
+
+    For a complex number, this is its distance from zero.
+
+        assert abs(complex.from_real_imag(3.0, 4.0)) == 5.0
+    """
     return x.__abs__()
 
 def all[A(Bool)](it: Iterable[A]) -> bool:
+    """Return True if all items are true or the iterable is empty.
+
+    Stop at the first item that converts to False.
+    """
     for x in it:
         if bool(x) == False:
             return False
     return True
 
 def any[A(Bool)](it: Iterable[A]) -> bool:
+    """Return True if at least one item is true.
+
+    Stop at the first item that converts to True. Return False for an
+    empty iterable.
+    """
     for x in it:
         if bool(x) == True:
             return True
     return False
 
 def ascii[A(Show)](x: A) -> str:
+    """Return str(x) in quotes, using only ASCII characters.
+
+    Each UTF-8 byte of a non-ASCII character gets its own hex escape.
+
+        assert ascii("é") == r"'\\xc3\\xa9'"
+    """
     NotImplemented
 
 def bin(x: Integral) -> str:
+    """Return x as a binary string with a 0b prefix.
+
+    A minus sign comes before the prefix. A bigint outside the range
+    of int raises ValueError.
+
+        assert bin(-5) == "-0b101"
+    """
     NotImplemented
 
 def chr(i: Integral) -> str:
+    """Return the character with Unicode code point i.
+
+    Raise ValueError if i is outside the range 0 to 0x10ffff or is a
+    surrogate code point.
+
+        assert chr(955) == "λ"
+    """
     NotImplemented
 
 def divmod [A(Integral)] (a : A, b : A) -> (A, A): 
+    """Return the quotient and remainder as the pair (a // b, a % b).
+
+    Fixed-width integers round the quotient toward zero. A bigint
+    rounds it down. Raise ZeroDivisionError if b is zero.
+
+        assert divmod(17, 5) == (3, 2)
+        assert divmod(-8, 3) == (-2, -2)
+        assert divmod(bigint(-8), bigint(3)) == (bigint(-3), bigint(1))
+    """
     return Integral.__divmod__(a,b)
 
 #def enumerate[A](it: Iterable[A], start: ?int) -> Iterator[(int,A)]:
@@ -1513,22 +1557,47 @@ mut def freeze[A](x: Freeze[A]) -> A:
     return x.freeze()
 
 def hash(x: Hashable) -> u64:
+    """Return the 64-bit hash of x with seed zero."""
     # Implemented in builtin/hasher.zig, with allocation-free specializations
     # for builtins that hash one contiguous buffer.
     NotImplemented
 
 def seed_hash(seed: u64, x: Hashable) -> u64:
+    """Return the 64-bit hash of x using the given seed.
+
+    Equal values must give the same hash for the same seed.
+
+        assert seed_hash(u64(0), "Acton") == hash("Acton")
+    """
     h = hasher(seed)
     x.hash(h)
     return h.finalize()
 
 def hex(i: Integral) -> str:
+    """Return i as a lowercase hexadecimal string with a 0x prefix.
+
+    A minus sign comes before the prefix. A bigint outside the range
+    of int raises ValueError.
+
+        assert hex(-42) == "-0x2a"
+    """
     NotImplemented
 
 def iter(x : Iterable[A]) -> Iterator[A]:
+    """Return an iterator over x.
+
+    If x is already an iterator, iter(x) returns x at its current position.
+    """
     return x.__iter__()
 
 def len(x : Collection[A]) -> int:
+    """Return the number of items in x.
+
+    In a string, each Unicode code point counts as one item.
+
+        assert len("café") == 4
+        assert len("café".encode()) == 5
+    """
     return x.__len__()
 
 class map[A,B](Iterator[B]):
@@ -1580,6 +1649,13 @@ class flatmap[A,B](Iterator[B]):
         return nothing()
 
 def max [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
+    """Return the largest value among the items and the optional default.
+
+    An empty iterable raises ValueError when dflt is None.
+
+        assert max([2, 5], 10) == 10
+        assert max([], 10) == 10
+    """
     res: ?A = dflt
     for x in it:
         if res is not None:
@@ -1592,6 +1668,13 @@ def max [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
         raise _empty_max_error
 
 def min [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
+    """Return the smallest value among the items and the optional default.
+
+    An empty iterable raises ValueError when dflt is None.
+
+        assert min([2, 5], 0) == 0
+        assert min([], 0) == 0
+    """
     res: ?A = dflt
     for x in it:
         if res is not None:
@@ -1605,12 +1688,14 @@ def min [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
 
 
 def max_def [A(Ord)] (it: Iterable[A], dflt: A) -> A:
+    """Return the largest value, counting dflt as the first item."""
     res = dflt
     for x in it:
         res = x if x > res else res
     return res
 
 def min_def [A(Ord)] (it: Iterable[A], dflt: A) -> A:
+    """Return the smallest value, counting dflt as the first item."""
     res = dflt
     for x in it:
         res = x if x < res else res
@@ -1618,12 +1703,31 @@ def min_def [A(Ord)] (it: Iterable[A], dflt: A) -> A:
 
 
 def next(x : Iterator[A]) -> maybe[A]:
+    """Advance x and return the next item wrapped in just.
+
+    Return nothing() when the iterator is exhausted.
+
+        items = iter(["apple"])
+        item = next(items)
+        assert isinstance(item, just) and item.val == "apple"
+        assert isinstance(next(items), nothing)
+    """
     return x.__next__()
 
 def ord(c: str) -> int:
+    """Return the Unicode code point of the character c.
+
+    Raise ValueError unless c contains exactly one character.
+
+        assert ord("λ") == 955
+    """
     NotImplemented
 
 def pow [A(Number)] (a : A, b : A) -> A:
+    """Return a raised to the power b, as in a ** b.
+
+    For integers, a negative exponent raises ValueError.
+    """
     return Number.__pow__(a,b)
 
 # Show on the positional row carries one renderer for each argument.
@@ -1643,12 +1747,32 @@ def print(*args, sep: str=" ", end: str="\n", err: bool=False, flush: bool=False
     NotImplemented
 
 def repr[A(Show)](x: A) -> str:
+    """Return a string representation of x for debugging.
+
+    For a string, the result includes the surrounding quotes.
+
+        assert repr("Acton") == "'Acton'"
+    """
     return Show.__repr__(x)
 
 def reversed[A](seq : Sequence[A]) -> Iterator[A]:
+    """Return an iterator over seq in reverse order, leaving seq unchanged."""
     return seq.__reversed__()
 
 def round [A(Real)] (x: A, n: ?int=None) -> A:
+    """Round x to n decimal places, keeping the type of x.
+
+    For a float, omit n to round to a whole number. A negative n
+    rounds to the left of the decimal point.
+
+    Halfway cases round toward zero for fixed-width integers and
+    away from zero for float and bigint.
+
+        assert round(3.14159, 2) == 3.14
+        assert round(2.5) == 3.0
+        assert round(15, -1) == 10
+        assert round(bigint(15), -1) == bigint(20)
+    """
     return x.__round__(n)
 
 def serialize(obj: value) -> bytes:
@@ -1665,9 +1789,18 @@ def deserialize(data: bytes) -> value:
     NotImplemented
 
 def sorted [A(Ord)] (iter: Iterable[A]) -> list[A]:
+    """Return a new list with the items of iter in ascending order."""
     NotImplemented
 
 def sum [A(Plus)] (it: Iterable[A], start: ?A=None) -> A:
+    """Return the sum of the items, added from left to right.
+
+    The initial value is start, or the zero value of the item type if
+    start is None. An empty iterable gives the initial value.
+
+        assert sum([2, 3], 10) == 15
+        assert sum(["ab", "cd"]) == "abcd"
+    """
     if start is not None:
         res = start
     else:
@@ -1697,9 +1830,21 @@ class zip[A,B](Iterator[(A,B)]):
         return nothing()
 
 def gcd(a : bigint, b :bigint) -> bigint:
+    """Return the greatest common divisor of a and b, or zero if both are zero."""
     NotImplemented
 
 def xgcd(a : bigint, b : bigint) -> (bigint, bigint, bigint):
+    """Return the greatest common divisor and its Bézout coefficients.
+
+    The result is a triple (d, s, t) such that d is gcd(a, b) and
+    s * a + t * b == d.
+
+        a = bigint(30)
+        b = bigint(18)
+        d, s, t = xgcd(a, b)
+        assert d == bigint(6)
+        assert s * a + t * b == d
+    """
     NotImplemented
 
 def type(a: ?value) -> str:
@@ -1714,6 +1859,7 @@ def type(a: ?value) -> str:
     NotImplemented
 
 def actorid() -> str:
+    """Return the ID of the current actor as a string."""
     NotImplemented
 
 def _utf8_char_len(data: bytes, i: int) -> int:
