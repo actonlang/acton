@@ -554,12 +554,29 @@ compilerTests =
                      (Fingerprint.fingerprintPrefixForName "numeric") 1
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
-          forM_ ["main.act", "kernels.act", "kernels.ext.c"] $ \file ->
+          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           testBuildThing "--fast" ExitSuccess False tmp
           header <- readOutput "kernels.h"
           c <- readOutput "kernels.c"
           caller <- readOutput "main.c"
+          selected <- readOutput "selection.c"
+          let both = ["int","float"]
+              checkSelection (name,expected) = do
+                let prefix = "numericQ_selectionQ_"
+                    entry = unlines $ takeWhile (/= "}") $ dropWhile
+                      (not . isInfixOf (prefix ++ name ++ " (")) (lines selected)
+                assertBool (name ++ " must be present") (not (null entry))
+                forM_ both $ \ty -> do
+                  let worker = prefix ++ "U_" ++ ty ++ "_worker_" ++ name
+                      wanted = ty `elem` expected
+                  assertEqual (worker ++ " declaration") wanted ((worker ++ " (") `isInfixOf` selected)
+                  assertEqual (worker ++ " dispatch") wanted ((worker ++ "(") `isInfixOf` entry)
+          mapM_ checkSelection
+            [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
+            , ("nested_arg",both), ("pick",["float"])
+            , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
+            , ("indirect",[]), ("plain",[]), ("twice",[]) ]
           assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
           assertBool "constrained fallback only" (not ("_worker_general" `isInfixOf` c))
           assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
