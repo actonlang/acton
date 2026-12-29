@@ -124,6 +124,19 @@ actor main(env):
             check(env, str(empty) == "[||]" and repr(empty) == "[||]",
                   "wrong empty array representation")
 
+            # Exercise the boxed witness path, where empty arrays have no buffer.
+            empty_floats: array[float] = array(0)
+            try:
+                generic_set(empty, 0, 7)
+                check(env, False, "expected IndexError writing empty int array")
+            except IndexError:
+                pass
+            try:
+                generic_set(empty_floats, 0, 1.25)
+                check(env, False, "expected IndexError writing empty float array")
+            except IndexError:
+                pass
+
             expect_index_error(env, ints, -1)
             expect_index_error(env, ints, 4)
             expect_float_index_errors(env, floats, -1)
