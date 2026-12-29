@@ -421,6 +421,8 @@ module Acton.Compile
   , readSourceFileMeta
   , fileMeta
   , docIndexEntry
+  , docPagePath
+  , adjustDocImports
   , parseActSource
   , parseActFile
   , awaitOutputs
@@ -3292,6 +3294,28 @@ writeTydb env source sourceImports checked hashed onProgress =
       doc (checkedInterface checked) (checkedModule checked)
   where I.NModule _ _ doc = checkedInterface checked
 
+-- | Resolve the imports of a file for acton doc without planning a build,
+-- fetching dependencies or pruning outputs. Keep stdout for the document.
+adjustDocImports :: C.GlobalOptions -> Paths -> A.Module -> IO (A.Module, Data.Set.Set A.ModName)
+adjustDocImports gopts paths written
+  | isTmp paths || null imports = return (written, Data.Set.empty)
+  | otherwise = do
+      projects <- discoverAvailableProjects gopts{ C.quiet = True } paths
+      sources <- forM (M.elems projects) $ \ctx -> do
+          modules <- enumerateProjectModules ctx
+          return [(TaskKey (projRoot ctx) mn, file) | (file, mn) <- modules]
+      let index = ModuleIndex projects (M.fromList (concat sources))
+      either throwProjectError return (checkImportPrefixes index paths imports >>
+                                      checkImportDependencies index paths (A.modname written) imports)
+      let providers = resolveProviders index paths imports
+      return (adjustImports providers written, docLinkTargets paths providers)
+  where imports = A.importsOf written
+
+-- | Only modules of this project have pages in its documentation tree.
+docLinkTargets :: Paths -> M.Map A.ModName TaskKey -> Data.Set.Set A.ModName
+docLinkTargets paths providers = Data.Set.fromList
+    [tkMod key | key <- M.elems providers, tkProj key == projPath paths]
+
 -- | The most names a module can have and still get a documentation page.
 docNameCountThreshold :: Int
 docNameCountThreshold = 10000
@@ -3315,16 +3339,18 @@ docOutputs env parsed checked hashed =
   where
     I.NModule _ iface _ = checkedInterface checked
     writeDoc            = writeDocPage (buildOptions (moduleBuild env)) (pathsOf env) (nameOf env) (docTag (hashedSource hashed) (hashedPub hashed))
-                            (renderDocPage (nameOf env) (checkedInterface checked) (checkedScope checked) (checkedTypeEnv checked) parsed)
+                            (renderDocPage env (checkedInterface checked) (checkedScope checked) (checkedTypeEnv checked) parsed)
 
 -- | A module's documentation page: its public names as --sigs simplifies
 -- them, in the scope the module is checked in, with the docstrings of its
 -- parsed source.  The module's entry in the type environment, which only
 -- __builtin__ has, gives the names when there is one.
-renderDocPage :: A.ModName -> I.NModule -> Acton.Env.Env0 -> Acton.Env.Env0 -> A.Module -> String
-renderDocPage mn (I.NModule imports iface doc) scope typeEnv parsed =
-    DocP.printHtmlDoc (I.NModule imports simplified doc) parsed
-  where publicIface = Acton.Env.publicTEnv iface
+renderDocPage :: ModuleEnv -> I.NModule -> Acton.Env.Env0 -> Acton.Env.Env0 -> A.Module -> String
+renderDocPage env (I.NModule imports iface doc) scope typeEnv parsed =
+    DocP.printProjectHtmlDoc targets (I.NModule imports simplified doc) parsed
+  where mn          = nameOf env
+        targets     = docLinkTargets (pathsOf env) (gtImportProviders (moduleTask env))
+        publicIface = Acton.Env.publicTEnv iface
         moduleTypes = maybe publicIface Acton.Env.modulePublicTEnv (Acton.Env.lookupModuleInfo mn typeEnv)
         simplified  = simp (define publicIface (setMod mn scope)) moduleTypes
 
@@ -3403,7 +3429,7 @@ refreshDocPage env tag = do
         let adjusted = adjustImports (gtImportProviders (moduleTask env)) m
         interface <- InterfaceFiles.readModuleIface (tydbOf env)
         scope     <- Acton.Env.mkEnv (searchPath paths) (moduleBase env) adjusted
-        writeDocPage (buildOptions build) paths mn tag (renderDocPage mn interface scope (Converter.convEnvProtos scope) adjusted)
+        writeDocPage (buildOptions build) paths mn tag (renderDocPage env interface scope (Converter.convEnvProtos scope) adjusted)
   where build = moduleBuild env
         paths = pathsOf env
         mn    = nameOf env

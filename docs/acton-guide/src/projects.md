@@ -42,13 +42,16 @@ Currently, the dependency name must match this project's `name`.
 ## API documentation
 
 `acton build` generates an HTML index at `out/doc/index.html`. Run
-`acton doc` from the project root to open it. On a module page,
-hover over a generic type or focus it with the keyboard to see its
-constraints and highlight the other uses of that type parameter.
+`acton doc` anywhere in the project to open it. On a module page,
+follow a type name to its definition in the project. Types from
+dependencies and system libraries appear as plain text. Hover over a
+generic type or focus it with the keyboard to see its constraints and
+highlight the other uses of that type parameter.
 
 To read one module in the terminal or save it in another format, pass
-its source file. Build the project first so Acton can read the type
-information for imported modules.
+its source file. If Acton needs type information for an imported package,
+it fetches the project dependencies and type checks the module and its
+imports. For imports from the same project, run `acton build` first.
 
 ```console
 acton doc -t src/hello.act

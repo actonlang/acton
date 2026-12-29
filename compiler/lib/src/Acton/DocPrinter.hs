@@ -18,6 +18,7 @@ module Acton.DocPrinter
     , terminalStyle
     , printMdDoc
     , printHtmlDoc
+    , printProjectHtmlDoc
     , generateDocIndex
     ) where
 
@@ -48,6 +49,10 @@ printMdDoc = renderModule Markdown
 
 printHtmlDoc :: NModule -> Module -> String
 printHtmlDoc = renderModule Html
+
+-- A project's HTML pages can only link to modules in the same doc tree.
+printProjectHtmlDoc :: Set.Set ModName -> NModule -> Module -> String
+printProjectHtmlDoc targets = renderModuleWithLinks (`Set.member` targets) Html
 
 -- Keep the terminal's own palette unless it advertises both true colour
 -- and a known background. COLORFGBG's last field is the background index.
@@ -152,6 +157,7 @@ data Binding = Binding { owner :: String, displayVar :: TVar, constraints :: [TC
 data Context = Context
     { format :: Format
     , current :: ModName
+    , linkModule :: ModName -> Bool
     , localTypes :: Set.Set Name
     , aliases :: Map.Map ModName ModName
     , imported :: Map.Map Name (ModName, Name)
@@ -206,13 +212,14 @@ moduleFile mn = intercalate "/" (modPath mn) ++ ".html"
 typeLink :: Context -> QName -> Maybe String
 typeLink ctx qn = case qn of
     NoQ n | Set.member n (localTypes ctx) -> Just ('#' : typeId n)
-          | otherwise -> uncurry link <$> Map.lookup n (imported ctx)
-    QName m n -> Just (link (Map.findWithDefault m m (aliases ctx)) n)
+          | otherwise -> uncurry link =<< Map.lookup n (imported ctx)
+    QName m n -> link (Map.findWithDefault m m (aliases ctx)) n
     GName m n | m == mBuiltin -> Nothing
-              | otherwise -> Just (link m n)
+              | otherwise -> link m n
   where
-    link m n | m == current ctx = '#' : typeId n
-             | otherwise = prefix ++ moduleFile m ++ "#" ++ typeId n
+    link m n | m == current ctx = Just ('#' : typeId n)
+             | linkModule ctx m = Just (prefix ++ moduleFile m ++ "#" ++ typeId n)
+             | otherwise = Nothing
     prefix = concat (replicate (length (modPath (current ctx)) - 1) "../")
 
 typeLabel :: Context -> QName -> String
@@ -486,7 +493,10 @@ declaration fmt scope header doc sections = blocks (intro : map section nonempty
               | otherwise = "<div class=\"attribute-item\">" ++ sig ++ "</div>"
 
 renderModule :: Format -> NModule -> Module -> String
-renderModule fmt (NModule _ te moduleDoc) (Module mn imports _ stmts) = case fmt of
+renderModule = renderModuleWithLinks (const True)
+
+renderModuleWithLinks :: (ModName -> Bool) -> Format -> NModule -> Module -> String
+renderModuleWithLinks link fmt (NModule _ te moduleDoc) (Module mn imports _ stmts) = case fmt of
     Terminal style -> blocks (titled (bold style label) " - " : body : entries) ++ "\n"
     Markdown -> blocks (titled ("# " ++ codeSpan label) ": " : markdownDoc body : entries) ++ "\n"
     Html -> htmlPage label $ unlines $
@@ -501,7 +511,7 @@ renderModule fmt (NModule _ te moduleDoc) (Module mn imports _ stmts) = case fmt
     titled prefix separator = prefix ++ if null title then "" else separator ++ title
     ds = declarations stmts
     entries = map (renderDecl ctx (docTEnv te)) ds
-    ctx = Context fmt mn types modules names Map.empty
+    ctx = Context fmt mn link types modules names Map.empty
     types = Set.fromList [dname d | d <- ds, isType d]
     isType Def{} = False
     isType Extension{} = False
