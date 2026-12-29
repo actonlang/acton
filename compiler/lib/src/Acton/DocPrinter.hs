@@ -313,10 +313,14 @@ renderAnnotation ctx = maybe "" (\t -> ": " ++ renderType ctx t)
 -- by *args or **kwargs do not introduce stray generics.
 shownQBinds :: Context -> QBinds -> QBinds -> [Parameter] -> Maybe Type -> QBinds
 shownQBinds ctx written inferred params result =
-    written ++ [b | b@(QBind v _) <- inferred, v `elem` used, v `notElem` qbound written,
-                    Map.notMember v (generics ctx)]
+    written ++ [b | b@(QBind v _) <- inferred, v `elem` used, local v] ++
+    [QBind v [] | v <- used, local v, v `notElem` qbound inferred]
   where
-    used = grow (qbound written ++ concatMap shown (catMaybes (result : [t | Parameter _ _ t _ <- params])))
+    -- acton build simplifies the interface for display. It drops the
+    -- binders of unconstrained generics but keeps their uses in the types.
+    local v = v /= tvSelf && v `notElem` qbound written && Map.notMember v (generics ctx)
+    types = [t | Parameter _ _ (Just t) _ <- params] ++ maybeToList result
+    used = grow (nub (qbound written ++ concatMap shown types))
     grow vs = case nub [w | QBind v ps <- written ++ inferred, v `elem` vs,
                             TC _ ts <- ps, w <- concatMap shown ts, w `notElem` vs] of
         [] -> vs
