@@ -912,16 +912,26 @@ bytesLiteralCombo = plainbytesLiteral <|> rawbytesLiteral <?> "bytes literal"
 rawStringLiteral :: Parser S.Expr
 rawStringLiteral = S.Strings NoLoc . concat <$> some rawstrLiteral <?> "string literal"
 
--- Docstring parser - parses strings with normal escape handling but no interpolation
-docstringLiteral :: Parser S.Expr
-docstringLiteral = (do
-    parts <- some docstringPlainLiteral
-    return $ S.Strings NoLoc [concat (concat parts)]
-  ) <?> "docstring"
-  where
-    docstringPlainLiteral =
-          plainstrLiteral
-      <|> rawstrLiteral
+-- Docstrings use normal escape handling, without interpolation.
+docstringLiteral :: Parser String
+docstringLiteral = do
+    parts <- some (plainstrLiteral <|> rawstrLiteral) <?> "docstring"
+    return (cleanDocstring (unescapeString (concatMap concat parts)))
+
+-- The line beside the opening quotes starts at a different column. Remove
+-- the common margin of the remaining lines, preserving relative indentation
+-- (e.g. code examples) and blank lines inside the docstring.
+cleanDocstring :: String -> String
+cleanDocstring input = case lines input of
+    [] -> ""
+    first:rest -> intercalate "\n" $ trim (dropWhile isSpace first : map dedent rest)
+      where
+        margin = case [length (takeWhile isSpace l) | l <- rest, not (all isSpace l)] of
+            [] -> 0
+            widths -> minimum widths
+        dedent l | all isSpace l = ""
+                 | otherwise = drop margin l
+        trim = dropWhileEnd null . dropWhile null
 
 -- Explicit f-string syntax (f"...") - kept for compatibility
 -- Note: Regular strings ("...") also support interpolation via the unified parser
@@ -1544,22 +1554,13 @@ braces p = withCtx PAR (L.symbol sc2 "{" *> p <* (char '}' <?> "closing '}'")) <
 
 --- Top-level parsers ------------------------------------------------------------
 
-module_docstring :: Parser String
-module_docstring = do
-    S.Strings _ ss <- addLoc docstringLiteral
-    return (unescapeString (concat ss))
-
 file_input :: Parser ([S.Import], Maybe String, S.Suite)
-file_input = scn *> do
-    -- Allow optional module docstring before imports
-    mbDocstring <- optional (try (L.nonIndented scn module_docstring <* eol <* scn))
-    is <- imports
+file_input = do
+    (is, mbDocstring) <- import_input
     s <- regroupTopDecls <$> withCtx TOP top_suite
     checkModuleBindings s
     eof
     return (is, mbDocstring, s)
-
--- (((,) <$> imports <*> withCtx TOP top_suite) <* eof)
 
 import_input :: Parser ([S.Import], Maybe String)
 import_input = do
@@ -1568,7 +1569,7 @@ import_input = do
 
 module_header_with_offset :: Parser ([S.Import], Maybe String, Int)
 module_header_with_offset = scn *> do
-    mbDocstring <- optional (try (L.nonIndented scn module_docstring <* eol <* scn))
+    mbDocstring <- optional (try (L.nonIndented scn docstringLiteral <* eol <* scn))
     is <- imports
     off <- getOffset
     return (is, mbDocstring, off)
@@ -2569,9 +2570,9 @@ simple_stmt_with_docstring small = do
 
 docstringSmallStmt :: Parser (Maybe String, S.Suite)
 docstringSmallStmt = do
-    S.Strings _ ss <- addLoc docstringLiteral
+    doc <- docstringLiteral
     _ <- lookAhead (void (char ';') <|> void eol <|> eof)
-    return (Just (unescapeString (concat ss)), [])
+    return (Just doc, [])
 
 
 unescapeString :: String -> String

@@ -3393,6 +3393,30 @@ main = do
         testParse env0 ["docstrings"]
         testDocstrings env0 "docstrings"
 
+        it "preserves indented examples when printing and reparsing a method" $ do
+          let src = unlines
+                [ "class Example:"
+                , "    \"Title\\n\" r\"    path\\name\""
+                , "    def show(self):"
+                , "        \"\"\""
+                , "        Example"
+                , ""
+                , "            run(\"{value}\")"
+                , "        \"\"\""
+                , "        pass"
+                ]
+              parse s = P.parseModule (S.modName ["example"]) "example.act" s Nothing
+              docs ss = concat [S.ddoc d : docs (S.declbody d) | S.Decl _ ds <- ss, d <- ds]
+          parsed <- liftIO $ parse src
+          docs (S.mbody parsed) `shouldBe`
+            [Just "Title\npath\\name", Just "Example\n\n    run(\"{value}\")"]
+          let printed = prstr parsed
+          printed `shouldContain` "        \"\"\"\n        Example\n\n            run("
+          reparsed <- liftIO $ parse printed
+          reparsed `shouldBe` parsed
+          DocP.printMdDoc (I.NModule [] [] Nothing) parsed `shouldContain`
+            "Example\n\n    run(\"{value}\")"
+
       describe "Structural indentation" $ do
         forM_ ["    ", "\t"] $ \indent ->
           it ("accepts consistent " ++ show indent ++ " indentation") $ do
@@ -4877,7 +4901,16 @@ main = do
               , "    \"\"\""
               , "    pass"
               ]
-        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>" src Nothing
+            parse s = P.parseModule (S.modName ["example"]) "<example>" s Nothing
+        parsed <- liftIO $ parse src
+        S.mdoc parsed `shouldBe` Just "Title\n\nBody"
+        [S.ddoc d | S.Decl _ ds <- S.mbody parsed, d <- ds] `shouldBe`
+          [Just "Summary\n\nExample\n    if True:\n        pass"]
+        (_, headerDoc) <- liftIO $ P.parseModuleHeader "<example>" src
+        headerDoc `shouldBe` S.mdoc parsed
+        expectChunkedParseMatchesSerial src
+        reparsed <- liftIO $ parse (prstr parsed)
+        reparsed `shouldBe` parsed
         let nm = I.NModule [] [] (S.mdoc parsed)
         DocP.printAsciiDoc False nm parsed `shouldBe`
           "example - Title\n\nBody\n\nexample()\n  Summary\n\n  Example\n      if True:\n          pass\n"

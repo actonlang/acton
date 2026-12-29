@@ -1,9 +1,11 @@
-"""Module docstring for syntax1 test.
+"""
+Module docstring for syntax1 test.
 This tests docstring support across all language constructs.
 """
 import net
 def add (x : int, y : int) -> int:
-    """Add two numbers together.
+    """
+    Add two numbers together.
 
     This function takes two integers and returns their sum.
     """
@@ -14,12 +16,14 @@ def add (x : int, y : int) -> int:
 
 # recursive group:
 class Calculator:
-    """A calculator class with basic operations.
+    """
+    A calculator class with basic operations.
 
     This class provides methods for arithmetic operations.
     """
     def multiply (self, x : int, y : int) -> int:
-        """Multiply two numbers.
+        """
+        Multiply two numbers.
 
         Args:
             x: First number
@@ -33,7 +37,8 @@ class Calculator:
         """Divide x by y."""
         return float(x) / float(y)
 actor Counter (name : str):
-    """An actor that counts things.
+    """
+    An actor that counts things.
 
     This actor maintains a count and can increment it.
     """
@@ -46,14 +51,16 @@ actor Counter (name : str):
         """Get the current count value."""
         return count
 protocol Drawable:
-    """Protocol for objects that can be drawn.
+    """
+    Protocol for objects that can be drawn.
 
     Any class implementing this protocol must provide a draw method.
     """
     draw : () -> None
     get_color : () -> str
 extension Calculator (Drawable):
-    """Extension to make Calculator drawable.
+    """
+    Extension to make Calculator drawable.
 
     This adds drawing capabilities to the Calculator class.
     """
