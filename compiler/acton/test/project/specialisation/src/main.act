@@ -1,3 +1,4 @@
+import selection
 import kernels as k
 
 
@@ -60,4 +61,5 @@ actor main(env):
                 raise ValueError("wrong writes before bounds error")
         else:
             raise ValueError("missing bounds error on update")
+        selection.check()
         env.exit(0)

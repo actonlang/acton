@@ -21,13 +21,27 @@ generator emits private functions in the same `.zig` module as `dot`.
 
 ## Selection
 
-The first version considers ordinary top-level pure and mutating functions
-with one type variable of kind Type and any number of length variables.
-The lifted body must have a loop and an indexing witness for the element
-type. The element must require `ArrayElement` and `Plus` or `Times[A]`.
-An additional `Eq` constraint is supported. A further constraint, such as
-`Show`, leaves the function generic. The pass looks for these features in
-the function body without estimating how often the element operations run.
+The pass considers top-level pure and mutating functions with one element
+type variable `A` of kind Type and any number of length variables. It
+requires `ArrayElement` and either `Plus` or `Times[A]`. It also accepts
+`Eq`. Further constraints, such as `Show`, leave the function generic.
+
+For each of `int` and `float`, the pass looks for an operation on `A` that
+Boxing can unbox in a loop condition or body. It follows witness bindings
+and examines calls inside branches, nested loops and argument expressions.
+One qualifying operation suffices, regardless of the trip count.
+
+* Addition, multiplication, their in-place forms and equality or inequality
+  on `A` qualify, even in a loop without indexing.
+* Reads and writes qualify when Boxing has a raw accessor for the concrete
+  receiver and index expression. For example, a read of `FixedArray[N, A]`
+  alone selects only the `float` worker. Matrix access needs an explicit
+  pair of indices that Boxing can split.
+
+Setting up a witness, forwarding it to a helper, taking an array's length
+or doing arithmetic on an unrelated integer index does not qualify.
+Operations before or after a loop, including its `else` suite, count only
+if they are themselves inside an enclosing loop.
 
 Only positional parameters with known representations qualify. An element
 argument or result can cross the boundary through unboxing or boxing.

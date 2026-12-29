@@ -554,7 +554,7 @@ compilerTests =
                      (Fingerprint.fingerprintPrefixForName "numeric") 1
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
-          forM_ ["main.act", "kernels.act", "kernels.ext.c"] $ \file ->
+          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ [False, True] $ \zig -> do
             let flags = if zig then "--fast --zig-codegen" else "--fast"
@@ -580,6 +580,12 @@ compilerTests =
             header <- readOutput (if zig then "kernels.h.zig" else "kernels.h")
             kernels <- readOutput ("kernels" ++ suffix)
             caller <- readOutput ("main" ++ suffix)
+            selected <- readOutput ("selection" ++ suffix)
+            mapM_ (checkSelection "selection" selected)
+              [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
+              , ("nested_arg",both), ("pick",["float"])
+              , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
+              , ("indirect",[]), ("plain",[]), ("twice",[]) ]
             mapM_ (checkSelection "kernels" kernels)
               [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[]) ]
             assertBool "workers are private" (not ("_worker_" `isInfixOf` header))

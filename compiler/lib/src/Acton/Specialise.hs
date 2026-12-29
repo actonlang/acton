@@ -5,15 +5,17 @@ module Acton.Specialise (specialise, Plans, Entry(..), WorkerCall(..)) where
 
 import Acton.Builtin
 import qualified Acton.Boxing as Boxing
-import Acton.Env (Env0)
+import Acton.Env (Env0, unalias)
 import Acton.LoopOpt (isNormalizedForIterator)
 import Acton.Names (assigned, isWitness)
 import Acton.Subst (vsubst)
 import Acton.Syntax
 import Acton.Transform (termsubst)
-import Control.Monad (guard)
+import Acton.WitnessSharing (walkExpr, walkStmt)
+import Control.Monad (foldM, guard, void)
+import Data.Either (isLeft)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 
 -- Construct the calling convention at the same time as the worker. CodeGen
 -- never infers it from a name or from the already boxed parameter types.
@@ -58,8 +60,10 @@ candidate Def{dname=Name{}, qbinds=qs, pos=p, kwd=KwdNIL, ann=Just result,
               dbody=b, deco=NoDec, dfx=fx} = do
     guard (fx == fxPure || fx == fxMut)
     [a] <- pure [v | QBind v _ <- qs, tvkind v /= KLength]
-    guard (tvkind a == KType && any loop b && any (indexes (tVar a)) b)
+    guard (tvkind a == KType)
     ps <- params p
+    -- Reject unrelated polymorphic functions before walking their bodies.
+    guard (any (\(n,t) -> isWitness n && t == tCon (TC qnArrayElement [tVar a])) ps)
     let writes = assigned b
     guard (all (\(n,_) -> not (isWitness n) || n `notElem` writes) ps)
     return (a,ps,result)
@@ -67,20 +71,58 @@ candidate Def{dname=Name{}, qbinds=qs, pos=p, kwd=KwdNIL, ann=Just result,
     params PosNIL = Just []
     params (PosPar n (Just t) Nothing rest) = ((n,t):) <$> params rest
     params _ = Nothing
-    loop While{} = True
-    loop _ = False
-    indexes a (Assign _ [PVar _ w (Just (TCon _ (TC q [_,_,item])))] _) =
-        isWitness w && q `elem` [qnIIndexed, qnMutIndexed] && item == a
-    indexes _ _ = False
 candidate _ = Nothing
+
+-- Look for an operation that becomes unboxed in this particular worker.
+-- Witness construction alone is not evidence of use. Keep the lifted
+-- bindings in scope at each call and stop at the first qualifying use.
+usefulLoop :: Env0 -> TVar -> Type -> [(Name,Type)] -> Suite -> Bool
+usefulLoop env a ty ws = isLeft . suite False (Map.fromList ws)
+  where
+    suite repeated scope ss = ss <$ foldM (statement repeated) scope ss
+    statement repeated scope s = do
+        let once = suite repeated scope
+            loop = suite True scope
+            test = visit scope
+        case s of
+            -- Normalizer moves a while's condition and its one-time else
+            -- suite into a leading guard. The condition repeats, the exit
+            -- suite only repeats if this loop is itself inside another loop.
+            While _ (Bool _ True) (If _ [Branch c [Pass _]] exit : body) [] ->
+                void (test c) >> void (once exit) >> void (loop body)
+            While _ c body exit ->
+                void (test c) >> void (loop body) >> void (once exit)
+            _ -> void (walkStmt (if repeated then test else pure) once s)
+        return $ case s of
+            Assign _ [PVar _ w (Just t)] _ | isWitness w -> Map.insert w t scope
+            _ -> scope
+
+    visit scope (Call _ (Dot _ (Var _ (NoQ w)) attr) args KwdNil)
+        | Just (TCon _ (TC q ts)) <- Map.lookup w scope,
+          useful q ts attr (posargs args) = Left ()
+    visit scope e = walkExpr (visit scope) e
+
+    av = tVar a
+    useful q [t] attr [_,_]
+        | t == av, q == qnPlus = attr == addKW || attr == iaddKW
+        | t == av, q == qnEq = attr == eqKW || attr == neKW
+    useful q [t,u] attr [_,_]
+        | q == qnTimes, t == av, u == av = attr `elem` [addKW,iaddKW,mulKW,imulKW]
+    useful q [receiver,_,item] attr args
+        | q `elem` [qnIIndexed,qnMutIndexed], item == av =
+            let concrete = unalias env (vsubst [(a,ty)] receiver)
+            in isJust (Boxing.rawArrayAccessor concrete attr args) ||
+               isJust (Boxing.rawMatrixAccessor concrete attr args)
+    useful _ _ _ _ = False
 
 worker :: Env0 -> Decl -> TVar -> [(Name,Type)] -> Type -> (Type,Int) -> Maybe (Decl,WorkerCall)
 worker env f a ps result (ty,offset) = do
     let ws = [(n,t) | (n,t) <- ps, protocolParam n t]
         args = [(n,t) | (n,t) <- ps, not (protocolParam n t)]
         arithmetic = [n | (n,t) <- ws, t == plus || t == times]
-    guard (element `elem` map snd ws && not (null arithmetic))
+    guard (not (null arithmetic))
     guard (all supported (result : map snd args))
+    guard (usefulLoop env a ty ws (dbody f))
     bindings <- mapM resolve ws
     let target = Internal BoxPass (packText (nstr scalar ++ "_worker_" ++ nstr (dname f))) 0
         plan = WorkerCall target [(n,q) | (n,_,q) <- bindings]
