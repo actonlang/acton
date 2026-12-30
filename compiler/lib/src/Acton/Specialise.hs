@@ -7,7 +7,7 @@ import Acton.Builtin
 import qualified Acton.Boxing as Boxing
 import Acton.Env (Env0, unalias)
 import Acton.LoopOpt (isNormalizedForIterator)
-import Acton.Names (assigned, isWitness)
+import Acton.Names (assigned, isWitness, witAttr)
 import Acton.Subst (vsubst)
 import Acton.Syntax
 import Acton.Transform (termsubst)
@@ -23,7 +23,7 @@ type Plans = Map.Map Name Entry
 data Entry = PrivateWorker | Dispatch [WorkerCall]
 data WorkerCall = WorkerCall
     { targetName :: Name
-    , checks :: [(Name, QName)]
+    , checks :: [(Name, Boxing.StaticWitness)]
     , arguments :: [(Name, Maybe Type)] -- unbox only element arguments
     , boxResult :: Maybe Type
     }
@@ -105,7 +105,9 @@ usefulLoop env a ty ws = isLeft . suite False (Map.fromList ws)
     av = tVar a
     useful q [t] attr [_,_]
         | t == av, q == qnPlus = attr == addKW || attr == iaddKW
+        | t == av, q == qnMinus = attr == subKW || attr == isubKW
         | t == av, q == qnEq = attr == eqKW || attr == neKW
+        | t == av, q == qnOrd = attr `elem` [eqKW,neKW,ltKW,leKW,gtKW,geKW]
     useful q [t,u] attr [_,_]
         | q == qnTimes, t == av, u == av = attr `elem` [addKW,iaddKW,mulKW,imulKW]
     useful q [receiver,_,item] attr args
@@ -120,14 +122,13 @@ worker env f a ps result (ty,offset) = do
     let ws = [(n,t) | (n,t) <- ps, protocolParam n t]
         args = [(n,t) | (n,t) <- ps, not (protocolParam n t)]
         arithmetic = [n | (n,t) <- ws, t == plus || t == times]
-    guard (not (null arithmetic))
     guard (all supported (result : map snd args))
     guard (usefulLoop env a ty ws (dbody f))
     bindings <- mapM resolve ws
     let target = Internal BoxPass (packText (nstr scalar ++ "_worker_" ++ nstr (dname f))) 0
-        plan = WorkerCall target [(n,q) | (n,_,q) <- bindings]
+        plan = WorkerCall target [(n,sw) | (n,_,sw) <- bindings]
                         [(n,convert t) | (n,t) <- args] (convert result)
-        bind (n,t,q) = sAssign (pVar n (vsubst sub t)) (eCallV q [])
+        bind (n,t,sw) = sAssign (pVar n (vsubst sub t)) (Boxing.staticWitnessExpr sw)
         body = cloneBody ty arithmetic offset (vsubst sub (dbody f))
         def = f{dname=target, qbinds=[q | q@(QBind v _) <- qbinds f, v /= a],
                 pos=pospar (vsubst sub args), ann=Just (vsubst sub result),
@@ -142,7 +143,7 @@ worker env f a ps result (ty,offset) = do
               | otherwise = Nothing
     -- Other parameters must retain their representation after substitution.
     -- In particular FixedArray[8,A] can change its calling convention.
-    supported t | t == av || t == tNone || t == tInt = True
+    supported t | t == av || t == tNone || t == tInt || t == tBool = True
     supported t@TCon{} = not (Boxing.isUnboxable t || Boxing.isUnboxable (vsubst sub t))
     supported _ = False
 
@@ -150,15 +151,19 @@ worker env f a ps result (ty,offset) = do
     element = tCon (TC qnArrayElement [av])
     plus = tCon (TC qnPlus [av])
     times = tCon (TC qnTimes [av,av])
-    -- These are the canonical builtin implementations. Check the same
-    -- static object we bind in the worker, including inherited operations.
+    -- Plus and Times share the numeric witness, as Eq shares Ord. Minus
+    -- is a separate witness reached through a field of the numeric one.
+    -- Keep that path for both the entry guard and the worker binding.
+    witness cls = eCallV (gBuiltin (Derived cls scalar)) []
+    minus = tCon (TC qnMinus [av])
+    box = Boxing.boxEnv env
     resolve (n,t) = do
-        cls <- lookup t [(element,nArrayElement), (plus,number), (times,number),
-                         (tCon (TC qnEq [av]),nOrd)]
-        let q = gBuiltin (Derived cls scalar)
-        sw <- Boxing.staticWitnessOf (Boxing.boxEnv env) (eCallV q [])
-        guard (Boxing.swObjectName sw == q && null (Boxing.swObjectPath sw))
-        return (n,t,q)
+        expr <- lookup t [(element,witness nArrayElement), (plus,witness number),
+                          (times,witness number), (minus,eDot (witness number) (witAttr qnMinus)),
+                          (tCon (TC qnEq [av]),witness nOrd), (tCon (TC qnOrd [av]),witness nOrd)]
+        sw <- Boxing.staticWitnessOf box expr
+        guard (t /= minus || isJust (Boxing.staticWitnessMethodClass box sw subKW))
+        return (n,t,sw)
 
 -- After lifting, for loops are assignments and while/if suites. Rename
 -- iterator uses and bindings together. A guarded builtin arithmetic witness
