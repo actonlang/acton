@@ -127,40 +127,9 @@ const BoolD_object = opaque {
     }
 };
 
-// struct $TableG_class in class_hierarchy.h
-const TableClass = extern struct {
-    name: [*:0]const u8,
-    descriptor: usize,
-    // The number of buckets of a table of the class
-    size: u64,
-
-    pub const c_name = "struct $TableG_class";
-    pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr" };
-
-    // Fills classes, the classes of the tables of 2^i buckets, with name and
-    // the descriptor of scan
-    fn initAll(classes: [*]TableClass, name: [*:0]u8, scan: MarkProc) callconv(.c) void {
-        const descriptor = c.acton_gc_scan_descriptor(scan);
-        for (classes[0..64], 0..) |*class, i| class.* = .{ .name = name, .descriptor = descriptor, .size = @as(u64, 1) << @intCast(i) };
-    }
-
-    // A table of size bytes of class, cleared but for its first word, class.
-    // It is an object of the class kind, like those of acton_new, but it can
-    // be too large for the memory there is, which raises MemoryError.
-    fn newTable(size: usize, class: *TableClass) callconv(.c) *anyopaque {
-        return common.make(.class, class, size);
-    }
-};
-
-const MsEntry = common.Opaque("struct GC_ms_entry");
-
-// GC_mark_proc in gc/gc_mark.h, where the words are GC_word
-const MarkProc = *const fn ([*]usize, *MsEntry, *MsEntry, usize) callconv(.c) *MsEntry;
-
 // What this file uses of C
 pub const c = struct {
     pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
-    pub extern fn acton_gc_scan_descriptor(scan: MarkProc) usize;
 };
 
 // unmangle_name: the name of a class as Acton writes it, without the prefix
@@ -198,8 +167,6 @@ pub fn text(class: *const Class, self: *const anyopaque) *Str {
 pub const c_exports = .{
     .{ "unmangle_name", &unmangleName },
     .{ "$SerializableG_methods", &Serializable.methods },
-    .{ "$TableG_init_classes", &TableClass.initAll },
-    .{ "$TableG_new", &TableClass.newTable },
     .{ "B_valueD_", Value },
     .{ "B_objectD_", Object },
     .{ "B_ShowD_valueD_", ShowD_value },

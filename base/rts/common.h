@@ -331,14 +331,14 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 //   than ACTON_GC_COUNT_KINDS pointers before one.
 // C code that allocates an object by hand names the kind at the site,
 // whatever the field list gives. Where the C code of base makes bytearrays,
-// lists and flatdicts, and the iterators of lists and flatdicts, by hand, it
-// names the kind that this macro gives for their field lists, and for the
-// iterators of str and bytes the class kind. Zig code gives an object the
-// kind of its struct, which kindOf in builtin/common.zig computes as this
-// macro does for a field list of the same layout, as for bytearrays, and for
-// dicts, sets and their iterators, or names a kind at the site:
-// hash_table.zig and slot_table.zig name the class kind for the tables of
-// dicts, idicts, sets and isets.
+// lists and the iterators of lists by hand, it names the kind that this macro
+// gives for their field lists, and for the iterators of str and bytes the
+// class kind. Zig code gives an object the kind of its struct, which kindOf
+// in builtin/common.zig computes as this macro does for a field list of the
+// same layout, as for bytearrays, and for dicts, flatdicts, sets and their
+// iterators, or names a kind at the site: hash_table.zig, slot_table.zig and
+// flatdict.zig name the class kind for the tables of dicts, idicts, sets,
+// isets and flatdicts.
 // Where every member is a pointer, every word after $class is a pointer
 // member: ACTON_GC_CHECK_FIELDS, which the build runs on every list, stops it
 // unless every such word lies in a member, and a pointer is a word of its own.
@@ -453,13 +453,6 @@ struct acton_gc_entries {
     size_t per;
     GC_word bm;
 };
-// Entries of a hash, a key and a value, as in a flatdict
-extern const struct acton_gc_entries acton_gc_hash_key_value;
-
-// The bitmap descriptor of a table whose n entries of layout e start at word
-// start, which names the pointer words of every entry, or 0 if they do not
-// end within the words that a bitmap descriptor covers
-GC_word acton_gc_entries_descriptor(size_t start, size_t n, const struct acton_gc_entries *e);
 
 // The body of a scan function: pushes onto the mark stack the pointer words
 // of the n entries of layout e, which start at entries in the table at addr,

@@ -1,5 +1,8 @@
 #pragma once
 
+// The builtin flatdict, a mapping without an order. flatdict.zig has all of it
+// but what C needs inline, which is here: the struct and the length.
+
 typedef struct B_flatdict_table B_flatdict_table;
 
 struct B_flatdict {
@@ -14,23 +17,10 @@ struct B_flatdict {
     F(struct B_flatdict, numelements, X)
 ACTON_GC_CHECK_FIELDS(struct B_flatdict, B_flatdictG_GCFIELDS, 1);
 
-// An iterator of a flatdict. One bucket cursor serves all three views,
-// by kind. registration.zig mirrors it.
-enum B_flatdict_iter_kind { FLATDICT_KEYS, FLATDICT_VALUES, FLATDICT_ITEMS };
-
-typedef struct {
-    struct B_IteratorG_class *$class;
-    B_flatdict source;
-    size_t cursor;
-    enum B_flatdict_iter_kind kind;
-} B_flatdict_iter;
-#define B_flatdict_iterG_GCFIELDS(F, X) \
-    F(B_flatdict_iter, source, X)       \
-    F(B_flatdict_iter, cursor, X)       \
-    F(B_flatdict_iter, kind, X)
-ACTON_GC_CHECK_FIELDS(B_flatdict_iter, B_flatdict_iterG_GCFIELDS, 1);
-
 extern struct B_IteratorG_class B_flatdict_iterator_methods;
+
+void B_flatdictD___serialize__(B_flatdict self, $Serial$state state);
+B_flatdict B_flatdictD___deserialize__(B_flatdict self, $Serial$state state);
 
 // Fills the classes of the tables of flatdicts, which $register_builtin calls
 void B_flatdict_register_tables(void);

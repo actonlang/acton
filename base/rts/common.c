@@ -242,18 +242,6 @@ GC_word acton_gc_scan_descriptor(GC_mark_proc scan) {
     return GC_MAKE_PROC(GC_new_proc(scan), 0);
 }
 
-// The bit of word 0 is the most significant one. A bitmap descriptor covers
-// 62 words, so a window is 20 entries of 3 words, with the pointers in words
-// 1 and 2 of each.
-const struct acton_gc_entries acton_gc_hash_key_value = {3, 20, 0x6db6db6db6db6db0};
-
-GC_word acton_gc_entries_descriptor(size_t start, size_t n, const struct acton_gc_entries *e) {
-    if (n > e->per || start > 8 * sizeof(GC_word) - GC_DS_TAG_BITS - e->stride * n)
-        return 0;
-    // The bits of the first n entries of a window, moved to word start
-    return (e->bm & ~(~(GC_word)0 >> (e->stride * n))) >> start | GC_DS_BITMAP;
-}
-
 // A call pushes at most 2^ACTON_GC_SCAN_LOG_WINDOWS windows, about the 2 KiB
 // down to which parallel marking splits a large object, and splits a larger
 // range into at most 2^ACTON_GC_SCAN_LOG_PIECES pieces

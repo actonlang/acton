@@ -484,18 +484,23 @@ pub fn textOf(d: *const Map, keys: *Show, values: *Show) *Str {
     if (d.table) |t| {
         for (t.entries()[0..@intCast(t.nentries)]) |*e| {
             if (e.isDeleted()) continue;
-            const key = keys.repr(e.key);
-            const value = values.repr(e.value);
-            const part = c.actStrUnfilled(key.nchars + value.nchars + 1, key.nbytes + value.nbytes + 1);
-            const to = @constCast(part.bytes.?);
-            const n: usize = @intCast(key.nbytes);
-            c.actStrCopyTo(to, key);
-            to[n] = ':';
-            c.actStrCopyTo(to + n + 1, value);
-            _ = c.B_list_base_append(parts, part);
+            _ = c.B_list_base_append(parts, pairText(e.key, e.value, keys, values));
         }
     }
     return c.B_strD_join_par('{', parts, '}');
+}
+
+// "key:value"
+pub fn pairText(k: Word, v: Word, keys: *Show, values: *Show) *Str {
+    const key = keys.repr(k);
+    const value = values.repr(v);
+    const pair = c.actStrUnfilled(key.nchars + value.nchars + 1, key.nbytes + value.nbytes + 1);
+    const to = @constCast(pair.bytes.?);
+    const n: usize = @intCast(key.nbytes);
+    c.actStrCopyTo(to, key);
+    to[n] = ':';
+    c.actStrCopyTo(to + n + 1, value);
+    return pair;
 }
 
 pub fn serializeMap(d: *const Map, id: c_int, state: *State) void {

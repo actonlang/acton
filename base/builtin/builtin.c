@@ -23,6 +23,5 @@
 //#include "hash.c"
 #include "timsort.c"
 #include "list.c"
-#include "flatdict.c"
 #include "str.c"
 #include "utils.c"

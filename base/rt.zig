@@ -189,7 +189,7 @@ pub const native = struct {
     pub const ilist = common.Opaque("struct B_ilist");
     pub const dict = Dict;
     pub const idict = common.Opaque("struct B_idict");
-    pub const flatdict = common.Opaque("struct B_flatdict");
+    pub const flatdict = Flatdict;
     pub const set = common.Opaque("struct B_set");
     pub const iset = common.Opaque("struct B_iset");
     pub const array = array_zig.Array;
@@ -289,6 +289,7 @@ pub const c_values = .{
 
 const Bytes = common.Bytes;
 const Slice = @import("builtin/slice.zig").Slice;
+const Flatdict = @import("builtin/flatdict.zig").Flatdict;
 
 // struct B_dict in dict.h
 const Dict = extern struct {
@@ -905,14 +906,14 @@ pub inline fn dictD_U__len(d: anytype) i64 {
     return toRef(Dict, d).?.numelements;
 }
 
-// The number of elements, by the same offset in an idict and a flatdict as in
-// a dict, and in an iset as in a set
+// The number of elements, by the same offset in an idict as in a dict, and in
+// an iset as in a set
 pub inline fn idictD_U__len(d: anytype) i64 {
     return toRef(Dict, d).?.numelements;
 }
 
 pub inline fn flatdictD_U__len(d: anytype) i64 {
-    return toRef(Dict, d).?.numelements;
+    return toRef(Flatdict, d).?.len();
 }
 
 pub inline fn setD_U__len(s: anytype) i64 {
@@ -933,14 +934,14 @@ const Set = extern struct {
     pub const c_start = .{ "struct B_set", "struct B_iset" };
 };
 
-// The start of the dicts that dictD_U__len reads
+// The start of an idict, of which idictD_U__len reads the length
 const DictStart = extern struct {
     class: *Class,
     hashwit: ?*anyopaque,
     table: ?*anyopaque,
     numelements: i64,
 
-    pub const c_start = .{ "struct B_idict", "struct B_flatdict" };
+    pub const c_start = "struct B_idict";
 };
 
 comptime {

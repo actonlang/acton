@@ -25,6 +25,7 @@ comptime {
     _ = @import("builtin/cptr.zig");
     _ = @import("builtin/dict.zig");
     _ = @import("builtin/exceptions.zig");
+    _ = @import("builtin/flatdict.zig");
     _ = @import("builtin/float.zig");
     _ = @import("builtin/function.zig");
     _ = @import("builtin/hasher.zig");

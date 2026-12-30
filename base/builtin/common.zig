@@ -249,11 +249,12 @@ pub const Iterator = extern struct {
     }
 };
 
-// The class struct of an iterator It over an Src
+// The class struct of an iterator It over an Src. __init__ is null for one
+// that generated code does not name.
 pub fn IteratorClass(comptime It: type, comptime Src: type) type {
     return extern struct {
         class: Class,
-        __init__: *const fn (*It, *Src) callconv(.c) void,
+        __init__: ?*const fn (*It, *Src) callconv(.c) void = null,
         __serialize__: *const fn (*It, *State) callconv(.c) void,
         __deserialize__: *const fn (?*It, *State) callconv(.c) *It,
         __next__: *const fn (*It, *Word) callconv(.c) bool,

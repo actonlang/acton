@@ -196,16 +196,6 @@ pub const TreeIterator = extern struct {
     pub const c_name = .{ "struct B_IteratorD_idict", "struct B_IteratorD_iset" };
 };
 
-pub const FlatdictIterator = extern struct {
-    class: *const anyopaque,
-    source: ?*anyopaque,
-    cursor: usize,
-    // enum B_flatdict_iter_kind
-    kind: c_uint,
-
-    pub const c_name = "B_flatdict_iter";
-};
-
 pub const SetIterator = extern struct {
     class: *const anyopaque,
     src: ?*anyopaque,
@@ -228,7 +218,6 @@ const described = .{
     .{ "B_IteratorD_idict_keysG_methods", TreeIterator },
     .{ "B_IteratorD_idict_valuesG_methods", TreeIterator },
     .{ "B_IteratorD_idict_itemsG_methods", TreeIterator },
-    .{ "B_flatdict_iterator_methods", FlatdictIterator },
     .{ "B_IteratorD_setG_methods", SetIterator },
     .{ "B_IteratorD_isetG_methods", TreeIterator },
 };

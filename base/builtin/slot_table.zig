@@ -103,12 +103,7 @@ pub const Table = extern struct {
     // a small table by the bitmap descriptor of its class, and those of a
     // larger one by a mark procedure, which calls scan.
     pub fn classes(comptime name: [*:0]const u8) [64]TableClass {
-        var res: [64]TableClass = undefined;
-        for (&res, 0..) |*c, i| c.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
-        var size: usize = min_size;
-        while (@sizeOf(Layout(size)) / 8 <= common.descriptor_words) : (size *= 2)
-            res[@ctz(size)].descriptor = common.descriptor(Layout(size));
-        return res;
+        return hash_table.tableClasses(name, min_size, Layout);
     }
 
     pub fn scan(t: *Table, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
