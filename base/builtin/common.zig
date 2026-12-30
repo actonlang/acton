@@ -32,6 +32,14 @@ pub const Class = extern struct {
     pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr", .class_id = "$class_id", .superclass = "$superclass" };
 };
 
+// $ISINSTANCE0 in common.h: whether x is an instance of class or a subclass.
+// None, which is NULL, is an instance of no class.
+pub fn isInstance(x: Word, class: *const Class) bool {
+    var k: ?*const Class = if (x) |v| @as(*const *Class, @ptrCast(@alignCast(v))).* else null;
+    while (k) |cl| : (k = cl.superclass) if (cl == class) return true;
+    return false;
+}
+
 // The values of C constants
 pub const c_values = .{
     .{ "UNASSIGNED", Class.unassigned },
@@ -814,9 +822,10 @@ fn Holder(comptime p: anytype) type {
     };
 }
 
-// The exports of a list. An entry is .{ name, &value }, .{ prefix, Namespace }
-// for every pub declaration of Namespace by prefix ++ its name, a type with a
-// list c_exports of its own, or a list.
+// The exports of a list. An entry is .{ name, &value }, .{ prefix, T } for
+// every pub declaration of the type T by prefix ++ its name, a type with a list
+// c_exports of its own, or a list. A prefix leaves out the tags of T for
+// ../c_checker.zig, such as c_name, and the functions that C cannot call.
 pub fn exports(comptime list: anytype) []const Export {
     comptime var out: []const Export = &.{};
     inline for (list) |e| {
@@ -825,8 +834,10 @@ pub fn exports(comptime list: anytype) []const Export {
             out = out ++ exports(e.c_exports);
         } else if (@typeInfo(E) == .@"struct" and e.len == 2 and isName(@TypeOf(e[0]))) {
             if (@TypeOf(e[1]) == type) {
-                for (@typeInfo(e[1]).@"struct".decl_names) |n|
-                    out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
+                for (std.meta.declarations(e[1])) |n| {
+                    if (!std.mem.startsWith(u8, n, "c_") and !isZigFunction(@TypeOf(@field(e[1], n))))
+                        out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
+                }
             } else {
                 out = out ++ [_]Export{.{ .name = e[0], .holder = Holder(e[1]) }};
             }
@@ -835,6 +846,13 @@ pub fn exports(comptime list: anytype) []const Export {
         }
     }
     return out;
+}
+
+fn isZigFunction(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"fn" => |f| !f.attrs.@"callconv".eql(.c),
+        else => false,
+    };
 }
 
 fn isName(comptime T: type) bool {

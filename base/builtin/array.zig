@@ -17,7 +17,7 @@ const registration = @import("registration.zig");
 const serialize = @import("serialize.zig");
 const exceptions = @import("exceptions.zig");
 const int = @import("int.zig");
-const float = @import("float.zig");
+const Float = @import("float.zig").Float;
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -115,7 +115,7 @@ fn intOf(x: Word) i64 {
 }
 
 fn floatOf(x: Word) f64 {
-    return @as(*float.Float, @ptrCast(@alignCast(x.?))).val;
+    return @as(*Float, @ptrCast(@alignCast(x.?))).val;
 }
 
 // The most words that the memory of an array can hold
@@ -200,7 +200,7 @@ fn text(self: *Array, show: ?*Show) callconv(.c) *Str {
             .float => if (by_format)
                 common.c.@"$FORMAT"("%g", self.floats()[i])
             else
-                show.?.repr(float.box(self.floats()[i])),
+                show.?.repr(Float.box(self.floats()[i])),
         };
         _ = c.B_list_base_append(@ptrCast(parts), part);
     }
@@ -214,7 +214,7 @@ fn getItem(self: *Array, index: i64) callconv(.c) Word {
     const i = checkedIndex(self, index);
     return switch (self.kind) {
         .int => int.boxed(self.ints()[i]),
-        .float => float.box(self.floats()[i]),
+        .float => Float.box(self.floats()[i]),
     };
 }
 
@@ -302,7 +302,7 @@ fn next(it: *Iterator, out: *Word) callconv(.c) bool {
     it.next = n + 1;
     out.* = switch (src.kind) {
         .int => int.boxed(src.ints()[i]),
-        .float => float.box(src.floats()[i]),
+        .float => Float.box(src.floats()[i]),
     };
     return true;
 }

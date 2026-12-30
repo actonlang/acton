@@ -13,7 +13,7 @@
 const common = @import("common.zig");
 const class_hierarchy = @import("class_hierarchy.zig");
 const none = @import("none.zig");
-const bool_ = @import("bool.zig");
+const Bool = @import("bool.zig").Bool;
 const dict = @import("dict.zig");
 const wbar = @import("../rts/wbar.zig");
 
@@ -193,7 +193,7 @@ const Native = struct {
     fn keyText(self: *KeyError, repr: bool) Word {
         if (self.key == null) return none.str;
         const r = self._key_render;
-        return r.class.__eval__(r, bool_.box(repr));
+        return r.class.__eval__(r, Bool.box(repr));
     }
 
     fn keyStr(self: *KeyError) callconv(.c) *Str {

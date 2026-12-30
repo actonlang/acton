@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const boolean = @import("../builtin/bool.zig");
+const Bool = @import("../builtin/bool.zig").Bool;
 const common = @import("../builtin/common.zig");
 const env = @import("../builtin/env.zig");
 const function = @import("../builtin/function.zig");
@@ -2641,7 +2641,7 @@ const TLSConnection = extern struct {
             handshaking = stream.tls.tls_engine != null;
             stream.close();
         }
-        return .proceed(cont, boolean.box(handshaking));
+        return .proceed(cont, Bool.box(handshaking));
     }
 
     fn writeG_local(self: *TLSConnection, cont: ?*Cont, data: *Bytes) callconv(.c) R {

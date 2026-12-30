@@ -9,9 +9,9 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const float = @import("float.zig");
-const complex = @import("complex.zig");
-const boolean = @import("bool.zig");
+const Float = @import("float.zig").Float;
+const Complex = @import("complex.zig").Complex;
+const Bool = @import("bool.zig").Bool;
 const witnesses = @import("staticWitnesses.zig");
 
 const Wyhash = std.hash.Wyhash;
@@ -168,14 +168,14 @@ fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
         return hashLeaves(v, true);
     }
     if (is(w, &witnesses.B_HashableD_floatG_instance)) {
-        const x = @as(*float.Float, @ptrCast(@alignCast(v))).val;
+        const x = @as(*Float, @ptrCast(@alignCast(v))).val;
         // Equal positive and negative zero hash the same
         return hashBytesOf(&@as(f64, if (x == 0.0) 0.0 else x));
     }
     if (is(w, &witnesses.B_HashableD_complexG_instance)) {
-        return hashBytesOf(&complex.hashParts(@as(*complex.Complex, @ptrCast(@alignCast(v))).val));
+        return hashBytesOf(&@as(*Complex, @ptrCast(@alignCast(v))).val.hashParts());
     }
-    if (is(w, &witnesses.B_HashableD_boolG_instance)) return hashBytesOf(&@as(*boolean.Bool, @ptrCast(@alignCast(v))).val);
+    if (is(w, &witnesses.B_HashableD_boolG_instance)) return hashBytesOf(&@as(*Bool, @ptrCast(@alignCast(v))).val);
     if (is(w, &witnesses.B_HashableD_i32G_instance)) return hashBytesOf(&intOf(i32, v));
     if (is(w, &witnesses.B_HashableD_i16G_instance)) return hashBytesOf(&intOf(i16, v));
     if (is(w, &witnesses.B_HashableD_i8G_instance)) return hashBytesOf(&intOf(i8, v));

@@ -15,7 +15,7 @@
 
 const std = @import("std");
 const common = @import("common.zig");
-const float = @import("float.zig");
+const Float = @import("float.zig").Float;
 
 const Word = common.Word;
 const Class = common.Class;
@@ -36,13 +36,13 @@ pub const Value = extern struct {
     im: f64,
 
     pub const c_type = "double _Complex";
-};
 
-// The parts of z as a hash takes them, with -0.0 as 0.0 since the two are
-// equal. B_hash in hasher.zig hashes the same.
-pub fn hashParts(z: Value) [2]f64 {
-    return .{ if (z.re == 0.0) 0.0 else z.re, if (z.im == 0.0) 0.0 else z.im };
-}
+    // The parts as a hash takes them, with -0.0 as 0.0 since the two are
+    // equal. B_hash in hasher.zig hashes the same.
+    pub fn hashParts(z: Value) [2]f64 {
+        return .{ if (z.re == 0.0) 0.0 else z.re, if (z.im == 0.0) 0.0 else z.im };
+    }
+};
 
 // struct B_complex in complx.h
 pub const Complex = extern struct {
@@ -50,140 +50,29 @@ pub const Complex = extern struct {
     val: Value,
 
     pub const c_name = "struct B_complex";
-};
 
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_complexG_methods: Class;
-    pub extern var B_NotImplementedErrorG_methods: Class;
-    pub extern var B_ZeroDivisionErrorG_methods: Class;
-
-    pub extern fn cpow(a: Value, b: Value) Value;
-    pub extern fn cabs(z: Value) f64;
-    // From compiler_rt: what C calls for * and / of two complex doubles
-    pub extern fn __muldc3(a: f64, b: f64, c: f64, d: f64) Value;
-    pub extern fn __divdc3(a: f64, b: f64, c: f64, d: f64) Value;
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-};
-
-// toB_complex in complx.h makes boxes the same way, with acton_new and
-// GC_I_PTRFREE. Keep the two in step. toB_complex is static inline, which
-// Zig cannot call.
-pub inline fn box(re: f64, im: f64) *Complex {
-    return common.new(Complex{ .class = &c.B_complexG_methods, .val = .{ .re = re, .im = im } });
-}
-
-inline fn of(v: Value) *Complex {
-    return box(v.re, v.im);
-}
-
-fn text(z: *Complex) *Str {
-    return common.c.@"$FORMAT"("%f + %f*I", z.val.re, z.val.im);
-}
-
-fn isTrue(z: *Complex) bool {
-    return z.val.re != 0.0 or z.val.im != 0.0;
-}
-
-// B_complex_<name>: what generated code calls for complex
-const Functions = struct {
-    pub fn add(a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return box(a.val.re + b.val.re, a.val.im + b.val.im);
+    // toB_complex in complx.h makes boxes the same way, with acton_new and
+    // GC_I_PTRFREE. Keep the two in step. toB_complex is static inline, which
+    // Zig cannot call.
+    pub inline fn box(re: f64, im: f64) *Complex {
+        return common.new(Complex{ .class = &c.B_complexG_methods, .val = .{ .re = re, .im = im } });
     }
 
-    pub fn zero() callconv(.c) *Complex {
-        return box(0.0, 0.0);
+    inline fn of(v: Value) *Complex {
+        return box(v.re, v.im);
     }
 
-    pub fn complex(z: *Complex) callconv(.c) *Complex {
-        return z;
+    // re + im * _Complex_I in C, whose real part is re + im * 0.0
+    fn fromParts(re: f64, im: f64) *Complex {
+        return box(re + im * 0.0, im);
     }
 
-    pub fn mul(a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return of(c.__muldc3(a.val.re, a.val.im, b.val.re, b.val.im));
+    // The complex value of x, with witness wit
+    fn new(wit: *common.Number, x: Word) callconv(.c) *Complex {
+        const z: *Complex = @ptrCast(@alignCast(wit.complex(x)));
+        return box(z.val.re, z.val.im);
     }
 
-    pub fn fromatom(_: ?*Atom) callconv(.c) *Complex {
-        common.raise(&c.B_NotImplementedErrorG_methods, "__fromatom__ not implemented for complex");
-    }
-
-    pub fn pow(a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return of(c.cpow(a.val, b.val));
-    }
-
-    pub fn neg(z: *Complex) callconv(.c) *Complex {
-        return box(-z.val.re, -z.val.im);
-    }
-
-    pub fn pos(z: *Complex) callconv(.c) *Complex {
-        return z;
-    }
-
-    pub fn real(z: *Complex, wit: *common.Real) callconv(.c) Word {
-        return wit.fromatom(float.box(z.val.re));
-    }
-
-    pub fn imag(z: *Complex, wit: *common.Real) callconv(.c) Word {
-        return wit.fromatom(float.box(z.val.im));
-    }
-
-    pub fn abs(z: *Complex, wit: *common.Real) callconv(.c) Word {
-        return wit.fromatom(float.box(c.cabs(z.val)));
-    }
-
-    pub fn conjugate(z: *Complex) callconv(.c) *Complex {
-        return box(z.val.re, -z.val.im);
-    }
-
-    pub fn truediv(a: *Complex, b: *Complex) callconv(.c) *Complex {
-        if (b.val.re == 0.0 and b.val.im == 0.0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "complex truediv: divisor is zero");
-        return of(c.__divdc3(a.val.re, a.val.im, b.val.re, b.val.im));
-    }
-
-    pub fn sub(a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return box(a.val.re - b.val.re, a.val.im - b.val.im);
-    }
-
-    pub fn eq(a: *Complex, b: *Complex) callconv(.c) bool {
-        return a.val.re == b.val.re and a.val.im == b.val.im;
-    }
-
-    pub fn ne(a: *Complex, b: *Complex) callconv(.c) bool {
-        return !eq(a, b);
-    }
-
-    pub fn hash(a: *Complex, h: *common.Hasher) callconv(.c) ?*NoneType {
-        h.wyhash.update(std.mem.asBytes(&hashParts(a.val)));
-        return null;
-    }
-
-    pub fn str(z: *Complex) callconv(.c) *Str {
-        return text(z);
-    }
-
-    pub fn repr(z: *Complex) callconv(.c) *Str {
-        return text(z);
-    }
-
-    pub fn @"bool"(z: *Complex) callconv(.c) bool {
-        return isTrue(z);
-    }
-};
-
-// re + im * _Complex_I in C, whose real part is re + im * 0.0
-fn fromParts(re: f64, im: f64) *Complex {
-    return box(re + im * 0.0, im);
-}
-
-// B_complexG_new: the complex value of c, with witness wit
-fn new(wit: *common.Number, x: Word) callconv(.c) *Complex {
-    const z: *Complex = @ptrCast(@alignCast(wit.complex(x)));
-    return box(z.val.re, z.val.im);
-}
-
-// B_complexD_: the methods of the class
-const Methods = struct {
     // Returns None, which is NULL
     pub fn __init__(self: *Complex, wit: *common.Number, x: Word) callconv(.c) ?*NoneType {
         const z: *Complex = @ptrCast(@alignCast(wit.complex(x)));
@@ -208,132 +97,240 @@ const Methods = struct {
         const im: f64 = @bitCast(@intFromPtr(row.blob()[1]));
         return fromParts(re, im);
     }
-};
 
-// B_ShowD_complex
-const Show = struct {
-    const W = common.Opaque("struct B_ShowD_complex");
+    // What generated code calls for a complex without a witness
 
-    pub fn __str__(_: ?*W, z: *Complex) callconv(.c) *Str {
-        return text(z);
+    fn add(a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return box(a.val.re + b.val.re, a.val.im + b.val.im);
     }
 
-    pub fn __repr__(_: ?*W, z: *Complex) callconv(.c) *Str {
-        return text(z);
-    }
-};
-
-// B_BoolD_complex
-const BoolWitness = struct {
-    const W = common.Opaque("struct B_BoolD_complex");
-
-    pub fn __bool__(_: ?*W, z: *Complex) callconv(.c) bool {
-        return isTrue(z);
-    }
-};
-
-// B_NumberD_complex
-const Number = struct {
-    const W = common.Opaque("struct B_NumberD_complex");
-    const F = Functions;
-
-    pub fn __add__(_: ?*W, a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return F.add(a, b);
+    fn zero() callconv(.c) *Complex {
+        return box(0.0, 0.0);
     }
 
-    pub fn __zero__(_: ?*W) callconv(.c) *Complex {
-        return F.zero();
-    }
-
-    pub fn __complex__(_: ?*W, z: *Complex) callconv(.c) *Complex {
+    fn complex(z: *Complex) callconv(.c) *Complex {
         return z;
     }
 
-    pub fn __mul__(_: ?*W, a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return F.mul(a, b);
+    fn mul(a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return of(c.__muldc3(a.val.re, a.val.im, b.val.re, b.val.im));
     }
 
-    pub fn __fromatom__(_: ?*W, a: ?*Atom) callconv(.c) *Complex {
-        return F.fromatom(a);
+    fn fromatom(_: ?*Atom) callconv(.c) *Complex {
+        common.raise(&c.B_NotImplementedErrorG_methods, "__fromatom__ not implemented for complex");
     }
 
-    pub fn __pow__(_: ?*W, a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return F.pow(a, b);
+    fn pow(a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return of(c.cpow(a.val, b.val));
     }
 
-    pub fn __neg__(_: ?*W, z: *Complex) callconv(.c) *Complex {
-        return F.neg(z);
+    fn neg(z: *Complex) callconv(.c) *Complex {
+        return box(-z.val.re, -z.val.im);
     }
 
-    pub fn __pos__(_: ?*W, z: *Complex) callconv(.c) *Complex {
+    fn pos(z: *Complex) callconv(.c) *Complex {
         return z;
     }
 
-    pub fn real(_: ?*W, z: *Complex, wit: *common.Real) callconv(.c) Word {
-        return F.real(z, wit);
+    fn real(z: *Complex, wit: *common.Real) callconv(.c) Word {
+        return wit.fromatom(Float.box(z.val.re));
     }
 
-    pub fn imag(_: ?*W, z: *Complex, wit: *common.Real) callconv(.c) Word {
-        return F.imag(z, wit);
+    fn imag(z: *Complex, wit: *common.Real) callconv(.c) Word {
+        return wit.fromatom(Float.box(z.val.im));
     }
 
-    pub fn __abs__(_: ?*W, z: *Complex, wit: *common.Real) callconv(.c) Word {
-        return F.abs(z, wit);
+    fn abs(z: *Complex, wit: *common.Real) callconv(.c) Word {
+        return wit.fromatom(Float.box(c.cabs(z.val)));
     }
 
-    pub fn conjugate(_: ?*W, z: *Complex) callconv(.c) *Complex {
-        return F.conjugate(z);
+    fn conjugate(z: *Complex) callconv(.c) *Complex {
+        return box(z.val.re, -z.val.im);
+    }
+
+    fn truediv(a: *Complex, b: *Complex) callconv(.c) *Complex {
+        if (b.val.re == 0.0 and b.val.im == 0.0)
+            common.raise(&c.B_ZeroDivisionErrorG_methods, "complex truediv: divisor is zero");
+        return of(c.__divdc3(a.val.re, a.val.im, b.val.re, b.val.im));
+    }
+
+    fn sub(a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return box(a.val.re - b.val.re, a.val.im - b.val.im);
+    }
+
+    fn eq(a: *Complex, b: *Complex) callconv(.c) bool {
+        return a.val.re == b.val.re and a.val.im == b.val.im;
+    }
+
+    fn ne(a: *Complex, b: *Complex) callconv(.c) bool {
+        return !eq(a, b);
+    }
+
+    fn hash(a: *Complex, h: *common.Hasher) callconv(.c) ?*NoneType {
+        h.wyhash.update(std.mem.asBytes(&a.val.hashParts()));
+        return null;
+    }
+
+    // str and repr, which are the same
+    fn text(z: *Complex) callconv(.c) *Str {
+        return common.c.@"$FORMAT"("%f + %f*I", z.val.re, z.val.im);
+    }
+
+    fn @"bool"(z: *Complex) callconv(.c) bool {
+        return z.val.re != 0.0 or z.val.im != 0.0;
     }
 };
 
-// B_DivD_complex
-const Div = struct {
-    const W = common.Opaque("struct B_DivD_complex");
+const ShowD_complex = opaque {
+    pub const c_name = "struct B_ShowD_complex";
 
-    pub fn __truediv__(_: ?*W, a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return Functions.truediv(a, b);
+    pub fn __str__(_: ?*ShowD_complex, z: *Complex) callconv(.c) *Str {
+        return z.text();
+    }
+
+    pub fn __repr__(_: ?*ShowD_complex, z: *Complex) callconv(.c) *Str {
+        return z.text();
     }
 };
 
-// B_MinusD_NumberD_complex
-const Minus = struct {
-    const W = common.Opaque("struct B_MinusD_NumberD_complex");
+const BoolD_complex = opaque {
+    pub const c_name = "struct B_BoolD_complex";
 
-    pub fn __sub__(_: ?*W, a: *Complex, b: *Complex) callconv(.c) *Complex {
-        return Functions.sub(a, b);
+    pub fn __bool__(_: ?*BoolD_complex, z: *Complex) callconv(.c) bool {
+        return z.bool();
     }
 };
 
-// B_EqD_complex. Eq gives ne from it.
-const Eq = struct {
-    const W = common.Opaque("struct B_EqD_complex");
+const NumberD_complex = opaque {
+    pub const c_name = "struct B_NumberD_complex";
 
-    pub fn __eq__(_: ?*W, a: *Complex, b: *Complex) callconv(.c) bool {
-        return Functions.eq(a, b);
+    pub fn __add__(_: ?*NumberD_complex, a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return a.add(b);
+    }
+
+    pub fn __zero__(_: ?*NumberD_complex) callconv(.c) *Complex {
+        return Complex.zero();
+    }
+
+    pub fn __complex__(_: ?*NumberD_complex, z: *Complex) callconv(.c) *Complex {
+        return z;
+    }
+
+    pub fn __mul__(_: ?*NumberD_complex, a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return a.mul(b);
+    }
+
+    pub fn __fromatom__(_: ?*NumberD_complex, a: ?*Atom) callconv(.c) *Complex {
+        return Complex.fromatom(a);
+    }
+
+    pub fn __pow__(_: ?*NumberD_complex, a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return a.pow(b);
+    }
+
+    pub fn __neg__(_: ?*NumberD_complex, z: *Complex) callconv(.c) *Complex {
+        return z.neg();
+    }
+
+    pub fn __pos__(_: ?*NumberD_complex, z: *Complex) callconv(.c) *Complex {
+        return z;
+    }
+
+    pub fn real(_: ?*NumberD_complex, z: *Complex, wit: *common.Real) callconv(.c) Word {
+        return z.real(wit);
+    }
+
+    pub fn imag(_: ?*NumberD_complex, z: *Complex, wit: *common.Real) callconv(.c) Word {
+        return z.imag(wit);
+    }
+
+    pub fn __abs__(_: ?*NumberD_complex, z: *Complex, wit: *common.Real) callconv(.c) Word {
+        return z.abs(wit);
+    }
+
+    pub fn conjugate(_: ?*NumberD_complex, z: *Complex) callconv(.c) *Complex {
+        return z.conjugate();
     }
 };
 
-// B_HashableD_complex
-const Hashable = struct {
-    const W = common.Opaque("struct B_HashableD_complex");
+const DivD_complex = opaque {
+    pub const c_name = "struct B_DivD_complex";
 
-    pub fn hash(_: ?*W, a: *Complex, h: *common.Hasher) callconv(.c) ?*NoneType {
-        return Functions.hash(a, h);
+    pub fn __truediv__(_: ?*DivD_complex, a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return a.truediv(b);
     }
+};
+
+const MinusD_NumberD_complex = opaque {
+    pub const c_name = "struct B_MinusD_NumberD_complex";
+
+    pub fn __sub__(_: ?*MinusD_NumberD_complex, a: *Complex, b: *Complex) callconv(.c) *Complex {
+        return a.sub(b);
+    }
+};
+
+// Eq gives ne from it
+const EqD_complex = opaque {
+    pub const c_name = "struct B_EqD_complex";
+
+    pub fn __eq__(_: ?*EqD_complex, a: *Complex, b: *Complex) callconv(.c) bool {
+        return a.eq(b);
+    }
+};
+
+const HashableD_complex = opaque {
+    pub const c_name = "struct B_HashableD_complex";
+
+    pub fn hash(_: ?*HashableD_complex, a: *Complex, h: *common.Hasher) callconv(.c) ?*NoneType {
+        return a.hash(h);
+    }
+};
+
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_complexG_methods: Class;
+    pub extern var B_NotImplementedErrorG_methods: Class;
+    pub extern var B_ZeroDivisionErrorG_methods: Class;
+
+    pub extern fn cpow(a: Value, b: Value) Value;
+    pub extern fn cabs(z: Value) f64;
+    // From compiler_rt: what C calls for * and / of two complex doubles
+    pub extern fn __muldc3(a: f64, b: f64, c: f64, d: f64) Value;
+    pub extern fn __divdc3(a: f64, b: f64, c: f64, d: f64) Value;
+    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports
 pub const c_exports = .{
-    .{ "B_NumberD_complexD_", Number },
-    .{ "B_DivD_complexD_", Div },
-    .{ "B_MinusD_NumberD_complexD_", Minus },
-    .{ "B_EqD_complexD_", Eq },
-    .{ "B_HashableD_complexD_", Hashable },
-    .{ "B_complexD_", Methods },
-    .{ "B_ShowD_complexD_", Show },
-    .{ "B_BoolD_complexD_", BoolWitness },
-    .{ "B_complex_", Functions },
-    .{ "B_complexG_new", &new },
+    .{ "B_complexG_new", &Complex.new },
+    .{ "B_complexD_", Complex },
+    .{ "B_complex_add", &Complex.add },
+    .{ "B_complex_zero", &Complex.zero },
+    .{ "B_complex_complex", &Complex.complex },
+    .{ "B_complex_mul", &Complex.mul },
+    .{ "B_complex_fromatom", &Complex.fromatom },
+    .{ "B_complex_pow", &Complex.pow },
+    .{ "B_complex_neg", &Complex.neg },
+    .{ "B_complex_pos", &Complex.pos },
+    .{ "B_complex_real", &Complex.real },
+    .{ "B_complex_imag", &Complex.imag },
+    .{ "B_complex_abs", &Complex.abs },
+    .{ "B_complex_conjugate", &Complex.conjugate },
+    .{ "B_complex_truediv", &Complex.truediv },
+    .{ "B_complex_sub", &Complex.sub },
+    .{ "B_complex_eq", &Complex.eq },
+    .{ "B_complex_ne", &Complex.ne },
+    .{ "B_complex_hash", &Complex.hash },
+    .{ "B_complex_str", &Complex.text },
+    .{ "B_complex_repr", &Complex.text },
+    .{ "B_complex_bool", &Complex.bool },
+    .{ "B_ShowD_complexD_", ShowD_complex },
+    .{ "B_BoolD_complexD_", BoolD_complex },
+    .{ "B_NumberD_complexD_", NumberD_complex },
+    .{ "B_DivD_complexD_", DivD_complex },
+    .{ "B_MinusD_NumberD_complexD_", MinusD_NumberD_complex },
+    .{ "B_EqD_complexD_", EqD_complex },
+    .{ "B_HashableD_complexD_", HashableD_complex },
 };
 
 comptime {

@@ -19,7 +19,7 @@ const serialize = @import("serialize.zig");
 const exceptions = @import("exceptions.zig");
 const class_hierarchy = @import("class_hierarchy.zig");
 const int = @import("int.zig");
-const boolean = @import("bool.zig");
+const Bool = @import("bool.zig").Bool;
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -28,7 +28,6 @@ const Str = common.Str;
 const State = common.State;
 const Row = common.Row;
 const Iterable = common.Iterable;
-const Bool = boolean.Bool;
 const NoneType = common.Opaque("struct B_NoneType");
 
 const serial_id = registration.id("BITARRAY_ID");
@@ -313,7 +312,7 @@ fn next(it: *Iterator, out: *Word) callconv(.c) bool {
     if (n >= src.length) return false;
     const i = checkedIndex(src, n);
     it.next = n + 1;
-    out.* = boolean.box(src.bit(i));
+    out.* = Bool.box(src.bit(i));
     return true;
 }
 
@@ -389,7 +388,7 @@ const MutIndexed = struct {
     const W = common.Opaque("struct B_MutIndexedD_bitarray");
 
     pub fn __getitem__(_: ?*W, self: *Bitarray, index: *common.Int) callconv(.c) *Bool {
-        return boolean.box(self.bit(checkedIndex(self, index.val)));
+        return Bool.box(self.bit(checkedIndex(self, index.val)));
     }
 
     pub fn __setitem__(_: ?*W, self: *Bitarray, index: *common.Int, value: *Bool) callconv(.c) ?*NoneType {

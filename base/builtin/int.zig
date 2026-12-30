@@ -23,9 +23,9 @@
 const std = @import("std");
 const common = @import("common.zig");
 const str = @import("str.zig");
-const float = @import("float.zig");
-const complex = @import("complex.zig");
-const bigint = @import("bigint.zig");
+const Float = @import("float.zig").Float;
+const Complex = @import("complex.zig").Complex;
+const Bigint = @import("bigint.zig").Bigint;
 
 const IntType = struct {
     T: type,
@@ -81,17 +81,7 @@ const NoneType = common.Opaque("struct B_NoneType");
 const Str = common.Opaque("struct B_str");
 const State = common.Opaque("struct $Serial$state");
 
-// struct B_<name> in int.h, which holds its value in S
-fn Box(comptime name: []const u8, comptime S: type) type {
-    return extern struct {
-        class: *Class,
-        val: S,
-
-        pub const c_name = "struct B_" ++ name;
-    };
-}
-
-const Int = Box("int", i64);
+const Int = Fixed(types[0]);
 
 // struct B_tuple in tuple.h, whose components follow size
 const Tuple = extern struct {
@@ -188,16 +178,23 @@ fn pow(comptime T: type, comptime name: [:0]const u8, a: T, e: T) T {
     return r;
 }
 
+// struct B_<name> in int.h, which holds its value in S, and the witnesses of
+// the type
 fn Fixed(comptime t: IntType) type {
     const T = t.T;
     const name = t.name;
     const S = Storage(T);
     const signed = isSigned(T);
     const bits = @bitSizeOf(T);
-    const B = Box(name, S);
     const class = @extern(*Class, .{ .name = "B_" ++ name ++ "G_methods" });
 
-    return struct {
+    return extern struct {
+        class: *Class,
+        val: S,
+
+        pub const c_name = "struct B_" ++ name;
+        const B = @This();
+
         // B_<name>_truediv_zero_error and the others, as STATIC_EXCEPTION in
         // exceptions.h makes them
         const Errors = struct {
@@ -256,147 +253,141 @@ fn Fixed(comptime t: IntType) type {
             return @rem(x, y);
         }
 
-        // B_<name>G_new: the atom a, read in base, as a T. ValueError if it
-        // is out of range.
+        // The atom a, read in base, as a T. ValueError if it is out of range.
         fn new(a: *Atom, base: ?*Int) callconv(.c) S {
-            const b = bigint.new(a, @ptrCast(base));
+            const b = Bigint.new(a, @ptrCast(base));
             const n: u64 = if (b.val.size == 0) 0 else b.val.n.?[0];
             if (b.val.size == 0 or b.val.size == 1) {
                 if (n <= std.math.maxInt(T)) return @intCast(n);
             } else if (signed and b.val.size == -1) {
                 if (n <= @abs(@as(i128, std.math.minInt(T)))) return @intCast(-@as(i128, n));
             }
-            raiseValueError(&.{ name ++ "(): value ", std.mem.span(bigint.getStr(&b.val)), " out of range for type " ++ name });
+            raiseValueError(&.{ name ++ "(): value ", std.mem.span(b.val.getStr()), " out of range for type " ++ name });
         }
 
-        // B_<name>_str and B_<name>_repr, which are the same
+        // Returns None, which is NULL. TODO: Move construction out of
+        // __init__ in the constructor redesign. The shared int boxes
+        // rely on that change to remain immutable.
+        pub fn __init__(self: *B, a: *Atom, base: ?*Int) callconv(.c) ?*NoneType {
+            self.val = new(a, base);
+            return null;
+        }
+
+        pub fn __serialize__(self: *B, state: *State) callconv(.c) void {
+            c.@"$val_serialize"(t.serial_id, &self.val, state);
+        }
+
+        // The value comes back in the low bits of a word
+        pub fn __deserialize__(_: ?*B, state: *State) callconv(.c) *B {
+            const w: @Int(.unsigned, @bitSizeOf(S)) = @truncate(@intFromPtr(c.@"$val_deserialize"(state)));
+            return box(@truncate(@as(S, @bitCast(w))));
+        }
+
+        // str and repr, which are the same
         fn text(x: *B) callconv(.c) *Str {
             // int's minimum and u64's maximum have 20 chars
             var buf: [20]u8 = undefined;
             return @ptrCast(str.asciiStr(&.{std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable}));
         }
 
-        // B_<name>D_: the methods of the class
-        const Methods = struct {
-            // Returns None, which is NULL. TODO: Move construction out of
-            // __init__ in the constructor redesign. The shared int boxes
-            // rely on that change to remain immutable.
-            pub fn __init__(self: *B, a: *Atom, base: ?*Int) callconv(.c) ?*NoneType {
-                self.val = new(a, base);
-                return null;
-            }
-
-            pub fn __serialize__(self: *B, state: *State) callconv(.c) void {
-                c.@"$val_serialize"(t.serial_id, &self.val, state);
-            }
-
-            // The value comes back in the low bits of a word
-            pub fn __deserialize__(_: ?*B, state: *State) callconv(.c) *B {
-                const w: @Int(.unsigned, @bitSizeOf(S)) = @truncate(@intFromPtr(c.@"$val_deserialize"(state)));
-                return box(@truncate(@as(S, @bitCast(w))));
-            }
-        };
-
-        // B_ShowD_<name>
-        const Show = struct {
-            const W = common.Opaque("struct B_ShowD_" ++ name);
-
-            pub fn __str__(_: ?*W, x: *B) callconv(.c) *Str {
-                return text(x);
-            }
-
-            pub fn __repr__(_: ?*W, x: *B) callconv(.c) *Str {
-                return text(x);
-            }
-        };
-
-        // B_BoolD_<name>, as B_<name>_bool in int.h
-        const Bool = struct {
-            const W = common.Opaque("struct B_BoolD_" ++ name);
-
-            pub fn __bool__(_: ?*W, x: *B) callconv(.c) bool {
-                return x.val != 0;
-            }
-        };
-
         // Exported as <name>_pow, which generated code calls for **
         fn powExport(a: S, e: S) callconv(.c) S {
             return pow(T, name, @truncate(a), @truncate(e));
         }
 
-        // B_IntegralD_<name>
-        const Integral = struct {
-            const W = common.Opaque("struct B_IntegralD_" ++ name);
+        const ShowD = opaque {
+            pub const c_name = "struct B_ShowD_" ++ name;
 
-            pub fn __add__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __str__(_: ?*ShowD, x: *B) callconv(.c) *Str {
+                return x.text();
+            }
+
+            pub fn __repr__(_: ?*ShowD, x: *B) callconv(.c) *Str {
+                return x.text();
+            }
+        };
+
+        // As B_<name>_bool in int.h
+        const BoolD = opaque {
+            pub const c_name = "struct B_BoolD_" ++ name;
+
+            pub fn __bool__(_: ?*BoolD, x: *B) callconv(.c) bool {
+                return x.val != 0;
+            }
+        };
+
+        const IntegralD = opaque {
+            pub const c_name = "struct B_IntegralD_" ++ name;
+
+            pub fn __add__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(v(a) +% v(b));
             }
 
-            pub fn __zero__(_: ?*W) callconv(.c) *B {
+            pub fn __zero__(_: ?*IntegralD) callconv(.c) *B {
                 return box(0);
             }
 
-            pub fn __mul__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __mul__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(v(a) *% v(b));
             }
 
-            pub fn __fromatom__(_: ?*W, a: *Atom) callconv(.c) *B {
+            pub fn __fromatom__(_: ?*IntegralD, a: *Atom) callconv(.c) *B {
                 return box(@truncate(new(a, null)));
             }
 
-            pub fn __complex__(_: ?*W, a: *B) callconv(.c) *complex.Complex {
-                return complex.box(@floatFromInt(v(a)), 0.0);
+            pub fn __complex__(_: ?*IntegralD, a: *B) callconv(.c) *Complex {
+                return Complex.box(@floatFromInt(v(a)), 0.0);
             }
 
-            pub fn __pow__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __pow__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(pow(T, name, v(a), v(b)));
             }
 
-            pub fn __neg__(_: ?*W, a: *B) callconv(.c) *B {
+            pub fn __neg__(_: ?*IntegralD, a: *B) callconv(.c) *B {
                 return box(0 -% v(a));
             }
 
-            pub fn __pos__(_: ?*W, a: *B) callconv(.c) *B {
+            pub fn __pos__(_: ?*IntegralD, a: *B) callconv(.c) *B {
                 return a;
             }
 
-            pub fn real(_: ?*W, a: *B, wit: *common.Real) callconv(.c) common.Word {
+            pub fn real(_: ?*IntegralD, a: *B, wit: *common.Real) callconv(.c) common.Word {
                 return wit.fromatom(a);
             }
 
-            pub fn imag(_: ?*W, _: *B, wit: *common.Real) callconv(.c) common.Word {
+            pub fn imag(_: ?*IntegralD, _: *B, wit: *common.Real) callconv(.c) common.Word {
                 return wit.fromatom(box(0));
             }
 
             // abs(MIN) wraps to MIN
-            pub fn __abs__(_: ?*W, a: *B, wit: *common.Real) callconv(.c) common.Word {
+            pub fn __abs__(_: ?*IntegralD, a: *B, wit: *common.Real) callconv(.c) common.Word {
                 return wit.fromatom(box(@bitCast(@abs(v(a)))));
             }
 
-            pub fn conjugate(_: ?*W, a: *B) callconv(.c) *B {
+            pub fn conjugate(_: ?*IntegralD, a: *B) callconv(.c) *B {
                 return a;
             }
 
-            pub fn __float__(_: ?*W, a: *B) callconv(.c) f64 {
+            pub fn __float__(_: ?*IntegralD, a: *B) callconv(.c) f64 {
                 return @floatFromInt(v(a));
             }
 
-            pub fn __trunc__(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+            pub fn __trunc__(_: ?*IntegralD, a: *B, wit: *common.Integral) callconv(.c) common.Word {
                 return wit.fromatom(a);
             }
 
-            pub fn __floor__(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+            pub fn __floor__(_: ?*IntegralD, a: *B, wit: *common.Integral) callconv(.c) common.Word {
                 return wit.fromatom(a);
             }
 
-            pub fn __ceil__(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+            pub fn __ceil__(_: ?*IntegralD, a: *B, wit: *common.Integral) callconv(.c) common.Word {
                 return wit.fromatom(a);
             }
 
             // Rounds to a multiple of 10^-ndigits, a half towards zero, on
             // the magnitude, so that MIN has no negation to overflow. A
             // result out of range wraps.
-            pub fn __round__(_: ?*W, a: *B, ndigits: ?*Int) callconv(.c) *B {
+            pub fn __round__(_: ?*IntegralD, a: *B, ndigits: ?*Int) callconv(.c) *B {
                 const nd = if (ndigits) |p| p.val else 0;
                 if (nd >= 0) return a;
                 // 10^20 > 2^64 > any magnitude
@@ -410,130 +401,127 @@ fn Fixed(comptime t: IntType) type {
                 return box(if (signed and x < 0) 0 -% r else r);
             }
 
-            pub fn numerator(_: ?*W, a: *B, wit: *common.Integral) callconv(.c) common.Word {
+            pub fn numerator(_: ?*IntegralD, a: *B, wit: *common.Integral) callconv(.c) common.Word {
                 return wit.fromatom(a);
             }
 
-            pub fn denominator(_: ?*W, _: *B, wit: *common.Integral) callconv(.c) common.Word {
+            pub fn denominator(_: ?*IntegralD, _: *B, wit: *common.Integral) callconv(.c) common.Word {
                 return wit.fromatom(box(1));
             }
 
             // u64 values of 2^63 and up wrap to negative ints
-            pub fn __int__(_: ?*W, a: *B) callconv(.c) i64 {
+            pub fn __int__(_: ?*IntegralD, a: *B) callconv(.c) i64 {
                 return @truncate(@as(i128, v(a)));
             }
 
-            pub fn __index__(_: ?*W, a: *B) callconv(.c) i64 {
+            pub fn __index__(_: ?*IntegralD, a: *B) callconv(.c) i64 {
                 return @truncate(@as(i128, v(a)));
             }
 
-            pub fn __divmod__(_: ?*W, a: *B, b: *B) callconv(.c) *Tuple {
+            pub fn __divmod__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *Tuple {
                 return tuple2(box(floordiv(v(a), v(b))), box(mod(v(a), v(b))));
             }
 
-            pub fn __floordiv__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __floordiv__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(floordiv(v(a), v(b)));
             }
 
-            pub fn __mod__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __mod__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(mod(v(a), v(b)));
             }
 
             // A count of the width or more, or below 0, shifts every bit out
-            pub fn __lshift__(_: ?*W, a: *B, n: i64) callconv(.c) *B {
+            pub fn __lshift__(_: ?*IntegralD, a: *B, n: i64) callconv(.c) *B {
                 if (n < 0 or n >= bits) return box(0);
                 return box(v(a) << @intCast(n));
             }
 
-            pub fn __rshift__(_: ?*W, a: *B, n: i64) callconv(.c) *B {
+            pub fn __rshift__(_: ?*IntegralD, a: *B, n: i64) callconv(.c) *B {
                 const x = v(a);
                 if (n < 0 or n >= bits) return box(if (signed and x < 0) -1 else 0);
                 return box(x >> @intCast(n));
             }
 
-            pub fn __invert__(_: ?*W, a: *B) callconv(.c) *B {
+            pub fn __invert__(_: ?*IntegralD, a: *B) callconv(.c) *B {
                 return box(~v(a));
             }
         };
 
-        // B_LogicalD_IntegralD_<name>
-        const Logical = struct {
-            const W = common.Opaque("struct B_LogicalD_IntegralD_" ++ name);
+        const LogicalD_IntegralD = opaque {
+            pub const c_name = "struct B_LogicalD_IntegralD_" ++ name;
 
-            pub fn __and__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __and__(_: ?*LogicalD_IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(v(a) & v(b));
             }
 
-            pub fn __or__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __or__(_: ?*LogicalD_IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(v(a) | v(b));
             }
 
-            pub fn __xor__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __xor__(_: ?*LogicalD_IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(v(a) ^ v(b));
             }
         };
 
-        // B_MinusD_IntegralD_<name>
-        const Minus = struct {
-            const W = common.Opaque("struct B_MinusD_IntegralD_" ++ name);
+        const MinusD_IntegralD = opaque {
+            pub const c_name = "struct B_MinusD_IntegralD_" ++ name;
 
-            pub fn __sub__(_: ?*W, a: *B, b: *B) callconv(.c) *B {
+            pub fn __sub__(_: ?*MinusD_IntegralD, a: *B, b: *B) callconv(.c) *B {
                 return box(v(a) -% v(b));
             }
         };
 
-        // B_DivD_<name>
-        const Div = struct {
-            const W = common.Opaque("struct B_DivD_" ++ name);
+        const DivD = opaque {
+            pub const c_name = "struct B_DivD_" ++ name;
 
-            pub fn __truediv__(_: ?*W, a: *B, b: *B) callconv(.c) *float.Float {
+            pub fn __truediv__(_: ?*DivD, a: *B, b: *B) callconv(.c) *Float {
                 if (v(b) == 0) c.@"$RAISE"(@ptrCast(&Errors.truediv));
                 const x: f64 = @floatFromInt(v(a));
                 const y: f64 = @floatFromInt(v(b));
-                return float.box(x / y);
+                return Float.box(x / y);
             }
         };
 
-        // B_OrdD_<name>. Ord gives ne, le, gt and ge from these two.
-        const Ord = struct {
-            const W = common.Opaque("struct B_OrdD_" ++ name);
+        // Ord gives ne, le, gt and ge from these two
+        const OrdD = opaque {
+            pub const c_name = "struct B_OrdD_" ++ name;
 
-            pub fn __eq__(_: ?*W, a: *B, b: *B) callconv(.c) bool {
+            pub fn __eq__(_: ?*OrdD, a: *B, b: *B) callconv(.c) bool {
                 return v(a) == v(b);
             }
 
-            pub fn __lt__(_: ?*W, a: *B, b: *B) callconv(.c) bool {
+            pub fn __lt__(_: ?*OrdD, a: *B, b: *B) callconv(.c) bool {
                 return v(a) < v(b);
             }
         };
 
-        // B_HashableD_<name>: the bytes of the value as S
-        const Hashable = struct {
-            const W = common.Opaque("struct B_HashableD_" ++ name);
+        // The bytes of the value as S
+        const HashableD = opaque {
+            pub const c_name = "struct B_HashableD_" ++ name;
 
-            pub fn hash(_: ?*W, a: *B, h: *common.Hasher) callconv(.c) ?*NoneType {
+            pub fn hash(_: ?*HashableD, a: *B, h: *common.Hasher) callconv(.c) ?*NoneType {
                 h.wyhash.update(std.mem.asBytes(&a.val));
                 return null;
             }
         };
 
         pub const c_exports = .{
-            .{ "B_IntegralD_" ++ name ++ "D_", Integral },
-            .{ "B_LogicalD_IntegralD_" ++ name ++ "D_", Logical },
-            .{ "B_MinusD_IntegralD_" ++ name ++ "D_", Minus },
-            .{ "B_DivD_" ++ name ++ "D_", Div },
-            .{ "B_OrdD_" ++ name ++ "D_", Ord },
-            .{ "B_HashableD_" ++ name ++ "D_", Hashable },
-            .{ "B_" ++ name ++ "D_", Methods },
-            .{ "B_ShowD_" ++ name ++ "D_", Show },
-            .{ "B_BoolD_" ++ name ++ "D_", Bool },
             .{ "B_" ++ name ++ "G_new", &new },
+            .{ "B_" ++ name ++ "D_", B },
             .{ "B_" ++ name ++ "_str", &text },
             .{ "B_" ++ name ++ "_repr", &text },
             .{ name ++ "_pow", &powExport },
             .{ "B_" ++ name ++ "_truediv_zero_error", &Errors.truediv },
             .{ "B_" ++ name ++ "_floordiv_zero_error", &Errors.floordiv },
             .{ "B_" ++ name ++ "_mod_zero_error", &Errors.mod },
+            .{ "B_ShowD_" ++ name ++ "D_", ShowD },
+            .{ "B_BoolD_" ++ name ++ "D_", BoolD },
+            .{ "B_IntegralD_" ++ name ++ "D_", IntegralD },
+            .{ "B_LogicalD_IntegralD_" ++ name ++ "D_", LogicalD_IntegralD },
+            .{ "B_MinusD_IntegralD_" ++ name ++ "D_", MinusD_IntegralD },
+            .{ "B_DivD_" ++ name ++ "D_", DivD },
+            .{ "B_OrdD_" ++ name ++ "D_", OrdD },
+            .{ "B_HashableD_" ++ name ++ "D_", HashableD },
         };
     };
 }

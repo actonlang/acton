@@ -9,8 +9,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const float = @import("float.zig");
-const boolean = @import("bool.zig");
+const Float = @import("float.zig").Float;
+const Bool = @import("bool.zig").Bool;
 const tuple = @import("tuple.zig");
 const function = @import("function.zig");
 
@@ -276,7 +276,7 @@ fn gcInfo(_: *EnvRTS) callconv(.c) *Tuple {
     const thread_local_size_limit = c.acton_gc_get_thread_local_size_limit();
     const thread_local = thread_local_size_limit != 0;
     const pause_target: Word = if (info.incremental != 0 and info.time_limit.tv_ms != time_unlimited)
-        float.box(@as(f64, @floatFromInt(info.time_limit.tv_ms)) + @as(f64, @floatFromInt(info.time_limit.tv_nsec)) / 1000000.0)
+        Float.box(@as(f64, @floatFromInt(info.time_limit.tv_ms)) + @as(f64, @floatFromInt(info.time_limit.tv_nsec)) / 1000000.0)
     else
         null;
 
@@ -286,15 +286,15 @@ fn gcInfo(_: *EnvRTS) callconv(.c) *Tuple {
         supported,
         u64Box(c.acton_gc_get_page_hash_table_log2()),
         u64Box(c.acton_gc_get_block_size()),
-        boolean.box(c.acton_gc_get_end_padding() != 0),
+        Bool.box(c.acton_gc_get_end_padding() != 0),
         u64Box(thread_local_size_limit),
-        boolean.box(thread_local and info.no_thread_local_warmup != 0),
+        Bool.box(thread_local and info.no_thread_local_warmup != 0),
         u64Box(if (thread_local) info.tl_refill_max else 0),
-        boolean.box(info.realloc_no_free != 0),
+        Bool.box(info.realloc_no_free != 0),
         u64Box(info.stats.markers_m1 +% 1),
         u64Box(bytes_per_marker),
-        boolean.box(c.acton_gc_get_mark_range_stealing() != 0),
-        boolean.box(c.acton_gc_get_mark_bits() != 0),
+        Bool.box(c.acton_gc_get_mark_range_stealing() != 0),
+        Bool.box(c.acton_gc_get_mark_bits() != 0),
         u64Box(c.acton_gc_get_initial_mark_stack_size()),
         pause_target,
         u64Box(info.free_space_divisor),
@@ -677,7 +677,7 @@ fn workerStats(_: *EnvRTS) callconv(.c) *Dict {
         const s = workerStat(@intCast(i));
         var values: [2 + counters.len]Word = undefined;
         values[0] = str(c.WT_State_name[statGet(s, "state")]);
-        values[1] = boolean.box(c.record_waits);
+        values[1] = Bool.box(c.record_waits);
         inline for (counters, 0..) |name, k| values[2 + k] = u64Box(statGet(s, name));
         setItem(res, int.boxed(i), tuple.make(&values));
     }
