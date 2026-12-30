@@ -848,6 +848,96 @@ actor _test_TLSCloseWhileConnecting(t: testing.EnvT):
         net.TLSListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, SERVER_CERT_PEM, SERVER_KEY_PEM, on_listen, on_accept)
 
 
+actor tls_reconnect(t: testing.EnvT, calls: action(net.TLSConnection) -> None, connects: int, open: int):
+    """Makes calls on a new connection, and checks what they lead to
+
+    In the end the client has connected connects times, and open of the
+    connections that the listener accepted are still open.
+    """
+    var connected = 0
+    var accepted = 0
+    var closed = 0
+    var errors: list[str] = []
+    var received: list[bytes] = []
+
+    action def __startup__():
+        tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
+        def on_listen(l: net.TLSListener, error: ?str):
+            if error is not None:
+                errors.append("listener: " + error)
+                return
+            c = net.TLSConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error, None, ca_pem=CA_PEM)
+            wait(l, c, 40)
+
+        def wait(l: net.TLSListener, c: net.TLSConnection, tries: int):
+            pinged = b"PING" in received
+            if tries > 0 and not (accepted >= connects and accepted - closed == open and pinged == (open > 0)):
+                after 0.05: wait(l, c, tries - 1)
+            else:
+                # Time for a connection that should not be made
+                after 0.3: check(l, c)
+
+        def check(l: net.TLSListener, c: net.TLSConnection):
+            l.close()
+            c.close(lambda c: None)
+            try:
+                testing.assertEqual(errors, [], "errors")
+                testing.assertEqual(connected, connects, "calls of on_connect")
+                testing.assertEqual(accepted, connects, "accepted connections")
+                testing.assertEqual(accepted - closed, open, "open connections")
+                testing.assertEqual(b"PING" in received, open > 0, "the last connection works")
+            except AssertionError as e:
+                t.failure(e)
+                return
+            t.success()
+
+        def on_accept(s: net.TLSListenConnection):
+            accepted += 1
+            s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+
+        def on_server_receive(s: net.TLSListenConnection, data: bytes):
+            received.append(data)
+
+        def on_server_error(s: net.TLSListenConnection, error: str):
+            errors.append("server: " + error)
+
+        def on_server_remote_close(s: net.TLSListenConnection):
+            closed += 1
+
+        def on_connect(c: net.TLSConnection):
+            connected += 1
+            if connected == 1:
+                calls(c)
+            elif connected == connects:
+                c.write(b"PING")
+
+        def on_receive(c: net.TLSConnection, data: bytes):
+            pass
+
+        def on_error(c: net.TLSConnection, error: str):
+            errors.append("client: " + error)
+
+        net.TLSListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, SERVER_CERT_PEM, SERVER_KEY_PEM, on_listen, on_accept)
+
+
+actor _test_TLSReconnectTwice(t: testing.EnvT):
+    """reconnect() twice in a row makes one new connection"""
+    action def __startup__():
+        def calls(c: net.TLSConnection):
+            c.reconnect()
+            c.reconnect()
+        tls_reconnect(t, calls, connects=2, open=1)
+
+
+actor _test_TLSCloseCancelsReconnect(t: testing.EnvT):
+    """close() right after reconnect() leaves the connection closed"""
+    action def __startup__():
+        def calls(c: net.TLSConnection):
+            c.reconnect()
+            c.close(lambda c: None)
+        tls_reconnect(t, calls, connects=1, open=0)
+
+
 actor _test_TLSListenerCloseAbortsHandshake(t: testing.EnvT):
     """Closing the listener aborts a handshake in progress"""
     var listener: ?net.TLSListener = None

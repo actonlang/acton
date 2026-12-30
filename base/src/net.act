@@ -539,7 +539,24 @@ actor TCPConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
             on_error(self, "Connection attempt failed due to timeout")
 
     def reconnect():
-        close(_connect)
+        """Close the connection and connect again
+
+        Data already written is sent before the connection is closed. The new
+        attempt ends with on_connect or on_error, unless close(), abort() or
+        another reconnect() comes first, which cancels it.
+        """
+        _abandon_attempt()
+        _state = STATE_CLOSED
+        attempt = _attempt
+        def closed(c: TCPConnection):
+            _reconnect(attempt)
+        _close(closed)
+
+    # The connection that reconnect() closed is gone. attempt tells whether
+    # something else was asked for since.
+    def _reconnect(attempt: int):
+        if attempt == _attempt:
+            _connect(self)
 
     def _connect(c):
         _abandon_attempt()
@@ -1091,7 +1108,23 @@ actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
         NotImplemented
 
     def reconnect():
-        close(_connect)
+        """Close the connection and connect again
+
+        The new attempt ends with on_connect or on_error, unless close() or
+        another reconnect() comes first, which cancels it.
+        """
+        _attempt += 1
+        _state = STATE_CLOSED
+        attempt = _attempt
+        def closed(c: TLSConnection):
+            _reconnect(attempt)
+        _close(closed)
+
+    # The connection that reconnect() closed is gone. attempt tells whether
+    # something else was asked for since.
+    def _reconnect(attempt: int):
+        if attempt == _attempt:
+            _connect(self)
 
     proc def _connect_tls():
         NotImplemented
