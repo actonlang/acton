@@ -4160,8 +4160,6 @@ rawNumericSource env (Call _ (TApp _ (Var _ n) [src, dst]) (PosArg e PosNil) Kwd
     boxedRepType dst == tAtom       = Just (boxedRepType src, e)
 rawNumericSource env e              = Just (boxedRepType $ typeOf env e, e)
 
-fixedIntegralTypes                  = [tInt, tI32, tI16, tI8, tU64, tU32, tU16, tU8, tU1]
-
 -- The Bool in the metadata is True for a signed representation.
 fixedIntegralInfo t
   | t == tInt                       = Just (True, 64)

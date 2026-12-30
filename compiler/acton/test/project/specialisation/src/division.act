@@ -1,0 +1,43 @@
+def sum_ratios[A(ArrayElement, Div[float])](a: array[A], b: array[A], n: int) -> float:
+    total = 0.0
+    for i in range(n):
+        total = total + a[i] / b[i]
+    return total
+
+
+mut def divide_into[A(ArrayElement, Div[float])](dst: array[float], a: array[A], b: array[A], n: int):
+    for i in range(n):
+        dst[i] = a[i] / b[i]
+
+
+# A read alone would qualify both workers. Only float implements Div[Self].
+mut def normalise[A(ArrayElement, Div[A])](dst: array[A], a: array[A], scale: A, n: int):
+    for i in range(n):
+        dst[i] = a[i] / scale
+
+
+# No array access to trigger selection. The quotient is a float even for int.
+def above[A(ArrayElement, Div[float])](x: A, d: A, threshold: float, n: int) -> int:
+    count = 0
+    for i in range(n):
+        if x / d > threshold:
+            count += 1
+    return count
+
+
+def repeated[A(ArrayElement, Div[A])](x: A, d: A, n: int) -> A:
+    for i in range(n):
+        x /= d
+    return x
+
+
+# Neither builtin division witness produces int.
+def other_result[A(ArrayElement, Div[int])](a: array[A], d: A, n: int) -> int:
+    value = 0
+    for i in range(n):
+        value = a[i] / d
+    return value
+
+
+def alternate_div(a: array[int]) -> float:
+    NotImplemented

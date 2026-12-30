@@ -380,6 +380,7 @@ tU32                                = tCon cU32
 tU16                                = tCon cU16
 tU8                                 = tCon cU8
 tU1                                 = tCon cU1
+fixedIntegralTypes                  = [tInt, tI32, tI16, tI8, tU64, tU32, tU16, tU8, tU1]
 tBigint                             = tCon cBigint
 tFloat                              = tCon cFloat
 tComplex                            = tCon cComplex

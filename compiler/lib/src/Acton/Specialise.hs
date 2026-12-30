@@ -110,6 +110,7 @@ usefulLoop env a ty ws = isLeft . suite False (Map.fromList ws)
         | t == av, q == qnOrd = attr `elem` [eqKW,neKW,ltKW,leKW,gtKW,geKW]
     useful q [t,u] attr [_,_]
         | q == qnTimes, t == av, u == av = attr `elem` [addKW,iaddKW,mulKW,imulKW]
+        | q == qnDiv, t == av, vsubst [(a,ty)] u == tFloat = attr == truedivKW || attr == itruedivKW
     useful q [receiver,_,item] attr args
         | q `elem` [qnIIndexed,qnMutIndexed], item == av =
             let concrete = unalias env (vsubst [(a,ty)] receiver)
@@ -143,26 +144,35 @@ worker env f a ps result (ty,offset) = do
               | otherwise = Nothing
     -- Other parameters must retain their representation after substitution.
     -- In particular FixedArray[8,A] can change its calling convention.
-    supported t | t == av || t == tNone || t == tInt || t == tBool = True
+    supported t | t `elem` [av,tNone,tInt,tBool,tFloat] = True
     supported t@TCon{} = not (Boxing.isUnboxable t || Boxing.isUnboxable (vsubst sub t))
     supported _ = False
 
     (scalar,number) = if ty == tFloat then (nFloat,nRealFloat) else (nInt,nIntegral)
-    element = tCon (TC qnArrayElement [av])
     plus = tCon (TC qnPlus [av])
     times = tCon (TC qnTimes [av,av])
+    -- Match the complete constraint after substitution, including the
+    -- result of division. Both int and float implement Div[float], so
+    -- Div[A] admits only the float worker even if indexing alone qualifies.
+    concrete q args = tCon (TC q (ty:args))
+    minus = concrete qnMinus []
     -- Plus and Times share the numeric witness, as Eq shares Ord. Minus
     -- is a separate witness reached through a field of the numeric one.
     -- Keep that path for both the entry guard and the worker binding.
     witness cls = eCallV (gBuiltin (Derived cls scalar)) []
-    minus = tCon (TC qnMinus [av])
     box = Boxing.boxEnv env
     resolve (n,t) = do
-        expr <- lookup t [(element,witness nArrayElement), (plus,witness number),
-                          (times,witness number), (minus,eDot (witness number) (witAttr qnMinus)),
-                          (tCon (TC qnEq [av]),witness nOrd), (tCon (TC qnOrd [av]),witness nOrd)]
+        let constraint = vsubst sub t
+        expr <- lookup constraint
+            [ (concrete qnArrayElement [], witness nArrayElement)
+            , (concrete qnPlus [], witness number)
+            , (concrete qnTimes [ty], witness number)
+            , (minus, eDot (witness number) (witAttr qnMinus))
+            , (concrete qnDiv [tFloat], witness nDiv)
+            , (concrete qnEq [], witness nOrd)
+            , (concrete qnOrd [], witness nOrd) ]
         sw <- Boxing.staticWitnessOf box expr
-        guard (t /= minus || isJust (Boxing.staticWitnessMethodClass box sw subKW))
+        guard (constraint /= minus || isJust (Boxing.staticWitnessMethodClass box sw subKW))
         return (n,t,sw)
 
 -- After lifting, for loops are assignments and while/if suites. Rename

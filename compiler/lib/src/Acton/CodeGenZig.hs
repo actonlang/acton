@@ -2192,12 +2192,12 @@ genNew env n p
 genRawNumericConstructor env dst (PosArg e PosNil)
   | Just (src, e') <- CG.rawNumericSource env e,
     dst == tFloat,
-    src == tFloat || src `elem` CG.fixedIntegralTypes
+    src == tFloat || src `elem` fixedIntegralTypes
                                     = Just $ genRawNumericCast env src dst e'
 genRawNumericConstructor env dst (PosArg e (PosArg (None _) PosNil))
   | Just (src, e') <- CG.rawNumericSource env e,
-    dst `elem` CG.fixedIntegralTypes,
-    src `elem` CG.fixedIntegralTypes = Just $ genRawNumericCast env src dst e'
+    dst `elem` fixedIntegralTypes,
+    src `elem` fixedIntegralTypes = Just $ genRawNumericCast env src dst e'
 genRawNumericConstructor _ _ _      = Nothing
 
 genRawNumericCast env src dst e

@@ -208,6 +208,10 @@ instance QType Expr where
                                         TCon _ (TC c [t]) | c == qnMsg -> (t, fxProc, Await l e')
       where (t, fx, e')             = qType env f e
     qType env f e@(BinOp l e1 op e2)
+       -- Raw integer true division keeps both integer operands for the
+       -- checked helper, but comparisons and enclosing calls see a float.
+       | op == Div, t1 `elem` fixedIntegralTypes
+                                    = (tFloat, fx, BinOp l e1' op e2')
        -- Boxing has already selected the raw operator and its representation.
        -- In particular, a shift has the left operand's type even when its
        -- count is an int; joining u64 and int here would produce atom and
