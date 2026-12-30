@@ -549,7 +549,8 @@ compilerTests =
                      (Fingerprint.fingerprintPrefixForName "numeric") 1
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
-          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c"] $ \file ->
+          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c",
+                 "division.act", "division.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ ["c","zig"] $ \backend -> do
             testBuildThing ("--fast --loop-backend=" ++ backend) ExitSuccess False tmp
@@ -557,24 +558,33 @@ compilerTests =
             c <- readOutput "kernels.c"
             caller <- readOutput "main.c"
             selected <- readOutput "selection.c"
+            division <- readOutput "division.c"
             let both = ["int","float"]
-                checkSelection (name,expected) = do
-                  let prefix = "numericQ_selectionQ_"
+                checkSelection modName source (name,expected) = do
+                  let prefix = "numericQ_" ++ modName ++ "Q_"
                       entry = unlines $ takeWhile (/= "}") $ dropWhile
-                        (not . isInfixOf (prefix ++ name ++ " (")) (lines selected)
+                        (not . isInfixOf (prefix ++ name ++ " (")) (lines source)
                   assertBool (name ++ " must be present") (not (null entry))
                   forM_ both $ \ty -> do
                     let worker = prefix ++ "U_" ++ ty ++ "_worker_" ++ name
                         wanted = ty `elem` expected
-                    assertEqual (worker ++ " declaration") wanted ((worker ++ " (") `isInfixOf` selected)
+                    assertEqual (worker ++ " declaration") wanted ((worker ++ " (") `isInfixOf` source)
                     assertEqual (worker ++ " dispatch") wanted ((worker ++ "(") `isInfixOf` entry)
-            mapM_ checkSelection
+            mapM_ (checkSelection "selection" selected)
               [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
               , ("nested_arg",both), ("pick",["float"])
               , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
-              , ("indirect",[]), ("twice",[]), ("ratio",[]), ("no_element",[])
+              , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",[])
               , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
               , ("subtract",both), ("ordered",both), ("decrement",both) ]
+            mapM_ (checkSelection "division" division)
+              [ ("sum_ratios",both), ("divide_into",both), ("above",both)
+              , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
+            forM_ both $ \ty ->
+              assertBool ("guard uses the " ++ ty ++ " division witness")
+                (("W_DivD_A == (void *)B_DivD_" ++ ty ++ "G_witness") `isInfixOf` division)
+            assertBool "integer true division uses the checked float-returning helper"
+              ("int_DIV(" `isInfixOf` division)
             forM_ ["B_IntegralD_int", "B_RealFloatD_float"] $ \root ->
               assertBool ("guard uses the inherited Minus witness for " ++ root)
                 (("W_MinusD_A == (void *)" ++ root ++ "G_witness->W_Minus") `isInfixOf` selected)

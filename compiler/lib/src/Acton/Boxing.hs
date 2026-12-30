@@ -812,7 +812,7 @@ rtypeOf' env w f                     = rtypeOf env tc f
 
 -- unboxing
 
-integralTypes                      = [tBigint, tInt, tI32, tI16, tI8, tU64, tU32, tU16, tU8, tU1]
+integralTypes                      = tBigint : fixedIntegralTypes
 numericTypes                       = integralTypes ++ [tFloat]
 -- A scalar is a raw C value, and an optional scalar adds a presence bit
 scalarTypes                        = tBool : tail numericTypes

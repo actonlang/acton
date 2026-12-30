@@ -136,7 +136,7 @@ def decrement[A(ArrayElement, Minus)](x: A, step: A, n: int) -> A:
     return x
 
 
-# An unsupported Div constraint keeps the whole function generic.
+# Compare the floating result directly, including in the integer worker.
 def ratio[A(ArrayElement, Div[float])](a: array[A], x: A, n: int) -> int:
     count = 0
     for i in range(n):
@@ -193,7 +193,7 @@ mut def check():
     if src[0] != 3 or src[2] != 7 or decrement(7, 2, 3) != 1:
         raise ValueError("integer subtraction")
     if ratio(src, 3, 3) != 1 or no_element(5, 1, 2) != 3:
-        raise ValueError("generic arithmetic")
+        raise ValueError("division comparison or generic subtraction")
     floats: array[float] = array(3, -0.0)
     floats[0] = float("nan")
     floats[2] = 1.5
