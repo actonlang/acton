@@ -1,11 +1,11 @@
 -- Numerical loops after Boxing. Keep the original module for the checked
 -- path and describe the proven fast paths separately, without C expressions.
 module Acton.LoopOpt
-    ( LoopBackend(..), Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
+    ( Optimized(..), Plans, optimize, NormalizedFor(..), normalizedFor, isNormalizedForIterator
     , MatrixAccess(..), lowerMatrices, fillSchedule
-    , DotProduct(..), DotPlan(..), RowPlan(..), dotIters, dotPlan, rowPlan
-    , Pointwise(..), Scalar(..), pointwise, pointwisePlans
-    , nestPlans, unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
+    , DotProduct(..), DotPlan(..), RowPlan(..), dotPlan, rowPlan
+    , Pointwise(..), Scalar(..), pointwise
+    , unwrap, local, primitive, Nest(..), Domain(..), Bound(..), Check(..), Access(..), nested
     , RangeBounds(..), Limits(..), proveRanges, arrayLength
     , ReductionStep(..), productLayout, splitUpdate, fmaArgs
     , Interchange(..), Transpose(..), Requirement(..), Schedule(..), scheduleFor, scheduleBounds
@@ -24,21 +24,12 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (nubBy, unsnoc)
 import qualified Data.Map.Strict as Map
 
--- Backend choice affects emission only. Both backends use the same proofs.
-data LoopBackend = CLoops | ZigLoops deriving (Eq, Show)
-
 -- Normalizer allocates a fresh iterator name for each for-loop in a module.
 -- Leave iterator representation, range argument evaluation and the checked
 -- consumer to the existing counted-loop lowering.
 data Optimized = Optimized Module Plans
 type Plans = Map.Map Name Plan
 data Plan = Simple Pointwise | DotLoop DotPlan | Nested Nest
-
-pointwisePlans :: Plans -> [(Name, Pointwise)]
-pointwisePlans plans = [(n,p) | (n, Simple p) <- Map.toAscList plans]
-
-nestPlans :: Plans -> [(Name, Nest)]
-nestPlans plans = [(n,p) | (n, Nested p) <- Map.toAscList plans]
 
 -- The original assignment is the only store. Each array read uses the
 -- current index, so inputs may alias the destination. An unboxed float
@@ -48,7 +39,6 @@ data Pointwise = Pointwise
     { indexName :: Name
     , destination :: Name
     , inputs :: [Name]   -- distinct inputs other than the destination
-    , coefficients :: [Name]  -- distinct scalars, in order of first use
     , value :: Scalar
     }
 
@@ -108,8 +98,7 @@ analyze scope [Assign _ [PVar _ i (Just _)] _, Expr _ store] following = do
     guard (i `notElem` free following)
     let leaves = operands tree
         sources = filter (/= dst) (nubOrd [x | Load x <- leaves])
-        scalars = nubOrd [x | Coefficient x <- leaves]
-    return (Pointwise i dst sources scalars tree)
+    return (Pointwise i dst sources tree)
   where
     indexed a k = do
         x <- local a
@@ -738,9 +727,6 @@ analyzeDot scope [Assign _ [PVar _ k (Just _)] _, step] following = do
     guard (local i == Just k && local j == Just k)
     return (DotPlan k acc p)
 analyzeDot _ _ _ = Nothing
-
-dotIters :: Plans -> [Name]
-dotIters plans = [n | (n, DotLoop _) <- Map.toAscList plans]
 
 dotPlan :: Plans -> Name -> Expr -> Maybe DotPlan
 dotPlan plans iter stop = do

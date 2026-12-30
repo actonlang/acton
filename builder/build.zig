@@ -65,14 +65,13 @@ fn moduleSourceFlags(source: []const u8, code_flags: []const []const u8, data_fl
     return if (std.mem.endsWith(u8, source, ".embed.c")) data_flags else code_flags;
 }
 
-// Import only the Zig of the modules selected for this library: the loop
-// kernels that the compiler generates (.loops.zig), which import
-// acton_reduce, and the NotImplemented bodies of a module written in Zig
-// (.ext.zig), which import base's Zig as acton_zig and list what the root
-// exports for them in c_exports. A single Zig root amortises the compiler
-// work over the whole library. The generated Zig of a module imports its
-// .ext.zig itself: exts then gets the path (codegen.Exts).
-fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, reduce: *std.Build.Module, acton_zig: *std.Build.Module, mod: *std.Build.Module, sources: []const u8, exts: *codegen.Exts) void {
+// Import only the Zig of the modules selected for this library: the
+// NotImplemented bodies of a module written in Zig (.ext.zig), which import
+// base's Zig as acton_zig and list what the root exports for them in
+// c_exports. A single Zig root amortises the compiler work over the whole
+// library. The generated Zig of a module imports its .ext.zig itself: exts
+// then gets the path (codegen.Exts).
+fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, acton_zig: *std.Build.Module, mod: *std.Build.Module, sources: []const u8, exts: *codegen.Exts) void {
     var imports = ArrayList(u8).empty;
     var it = std.mem.splitScalar(u8, sources, ',');
     var count: usize = 0;
@@ -81,27 +80,20 @@ fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, reduce: *st
     var generated: ?[]const u8 = null;
     while (it.next()) |raw| {
         const path = std.mem.trim(u8, raw, " \t\r");
-        const kernel = std.mem.endsWith(u8, path, ".loops.zig");
-        const ext = std.mem.endsWith(u8, path, ".ext.zig");
-        if (!kernel and !ext) {
+        if (!std.mem.endsWith(u8, path, ".ext.zig")) {
             if (std.mem.endsWith(u8, path, ".c") and !std.mem.endsWith(u8, path, ".embed.c")) generated = null;
             if (std.mem.endsWith(u8, path, ".zig")) generated = path[0 .. path.len - ".zig".len];
             continue;
         }
-        if (ext) if (generated) |stem| {
+        if (generated) |stem| {
             exts.put(b.allocator, stem, path) catch @panic("OOM");
             continue;
-        };
+        }
         const key = b.fmt("zig_{d}", .{count});
         const file = b.createModule(.{ .root_source_file = project_path.path(b, path) });
         mod.addImport(key, file);
-        if (kernel) {
-            file.addImport("acton_reduce", reduce);
-            imports.appendSlice(b.allocator, b.fmt("comptime {{ _ = @import(\"{s}\"); }}\n", .{key})) catch @panic("OOM");
-        } else {
-            file.addImport("acton_zig", acton_zig);
-            imports.appendSlice(b.allocator, b.fmt("comptime {{ @import(\"acton_zig\").common.exportList(@import(\"{s}\").c_exports); }}\n", .{key})) catch @panic("OOM");
-        }
+        file.addImport("acton_zig", acton_zig);
+        imports.appendSlice(b.allocator, b.fmt("comptime {{ @import(\"acton_zig\").common.exportList(@import(\"{s}\").c_exports); }}\n", .{key})) catch @panic("OOM");
         count += 1;
     }
     if (count == 0) return;
@@ -242,7 +234,7 @@ pub fn build(b: *std.Build) void {
     while (item_it.next()) |raw_item| {
         const item = std.mem.trim(u8, raw_item, " \t\r");
         if (item.len == 0) continue;
-        if (std.mem.endsWith(u8, item, ".loops.zig") or std.mem.endsWith(u8, item, ".ext.zig")) continue;
+        if (std.mem.endsWith(u8, item, ".ext.zig")) continue;
         const is_zig = std.mem.endsWith(u8, item, ".zig");
         if (!is_zig and !std.mem.endsWith(u8, item, ".c")) continue;
         if (std.mem.endsWith(u8, item, ".root.c")) continue;
@@ -350,10 +342,9 @@ pub fn build(b: *std.Build) void {
             .pic = if (shared) true else null,
         }),
     });
-    const reduce = b.createModule(.{ .root_source_file = actonbase_dep.path("builtin/reduce.zig") });
     const acton_zig = actonbase_dep.module("acton_zig");
     var exts: codegen.Exts = .empty;
-    attachZigSources(b, project_path, reduce, acton_zig, libActonProject.root_module, acton_modules, &exts);
+    attachZigSources(b, project_path, acton_zig, libActonProject.root_module, acton_modules, &exts);
     if (enable_lto) libActonProject.lto = .thin;
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -454,7 +445,7 @@ pub fn build(b: *std.Build) void {
                 .pic = if (shared) true else null,
             }),
         });
-        attachZigSources(b, project_path, reduce, acton_zig, libActonExplicit.root_module, lib_sources, &exts);
+        attachZigSources(b, project_path, acton_zig, libActonExplicit.root_module, lib_sources, &exts);
         if (enable_lto) libActonExplicit.lto = .thin;
         if (lib_dynamic) {
             libActonExplicit.linker_allow_shlib_undefined = true;
@@ -473,7 +464,7 @@ pub fn build(b: *std.Build) void {
         var source_it = std.mem.splitScalar(u8, lib_sources, ',');
         while (source_it.next()) |raw_source| {
             const source = std.mem.trim(u8, raw_source, " \t\r");
-            if (source.len == 0 or std.mem.endsWith(u8, source, ".loops.zig") or std.mem.endsWith(u8, source, ".ext.zig")) continue;
+            if (source.len == 0 or std.mem.endsWith(u8, source, ".ext.zig")) continue;
             if (std.mem.endsWith(u8, source, ".zig")) {
                 const exists = selectedSourceExists(b, project_dir, project_path, source) catch |err| {
                     std.log.err("Error checking selected Zig source ({s}): {}", .{ source, err });

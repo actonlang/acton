@@ -1,56 +1,64 @@
+// The loops over arrays of floats that generated Zig runs in an order of its
+// own (rt.zig), for the plans of LoopOpt in the compiler.
+//
 // Called only after LoopOpt's checks of the ranges, sizes and storage.
-// The generated update receives the running sum so explicit FMA has just
+//
+// terms.step(i, k, j, sum) returns sum with term k of the sum for row i and
+// column j added to it. It receives the running sum so explicit FMA has just
 // one rounding. Each column advances in k order, independently of its peers.
 // Inputs may overlap one another.
-pub inline fn reduceRows(
+pub fn reduceRows(
     comptime T: type,
     comptime seed: T,
-    comptime update: anytype,
     rows: i64,
     depth: i64,
     cols: i64,
     noalias dst: [*]T,
-    ctx: anytype,
+    terms: anytype,
 ) void {
-    reduceRegion(T, seed, update, rows, depth, cols, cols, dst, ctx);
+    reduceRegion(T, seed, rows, depth, cols, cols, dst, terms);
 }
 
-// One caller-owned buffer of depth * pitch elements. The schedule proves
-// every read of src has index j * depth + k. Only that read is panel-local.
-pub inline fn reducePanels(
+// The columns that reducePanels copies at a time
+pub const panel_columns = 64;
+
+// Every read of src has index j * depth + k. Those elements are copied, some
+// columns at a time, to work, which has room for depth * panel_columns, and
+// terms.step gets the one that it needs as its last argument.
+pub fn reducePanels(
     comptime T: type,
     comptime seed: T,
-    comptime update: anytype,
     rows: i64,
     depth: i64,
     cols: i64,
     noalias dst: [*]T,
-    ctx: anytype,
-    comptime pitch: i64,
+    terms: anytype,
     src: [*]const T,
     noalias work: [*]T,
 ) void {
     const Panel = struct {
-        inline fn step(p: anytype, i: i64, k: i64, j: i64, acc: T) T {
-            const value = p.data[@intCast(k * pitch + j)];
-            return update(p.args, i, k, p.first + j, acc, value);
+        terms: @TypeOf(terms),
+        data: [*]const T,
+        first: i64,
+
+        pub inline fn step(p: @This(), i: i64, k: i64, j: i64, acc: T) T {
+            return p.terms.step(i, k, p.first + j, acc, p.data[@intCast(k * panel_columns + j)]);
         }
     };
     var c: i64 = 0;
     while (c < cols) {
-        const count = @min(pitch, cols - c);
+        const count = @min(panel_columns, cols - c);
         var k: i64 = 0;
         while (k < depth) : (k += 1) {
             var j: i64 = 0;
             while (j < count) : (j += 1) {
-                work[@intCast(k * pitch + j)] = src[@intCast((c + j) * depth + k)];
+                work[@intCast(k * panel_columns + j)] = src[@intCast((c + j) * depth + k)];
             }
         }
         // Shifting the output base keeps both addresses panel-local.
         // Only the operation sees the original column index.
         const output = dst + @as(usize, @intCast(c));
-        const panel = .{ .first = c, .data = @as([*]const T, work), .args = ctx };
-        reduceRegion(T, seed, Panel.step, rows, depth, count, cols, output, panel);
+        reduceRegion(T, seed, rows, depth, count, cols, output, Panel{ .terms = terms, .data = work, .first = c });
         c += count;
     }
 }
@@ -60,17 +68,16 @@ pub inline fn reducePanels(
 inline fn reduceRegion(
     comptime T: type,
     comptime seed: T,
-    comptime update: anytype,
     rows: i64,
     depth: i64,
     cols: i64,
     stride: i64,
     noalias dst: [*]T,
-    ctx: anytype,
+    terms: anytype,
 ) void {
     const use_cache_blocks = rows >= 32 and depth >= 128 and stride >= 128;
     if (!use_cache_blocks) {
-        reduceTile(T, seed, update, .{ .end = rows }, .{ .end = depth }, .{ .end = cols }, stride, dst, ctx);
+        reduceTile(T, seed, .{ .end = rows }, .{ .end = depth }, .{ .end = cols }, stride, dst, terms);
         return;
     }
 
@@ -83,9 +90,9 @@ inline fn reduceRegion(
             const col = tile(jj, cols, 64);
             var kk: i64 = 0;
             while (kk < depth) {
-                const terms = tile(kk, depth, 64);
-                reduceTile(T, seed, update, row, terms, col, stride, dst, ctx);
-                kk = terms.end;
+                const span = tile(kk, depth, 64);
+                reduceTile(T, seed, row, span, col, stride, dst, terms);
+                kk = span.end;
             }
             jj = col.end;
         }
@@ -107,13 +114,12 @@ fn tile(start: i64, limit: i64, size: i64) Range {
 inline fn reduceTile(
     comptime T: type,
     comptime seed: T,
-    comptime update: anytype,
     row: Range,
-    terms: Range,
+    span: Range,
     col: Range,
     stride: i64,
     noalias dst: [*]T,
-    ctx: anytype,
+    terms: anytype,
 ) void {
     @setFloatMode(.strict);
     var i = row.start;
@@ -125,11 +131,11 @@ inline fn reduceTile(
             const V = @Vector(width, T);
             while (col.end - j >= width) : (j += width) {
                 const base: usize = @intCast(i * stride + j);
-                var sums: V = if (terms.start == 0) @splat(seed) else dst[base..][0..width].*;
-                var k = terms.start;
-                while (k < terms.end) : (k += 1) {
+                var sums: V = if (span.start == 0) @splat(seed) else dst[base..][0..width].*;
+                var k = span.start;
+                while (k < span.end) : (k += 1) {
                     inline for (0..width) |lane| {
-                        sums[lane] = update(ctx, i, k, j + lane, sums[lane]);
+                        sums[lane] = terms.step(i, k, j + lane, sums[lane]);
                     }
                 }
                 dst[base..][0..width].* = sums;
@@ -138,22 +144,14 @@ inline fn reduceTile(
         // Evaluate only the remaining columns, without reading past a row.
         while (j < col.end) : (j += 1) {
             const base: usize = @intCast(i * stride + j);
-            var sum: T = if (terms.start == 0) seed else dst[base];
-            var k = terms.start;
-            while (k < terms.end) : (k += 1) {
-                sum = update(ctx, i, k, j, sum);
+            var sum: T = if (span.start == 0) seed else dst[base];
+            var k = span.start;
+            while (k < span.end) : (k += 1) {
+                sum = terms.step(i, k, j, sum);
             }
             dst[base] = sum;
         }
     }
-}
-
-// False leaves dst untouched. The caller can always run reduceRows.
-// Compile the assembly only for targets that support the runtime probe.
-pub fn tryProduct(rows: i64, depth: i64, cols: i64, a: [*]const f64, b: [*]const f64, dst: [*]f64) bool {
-    const target = @import("builtin").target;
-    if (comptime target.os.tag != .macos or target.cpu.arch != .aarch64) return false;
-    return @import("sme.zig").product(rows, depth, cols, a, b, dst);
 }
 
 inline fn addProduct(comptime fused: bool, a: anytype, x: @TypeOf(a), s: @TypeOf(a)) @TypeOf(a) {
@@ -163,7 +161,7 @@ inline fn addProduct(comptime fused: bool, a: anytype, x: @TypeOf(a), s: @TypeOf
 
 // Keep a single ordered accumulator. LLVM may vectorize independent
 // products, but splitting the sum into partial sums would change rounding.
-pub inline fn orderedDot(
+pub fn orderedDot(
     comptime fused: bool,
     n: usize,
     a: [*]const f64,
@@ -180,7 +178,7 @@ pub inline fn orderedDot(
 // Four pairs of rows share the input vector. Each lane accumulates one
 // complete dot product in source order. The caller checked the extents
 // and ruled out overlap between y and either input.
-pub inline fn orderedRows(
+pub fn orderedRows(
     comptime fused: bool,
     m: usize,
     n: usize,

@@ -46,6 +46,10 @@ comptime {
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_simd.zig");
     _ = @import("builtin/tuple.zig");
+
+    // The processors that sme.zig has a matrix product for
+    const target = @import("builtin").target;
+    if (target.os.tag == .macos and target.cpu.arch == .aarch64) _ = @import("builtin/sme.zig");
 }
 
 // Both base64 functions build their result with acton.new_bytes, which gives

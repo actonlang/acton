@@ -140,9 +140,58 @@ zigCodeGenTests = testGroup "Zig code generation"
       let body name = unlines $ takeWhile (/= "}") $ dropWhile (not . isPrefixOf ("fn " ++ name ++ "(")) (lines zig)
           runtimeRange = "_range_storage"
       forM_ ["optional_bounds", "optional_stride", "varying_stop"] $ \name -> do
-        assertBool (name ++ " counts integer iterations") ("G_counter: u64" `isInfixOf` body name)
+        assertBool (name ++ " counts integers") (any (`isInfixOf` body name) ["G_counter: u64", "_range = rt.bounds("])
         assertBool (name ++ " has no range object") (not (runtimeRange `isInfixOf` body name))
       assertBool "dynamic steps retain the runtime iterator" (runtimeRange `isInfixOf` body "dynamic_step")
+  , testCase "loops over arrays of floats have a fast version" $ do
+      -- What the fast version of each function has. The loop as it is written
+      -- comes after it, with a check of every index.
+      let checked = "rt.arrayD_U__setitem_float("
+          sums = "rt.reduceRows(f64, 0.0,"
+          panels = "rt.reducePanels(f64, 0.0,"
+          fused = "@mulAdd(f64,"
+          matrixUnit = "rt.tryProduct("
+          slow = "break :fast;"
+      forM_
+        [ ("pointwise", checked,
+            [ ("combine", [slow, "|*dst_item, a_item, b_item, c_item|"], ["_floats[", "rt.reduce"])
+            , ("weighted", [slow, "|*y_item, x_item|"], [])
+            , ("shifted", [], [slow])
+            , ("changing", [], [slow]) ])
+        , ("nested_arrays", checked,
+            [ ("product", [slow, sums], [matrixUnit, fused])
+            , ("seeded_sum", ["rt.reduceRows(f64, 3.25,"], [matrixUnit])
+            , ("distances", [panels], [sums])
+            , ("weighted_distances", ["rt.reducePanels(f64, 3.25,"], [sums])
+            , ("padded_product", ["_floats["], ["rt.reduce"])
+            , ("convolution", ["_floats["], ["rt.reduce"])
+            , ("recurrence", [], ["rt.reduce"]) ])
+        , ("fused_reductions", checked,
+            [ ("product", [sums, matrixUnit, fused], [])
+            , ("ordinary", [sums], [matrixUnit, fused])
+            , ("row_dots", [panels, fused], [sums])
+            , ("unrelated", [], ["rt.reduce"])
+            , ("recurrence", [], ["rt.reduce"]) ])
+        , ("matrix_product", checked,
+            [ ("strided", [sums, matrixUnit], [])
+            , ("seeded", ["rt.reduceRows(f64,"], [matrixUnit])
+            , ("shifted", [sums], [matrixUnit]) ])
+        , ("dense_matrix", "matrix.set_float(",
+            [ ("product", ["!rt.isDense(a,", sums, matrixUnit, fused], [])
+            , ("ordinary", ["!rt.isDense(a,", sums], [fused]) ])
+        , ("vector_reductions", "rt.arrayD_U__getitem_float(",
+            [ ("dot", [slow, "rt.orderedDot(false,"], [])
+            , ("fused_dot", [slow, "rt.orderedDot(true,"], [])
+            , ("matvec", [slow, "rt.orderedRows(false,"], [])
+            , ("fused_matvec", [slow, "rt.orderedRows(true,"], [])
+            , ("recurrence", [], ["rt.ordered"]) ])
+        ] $ \(program', original, functions) -> do
+          zig <- zigOf "core_lang_auto" program'
+          forM_ functions $ \(name, present, absent) -> do
+            let body = unlines $ takeWhile (/= "}") $ dropWhile (not . isPrefixOf ("fn " ++ name ++ "(")) (lines zig)
+                has text = text `isInfixOf` body
+            forM_ (original : present) $ \text -> assertBool (program' ++ "." ++ name ++ " has " ++ text ++ "\n" ++ body) (has text)
+            forM_ absent $ \text -> assertBool (program' ++ "." ++ name ++ " has no " ++ text ++ "\n" ++ body) (not (has text))
   ]
 
 usingZig :: [String]
@@ -155,7 +204,7 @@ zigOf dir name = withSystemTempDirectory "acton-zig-of" $ \tmp -> do
   let src = tmp </> name <.> "act"
   copyFile ("../../test" </> dir </> name <.> "act") src
   (code, _, err) <- readCreateProcessWithExitCode
-    (proc acton (src : ["--quiet", "--skip-build", "--tempdir", tmp </> "gen"] ++ usingZig)) ""
+    (proc acton (src : ["--quiet", "--skip-build", "--no-dbp", "--tempdir", tmp </> "gen"] ++ usingZig)) ""
   assertEqual ("Zig generation should succeed:\n" ++ err) ExitSuccess code
   zig <- readFile (tmp </> "gen/out/types" </> name <.> "zig")
   length zig `seq` return zig

@@ -21,7 +21,6 @@ import qualified Data.Map.Strict as Map
 import qualified Acton.Env
 import Utils
 import Pretty
-import Control.Monad.Writer.Lazy (Writer, runWriter, writer)
 import Acton.Syntax
 import Acton.Names
 import Acton.Builtin
@@ -37,7 +36,6 @@ import Acton.Embed (embedExprs, pathDigits)
 import Acton.ExtSource (ExtLang(..))
 import qualified Acton.Boxing as B
 import qualified Acton.LoopOpt as Loop
-import qualified Acton.ZigGen as Zig
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
 import qualified Acton.WitnessSharing as W
 import Data.Functor.Identity (Identity(..))
@@ -70,33 +68,25 @@ generateCode supportInclude env srcbase srcText emitLines =
     generateOptimized supportInclude env srcbase srcText emitLines . Loop.optimize
 
 generateOptimized                   :: Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
-generateOptimized supportInclude env srcbase srcText emitLines opt = do
-    (n,h,c,s,_) <- generateWithLoops Loop.CLoops supportInclude Nothing ExtC env srcbase srcText emitLines opt
-    return (n,h,c,s)
+generateOptimized supportInclude env srcbase srcText emitLines = generateModule supportInclude Nothing ExtC env srcbase srcText emitLines
 
 -- | The code of a module, given the contents of its .ext.h, which the header
 -- copies, and the language of its extension, which decides whether the .c
 -- includes the .ext.c.
-generateWithLoops :: Loop.LoopBackend -> Maybe FilePath -> Maybe String -> ExtLang -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String,String)
-generateWithLoops mode supportInclude extHeader extLang env srcbase srcText emitLines (Loop.Optimized m plans) =
-    return (n,h,render cDoc,render supportDoc,zig)
+generateModule                      :: Maybe FilePath -> Maybe String -> ExtLang -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
+generateModule supportInclude extHeader extLang env srcbase srcText emitLines (Loop.Optimized m plans) =
+    return (n,h,render cDoc,render supportDoc)
   where n                           = modNameToString (modname m)
         h                           = render $ hModule extHeader env0 m
-        ((cDoc,supportDoc), kernels) = runWriter $ cModuleParts supportInclude extLang env0 srcbase srcText emitLines m
-        zig | Map.null symbols      = ""
-            | otherwise             = concatMap Zig.source (Map.elems kernels)
-        env0                        = moduleGenEnv env plans symbols m
-        symbols                     = case mode of
-                                        Loop.CLoops   -> Map.empty
-                                        Loop.ZigLoops -> Zig.symbols n plans
+        (cDoc,supportDoc)           = cModuleParts supportInclude extLang env0 srcbase srcText emitLines m
+        env0                        = moduleGenEnv env plans m
 
 -- | The environment that the code of module 'm' is generated in, with the
--- loop plans of the module and the Zig symbols of the loops that a kernel
--- in Zig runs.
-moduleGenEnv                        :: Acton.Env.Env0 -> Loop.Plans -> Map.Map Name String -> Module -> GenEnv
-moduleGenEnv env plans symbols (Module m _ _ stmts)
+-- loop plans of the module.
+moduleGenEnv                        :: Acton.Env.Env0 -> Loop.Plans -> Module -> GenEnv
+moduleGenEnv env plans (Module m _ _ stmts)
                                     = setCStructs stmts $ shareClosureLayouts (classdefine stmts moduleEnv) stmts
-  where moduleEnv                   = modX (genEnv $ setMod m env) $ \x -> x{loopPlansX = plans, zigSymbolsX = symbols}
+  where moduleEnv                   = modX (genEnv $ setMod m env) $ \x -> x{loopPlansX = plans}
 
 -- | The environment that the top-level declarations 'stmts' of module 'm'
 -- are generated in, from its environment 'env' (moduleGenEnv): the
@@ -254,7 +244,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
                                                       functionParamsX = HashSet.empty,
-                                                      loopPlansX = Map.empty, zigSymbolsX = Map.empty,
+                                                      loopPlansX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
                                                       literalConstsX = Map.empty,
                                                       cStructsX = [], extHeaderX = False, extZigX = False,
@@ -303,7 +293,6 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , optionalParamsX :: Map.Map Name Type -- private initializer parameters
                                            , functionParamsX :: HashSet.HashSet Name
                                            , loopPlansX :: Loop.Plans
-                                           , zigSymbolsX :: Map.Map Name String
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- verified array element or matrix row
@@ -575,7 +564,7 @@ shareClosureAdapters env stmts      = modX env $ \x -> x{ closureAdaptersX=metho
                                           Decl _ ms <- b, d@Def{} <- vsubst [(tvSelf,tCon (TC (NoQ n) (map tVar $ qbound q)))] ms ]
         add acc@(seen,methods,defs) (c,q,d)
           | Just adapter <- closureAdapter env c q d,
-            let key = render $ fst $ runWriter $ declFunction env1 (text "$adapter") adapter
+            let key = render $ declFunction env1 (text "$adapter") adapter
                                     = case Map.lookup key seen of
                                         Just owner -> (seen,Map.insert (c,dname d) owner methods,defs)
                                         Nothing -> (Map.insert key helper seen,Map.insert (c,dname d) helper methods,
@@ -1168,18 +1157,14 @@ primNEWTUPLE0                       = gPrim "NEWTUPLE0"
 
 -- Implementation -----------------------------------------------------------------------------------
 
-cModule env srcbase srcText emitLines m = fst $ fst $ runWriter $ cModuleParts Nothing ExtC env srcbase srcText emitLines m
+cModule env srcbase srcText emitLines m = fst $ cModuleParts Nothing ExtC env srcbase srcText emitLines m
 
 cModuleParts supportInclude extLang env0 srcbase srcText emitLines (Module m imps _ stmts)
-                                    = assemble <$> mainDefs <*> supportDefs <*> adapters
-  where mainDefs                    = declModuleSelect (\d -> not split || not (closureDecl d)) True envWithLine stmts
-        supportDefs | split         = declModuleSelect closureDecl False envWithLine stmts
-                    | otherwise     = pure empty
-        adapters                    = vcat <$> sequence [ declFunctionWithStorage (setInClass (defineTVars q env1)) (text "static") (genTopName env helper) adapter
-                                                        | (helper,q,adapter) <- closureAdapterDefsX $ envX envWithFields ]
-        assemble main support ad    = (mainDoc main ad, supportDoc support ad)
+                                    = (mainDoc, supportDoc)
+  where adapterDocs                 = vcat [ declFunctionWithStorage (setInClass (defineTVars q env1)) (text "static") (genTopName env helper) adapter
+                                           | (helper,q,adapter) <- closureAdapterDefsX $ envX envWithFields ]
         split                       = isJust supportInclude
-        mainDoc defs adapterDocs    = (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
+        mainDoc                     = (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
                                       text "#include \"rts/common.h\"" $+$
                                       include env (if inBuiltin env then "" else "out/types") m $+$
                                       vcat [ literalConstDef n l | (l,n) <- literalConsts ] $+$
@@ -1189,7 +1174,7 @@ cModuleParts supportInclude extLang env0 srcbase srcText emitLines (Module m imp
                                       gcChecks envDecl stmts $+$
                                       embedDecls env m stmts $+$
                                       (if split then empty else adapterDocs) $+$
-                                      defs $+$
+                                      declModuleSelect (\d -> not split || not (closureDecl d)) True envWithLine stmts $+$
                                       maybe globalChunkDefs (\file -> text "#include" <+> doubleQuotes (text file)) supportInclude $+$
                                       text "int" <+> genTopName env initFlag <+> equals <+> text "0" <> semi $+$
                                       (text "void" <+> genTopName env initKW <+> parens empty <+> char '{') $+$
@@ -1200,9 +1185,9 @@ cModuleParts supportInclude extLang env0 srcbase srcText emitLines (Module m imp
                                               (if split then supportInitName <> parens empty <> semi else initTables envWithFields stmts) $+$
                                               globalChunkCalls) $+$
                                       char '}'
-        supportDoc defs adapterDocs = text "/* Generated closure support and module initialization. */" $+$
+        supportDoc                  = text "/* Generated closure support and module initialization. */" $+$
                                       adapterDocs $+$
-                                      defs $+$ globalChunkDefs $+$
+                                      declModuleSelect closureDecl False envWithLine stmts $+$ globalChunkDefs $+$
                                       text "static void" <+> supportInitName <> parens empty <+> char '{' $+$
                                       nest 4 (initTables envWithFields stmts) $+$ char '}'
         supportInitName             = genTopName env initKW <> text "$support"
@@ -1261,18 +1246,17 @@ declModule                         = declModuleSelect (const True) True
 -- Thread the complete environment through both partitions, even for omitted
 -- declarations. Fragments share the main translation unit, its header and
 -- the declarations at its top.
-declModuleSelect :: (Decl -> Bool) -> Bool -> GenEnv -> Suite -> WithKernels Doc
-declModuleSelect select globals env [] = pure empty
+declModuleSelect :: (Decl -> Bool) -> Bool -> GenEnv -> Suite -> Doc
+declModuleSelect select globals env [] = empty
 declModuleSelect select globals env (Decl _ ds : ss)
-                                    = ($+$) <$> (vcat <$> mapM (declDecl env1) (filter select ds))
-                                              <*> declModuleSelect select globals env1 ss
+                                    = vcat [ declDecl env1 d | d <- ds, select d ] $+$
+                                      declModuleSelect select globals env1 ss
   where env1                        = gdefine (envOf ds) env
 declModuleSelect select globals env (Signature{} : ss) = declModuleSelect select globals env ss
 declModuleSelect select globals env (s : ss)
-                                    = (decls $+$) <$> declModuleSelect select globals env1 ss
-  where decls | globals             = vcat [ genTypeDecl env n t <+> genTopName env n <> semi | (n,NVar t) <- te ]
-              | otherwise           = empty
-        te                          = excludeDefined env (envOf s)
+                                    = (if globals then vcat [ genTypeDecl env n t <+> genTopName env n <> semi | (n,NVar t) <- te ] else empty) $+$
+                                      declModuleSelect select globals env1 ss
+  where te                          = excludeDefined env (envOf s)
         env1                        = gdefine te env
 
 
@@ -1298,20 +1282,20 @@ genPosPar env n d t p
           isInit (Derived _ n)      = n == initKW 
           isInit n                  = n == initKW
         
-declDecl :: GenEnv -> Decl -> WithKernels Doc
+declDecl :: GenEnv -> Decl -> Doc
 declDecl env d@Def{}                = declFunction env (genTopName env (dname d)) d
 
 declDecl env (Class _ n q as b _ ddoc)
     | Just (family,_) <- sharedClosureSpec env (NoQ n) = declSharedClosure env1 n q b' family
     | isClosureName n               = declClosure env1 n q b'
-    | cDefinedClass                 = do
-        methods <- sequence [ declDecl env1 d{ dname = methodname n (dname d) } | Decl _ ds <- b', d@Def{} <- ds ]
-        pure $ vcat methods $+$ text "struct" <+> classname env n <+> methodtable env n <> semi
-    | otherwise                     = do
-        ini <- optionalInitializer (setPlainClass (null sup_c) env1) n b'
-        methods <- sequence [ method d | Decl _ ds <- b', d@Def{} <- ds ]
-        pure $ ini $+$ vcat methods $+$ serialization $+$ declCleanup env1 n sup_c $+$
-               declCon env1 n q b $+$ text "struct" <+> classname env n <+> methodtable env n <> semi
+    | cDefinedClass                 = vcat [ declDecl env1 d{ dname = methodname n (dname d) } | Decl _ ds <- b', d@Def{} <- ds ] $+$
+                                      text "struct" <+> classname env n <+> methodtable env n <> semi
+    | otherwise                     = optionalInitializer (setPlainClass (null sup_c) env1) n b' $+$
+                                      vcat [ method d | Decl _ ds <- b', d@Def{} <- ds ] $+$
+                                      serialization $+$
+                                      declCleanup env1 n sup_c $+$
+                                      declCon env1 n q b $+$
+                                      text "struct" <+> classname env n <+> methodtable env n <> semi
   where b'                          = vsubst [(tvSelf, tCon c)] b
         c                           = TC (NoQ n) (map tVar $ qbound q)
         env1                        = setInClass (defineTVars q env)
@@ -1329,22 +1313,22 @@ declDecl env (Class _ n q as b _ ddoc)
           | dname d == initKW,
             Just _ <- optionalInitializerDef b',
             TFun _ _ r _ _ <- sctype $ fst $ schemaOf env (eVar n),
-            optionalConstructorRow r = pure $ optionalInitializerAdapter env1 n c d
+            optionalConstructorRow r = optionalInitializerAdapter env1 n c d
           | otherwise               = declDecl (setPlainClass (null sup_c) env1) d{ dname = methodname n (dname d) }
 
-declDecl env Typedef{}              = pure empty
+declDecl env Typedef{}              = empty
 
 declFunction env symbol            = declFunctionWithStorage env empty symbol
 
 declFunctionWithStorage env storage symbol def@Def{dname=n,pos=p,dbody=b,deco=d}
   | Just spec <- unboxedMethodParams env n p
-                                    = ($+$) <$> original <*> worker spec
+                                    = original $+$ worker spec
   where original                     = declFunctionWithABI env storage symbol Nothing def
         rawSymbol                    = unboxedMethodSymbol symbol
         worker (recv, t, rt, rawParams)
           | usesRawReceiverOnly recv t b
                                     = declFunctionWithABI env storage rawSymbol (Just rt) def{pos=rawParams}
-          | otherwise               = pure $ storage <+> repType env (restype rt) <+> rawSymbol <>
+          | otherwise               = storage <+> repType env (restype rt) <+> rawSymbol <>
                                       parens (genPosPar env n d rt rawParams) <+> char '{' $+$
                                       nest 4 (text "return" <+> symbol <>
                                               parens (commaSep (arg recv t) (bound rawParams)) <> semi) $+$
@@ -1355,11 +1339,11 @@ declFunctionWithStorage env storage symbol def
                                     = declFunctionWithABI env storage symbol Nothing def
 
 declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d fx ddoc)
-  | hasNotImpl b                    = pure $ storage <+> t3 <+> symbol <+> parens (genPosPar env n d t1 p) <> semi $+$
+  | hasNotImpl b                    = storage <+> t3 <+> symbol <+> parens (genPosPar env n d t1 p) <> semi $+$
                                       text "/*" $+$ 
                                       decl $+$
                                       text "*/"
-  | otherwise                       = writer (decl,kernels)
+  | otherwise                       = decl
   where methnm n@(Derived c n0)
           |n0 == suffixNewact        = n
           |otherwise                = n0
@@ -1379,12 +1363,11 @@ declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d f
         -- property set (see genGetAttr). __get_attr__ is a reserved name (a user
         -- definition is rejected in Types), so the only method reaching this guard
         -- is the compiler-synthesized placeholder.
-        ((ss',vs), kernels)         = runWriter bodyCode
-        bodyCode
+        (ss',vs)
           | Derived c n0 <- n, n0 == getAttrKW
-                                    = pure (genGetAttr env1 c, [])
-          | Just body <- genVersionedRows env1 p b = pure body
-          | otherwise               = genFunctionSuite env1 b
+                                    = (genGetAttr env1 c, [])
+          | Just body <- genVersionedRows env1 p b = body
+          | otherwise               = genSuite env1 b
         decl                        = emit dloc $+$
                                       storage <+> t3 <+> symbol <+> parens (genPosPar (setVolVars vs env) n d t1 p) <+> char '{' $+$
                                       nest 4 (stackIteratorDecls env1 $+$ ss') $+$
@@ -1453,12 +1436,12 @@ usesRawReceiverOnly n t body        = n `notElem` assigned body && n `notElem` f
 -- Only the typed body and a tiny restore wrapper remain class-specific. The
 -- latter supplies the class when deserializing NULL: the
 -- ordinary dispatcher has already consumed the object's class-id header.
-declSharedClosure env n q b family  = writer (resume $+$ restore $+$
-                                      text "struct" <+> sharedClass family <+> closureDescriptor env (NoQ n) <> semi,kernels)
+declSharedClosure env n q b family  = resume $+$ restore $+$
+                                      text "struct" <+> sharedClass family <+> closureDescriptor env (NoQ n) <> semi
   where [Def{pos=p@(PosPar self (Just selfT) Nothing args),dbody=body,ann=Just result,dfx=fx}]
                                     = [d | Decl _ ds <- b, d@Def{dname=i} <- ds, i == sharedPrimary family]
         env1                       = setMaybeOut Nothing $ setRet (exposeMsg fx result) $ ldefine (envOf p) env
-        ((ss,_),kernels)           = runWriter (genFunctionSuite env1 body)
+        (ss,_)                     = genSuite env1 body
         resume                     = sharedBodySig env n family <+> char '{' $+$
                                       nest 4 (repType env selfT <+> gen env self <+> equals <+>
                                                 parens (repType env selfT) <> text "$closure" <> semi $+$
@@ -1472,10 +1455,9 @@ declSharedClosure env n q b family  = writer (resume $+$ restore $+$
 -- Keep named, typed capture fields and per-body class identity. Share the cold
 -- serialization walk and effect adapters; invocation has no extra indirection or
 -- per-instance descriptor pointer.
-declClosure env n q b               = do
-    methods <- sequence [ declDecl env d{ dname = methodname n (dname d) }
-                                            | Decl _ ds <- b, d@Def{} <- ds, emitClosureMethod env n (dname d) ]
-    pure $ vcat methods $+$ adapterGuard $+$ layout $+$ serializer $+$ deserializer $+$ constructor $+$
+declClosure env n q b               = vcat [ declDecl env d{ dname = methodname n (dname d) }
+                                            | Decl _ ds <- b, d@Def{} <- ds, emitClosureMethod env n (dname d) ] $+$
+                                      adapterGuard $+$ layout $+$ serializer $+$ deserializer $+$ constructor $+$
                                       text "struct" <+> classname env n <+> methodtable env n <> semi
   where tc                          = TC (NoQ n) (map tVar $ qbound q)
         props                       = closureProps env n q
@@ -1918,8 +1900,19 @@ denseLayout obj width =
 -- an aligned counter and a constant offset. Keep the same loop schedule.
 data RowStorage = FlatRows | MatrixRows deriving Eq
 
-genVersionedRows :: GenEnv -> PosPar -> Suite -> Maybe (Doc, [Name])
-genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ (Just None{}))] = do
+data VersionedRows = VersionedRows
+    { rowStorage :: RowStorage
+    , rowArray   :: Name       -- the array or the matrix
+    , rowCount   :: Name       -- the local with its length or the number of rows
+    , rowCountOptional :: Bool -- whether that local is an ?int
+    , rowStride  :: Integer    -- the elements of a flat record
+    , rowWidth   :: Integer    -- the elements that a record or a row needs
+    }
+
+-- The plan for a function whose body passes over rows alone: the first
+-- statement sets the number of rows and the next two are the outer loop.
+versionedRows :: GenEnv -> PosPar -> Suite -> Maybe VersionedRows
+versionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ (Just None{}))] = do
     (len, lenType, lenExpr) <- rowBinding lengthStmt
     (kind, arr) <- case Loop.arrayLength lenExpr of
         Just a -> do
@@ -1927,8 +1920,7 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ 
             guard (boxedRepType t == tArray tFloat && boxedRepType lenType == tInt)
             return (FlatRows, a)
         Nothing -> do
-            guard (boxedRepType lenType == tInt ||
-                   (optionalScalar lenType == Just tInt && optionalLocal env len))
+            guard (boxedRepType lenType == tInt || optionalScalar lenType == Just tInt)
             [a] <- pure [n | (n, NVar t) <- envOf params,
                               TCon _ (TC q [elemT]) <- [unalias env t],
                               q == qnMatrix, elemT == tFloat]
@@ -1953,7 +1945,17 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ 
             guard (step > 0 && 2 * step <= toInteger (maxBound :: Int64))
             return step
     width <- verifyRows kind rowEnv arr len stride [] rows
-    let lenDoc = gen env len
+    guard (kind == FlatRows || width > 0)
+    return (VersionedRows kind arr len (kind == MatrixRows && optionalScalar lenType == Just tInt) stride width)
+versionedRows _ _ _ = Nothing
+
+genVersionedRows :: GenEnv -> PosPar -> Suite -> Maybe (Doc, [Name])
+genVersionedRows env params body = do
+    VersionedRows kind arr len opt stride width <- versionedRows env params body
+    guard (not opt || optionalLocal env len)
+    lengthStmt : _ <- pure body
+    let env1 = genEnvAfter env lengthStmt
+        lenDoc = gen env len
         storage base = text "double *const" <+> rowDataName <+> equals <+> text "(double *)" <> base <> text "->data;"
         (lengthDoc, vol0) = genSuite env [lengthStmt]
         (slow, vol2) = genSuite env1 (tail body)
@@ -1971,13 +1973,11 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ 
                          lenDoc <+> text "%" <+> pretty stride <+> text "== 0"]
             return (emit empty tests (storage (gen env arr)) (arraySlot rowDataName))
         MatrixRows -> do
-            guard (width > 0)
             -- The largest column accessed determines the minimum width.
             -- Index with the actual width, even when some columns are unused.
             let obj = matrixObject env arr
                 cols = obj <> text "->_columns"
                 buf = obj <> text "->_data"
-                opt = optionalScalar lenType == Just tInt
                 height = if opt then lenDoc <> text ".value" else genRawExprAs env1 tInt (eVar len)
                 tests = [lenDoc <> text ".present" | opt] ++
                     [height <+> text "> 0", height <+> text "<= INT64_MAX - 2",
@@ -1989,7 +1989,6 @@ genVersionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ 
                 locals = text "const int64_t $row_width =" <+> cols <> semi $+$ storage buf
                 rowAt i = parens (rowDataName <+> text "+" <+> parens i <+> text "* $row_width")
             return (emit (text "int64_t $row_extent;") tests locals rowAt)
-genVersionedRows _ _ _ = Nothing
 
 rowDataName = text "$verified_row_data"
 
@@ -2135,13 +2134,19 @@ genVerifiedAccess env f p = do
 -- check. Require local variables so no effectful expression is elided.
 genFloatLoad8 :: GenEnv -> PosArg -> Maybe Doc
 genFloatLoad8 env p = do
+    (a, i) <- floatLoad8 p
+    return $ text "$arrayD_U_load8_float" <> parens (gen env a <> comma <+> genRawExprAs env tInt i)
+
+-- The array and the first index of the reads
+floatLoad8 :: PosArg -> Maybe (Expr, Expr)
+floatLoad8 p = do
     lanes@((a, i) : _) <- mapM lane (posargs p)
     arr <- rowLocal a
     start <- rowLocal i
     guard (all ((== Just arr) . rowLocal . fst) lanes)
     offsets <- mapM (rowOffset . snd) lanes
     guard (offsets == [(start, k) | k <- [0..7]])
-    return $ text "$arrayD_U_load8_float" <> parens (gen env a <> comma <+> genRawExprAs env tInt i)
+    return (a, i)
   where
     lane e = do
         Call _ f (PosArg a (PosArg i PosNil)) KwdNil <- pure (rowUnwrap e)
@@ -2150,10 +2155,19 @@ genFloatLoad8 env p = do
         return (a, i)
 
 -- Match a range(8) loop that copies vec[lane] to arr[start + lane].
--- Both bindings must be private to the loop, and the inputs must be
--- parameters so evaluating them once cannot skip any side effects.
+-- The inputs must be parameters so evaluating them once cannot skip any
+-- side effects.
 genFloatStore8 :: GenEnv -> Name -> GenEnv -> Suite -> Suite -> Maybe Doc
-genFloatStore8 env payload consumerEnv [bindLane, bindValue, Expr _ store] following = do
+genFloatStore8 env payload consumerEnv consumer following = do
+    (arr, start, vec) <- floatStore8 env payload consumerEnv consumer following
+    guard (all (maybe False (`HashSet.member` functionParamsX (envX env)) . rowLocal) [arr, start, vec])
+    return $ text "$arrayD_U_store8_float" <> parens (gen env arr <> comma <+>
+              genRawExprAs env tInt start <> comma <+> genRawExprAs env tFixed8 vec) <> semi
+
+-- The array, the first index and the vector of the writes, all variables.
+-- Both bindings must be private to the loop.
+floatStore8 :: GenEnv -> Name -> GenEnv -> Suite -> Suite -> Maybe (Expr, Expr, Expr)
+floatStore8 env payload consumerEnv [bindLane, bindValue, Expr _ store] following = do
     (lane, _, source) <- rowBinding bindLane
     guard (maybeJustValueExpr consumerEnv source == Just payload)
     (value, _, rhs) <- rowBinding bindValue
@@ -2167,26 +2181,15 @@ genFloatStore8 env payload consumerEnv [bindLane, bindValue, Expr _ store] follo
     guard (setItem == primUArraySetFloat && rowLocal x == Just value)
     BinOp _ start Plus offset <- pure (rowUnwrap ix)
     guard (rowLocal offset == Just lane)
-    inputs <- mapM rowLocal [arr, start, vec]
-    guard (all (`HashSet.member` functionParamsX (envX env)) inputs)
-    return $ text "$arrayD_U_store8_float" <> parens (gen env arr <> comma <+>
-              genRawExprAs env tInt start <> comma <+> genRawExprAs env tFixed8 vec) <> semi
-genFloatStore8 _ _ _ _ _ = Nothing
-
--- Collect definitions at the decision to emit a call, independently of
--- rendering C. The same loop may occur in multiple ABI wrappers. Its unique
--- module-local symbol gives one definition in a deterministic order.
-type WithKernels = Writer (Map.Map String Zig.Kernel)
-
-withKernel :: Maybe Zig.Kernel -> Doc -> WithKernels Doc
-withKernel Nothing  doc = pure doc
-withKernel (Just k) doc = writer (doc, Map.singleton (Zig.symbol k) k)
+    guard (all (isJust . rowLocal) [arr, start, vec])
+    return (arr, start, vec)
+floatStore8 _ _ _ _ _ = Nothing
 
 -- A failed guard must run the checked loop from index zero. It can write
 -- a prefix before raising IndexError on the first invalid array access.
-genPointwise :: GenEnv -> Name -> Expr -> Loop.Pointwise -> Doc -> WithKernels Doc
+genPointwise :: GenEnv -> Name -> Expr -> Loop.Pointwise -> Doc -> Doc
 genPointwise env iter stop plan checked =
-    withKernel selected $ lbrace $+$ nest 4 (limitDecl $+$ paths) $+$ rbrace
+    lbrace $+$ nest 4 (limitDecl $+$ paths) $+$ rbrace
   where
     dst = Loop.destination plan
     inputs = Loop.inputs plan
@@ -2203,35 +2206,12 @@ genPointwise env iter stop plan checked =
     scalar (Loop.Load n) = slot n
     scalar (Loop.Coefficient n) = coefficient n
     scalar (Loop.Arithmetic op l r) = parens (scalar l <+> binPretty op <+> scalar r)
-    selected = fmap (\sym -> Zig.pointwise sym plan) (Map.lookup iter (zigSymbolsX (envX env)))
-    fast = vcat (map binding (dst : inputs)) $+$ case selected of
-        Nothing -> loop (slot dst <+> equals <+> scalar (Loop.value plan) <> semi)
-        Just kernel ->
-            let scalars = map coefficient (Loop.coefficients plan)
-                args = hsep (punctuate comma (limit : map pointer (dst:inputs) ++ scalars))
-            in text (Zig.declaration kernel) $+$
-               text "if" <+> parens (limit <+> text "> 0") <+> text (Zig.symbol kernel) <> parens args <> semi
+    fast = vcat (map binding (dst : inputs)) $+$
+           loop (slot dst <+> equals <+> scalar (Loop.value plan) <> semi)
     loop b = rangeHeader "int64_t" counter limit <+> lbrace $+$ nest 4 b $+$ rbrace
     paths | null inputs = fast
           | otherwise = text "if" <+> parens (hsep (punctuate (text " &&") (map fits inputs))) <+> lbrace
                         $+$ nest 4 fast $+$ text "} else {" $+$ nest 4 (loop checked) $+$ rbrace
-
--- The accumulator is a live unboxed local. Pass its incoming value even
--- for a nonzero seed. A short right input must fail at the original read.
-genDotProduct :: GenEnv -> String -> Loop.DotPlan -> Doc -> WithKernels Doc
-genDotProduct env sym (Loop.DotPlan _ acc p) checked =
-    withKernel (Just kernel) $
-        text "if" <+> parens ok <+> lbrace
-        $+$ nest 4 (text (Zig.declaration kernel) $+$ call)
-        $+$ text "} else {" $+$ nest 4 checked $+$ rbrace
-  where
-    kernel = Zig.dotKernel sym p
-    a = gen env (Loop.dotLeft p)
-    x = gen env (Loop.dotRight p)
-    size = a <> text "->length"
-    ok = size <+> text ">= 8 &&" <+> x <> text "->length >=" <+> size
-    args = [size, a <> text "->data", x <> text "->data", gen env acc]
-    call = gen env acc <+> equals <+> text sym <> parens (hsep (punctuate comma args)) <> semi
 
 -- Validate each dimension with the same range and payload checks as the
 -- normal counted loop. LoopOpt derives invariant bounds for these ranges.
@@ -2265,9 +2245,9 @@ genSchedule env _ (Loop.Run ss) = fst (genSuite env ss)
 -- Retain both the original checked nest and its hoisted version. Only a
 -- proven independent reduction may use the output as temporary storage.
 genNest :: GenEnv -> Name -> Loop.Nest -> Loop.Limits -> [Loop.MatrixAccess] ->
-           (Map.Map Name Doc -> Doc) -> Doc -> WithKernels Doc
+           (Map.Map Name Doc -> Doc) -> Doc -> Doc
 genNest outer iter plan@(Loop.Nest _ _ checks _) proof matrices fast checked =
-    withKernel zig $ lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
+    lbrace $+$ nest 4 (decls $+$ paths) $+$ rbrace
   where
     buffers = Map.fromList [(slot,m) | Loop.MatrixAccess m slot _ _ <- matrices]
     env = ldefine [(slot,NVar (tArray tFloat)) | slot <- Map.keys buffers] outer
@@ -2323,50 +2303,23 @@ genNest outer iter plan@(Loop.Nest _ _ checks _) proof matrices fast checked =
     requirement _ (Loop.FullSpan i k j) =
         limits Map.! i <+> text "-" <+> limits Map.! k <+> text "==" <+> limits Map.! j <+> text "- 1"
     choice = Loop.scheduleFor stops plan
-    symbol = Map.lookup iter (zigSymbolsX (envX env))
-    rows = do
-        sym <- symbol
-        (p,requirements) <- Loop.rowPlan plan proof
-        return (Zig.rowKernel sym p,requirements)
-    zig = case choice of
-        Nothing -> fst <$> rows
-        Just interchange -> do
-            sym <- symbol
-            Zig.schedule sym plan proof interchange
     guarded requirements extra body =
         let eligible = hsep (punctuate (text " &&") (map (requirement storage) requirements ++ extra))
         in text "if" <+> parens eligible <+> lbrace
            $+$ nest 4 body
            $+$ text "} else {" $+$ nest 4 (fast arrays) $+$ rbrace
-    callZig pointer kernel =
-        let actual (Zig.Limit i) = limits Map.! i
-            actual (Zig.Invariant e) = genRawExprAs env tInt e
-            actual (Zig.Buffer n) = pointer n
-            actual Zig.Workspace = tmp
-            args = hsep (punctuate comma (map actual (Zig.arguments kernel)))
-        in text (Zig.declaration kernel) $+$ text (Zig.symbol kernel) <> parens args <> semi
     verified = case choice of
         Nothing | Just fill <- Loop.fillSchedule plan ->
             genSchedule (modX env $ \x -> x{verifiedArraysX = Map.map arraySlot arrays}) limits fill
-        Nothing | Just (kernel,requirements) <- rows ->
-            guarded requirements [] (callZig storage kernel)
         Nothing -> fast arrays
         Just (Loop.Interchange requirements copy schedule) ->
             let slots = Map.map arraySlot arrays
                 run layout = genSchedule (modX env $ \x -> x{verifiedArraysX = layout}) limits schedule
                 choose = guarded requirements
-                emit asC pointer = maybe asC (callZig pointer) zig
             in case copy of
-                Nothing | not (null matrixGuards) -> emit (run slots) storage
-                        | otherwise -> choose [] (emit (run slots) storage)
-                Just (Loop.Transpose _ _ k maxElems)
-                    | Just kernel <- zig, Zig.Workspace `elem` Zig.arguments kernel ->
-                        let nk = limits Map.! k
-                            pitch = integer Zig.panelColumns
-                            fits = nk <+> text "<=" <+> integer maxElems <+> text "/" <+> pitch
-                        in allocate choose fits pitch nk (callZig storage kernel)
-                Just t -> transposed t choose (\src slot ->
-                    emit (run (Map.insert src (const slot) slots)) (\n -> if n == src then tmp else storage n))
+                Nothing | not (null matrixGuards) -> run slots
+                        | otherwise -> choose [] (run slots)
+                Just t -> transposed t choose (\src slot -> run (Map.insert src (const slot) slots))
     -- Check the positive dimensions against the workspace budget before
     -- multiplying. On failure keep the original loop order and storage.
     tmp = gen env (Derived iter (globalName "transpose"))
@@ -2433,39 +2386,25 @@ genNest outer iter plan@(Loop.Nest _ _ checks _) proof matrices fast checked =
             return tmp
 
 genSuite :: GenEnv -> Suite -> (Doc,[Name])
--- Only the outer suite of a definition owns LoopOpt plans. Nested suites
--- include checked and versioned copies and must never introduce a Zig call.
-genSuite env ss = fst $ runWriter $ genFunctionSuite cEnv ss
-  where cEnv = modX env $ \x -> x{zigSymbolsX = Map.empty}
-
-genFunctionSuite :: GenEnv -> Suite -> WithKernels (Doc,[Name])
-genFunctionSuite env [] = pure (empty,[])
-genFunctionSuite env (initIter : loop : ss)
-  | Just plan <- countedRangeLoop env initIter loop ss = do
-      (cs,vs) <- genFunctionSuite env ss
-      emitLoop cs vs plan
-  where emitLoop cs vs (bounds, stride, n, payload, consumerEnv, consumer)
+genSuite env [] = (empty,[])
+genSuite env (initIter : loop : ss)
+  | Just plan <- countedRangeLoop env initIter loop ss = emitLoop plan
+  where (cs,vs) = genSuite env ss
+        emitLoop (bounds, stride, n, payload, consumerEnv, consumer)
           | Just candidate <- Loop.nested (loopPlansX (envX env)) n,
             Just limits <- nestLimits env candidate,
             Just (nestPlan,matrices) <- Loop.lowerMatrices (unalias env) candidate limits =
-              finish <$> genNest env n nestPlan limits matrices fast forLoop
-          | RangeTo stop <- bounds, stride == 1,
-            Just sym <- Map.lookup n (zigSymbolsX (envX env)),
-            Just dot@(Loop.DotPlan k _ _) <- Loop.dotPlan (loopPlansX (envX env)) n stop,
-            (Assign _ [PVar _ ix _] src : _) <- consumer,
-            ix == k, not (ix `HashSet.member` localDefined env),
-            maybeJustValueExpr consumerEnv src == Just payload =
-              finish <$> genDotProduct env sym dot forLoop
+              finish (genNest env n nestPlan limits matrices fast forLoop)
           | RangeTo stop <- bounds, stride == 1, rowInt stop == Just 8,
             Just store <- genFloatStore8 env payload consumerEnv consumer ss =
-              pure (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
+              (getLineEmit env (sloc loop) $+$ store $+$ cs, filterDefined env vs)
           | RangeTo stop <- bounds, stride == 1,
             Just point <- Loop.pointwise (loopPlansX (envX env)) n stop,
             (Assign _ [PVar _ ix _] src : _) <- consumer,
             ix == Loop.indexName point, not (ix `HashSet.member` localDefined env),
             maybeJustValueExpr consumerEnv src == Just payload =
-              finish <$> genPointwise env n stop point checked
-          | otherwise = pure (finish forLoop)
+              finish (genPointwise env n stop point checked)
+          | otherwise = finish forLoop
           where finish doc          = (getLineEmit env (sloc loop) $+$ doc $+$ cs, bodyVols ++ filterDefined env vs)
                 (header, item)      = genRangeCounter env n bounds stride
                 (bodyDoc, bodyVols) = genSuite (setVolVars vs consumerEnv) consumer
@@ -2476,15 +2415,14 @@ genFunctionSuite env (initIter : loop : ss)
                 forLoop             = emitBody checked
                 fast arrays         = emitBody (value $+$ fst (genSuite fastEnv consumer))
                   where fastEnv     = modX (setVolVars vs consumerEnv) $ \x -> x{ verifiedArraysX = Map.map arraySlot arrays }
-genFunctionSuite env (s:ss)
+genSuite env (s:ss)
   | Just valT <- maybeOut env,
     Just c <- genMaybeOutAssignReturn env valT s ss
-                                    = pure (emit (sloc s) $+$ c, [])
-  | otherwise                       = do
-      (cs,vs) <- genFunctionSuite (genEnvAfter env s) ss
-      let (c,vs') = genStmt (setVolVars vs env) s
-      pure ((emit (sloc s) $+$ c) $+$ cs, vs' ++ filterDefined env vs)
-    where emit = getLineEmit env
+                                    = (emit (sloc s) $+$ c, [])
+  | otherwise                       = ((emit (sloc s) $+$ c) $+$ cs, vs' ++ filterDefined env vs)
+    where (cs,vs) = genSuite (genEnvAfter env s) ss
+          (c,vs') = genStmt (setVolVars vs env) s
+          emit = getLineEmit env
 
 rangeHeader :: String -> Doc -> Doc -> Doc
 rangeHeader ty counter end = text "for" <+> parens
@@ -3297,7 +3235,7 @@ optionalInitializer env n b
                                                                 [ (v,s) | (v,NVar t) <- envOf (pos d), Just s <- [optionalScalar t] ] }
                                      in declFunctionWithStorage env' (text "static") symbol d{dname=methodname n initKW}
     where symbol                    = genTopName env (methodname n initKW) <> text "_optional"
-optionalInitializer _ _ _          = pure empty
+optionalInitializer _ _ _          = empty
 
 -- Keep one initializer body. Its ordinary method-table entry only adapts the
 -- existing boxed optional ABI to the private worker's tagged arguments.

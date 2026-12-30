@@ -10,9 +10,10 @@
 --   even where the program never gets to
 -- - a parameter that nothing changes is used as it is
 -- - a discard goes where the variable is used
+-- - the value of a const that nothing uses is computed and dropped
 --
--- It also drops parentheses that change nothing, puts the exports at the end
--- of the file, and lets Zig compile functions of any size.
+-- It also drops parentheses and braces that change nothing, puts the exports at
+-- the end of the file, and lets Zig compile functions of any size.
 module Acton.ZigTidy (tidy, plainNames, importModules, zigKeywords, zigPrimitive) where
 
 import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isSpace)
@@ -31,7 +32,7 @@ chunks (l:ls)
   | otherwise                       = [l] : chunks ls
 
 function ls@(l:_:_)
-  | "fn " `isPrefixOf` l            = concatMap budget $ filter (not . all isSpace) $ lines $ concatMap text $ bare $ rewrite toks
+  | "fn " `isPrefixOf` l            = concatMap budget $ merge $ filter (not . all isSpace) $ lines $ concatMap (text . unnumber) $ bare $ rewrite $ number toks
   where toks                        = tokens (unlines ls)
         calls                       = length [ () | (Id _, Sym "(") <- zip toks (drop 1 toks) ]
         -- Zig stops at 1000 branches in the code that it runs while it
@@ -43,6 +44,18 @@ function ls@(l:_:_)
           | otherwise               = [h]
           where (indent, h')        = span isSpace h
 function ls                         = ls
+
+-- A block at the end of another one needs no braces: the names in it differ
+-- from all that the outer block has, as Zig lets no name hide another
+merge                               :: [String] -> [String]
+merge (l:ls)
+  | (indent@(_:_), "{") <- span isSpace l,
+    (inner, end:rest@(r:_)) <- break (== indent ++ "}") ls,
+    all ((indent ++ "    ") `isPrefixOf`) inner,
+    (drop 4 indent ++ "}") `isPrefixOf` r
+                                    = merge (map (drop 4) inner ++ rest)
+  | otherwise                       = l : merge ls
+merge []                            = []
 
 -- Tokens ---------------------------------------------------------------------
 
@@ -90,6 +103,29 @@ operators                           = [ "+%=", "-%=", "*%=", "<<=", ">>=", "==",
 assignments                         = [ "=", "+%=", "-%=", "*%=", "<<=", ">>=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=" ]
 
 -- Variables ------------------------------------------------------------------
+
+-- Two blocks of a function can each have a variable of the same name. This
+-- puts the number of its declaration after the name of a variable, up to the
+-- end of the block, so that each is a variable of its own.
+number                              :: [Tok] -> [Tok]
+number                              = go 0 [Map.empty] Nothing
+  where go                          :: Int -> [Map.Map String String] -> Maybe Tok -> [Tok] -> [Tok]
+        go n vars before (t@Sp{} : ts) = t : go n vars before ts
+        go n vars@(v:_) _ (t@(Sym "{") : ts)
+                                    = t : go n (v:vars) (Just t) ts
+        go n (_:vars@(_:_)) _ (t@(Sym "}") : ts)
+                                    = t : go n vars (Just t) ts
+        go n (v:vars) _ (Id k : sp@Sp{} : Id x : ts)
+          | k `elem` ["var", "const"] = let x' = x ++ '\0' : show n in Id k : sp : Id x' : go (n+1) (Map.insert x x' v : vars) (Just (Id x')) ts
+        go n vars@(v:_) before (Id x : ts)
+          | before /= Just (Sym "."), Just x' <- Map.lookup x v
+                                    = Id x' : go n vars (Just (Id x')) ts
+        go n vars _ (t:ts)          = t : go n vars (Just t) ts
+        go _ _ _ []                 = []
+
+unnumber                            :: Tok -> Tok
+unnumber (Id x)                     = Id (takeWhile (/= '\0') x)
+unnumber t                          = t
 
 -- What a function does with a name: the declarations of a var of that name,
 -- the others (const, capture), the uses, and whether one changes it or takes
@@ -164,11 +200,25 @@ rewrite toks                        = go toks
         starts (_:ts)               = starts ts
         starts []                   = []
         parameters                  = Set.fromList [ x | (_,x) <- originals toks ]
+        -- The variables that a loop counts with
+        counters                    = Set.fromList (counted toks)
+        counted (Id x : Sp _ : Sym "+=" : Sp _ : Lit "1" : Sym ")" : ts)
+                                    = x : counted ts
+        counted (_:ts)              = counted ts
+        counted []                  = []
         go (Id "var" : Sp _ : Id x : Sp _ : Sym "=" : Sp _ : Id p : Sym ";" : ts)
           | Map.member p renamed    = go ts
+        -- The number of a round that the loop has no use for
+        go (Id "var" : Sp _ : Id x : Sym ":" : ts)
+          | alone x, not (used x), x `Set.notMember` parameters,
+            (_, Sym "=" : Sp _ : Id y : Sym ";" : Sp _ : Id "_" : Sp _ : Sym "=" : Sp _ : Sym "&" : Id x' : Sym ";" : rest) <- break (== Sym "=") ts,
+            x == x', y `Set.member` counters
+                                    = go rest
         go (Id "var" : sp@(Sp _) : t@(Id x) : ts)
           | alone x, constant x, x `Set.notMember` nulls
                                     = Id "const" : sp : t : go ts
+        go (Id "const" : Sp _ : Id x : sp@(Sp _) : Sym "=" : ts)
+          | not (used x)            = Id "_" : sp : Sym "=" : go ts
         go (Id "_" : Sp _ : Sym "=" : Sp _ : Sym "&" : Id x : Sym ";" : ts)
           | settled x               = go ts
         go (Id p : ts)
