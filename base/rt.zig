@@ -594,9 +594,9 @@ pub const IteratorD_set = registration.SetIterator;
 pub const IteratorD_str = registration.StrIterator;
 pub const IteratorD_bytes = registration.StrIterator;
 pub const IteratorD_bytearray = registration.BytearrayIterator;
-pub const IteratorD_array = array.Iterator;
-pub const IteratorD_bitarray = bitarray.Iterator;
-pub const IteratorD_bitset = bitset.Iterator;
+pub const IteratorD_array = array.IteratorD_array;
+pub const IteratorD_bitarray = bitarray.IteratorD_bitarray;
+pub const IteratorD_bitset = bitset.IteratorD_bitset;
 
 // These set up an iterator over src and return it
 
