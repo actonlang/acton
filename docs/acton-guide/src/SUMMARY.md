@@ -82,6 +82,7 @@
   - [Standard Library](stdlib/standard_library.md)
     - [std.crypto.aead.aes_gcm](stdlib/crypto_aead_aes_gcm.md)
     - [std.crypto.hash.sha256](stdlib/crypto_hash_sha256.md)
+    - [std.linalg](stdlib/linalg.md)
     - [std.math](stdlib/math.md)
     - [std.random](stdlib/random.md)
     - [std.re](stdlib/re.md)
