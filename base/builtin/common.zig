@@ -41,6 +41,7 @@ pub const c_values = .{
     .{ "ACTON_GC_CLASS_KIND", @intFromEnum(Kind.class) },
     .{ "ACTON_GC_COUNT_KINDS", count_kinds },
     .{ "B_ValueErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
+    .{ "B_RuntimeErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
 };
 
 // What this file uses of C
@@ -50,7 +51,8 @@ pub const c = struct {
     pub extern var B_MemoryErrorG_methods: Class;
     pub extern var B_ShowD_BaseExceptionG_instance: Show;
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
-    pub extern var B_ValueErrorG_methods: ValueErrorClass;
+    pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
+    pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
     pub extern fn @"$FORMAT"(format: [*:0]const u8, ...) *Str;
     pub extern var acton__allocator: Allocator;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
@@ -400,7 +402,7 @@ pub const Exception = extern struct {
     // _Atomic(B_value) in C
     exception_show: ?*const anyopaque,
 
-    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_MemoryError" };
+    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_RuntimeError", "struct B_MemoryError" };
     pub const c_fields = .{ .exception_show = "_exception_show" };
 };
 
@@ -430,25 +432,37 @@ pub fn raiseNoMemory() noreturn {
     raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
 }
 
-const ValueError = Opaque("struct B_ValueError");
+// The start of the class struct of the exception name in the generated
+// __builtin__.h, whose __init__ takes the message
+fn ErrorClass(comptime name: []const u8) type {
+    return extern struct {
+        class: Class,
+        __init__: *const fn (*Exception, *Str) callconv(.c) ?*Opaque("struct B_NoneType"),
 
-// The start of the class struct of ValueError in the generated __builtin__.h
-const ValueErrorClass = extern struct {
-    class: Class,
-    __init__: *const fn (*ValueError, *Str) callconv(.c) ?*Opaque("struct B_NoneType"),
+        pub const c_start = "struct " ++ name ++ "G_class";
+        pub const c_fields = .{ .class = "" };
+    };
+}
 
-    pub const c_start = "struct B_ValueErrorG_class";
-    pub const c_fields = .{ .class = "" };
-};
-
-// Raises a new ValueError with message, made as RAISE in common.h makes it
-pub fn raiseValueError(message: *Str) noreturn {
+// Raises a new exception of class, an ErrorClass, with message, made as RAISE
+// in common.h makes it
+pub fn raiseNew(class: anytype, message: *Str) noreturn {
     @branchHint(.cold);
-    const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), &c.B_ValueErrorG_methods, @sizeOf(Exception))));
-    _ = c.B_ValueErrorG_methods.__init__(@ptrCast(e), message);
+    const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), class, @sizeOf(Exception))));
+    _ = class.__init__(e, message);
     // No write barrier: e is new and the witness is static (rts/wbar.h)
     @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
     c.@"$RAISE"(e);
+}
+
+// Raises a new ValueError with message
+pub fn raiseValueError(message: *Str) noreturn {
+    raiseNew(&c.B_ValueErrorG_methods, message);
+}
+
+// Raises a new RuntimeError with message
+pub fn raiseRuntimeError(message: *Str) noreturn {
+    raiseNew(&c.B_RuntimeErrorG_methods, message);
 }
 
 // Raises a new ValueError with the ASCII message

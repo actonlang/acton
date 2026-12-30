@@ -36,6 +36,7 @@ const files = .{
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
     .{ "rt.zig", @import("rt.zig") },
     .{ "src/logging.ext.zig", @import("src/logging.ext.zig") },
+    .{ "src/time.ext.zig", @import("src/time.ext.zig") },
 };
 
 const prelude =
@@ -46,11 +47,13 @@ const prelude =
     \\#include "rts/perf.h"
     \\#include "builtin/env.h"
     \\#include "out/types/logging.h"
+    \\#include "out/types/time.h"
     \\#include <acton_gc_config.h>
     \\#ifndef _WIN32
     \\#include <dirent.h>
     \\#include <sys/ioctl.h>
     \\#include <termios.h>
+    \\#include <sys/timex.h>
     \\#endif
     \\
 ;
