@@ -220,14 +220,15 @@ fn getItem(self: *Array, index: i64) callconv(.c) Word {
 
 // Stores value, a box of the element type, at index
 fn setItem(self: *Array, index: i64, value: Word) callconv(.c) ?*NoneType {
+    const i = checkedIndex(self, index);
     switch (self.kind) {
         .int => {
             const x = intOf(value);
-            self.ints()[checkedIndex(self, index)] = x;
+            self.ints()[i] = x;
         },
         .float => {
             const x = floatOf(value);
-            self.floats()[checkedIndex(self, index)] = x;
+            self.floats()[i] = x;
         },
     }
     return null;
