@@ -594,6 +594,116 @@ actor _test_TCPCloseWhileConnecting(t: testing.EnvT):
         net.TCPListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, on_listen, on_accept)
 
 
+actor tcp_reconnect(t: testing.EnvT, what: str, calls: action(net.TCPConnection) -> None, connects: int, open: int):
+    """Makes calls on a new connection, and checks what they lead to
+
+    In the end the client has connected connects times, and open of the
+    connections that the listener accepted are still open.
+    """
+    var connected = 0
+    var accepted = 0
+    var closed = 0
+    var errors: list[str] = []
+    var received: list[bytes] = []
+
+    action def __startup__():
+        tcp_cap = net.TCPCap(net.NetCap(t.env.cap))
+        base = tcp_test_result(t, what)
+        def on_listen(l: net.TCPListener, error: ?str):
+            if error is not None:
+                base.failure("listen error: " + error)
+                return
+            c = net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error)
+            wait(l, c, 40)
+
+        def wait(l: net.TCPListener, c: net.TCPConnection, tries: int):
+            pinged = b"PING" in received
+            if tries > 0 and not (accepted >= connects and accepted - closed == open and pinged == (open > 0)):
+                after 0.05: wait(l, c, tries - 1)
+            else:
+                # Time for a connection that should not be made
+                after 0.3: check(l, c)
+
+        def check(l: net.TCPListener, c: net.TCPConnection):
+            l.close()
+            c.close(lambda c: None)
+            try:
+                testing.assertEqual(errors, [], "client errors")
+                testing.assertEqual(connected, connects, "calls of on_connect")
+                testing.assertEqual(accepted, connects, "accepted connections")
+                testing.assertEqual(accepted - closed, open, "open connections")
+                testing.assertEqual(b"PING" in received, open > 0, "the last connection works")
+            except AssertionError as e:
+                base.failure(str(e))
+                return
+            base.success()
+
+        def on_accept(s: net.TCPListenConnection):
+            accepted += 1
+            # Reads from the first connection late, so that a close of it
+            # with much data to send takes longer than a new connection
+            after 0.2 if accepted == 1 else 0.0: s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+
+        def on_server_receive(s: net.TCPListenConnection, data: bytes):
+            received.append(data)
+
+        def on_server_error(s: net.TCPListenConnection, errmsg: str):
+            # The reset of an abort()
+            closed += 1
+
+        def on_server_remote_close(s: net.TCPListenConnection):
+            closed += 1
+            s.close()
+
+        def on_connect(c: net.TCPConnection):
+            connected += 1
+            if connected == 1:
+                calls(c)
+            elif connected == connects:
+                c.write(b"PING")
+
+        def on_receive(c: net.TCPConnection, data: bytes):
+            pass
+
+        def on_error(c: net.TCPConnection, errmsg: str):
+            errors.append(errmsg)
+
+        after 5: base.timeout("no result")
+        net.TCPListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, on_listen, on_accept)
+
+
+actor _test_TCPReconnectTwice(t: testing.EnvT):
+    """reconnect() twice in a row makes one new connection
+
+    The first reconnect() waits until the data is sent, and by then the second
+    one has connected.
+    """
+    action def __startup__():
+        def calls(c: net.TCPConnection):
+            c.write(b"x" * 16000000)
+            c.reconnect()
+            c.reconnect()
+        tcp_reconnect(t, "reconnect twice", calls, connects=2, open=1)
+
+
+actor _test_TCPCloseCancelsReconnect(t: testing.EnvT):
+    """close() right after reconnect() leaves the connection closed"""
+    action def __startup__():
+        def calls(c: net.TCPConnection):
+            c.reconnect()
+            c.close(lambda c: None)
+        tcp_reconnect(t, "close after reconnect", calls, connects=1, open=0)
+
+
+actor _test_TCPAbortCancelsReconnect(t: testing.EnvT):
+    """abort() right after reconnect() leaves the connection closed"""
+    action def __startup__():
+        def calls(c: net.TCPConnection):
+            c.reconnect()
+            c.abort()
+        tcp_reconnect(t, "abort after reconnect", calls, connects=1, open=0)
+
+
 actor _test_TCPServerResetReported(t: testing.EnvT):
     """A connection reset by the server is reported to the client via on_error"""
     var listener: ?net.TCPListener = None
