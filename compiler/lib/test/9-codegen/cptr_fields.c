@@ -206,7 +206,7 @@ int64_t cptr_fieldsQ_nones (B_list xs) {
     while (true) {
         $MaybeWord N_7maybe;
         B_Iterator N_7maybeG_next_iter = N_6iter;
-        N_7maybe.just = N_7maybeG_next_iter->$class->__next__(N_7maybeG_next_iter, &N_7maybe.val);
+        N_7maybe.just = B_IteratorD_listD_next((B_IteratorD_list)N_7maybeG_next_iter, &N_7maybe.val);
         $WORD x;
         if (N_7maybe.just) {
             x = fromB_cptr(N_7maybe.val);

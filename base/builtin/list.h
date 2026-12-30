@@ -74,7 +74,23 @@ ACTON_GC_CHECK_FIELDS(struct B_IteratorD_list, B_IteratorD_listG_GCFIELDS, 1);
 
 extern struct  B_IteratorD_listG_class  B_IteratorD_listG_methods;
 B_IteratorD_list B_IteratorD_listG_new(B_list);
-B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src);
+
+static inline B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
+    iter->$class = &B_IteratorD_listG_methods;
+    iter->src = src;
+    iter->data = (B_list_base)src;
+    iter->nxt = 0;
+    return (B_Iterator)iter;
+}
+
+// Read the current length and storage on every step. The loop body
+// can change the list, including through another reference.
+static inline bool B_IteratorD_listD_next(B_IteratorD_list self, $WORD *out) {
+    if (self->nxt >= self->data->length)
+        return false;
+    *out = self->data->data[self->nxt++];
+    return true;
+}
 
 //convenience functions used at various places.
 B_list B_listD_new(int64_t capacity);

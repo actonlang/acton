@@ -546,21 +546,6 @@ static B_list_base B_list_base_from_iter_src($WORD src) {
     return NULL;
 }
 
-static bool B_IteratorD_listD_next(B_IteratorD_list self, $WORD *out) {
-    if (self->nxt >= self->data->length)
-        return false;
-    *out = self->data->data[self->nxt++];
-    return true;
-}
-
-B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
-    iter->$class = &B_IteratorD_listG_methods;
-    iter->src = src;
-    iter->data = (B_list_base)src;
-    iter->nxt = 0;
-    return (B_Iterator)iter;
-}
-
 B_Iterator B_list_base_iter(B_list_base src) {
     B_IteratorD_list iter = acton_new(sizeof(struct B_IteratorD_list), &B_IteratorD_listG_methods,
                                       ACTON_GC_KIND(struct B_IteratorD_list, B_IteratorD_listG_GCFIELDS));

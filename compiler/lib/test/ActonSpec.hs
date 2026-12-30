@@ -6327,8 +6327,11 @@ main = do
       testCodeGenContains env0 "protocol_generic_siblings" ["SecondD_InheritedD___init__"]
       -- Non-throwing iteration lowers for-loops to a bool/out __next__ call, so
       -- locals live across the loop no longer need StopIteration longjmp protection.
-      testCodeGenContains env0 "forloop_volatile" ["N_1maybeG_next_iter->$class->__next__(N_1maybeG_next_iter, &N_1maybe.val)", "B_str marker = B_None;"]
-      testCodeGenDoesNotContain env0 "forloop_volatile" ["volatile B_str marker", "$PUSH("]
+      testCodeGenContains env0 "forloop_volatile"
+        [ "B_IteratorD_listD_next((B_IteratorD_list)N_1maybeG_next_iter, &N_1maybe.val)"
+        , "B_str marker = B_None;"
+        ]
+      testCodeGenDoesNotContain env0 "forloop_volatile" ["volatile B_str marker", "$PUSH(", "->$class->__next__("]
       testCodeGenContains env0 "next_peephole"
         [ "$MaybeWord item;"
         , "itemG_next_iter->$class->__next__(itemG_next_iter, &item.val)"
@@ -6448,9 +6451,9 @@ main = do
         , "->$class->items"
         ]
       testCodeGenContains env0 "stack_iterators_fallback"
-        [ "B_list_base_iter(" ]
+        [ "B_list_base_iter(", "->$class->__next__(" ]
       testCodeGenDoesNotContain env0 "stack_iterators_fallback"
-        [ "iterator_storage", "B_list_base_iter_init(" ]
+        [ "iterator_storage", "B_list_base_iter_init(", "B_IteratorD_listD_next(" ]
       testCodeGenContains env0 "static_witness_path"
         [ "B_list_base_setitem(((B_list_base)xs), index, toB_int(0LL))"
         , "B_list_base_setslice(((B_list_base)xs),"

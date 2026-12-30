@@ -2728,11 +2728,14 @@ genRawRangeArgs env (RawRangeArgs start stop step)
 
 genRawRangeNew env args             = text "$rangeD_U_new" <> parens (genRawRangeArgs env args)
 
+listIteratorSpec :: StackIteratorSpec
+listIteratorSpec                    = ("B_IteratorD_list", "B_list_base_iter_init")
+
 -- These native constructors only initialize a small iterator over their source.
 -- Matching the resolved builtin name also excludes user-defined __iter__ calls.
 -- Reversed iterators and combinators have additional construction semantics.
 builtinIteratorCalls               =
-    [ ("CollectionD_SequenceD_listD___iter__", list)
+    [ ("CollectionD_SequenceD_listD___iter__", listIteratorSpec)
     , ("CollectionD_ISequenceD_ilistD___iter__", ("B_IteratorD_ilist", "B_ilist_iter_init"))
     , ("ContainerD_arrayD___iter__", ("B_IteratorD_array", "$arrayD_U_iter_init"))
     , ("ContainerD_bitarrayD___iter__", ("B_IteratorD_bitarray", "$bitarrayD_U_iter_init"))
@@ -2751,8 +2754,7 @@ builtinIteratorCalls               =
     , ("ContainerD_bytesD___iter__", ("B_IteratorD_bytes", "B_bytes_iter_init"))
     , ("CollectionD_SequenceD_bytearrayD___iter__", ("B_IteratorD_bytearray", "B_bytearray_iter_init"))
     ]
-  where list                        = ("B_IteratorD_list", "B_list_base_iter_init")
-        keys                        = ("B_IteratorD_dict", "$dictD_U_keys_init")
+  where keys                        = ("B_IteratorD_dict", "$dictD_U_keys_init")
         values                      = ("B_IteratorD_dict_values", "$dictD_U_values_init")
         items                       = ("B_IteratorD_dict_items", "$dictD_U_items_init")
         idict init                  = ("B_IteratorD_idict", init)
@@ -2761,7 +2763,7 @@ builtinCallIteratorCalls =
     [ (bwName w, spec)
       | w <- builtinCallWorkers,
       Just spec <- [lookup (bwCName w)
-        [("B_list_base_iter", ("B_IteratorD_list", "B_list_base_iter_init")),
+        [("B_list_base_iter", listIteratorSpec),
          ("B_ilist_iter", ("B_IteratorD_ilist", "B_ilist_iter_init")),
          ("B_dict_base_key_iterator", ("B_IteratorD_dict", "$dictD_U_keys_init")),
          ("B_dict_base_values_iterator", ("B_IteratorD_dict_values", "$dictD_U_values_init")),
@@ -3051,7 +3053,12 @@ nextMaybeLocal _ _                  = Nothing
 
 nextIterName n                      = Derived n (globalName "next_iter")
 
-genNextBoolCallOn recv out          = recv <> text "->$class->__next__" <> parens (recv <> comma <+> char '&' <> out)
+-- Only bypass dispatch for a private loop iterator over a known builtin list.
+genNextBoolCallOn env (Var _ (NoQ iter)) recv out
+  | Just spec@(ctype, _) <- lookup iter (stackIteratorsX $ envX env),
+    spec == listIteratorSpec        = text "B_IteratorD_listD_next" <>
+                                      parens (parens (text ctype) <> recv <> comma <+> char '&' <> out)
+genNextBoolCallOn _ _ recv out      = recv <> text "->$class->__next__" <> parens (recv <> comma <+> char '&' <> out)
 
 genRangeNextBoolCallOn recv out     = text "$rangeD_U__next_i64" <> parens (recv <> comma <+> char '&' <> out)
 
@@ -3092,7 +3099,7 @@ genNextMaybeLocal env n it ml@(MaybeLocal _ payloadRep)
                                         (PayloadRaw{}, Just _) -> genRangePhysical env it
                                         (PayloadRaw{}, Nothing) -> gen env it
         call                        = case (payloadRep, rangeSource) of
-                                        (PayloadWord, _) -> genNextBoolCallOn iterNameDoc (genMaybePayload env n)
+                                        (PayloadWord, _) -> genNextBoolCallOn env it iterNameDoc (genMaybePayload env n)
                                         (PayloadRaw{}, Just _) -> genRangeNextBoolCallOn iterNameDoc (genMaybePayload env n)
                                         (PayloadRaw t, Nothing) -> genArrayNextBoolCallOn env t iterNameDoc (genMaybePayload env n)
 
