@@ -1,5 +1,6 @@
 import division as div
 import selection
+import steps
 import kernels as k
 
 
@@ -105,5 +106,6 @@ actor main(env):
         else:
             raise ValueError("missing bounds error on update")
         selection.check()
+        steps.check()
         check_division()
         env.exit(0)

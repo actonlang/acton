@@ -1303,9 +1303,12 @@ workerDispatch env n
     | otherwise = empty
   where
     dispatch plan = text "if" <+> parens condition <+> text "return" <+> result <> semi
-      where condition = hsep (punctuate (text " &&") (map same (Spec.checks plan)))
+      where condition = hsep (punctuate (text " &&") guards)
+            guards = map same (Spec.checks plan) ++ map sameClass (Spec.classChecks plan)
             call = genTopName env (Spec.targetName plan) <> parens (commaSep arg (Spec.arguments plan))
             result = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
+    sameClass (v,cls) = gen env v <+> text "&& (void *)" <> gen env v <> text "->" <> gen env classKW
+                        <+> text "== (void *)&" <> methodtable env cls
     same (v,sw) = text "(void *)" <> gen env v <+> text "== (void *)"
                   <> staticWitnessValue env (B.staticWitnessExpr sw)
     arg (v,Nothing) = gen env v

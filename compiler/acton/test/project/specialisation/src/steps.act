@@ -1,0 +1,85 @@
+from std.math import fma as fused
+
+
+# Local protocols qualify by implementation, independently of their names.
+protocol Step:
+    @staticmethod
+    advance : (Self, Self, Self) -> Self
+
+
+extension float (Step):
+    @staticmethod
+    def advance(x, y, acc):
+        return fused(x, y, acc)
+
+
+extension int (Step):
+    @staticmethod
+    def advance(x, y, acc):
+        return acc + x * y
+
+
+def fold[A(ArrayElement, Plus, Step)](a: array[A], b: array[A], n: int) -> A:
+    total: A = Plus.__zero__()
+    for i in range(n):
+        total = Step.advance(a[i], b[i], total)
+    return total
+
+
+# No indexing or other arithmetic to trigger worker selection.
+def accumulate[A(ArrayElement, Step)](x: A, y: A, acc: A, n: int) -> A:
+    for i in range(n):
+        acc = Step.advance(x, y, acc)
+    return acc
+
+
+# A worker must not drop a witness that is still passed to another function.
+def forwarded[A(ArrayElement, Step)](a: array[A], b: array[A], acc: A, n: int) -> A:
+    for i in range(n):
+        acc = accumulate(a[i], b[i], acc, 1)
+    return acc
+
+
+protocol Square:
+    @staticmethod
+    advance : (Self, Self, Self) -> Self
+
+
+extension float (Square):
+    @staticmethod
+    def advance(x, y, acc):
+        return fused(x, x, acc)
+
+
+# Repeating x would duplicate a read and eliminate the bounds check on b.
+def squared[A(ArrayElement, Plus, Square)](a: array[A], b: array[A], n: int) -> A:
+    total: A = Plus.__zero__()
+    for i in range(n):
+        total = Square.advance(a[i], b[i], total)
+    return total
+
+
+def alternate(a: array[float]) -> float:
+    NotImplemented
+
+
+def check():
+    a: array[float] = array(2, 1.0)
+    b: array[float] = array(2, 1.0)
+    delta = 0.000000007450580596923828125
+    a[0] = -1.0
+    a[1] = 1.0 + delta
+    b[1] = 1.0 - delta
+    if fold(a, b, 2) != -(delta * delta) or forwarded(a, b, 0.0, 2) != -(delta * delta):
+        raise ValueError("lost fused rounding")
+    if alternate(a) != 37.0:
+        raise ValueError("ignored alternate witness")
+    ints: array[int] = array(3, 4)
+    if fold(ints, ints, 3) != 48 or accumulate(2, 3, 1, 4) != 25:
+        raise ValueError("wrong integer step")
+    try:
+        squared(a, array(0, 0.0), 1)
+    except IndexError:
+        pass
+    else:
+        raise ValueError("skipped an argument bounds check")

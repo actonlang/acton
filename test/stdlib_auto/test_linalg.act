@@ -132,8 +132,17 @@ def check_product():
     assert la.sized_product(y, y.transpose()).shape() == (0, 0)
 
 
+def forwarded_product[A(ArrayElement, Plus, la.MulAdd)](a: matrix[A], b: matrix[A]) -> matrix[A]:
+    return la.product(a, b)
+
+
+def forwarded_dot[N, A(ArrayElement, Plus, la.MulAdd)](
+        a: la.SizedVectorView[N, A], b: la.SizedVectorView[N, A]) -> A:
+    return la.dot_view(a, b)
+
+
 def check_rounding():
-    # The second product is 1 - 2**-54. It rounds to 1 before adding -1.
+    # A fused step retains the residual -2**-54 when adding the second product to -1.
     delta = std.math.ldexp(1.0, -27)
     a: la.SizedMatrix[1, 2, float] = la.zeros()
     a[0, 0] = -1.0
@@ -141,11 +150,22 @@ def check_rounding():
     b: la.SizedMatrix[2, 19, float] = la.filled(1.0)
     for j in range(19):
         b[1, j] = 1.0 - delta
+    expected = -(delta * delta)
     result = la.sized_product(a, b)
+    forwarded = forwarded_product(a.as_matrix(), b.as_matrix())
+    # A non-unit column stride forces the checked loop in the float worker.
+    storage: matrix[float] = matrix(21, 4, 1.0)
+    strided: la.SizedMatrix[2, 19, float] = la.SizedMatrix(storage.view(1, 20, 1, 3).transpose())
     for j in range(19):
-        assert result[0, j] == 0.0
-        assert la.dot_view(a.row(0), b.column(j)) == 0.0
-    assert std.math.fma(a[0, 1], b[1, 0], -1.0) == -(delta * delta)
+        strided[1, j] = b[1, j]
+    checked = la.product(a.as_matrix(), strided.as_matrix())
+    for j in range(19):
+        assert result[0, j] == expected
+        assert forwarded[0, j] == expected
+        assert checked[0, j] == expected
+        assert la.dot_view(a.row(0), b.column(j)) == expected
+        assert forwarded_dot(a.row(0), b.column(j)) == expected
+    assert std.math.fma(a[0, 1], b[1, 0], -1.0) == expected
 
     # Two exactly opposite products cancel after separate rounding.
     # Fusing each step leaves a residual because the first term already rounded.
@@ -154,7 +174,7 @@ def check_rounding():
         b[0, j] = b[1, j]
     cancelled = la.sized_product(a, b)
     for j in range(19):
-        assert cancelled[0, j] == 0.0
+        assert cancelled[0, j] == -(delta * delta)
     first = std.math.fma(a[0, 0], b[0, 0], 0.0)
     assert std.math.fma(a[0, 1], b[1, 0], first) == -(delta * delta)
 

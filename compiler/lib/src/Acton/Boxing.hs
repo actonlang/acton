@@ -48,8 +48,17 @@ sharingInputs env m                = (WitnessSharing.constructorHeads (mbody m),
   where own                        = boxEnv (define (envOf (mbody m)) (setMod (modname m) env))
         static e                   = staticWitnessExpr <$> staticWitnessOf own e
 
-type BoxEnv                        = EnvF BoxX
+-- Specialisation sees the lifted extension body before Boxing. Both
+-- passes must recognise the same operation, including an imported alias.
+-- Generated qualified names need not have an interface entry to unalias.
+isMathFma :: EnvF x -> QName -> Bool
+isMathFma env q@(QName _ n)         = n == noq mathFma && unalias env q == mathFma
+isMathFma env (NoQ n)               = case lookupName n env of
+                                         Just (NAlias q) -> q == mathFma
+                                         _ -> False
+isMathFma _ q                       = q == mathFma
 
+type BoxEnv                        = EnvF BoxX
 
 data StaticWitness                  = StaticWitness { swBaseClass :: TCon, swObjectName :: QName, swObjectPath :: [Name] }
 
@@ -1407,13 +1416,8 @@ instance Boxing Expr where
                                          -- the global std.math binding as an intrinsic.
                                          let canonical = case (f1,p1) of
                                                  (Var loc q, PosArg _ (PosArg _ (PosArg _ PosNil)))
-                                                   | imported q, unalias env q == mathFma -> Var loc mathFma
+                                                   | isMathFma env q -> Var loc mathFma
                                                  _ -> f1
-                                             imported (QName _ n) = n == name "fma"
-                                             imported (NoQ n) = case lookupName n env of
-                                                 Just (NAlias _) -> True
-                                                 _ -> False
-                                             imported _ = False
                                              c = eCallP canonical (fixargs env p1 r)
                                          return (HashSet.union ws1 ws2, tryBox (exposeMsg fx t) c)
         where  TFun _ fx r _ t      = rtypeOfFun env f
