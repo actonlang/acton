@@ -74,76 +74,28 @@ fn classIdName(comptime name: []const u8) []const u8 {
 const small_min = -5;
 const small_max = 256;
 
-const Class = opaque {};
-const Exception = common.Opaque("struct B_BaseException");
+const Class = common.Class;
+const Exception = common.Exception;
+const Str = common.Str;
+const State = common.State;
+const Tuple = common.Tuple;
 const Atom = common.Opaque("struct B_atom");
 const NoneType = common.Opaque("struct B_NoneType");
-const Str = common.Opaque("struct B_str");
-const State = common.Opaque("struct $Serial$state");
 
-const Int = Fixed(types[0]);
-
-// struct B_tuple in tuple.h, whose components follow size
-const Tuple = extern struct {
-    class: *Class,
-    size: c_int,
-    components: [0]*anyopaque,
-
-    pub const c_name = "struct B_tuple";
-};
-
-// struct B_ValueError and struct B_ZeroDivisionError in __builtin__.h. A
-// static one is a var, as common.Exception says.
-const ExceptionObject = extern struct {
-    class: *Class,
-    // A B_str
-    error_message: *const anyopaque,
-    // _Atomic(B_value) in C
-    exception_show: ?*anyopaque,
-
-    pub const c_name = .{ "struct B_ValueError", "struct B_ZeroDivisionError" };
-    pub const c_fields = .{ .exception_show = "_exception_show" };
-};
-
-// The start of acton__allocator_t in rts/common.h
-const Allocator = extern struct {
-    malloc_cleared: *const fn (usize) callconv(.c) ?*anyopaque,
-    malloc: *const fn (usize) callconv(.c) ?*anyopaque,
-    malloc_atomic: *const fn (usize) callconv(.c) ?*anyopaque,
-
-    pub const c_start = "acton__allocator_t";
-};
+pub const Int = Fixed(types[0]);
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var acton__allocator: Allocator;
-    pub extern var B_tupleG_methods: Class;
     pub extern var B_intG_methods: Class;
     pub extern var B_ZeroDivisionErrorG_methods: Class;
-    pub extern var B_ShowD_BaseExceptionG_instance: Class;
 
-    pub extern fn @"$RAISE"(e: *Exception) noreturn;
-    pub extern fn acton_malloc(size: usize) ?*anyopaque;
     pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
     pub extern fn @"$val_deserialize"(state: *State) ?*anyopaque;
 };
 
-// $NEWTUPLE in tuple.h makes tuples the same way, with acton_new and
-// GC_I_NORMAL: from acton_malloc, with class stored before any other field.
-// Keep the two in step
-fn tuple2(a: *anyopaque, b: *anyopaque) *Tuple {
-    const t: *Tuple = @ptrCast(@alignCast(c.acton_malloc(@sizeOf(Tuple) + 2 * @sizeOf(*anyopaque)).?));
-    t.class = &c.B_tupleG_methods;
-    t.size = 2;
-    const components: [*]*anyopaque = &t.components;
-    components[0] = a;
-    components[1] = b;
-    return t;
-}
-
 // Raises ValueError with a message of the ASCII parts
 fn raiseValueError(parts: []const []const u8) noreturn {
-    common.raiseValueError(@ptrCast(str.asciiStr(parts)));
+    common.raiseValueError(str.asciiStr(parts));
 }
 
 // The shared boxes of the ints from small_min to small_max, which toB_int
@@ -198,23 +150,23 @@ fn Fixed(comptime t: IntType) type {
         // B_<name>_truediv_zero_error and the others, as STATIC_EXCEPTION in
         // exceptions.h makes them
         const Errors = struct {
-            const truediv_message = str.staticStr(name ++ " truediv: division by zero");
-            const floordiv_message = str.staticStr(name ++ " floordiv: division by zero");
-            const mod_message = str.staticStr(name ++ " mod: division by zero");
-            var truediv: ExceptionObject = .{
+            const truediv_message = common.staticStr(name ++ " truediv: division by zero");
+            const floordiv_message = common.staticStr(name ++ " floordiv: division by zero");
+            const mod_message = common.staticStr(name ++ " mod: division by zero");
+            var truediv: Exception = .{
                 .class = &c.B_ZeroDivisionErrorG_methods,
                 .error_message = &truediv_message,
-                .exception_show = &c.B_ShowD_BaseExceptionG_instance,
+                .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
             };
-            var floordiv: ExceptionObject = .{
+            var floordiv: Exception = .{
                 .class = &c.B_ZeroDivisionErrorG_methods,
                 .error_message = &floordiv_message,
-                .exception_show = &c.B_ShowD_BaseExceptionG_instance,
+                .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
             };
-            var mod: ExceptionObject = .{
+            var mod: Exception = .{
                 .class = &c.B_ZeroDivisionErrorG_methods,
                 .error_message = &mod_message,
-                .exception_show = &c.B_ShowD_BaseExceptionG_instance,
+                .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
             };
         };
 
@@ -233,7 +185,7 @@ fn Fixed(comptime t: IntType) type {
                 const i = @as(u64, @bitCast(x)) -% @as(u64, @bitCast(@as(i64, small_min)));
                 if (i < B_int_small.len) return @constCast(&B_int_small[i]);
             }
-            const b: *B = @ptrCast(@alignCast(c.acton__allocator.malloc_atomic(@sizeOf(B)).?));
+            const b: *B = @ptrCast(@alignCast(common.c.acton__allocator.malloc_atomic(@sizeOf(B)).?));
             b.class = class;
             b.val = x;
             return b;
@@ -242,13 +194,13 @@ fn Fixed(comptime t: IntType) type {
         // x // y and x % y truncate like C. MIN // -1 wraps to MIN and
         // MIN % -1 is 0, where the division would overflow.
         fn floordiv(x: T, y: T) T {
-            if (y == 0) c.@"$RAISE"(@ptrCast(&Errors.floordiv));
+            if (y == 0) common.c.@"$RAISE"(&Errors.floordiv);
             if (signed and y == -1) return 0 -% x;
             return @divTrunc(x, y);
         }
 
         fn mod(x: T, y: T) T {
-            if (y == 0) c.@"$RAISE"(@ptrCast(&Errors.mod));
+            if (y == 0) common.c.@"$RAISE"(&Errors.mod);
             if (signed and y == -1) return 0;
             return @rem(x, y);
         }
@@ -287,7 +239,7 @@ fn Fixed(comptime t: IntType) type {
         fn text(x: *B) callconv(.c) *Str {
             // int's minimum and u64's maximum have 20 chars
             var buf: [20]u8 = undefined;
-            return @ptrCast(str.asciiStr(&.{std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable}));
+            return str.asciiStr(&.{std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable});
         }
 
         // Exported as <name>_pow, which generated code calls for **
@@ -419,7 +371,7 @@ fn Fixed(comptime t: IntType) type {
             }
 
             pub fn __divmod__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *Tuple {
-                return tuple2(box(floordiv(v(a), v(b))), box(mod(v(a), v(b))));
+                return Tuple.pair(box(floordiv(v(a), v(b))), box(mod(v(a), v(b))));
             }
 
             pub fn __floordiv__(_: ?*IntegralD, a: *B, b: *B) callconv(.c) *B {
@@ -475,7 +427,7 @@ fn Fixed(comptime t: IntType) type {
             pub const c_name = "struct B_DivD_" ++ name;
 
             pub fn __truediv__(_: ?*DivD, a: *B, b: *B) callconv(.c) *Float {
-                if (v(b) == 0) c.@"$RAISE"(@ptrCast(&Errors.truediv));
+                if (v(b) == 0) common.c.@"$RAISE"(&Errors.truediv);
                 const x: f64 = @floatFromInt(v(a));
                 const y: f64 = @floatFromInt(v(b));
                 return Float.box(x / y);

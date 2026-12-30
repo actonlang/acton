@@ -91,35 +91,13 @@ pub fn Opaque(comptime name: []const u8) type {
     };
 }
 
-// struct B_str in str.h
-pub const Str = extern struct {
-    class: *Class,
-    nbytes: i64,
-    nchars: i64,
-    bytes: ?[*]const u8,
-    base: ?*const Str = null,
-
-    pub const c_name = "struct B_str";
-};
-
-// The start of struct B_bytes in str.h
-pub const Bytes = extern struct {
-    class: *const anyopaque,
-    nbytes: i64,
-    // null in a node, whose bytes lie in its leaves
-    bytes: ?[*]const u8,
-
-    pub const c_start = "struct B_bytes";
-};
-
-// The start of struct B_bytearray in str.h
-pub const Bytearray = extern struct {
-    class: *const anyopaque,
-    str: [*]u8,
-    nbytes: i64,
-
-    pub const c_start = "struct B_bytearray";
-};
+// The builtin types, each defined in its own file
+pub const Str = @import("str.zig").Str;
+pub const Bytes = @import("str.zig").Bytes;
+pub const Bytearray = @import("str.zig").Bytearray;
+pub const Int = @import("int.zig").Int;
+pub const Tuple = @import("tuple.zig").Tuple;
+pub const Hasher = @import("hasher.zig").Hasher;
 
 // act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
 // lives on the stack of the walk. Zig only holds it, for the functions of
@@ -165,14 +143,6 @@ pub fn eachChunk(b: *Bytes, context: anytype, comptime f: fn (@TypeOf(context), 
     while (c.actChunkNext(&it, &p, &n)) f(context, p[0..@intCast(n)]);
 }
 
-// struct B_int in int.h
-pub const Int = extern struct {
-    class: *Class,
-    val: i64,
-
-    pub const c_name = "struct B_int";
-};
-
 // struct B_list in list.h
 pub const List = extern struct {
     class: *Class,
@@ -185,18 +155,6 @@ pub const List = extern struct {
     // The elements. An empty list can have null for data.
     pub fn elements(list: *const List) []Word {
         return if (list.length == 0) &.{} else list.data.?[0..@intCast(list.length)];
-    }
-};
-
-// struct B_tuple in tuple.h, whose components follow size
-pub const Tuple = extern struct {
-    class: *Class,
-    size: c_int,
-
-    pub const c_name = "struct B_tuple";
-
-    pub inline fn components(t: *Tuple) [*]Word {
-        return @ptrCast(@alignCast(@as([*]Tuple, @ptrCast(t)) + 1));
     }
 };
 
@@ -395,26 +353,6 @@ fn RealWitness(comptime class: []const u8, comptime name: []const u8) type {
 pub const Real = RealWitness("struct B_RealG_class", "struct B_Real");
 pub const Integral = RealWitness("struct B_IntegralG_class", "struct B_Integral");
 
-// struct B_hasher in hasher.h
-pub const Hasher = extern struct {
-    class: *Class,
-    wyhash: *std.hash.Wyhash,
-
-    pub const c_name = "struct B_hasher";
-    pub const c_fields = .{ .wyhash = "_hasher" };
-};
-
-// A new tuple of a and b, made as $NEWTUPLE in tuple.h makes it with acton_new
-// and GC_I_NORMAL. Keep the two in step
-pub inline fn pair(a: Word, b: Word) *Tuple {
-    const bytes = @sizeOf(Tuple) + 2 * @sizeOf(Word);
-    const t: *Tuple = @ptrCast(@alignCast(make(.normal, &c.B_tupleG_methods, bytes)));
-    t.size = 2;
-    t.components()[0] = a;
-    t.components()[1] = b;
-    return t;
-}
-
 // Exceptions //////////////////////////////////////////////////////////////////
 
 // The fields that the struct of every actor starts with in a generated header
@@ -465,7 +403,7 @@ pub const Exception = extern struct {
     // _Atomic(B_value) in C
     exception_show: ?*const anyopaque,
 
-    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_RuntimeError", "struct B_OSError", "struct B_MemoryError" };
+    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_ZeroDivisionError", "struct B_RuntimeError", "struct B_OSError", "struct B_MemoryError" };
     pub const c_fields = .{ .exception_show = "_exception_show" };
 };
 

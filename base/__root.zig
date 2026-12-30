@@ -55,7 +55,7 @@ comptime {
     if (target.os.tag == .macos and target.cpu.arch == .aarch64) _ = @import("builtin/sme.zig");
 }
 
-// Wyhash.update for the hasher class of base, which str.c and iset.zig call
+// Wyhash.update for the hasher class of base, which str.c calls
 export fn zig_hash_wyhash_update(hasher: *std.hash.Wyhash, ptr: [*]const u8, len: usize) callconv(.c) void {
     hasher.update(ptr[0..len]);
 }

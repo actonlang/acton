@@ -10,37 +10,160 @@ const std = @import("std");
 const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
 const common = @import("common.zig");
+const Slice = @import("slice.zig").Slice;
+const Bool = @import("bool.zig").Bool;
+
+const Class = common.Class;
+const Exception = common.Exception;
 const List = common.List;
-
-const Class = opaque {};
-const Exception = opaque {};
-
-// struct B_tuple in tuple.h, whose components follow size
-const Tuple = extern struct {
-    class: *Class,
-    size: c_int,
-    components: [0]*anyopaque,
-};
+const Tuple = common.Tuple;
+const Int = common.Int;
 
 // struct B_str in str.h
-const Str = extern struct {
+pub const Str = extern struct {
     class: *Class,
     nbytes: i64,
     nchars: i64,
     // nbytes bytes of UTF-8, or null in a node
-    bytes: ?[*]u8,
+    bytes: ?[*]const u8,
     // In a header whose bytes lie elsewhere, the block that they lie in, or
     // null for permanent storage. A block's header ends before it.
-    base: ?*Str,
+    base: ?*Str = null,
+
+    pub const c_name = "struct B_str";
+
+    // The methods that bytes and bytearray have too
+    const shared = Shared(Str);
+    pub const find = shared.find;
+    pub const rfind = shared.rfind;
+    pub const index = shared.index;
+    pub const rindex = shared.rindex;
+    pub const count = shared.count;
+    pub const startswith = shared.startswith;
+    pub const endswith = shared.endswith;
+    pub const partition = shared.partition;
+    pub const rpartition = shared.rpartition;
+    pub const replace = shared.replace;
+    pub const split = shared.split;
+    pub const splitlines = shared.splitlines;
+    pub const join = shared.join;
+    pub const lstrip = shared.lstrip;
+    pub const rstrip = shared.rstrip;
+    pub const strip = shared.strip;
+    pub const center = shared.center;
+    pub const ljust = shared.ljust;
+    pub const rjust = shared.rjust;
+    pub const zfill = shared.zfill;
+    pub const expandtabs = shared.expandtabs;
+    pub const upper = shared.upper;
+    pub const lower = shared.lower;
+    pub const capitalize = shared.capitalize;
+    pub const isalnum = shared.isalnum;
+    pub const isalpha = shared.isalpha;
+    pub const isspace = shared.isspace;
+    pub const isascii = shared.isascii;
+    pub const islower = shared.islower;
+    pub const isupper = shared.isupper;
+    pub const istitle = shared.istitle;
+
+    // The methods that only a str has
+
+    pub fn isdecimal(s: *Str) callconv(.c) bool {
+        return shared.allInClass(.decimal, s);
+    }
+
+    pub fn isprintable(s: *Str) callconv(.c) bool {
+        return shared.allInClass(.printable, s);
+    }
+
+    // What generated code calls for a str without a witness
+
+    const getslice = shared.getslice;
+    const mul = shared.mul;
+
+    fn getitem(s: *Str, i: i64) callconv(.c) *Str {
+        // A negative index counts from the end
+        const ix = if (i < 0) i + s.nchars else i;
+        if (ix < 0 or ix >= s.nchars)
+            str_raise_index_error(i);
+        if (isNode(s)) {
+            const leaf, _, const c = leafOfChar(s, ix);
+            return charAt(leaf, charOffset(leaf, ix - c));
+        }
+        return charAt(s, charOffset(s, ix));
+    }
+
+    fn contains(s: *Str, sub: *Str) callconv(.c) bool {
+        if (isNode(s) or isNode(sub)) {
+            if (!isNode(s) or isNode(sub) or sub.nbytes > copy_limit)
+                return search(data(flat(s)), data(flat(sub))) != null;
+            if (sub.nbytes == 0)
+                return true;
+            if (sub.nbytes > s.nbytes)
+                return false;
+            var pat: Bmh = undefined;
+            pat.init(data(sub));
+            var first = First{};
+            scan(s, 0, sizeOf(s), &pat, &first);
+            return first.at != null;
+        }
+        return search(data(s), data(sub)) != null;
+    }
 };
 
 // struct B_bytes in str.h
-const Bytes = extern struct {
+pub const Bytes = extern struct {
     class: *Class,
     nbytes: i64,
     // as in a Str
-    bytes: ?[*]u8,
-    base: ?*Bytes,
+    bytes: ?[*]const u8,
+    base: ?*Bytes = null,
+
+    pub const c_name = "struct B_bytes";
+
+    // The methods that str has too
+    const shared = Shared(Bytes);
+    pub const find = shared.find;
+    pub const rfind = shared.rfind;
+    pub const index = shared.index;
+    pub const rindex = shared.rindex;
+    pub const count = shared.count;
+    pub const startswith = shared.startswith;
+    pub const endswith = shared.endswith;
+    pub const partition = shared.partition;
+    pub const rpartition = shared.rpartition;
+    pub const replace = shared.replace;
+    pub const split = shared.split;
+    pub const splitlines = shared.splitlines;
+    pub const join = shared.join;
+    pub const lstrip = shared.lstrip;
+    pub const rstrip = shared.rstrip;
+    pub const strip = shared.strip;
+    pub const center = shared.center;
+    pub const ljust = shared.ljust;
+    pub const rjust = shared.rjust;
+    pub const zfill = shared.zfill;
+    pub const expandtabs = shared.expandtabs;
+    pub const upper = shared.upper;
+    pub const lower = shared.lower;
+    pub const capitalize = shared.capitalize;
+    pub const isalnum = shared.isalnum;
+    pub const isalpha = shared.isalpha;
+    pub const isspace = shared.isspace;
+    pub const isascii = shared.isascii;
+    pub const islower = shared.islower;
+    pub const isupper = shared.isupper;
+    pub const istitle = shared.istitle;
+
+    // The methods that a str does not have
+    const byte = ByteMethods(Bytes);
+    pub const isdigit = byte.isdigit;
+    pub const hex = byte.hex;
+    pub const from_hex = byte.from_hex;
+
+    // What generated code calls for a bytes without a witness
+    const getslice = shared.getslice;
+    const mul = shared.mul;
 };
 
 // struct B_strN in str.h: a node, which holds two strs, its children, in
@@ -78,31 +201,57 @@ comptime {
 }
 
 // struct B_bytearray in str.h
-const Bytearray = extern struct {
+pub const Bytearray = extern struct {
     class: *Class,
     str: [*]u8,
     nbytes: i64,
     capacity: i64,
-};
 
-// struct B_slice in slice.h
-const Slice = extern struct {
-    class: *anyopaque,
-    start: ?*i64,
-    stop: ?*i64,
-    step: ?*i64,
-};
+    pub const c_name = "struct B_bytearray";
 
-// struct B_int in int.h
-const Int = extern struct {
-    class: *Class,
-    val: i64,
-};
+    // The methods that str has too
+    const shared = Shared(Bytearray);
+    pub const find = shared.find;
+    pub const rfind = shared.rfind;
+    pub const index = shared.index;
+    pub const rindex = shared.rindex;
+    pub const count = shared.count;
+    pub const startswith = shared.startswith;
+    pub const endswith = shared.endswith;
+    pub const partition = shared.partition;
+    pub const rpartition = shared.rpartition;
+    pub const replace = shared.replace;
+    pub const split = shared.split;
+    pub const splitlines = shared.splitlines;
+    pub const join = shared.join;
+    pub const lstrip = shared.lstrip;
+    pub const rstrip = shared.rstrip;
+    pub const strip = shared.strip;
+    pub const center = shared.center;
+    pub const ljust = shared.ljust;
+    pub const rjust = shared.rjust;
+    pub const zfill = shared.zfill;
+    pub const expandtabs = shared.expandtabs;
+    pub const upper = shared.upper;
+    pub const lower = shared.lower;
+    pub const capitalize = shared.capitalize;
+    pub const isalnum = shared.isalnum;
+    pub const isalpha = shared.isalpha;
+    pub const isspace = shared.isspace;
+    pub const isascii = shared.isascii;
+    pub const islower = shared.islower;
+    pub const isupper = shared.isupper;
+    pub const istitle = shared.istitle;
 
-// struct B_bool in bool.h
-const Bool = extern struct {
-    class: *Class,
-    val: bool,
+    // The methods that a str does not have
+    const byte = ByteMethods(Bytearray);
+    pub const isdigit = byte.isdigit;
+    pub const hex = byte.hex;
+    pub const from_hex = byte.from_hex;
+
+    // What generated code calls for a bytearray without a witness
+    const getslice = shared.getslice;
+    const mul = shared.mul;
 };
 
 // The start of utf8proc_property_t in utf8proc.h
@@ -172,7 +321,7 @@ extern fn utf8proc_totitle(cp: i32) i32;
 // The bytes of s, a str, bytes or bytearray, which is flat: a node's bytes
 // field is null
 inline fn bytesOf(s: anytype) [*]u8 {
-    return if (@TypeOf(s.*) == Bytearray) s.str else s.bytes.?;
+    return if (@TypeOf(s.*) == Bytearray) s.str else @constCast(s.bytes.?);
 }
 
 // The bytes of s, a str, bytes or bytearray, as a slice
@@ -285,13 +434,6 @@ pub fn asciiStr(parts: []const []const u8) *Str {
     return res;
 }
 
-// A str of the ASCII chars of s, for an object in static memory, as
-// STATIC_EXCEPTION in exceptions.h makes the str of its message
-pub fn staticStr(comptime s: []const u8) Str {
-    for (s) |c| if (c >= 0x80) @compileError("not ASCII: " ++ s);
-    return .{ .class = &B_strG_methods, .nbytes = s.len, .nchars = s.len, .bytes = @constCast(s.ptr), .base = null };
-}
-
 // A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it with
 // acton_new and GC_I_NORMAL: from acton_malloc, with class stored before any
 // other field. Keep the two in step
@@ -299,7 +441,7 @@ inline fn tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple {
     const t: *Tuple = @ptrCast(@alignCast(acton_malloc(@sizeOf(Tuple) + 3 * @sizeOf(*anyopaque)).?));
     t.class = &B_tupleG_methods;
     t.size = 3;
-    const components: [*]*anyopaque = &t.components;
+    const components = t.components();
     components[0] = a;
     components[1] = b;
     components[2] = c;
@@ -1291,35 +1433,6 @@ const Counter = struct {
     }
 };
 
-fn B_str_getitem(s: *Str, i: i64) callconv(.c) *Str {
-    // A negative index counts from the end
-    const ix = if (i < 0) i + s.nchars else i;
-    if (ix < 0 or ix >= s.nchars)
-        str_raise_index_error(i);
-    if (isNode(s)) {
-        const leaf, _, const c = leafOfChar(s, ix);
-        return charAt(leaf, charOffset(leaf, ix - c));
-    }
-    return charAt(s, charOffset(s, ix));
-}
-
-fn B_str_contains(s: *Str, sub: *Str) callconv(.c) bool {
-    if (isNode(s) or isNode(sub)) {
-        if (!isNode(s) or isNode(sub) or sub.nbytes > copy_limit)
-            return search(data(flat(s)), data(flat(sub))) != null;
-        if (sub.nbytes == 0)
-            return true;
-        if (sub.nbytes > s.nbytes)
-            return false;
-        var pat: Bmh = undefined;
-        pat.init(data(sub));
-        var first = First{};
-        scan(s, 0, sizeOf(s), &pat, &first);
-        return first.at != null;
-    }
-    return search(data(s), data(sub)) != null;
-}
-
 // The chars that strip, lstrip and rstrip remove: the ones of one byte in a
 // set of bits, and the others, which only a str has, by comparison with the
 // chars of the str that gives them
@@ -1591,10 +1704,8 @@ inline fn caseOf(p: [*]const u8, n: usize) Case {
 }
 
 // The methods that str, bytes and bytearray have in common, written once and
-// compiled for each of the types T. Every pub fn is exported for each type by
-// the name it has in C: find as B_strD_find, B_bytesD_find and
-// B_bytearrayD_find.
-fn Methods(comptime T: type) type {
+// compiled for each of the types T, which names each of them as its own
+fn Shared(comptime T: type) type {
     return struct {
         const kind: simd.Kind = if (T == Str) .str else .bytes;
 
@@ -2782,57 +2893,9 @@ fn Methods(comptime T: type) type {
             }
             return titleRuns(s, &t) and t.cased;
         }
-    };
-}
 
-// The methods of str that bytes and bytearray do not have
-fn B_strD_isdecimal(s: *Str) callconv(.c) bool {
-    return Methods(Str).allInClass(.decimal, s);
-}
+        // What generated code calls for a slice or a product
 
-fn B_strD_isprintable(s: *Str) callconv(.c) bool {
-    return Methods(Str).allInClass(.printable, s);
-}
-
-// The methods of bytes and bytearray that str does not have, exported as
-// those of Methods are
-fn ByteMethods(comptime T: type) type {
-    return struct {
-        pub fn isdigit(s: *T) callconv(.c) bool {
-            return Methods(T).allInClass(.decimal, s);
-        }
-
-        pub fn hex(s: *T) callconv(.c) *Str {
-            const text = data(flat(s));
-            if (text.len == 0)
-                return &null_struct;
-            if (text.len > max_str_len / 2)
-                @"$RAISE"(&B_str_too_long_error);
-            const n = 2 * text.len;
-            const res = unfilled(Str, @intCast(n), n);
-            simd.hexEncode(bytesOf(res), text.ptr, text.len);
-            return res;
-        }
-
-        pub fn from_hex(s: *Str) callconv(.c) *T {
-            const text = data(flat(s));
-            if (text.len % 2 != 0)
-                @"$RAISE"(&B_str_odd_hex_length_error);
-            if (text.len == 0)
-                return empty(T);
-            const n = text.len / 2;
-            const res = unfilled(T, @intCast(n), n);
-            if (!simd.hexDecode(bytesOf(res), text.ptr, n))
-                @"$RAISE"(&B_str_invalid_hex_error);
-            return res;
-        }
-    };
-}
-
-// The functions that the compiler calls for a slice or a product of a str,
-// bytes or bytearray, exported as B_str_getslice, B_bytes_getslice and so on
-fn Operators(comptime T: type) type {
-    return struct {
         pub fn getslice(s: *T, slc: *Slice) callconv(.c) *T {
             var slen: i64 = undefined;
             var start: i64 = undefined;
@@ -2918,21 +2981,53 @@ fn Operators(comptime T: type) type {
     };
 }
 
+// The methods that only bytes and bytearray have, as those of Shared
+fn ByteMethods(comptime T: type) type {
+    return struct {
+        pub fn isdigit(s: *T) callconv(.c) bool {
+            return Shared(T).allInClass(.decimal, s);
+        }
+
+        pub fn hex(s: *T) callconv(.c) *Str {
+            const text = data(flat(s));
+            if (text.len == 0)
+                return &null_struct;
+            if (text.len > max_str_len / 2)
+                @"$RAISE"(&B_str_too_long_error);
+            const n = 2 * text.len;
+            const res = unfilled(Str, @intCast(n), n);
+            simd.hexEncode(bytesOf(res), text.ptr, text.len);
+            return res;
+        }
+
+        pub fn from_hex(s: *Str) callconv(.c) *T {
+            const text = data(flat(s));
+            if (text.len % 2 != 0)
+                @"$RAISE"(&B_str_odd_hex_length_error);
+            if (text.len == 0)
+                return empty(T);
+            const n = text.len / 2;
+            const res = unfilled(T, @intCast(n), n);
+            if (!simd.hexDecode(bytesOf(res), text.ptr, n))
+                @"$RAISE"(&B_str_invalid_hex_error);
+            return res;
+        }
+    };
+}
+
 // What this file exports
 pub const c_exports = .{
-    // Every pub fn of a struct, by its name after the prefix
-    .{ "B_strD_", Methods(Str) },
-    .{ "B_bytesD_", Methods(Bytes) },
-    .{ "B_bytearrayD_", Methods(Bytearray) },
-    .{ "B_bytesD_", ByteMethods(Bytes) },
-    .{ "B_bytearrayD_", ByteMethods(Bytearray) },
-    .{ "B_str_", Operators(Str) },
-    .{ "B_bytes_", Operators(Bytes) },
-    .{ "B_bytearray_", Operators(Bytearray) },
-    .{ "B_str_getitem", &B_str_getitem },
-    .{ "B_str_contains", &B_str_contains },
-    .{ "B_strD_isdecimal", &B_strD_isdecimal },
-    .{ "B_strD_isprintable", &B_strD_isprintable },
+    .{ "B_strD_", Str },
+    .{ "B_str_getslice", &Str.getslice },
+    .{ "B_str_mul", &Str.mul },
+    .{ "B_str_getitem", &Str.getitem },
+    .{ "B_str_contains", &Str.contains },
+    .{ "B_bytesD_", Bytes },
+    .{ "B_bytes_getslice", &Bytes.getslice },
+    .{ "B_bytes_mul", &Bytes.mul },
+    .{ "B_bytearrayD_", Bytearray },
+    .{ "B_bytearray_getslice", &Bytearray.getslice },
+    .{ "B_bytearray_mul", &Bytearray.mul },
 };
 
 comptime {

@@ -16,7 +16,7 @@ const std = @import("std");
 const common = @import("common.zig");
 const registration = @import("registration.zig");
 const serialize = @import("serialize.zig");
-const exceptions = @import("exceptions.zig");
+const IndexError = @import("exceptions.zig").IndexError;
 const class_hierarchy = @import("class_hierarchy.zig");
 const int = @import("int.zig");
 const Bool = @import("bool.zig").Bool;
@@ -109,12 +109,12 @@ pub const Bitarray = extern struct {
     // raises
     fn indexError(index: i64) callconv(.c) noreturn {
         @branchHint(.cold);
-        exceptions.raiseIndexError(index, @constCast(&index_text));
+        IndexError.raise(index, @constCast(&index_text));
     }
 
     const index_text = common.staticStr("bitarray index out of range");
 
-    fn isTrue(self: *Bitarray) callconv(.c) bool {
+    fn @"bool"(self: *Bitarray) callconv(.c) bool {
         return self.length != 0;
     }
 
@@ -395,7 +395,7 @@ const BoolD_bitarray = opaque {
     pub const c_name = "struct B_BoolD_bitarray";
 
     pub fn __bool__(_: ?*BoolD_bitarray, self: *Bitarray) callconv(.c) bool {
-        return self.isTrue();
+        return self.bool();
     }
 };
 
@@ -443,7 +443,7 @@ pub const c_exports = .{
     .{ "B_bitarrayG_new", &Bitarray.new },
     .{ "B_bitarrayD_", Bitarray },
     .{ "B_bitarray_index_error", &Bitarray.indexError },
-    .{ "B_bitarray_bool", &Bitarray.isTrue },
+    .{ "B_bitarray_bool", &Bitarray.bool },
     .{ "B_bitarray_str", &Bitarray.text },
     .{ "B_bitarray_repr", &Bitarray.text },
     .{ "B_IteratorD_bitarrayG_methods", &IteratorD_bitarray.methods },

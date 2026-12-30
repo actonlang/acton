@@ -152,9 +152,8 @@ GC_ATTR_MALLOC GC_ATTR_ALLOC_SIZE(1) void *acton_malloc_count(size_t size, int k
 // every allocation.
 //
 // Zig code cannot call it, so make in builtin/common.zig does the same,
-// tuple3 in builtin/str.zig and tuple2 in builtin/int.zig allocate as it
-// does for GC_I_NORMAL, and box and complex in builtin/int.zig as it does
-// for GC_I_PTRFREE: keep them in step.
+// tuple3 in builtin/str.zig allocates as it does for GC_I_NORMAL, and box in
+// builtin/int.zig as it does for GC_I_PTRFREE: keep them in step.
 __attribute__((__always_inline__))
 static inline void *acton_new(size_t size, const void *methods, int kind) {
     void *p;

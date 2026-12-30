@@ -23,7 +23,7 @@ const Str = common.Str;
 const State = common.State;
 const Show = common.Show;
 const NoneType = common.Opaque("struct B_NoneType");
-const Value = common.Opaque("struct B_value");
+const Value = class_hierarchy.Value;
 
 // The start of the class struct of a native exception, struct
 // B_BaseExceptionG_class in the generated __builtin__.h, and of those of its
@@ -60,14 +60,45 @@ const BaseException = extern struct {
     pub fn _name(self: *BaseException) callconv(.c) *Str {
         return class_hierarchy.nameOf(&self.class.class);
     }
+
+    // The name, by the class struct, as a subclass can have its own _name
+    fn nameOf(self: *BaseException) *Str {
+        return self.class._name(self);
+    }
+
+    // The native ways to show an exception, as those of the types below, need
+    // no witness
+
+    fn text(self: *BaseException) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s: %s", 6, self.nameOf(), self.error_message);
+    }
+
+    fn repr(self: *BaseException) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s(%s)", 6, self.nameOf(), c.B_str_repr(self.error_message));
+    }
 };
 
-const IndexError = extern struct {
+pub const IndexError = extern struct {
     base: BaseException,
     index: i64,
 
     pub const c_name = "struct B_IndexError";
     pub const c_fields = .{ .base = "" };
+
+    fn text(self: *IndexError) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s: %s, index: %lld", 19, self.base.nameOf(), self.base.error_message, self.index);
+    }
+
+    fn repr(self: *IndexError) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s(%lld, %s)", 12, self.base.nameOf(), self.index, c.B_str_repr(self.base.error_message));
+    }
+
+    pub fn raise(index: i64, message: ?*Str) callconv(.c) noreturn {
+        @branchHint(.cold);
+        const e = make(IndexError, index_error_kind, &c.B_IndexErrorG_methods);
+        _ = c.B_IndexErrorG_methods.__init__(e, index, message);
+        raiseWith(&e.base, c.B_ShowD_IndexErrorG_witness);
+    }
 };
 
 const KeyError = extern struct {
@@ -78,14 +109,53 @@ const KeyError = extern struct {
 
     pub const c_name = "struct B_KeyError";
     pub const c_fields = .{ .base = "" };
+
+    // The renderer holds the key with its type and its Show witness. It is
+    // called only here, so the key shows only if the exception does, and never
+    // by the class of the key.
+    fn keyText(self: *KeyError, as_repr: bool) Word {
+        if (self.key == null) return none.str;
+        const r = self._key_render;
+        return r.class.__eval__(r, Bool.box(as_repr));
+    }
+
+    fn text(self: *KeyError) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s: %s, key: %s", 15, self.base.nameOf(), self.base.error_message, self.keyText(false));
+    }
+
+    fn repr(self: *KeyError) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s(%s, %s)", 10, self.base.nameOf(), self.keyText(true), c.B_str_repr(self.base.error_message));
+    }
+
+    fn raise(show_key: *Show, key: Word, message: ?*Str) callconv(.c) noreturn {
+        @branchHint(.cold);
+        const e = make(KeyError, key_error_kind, &c.B_KeyErrorG_methods);
+        _ = c.B_KeyErrorG_methods.__init__(e, show_key, key, message);
+        raiseWith(&e.base, c.B_ShowD_KeyErrorG_witness);
+    }
 };
 
-const FileNotFoundError = extern struct {
+pub const FileNotFoundError = extern struct {
     base: BaseException,
     filename: ?*Str,
 
     pub const c_name = "struct B_FileNotFoundError";
     pub const c_fields = .{ .base = "" };
+
+    fn text(self: *FileNotFoundError) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s: No such file or directory: '%s'", 35, self.base.nameOf(), self.filename);
+    }
+
+    fn repr(self: *FileNotFoundError) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("%s(%s)", 6, self.base.nameOf(), c.B_str_repr(self.filename));
+    }
+
+    pub fn raise(filename: *Str) noreturn {
+        @branchHint(.cold);
+        const e = make(FileNotFoundError, file_not_found_error_kind, &c.B_FileNotFoundErrorG_methods);
+        _ = c.B_FileNotFoundErrorG_methods.__init__(e, filename);
+        raiseWith(&e.base, c.B_ShowD_FileNotFoundErrorG_witness);
+    }
 };
 
 // The starts of the class structs of IndexError, KeyError and
@@ -160,74 +230,30 @@ pub const c = struct {
     pub extern fn B_str_repr(self: ?*Str) *Str;
 };
 
-fn nameOf(e: *BaseException) *Str {
-    return e.class._name(e);
-}
-
 // Show ////////////////////////////////////////////////////////////////////////
 
-// The native ways to show an exception, which need no witness. KeyError keeps
-// how to show its key in the exception, not in the Show witness. The
-// exceptions of STATIC_EXCEPTION and the Show witnesses are made without
-// a constructor.
-const Native = struct {
-    fn baseStr(self: *BaseException) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: %s", 6, nameOf(self), self.error_message);
-    }
+// The Show witness of an exception T, struct B_ShowD_<name>, by the native text
+// and repr of T
+fn ShowD(comptime name: []const u8, comptime T: type) type {
+    return opaque {
+        const Self = @This();
 
-    fn baseRepr(self: *BaseException) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%s)", 6, nameOf(self), c.B_str_repr(self.error_message));
-    }
+        pub const c_name = "struct B_ShowD_" ++ name;
 
-    fn indexStr(self: *IndexError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: %s, index: %lld", 19, nameOf(&self.base), self.base.error_message, self.index);
-    }
-
-    fn indexRepr(self: *IndexError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%lld, %s)", 12, nameOf(&self.base), self.index, c.B_str_repr(self.base.error_message));
-    }
-
-    // The renderer holds the key with its type and its Show witness. It is
-    // called only here, so the key shows only if the exception does, and never
-    // by the class of the key.
-    fn keyText(self: *KeyError, repr: bool) Word {
-        if (self.key == null) return none.str;
-        const r = self._key_render;
-        return r.class.__eval__(r, Bool.box(repr));
-    }
-
-    fn keyStr(self: *KeyError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: %s, key: %s", 15, nameOf(&self.base), self.base.error_message, keyText(self, false));
-    }
-
-    fn keyRepr(self: *KeyError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%s, %s)", 10, nameOf(&self.base), keyText(self, true), c.B_str_repr(self.base.error_message));
-    }
-
-    fn fileNotFoundStr(self: *FileNotFoundError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: No such file or directory: '%s'", 35, nameOf(&self.base), self.filename);
-    }
-
-    fn fileNotFoundRepr(self: *FileNotFoundError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%s)", 6, nameOf(&self.base), c.B_str_repr(self.filename));
-    }
-};
-
-// The Show witness B_ShowD_<name> of an exception T, by the native str and
-// repr of T
-fn ShowWitness(comptime name: []const u8, comptime T: type, comptime str: anytype, comptime repr: anytype) type {
-    return struct {
-        const W = common.Opaque("struct B_ShowD_" ++ name);
-
-        pub fn __str__(_: ?*W, self: *T) callconv(.c) *Str {
-            return str(self);
+        pub fn __str__(_: ?*Self, self: *T) callconv(.c) *Str {
+            return self.text();
         }
 
-        pub fn __repr__(_: ?*W, self: *T) callconv(.c) *Str {
-            return repr(self);
+        pub fn __repr__(_: ?*Self, self: *T) callconv(.c) *Str {
+            return self.repr();
         }
     };
 }
+
+const ShowD_BaseException = ShowD("BaseException", BaseException);
+const ShowD_IndexError = ShowD("IndexError", IndexError);
+const ShowD_KeyError = ShowD("KeyError", KeyError);
+const ShowD_FileNotFoundError = ShowD("FileNotFoundError", FileNotFoundError);
 
 // The Show witness that self shows by: the one a raise saw first, as a later
 // catch can have lost the type of the exception. A shared exception can be
@@ -247,7 +273,7 @@ fn exceptionText(self: *BaseException, comptime repr: bool) *Str {
         if (@as(*const anyopaque, s.class) != @as(*const anyopaque, &c.B_ShowD_ExceptionG_methods))
             return if (repr) s.repr(self) else s.str(self);
     }
-    return if (repr) Native.baseRepr(self) else Native.baseStr(self);
+    return if (repr) self.repr() else self.text();
 }
 
 fn exceptionStr(self: *BaseException) callconv(.c) *Str {
@@ -258,16 +284,16 @@ fn exceptionRepr(self: *BaseException) callconv(.c) *Str {
     return exceptionText(self, true);
 }
 
-// B_ShowD_Exception: a catch sees an Exception, whose saved witness can still
-// show the exception by its own type
-const ShowException = struct {
-    const W = common.Opaque("struct B_ShowD_Exception");
+// A catch sees an Exception, whose saved witness can still show the exception
+// by its own type
+const ShowD_Exception = opaque {
+    pub const c_name = "struct B_ShowD_Exception";
 
-    pub fn __str__(_: ?*W, self: *Exception) callconv(.c) *Str {
+    pub fn __str__(_: ?*ShowD_Exception, self: *Exception) callconv(.c) *Str {
         return exceptionStr(@ptrCast(@alignCast(self)));
     }
 
-    pub fn __repr__(_: ?*W, self: *Exception) callconv(.c) *Str {
+    pub fn __repr__(_: ?*ShowD_Exception, self: *Exception) callconv(.c) *Str {
         return exceptionRepr(@ptrCast(@alignCast(self)));
     }
 };
@@ -285,27 +311,6 @@ inline fn raiseWith(e: *BaseException, show: *anyopaque) noreturn {
 // like raiseWith.
 inline fn make(comptime T: type, comptime kind: common.Kind, class: *const anyopaque) *T {
     return @ptrCast(@alignCast(common.make(kind, class, @sizeOf(T))));
-}
-
-pub fn raiseIndexError(index: i64, message: ?*Str) callconv(.c) noreturn {
-    @branchHint(.cold);
-    const e = make(IndexError, index_error_kind, &c.B_IndexErrorG_methods);
-    _ = c.B_IndexErrorG_methods.__init__(e, index, message);
-    raiseWith(&e.base, c.B_ShowD_IndexErrorG_witness);
-}
-
-fn raiseKeyError(show_key: *Show, key: Word, message: ?*Str) callconv(.c) noreturn {
-    @branchHint(.cold);
-    const e = make(KeyError, key_error_kind, &c.B_KeyErrorG_methods);
-    _ = c.B_KeyErrorG_methods.__init__(e, show_key, key, message);
-    raiseWith(&e.base, c.B_ShowD_KeyErrorG_witness);
-}
-
-pub fn raiseFileNotFoundError(filename: *Str) noreturn {
-    @branchHint(.cold);
-    const e = make(FileNotFoundError, file_not_found_error_kind, &c.B_FileNotFoundErrorG_methods);
-    _ = c.B_FileNotFoundErrorG_methods.__init__(e, filename);
-    raiseWith(&e.base, c.B_ShowD_FileNotFoundErrorG_witness);
 }
 
 // The code of x! raises ValueError by this when x is None
@@ -350,47 +355,47 @@ fn deserializeInto(comptime T: type, self: ?*T, class: *const anyopaque, state: 
     return e;
 }
 
-// $SEQ, $BRK or $CNT, a hidden exception without a value. The one exception of
-// each class is static, since it carries nothing.
+// $SEQ, $BRK or $CNT, a hidden exception without a value, struct <name> in
+// exceptions.h. The one exception of each class is static, since it carries
+// nothing.
 fn Hidden(comptime name: [:0]const u8) type {
-    return struct {
-        // struct <name> in exceptions.h
-        const Object = extern struct {
-            class: *const Methods,
-            error_message: ?*Str = null,
-            exception_show: ?*Show = null,
+    return extern struct {
+        class: *const Methods = &methods,
+        error_message: ?*Str = null,
+        exception_show: ?*Show = null,
 
-            pub const c_name = "struct " ++ name;
-            pub const c_fields = .{ .exception_show = "_exception_show" };
-        };
+        const Self = @This();
 
-        const Methods = HiddenClass(name, Object, *const fn (*Object) callconv(.c) ?*NoneType);
+        pub const c_name = "struct " ++ name;
+        pub const c_fields = .{ .exception_show = "_exception_show" };
 
-        var class: Methods = hiddenClass(Methods, Object, name, &init, &serialize, &deserialize);
+        const Methods = HiddenClass(name, Self, *const fn (*Self) callconv(.c) ?*NoneType);
+
+        var methods: Methods = hiddenClass(Methods, Self, name, &__init__, &__serialize__, &__deserialize__);
 
         // A raise statement does not raise it, so nothing gives it a witness,
         // but a static exception is a var, as common.Exception says
-        var exception: Object = .{ .class = &class };
+        var exception: Self = .{};
 
-        fn init(self: *Object) callconv(.c) ?*NoneType {
+        fn new() callconv(.c) *Self {
+            return &exception;
+        }
+
+        fn __init__(self: *Self) callconv(.c) ?*NoneType {
             self.error_message = null;
             @atomicStore(?*Show, &self.exception_show, null, .seq_cst);
             return null;
         }
 
-        fn serialize(self: *Object, state: *State) callconv(.c) void {
+        fn __serialize__(self: *Self, state: *State) callconv(.c) void {
             c.B_BaseExceptionD___serialize__(@ptrCast(self), state);
         }
 
-        fn deserialize(self: ?*Object, state: ?*State) callconv(.c) *Object {
-            const e = deserializeInto(Object, self, &class, state) orelse
-                return common.cleared(Object, .normal, &class);
+        fn __deserialize__(self: ?*Self, state: ?*State) callconv(.c) *Self {
+            const e = deserializeInto(Self, self, &methods, state) orelse
+                return common.cleared(Self, .normal, &methods);
             _ = c.B_BaseExceptionD___deserialize__(@ptrCast(e), state);
             return e;
-        }
-
-        fn new() callconv(.c) *Object {
-            return &exception;
         }
     };
 }
@@ -399,76 +404,73 @@ const Seq = Hidden("$SEQ");
 const Brk = Hidden("$BRK");
 const Cnt = Hidden("$CNT");
 
-// $RET, a return through a finally, with its value
-const Ret = struct {
-    // struct $RET in exceptions.h
-    const Object = extern struct {
-        class: *const Methods,
-        error_message: ?*Str,
-        exception_show: ?*Show,
-        val: ?*Value,
+// struct $RET in exceptions.h: a return through a finally, with its value
+const Ret = extern struct {
+    class: *const Methods,
+    error_message: ?*Str,
+    exception_show: ?*Show,
+    val: ?*Value,
 
-        pub const c_name = "struct $RET";
-        pub const c_fields = .{ .exception_show = "_exception_show" };
-    };
+    pub const c_name = "struct $RET";
+    pub const c_fields = .{ .exception_show = "_exception_show" };
 
-    const Methods = HiddenClass("$RET", Object, *const fn (*Object, ?*Value) callconv(.c) ?*NoneType);
+    const Methods = HiddenClass("$RET", Ret, *const fn (*Ret, ?*Value) callconv(.c) ?*NoneType);
 
-    var class: Methods = hiddenClass(Methods, Object, "$RET", &init, &serialize, &deserialize);
+    var methods: Methods = hiddenClass(Methods, Ret, "$RET", &__init__, &__serialize__, &__deserialize__);
 
-    fn init(self: *Object, val: ?*Value) callconv(.c) ?*NoneType {
+    fn new(val: ?*Value) callconv(.c) *Ret {
+        const e = common.cleared(Ret, .normal, &methods);
+        _ = e.__init__(val);
+        return e;
+    }
+
+    fn __init__(self: *Ret, val: ?*Value) callconv(.c) ?*NoneType {
         self.error_message = null;
         @atomicStore(?*Show, &self.exception_show, null, .seq_cst);
         self.val = val;
         return null;
     }
 
-    fn serialize(self: *Object, state: *State) callconv(.c) void {
+    fn __serialize__(self: *Ret, state: *State) callconv(.c) void {
         c.B_BaseExceptionD___serialize__(@ptrCast(self), state);
         common.stepSerialize(self.val, state);
     }
 
-    fn deserialize(self: ?*Object, state: ?*State) callconv(.c) *Object {
-        const e = deserializeInto(Object, self, &class, state) orelse
-            return common.cleared(Object, .normal, &class);
+    fn __deserialize__(self: ?*Ret, state: ?*State) callconv(.c) *Ret {
+        const e = deserializeInto(Ret, self, &methods, state) orelse
+            return common.cleared(Ret, .normal, &methods);
         _ = c.B_BaseExceptionD___deserialize__(@ptrCast(e), state);
-        wbar.store(&e.val, @ptrCast(common.stepDeserialize(state.?)));
-        return e;
-    }
-
-    fn new(val: ?*Value) callconv(.c) *Object {
-        const e = common.cleared(Object, .normal, &class);
-        _ = init(e, val);
+        wbar.store(&e.val, @ptrCast(@alignCast(common.stepDeserialize(state.?))));
         return e;
     }
 };
 
 // What this file exports
 pub const c_exports = .{
-    .{ "B_BaseExceptionD__name", &BaseException._name },
-    .{ "B_BaseException_str", &Native.baseStr },
-    .{ "B_BaseException_repr", &Native.baseRepr },
-    .{ "B_IndexError_str", &Native.indexStr },
-    .{ "B_IndexError_repr", &Native.indexRepr },
-    .{ "B_KeyError_str", &Native.keyStr },
-    .{ "B_KeyError_repr", &Native.keyRepr },
-    .{ "B_FileNotFoundError_str", &Native.fileNotFoundStr },
-    .{ "B_FileNotFoundError_repr", &Native.fileNotFoundRepr },
-    .{ "B_ShowD_BaseExceptionD_", ShowWitness("BaseException", BaseException, Native.baseStr, Native.baseRepr) },
-    .{ "B_ShowD_IndexErrorD_", ShowWitness("IndexError", IndexError, Native.indexStr, Native.indexRepr) },
-    .{ "B_ShowD_KeyErrorD_", ShowWitness("KeyError", KeyError, Native.keyStr, Native.keyRepr) },
-    .{ "B_ShowD_FileNotFoundErrorD_", ShowWitness("FileNotFoundError", FileNotFoundError, Native.fileNotFoundStr, Native.fileNotFoundRepr) },
-    .{ "B_ShowD_ExceptionD_", ShowException },
+    .{ "B_BaseExceptionD_", BaseException },
+    .{ "B_BaseException_str", &BaseException.text },
+    .{ "B_BaseException_repr", &BaseException.repr },
+    .{ "B_IndexError_str", &IndexError.text },
+    .{ "B_IndexError_repr", &IndexError.repr },
+    .{ "B_IndexError_raise", &IndexError.raise },
+    .{ "B_KeyError_str", &KeyError.text },
+    .{ "B_KeyError_repr", &KeyError.repr },
+    .{ "B_KeyError_raise", &KeyError.raise },
+    .{ "B_FileNotFoundError_str", &FileNotFoundError.text },
+    .{ "B_FileNotFoundError_repr", &FileNotFoundError.repr },
+    .{ "B_ShowD_BaseExceptionD_", ShowD_BaseException },
+    .{ "B_ShowD_IndexErrorD_", ShowD_IndexError },
+    .{ "B_ShowD_KeyErrorD_", ShowD_KeyError },
+    .{ "B_ShowD_FileNotFoundErrorD_", ShowD_FileNotFoundError },
+    .{ "B_ShowD_ExceptionD_", ShowD_Exception },
     .{ "$exceptionShow", &exceptionShow },
     .{ "B_exception_str", &exceptionStr },
     .{ "B_exception_repr", &exceptionRepr },
-    .{ "B_IndexError_raise", &raiseIndexError },
-    .{ "B_KeyError_raise", &raiseKeyError },
     .{ "$raiseValueError", &raiseValueError },
-    .{ "$SEQG_methods", &Seq.class },
-    .{ "$BRKG_methods", &Brk.class },
-    .{ "$CNTG_methods", &Cnt.class },
-    .{ "$RETG_methods", &Ret.class },
+    .{ "$SEQG_methods", &Seq.methods },
+    .{ "$BRKG_methods", &Brk.methods },
+    .{ "$CNTG_methods", &Cnt.methods },
+    .{ "$RETG_methods", &Ret.methods },
     .{ "$SEQG_new", &Seq.new },
     .{ "$BRKG_new", &Brk.new },
     .{ "$CNTG_new", &Cnt.new },

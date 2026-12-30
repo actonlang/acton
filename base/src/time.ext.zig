@@ -6,7 +6,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("../builtin/common.zig");
 const int = @import("../builtin/int.zig");
-const tuple = @import("../builtin/tuple.zig");
 
 const Str = common.Str;
 const Tuple = common.Tuple;
@@ -146,7 +145,7 @@ const sys = switch (builtin.os.tag) {
         fn gmtime(t: i64) *Tuple {
             var tm: Tm = undefined;
             _ = gmtime_r(&@as(c_long, t), &tm);
-            return tuple.make(&dateFields(tm.date));
+            return Tuple.of(&dateFields(tm.date));
         }
     },
 };
@@ -196,7 +195,7 @@ fn box(x: anytype) common.Word {
 fn ints(xs: anytype) *Tuple {
     var words: [xs.len]common.Word = undefined;
     inline for (xs, 0..) |x, i| words[i] = box(x);
-    return tuple.make(&words);
+    return Tuple.of(&words);
 }
 
 fn dateFields(tm: TmDate) [9]common.Word {
@@ -220,7 +219,7 @@ fn withZone(tm: TmDate, zone: *Str, gmtoff: i64) *Tuple {
     words[0..9].* = dateFields(tm);
     words[9] = zone;
     words[10] = box(gmtoff);
-    return tuple.make(&words);
+    return Tuple.of(&words);
 }
 
 // The first 14 hex digits of a UUID as a number, or 0 if a dash is missing

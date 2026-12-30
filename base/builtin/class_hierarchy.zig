@@ -24,6 +24,17 @@ pub const Serializable = extern struct {
     class: *const SerializableClass,
 
     pub const c_name = "struct $Serializable";
+
+    var methods: SerializableClass = .{
+        .class = .{ .name = "$Serializable", .descriptor = common.descriptor(Serializable) },
+        .__init__ = __init__,
+        .__serialize__ = null,
+        .__deserialize__ = null,
+    };
+
+    fn __init__(_: *Serializable) callconv(.c) ?*NoneType {
+        return null;
+    }
 };
 
 pub const SerializableClass = extern struct {
@@ -38,17 +49,83 @@ pub const SerializableClass = extern struct {
     pub const c_fields = .{ .class = "" };
 };
 
-// struct B_value and struct B_object in the generated __builtin__.h
-fn Root(comptime name: []const u8) type {
-    return extern struct {
-        class: *const Class,
+// struct B_value in the generated __builtin__.h. None, a null, is a value too.
+pub const Value = extern struct {
+    class: *const Class,
 
-        pub const c_name = "struct " ++ name;
-    };
-}
+    pub const c_name = "struct B_value";
 
-pub const Value = Root("B_value");
-const Object = Root("B_object");
+    pub fn __str__(self: ?*Value) callconv(.c) *Str {
+        const v = self orelse return none.str;
+        return text(v.class, v);
+    }
+
+    pub fn __repr__(self: ?*Value) callconv(.c) *Str {
+        return __str__(self);
+    }
+
+    pub fn __bool__(self: ?*Value) callconv(.c) bool {
+        return self != null;
+    }
+};
+
+// struct B_object in the generated __builtin__.h
+const Object = extern struct {
+    class: *const Class,
+
+    pub const c_name = "struct B_object";
+
+    pub fn __str__(self: *Object) callconv(.c) *Str {
+        return text(self.class, self);
+    }
+
+    pub fn __bool__(_: *Object) callconv(.c) bool {
+        return true;
+    }
+};
+
+// The Show and Bool witnesses of value and object, whose protocols take the
+// native functions as their defaults
+
+const ShowD_value = opaque {
+    pub const c_name = "struct B_ShowD_value";
+
+    pub fn __str__(_: ?*ShowD_value, self: ?*Value) callconv(.c) *Str {
+        return Value.__str__(self);
+    }
+
+    pub fn __repr__(_: ?*ShowD_value, self: ?*Value) callconv(.c) *Str {
+        return Value.__repr__(self);
+    }
+};
+
+const BoolD_value = opaque {
+    pub const c_name = "struct B_BoolD_value";
+
+    pub fn __bool__(_: ?*BoolD_value, self: ?*Value) callconv(.c) bool {
+        return Value.__bool__(self);
+    }
+};
+
+const ShowD_object = opaque {
+    pub const c_name = "struct B_ShowD_object";
+
+    pub fn __str__(_: ?*ShowD_object, self: *Object) callconv(.c) *Str {
+        return self.__str__();
+    }
+
+    pub fn __repr__(_: ?*ShowD_object, self: *Object) callconv(.c) *Str {
+        return Value.__repr__(@ptrCast(self));
+    }
+};
+
+const BoolD_object = opaque {
+    pub const c_name = "struct B_BoolD_object";
+
+    pub fn __bool__(_: ?*BoolD_object, self: *Object) callconv(.c) bool {
+        return self.__bool__();
+    }
+};
 
 // struct $TableG_class in class_hierarchy.h
 const TableClass = extern struct {
@@ -59,6 +136,20 @@ const TableClass = extern struct {
 
     pub const c_name = "struct $TableG_class";
     pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr" };
+
+    // Fills classes, the classes of the tables of 2^i buckets, with name and
+    // the descriptor of scan
+    fn initAll(classes: [*]TableClass, name: [*:0]u8, scan: MarkProc) callconv(.c) void {
+        const descriptor = c.acton_gc_scan_descriptor(scan);
+        for (classes[0..64], 0..) |*class, i| class.* = .{ .name = name, .descriptor = descriptor, .size = @as(u64, 1) << @intCast(i) };
+    }
+
+    // A table of size bytes of class, cleared but for its first word, class.
+    // It is an object of the class kind, like those of acton_new, but it can
+    // be too large for the memory there is, which raises MemoryError.
+    fn newTable(size: usize, class: *TableClass) callconv(.c) *anyopaque {
+        return common.make(.class, class, size);
+    }
 };
 
 const MsEntry = common.Opaque("struct GC_ms_entry");
@@ -98,116 +189,23 @@ pub fn nameOf(class: *const Class) *Str {
     return c.actStrFromCStringCopy(unmangleName(@constCast(class.name)).?);
 }
 
-fn serializableInit(_: *Serializable) callconv(.c) ?*NoneType {
-    return null;
-}
-
-var serializable_class: SerializableClass = .{
-    .class = .{ .name = "$Serializable", .descriptor = common.descriptor(Serializable) },
-    .__init__ = serializableInit,
-    .__serialize__ = null,
-    .__deserialize__ = null,
-};
-
-// Fills classes, the classes of the tables of 2^i buckets, with name and the
-// descriptor of scan
-fn tableInitClasses(classes: [*]TableClass, name: [*:0]u8, scan: MarkProc) callconv(.c) void {
-    const descriptor = c.acton_gc_scan_descriptor(scan);
-    for (classes[0..64], 0..) |*class, i| class.* = .{ .name = name, .descriptor = descriptor, .size = @as(u64, 1) << @intCast(i) };
-}
-
-// A table of size bytes of class, cleared but for its first word, class. It
-// is an object of the class kind, like those of acton_new, but it can be too
-// large for the memory there is, which raises MemoryError.
-fn tableNew(size: usize, class: *TableClass) callconv(.c) *anyopaque {
-    return common.make(.class, class, size);
-}
-
-// Value and object ////////////////////////////////////////////////////////////
-
 // <name object at address>, the name without the prefix B_
 pub fn text(class: *const Class, self: *const anyopaque) *Str {
     return common.c.@"$FORMAT"("<%s object at %p>", unmangleName(@constCast(class.name)), self);
 }
 
-fn valueStr(self: ?*Value) callconv(.c) *Str {
-    const v = self orelse return none.str;
-    return text(v.class, v);
-}
-
-fn valueRepr(self: ?*Value) callconv(.c) *Str {
-    return valueStr(self);
-}
-
-fn objectStr(self: *Object) callconv(.c) *Str {
-    return text(self.class, self);
-}
-
-fn valueBool(self: ?*Value) callconv(.c) bool {
-    return self != null;
-}
-
-fn objectBool(_: *Object) callconv(.c) bool {
-    return true;
-}
-
-// The Show and Bool witnesses of value and object, whose protocols take the
-// native functions as their defaults
-const ShowValue = struct {
-    const W = common.Opaque("struct B_ShowD_value");
-
-    pub fn __str__(_: ?*W, self: ?*Value) callconv(.c) *Str {
-        return valueStr(self);
-    }
-
-    pub fn __repr__(_: ?*W, self: ?*Value) callconv(.c) *Str {
-        return valueRepr(self);
-    }
-};
-
-const BoolValue = struct {
-    const W = common.Opaque("struct B_BoolD_value");
-
-    pub fn __bool__(_: ?*W, self: ?*Value) callconv(.c) bool {
-        return valueBool(self);
-    }
-};
-
-const ShowObject = struct {
-    const W = common.Opaque("struct B_ShowD_object");
-
-    pub fn __str__(_: ?*W, self: *Object) callconv(.c) *Str {
-        return objectStr(self);
-    }
-
-    pub fn __repr__(_: ?*W, self: *Object) callconv(.c) *Str {
-        return valueRepr(@ptrCast(self));
-    }
-};
-
-const BoolObject = struct {
-    const W = common.Opaque("struct B_BoolD_object");
-
-    pub fn __bool__(_: ?*W, self: *Object) callconv(.c) bool {
-        return objectBool(self);
-    }
-};
-
 // What this file exports
 pub const c_exports = .{
     .{ "unmangle_name", &unmangleName },
-    .{ "$SerializableG_methods", &serializable_class },
-    .{ "$TableG_init_classes", &tableInitClasses },
-    .{ "$TableG_new", &tableNew },
-    .{ "B_valueD___str__", &valueStr },
-    .{ "B_valueD___repr__", &valueRepr },
-    .{ "B_objectD___str__", &objectStr },
-    .{ "B_valueD___bool__", &valueBool },
-    .{ "B_objectD___bool__", &objectBool },
-    .{ "B_ShowD_valueD_", ShowValue },
-    .{ "B_BoolD_valueD_", BoolValue },
-    .{ "B_ShowD_objectD_", ShowObject },
-    .{ "B_BoolD_objectD_", BoolObject },
+    .{ "$SerializableG_methods", &Serializable.methods },
+    .{ "$TableG_init_classes", &TableClass.initAll },
+    .{ "$TableG_new", &TableClass.newTable },
+    .{ "B_valueD_", Value },
+    .{ "B_objectD_", Object },
+    .{ "B_ShowD_valueD_", ShowD_value },
+    .{ "B_BoolD_valueD_", BoolD_value },
+    .{ "B_ShowD_objectD_", ShowD_object },
+    .{ "B_BoolD_objectD_", BoolD_object },
 };
 
 comptime {

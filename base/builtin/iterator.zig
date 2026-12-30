@@ -9,7 +9,6 @@ const common = @import("common.zig");
 const Word = common.Word;
 const Class = common.Class;
 const Iterator = common.Iterator;
-const IterableIterator = common.Opaque("struct B_IterableD_Iterator");
 const Maybe = common.Opaque("struct B_maybe");
 const Just = common.Opaque("struct B_just");
 const Nothing = common.Opaque("struct B_nothing");
@@ -27,10 +26,14 @@ fn next(_: *Iterator, _: *Word) callconv(.c) bool {
     common.raise(&c.B_NotImplementedErrorG_methods, "");
 }
 
-// B_IterableD_IteratorD___iter__: an iterator is its own iterator
-fn iter(_: ?*IterableIterator, self: *Iterator) callconv(.c) *Iterator {
-    return self;
-}
+const IterableD_Iterator = opaque {
+    pub const c_name = "struct B_IterableD_Iterator";
+
+    // An iterator is its own iterator
+    pub fn __iter__(_: ?*IterableD_Iterator, self: *Iterator) callconv(.c) *Iterator {
+        return self;
+    }
+};
 
 // $next: just the next value of it, or nothing at its end
 fn maybeNext(it: *Iterator) callconv(.c) *Maybe {
@@ -40,7 +43,7 @@ fn maybeNext(it: *Iterator) callconv(.c) *Maybe {
 
 pub const c_exports = .{
     .{ "B_IteratorD___next__", &next },
-    .{ "B_IterableD_IteratorD___iter__", &iter },
+    .{ "B_IterableD_IteratorD_", IterableD_Iterator },
     .{ "$next", &maybeNext },
 };
 

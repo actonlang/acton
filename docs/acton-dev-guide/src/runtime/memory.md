@@ -60,9 +60,8 @@ the builtin `deserialize()`, which the top level of a module can call, runs
 them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
 stored first: `make` in `base/builtin/common.zig` for every kind, `tuple3`
-in `base/builtin/str.zig` and `tuple2` in `base/builtin/int.zig` as for
-`GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
-`GC_I_PTRFREE`.
+in `base/builtin/str.zig` as for `GC_I_NORMAL`, and `box` in
+`base/builtin/int.zig` as for `GC_I_PTRFREE`.
 The containers written in Zig make their objects with `new` and `cleared`
 of `base/builtin/common.zig`. These refuse to compile for a struct that has a
 scalar before a pointer, so that the pointers of an object are always the

@@ -15,6 +15,7 @@ const Eq = common.Eq;
 const Hashable = common.Hashable;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
+const Tuple = common.Tuple;
 const List = common.List;
 const Show = common.Show;
 const State = common.State;
@@ -193,7 +194,7 @@ pub const Dict = extern struct {
         if (t.size > init_size) t.clearBucket(t.bucketOf(hashOf(d.val.hashwit, e.key), ix));
         d.val.numelements -= 1;
         t.nentries = @intCast(ix);
-        const item = common.pair(e.key, e.value);
+        const item = Tuple.pair(e.key, e.value);
         e.key = null;
         e.value = null;
         return item;
@@ -313,7 +314,7 @@ pub inline fn readValue(e: *const Entry) Word {
 }
 
 pub inline fn readItem(e: *const Entry) Word {
-    return common.pair(e.key, e.value);
+    return Tuple.pair(e.key, e.value);
 }
 
 // struct B_MappingD_dict

@@ -23,17 +23,38 @@ pub const NoneType = extern struct {
     class: *Class,
 
     pub const c_name = "struct B_NoneType";
-};
 
-// struct B_NoneTypeG_class in none.h
-const NoneTypeClass = extern struct {
-    class: Class,
-    __init__: *const fn (Word) callconv(.c) void,
-    __serialize__: *const fn (?*NoneType, *State) callconv(.c) void,
-    __deserialize__: *const fn (?*NoneType, *State) callconv(.c) ?*NoneType,
+    // struct B_NoneTypeG_class in none.h
+    const Methods = extern struct {
+        class: Class,
+        __init__: *const fn (Word) callconv(.c) void,
+        __serialize__: *const fn (?*NoneType, *State) callconv(.c) void,
+        __deserialize__: *const fn (?*NoneType, *State) callconv(.c) ?*NoneType,
 
-    pub const c_name = "struct B_NoneTypeG_class";
-    pub const c_fields = .{ .class = "" };
+        pub const c_name = "struct B_NoneTypeG_class";
+        pub const c_fields = .{ .class = "" };
+    };
+
+    var methods: Methods = .{
+        .class = .{ .name = "B_NoneType", .descriptor = common.descriptor(NoneType), .superclass = &c.B_valueG_methods },
+        .__init__ = &defaultInit,
+        .__serialize__ = &__serialize__,
+        .__deserialize__ = &__deserialize__,
+    };
+
+    fn new() callconv(.c) *NoneType {
+        return common.cleared(NoneType, comptime common.kindOf(NoneType), &methods);
+    }
+
+    // A header row and no fields
+    fn __serialize__(_: ?*NoneType, state: *State) callconv(.c) void {
+        _ = c.@"$add_header"(serial_id, 0, state);
+    }
+
+    fn __deserialize__(_: ?*NoneType, state: *State) callconv(.c) ?*NoneType {
+        _ = state.takeRow();
+        return null;
+    }
 };
 
 // What this file uses of C
@@ -52,31 +73,9 @@ pub const str: *Str = @constCast(&none_text);
 // $default__init__: the __init__ of a class whose objects need none
 fn defaultInit(_: Word) callconv(.c) void {}
 
-// A header row and no fields
-fn serialize(_: ?*NoneType, state: *State) callconv(.c) void {
-    _ = c.@"$add_header"(serial_id, 0, state);
-}
-
-fn deserialize(_: ?*NoneType, state: *State) callconv(.c) ?*NoneType {
-    _ = state.takeRow();
-    return null;
-}
-
-var methods: NoneTypeClass = .{
-    .class = .{ .name = "B_NoneType", .descriptor = common.descriptor(NoneType), .superclass = &c.B_valueG_methods },
-    .__init__ = &defaultInit,
-    .__serialize__ = &serialize,
-    .__deserialize__ = &deserialize,
-};
-
-// B_NoneTypeG_new
-fn new() callconv(.c) *NoneType {
-    return common.cleared(NoneType, comptime common.kindOf(NoneType), &methods);
-}
-
 pub const c_exports = .{
-    .{ "B_NoneTypeG_methods", &methods },
-    .{ "B_NoneTypeG_new", &new },
+    .{ "B_NoneTypeG_methods", &NoneType.methods },
+    .{ "B_NoneTypeG_new", &NoneType.new },
     .{ "B_None_str", &str },
     .{ "$default__init__", &defaultInit },
 };

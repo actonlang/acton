@@ -15,7 +15,7 @@ const std = @import("std");
 const common = @import("common.zig");
 const registration = @import("registration.zig");
 const serialize = @import("serialize.zig");
-const exceptions = @import("exceptions.zig");
+const IndexError = @import("exceptions.zig").IndexError;
 const int = @import("int.zig");
 const Float = @import("float.zig").Float;
 const wbar = @import("../rts/wbar.zig");
@@ -130,12 +130,12 @@ pub const Array = extern struct {
     // B_array_index_error, which the checked element access of array.h raises
     fn indexError(index: i64) callconv(.c) noreturn {
         @branchHint(.cold);
-        exceptions.raiseIndexError(index, @constCast(&index_text));
+        IndexError.raise(index, @constCast(&index_text));
     }
 
     const index_text = common.staticStr("array index out of range");
 
-    fn isTrue(self: *Array) callconv(.c) bool {
+    fn @"bool"(self: *Array) callconv(.c) bool {
         return self.length != 0;
     }
 
@@ -405,7 +405,7 @@ const BoolD_array = opaque {
     pub const c_name = "struct B_BoolD_array";
 
     pub fn __bool__(_: ?*BoolD_array, self: *Array) callconv(.c) bool {
-        return self.isTrue();
+        return self.bool();
     }
 };
 
@@ -459,7 +459,7 @@ pub const c_exports = .{
     .{ "B_arrayG_new", &Array.new },
     .{ "B_arrayD_", Array },
     .{ "B_array_index_error", &Array.indexError },
-    .{ "B_array_bool", &Array.isTrue },
+    .{ "B_array_bool", &Array.bool },
     .{ "B_array_str", &Array.text },
     .{ "B_IteratorD_arrayG_methods", &IteratorD_array.methods },
     .{ "B_IteratorD_arrayG_new", &IteratorD_array.new },

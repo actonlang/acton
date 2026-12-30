@@ -351,7 +351,7 @@ pub const Bigint = extern struct {
 
     // str and repr, which are the same
     fn text(n: *Bigint) callconv(.c) *Str {
-        return @ptrCast(strs.asciiStr(&.{std.mem.span(n.val.getStr())}));
+        return strs.asciiStr(&.{std.mem.span(n.val.getStr())});
     }
 
     // n as an i64, which it must fit in
@@ -505,7 +505,7 @@ pub const Bigint = extern struct {
         const q = fresh();
         const r = fresh();
         c.zz_divrem(&q.val, &r.val, &a.val, &b.val);
-        return common.pair(q, r);
+        return Tuple.pair(q, r);
     }
 
     fn floordiv(a: *Bigint, b: *Bigint) callconv(.c) *Bigint {
@@ -715,7 +715,7 @@ pub const Bigint = extern struct {
         const s = fresh();
         const t = fresh();
         c.zz_xgcd(&d.val, &s.val, &t.val, &a.val, &b.val);
-        return triple(d, s, t);
+        return .of(&.{ d, s, t });
     }
 };
 
@@ -1032,18 +1032,6 @@ fn normalise(a: ?[*]const u64, m: i64) i64 {
     var k = m;
     while (k != 0 and a.?[@intCast(k - 1)] == 0) k -= 1;
     return k;
-}
-
-// A new tuple of a, b and x, made as $NEWTUPLE in tuple.h makes it with
-// acton_new and GC_I_NORMAL. Keep the two in step.
-fn triple(a: Word, b: Word, x: Word) *Tuple {
-    const bytes = @sizeOf(Tuple) + 3 * @sizeOf(Word);
-    const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
-    t.size = 3;
-    t.components()[0] = a;
-    t.components()[1] = b;
-    t.components()[2] = x;
-    return t;
 }
 
 // Raises a ValueError with the message of parts

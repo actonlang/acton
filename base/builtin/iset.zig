@@ -17,6 +17,7 @@ const Word = common.Word;
 const Class = common.Class;
 const Str = common.Str;
 const Hashable = common.Hashable;
+const Hasher = common.Hasher;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const Show = common.Show;
@@ -182,7 +183,7 @@ pub const Iset = extern struct {
             if (!e.isDeleted()) hashes.add(e.hash);
         }
         const parts = [_]u64{ n, hashes.sum, hashes.xors };
-        c.zig_hash_wyhash_update(hasher.state, std.mem.sliceAsBytes(&parts).ptr, @sizeOf(@TypeOf(parts)));
+        hasher.wyhash.update(std.mem.sliceAsBytes(&parts));
         return null;
     }
 
@@ -339,19 +340,12 @@ const Hashes = struct {
     }
 };
 
-// struct B_hasher in hasher.h
-const Hasher = extern struct {
-    class: *Class,
-    state: *anyopaque,
-};
-
 // What this file uses of C
 pub const c = struct {
     pub extern var B_setG_methods: Class;
     pub extern var B_isetG_methods: Class;
 
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
-    pub extern fn zig_hash_wyhash_update(hasher: *anyopaque, bytes: [*]const u8, n: usize) void;
 };
 
 // What this file exports

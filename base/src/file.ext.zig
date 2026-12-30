@@ -12,7 +12,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("../builtin/common.zig");
 const env = @import("../builtin/env.zig");
-const exceptions = @import("../builtin/exceptions.zig");
+const FileNotFoundError = @import("../builtin/exceptions.zig").FileNotFoundError;
 const function = @import("../builtin/function.zig");
 
 const Str = common.Str;
@@ -211,7 +211,7 @@ fn end(req: *FsReq, r: c_int, src: Src, prefix: []const u8) void {
 // end, which raises FileNotFoundError for filename if there is no such file
 fn endNamed(req: *FsReq, r: c_int, filename: *Str, src: Src, prefix: []const u8) void {
     c.uv_fs_req_cleanup(req);
-    if (r == uv_enoent) exceptions.raiseFileNotFoundError(filename);
+    if (r == uv_enoent) FileNotFoundError.raise(filename);
     if (r < 0) raiseOSError(src, prefix, r);
 }
 

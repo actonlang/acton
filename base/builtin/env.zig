@@ -12,13 +12,12 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const tuple = @import("tuple.zig");
 const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
 
-const Word = common.Word;
 const Class = common.Class;
 const Str = common.Str;
+const Bytes = common.Bytes;
 const Cont = function.Cont;
 const Action = function.Action;
 const R = function.R;
@@ -103,14 +102,6 @@ pub const c = struct {
     pub extern fn uv_fs_req_cleanup(req: *FsReq) void;
 };
 
-// The start of struct B_bytes in bytes.h
-pub const Bytes = extern struct {
-    class: *Class,
-    nbytes: i64,
-
-    pub const c_start = "struct B_bytes";
-};
-
 // Stdio ///////////////////////////////////////////////////////////////////////
 
 // stdout and stderr of C
@@ -180,7 +171,7 @@ pub const Stdio = opaque {
         var rows: i64 = 0;
         term.size(&columns, &rows);
         if (columns <= 0 or rows <= 0) return R.proceed(cont, null);
-        return R.proceed(cont, tuple.make(&.{ int.boxed(columns), int.boxed(rows) }));
+        return R.proceed(cont, common.Tuple.of(&.{ int.boxed(columns), int.boxed(rows) }));
     }
 
     pub fn _install_stdin_bytesG_local(_: *Stdio, cont: ?*Cont, cb: *Action) callconv(.c) R {

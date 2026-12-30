@@ -50,18 +50,52 @@ pub const Cont = extern struct {
     class: *const ContClass,
 
     pub const c_name = "struct $Cont";
+
+    var methods: ContClass = .{
+        .class = .{ .name = "$Cont", .descriptor = common.descriptor(Cont) },
+        .__init__ = __init__,
+        .__serialize__ = __serialize__,
+        .__deserialize__ = __deserialize__,
+        .__call__ = null,
+    };
+
+    fn __init__(_: *Cont) callconv(.c) void {}
+
+    fn __serialize__(_: *Cont, _: *State) callconv(.c) void {}
+
+    fn __deserialize__(_: ?*Cont, state: ?*State) callconv(.c) *Cont {
+        const self = common.cleared(Cont, comptime common.kindOf(Cont), &methods);
+        serialize.register(self, state.?);
+        return self;
+    }
 };
 
 pub const Proc = extern struct {
     class: *const ProcClass,
 
     pub const c_name = "struct $proc";
+
+    var methods: ProcClass = .{
+        .class = .{ .name = "$proc", .descriptor = common.descriptor(Proc) },
+        .__init__ = null,
+        .__serialize__ = null,
+        .__deserialize__ = null,
+        .__call__ = null,
+    };
 };
 
 pub const Action = extern struct {
     class: *const ActionClass,
 
     pub const c_name = "struct $action";
+
+    var methods: ActionClass = .{
+        .class = .{ .name = "$action", .descriptor = common.descriptor(Action) },
+        .__init__ = null,
+        .__serialize__ = null,
+        .__deserialize__ = null,
+        .__asyn__ = null,
+    };
 
     // Calls self, an action of 1 parameter
     pub fn call1(self: *Action, a: Word) *Msg {
@@ -86,18 +120,63 @@ pub const Action = extern struct {
         const class: *const Action4Class = @ptrCast(self.class);
         return class.__asyn__.?(self, a, b, c_, d);
     }
+
+    // The closures of the shared classes of actions, of the shape of ActionR1
+
+    // The function that fills a shared class of actions of the class struct A,
+    // which send asyn, and registers it
+    fn SharedInit(comptime A: type) type {
+        return struct {
+            fn init(class: *A, name: [*:0]u8, asyn: *const A.Send, restore: *const ActionRestore) callconv(.c) void {
+                class.* = .{
+                    .class = .{ .name = name, .superclass = &Action.methods.class },
+                    .__init__ = null,
+                    .__serialize__ = serializeClosure,
+                    .__deserialize__ = restore,
+                    .__asyn__ = asyn,
+                };
+                registration.register(class);
+            }
+        };
+    }
+
+    fn serializeClosure(self: *Action, state: *State) callconv(.c) void {
+        serialize.closureSerialize(self, &layoutOf(self.class, &ActionR1.shape), state);
+    }
+
+    fn restoreClosure(class: *const anyopaque, self: ?*Action, state: ?*State) callconv(.c) *Action {
+        return @ptrCast(@alignCast(serialize.closureDeserialize(self, &layoutOf(class, &ActionR1.shape), state)));
+    }
 };
 
 pub const Mut = extern struct {
     class: *const MutClass,
 
     pub const c_name = "struct $mut";
+
+    var methods: MutClass = .{
+        .class = .{ .name = "$mut", .descriptor = common.descriptor(Mut) },
+        .__init__ = null,
+        .__serialize__ = null,
+        .__deserialize__ = null,
+        .__call__ = null,
+        .__eval__ = null,
+    };
 };
 
 pub const Pure = extern struct {
     class: *const PureClass,
 
     pub const c_name = "struct $pure";
+
+    var methods: PureClass = .{
+        .class = .{ .name = "$pure", .descriptor = common.descriptor(Pure) },
+        .__init__ = null,
+        .__serialize__ = null,
+        .__deserialize__ = null,
+        .__call__ = null,
+        .__eval__ = null,
+    };
 };
 
 // The class structs ///////////////////////////////////////////////////////////
@@ -177,58 +256,6 @@ comptime {
     }
 }
 
-fn contInit(_: *Cont) callconv(.c) void {}
-
-fn contSerialize(_: *Cont, _: *State) callconv(.c) void {}
-
-fn contDeserialize(_: ?*Cont, state: ?*State) callconv(.c) *Cont {
-    const self = common.cleared(Cont, comptime common.kindOf(Cont), &cont_class);
-    serialize.register(self, state.?);
-    return self;
-}
-
-var cont_class: ContClass = .{
-    .class = .{ .name = "$Cont", .descriptor = common.descriptor(Cont) },
-    .__init__ = contInit,
-    .__serialize__ = contSerialize,
-    .__deserialize__ = contDeserialize,
-    .__call__ = null,
-};
-
-var proc_class: ProcClass = .{
-    .class = .{ .name = "$proc", .descriptor = common.descriptor(Proc) },
-    .__init__ = null,
-    .__serialize__ = null,
-    .__deserialize__ = null,
-    .__call__ = null,
-};
-
-var action_class: ActionClass = .{
-    .class = .{ .name = "$action", .descriptor = common.descriptor(Action) },
-    .__init__ = null,
-    .__serialize__ = null,
-    .__deserialize__ = null,
-    .__asyn__ = null,
-};
-
-var mut_class: MutClass = .{
-    .class = .{ .name = "$mut", .descriptor = common.descriptor(Mut) },
-    .__init__ = null,
-    .__serialize__ = null,
-    .__deserialize__ = null,
-    .__call__ = null,
-    .__eval__ = null,
-};
-
-var pure_class: PureClass = .{
-    .class = .{ .name = "$pure", .descriptor = common.descriptor(Pure) },
-    .__init__ = null,
-    .__serialize__ = null,
-    .__deserialize__ = null,
-    .__call__ = null,
-    .__eval__ = null,
-};
-
 // The shared closures /////////////////////////////////////////////////////////
 
 // struct $ClosureShape in function.h: the size and captures of the closures
@@ -241,19 +268,72 @@ pub const ClosureShape = extern struct {
     pub const c_name = "struct $ClosureShape";
 };
 
-// struct $ContClass and struct $Proc0Class in function.h: a shared class, its
-// class struct and the shape of its closures
-fn SharedClass(comptime name: []const u8, comptime Methods: type) type {
-    return extern struct {
-        methods: Methods,
-        shape: *const ClosureShape,
+// struct $ContClass in function.h: a shared class of continuations, its class
+// struct and the shape of its closures
+pub const ContShared = extern struct {
+    methods: ContClass,
+    shape: *const ClosureShape,
 
-        pub const c_name = name;
-    };
-}
+    pub const c_name = "struct $ContClass";
 
-pub const ContShared = SharedClass("struct $ContClass", ContClass);
-pub const Proc0Shared = SharedClass("struct $Proc0Class", Proc0Class);
+    // Fills cls, a shared class name of continuations that run call and that
+    // restore restores, and registers it. Its descriptor stays 0: the closures
+    // are of the normal kind.
+    fn init(cls: *ContShared, name: [*:0]u8, shape: *const ClosureShape, call: *const ContCall, restore: *const fn (?*Cont, ?*State) callconv(.c) *Cont) callconv(.c) void {
+        cls.shape = shape;
+        cls.methods = .{
+            .class = .{ .name = name, .superclass = &Cont.methods.class },
+            .__init__ = null,
+            .__serialize__ = serializeClosure,
+            .__deserialize__ = restore,
+            .__call__ = call,
+        };
+        registration.register(&cls.methods);
+    }
+
+    fn serializeClosure(self: *Cont, state: *State) callconv(.c) void {
+        const cls: *const ContShared = @ptrCast(self.class);
+        serialize.closureSerialize(self, &layoutOf(&cls.methods, cls.shape), state);
+    }
+
+    // Restores self, allocated here if it is null, also with state null, the
+    // allocation-only phase. The codec registers the object before it restores
+    // its captures, which keeps back references, cycles and the references of
+    // external actors.
+    fn restoreClosure(cls: *const ContShared, self: ?*Cont, state: ?*State) callconv(.c) *Cont {
+        return @ptrCast(@alignCast(serialize.closureDeserialize(self, &layoutOf(&cls.methods, cls.shape), state)));
+    }
+};
+
+// struct $Proc0Class in function.h: a shared class of Procs of no arguments
+pub const Proc0Shared = extern struct {
+    methods: Proc0Class,
+    shape: *const ClosureShape,
+
+    pub const c_name = "struct $Proc0Class";
+
+    // Like ContShared.init
+    fn init(cls: *Proc0Shared, name: [*:0]u8, shape: *const ClosureShape, call: *const Proc0Call, restore: *const fn (?*Proc, ?*State) callconv(.c) *Proc) callconv(.c) void {
+        cls.shape = shape;
+        cls.methods = .{
+            .class = .{ .name = name, .superclass = &Proc.methods.class },
+            .__init__ = null,
+            .__serialize__ = serializeClosure,
+            .__deserialize__ = restore,
+            .__call__ = call,
+        };
+        registration.register(&cls.methods);
+    }
+
+    fn serializeClosure(self: *Proc, state: *State) callconv(.c) void {
+        const cls: *const Proc0Shared = @ptrCast(self.class);
+        serialize.closureSerialize(self, &layoutOf(&cls.methods, cls.shape), state);
+    }
+
+    fn restoreClosure(cls: *const Proc0Shared, self: ?*Proc, state: ?*State) callconv(.c) *Proc {
+        return @ptrCast(@alignCast(serialize.closureDeserialize(self, &layoutOf(&cls.methods, cls.shape), state)));
+    }
+};
 
 // The names ref0 to ref<n-1>
 fn refNames(comptime n: usize) [n][]const u8 {
@@ -316,94 +396,19 @@ fn layoutOf(methods: *const anyopaque, shape: *const ClosureShape) ClosureLayout
     };
 }
 
-// Fills cls, a shared class name of continuations that run call and that
-// restore restores, and registers it. Its descriptor stays 0: the closures
-// are of the normal kind.
-fn contClassInit(cls: *ContShared, name: [*:0]u8, shape: *const ClosureShape, call: *const ContCall, restore: *const fn (?*Cont, ?*State) callconv(.c) *Cont) callconv(.c) void {
-    cls.shape = shape;
-    cls.methods = .{
-        .class = .{ .name = name, .superclass = &cont_class.class },
-        .__init__ = null,
-        .__serialize__ = sharedContSerialize,
-        .__deserialize__ = restore,
-        .__call__ = call,
-    };
-    registration.register(&cls.methods);
-}
-
-fn sharedContSerialize(self: *Cont, state: *State) callconv(.c) void {
-    const cls: *const ContShared = @ptrCast(self.class);
-    serialize.closureSerialize(self, &layoutOf(&cls.methods, cls.shape), state);
-}
-
-// Restores self, allocated here if it is null, also with state null, the
-// allocation-only phase. The codec registers the object before it restores
-// its captures, which keeps back references, cycles and the references of
-// external actors.
-fn sharedContRestore(cls: *const ContShared, self: ?*Cont, state: ?*State) callconv(.c) *Cont {
-    return @ptrCast(@alignCast(serialize.closureDeserialize(self, &layoutOf(&cls.methods, cls.shape), state)));
-}
-
-// Like contClassInit, for a Proc of no arguments
-fn proc0ClassInit(cls: *Proc0Shared, name: [*:0]u8, shape: *const ClosureShape, call: *const Proc0Call, restore: *const fn (?*Proc, ?*State) callconv(.c) *Proc) callconv(.c) void {
-    cls.shape = shape;
-    cls.methods = .{
-        .class = .{ .name = name, .superclass = &proc_class.class },
-        .__init__ = null,
-        .__serialize__ = proc0Serialize,
-        .__deserialize__ = restore,
-        .__call__ = call,
-    };
-    registration.register(&cls.methods);
-}
-
-fn proc0Serialize(self: *Proc, state: *State) callconv(.c) void {
-    const cls: *const Proc0Shared = @ptrCast(self.class);
-    serialize.closureSerialize(self, &layoutOf(&cls.methods, cls.shape), state);
-}
-
-fn proc0Restore(cls: *const Proc0Shared, self: ?*Proc, state: ?*State) callconv(.c) *Proc {
-    return @ptrCast(@alignCast(serialize.closureDeserialize(self, &layoutOf(&cls.methods, cls.shape), state)));
-}
-
-fn actionSerialize(self: *Action, state: *State) callconv(.c) void {
-    serialize.closureSerialize(self, &layoutOf(self.class, &ActionR1.shape), state);
-}
-
-fn actionRestore(methods: *const anyopaque, self: ?*Action, state: ?*State) callconv(.c) *Action {
-    return @ptrCast(@alignCast(serialize.closureDeserialize(self, &layoutOf(methods, &ActionR1.shape), state)));
-}
-
-// The function that fills a shared class of actions of the class struct A,
-// which send asyn, and registers it
-fn ActionClassInit(comptime A: type) type {
-    return struct {
-        fn init(methods: *A, name: [*:0]u8, asyn: *const A.Send, restore: *const ActionRestore) callconv(.c) void {
-            methods.* = .{
-                .class = .{ .name = name, .superclass = &action_class.class },
-                .__init__ = null,
-                .__serialize__ = actionSerialize,
-                .__deserialize__ = restore,
-                .__asyn__ = asyn,
-            };
-            registration.register(methods);
-        }
-    };
-}
-
 // What this file exports
 pub const c_exports = .{
-    .{ "$ContG_methods", &cont_class },
-    .{ "$procG_methods", &proc_class },
-    .{ "$actionG_methods", &action_class },
-    .{ "$mutG_methods", &mut_class },
-    .{ "$pureG_methods", &pure_class },
-    .{ "$ContD___init__", &contInit },
-    .{ "$ContD___serialize__", &contSerialize },
-    .{ "$ContD___deserialize__", &contDeserialize },
-    .{ "$cont_class_init", &contClassInit },
-    .{ "$cont_serialize", &sharedContSerialize },
-    .{ "$cont_restore", &sharedContRestore },
+    .{ "$ContG_methods", &Cont.methods },
+    .{ "$procG_methods", &Proc.methods },
+    .{ "$actionG_methods", &Action.methods },
+    .{ "$mutG_methods", &Mut.methods },
+    .{ "$pureG_methods", &Pure.methods },
+    .{ "$ContD___init__", &Cont.__init__ },
+    .{ "$ContD___serialize__", &Cont.__serialize__ },
+    .{ "$ContD___deserialize__", &Cont.__deserialize__ },
+    .{ "$cont_class_init", &ContShared.init },
+    .{ "$cont_serialize", &ContShared.serializeClosure },
+    .{ "$cont_restore", &ContShared.restoreClosure },
     .{ "$Cont_R1_shape", &ContR1.shape },
     .{ "$Cont_R2_shape", &ContR2.shape },
     .{ "$Cont_R3_shape", &ContR3.shape },
@@ -412,19 +417,19 @@ pub const c_exports = .{
     .{ "$Cont_R6_shape", &ContR6.shape },
     .{ "$Cont_R7_shape", &ContR7.shape },
     .{ "$Cont_R8_shape", &ContR8.shape },
-    .{ "$proc0_class_init", &proc0ClassInit },
-    .{ "$proc0_serialize", &proc0Serialize },
-    .{ "$proc0_restore", &proc0Restore },
+    .{ "$proc0_class_init", &Proc0Shared.init },
+    .{ "$proc0_serialize", &Proc0Shared.serializeClosure },
+    .{ "$proc0_restore", &Proc0Shared.restoreClosure },
     .{ "$Proc0_R1_shape", &Proc0R1.shape },
     .{ "$Proc0_R2_shape", &Proc0R2.shape },
     .{ "$Proc0_R3_shape", &Proc0R3.shape },
     .{ "$Proc0_R4_shape", &Proc0R4.shape },
-    .{ "$action_r1_serialize", &actionSerialize },
-    .{ "$action_r1_restore", &actionRestore },
-    .{ "$action0_class_init", &ActionClassInit(Action0Class).init },
-    .{ "$action1_class_init", &ActionClassInit(Action1Class).init },
-    .{ "$action2_class_init", &ActionClassInit(Action2Class).init },
-    .{ "$action3_class_init", &ActionClassInit(Action3Class).init },
+    .{ "$action_r1_serialize", &Action.serializeClosure },
+    .{ "$action_r1_restore", &Action.restoreClosure },
+    .{ "$action0_class_init", &Action.SharedInit(Action0Class).init },
+    .{ "$action1_class_init", &Action.SharedInit(Action1Class).init },
+    .{ "$action2_class_init", &Action.SharedInit(Action2Class).init },
+    .{ "$action3_class_init", &Action.SharedInit(Action3Class).init },
 };
 
 comptime {

@@ -12,7 +12,6 @@ const builtin = @import("builtin");
 const common = @import("common.zig");
 const class_hierarchy = @import("class_hierarchy.zig");
 const none = @import("none.zig");
-const tuple = @import("tuple.zig");
 const serialize = @import("serialize.zig");
 const wbar = @import("../rts/wbar.zig");
 const witnesses = @import("staticWitnesses.zig");
@@ -145,65 +144,46 @@ pub fn actorid() callconv(.c) *Str {
 
 // The witnesses ///////////////////////////////////////////////////////////////
 
-// The object struct name of a witness that holds the witness w of type W, in
-// the C member field, with a class struct of the methods Methods(Self) after
-// those of every class
-fn Witness(comptime name: []const u8, comptime field: []const u8, comptime W: type, comptime Methods: fn (type) type) type {
+// The class struct of Self, the witness struct name, which holds a witness of
+// type W, with the methods Methods(Self) after those of every class
+fn WitnessClass(comptime name: [:0]const u8, comptime Self: type, comptime W: type, comptime Methods: fn (type) type) type {
     return extern struct {
-        class: *const ClassStruct,
-        w: *W,
+        class: Class,
+        __init__: *const fn (*Self, *W) callconv(.c) void,
+        __serialize__: *const fn (*Self, *State) callconv(.c) void,
+        __deserialize__: *const fn (?*Self, *State) callconv(.c) *Self,
+        method: Methods(Self),
 
-        const Self = @This();
+        pub const c_name = "struct " ++ name ++ "G_class";
+        pub const c_fields = .{ .class = "", .method = "" };
 
-        pub const c_name = name;
-        pub const c_fields = .{ .w = field };
+        const Own = @This();
 
-        pub const ClassStruct = extern struct {
-            class: Class,
-            __init__: *const fn (*Self, *W) callconv(.c) void,
-            __serialize__: *const fn (*Self, *State) callconv(.c) void,
-            __deserialize__: *const fn (?*Self, *State) callconv(.c) *Self,
-            method: Methods(Self),
+        // The class struct at class, whose descriptor comes from Self
+        fn init(comptime class: *const Own, methods: Methods(Self)) Own {
+            const own = struct {
+                fn __init__(self: *Self, w: *W) callconv(.c) void {
+                    self.w = w;
+                }
 
-            pub const c_name = name ++ "G_class";
-            pub const c_fields = .{ .class = "", .method = "" };
-        };
+                fn __serialize__(self: *Self, state: *State) callconv(.c) void {
+                    common.stepSerialize(self.w, state);
+                }
 
-        // The class struct class_name, which lies at class, with methods. Its
-        // descriptor comes from Self.
-        pub fn classStruct(comptime class_name: [:0]const u8, comptime class: *const ClassStruct, methods: Methods(Self)) ClassStruct {
-            return .{
-                .class = .{ .name = class_name, .descriptor = common.descriptor(Self) },
-                .__init__ = init,
-                .__serialize__ = save,
-                .__deserialize__ = Restore(class).deserialize,
-                .method = methods,
-            };
-        }
-
-        // A new witness of class that holds w, made as $NEW in common.h makes
-        // it
-        pub fn new(class: *const ClassStruct, w: *W) *Self {
-            return common.new(Self{ .class = class, .w = w });
-        }
-
-        fn init(self: *Self, w: *W) callconv(.c) void {
-            self.w = w;
-        }
-
-        fn save(self: *Self, state: *State) callconv(.c) void {
-            common.stepSerialize(self.w, state);
-        }
-
-        fn Restore(comptime class: *const ClassStruct) type {
-            return struct {
                 // A new witness is registered before its witness, which may
                 // lead back to it, is restored
-                fn deserialize(res: ?*Self, state: *State) callconv(.c) *Self {
+                fn __deserialize__(res: ?*Self, state: *State) callconv(.c) *Self {
                     const self = res orelse fresh(Self, class, state);
                     wbar.store(&self.w, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
                     return self;
                 }
+            };
+            return .{
+                .class = .{ .name = name, .descriptor = common.descriptor(Self) },
+                .__init__ = own.__init__,
+                .__serialize__ = own.__serialize__,
+                .__deserialize__ = own.__deserialize__,
+                .method = methods,
             };
         }
     };
@@ -259,56 +239,78 @@ fn BoolMethods(comptime Self: type) type {
     };
 }
 
-pub const EqOpt = Witness("struct $EqOpt", "W_Eq$A", Eq, EqMethods);
-pub const EqTuple = Witness("struct $EqTuple", "W_Eq", Tuple, EqMethods);
-pub const OrdTuple = Witness("struct $OrdTuple", "W_Ord", Tuple, OrdMethods);
-pub const HashableTuple = Witness("struct $HashableTuple", "W_Hashable", Tuple, HashableMethods);
-pub const ShowOpt = Witness("struct $ShowOpt", "W_Show", Show, ShowMethods);
-pub const BoolOpt = Witness("struct $BoolOpt", "W_Bool", Bool, BoolMethods);
-pub const ShowTuple = Witness("struct $ShowTuple", "W_Show", Tuple, ShowMethods);
-
 // Optional values: a witness of the present value, which None, a null,
 // never reaches
 
-fn eqOptEq(self: *EqOpt, a: Word, b: Word) callconv(.c) bool {
-    if (a != null and b != null) return self.w.eq(a, b);
-    return a == null and b == null;
-}
+pub const EqOpt = extern struct {
+    class: *const Methods = &methods,
+    w: *Eq,
 
-fn eqOptNe(self: *EqOpt, a: Word, b: Word) callconv(.c) bool {
-    if (a != null and b != null) return self.w.ne(a, b);
-    return !(a == null and b == null);
-}
+    pub const c_name = "struct $EqOpt";
+    pub const c_fields = .{ .w = "W_Eq$A" };
 
-var eq_opt_class: EqOpt.ClassStruct = EqOpt.classStruct("$EqOpt", &eq_opt_class, .{ .__eq__ = eqOptEq, .__ne__ = eqOptNe });
+    const Methods = WitnessClass("$EqOpt", EqOpt, Eq, EqMethods);
 
-fn eqOptNew(w: *Eq) callconv(.c) *EqOpt {
-    return EqOpt.new(&eq_opt_class, w);
-}
+    var methods: Methods = .init(&methods, .{ .__eq__ = __eq__, .__ne__ = __ne__ });
 
-fn showOptStr(self: *ShowOpt, value: Word) callconv(.c) *Str {
-    return if (value != null) self.w.str(value) else none.str;
-}
+    fn new(w: *Eq) callconv(.c) *EqOpt {
+        return common.new(EqOpt{ .w = w });
+    }
 
-fn showOptRepr(self: *ShowOpt, value: Word) callconv(.c) *Str {
-    return if (value != null) self.w.repr(value) else none.str;
-}
+    fn __eq__(self: *EqOpt, a: Word, b: Word) callconv(.c) bool {
+        if (a != null and b != null) return self.w.eq(a, b);
+        return a == null and b == null;
+    }
 
-var show_opt_class: ShowOpt.ClassStruct = ShowOpt.classStruct("$ShowOpt", &show_opt_class, .{ .__str__ = showOptStr, .__repr__ = showOptRepr });
+    fn __ne__(self: *EqOpt, a: Word, b: Word) callconv(.c) bool {
+        if (a != null and b != null) return self.w.ne(a, b);
+        return !(a == null and b == null);
+    }
+};
 
-fn showOptNew(w: *Show) callconv(.c) *ShowOpt {
-    return ShowOpt.new(&show_opt_class, w);
-}
+pub const ShowOpt = extern struct {
+    class: *const Methods = &methods,
+    w: *Show,
 
-fn boolOptBool(self: *BoolOpt, value: Word) callconv(.c) bool {
-    return value != null and self.w.isTrue(value);
-}
+    pub const c_name = "struct $ShowOpt";
+    pub const c_fields = .{ .w = "W_Show" };
 
-var bool_opt_class: BoolOpt.ClassStruct = BoolOpt.classStruct("$BoolOpt", &bool_opt_class, .{ .__bool__ = boolOptBool });
+    const Methods = WitnessClass("$ShowOpt", ShowOpt, Show, ShowMethods);
 
-fn boolOptNew(w: *Bool) callconv(.c) *BoolOpt {
-    return BoolOpt.new(&bool_opt_class, w);
-}
+    var methods: Methods = .init(&methods, .{ .__str__ = __str__, .__repr__ = __repr__ });
+
+    fn new(w: *Show) callconv(.c) *ShowOpt {
+        return common.new(ShowOpt{ .w = w });
+    }
+
+    fn __str__(self: *ShowOpt, value: Word) callconv(.c) *Str {
+        return if (value != null) self.w.str(value) else none.str;
+    }
+
+    fn __repr__(self: *ShowOpt, value: Word) callconv(.c) *Str {
+        return if (value != null) self.w.repr(value) else none.str;
+    }
+};
+
+pub const BoolOpt = extern struct {
+    class: *const Methods = &methods,
+    w: *Bool,
+
+    pub const c_name = "struct $BoolOpt";
+    pub const c_fields = .{ .w = "W_Bool" };
+
+    const Methods = WitnessClass("$BoolOpt", BoolOpt, Bool, BoolMethods);
+
+    var methods: Methods = .init(&methods, .{ .__bool__ = __bool__ });
+
+    fn new(w: *Bool) callconv(.c) *BoolOpt {
+        return common.new(BoolOpt{ .w = w });
+    }
+
+    fn __bool__(self: *BoolOpt, value: Word) callconv(.c) bool {
+        return value != null and self.w.isTrue(value);
+    }
+};
 
 // Tuples: a tuple of witnesses, one for each component, in component order.
 // Two tuples that one witness compares are of one type, so of one size.
@@ -346,105 +348,142 @@ fn tupleLess(wits: *Tuple, a: Word, b: Word, strict: bool) bool {
 // The __eq__ and __ne__ of a tuple witness T
 fn TupleEq(comptime T: type) type {
     return struct {
-        fn eq(self: *T, a: Word, b: Word) callconv(.c) bool {
+        fn __eq__(self: *T, a: Word, b: Word) callconv(.c) bool {
             return tupleEq(self.w, a, b);
         }
 
-        fn ne(self: *T, a: Word, b: Word) callconv(.c) bool {
+        fn __ne__(self: *T, a: Word, b: Word) callconv(.c) bool {
             return !tupleEq(self.w, a, b);
         }
 
-        const methods: EqMethods(T) = .{ .__eq__ = eq, .__ne__ = ne };
+        const methods: EqMethods(T) = .{ .__eq__ = __eq__, .__ne__ = __ne__ };
     };
 }
 
-var eq_tuple_class: EqTuple.ClassStruct = EqTuple.classStruct("$EqTuple", &eq_tuple_class, TupleEq(EqTuple).methods);
+pub const EqTuple = extern struct {
+    class: *const Methods = &methods,
+    w: *Tuple,
 
-fn eqTupleNew(w: *Tuple) callconv(.c) *EqTuple {
-    return EqTuple.new(&eq_tuple_class, w);
-}
+    pub const c_name = "struct $EqTuple";
+    pub const c_fields = .{ .w = "W_Eq" };
 
-fn ordTupleLt(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
-    return tupleLess(self.w, a, b, true);
-}
+    const Methods = WitnessClass("$EqTuple", EqTuple, Tuple, EqMethods);
 
-fn ordTupleLe(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
-    return tupleLess(self.w, a, b, false);
-}
+    var methods: Methods = .init(&methods, TupleEq(EqTuple).methods);
 
-fn ordTupleGt(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
-    return tupleLess(self.w, b, a, true);
-}
-
-fn ordTupleGe(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
-    return tupleLess(self.w, b, a, false);
-}
-
-var ord_tuple_class: OrdTuple.ClassStruct = OrdTuple.classStruct("$OrdTuple", &ord_tuple_class, .{
-    .eq = TupleEq(OrdTuple).methods,
-    .__lt__ = ordTupleLt,
-    .__le__ = ordTupleLe,
-    .__gt__ = ordTupleGt,
-    .__ge__ = ordTupleGe,
-});
-
-fn ordTupleNew(w: *Tuple) callconv(.c) *OrdTuple {
-    return OrdTuple.new(&ord_tuple_class, w);
-}
-
-// Each component is followed by the number of bytes that it gave the hash,
-// so that the bounds of the components cannot shift: without it, ("ab", "c")
-// and ("a", "bc") would hash equal
-fn hashableTupleHash(self: *HashableTuple, a: Word, h: *Hasher) callconv(.c) ?*NoneType {
-    const ws = self.w.components();
-    for (0..@intCast(self.w.size)) |i| {
-        const w: *Hashable = @ptrCast(@alignCast(ws[i]));
-        const before = h.wyhash.total_len;
-        w.hash(components(a)[i], h);
-        const n: u64 = h.wyhash.total_len - before;
-        h.wyhash.update(std.mem.asBytes(&n));
+    fn new(w: *Tuple) callconv(.c) *EqTuple {
+        return common.new(EqTuple{ .w = w });
     }
-    return null;
-}
+};
 
-var hashable_tuple_class: HashableTuple.ClassStruct = HashableTuple.classStruct("$HashableTuple", &hashable_tuple_class, .{
-    .eq = TupleEq(HashableTuple).methods,
-    .hash = hashableTupleHash,
-});
+pub const OrdTuple = extern struct {
+    class: *const Methods = &methods,
+    w: *Tuple,
 
-fn hashableTupleNew(w: *Tuple) callconv(.c) *HashableTuple {
-    return HashableTuple.new(&hashable_tuple_class, w);
-}
+    pub const c_name = "struct $OrdTuple";
+    pub const c_fields = .{ .w = "W_Ord" };
 
-fn showTupleStr(self: *ShowTuple, value: Word) callconv(.c) *Str {
-    return tuple.text(@ptrCast(@alignCast(value)), self.w);
-}
+    const Methods = WitnessClass("$OrdTuple", OrdTuple, Tuple, OrdMethods);
 
-var show_tuple_class: ShowTuple.ClassStruct = ShowTuple.classStruct("$ShowTuple", &show_tuple_class, .{ .__str__ = showTupleStr, .__repr__ = showTupleStr });
+    var methods: Methods = .init(&methods, .{
+        .eq = TupleEq(OrdTuple).methods,
+        .__lt__ = __lt__,
+        .__le__ = __le__,
+        .__gt__ = __gt__,
+        .__ge__ = __ge__,
+    });
 
-fn showTupleNew(w: *Tuple) callconv(.c) *ShowTuple {
-    return ShowTuple.new(&show_tuple_class, w);
-}
+    fn new(w: *Tuple) callconv(.c) *OrdTuple {
+        return common.new(OrdTuple{ .w = w });
+    }
 
-// The witness of an open tuple from those of its known start and its tail,
-// both ShowTuple witnesses that the compiler made, whose component
-// witnesses keep any generic Show
-fn showTupleJoin(start: *Show, tail: *Show) callconv(.c) *Show {
-    const a = @as(*ShowTuple, @ptrCast(start)).w;
-    const b = @as(*ShowTuple, @ptrCast(tail)).w;
-    if (a.size == 0) return tail;
-    if (b.size == 0) return start;
-    const na: usize = @intCast(a.size);
-    const nb: usize = @intCast(b.size);
-    // A new tuple, as $NEWTUPLE in tuple.h makes one, which needs no write
-    // barrier while no other object holds it
-    const bytes = @sizeOf(Tuple) + (na + nb) * @sizeOf(Word);
-    const ws: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
-    ws.size = @intCast(na + nb);
-    @memcpy(ws.components()[0..na], a.components()[0..na]);
-    @memcpy(ws.components()[na..][0..nb], b.components()[0..nb]);
-    return @ptrCast(showTupleNew(ws));
-}
+    fn __lt__(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
+        return tupleLess(self.w, a, b, true);
+    }
+
+    fn __le__(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
+        return tupleLess(self.w, a, b, false);
+    }
+
+    fn __gt__(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
+        return tupleLess(self.w, b, a, true);
+    }
+
+    fn __ge__(self: *OrdTuple, a: Word, b: Word) callconv(.c) bool {
+        return tupleLess(self.w, b, a, false);
+    }
+};
+
+pub const HashableTuple = extern struct {
+    class: *const Methods = &methods,
+    w: *Tuple,
+
+    pub const c_name = "struct $HashableTuple";
+    pub const c_fields = .{ .w = "W_Hashable" };
+
+    const Methods = WitnessClass("$HashableTuple", HashableTuple, Tuple, HashableMethods);
+
+    var methods: Methods = .init(&methods, .{ .eq = TupleEq(HashableTuple).methods, .hash = hash });
+
+    fn new(w: *Tuple) callconv(.c) *HashableTuple {
+        return common.new(HashableTuple{ .w = w });
+    }
+
+    // Each component is followed by the number of bytes that it gave the hash,
+    // so that the bounds of the components cannot shift: without it, ("ab", "c")
+    // and ("a", "bc") would hash equal
+    fn hash(self: *HashableTuple, a: Word, h: *Hasher) callconv(.c) ?*NoneType {
+        const ws = self.w.components();
+        for (0..@intCast(self.w.size)) |i| {
+            const w: *Hashable = @ptrCast(@alignCast(ws[i]));
+            const before = h.wyhash.total_len;
+            w.hash(components(a)[i], h);
+            const n: u64 = h.wyhash.total_len - before;
+            h.wyhash.update(std.mem.asBytes(&n));
+        }
+        return null;
+    }
+};
+
+pub const ShowTuple = extern struct {
+    class: *const Methods = &methods,
+    w: *Tuple,
+
+    pub const c_name = "struct $ShowTuple";
+    pub const c_fields = .{ .w = "W_Show" };
+
+    const Methods = WitnessClass("$ShowTuple", ShowTuple, Tuple, ShowMethods);
+
+    var methods: Methods = .init(&methods, .{ .__str__ = __str__, .__repr__ = __str__ });
+
+    fn new(w: *Tuple) callconv(.c) *ShowTuple {
+        return common.new(ShowTuple{ .w = w });
+    }
+
+    fn __str__(self: *ShowTuple, value: Word) callconv(.c) *Str {
+        return Tuple.text(@ptrCast(@alignCast(value)), self.w);
+    }
+
+    // The witness of an open tuple from those of its known start and its tail,
+    // both ShowTuple witnesses that the compiler made, whose component
+    // witnesses keep any generic Show
+    fn join(start: *Show, tail: *Show) callconv(.c) *Show {
+        const a = @as(*ShowTuple, @ptrCast(start)).w;
+        const b = @as(*ShowTuple, @ptrCast(tail)).w;
+        if (a.size == 0) return tail;
+        if (b.size == 0) return start;
+        const na: usize = @intCast(a.size);
+        const nb: usize = @intCast(b.size);
+        // A new tuple, as $NEWTUPLE in tuple.h makes one, which needs no write
+        // barrier while no other object holds it
+        const bytes = @sizeOf(Tuple) + (na + nb) * @sizeOf(Word);
+        const ws: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
+        ws.size = @intCast(na + nb);
+        @memcpy(ws.components()[0..na], a.components()[0..na]);
+        @memcpy(ws.components()[na..][0..nb], b.components()[0..nb]);
+        return @ptrCast(new(ws));
+    }
+};
 
 // The witnesses without state: one object of each, which a deserialization
 // gives back, registered for its row so that later references to it in the
@@ -452,10 +491,10 @@ fn showTupleJoin(start: *Show, tail: *Show) callconv(.c) *Show {
 
 fn noSerialize(_: *anyopaque, _: *State) callconv(.c) void {}
 
-// The deserialize of the witness object of type T
+// The __deserialize__ of the witness object of type T
 fn Stateless(comptime T: type, comptime object: *const T) type {
     return struct {
-        fn deserialize(res: ?*T, state: *State) callconv(.c) *T {
+        fn __deserialize__(res: ?*T, state: *State) callconv(.c) *T {
             if (res) |self| return self;
             const self: *T = @constCast(object);
             serialize.register(self, state);
@@ -465,159 +504,176 @@ fn Stateless(comptime T: type, comptime object: *const T) type {
 }
 
 pub const BoolTuple = extern struct {
-    class: *const BoolTupleClass,
+    class: *const Methods = &methods,
 
     pub const c_name = "struct $BoolTuple";
+
+    const Methods = extern struct {
+        class: Class,
+        __init__: *const fn (*BoolTuple) callconv(.c) void,
+        __serialize__: *const fn (*BoolTuple, *State) callconv(.c) void,
+        __deserialize__: *const fn (?*BoolTuple, *State) callconv(.c) *BoolTuple,
+        __bool__: *const fn (*BoolTuple, Word) callconv(.c) bool,
+
+        pub const c_name = "struct $BoolTupleG_class";
+        pub const c_fields = .{ .class = "" };
+    };
+
+    var methods: Methods = .{
+        .class = .{ .name = "$BoolTuple", .descriptor = common.descriptor(BoolTuple) },
+        .__init__ = __init__,
+        .__serialize__ = @ptrCast(&noSerialize),
+        .__deserialize__ = Stateless(BoolTuple, &object).__deserialize__,
+        .__bool__ = __bool__,
+    };
+
+    const object: BoolTuple = .{};
+
+    fn new() callconv(.c) *BoolTuple {
+        return @constCast(&object);
+    }
+
+    fn __init__(_: *BoolTuple) callconv(.c) void {}
+
+    fn __bool__(_: *BoolTuple, value: Word) callconv(.c) bool {
+        return @as(*Tuple, @ptrCast(@alignCast(value))).bool();
+    }
 };
-
-pub const BoolTupleClass = extern struct {
-    class: Class,
-    __init__: *const fn (*BoolTuple) callconv(.c) void,
-    __serialize__: *const fn (*BoolTuple, *State) callconv(.c) void,
-    __deserialize__: *const fn (?*BoolTuple, *State) callconv(.c) *BoolTuple,
-    __bool__: *const fn (*BoolTuple, Word) callconv(.c) bool,
-
-    pub const c_name = "struct $BoolTupleG_class";
-    pub const c_fields = .{ .class = "" };
-};
-
-fn boolTupleInit(_: *BoolTuple) callconv(.c) void {}
-
-fn boolTupleBool(_: *BoolTuple, value: Word) callconv(.c) bool {
-    return tuple.isTrue(@ptrCast(@alignCast(value)));
-}
-
-var bool_tuple_class: BoolTupleClass = .{
-    .class = .{ .name = "$BoolTuple", .descriptor = common.descriptor(BoolTuple) },
-    .__init__ = boolTupleInit,
-    .__serialize__ = @ptrCast(&noSerialize),
-    .__deserialize__ = Stateless(BoolTuple, &bool_tuple).deserialize,
-    .__bool__ = boolTupleBool,
-};
-
-const bool_tuple: BoolTuple = .{ .class = &bool_tuple_class };
-
-fn boolTupleNew() callconv(.c) *BoolTuple {
-    return @constCast(&bool_tuple);
-}
 
 // The witnesses of None, the only value of its type, of the classes of the
 // protocols Eq, Show and Bool themselves
 
-fn ProtocolWitness(comptime name: []const u8, comptime Methods: fn (type) type) type {
+// The class struct of Self, the witness of None that is a struct name, a
+// protocol, with the methods Methods(Self) after those of every class
+fn NoneClass(comptime name: []const u8, comptime Self: type, comptime Methods: fn (type) type) type {
     return extern struct {
-        class: *const ClassStruct,
+        class: Class,
+        __init__: *const fn (*Self) callconv(.c) ?*NoneType,
+        __serialize__: *const fn (*Self, *State) callconv(.c) void,
+        __deserialize__: *const fn (?*Self, *State) callconv(.c) *Self,
+        method: Methods(Self),
 
-        const Self = @This();
+        pub const c_name = "struct " ++ name ++ "G_class";
+        pub const c_fields = .{ .class = "", .method = "" };
 
-        pub const c_name = "struct " ++ name;
-
-        pub const ClassStruct = extern struct {
-            class: Class,
-            __init__: *const fn (*Self) callconv(.c) ?*NoneType,
-            __serialize__: *const fn (*Self, *State) callconv(.c) void,
-            __deserialize__: *const fn (?*Self, *State) callconv(.c) *Self,
-            method: Methods(Self),
-
-            pub const c_name = "struct " ++ name ++ "G_class";
-            pub const c_fields = .{ .class = "", .method = "" };
-        };
-
-        // The class struct class_name of the witness object, with methods
-        pub fn classStruct(comptime class_name: [:0]const u8, comptime object: *const Self, methods: Methods(Self)) ClassStruct {
+        // The class struct class_name of the witness object
+        fn init(comptime class_name: [:0]const u8, comptime object: *const Self, methods: Methods(Self)) @This() {
+            const own = struct {
+                fn __init__(_: *Self) callconv(.c) ?*NoneType {
+                    return null;
+                }
+            };
             return .{
                 .class = .{ .name = class_name, .descriptor = common.descriptor(Self) },
-                .__init__ = init,
+                .__init__ = own.__init__,
                 .__serialize__ = @ptrCast(&noSerialize),
-                .__deserialize__ = Stateless(Self, object).deserialize,
+                .__deserialize__ = Stateless(Self, object).__deserialize__,
                 .method = methods,
             };
-        }
-
-        fn init(_: *Self) callconv(.c) ?*NoneType {
-            return null;
         }
     };
 }
 
-pub const EqNone = ProtocolWitness("B_Eq", EqMethods);
-pub const ShowNone = ProtocolWitness("B_Show", ShowMethods);
-pub const BoolNone = ProtocolWitness("B_Bool", BoolMethods);
+pub const EqNone = extern struct {
+    class: *const Methods = &methods,
 
-fn eqNoneEq(_: *EqNone, _: Word, _: Word) callconv(.c) bool {
-    return true;
-}
+    pub const c_name = "struct B_Eq";
 
-fn eqNoneNe(_: *EqNone, _: Word, _: Word) callconv(.c) bool {
-    return false;
-}
+    const Methods = NoneClass("B_Eq", EqNone, EqMethods);
 
-var eq_none_class: EqNone.ClassStruct = EqNone.classStruct("$wEqNone", &eq_none, .{ .__eq__ = eqNoneEq, .__ne__ = eqNoneNe });
-const eq_none: EqNone = .{ .class = &eq_none_class };
-const eq_none_ref: *const EqNone = &eq_none;
+    var methods: Methods = .init("$wEqNone", &object, .{ .__eq__ = __eq__, .__ne__ = __ne__ });
 
-fn showNoneStr(_: *ShowNone, _: Word) callconv(.c) *Str {
-    return none.str;
-}
+    const object: EqNone = .{};
+    const ref: *const EqNone = &object;
 
-var show_none_class: ShowNone.ClassStruct = ShowNone.classStruct("$wShowNone", &show_none, .{ .__str__ = showNoneStr, .__repr__ = showNoneStr });
-const show_none: ShowNone = .{ .class = &show_none_class };
-const show_none_ref: *const ShowNone = &show_none;
+    fn __eq__(_: *EqNone, _: Word, _: Word) callconv(.c) bool {
+        return true;
+    }
 
-fn boolNoneBool(_: *BoolNone, _: Word) callconv(.c) bool {
-    return false;
-}
+    fn __ne__(_: *EqNone, _: Word, _: Word) callconv(.c) bool {
+        return false;
+    }
+};
 
-var bool_none_class: BoolNone.ClassStruct = BoolNone.classStruct("$wBoolNone", &bool_none, .{ .__bool__ = boolNoneBool });
-const bool_none: BoolNone = .{ .class = &bool_none_class };
-const bool_none_ref: *const BoolNone = &bool_none;
+pub const ShowNone = extern struct {
+    class: *const Methods = &methods,
 
-// IdentityActor: the witness of is and is not for actors
+    pub const c_name = "struct B_Show";
 
+    const Methods = NoneClass("B_Show", ShowNone, ShowMethods);
+
+    var methods: Methods = .init("$wShowNone", &object, .{ .__str__ = __str__, .__repr__ = __str__ });
+
+    const object: ShowNone = .{};
+    const ref: *const ShowNone = &object;
+
+    fn __str__(_: *ShowNone, _: Word) callconv(.c) *Str {
+        return none.str;
+    }
+};
+
+pub const BoolNone = extern struct {
+    class: *const Methods = &methods,
+
+    pub const c_name = "struct B_Bool";
+
+    const Methods = NoneClass("B_Bool", BoolNone, BoolMethods);
+
+    var methods: Methods = .init("$wBoolNone", &object, .{ .__bool__ = __bool__ });
+
+    const object: BoolNone = .{};
+    const ref: *const BoolNone = &object;
+
+    fn __bool__(_: *BoolNone, _: Word) callconv(.c) bool {
+        return false;
+    }
+};
+
+// The witness of is and is not for actors
 pub const IdentityActor = extern struct {
-    class: *const IdentityActorClass,
+    class: *const Methods = &methods,
 
     pub const c_name = "struct $IdentityActor";
+
+    const Methods = extern struct {
+        class: Class,
+        __init__: *const fn (*IdentityActor) callconv(.c) void,
+        __serialize__: *const fn (*IdentityActor, *State) callconv(.c) void,
+        __deserialize__: *const fn (?*IdentityActor, *State) callconv(.c) *IdentityActor,
+        __is__: *const fn (*IdentityActor, Word, Word) callconv(.c) bool,
+        __isnot__: *const fn (*IdentityActor, Word, Word) callconv(.c) bool,
+
+        pub const c_name = "struct $IdentityActorG_class";
+        pub const c_fields = .{ .class = "" };
+    };
+
+    var methods: Methods = .{
+        .class = .{ .name = "$IdentityActor", .descriptor = common.descriptor(IdentityActor) },
+        .__init__ = __init__,
+        .__serialize__ = @ptrCast(&noSerialize),
+        .__deserialize__ = __deserialize__,
+        .__is__ = __is__,
+        .__isnot__ = __isnot__,
+    };
+
+    fn new() callconv(.c) *IdentityActor {
+        return common.new(IdentityActor{});
+    }
+
+    fn __init__(_: *IdentityActor) callconv(.c) void {}
+
+    fn __deserialize__(res: ?*IdentityActor, state: *State) callconv(.c) *IdentityActor {
+        return res orelse fresh(IdentityActor, &methods, state);
+    }
+
+    fn __is__(_: *IdentityActor, a: Word, b: Word) callconv(.c) bool {
+        return a == b;
+    }
+
+    fn __isnot__(_: *IdentityActor, a: Word, b: Word) callconv(.c) bool {
+        return a != b;
+    }
 };
-
-pub const IdentityActorClass = extern struct {
-    class: Class,
-    __init__: *const fn (*IdentityActor) callconv(.c) void,
-    __serialize__: *const fn (*IdentityActor, *State) callconv(.c) void,
-    __deserialize__: *const fn (?*IdentityActor, *State) callconv(.c) *IdentityActor,
-    __is__: *const fn (*IdentityActor, Word, Word) callconv(.c) bool,
-    __isnot__: *const fn (*IdentityActor, Word, Word) callconv(.c) bool,
-
-    pub const c_name = "struct $IdentityActorG_class";
-    pub const c_fields = .{ .class = "" };
-};
-
-fn identityActorInit(_: *IdentityActor) callconv(.c) void {}
-
-fn identityActorDeserialize(res: ?*IdentityActor, state: *State) callconv(.c) *IdentityActor {
-    return res orelse fresh(IdentityActor, &identity_actor_class, state);
-}
-
-fn identityActorIs(_: *IdentityActor, a: Word, b: Word) callconv(.c) bool {
-    return a == b;
-}
-
-fn identityActorIsNot(_: *IdentityActor, a: Word, b: Word) callconv(.c) bool {
-    return a != b;
-}
-
-var identity_actor_class: IdentityActorClass = .{
-    .class = .{ .name = "$IdentityActor", .descriptor = common.descriptor(IdentityActor) },
-    .__init__ = identityActorInit,
-    .__serialize__ = @ptrCast(&noSerialize),
-    .__deserialize__ = identityActorDeserialize,
-    .__is__ = identityActorIs,
-    .__isnot__ = identityActorIsNot,
-};
-
-fn identityActorNew() callconv(.c) *IdentityActor {
-    return common.new(IdentityActor{ .class = &identity_actor_class });
-}
 
 // $ASSERT /////////////////////////////////////////////////////////////////////
 
@@ -658,31 +714,31 @@ pub const c_exports = .{
     .{ "B_sorted", &sorted },
     .{ "B_type", &@"type" },
     .{ "B_actorid", &actorid },
-    .{ "$EqOptG_methods", &eq_opt_class },
-    .{ "$EqOptG_new", &eqOptNew },
-    .{ "$EqTupleG_methods", &eq_tuple_class },
-    .{ "$EqTupleG_new", &eqTupleNew },
-    .{ "$OrdTupleG_methods", &ord_tuple_class },
-    .{ "$OrdTupleG_new", &ordTupleNew },
-    .{ "$HashableTupleG_methods", &hashable_tuple_class },
-    .{ "$HashableTupleG_new", &hashableTupleNew },
-    .{ "$ShowOptG_methods", &show_opt_class },
-    .{ "$ShowOptG_new", &showOptNew },
-    .{ "$BoolOptG_methods", &bool_opt_class },
-    .{ "$BoolOptG_new", &boolOptNew },
-    .{ "$ShowTupleG_methods", &show_tuple_class },
-    .{ "$ShowTupleG_new", &showTupleNew },
-    .{ "$ShowTupleJoin", &showTupleJoin },
-    .{ "$BoolTupleG_methods", &bool_tuple_class },
-    .{ "$BoolTupleG_new", &boolTupleNew },
-    .{ "$wEqNoneG_class", &eq_none_class },
-    .{ "$wEqNone", &eq_none_ref },
-    .{ "$wShowNoneG_class", &show_none_class },
-    .{ "$wShowNone", &show_none_ref },
-    .{ "$wBoolNoneG_class", &bool_none_class },
-    .{ "$wBoolNone", &bool_none_ref },
-    .{ "$IdentityActorG_methods", &identity_actor_class },
-    .{ "$IdentityActorG_new", &identityActorNew },
+    .{ "$EqOptG_methods", &EqOpt.methods },
+    .{ "$EqOptG_new", &EqOpt.new },
+    .{ "$EqTupleG_methods", &EqTuple.methods },
+    .{ "$EqTupleG_new", &EqTuple.new },
+    .{ "$OrdTupleG_methods", &OrdTuple.methods },
+    .{ "$OrdTupleG_new", &OrdTuple.new },
+    .{ "$HashableTupleG_methods", &HashableTuple.methods },
+    .{ "$HashableTupleG_new", &HashableTuple.new },
+    .{ "$ShowOptG_methods", &ShowOpt.methods },
+    .{ "$ShowOptG_new", &ShowOpt.new },
+    .{ "$BoolOptG_methods", &BoolOpt.methods },
+    .{ "$BoolOptG_new", &BoolOpt.new },
+    .{ "$ShowTupleG_methods", &ShowTuple.methods },
+    .{ "$ShowTupleG_new", &ShowTuple.new },
+    .{ "$ShowTupleJoin", &ShowTuple.join },
+    .{ "$BoolTupleG_methods", &BoolTuple.methods },
+    .{ "$BoolTupleG_new", &BoolTuple.new },
+    .{ "$wEqNoneG_class", &EqNone.methods },
+    .{ "$wEqNone", &EqNone.ref },
+    .{ "$wShowNoneG_class", &ShowNone.methods },
+    .{ "$wShowNone", &ShowNone.ref },
+    .{ "$wBoolNoneG_class", &BoolNone.methods },
+    .{ "$wBoolNone", &BoolNone.ref },
+    .{ "$IdentityActorG_methods", &IdentityActor.methods },
+    .{ "$IdentityActorG_new", &IdentityActor.new },
     .{ "$ASSERT", &assert },
 };
 

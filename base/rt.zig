@@ -21,7 +21,6 @@ const function = @import("builtin/function.zig");
 const reduce = @import("builtin/reduce.zig");
 const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
-const tuple_zig = @import("builtin/tuple.zig");
 const wbar = @import("rts/wbar.zig");
 
 pub const Word = common.Word;
@@ -288,25 +287,8 @@ pub const c_values = .{
     .{ "CPTR_ID", CPTR_ID },
 };
 
-// struct B_bytes in str.h
-const Bytes = extern struct {
-    class: *Class,
-    nbytes: i64,
-    bytes: ?[*]const u8,
-    base: ?*const Bytes = null,
-
-    pub const c_name = "struct B_bytes";
-};
-
-// struct B_slice in slice.h
-const Slice = extern struct {
-    class: *Class,
-    start: ?*i64,
-    stop: ?*i64,
-    step: ?*i64,
-
-    pub const c_name = "struct B_slice";
-};
+const Bytes = common.Bytes;
+const Slice = @import("builtin/slice.zig").Slice;
 
 // struct B_dict in dict.h
 const Dict = extern struct {
@@ -395,7 +377,7 @@ pub inline fn strIs(s: ?*common.Str, comptime lit: []const u8) bool {
 // Collections of the values of a literal or a comprehension's start ///////////
 
 pub inline fn newTuple(values: []const Word) *tuple {
-    return tuple_zig.make(values);
+    return tuple.of(values);
 }
 
 pub inline fn newList(values: []const Word) *common.List {
@@ -1055,14 +1037,7 @@ const inlined = struct {
     }
 };
 
-const Bytearray = extern struct {
-    class: *Class,
-    str: ?[*]u8,
-    nbytes: i64,
-    capacity: i64,
-
-    pub const c_name = "struct B_bytearray";
-};
+const Bytearray = common.Bytearray;
 
 const Ilist = extern struct {
     class: *Class,
