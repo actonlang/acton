@@ -1075,7 +1075,7 @@ workerDispatch env n
             call = genTopName env (Spec.targetName plan) <> parens (commaSep arg (Spec.arguments plan))
             result = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
     address p = text "@intFromPtr" <> parens p
-    same (v,q) = address (genLocal env v) <+> text "==" <+> address (staticwitness env q)
+    same (v,sw) = address (genLocal env v) <+> text "==" <+> address (staticWitnessValue env (B.staticWitnessExpr sw))
     arg (v,Nothing) = genLocal env v
     arg (v,Just ty) = zUnboxVal env ty (genLocal env v)
 

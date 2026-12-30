@@ -88,10 +88,71 @@ def indirect[A(ArrayElement, Plus)](a: matrix[A], ij: (int, int), value: A) -> A
     return value
 
 
-# Indexing without an arithmetic constraint remains outside this pass.
+# Indexed writes qualify without an arithmetic constraint.
 mut def plain[A(ArrayElement, Eq)](a: array[A], value: A):
     for i in range(len(a)):
         a[i] = value
+
+
+def contains[A(ArrayElement, Eq)](a: array[A], x: A) -> bool:
+    for i in range(len(a)):
+        if a[i] == x:
+            return True
+    return False
+
+
+def count_below[A(ArrayElement, Ord)](a: array[A], x: A) -> int:
+    n = 0
+    for i in range(len(a)):
+        if a[i] < x:
+            n += 1
+    return n
+
+
+mut def subtract[A(ArrayElement, Minus, Eq)](a: array[A], x: A):
+    for i in range(len(a)):
+        a[i] = a[i] - x
+
+
+# The count avoids the Eq constraint required by len(array).
+mut def copy_n[A(ArrayElement)](dst: array[A], src: array[A], n: int):
+    for i in range(n):
+        dst[i] = src[i]
+
+
+# No indexed access can make these qualify. Test the operators themselves.
+def ordered[A(ArrayElement, Ord)](x: A, y: A, strict: bool) -> bool:
+    for i in range(2):
+        if strict and x >= y:
+            return False
+        if x > y:
+            return False
+    return True
+
+
+def decrement[A(ArrayElement, Minus)](x: A, step: A, n: int) -> A:
+    for i in range(n):
+        x -= step
+    return x
+
+
+# An unsupported Div constraint keeps the whole function generic.
+def ratio[A(ArrayElement, Div[float])](a: array[A], x: A, n: int) -> int:
+    count = 0
+    for i in range(n):
+        if a[i] / x > 1.0:
+            count += 1
+    return count
+
+
+def no_element[A(Minus)](x: A, step: A, n: int) -> A:
+    for i in range(n):
+        x = x - step
+    return x
+
+
+mut def alternate_witnesses(a: array[int]) -> bool:
+    NotImplemented
 
 
 mut def check():
@@ -117,3 +178,41 @@ mut def check():
     plain(a, 3)
     if a[0] != 3 or a[1] != 3:
         raise ValueError("plain store")
+
+    src: array[int] = array(3, 5)
+    src[2] = 9
+    dst: array[int] = array(3)
+    copy_n(dst, src, 2)
+    if dst[0] != 5 or dst[1] != 5 or dst[2] != 0:
+        raise ValueError("ArrayElement alone")
+    if not contains(src, 9) or contains(src, 1) or count_below(src, 9) != 2:
+        raise ValueError("integer comparison")
+    if not ordered(1, 1, False) or ordered(1, 1, True) or ordered(2.0, 1.0, False):
+        raise ValueError("ordered comparison with bool argument")
+    subtract(src, 2)
+    if src[0] != 3 or src[2] != 7 or decrement(7, 2, 3) != 1:
+        raise ValueError("integer subtraction")
+    if ratio(src, 3, 3) != 1 or no_element(5, 1, 2) != 3:
+        raise ValueError("generic arithmetic")
+    floats: array[float] = array(3, -0.0)
+    floats[0] = float("nan")
+    floats[2] = 1.5
+    if contains(floats, floats[0]) or not contains(floats, 0.0) or count_below(floats, 1.5) != 1:
+        raise ValueError("float comparisons")
+    subtract(floats, 0.5)
+    if floats[0] == floats[0] or floats[1] != -0.5 or floats[2] != 1.0 or decrement(2.5, 0.5, 2) != 1.5:
+        raise ValueError("float subtraction")
+    short: array[float] = array(2)
+    try:
+        copy_n(short, floats, 3)
+    except IndexError:
+        if short[0] == short[0] or short[1] != -0.5:
+            raise ValueError("wrong prefix on short copy")
+    else:
+        raise ValueError("missing bounds check on copy")
+    empty: array[float] = array(0)
+    subtract(empty, 1.0)
+    if contains(empty, 1.0) or count_below(empty, 0.0) != 0:
+        raise ValueError("empty input")
+    if not alternate_witnesses(src):
+        raise ValueError("alternate witnesses ignored")

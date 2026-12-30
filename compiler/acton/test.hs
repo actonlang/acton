@@ -554,7 +554,7 @@ compilerTests =
                      (Fingerprint.fingerprintPrefixForName "numeric") 1
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
-          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act"] $ \file ->
+          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ [False, True] $ \zig -> do
             let flags = if zig then "--fast --zig-codegen" else "--fast"
@@ -585,7 +585,9 @@ compilerTests =
               [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
               , ("nested_arg",both), ("pick",["float"])
               , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
-              , ("indirect",[]), ("plain",[]), ("twice",[]) ]
+              , ("indirect",[]), ("twice",[]), ("ratio",[]), ("no_element",[])
+              , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
+              , ("subtract",both), ("ordered",both), ("decrement",both) ]
             mapM_ (checkSelection "kernels" kernels)
               [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[]) ]
             assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
@@ -597,6 +599,9 @@ compilerTests =
                 assertBool (name ++ " guards " ++ ty) (witness ("ArrayElementD_" ++ ty) `isInfixOf` entry)
             forM_ both $ \ty -> do
               assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` kernels)
+            forM_ ["IntegralD_int", "RealFloatD_float"] $ \root -> do
+              let guard = if zig then witness root ++ ".W_Minus" else "W_MinusD_A == (void *)" ++ witness root ++ "->W_Minus"
+              assertBool ("guard uses the inherited Minus witness for " ++ root) (guard `isInfixOf` body "selection" selected "subtract")
             when zig $ do
               assertBool "no exported worker" (not (any (\l -> "@export(" `isInfixOf` l && "_worker_" `isInfixOf` l) (lines kernels)))
               assertBool "specialised dot has its own reduction plan"
