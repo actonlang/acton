@@ -705,7 +705,7 @@ dist/std: std std/Build.act std/build.zig std/build.zig.zon dist/base dist/bin/a
 	mkdir -p "$@" "$@/.build" "$@/out"
 	rm -rf "$@/src" "$@/out/types"
 	cp -a std/Build.act std/build.zig std/build.zig.zon std/src dist/std/
-	cd dist/std && ../bin/acton build --skip-build --no-dbp && rm -rf .build
+	cd dist/std && ../bin/acton build --skip-build --no-dbp --loop-backend=zig && rm -rf .build
 	find "$@/out/types" -name lock.mdb -type f -delete
 	find "$@/out/types" -name data.mdb -type f -exec chmod 0644 {} +
 

@@ -60,6 +60,7 @@ import qualified ZigProgressTests
 import qualified PerfScalingTests
 import qualified TestGolden
 import TestProjects (ownHome)
+import qualified TestProjects as Projects
 
 -- The default is to build and run each test program with the expectation that
 -- both compilation and running the program is successful as determined by exit
@@ -650,6 +651,63 @@ compilerTests =
           copyFile "../../test/core_lang_auto/vector_reductions.act" (tmp </> "src/main.act")
           _ <- checkC ""
           pure ()
+  , testCase "loop backend ships the std.linalg reduction with the distribution" $ do
+        let types = "../../dist/std/out/types/std"
+        c <- Projects.readFileStrict (types </> "linalg.c")
+        zig <- Projects.readFileStrict (types </> "linalg.loops.zig")
+        assertBool "the library product calls a generated kernel" ("extern void acton_loop_" `isInfixOf` c)
+        assertBool "the kernel uses the shared reduction" ("@import(\"acton_reduce\").reduceRows(" `isInfixOf` zig)
+  , testCase "loop backend links nested standard library kernels with a default C client" $ do
+        -- Exercise the installed builder without changing dist or depending on
+        -- how many modules in the real standard library have eligible loops.
+        let scale = unlines
+              [ "mut def scale(a: float, x: array[float], y: array[float]):"
+              , "    for i in range(len(y)):"
+              , "        y[i] = a * x[i]" ]
+            client = unlines
+              [ "from std.scale import scale"
+              , "from std.nested.ops import combine"
+              , "import local_scale"
+              , "actor main(env):"
+              , "    action def __startup__():"
+              , "        x = array(65, 2.0)"
+              , "        y = array(65, 0.0)"
+              , "        scale(3.0, x, y)"
+              , "        combine(y, x)"
+              , "        local_scale.scale(2.0, x, y)"
+              , "        print(int(y[64]))"
+              , "        env.exit(0)" ]
+        Projects.withProject "loop_client"
+          [ ("Build.act", Projects.buildAct "loop_client" [])
+          , ("src/local_scale.act", scale), ("src/main.act", client) ] $ \acton proj -> do
+          let dist = takeDirectory (takeDirectory acton)
+              system = takeDirectory proj </> "system"
+              lib = system </> "std"
+              writeOp op = writeFile (lib </> "src/nested/ops.act") $ unlines
+                [ "mut def combine(x: array[float], y: array[float]):"
+                , "    for i in range(len(y)):"
+                , "        y[i] = x[i] " ++ op ++ " x[i]" ]
+              build dir opts = void $ Projects.succeeds "build" acton dir (["build", "--syspath", system] ++ opts)
+              check backend expected = do
+                build lib ["--skip-build", "--no-dbp", "--loop-backend=" ++ backend]
+                forM_ ["scale", "nested/ops"] $ \name ->
+                  assertEqual (backend ++ " library kernel " ++ name) (backend == "zig") =<<
+                    doesFileExist (lib </> "out/types/std" </> name <.> "loops.zig")
+                build proj ["--fast"]
+                assertEqual "the same loop in the client defaults to C" False =<<
+                  doesFileExist (proj </> "out/types/loop_client/local_scale.loops.zig")
+                assertEqual "client result" expected =<< Projects.runBinary (proj </> "out/bin/main")
+          createDirectoryIfMissing True (lib </> "src/nested")
+          forM_ ["base", "backend", "builder", "deps", "zig"] $ \entry ->
+            createDirectoryLink (dist </> entry) (system </> entry)
+          forM_ ["Build.act", "build.zig", "build.zig.zon"] $ \file ->
+            copyFile (dist </> "std" </> file) (lib </> file)
+          writeFile (lib </> "src/scale.act") scale
+          writeOp "*"
+          check "zig" "72\n"
+          writeOp "+"
+          check "zig" "24\n"
+          check "c" "24\n"
   , testCase "loop backend links guarded pointwise and nested kernels across libraries" $ do
         withSystemTempDirectory "acton-loop-link" $ \tmp -> do
           let project = "loop_link"

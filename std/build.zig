@@ -1,5 +1,5 @@
 // Acton Standard Library Builder
-// Builds the generated C code for the std project.
+// Builds generated C, Zig loop kernels and library extensions for std.
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
@@ -125,6 +125,23 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 
+// Generated kernels already export their entry points. Keep them separate
+// from the .ext.zig modules, which have C declarations checked against Zig.
+fn attachLoopKernels(b: *std.Build, mod: *std.Build.Module, reduce_path: std.Build.LazyPath, paths: [][]const u8) void {
+    if (paths.len == 0) return;
+    std.mem.sort([]const u8, paths, {}, lessThan);
+    const reduce = b.createModule(.{ .root_source_file = reduce_path });
+    var imports = ArrayList(u8).empty;
+    for (paths, 0..) |path, i| {
+        const key = b.fmt("loop_{d}", .{i});
+        const kernel = b.createModule(.{ .root_source_file = b.path(path) });
+        kernel.addImport("acton_reduce", reduce);
+        mod.addImport(key, kernel);
+        imports.appendSlice(b.allocator, b.fmt("comptime {{ _ = @import(\"{s}\"); }}\n", .{key})) catch @panic("OOM");
+    }
+    mod.root_source_file = b.addWriteFiles().add("loops.zig", imports.items);
+}
+
 pub fn build(b: *std.Build) void {
     const io = b.graph.io;
     // Normalize the serialized package root so C inputs and prefix maps agree.
@@ -232,6 +249,8 @@ pub fn build(b: *std.Build) void {
 
     var c_files = ArrayList([]const u8).empty;
     defer c_files.deinit(b.allocator);
+    var kernels = ArrayList([]const u8).empty;
+    defer kernels.deinit(b.allocator);
     var walker = iter_dir.walk(b.allocator) catch |err| {
         std.log.err("Error walking dir: {}", .{err});
         std.process.exit(1);
@@ -247,6 +266,10 @@ pub fn build(b: *std.Build) void {
             if (entry.kind == .directory) {
                 const dir_path = std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch unreachable;
                 b.dependOnDirectoryContents(b.path(dir_path));
+            }
+            if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".loops.zig")) {
+                kernels.append(b.allocator, b.pathJoin(&.{ "out/types", entry.path })) catch @panic("OOM");
+                continue;
             }
             if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".c")) {
                 if (std.mem.endsWith(u8, entry.basename, ".root.c")) continue;
@@ -348,6 +371,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     if (enable_lto) libActonProject.lto = .thin;
+    attachLoopKernels(b, libActonProject.root_module, actonbase_dep.path("builtin/reduce.zig"), kernels.items);
     attachModuleZig(b, libActonProject, base_optimize, actonbase_dep.module("acton_zig"), actonbase_dep.path("c_checks_copy.zig"), flags.items);
 
     for (c_files.items) |entry| {

@@ -319,8 +319,8 @@ runs the original checked loop from the beginning.
 
 ## Experimental Zig backend
 
-C is the default. To try the experimental backend, build the same Acton
-project with the following command.
+Application loops use C by default. To try the experimental Zig backend,
+build the same Acton project with the following command.
 
 ```sh
 acton build --fast --loop-backend=zig
@@ -329,6 +329,14 @@ acton build --fast --loop-backend=zig
 The option also works with file compilation and `acton run`. Use
 `--loop-backend=c` or omit the option to return to C. Switching backends
 regenerates implementation files without changing the public interface.
+
+The distribution build selects `--loop-backend=zig` when generating the
+standard library. Its builder recursively collects the generated
+`*.loops.zig` files under `std/out/types` and makes `acton_reduce` available
+to each one. The application build compiles those kernels for its target.
+Changing the application's loop backend leaves the installed library
+sources unchanged. The generated C still handles failed guards and loops
+that do not qualify for Zig.
 
 Both backends use the same LoopOpt analysis. For eligible pointwise
 expressions, interchanged reductions (including matrix products and

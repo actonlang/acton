@@ -35,6 +35,10 @@ The product requires `ArrayElement` and `Times[A]`. Each sum runs in
 increasing index order. Floating-point multiplication and addition
 [round separately](../primitives/float.md#rounding-a-multiply-and-add).
 
+For dense `float` matrices, both functions can use the same optimised Zig
+kernel in the standard library. No application compiler flag is needed.
+The `--loop-backend` option controls loops in your own code.
+
 ## Constructing a sized matrix
 
 The expected type supplies the dimensions. For example, inside a function
