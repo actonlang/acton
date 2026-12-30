@@ -75,7 +75,7 @@ ACTON_GC_CHECK_FIELDS(struct B_IteratorD_list, B_IteratorD_listG_GCFIELDS, 1);
 extern struct  B_IteratorD_listG_class  B_IteratorD_listG_methods;
 B_IteratorD_list B_IteratorD_listG_new(B_list);
 
-static inline B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
+ACTON_BUILTIN_INLINE B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
     iter->$class = &B_IteratorD_listG_methods;
     iter->src = src;
     iter->data = (B_list_base)src;
@@ -114,7 +114,7 @@ B_NoneType B_list_base_setslice(B_list_base lst, B_Iterable wit, B_slice slc, $W
 // Keep the checked read visible to the caller so an indexed loop over
 // range(len(xs)) can eliminate the check when the length is stable.
 extern const struct B_str list_getitem_msg;
-static inline $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
+ACTON_BUILTIN_INLINE $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)

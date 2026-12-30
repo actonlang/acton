@@ -97,6 +97,14 @@ typedef struct $Catcher *$Catcher;
 
 ///////////////////////////////////////////////////////////
 
+// Helpers shared with generated Zig need one external definition in
+// builtin.c. Other C translation units inline the same implementation.
+#ifdef ACTON_BUILTIN_IMPLEMENTATION
+#define ACTON_BUILTIN_INLINE
+#else
+#define ACTON_BUILTIN_INLINE static inline
+#endif
+
 #include "../out/types/__builtin__.h"
 #include "class_hierarchy.h"
 #include "serialize.h"
