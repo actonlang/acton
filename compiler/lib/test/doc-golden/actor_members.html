@@ -29,14 +29,18 @@ code, h2, .method-signature, .attributes, .module-path { font-family: ui-monospa
 h2, .method-signature, .attributes { font-weight: 400; }
 code, .module-path { font-weight: 650; }
 .declaration-block { margin: 1.6rem 0; padding-top: 1.4rem; border-top: 1px solid var(--line); }
-.module-doc, .docstring, .method-doc { white-space: pre-wrap; tab-size: 4; margin-top: .6rem; }
-pre { white-space: pre-wrap; font: .94rem/1.5 ui-monospace, monospace;
-  margin: 0; padding: 1rem; border-radius: .4rem; background: var(--panel); }
+.module-doc, .docstring { margin-top: .6rem; }
+p { margin: 0; }
+p:not(:first-child), pre:not(:first-child) { margin-top: .85rem; }
+pre, p.lines { white-space: pre-wrap; tab-size: 4; }
+pre { font: .94rem/1.5 ui-monospace, monospace; margin: 0; padding: 1rem;
+  border-radius: .4rem; background: var(--panel); }
 .attributes, .methods { padding-left: 1rem; border-left: 2px solid var(--line); }
 .attribute-item + .attribute-item { margin-top: .25rem; }
 .method-item + .method-item { margin-top: 1rem; }
 .method-signature { background: var(--panel); padding: .35rem .65rem; border-radius: .35rem; }
 .method-doc { margin: .4rem .65rem 0; color: var(--muted); }
+.decorator { display: block; font-size: .875rem; color: var(--muted); }
 .keyword { color: var(--keyword); font-weight: 600; }
 .type, .type-link { color: var(--type); }
 .type-link { text-underline-offset: .17em; }
@@ -60,11 +64,10 @@ a.module-link:hover { background: var(--panel); }
 <main class="container">
 <h1>actor_members - Actor members</h1>
 
-<div class="module-doc">The documentation lists the constants, attributes and methods of an actor.
-A member without an annotation shows the type that the type checker gave it.</div>
+<div class="module-doc"><p>The documentation lists the constants, attributes and methods of an actor. A member without an annotation shows the type that the type checker gave it.</p></div>
 <section class="declaration-block">
 <h2 id="class-Greeter" class="type-context"><span class="keyword">actor</span> <code>Greeter</code>(<span class="param-name">name</span>: <span class="type">str</span>)</h2>
-<div class="docstring">Greets by name</div>
+<div class="docstring"><p>Greets by name</p></div>
 
 <h3>Public Constants</h3>
 <div class="attributes">
@@ -80,15 +83,15 @@ A member without an annotation shows the type that the type checker gave it.</di
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>greet</code>(<span class="param-name">punctuation</span>: <span class="type">str</span>) → <span class="type">str</span></div>
-<div class="method-doc">Count a greeting and return it</div>
+<div class="method-doc"><p>Count a greeting and return it</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>reset</code>()</div>
-<div class="method-doc">Start counting from zero</div>
+<div class="method-doc"><p>Start counting from zero</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>configure</code>(**<span class="param-name">options</span>)</div>
-<div class="method-doc">Take options by keyword</div>
+<div class="method-doc"><p>Take options by keyword</p></div>
 </div>
 </div>
 </section>

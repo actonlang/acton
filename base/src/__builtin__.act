@@ -12,15 +12,32 @@
 #
 
 protocol Show:
+    """Convert a value to text.
+
+    Use str for display and repr for debugging. Both return strings. For
+    instance, repr includes quotes around a string.
+
+        assert str("apple") == "apple"
+        assert repr("apple") == "'apple'"
+    """
     __str__: () -> str
     __repr__: () -> str
 
 protocol Bool:
+    """Define how a value is tested in a condition or converted with bool.
+
+    Zero and empty builtin collections are false.
+
+        empty: list[int] = []
+        assert not bool(empty)
+        assert bool([False])
+    """
     __bool__: () -> bool
 
 ## Built-in types ##################################################################################
 
 class value:
+    """The common base of Acton values."""
     __init__ : () -> None
 
 actor Actor:
@@ -30,69 +47,122 @@ actor Actor:
         NotImplemented
 
 class object (value):
+    """The base class for mutable objects such as lists and dictionaries."""
     pass
 
 class atom (value):
+    """The common base of numbers, booleans, strings and bytes."""
     pass
 
 @final
 class int (atom):
+    """A signed 64-bit integer.
+
+    Addition, subtraction and multiplication wrap on overflow. Use bigint
+    when the result may need more than 64 bits.
+
+        assert int("ff", 16) == 255
+        assert int(-3.75) == -3
+    """
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to an int. Raise ValueError if it is out of range.
+
+        For a string, base can be 2 through 36. If omitted, the prefixes 0b,
+        0o and 0x select binary, octal and hexadecimal. Other strings use
+        base 10.
+        """
         NotImplemented
 
 @final
 class i32 (atom):
+    """A signed 32-bit integer from -2147483648 to 2147483647."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to i32. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class i16 (atom):
+    """A signed 16-bit integer from -32768 to 32767."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to i16. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class i8 (atom):
+    """A signed 8-bit integer from -128 to 127."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to i8. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class u64 (atom):
+    """An unsigned 64-bit integer from 0 to 18446744073709551615."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to u64. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class u32 (atom):
+    """An unsigned 32-bit integer from 0 to 4294967295."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to u32. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class u16 (atom):
+    """An unsigned 16-bit integer from 0 to 65535."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to u16. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class u8 (atom):
+    """An unsigned 8-bit integer from 0 to 255."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to u8. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class u1 (atom):
+    """A single bit with integer values 0 and 1."""
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to u1. An out-of-range value raises ValueError."""
         NotImplemented
 
 @final
 class bigint (atom):
+    """An integer of arbitrary size.
+
+    Division with // rounds down, so a nonzero remainder has the sign of the
+    divisor.
+
+        assert bigint(2) ** bigint(64) == bigint("18446744073709551616")
+    """
     def __init__(self, val: atom, base: ?int=None) -> None:
+        """Convert val to a bigint. For a string, base works as in int()."""
         NotImplemented
 
 @final
 class float (atom):
+    """A double-precision floating-point number."""
     def __init__(self, val: atom) -> None:
+        """
+        Convert val to a float. Raise ValueError for an invalid number.
+
+            assert float("1.25e2") == 125.0
+        """
         NotImplemented
 
 @final
 class bool (atom):
+    """A truth value, either True or False."""
     def __init__[A(Bool)](self, val: A) -> None:
+        """
+        Test the truth of val using its Bool implementation.
+
+            assert bool([0])
+            assert not bool("")
+        """
         NotImplemented
 
 @final
@@ -111,25 +181,67 @@ class cptr (value):
 
 @final
 class slice(value):
+    """The start, stop and step of a slice such as xs[1:8:2]."""
     def __init__(self, start: ?int=None, stop: ?int=None, step: ?int=None) -> None:
+        """Leave a bound unspecified by passing None. The stop position is
+        excluded. The default step is 1.
+        """
         NotImplemented
 
 @final
 class ilist[A](value):
+    """
+    An immutable list. Use freeze to take a snapshot of a list.
+
+        names = ["Ada", "Sam"]
+        saved = freeze(names)
+        names.append("Lee")
+        assert list(saved) == ["Ada", "Sam"]
+    """
     def __init__(self, val: ?Iterable[A]=None) -> None:
+        """Take the items of val in order, or make an empty ilist if val is
+        None.
+        """
         NotImplemented
 
 @final
 class list[A] (object):
+    """A mutable sequence of items of the same type.
+
+    Indices start at zero. Negative indices count from the end. Use append
+    to add one item and extend to add the items of another list.
+
+        xs = [1, 2]
+        xs.append(3)
+        xs.extend([4, 5])
+        assert xs[-2:] == [4, 5]
+    """
     def __init__(self, val: ?Iterable[A]=None) -> None:
+        """Copy the items of val in order, or make an empty list if val is
+        None.
+        """
         NotImplemented
     def clear(self) -> None:
+        """Remove all items from the list."""
         NotImplemented
     def copy(self) -> list[A]:
+        """Return a new list with the same items. The items themselves are
+        shared.
+        """
         NotImplemented
     def extend(self, other: list[A]) -> None:
+        """Append the items of other in order."""
         NotImplemented
     def pop(self, n: ?int=None) -> A:
+        """Remove and return the item at index n, by default the last item.
+
+        Raise IndexError if the list is empty or n is out of range.
+
+            queue = ["first", "second", "third"]
+            assert queue.pop(0) == "first"
+            assert queue.pop() == "third"
+            assert queue == ["second"]
+        """
         NotImplemented
     # TODO: improve this, to like A(Eq) or something
     # generic type B should really just be A(Eq), but I don't think we can say
@@ -146,24 +258,51 @@ class list[A] (object):
         """
         NotImplemented
     def count[B(Eq)](self, val: B) -> int:
+        """Return the number of items equal to val."""
         NotImplemented
 
 class maybe[A](value):
+    """Either just(val) for a value of type A or nothing() for no value.
+
+    An iterator can yield just(None) as an item and still use nothing() to
+    mark the end.
+    """
     pass
 
 class just[A](maybe[A]):
+    """A result that holds a value. Read it through the val attribute."""
     def __init__(self, val: A) -> None:
+        """Store val as the result."""
         self.val = val
 
 class nothing[A](maybe[A]):
+    """A result with no value. An exhausted iterator returns nothing()."""
     def __init__(self) -> None:
+        """Make an empty result."""
         pass
 
 class Iterator[A] (object):
+    """A single pass over a sequence of items.
+
+    Calling next or using a for loop advances the iterator. A second loop
+    continues where the first one stopped.
+
+        numbers = iter([1, 2, 3])
+        first = next(numbers)
+        assert isinstance(first, just) and first.val == 1
+        assert list(numbers) == [2, 3]
+    """
     def __next__(self) -> maybe[A]:
+        """Return the next item as just(item), or nothing() at the end."""
         NotImplemented
 
 protocol Iterable[A]:
+    """Provide an iterator over items of type A.
+
+    A for loop calls iter once and takes items until the iterator is
+    exhausted. An iterator is itself iterable, so iterating it again
+    continues from its current position.
+    """
     __iter__     : () -> Iterator[A]
 
 @final
@@ -179,8 +318,14 @@ class range(Iterator[int]):
     - `range(3)` produces [0, 1, 2]
     """
     def __init__(self, start: int, stop: ?int=None, step: int=1) -> None:
+        """
+        Use a negative step to count down. A step of zero raises ValueError.
+
+            assert list(range(5, 0, -2)) == [5, 3, 1]
+        """
         NotImplemented
     def __next__(self)->maybe[int]:
+        """Return the next integer wrapped in just, or nothing() at the end."""
         NotImplemented
 
 @final
@@ -193,74 +338,210 @@ class str (atom):
     it. Whether str(s) is s itself is not specified.
     """
     def __init__[A(Show)](self, val: ?A=None) -> None:
+        """Use the string representation of val, or "None" if val is None."""
         NotImplemented
     def capitalize   (self) -> str:
+        """Return the string with the first character in title case and the
+        rest in lowercase.
+        """
         NotImplemented
     def center       (self, width: int, fillchar: ?str=None) -> str:
+        """Pad on both sides to a minimum of width characters.
+
+        The default padding is a space. If given, fillchar must be a single
+        character.
+
+            assert "cat".center(7, "-") == "--cat--"
+        """
         NotImplemented
     def count        (self, sub: str, start: int=0, end: int=9223372036854775807) -> int:
+        """
+        Count non-overlapping occurrences of sub in the slice [start:end].
+
+            assert "aaaa".count("aa") == 2
+        """
         NotImplemented
     def encode       (self) -> bytes:
+        """
+        Return the UTF-8 bytes of the string.
+
+            assert "λ".encode() == b"\\xce\\xbb"
+        """
         NotImplemented
     def endswith     (self, suffix: str, start: int=0, end: int=9223372036854775807) -> bool:
+        """Return True if the slice [start:end] ends with suffix."""
         NotImplemented
     def expandtabs   (self, tabsize: ?int=None) -> str:
+        """Replace tabs with spaces up to the next tab stop. Tab stops are
+        tabsize columns apart, by default 8.
+        """
         NotImplemented
     def find         (self, sub: str, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the first occurrence of sub.
+
+        Search the slice [start:end]. Return -1 if sub is absent.
+
+            assert "banana".find("an", 2) == 3
+            assert "banana".find("z") == -1
+        """
         NotImplemented
     def index        (self, sub: str, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the first occurrence of sub.
+
+        Search the slice [start:end]. Raise KeyError if sub is absent.
+        """
         NotImplemented
     def isalnum      (self) -> bool:
+        """Return True if the string is nonempty and each character is a letter
+        or a decimal digit.
+        """
         NotImplemented
     def isalpha      (self) -> bool:
+        """Return True for a nonempty string of letters."""
         NotImplemented
     def isascii      (self) -> bool:
+        """Return True if the string is empty or contains only ASCII
+        characters.
+        """
         NotImplemented
     def isdecimal    (self) -> bool:
+        """Return True for a nonempty string of decimal digits."""
         NotImplemented
     def islower      (self) -> bool:
+        """Return True if there is at least one cased letter and all such
+        letters are lowercase.
+        """
         NotImplemented
     def isprintable  (self) -> bool:
+        """Return True for a nonempty string of printable characters."""
         NotImplemented
     def isspace      (self) -> bool:
+        """Return True for a nonempty string of whitespace characters."""
         NotImplemented
     def istitle      (self) -> bool:
+        """Return True if there are cased letters and each run starts with an
+        uppercase or titlecase letter followed by lowercase letters.
+        """
         NotImplemented
     def isupper      (self) -> bool:
+        """Return True if there is at least one cased letter and all such
+        letters are uppercase or titlecase.
+        """
         NotImplemented
     def join         (self, iterable: Iterable[str]) -> str:
+        """
+        Join the items of iterable with this string between them.
+
+            assert "/".join(["usr", "bin"]) == "usr/bin"
+        """
         NotImplemented
     def ljust        (self, width: int, fillchar: ?str=None) -> str:
+        """Pad on the right to a minimum of width characters.
+
+        The default padding is a space. If given, fillchar must be a single
+        character.
+        """
         NotImplemented
     def lower        (self) -> str:
+        """Return the string with letters converted to lowercase."""
         NotImplemented
     def lstrip       (self, chars: ?str=None) -> str:
+        """Remove characters in chars from the start. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def partition    (self, sep: str) -> (str,str,str):
+        """Return the part before the first occurrence of sep, sep itself and
+        the part after it.
+
+        If sep is absent, the first part is the whole string and the other
+        two are empty.
+
+            assert "name=a=b".partition("=") == ("name", "=", "a=b")
+        """
         NotImplemented
     def replace      (self, old: str, new: str, count: ?int=None) -> str:
+        """
+        Replace non-overlapping occurrences of old with new, starting at the
+        left. A non-negative count limits the number of replacements.
+
+            assert "one one".replace("one", "two", 1) == "two one"
+        """
         NotImplemented
     def rfind        (self, sub: str, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the last occurrence of sub.
+
+        Search the slice [start:end]. Return -1 if sub is absent.
+        """
         NotImplemented
     def rindex       (self, sub: str, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the last occurrence of sub.
+
+        Search the slice [start:end]. Raise KeyError if sub is absent.
+        """
         NotImplemented
     def rjust        (self, width: int, fillchar: ?str=None) -> str:
+        """Pad on the left to a minimum of width characters.
+
+        The default padding is a space. If given, fillchar must be a single
+        character.
+        """
         NotImplemented
     def rpartition   (self, sep: str) -> (str,str,str):
+        """Return the part before the last occurrence of sep, sep itself and
+        the part after it.
+
+        If sep is absent, the first two parts are empty and the last part is
+        the whole string.
+
+            assert "a.b.c".rpartition(".") == ("a.b", ".", "c")
+        """
         NotImplemented
     def rstrip       (self, chars: ?str=None) -> str:
+        """Remove characters in chars from the end. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def split        (self, sep: ?str=None, maxsplit: ?int=None) -> list[str]:
+        """Split at occurrences of sep. A non-negative maxsplit limits the
+        number of splits.
+
+        With no separator, split on runs of whitespace and ignore leading
+        and trailing whitespace. An empty separator raises ValueError.
+
+            assert "  red   blue ".split() == ["red", "blue"]
+            assert "a,,b".split(",") == ["a", "", "b"]
+        """
         NotImplemented
     def splitlines   (self, keepends: ?bool=None) -> list[str]:
+        """
+        Split into lines. Keep the line endings when keepends is True. A
+        final line ending adds no extra line.
+
+            assert "a\\nb\\n".splitlines() == ["a", "b"]
+        """
         NotImplemented
     def startswith   (self, prefix: str, start: int=0, end: int=9223372036854775807) -> bool:
+        """Return True if the slice [start:end] starts with prefix."""
         NotImplemented
     def strip        (self, chars: ?str=None) -> str:
+        """
+        Remove characters in chars from both ends. With no argument, remove
+        whitespace.
+
+            assert "abacus".strip("as") == "bacu"
+        """
         NotImplemented
     def upper        (self) -> str:
+        """Return the string with letters converted to uppercase."""
         NotImplemented
     def zfill        (self, width: int) -> str:
+        """
+        Pad on the left with zeros up to width. A leading + or - stays in
+        front of the zeros.
+
+            assert "-42".zfill(5) == "-0042"
+        """
         NotImplemented
 
 @final
@@ -273,157 +554,395 @@ class bytes (atom):
     such a slice copies it. Whether bytes(b) is b itself is not specified.
     """
     def __init__     (self, iterable: Iterable[int]) -> None:
+        """
+        Take one byte per integer in iterable. Each must be in the range 0
+        to 255.
+
+            assert bytes([65, 66, 67]) == b"ABC"
+        """
         NotImplemented
     def capitalize   (self) -> bytes:
+        """Return a copy with the first byte in uppercase and the rest in
+        lowercase. Only ASCII letters change.
+        """
         NotImplemented
     def center       (self, width: int, fillchar: ?bytes=None) -> bytes:
+        """Pad on both sides to a minimum of width bytes.
+
+        The default padding is a space. If given, fillchar must be a single
+        byte.
+        """
         NotImplemented
     def count        (self, sub: bytes, start: int=0, end: int=9223372036854775807) -> int:
+        """Count non-overlapping occurrences of sub in the slice [start:end].
+        """
         NotImplemented
     def decode       (self) -> str:
+        """Decode the bytes as UTF-8. Raise ValueError for invalid UTF-8."""
         NotImplemented
     def endswith     (self, suffix: bytes, start: int=0, end: int=9223372036854775807) -> bool:
+        """Return True if the slice [start:end] ends with suffix."""
         NotImplemented
     def expandtabs   (self, tabsize: ?int=None) -> bytes:
+        """Replace tabs with spaces up to the next tab stop. Tab stops are
+        tabsize columns apart, by default 8.
+        """
         NotImplemented
     def find         (self, sub: bytes, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the first occurrence of sub.
+
+        Search the slice [start:end]. Return -1 if sub is absent.
+        """
         NotImplemented
     @staticmethod
     def from_hex     (s: str) -> bytes:
+        """Read one byte per pair of hexadecimal digits in s.
+
+        Raise ValueError for an odd number of digits or any character other
+        than a hexadecimal digit.
+
+            assert bytes.from_hex("41ff") == bytes([65, 255])
+        """
         NotImplemented
     def hex          (self) -> str:
+        """
+        Return two lowercase hexadecimal digits per byte.
+
+            assert bytes([0, 10, 255]).hex() == "000aff"
+        """
         NotImplemented
     def index        (self, sub: bytes, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the first occurrence of sub.
+
+        Search the slice [start:end]. Raise KeyError if sub is absent.
+        """
         NotImplemented
     def isalnum      (self) -> bool:
+        """Return True if the sequence is nonempty and each byte is an ASCII
+        letter or digit.
+        """
         NotImplemented
     def isalpha      (self) -> bool:
+        """Return True for a nonempty sequence of ASCII letters."""
         NotImplemented
     def isascii      (self) -> bool:
+        """Return True if the sequence is empty or every byte is below 128."""
         NotImplemented
     def isdigit      (self) -> bool:
+        """Return True for a nonempty sequence of ASCII digits."""
         NotImplemented
     def islower      (self) -> bool:
+        """Return True if there is at least one ASCII letter and all ASCII
+        letters are lowercase.
+        """
         NotImplemented
     def isspace      (self) -> bool:
+        """Return True for a nonempty sequence of ASCII whitespace characters.
+        """
         NotImplemented
     def istitle      (self) -> bool:
+        """Return True if there is at least one run of ASCII letters and only
+        the first letter of each run is uppercase.
+        """
         NotImplemented
     def isupper      (self) -> bool:
+        """Return True if there is at least one ASCII letter and all ASCII
+        letters are uppercase.
+        """
         NotImplemented
     def join         (self, iterable: Iterable[bytes]) -> bytes:
+        """Join the items of iterable with this byte sequence between them."""
         NotImplemented
     def ljust        (self, width: int, fillchar: ?bytes=None) -> bytes:
+        """Pad on the right to a minimum of width bytes.
+
+        The default padding is a space. If given, fillchar must be a single
+        byte.
+        """
         NotImplemented
     def lower        (self) -> bytes:
+        """Return a copy with ASCII letters converted to lowercase."""
         NotImplemented
     def lstrip       (self, chars: ?bytes=None) -> bytes:
+        """Remove bytes in chars from the start. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def partition    (self, sep: bytes) -> (bytes,bytes,bytes):
+        """Return the part before the first occurrence of sep, sep itself and
+        the part after it.
+
+        If sep is absent, the first part is the whole byte sequence and the
+        other two are empty.
+        """
         NotImplemented
     def replace      (self, old: bytes, new: bytes, count: ?int=None) -> bytes:
+        """Replace non-overlapping occurrences of old with new, starting at the
+        left. A non-negative count limits the number of replacements.
+        """
         NotImplemented
     def rfind        (self, sub: bytes, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the last occurrence of sub.
+
+        Search the slice [start:end]. Return -1 if sub is absent.
+        """
         NotImplemented
     def rindex       (self, sub: bytes, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the last occurrence of sub.
+
+        Search the slice [start:end]. Raise KeyError if sub is absent.
+        """
         NotImplemented
     def rjust        (self, width: int, fillchar: ?bytes=None) -> bytes:
+        """Pad on the left to a minimum of width bytes.
+
+        The default padding is a space. If given, fillchar must be a single
+        byte.
+        """
         NotImplemented
     def rpartition   (self, sep: bytes) -> (bytes,bytes,bytes):
+        """Return the part before the last occurrence of sep, sep itself and
+        the part after it.
+
+        If sep is absent, the first two parts are empty and the last part is
+        the whole byte sequence.
+        """
         NotImplemented
     def rstrip       (self, chars: ?bytes=None) -> bytes:
+        """Remove bytes in chars from the end. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def split        (self, sep: ?bytes=None, maxsplit: ?int=None) -> list[bytes]:
+        """Split at occurrences of sep. A non-negative maxsplit limits the
+        number of splits.
+
+        With no separator, split on runs of whitespace and ignore leading
+        and trailing whitespace. An empty separator raises ValueError.
+        """
         NotImplemented
     def splitlines   (self, keepends: ?bool=None) -> list[bytes]:
+        """Split into lines. Keep the line endings when keepends is True. A
+        final line ending adds no extra line.
+        """
         NotImplemented
     def startswith   (self, prefix: bytes, start: int=0, end: int=9223372036854775807) -> bool:
+        """Return True if the slice [start:end] starts with prefix."""
         NotImplemented
     def strip        (self, chars: ?bytes=None) -> bytes:
+        """Remove bytes in chars from both ends. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def upper        (self) -> bytes:
+        """Return a copy with ASCII letters converted to uppercase."""
         NotImplemented
     def zfill        (self, width: int) -> bytes:
+        """Pad on the left with zeros up to width. A leading + or - stays in
+        front of the zeros.
+        """
         NotImplemented
 
 @final
 class bytearray (object):
+    """A mutable sequence of bytes.
+
+    Indexing gives an integer from 0 to 255. Assign to an index or slice to
+    change the contents. Methods such as strip and upper return a new
+    bytearray.
+
+        data = bytearray(b"cat")
+        data[0] = 98
+        assert bytes(data) == b"bat"
+    """
     def __init__     (self, val: bytes) -> None:
+        """Copy the bytes of val into a new bytearray."""
         NotImplemented
     def capitalize   (self) -> bytearray:
+        """Return a copy with the first byte in uppercase and the rest in
+        lowercase. Only ASCII letters change.
+        """
         NotImplemented
     def center       (self, width: int, fillchar: ?bytearray=None) -> bytearray:
+        """Pad on both sides to a minimum of width bytes.
+
+        The default padding is a space. If given, fillchar must be a single
+        byte.
+        """
         NotImplemented
     def count        (self, sub: bytearray, start: int=0, end: int=9223372036854775807) -> int:
+        """Count non-overlapping occurrences of sub in the slice [start:end].
+        """
         NotImplemented
     def decode       (self) -> str:
+        """Decode the bytes as UTF-8. Raise ValueError for invalid UTF-8."""
         NotImplemented
     def endswith     (self, suffix: bytearray, start: int=0, end: int=9223372036854775807) -> bool:
+        """Return True if the slice [start:end] ends with suffix."""
         NotImplemented
     def expandtabs   (self, tabsize: ?int=None) -> bytearray:
+        """Replace tabs with spaces up to the next tab stop. Tab stops are
+        tabsize columns apart, by default 8.
+        """
         NotImplemented
     def find         (self, sub: bytearray, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the first occurrence of sub.
+
+        Search the slice [start:end]. Return -1 if sub is absent.
+        """
         NotImplemented
     @staticmethod
     def from_hex     (s: str) -> bytearray:
+        """Read one byte per pair of hexadecimal digits in s.
+
+        Raise ValueError for an odd number of digits or any character other
+        than a hexadecimal digit.
+
+            assert bytearray.from_hex("4142") == bytearray(b"AB")
+        """
         NotImplemented
     def hex          (self) -> str:
+        """Return two lowercase hexadecimal digits per byte."""
         NotImplemented
     def index        (self, sub: bytearray, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the first occurrence of sub.
+
+        Search the slice [start:end]. Raise KeyError if sub is absent.
+        """
         NotImplemented
     def isalnum      (self) -> bool:
+        """Return True if the sequence is nonempty and each byte is an ASCII
+        letter or digit.
+        """
         NotImplemented
     def isalpha      (self) -> bool:
+        """Return True for a nonempty sequence of ASCII letters."""
         NotImplemented
     def isascii      (self) -> bool:
+        """Return True if the sequence is empty or every byte is below 128."""
         NotImplemented
     def isdigit      (self) -> bool:
+        """Return True for a nonempty sequence of ASCII digits."""
         NotImplemented
     def islower      (self) -> bool:
+        """Return True if there is at least one ASCII letter and all ASCII
+        letters are lowercase.
+        """
         NotImplemented
     def isspace      (self) -> bool:
+        """Return True for a nonempty sequence of ASCII whitespace characters.
+        """
         NotImplemented
     def istitle      (self) -> bool:
+        """Return True if there is at least one run of ASCII letters and only
+        the first letter of each run is uppercase.
+        """
         NotImplemented
     def isupper      (self) -> bool:
+        """Return True if there is at least one ASCII letter and all ASCII
+        letters are uppercase.
+        """
         NotImplemented
     def join         (self, iterable: Iterable[bytearray]) -> bytearray:
+        """Join the items of iterable with this byte sequence between them."""
         NotImplemented
     def ljust        (self, width: int, fillchar: ?bytearray=None) -> bytearray:
+        """Pad on the right to a minimum of width bytes.
+
+        The default padding is a space. If given, fillchar must be a single
+        byte.
+        """
         NotImplemented
     def lower        (self) -> bytearray:
+        """Return a copy with ASCII letters converted to lowercase."""
         NotImplemented
     def lstrip       (self, chars: ?bytearray=None) -> bytearray:
+        """Remove bytes in chars from the start. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def partition    (self, sep: bytearray) -> (bytearray,bytearray,bytearray):
+        """Return the part before the first occurrence of sep, sep itself and
+        the part after it.
+
+        If sep is absent, the first part is the whole byte sequence and the
+        other two are empty.
+        """
         NotImplemented
     def replace      (self, old: bytearray, new: bytearray, count: ?int=None) -> bytearray:
+        """Replace non-overlapping occurrences of old with new, starting at the
+        left. A non-negative count limits the number of replacements.
+        """
         NotImplemented
     def rfind        (self, sub: bytearray, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the last occurrence of sub.
+
+        Search the slice [start:end]. Return -1 if sub is absent.
+        """
         NotImplemented
     def rindex       (self, sub: bytearray, start: int=0, end: int=9223372036854775807) -> int:
+        """Return the index of the last occurrence of sub.
+
+        Search the slice [start:end]. Raise KeyError if sub is absent.
+        """
         NotImplemented
     def rjust        (self, width: int, fillchar: ?bytearray=None) -> bytearray:
+        """Pad on the left to a minimum of width bytes.
+
+        The default padding is a space. If given, fillchar must be a single
+        byte.
+        """
         NotImplemented
     def rpartition   (self, sep: bytearray) -> (bytearray,bytearray,bytearray):
+        """Return the part before the last occurrence of sep, sep itself and
+        the part after it.
+
+        If sep is absent, the first two parts are empty and the last part is
+        the whole byte sequence.
+        """
         NotImplemented
     def rstrip       (self, chars: ?bytearray=None) -> bytearray:
+        """Remove bytes in chars from the end. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def split        (self, sep: ?bytearray=None, maxsplit: ?int=None) -> list[bytearray]:
+        """Split at occurrences of sep. A non-negative maxsplit limits the
+        number of splits.
+
+        With no separator, split on runs of whitespace and ignore leading
+        and trailing whitespace. An empty separator raises ValueError.
+        """
         NotImplemented
     def splitlines   (self, keepends: ?bool=None) -> list[bytearray]:
+        """Split into lines. Keep the line endings when keepends is True. A
+        final line ending adds no extra line.
+        """
         NotImplemented
     def startswith   (self, prefix: bytearray, start: int=0, end: int=9223372036854775807) -> bool:
+        """Return True if the slice [start:end] starts with prefix."""
         NotImplemented
     def strip        (self, chars: ?bytearray=None) -> bytearray:
+        """Remove bytes in chars from both ends. With no argument, remove
+        whitespace.
+        """
         NotImplemented
     def upper        (self) -> bytearray:
+        """Return a copy with ASCII letters converted to uppercase."""
         NotImplemented
     def zfill        (self, width: int) -> bytearray:
+        """Pad on the left with zeros up to width. A leading + or - stays in
+        front of the zeros.
+        """
         NotImplemented
 
 @final
 class Msg[A] (value):
+    """A handle to an asynchronous call with result type A.
+
+    Use await to wait for the result. If the call raised an exception, await
+    raises it in the waiting actor.
+    """
     NotImplemented
 
 ## Exceptions ##################################################################################
@@ -434,12 +953,16 @@ class Msg[A] (value):
 # is also a common convention to accept a message as an argument to the
 # constructor, which can be used to override the default message.
 class BaseException (value):
+    """The common base of all exceptions. The error_message attribute holds a
+    description of the error.
+    """
     error_message: str
     # Compiler/runtime metadata: retain the first raise's Show evidence through
     # erased catches, reraises, serialization, and asynchronous propagation.
     @property
     _exception_show: ?value
     def __init__(self, msg: ?str=None) -> None:
+        """Set error_message to msg or to the empty string if msg is None."""
         self.error_message = msg if msg is not None else ""
         self._exception_show = None
 
@@ -448,35 +971,53 @@ class BaseException (value):
         NotImplemented
 
 class SystemExit (BaseException):
+    """A request to exit the program."""
     pass
 
 class KeyboardInterrupt (BaseException):
+    """An interruption from the keyboard."""
     pass
 
 class Exception (BaseException):
+    """The base class for errors normally caught by application code.
+
+    Catching Exception also catches its subclasses. SystemExit and
+    KeyboardInterrupt inherit directly from BaseException.
+    """
     pass
 
 class StopIteration (Exception):
+    """An exception for the end of an iteration. Builtin iterators signal the
+    end by returning nothing().
+    """
     pass
 
 class AssertionError (Exception):
+    """An assertion failed."""
     pass
 
 class LookupError (Exception):
+    """The common base of IndexError and KeyError."""
     pass
 
 class IndexError (LookupError):
+    """An index was out of range. The index attribute holds the offending
+    index.
+    """
     def __init__(self, index: int, msg: ?str=None):
+        """Record the index and an optional error message."""
         self.index = index
         self.error_message = msg if msg is not None else "List index out of range"
 
 
 class KeyError(LookupError):
+    """A lookup failed. The key attribute holds the value that was sought."""
     @property
     key: value
     @property
     _key_render: (bool) -> str
     def __init__[A(Show)](self, key: A, msg: ?str=None):
+        """Keep the missing key and an optional error message."""
         self.key = key
         self.error_message = msg if msg is not None else "Key not found"
         # Keep the original key and its Show policy together. Rendering stays
@@ -485,53 +1026,90 @@ class KeyError(LookupError):
 
 
 class MemoryError (Exception):
+    """An allocation failed."""
     pass
 
 class OSError (Exception):
+    """An operating system operation failed."""
     pass
 
 class FileNotFoundError (OSError):
+    """The file named by the filename attribute could not be found."""
     def __init__(self, filename: str):
+        """Record the path of the missing file."""
         self.error_message = ""
         self.filename = filename
 
 
 class RuntimeError (Exception):
+    """An error during execution with no more specific exception type."""
     pass
 
 class NotImplementedError (RuntimeError):
+    """The requested operation has no implementation."""
     pass
 
 class ValueError (Exception):
+    """An argument has the right type but an invalid value."""
     pass
 
 class ArithmeticError (Exception):
+    """The common base of errors in arithmetic operations."""
     pass
 
 class ZeroDivisionError (ArithmeticError):
+    """A division or remainder operation used a zero divisor."""
     pass
 
 
 ## General protocols ###############################################################################
 
 protocol Freeze[A]:
+    """Take an immutable snapshot of type A.
+
+    Freezing a list, dict or set gives an ilist, idict or iset. The original
+    collection can still change.
+
+        live = {"count": 1}
+        saved = freeze(live)
+        live["count"] = 2
+        assert saved["count"] == 1
+    """
     freeze        : mut() -> A
 
 protocol Identity:
+    """
+    Test whether two references point to the same actor with is and is not.
+
+        console = env.stdio
+        assert console is env.stdio
+    """
     @staticmethod
     __is__        : (Self,Self) -> bool
     @staticmethod
     __isnot__     : (Self,Self) -> bool
 
 protocol Eq:
+    """Compare values for equality with == and inequality with !=.
+
+    Define equality for the type. The default inequality test negates the
+    result.
+    """
     @staticmethod
     __eq__       : (Self,Self) -> bool
     @staticmethod
     __ne__       : (Self,Self) -> bool
     def __ne__(a,b):
+        """Return True if a and b are unequal."""
         return not (a == b)
 
 protocol Ord (Eq):
+    """Compare values with <, <=, > and >=.
+
+    Define equality and the strict comparison a < b. The other comparisons
+    follow from those two. Functions such as min, max and sorted use this
+    ordering.
+    """
     @staticmethod
     __lt__       : (Self,Self) -> bool
     @staticmethod
@@ -542,13 +1120,43 @@ protocol Ord (Eq):
     __ge__       : (Self,Self) -> bool
 
     def __le__(a,b):
+        """Return True if a is less than or equal to b."""
         return a < b or a == b
     def __gt__(a,b):
+        """Return the result of b < a."""
         return b < a
     def __ge__(a,b):
+        """Return the result of b <= a."""
         return b <= a
 
 protocol Logical:
+    """Combine values with &, | and ^.
+
+    On integers these operators work one bit at a time. On sets, & returns
+    the intersection, | the union and ^ the symmetric difference. Each
+    returns a new set and leaves both inputs unchanged.
+
+    A set is mutable. The |= operator adds items to the existing set.
+    Since tags and saved refer to the same set, both contain "api".
+
+        tags = set(["docs"])
+        saved = tags
+        tags |= set(["api"])
+        assert "api" in tags
+        assert "api" in saved
+
+    An iset is immutable. The |= operator creates a new iset and assigns
+    it to tags. The original iset in saved still contains only "docs".
+
+        tags = iset(["docs"])
+        saved = tags
+        tags |= iset(["api"])
+        assert "api" in tags
+        assert "api" not in saved
+
+    The same rule applies to &= and ^=. For bitset and bitarray, all
+    three assignments change the object on the left in place.
+    """
     @staticmethod
     __and__     : (Self,Self) -> Self
     @staticmethod
@@ -565,13 +1173,45 @@ protocol Logical:
     __ixor__    : mut(Self,Self) -> Self
 
     def __iand__(a,b):
+        """By default, return a & b without changing either operand."""
         return a & b
     def __ior__(a,b):
+        """By default, return a | b without changing either operand."""
         return a | b
     def __ixor__(a,b):
+        """By default, return a ^ b without changing either operand."""
         return a ^ b
 
 protocol Plus:
+    """Add values of the same type and supply a starting value for sum.
+
+    For numbers the initial value is zero. For strings and lists, +
+    concatenates and the initial value is empty.
+
+        assert sum(["sun", "rise"]) == "sunrise"
+
+    A list is mutable. The + operator builds a new list. The += operator
+    extends the existing list, so both names and saved include "Lee".
+
+        names = ["Ada"]
+        saved = names
+        assert names + ["Lee"] == ["Ada", "Lee"]
+        assert saved == ["Ada"]
+        names += ["Lee"]
+        assert names == ["Ada", "Lee"]
+        assert saved == ["Ada", "Lee"]
+
+    An ilist is immutable. The += operator creates a new ilist and assigns
+    it to names. The original ilist in saved still contains only "Ada".
+
+        names = ilist(["Ada"])
+        saved = names
+        names += ilist(["Lee"])
+        assert names == ilist(["Ada", "Lee"])
+        assert saved == ilist(["Ada"])
+
+    For bytearrays, + and += work as they do for mutable lists.
+    """
     @staticmethod
     __add__      : (Self,Self) -> Self
     # The in-place form can change its first operand and return it.
@@ -581,9 +1221,26 @@ protocol Plus:
     __zero__     : () -> Self
 
     def __iadd__(a,b):
+        """By default, return a + b without changing either operand."""
         return a + b
 
 protocol Minus:
+    """Subtract values of the same type.
+
+    For sets, a - b returns a new set with the members of a that are
+    absent from b. Both inputs stay unchanged.
+
+    For a mutable set or bitset, a -= b removes the members of b from
+    a in place. For an immutable iset, a -= b assigns a new iset to a.
+    The original iset keeps all its members.
+
+        a = {1, 2, 3}
+        alias = a
+        assert a - {2} == {1, 3}
+        assert alias == {1, 2, 3}
+        a -= {2}
+        assert alias == {1, 3}
+    """
     @staticmethod
     __sub__      : (Self,Self) -> Self
     # The in-place form can change its first operand and return it.
@@ -591,9 +1248,24 @@ protocol Minus:
     __isub__     : mut(Self,Self) -> Self
 
     def __isub__(a,b):
+        """By default, return a - b without changing either operand."""
         return a - b
 
 protocol Times[A] (Plus):
+    """Multiply by a value of type A.
+
+    For sequences, A is int and multiplication repeats the sequence.
+    For a list or bytearray, * returns a new sequence and *= repeats
+    the contents in place. For an ilist, *= assigns a new ilist and
+    leaves the original unchanged.
+
+        xs = [1, 2]
+        alias = xs
+        assert xs * 2 == [1, 2, 1, 2]
+        assert alias == [1, 2]
+        xs *= 2
+        assert alias == [1, 2, 1, 2]
+    """
     @staticmethod
     __mul__      : (Self,A) -> Self
     # The in-place form can change its first operand and return it.
@@ -601,29 +1273,61 @@ protocol Times[A] (Plus):
     __imul__     : mut(Self,A) -> Self
 
     def __imul__(a,b):
+        """By default, return a * b without changing either operand."""
         return a * b
 
 protocol Div[A]:
+    """Divide two values of the same type with / to produce a result of type A.
+
+    For example, dividing two ints gives a float.
+
+        a: int = 7
+        b: int = 2
+        quotient: float = a / b
+        assert quotient == 3.5
+        assert a // b == 3
+    """
     @staticmethod
     __truediv__  : (Self,Self) -> A
     @staticmethod
     __itruediv__ : (Self,Self) -> A
 
     def __itruediv__(a,b):
+        """Return a / b for the assignment a /= b."""
         return a / b
 
 @final
 class hasher(object):
+    """Compute a 64-bit hash from a sequence of byte strings.
+
+    Updating the same hasher twice has the same effect as passing the
+    concatenated bytes in one call.
+
+        h = hasher()
+        h.update(b"ab")
+        h.update(b"c")
+        assert h.finalize() == hash(b"abc")
+    """
     def __init__(self, seed : u64 = 0) -> None:
+        """Start a new hash with the given seed, by default zero."""
         NotImplemented 
 
     def update(self, b : bytes) -> None:
+        """Include the bytes of b in the hash, in order."""
         NotImplemented  
 
     def finalize(self) -> u64:
+        """Return the hash of all bytes supplied so far."""
         NotImplemented  
 
 protocol Hashable (Eq):
+    """Supply a hash for use in a dictionary or set.
+
+    The hash method feeds bytes into the supplied hasher. Equal values must
+    feed it the same data. Do not keep a reference to the hasher after the
+    call. Keep the fields used for equality and hashing unchanged while the
+    value is a key or set member.
+    """
     # Consume h only during this call. It must not be returned, stored, captured
     # by a closure or otherwise retained after hash returns.
     hash : (hasher) -> None
@@ -632,11 +1336,27 @@ protocol Hashable (Eq):
 # array storage.  The initial implementation deliberately supports only the
 # two primary Acton numeric types, int and float.
 protocol ArrayElement:
+    """A value that an array can store directly in a fixed amount of space. The
+    builtin array supports int and float.
+    """
     pass
 
 @final
 class array[A(ArrayElement)] (object):
+    """A fixed-length array of int or float values stored next to each other in
+    memory.
+
+    Items can be replaced. Indices start at zero and a negative index raises
+    IndexError.
+
+        scores: array[float] = array(3)
+        scores[1] = 2.5
+        assert list(scores) == [0.0, 2.5, 0.0]
+    """
     def __init__(self, length: int, initial: ?A=None) -> None:
+        """Fill length positions with initial, or with zero if initial is None.
+        A negative length raises ValueError.
+        """
         NotImplemented
 
 # Fixed-size packed storage for Boolean values.  Unlike sequence indexing,
@@ -647,7 +1367,19 @@ class array[A(ArrayElement)] (object):
 # included, and keep the right operand.
 @final
 class bitarray (object):
+    """A mutable sequence of booleans stored as packed bits.
+
+    Indices start at zero. A negative index raises IndexError. The &
+    operator takes the shorter length. The | and ^ operators take the longer
+    length and treat missing bits as False.
+
+        flags = bitarray(3)
+        flags[1] = True
+        assert list(flags) == [False, True, False]
+    """
     def __init__(self, length: int, initial: bool=False) -> None:
+        """Set all length bits to initial. A negative length raises ValueError.
+        """
         NotImplemented
 
 # A fixed-universe set of non-negative integers backed by packed bits.
@@ -657,31 +1389,90 @@ class bitarray (object):
 # forms &=, |=, -= and ^= change the bitset on the left, its capacity included.
 @final
 class bitset (object):
+    """A set of non-negative integers smaller than its capacity.
+
+    Iteration visits the members in increasing order. Two bitsets are equal
+    if they have the same members, even when their capacities differ.
+
+        seen = bitset(8, [5, 1, 5])
+        assert list(seen) == [1, 5]
+        assert len(seen) == 2
+        assert seen.capacity() == 8
+    """
     def __init__(self, capacity: int, iterable: ?Iterable[int]=None) -> None:
+        """Add the members of iterable to an empty bitset. Raise ValueError for
+        a negative capacity or a member outside the allowed range.
+        """
         NotImplemented
     @staticmethod
     def full(capacity: int) -> bitset:
+        """
+        Return a bitset containing every integer from 0 up to but excluding
+        capacity.
+
+            assert list(bitset.full(4)) == [0, 1, 2, 3]
+        """
         NotImplemented
     def capacity(self) -> int:
+        """Return the number of possible members. Use len for the number
+        present.
+        """
         NotImplemented
 
 @final
 class complex (atom):
+    """A complex number with a real and an imaginary part, both stored as
+    floats.
+    """
     def __init__(self, val: Number) -> None:
+        """Convert val to a complex number. A real value gets an imaginary part
+        of zero.
+        """
         NotImplemented
 
     @staticmethod
     def from_real_imag(real: Real, imag: Real) -> complex:
+        """
+        Make a complex number from its real and imaginary parts.
+
+            z = complex.from_real_imag(3.0, 4.0)
+            assert z.conjugate() == complex.from_real_imag(3.0, -4.0)
+        """
         NotImplemented
 
 @final
 class idict[A(Hashable),B] (value):
+    """An immutable mapping from keys to values.
+
+    Use freeze to take a snapshot of a dict. Combining two idicts with |
+    keeps the value from the right for keys in both.
+
+        defaults = idict([("port", 80)])
+        settings = defaults | idict([("port", 443)])
+        assert settings["port"] == 443
+        assert defaults["port"] == 80
+    """
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
+        """Take key and value pairs from iterable. For repeated keys the last
+        value wins. With no argument, start empty.
+        """
         NotImplemented
 
 @final
 class dict[A(Hashable),B] (object):
+    """A mutable mapping from keys to values. Iteration visits keys in
+    insertion order.
+
+    Assigning to an existing key replaces its value and keeps its position.
+
+        counts = {"red": 1, "blue": 2}
+        counts["red"] += 1
+        assert list(counts.items()) == [("red", 2), ("blue", 2)]
+    """
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
+        """Take key and value pairs from iterable. For repeated keys the last
+        value wins. With no argument, start empty.
+        """
         NotImplemented
 
     mut def reserve(self, n: int) -> None:
@@ -696,7 +1487,13 @@ class dict[A(Hashable),B] (object):
 # An unordered mapping backed by a flat hash table.
 @final
 class flatdict[A(Hashable),B] (object):
+    """A mutable mapping stored in a flat hash table. Iteration order is
+    unspecified. Use dict when insertion order matters.
+    """
     def __init__(self, iterable: ?Iterable[(A,B)]=None) -> None:
+        """Take key and value pairs from iterable. For repeated keys the last
+        value wins. With no argument, start empty.
+        """
         NotImplemented
 
     mut def reserve(self, n: int) -> None:
@@ -705,12 +1502,37 @@ class flatdict[A(Hashable),B] (object):
 
 @final
 class set[A(Hashable)] (object):
+    """
+    A mutable collection of distinct items. Use add to insert an item and
+    discard to remove one.
+
+        tags = set(["red", "red", "blue"])
+        tags.discard("blue")
+        assert tags == set(["red"])
+    """
     def __init__(self, iterable: ?Iterable[A]=None) -> None:
+        """Take the distinct items of iterable, or start empty if it is
+        omitted.
+        """
         NotImplemented
 
 @final
 class iset[A(Hashable)] (value):
+    """An immutable set. Once created, its members never change.
+
+    Use freeze to take a snapshot of a mutable set. An iset can also be
+    a dictionary key or a member of another set.
+
+        tags = set(["docs"])
+        saved = freeze(tags)
+        tags.add("api")
+        assert "api" in tags
+        assert "api" not in saved
+    """
     def __init__(self, iterable: ?Iterable[A]=None) -> None:
+        """Take the distinct items of iterable, or start empty if it is
+        omitted.
+        """
         NotImplemented
 
 ## Number protocols ################################################################################
@@ -733,6 +1555,12 @@ class iset[A(Hashable)] (value):
 #   Integral <--------
 
 protocol Number (Times[Self],Minus):
+    """Support arithmetic with +, -, * and **, unary + and -, and abs.
+
+    For a complex number, real() and imag() give its two components. The
+    conjugate has the opposite imaginary part. Division has a separate
+    protocol, Div, since the result type can differ from the operand type.
+    """
     @staticmethod
     __fromatom__ : (atom) -> Self
 
@@ -745,6 +1573,7 @@ protocol Number (Times[Self],Minus):
     __ipow__     : (Self,Self) -> Self
 
     def __ipow__(a,b):
+        """Return a ** b for the assignment a **= b."""
         return a ** b
 
     __neg__      : () -> Self
@@ -757,6 +1586,11 @@ protocol Number (Times[Self],Minus):
     conjugate    : () -> Self
 
 protocol Real (Number):
+    """A number that can be converted to float and rounded.
+
+    Rounding with round keeps the type of the input. Truncation, floor and
+    ceiling give integral results.
+    """
     __float__    : () -> float
 
     __trunc__    : () -> Integral
@@ -766,13 +1600,29 @@ protocol Real (Number):
     __round__    : (?int) -> Self
 
 protocol RealFloat (Real):
+    """A real number represented in floating point. The builtin float
+    implements this protocol.
+    """
     pass
 
 protocol Rational (Real):
+    """A real number with an integral numerator and denominator.
+
+    For an integer, numerator() gives the integer itself and denominator()
+    gives one.
+    """
     numerator    : () -> Integral
     denominator  : () -> Integral
 
 protocol Integral (Rational,Logical):
+    """Support integer division, remainders, shifts and bitwise operations.
+
+    The quotient and remainder from divmod agree with // and %. Fixed-width
+    integers round the quotient toward zero and bigint rounds it down.
+
+        assert -7 // 3 == -2
+        assert bigint(-7) // bigint(3) == bigint(-3)
+    """
     __int__      : () -> int
     __index__    : () -> int
 
@@ -799,12 +1649,16 @@ protocol Integral (Rational,Logical):
     __irshift__  : (Self,int) -> Self
 
     def __ifloordiv__(a,b):
+        """Return a // b for the assignment a //= b."""
         return a // b
     def __imod__(a,b):
+        """Return a % b for the assignment a %= b."""
         return a % b
     def __ilshift__(a,b):
+        """Return a << b for the assignment a <<= b."""
         return a << b
     def __irshift__(a,b):
+        """Return a >> b for the assignment a >>= b."""
         return a >> b
 
     __invert__   : () -> Self
@@ -1114,27 +1968,77 @@ extension cptr (Eq):
 ## Collection protocols ############################################################################
 
 protocol IIndexed[A (Eq,Show),B]:
+    """Look up a value of type B by a key or index of type A.
+
+    For example, a list takes an integer index and a dictionary takes a key.
+    A missing list position raises IndexError. A missing dictionary key
+    raises KeyError.
+    """
     __getitem__  : (A) -> B
 
 protocol MutIndexed[A (Eq,Show),B] (IIndexed[A,B]):
+    """Assign a value of type B at an index of type A.
+
+    An array lets you replace an item without changing the length of the
+    array.
+    """
     __setitem__  : mut(A,B) -> None
 
 protocol Indexed[A (Eq,Show),B] (MutIndexed[A,B]):
+    """Delete an item with del as well as read and assign it.
+
+    For example, deleting an item from a list moves the following items one
+    position to the left.
+
+        xs = [10, 20, 30]
+        del xs[1]
+        assert xs == [10, 30]
+    """
     __delitem__  : mut(A) -> None
 
 protocol ISliceable[A] (IIndexed[int,A]):
+    """Read a slice of a sequence and return a value of the same type.
+
+    In xs[start:stop:step], stop is excluded. Negative positions count from
+    the end. A negative step traverses the slice backwards.
+
+        assert "abcdef"[1:5:2] == "bd"
+        assert "abc"[::-1] == "cba"
+    """
     __getslice__ : (slice) -> Self
 
 protocol Sliceable[A](ISliceable[A], Indexed[int,A]):
+    """Replace a slice with items from an iterable or delete it with del.
+
+    For a list, assigning to a slice with step 1 can change its length.
+
+        xs = [1, 4]
+        xs[1:1] = [2, 3]
+        assert xs == [1, 2, 3, 4]
+        del xs[1:3]
+        assert xs == [1, 4]
+    """
     __setslice__ : mut(slice,Iterable[A]) -> None
     __delslice__ : mut(slice) -> None
 
 protocol Collection[A] (Iterable[A]):
+    """An iterable with a known length. Use len to count its items.
+
+    A collection can also be built from an iterable of items of type A.
+    """
     @staticmethod
     __fromiter__ : (Iterable[A]) -> Self
     __len__      : () -> int
 
 protocol Container[A(Eq)] (Collection[A]):
+    """
+    Test membership with in and not in. For a mapping these operations test
+    the keys.
+
+        stock = {"apples": 3}
+        assert "apples" in stock
+        assert "pears" not in stock
+    """
     __contains__    : (A) -> bool
     __containsnot__ : (A) -> bool
 
@@ -1154,9 +2058,27 @@ protocol Container[A(Eq)] (Collection[A]):
 #              Sequence
 
 protocol ISequence[A] (ISliceable[A], Collection[A], Times[int]):
+    """A sequence that supports indexing, slicing, concatenation and
+    repetition.
+
+    The reverse iterator visits items from last to first. Both list and
+    ilist implement this protocol.
+    """
     __reversed__ : () -> Iterator[A]
 
 protocol Sequence[A] (ISequence[A], Sliceable[A]):
+    """A mutable sequence of items of type A.
+
+    Use insert(i, x) to put x before position i and append(x) to add it at
+    the end. Use reverse() to reverse the order. All three methods change
+    the sequence in place and return None.
+
+        xs = [1, 3]
+        xs.insert(1, 2)
+        xs.append(4)
+        xs.reverse()
+        assert xs == [4, 3, 2, 1]
+    """
     insert      : mut(int,A) -> None
     append      : mut(A) -> None
     reverse     : mut() -> None
@@ -1177,6 +2099,19 @@ protocol Sequence[A] (ISequence[A], Sliceable[A]):
 #   Mapping <-------------------
 
 protocol IMapping[A(Eq,Show),B] (Container[A], IIndexed[A,B]):
+    """Look up values of type B by keys of type A.
+
+    Use get(key) to return None for a missing key or get_def(key, default)
+    to supply a fallback. Neither adds a key.
+
+    Iteration visits the keys. The methods keys(), values() and items()
+    return iterators over the keys, the values and the (key, value) pairs.
+
+        prices = {"apple": 3}
+        assert prices.get("pear") is None
+        assert prices.get_def("pear", 0) == 0
+        assert "pear" not in prices
+    """
     get         : (A) -> ?B
     get_def     : (A,B) -> B
     keys        : () -> Iterator[A]
@@ -1184,6 +2119,41 @@ protocol IMapping[A(Eq,Show),B] (Container[A], IIndexed[A,B]):
     items       : () -> Iterator[(A,B)]
 
 protocol Mapping[A(Eq,Show), B] (IMapping[A,B], Indexed[A,B]):
+    """A mapping that supports assignment and deletion.
+
+    The setdefault(key, value) method returns the existing value if
+    the key is present. Otherwise it inserts and returns value.
+
+    Use pop(key) to remove a key and return its value. For a missing key,
+    pop returns None and pop_def(key, default) returns default. On a
+    nonempty mapping, popitem() removes and returns a (key, value) pair.
+
+        counts = {"red": 2}
+        assert counts.setdefault("red", 0) == 2
+        assert counts.setdefault("blue", 0) == 0
+        assert counts.pop("blue") == 0
+        assert counts.pop_def("blue", -1) == -1
+
+    A dict is mutable. The update(pairs) method adds or replaces entries
+    in place and returns None. Since settings and saved refer to the same
+    dict, both see the new port.
+
+        settings = {"port": 80}
+        saved = settings
+        settings.update([("port", 443)])
+        assert settings["port"] == 443
+        assert saved["port"] == 443
+
+    An idict is immutable. It implements IMapping and has no update method.
+    The |= operator creates a new idict and assigns it to settings.
+    The original idict in saved still has port 80.
+
+        settings = idict([("port", 80)])
+        saved = settings
+        settings |= idict([("port", 443)])
+        assert settings["port"] == 443
+        assert saved["port"] == 80
+    """
     pop         : mut(A) -> ?B
     pop_def     : mut(A,B) -> B
     update      : mut(Iterable[(A,B)]) -> None
@@ -1207,6 +2177,21 @@ protocol Mapping[A(Eq,Show), B] (IMapping[A,B], Indexed[A,B]):
 
     
 protocol ISet[A (Eq)] (Container[A], Ord, Logical, Minus):
+    """A collection of distinct items with tests for membership and inclusion.
+
+    Use a <= b to test whether a is a subset of b and a < b to require a
+    proper subset. ISet.isdisjoint(a, b) tests whether the sets have no
+    members in common.
+
+    Both the mutable set and the immutable iset implement ISet. Union,
+    intersection, difference and symmetric difference leave both inputs
+    unchanged.
+
+        a = iset([1, 2])
+        b = iset([2, 3])
+        assert a & b == iset([2])
+        assert a ^ b == iset([1, 3])
+    """
     @staticmethod
     isdisjoint  : (Self,Self) -> bool
     @staticmethod
@@ -1219,16 +2204,34 @@ protocol ISet[A (Eq)] (Container[A], Ord, Logical, Minus):
     symmetric_difference:  (Self,Self) -> Self
 
     def union(a,b):
+        """Return the members of either set, as in a | b."""
         return a | b
     def intersection(a,b):
+        """Return the members common to both sets, as in a & b."""
         return a & b
     def difference(a,b):
+        """Return the members of a that are absent from b, as in a - b."""
         return a - b
     def symmetric_difference(a,b):
+        """Return the members that belong to exactly one set, as in a ^ b."""
         return a ^ b
 
 
 protocol Set[A (Eq)] (ISet[A]):
+    """A mutable set of items of type A.
+
+    Use add(x) to include x, discard(x) to remove it if present and
+    update(items) to add all items from an iterable. All three methods
+    change the set in place and return None.
+
+    The pop() method removes and returns one member. It raises ValueError
+    for an empty set or bitset.
+
+        s = set([1, 2])
+        s.update([2, 3])
+        s.discard(4)
+        assert s == set([1, 2, 3])
+    """
     add         : mut(A) -> None
     discard     : mut(A) -> None
     pop         : mut() -> A
@@ -1443,37 +2446,87 @@ _stdin_bytes_on_error_error = ValueError("on_error must not be set when on_stdin
 ## Builtin functions #####################################################
 
 def abs(x : Number) -> Real:
+    """Return the absolute value of x.
+
+    For a complex number, this is its distance from zero.
+
+        assert abs(complex.from_real_imag(3.0, 4.0)) == 5.0
+    """
     return x.__abs__()
 
 def all[A(Bool)](it: Iterable[A]) -> bool:
+    """Return True if all items are true or the iterable is empty.
+
+    Stop at the first item that converts to False.
+    """
     for x in it:
         if bool(x) == False:
             return False
     return True
 
 def any[A(Bool)](it: Iterable[A]) -> bool:
+    """Return True if at least one item is true.
+
+    Stop at the first item that converts to True. Return False for an
+    empty iterable.
+    """
     for x in it:
         if bool(x) == True:
             return True
     return False
 
 def ascii[A(Show)](x: A) -> str:
+    """Return str(x) in quotes, using only ASCII characters.
+
+    Each UTF-8 byte of a non-ASCII character gets its own hex escape.
+
+        assert ascii("é") == r"'\\xc3\\xa9'"
+    """
     NotImplemented
 
 def bin(x: Integral) -> str:
+    """Return x as a binary string with a 0b prefix.
+
+    A minus sign comes before the prefix. A bigint outside the range
+    of int raises ValueError.
+
+        assert bin(-5) == "-0b101"
+    """
     NotImplemented
 
 def chr(i: Integral) -> str:
+    """Return the character with Unicode code point i.
+
+    Raise ValueError if i is outside the range 0 to 0x10ffff or is a
+    surrogate code point.
+
+        assert chr(955) == "λ"
+    """
     NotImplemented
 
 def divmod [A(Integral)] (a : A, b : A) -> (A, A): 
+    """Return the quotient and remainder as the pair (a // b, a % b).
+
+    Fixed-width integers round the quotient toward zero. A bigint
+    rounds it down. Raise ZeroDivisionError if b is zero.
+
+        assert divmod(17, 5) == (3, 2)
+        assert divmod(-8, 3) == (-2, -2)
+        assert divmod(bigint(-8), bigint(3)) == (bigint(-3), bigint(1))
+    """
     return Integral.__divmod__(a,b)
 
 #def enumerate[A](it: Iterable[A], start: ?int) -> Iterator[(int,A)]:
 #     NotImplemented
     
 class enumerate[A](Iterator[(int,A)]):
+    """
+    Pair each item with its position, counting from start.
+
+        assert list(enumerate(["a", "b"], 1)) == [(1, "a"), (2, "b")]
+    """
     def __init__(self, it: Iterable[A], start: ?int=None):
+        """Start counting at zero if start is None."""
         self.itr = iter(it)
         if start is not None:
             self.start = start
@@ -1481,6 +2534,9 @@ class enumerate[A](Iterator[(int,A)]):
             self.start = 0
 
     mut def __next__(self):
+        """Return the next (position, item) pair wrapped in just, or nothing()
+        at the end.
+        """
         nxt = self.itr.__next__()
         if isinstance(nxt,just):
             res = (self.start,nxt.val)
@@ -1490,11 +2546,20 @@ class enumerate[A](Iterator[(int,A)]):
             return nothing()
 
 class filter[A](Iterator[A]):
+    """
+    Yield the items of it for which p returns True, in their original order.
+
+        assert list(filter(lambda n: n > 0, [-1, 2, 0, 3])) == [2, 3]
+    """
     def __init__(self, p: (A)->bool, it: Iterable[A]):
+        """Take an iterator over it and call p only as items are needed."""
         self.p = p
         self.itr = iter(it)
 
     def __next__(self):
+        """Skip items until p accepts one. Return it wrapped in just, or
+        nothing() if none remain.
+        """
         nxt = self.itr.__next__()
         if isinstance(nxt,just):
             x = nxt.val
@@ -1513,30 +2578,64 @@ mut def freeze[A](x: Freeze[A]) -> A:
     return x.freeze()
 
 def hash(x: Hashable) -> u64:
+    """Return the 64-bit hash of x with seed zero."""
     # Implemented in builtin/hasher.zig, with allocation-free specializations
     # for builtins that hash one contiguous buffer.
     NotImplemented
 
 def seed_hash(seed: u64, x: Hashable) -> u64:
+    """Return the 64-bit hash of x using the given seed.
+
+    Equal values must give the same hash for the same seed.
+
+        assert seed_hash(u64(0), "Acton") == hash("Acton")
+    """
     h = hasher(seed)
     x.hash(h)
     return h.finalize()
 
 def hex(i: Integral) -> str:
+    """Return i as a lowercase hexadecimal string with a 0x prefix.
+
+    A minus sign comes before the prefix. A bigint outside the range
+    of int raises ValueError.
+
+        assert hex(-42) == "-0x2a"
+    """
     NotImplemented
 
 def iter(x : Iterable[A]) -> Iterator[A]:
+    """Return an iterator over x.
+
+    If x is already an iterator, iter(x) returns x at its current position.
+    """
     return x.__iter__()
 
 def len(x : Collection[A]) -> int:
+    """Return the number of items in x.
+
+    In a string, each Unicode code point counts as one item.
+
+        assert len("café") == 4
+        assert len("café".encode()) == 5
+    """
     return x.__len__()
 
 class map[A,B](Iterator[B]):
+    """
+    Apply f to each item as the iterator advances.
+
+        assert list(map(lambda n: n * n, [1, 2, 3])) == [1, 4, 9]
+    """
     def __init__(self, f: (A) -> B, it: Iterable[A]):
+        """Save f and take an iterator over it."""
         self.f = f
         self.itr = iter(it)
 
     def __next__(self) -> maybe[B]:
+        """Return the next result of f wrapped in just, or nothing() when the
+        input ends.
+        """
         x = self.itr.__next__()
         if isinstance(x,just):
             return just(self.f(x.val))
@@ -1559,11 +2658,15 @@ class flatmap[A,B](Iterator[B]):
     _inner: ?Iterator[B]
 
     def __init__(self, f: (A) -> Iterator[B], it: Iterable[A]):
+        """Take an iterator over it. Call f as each input item is needed."""
         self._f = f
         self._outer = iter(it)
         self._inner = None
 
     mut def __next__(self) -> maybe[B]:
+        """Return the next item wrapped in just, skipping empty iterators.
+        Return nothing() when all inputs are exhausted.
+        """
         while True:
             inner = self._inner
             if inner is not None:
@@ -1580,6 +2683,13 @@ class flatmap[A,B](Iterator[B]):
         return nothing()
 
 def max [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
+    """Return the largest value among the items and the optional default.
+
+    An empty iterable raises ValueError when dflt is None.
+
+        assert max([2, 5], 10) == 10
+        assert max([], 10) == 10
+    """
     res: ?A = dflt
     for x in it:
         if res is not None:
@@ -1592,6 +2702,13 @@ def max [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
         raise _empty_max_error
 
 def min [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
+    """Return the smallest value among the items and the optional default.
+
+    An empty iterable raises ValueError when dflt is None.
+
+        assert min([2, 5], 0) == 0
+        assert min([], 0) == 0
+    """
     res: ?A = dflt
     for x in it:
         if res is not None:
@@ -1605,12 +2722,14 @@ def min [A(Ord)] (it: Iterable[A], dflt: ?A=None) -> A:
 
 
 def max_def [A(Ord)] (it: Iterable[A], dflt: A) -> A:
+    """Return the largest value, counting dflt as the first item."""
     res = dflt
     for x in it:
         res = x if x > res else res
     return res
 
 def min_def [A(Ord)] (it: Iterable[A], dflt: A) -> A:
+    """Return the smallest value, counting dflt as the first item."""
     res = dflt
     for x in it:
         res = x if x < res else res
@@ -1618,12 +2737,31 @@ def min_def [A(Ord)] (it: Iterable[A], dflt: A) -> A:
 
 
 def next(x : Iterator[A]) -> maybe[A]:
+    """Advance x and return the next item wrapped in just.
+
+    Return nothing() when the iterator is exhausted.
+
+        items = iter(["apple"])
+        item = next(items)
+        assert isinstance(item, just) and item.val == "apple"
+        assert isinstance(next(items), nothing)
+    """
     return x.__next__()
 
 def ord(c: str) -> int:
+    """Return the Unicode code point of the character c.
+
+    Raise ValueError unless c contains exactly one character.
+
+        assert ord("λ") == 955
+    """
     NotImplemented
 
 def pow [A(Number)] (a : A, b : A) -> A:
+    """Return a raised to the power b, as in a ** b.
+
+    For integers, a negative exponent raises ValueError.
+    """
     return Number.__pow__(a,b)
 
 # Show on the positional row carries one renderer for each argument.
@@ -1643,12 +2781,32 @@ def print(*args, sep: str=" ", end: str="\n", err: bool=False, flush: bool=False
     NotImplemented
 
 def repr[A(Show)](x: A) -> str:
+    """Return a string representation of x for debugging.
+
+    For a string, the result includes the surrounding quotes.
+
+        assert repr("Acton") == "'Acton'"
+    """
     return Show.__repr__(x)
 
 def reversed[A](seq : Sequence[A]) -> Iterator[A]:
+    """Return an iterator over seq in reverse order, leaving seq unchanged."""
     return seq.__reversed__()
 
 def round [A(Real)] (x: A, n: ?int=None) -> A:
+    """Round x to n decimal places, keeping the type of x.
+
+    For a float, omit n to round to a whole number. A negative n
+    rounds to the left of the decimal point.
+
+    Halfway cases round toward zero for fixed-width integers and
+    away from zero for float and bigint.
+
+        assert round(3.14159, 2) == 3.14
+        assert round(2.5) == 3.0
+        assert round(15, -1) == 10
+        assert round(bigint(15), -1) == bigint(20)
+    """
     return x.__round__(n)
 
 def serialize(obj: value) -> bytes:
@@ -1665,9 +2823,18 @@ def deserialize(data: bytes) -> value:
     NotImplemented
 
 def sorted [A(Ord)] (iter: Iterable[A]) -> list[A]:
+    """Return a new list with the items of iter in ascending order."""
     NotImplemented
 
 def sum [A(Plus)] (it: Iterable[A], start: ?A=None) -> A:
+    """Return the sum of the items, added from left to right.
+
+    The initial value is start, or the zero value of the item type if
+    start is None. An empty iterable gives the initial value.
+
+        assert sum([2, 3], 10) == 15
+        assert sum(["ab", "cd"]) == "abcd"
+    """
     if start is not None:
         res = start
     else:
@@ -1684,11 +2851,21 @@ def sum [A(Plus)] (it: Iterable[A], start: ?A=None) -> A:
     return res
 
 class zip[A,B](Iterator[(A,B)]):
+    """
+    Pair items at the same position in two iterables. Stop when either input
+    ends.
+
+        assert list(zip(["a", "b", "c"], [1, 2])) == [("a", 1), ("b", 2)]
+    """
     def __init__(self, a: Iterable[A], b: Iterable[B]):
+        """Take an iterator over each of a and b."""
         self.a = iter(a)
         self.b = iter(b)
         
     def __next__(self):
+        """Read from a first, then b. Return the pair wrapped in just, or
+        nothing() if either input has ended.
+        """
         nxta = self.a.__next__()
         if isinstance(nxta,just):
             nxtb = self.b.__next__()
@@ -1697,9 +2874,21 @@ class zip[A,B](Iterator[(A,B)]):
         return nothing()
 
 def gcd(a : bigint, b :bigint) -> bigint:
+    """Return the greatest common divisor of a and b, or zero if both are zero."""
     NotImplemented
 
 def xgcd(a : bigint, b : bigint) -> (bigint, bigint, bigint):
+    """Return the greatest common divisor and its Bézout coefficients.
+
+    The result is a triple (d, s, t) such that d is gcd(a, b) and
+    s * a + t * b == d.
+
+        a = bigint(30)
+        b = bigint(18)
+        d, s, t = xgcd(a, b)
+        assert d == bigint(6)
+        assert s * a + t * b == d
+    """
     NotImplemented
 
 def type(a: ?value) -> str:
@@ -1714,6 +2903,7 @@ def type(a: ?value) -> str:
     NotImplemented
 
 def actorid() -> str:
+    """Return the ID of the current actor as a string."""
     NotImplemented
 
 def _utf8_char_len(data: bytes, i: int) -> int:
@@ -1774,6 +2964,9 @@ actor StringDecoder(cb_out: action(?str) -> None, encoding: ?str="utf-8", on_err
     )
 
     def decode(input: ?bytes) -> None:
+        """Pass complete UTF-8 characters to cb_out. Pass None as input to
+        finish the stream and report any incomplete character.
+        """
         if input is not None:
             data = buf + input
             # Hold back a character that data ends inside. It starts at most
@@ -1874,6 +3067,9 @@ class EnvRTS:
     observations and can change while a query is being read.
     """
     def __init__(self, envcap: _EnvCap, wthreads: int):
+        """Set up the runtime services for the given number of worker threads.
+        Access them through env.rts.
+        """
         self._wthreads = wthreads
 
     def gc(self) -> None:
@@ -2053,6 +3249,16 @@ pure def _rts_io_handles() -> dict[u64, (typ: str, act: u64)]:
 
 @final
 actor Env (wc: WorldCap, args: list[str], wthreads: int, envcap: _EnvCap):
+    """The environment passed to the root actor.
+
+    Read command line arguments from env.argv and use env.cap to access the
+    outside world. The environment also provides standard streams through
+    env.stdio, environment variables through env.vars and child processes
+    through env.process.
+
+    Use env.random for random numbers and env.rts for runtime information
+    and controls.
+    """
     cap = wc
     auth = wc
     argv = args
@@ -2064,6 +3270,7 @@ actor Env (wc: WorldCap, args: list[str], wthreads: int, envcap: _EnvCap):
     random = EnvRandom(envcap)
 
     action def exit(n: int):
+        """Shut down the runtime with exit status n. Use zero for success."""
         NotImplemented
 
 protocol Random:
@@ -2183,6 +3390,7 @@ class EnvRandom():
     from here.
     """
     def __init__(self, envcap: _EnvCap):
+        """Set up the random source available as env.random."""
         pass
 
     mut def rand_u64(self) -> u64:

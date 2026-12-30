@@ -29,14 +29,18 @@ code, h2, .method-signature, .attributes, .module-path { font-family: ui-monospa
 h2, .method-signature, .attributes { font-weight: 400; }
 code, .module-path { font-weight: 650; }
 .declaration-block { margin: 1.6rem 0; padding-top: 1.4rem; border-top: 1px solid var(--line); }
-.module-doc, .docstring, .method-doc { white-space: pre-wrap; tab-size: 4; margin-top: .6rem; }
-pre { white-space: pre-wrap; font: .94rem/1.5 ui-monospace, monospace;
-  margin: 0; padding: 1rem; border-radius: .4rem; background: var(--panel); }
+.module-doc, .docstring { margin-top: .6rem; }
+p { margin: 0; }
+p:not(:first-child), pre:not(:first-child) { margin-top: .85rem; }
+pre, p.lines { white-space: pre-wrap; tab-size: 4; }
+pre { font: .94rem/1.5 ui-monospace, monospace; margin: 0; padding: 1rem;
+  border-radius: .4rem; background: var(--panel); }
 .attributes, .methods { padding-left: 1rem; border-left: 2px solid var(--line); }
 .attribute-item + .attribute-item { margin-top: .25rem; }
 .method-item + .method-item { margin-top: 1rem; }
 .method-signature { background: var(--panel); padding: .35rem .65rem; border-radius: .35rem; }
 .method-doc { margin: .4rem .65rem 0; color: var(--muted); }
+.decorator { display: block; font-size: .875rem; color: var(--muted); }
 .keyword { color: var(--keyword); font-weight: 600; }
 .type, .type-link { color: var(--type); }
 .type-link { text-underline-offset: .17em; }
@@ -60,16 +64,14 @@ a.module-link:hover { background: var(--panel); }
 <main class="container">
 <h1>member_types - Member types</h1>
 
-<div class="module-doc">The documentation shows the types that the type checker gave the members of
-classes, protocols, extensions and actors, also where a module function has
-the same name as a member.</div>
+<div class="module-doc"><p>The documentation shows the types that the type checker gave the members of classes, protocols, extensions and actors, also where a module function has the same name as a member.</p></div>
 <section class="declaration-block">
 <h2 id="def-scale" class="type-context"><code>scale</code>(<span class="param-name">text</span>: <span class="type">str</span>) → <span class="type">str</span></h2>
-<div class="docstring">Return the text as it is</div>
+<div class="docstring"><p>Return the text as it is</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Box" class="type-context"><span class="keyword">class</span> <code>Box</code>(<span class="type">object</span>)</h2>
-<div class="docstring">A box with a value</div>
+<div class="docstring"><p>A box with a value</p></div>
 
 <h3>Attributes</h3>
 <div class="attributes">
@@ -83,13 +85,13 @@ the same name as a member.</div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>scale</code>(<span class="param-name">self</span>, <span class="param-name">factor</span>: <span class="type">int</span>, <span class="param-name">offset</span>: <span class="type">int</span> = 0) → <span class="type">int</span></div>
-<div class="method-doc">Scale the value</div>
+<div class="method-doc"><p>Scale the value</p></div>
 </div>
 </div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Sized" class="type-context"><span class="keyword">protocol</span> <code>Sized</code></h2>
-<div class="docstring">Something with a size</div>
+<div class="docstring"><p>Something with a size</p></div>
 
 <h3>Methods</h3>
 <div class="methods">
@@ -98,13 +100,13 @@ the same name as a member.</div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>scale</code>(<span class="param-name">self</span>, <span class="param-name">factor</span>: <span class="type">int</span>) → <span class="type">int</span></div>
-<div class="method-doc">Scale the size</div>
+<div class="method-doc"><p>Scale the size</p></div>
 </div>
 </div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Rope" class="type-context"><span class="keyword">class</span> <code>Rope</code>(<span class="type">object</span>)</h2>
-<div class="docstring">A rope of some length</div>
+<div class="docstring"><p>A rope of some length</p></div>
 
 <h3>Attributes</h3>
 <div class="attributes">
@@ -120,23 +122,23 @@ the same name as a member.</div>
 </section>
 <section class="declaration-block">
 <h2 id="extension-SizedD_Rope" class="type-context"><span class="keyword">extension</span> <a class="type-link" href="#class-Rope">Rope</a>(<a class="type-link" href="#class-Sized">Sized</a>)</h2>
-<div class="docstring">A rope has a size</div>
+<div class="docstring"><p>A rope has a size</p></div>
 
 <h3>Methods</h3>
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>size</code>(<span class="param-name">self</span>) → <span class="type">int</span></div>
-<div class="method-doc">The length of the rope</div>
+<div class="method-doc"><p>The length of the rope</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>scale</code>(<span class="param-name">self</span>, <span class="param-name">factor</span>: <span class="type">int</span>) → <span class="type">int</span></div>
-<div class="method-doc">Scale the length</div>
+<div class="method-doc"><p>Scale the length</p></div>
 </div>
 </div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Counter" class="type-context"><span class="keyword">actor</span> <code>Counter</code>()</h2>
-<div class="docstring">Counts in steps</div>
+<div class="docstring"><p>Counts in steps</p></div>
 
 <h3>Internal Attributes</h3>
 <div class="attributes">
@@ -147,7 +149,7 @@ the same name as a member.</div>
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>scale</code>(<span class="param-name">factor</span>: <span class="type">int</span>)</div>
-<div class="method-doc">Scale the count</div>
+<div class="method-doc"><p>Scale the count</p></div>
 </div>
 </div>
 </section>

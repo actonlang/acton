@@ -29,14 +29,18 @@ code, h2, .method-signature, .attributes, .module-path { font-family: ui-monospa
 h2, .method-signature, .attributes { font-weight: 400; }
 code, .module-path { font-weight: 650; }
 .declaration-block { margin: 1.6rem 0; padding-top: 1.4rem; border-top: 1px solid var(--line); }
-.module-doc, .docstring, .method-doc { white-space: pre-wrap; tab-size: 4; margin-top: .6rem; }
-pre { white-space: pre-wrap; font: .94rem/1.5 ui-monospace, monospace;
-  margin: 0; padding: 1rem; border-radius: .4rem; background: var(--panel); }
+.module-doc, .docstring { margin-top: .6rem; }
+p { margin: 0; }
+p:not(:first-child), pre:not(:first-child) { margin-top: .85rem; }
+pre, p.lines { white-space: pre-wrap; tab-size: 4; }
+pre { font: .94rem/1.5 ui-monospace, monospace; margin: 0; padding: 1rem;
+  border-radius: .4rem; background: var(--panel); }
 .attributes, .methods { padding-left: 1rem; border-left: 2px solid var(--line); }
 .attribute-item + .attribute-item { margin-top: .25rem; }
 .method-item + .method-item { margin-top: 1rem; }
 .method-signature { background: var(--panel); padding: .35rem .65rem; border-radius: .35rem; }
 .method-doc { margin: .4rem .65rem 0; color: var(--muted); }
+.decorator { display: block; font-size: .875rem; color: var(--muted); }
 .keyword { color: var(--keyword); font-weight: 600; }
 .type, .type-link { color: var(--type); }
 .type-link { text-underline-offset: .17em; }
@@ -60,17 +64,12 @@ a.module-link:hover { background: var(--panel); }
 <main class="container">
 <h1>bar - Bar module - defines shared types and utilities</h1>
 
-<div class="module-doc">This module provides common data structures and utilities
-that are used across the application.</div>
+<div class="module-doc"><p>This module provides common data structures and utilities that are used across the application.</p></div>
 <section class="declaration-block">
 <h2 id="class-Data" class="type-context"><span class="keyword">class</span> <code>Data</code>(<span class="type">object</span>)</h2>
-<div class="docstring">A data container with metadata
-
-This class holds arbitrary data along with metadata
-about when it was created and last modified.
-
-Examples:
-
+<div class="docstring"><p>A data container with metadata</p>
+<p>This class holds arbitrary data along with metadata about when it was created and last modified.</p>
+<p>Examples:</p>
 <pre>&gt;&gt;&gt; d = Data(&quot;hello&quot;, &quot;test-data&quot;)
 &gt;&gt;&gt; d.get_value()
 &quot;hello&quot;</pre></div>
@@ -86,48 +85,40 @@ Examples:
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>__init__</code>(<span class="param-name">self</span>, <span class="param-name">value</span>: <span class="type">str</span>, <span class="param-name">label</span>: <span class="type">str</span>)</div>
-<div class="method-doc">Initialize data with value and label
-
-Args:
+<div class="method-doc"><p>Initialize data with value and label</p>
+<p class="lines">Args:
     value: The data value
-    label: A descriptive label</div>
+    label: A descriptive label</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>get_value</code>(<span class="param-name">self</span>) → <span class="type">str</span></div>
-<div class="method-doc">Get the stored value
-
-Returns:
-    The data value</div>
+<div class="method-doc"><p>Get the stored value</p>
+<p class="lines">Returns:
+    The data value</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>update</code>(<span class="param-name">self</span>, <span class="param-name">new_value</span>: <span class="type">str</span>)</div>
-<div class="method-doc">Update the value
-
-Args:
-    new_value: New value to store
-
-Note:
-    This increments the access count</div>
+<div class="method-doc"><p>Update the value</p>
+<p class="lines">Args:
+    new_value: New value to store</p>
+<p class="lines">Note:
+    This increments the access count</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>get_info</code>(<span class="param-name">self</span>) → <span class="type">str</span></div>
-<div class="method-doc">Get formatted information about this data
-
-Returns:
-    A string with label, value, and count</div>
+<div class="method-doc"><p>Get formatted information about this data</p>
+<p class="lines">Returns:
+    A string with label, value, and count</p></div>
 </div>
 </div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Container" class="type-context"><span class="keyword">class</span> <code>Container</code>[<span class="generic-type" tabindex="0" data-generic="T" data-scope="class-Container" data-tooltip="Generic type T
 Each highlighted T stands for the same type.">T</span>](<span class="type">object</span>)</h2>
-<div class="docstring">A generic container that can hold items of any type
-
-This container maintains a list of items with various
-operations for manipulation and querying.
-
-Type Args:
-    T: The type of items stored in the container</div>
+<div class="docstring"><p>A generic container that can hold items of any type</p>
+<p>This container maintains a list of items with various operations for manipulation and querying.</p>
+<p class="lines">Type Args:
+    T: The type of items stored in the container</p></div>
 
 <h3>Attributes</h3>
 <div class="attributes">
@@ -140,29 +131,25 @@ Each highlighted T stands for the same type.">T</span>]</div>
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>__init__</code>(<span class="param-name">self</span>, <span class="param-name">name</span>: <span class="type">str</span>)</div>
-<div class="method-doc">Create an empty container
-
-Args:
-    name: Container name for identification</div>
+<div class="method-doc"><p>Create an empty container</p>
+<p class="lines">Args:
+    name: Container name for identification</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>add</code>(<span class="param-name">self</span>, <span class="param-name">item</span>: <span class="generic-type" tabindex="0" data-generic="T" data-scope="class-Container" data-tooltip="Generic type T
 Each highlighted T stands for the same type.">T</span>)</div>
-<div class="method-doc">Add an item to the container
-
-Args:
-    item: Item to add
-
-Raises:
-    ValueError: If container is full</div>
+<div class="method-doc"><p>Add an item to the container</p>
+<p class="lines">Args:
+    item: Item to add</p>
+<p class="lines">Raises:
+    ValueError: If container is full</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>get_all</code>(<span class="param-name">self</span>) → <span class="type">list</span>[<span class="generic-type" tabindex="0" data-generic="T" data-scope="class-Container" data-tooltip="Generic type T
 Each highlighted T stands for the same type.">T</span>]</div>
-<div class="method-doc">Get all items
-
-Returns:
-    List of all items in the container</div>
+<div class="method-doc"><p>Get all items</p>
+<p class="lines">Returns:
+    List of all items in the container</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>filter</code>[<span class="generic-type" tabindex="0" data-generic="U" data-scope="class-Container.filter" data-tooltip="Generic type U
@@ -171,17 +158,13 @@ Each highlighted T stands for the same type.">T</span>) → <span class="type">b
 Each highlighted T stands for the same type.">T</span>) → <span class="generic-type" tabindex="0" data-generic="U" data-scope="class-Container.filter" data-tooltip="Generic type U
 Each highlighted U stands for the same type.">U</span>) → <span class="type">list</span>[<span class="generic-type" tabindex="0" data-generic="U" data-scope="class-Container.filter" data-tooltip="Generic type U
 Each highlighted U stands for the same type.">U</span>]</div>
-<div class="method-doc">Filter and transform items
-
-Args:
+<div class="method-doc"><p>Filter and transform items</p>
+<p class="lines">Args:
     predicate: Function to test each item
-    transform: Function to transform matching items
-
-Returns:
-    List of transformed items that match predicate
-
-Examples:
-
+    transform: Function to transform matching items</p>
+<p class="lines">Returns:
+    List of transformed items that match predicate</p>
+<p>Examples:</p>
 <pre>&gt;&gt;&gt; c = Container[int](&quot;numbers&quot;)
 &gt;&gt;&gt; c.add(1)
 &gt;&gt;&gt; c.add(2)
@@ -190,43 +173,35 @@ Examples:
 </div>
 <div class="method-item">
 <div class="method-signature"><code>count</code>(<span class="param-name">self</span>) → <span class="type">int</span></div>
-<div class="method-doc">Get number of items in container
-
-Returns:
-    Number of items</div>
+<div class="method-doc"><p>Get number of items in container</p>
+<p class="lines">Returns:
+    Number of items</p></div>
 </div>
 </div>
 </section>
 <section class="declaration-block">
 <h2 id="def-process_data" class="type-context"><code>process_data</code>(<span class="param-name">d</span>: <a class="type-link" href="#class-Data">Data</a>) → <span class="type">str</span></h2>
-<div class="docstring">Process a data object and return summary
-
-Args:
-    d: Data object to process
-
-Returns:
-    Processed summary string
-
-See Also:
-    Data.get_info: For detailed information</div>
+<div class="docstring"><p>Process a data object and return summary</p>
+<p class="lines">Args:
+    d: Data object to process</p>
+<p class="lines">Returns:
+    Processed summary string</p>
+<p class="lines">See Also:
+    Data.get_info: For detailed information</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-combine_data" class="type-context"><code>combine_data</code>(<span class="param-name">d1</span>: <a class="type-link" href="#class-Data">Data</a>, <span class="param-name">d2</span>: <a class="type-link" href="#class-Data">Data</a>) → <a class="type-link" href="#class-Data">Data</a></h2>
-<div class="docstring">Combine two data objects
-
-Args:
+<div class="docstring"><p>Combine two data objects</p>
+<p class="lines">Args:
     d1: First data object
-    d2: Second data object
-
-Returns:
-    New Data object with combined values</div>
+    d2: Second data object</p>
+<p class="lines">Returns:
+    New Data object with combined values</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="class-DataProcessor" class="type-context"><span class="keyword">actor</span> <code>DataProcessor</code>()</h2>
-<div class="docstring">Actor that processes Data objects
-
-This actor maintains a queue of data objects
-and processes them asynchronously.</div>
+<div class="docstring"><p>Actor that processes Data objects</p>
+<p>This actor maintains a queue of data objects and processes them asynchronously.</p></div>
 
 <h3>Internal Attributes</h3>
 <div class="attributes">
@@ -238,24 +213,21 @@ and processes them asynchronously.</div>
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>enqueue</code>(<span class="param-name">d</span>: <a class="type-link" href="#class-Data">Data</a>)</div>
-<div class="method-doc">Add data to processing queue
-
-Args:
-    d: Data object to process</div>
+<div class="method-doc"><p>Add data to processing queue</p>
+<p class="lines">Args:
+    d: Data object to process</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>process_next</code>() → ?<a class="type-link" href="#class-Data">Data</a></div>
-<div class="method-doc">Process next item in queue
-
-Returns:
-    Processed data or None if queue empty</div>
+<div class="method-doc"><p>Process next item in queue</p>
+<p class="lines">Returns:
+    Processed data or None if queue empty</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>get_stats</code>() → <span class="type">dict</span>[<span class="type">str</span>, <span class="type">int</span>]</div>
-<div class="method-doc">Get processing statistics
-
-Returns:
-    Dict with queue size and processed count</div>
+<div class="method-doc"><p>Get processing statistics</p>
+<p class="lines">Returns:
+    Dict with queue size and processed count</p></div>
 </div>
 </div>
 </section>
@@ -267,27 +239,21 @@ Each highlighted T stands for the same type.
 Requires Plus (+)">T</span>]) → <span class="generic-type" tabindex="0" data-generic="T" data-scope="def-sum_counts" data-tooltip="Generic type T
 Each highlighted T stands for the same type.
 Requires Plus (+)">T</span></h2>
-<div class="docstring">Sum a list of items that support addition
-
-Args:
-    items: List of summable items
-
-Returns:
-    Sum of all items
-
-Raises:
-    ValueError: If list is empty</div>
+<div class="docstring"><p>Sum a list of items that support addition</p>
+<p class="lines">Args:
+    items: List of summable items</p>
+<p class="lines">Returns:
+    Sum of all items</p>
+<p class="lines">Raises:
+    ValueError: If list is empty</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Processable" class="type-context"><span class="keyword">protocol</span> <code>Processable</code>[<span class="generic-type" tabindex="0" data-generic="T" data-scope="class-Processable" data-tooltip="Generic type T
 Each highlighted T stands for the same type.">T</span>]</h2>
-<div class="docstring">Protocol for objects that can be processed
-
-This protocol defines the interface for objects that
-can be processed and transformed into a result of type T.
-
-Type Args:
-    T: The type of the processing result</div>
+<div class="docstring"><p>Protocol for objects that can be processed</p>
+<p>This protocol defines the interface for objects that can be processed and transformed into a result of type T.</p>
+<p class="lines">Type Args:
+    T: The type of the processing result</p></div>
 
 <h3>Methods</h3>
 <div class="methods">
@@ -305,34 +271,28 @@ Each highlighted T stands for the same type.">T</span></div>
 </section>
 <section class="declaration-block">
 <h2 id="extension-ProcessableD_Data" class="type-context"><span class="keyword">extension</span> <a class="type-link" href="#class-Data">Data</a>(<a class="type-link" href="#class-Processable">Processable</a>[<span class="type">str</span>])</h2>
-<div class="docstring">Makes Data implement the Processable protocol
-
-This extension allows Data objects to be processed
-according to the Processable protocol, returning
-string results.</div>
+<div class="docstring"><p>Makes Data implement the Processable protocol</p>
+<p>This extension allows Data objects to be processed according to the Processable protocol, returning string results.</p></div>
 
 <h3>Methods</h3>
 <div class="methods">
 <div class="method-item">
 <div class="method-signature"><code>process</code>(<span class="param-name">self</span>) → <span class="type">str</span></div>
-<div class="method-doc">Process data by converting to uppercase
-
-Returns:
-    Uppercase version of the data value</div>
+<div class="method-doc"><p>Process data by converting to uppercase</p>
+<p class="lines">Returns:
+    Uppercase version of the data value</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>validate</code>(<span class="param-name">self</span>) → <span class="type">bool</span></div>
-<div class="method-doc">Check if data is non-empty
-
-Returns:
-    True if data has content, False if empty</div>
+<div class="method-doc"><p>Check if data is non-empty</p>
+<p class="lines">Returns:
+    True if data has content, False if empty</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>get_metadata</code>(<span class="param-name">self</span>) → <span class="type">dict</span>[<span class="type">str</span>, <span class="type">str</span>]</div>
-<div class="method-doc">Get data metadata
-
-Returns:
-    Metadata including label and access count</div>
+<div class="method-doc"><p>Get data metadata</p>
+<p class="lines">Returns:
+    Metadata including label and access count</p></div>
 </div>
 </div>
 </section>
@@ -341,16 +301,12 @@ Returns:
 Each highlighted T stands for the same type.">T</span>](<span class="param-name">items</span>: <span class="type">list</span>[<a class="type-link" href="#class-Processable">Processable</a>[<span class="generic-type" tabindex="0" data-generic="T" data-scope="def-process_items" data-tooltip="Generic type T
 Each highlighted T stands for the same type.">T</span>]]) → <span class="type">list</span>[<span class="generic-type" tabindex="0" data-generic="T" data-scope="def-process_items" data-tooltip="Generic type T
 Each highlighted T stands for the same type.">T</span>]</h2>
-<div class="docstring">Process a list of processable items
-
-Args:
-    items: List of items implementing Processable protocol
-
-Returns:
-    List of processed results
-
-Examples:
-
+<div class="docstring"><p>Process a list of processable items</p>
+<p class="lines">Args:
+    items: List of items implementing Processable protocol</p>
+<p class="lines">Returns:
+    List of processed results</p>
+<p>Examples:</p>
 <pre>&gt;&gt;&gt; d1 = Data(&quot;hello&quot;, &quot;test&quot;)
 &gt;&gt;&gt; d2 = Data(&quot;world&quot;, &quot;test2&quot;)
 &gt;&gt;&gt; results = process_items([d1, d2])
@@ -377,7 +333,7 @@ Each highlighted A stands for the same type.
 Requires Minus (-), Plus (+)">A</span>, <span class="generic-type" tabindex="0" data-generic="B" data-scope="def-gt" data-tooltip="Generic type B
 Each highlighted B stands for the same type.
 Requires Plus (+)">B</span>)</h2>
-<div class="docstring">Function that takes generic types</div>
+<div class="docstring"><p>Function that takes generic types</p></div>
 </section>
 
 </main>

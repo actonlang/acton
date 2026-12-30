@@ -4914,8 +4914,42 @@ main = do
         let nm = I.NModule [] [] (S.mdoc parsed)
         DocP.printAsciiDoc False nm parsed `shouldBe`
           "example - Title\n\nBody\n\nexample()\n  Summary\n\n  Example\n      if True:\n          pass\n"
-        DocP.printHtmlDoc nm parsed `shouldContain` "Summary\n\nExample\n    if True:\n        pass"
+        DocP.printHtmlDoc nm parsed `shouldContain`
+          "<p>Summary</p>\n<p class=\"lines\">Example\n    if True:\n        pass</p>"
         DocP.printMdDoc nm parsed `shouldContain` "Summary\n\nExample\n    if True:\n        pass"
+
+      it "reflows HTML prose without merging paragraphs, list items or code" $ do
+        let src = unlines
+              [ "\"\"\"Comparisons"
+              , ""
+              , "Use < for"
+              , "strict ordering."
+              , ""
+              , "For example:"
+              , "- The first"
+              , "  item"
+              , "- The second item"
+              , ""
+              , "    if a < b:"
+              , "        return a"
+              , ""
+              , "    return b"
+              , ""
+              , "An example:"
+              , "```acton"
+              , "a = 1"
+              , "b = 2"
+              , ""
+              , "assert a < b"
+              , "```"
+              , "\"\"\""
+              ]
+        parsed <- liftIO $ P.parseModule (S.modName ["example"]) "<example>" src Nothing
+        let html = DocP.printHtmlDoc (I.NModule [] [] (S.mdoc parsed)) parsed
+        html `shouldContain` "<p>Use &lt; for strict ordering.</p>"
+        html `shouldContain` "<p class=\"lines\">For example:\n- The first item\n- The second item</p>"
+        html `shouldContain` "<pre>if a &lt; b:\n    return a\n\nreturn b</pre>"
+        html `shouldContain` "<p>An example:</p>\n<pre>a = 1\nb = 2\n\nassert a &lt; b</pre>"
 
       it "links generic uses to the enclosing class or method that introduced them" $ do
         let src = unlines
