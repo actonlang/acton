@@ -537,17 +537,12 @@ taskSourceFile                          :: GlobalTask -> FilePath
 taskSourceFile t                        = srcFile (gtPaths t) (tkMod (gtKey t))
 
 -- | The translation units to link for this task: its generated files and
--- the .ext.zig next to its source, if it has one. A back job writes the .c
--- last. A stray Zig file from an interrupted job is only usable if the
--- current .c actually requests it. Most modules have no companion.
+-- the .ext.zig next to its source, if it has one.
 taskSources :: C.CompileOptions -> GlobalTask -> IO [FilePath]
 taskSources opts t = do
     hasData <- doesFileExist (generated dataFile)
-    hasZig <- doesFileExist (generated zigLoopFile)
-    usesZig <- if hasZig && not (C.zigCodegen opts) then maybe False snd <$> recordedCodegenInfo (generated cFile)
-                                                    else pure False
     hasExt <- doesFileExist ext
-    return (generated (moduleSourceFile opts) : [generated dataFile | hasData] ++ [generated zigLoopFile | usesZig] ++ [ext | hasExt])
+    return (generated (moduleSourceFile opts) : [generated dataFile | hasData] ++ [ext | hasExt])
   where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
         ext       = ExtSource.extZigFile (taskSourceFile t)
 
@@ -3602,10 +3597,7 @@ data CodegenScope = WholeModule | SelectedNames (Data.Set.Set A.Name)
 -- objects of every module that includes it.
 codegenTag :: C.CompileOptions -> Paths -> A.ModName -> Bool -> B.ByteString -> B.ByteString -> [A.ModName] -> CodegenScope -> B.ByteString
 codegenTag opts paths mn hasNotImpl sourceHash implHash imports scope =
-    let backend = case C.loopBackend opts of
-            Acton.LoopOpt.CLoops   -> "codegen-loop-c-v3"
-            Acton.LoopOpt.ZigLoops -> "codegen-loop-zig-v7"
-    in SHA256.hash (BL.toStrict (encode (backend :: String, implHash, map modNameToString imports, selection, sourcePath, lineSource)))
+    SHA256.hash (BL.toStrict (encode ("codegen" :: String, implHash, map modNameToString imports, selection, sourcePath, lineSource)))
   where emitLines  = not (C.dbg_no_lines opts)
         selection  = case scope of
                        WholeModule         -> Nothing
@@ -3763,15 +3755,15 @@ runBackPasses gopts job shouldWrite onProgress = do
       (lifted, env4)      <- transform BackPassLLift      fst (Acton.LambdaLifter.liftModule env3 converted)
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 lifted >>= witnessStats env4 lifted)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
-      ((_, hBody, cBody, supportBody, zigBody), zigBodies)
-                          <- pass BackPassCodeGen             (do generated <- Acton.CodeGen.generateWithLoops (C.loopBackend opts) supportInclude (bjExtHeader job) (bjExtLang job)
+      ((_, hBody, cBody, supportBody), zigBodies)
+                          <- pass BackPassCodeGen             (do generated <- Acton.CodeGen.generateModule supportInclude (bjExtHeader job) (bjExtLang job)
                                                                                    env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized
                                                                   let zigOf f = f env4 (isJust (bjExtHeader job)) (bjExtLang job)
-                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls boxed, zigOf Acton.CodeGenZig.generate boxed,
+                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls boxed, zigOf Acton.CodeGenZig.generate optimized,
                                                                                         zigOf Acton.CodeGenZig.generateNative relSrcBase boxed) | zigSelected ]))
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
-          c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header ++ (if null zigBody then "" else " zig")) cBody
+          c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header) cBody
           support = Acton.CodeGen.tagged (stampedHex gopts code) supportBody
           -- What the Zig backend writes: the Zig counterpart of the header and
           -- the native C file, tagged with the hash of their own text, as the
@@ -3779,7 +3771,7 @@ runBackPasses gopts job shouldWrite onProgress = do
           zig     = [ (ownTag Acton.CodeGenZig.tagged "zig header" hText, Acton.CodeGenZig.tagged (stampedHex gopts code) zText, ownTag Acton.CodeGen.tagged "native" nText)
                     | (hText, zText, nText) <- zigBodies ]
           ownTag tagged label text = tagged (stampedHex gopts (textTag label text)) text
-          renderAll = render h >> render c >> render support >> render zigBody >> mapM_ (\(zh, z, n) -> render zh >> render z >> render n) zig
+          renderAll = render h >> render c >> render support >> mapM_ (\(zh, z, n) -> render zh >> render z >> render n) zig
       case output of
         PrintHeader -> pass BackPassRender (render h) >> putStrLn h
         PrintCode   -> pass BackPassRender (render c) >> putStrLn c
@@ -3789,10 +3781,6 @@ runBackPasses gopts job shouldWrite onProgress = do
           current <- shouldWrite
           if current
             then pass BackPassWrite (do writeDataFile gopts job
-                                        let zp = generatedPath paths mn zigLoopFile
-                                        if null zigBody
-                                          then doesFileExist zp >>= \exists -> when exists (removeFile zp)
-                                          else writeGenerated zigLoopFile (zigTagPrefix ++ " " ++ stampedHex gopts code ++ "\n" ++ zigBody)
                                         writeGenerated closureSupportFile support
                                         writeUnchanged headerFile h
                                         forM_ zig $ \(zh, z, n) -> do
@@ -4334,9 +4322,6 @@ outputStatus gopts opts outputs = do
              (compilerNewerThan opts . InterfaceFiles.posixNanoseconds . modificationTimeHiRes)
              status
 
-zigTagPrefix :: String
-zigTagPrefix = "// Acton impl hash:"
-
 -- | The status of a module's generated files, in the order generatedFiles
 -- lists them: of the .c and the closure support file against its codegen
 -- tag, and of the header against the tag that the .c records.  The writes
@@ -4348,19 +4333,14 @@ zigTagPrefix = "// Acton impl hash:"
 -- .c records no header, as a missing .c or one that another build of the
 -- compiler wrote does not, the .c decides, and the header only has to
 -- carry a tag.  A module that embeds files has one more file, its data C
--- file, which should carry dataTag. A Zig loop companion carries the same
--- codegen tag as the .c and must be regenerated with it if missing.
+-- file, which should carry dataTag.
 codegenStatus :: C.GlobalOptions -> C.CompileOptions -> Paths -> A.ModName -> B.ByteString -> [InterfaceFiles.EmbeddedFile] -> IO OutputStatus
 codegenStatus gopts opts paths mn code embeds = do
-    info <- recordedCodegenInfo (generatedPath paths mn cFile)
-    let recorded = fst <$> info
-        zigFiles = [ TaggedOutput (generatedLabel zigLoopFile) (generatedPath paths mn zigLoopFile)
-                                  zigTagPrefix (Just (Hashing.hashHex code)) True
-                   | Just (_,True) <- [info] ]
+    recorded <- recordedHeaderTag (generatedPath paths mn cFile)
     dataFiles <- if null embeds then return []
                  else do prefix <- embedPrefix paths mn
                          return [dataFileOutput paths mn (dataTag mn prefix embeds)]
-    outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ zigOutputs ++ dataFiles ++ zigFiles)
+    outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ zigOutputs ++ dataFiles)
   where
     outputOf file recorded
       | generatedLabel file == generatedLabel headerFile = output file recorded False
@@ -4376,14 +4356,15 @@ codegenStatus gopts opts paths mn code embeds = do
       | otherwise                                        = []
     zigOutput file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) Acton.CodeGenZig.zigHashTag
 
--- | Read the matching header tag and the optional Zig companion flag
--- from the first line of the generated .c.
-recordedCodegenInfo :: FilePath -> IO (Maybe (String,Bool))
-recordedCodegenInfo path = either (const Nothing) recorded <$> trySync (withFile path ReadMode hGetLine)
+-- | The tag of the header that a generated .c records on its first line
+-- after the word recordedHeaderLabel, when the file can be read and the
+-- line records one.
+recordedHeaderTag :: FilePath -> IO (Maybe String)
+recordedHeaderTag path = either (const Nothing) recorded <$> trySync (withFile path ReadMode hGetLine)
   where recorded line = do
           rest <- Data.List.stripPrefix Acton.CodeGen.implHashTag line
           case dropWhile (/= recordedHeaderLabel) (words rest) of
-            _ : tag : flags | not (null tag), all isHexDigit tag -> Just (tag, "zig" `elem` flags)
+            _ : tag : _ | not (null tag), all isHexDigit tag -> Just tag
             _                                                -> Nothing
 
 -- | Whether every output carries the tag it should, this build of the

@@ -18,6 +18,7 @@ const bitarray = @import("builtin/bitarray.zig");
 const bitset = @import("builtin/bitset.zig");
 const cell = @import("builtin/cell.zig");
 const function = @import("builtin/function.zig");
+const reduce = @import("builtin/reduce.zig");
 const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
 const tuple_zig = @import("builtin/tuple.zig");
@@ -760,6 +761,96 @@ pub inline fn arrayD_U__setitem_float(a: anytype, index: i64, value: f64) ?*None
 
 pub inline fn arrayD_U__len(a: anytype) i64 {
     return toRef(array.Array, a).?.length;
+}
+
+// The start and the end of range(start, stop). Without a stop it is range(0, start).
+pub inline fn bounds(start: i64, stop: anytype) struct { start: i64, end: i64 } {
+    return if (stop.present != 0) .{ .start = start, .end = stop.value } else .{ .start = 0, .end = start };
+}
+
+// Loops over arrays of floats //////////////////////////////////////////////////
+
+// What the fast version of a loop uses, which LoopOpt planned and which checks
+// the lengths of its arrays before it starts
+
+pub const reduceRows = reduce.reduceRows;
+pub const orderedDot = reduce.orderedDot;
+pub const orderedRows = reduce.orderedRows;
+
+pub inline fn floats(a: anytype) [*]f64 {
+    return elements(f64, toRef(array.Array, a).?);
+}
+
+// As reduceRows, for a src whose columns are not next to each other. False
+// leaves dst untouched, where there is no memory for the copies.
+pub fn reducePanels(comptime T: type, comptime seed: T, rows: i64, depth: i64, cols: i64, dst: [*]T, terms: anytype, src: [*]const T) bool {
+    const work = workspace(depth, reduce.panel_columns) orelse return false;
+    reduce.reducePanels(T, seed, rows, depth, cols, dst, terms, src, work);
+    return true;
+}
+
+// A copy of the matrix src, of rows by cols, in which the elements of a column
+// are next to each other, or null where there is no memory for it
+pub fn transposed(src: [*]const f64, rows: i64, cols: i64) ?[*]f64 {
+    const copy = workspace(rows, cols) orelse return null;
+    var j: i64 = 0;
+    while (j < cols) : (j += 1) {
+        var i: i64 = 0;
+        while (i < rows) : (i += 1) copy[@intCast(j * rows + i)] = src[@intCast(i * cols + j)];
+    }
+    return copy;
+}
+
+// Memory for rows * cols floats, which the collector does not search for
+// pointers, or null where that is more than 8 MiB
+fn workspace(rows: i64, cols: i64) ?[*]f64 {
+    if (cols > @divTrunc((8 << 20) / @sizeOf(f64), rows)) return null;
+    return @ptrCast(@alignCast(common.c.acton__allocator.malloc_atomic(@as(usize, @intCast(rows * cols)) * @sizeOf(f64))));
+}
+
+// The floats of the matrix m, if it has that many rows, each of at least columns
+// elements, that fill its array row by row, or else null
+pub inline fn denseRows(m: anytype, class: anytype, rows: i64, columns: i64) ?[*]f64 {
+    const x = m.?;
+    if (rows <= 0 or rows > x._rows or columns > x._columns or !isDense(m, class, x._rows, x._columns)) return null;
+    const size = std.math.mul(i64, rows, x._columns) catch return null;
+    return if (size > x._data.?.length) null else floats(x._data);
+}
+
+// The eight floats from index start on
+pub inline fn loadFloats(a: anytype, start: i64) vec8 {
+    const x = toRef(array.Array, a).?;
+    if (start < 0 or start > x.length - 8) c.B_array_index_error(if (start < 0 or start >= x.length) start else x.length);
+    return elements(f64, x)[@intCast(start)..][0..8].*;
+}
+
+// Stores values from index start on, up to an index outside the array
+pub inline fn storeFloats(a: anytype, start: i64, values: vec8) void {
+    const x = toRef(array.Array, a).?;
+    if (start >= 0 and start <= x.length - 8) {
+        elements(f64, x)[@intCast(start)..][0..8].* = values;
+    } else {
+        for (@as([8]f64, values), 0..) |value, i| arrayItem(f64, a, start +% @as(i64, @intCast(i))).* = value;
+    }
+}
+
+// Whether m, of the class in base, is a matrix of rows by columns elements
+// that fill its array row by row
+pub inline fn isDense(m: anytype, class: anytype, rows: i64, columns: i64) bool {
+    const x = m.?;
+    return @as(*const Class, @ptrCast(x.class)) == @as(*const Class, @ptrCast(class)) and x._rows == rows and x._columns == columns and
+        x._offset == 0 and x._row_stride == columns and x._column_stride == 1;
+}
+
+extern fn acton_sme_product(rows: i64, depth: i64, cols: i64, a: [*]const f64, b: [*]const f64, dst: [*]f64) callconv(.c) bool;
+
+// Stores the product of the dense matrices a and b, in which each sum is a
+// series of fused multiply-adds, with the matrix unit of the processor. False
+// leaves dst untouched. Only macOS on arm64 has a way to ask for the unit.
+pub inline fn tryProduct(rows: i64, depth: i64, cols: i64, a: [*]const f64, b: [*]const f64, dst: [*]f64) bool {
+    const target = @import("builtin").target;
+    if (comptime target.os.tag != .macos or target.cpu.arch != .aarch64) return false;
+    return acton_sme_product(rows, depth, cols, a, b, dst);
 }
 
 inline fn bitarrayBit(a: *bitarray.Bitarray, index: i64) struct { word: *u64, mask: u64 } {

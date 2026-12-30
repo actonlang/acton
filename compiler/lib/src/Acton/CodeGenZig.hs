@@ -54,6 +54,10 @@ import qualified Acton.Boxing as B
 import qualified Acton.CodeGen as CG
 import Acton.ZigTidy (tidy, plainNames, importModules, zigKeywords, zigPrimitive)
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
+import qualified Acton.LoopOpt as Loop
+import qualified Acton.ZigGen as Kernel
+import Control.Monad (foldM, guard)
+import Control.Monad.State.Strict (State, get, modify, put, runState)
 import Acton.CodeGen ( GenEnv, genEnv, gdefine, ldefine, classdefine, setRet, ret,
                        isGlobal, isDefined, excludeDefined, localDefined,
                        modNames, exposeMsg, exposeMsg', methodname, tableName, witName, conName,
@@ -70,17 +74,17 @@ import Data.Char (isDigit)
 
 -- Entry point --------------------------------------------------------------------------------------
 
--- | The Zig file of a module.
-generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Module -> String
-generate env ext lang m             = importModules True $ plainNames $ tidy $ render $ zModule (zigGenEnv env ext lang m) m
+-- | The Zig file of a module, given the module with the plans for its loops.
+generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Loop.Optimized -> String
+generate env ext lang (Loop.Optimized m plans)
+                                    = importModules True $ plainNames $ tidy $ render $ zModule env1 m
+  where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans }
 
--- | The environment that module m is generated in: as C's, without the loop
--- plans of LoopOpt and their kernels, which only C code calls. ext says
--- whether the module has an .ext.h, and lang is the language of its
--- NotImplemented bodies.
+-- | The environment that module m is generated in. ext says whether the module
+-- has an .ext.h, and lang is the language of its NotImplemented bodies.
 zigGenEnv                           :: Acton.Env.Env0 -> Bool -> ExtLang -> Module -> GenEnv
 zigGenEnv env ext lang m@(Module mn _ _ stmts)
-                                    = modX (CG.moduleGenEnv env Map.empty Map.empty m) $ \x -> x{ CG.extHeaderX = ext && lang == ExtC, CG.extZigX = lang == ExtZig && hasNotImpl stmts,
+                                    = modX (CG.moduleGenEnv env Map.empty m) $ \x -> x{ CG.extHeaderX = ext && lang == ExtC, CG.extZigX = lang == ExtZig && hasNotImpl stmts,
                                                                                                 CG.topNamesX = names, CG.nativeX = native }
   where names                       = HashSet.fromList [ topName mn n | (n,_) <- envOf stmts ]
         native                      = HashSet.fromList [ n | Decl _ ds <- stmts, Class{dname=n,dbody=b} <- ds, CG.nativeLayout b ]
@@ -935,6 +939,7 @@ declFunction env f def@(Def dloc n q p KwdNIL (Just t) b d fx ddoc)
         body
           | hasNotImpl b            = extCall env f t3 (map (genLocal env) (parNames p))
           | Derived c n0 <- n, n0 == getAttrKW = genGetAttr env2 c
+          | Just rows <- CG.versionedRows env2 p b = genVersionedRows env2 rows b
           | otherwise               = genSuite env2 b
         capstone | hasNotImpl b     = empty
                  | fallsThrough b   = text "unreachable;"
@@ -1354,7 +1359,7 @@ genSuite :: GenEnv -> Suite -> Doc
 genSuite env []                     = empty
 genSuite env (initIter : loop : ss)
   | Just plan <- CG.countedRangeLoop env initIter loop ss
-                                    = genCountedRange env plan $+$ genSuite env ss
+                                    = genLoop env ss plan $+$ genSuite env ss
 genSuite env (s:ss)
   | fallsThroughS s                 = genStmt env s $+$ genSuite (declare (excludeDefined env (envOf s)) $ CG.genEnvAfter env s) ss
   | otherwise                       = genStmt env s
@@ -1451,6 +1456,9 @@ genS env (Expr _ e)
   where value e                     = case pushUnwrap e of
                                         Call _ (TApp _ (Var _ q) _) (PosArg x PosNil) KwdNil | q == primCAST -> value x
                                         x -> x
+genS env (Expr _ e)
+  | Just (slot, Just value) <- verifiedAccess env (pushUnwrap e)
+                                    = slot <+> equals <+> value <> semi
 genS env (Expr _ e)                 = text "_ =" <+> genExp' env e <> semi
 genS env (Assign _ [p] e)
     | PVar _ n _ <- p, Just t' <- declaredType env n, isRef t'
@@ -1783,6 +1791,11 @@ genRawExprAs env t (Box _ e)
 genRawExprAs env t e                = gen env (B.unbox t' e)
   where t'                          = boxedRepType t
 
+genCall env ts f p
+  | Var _ q <- f, q == primFixed8Make,
+    Just (a,i) <- CG.floatLoad8 p   = text "rt.loadFloats" <> parens (gen env a <> comma <+> genRawExprAs env tInt i)
+  | Just (slot, Nothing) <- verifiedAccess env (Call NoLoc (tApp f ts) p KwdNil)
+                                    = slot
 genCall env [] (TApp _ e ts) p      = genCall env ts e p
 genCall env [_,t@TUnboxed{}] (Var _ n) (PosArg e PosNil)
   | n == primCAST                   = gen env e    -- the raw value stays the same
@@ -2154,9 +2167,41 @@ genStackRange env n t args          = text "var" <+> storage <> colon <+> declRe
 -- values visited are formed. For range(stop) the counter is the value, and its
 -- last increment can reach INT64_MAX but never pass it. The payload local
 -- holds each value as next on the range would.
-genCountedRange env (bounds, stride, n, payload, consumerEnv, consumer)
-                                    = char '{' $+$ nest 4 (header $+$ loop) $+$ char '}'
-  where local s                     = genLocal env (Derived n (globalName s))
+-- The variable that a counted loop gives the numbers to, if it is one of the
+-- loop alone and nothing else changes it: with the statement that sets it and
+-- those after it
+counterOf env (_, _, _, payload, consumerEnv, s@(Assign _ [PVar _ i (Just (TUnboxed _ t))] e) : body)
+  | t == tInt,
+    CG.maybeJustValueExpr consumerEnv e == Just payload,
+    not (i `HashSet.member` localDefined env),
+    i `notElem` assigned body, payload `notElem` free body
+                                    = Just (s, i, body)
+counterOf _ _                       = Nothing
+
+genCountedRange env range@(bounds, stride, n, payload, consumerEnv, consumer)
+  | stride == 1,
+    Just (s,i,body) <- counterOf env range
+                                    = let end = madeFrom i "_end"
+                                          range' = madeFrom i "_range"
+                                          raw = genRawExprAs env tInt
+                                          bound stop | fixed body stop = ([], raw stop)
+                                                     | otherwise = ([text "const" <+> end <> colon <+> text "i64 =" <+> raw stop <> semi], end)
+                                          -- The start comes first if it is an expression
+                                          (before, start, after, limit) = case bounds of
+                                            RangeTo stop -> let (s,l) = bound stop in (s, text "0", [], l)
+                                            RangeFromTo first stop -> let (s,l) = bound stop in ([], raw first, s, l)
+                                            -- range(x, None) is range(0, x)
+                                            RangeOptional first stop ->
+                                              ([text "const" <+> range' <+> equals <+> text "rt.bounds" <> parens (raw first <> comma <+> genOptRaw env tInt stop) <> semi],
+                                               range' <> text ".start", [], range' <> text ".end")
+                                          bodyEnv = declare (excludeDefined consumerEnv (envOf s)) $ CG.genEnvAfter consumerEnv s
+                                      in genCounter (genLocal env i) before start after limit (genSuite (pushV mLoop bodyEnv) body)
+  | otherwise                       = char '{' $+$ nest 4 (header $+$ loop) $+$ char '}'
+  where -- A number, or a variable that the loop leaves as it is
+        fixed body e                = isJust (CG.rowInt e) || case CG.rowLocal e of
+                                        Just v -> v `HashSet.member` localDefined env && v `notElem` assigned body && rawExpr env (CG.rowUnwrap e)
+                                        Nothing -> False
+        local s                     = genLocal env (Derived n (globalName s))
         counter                     = local "counter"
         first                       = local "first"
         limit                       = local "limit"
@@ -2194,6 +2239,308 @@ genCountedRange env (bounds, stride, n, payload, consumerEnv, consumer)
         loop                        = text "while" <+> parens (counter <+> text "<" <+> end) <+> colon <+> parens (counter <+> text "+= 1") <+> char '{' $+$
                                       nest 4 (value $+$ genSuite (pushV mLoop consumerEnv) consumer) $+$
                                       char '}'
+
+-- Fast loops -----------------------------------------------------------------------------------------
+
+-- A counted loop. One that LoopOpt has a plan for runs in the fast version, if
+-- its arrays turn out to be long enough and apart, and else as it is written:
+-- then a read outside an array raises IndexError where it should, after the
+-- stores in front of it. A plan is for a loop directly in the body of a
+-- function, so the loops within it have none.
+genLoop env ss loop@(bounds, stride, n, payload, consumerEnv, consumer)
+  | RangeTo stop <- bounds, stride == 1, CG.rowInt stop == Just 8,
+    Just (arr,start,vec) <- CG.floatStore8 env payload consumerEnv consumer ss
+                                    = text "rt.storeFloats" <> parens (commaSep id [gen env arr, genRawExprAs env tInt start, genRawExprAs env tFixed8 vec]) <> semi
+  | Just nest0 <- Loop.nested plans n,
+    Just limits <- CG.nestLimits env nest0,
+    Just (nest1,matrices) <- Loop.lowerMatrices (unalias env) nest0 limits
+                                    = genNest env nest1 limits matrices loop
+  | RangeTo stop <- bounds, stride == 1,
+    Just (Loop.DotPlan i acc p) <- Loop.dotPlan plans n stop, counts i
+                                    = genDotProduct env acc p loop
+  | RangeTo stop <- bounds, stride == 1,
+    Just plan <- Loop.pointwise plans n stop, counts (Loop.indexName plan)
+                                    = genPointwise env plan loop
+  | otherwise                       = genCountedRange env loop
+  where plans                       = CG.loopPlansX (envX env)
+        counts i                    = case counterOf env loop of
+                                        Just (_,i',_) -> i == i'
+                                        Nothing       -> False
+
+-- The fast version, unless one of the tests in front of it breaks out of it,
+-- or else the loop as it is written
+genFast guards fast written         = text "loop: {" $+$
+                                      nest 4 (text "fast: {" $+$
+                                              nest 4 (genGuards guards $+$ fast $+$ text "break :loop;") $+$
+                                              char '}' $+$
+                                              written) $+$
+                                      char '}'
+
+-- What comes in front of a fast version: a test that rules it out, or a
+-- constant for the tests after it
+data Guard                          = SlowIf Doc | Const Doc Doc
+
+genGuards []                        = empty
+genGuards (Const v e : gs)          = text "const" <+> v <+> equals <+> e <> semi $+$ genGuards gs
+genGuards (SlowIf t : gs)           = go [t] gs
+  where -- As many tests as fit on a line
+        go ts (SlowIf t : gs)
+          | sum (map ((+ 4) . length . render) (t:ts)) < 80
+                                    = go (t:ts) gs
+        go ts gs                    = text "if" <+> parens (sepWith " or " (reverse ts)) <+> text "break :fast;" $+$ genGuards gs
+
+sepWith s                           = hcat . Data.List.intersperse (text s)
+
+lengthOf a                          = a <> text ".?.length"
+floatsOf a                          = text "rt.floats" <> parens a
+
+-- A name that the compiler makes up from that of a variable, which ZigTidy
+-- gives a plain spelling
+madeFrom n s                        = zident ("$" ++ cnameStr n ++ s)
+
+-- dst[i] = value for every element of dst
+genPointwise env plan loop          = genFast (Const n (lengthOf (array dst)) : SlowIf (n <+> text "== 0") : [ SlowIf (lengthOf (array a) <+> text "<" <+> n) | a <- inputs ]) fast (genCountedRange env loop)
+  where n                           = zident "$count"
+        dst                         = Loop.destination plan
+        inputs                      = Loop.inputs plan
+        array a                     = genQName env (NoQ a)
+        items a                     = floatsOf (array a) <> text "[0..@intCast" <> parens n <> char ']'
+        item a                      = madeFrom a "_item"
+        fast                        = text "for" <+> parens (commaSep items (dst : inputs)) <+> char '|' <> commaSep id (char '*' <> item dst : map item inputs) <> char '|' <+>
+                                      item dst <> text ".*" <+> equals <+> expr (Loop.value plan) <> semi
+        expr (Loop.Load a)
+          | a == dst                = item a <> text ".*"
+          | otherwise               = item a
+        expr (Loop.Coefficient a)   = genRawExprAs env tFloat (eVar a)
+        expr (Loop.Arithmetic op a b) = parens (expr a <+> binPretty op <+> expr b)
+
+-- acc += a[i] * x[i] for every element of a, in order
+genDotProduct env acc p loop        = genFast [SlowIf (n <+> text "< 8"), SlowIf (lengthOf x <+> text "<" <+> n)] fast (genCountedRange env loop)
+  where a                           = genQName env (NoQ (Loop.dotLeft p))
+        x                           = genQName env (NoQ (Loop.dotRight p))
+        n                           = lengthOf a
+        sum                         = genQName env (NoQ acc)
+        fast                        = sum <+> equals <+> text "rt.orderedDot" <>
+                                      parens (commaSep id [zbool (Loop.dotFused p), text "@intCast" <> parens n, floatsOf a, floatsOf x, sum]) <> semi
+
+zbool b                             = text (if b then "true" else "false")
+
+-- A loop nest. After the tests of its plan every index is inside its array, so
+-- it runs on the memory of the arrays, and in a faster order if the plan has
+-- one and its own requirements hold.
+genNest                             :: GenEnv -> Loop.Nest -> Loop.Limits -> [Loop.MatrixAccess] -> (RangeBounds, Integer, Name, Name, GenEnv, Suite) -> Doc
+genNest env nest1@(Loop.Nest _ _ checks _) proof matrices loop@(bounds, stride, n, payload, consumerEnv, consumer)
+                                    = genFast guards fast (genCountedRange env loop)
+  where stops                       = Loop.scheduleBounds proof
+        strict                      = Loop.strictColumn proof
+        widths                      = Loop.differenceBounds proof
+        limits                      = Map.mapWithKey limit stops
+        limit i stop
+          | Just i == strict        = parens (extent stop <+> text "- 1")
+          | otherwise               = extent stop
+        extent e
+          | Just a <- Loop.arrayLength e = lengthOf (array a)
+          | otherwise               = genRawExprAs env tInt e
+        int k                       = text (show (k :: Integer))
+
+        -- The array of a matrix has no name in the program
+        owner a                     = Data.List.find (\(Loop.MatrixAccess _ slot _ _) -> slot == a) matrices
+        array a
+          | Just (Loop.MatrixAccess m _ _ _) <- owner a = matrix m <> text ".?._data"
+          | otherwise               = genQName env (NoQ a)
+        matrix m                    = castTo env (tCon (TC qnMatrix [tFloat])) (eVar m)
+        memory a                    = madeFrom (maybe a (\(Loop.MatrixAccess m _ _ _) -> m) (owner a)) "_floats"
+        arrays                      = Data.List.nub [ a | Loop.Fits _ a _ <- checks ]
+        verified                    = Map.fromList [ (a, element (memory a)) | a <- arrays ]
+        element a i                 = a <> text "[@intCast" <> parens i <> char ']'
+        onMemory vs e               = modX (ldefine [ (slot, NVar (tArray tFloat)) | Loop.MatrixAccess _ slot _ _ <- matrices ] e) $ \x -> x{ CG.verifiedArraysX = vs }
+
+        guards                      = positive ++ concatMap dense matrices ++ indexes ++
+                                      [ Const (memory a) (floatsOf (array a)) | a <- arrays ] ++
+                                      (if null matrices then [] else map (SlowIf . fails) required)
+        -- Empty dimensions take the loop as it is written: an empty reduction
+        -- can still store its first value
+        positive
+          | Just col <- strict      = [ SlowIf (extent (stops Map.! col) <+> text "<= 1") ]
+          | otherwise               = [ SlowIf (extent e <+> text "<= 0") | e <- extents ]
+        extents                     = Data.List.nubBy (\a b -> CG.rowUnwrap a == CG.rowUnwrap b) (Map.elems stops)
+        dense (Loop.MatrixAccess m _ i j)
+                                    = [ SlowIf (text "!rt.isDense" <> parens (commaSep id [matrix m, tableRef env qnMatrix, limits Map.! i, limits Map.! j])) ]
+        indexes                     = reverse (snd (snd (runState (foldM check Map.empty checks) (0 :: Int, []))))
+        -- Each test once
+        require t                   = modify (\(i,gs) -> (i, if render t `elem` [ render t' | SlowIf t' <- gs ] then gs else SlowIf t : gs))
+        check saved c               = case c of
+                                        Loop.Representable b -> bound saved b >> return saved
+                                        Loop.Remember v b -> do d <- bound saved b
+                                                                return (Map.insert v d saved)
+                                        Loop.Fits _ a (Loop.Counter i)
+                                          | Loop.arrayLength (stops Map.! i) == Just a -> return saved
+                                        Loop.Fits _ a b -> do top <- bound saved b
+                                                              require (top <+> text ">=" <+> lengthOf (array a))
+                                                              return saved
+        bound                       :: Map.Map Name Doc -> Loop.Bound -> State (Int,[Guard]) Doc
+        bound saved b               = case b of
+                                        Loop.Fixed e
+                                          | Just k <- CG.rowInt e -> return (int k)
+                                          | isNothing strict, any ((== CG.rowUnwrap e) . CG.rowUnwrap) extents -> return (genRawExprAs env tInt e)
+                                          | otherwise -> do let d = genRawExprAs env tInt e
+                                                            require (d <+> text "< 0")
+                                                            return d
+                                        Loop.Counter i -> return (limits Map.! i <+> text "- 1")
+                                        Loop.Count i -> return (limits Map.! i)
+                                        Loop.Difference i k -> return (extent (widths Map.! (i,k)) <+> text "- 1")
+                                        -- With positive clip sizes, both ends lie in [0, i+1]
+                                        Loop.LowerClip i _ -> return (limits Map.! i)
+                                        Loop.UpperClip i _ -> return (limits Map.! i)
+                                        Loop.Saved v -> return (saved Map.! v)
+                                        Loop.Sum x y -> checked saved "add" x y
+                                        Loop.Scale x y -> checked saved "mul" x y
+        checked saved op x y        = do a <- bound saved x
+                                         b <- bound saved y
+                                         (i,gs) <- get
+                                         let v = zident ("$bound" ++ show i)
+                                         put (i+1, Const v (text ("std.math." ++ op) <> parens (commaSep id [text "i64", a, b]) <+> text "catch break :fast") : gs)
+                                         return v
+
+        choice                      = Loop.scheduleFor stops nest1
+        required                    = case choice of
+                                        Just (Loop.Interchange requirements _ _) -> requirements
+                                        Nothing -> []
+        holds r                     = compareWith r "==" "!=" ">="
+        fails r                     = compareWith r "!=" "==" "<"
+        compareWith r eq ne ge      = case r of
+                                        Loop.Separate a b -> memory a <+> text ne <+> memory b
+                                        Loop.UnitStride e -> genRawExprAs env tInt e <+> text eq <+> text "1"
+                                        Loop.AtLeast i k -> limits Map.! i <+> text ge <+> int k
+                                        Loop.FullSpan i k j -> limits Map.! i <+> text "-" <+> limits Map.! k <+> text eq <+> limits Map.! j <+> text "- 1"
+        -- For matrices the requirements are among the tests in front
+        whenAll requirements body
+          | null matrices           = text "if" <+> parens (sepWith " and " (map holds requirements)) <+> char '{' $+$ nest 4 body $+$ char '}'
+          | otherwise               = body
+        done                        = text "break :loop;"
+        inOrder                     = genCountedRange env (bounds, stride, n, payload, onMemory verified consumerEnv, consumer)
+
+        fast                        = case choice of
+                                        Nothing
+                                          | Just schedule <- Loop.fillSchedule nest1
+                                                    -> genSchedule (onMemory verified env) limits schedule
+                                          | Just (Loop.RowPlan i k y p, requirements) <- Loop.rowPlan nest1 proof
+                                                    -> whenAll requirements (text "rt.orderedRows" <> parens (commaSep id
+                                                          [ zbool (Loop.dotFused p), text "@intCast" <> parens (limits Map.! i), text "@intCast" <> parens (limits Map.! k),
+                                                            memory (Loop.dotLeft p), memory (Loop.dotRight p), memory y ]) <> semi $+$ done) $+$ inOrder
+                                          | otherwise -> inOrder
+                                        Just plan@(Loop.Interchange requirements copy schedule)
+                                                    -> whenAll requirements (reordered plan copy schedule) $+$ (if null matrices then inOrder else empty)
+        reordered plan copy schedule
+          | Just r <- Kernel.reduction (render . localName) madeUp nest1 proof plan
+                                    = genReduction r
+          | Just (Loop.Transpose a j k _) <- copy
+                                    = let columns = madeFrom a "_columns"
+                                          column _ = element columns (genLocal env k <+> text "*" <+> (limits Map.! j) <+> text "+" <+> genLocal env j)
+                                      in text "if (rt.transposed" <> parens (commaSep id [memory a, limits Map.! j, limits Map.! k]) <> text ") |" <> columns <> text "| {" $+$
+                                         nest 4 (genSchedule (onMemory (Map.insert a column verified) env) limits schedule $+$ done) $+$
+                                         char '}'
+          | otherwise               = genSchedule (onMemory verified env) limits schedule $+$ (if null matrices then done else empty)
+        madeUp x                    = render (zident ("$" ++ x))
+        localName a                 = genLocal env (maybe a (\(Loop.MatrixAccess m _ _ _) -> m) (owner a))
+
+        -- The struct holds what a step of a sum reads, and rt has the loops
+        genReduction r              = text "const" <+> sums <+> text "= struct {" $+$
+                                      nest 4 (vcat [ text f <> colon <+> text (argType a) <> comma | (f,a) <- Kernel.fields r ] $+$
+                                              text "pub fn step" <> parens (commaSep id parameters) <+> text "f64 {" $+$
+                                              nest 4 (vcat (map text (Kernel.step r))) $+$ char '}') $+$
+                                      text "};" $+$
+                                      reduce
+          where sums                = zident "$Sums"
+                parameters          = [ text (if null (Kernel.fields r) then "_" else "self") <> text ": @This()" ] ++
+                                      [ parameter (render (localName i)) <> text ": i64" | i <- [Kernel.rows r, Kernel.depth r, Kernel.columns r] ] ++
+                                      [ text (madeUp "sum") <> text ": f64" ] ++
+                                      [ text (madeUp (render (localName a) ++ "_item")) <> text ": f64" | Just a <- [Kernel.panel r] ]
+                parameter x         = text (if x `Set.member` Kernel.unused r then "_" else x)
+                value               = sums <> text "{" <+> commaSep id [ char '.' <> text f <+> equals <+> argument a | (f,a) <- Kernel.fields r ] <+> char '}'
+                extents'            = map (limits Map.!) [Kernel.rows r, Kernel.depth r, Kernel.columns r]
+                arguments           = [text "f64", text (show (Kernel.seed r))] ++ extents' ++ [memory (Kernel.output r), value]
+                reduce
+                  | Just a <- Kernel.panel r
+                                    = text "if (rt.reducePanels" <> parens (commaSep id (arguments ++ [memory a])) <> text ")" <+> done
+                  | otherwise       = product $+$ text "rt.reduceRows" <> parens (commaSep id arguments) <> semi $+$ (if null matrices then done else empty)
+                product             = case Kernel.factors r of
+                                        Just (a,b,strides) ->
+                                          text "if" <+> parens (sepWith " and " ([ genRawExprAs env tInt e <+> text "==" <+> maybe (text "1") (limits Map.!) i | (e,i) <- strides ] ++
+                                                                                 [ text "rt.tryProduct" <> parens (commaSep id (extents' ++ [memory a, memory b, memory (Kernel.output r)])) ])) <+> done
+                                        Nothing -> empty
+        argType Kernel.Buffer{}     = "[*]const f64"
+        argType _                   = "i64"
+        argument (Kernel.Limit i)   = limits Map.! i
+        argument (Kernel.Invariant e) = genRawExprAs env tInt e
+        argument (Kernel.Buffer a)  = memory a
+
+-- A function that passes over the rows of a matrix, or the records of a flat
+-- array, time after time (CG.versionedRows): one test in front of its loops
+-- shows that every index in them is inside the array.
+genVersionedRows env (CG.VersionedRows kind arr len opt stride width) (lengthStmt : body)
+                                    = genSuite env [lengthStmt] $+$
+                                      genFast guards (genSuite rowEnv loops) (genSuite env1 loops) $+$
+                                      genSuite env1 end
+  where (loops, end)                = splitAt 2 body
+        env1                        = declare (excludeDefined env (envOf lengthStmt)) $ CG.genEnvAfter env lengthStmt
+        array                       = genLocal env arr
+        memory                      = madeFrom arr "_floats"
+        rowEnv                      = modX env1 $ \x -> x{ CG.verifiedArraysX = Map.singleton arr (\i -> memory <> text "[@intCast" <> parens i <> char ']') }
+        count                       = genRawExprAs env1 tInt (eVar len)
+        count'                      = madeFrom len "_value"
+        guards
+          | kind == CG.FlatRows     = [ SlowIf (count <+> text "<= 0"), SlowIf (text "@rem" <> parens (count <> comma <+> text (show stride)) <+> text "!= 0"),
+                                        Const memory (floatsOf array) ]
+          | opt                     = [ Const count' (genOptRaw env1 tInt (eVar len)), SlowIf (count' <> text ".present == 0") ] ++ matrix (count' <> text ".value")
+          | otherwise               = matrix count
+        matrix rows                 = [ Const memory (text "rt.denseRows" <> parens (commaSep id [array, tableRef env qnMatrix, rows, text (show width)]) <+> text "orelse break :fast"),
+                                        Const (rowWidth arr) (array <> text ".?._columns") ]
+
+-- The number of elements from one row of a matrix to the next
+rowWidth m                          = madeFrom m "_width"
+
+-- The loops of a plan, whose bounds the tests in front of them have checked
+genSchedule env limits (Loop.Then a b) = genSchedule env limits a $+$ genSchedule env limits b
+genSchedule env limits (Loop.Run ss) = genSuite env ss
+genSchedule env limits (Loop.Counted i body)
+                                    = genCounter (genLocal env i) [] (text "0") [] (limits Map.! i) (steps (ldefine [(i, NVar (TUnboxed NoLoc tInt))] env) body)
+  where steps _ []                  = empty
+        steps e (Loop.Run ss : rest) = genSuite e ss $+$ steps (foldl after e ss) rest
+        steps e (loop : rest)       = genSchedule e limits loop $+$ steps e rest
+        after e s                   = declare (excludeDefined e (envOf s)) $ CG.genEnvAfter e s
+
+-- The loop that runs body with i from start up to end, and what comes before
+-- and after the declaration of i
+genCounter i before start after end body
+                                    = char '{' $+$
+                                      nest 4 (vcat before $+$
+                                              text "var" <+> i <> colon <+> text "i64 =" <+> start <> semi $+$
+                                              vcat after $+$
+                                              text "while" <+> parens (i <+> text "<" <+> end) <+> colon <+> parens (i <+> text "+= 1") <+> char '{' $+$
+                                              nest 4 body $+$
+                                              char '}') $+$
+                                      char '}'
+
+-- The element of an array or matrix that a call of its operations reads or
+-- stores, where the fast version of a loop has checked the index, and the
+-- value to store
+verifiedAccess env (Call _ f (PosArg a (PosArg i rest)) KwdNil)
+  | not (Map.null arrays),
+    Var _ q <- CG.stripTApp f,
+    Just n <- CG.rowLocal a,
+    Just access <- Map.lookup n arrays
+                                    = case rest of
+                                        PosNil | q == primUArrayGetFloat -> Just (access index, Nothing)
+                                        PosArg v PosNil | q == primUArraySetFloat -> Just (access index, value v)
+                                        PosArg j PosNil | q == qnMatrixGetFloat -> Just (access (cell n j), Nothing)
+                                        PosArg j (PosArg v PosNil) | q == qnMatrixSetFloat -> Just (access (cell n j), value v)
+                                        _ -> Nothing
+  where arrays                      = CG.verifiedArraysX (envX env)
+        index                       = genRawExprAs env tInt i
+        cell n j                    = parens (index <+> char '*' <+> rowWidth n) <+> char '+' <+> genRawExprAs env tInt j
+        value v                     = Just (genRawExprAs env tFloat v)
+verifiedAccess _ _                  = Nothing
 
 -- A for-loop over a builtin collection, as CG.genStackIterator: the
 -- iterator object lives in the frame. C declares it at function scope; here

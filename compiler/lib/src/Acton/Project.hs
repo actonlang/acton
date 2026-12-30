@@ -37,7 +37,6 @@ module Acton.Project
   , cFile
   , headerFile
   , closureSupportFile
-  , zigLoopFile
   , zigHeaderFile
   , generatedFiles
   , dataFile
@@ -438,10 +437,6 @@ cFile                   = GeneratedFile "c"       ".c"
 headerFile              = GeneratedFile "h"       ".h"
 closureSupportFile      = GeneratedFile "support" ".closures.inc"
 
--- | Present only when this module calls generated Zig kernels.
-zigLoopFile             :: GeneratedFile
-zigLoopFile             = GeneratedFile "zig" ".loops.zig"
-
 -- | The files the back passes generate for every module.
 generatedFiles          :: [GeneratedFile]
 generatedFiles          = [cFile, headerFile, closureSupportFile]
@@ -480,7 +475,7 @@ rootBinaryName paths test mn = (if test then ".test_" else "") ++ moduleLabel pa
 
 -- | All files generated for a module.
 moduleOutputs           :: Paths -> A.ModName -> [FilePath]
-moduleOutputs paths mn  = tyDbPath paths mn : map (generatedPath paths mn) (zigLoopFile : dataFile : generatedFiles ++ zigFiles) ++
+moduleOutputs paths mn  = tyDbPath paths mn : map (generatedPath paths mn) (dataFile : generatedFiles ++ zigFiles) ++
                           [ rootStubPath paths test mn | test <- [False, True] ]
 
 -- | Whether 'file' names an Acton source file.
@@ -609,7 +604,7 @@ enumerateProjectModules ctx = do
 
         let mods = hand ++ [ (derivedFile mn, projectModName proj (A.modPath mn)) | mn <- derivedMods ]
             -- The generated files of a module, as paths under the types directory.
-            generated mn = [ joinPath (A.modPath mn) ++ generatedSuffix file | file <- zigLoopFile : dataFile : generatedFiles ++ zigFiles ]
+            generated mn = [ joinPath (A.modPath mn) ++ generatedSuffix file | file <- dataFile : generatedFiles ++ zigFiles ]
             shared = M.filter ((> 1) . length) (M.fromListWith (++) [ (path, [f]) | (f, mn) <- mods, path <- generated mn ])
 
         unless (M.null shared) $
@@ -633,8 +628,7 @@ pruneMissingModuleOutputs ctx paths = do
       let keep = Data.Set.fromList (concatMap (moduleOutputs paths . snd) mods)
       files <- getFilesRecursive typesRoot
       tyDbs <- InterfaceFiles.listInterfaceDirsRecursive typesRoot
-      let generated path = takeExtension path `elem` extensions || generatedSuffix zigLoopFile `isSuffixOf` path
-          outputs = filter generated files ++ tyDbs
+      let outputs = filter ((`elem` extensions) . takeExtension) files ++ tyDbs
       mapM_ removePathForcibly (filter (`Data.Set.notMember` keep) outputs)
   where extensions = map (takeExtension . generatedSuffix) (generatedFiles ++ zigFiles)
 

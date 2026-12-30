@@ -22,9 +22,8 @@ mut def axpy(alpha: float, x: array[float], y: array[float]):
         y[i] = alpha * x[i] + y[i]
 ```
 
-The C loop uses `alpha` directly. The Zig kernel receives each distinct
-coefficient once by value. A coefficient updated in the loop, a shifted
-read, an arbitrary call or a second store prevents this transformation.
+A coefficient updated in the loop, a shifted read, an arbitrary call or a
+second store prevents this transformation.
 
 [Codegen](codegen.md) confirms the counted range visits every destination
 index from zero in steps of one. If each input is at least as long as the
@@ -299,7 +298,7 @@ for i in range(nr):
         output[i * nc + j] = total
 ```
 
-If direct interchange is unavailable, the default C backend can copy one read-only
+If direct interchange is unavailable, generated C can copy one read-only
 input into a temporary with `tmp[k * nc + j] = b[j * nk + k]` before the
 outer loop. All `nr` rows reuse that copy. The interchanged loop reads
 consecutive columns and preserves the order of terms in each sum.
@@ -317,37 +316,58 @@ from the runtime. If the size test fails or the allocator returns null,
 it uses the original-order hoisted loop. A failed bounds check still
 runs the original checked loop from the beginning.
 
-## Experimental Zig backend
+## The loops in generated Zig
 
-C is the default. To try the experimental backend, build the same Acton
-project with the following command.
+The C and the Zig code generators execute the same plans. `Acton.CodeGenZig`
+puts the two versions of a loop in one block.
 
-```sh
-acton build --fast --loop-backend=zig
+```zig
+loop: {
+    fast: {
+        const count = y.?.length;
+        if (count == 0 or x.?.length < count) break :fast;
+        for (rt.floats(y)[0..@intCast(count)], rt.floats(x)[0..@intCast(count)]) |*y_item, x_item| y_item.* = (alpha * x_item) + y_item.*;
+        break :loop;
+    }
+    const i_end: i64 = rt.arrayD_U__len(y);
+    var i: i64 = 0;
+    while (i < i_end) : (i += 1) {
+        _ = rt.arrayD_U__setitem_float(y, i, (alpha * rt.arrayD_U__getitem_float(x, i)) + rt.arrayD_U__getitem_float(y, i));
+    }
+}
 ```
 
-The option also works with file compilation and `acton run`. Use
-`--loop-backend=c` or omit the option to return to C. Switching backends
-regenerates implementation files without changing the public interface.
-
-Both backends use the same LoopOpt analysis. For eligible pointwise
-expressions, interchanged reductions (including matrix products and
-squared distances), and full convolutions, `Acton.ZigGen` emits scalar
-Zig with strict floating-point arithmetic. The Zig compiler can vectorise
-independent iterations. Each sum keeps its original accumulation order.
+A failed check breaks out of `fast`, before the first write, and the loop as
+it is written runs from the start. Then a write that comes before an indexing
+error is preserved. The Zig compiler can vectorise independent iterations.
+Each sum keeps its order of accumulation.
 
 For a dense output indexed by `i * cols + j`, an interchanged reduction
-can use `reduceRows` in `base/builtin/reduce.zig`. ZigGen emits a function
-that takes the current sum and returns the next sum. For example, it
-returns `acc + x * y` for ordinary arithmetic and `@mulAdd(f64, x, y, acc)`
-for explicit FMA. Zig specialises the traversal at compile time for the
-element type, literal seed and update function. The dimensions, input
-pointers and strides remain runtime parameters. Only the output must be
-disjoint from the inputs.
+can use `reduceRows` in `base/builtin/reduce.zig`. `Acton.ZigGen` writes a
+struct with the values that a term of the sum needs and the function `step`,
+which takes the current sum and returns the next one.
+
+```zig
+const Sums = struct {
+    a: [*]const f64,
+    n: i64,
+    b: [*]const f64,
+    p: i64,
+    pub fn step(self: @This(), i: i64, k: i64, j: i64, sum: f64) f64 {
+        return @mulAdd(f64, self.a[@intCast((i * self.n) + k)], self.b[@intCast((k * self.p) + j)], sum);
+    }
+};
+rt.reduceRows(f64, 0.0, m, n, p, out_floats, Sums{ .a = a_floats, .n = n, .b = b_floats, .p = p });
+```
+
+This is the step for an explicit FMA. For ordinary arithmetic it returns
+`sum + (x * y)`. Zig specialises the traversal at compile time for the element
+type, literal seed and `step`. Only the output must be disjoint from the
+inputs.
 
 `reduceRows` keeps partial sums for 16 independent columns in a Zig
 vector, starting each lane at the seed. Each lane accumulates in increasing
-`k` order, with the rounding specified by the update function. The loop
+`k` order, with the rounding specified by `step`. The loop
 writes each block once per pass. If 8 to 15 columns remain, it processes
 one more block of 8. A scalar loop handles the last 0 to 7 columns without
 evaluating any out-of-range terms. These block sizes are internal to the
@@ -365,8 +385,8 @@ register blocking. The thresholds are a performance heuristic.
 
 When LoopOpt proves that every read of one input is at
 `j * depth + k`, a dense reduction such as squared distances can use
-`reducePanels`. Generated C checks that `depth <= 16384` before allocating
-one buffer of `64 * depth` doubles, at most 8 MiB. Zig transposes up to 64
+`reducePanels`. It allocates one buffer of `64 * depth` doubles, if that is at
+most 8 MiB, transposes up to 64
 columns at a time into that buffer and uses them for every output row
 before reusing the buffer. This works even when a full transpose would
 exceed the limit. The last panel may be short. Only the transposed input
@@ -374,20 +394,10 @@ uses panel-local indices. Other inputs retain the original column index,
 and the output stride and cache-blocking decision use the full width.
 
 Other supported schedules, including padded outputs and full convolutions,
-still use loops emitted directly by ZigGen. Those schedules and the default
-C backend retain the full transpose where required, with the same 8 MiB cap.
-
-Generated C checks bounds, strides and aliasing before calling Zig once for
-the operation. Unsupported schedules retain the C implementation. If the
-workspace would exceed the limit or allocation fails, the original-order
-loop runs on the input buffers. Failed bounds checks select the checked
-loop from the start, preserving writes preceding an error.
-
-A module that calls Zig kernels gets a sibling `*.loops.zig` file next to
-its generated C. The builder imports the selected modules' kernels under
-one Zig root per library. The C file records whether a companion is needed
-so an incremental build can regenerate a missing file and remove one that
-has become obsolete.
+become loops in the function itself. Those schedules and generated C retain
+the full transpose where required, with the same 8 MiB cap. If the workspace
+would exceed the limit or allocation fails, the original-order loop runs on
+the input buffers.
 
 ### Dot products and matrix-vector multiplication
 
@@ -399,10 +409,11 @@ for k in range(len(a)):
     total += a[k] * x[k]
 ```
 
-With at least eight elements and a sufficiently long `x`, the Zig backend
+With at least eight elements and a sufficiently long `x`, generated Zig
 passes the incoming sum to `orderedDot`. This is a plain scalar loop in
 Zig. Its products can be computed in parallel while the additions stay in
-source order. Short inputs use the original checked C loop.
+source order. Short inputs use the original checked loop. Generated C has only
+that loop.
 
 For a dense row-major matrix, the following loop has independent sums
 provided that the output buffer is separate from both inputs.
@@ -422,13 +433,13 @@ kernels use separate multiplication and addition for ordinary arithmetic.
 An explicit `std.math.fma` update selects `@mulAdd` at compile time.
 
 With fewer than eight rows, fewer than two columns or overlapping output
-and input storage, the original row order runs in C. Failed bounds or
-overflow guards select checked C so that earlier rows are written before
-any indexing error is raised.
+and input storage, the original row order runs. Failed bounds or overflow
+guards select the checked loop so that earlier rows are written before any
+indexing error is raised.
 
 ### Dense products on Apple silicon
 
-With `--loop-backend=zig`, a row-major matrix product can use Arm's
+In generated Zig, a row-major matrix product can use Arm's
 Scalable Matrix Extension (SME) on supported macOS arm64 machines.
 The source requests single rounding explicitly.
 
@@ -444,19 +455,19 @@ for i in range(m):
 LoopOpt recognises two direct array reads with zero base offsets after
 interchange. The accumulator must start at positive zero. The same
 analysis accepts running indices when their initial values and increments
-give the same addresses. ZigGen checks any dynamic strides against
+give the same addresses. The generated code checks any dynamic strides against
 `(depth, 1)` for the left input and `(n, 1)` for the right. The existing
 bounds, storage, and minimum size checks still apply, including at least
 16 columns and two terms per sum. Ordinary multiply-add expressions,
 squared distances and transposed panels keep their existing schedules.
 
-The generated kernel tries `tryProduct` before `reduceRows`. On other
+The generated code tries `tryProduct` before `reduceRows`. On other
 targets the compiler removes that branch. On macOS arm64,
 `base/builtin/sme.zig` checks for SME2 and FP64 outer products before
 executing any SME instructions. The calling thread must have a 64-byte
 streaming vector length and no active streaming mode or live or pending
 matrix state. A call that cannot use SME returns before touching the
-output, so the portable Zig update can run with the original inputs.
+output, so `reduceRows` can run with the original inputs.
 The same fallback applies if the workspace would exceed 8 MiB or its
 allocation fails. Failed bounds checks still use the original checked
 Acton accesses.

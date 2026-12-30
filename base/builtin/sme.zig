@@ -40,7 +40,12 @@ fn skip(state: Mode, reason: []const u8) bool {
     return false;
 }
 
-pub fn product(rows: i64, depth: i64, cols: i64, a: CP, b: CP, c: P) bool {
+// The one copy of product in a program, which rt.tryProduct calls
+comptime {
+    @export(&product, .{ .name = "acton_sme_product" });
+}
+
+fn product(rows: i64, depth: i64, cols: i64, a: CP, b: CP, c: P) callconv(.c) bool {
     const state = mode();
     if (state == .off or state == .trace_off) return skip(state, "portable: disabled or unavailable\n");
     if (rows <= 0 or depth <= 0 or cols <= 0) return false;
