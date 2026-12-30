@@ -5,6 +5,36 @@ runtime. Use `SizedMatrix[R, C, A]` from `std.linalg` when you also want
 the compiler to check dimensions. Both use the same mutable storage.
 The element type can be `int` or `float`.
 
+## Multiplying matrices
+
+```python
+import std.linalg as la
+
+actor main(env):
+    action def __startup__():
+        a: la.SizedMatrix[2, 3, int] = la.filled(2)
+        b: la.SizedMatrix[3, 4, int] = la.filled(5)
+        c = la.sized_product(a, b)
+        print(c.shape())
+        print(c[0, 0])
+        env.exit(0)
+```
+
+The result has type `SizedMatrix[2, 4, int]` and each entry is 30. The
+signature of `sized_product` uses the same length variable for the number
+of columns of the left operand and the number of rows of the right operand.
+Changing the type of `b` to `SizedMatrix[5, 4, int]` gives a compile-time
+length mismatch.
+
+For dimensions obtained at runtime, call `la.product(a, b)` on ordinary
+matrices. Incompatible dimensions raise `ValueError`. Both functions use
+the same product loop and allocate a fresh result. With zero terms to
+sum, each output entry is zero.
+
+The product requires `ArrayElement` and `Times[A]`. Each sum runs in
+increasing index order. Floating-point multiplication and addition
+[round separately](../primitives/float.md#rounding-a-multiply-and-add).
+
 ## Constructing a sized matrix
 
 The expected type supplies the dimensions. For example, inside a function
@@ -13,6 +43,7 @@ that imports `std.linalg as la` you can write
 ```python
 a: la.SizedMatrix[2, 3, float] = la.zeros()
 b: la.SizedMatrix[3, 3, float] = la.identity()
+c = la.sized_product(a, b)
 ```
 
 - `zeros()` and `filled(value)` allocate new matrices.

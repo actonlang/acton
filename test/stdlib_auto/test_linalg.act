@@ -1,4 +1,5 @@
 import std.linalg as la
+import std.math
 from matrix import matrix
 from std.fixedarray import FixedArray, from_iterable
 
@@ -80,12 +81,98 @@ def check_construction():
 
     unit: la.SizedMatrix[3, 3, float] = la.identity()
     m: la.SizedMatrix[3, 2, float] = la.filled(-2.0)
-    assert unit[0, 0] == 1.0 and unit[1, 0] == 0.0
-    assert m[1, 0] == -2.0
+    m[1, 0] = 3.0
+    p = la.sized_product(unit, m)
+    for i in range(3):
+        for j in range(2):
+            assert p[i, j] == m[i, j]
+    p[1, 0] = 0.0
+    assert m[1, 0] == 3.0
+
+
+def check_product():
+    a: la.SizedMatrix[2, 3, int] = la.zeros()
+    for i in range(2):
+        for j in range(3):
+            a[i, j] = 3 * i + j + 1
+    b: la.SizedMatrix[3, 4, int] = la.filled(1)
+    p: la.SizedMatrix[2, 4, int] = la.sized_product(a, b)
+    assert p[0, 0] == 6 and p[1, 3] == 15
+    try:
+        invalid = la.product(a.as_matrix(), a.as_matrix())
+    except ValueError:
+        pass
+    else:
+        raise ValueError("accepted incompatible dynamic dimensions")
+
+    # The right input has both a nonzero offset and non-unit column stride.
+    left: la.SizedMatrix[2, 3, float] = la.zeros()
+    for i in range(2):
+        for k in range(3):
+            left[i, k] = float(i * 3 + k + 1)
+    storage: matrix[float] = matrix(21, 5, -1.0)
+    right: la.SizedMatrix[3, 19, float] = la.SizedMatrix(storage.view(1, 20, 1, 4).transpose())
+    for j in range(19):
+        for k in range(3):
+            storage[j + 1, k + 1] = float(3 * j + k + 1)
+    result = la.sized_product(left, right)
+    assert result.shape() == (2, 19)
+    for j in range(19):
+        assert result[0, j] == float(14 + j * 18)
+        assert result[1, j] == float(32 + j * 45)
+
+    x: la.SizedMatrix[2, 0, float] = la.zeros()
+    y: la.SizedMatrix[0, 3, float] = la.zeros()
+    z = la.sized_product(x, y)
+    assert z.shape() == (2, 3)
+    for i in range(2):
+        for j in range(3):
+            assert z[i, j] == 0.0
+    assert la.dot_view(x.row(1), y.column(2)) == 0.0
+    assert la.sized_product(y, y.transpose()).shape() == (0, 0)
+
+
+def check_rounding():
+    # The second product is 1 - 2**-54. It rounds to 1 before adding -1.
+    delta = std.math.ldexp(1.0, -27)
+    a: la.SizedMatrix[1, 2, float] = la.zeros()
+    a[0, 0] = -1.0
+    a[0, 1] = 1.0 + delta
+    b: la.SizedMatrix[2, 19, float] = la.filled(1.0)
+    for j in range(19):
+        b[1, j] = 1.0 - delta
+    result = la.sized_product(a, b)
+    for j in range(19):
+        assert result[0, j] == 0.0
+        assert la.dot_view(a.row(0), b.column(j)) == 0.0
+    assert std.math.fma(a[0, 1], b[1, 0], -1.0) == -(delta * delta)
+
+    # Two exactly opposite products cancel after separate rounding.
+    # Fusing each step leaves a residual because the first term already rounded.
+    a[0, 0] = -a[0, 1]
+    for j in range(19):
+        b[0, j] = b[1, j]
+    cancelled = la.sized_product(a, b)
+    for j in range(19):
+        assert cancelled[0, j] == 0.0
+    first = std.math.fma(a[0, 0], b[0, 0], 0.0)
+    assert std.math.fma(a[0, 1], b[1, 0], first) == -(delta * delta)
+
+    # Reordering these terms could retain the 1.0 that rounds away.
+    u: la.SizedMatrix[1, 3, float] = la.filled(1.0)
+    v: la.SizedMatrix[3, 19, float] = la.filled(1.0)
+    for j in range(19):
+        v[0, j] = 9007199254740992.0
+        v[2, j] = -9007199254740992.0
+    ordered = la.sized_product(u, v)
+    for j in range(19):
+        assert ordered[0, j] == 0.0
 
 
 actor main(env):
     action def __startup__():
         check_views()
         check_construction()
+        check_product()
+        check_rounding()
         env.exit(0)

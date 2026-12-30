@@ -1,4 +1,4 @@
-"""Matrices and shared views with statically checked dimensions."""
+"""Matrix products and shared views with statically checked dimensions."""
 
 from matrix import matrix, vector_view
 from fixedarray import FixedArray
@@ -122,3 +122,26 @@ def dot_view[N, A(ArrayElement, Times[A])](a: SizedVectorView[N, A],
     for i in range(length[N]()):
         total = total + a[i] * b[i]
     return total
+
+
+def product[A(ArrayElement, Times[A])](a: matrix[A], b: matrix[A]) -> matrix[A]:
+    """Multiply compatible matrices into fresh storage, accumulating in index order."""
+    m, depth = a.shape()
+    rows, n = b.shape()
+    if depth != rows:
+        raise ValueError("incompatible matrix dimensions")
+
+    result: matrix[A] = matrix(m, n)
+    for i in range(m):
+        for j in range(n):
+            total: A = Plus.__zero__()
+            for k in range(depth):
+                total = total + a[i, k] * b[k, j]
+            result[i, j] = total
+    return result
+
+
+def sized_product[M, N, K, A(ArrayElement, Times[A])](
+        a: SizedMatrix[M, N, A], b: SizedMatrix[N, K, A]) -> SizedMatrix[M, K, A]:
+    """Multiply matrices whose inner dimension N agrees at compile time."""
+    return SizedMatrix(product(a.as_matrix(), b.as_matrix()))
