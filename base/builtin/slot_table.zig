@@ -17,7 +17,6 @@ const hash_table = @import("hash_table.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
-const Class = common.Class;
 const Hashable = common.Hashable;
 const TableClass = hash_table.TableClass;
 const hashOf = hash_table.hashOf;
@@ -180,10 +179,9 @@ fn sizeOver(n: usize) usize {
     return size;
 }
 
-// struct B_set and struct B_iset. An iset with changes has a Tree of
-// hash_tree.zig as table, and mask is 0.
-pub const Set = extern struct {
-    class: *Class = undefined,
+// The fields of struct B_set and struct B_iset after the class. An iset with
+// changes has a Tree of hash_tree.zig as table, and mask is 0.
+pub const Slots = extern struct {
     // How to hash and compare the elements, set by the constructor
     hashwit: *Hashable,
     // null in an empty set that has none yet
@@ -198,30 +196,30 @@ pub const Set = extern struct {
 
     pub const Entry = Element;
 
-    pub inline fn len(s: *const Set) usize {
+    pub inline fn len(s: *const Slots) usize {
         return @intCast(s.numelements);
     }
 
     // The slots of a flat set but slot 0
-    pub inline fn entries(s: *const Set) []Element {
+    pub inline fn entries(s: *const Slots) []Element {
         const t = s.table orelse return &.{};
         return t.entries()[1 .. s.mask + 1];
     }
 
     // The entry with key, of a flat set
-    pub inline fn find(s: *const Set, hash: u64, key: Word) ?*Element {
+    pub inline fn find(s: *const Slots, hash: u64, key: Word) ?*Element {
         if (s.mask == 0) return null;
         return s.table.?.find(s.mask, s.hashwit, hash, key);
     }
 
-    pub inline fn lookup(s: *const Set, key: Word) ?*Element {
+    pub inline fn lookup(s: *const Slots, key: Word) ?*Element {
         if (s.mask == 0) return null;
         return s.table.?.find(s.mask, s.hashwit, hashOf(s.hashwit, key), key);
     }
 
-    // The rest changes s or makes a new flat set of its elements
+    // These change s or make a new flat set of its elements
 
-    pub fn clear(s: *Set) void {
+    pub fn clear(s: *Slots) void {
         s.table = null;
         s.numelements = 0;
         s.fill = 0;
@@ -229,7 +227,7 @@ pub const Set = extern struct {
     }
 
     // Give s a table of size slots, without the deleted entries
-    fn rebuild(s: *Set, size: usize) void {
+    fn rebuild(s: *Slots, size: usize) void {
         const t: *Table = .new(size);
         // Read after the allocation, which can collect
         const from = s.entries();
@@ -243,17 +241,17 @@ pub const Set = extern struct {
     }
 
     // Give s its first table
-    noinline fn start(s: *Set) void {
+    noinline fn start(s: *Slots) void {
         s.rebuild(min_size);
     }
 
-    noinline fn grow(s: *Set) void {
+    noinline fn grow(s: *Slots) void {
         const n = s.len();
         s.rebuild(sizeOver(n * if (n > large) large_growth else growth));
     }
 
     // Add an element with its hash, unless s has it
-    pub inline fn add(s: *Set, hash: u64, key: Word) void {
+    pub inline fn add(s: *Slots, hash: u64, key: Word) void {
         if (s.mask == 0) s.start();
         const slots = s.table.?.entries();
         var p: Probe = .of(hash, s.mask);
@@ -280,20 +278,20 @@ pub const Set = extern struct {
     }
 
     // Delete e, an entry of s
-    pub inline fn delete(s: *Set, e: *Element) void {
+    pub inline fn delete(s: *Slots, e: *Element) void {
         e.* = .none;
         s.numelements -= 1;
     }
 
     // Delete the entry with key. Whether there was one.
-    pub inline fn discard(s: *Set, hash: u64, key: Word) bool {
+    pub inline fn discard(s: *Slots, hash: u64, key: Word) bool {
         s.delete(s.find(hash, key) orelse return false);
         return true;
     }
 
     // Take any element out of s, which has some. The search goes on where the
     // last one ended, so that emptying s takes one walk over its table.
-    pub fn pop(s: *Set) Word {
+    pub fn pop(s: *Slots) Word {
         const t = s.table.?;
         var i = t.pop_from & s.mask;
         while (i == 0 or t.entries()[i].isDeleted()) i = (i + 1) & s.mask;
@@ -304,6 +302,96 @@ pub const Set = extern struct {
         return key;
     }
 
+    // The rest takes another flat set, which hashes an element as s does.
+
+    // These change s. They walk the table of the other set, or the smaller of
+    // the two if the result allows either.
+
+    pub inline fn addAll(s: *Slots, other: *const Slots) void {
+        if (s == other) return;
+        for (other.entries()) |*e| {
+            if (!e.isDeleted()) s.add(e.hash, e.key);
+        }
+    }
+
+    // Delete the elements of s whose presence in other is in
+    fn deleteWhere(s: *Slots, other: *const Slots, in: bool) void {
+        for (s.entries()) |*e| {
+            if (!e.isDeleted() and (other.find(e.hash, e.key) != null) == in) s.delete(e);
+        }
+    }
+
+    // Delete the elements that other has
+    pub inline fn discardAll(s: *Slots, other: *const Slots) void {
+        if (s == other) {
+            s.clear();
+        } else if (other.mask > s.mask) {
+            s.deleteWhere(other, true);
+        } else {
+            for (other.entries()) |*e| {
+                if (!e.isDeleted()) _ = s.discard(e.hash, e.key);
+            }
+        }
+    }
+
+    // Delete the elements that other does not have
+    pub inline fn keepAll(s: *Slots, other: *const Slots) void {
+        if (s == other) return;
+        if (s.mask <= other.mask) return s.deleteWhere(other, false);
+        // The elements of s, not those of other that equal them
+        var res: Slots = .{ .hashwit = s.hashwit };
+        for (other.entries()) |*e| {
+            if (e.isDeleted()) continue;
+            const found = s.find(e.hash, e.key) orelse continue;
+            res.add(found.hash, found.key);
+        }
+        s.numelements = res.numelements;
+        s.fill = res.fill;
+        s.mask = res.mask;
+        wbar.store(&s.table, res.table);
+    }
+
+    // Delete the elements that other has, and add those that only other has
+    pub inline fn toggleAll(s: *Slots, other: *const Slots) void {
+        if (s == other) return s.clear();
+        for (other.entries()) |*e| {
+            if (!e.isDeleted() and !s.discard(e.hash, e.key)) s.add(e.hash, e.key);
+        }
+    }
+
+    // The elements that a and b have in common, in a table of their own. They
+    // are those of the operand with the smaller table.
+    pub fn both(a: *const Slots, b: *const Slots) Slots {
+        if (b.mask < a.mask) return both(b, a);
+        var res: Slots = .{ .hashwit = a.hashwit };
+        for (a.entries()) |*e| {
+            if (!e.isDeleted() and b.find(e.hash, e.key) != null) res.add(e.hash, e.key);
+        }
+        return res;
+    }
+
+    // Whether b has every element of a
+    pub fn isPart(a: *const Slots, b: *const Slots) bool {
+        for (a.entries()) |*e| {
+            if (!e.isDeleted() and b.find(e.hash, e.key) == null) return false;
+        }
+        return true;
+    }
+
+    pub fn equal(a: *const Slots, b: *const Slots) bool {
+        if (a.numelements != b.numelements) return false;
+        return if (b.mask > a.mask) isPart(a, b) else isPart(b, a);
+    }
+
+    // Whether a and b have no element in common
+    pub fn isApart(a: *const Slots, b: *const Slots) bool {
+        if (b.mask > a.mask) return isApart(b, a);
+        for (b.entries()) |*e| {
+            if (!e.isDeleted() and a.find(e.hash, e.key) != null) return false;
+        }
+        return true;
+    }
+
     // The rest is for hash_tree.zig ///////////////////////////////////////////
 
     // The position of an entry is its slot, and slot 0 has none
@@ -311,30 +399,30 @@ pub const Set = extern struct {
     // Whether many positions have none
     pub const sparse = true;
 
-    pub inline fn isChanged(s: *const Set) bool {
+    pub inline fn isChanged(s: *const Slots) bool {
         return s.mask == 0 and s.table != null;
     }
 
     // Every entry holds its hash
-    pub inline fn hasHashes(_: *const Set) bool {
+    pub inline fn hasHashes(_: *const Slots) bool {
         return true;
     }
 
     // The value of n elements in tree
-    pub fn ofChanges(hashwit: *Hashable, n: usize, tree: *const anyopaque) Set {
+    pub fn ofChanges(hashwit: *Hashable, n: usize, tree: *const anyopaque) Slots {
         return .{ .hashwit = hashwit, .table = @ptrCast(@alignCast(@constCast(tree))), .numelements = @intCast(n) };
     }
 
     // An empty set with room for n elements
-    pub fn sized(hashwit: *Hashable, n: usize) Set {
-        var res: Set = .{ .hashwit = hashwit };
+    pub fn sized(hashwit: *Hashable, n: usize) Slots {
+        var res: Slots = .{ .hashwit = hashwit };
         res.rebuild(sizeOver(spread * n));
         return res;
     }
 
     // Add an entry with a key that s does not have. s has room for it and no
     // deleted entry.
-    pub inline fn addNew(s: *Set, e: Element) void {
+    pub inline fn addNew(s: *Slots, e: Element) void {
         s.table.?.put(s.mask, e);
         s.numelements += 1;
         s.fill += 1;
@@ -343,7 +431,7 @@ pub const Set = extern struct {
     // A copy of a flat set in a table of its own, with the same slots unless
     // most of them are empty. It has no more room, as a table grows with its
     // elements.
-    pub fn copied(s: *const Set, _: usize) Set {
+    pub fn copied(s: *const Slots, _: usize) Slots {
         var res = s.*;
         if (s.numelements == 0) {
             res.clear();
@@ -357,7 +445,7 @@ pub const Set = extern struct {
         return res;
     }
 
-    pub fn constant(comptime hashwit: *Hashable, comptime from: []const Element) Set {
+    pub fn constant(comptime hashwit: *Hashable, comptime from: []const Element) Slots {
         if (from.len == 0) return .{ .hashwit = hashwit };
         return .{
             .hashwit = hashwit,
@@ -372,7 +460,7 @@ pub const Set = extern struct {
     pub const Base = extern struct {
         table: *const Table,
 
-        pub inline fn of(s: *const Set) Base {
+        pub inline fn of(s: *const Slots) Base {
             return .{ .table = s.table.? };
         }
 

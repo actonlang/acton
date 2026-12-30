@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const common = @import("common.zig");
+const Ilist = @import("ilist.zig").Ilist;
 
 const Word = common.Word;
 const Class = common.Class;
@@ -30,33 +31,7 @@ const slack = 2;
 // MAX_LIST_LEN in list.h
 const max_len: i64 = std.math.maxInt(i64) / 8;
 
-extern var B_ilistG_methods: Class;
 extern var B_ValueErrorG_methods: Class;
-
-// struct B_ilist
-pub const Ilist = extern struct {
-    class: *Class = &B_ilistG_methods,
-    data: ?[*]const Word = null,
-    part: ?*const anyopaque = null,
-    length: i64 = 0,
-
-    pub inline fn len(il: *const Ilist) usize {
-        return @intCast(il.length);
-    }
-
-    pub fn isTree(il: *const Ilist) bool {
-        return il.data == null and il.length > 0;
-    }
-
-    inline fn tree(il: *const Ilist) *const Tree {
-        return @ptrCast(@alignCast(il.part.?));
-    }
-
-    // The elements, of a value that is no tree
-    inline fn flat(il: *const Ilist) []const Word {
-        return if (il.data) |data| data[0..il.len()] else &.{};
-    }
-};
 
 // struct B_ilist_tree
 const Tree = extern struct {
@@ -69,6 +44,10 @@ const Tree = extern struct {
         return t.tail[0..t.tail_len];
     }
 };
+
+inline fn treeOf(il: *const Ilist) *const Tree {
+    return @ptrCast(@alignCast(il.part.?));
+}
 
 // struct B_ilist_sizes
 const Sizes = extern struct {
@@ -390,7 +369,7 @@ fn carve(data: []const Word) Root {
 }
 
 fn treeRoot(il: *const Ilist) Root {
-    const t = il.tree();
+    const t = treeOf(il);
     return .{ .node = t.root, .shift = @intCast(t.shift), .size = il.len() - t.tail_len };
 }
 
@@ -400,7 +379,7 @@ const Split = struct { root: Root, tail: []const Word };
 // in one array, whose leaves then lie in that array
 fn split(il: *const Ilist) Split {
     if (il.data == null)
-        return .{ .root = treeRoot(il), .tail = il.tree().tailElems() };
+        return .{ .root = treeRoot(il), .tail = treeOf(il).tailElems() };
     const data = il.flat();
     const from = data.len - ((data.len - 1) % width + 1);
     return .{ .root = carve(data[0..from]), .tail = data[from..] };
@@ -518,7 +497,7 @@ pub const Run = struct {
 // The run that holds element i, i < il.len()
 pub fn runAt(il: *const Ilist, i: usize) Run {
     if (il.data != null) return .{ .data = il.flat(), .start = 0 };
-    const t = il.tree();
+    const t = treeOf(il);
     var size = il.len() - t.tail_len;
     if (i >= size) return .{ .data = t.tailElems(), .start = size };
     var node = t.root;
@@ -534,7 +513,7 @@ pub fn runAt(il: *const Ilist, i: usize) Run {
 }
 
 fn getFromTree(il: *const Ilist, index: usize) Word {
-    const t = il.tree();
+    const t = treeOf(il);
     const size = il.len() - t.tail_len;
     if (index >= size) return t.tail[index - size];
     var i = index;

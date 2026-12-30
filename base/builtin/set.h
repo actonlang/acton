@@ -88,12 +88,12 @@ static inline B_Iterator B_set_iter_init(B_IteratorD_set iter, B_set src) {
 
 // set.zig and slot_table.zig mirror these C layouts and constants
 _Static_assert(SET_ID == 9, "set.zig: class id");
-_Static_assert(offsetof(struct B_set, hashwit) == 8, "slot_table.zig: Set");
-_Static_assert(offsetof(struct B_set, table) == 16, "slot_table.zig: Set");
-_Static_assert(offsetof(struct B_set, numelements) == 24, "slot_table.zig: Set");
-_Static_assert(offsetof(struct B_set, fill) == 32, "slot_table.zig: Set");
-_Static_assert(offsetof(struct B_set, mask) == 40, "slot_table.zig: Set");
-_Static_assert(offsetof(struct B_IteratorD_set, src) == 8, "set.zig: SetIterator");
-_Static_assert(offsetof(struct B_IteratorD_set, nxt) == 16, "set.zig: SetIterator");
-_Static_assert(offsetof(struct B_SetD_set, W_HashableD_AD_SetD_set) == 56, "set.zig: SetWitness");
-_Static_assert(offsetof(struct B_ShowD_set, W_ShowD_AD_ShowD_set) == 16, "set.zig: ShowWitness");
+_Static_assert(offsetof(struct B_set, hashwit) == 8, "slot_table.zig: Slots");
+_Static_assert(offsetof(struct B_set, table) == 16, "slot_table.zig: Slots");
+_Static_assert(offsetof(struct B_set, numelements) == 24, "slot_table.zig: Slots");
+_Static_assert(offsetof(struct B_set, fill) == 32, "slot_table.zig: Slots");
+_Static_assert(offsetof(struct B_set, mask) == 40, "slot_table.zig: Slots");
+_Static_assert(offsetof(struct B_IteratorD_set, src) == 8, "set.zig: IteratorD_set");
+_Static_assert(offsetof(struct B_IteratorD_set, nxt) == 16, "set.zig: IteratorD_set");
+_Static_assert(offsetof(struct B_SetD_set, W_HashableD_AD_SetD_set) == 56, "set.zig: SetD_set");
+_Static_assert(offsetof(struct B_ShowD_set, W_ShowD_AD_ShowD_set) == 16, "set.zig: ShowD_set");

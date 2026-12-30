@@ -825,7 +825,8 @@ fn Holder(comptime p: anytype) type {
 // The exports of a list. An entry is .{ name, &value }, .{ prefix, T } for
 // every pub declaration of the type T by prefix ++ its name, a type with a list
 // c_exports of its own, or a list. A prefix leaves out the tags of T for
-// ../c_checker.zig, such as c_name, and the functions that C cannot call.
+// ../c_checker.zig, such as c_name, and what C cannot use: types and the
+// functions without the calling convention of C.
 pub fn exports(comptime list: anytype) []const Export {
     comptime var out: []const Export = &.{};
     inline for (list) |e| {
@@ -835,7 +836,7 @@ pub fn exports(comptime list: anytype) []const Export {
         } else if (@typeInfo(E) == .@"struct" and e.len == 2 and isName(@TypeOf(e[0]))) {
             if (@TypeOf(e[1]) == type) {
                 for (std.meta.declarations(e[1])) |n| {
-                    if (!std.mem.startsWith(u8, n, "c_") and !isZigFunction(@TypeOf(@field(e[1], n))))
+                    if (!std.mem.startsWith(u8, n, "c_") and isForC(@TypeOf(@field(e[1], n))))
                         out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
                 }
             } else {
@@ -848,10 +849,11 @@ pub fn exports(comptime list: anytype) []const Export {
     return out;
 }
 
-fn isZigFunction(comptime T: type) bool {
+fn isForC(comptime T: type) bool {
     return switch (@typeInfo(T)) {
-        .@"fn" => |f| !f.attrs.@"callconv".eql(.c),
-        else => false,
+        .type => false,
+        .@"fn" => |f| f.attrs.@"callconv".eql(.c),
+        else => true,
     };
 }
 

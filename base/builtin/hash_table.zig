@@ -14,7 +14,6 @@ const common = @import("common.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
-const Class = common.Class;
 const Eq = common.Eq;
 const Hashable = common.Hashable;
 
@@ -165,7 +164,7 @@ pub fn Table(comptime Entry: type) type {
 
         const Self = @This();
 
-        pub const Head = Header(Entry);
+        pub const Head = Map(Entry);
 
         // A table of size buckets as one struct
         fn Layout(comptime size: usize) type {
@@ -389,11 +388,10 @@ pub const tree_class: TableClass = .{
     .size = 0,
 };
 
-// struct B_dict and struct B_idict. An idict with changes has a Tree as table,
-// which the class tells apart.
-pub fn Header(comptime Entry_: type) type {
+// The fields of struct B_dict and struct B_idict after the class. An idict
+// with changes has a Tree as table, which the class of the table tells apart.
+pub fn Map(comptime Entry_: type) type {
     return extern struct {
-        class: *Class = undefined,
         // How to hash and compare the keys, set by the constructor
         hashwit: *Hashable,
         table: ?*Table(Entry) = null,

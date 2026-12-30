@@ -128,8 +128,8 @@ _Static_assert(offsetof(struct B_IteratorD_idict, end) == 24, "hash_tree.zig: It
 _Static_assert(offsetof(struct B_IteratorD_idict, run_end) == 32, "hash_tree.zig: Iter");
 _Static_assert(offsetof(struct B_IteratorD_idict, base) == 40, "hash_tree.zig: Iter");
 _Static_assert(offsetof(struct B_IteratorD_idict, leaf) == 48, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IMappingD_idict, W_HashableD_AD_IMappingD_idict) == 40, "idict.zig: MappingWitness");
-_Static_assert(offsetof(struct B_IIndexedD_IMappingD_idict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IndexedWitness");
-_Static_assert(offsetof(struct B_OrdD_idict, W_EqD_BD_OrdD_idict) == 16, "dict.zig: OrdWitness");
-_Static_assert(offsetof(struct B_ShowD_idict, W_ShowD_AD_ShowD_idict) == 16, "dict.zig: ShowWitness");
-_Static_assert(offsetof(struct B_ShowD_idict, W_ShowD_BD_ShowD_idict) == 24, "dict.zig: ShowWitness");
+_Static_assert(offsetof(struct B_IMappingD_idict, W_HashableD_AD_IMappingD_idict) == 40, "idict.zig: IMappingD_idict");
+_Static_assert(offsetof(struct B_IIndexedD_IMappingD_idict, W_ShowD_AD_IIndexed) == 16, "idict.zig: IIndexedD_IMappingD_idict");
+_Static_assert(offsetof(struct B_OrdD_idict, W_EqD_BD_OrdD_idict) == 16, "idict.zig: OrdD_idict");
+_Static_assert(offsetof(struct B_ShowD_idict, W_ShowD_AD_ShowD_idict) == 16, "idict.zig: ShowD_idict");
+_Static_assert(offsetof(struct B_ShowD_idict, W_ShowD_BD_ShowD_idict) == 24, "idict.zig: ShowD_idict");
