@@ -183,6 +183,24 @@ the root of a project from the `.ext.zig` files that the compiler names in
 `-Dacton_modules`, and `std/build.zig` makes std's from the files under
 `std/src`.
 
+The generated Zig of the module imports the file itself, as `ext`, and does
+not use `c_exports`. It finds what it needs by the names of the Acton
+source: a function `f` is `pub fn f`, a method `m` of class `K` is a
+function `m` of the struct `K`, and an extension of `K` by protocol `P` is
+the struct `PD_K`. The struct of a class whose `__init__` is
+`NotImplemented` is its instance struct, with the functions `__serialize__`
+and `__deserialize__` too. `__ext_init__` is optional. The generated
+function calls the one in the file through `rt.call`, which casts
+references and stops the build when a scalar or the number of parameters
+does not match the Acton declaration.
+
+Generated Zig reads and writes the attributes of an object as fields of its
+instance struct, also those of a class of another module, so a struct in an
+`.ext.zig` has the attributes that the Acton source declares under their
+Acton names. With `--zig-codegen` no class can have its struct in C: the build
+stops at a class whose `__init__` is `NotImplemented` in a module with an
+`.ext.c`.
+
 The file imports base's Zig as the module `acton_zig`
 (`base/generated.zig`): `common`, `wbar` and `array`, for their types and
 for the functions of `common` and `wbar`, which define no variables. It

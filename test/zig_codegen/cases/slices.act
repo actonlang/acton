@@ -1,0 +1,46 @@
+# Slices that a builtin worker only reads during its call: both backends keep
+# the slice and its int bounds on the stack. Bounds are ints, also read from
+# a list, or left out.
+
+def gets(xs: list[int], s: str, b: bytes, ba: bytearray, lo: int, hi: int) -> list[str]:
+    out = []
+    out.append(str(xs[lo:hi]))
+    out.append(str(xs[::-1]))
+    out.append(str(xs[xs[0]:xs[2]]))
+    out.append(str(xs[hi:lo:-1]))
+    out.append(s[lo:hi])
+    out.append(s[::2])
+    out.append(str(b[lo:]))
+    out.append(str(ba[:hi]))
+    return out
+
+def sets(xs: list[int], ba: bytes, lo: int, hi: int) -> list[str]:
+    out = []
+    ys = list(xs)
+    ys[lo:hi] = [10, 20, 30]
+    out.append(str(ys))
+    ys[:] = xs
+    out.append(str(ys))
+    ys[xs[0]:xs[1]] = [7]
+    out.append(str(ys))
+    del ys[lo:hi]
+    out.append(str(ys))
+    del ys[::2]
+    out.append(str(ys))
+    bb = bytearray(ba)
+    bb[lo:hi] = b"XY"
+    out.append(str(bb))
+    bb[:] = [65, 66]
+    out.append(str(bb))
+    del bb[:1]
+    out.append(str(bb))
+    return out
+
+actor main(env):
+    action def __startup__():
+        xs = [1, 2, 3, 4, 5]
+        for line in gets(xs, "abcdef", b"ABCDEF", bytearray(b"abcdef"), 1, 4):
+            print(line)
+        for line in sets(xs, b"abcdef", 1, 3):
+            print(line)
+        env.exit(0)

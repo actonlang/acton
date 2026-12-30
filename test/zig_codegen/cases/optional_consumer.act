@@ -1,0 +1,54 @@
+# Optional scalar fields of classes from optional_fields: the inherited ones
+# keep the layout of their declaring class, next to the ones that Child
+# declares itself, and the field of Box[?int] holds a box.
+
+import optional_fields
+
+class Child(optional_fields.Base):
+    small: ?i32
+    flag: ?bool
+
+    def __init__(self, count: ?int, small: ?i32):
+        optional_fields.Base.__init__(self, count, 0.5)
+        self.small = small
+        self.flag = None
+
+    def text(self) -> str:
+        small = self.small
+        flag = self.flag
+        return (optional_fields.describe(self) +
+                ", small " + (str(small) if small is not None else "None") +
+                ", flag " + (str(flag) if flag is not None else "None"))
+
+# A parameter with the name of the imported module
+def shadowing(optional_fields: int) -> int:
+    return optional_fields + 1
+
+class Holder(optional_fields.Box[?int]):
+    def __init__(self, item: ?int):
+        optional_fields.Box.__init__(self, item)
+
+    def get(self) -> ?int:
+        return self.item
+
+actor main(env):
+    action def __startup__():
+        c = Child(None, -4)
+        print(c.text())
+        c.count = 12
+        c.small = None
+        c.flag = False
+        c.ratio = None
+        print(c.text(), c.total())
+        b = optional_fields.Base(None, 2.25)
+        b.count = c.count
+        print(optional_fields.describe(b))
+        h = Holder(None)
+        print(optional_fields.int_text(h.get()))
+        h.item = 5
+        print(optional_fields.int_text(h.get()))
+        restored = deserialize(serialize(c))
+        if isinstance(restored, Child):
+            print("restored", restored.text())
+        print(shadowing(1))
+        env.exit(0)

@@ -1,8 +1,9 @@
 // Acton Base System Builder
-// Performs the final build of the Acton base system by compiling the generated C code.
+// Performs the final build of the Acton base system from generated C and Zig sources.
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
+pub const codegen = @import("codegen.zig");
 
 pub const FilePath = struct {
     filename: []const u8,
@@ -94,6 +95,7 @@ pub fn build(b: *std.Build) void {
         target.result.os.tag == host.os.tag and
         target.result.cpu.arch == host.cpu.arch and
         (target.result.os.tag == .macos or (target.result.os.tag == .linux and !target.result.abi.isMusl()));
+    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module instead of its C") orelse false;
     const use_db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
@@ -402,8 +404,10 @@ pub fn build(b: *std.Build) void {
 
     var c_files = ArrayList([]const u8).empty;
     var root_c_files = ArrayList(*FilePath).empty;
+    var decl_files = ArrayList([]const u8).empty;
     defer c_files.deinit(b.allocator);
     defer root_c_files.deinit(b.allocator);
+    defer decl_files.deinit(b.allocator);
     var walker = iter_dir.walk(b.allocator) catch |err| {
         std.log.err("Error walking dir: {}", .{err});
         std.process.exit(1);
@@ -421,8 +425,11 @@ pub fn build(b: *std.Build) void {
                 const dir_path = std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch unreachable;
                 b.dependOnDirectoryContents(b.path(dir_path));
             }
+            if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".h.zig")) {
+                decl_files.append(b.allocator, std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch @panic("OOM")) catch @panic("OOM");
+            }
             if (entry.kind == .file) {
-                if (std.mem.endsWith(u8, entry.basename, ".c")) {
+                if (std.mem.endsWith(u8, entry.basename, ".c") and !std.mem.endsWith(u8, entry.basename, ".native.c")) {
                     const fPath = b.allocator.create(FilePath) catch |err| {
                         std.log.err("Error allocating FilePath entry: {}", .{err});
                         std.process.exit(1);
@@ -468,6 +475,8 @@ pub fn build(b: *std.Build) void {
             break;
         }
     }
+
+    const zig_files = codegen.selectSources(b, &c_files, zig_codegen);
 
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -546,6 +555,10 @@ pub fn build(b: *std.Build) void {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }
     addCChecks(b, libActon, gc_options, flags.items);
+    for (zig_files) |entry| {
+        const native = b.fmt("{s}.native.c", .{entry[0 .. entry.len - ".zig".len]});
+        libActon.root_module.addCSourceFile(.{ .file = b.path(native), .flags = flags.items });
+    }
     libActon.installHeadersDirectory(b.path("builtin"), "builtin", .{});
 
     // TODO: We should install out/types/*.h with installHeadersDirectory, but
@@ -635,6 +648,10 @@ pub fn build(b: *std.Build) void {
     libActon.installLibraryHeaders(dep_libuv.artifact("uv"));
 
     libActon.root_module.link_libc = true;
+    if (zig_codegen) {
+        const decls = codegen.addDeclarations(b, libActon, b.path("."), decl_files.items, .empty, acton_zig, target, optimize, optimize);
+        codegen.addSources(b, libActon, zig_files, b.path("."), acton_zig, decls, target, optimize);
+    }
     if (shared) {
         // The program defines $ROOTINIT and $ROOT.
         libActon.linker_allow_shlib_undefined = true;
@@ -689,9 +706,13 @@ fn sharedModule(b: *std.Build, source: *std.Build.Module, modules: *std.array_ha
         module.addImport(name, sharedModule(b, imported, modules));
     }
     for (source.link_objects.items, 0..) |object, i| {
-        if (object == .other_step) {
+        if (object == .other_step and object.other_step.kind == .lib) {
             module.addImport(b.fmt("linked_{d}", .{i}), sharedModule(b, object.other_step.root_module, modules));
         } else {
+            // An object is linked whole, and Zig compiles a Zig module only
+            // when another imports it: an object stays an object, compiled
+            // as position independent code.
+            if (object == .other_step) object.other_step.root_module.pic = true;
             module.link_objects.append(b.allocator, object) catch @panic("OOM");
         }
     }

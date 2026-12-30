@@ -1,0 +1,19 @@
+def divide8(a: i8, b: i8) -> i8:
+    return a // b
+
+def remainder8(a: i8, b: i8) -> i8:
+    return a % b
+
+def divide16(a: i16, b: i16) -> i16:
+    return a // b
+
+def remainder16(a: i16, b: i16) -> i16:
+    return a % b
+
+actor main(env):
+    action def __startup__():
+        print(divide8(i8(-128), i8(-1)))
+        print(remainder8(i8(-128), i8(-1)))
+        print(divide16(i16(-32768), i16(-1)))
+        print(remainder16(i16(-32768), i16(-1)))
+        env.exit(0)

@@ -34,6 +34,7 @@ const files = .{
     .{ "builtin/tuple.zig", @import("builtin/tuple.zig") },
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
+    .{ "rt.zig", @import("rt.zig") },
     .{ "acton.zig", @import("acton.zig") },
 };
 

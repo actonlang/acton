@@ -7,6 +7,12 @@ const gc = @import("rts/gc.zig");
 // symbols of base's Zig files
 pub const acton_base = {};
 
+// Ends the program for a safety check that fails in a generated module
+// (rt.zig), which has no panic handler of its own
+export fn acton_zig_panic(message: [*]const u8, len: usize) callconv(.c) noreturn {
+    @panic(message[0..len]);
+}
+
 comptime {
     _ = @import("builtin/array.zig");
     _ = @import("builtin/bigint.zig");

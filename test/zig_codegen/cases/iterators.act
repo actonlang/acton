@@ -1,0 +1,103 @@
+# Loops that both backends specialize: a for-loop range lives in the frame,
+# next stores its result in a tagged local, a range or a numeric array its
+# raw element, and the iterator of a builtin collection lives in the frame.
+# Functions that become continuations keep heap iterators.
+
+def range_sum(n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += i
+    return total
+
+def range_steps(start: int, stop: int, step: int) -> list[int]:
+    out = []
+    for i in range(start, stop, step):
+        out.append(i)
+    return out
+
+def nested(n: int) -> int:
+    total = 0
+    for i in range(n):
+        for j in range(i):
+            total += i * j
+    return total
+
+def joined(words: list[str]) -> str:
+    out = ""
+    for w in words:
+        out += w + " "
+    return out
+
+def keys_and_values(d: dict[str, int]) -> int:
+    total = 0
+    for k, v in d.items():
+        total += len(k) * v
+    return total
+
+def others(s: set[int], text: str, raw: bytes, buf: bytearray, d: dict[str, int]) -> list[str]:
+    out = []
+    total = 0
+    for x in s:
+        total += x
+    out.append(str(total))
+    for ch in text:
+        out.append(ch)
+    for b in raw:
+        out.append(str(b))
+    for b in buf:
+        out.append(str(b))
+    for k in d:
+        out.append(k)
+    for v in d.values():
+        out.append(str(v))
+    return out
+
+def in_try(xs: list[int]) -> int:
+    total = 0
+    try:
+        for x in xs:
+            for i in range(x):
+                total += i
+        total += xs[10]
+    except IndexError:
+        total = -total
+    return total
+
+def array_sums() -> (int, float):
+    ints: array[int] = array(4, 3)
+    floats: array[float] = array(3, 1.25)
+    a = 0
+    for i in ints:
+        a += i
+    b = 0.0
+    for f in floats:
+        b += f
+    return (a, b)
+
+def squares(n: int) -> list[int]:
+    return [i * i for i in range(n)]
+
+actor Counter():
+    var count = 0
+
+    def add(k: int) -> int:
+        count += k
+        return count
+
+actor main(env):
+    action def __startup__():
+        print(range_sum(10))
+        print(range_steps(10, 0, -3))
+        print(nested(5))
+        print(joined(["a", "b", "c"]))
+        print(keys_and_values({"one": 1, "three": 3}))
+        print(array_sums())
+        print(in_try([1, 2, 3]))
+        print(squares(5))
+        print(others({1, 2, 3}, "xyz", b"AB", bytearray(b"C"), {"one": 1, "three": 3}))
+        counter = Counter()
+        total = 0
+        for i in range(5):
+            total = counter.add(i)
+        print(total)
+        env.exit(0)

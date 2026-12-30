@@ -1,8 +1,9 @@
 // Acton Project Builder
-// Compile generated C sources and optional Zig numerical kernels.
+// Compile generated C and Zig sources and optional Zig numerical kernels.
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
+const codegen = @import("base").codegen;
 
 pub const FilePath = struct {
     filename: []const u8,
@@ -69,15 +70,28 @@ fn moduleSourceFlags(source: []const u8, code_flags: []const []const u8, data_fl
 // acton_reduce, and the NotImplemented bodies of a module written in Zig
 // (.ext.zig), which import base's Zig as acton_zig and list what the root
 // exports for them in c_exports. A single Zig root amortises the compiler
-// work over the whole library.
-fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, reduce: *std.Build.Module, acton_zig: *std.Build.Module, mod: *std.Build.Module, sources: []const u8) void {
+// work over the whole library. The generated Zig of a module imports its
+// .ext.zig itself: exts then gets the path (codegen.Exts).
+fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, reduce: *std.Build.Module, acton_zig: *std.Build.Module, mod: *std.Build.Module, sources: []const u8, exts: *codegen.Exts) void {
     var imports = ArrayList(u8).empty;
     var it = std.mem.splitScalar(u8, sources, ',');
     var count: usize = 0;
+    // The generated Zig file before path in sources, without its extension:
+    // the .ext.zig of a module follows its generated files
+    var generated: ?[]const u8 = null;
     while (it.next()) |raw| {
         const path = std.mem.trim(u8, raw, " \t\r");
         const kernel = std.mem.endsWith(u8, path, ".loops.zig");
-        if (!kernel and !std.mem.endsWith(u8, path, ".ext.zig")) continue;
+        const ext = std.mem.endsWith(u8, path, ".ext.zig");
+        if (!kernel and !ext) {
+            if (std.mem.endsWith(u8, path, ".c") and !std.mem.endsWith(u8, path, ".embed.c")) generated = null;
+            if (std.mem.endsWith(u8, path, ".zig")) generated = path[0 .. path.len - ".zig".len];
+            continue;
+        }
+        if (ext) if (generated) |stem| {
+            exts.put(b.allocator, stem, path) catch @panic("OOM");
+            continue;
+        };
         const key = b.fmt("zig_{d}", .{count});
         const file = b.createModule(.{ .root_source_file = project_path.path(b, path) });
         mod.addImport(key, file);
@@ -94,6 +108,11 @@ fn attachZigSources(b: *std.Build, project_path: std.Build.LazyPath, reduce: *st
     mod.addImport("acton_zig", acton_zig);
     mod.root_source_file = b.addWriteFiles().add("zig.zig", imports.items);
 }
+
+const ZigLibrary = struct {
+    library: *std.Build.Step.Compile,
+    sources: []const []const u8,
+};
 
 pub fn build(b: *std.Build) void {
     const io = b.graph.io;
@@ -149,6 +168,7 @@ pub fn build(b: *std.Build) void {
     const gc_thread_local_refill_blocks = b.option(u32, "gc_thread_local_refill_blocks", "Largest number of GC heap blocks that one refill of a thread-local free list takes under the allocator lock, from 1 to 32 (default 16)") orelse 16;
     const gc_disable_thp = b.option(bool, "gc_disable_thp", "Disable transparent huge pages for GC memory on Linux") orelse false;
     const max_wthreads = b.option(u16, "max_wthreads", "Most RTS worker threads, from 4 to 65535 (default 255)") orelse 255;
+    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module instead of its C") orelse false;
     const acton_libraries = b.option([]const u8, "acton_libraries", "") orelse "";
     const acton_modules = b.option([]const u8, "acton_modules", "") orelse {
         std.log.err("Missing required build option -Dacton_modules=...", .{});
@@ -166,6 +186,7 @@ pub fn build(b: *std.Build) void {
     _ = b.option([]const u8, "acton_project_root", "Absolute project root, only keys the configure cache");
 
     const actonbase_dep = b.dependency("base", .{
+        .zig_codegen = zig_codegen,
         .target = target,
         .optimize = optimize,
         .debug_all = debug_all,
@@ -209,22 +230,32 @@ pub fn build(b: *std.Build) void {
     }
 
     var c_files = ArrayList([]const u8).empty;
+    var zig_files = ArrayList([]const u8).empty;
+    var zig_libraries = ArrayList(ZigLibrary).empty;
     var root_c_files = ArrayList(*FilePath).empty;
     defer c_files.deinit(b.allocator);
+    defer zig_files.deinit(b.allocator);
+    defer zig_libraries.deinit(b.allocator);
     defer root_c_files.deinit(b.allocator);
 
     var item_it = std.mem.splitScalar(u8, acton_modules, ',');
     while (item_it.next()) |raw_item| {
         const item = std.mem.trim(u8, raw_item, " \t\r");
         if (item.len == 0) continue;
-        if (!std.mem.endsWith(u8, item, ".c")) continue;
+        if (std.mem.endsWith(u8, item, ".loops.zig") or std.mem.endsWith(u8, item, ".ext.zig")) continue;
+        const is_zig = std.mem.endsWith(u8, item, ".zig");
+        if (!is_zig and !std.mem.endsWith(u8, item, ".c")) continue;
         if (std.mem.endsWith(u8, item, ".root.c")) continue;
         if (std.mem.endsWith(u8, item, ".test_root.c")) continue;
         const exists = selectedSourceExists(b, project_dir, project_path, item) catch |err| {
-            std.log.err("Error checking selected C source ({s}): {}", .{ item, err });
+            std.log.err("Error checking selected source ({s}): {}", .{ item, err });
             std.process.exit(1);
         };
         if (!exists) {
+            if (is_zig) {
+                std.log.err("Missing selected Zig source: {s}", .{item});
+                std.process.exit(1);
+            }
             std.log.warn("Skipping missing selected C source: {s}", .{item});
             continue;
         }
@@ -232,10 +263,11 @@ pub fn build(b: *std.Build) void {
             std.log.err("Error allocating selected C source path: {}", .{err});
             std.process.exit(1);
         };
-        c_files.append(b.allocator, rel) catch |err| {
-            std.log.err("Error appending selected C source path: {}", .{err});
-            std.process.exit(1);
-        };
+        if (is_zig) {
+            zig_files.append(b.allocator, rel) catch @panic("OOM");
+        } else {
+            c_files.append(b.allocator, rel) catch @panic("OOM");
+        }
     }
 
     var root_it = std.mem.splitScalar(u8, acton_root_stubs, ',');
@@ -279,7 +311,7 @@ pub fn build(b: *std.Build) void {
         };
     }
 
-    if (c_files.items.len == 0) {
+    if (c_files.items.len == 0 and zig_files.items.len == 0) {
         b.graph.poisonCache();
         const dummy_rel = "out/types/acton_empty.c";
         project_dir.createDirPath(io, "out/types") catch |err| {
@@ -320,7 +352,8 @@ pub fn build(b: *std.Build) void {
     });
     const reduce = b.createModule(.{ .root_source_file = actonbase_dep.path("builtin/reduce.zig") });
     const acton_zig = actonbase_dep.module("acton_zig");
-    attachZigSources(b, project_path, reduce, acton_zig, libActonProject.root_module, acton_modules);
+    var exts: codegen.Exts = .empty;
+    attachZigSources(b, project_path, reduce, acton_zig, libActonProject.root_module, acton_modules, &exts);
     if (enable_lto) libActonProject.lto = .thin;
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -377,6 +410,10 @@ pub fn build(b: *std.Build) void {
     for (c_files.items) |entry| {
         libActonProject.root_module.addCSourceFile(.{ .file = project_path.path(b, entry), .flags = moduleSourceFlags(entry, flags.items, data_flags.items) });
     }
+    for (zig_files.items) |entry| {
+        const native = b.fmt("{s}.native.c", .{entry[0 .. entry.len - ".zig".len]});
+        libActonProject.root_module.addCSourceFile(.{ .file = project_path.path(b, native), .flags = flags.items });
+    }
 
     libActonProject.root_module.addIncludePath(project_path.path(b, "."));
 
@@ -417,7 +454,7 @@ pub fn build(b: *std.Build) void {
                 .pic = if (shared) true else null,
             }),
         });
-        attachZigSources(b, project_path, reduce, acton_zig, libActonExplicit.root_module, lib_sources);
+        attachZigSources(b, project_path, reduce, acton_zig, libActonExplicit.root_module, lib_sources, &exts);
         if (enable_lto) libActonExplicit.lto = .thin;
         if (lib_dynamic) {
             libActonExplicit.linker_allow_shlib_undefined = true;
@@ -432,12 +469,31 @@ pub fn build(b: *std.Build) void {
             }
         }
 
+        var lib_zig_files: ArrayList([]const u8) = .empty;
         var source_it = std.mem.splitScalar(u8, lib_sources, ',');
         while (source_it.next()) |raw_source| {
             const source = std.mem.trim(u8, raw_source, " \t\r");
-            if (source.len == 0 or std.mem.endsWith(u8, source, ".zig")) continue;
-            libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, source), .flags = moduleSourceFlags(source, flags.items, data_flags.items) });
+            if (source.len == 0 or std.mem.endsWith(u8, source, ".loops.zig") or std.mem.endsWith(u8, source, ".ext.zig")) continue;
+            if (std.mem.endsWith(u8, source, ".zig")) {
+                const exists = selectedSourceExists(b, project_dir, project_path, source) catch |err| {
+                    std.log.err("Error checking selected Zig source ({s}): {}", .{ source, err });
+                    std.process.exit(1);
+                };
+                if (!exists) {
+                    std.log.err("Missing selected Zig source: {s}", .{source});
+                    std.process.exit(1);
+                }
+                lib_zig_files.append(b.allocator, source) catch @panic("OOM");
+                const native = b.fmt("{s}.native.c", .{source[0 .. source.len - ".zig".len]});
+                libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, native), .flags = flags.items });
+            } else {
+                libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, source), .flags = moduleSourceFlags(source, flags.items, data_flags.items) });
+            }
         }
+        zig_libraries.append(b.allocator, .{
+            .library = libActonExplicit,
+            .sources = lib_zig_files.toOwnedSlice(b.allocator) catch @panic("OOM"),
+        }) catch @panic("OOM");
         libActonExplicit.root_module.addIncludePath(project_path.path(b, "."));
         libActonExplicit.root_module.include_dirs.append(b.allocator, .{ .other_step = libActon }) catch |err| {
             std.log.err("Error appending base include path for explicit library: {}", .{err});
@@ -520,6 +576,28 @@ pub fn build(b: *std.Build) void {
             }
         } else {
             break;
+        }
+    }
+
+    if (zig_codegen) {
+        // The declaration file of each Zig source, named as acton names the
+        // source. On a file system that ignores the case of letters, a directory
+        // under out/types can keep the case of a module that was renamed, so the
+        // module names do not come from the directories.
+        var decl_files = ArrayList([]const u8).empty;
+        defer decl_files.deinit(b.allocator);
+        for (zig_files.items) |source| {
+            decl_files.append(b.allocator, b.fmt("{s}.h.zig", .{source[0 .. source.len - ".zig".len]})) catch @panic("OOM");
+        }
+        for (zig_libraries.items) |entry| {
+            for (entry.sources) |source| {
+                decl_files.append(b.allocator, b.fmt("{s}.h.zig", .{source[0 .. source.len - ".zig".len]})) catch @panic("OOM");
+            }
+        }
+        const decls = codegen.addDeclarations(b, libActonProject, project_path, decl_files.items, exts, acton_zig, target, optimize, optimize);
+        codegen.addSources(b, libActonProject, zig_files.items, project_path, acton_zig, decls, target, optimize);
+        for (zig_libraries.items) |entry| {
+            codegen.addSources(b, entry.library, entry.sources, project_path, acton_zig, decls, target, optimize);
         }
     }
 

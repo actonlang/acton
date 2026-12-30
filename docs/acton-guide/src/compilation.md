@@ -45,6 +45,27 @@ A `--static` program still loads the C library of the system. For a program with
 
 The `--safe`, `--fast` and `--small` modes always put base in the program, and so do debug builds for musl, for Windows and for another kind of machine than your own.
 
+## Zig code generation
+
+The compiler generates C, which Zig's C compiler compiles. With
+`--zig-codegen` it generates Zig instead, for the modules of the project, of
+its dependencies, of base and of std:
+
+```sh
+acton build --zig-codegen
+```
+
+This is experimental and will replace the C. Programs behave the same, with
+these differences for now:
+
+- Numerical loops over `array[float]` and `matrix[float]` are much slower. The
+  compiler has fast versions of such loops, which only generated C uses.
+- Debuggers and backtraces show the file and line of the generated Zig. In C
+  the `#line` directive names the line of the Acton source that the code comes
+  from, and Zig has no such directive.
+- A class whose memory layout an extension defines must have it in Zig, in an
+  `.ext.zig` file. Functions and methods in `.ext.c` files work as before.
+
 ## Optimized for native CPU features
 
 The default target is somewhat conservative to ensure a reasonable amount of compatibility. On Linux, the default target is GNU Libc version 2.27 which makes it possible to run Acton programs on Ubuntu 18.04 and similar old operating systems. Similarly, a generic x86_64 CPU is assumed which means that newer extra CPU instruction sets are not used.

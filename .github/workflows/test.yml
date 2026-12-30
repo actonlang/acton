@@ -198,6 +198,11 @@ jobs:
           make -C ${{ github.workspace }} test
       - name: "Run benchmark program tests"
         run: make -C ${{ github.workspace }} test-benchgames
+      # The test programs compiled from generated Zig instead of C, on arm64
+      # only for now.
+      - name: "Run test programs with Zig code generation"
+        if: matrix.arch == 'aarch64'
+        run: make -C ${{ github.workspace }} test-zig-codegen
       # Small programs in the write barrier's checker mode, on arm64 only for
       # now: a pointer store without its barrier fails the program.
       - name: "Run tests with the write-barrier checker"
@@ -414,6 +419,12 @@ jobs:
           make -C ${GITHUB_WORKSPACE} test
       - name: "Run benchmark program tests"
         run: make -C ${GITHUB_WORKSPACE} test-benchgames
+      # The test programs compiled from generated Zig instead of C, on one
+      # x86_64 image for now. Zig's own backend compiles the Zig there, where
+      # the Macs use LLVM.
+      - name: "Run test programs with Zig code generation"
+        if: matrix.arch == 'x86_64' && matrix.os == 'ubuntu' && matrix.version == '20.04'
+        run: make -C ${GITHUB_WORKSPACE} test-zig-codegen
       # Small programs in the write barrier's checker mode, on one x86_64
       # image for now: a pointer store without its barrier fails the program.
       - name: "Run tests with the write-barrier checker"

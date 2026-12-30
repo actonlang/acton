@@ -489,6 +489,14 @@ fn checkPointersFirst(comptime T: type) void {
         @compileError("the pointers of " ++ @typeName(T) ++ " must come right after its class");
 }
 
+// The count kinds, worked out once: a call of Kind.count in an inline function
+// would count against the branch quota of every function that uses it
+const counts = blk: {
+    var kinds: [count_kinds]Kind = undefined;
+    for (&kinds, 1..) |*k, p| k.* = Kind.count(p);
+    break :blk kinds;
+};
+
 // Memory for an object of kind, from where acton_new in rts/common.h takes
 // it: acton_malloc_class for the class kind, acton_malloc_count1 to
 // acton_malloc_count7 for count(1) to count(7). The kind is known at compile
@@ -498,13 +506,13 @@ inline fn allocIn(comptime kind: Kind, bytes: usize) *anyopaque {
         .normal => c.acton__allocator.malloc_cleared(bytes),
         .class => c.acton_malloc_class(bytes),
         .pointer_free => c.acton__allocator.malloc_atomic(bytes),
-        Kind.count(1) => c.acton_malloc_count1(bytes),
-        Kind.count(2) => c.acton_malloc_count2(bytes),
-        Kind.count(3) => c.acton_malloc_count3(bytes),
-        Kind.count(4) => c.acton_malloc_count4(bytes),
-        Kind.count(5) => c.acton_malloc_count5(bytes),
-        Kind.count(6) => c.acton_malloc_count6(bytes),
-        Kind.count(7) => c.acton_malloc_count7(bytes),
+        counts[0] => c.acton_malloc_count1(bytes),
+        counts[1] => c.acton_malloc_count2(bytes),
+        counts[2] => c.acton_malloc_count3(bytes),
+        counts[3] => c.acton_malloc_count4(bytes),
+        counts[4] => c.acton_malloc_count5(bytes),
+        counts[5] => c.acton_malloc_count6(bytes),
+        counts[6] => c.acton_malloc_count7(bytes),
         _ => @compileError("a kind without an allocation function"),
     } orelse raiseNoMemory();
 }

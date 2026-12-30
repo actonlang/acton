@@ -1,0 +1,16 @@
+[2, 3, 4]
+[5, 4, 3, 2, 1]
+[2, 3]
+[5, 4, 3]
+bcd
+ace
+b'BCDEF'
+bytearray(b'abcd')
+[1, 10, 20, 30, 4, 5]
+[1, 2, 3, 4, 5]
+[1, 7, 3, 4, 5]
+[1, 4, 5]
+[4]
+bytearray(b'aXYdef')
+bytearray(b'AB')
+bytearray(b'B')

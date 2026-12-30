@@ -1,0 +1,3 @@
+count 3, ratio None 3
+count None, ratio 1.5 1.5
+restored count -9, ratio 1.5

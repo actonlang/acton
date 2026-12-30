@@ -1,0 +1,75 @@
+class Counter(Iterator[int]):
+    n: int
+    def __init__(self):
+        self.n = 0
+    def __next__(self) -> maybe[int]:
+        if self.n < 4:
+            value = self.n
+            self.n += 1
+            return just(value)
+        return nothing()
+
+def calculate() -> int:
+    result = 0
+    for value in Counter():
+        result += value
+    try:
+        result += 10
+        raise ValueError("caught")
+    except ValueError:
+        result += 20
+    return result
+
+def nested(early: bool) -> int:
+    value = 1
+    try:
+        try:
+            if early:
+                return 17
+            raise ValueError("inner")
+        except ValueError:
+            value += 2
+    finally:
+        value += 4
+    return value
+
+def loop_exits() -> int:
+    result = 0
+    for i in range(4):
+        try:
+            if i == 1:
+                continue
+            if i == 3:
+                break
+            result += i
+        finally:
+            result += 10
+    return result
+
+# Names that Zig has for itself and names that the generated Zig imports
+class Words(object):
+    orelse: int
+    bitpack: int
+
+    def __init__(self, struct: int, bitpack: int):
+        self.orelse = struct
+        self.bitpack = bitpack
+
+def words(std: int, rt: int, i64: int) -> int:
+    comptime = Words(std, rt)
+    switch = comptime.orelse + comptime.bitpack
+    undefined = switch * i64
+    return undefined
+
+actor main(env):
+    action def __startup__():
+        print(calculate())
+        print(len("a\x00b"))
+        print("a\x00b" == "a\x00b")
+        print(False or True)
+        print(True and not False)
+        print(nested(False))
+        print(nested(True))
+        print(loop_exits())
+        print(words(1, 2, 5))
+        env.exit(0)

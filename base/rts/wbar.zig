@@ -52,3 +52,15 @@ pub inline fn after(slot: anytype, v: anytype) void {
             : .{ .memory = true });
     }
 }
+
+// Before n bytes of pointers are copied or moved into an object at dst: every
+// block of the range (acton_wbar_range). The memory clobber keeps the copy
+// after the bits.
+pub inline fn range(dst: *const anyopaque, n: usize) void {
+    if (n == 0 or !incremental()) return;
+    const bits = @as(*const volatile ?Bits, &c.acton_gc_dirty_bits).*.?;
+    const block = @as(usize, 1) << config.log_block;
+    var p = @intFromPtr(dst) & ~(block - 1);
+    while (p < @intFromPtr(dst) + n) : (p += block) dirty(bits, p);
+    asm volatile ("" ::: .{ .memory = true });
+}

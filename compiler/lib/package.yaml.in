@@ -72,6 +72,7 @@ library:
     - Acton.BuiltinCalls
     - Acton.CPS
     - Acton.CodeGen
+    - Acton.CodeGenZig
     - Acton.Completion
     - Acton.Compile
     - Acton.CommandLineParser
@@ -95,6 +96,7 @@ library:
     - Acton.LambdaLifter
     - Acton.LoopOpt
     - Acton.ZigGen
+    - Acton.ZigTidy
     - Acton.NameInfo
     - Acton.Names
     - Acton.Normalizer

@@ -5,7 +5,7 @@ const helper = @import("helper.zig");
 
 fn extInit() callconv(.c) void {}
 
-fn twice(n: i64) callconv(.c) i64 {
+pub fn twice(n: i64) callconv(.c) i64 {
     return 2 * n + helper.extra;
 }
 

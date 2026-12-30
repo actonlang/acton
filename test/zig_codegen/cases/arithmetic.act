@@ -1,0 +1,25 @@
+def check_zero(value: int):
+    try:
+        print(5 / value)
+    except ZeroDivisionError as error:
+        print(error)
+    try:
+        print(5 // value)
+    except ZeroDivisionError as error:
+        print(error)
+    try:
+        print(5 % value)
+    except ZeroDivisionError as error:
+        print(error)
+
+def number(v: int) -> float:
+    return float(v)
+
+actor main(env):
+    action def __startup__():
+        check_zero(0)
+        print(2 ** 9)
+        print(i8(-7) // i8(3))
+        print(i8(-7) % i8(3))
+        print(number(3) / number(4))
+        env.exit(0)

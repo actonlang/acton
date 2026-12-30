@@ -163,3 +163,9 @@ Keep the `NotImplemented` declaration in the Acton source and the
 Use headers available to every caller. The copied text is compiled from
 the generated header's location, so a private header next to the original
 `.ext.h` will not travel with it.
+
+Zig code cannot call a `static inline` definition. With Zig code
+generation, the module's native C defines an external copy of each
+top-level `NotImplemented` function, named `<function>G_ext`, that calls
+the function, and Zig calls the copy. Methods get no copy, so keep them
+out of the `.ext.h`.

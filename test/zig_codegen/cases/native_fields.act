@@ -1,0 +1,9 @@
+import native_layout
+
+actor main(env):
+    action def __startup__():
+        value = native_layout.Native(40)
+        print(value.value)
+        value.value += 1
+        print(value.increment())
+        env.exit(0)

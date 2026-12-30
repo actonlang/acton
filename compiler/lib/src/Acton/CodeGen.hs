@@ -257,7 +257,8 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       loopPlansX = Map.empty, zigSymbolsX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
                                                       literalConstsX = Map.empty,
-                                                      cStructsX = [] }
+                                                      cStructsX = [], extHeaderX = False, extZigX = False,
+                                                      topNamesX = HashSet.empty, nativeX = HashSet.empty, declaredX = Map.empty }
 
 type GenEnv                         = EnvF GenX
 
@@ -308,6 +309,11 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- verified array element or matrix row
                                            , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
                                            , cStructsX :: [Name]
+                                           , extHeaderX :: Bool -- the module has an .ext.h: see extCopies
+                                           , extZigX :: Bool -- the NotImplemented bodies are in an .ext.zig, for Zig
+                                           , topNamesX :: HashSet.HashSet String -- the names of the module in Zig
+                                           , nativeX :: HashSet.HashSet Name -- the classes of the module with a NotImplemented method, for Zig
+                                           , declaredX :: Map.Map Name String -- the Zig type that a function declares a local variable with
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }
@@ -1540,6 +1546,29 @@ declClosure env n q b               = do
                                       nest 4 (gen env (tCon tc) <+> gen env tmpV <+> equals <+> acton_new env n <> semi $+$
                                               assignments $+$
                                               text "return" <+> gen env tmpV <> semi) $+$ char '}'
+
+-- The external copies, for the Zig backend, of the top-level NotImplemented
+-- functions of a module with an .ext.h. Its definitions are static inline,
+-- so a function that it defines has no symbol that Zig can call. A copy
+-- takes the name extCopyName gives and calls the function by its own name,
+-- which reaches a definition in the .ext.c as well.
+extCopies env stmts                 = vcat [ extCopy env1 d | Decl _ ds <- stmts, let env1 = gdefine (envOf ds) env,
+                                                              d@Def{} <- ds, hasNotImpl (dbody d) ]
+
+extCopy env (Def _ n q p KwdNIL (Just t) _ d fx _)
+                                    = result <+> genTopName env (extCopyName n) <> parens (genPosPar env1 n d t1 p) <+> char '{' $+$
+                                      nest 4 (text "return" <+> genTopName env n <> parens (hsep (punctuate comma args)) <> semi) $+$
+                                      char '}'
+  where env1                        = defineTVars q env
+        t1                          = fromMaybe (error ("Internal error: CodeGen.extCopy " ++ show n)) (B.generalType env n)
+        result
+          | isMaybeOutFunction n t1 = boolType
+          | otherwise               = settype env (unboxed (restype t1)) (exposeMsg fx t)
+        unboxed TUnboxed{}          = True
+        unboxed _                   = False
+        args                        = map (gen env) (bound p) ++ [ maybeOutParamName | isMaybeOutFunction n t1 ]
+
+extCopyName n                       = Derived n (globalName "ext")
 
 declCleanup env n sup_c
   -- TODO: only match if this is an actor, or even better if this actor has a __cleanup__ method defined (not empty!?)
@@ -4384,11 +4413,12 @@ genStoreAttr env recv attr value    = text "ACTON_STORE_ATTR" <> parens (recv <>
 
 -- A store into an attribute of a heap object sets the dirty bit of the
 -- object's block for generational collection, unless the attribute holds a
--- raw scalar, the value is None, or the object is the fresh self of an
--- __init__ or G_init method (see setPlainClass). A raw cptr or ?cptr is a
--- pointer, which can point into the collector's heap.
+-- raw scalar or the eight floats of a FixedArray, the value is None, or the
+-- object is the fresh self of an __init__ or G_init method (see
+-- setPlainClass). A raw cptr or ?cptr is a pointer, which can point into the
+-- collector's heap.
 needsWriteBarrier env r t v
-  | boxedRepType t `elem` B.scalarTypes = False
+  | boxedRepType t `elem` tFixed8 : B.scalarTypes = False
   | None{} <- stripBoxing v         = False
   | isFreshSelf env r               = False
   | otherwise                       = True
