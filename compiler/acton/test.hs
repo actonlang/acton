@@ -551,7 +551,7 @@ compilerTests =
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
           forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c",
-                 "division.act", "division.ext.c"] $ \file ->
+                 "division.act", "division.ext.c", "steps.act", "steps.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ ["c","zig"] $ \backend -> do
             testBuildThing ("--fast --loop-backend=" ++ backend) ExitSuccess False tmp
@@ -560,6 +560,7 @@ compilerTests =
             caller <- readOutput "main.c"
             selected <- readOutput "selection.c"
             division <- readOutput "division.c"
+            steps <- readOutput "steps.c"
             let both = ["int","float"]
                 checkSelection modName source (name,expected) = do
                   let prefix = "numericQ_" ++ modName ++ "Q_"
@@ -578,6 +579,8 @@ compilerTests =
               , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",[])
               , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
               , ("subtract",both), ("ordered",both), ("decrement",both) ]
+            mapM_ (checkSelection "steps" steps)
+              [ ("fold",both), ("accumulate",both), ("forwarded",[]), ("squared",[]) ]
             mapM_ (checkSelection "division" division)
               [ ("sum_ratios",both), ("divide_into",both), ("above",both)
               , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
@@ -655,6 +658,16 @@ compilerTests =
         let types = "../../dist/std/out/types/std"
         c <- Projects.readFileStrict (types </> "linalg.c")
         zig <- Projects.readFileStrict (types </> "linalg.loops.zig")
+        forM_ ["float", "int"] $ \ty -> do
+          forM_ ["product", "dot_view"] $ \name ->
+            assertBool ("specialised " ++ ty ++ " " ++ name)
+              (("U_" ++ ty ++ "_worker_" ++ name ++ " (") `isInfixOf` c)
+          assertBool ("guard checks the " ++ ty ++ " extension class")
+            (("->$class == (void *)&stdQ_linalgQ_MulAddD_" ++ ty ++ "G_methods") `isInfixOf` c)
+        assertBool "generic loop calls the supplied witness" ("$class->mul_add" `isInfixOf` c)
+        assertBool "checked matrix reads feed the fused step" ("stdQ_mathQ_fma(matrixQ_get_float(" `isInfixOf` c)
+        assertBool "the portable kernel fuses each step" ("@mulAdd(f64," `isInfixOf` zig)
+        assertBool "the kernel tries the SME product" (".tryProduct(" `isInfixOf` zig)
         assertBool "the library product calls a generated kernel" ("extern void acton_loop_" `isInfixOf` c)
         assertBool "the kernel uses the shared reduction" ("@import(\"acton_reduce\").reduceRows(" `isInfixOf` zig)
   , testCase "loop backend links nested standard library kernels with a default C client" $ do

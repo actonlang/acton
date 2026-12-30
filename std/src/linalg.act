@@ -2,6 +2,26 @@
 
 from matrix import matrix, vector_view
 from fixedarray import FixedArray
+import math
+
+
+protocol MulAdd:
+    """Accumulate x * y into acc, with one rounding per step for float."""
+
+    @staticmethod
+    mul_add : (Self, Self, Self) -> Self
+
+
+extension float (MulAdd):
+    @staticmethod
+    def mul_add(x, y, acc):
+        return math.fma(x, y, acc)
+
+
+extension int (MulAdd):
+    @staticmethod
+    def mul_add(x, y, acc):
+        return acc + x * y
 
 
 @final
@@ -115,17 +135,17 @@ def from_rows[N, A(ArrayElement)](rows: list[FixedArray[N, A]]) -> matrix[A]:
     return result
 
 
-def dot_view[N, A(ArrayElement, Times[A])](a: SizedVectorView[N, A],
-                                        b: SizedVectorView[N, A]) -> A:
-    """Accumulate the dot product of two views in index order."""
+def dot_view[N, A(ArrayElement, Plus, MulAdd)](
+        a: SizedVectorView[N, A], b: SizedVectorView[N, A]) -> A:
+    """Accumulate in index order, using a fused multiply-add for float."""
     total: A = Plus.__zero__()
     for i in range(length[N]()):
-        total = total + a[i] * b[i]
+        total = MulAdd.mul_add(a[i], b[i], total)
     return total
 
 
-def product[A(ArrayElement, Times[A])](a: matrix[A], b: matrix[A]) -> matrix[A]:
-    """Multiply compatible matrices into fresh storage, accumulating in index order."""
+def product[A(ArrayElement, Plus, MulAdd)](a: matrix[A], b: matrix[A]) -> matrix[A]:
+    """Multiply into fresh storage in index order, using a fused multiply-add for float."""
     m, depth = a.shape()
     rows, n = b.shape()
     if depth != rows:
@@ -136,12 +156,12 @@ def product[A(ArrayElement, Times[A])](a: matrix[A], b: matrix[A]) -> matrix[A]:
         for j in range(n):
             total: A = Plus.__zero__()
             for k in range(depth):
-                total = total + a[i, k] * b[k, j]
+                total = MulAdd.mul_add(a[i, k], b[k, j], total)
             result[i, j] = total
     return result
 
 
-def sized_product[M, N, K, A(ArrayElement, Times[A])](
+def sized_product[M, N, K, A(ArrayElement, Plus, MulAdd)](
         a: SizedMatrix[M, N, A], b: SizedMatrix[N, K, A]) -> SizedMatrix[M, K, A]:
     """Multiply matrices whose inner dimension N agrees at compile time."""
     return SizedMatrix(product(a.as_matrix(), b.as_matrix()))

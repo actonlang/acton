@@ -1,8 +1,7 @@
 """Compute eight independent output columns with FixedArray[8, float]."""
 
 from std.fixedarray import FixedArray, from_iterable
-from std.linalg import SizedMatrix, dot_view, zeros
-from sized_matrix import prod_dot_views
+from std.linalg import SizedMatrix, zeros
 
 
 def _splat(value: float) -> FixedArray[8, float]:
@@ -25,11 +24,8 @@ def prod_columns8[M, N, K](lhs: SizedMatrix[M, N, float],
     a = lhs.as_matrix()
     b = rhs.as_matrix()
     nc = length[K]()
-    if b._column_stride != 1 or nc < 8:
-        return prod_dot_views(lhs, rhs)
-
     result: SizedMatrix[M, K, float] = zeros()
-    full_columns = nc - nc % 8
+    full_columns = nc - nc % 8 if b._column_stride == 1 else 0
     left_data = a._data
     right_data = b._data
     output = result.as_matrix()._data
@@ -46,10 +42,11 @@ def prod_columns8[M, N, K](lhs: SizedMatrix[M, N, float],
                 right += b._row_stride
             _store8(output, i * nc + j, sums)
 
-    if full_columns < nc:
-        tail = [rhs.column(j) for j in range(full_columns, nc)]
-        for i in range(length[M]()):
-            row = lhs.row(i)
-            for j in range(len(tail)):
-                output[i * nc + full_columns + j] = dot_view(row, tail[j])
+        # Match the vector expression's two roundings in the tail and for
+        # strided inputs. The library dot_view uses fused arithmetic.
+        for j in range(full_columns, nc):
+            total = 0.0
+            for k in range(length[N]()):
+                total = total + a[i, k] * b[k, j]
+            output[i * nc + j] = total
     return result

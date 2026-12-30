@@ -31,13 +31,26 @@ matrices. Incompatible dimensions raise `ValueError`. Both functions use
 the same product loop and allocate a fresh result. With zero terms to
 sum, each output entry is zero.
 
-The product requires `ArrayElement` and `Times[A]`. Each sum runs in
-increasing index order. Floating-point multiplication and addition
-[round separately](../primitives/float.md#rounding-a-multiply-and-add).
+## Accumulation and rounding
 
-For dense `float` matrices, both functions can use the same optimised Zig
-kernel in the standard library. No application compiler flag is needed.
-The `--loop-backend` option controls loops in your own code.
+`product`, `sized_product` and `dot_view` require `ArrayElement`, `Plus`
+and `std.linalg.MulAdd`. Each sum starts at `Plus.__zero__()` and visits
+the inner dimension in increasing index order. The library protocol
+`MulAdd` defines one step, `mul_add(x, y, acc)`.
+
+* For `int` the step is `acc + x * y`.
+* For `float` the step is `std.math.fma(x, y, acc)`, with a single rounding.
+  This can retain a small residual after cancellation. An explicit Acton
+  expression `acc + x * y` still
+  [rounds twice](../primitives/float.md#rounding-a-multiply-and-add).
+
+These rules also apply to polymorphic calls and strided views. Call
+`dot_view` on a row and a column to reproduce the corresponding entry
+of the matrix product.
+
+For dense `float` matrices, `product` and `sized_product` can use the same
+optimised Zig kernel in the standard library. No application compiler
+flag is needed. The `--loop-backend` option controls loops in your own code.
 
 ## Constructing a sized matrix
 

@@ -4,16 +4,18 @@
 module Acton.Specialise (specialise, Plans, Entry(..), WorkerCall(..)) where
 
 import Acton.Builtin
+import Acton.BuiltinCalls (mathFma)
 import qualified Acton.Boxing as Boxing
 import Acton.Env (Env0, unalias)
 import Acton.LoopOpt (isNormalizedForIterator)
-import Acton.Names (assigned, isWitness, witAttr)
+import Acton.Names (assigned, free, isWitness, witAttr)
 import Acton.Subst (vsubst)
 import Acton.Syntax
 import Acton.Transform (termsubst)
 import Acton.WitnessSharing (walkExpr, walkStmt)
 import Control.Monad (foldM, guard, void)
 import Data.Either (isLeft)
+import Data.List (partition)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (isJust, mapMaybe)
 
@@ -24,6 +26,7 @@ data Entry = PrivateWorker | Dispatch [WorkerCall]
 data WorkerCall = WorkerCall
     { targetName :: Name
     , checks :: [(Name, Boxing.StaticWitness)]
+    , classChecks :: [(Name,Name)]
     , arguments :: [(Name, Maybe Type)] -- unbox only element arguments
     , boxResult :: Maybe Type
     }
@@ -32,6 +35,8 @@ specialise :: Env0 -> Module -> (Module, Plans)
 specialise env m = (m{mbody = concatMap fst expanded}, Map.fromList (concatMap snd expanded))
   where
     expanded = map expand (mbody m)
+    classes = Map.fromList [(n,d) | Decl _ ds <- mbody m, d@Class{dname=n@Derived{},qbinds=[]} <- ds]
+    globals = [n | Assign _ [PVar _ n _] _ <- mbody m, isWitness n]
     expand (Decl l ds) = ([Decl l (concatMap fst defs)], concatMap snd defs)
       where defs = map workers ds
     expand s = ([s], [])
@@ -39,7 +44,7 @@ specialise env m = (m{mbody = concatMap fst expanded}, Map.fromList (concatMap s
     workers f = case candidate f of
         Nothing -> ([f], [])
         Just (a,ps,result) ->
-            let variants = mapMaybe (worker env f a ps result) [(tFloat, stride), (tInt, 2 * stride)]
+            let variants = mapMaybe (worker env classes globals f a ps result) [(tFloat, stride), (tInt, 2 * stride)]
             in case unzip variants of
                 ([],_) -> ([f], [])
                 (ds,calls) -> (ds ++ [f], (dname f, Dispatch calls) : [(dname d, PrivateWorker) | d <- ds])
@@ -76,8 +81,8 @@ candidate _ = Nothing
 -- Look for an operation that becomes unboxed in this particular worker.
 -- Witness construction alone is not evidence of use. Keep the lifted
 -- bindings in scope at each call and stop at the first qualifying use.
-usefulLoop :: Env0 -> TVar -> Type -> [(Name,Type)] -> Suite -> Bool
-usefulLoop env a ty ws = isLeft . suite False (Map.fromList ws)
+usefulLoop :: Env0 -> TVar -> Type -> [(Name,Type)] -> [Name] -> Suite -> Bool
+usefulLoop env a ty ws locals = isLeft . suite False (Map.fromList ws)
   where
     suite repeated scope ss = ss <$ foldM (statement repeated) scope ss
     statement repeated scope s = do
@@ -98,6 +103,7 @@ usefulLoop env a ty ws = isLeft . suite False (Map.fromList ws)
             _ -> scope
 
     visit scope (Call _ (Dot _ (Var _ (NoQ w)) attr) args KwdNil)
+        | w `elem` locals = Left ()
         | Just (TCon _ (TC q ts)) <- Map.lookup w scope,
           useful q ts attr (posargs args) = Left ()
     visit scope e = walkExpr (visit scope) e
@@ -118,19 +124,26 @@ usefulLoop env a ty ws = isLeft . suite False (Map.fromList ws)
                isJust (Boxing.rawMatrixAccessor concrete attr args)
     useful _ _ _ _ = False
 
-worker :: Env0 -> Decl -> TVar -> [(Name,Type)] -> Type -> (Type,Int) -> Maybe (Decl,WorkerCall)
-worker env f a ps result (ty,offset) = do
+worker :: Env0 -> Map.Map Name Decl -> [Name] -> Decl -> TVar -> [(Name,Type)] -> Type -> (Type,Int) -> Maybe (Decl,WorkerCall)
+worker env classes globals f a ps result (ty,offset) = do
     let ws = [(n,t) | (n,t) <- ps, protocolParam n t]
         args = [(n,t) | (n,t) <- ps, not (protocolParam n t)]
         arithmetic = [n | (n,t) <- ws, t == plus || t == times]
     guard (all supported (result : map snd args))
-    guard (usefulLoop env a ty ws (dbody f))
-    bindings <- mapM resolve ws
+    let builtin (_,TCon _ (TC (GName m _) _)) = m == mBuiltin
+        builtin _ = False
+        (builtins,locals) = partition builtin ws
+        shadowed = map fst ps ++ assigned (dbody f)
+        global w = w `elem` globals && w `notElem` shadowed
+    guard (usefulLoop env a ty ws (map fst locals) (dbody f))
+    bindings <- mapM resolve builtins
+    methods <- mapM (localMethod env classes av ty scalar global) locals
+    expanded <- foldM inlineLocal (dbody f) methods
     let target = Internal BoxPass (packText (nstr scalar ++ "_worker_" ++ nstr (dname f))) 0
-        plan = WorkerCall target [(n,sw) | (n,_,sw) <- bindings]
+        plan = WorkerCall target [(n,sw) | (n,_,sw) <- bindings] [(w,c) | LocalMethod w c _ _ <- methods]
                         [(n,convert t) | (n,t) <- args] (convert result)
         bind (n,t,sw) = sAssign (pVar n (vsubst sub t)) (Boxing.staticWitnessExpr sw)
-        body = cloneBody ty arithmetic offset (vsubst sub (dbody f))
+        body = cloneBody ty arithmetic offset (vsubst sub expanded)
         def = f{dname=target, qbinds=[q | q@(QBind v _) <- qbinds f, v /= a],
                 pos=pospar (vsubst sub args), ann=Just (vsubst sub result),
                 dbody=map bind bindings ++ body, ddoc=Nothing}
@@ -194,3 +207,59 @@ cloneBody ty arithmetic offset body = map rewrite (termsubst aliases body)
         | w `elem` arithmetic && attr == zeroKW =
             if ty == tFloat then Float l 0.0 "0.0" else Int l 0 "0"
     literal e = e
+
+-- A library extension may allocate several equivalent witness objects. Guard
+-- the exact class, and inline only a self-independent scalar operation. The
+-- templates keep the original rounding rule and contain no caller-local names.
+data LocalMethod = LocalMethod Name Name Name ScalarStep
+data ScalarStep = FusedStep | SeparateStep Name Name
+
+localMethod :: Env0 -> Map.Map Name Decl -> Type -> Type -> Name -> (Name -> Bool)
+            -> (Name,Type) -> Maybe LocalMethod
+localMethod env classes av ty scalar global (w,t) = do
+    TCon _ (TC proto [a]) <- pure t
+    guard (a == av)
+    let cls = Derived (noq proto) scalar
+    Class{bounds=bs,dbody=body} <- Map.lookup cls classes
+    guard (any (matches proto) bs)
+    [def] <- pure [d | Decl _ ds <- body, d@Def{dname=n} <- ds, n /= initKW]
+    Def{dfx=fx,ann=Just res,qbinds=[],kwd=KwdNIL,pos=params,dbody=stmts} <- pure def
+    guard (fx == fxPure && res == ty)
+    PosPar _ _ Nothing (PosPar x (Just tx) Nothing (PosPar y (Just ty') Nothing
+        (PosPar z (Just tz) Nothing PosNIL))) <- pure params
+    guard (all (==ty) [tx,ty',tz])
+    [Assign _ [PVar _ r _] rhs, Return _ (Just (Var _ (NoQ ret)))] <- pure stmts
+    guard (r == ret)
+    step <- case rhs of
+        Call _ (Var _ q) p KwdNil
+          | ty == tFloat, map eVar [x,y,z] == posargs p,
+            Boxing.isMathFma env q -> Just FusedStep
+        Call _ (Dot _ (Var _ (NoQ plus)) add) p KwdNil
+          | add == addKW, global plus,
+            [Var _ (NoQ acc),Call _ (Dot _ (Var _ (NoQ times)) mul) args KwdNil] <- posargs p,
+            acc == z, mul == mulKW, global times, map eVar [x,y] == posargs args ->
+                Just (SeparateStep plus times)
+        _ -> Nothing
+    return (LocalMethod w cls (dname def) step)
+  where
+    matches proto (TC q [a]) = a == ty && unalias env q == unalias env proto
+    matches _ _ = False
+
+-- The two indexed inputs occur once, in order. Only move a simple
+-- accumulator variable ahead of them. A forwarded witness or any other
+-- surviving use disqualifies this worker, leaving the generic entry intact.
+inlineLocal :: Suite -> LocalMethod -> Maybe Suite
+inlineLocal body (LocalMethod w _ method step) = do
+    expanded <- suite body
+    guard (w `notElem` free expanded)
+    pure expanded
+  where
+    suite = mapM (walkStmt visit suite)
+    visit (Call l (Dot _ (Var _ (NoQ v)) n) p KwdNil)
+      | v == w, n == method, [a,b,c@(Var _ (NoQ _))] <- posargs p =
+          case step of
+              FusedStep -> Just (Call l (eQVar mathFma) p KwdNil)
+              SeparateStep plus times ->
+                  let term = eCall (eDot (eVar times) mulKW) [a,b]
+                  in Just (Call l (eDot (eVar plus) addKW) (posarg [c,term]) KwdNil)
+    visit e = walkExpr visit e
