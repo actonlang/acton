@@ -41,6 +41,8 @@ pub const c_values = .{
     .{ "ACTON_GC_CLASS_KIND", @intFromEnum(Kind.class) },
     .{ "ACTON_GC_COUNT_KINDS", count_kinds },
     .{ "B_ValueErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
+    .{ "B_RuntimeErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
+    .{ "B_OSErrorG_GCKIND", @intFromEnum(kindOf(Exception)) },
 };
 
 // What this file uses of C
@@ -50,7 +52,11 @@ pub const c = struct {
     pub extern var B_MemoryErrorG_methods: Class;
     pub extern var B_ShowD_BaseExceptionG_instance: Show;
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
-    pub extern var B_ValueErrorG_methods: ValueErrorClass;
+    pub extern fn @"$sync_try"(body: *const fn (Word) callconv(.c) c_int, ctx: Word, tag: *c_int) ?*Exception;
+    pub extern fn @"$DROP"() void;
+    pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
+    pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
+    pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
     pub extern fn @"$FORMAT"(format: [*:0]const u8, ...) *Str;
     pub extern var acton__allocator: Allocator;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
@@ -63,6 +69,11 @@ pub const c = struct {
     pub extern fn acton_malloc_count7(size: usize) ?*anyopaque;
     pub extern fn @"$step_serialize"(x: Word, state: *State) void;
     pub extern fn @"$step_deserialize"(state: *State) Word;
+    pub extern fn actBytesUnfilled(len: i64) *Bytes;
+    pub extern fn actStrFlatten(s: *Str) *Str;
+    pub extern fn actBytesFlatten(b: *Bytes) *Bytes;
+    pub extern fn actBytesChunks(it: *Chunks, b: *Bytes) void;
+    pub extern fn actChunkNext(it: *Chunks, p: *[*]const u8, n: *i64) bool;
 };
 
 // A C type that Zig code only passes pointers to
@@ -83,6 +94,69 @@ pub const Str = extern struct {
     pub const c_name = "struct B_str";
 };
 
+// The start of struct B_bytes in str.h
+pub const Bytes = extern struct {
+    class: *const anyopaque,
+    nbytes: i64,
+    // null in a node, whose bytes lie in its leaves
+    bytes: ?[*]const u8,
+
+    pub const c_start = "struct B_bytes";
+};
+
+// The start of struct B_bytearray in str.h
+pub const Bytearray = extern struct {
+    class: *const anyopaque,
+    str: [*]u8,
+    nbytes: i64,
+
+    pub const c_start = "struct B_bytearray";
+};
+
+// act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
+// lives on the stack of the walk. Zig only holds it, for the functions of
+// str.c.
+pub const Chunks = extern struct {
+    words: [120]u64,
+
+    pub const c_type = "act_chunks";
+};
+
+// The bytes of s, read from a flat copy, as actStrFlat in str.h makes it,
+// when s is a node
+pub fn strData(s: *Str) []const u8 {
+    const flat = if (s.bytes != null) s else c.actStrFlatten(s);
+    return flat.bytes.?[0..@intCast(flat.nbytes)];
+}
+
+// The bytes of b, read from a flat copy, as actBytesFlat in str.h makes it,
+// when b is a node
+pub fn bytesData(b: *Bytes) []const u8 {
+    const flat = if (b.bytes != null) b else c.actBytesFlatten(b);
+    return flat.bytes.?[0..@intCast(flat.nbytes)];
+}
+
+// A new bytes value of n bytes, which the caller fills through bytesBuffer
+// before anything else reads it. Its data is aligned as the collector aligns
+// an object, also when it is empty.
+pub fn newBytes(n: usize) *Bytes {
+    return c.actBytesUnfilled(@intCast(n));
+}
+
+// The data of a new bytes value from newBytes, to fill
+pub fn bytesBuffer(b: *Bytes) []u8 {
+    return @constCast(b.bytes.?[0..@intCast(b.nbytes)]);
+}
+
+// Calls f(context, chunk) for each leaf of b, in order
+pub fn eachChunk(b: *Bytes, context: anytype, comptime f: fn (@TypeOf(context), []const u8) void) void {
+    var it: Chunks = undefined;
+    c.actBytesChunks(&it, b);
+    var p: [*]const u8 = undefined;
+    var n: i64 = 0;
+    while (c.actChunkNext(&it, &p, &n)) f(context, p[0..@intCast(n)]);
+}
+
 // struct B_int in int.h
 pub const Int = extern struct {
     class: *Class,
@@ -99,6 +173,11 @@ pub const List = extern struct {
     length: i64,
 
     pub const c_name = "struct B_list";
+
+    // The elements. An empty list can have null for data.
+    pub fn elements(list: *const List) []Word {
+        return if (list.length == 0) &.{} else list.data.?[0..@intCast(list.length)];
+    }
 };
 
 // struct B_tuple in tuple.h, whose components follow size
@@ -330,6 +409,44 @@ pub inline fn pair(a: Word, b: Word) *Tuple {
 
 // Exceptions //////////////////////////////////////////////////////////////////
 
+// The fields that the struct of every actor starts with in a generated header
+pub const ActorFields = extern struct {
+    class: *Class,
+    next: ?*anyopaque,
+    msg: ?*anyopaque,
+    msg_tail: ?*anyopaque,
+    // $Lock
+    msg_lock: u8,
+    affinity: i64,
+    outgoing: ?*anyopaque,
+    newborns: ?*anyopaque,
+    waitsfor: ?*anyopaque,
+    consume_hd: i64,
+    catcher: ?*anyopaque,
+    globkey: i64,
+
+    pub const c_fields = .{
+        .next = "$next",
+        .msg = "$msg",
+        .msg_tail = "$msg_tail",
+        .msg_lock = "$msg_lock",
+        .affinity = "$affinity",
+        .outgoing = "$outgoing",
+        .newborns = "$newborns",
+        .waitsfor = "$waitsfor",
+        .consume_hd = "$consume_hd",
+        .catcher = "$catcher",
+        .globkey = "$globkey",
+    };
+};
+
+// struct B_Actor in rts/rts.h, which has other names for some of the fields
+pub const Actor = extern struct {
+    fields: ActorFields,
+
+    pub const c_type = "struct B_Actor";
+};
+
 // The start of an exception object, all of one without fields of its own. A
 // static one is a var: a raise statement calls $exceptionShow in
 // exceptions.zig, whose compare-exchange on exception_show faults on
@@ -340,7 +457,7 @@ pub const Exception = extern struct {
     // _Atomic(B_value) in C
     exception_show: ?*const anyopaque,
 
-    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_MemoryError" };
+    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_RuntimeError", "struct B_OSError", "struct B_MemoryError" };
     pub const c_fields = .{ .exception_show = "_exception_show" };
 };
 
@@ -366,29 +483,69 @@ pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
     c.@"$RAISE"(&static.exception);
 }
 
+// Calls f(context), context a pointer, and gives the exception that it raises,
+// or null. What f leaves for the caller, such as memory to free, belongs in
+// context.*: a raise jumps over the frames of f, whose defers do not run.
+pub fn catching(context: anytype, comptime f: fn (@TypeOf(context)) void) ?*Exception {
+    const body = struct {
+        fn run(p: Word) callconv(.c) c_int {
+            f(@ptrCast(@alignCast(p)));
+            // The body takes its frame down on a normal exit
+            c.@"$DROP"();
+            return 0;
+        }
+    }.run;
+    var tag: c_int = undefined;
+    return c.@"$sync_try"(body, context, &tag);
+}
+
 pub fn raiseNoMemory() noreturn {
     raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
 }
 
-const ValueError = Opaque("struct B_ValueError");
+// The start of the class struct of the exception name in the generated
+// __builtin__.h, whose __init__ takes the message
+fn ErrorClass(comptime name: []const u8) type {
+    return extern struct {
+        class: Class,
+        __init__: *const fn (*Exception, *Str) callconv(.c) ?*Opaque("struct B_NoneType"),
 
-// The start of the class struct of ValueError in the generated __builtin__.h
-const ValueErrorClass = extern struct {
-    class: Class,
-    __init__: *const fn (*ValueError, *Str) callconv(.c) ?*Opaque("struct B_NoneType"),
+        pub const c_start = "struct " ++ name ++ "G_class";
+        pub const c_fields = .{ .class = "" };
+    };
+}
 
-    pub const c_start = "struct B_ValueErrorG_class";
-    pub const c_fields = .{ .class = "" };
-};
-
-// Raises a new ValueError with message, made as RAISE in common.h makes it
-pub fn raiseValueError(message: *Str) noreturn {
+// Raises a new exception of class, an ErrorClass, with message, made as RAISE
+// in common.h makes it
+pub fn raiseNew(class: anytype, message: *Str) noreturn {
     @branchHint(.cold);
-    const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), &c.B_ValueErrorG_methods, @sizeOf(Exception))));
-    _ = c.B_ValueErrorG_methods.__init__(@ptrCast(e), message);
+    const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), class, @sizeOf(Exception))));
+    _ = class.__init__(e, message);
     // No write barrier: e is new and the witness is static (rts/wbar.h)
     @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
     c.@"$RAISE"(e);
+}
+
+// Raises a new ValueError with message
+pub fn raiseValueError(message: *Str) noreturn {
+    raiseNew(&c.B_ValueErrorG_methods, message);
+}
+
+// Raises a new RuntimeError with message
+pub fn raiseRuntimeError(message: *Str) noreturn {
+    raiseNew(&c.B_RuntimeErrorG_methods, message);
+}
+
+// Raises a new OSError with message
+pub fn raiseOSError(message: *Str) noreturn {
+    raiseNew(&c.B_OSErrorG_methods, message);
+}
+
+// Raises a new ValueError with the ASCII message
+pub fn raiseValueErrorText(comptime message: []const u8) noreturn {
+    @branchHint(.cold);
+    const text = comptime staticStr(message);
+    raiseValueError(@constCast(&text));
 }
 
 // Allocation //////////////////////////////////////////////////////////////////
@@ -536,6 +693,15 @@ pub inline fn elems(n: usize) []Word {
 pub inline fn pointerFree(comptime T: type, n: usize) []T {
     const p = allocIn(.pointer_free, n * @sizeOf(T));
     return @as([*]T, @ptrCast(@alignCast(p)))[0..n];
+}
+
+// Keeps the object p reachable up to here (GC_reachable_here in gc.h), for one
+// that owns memory which its finalizer frees
+pub inline fn reachable(p: anytype) void {
+    asm volatile (""
+        :
+        : [p] "r" (p),
+        : .{ .memory = true });
 }
 
 fn compileTime(comptime T: type) *T {

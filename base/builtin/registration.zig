@@ -114,6 +114,7 @@ pub const c_values = fixed ++ .{.{ "PREASSIGNED", preassigned }};
 
 // The fixed class id of name, such as BOOL_ID
 pub fn id(comptime name: []const u8) c_int {
+    @setEvalBranchQuota(100_000);
     inline for (fixed) |f| if (comptime std.mem.eql(u8, f[0], name)) return f[1];
     @compileError("no fixed class id " ++ name);
 }

@@ -26,6 +26,7 @@ const files = .{
     .{ "builtin/int.zig", @import("builtin/int.zig") },
     .{ "builtin/iterator.zig", @import("builtin/iterator.zig") },
     .{ "builtin/none.zig", @import("builtin/none.zig") },
+    .{ "builtin/process.zig", @import("builtin/process.zig") },
     .{ "builtin/range.zig", @import("builtin/range.zig") },
     .{ "builtin/registration.zig", @import("builtin/registration.zig") },
     .{ "builtin/serialize.zig", @import("builtin/serialize.zig") },
@@ -35,7 +36,11 @@ const files = .{
     .{ "rts/gc.zig", @import("rts/gc.zig") },
     .{ "rts/wbar.zig", @import("rts/wbar.zig") },
     .{ "rt.zig", @import("rt.zig") },
-    .{ "acton.zig", @import("acton.zig") },
+    .{ "src/file.ext.zig", @import("src/file.ext.zig") },
+    .{ "src/logging.ext.zig", @import("src/logging.ext.zig") },
+    .{ "src/net.ext.zig", @import("src/net.ext.zig") },
+    .{ "src/testing.ext.zig", @import("src/testing.ext.zig") },
+    .{ "src/time.ext.zig", @import("src/time.ext.zig") },
 };
 
 const prelude =
@@ -45,11 +50,18 @@ const prelude =
     \\#include "rts/log.h"
     \\#include "rts/perf.h"
     \\#include "builtin/env.h"
+    \\#include "out/types/file.h"
+    \\#include "out/types/logging.h"
+    \\#include "out/types/net.h"
+    \\#include "out/types/testing.h"
+    \\#include "out/types/time.h"
     \\#include <acton_gc_config.h>
     \\#ifndef _WIN32
     \\#include <dirent.h>
+    \\#include <sys/file.h>
     \\#include <sys/ioctl.h>
     \\#include <termios.h>
+    \\#include <sys/timex.h>
     \\#endif
     \\
 ;

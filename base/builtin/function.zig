@@ -62,6 +62,30 @@ pub const Action = extern struct {
     class: *const ActionClass,
 
     pub const c_name = "struct $action";
+
+    // Calls self, an action of 1 parameter
+    pub fn call1(self: *Action, a: Word) *Msg {
+        const class: *const Action1Class = @ptrCast(self.class);
+        return class.__asyn__.?(self, a);
+    }
+
+    // Calls self, an action of 2 parameters
+    pub fn call2(self: *Action, a: Word, b: Word) *Msg {
+        const class: *const Action2Class = @ptrCast(self.class);
+        return class.__asyn__.?(self, a, b);
+    }
+
+    // Calls self, an action of 3 parameters
+    pub fn call3(self: *Action, a: Word, b: Word, c_: Word) *Msg {
+        const class: *const Action3Class = @ptrCast(self.class);
+        return class.__asyn__.?(self, a, b, c_);
+    }
+
+    // Calls self, an action of 4 parameters
+    pub fn call4(self: *Action, a: Word, b: Word, c_: Word, d: Word) *Msg {
+        const class: *const Action4Class = @ptrCast(self.class);
+        return class.__asyn__.?(self, a, b, c_, d);
+    }
 };
 
 pub const Mut = extern struct {
@@ -122,6 +146,9 @@ pub const Action0Class = AsynClass("struct $Action0G_class", fn (*Action) callco
 pub const Action1Class = AsynClass("struct $Action1G_class", fn (*Action, Word) callconv(.c) *Msg);
 pub const Action2Class = AsynClass("struct $Action2G_class", fn (*Action, Word, Word) callconv(.c) *Msg);
 pub const Action3Class = AsynClass("struct $Action3G_class", fn (*Action, Word, Word, Word) callconv(.c) *Msg);
+// Of the actions of 4 parameters, which C has no class struct for: that of
+// $action with their __asyn__
+const Action4Class = AsynClass("struct $actionG_class", fn (*Action, Word, Word, Word, Word) callconv(.c) *Msg);
 
 // The class struct name of the mut or pure functions Self
 fn EvalClass(comptime name: []const u8, comptime Self: type) type {

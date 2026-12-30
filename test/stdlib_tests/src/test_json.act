@@ -208,6 +208,105 @@ def _test_json_encode_nan_inf():
                 testing.error("Expected ValueError for a NaN or infinite JSON number")
 
 
+def _test_json_encode_error_order():
+    # An unsupported value is reported before a NaN that comes earlier, and a
+    # value in a list by its type only, also when a dict holds the list
+    nan = float("nan")
+    unsupported = ValueError("unsupported")
+    for encode, expected in [(lambda: std.json.encode_list([nan, unsupported]), "stdQ_jsonQ_encode_list: unknown type: B_ValueError"),
+                             (lambda: std.json.encode({"a": nan, "å": unsupported}), "stdQ_jsonQ_encode_dict: for key å unknown type: B_ValueError"),
+                             (lambda: std.json.encode({"a": [1, unsupported]}), "stdQ_jsonQ_encode_list: unknown type: B_ValueError")]:
+        try:
+            encode()
+        except ValueError as error:
+            testing.assertEqual(error.error_message, expected)
+        else:
+            testing.error("Expected ValueError for an unsupported JSON value")
+
+
+def _test_json_encode_pretty():
+    nested: dict[str, ?value] = {"empty": [], "none": None, "list": [1, [2.5, "x"], {}], "dict": {"a": {"b": True}}}
+    expected = r"""{
+    "empty": [],
+    "none": null,
+    "list": [
+        1,
+        [
+            2.5,
+            "x"
+        ],
+        {}
+    ],
+    "dict": {
+        "a": {
+            "b": true
+        }
+    }
+}"""
+    testing.assertEqual(std.json.encode(nested, pretty=True), expected)
+    testing.assertEqual(std.json.encode(std.json.decode(expected), pretty=True), expected)
+    testing.assertEqual(std.json.encode({}, pretty=True), r"{}")
+    testing.assertEqual(std.json.encode_list([], pretty=True), "[]")
+
+    # An indent wider than the usual ones
+    deep: list[?value] = [0]
+    for _ in range(20):
+        deep = [deep]
+    lines = ["    " * i + "[" for i in range(21)]
+    lines.append("    " * 21 + "0")
+    lines.extend(["    " * (20 - i) + "]" for i in range(21)])
+    testing.assertEqual(std.json.encode_list(deep, pretty=True), "\n".join(lines))
+
+
+def _test_json_encode_floats():
+    source = "[0.0,-0.0,1.0,-2.5,0.1,0.30000000000000004,123456789.125,10000000000000000.0,12345678901234567000.0,1e21,1e-7,0.00001,5e-324,2.2250738585072014e-308,1.7976931348623157e308]"
+    testing.assertEqual(std.json.encode_list(std.json.decode_list(source)), source)
+
+
+def _test_json_encode_escapes():
+    escapes = {"\"": "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\x08": "\\b", "\x0c": "\\f"}
+    hex_digits = "0123456789ABCDEF"
+    for i in range(32):
+        if chr(i) not in escapes:
+            escapes[chr(i)] = "\\u00" + str(i // 16) + hex_digits[i % 16]
+    for c in ["/", " ", "~", "\x7f", "\u0080", "é", "中", "🙂"]:
+        escapes[c] = c
+
+    # Each char at every place in blocks of plain text
+    plain = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
+    for c, escaped in escapes.items():
+        for lead in range(20):
+            for tail in [0, 1, 15, 16, 30]:
+                testing.assertEqual(std.json.encode_list([plain[:lead] + c + plain[:tail] + c]),
+                                    "[\"" + plain[:lead] + escaped + plain[:tail] + escaped + "\"]")
+        testing.assertEqual(std.json.encode({c: c}), r"{" + "\"" + escaped + "\":\"" + escaped + "\"" + r"}")
+
+    # A str that is long enough for + to keep its parts, with each char beside
+    # the joints
+    long = "".join([plain for _ in range(40)])
+    for c, escaped in escapes.items():
+        for lead in [1500, 1507, 1516]:
+            testing.assertEqual(std.json.encode_list([(long[:lead] + c) + (c + long)]), "[\"" + long[:lead] + escaped + escaped + long + "\"]")
+
+    # Many escapes in a row, and strs of some hundred kilobytes
+    for unit, escaped in [("\x01", "\\u0001"), ("\"", "\\\""), ("é\"中\n", "é\\\"中\\n"), ("plain ascii text", "plain ascii text"), ("åβ中🙂", "åβ中🙂")]:
+        for n in [100, 20000]:
+            s = "".join([unit for _ in range(n)])
+            encoded = std.json.encode_list([s, s + "x" + s])
+            e = "".join([escaped for _ in range(n)])
+            testing.assertEqual(encoded, "[\"" + e + "\",\"" + e + "x" + e + "\"]")
+            testing.assertEqual(len(encoded), len(encoded.encode().decode()))
+            testing.assertEqual(std.json.encode_list(std.json.decode_list(encoded)), encoded)
+
+
+def _test_json_decode_integer_types():
+    values = std.json.decode_list("[0,-1,9223372036854775807,-9223372036854775808,9223372036854775808,18446744073709551615]")
+    for i in range(4):
+        testing.assertTrue(isinstance(values[i], int), "integer " + str(i) + " decoded with the wrong type")
+    for i in range(4, 6):
+        testing.assertTrue(isinstance(values[i], u64), "integer " + str(i) + " decoded with the wrong type")
+
+
 def _nested_document(depth: int, width: int) -> dict[str, ?value]:
     items: list[?value] = []
     for i in range(width):

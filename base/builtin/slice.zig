@@ -18,7 +18,7 @@ const Row = common.Row;
 const NoneType = common.Opaque("struct B_NoneType");
 
 // SLICE_ID in registration.h
-const serial_id = 18;
+pub const serial_id = 18;
 
 pub const c_values = .{.{ "SLICE_ID", serial_id }};
 

@@ -969,8 +969,6 @@ actor TLSConnection(cap: TCPConnectCap, address: str, port: int, on_connect: act
     # TODO: do Happy Eyeballs
     var _stream: ?cptr = None
 
-    var _on_close: ?action(TLSConnection) -> None = None
-
     STATE_NONE = 0
     STATE_CONNECTING = 2
     STATE_CONNECTED = 3

@@ -152,6 +152,67 @@ def _test_format_data():
         r"{'number':42, 'missing':None, 'list':[1, 'x', None], 'bytes':b'x', 'dict':{'x':2}, 'set':{3}}")
 
 
+def _check_format(v: ?value, expected: str):
+    testing.assertEqual(logging.format_data({"v": v}), r"{'v':" + expected + r"}")
+
+
+def _test_format_data_builtins():
+    # Each builtin renders as its repr. A tuple, which goes in a list here
+    # as data takes no tuple, renders each of its components with the same
+    # witness
+    _check_format(i32(-3), repr(i32(-3)))
+    _check_format(i16(-4), repr(i16(-4)))
+    _check_format(i8(-5), repr(i8(-5)))
+    _check_format(u64(6), repr(u64(6)))
+    _check_format(u32(7), repr(u32(7)))
+    _check_format(u16(8), repr(u16(8)))
+    _check_format(u8(9), repr(u8(9)))
+    _check_format(u1(1), repr(u1(1)))
+    _check_format(bigint(2**70), repr(bigint(2**70)))
+    _check_format(1.5, repr(1.5))
+    _check_format(True, repr(True))
+    _check_format(complex(1.5), repr(complex(1.5)))
+    _check_format("a'b", repr("a'b"))
+    _check_format(bytearray(b"ab"), repr(bytearray(b"ab")))
+    # Some reprs are the address, so each of those values is made once
+    r = range(1, 4)
+    _check_format(r, repr(r))
+    _check_format(ilist([1, 2]), repr(ilist([1, 2])))
+    _check_format(idict([("a", 1)]), repr(idict([("a", 1)])))
+    _check_format(iset([3]), repr(iset([3])))
+    ba = bitarray(3, True)
+    _check_format(ba, repr(ba))
+    bs = bitset(8, [1, 3])
+    _check_format(bs, repr(bs))
+    a = array(2, 7)
+    _check_format(a, repr(a))
+    _check_format([(1, "x")], "[(1, 'x')]")
+    _check_format([(None, (2, b"y"))], "[(None, (2, b'y'))]")
+
+
+actor _LogMaker():
+    def make() -> logging.Message:
+        return logging.Message(logging.INFO, [], None, "made")
+
+
+# A message holds the class and the key of the actor that made it
+actor _test_message_actor(t: testing.AsyncT):
+    maker = _LogMaker()
+
+    action def __startup__():
+        mine = logging.Message(logging.INFO, [], None, "mine")
+        again = logging.Message(logging.INFO, [], None, "again")
+        theirs = maker.make()
+        try:
+            testing.assertEqual(mine.actor_class, "stdlib_tests.test_logging._test_message_actor")
+            testing.assertEqual(theirs.actor_class, "stdlib_tests.test_logging._LogMaker")
+            testing.assertEqual(mine.actor_id, again.actor_id)
+            testing.assertNotEqual(mine.actor_id, theirs.actor_id)
+            t.success()
+        except AssertionError as exc:
+            t.failure(exc)
+
+
 def _test_format_data_default():
     # An erased user extension is deliberately unavailable to the formatter.
     data: dict[str, ?value] = {"item": LogValue()}

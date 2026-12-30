@@ -1297,6 +1297,10 @@ B_BaseException $sync_try(int (*body)($WORD), $WORD ctx, int *tag) {
     return $POP();
 }
 
+B_Actor get_self(void) {
+    return GET_SELF();
+}
+
 JumpBuf $PUSH_BUF(JumpBuf frame) {
     WorkerCtx wctx = GET_WCTX();
     assert(wctx != NULL);
@@ -3415,7 +3419,7 @@ void rts_shutdown() {
     }
 }
 
-// Defined in __builtin__.ext.c, next to the code that starts processes
+// Defined in builtin/process.zig, next to the code that starts processes
 void terminate_child_processes(void);
 
 

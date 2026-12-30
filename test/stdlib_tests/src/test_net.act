@@ -40,6 +40,22 @@ actor _test_lookup_aaaa_of_ipv4_address(t: testing.EnvT):
     action def __startup__():
         net.lookup_aaaa(net.DNSCap(net.NetCap(t.env.cap)), "127.0.0.1", on_resolve, on_error)
 
+actor _test_lookup_aaaa_longest_address(t: testing.EnvT):
+    """An IPv6 address of the greatest length comes back whole"""
+    longest = "2001:1db8:1111:2222:3333:4444:5555:6666"
+
+    def on_resolve(addresses: list[str]):
+        if addresses == [longest]:
+            t.success()
+        else:
+            t.failure(AssertionError("AAAA answer for " + longest + ": " + str(addresses)))
+
+    def on_error(name: str, error: str):
+        t.failure(AssertionError(error))
+
+    action def __startup__():
+        net.lookup_aaaa(net.DNSCap(net.NetCap(t.env.cap)), longest, on_resolve, on_error)
+
 actor _test_NulInNetStrs(t: testing.EnvT):
     """A NUL byte in an address, a DNS name, an ALPN protocol or a server name
     is reported through the error callback, instead of the part before the NUL

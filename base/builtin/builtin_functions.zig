@@ -1,7 +1,7 @@
-// The builtin functions print and sorted, the witnesses that the compiler
-// makes for optional values and tuples (EqOpt, EqTuple, OrdTuple,
-// HashableTuple, ShowOpt, BoolOpt, ShowTuple and BoolTuple), those of None,
-// IdentityActor, and $ASSERT, which an assert statement calls.
+// The builtin functions print, sorted, type and actorid, the witnesses that
+// the compiler makes for optional values and tuples (EqOpt, EqTuple,
+// OrdTuple, HashableTuple, ShowOpt, BoolOpt, ShowTuple and BoolTuple), those
+// of None, IdentityActor, and $ASSERT, which an assert statement calls.
 //
 // builtin_functions.h is what C sees: the class structs and objects, and the
 // declarations of what this file exports. ../c_checks.zig checks them against
@@ -10,6 +10,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("common.zig");
+const class_hierarchy = @import("class_hierarchy.zig");
 const none = @import("none.zig");
 const tuple = @import("tuple.zig");
 const serialize = @import("serialize.zig");
@@ -42,6 +43,7 @@ pub const c = struct {
     pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
+    pub extern fn get_self() ?*common.Actor;
 };
 
 // The values of C constants
@@ -127,6 +129,18 @@ fn sorted(wit: *Ord, wit2: *Iterable, iter: Word) callconv(.c) *List {
     const res = c.B_CollectionD_SequenceD_listD___fromiter__(lists, wit2, iter);
     c.B_tim_sort(wit, res.data, @intCast(res.length));
     return res;
+}
+
+// type and actorid ////////////////////////////////////////////////////////////
+
+pub fn @"type"(a: ?*class_hierarchy.Value) callconv(.c) *Str {
+    const v = a orelse return none.str;
+    return class_hierarchy.nameOf(v.class);
+}
+
+// The id of the actor that runs
+pub fn actorid() callconv(.c) *Str {
+    return common.c.@"$FORMAT"("%lld", @as(c_longlong, c.get_self().?.fields.globkey));
 }
 
 // The witnesses ///////////////////////////////////////////////////////////////
@@ -642,6 +656,8 @@ fn assert(ok: bool, message: ?*Str) callconv(.c) Word {
 pub const c_exports = .{
     .{ "B_print", &print },
     .{ "B_sorted", &sorted },
+    .{ "B_type", &@"type" },
+    .{ "B_actorid", &actorid },
     .{ "$EqOptG_methods", &eq_opt_class },
     .{ "$EqOptG_new", &eqOptNew },
     .{ "$EqTupleG_methods", &eq_tuple_class },

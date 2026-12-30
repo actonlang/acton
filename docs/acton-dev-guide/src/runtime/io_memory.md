@@ -1,9 +1,9 @@
 # IO memory management
 
 This page describes how memory is managed across the native IO stack: which
-allocator each library uses, why, and the ownership patterns `.ext.c` modules
-must follow. The design was established when the TLS stack moved off the GC
-heap, but it generalizes to all IO.
+allocator each library uses, why, and the ownership patterns the native code
+of modules must follow. The design was established when the TLS stack moved
+off the GC heap, but it generalizes to all IO.
 
 The background rule from [Memory and GC](memory.md) drives everything here:
 Boehm GC does not scan libc-heap memory, so **a GC pointer stored in a libc
@@ -17,13 +17,16 @@ somebody must `free()` it on every path.
 | Component | Allocator | Freed by |
 |---|---|---|
 | Acton objects (actors, builtins) | GC via `acton__allocator` | collector |
-| uv handles/requests allocated by Acton code (TCP path), uv loops | GC (`acton_malloc_rescanned`), the rescanned kind in generational mode | collector |
+| uv handles allocated by Acton code (all but those of TLS listeners), uv loops | GC (`acton_malloc_rescanned`), the rescanned kind in generational mode | collector |
 | libuv internals (request buffers, ...) | `GC_malloc_uncollectable` | libuv itself, via `GC_free` |
 | libuv `realloc(NULL, n)` (the loop's watchers array) | GC, the rescanned kind in generational mode | libuv itself, via `GC_free` |
 | tlsuv (streams' engines, write queue, connectors, ...) | libc `malloc`/`free` | tlsuv itself |
 | mbedtls (TLS state, X.509, bignums, ...) | libc `calloc`/`free` | mbedtls itself |
-| TLS-path native objects in `net.ext.c` (streams, requests, state structs, payload copies) | libc `malloc`/`free` | `net.ext.c`, in close/completion callbacks |
-| DNS `uv_getaddrinfo_t` requests in `net.ext.c` | libc `malloc`/`free` | the resolve callback |
+| TLS-path native objects in `net.ext.zig` (streams, listening handles) | libc `malloc`/`free` | `net.ext.zig`, in close callbacks |
+| TLS contexts, certificates and keys in `net.ext.zig` | libc `malloc`/`free`, in a refcounted `Owner` | the last release |
+| ALPN protocol names for tlsuv | `GC_malloc_uncollectable` | `net.ext.zig`, with what uses them |
+| Requests from `io_request_alloc` (connect, write, shutdown, UDP send) | libc `malloc`/`free`, and `GC_malloc_uncollectable` for the GC values they hold | `io_request_free`, in the completion callback |
+| DNS `uv_getaddrinfo_t` requests in `net.ext.zig` | libc `malloc`/`free` | the resolve callback |
 | Read buffers (`alloc_buffer`, `base/rts/io.c`) | libc `malloc`, one per thread | never: the thread's next read reuses it |
 
 The rescanned kind, used in generational mode only, is a collector kind that
@@ -46,7 +49,7 @@ allocator change frees objects through the wrong regime.
 
 A TLS connection's engine (mbedtls session state) is allocated by tlsuv and
 referenced only from the `tlsuv_stream_t`. The stream struct is owned by
-`net.ext.c` and is libc memory. If the engine were GC-allocated, its only
+`net.ext.zig` and is libc memory. If the engine were GC-allocated, its only
 reference would live inside libc memory: the collector would see it as
 unreachable and collect it mid-connection — a use-after-free deep inside
 mbedtls. This is not hypothetical; it was reproduced and proven (9/10 crash
@@ -87,7 +90,7 @@ tlsuv fork's `acton` branch exists for exactly this reason.
 
 ## Hazard catalogue
 
-When writing or reviewing `.ext.c` IO code, these are the failure classes to
+When writing or reviewing native IO code, these are the failure classes to
 check for. Each one was found (and is now guarded against) in the TLS stack.
 
 1. **GC object referenced only from libc memory.** The referent gets
@@ -96,9 +99,8 @@ check for. Each one was found (and is now guarded against) in the TLS stack.
    GC `uv_write_t` referenced only from that same queue; a GC DNS request
    whose only reference is libuv's threadpool work queue once libc nodes
    interleave in the chain. Remedies: move the object to libc with explicit
-   ownership, copy the data (write payloads), or use
-   `GC_malloc_uncollectable` when the object must stay GC-visible (see the
-   DNS callback data below).
+   ownership, or keep it in `GC_malloc_uncollectable` memory for as long as
+   it is in use (write payloads and the DNS callback data below).
 2. **Actor backref dereferenced after collection.** `handle->data` pointing
    at an actor does not keep the actor alive once the handle is libc memory.
    Any callback that runs after the actor's last message completes may
@@ -121,71 +123,82 @@ check for. Each one was found (and is now guarded against) in the TLS stack.
    from the GC regime to libc must use `calloc` where it relied on zeroed
    memory.
 
-## Ownership patterns for `.ext.c` IO code
+## Ownership patterns for native IO code
 
-The TLS implementation in `base/src/net.ext.c` is the reference
+The TLS implementation in `base/src/net.ext.zig` is the reference
 implementation for these patterns.
 
-### State structs with nullable actor backrefs
+### One struct per stream, with a nullable actor backref
 
-Do not store an actor pointer directly in `handle->data`. Store a small libc
-state struct whose `actor` field may be NULL:
+A TLS stream is one libc allocation that embeds what tlsuv needs and what we
+keep beside it:
 
-```c
-struct tls_client_state {
-    netQ_TLSConnection actor;   // nullable backref, GC pointer in libc memory
+```zig
+const ClientStream = struct {
+    tls: TlsStream,
+    connect: Connect,
+    // null once the stream is closing
+    actor: ?*TLSConnection,
     ...
 };
 ```
 
-Every callback fetches the state, checks `actor != NULL`, and no-ops
-otherwise. The actor does not own the state; the native object's lifecycle
-does — the state is freed in the handle's close callback.
+A callback gets a pointer to the embedded `tls` or `connect` and finds the
+struct around it with `@fieldParentPtr`. Without an `actor` it reports to
+nobody: a read does nothing, and a connect that completes late closes the
+stream. An accepted stream has no actor until its handshake is complete, and a
+pointer to its listener instead, which is null once the listener is closed.
+The actor does not own the struct: the stream's close callback frees it, which
+tlsuv calls after the callback of a pending connect and those of pending
+writes.
 
-### Detach before actor-initiated close
+### Separate the stream from its actor before it closes
 
-When the *actor* initiates an asynchronous close (explicit `close()` or
-`__cleanup__`), it must NULL the backref synchronously, before the close
-completes:
+`close` of the struct is the only way to close the stream, whether the actor
+asks for it, in `close()` or `__cleanup__`, or the network ends the
+connection. It clears both the actor's pointer to the stream and the backref,
+and only then starts the asynchronous close:
 
-```c
-self->_stream = -1LL;
-state->actor = NULL;           // detach: callbacks after this message ends
-tls_listener_close_stream(stream);   // must not reach for the actor
+```zig
+fn close(self: *ClientStream) void {
+    if (self.actor) |actor| {
+        actor._stream = null;
+        self.actor = null;
+    }
+    self.tls.close(onClose);
+}
 ```
 
-The close and cancelled-write callbacks run after the current message
-completes, by which time nothing may be keeping the actor alive. When the
-close is initiated *by the network* (EOF, read error), the backref stays set:
-the error/remote-close message enqueued to the actor keeps it alive past the
-close callback.
+The close callback and those of cancelled writes run after the current
+message completes, by which time nothing may be keeping the actor alive.
 
 ### Never free a uv handle before its close callback
 
 `uv_close()` is asynchronous; libuv touches the handle until the close
-callback runs. All frees of handles, their state structs and embedded
-resources belong in the close callback (`uv_handle_free_on_close` is the
-trivial helper for plain handles).
+callback runs. All frees of handles and embedded resources belong in the
+close callback (`freeHandle` is the trivial one, for plain handles).
 
-### Copy write payloads
+### Hold write payloads for the whole write
 
 A `B_bytes` passed to a write must not be referenced only from a libc queue
-while the write is pending. Copy the payload into the (libc) write request
-state and free it in the write callback — on every status, including
-`UV_ECANCELED` (which means the stream's close path flushed the queue; treat
-it as teardown, not as an error to report).
+while the write is pending. The requests of `io_request_alloc` hold it in
+`GC_malloc_uncollectable` memory until the write callback calls
+`io_request_free`, on every status, including `UV_ECANCELED` (which means the
+stream's close path flushed the queue; treat it as teardown, not as an error
+to report). A `B_bytes` never changes, so it needs no copy.
 
 ### Refcount shared native resources
 
 When several native objects alias one resource — the TLS listener's
 `tls_context`/key/cert are wired into every accepted connection's engine —
-give the resource an atomically refcounted owner struct. The listener holds
-one reference, each in-flight handshake and each accepted connection holds
-one; the last release frees in dependency order. A `TLSConnection` with its
-own CA or client certificate owns a context through the same struct, and
-releases it once its stream, and so the engine, is gone. Make every error path
-release exactly what it retained; an unpaired release (or a missing one) is a
-heap corruption or a permanent leak under real frees.
+give the resource an atomically refcounted owner struct (`Owner`). The
+listener holds one reference, each accepted stream one from the start of its
+handshake until it is closed, and each `TLSListenConnection` another; the last
+release frees in dependency order. A
+`TLSConnection` with its own CA or client certificate owns a context through
+the same struct, and releases it once its stream, and so the engine, is gone.
+Make every error path release exactly what it retained; an unpaired release
+(or a missing one) is a heap corruption or a permanent leak under real frees.
 
 ### `GC_malloc_uncollectable` for GC-visible bridge data
 
@@ -204,8 +217,8 @@ safety net for actors dropped without closing. Because it is an `action`, the
 GC finalizer only enqueues a message and the body runs on the actor's pinned
 worker thread — the thread that owns the uv loop — so it may safely call
 libuv/tlsuv functions. Cleanup bodies must be idempotent with explicit close
-(guard on the `-1` handle sentinel), detach backrefs, NULL the callback
-fields, and release owner references.
+(a closed actor has no handle), detach backrefs, clear the callback fields,
+and release owner references.
 
 The plain TCP actors differ: their handles are GC memory with `handle->data`
 pointing at the actor, and the loop keeps every open handle, so a connection

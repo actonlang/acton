@@ -65,3 +65,23 @@ def _test_instant_ord():
     testing.assertFalse(t1 > t3, "le comparison failed")
     testing.assertFalse(t3 < t1, "ge comparison failed")
     testing.assertFalse(t3 <= t1, "ge comparison failed")
+
+def _test_realtime():
+    s, ns = time.get_realtime()
+    testing.assertTrue(s > 1735689600, "realtime before 2025")
+    testing.assertTrue(0 <= ns and ns < 1000000000, "nanoseconds out of range")
+
+def _test_gmtime():
+    # 2025-01-01 00:00:00 UTC, a Wednesday. gmtime gives zeros on Windows,
+    # which has none yet.
+    tm = time.gmtime(1735689600)
+    if tm.0 != 0:
+        testing.assertEqual(tm, (2025, 1, 1, 0, 0, 0, 3, 0, 0))
+
+def _test_localtime():
+    # The local time is UTC moved by the offset of the zone, in any zone
+    t = 1735689600
+    y, mo, d, h, mi, s, wd, yd, dst, zone, off = time.localtime(t)
+    u = time.gmtime(t + off)
+    if u.0 != 0:
+        testing.assertEqual((y, mo, d, h, mi, s, wd, yd), (u.0, u.1, u.2, u.3, u.4, u.5, u.6, u.7))

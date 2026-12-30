@@ -61,6 +61,10 @@ pub fn build(b: *std.Build) void {
         .flags = cflags.items,
     });
 
+    // The TLS engines read the CA certificates of the system with crypt32. They
+    // name it in a #pragma comment, which clang ignores for the gnu ABI.
+    if (t.os.tag == .windows) lib.root_module.linkSystemLibrary("crypt32", .{});
+
     if (enable_keychain) {
         if (t.os.tag.isDarwin()) {
             lib.root_module.addCSourceFile(.{
@@ -74,7 +78,6 @@ pub fn build(b: *std.Build) void {
                 .file = b.path("src/win32/win32_keychain.c"),
                 .flags = cflags.items,
             });
-            lib.root_module.linkSystemLibrary("crypt32", .{});
             lib.root_module.linkSystemLibrary("ncrypt", .{});
         }
     } else if (t.os.tag.isDarwin() or t.os.tag == .windows) {

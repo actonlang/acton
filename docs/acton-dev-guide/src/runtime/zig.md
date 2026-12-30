@@ -146,6 +146,17 @@ pub const c_values = .{
 };
 ```
 
+`c_include` is C that comes before the checks of the file, to include the
+headers of a library that only this file uses:
+
+```zig
+pub const c_include =
+    \\#define PCRE2_CODE_UNIT_WIDTH 8
+    \\#define PCRE2_STATIC
+    \\#include <pcre2.h>
+;
+```
+
 `c_type` names the C type that an extern struct is when Zig does not
 mirror its members: a type that is no C struct, as a complex double of C is
 two doubles, or a struct whose members Zig does not name, as the compiler
@@ -201,9 +212,16 @@ Acton names. With `--zig-codegen` no class can have its struct in C: the build
 stops at a class whose `__init__` is `NotImplemented` in a module with an
 `.ext.c`.
 
+A module of base has its `.ext.zig` in `base/src`, as a part of base's own
+Zig: it imports the files of base by their paths and exports its own
+`c_exports`, and `base/__root.zig` and `base/c_checks.zig` name it. The
+generated Zig of the module calls it by the C names, as it calls C.
+
 The file imports base's Zig as the module `acton_zig`
-(`base/generated.zig`): `common`, `wbar` and `array`, for their types and
-for the functions of `common` and `wbar`, which define no variables. It
+(`base/generated.zig`): `common`, `wbar`, `array` and `gc`, for their types
+and for the functions of `common`, `wbar` and `gc`, which define no
+variables. From `rt` it takes the boxes of the scalar types, as in
+`rt.native.int.box(x)` and `rt.unbox(rt.native.int, v)`. It
 calls everything else of base through externs in `c`, by the C names. A
 call of a function of base by its Zig name would compile a private copy of
 the function into the library, with copies of the variables it reads, such
