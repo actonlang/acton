@@ -29,7 +29,7 @@ import Acton.Printer ()
 import Acton.Syntax
 import Utils
 import Control.Applicative ((<|>))
-import Data.Char (isAlphaNum, toLower)
+import Data.Char (isAlphaNum, isDigit, toLower)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import System.FilePath ((</>))
@@ -440,15 +440,17 @@ renderDecl outer tenv d = declaration fmt scope header (ddoc d) sections
         _ -> (qbinds d, "")
     ctx = bind outer scope q
     named kind = keyword fmt kind ++ " " ++ identifier fmt n ++ renderBinds ctx q
-    final Final kind = "@final " ++ kind
-    final _ kind = kind
+    decorated Final kind = case fmt of
+        Html -> "<span class=\"decorator\">@final</span>\n" ++ named kind
+        _ -> named ("@final " ++ kind)
+    decorated _ kind = named kind
     ancestors = enclose fmt '(' ')' . map (renderCon ctx)
     header = case d of
         Def{} -> function outer tenv scope d
-        Class{deco=dec, bounds=cs} -> named (final dec "class") ++ ancestors cs
+        Class{deco=dec, bounds=cs} -> decorated dec "class" ++ ancestors cs
         Protocol{bounds=cs} -> named "protocol" ++ ancestors cs
         Typedef{texp=t} -> named "type" ++ " = " ++ renderType ctx t
-        Actor{deco=dec, bounds=cs} -> named (final dec "actor") ++ args ++
+        Actor{deco=dec, bounds=cs} -> decorated dec "actor" ++ args ++
             if null cs then "" else literal fmt " < " ++ commaList (map (renderCon ctx) cs)
         Extension{tycon=c, bounds=cs} ->
             let name = case fmt of
@@ -535,19 +537,43 @@ markdownDoc = intercalate "\n" . exampleLines
 
 htmlDoc :: String -> String -> String
 htmlDoc _ "" = ""
-htmlDoc cls s = "\n<div class=\"" ++ cls ++ "\">" ++ intercalate "\n" (renderLines True (exampleLines s)) ++ "</div>"
+htmlDoc cls s = "\n<div class=\"" ++ cls ++ "\">" ++ intercalate "\n" (renderBlocks (exampleLines s)) ++ "</div>"
   where
-    -- Follow Markdown's convention for indented examples. Only a new
-    -- paragraph can start a code block, so indented argument descriptions
-    -- retain their ordinary text styling.
-    renderLines _ [] = []
-    renderLines start (l:ls)
-      | start && indented l =
+    -- Keep examples together across blank lines. Only a new paragraph
+    -- can start an indented example. A fence can interrupt prose.
+    renderBlocks [] = []
+    renderBlocks ("":ls) = renderBlocks ls
+    renderBlocks (l:ls)
+      | fence l, (code, _:rest) <- break (== "```") ls =
+          pre code : renderBlocks rest
+      | indented l =
           let (more, rest) = span (\line -> null line || indented line) ls
-              code = intercalate "\n" (map (drop 4) (dropWhileEnd null (l:more)))
-          in ("<pre>" ++ htmlEscape code ++ "</pre>") : renderLines True rest
-      | otherwise = htmlEscape l : renderLines (null l) ls
+          in pre (map (drop 4) (dropWhileEnd null (l:more))) : renderBlocks rest
+      | otherwise =
+          let (more, rest) = break (\line -> null line || fence line) ls
+          in paragraph (l:more) : renderBlocks rest
+    pre code = "<pre>" ++ htmlEscape (intercalate "\n" code) ++ "</pre>"
+    fence = isPrefixOf "```"
     indented = isPrefixOf "    "
+
+    -- Preserve the layout of argument descriptions and diagrams. In
+    -- ordinary prose, join source wraps but keep list items separate.
+    paragraph ls
+      | any indented ls = rows ls
+      | otherwise = case reflow ls of
+          [line] -> "<p>" ++ htmlEscape line ++ "</p>"
+          items -> rows items
+    rows ls = "<p class=\"lines\">" ++ htmlEscape (intercalate "\n" ls) ++ "</p>"
+    reflow [] = []
+    reflow (l:ls) =
+        let continues line = not (listItem line) && (not (listItem l) || " " `isPrefixOf` line)
+            (more, rest) = span continues ls
+        in unwords (l : map (dropWhile (== ' ')) more) : reflow rest
+    listItem line = case dropWhile (== ' ') line of
+        c:' ':_ -> c `elem` "-*+"
+        text -> case span isDigit text of
+            (_:_, '.':' ':_) -> True
+            _ -> False
 
 -- | The Bool marks whether a module page was generated.
 generateDocIndex :: FilePath -> [(ModName, Maybe String, Bool)] -> IO ()
@@ -614,14 +640,18 @@ htmlStyles = unlines
     , "h2, .method-signature, .attributes { font-weight: 400; }"
     , "code, .module-path { font-weight: 650; }"
     , ".declaration-block { margin: 1.6rem 0; padding-top: 1.4rem; border-top: 1px solid var(--line); }"
-    , ".module-doc, .docstring, .method-doc { white-space: pre-wrap; tab-size: 4; margin-top: .6rem; }"
-    , "pre { white-space: pre-wrap; font: .94rem/1.5 ui-monospace, monospace;"
-    , "  margin: 0; padding: 1rem; border-radius: .4rem; background: var(--panel); }"
+    , ".module-doc, .docstring { margin-top: .6rem; }"
+    , "p { margin: 0; }"
+    , "p:not(:first-child), pre:not(:first-child) { margin-top: .85rem; }"
+    , "pre, p.lines { white-space: pre-wrap; tab-size: 4; }"
+    , "pre { font: .94rem/1.5 ui-monospace, monospace; margin: 0; padding: 1rem;"
+    , "  border-radius: .4rem; background: var(--panel); }"
     , ".attributes, .methods { padding-left: 1rem; border-left: 2px solid var(--line); }"
     , ".attribute-item + .attribute-item { margin-top: .25rem; }"
     , ".method-item + .method-item { margin-top: 1rem; }"
     , ".method-signature { background: var(--panel); padding: .35rem .65rem; border-radius: .35rem; }"
     , ".method-doc { margin: .4rem .65rem 0; color: var(--muted); }"
+    , ".decorator { display: block; font-size: .875rem; color: var(--muted); }"
     , ".keyword { color: var(--keyword); font-weight: 600; }"
     , ".type, .type-link { color: var(--type); }"
     , ".type-link { text-underline-offset: .17em; }"

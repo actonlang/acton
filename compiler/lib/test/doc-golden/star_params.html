@@ -29,14 +29,18 @@ code, h2, .method-signature, .attributes, .module-path { font-family: ui-monospa
 h2, .method-signature, .attributes { font-weight: 400; }
 code, .module-path { font-weight: 650; }
 .declaration-block { margin: 1.6rem 0; padding-top: 1.4rem; border-top: 1px solid var(--line); }
-.module-doc, .docstring, .method-doc { white-space: pre-wrap; tab-size: 4; margin-top: .6rem; }
-pre { white-space: pre-wrap; font: .94rem/1.5 ui-monospace, monospace;
-  margin: 0; padding: 1rem; border-radius: .4rem; background: var(--panel); }
+.module-doc, .docstring { margin-top: .6rem; }
+p { margin: 0; }
+p:not(:first-child), pre:not(:first-child) { margin-top: .85rem; }
+pre, p.lines { white-space: pre-wrap; tab-size: 4; }
+pre { font: .94rem/1.5 ui-monospace, monospace; margin: 0; padding: 1rem;
+  border-radius: .4rem; background: var(--panel); }
 .attributes, .methods { padding-left: 1rem; border-left: 2px solid var(--line); }
 .attribute-item + .attribute-item { margin-top: .25rem; }
 .method-item + .method-item { margin-top: 1rem; }
 .method-signature { background: var(--panel); padding: .35rem .65rem; border-radius: .35rem; }
 .method-doc { margin: .4rem .65rem 0; color: var(--muted); }
+.decorator { display: block; font-size: .875rem; color: var(--muted); }
 .keyword { color: var(--keyword); font-weight: 600; }
 .type, .type-link { color: var(--type); }
 .type-link { text-underline-offset: .17em; }
@@ -60,34 +64,32 @@ a.module-link:hover { background: var(--panel); }
 <main class="container">
 <h1>star_params - Star parameters</h1>
 
-<div class="module-doc">The documentation shows the * and ** parameters of functions, actors and
-methods, and the types of the parameters before them. A type variable that
-only the row of a * or ** parameter has is not listed among the generics.</div>
+<div class="module-doc"><p>The documentation shows the * and ** parameters of functions, actors and methods, and the types of the parameters before them. A type variable that only the row of a * or ** parameter has is not listed among the generics.</p></div>
 <section class="declaration-block">
 <h2 id="def-total" class="type-context"><code>total</code>(<span class="param-name">base</span>: <span class="type">int</span>, **<span class="param-name">extra</span>) → <span class="type">int</span></h2>
-<div class="docstring">Return the base, whatever the extra keywords</div>
+<div class="docstring"><p>Return the base, whatever the extra keywords</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-first" class="type-context"><code>first</code>(*<span class="param-name">items</span>) → <span class="type">int</span></h2>
-<div class="docstring">Return zero, whatever the items</div>
+<div class="docstring"><p>Return zero, whatever the items</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-head" class="type-context"><code>head</code>[<span class="generic-type" tabindex="0" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
 Each highlighted A stands for the same type.">A</span>](<span class="param-name">first</span>: <span class="generic-type" tabindex="0" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
 Each highlighted A stands for the same type.">A</span>, *<span class="param-name">rest</span>) → <span class="generic-type" tabindex="0" data-generic="A" data-scope="def-head" data-tooltip="Generic type A
 Each highlighted A stands for the same type.">A</span></h2>
-<div class="docstring">Return the first argument, whatever the rest</div>
+<div class="docstring"><p>Return the first argument, whatever the rest</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-scale" class="type-context"><code>scale</code>(<span class="param-name">factor</span>: <span class="type">int</span>, *<span class="param-name">values</span>) → <span class="type">int</span></h2>
-<div class="docstring">Return the factor, whatever the values</div>
+<div class="docstring"><p>Return the factor, whatever the values</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-spread" class="type-context"><code>spread</code>[<span class="generic-type" tabindex="0" data-generic="B" data-scope="def-spread" data-tooltip="Generic type B
 Each highlighted B stands for the same type.">B</span>](<span class="param-name">f</span>: (*args) → <span class="generic-type" tabindex="0" data-generic="B" data-scope="def-spread" data-tooltip="Generic type B
 Each highlighted B stands for the same type.">B</span>, *<span class="param-name">args</span>) → <span class="generic-type" tabindex="0" data-generic="B" data-scope="def-spread" data-tooltip="Generic type B
 Each highlighted B stands for the same type.">B</span></h2>
-<div class="docstring">Call f with the arguments</div>
+<div class="docstring"><p>Call f with the arguments</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-count" class="type-context"><code>count</code>[<span class="generic-type" tabindex="0" data-generic="A" data-scope="def-count" data-tooltip="Generic type A
@@ -101,7 +103,7 @@ Each highlighted A stands for the same type.
 Requires Iterable[D]">A</span>, *<span class="param-name">more</span>) → <span class="generic-type" tabindex="0" data-generic="C" data-scope="def-count" data-tooltip="Generic type C
 Each highlighted C stands for the same type.
 Requires Number">C</span></h2>
-<div class="docstring">Count the items, whatever more there is</div>
+<div class="docstring"><p>Count the items, whatever more there is</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="def-keyed" class="type-context"><code>keyed</code>[<span class="generic-type" tabindex="0" data-generic="A" data-scope="def-keyed" data-tooltip="Generic type A
@@ -110,11 +112,11 @@ Each highlighted B stands for the same type.">B</span>](<span class="param-name"
 Each highlighted A stands for the same type.">A</span>, **<span class="param-name">extra</span>) → (<span class="generic-type" tabindex="0" data-generic="A" data-scope="def-keyed" data-tooltip="Generic type A
 Each highlighted A stands for the same type.">A</span>, (<span class="generic-type" tabindex="0" data-generic="B" data-scope="def-keyed" data-tooltip="Generic type B
 Each highlighted B stands for the same type.">B</span>))</h2>
-<div class="docstring">Return the base and the extra keywords</div>
+<div class="docstring"><p>Return the base and the extra keywords</p></div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Settings" class="type-context"><span class="keyword">class</span> <code>Settings</code>(<span class="type">object</span>)</h2>
-<div class="docstring">Settings that take new values by keyword</div>
+<div class="docstring"><p>Settings that take new values by keyword</p></div>
 
 <h3>Methods</h3>
 <div class="methods">
@@ -123,21 +125,21 @@ Each highlighted B stands for the same type.">B</span>))</h2>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>update</code>(<span class="param-name">self</span>, **<span class="param-name">values</span>)</div>
-<div class="method-doc">Take new values by keyword</div>
+<div class="method-doc"><p>Take new values by keyword</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>bump</code>(<span class="param-name">self</span>, <span class="param-name">step</span>: <span class="type">int</span>, *<span class="param-name">more</span>) → <span class="type">int</span></div>
-<div class="method-doc">Return the step, whatever more there is</div>
+<div class="method-doc"><p>Return the step, whatever more there is</p></div>
 </div>
 <div class="method-item">
 <div class="method-signature"><code>pair</code>(<span class="param-name">first</span>: <span class="type">int</span>, <span class="param-name">second</span>: <span class="type">int</span> = 1, *<span class="param-name">rest</span>) → <span class="type">int</span></div>
-<div class="method-doc">Add the first two</div>
+<div class="method-doc"><p>Add the first two</p></div>
 </div>
 </div>
 </section>
 <section class="declaration-block">
 <h2 id="class-Logger" class="type-context"><span class="keyword">actor</span> <code>Logger</code>(**<span class="param-name">tags</span>)</h2>
-<div class="docstring">A logger with tags</div>
+<div class="docstring"><p>A logger with tags</p></div>
 </section>
 
 </main>
