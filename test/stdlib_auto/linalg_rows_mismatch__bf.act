@@ -1,0 +1,6 @@
+from std.fixedarray import FixedArray
+from std.linalg import from_rows
+
+
+def mismatch(a: FixedArray[3, int], b: FixedArray[4, int]):
+    return from_rows([a, b])
