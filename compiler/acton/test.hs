@@ -549,7 +549,7 @@ compilerTests =
                      (Fingerprint.fingerprintPrefixForName "numeric") 1
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
-          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act"] $ \file ->
+          forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ ["c","zig"] $ \backend -> do
             testBuildThing ("--fast --loop-backend=" ++ backend) ExitSuccess False tmp
@@ -572,7 +572,12 @@ compilerTests =
               [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
               , ("nested_arg",both), ("pick",["float"])
               , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
-              , ("indirect",[]), ("plain",[]), ("twice",[]) ]
+              , ("indirect",[]), ("twice",[]), ("ratio",[]), ("no_element",[])
+              , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
+              , ("subtract",both), ("ordered",both), ("decrement",both) ]
+            forM_ ["B_IntegralD_int", "B_RealFloatD_float"] $ \root ->
+              assertBool ("guard uses the inherited Minus witness for " ++ root)
+                (("W_MinusD_A == (void *)" ++ root ++ "G_witness->W_Minus") `isInfixOf` selected)
             assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
             assertBool "constrained fallback only" (not ("_worker_general" `isInfixOf` c))
             assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))

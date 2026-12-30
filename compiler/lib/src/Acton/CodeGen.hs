@@ -1312,7 +1312,8 @@ workerDispatch env n
       where condition = hsep (punctuate (text " &&") (map same (Spec.checks plan)))
             call = genTopName env (Spec.targetName plan) <> parens (commaSep arg (Spec.arguments plan))
             result = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
-    same (v,q) = text "(void *)" <> gen env v <+> text "== (void *)" <> staticwitness env q
+    same (v,sw) = text "(void *)" <> gen env v <+> text "== (void *)"
+                  <> staticWitnessValue env (B.staticWitnessExpr sw)
     arg (v,Nothing) = gen env v
     arg (v,Just ty) = genUnboxed env ty (gen env v)
 
