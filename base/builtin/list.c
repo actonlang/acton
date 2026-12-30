@@ -341,14 +341,6 @@ const struct B_str list_getitem_msg = {&B_strG_methods, sizeof list_getitem_text
 static const char list_setitem_text[] = "setitem: index outside list";
 static const struct B_str list_setitem_msg = {&B_strG_methods, sizeof list_setitem_text - 1, sizeof list_setitem_text - 1, (unsigned char *)list_setitem_text};
 
-$WORD B_list_base_getitem(B_list_base lst, int64_t n) {
-    int64_t len = lst->length;
-    int64_t ix0 = n < 0 ? len + n : n;
-    if (ix0 < 0 || ix0 >= len)
-        B_IndexError_raise(ix0, (B_str)&list_getitem_msg);
-    return lst->data[ix0];
-}
-
 B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val) {
     int64_t len = lst->length;
     int64_t ix0 = n < 0 ? len + n : n;

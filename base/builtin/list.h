@@ -83,7 +83,6 @@ B_list B_listD_copy(B_list lst);
 // Shared operations called directly by generated code and protocol wrappers.
 B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls);
 B_NoneType B_list_base_append(B_list_base lst, $WORD elem);
-$WORD B_list_base_getitem(B_list_base lst, int64_t n);
 B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val);
 B_NoneType B_list_base_delitem(B_list_base lst, int64_t n);
 B_list_base B_list_base_getslice(B_list_base lst, B_slice slc, $SuperG_class cls);
@@ -95,6 +94,17 @@ B_NoneType B_list_base_insert(B_list_base lst, int64_t n, $WORD elem);
 B_NoneType B_list_base_reverse(B_list_base lst);
 B_NoneType B_list_base_delslice(B_list_base lst, B_slice slc);
 B_NoneType B_list_base_setslice(B_list_base lst, B_Iterable wit, B_slice slc, $WORD src);
+
+// Keep the checked read visible to the caller so an indexed loop over
+// range(len(xs)) can eliminate the check when the length is stable.
+extern const struct B_str list_getitem_msg;
+static inline $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
+    int64_t len = lst->length;
+    int64_t ix0 = n < 0 ? len + n : n;
+    if (ix0 < 0 || ix0 >= len)
+        B_IndexError_raise(ix0, (B_str)&list_getitem_msg);
+    return lst->data[ix0];
+}
 
 static inline int64_t B_list_base_len(B_list_base lst) {
     return lst->length;
