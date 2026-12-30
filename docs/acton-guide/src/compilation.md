@@ -58,8 +58,6 @@ acton build --zig-codegen
 This is experimental and will replace the C. Programs behave the same, with
 these differences for now:
 
-- Numerical loops over `array[float]` and `matrix[float]` are much slower. The
-  compiler has fast versions of such loops, which only generated C uses.
 - Debuggers and backtraces show the file and line of the generated Zig. In C
   the `#line` directive names the line of the Acton source that the code comes
   from, and Zig has no such directive.

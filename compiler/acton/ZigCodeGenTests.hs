@@ -4,6 +4,7 @@ import Control.Monad (forM_, when)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BC
 import Data.List (isInfixOf, isPrefixOf)
+import qualified Data.Text as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import System.Directory
 import System.Environment (getEnvironment)
@@ -100,7 +101,7 @@ zigCodeGenTests = testGroup "Zig code generation"
         fixtures <- canonicalizePath "../../test/zig_codegen/cases"
         let common = ["arithmetic", "bounded_division", "boxed_try", "parity",
                       "optional_fields", "optional_consumer", "field_barriers", "iterators", "slices", "large_class",
-                      "vector_field"]
+                      "vector_field", "member_names"]
             copyCase name = copyFile (fixtures </> name <.> "act") (project </> "src" </> name <.> "act")
             run = runCases acton project fixtures
         removeFile (project </> "src/main.act")
@@ -132,6 +133,43 @@ zigCodeGenTests = testGroup "Zig code generation"
         assertBool ("the build fails\n" ++ out ++ err) (code /= ExitSuccess)
         assertBool ("the message names the class and .ext.zig\n" ++ out ++ err)
           ("the layout of class Native is written in C: with --zig-codegen it belongs in Zig, in the .ext.zig of its module" `isInfixOf` (out ++ err))
+  , testCase "a class layout in an .ext.zig starts with the attributes and has no subclasses" $
+      withProject $ \acton project -> do
+        fixtures <- canonicalizePath "../../test/zig_codegen/cases"
+        act <- readFile (fixtures </> "native_layout.act")
+        zig <- readFile (fixtures </> "native_layout.ext.zig")
+        let source = project </> "src"
+            fields = ["    value: i64,", "    private_payload: i64,"]
+            swapped = T.replace (T.pack (unlines fields)) (T.pack (unlines (reverse fields))) (T.pack zig)
+            classes = unlines (takeWhile (/= "actor main(env):") (lines act))
+        assertBool "the fixture has the two fields" (swapped /= T.pack zig)
+        writeFile (source </> "native_layout.act") classes
+        writeFile (source </> "native_layout.ext.zig") zig
+        writeFile (source </> "swapped.act") (classes ++ unlines
+          [ "class Near(Native):"
+          , "    def twice(self) -> int:"
+          , "        return self.value * 2"
+          ])
+        writeFile (source </> "swapped.ext.zig") (T.unpack (T.replace (T.pack "native_layout") (T.pack "swapped") swapped))
+        writeFile (source </> "main.act") $ unlines
+          [ "import native_layout"
+          , "import swapped"
+          , "class Far(native_layout.Native):"
+          , "    def twice(self) -> int:"
+          , "        return self.value * 2"
+          , "actor main(env):"
+          , "    action def __startup__():"
+          , "        print(Far(1).twice() + swapped.Near(1).twice())"
+          , "        env.exit(0)"
+          ]
+        (code, out, err) <- readCreateProcessWithExitCode
+          (proc acton (["build", "--color", "never"] ++ usingZig)) { cwd = Just project } ""
+        assertBool ("the build fails\n" ++ out ++ err) (code /= ExitSuccess)
+        forM_ [ "Native does not start with the attributes of its class in Acton"
+              , "class Near subclasses zig_codegen.swapped.Native, whose struct is in the .ext.zig of its module: such a class cannot be subclassed"
+              , "class Far subclasses zig_codegen.native_layout.Native, whose struct is in the .ext.zig of its module: such a class cannot be subclassed"
+              ] $ \message ->
+          assertBool ("the build says: " ++ message ++ "\n" ++ out ++ err) (message `isInfixOf` (out ++ err))
   , testCase "isinstance on scalars without a class walk" $ do
       zig <- zigOf "regression_auto" "scalar_isinstance"
       assertEqual "class walks in the generated Zig" [] (filter ("rt.isinstance(" `isInfixOf`) (lines zig))

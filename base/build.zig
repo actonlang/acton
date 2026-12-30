@@ -36,6 +36,17 @@ fn cSourceFlags(lib: *std.Build.Step.Compile) []const []const u8 {
     @panic("no C sources in libgc");
 }
 
+// Gives zig, a module that holds rt.zig, the declarations of the builtin types
+// that rt.zig imports: base's own structs, where there are none that the
+// compiler generated. codegen.zig puts the generated ones in their place.
+fn addOwnDeclarations(b: *std.Build, zig: *std.Build.Module) void {
+    const decls = b.createModule(.{
+        .root_source_file = b.addWriteFiles().add("acton_decls.zig", "pub const @\"__builtin__\" = @import(\"acton_zig\").rt.native;\n"),
+    });
+    decls.addImport("acton_zig", zig);
+    zig.addImport("acton_decls", decls);
+}
+
 // Compiles into lib the C that c_checks.zig writes for the target of lib, which
 // checks what the Zig code of base shares with C against the C headers
 fn addCChecks(b: *std.Build, lib: *std.Build.Step.Compile, gc_options: *std.Build.Step.Options, flags: []const []const u8) void {
@@ -50,6 +61,7 @@ fn addCChecks(b: *std.Build, lib: *std.Build.Step.Compile, gc_options: *std.Buil
         }),
     });
     checks.root_module.addOptions("acton_gc_config", gc_options);
+    addOwnDeclarations(b, checks.root_module);
     const copy = b.addRunArtifact(b.addExecutable(.{
         .name = "c_checks_copy",
         .root_module = b.createModule(.{
@@ -551,6 +563,7 @@ pub fn build(b: *std.Build) void {
     // takes its target and optimization from the compilation that imports it.
     const acton_zig = b.addModule("acton_zig", .{ .root_source_file = b.path("generated.zig") });
     acton_zig.addOptions("acton_gc_config", gc_options);
+    addOwnDeclarations(b, acton_zig);
     for (c_files.items) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }
@@ -650,7 +663,7 @@ pub fn build(b: *std.Build) void {
     libActon.root_module.link_libc = true;
     if (zig_codegen) {
         const decls = codegen.addDeclarations(b, libActon, b.path("."), decl_files.items, .empty, acton_zig, target, optimize, optimize);
-        codegen.addSources(b, libActon, zig_files, b.path("."), acton_zig, decls, target, optimize);
+        codegen.addSources(b, libActon, zig_files, b.path("."), decls, target, optimize);
     }
     if (shared) {
         // The program defines $ROOTINIT and $ROOT.

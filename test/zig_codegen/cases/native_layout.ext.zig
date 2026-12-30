@@ -1,5 +1,6 @@
-// The instance struct of Native, with a field of its own before the attribute
-// that the Acton source declares, and the functions without an Acton body
+// The functions of native_layout.act without an Acton body, and the struct of
+// the objects of Native: the attribute that the class declares, then a field
+// that only this file knows of
 
 const acton = @import("acton_zig");
 const rt = acton.rt;
@@ -11,8 +12,8 @@ const methods = @extern(*rt.Class, .{ .name = "zig_codegenQ_native_layoutQ_Nativ
 
 pub const Native = extern struct {
     class: *const rt.Class,
-    private_payload: i64,
     value: i64,
+    private_payload: i64,
 
     pub fn __init__(self: *Native, value: i64) ?*rt.NoneType {
         self.private_payload = -1;

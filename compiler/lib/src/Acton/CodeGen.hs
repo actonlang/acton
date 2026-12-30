@@ -248,7 +248,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
                                                       literalConstsX = Map.empty,
                                                       cStructsX = [], extHeaderX = False, extZigX = False,
-                                                      topNamesX = HashSet.empty, nativeX = HashSet.empty, declaredX = Map.empty }
+                                                      topNamesX = HashSet.empty, structX = Nothing, newactsX = Map.empty, nativeX = HashSet.empty, declaredX = Map.empty }
 
 type GenEnv                         = EnvF GenX
 
@@ -301,6 +301,8 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , extHeaderX :: Bool -- the module has an .ext.h: see extCopies
                                            , extZigX :: Bool -- the NotImplemented bodies are in an .ext.zig, for Zig
                                            , topNamesX :: HashSet.HashSet String -- the names of the module in Zig
+                                           , structX :: Maybe (Name, HashSet.HashSet String) -- the class whose Zig struct the code is in, and the names in it
+                                           , newactsX :: Map.Map Name Decl -- the function that makes an actor, by its class
                                            , nativeX :: HashSet.HashSet Name -- the classes of the module with a NotImplemented method, for Zig
                                            , declaredX :: Map.Map Name String -- the Zig type that a function declares a local variable with
                                            }

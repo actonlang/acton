@@ -22,17 +22,33 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 
 tidy                                :: String -> String
-tidy src                            = unlines (concatMap function (chunks rest) ++ exports)
-  where (exports, rest)             = partition ("comptime { @export(" `isPrefixOf`) (lines src)
+tidy src                            = unlines (spaced (map function (chunks rest)) ++ [""] ++ exports)
+  where (exported, rest)            = partition (("comptime { @export(" `isPrefixOf`) . dropWhile isSpace) (lines src)
+        exports                     = map (dropWhile isSpace) exported
+
+-- The lines of the chunks, with an empty one around each function and struct
+spaced                              :: [[String]] -> [String]
+spaced                              = go ""
+  where go _ []                     = []
+        go before (c:cs)
+          | null c                  = go before cs
+          | apart                   = "" : c ++ go (last c) cs
+          | otherwise               = c ++ go (last c) cs
+          where apart               = not ("{" `isSuffixOf` before || null before) && not (closes (head c)) &&
+                                      (length c > 1 || opens (head c) || closes before)
+        opens l                     = "extern struct {" `isSuffixOf` l
+        closes l                    = dropWhile isSpace l `elem` ["}", "};"]
 
 -- The lines of the file, those of each function together
 chunks []                           = []
 chunks (l:ls)
-  | "fn " `isPrefixOf` l            = let (body, rest) = break (== "}") ls in (l : body ++ take 1 rest) : chunks (drop 1 rest)
+  | (indent, h) <- span isSpace l, "fn " `isPrefixOf` h
+                                    = let (body, rest) = break (== indent ++ "}") ls in (l : body ++ take 1 rest) : chunks (drop 1 rest)
   | otherwise                       = [l] : chunks ls
 
 function ls@(l:_:_)
-  | "fn " `isPrefixOf` l            = concatMap budget $ merge $ filter (not . all isSpace) $ lines $ concatMap (text . unnumber) $ bare $ rewrite $ number toks
+  | "fn " `isPrefixOf` dropWhile isSpace l
+                                    = concatMap budget $ merge $ filter (not . all isSpace) $ lines $ concatMap (text . unnumber) $ bare $ rewrite $ number toks
   where toks                        = tokens (unlines ls)
         calls                       = length [ () | (Id _, Sym "(") <- zip toks (drop 1 toks) ]
         -- Zig stops at 1000 branches in the code that it runs while it
@@ -233,12 +249,13 @@ rewrite toks                        = go toks
 -- | Gives the names that the compiler made up, which hold a $ so that no name
 -- of Acton equals them, a plain name that nothing else in the Zig file of a
 -- module has. Only the names of the file's own declarations and members do:
--- the symbols are text, and the members of another file keep theirs.
-plainNames                          :: String -> String
-plainNames src                      = concatMap text (go Nothing toks)
+-- the symbols are text, and the members of another file keep theirs. which
+-- picks the names, for a file whose other names are known elsewhere.
+plainNames                          :: (String -> Bool) -> String -> String
+plainNames which src                = concatMap text (go Nothing toks)
   where toks                        = tokens src
         used                        = Set.fromList [ x | Id x <- toks ]
-        plain                       = fst $ foldl choose (Map.empty, used) [ x | x <- Set.toAscList used, "@\"" `isPrefixOf` x, '$' `elem` x ]
+        plain                       = fst $ foldl choose (Map.empty, used) [ x | x <- Set.toAscList used, "@\"" `isPrefixOf` x, '$' `elem` x, which x ]
         choose (m, inUse) x         = (Map.insert x a m, Set.insert a inUse)
           where a                   = head [ n | n <- iterate (++ "_") (base x), n `Set.notMember` inUse, reservedFree n ]
         base x                      = case dropWhileEnd (== '_') [ if c == '$' then '_' else c | c <- dropWhile (== '$') (init (drop 2 x)) ] of

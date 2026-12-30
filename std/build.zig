@@ -407,7 +407,7 @@ pub fn build(b: *std.Build) void {
     const acton_zig = actonbase_dep.module("acton_zig");
     if (zig_codegen) {
         const decls = codegen.addDeclarations(b, libActonProject, b.path("."), decl_files.items, exts, acton_zig, target, optimize, base_optimize);
-        codegen.addSources(b, libActonProject, zig_files, b.path("."), acton_zig, decls, target, optimize);
+        codegen.addSources(b, libActonProject, zig_files, b.path("."), decls, target, optimize);
     }
     b.installArtifact(libActonProject);
 }

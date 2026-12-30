@@ -23,7 +23,7 @@ pub const c_values = .{.{ "SLICE_ID", serial_id }};
 
 // struct B_slice in slice.h. A part that is None is null.
 pub const Slice = extern struct {
-    class: *Class,
+    class: *Class = &c.B_sliceG_methods,
     start: ?*i64,
     stop: ?*i64,
     step: ?*i64,
