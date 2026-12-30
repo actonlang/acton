@@ -22,8 +22,8 @@ The public header contains only the generic entry point for `dot`.
 The pass considers top-level pure and mutating functions with one element
 type variable `A` of kind Type and any number of length variables. It
 requires `ArrayElement`. The optional constraints are `Eq`, `Ord`, `Plus`,
-`Times[A]` and `Minus`. Other constraints, including `Div` and `Show`, leave
-the function generic.
+`Times[A]`, `Minus`, `Div[float]` and `Div[A]`. Other constraints, including
+`Show`, leave the function generic.
 
 For instance, copying elements needs no arithmetic on `A`.
 
@@ -42,9 +42,9 @@ Boxing can unbox in a loop condition or body. It follows witness bindings
 and examines calls inside branches, nested loops and argument expressions.
 One qualifying operation suffices, regardless of the trip count.
 
-* Addition, subtraction and multiplication on `A` qualify, including their
-  in-place forms. Equality and ordering comparisons also qualify. These
-  operations can occur in a loop without indexing.
+* Addition, subtraction, multiplication and true division on `A` qualify,
+  including their in-place forms. Equality and ordering comparisons also
+  qualify. These operations can occur in a loop without indexing.
 * Reads and writes qualify when Boxing has a raw accessor for the concrete
   receiver and index expression. For example, a read of `FixedArray[N, A]`
   alone selects only the `float` worker. Matrix access needs an explicit
@@ -57,11 +57,37 @@ if they are themselves inside an enclosing loop.
 
 Only positional parameters with known representations qualify. An element
 argument or result can cross the boundary through unboxing or boxing.
-Ordinary `int` and `bool` parameters and results stay unboxed, so a search
-can return `bool` directly. Other arguments and results must keep their
+Ordinary `int`, `float` and `bool` parameters and results stay unboxed,
+so a search can return `bool` directly. Other arguments and results keep their
 representation. The pass skips a substitution that changes a parameter to
 the unboxed eight-float representation. Length witnesses stay in their
 original order, so different dimensions use the same worker.
+
+## Division and result types
+
+The compiler substitutes the candidate element type into each constraint
+before matching it against the available builtin witnesses. The parameter
+of `Div` specifies the result of `/`. Both operands have the receiver type.
+
+```acton
+def sum_ratios[A(ArrayElement, Div[float])](a: array[A], b: array[A], n: int) -> float:
+    total = 0.0
+    for i in range(n):
+        total = total + a[i] / b[i]
+    return total
+```
+
+Both `int` and `float` implement `Div[float]`. In both workers the quotient,
+accumulator and return value are `float`. A function requiring `Div[A]`
+instead gets only a `float` worker, since `int` lacks `Div[int]`. This check
+applies even when indexing alone makes the loop worth specialising.
+
+For integer operands the generated code calls `int_DIV`, which checks for
+zero before converting both operands to `double` and dividing. A zero
+raises `ZeroDivisionError` at the original operation, preserving earlier
+writes. For floating-point operands ordinary division retains signed
+infinities and NaNs. QuickType preserves the floating result of raw integer
+true division when the quotient occurs in a comparison or another call.
 
 ## Dispatch and fallback
 

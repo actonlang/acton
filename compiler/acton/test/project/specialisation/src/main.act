@@ -1,9 +1,52 @@
+import division as div
 import selection
 import kernels as k
 
 
 def forward[A(ArrayElement, Times[A], Eq)](a: array[A], b: array[A]) -> A:
     return k.dot(a, b)
+
+
+mut def check_division():
+    a: array[int] = array(3, 7)
+    a[1] = -1
+    b: array[int] = array(3, 2)
+    if div.sum_ratios(a, b, 2) != 3.0 or div.above(7, 2, 3.25, 2) != 2:
+        raise ValueError("int division produces float")
+    if div.alternate_div(a) != 27.0:
+        raise ValueError("ignored alternative division witness")
+    dst: array[float] = array(3, -9.0)
+    # Both operands are converted to double before division.
+    a[2] = 9007199254740993
+    b[2] = 3
+    div.divide_into(dst, a, b, 3)
+    if dst[2] != 3002399751580330.5 or dst[2] != a[2] / b[2]:
+        raise ValueError("rounded integer quotient")
+    b[1] = 0
+    dst[0] = 0.0
+    dst[1] = -9.0
+    dst[2] = -9.0
+    try:
+        div.divide_into(dst, a, b, 3)
+    except ZeroDivisionError:
+        if dst[0] != 3.5 or dst[1] != -9.0 or dst[2] != -9.0:
+            raise ValueError("wrong prefix before zero divisor")
+    else:
+        raise ValueError("missing integer division error")
+    if div.above(1, 0, 0.0, 0) != 0:
+        raise ValueError("empty loop")
+    x: array[float] = array(3, 1.0)
+    y: array[float] = array(3, 0.0)
+    x[2] = 0.0
+    y[1] = -0.0
+    div.divide_into(dst, x, y, 3)
+    if dst[0] != float("inf") or dst[1] != float("-inf") or dst[2] == dst[2]:
+        raise ValueError("floating division by signed zero")
+    div.normalise(dst, x, 2.0, 3)
+    if dst[0] != 0.5 or dst[2] != 0.0 or div.repeated(7.0, 2.0, 2) != 1.75:
+        raise ValueError("same-type division")
+    if div.sum_ratios(dst, x, 2) != 1.0 or div.above(3.0, 2.0, 1.5, 1) != 0:
+        raise ValueError("float quotient")
 
 
 actor main(env):
@@ -62,4 +105,5 @@ actor main(env):
         else:
             raise ValueError("missing bounds error on update")
         selection.check()
+        check_division()
         env.exit(0)
