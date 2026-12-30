@@ -1,0 +1,66 @@
+"""Matrices and shared views with statically checked dimensions."""
+
+from matrix import matrix
+
+
+@final
+class SizedMatrix[R, C, A(ArrayElement)](object):
+    """A mutable R by C matrix sharing storage with an ordinary matrix."""
+
+    _raw: matrix[A]
+
+    def __init__(self, value: matrix[A]):
+        """Check the shape once when wrapping an existing matrix or view."""
+        rows, columns = value.shape()
+        if rows != length[R]() or columns != length[C]():
+            raise ValueError("matrix shape does not match type")
+        self._raw = value
+
+    def shape(self) -> (int, int):
+        return length[R](), length[C]()
+
+    def strides(self) -> (int, int):
+        return self._raw.strides()
+
+    def as_matrix(self) -> matrix[A]:
+        """Return the underlying matrix without copying its elements."""
+        return self._raw
+
+    def transpose(self) -> SizedMatrix[C, R, A]:
+        """Exchange the dimensions and share the original storage."""
+        return SizedMatrix(self._raw.transpose())
+
+    def view(self, row_start: int, row_stop: int,
+             column_start: int, column_stop: int) -> matrix[A]:
+        """Return a shared rectangular view with runtime dimensions."""
+        return self._raw.view(row_start, row_stop, column_start, column_stop)
+
+    def reshape(self, rows: int, columns: int) -> matrix[A]:
+        """Return a shared view of contiguous storage with runtime dimensions."""
+        return self._raw.reshape(rows, columns)
+
+
+extension SizedMatrix[R, C, A(ArrayElement)] (MutIndexed[(int, int), A]):
+    def __getitem__(self, index: (int, int)) -> A:
+        return self._raw[index]
+
+    def __setitem__(self, index: (int, int), value: A):
+        self._raw[index] = value
+
+
+def zeros[R, C, A(ArrayElement)]() -> SizedMatrix[R, C, A]:
+    """Allocate a zero-filled matrix of the expected shape and element type."""
+    return SizedMatrix(matrix(length[R](), length[C]()))
+
+
+def filled[R, C, A(ArrayElement)](value: A) -> SizedMatrix[R, C, A]:
+    """Allocate a matrix of the expected shape filled with value."""
+    return SizedMatrix(matrix(length[R](), length[C](), value))
+
+
+def identity[N]() -> SizedMatrix[N, N, float]:
+    """Allocate an N by N floating-point identity matrix."""
+    result: SizedMatrix[N, N, float] = zeros()
+    for i in range(length[N]()):
+        result[i, i] = 1.0
+    return result
