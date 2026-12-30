@@ -1,6 +1,37 @@
 """Matrices and shared views with statically checked dimensions."""
 
-from matrix import matrix
+from matrix import matrix, vector_view
+from fixedarray import FixedArray
+
+
+@final
+class SizedVectorView[N, A(ArrayElement)](object):
+    """A mutable view of N elements of a matrix row or column."""
+
+    _raw: vector_view[A]
+
+    def __init__(self, value: vector_view[A]):
+        if value.size() != length[N]():
+            raise ValueError("vector length does not match type")
+        self._raw = value
+
+    def size(self) -> int:
+        return length[N]()
+
+    def stride(self) -> int:
+        return self._raw.stride()
+
+    def as_vector_view(self) -> vector_view[A]:
+        """Return the underlying view without copying its elements."""
+        return self._raw
+
+
+extension SizedVectorView[N, A(ArrayElement)] (MutIndexed[int, A]):
+    def __getitem__(self, index: int) -> A:
+        return self._raw[index]
+
+    def __setitem__(self, index: int, value: A):
+        self._raw[index] = value
 
 
 @final
@@ -29,6 +60,12 @@ class SizedMatrix[R, C, A(ArrayElement)](object):
     def transpose(self) -> SizedMatrix[C, R, A]:
         """Exchange the dimensions and share the original storage."""
         return SizedMatrix(self._raw.transpose())
+
+    def row(self, i: int) -> SizedVectorView[C, A]:
+        return SizedVectorView(self._raw.row(i))
+
+    def column(self, j: int) -> SizedVectorView[R, A]:
+        return SizedVectorView(self._raw.column(j))
 
     def view(self, row_start: int, row_stop: int,
              column_start: int, column_stop: int) -> matrix[A]:
@@ -64,3 +101,24 @@ def identity[N]() -> SizedMatrix[N, N, float]:
     for i in range(length[N]()):
         result[i, i] = 1.0
     return result
+
+
+def from_rows[N, A(ArrayElement)](rows: list[FixedArray[N, A]]) -> matrix[A]:
+    """Copy the rows into a fresh matrix with N columns, even for an empty list."""
+    m = len(rows)
+    n = length[N]()
+    result: matrix[A] = matrix(m, n)
+    for i in range(m):
+        row = rows[i]
+        for j in range(n):
+            result[i, j] = row[j]
+    return result
+
+
+def dot_view[N, A(ArrayElement, Times[A])](a: SizedVectorView[N, A],
+                                        b: SizedVectorView[N, A]) -> A:
+    """Accumulate the dot product of two views in index order."""
+    total: A = Plus.__zero__()
+    for i in range(length[N]()):
+        total = total + a[i] * b[i]
+    return total

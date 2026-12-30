@@ -1,5 +1,6 @@
 import std.linalg as la
 from matrix import matrix
+from std.fixedarray import FixedArray, from_iterable
 
 
 def check_views():
@@ -9,11 +10,19 @@ def check_views():
     assert a.strides() == (3, 1)
     t: la.SizedMatrix[3, 2, int] = a.transpose()
     assert t.strides() == (1, 3)
+    row: la.SizedVectorView[3, int] = a.row(1)
+    col: la.SizedVectorView[2, int] = a.column(2)
+    assert row.size() == 3 and row.stride() == 1
+    assert col.size() == 2 and col.stride() == 3
 
     raw[1, 2] = 4
-    assert a[1, 2] == 4 and t[2, 1] == 4
-    a[1, 2] = 5
-    assert a.as_matrix()[1, 2] == 5
+    assert a[1, 2] == 4 and t[2, 1] == 4 and row[2] == 4
+    col[1] = 5
+    assert row[2] == 5 and a.as_matrix()[1, 2] == 5
+    row.as_vector_view()[2] = 6
+    assert raw[1, 2] == 6 and col[1] == 6
+    row[1] = 3
+    assert la.dot_view(row, t.column(1)) == 45
 
     middle: matrix[int] = a.view(0, 2, 1, 3)
     middle[1, 0] = 7
@@ -29,11 +38,23 @@ def check_views():
     else:
         raise ValueError("accepted wrong matrix dimensions")
     try:
+        bad: la.SizedVectorView[2, int] = la.SizedVectorView(raw.row(0))
+    except ValueError:
+        pass
+    else:
+        raise ValueError("accepted wrong vector length")
+    try:
         a[0, 3] = 1
     except IndexError:
         pass
     else:
         raise ValueError("write outside a row")
+    try:
+        outside = col[-1]
+    except IndexError:
+        pass
+    else:
+        raise ValueError("read outside a column")
     try:
         invalid = t.reshape(1, 6)
     except ValueError:
@@ -43,6 +64,20 @@ def check_views():
 
 
 def check_construction():
+    row: FixedArray[3, int] = from_iterable([2, 3, 4])
+    a = la.from_rows([row, row])
+    assert a.shape() == (2, 3)
+    a[0, 0] = 7
+    assert a[1, 0] == 2 and row[0] == 2
+    empty: list[FixedArray[3, int]] = []
+    assert la.from_rows(empty).shape() == (0, 3)
+    narrow: FixedArray[0, float] = from_iterable([])
+    assert la.from_rows([narrow, narrow]).shape() == (2, 0)
+    wide: FixedArray[8, float] = from_iterable([float(i) for i in range(8)])
+    b = la.from_rows([wide])
+    for j in range(8):
+        assert b[0, j] == float(j)
+
     unit: la.SizedMatrix[3, 3, float] = la.identity()
     m: la.SizedMatrix[3, 2, float] = la.filled(-2.0)
     assert unit[0, 0] == 1.0 and unit[1, 0] == 0.0
