@@ -848,7 +848,7 @@ zStruct                             :: GenEnv -> Bool -> Name -> QBinds -> [TCon
 zStruct env public n q as b defs members
   | CG.definedInC env n b, not (inBuiltin env), not (extZig env)
                                     = [ Z.Const public (topIdent env n) (at "compileError" [string ("the layout of class " ++ nstr n ++
-                                          " is written in C: with --zig-codegen it belongs in Zig, in the .ext.zig of its module")]) ]
+                                          " is written in C: it belongs in Zig, in the .ext.zig of its module")]) ]
   | not (definedInC env n b)        = struct ([ Z.Field f t | (f,t) <- zProps env1 n tc as b ] ++
                                               [ Z.Const True (defName env1 (Derived n ownLayout)) (Z.Lit "true") | definedInExt env n b ] ++
                                               members env1)

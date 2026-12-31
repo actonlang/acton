@@ -47,22 +47,25 @@ The `--safe`, `--fast` and `--small` modes always put base in the program, and s
 
 ## Zig code generation
 
-The compiler generates C, which Zig's C compiler compiles. With
-`--zig-codegen` it generates Zig instead, for the modules of the project, of
-its dependencies, of base and of std:
+The compiler generates Zig, for the modules of the project, of its
+dependencies, of base and of std. The generated files are in `out/types`.
+
+With `--c-codegen` it generates C instead, as earlier versions did:
 
 ```sh
-acton build --zig-codegen
+acton build --c-codegen
 ```
 
-This is experimental and will replace the C. Programs behave the same, with
-these differences for now:
+This option is there for a while and will go away. Programs behave the same
+either way, with these differences:
 
 - Debuggers and backtraces show the file and line of the generated Zig. In C
   the `#line` directive names the line of the Acton source that the code comes
   from, and Zig has no such directive.
 - A class whose memory layout an extension defines must have it in Zig, in an
-  `.ext.zig` file. Functions and methods in `.ext.c` files work as before.
+  `.ext.zig` file, see
+  [Classes with their fields in Zig](ext/integrating_c_library.md#classes-with-their-fields-in-zig).
+  Functions and methods in `.ext.c` files work with both.
 
 ## Optimized for native CPU features
 

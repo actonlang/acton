@@ -1,7 +1,7 @@
 # Zig backend fixtures
 
-`acton build` compiles every module with the C backend, and
-`acton build --zig-codegen` with the Zig backend.
+`acton build` compiles every module with the Zig backend, and
+`acton build --c-codegen` with the C backend.
 
 Every program in `cases/` has its expected output in a `.stdout` file next to
 it. The `Zig code generation` group of the compiler tests copies them into one

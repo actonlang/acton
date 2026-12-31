@@ -491,8 +491,8 @@ linuxDataObjects = withSystemTempDirectory "acton-embed-linux" $ \tmp -> do
     _ <- runActon shop ["build", "--color", "never", "--release", "--target", "x86_64-linux-gnu.2.27"]
     project  <- members "libActonProject.a"
     declared <- members "libs.a"
-    project  @?= [("main.embed.o", elf), ("main.o", bitcode)]
-    declared @?= [("stat.embed.o", elf), ("stat.o", bitcode)]
+    project  @?= [("main.embed.o", elf), ("main.native.o", bitcode), ("shop.main.o", bitcode)]
+    declared @?= [("shop.stat.o", bitcode), ("stat.embed.o", elf), ("stat.native.o", bitcode)]
   where
     elf     = "\DELELF"
     bitcode = "BC\192\222"

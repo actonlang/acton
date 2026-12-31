@@ -148,7 +148,7 @@ pub fn build(b: *std.Build) void {
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
     const static = b.option(bool, "static", "Put base into each Debug program, not into a shared library") orelse false;
-    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module instead of its C") orelse false;
+    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module, not its C") orelse true;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
     const gc_mark_bit_per_object = b.option(bool, "gc_mark_bit_per_object", "Track GC marks per object") orelse false;

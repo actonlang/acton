@@ -547,8 +547,8 @@ taskSources opts t = do
   where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
         ext       = ExtSource.extZigFile (taskSourceFile t)
 
--- | The generated file that the build compiles for a module: its .c, or its
--- Zig file with --zig-codegen.
+-- | The generated file that the build compiles for a module: its Zig file, or
+-- with --c-codegen its .c.
 moduleSourceFile :: C.CompileOptions -> GeneratedFile
 moduleSourceFile opts = if C.zigCodegen opts then zigFile else cFile
 
@@ -4358,7 +4358,7 @@ codegenStatus gopts opts paths mn code embeds = do
       | generatedLabel file == generatedLabel headerFile = output file recorded False
       | otherwise                                        = output file (Just (Hashing.hashHex code)) True
     output file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) Acton.CodeGen.implHashTag
-    -- With --zig-codegen a module also has its Zig file, which should carry
+    -- Without --c-codegen a module also has its Zig file, which should carry
     -- the codegen tag, and the Zig counterpart of its header and its native C
     -- file, whose tags are the hashes of their own text, as the header's is.
     zigOutputs

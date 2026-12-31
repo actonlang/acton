@@ -110,7 +110,7 @@ pub fn build(b: *std.Build) void {
         target.result.os.tag == host.os.tag and
         target.result.cpu.arch == host.cpu.arch and
         (target.result.os.tag == .macos or (target.result.os.tag == .linux and !target.result.abi.isMusl()));
-    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module instead of its C") orelse false;
+    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module, not its C") orelse true;
     const use_db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;

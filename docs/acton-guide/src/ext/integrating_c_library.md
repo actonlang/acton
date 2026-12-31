@@ -14,7 +14,7 @@ rm src/*
 ```
 
 ## Acton's low level build system - the Zig build system
-The Acton compiler parses .act source code, runs through all its compilation passes with type checking, CPS conversion, lambda lifting etc and finally produces C code. Internally, Acton then uses the Zig build system to compile the generated C code to libraries and finally binary executables.
+The Acton compiler parses .act source code, runs through all its compilation passes with type checking, CPS conversion, lambda lifting etc and finally produces Zig code. Internally, Acton then uses the Zig build system to compile the generated Zig code, and the C code of C libraries, to libraries and finally binary executables.
 
 To add a C library dependency, it first needs to be buildable using the Zig build system, which means that it needs a `build.zig` file, the config file for the Zig build, somewhat similar to the CMakeLists.txt of CMake. Some projects have already adopted a `build.zig` in the upstream repo, like PCRE2 and the Boehm-Demers-Weiser GC (both of which are used by Acton). In some cases, there are forks of projects with `build.zig` added. Otherwise you will need to write one for yourself, which is usually simpler than it might first seem.
 
@@ -416,12 +416,12 @@ user@host:~/acton-zlib$
 
 And with that, we're done! A simple wrapper around zlib, which is also available [on GitHub](https://github.com/actonlang/acton-zlib) if you want to study it further.
 
-## Classes written in C
+## Classes with their fields in Zig
 
-A class can be written in C as well. When the `__init__` of a class is
-`NotImplemented`, the compiler leaves the instance struct of the class, which
-holds the attributes of each object of the class, to the C extension, along
-with `__init__` and the other `NotImplemented` methods:
+A class can hold fields that Acton code does not see. When the `__init__` of a
+class is `NotImplemented`, the struct of its objects is written in Zig, along
+with `__init__` and the other `NotImplemented` methods. Here is a class in
+`handle.act`:
 
 ```python
 class Handle:
@@ -432,14 +432,87 @@ class Handle:
         NotImplemented
 ```
 
+As with functions, there is no Acton code to infer the types and effects of
+the methods from, so they are declared.
+
+The Zig is in `handle.ext.zig` next to `handle.act`. It has a struct with the
+name of the class, and the methods are functions of the struct:
+
+```zig
+const acton = @import("acton_zig");
+const rt = acton.rt;
+const Str = acton.common.Str;
+const State = acton.common.State;
+
+const methods = @extern(*rt.Class, .{ .name = "exampleQ_handleQ_HandleG_methods" });
+
+pub const Handle = extern struct {
+    class: *const rt.Class,
+    n: i64,
+    name: ?*Str,
+
+    pub fn __init__(self: *Handle, n: i64, name: ?*Str) ?*rt.NoneType {
+        self.n = n;
+        rt.store(&self.name, name);
+        return null;
+    }
+
+    pub fn get(self: *Handle) i64 {
+        return self.n;
+    }
+
+    pub fn __serialize__(self: *Handle, state: *State) void {
+        rt.serializeRaw(rt.native.int, &self.n, state);
+        rt.step_serialize(self.name, state);
+    }
+
+    pub fn __deserialize__(restored: ?*Handle, state: ?*State) *Handle {
+        const self = restored orelse new: {
+            const self = rt.new(Handle, methods);
+            rt.dregister(self, state orelse return self);
+            break :new self;
+        };
+        self.n = rt.deserializeRaw(rt.native.int, state);
+        rt.store(&self.name, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        return self;
+    }
+};
+```
+
+- The first field is `class`. The attributes that the class declares in Acton,
+  if any, follow with the same names and types and in the same order. After
+  them come the fields that only this file knows of, as `n` and `name` here.
+- A pointer to an Acton object is kept in a field of pointer type, where the
+  garbage collector finds it, and is stored with `rt.store`, see
+  [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
+- `__serialize__` writes the fields of an object, and `__deserialize__` makes
+  an object from them. `methods` is the methods table of the class. Its name
+  has the project, the module and the class in it, here of the project
+  `example`.
+
+A module has its `NotImplemented` functions and methods either in an
+`.ext.zig` or in an `.ext.c`, not in both. An `.ext.zig` can call C functions
+that another file of the project or a library has, by declaring them as
+`extern fn`.
+
+A class with its struct in an `.ext.zig` cannot be subclassed, as the
+attributes of the subclass would have the place of the other fields.
+
+## Classes written in C
+
+With `--c-codegen`, the struct of the objects of a class can be in C instead,
+in an `.ext.c`. The compiler then leaves the instance struct of a class whose
+`__init__` is `NotImplemented`, as that of `Handle` above, to the C extension,
+along with `__init__` and the other `NotImplemented` methods. Without the
+option the build stops with a message that names the class.
+
 The compiler does the same for a class whose body is `NotImplemented` when
 no ancestor of the class defines `__init__`, which `value` and `object` only
 declare. Such a class has no constructor, and the C extension makes its
 objects with `acton_new`.
 
-As with functions, there is no Acton code to infer the types and effects of
-the methods from, so they are declared, and they give the C functions their
-form. The generated header of the module in `out/types` gives the name of the
+The declarations of the methods give the C functions their form. The generated
+header of the module in `out/types` gives the name of the
 struct, here `struct exampleQ_handleQ_Handle` for the module `handle` of the
 project `example`, and the generated `.c` file holds the skeletons of the
 methods. The struct starts with `$class`, a pointer to the class struct. Next

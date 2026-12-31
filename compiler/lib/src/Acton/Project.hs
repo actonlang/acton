@@ -446,11 +446,11 @@ generatedFiles          = [cFile, headerFile, closureSupportFile]
 dataFile                :: GeneratedFile
 dataFile                = GeneratedFile "data"    ".embed.c"
 
--- | The files that --zig-codegen generates for a module besides those of the
--- C backend: the module's Zig implementation, which the build compiles in
--- place of the .c, the Zig counterpart of its .h, which declares its names to
--- Zig files, and the C file for the parts of the module that its C extension
--- implements.
+-- | The files that the compiler generates for a module besides those of the
+-- C backend, unless --c-codegen is given: the module's Zig implementation,
+-- which the build compiles in place of the .c, the Zig counterpart of its .h,
+-- which declares its names to Zig files, and the C file for the parts of the
+-- module that its C extension implements.
 zigFile, zigHeaderFile, nativeFile :: GeneratedFile
 zigFile                 = GeneratedFile "zig module" ".zig"
 zigHeaderFile           = GeneratedFile "zig header" ".h.zig"

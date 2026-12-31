@@ -16,8 +16,8 @@ The defining module keeps the original function and its calling convention.
 It also compiles a worker for `int` and one for `float`. A caller in another
 module supplies the usual witnesses, even when it is itself polymorphic.
 For `dot`, the public C and Zig headers declare only the generic entry point.
-The C generator makes the workers `static`. With `--zig-codegen`, the Zig
-generator emits private functions in the same `.zig` module as `dot`.
+The Zig generator emits private functions in the same `.zig` module as
+`dot`. With `--c-codegen`, the C generator makes the workers `static`.
 
 ## Selection
 
