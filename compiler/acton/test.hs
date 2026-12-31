@@ -627,14 +627,22 @@ compilerTests =
   , testCase "std.linalg products and dot views have specialised workers" $ do
         let types = "../../dist/std/out/types/std"
         c <- Projects.readFileStrict (types </> "linalg.c")
+        zig <- Projects.readFileStrict (types </> "linalg.zig")
         forM_ ["float", "int"] $ \ty -> do
-          forM_ ["product", "dot_view"] $ \name ->
-            assertBool ("specialised " ++ ty ++ " " ++ name)
-              (("U_" ++ ty ++ "_worker_" ++ name ++ " (") `isInfixOf` c)
+          forM_ ["product", "dot_view"] $ \name -> do
+            let worker = "U_" ++ ty ++ "_worker_" ++ name
+            assertBool ("specialised " ++ ty ++ " " ++ name) ((worker ++ " (") `isInfixOf` c)
+            assertBool ("specialised " ++ ty ++ " " ++ name ++ " in Zig") (("fn " ++ worker ++ "(") `isInfixOf` zig)
           assertBool ("guard checks the " ++ ty ++ " extension class")
             (("->$class == (void *)&stdQ_linalgQ_MulAddD_" ++ ty ++ "G_methods") `isInfixOf` c)
+          assertBool ("guard checks the " ++ ty ++ " extension class in Zig")
+            ((".?.class) == @intFromPtr(&MulAddD_" ++ ty ++ ".methods)") `isInfixOf` zig)
         assertBool "generic loop calls the supplied witness" ("$class->mul_add" `isInfixOf` c)
+        assertBool "generic loop calls the supplied witness in Zig" (".?.class.mul_add" `isInfixOf` zig)
         assertBool "checked matrix reads feed the fused step" ("stdQ_mathQ_fma(matrixQ_get_float(" `isInfixOf` c)
+        assertBool "the kernel fuses each step" ("@mulAdd(f64," `isInfixOf` zig)
+        assertBool "the kernel tries the SME product" (".tryProduct(" `isInfixOf` zig)
+        assertBool "the kernel uses the shared reduction" ("rt.reduceRows(" `isInfixOf` zig)
   , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
         withSystemTempDirectory "acton-pointwise" $ \tmp -> do
           let src = tmp </> "pointwise.act"
