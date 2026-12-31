@@ -567,7 +567,7 @@ pub const EnvVar = opaque {
     // an error
     fn check(r: c_int, comptime doing: []const u8, name: [*:0]const u8) void {
         if (r < 0)
-            common.raiseRuntimeError(common.c.@"$FORMAT"("Failed to " ++ doing ++ " the environment variable %s: %s", name, c.uv_strerror(r)));
+            common.raiseRuntimeError(common.strPrint("Failed to " ++ doing ++ " the environment variable {s}: {s}", .{ name, c.uv_strerror(r) }));
     }
 
     pub fn getenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes) callconv(.c) R {
@@ -635,7 +635,7 @@ pub const EnvRandom = opaque {
 
     pub fn rand_bytes(_: *EnvRandom, n: i64) callconv(.c) *common.Bytes {
         if (n < 0)
-            common.raiseValueError(common.c.@"$FORMAT"("rand_bytes: n must not be negative, got %lld", @as(c_longlong, n)));
+            common.raiseValueError(common.strPrint("rand_bytes: n must not be negative, got {d}", .{n}));
         const res = common.newBytes(@intCast(n));
         fill(common.bytesBuffer(res));
         return res;

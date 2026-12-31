@@ -140,7 +140,7 @@ const Code = opaque {
         return code orelse {
             var message: [256]u8 = undefined;
             _ = c.pcre2_get_error_message_8(err, &message, message.len);
-            common.raiseValueError(common.c.@"$FORMAT"("regex compilation failed at offset %zu: %s", offset, &message));
+            common.raiseValueError(common.strPrint("regex compilation failed at offset {d}: {s}", .{ offset, std.mem.sliceTo(&message, 0) }));
         };
     }
 
@@ -224,7 +224,7 @@ const MatchData = opaque {
             rc = c.pcre2_match_8(code, subject.ptr, subject.len, start, no_utf_check | no_jit, data, null);
         if (rc == error_nomatch) return null;
         if (rc == error_nomemory) common.raiseNoMemory();
-        if (rc < 0) common.raiseRuntimeError(common.c.@"$FORMAT"("PCRE2 matching error: %d", rc));
+        if (rc < 0) common.raiseRuntimeError(common.strPrint("PCRE2 matching error: {d}", .{rc}));
         if (rc == 0) common.raise(&common.c.B_RuntimeErrorG_methods.class, "ovector was not big enough for all captured substrings");
 
         const spans = @as([*]const Span, @ptrCast(c.pcre2_get_ovector_pointer_8(data)))[0..@intCast(rc)];

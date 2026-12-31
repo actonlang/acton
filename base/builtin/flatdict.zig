@@ -329,7 +329,7 @@ pub const Flatdict = extern struct {
                 if (!e.isEmpty()) parts.append(dict.pairText(e.key, e.value, keys, values));
             }
         }
-        return c.@"$FORMAT_len"("flatdict(%s)", 12, c.B_strD_join_par('{', parts, '}'));
+        return common.strPrint("flatdict({f})", .{c.B_strD_join_par('{', parts, '}')});
     }
 
     // FLATDICT_ID is above ITEM_ID, so the generic serializer has written the
@@ -474,7 +474,7 @@ const MappingD_flatdict = extern struct {
     pub const c_name = "struct B_MappingD_flatdict";
     pub const c_fields = .{
         .parents = [_][]const u8{
-            "W_EqD_AD_Container", "W_EqD_AD_IMapping", "W_ShowD_AD_IMapping", "W_IIndexed",
+            "W_EqD_AD_Container", "W_EqD_AD_IMapping",  "W_ShowD_AD_IMapping", "W_IIndexed",
             "W_EqD_AD_Mapping",   "W_ShowD_AD_Mapping", "W_Indexed",
         },
         .key = "W_HashableD_AD_MappingD_flatdict",
@@ -619,7 +619,6 @@ pub const c = struct {
 
     pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
     pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
     pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 };
 

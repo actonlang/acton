@@ -14,9 +14,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
+const str_format = @import("str_format.zig");
 const common = @import("common.zig");
 const dict = @import("dict.zig");
-const format = @import("str_format.zig");
 const hasher = @import("hasher.zig");
 const ilist_tree = @import("ilist_tree.zig");
 const int = @import("int.zig");
@@ -219,7 +219,7 @@ pub const Str = extern struct {
     // for the negative number that it returns for an invalid format
     fn printed(s: *Str, n: c_int) callconv(.c) *Str {
         if (n < 0)
-            format.raiseInvalid();
+            str_format.raiseInvalid();
         return s.filled(@intCast(n));
     }
 
@@ -299,7 +299,12 @@ pub const Str = extern struct {
     const mul = shared.mul;
     const add = Nodes(Str).add;
     const concat = Nodes(Str).concat;
-    const repr = format.repr;
+    const repr = str_format.repr;
+
+    // What std.fmt prints for {f}
+    pub fn format(s: *Str, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        return w.writeAll(common.strData(s));
+    }
 
     fn str(s: *Str) callconv(.c) *Str {
         return s;
@@ -503,7 +508,7 @@ pub const Bytes = extern struct {
     }
 
     fn str(b: *Bytes) callconv(.c) *Str {
-        return format.quoted("b", data(flat(b)), "");
+        return str_format.quoted("b", data(flat(b)), "");
     }
 
     const index_message = common.staticStr("getitem: index outside bytes");
@@ -677,7 +682,7 @@ pub const Bytearray = extern struct {
     const repr = toStr;
 
     fn toStr(b: *Bytearray) callconv(.c) *Str {
-        return format.quoted("bytearray(b", data(b), ")");
+        return str_format.quoted("bytearray(b", data(b), ")");
     }
 
     fn zero() callconv(.c) *Bytearray {

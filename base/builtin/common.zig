@@ -79,6 +79,8 @@ pub const c = struct {
     pub extern fn @"$step_deserialize"(state: *State) Word;
     pub extern fn actBytesUnfilled(len: i64) *Bytes;
     pub extern fn actStrFlatten(s: *Str) *Str;
+    pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
+    pub extern fn str_printed(s: *Str, n: c_int) *Str;
     pub extern fn actBytesFlatten(b: *Bytes) *Bytes;
     pub extern fn actBytesChunks(it: *Chunks, b: *Bytes) void;
     pub extern fn actChunkNext(it: *Chunks, p: *[*]const u8, n: *i64) bool;
@@ -108,6 +110,15 @@ pub const Chunks = @import("str.zig").Chunks;
 pub fn strData(s: *Str) []const u8 {
     const flat = if (s.bytes != null) s else c.actStrFlatten(s);
     return flat.bytes.?[0..@intCast(flat.nbytes)];
+}
+
+// The str that std.fmt prints args to by format: {s} for a C string or bytes,
+// {f} for a str
+pub fn strPrint(comptime format: []const u8, args: anytype) *Str {
+    const n = std.fmt.count(format, args);
+    const res = c.actStrUnfilled(0, @intCast(n));
+    _ = std.fmt.bufPrint(@constCast(res.bytes.?)[0..n], format, args) catch unreachable;
+    return c.str_printed(res, @intCast(n));
 }
 
 // The bytes of b, read from a flat copy, as actBytesFlat in str.h makes it,

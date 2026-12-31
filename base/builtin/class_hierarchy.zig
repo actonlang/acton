@@ -160,7 +160,7 @@ pub fn nameOf(class: *const Class) *Str {
 
 // <name object at address>, the name without the prefix B_
 pub fn text(class: *const Class, self: *const anyopaque) *Str {
-    return common.c.@"$FORMAT"("<%s object at %p>", unmangleName(@constCast(class.name)), self);
+    return common.strPrint("<{s} object at 0x{x}>", .{ unmangleName(@constCast(class.name)).?, @intFromPtr(self) });
 }
 
 // What this file exports

@@ -70,11 +70,11 @@ const BaseException = extern struct {
     // no witness
 
     fn text(self: *BaseException) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: %s", 6, self.nameOf(), self.error_message);
+        return common.strPrint("{f}: {f}", .{ self.nameOf(), self.error_message.? });
     }
 
     fn repr(self: *BaseException) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%s)", 6, self.nameOf(), c.B_str_repr(self.error_message));
+        return common.strPrint("{f}({f})", .{ self.nameOf(), c.B_str_repr(self.error_message) });
     }
 };
 
@@ -86,11 +86,11 @@ pub const IndexError = extern struct {
     pub const c_fields = .{ .base = "" };
 
     fn text(self: *IndexError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: %s, index: %lld", 19, self.base.nameOf(), self.base.error_message, self.index);
+        return common.strPrint("{f}: {f}, index: {d}", .{ self.base.nameOf(), self.base.error_message.?, self.index });
     }
 
     fn repr(self: *IndexError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%lld, %s)", 12, self.base.nameOf(), self.index, c.B_str_repr(self.base.error_message));
+        return common.strPrint("{f}({d}, {f})", .{ self.base.nameOf(), self.index, c.B_str_repr(self.base.error_message) });
     }
 
     pub fn raise(index: i64, message: ?*Str) callconv(.c) noreturn {
@@ -113,18 +113,18 @@ const KeyError = extern struct {
     // The renderer holds the key with its type and its Show witness. It is
     // called only here, so the key shows only if the exception does, and never
     // by the class of the key.
-    fn keyText(self: *KeyError, as_repr: bool) Word {
+    fn keyText(self: *KeyError, as_repr: bool) *Str {
         if (self.key == null) return none.str;
         const r = self._key_render;
-        return r.class.__eval__(r, Bool.box(as_repr));
+        return @ptrCast(@alignCast(r.class.__eval__(r, Bool.box(as_repr)).?));
     }
 
     fn text(self: *KeyError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: %s, key: %s", 15, self.base.nameOf(), self.base.error_message, self.keyText(false));
+        return common.strPrint("{f}: {f}, key: {f}", .{ self.base.nameOf(), self.base.error_message.?, self.keyText(false) });
     }
 
     fn repr(self: *KeyError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%s, %s)", 10, self.base.nameOf(), self.keyText(true), c.B_str_repr(self.base.error_message));
+        return common.strPrint("{f}({f}, {f})", .{ self.base.nameOf(), self.keyText(true), c.B_str_repr(self.base.error_message) });
     }
 
     fn raise(show_key: *Show, key: Word, message: ?*Str) callconv(.c) noreturn {
@@ -143,11 +143,11 @@ pub const FileNotFoundError = extern struct {
     pub const c_fields = .{ .base = "" };
 
     fn text(self: *FileNotFoundError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s: No such file or directory: '%s'", 35, self.base.nameOf(), self.filename);
+        return common.strPrint("{f}: No such file or directory: '{f}'", .{ self.base.nameOf(), self.filename.? });
     }
 
     fn repr(self: *FileNotFoundError) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("%s(%s)", 6, self.base.nameOf(), c.B_str_repr(self.filename));
+        return common.strPrint("{f}({f})", .{ self.base.nameOf(), c.B_str_repr(self.filename) });
     }
 
     pub fn raise(filename: *Str) noreturn {
@@ -226,7 +226,6 @@ pub const c = struct {
     pub extern var B_FileNotFoundErrorG_methods: FileNotFoundErrorClass;
     pub extern fn B_BaseExceptionD___serialize__(self: *BaseException, state: *State) void;
     pub extern fn B_BaseExceptionD___deserialize__(self: *BaseException, state: ?*State) *BaseException;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
     pub extern fn B_str_repr(self: ?*Str) *Str;
 };
 

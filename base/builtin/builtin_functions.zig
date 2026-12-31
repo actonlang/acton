@@ -144,7 +144,7 @@ pub fn @"type"(a: ?*class_hierarchy.Value) callconv(.c) *Str {
 
 // The id of the actor that runs
 pub fn actorid() callconv(.c) *Str {
-    return common.c.@"$FORMAT"("%lld", @as(c_longlong, c.get_self().?.fields.globkey));
+    return common.strPrint("{d}", .{c.get_self().?.fields.globkey});
 }
 
 // Text of values //////////////////////////////////////////////////////////////

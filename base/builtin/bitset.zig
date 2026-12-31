@@ -178,9 +178,7 @@ pub const Bitset = extern struct {
             elements.append(c.B_int_repr(@ptrCast(@alignCast(int.boxed(elem)))));
             from = @as(u64, @intCast(elem)) + 1;
         }
-        const joined = c.B_strD_join_par('[', elements, ']');
-        const values = if (joined.bytes != null) joined else c.actStrFlatten(joined);
-        return common.c.@"$FORMAT"("bitset(%lld, %.*s)", @as(c_longlong, self.capacity), @as(c_int, @intCast(values.nbytes)), values.bytes.?);
+        return common.strPrint("bitset({d}, {f})", .{ self.capacity, c.B_strD_join_par('[', elements, ']') });
     }
 
     // Whether every element of left is in right
@@ -568,7 +566,6 @@ pub const c = struct {
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
-    pub extern fn actStrFlatten(s: *Str) *Str;
     pub extern fn B_int_repr(x: *common.Int) *Str;
 };
 

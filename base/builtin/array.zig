@@ -138,7 +138,7 @@ pub const Array = extern struct {
         return self.length != 0;
     }
 
-    // The elements in [| and |], each by show, or as %lld or %g if show is null
+    // The elements in [| and |], each by show, or by format if show is null
     // or the Show of int or float
     fn text(self: *Array, show: ?*Show) callconv(.c) *Str {
         const parts = common.List.sized(self.length);
@@ -151,7 +151,7 @@ pub const Array = extern struct {
         while (i < self.length) : (i += 1) {
             const part = switch (self.kind) {
                 .int => if (by_format)
-                    common.c.@"$FORMAT"("%lld", @as(c_longlong, self.ints()[i]))
+                    common.strPrint("{d}", .{self.ints()[i]})
                 else
                     show.?.repr(int.boxed(self.ints()[i])),
                 .float => if (by_format)
@@ -161,9 +161,8 @@ pub const Array = extern struct {
             };
             parts.append(part);
         }
-        const joined = c.B_strD_join_par('[', parts, ']');
-        const bracketed = if (joined.bytes != null) joined else c.actStrFlatten(joined);
-        return common.c.@"$FORMAT"("[|%.*s|]", @as(c_int, @intCast(bracketed.nbytes - 2)), bracketed.bytes.? + 1);
+        const bracketed = common.strData(c.B_strD_join_par('[', parts, ']'));
+        return common.strPrint("[|{s}|]", .{bracketed[1 .. bracketed.len - 1]});
     }
 
     // ARRAY_ID is above ITEM_ID, so the generic serializer has written the
@@ -457,7 +456,6 @@ pub const c = struct {
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
     pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
-    pub extern fn actStrFlatten(s: *Str) *Str;
 };
 
 // What this file exports

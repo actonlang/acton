@@ -115,7 +115,7 @@ pub const Range = extern struct {
 
     // str and repr, which are the same
     fn text(self: *Range) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("<range object at %p>", self);
+        return common.strPrint("<range object at 0x{x}>", .{@intFromPtr(self)});
     }
 
     // B_range_zero_step_error, which $rangeD_U_init in range.h raises, as

@@ -131,7 +131,7 @@ pub const Idict = extern struct {
 
     fn text(d: *Idict, show_key: *Show, show_value: *Show) callconv(.c) *Str {
         const f = ops.flat(d, 0);
-        return c.@"$FORMAT_len"("idict(%s)", 9, dict.textOf(&f, show_key, show_value));
+        return common.strPrint("idict({f})", .{dict.textOf(&f, show_key, show_value)});
     }
 };
 
@@ -404,8 +404,6 @@ pub const c = struct {
     pub extern var B_idictG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
-
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 };
 
 // What this file exports

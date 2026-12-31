@@ -38,7 +38,7 @@ fn raiseDecryptionError(comptime message: []const u8) noreturn {
 
 fn checkKey(key: *Bytes) void {
     if (key.nbytes != 16 and key.nbytes != 32)
-        common.raiseValueError(common.c.@"$FORMAT"("AES-GCM key must be 16 or 32 bytes, got %lld", @as(c_longlong, key.nbytes)));
+        common.raiseValueError(common.strPrint("AES-GCM key must be 16 or 32 bytes, got {d}", .{key.nbytes}));
 }
 
 // The bytes of a value, read from a copy on malloc when it is a node, which

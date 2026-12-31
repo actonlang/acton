@@ -650,7 +650,7 @@ fn workerInfo(_: *EnvRTS) callconv(.c) *Dict {
     const res = newDict(c.B_HashableD_intG_witness);
     var i: i64 = 0;
     while (i <= c.num_wthreads) : (i += 1) {
-        const name: Word = if (i == 0) str("main") else common.c.@"$FORMAT"("Worker %lld", @as(c_longlong, i));
+        const name: Word = if (i == 0) str("main") else common.strPrint("Worker {d}", .{i});
         const size = statGet(workerStat(@intCast(i)), "stack_size");
         setItem(res, int.boxed(i), Tuple.of(&.{ name, if (size != 0) u64Box(size) else null }));
     }

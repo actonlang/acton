@@ -98,7 +98,7 @@ pub const Hasher = extern struct {
     }
 
     fn text(self: *Hasher) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("<hasher object at %p>", self);
+        return common.strPrint("<hasher object at 0x{x}>", .{@intFromPtr(self)});
     }
 };
 

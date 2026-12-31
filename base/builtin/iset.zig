@@ -192,7 +192,7 @@ pub const Iset = extern struct {
     }
 
     fn text(s: *Iset, elements: *Show) callconv(.c) *Str {
-        return c.@"$FORMAT_len"("iset(%s)", 8, set.textOf(&s.flat().val, elements));
+        return common.strPrint("iset({f})", .{set.textOf(&s.flat().val, elements)});
     }
 };
 
@@ -369,8 +369,6 @@ const Hashes = struct {
 pub const c = struct {
     pub extern var B_setG_methods: Class;
     pub extern var B_isetG_methods: Class;
-
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 };
 
 // What this file exports

@@ -299,7 +299,7 @@ pub const Process = extern struct {
 
     // Reports through on_error that the process name did not start
     fn notStarted(self: *Process, cont: ?*Cont, name: []const u8, reason: [*:0]const u8) R {
-        const message = common.c.@"$FORMAT"("Failed to spawn process '%.*s': %s", @as(c_int, @intCast(name.len)), name.ptr, reason);
+        const message = common.strPrint("Failed to spawn process '{s}': {s}", .{ name, reason });
         c.log_log(log_warn, @src().file, @src().line, "%.*s", @as(c_int, @intCast(message.nbytes)), message.bytes);
         _ = self.on_error.call2(self, message);
         return R.proceed(cont, null);

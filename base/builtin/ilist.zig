@@ -163,7 +163,7 @@ pub const Ilist = extern struct {
 
     fn text(il: *Ilist, elements: *Show) callconv(.c) *Str {
         const list: *List = @ptrCast(il.contiguous());
-        return c.@"$FORMAT_len"("ilist(%s)", 9, list.text(elements));
+        return common.strPrint("ilist({f})", .{list.text(elements)});
     }
 
     fn eq(a: *Ilist, b: *Ilist, wit: *Eq) bool {
@@ -404,7 +404,6 @@ pub const c = struct {
     pub extern const list_getitem_msg: Str;
 
     pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
     pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
     pub extern fn @"$val_deserialize"(state: *State) Word;
 };

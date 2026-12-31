@@ -362,6 +362,9 @@ In an object with a class, the pointer fields come right after the class.
 The collector names them by their number. `common.new` and
 `common.cleared` check this at compile time.
 
+`common.strPrint` makes the str of a message, from a format of `std.fmt`:
+`{s}` prints a C string or a slice of bytes, `{f}` a str.
+
 Objects come from the allocation functions of `builtin/common.zig`:
 `alloc`, `elems`, `pointerFree`, `make`, `new` and `cleared`. They take the
 memory from the runtime's allocator, in the collector kind that the type

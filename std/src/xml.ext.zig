@@ -111,7 +111,7 @@ const XmlAttr = extern struct {
     //    ns:op="x" (no xmlns:ns) -> ns = null, name = "ns:op"
     fn fullName(attr: *const XmlAttr) *Str {
         if (attr.ns) |ns| if (ns.prefix) |prefix|
-            return common.c.@"$FORMAT"("%s:%s", prefix, attr.name);
+            return common.strPrint("{s}:{s}", .{ span(prefix), span(attr.name) });
         return newStr(span(attr.name));
     }
 };
@@ -310,7 +310,7 @@ const Text = struct {
                 for (content) |b| nchars += @intFromBool(b & 0xC0 != 0x80);
             },
             .comment => {},
-            else => XmlParseError.raise(common.c.@"$FORMAT"("Unsupported XML node type %d", @as(c_int, @intCast(@intFromEnum(node.type)))), .{}, .{}),
+            else => XmlParseError.raise(common.strPrint("Unsupported XML node type {d}", .{@intFromEnum(node.type)}), .{}, .{}),
         };
         const end = next;
         if (nbytes == 0) return .{ .str = null, .end = end };

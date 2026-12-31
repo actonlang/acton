@@ -274,7 +274,7 @@ const Decoder = struct {
         c.free(d.copy);
         d.copy = null;
         const doc = d.doc orelse
-            common.raiseValueError(common.c.@"$FORMAT"("JSON parsing error: %s (%u) at position %llu", err.msg, err.code, @as(c_ulonglong, err.pos)));
+            common.raiseValueError(common.strPrint("JSON parsing error: {s} ({d}) at position {d}", .{ err.msg, err.code, err.pos }));
         if (doc.root.tag().type != d.root) {
             const class = &common.c.B_ValueErrorG_methods.class;
             if (d.root == .obj) common.raise(class, "JSON root is not an object");
@@ -588,24 +588,10 @@ const Encoder = struct {
 
     fn raiseUnknown(class: [*:0]const u8, key: ?*Str) noreturn {
         @branchHint(.cold);
-        const format = common.c.@"$FORMAT";
-        const name = key orelse common.raiseValueError(format("stdQ_jsonQ_encode_list: unknown type: %s", class));
-        // Not all by the format, as a NUL in the key would end it there
-        const parts = [_]*Str{ format("stdQ_jsonQ_encode_dict: for key "), name, format(" unknown type: %s", class) };
-        var nchars: i64 = 0;
-        var nbytes: i64 = 0;
-        for (parts) |part| {
-            nchars += part.nchars;
-            nbytes += part.nbytes;
-        }
-        const message = c.actStrUnfilled(nchars, nbytes);
-        var to = @constCast(message.bytes.?);
-        for (parts) |part| {
-            const bytes = common.strData(part);
-            @memcpy(to, bytes);
-            to += bytes.len;
-        }
-        common.raiseValueError(message);
+        common.raiseValueError(if (key) |k|
+            common.strPrint("stdQ_jsonQ_encode_dict: for key {f} unknown type: {s}", .{ k, class })
+        else
+            common.strPrint("stdQ_jsonQ_encode_list: unknown type: {s}", .{class}));
     }
 };
 

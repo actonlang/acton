@@ -76,10 +76,7 @@ pub const Slice = extern struct {
     // str and repr, which are the same. A part that is None is read through
     // its null pointer, as in C.
     fn text(self: *Slice) callconv(.c) *Str {
-        const start: c_longlong = self.start.?.*;
-        const stop: c_longlong = self.stop.?.*;
-        const step: c_longlong = self.step.?.*;
-        return common.c.@"$FORMAT"("Slice [%lld:%lld:%lld]", start, stop, step);
+        return common.strPrint("Slice [{d}:{d}:{d}]", .{ self.start.?.*, self.stop.?.*, self.step.?.* });
     }
 
     // The part of a sequence that a slice takes
