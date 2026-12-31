@@ -45,6 +45,10 @@ iterator of a builtin collection lives in the frame.
 bytearrays. A builtin worker only reads its slice during the call, so both
 backends keep the slice and its bounds on the stack.
 
+`own_iterators` has iterators written in Acton, whose `__next__` returns
+`just(x)`, `nothing()`, the result of another `next`, a local and the result
+of a function.
+
 `shadowed_names` assigns a local that has the name of its function.
 
 `native_layout.ext.zig` has the instance struct of the class `Native`, its

@@ -1536,6 +1536,8 @@ genSuite env []                     = []
 genSuite env (initIter : loop : ss)
   | Just plan <- CG.countedRangeLoop env initIter loop ss
                                     = place (sloc loop) ++ genLoop env ss plan ++ genSuite env ss
+genSuite env (Assign _ [PVar _ n _] e : Return l (Just (Var _ (NoQ n'))) : _)
+  | isJust (CG.maybeOut env), n == n' = place l ++ genStmt env (Return l (Just e))
 genSuite env (s:ss)
   | fallsThroughS s                 = place (sloc s) ++ genStmt env s ++ genSuite (declare (excludeLocalDefined env (envOf s)) $ CG.genEnvAfter env s) ss
   | otherwise                       = place (sloc s) ++ genStmt env s
@@ -1717,14 +1719,41 @@ nextOut env
   | inLiftedBody env                = Z.Id (zctxV env) .> "$next_out"
   | otherwise                       = Z.Id "$next_out"
 
--- Iterator methods expose the C boolean/out-parameter ABI, while ordinary
--- expressions retain the language's maybe value.
-genMaybeReturn env valT e           = [ Z.Do (Z.Block Nothing
-                                          [ Z.Local tmp Nothing (genExp env (tMaybe valT) e),
-                                            Z.When [(rt "isinstance" .$ [Z.Id tmp, tableRef env qnJust], Nothing,
-                                                     set (Z.Deref (nextOut env)) (ptrCast (zCast env (tJust valT) (Z.Id tmp) .?. "val")) : genReturn env (Z.Lit "true"))]
-                                                   (genReturn env (Z.Lit "false")) ]) ]
-  where tmp                         = "$next_result" ++ show (blkDepth env)
+-- The method __next__ stores its value through a pointer and returns whether
+-- there is one, so what gives the value needs no just object
+genMaybeReturn                      :: GenEnv -> Type -> Expr -> [Z.Stmt]
+genMaybeReturn env valT e
+  | Just it <- CG.nextIterator env e
+                                    = Z.When [(rt "next" .$ [gen env it], Just "$next_value", found (Z.Id "$next_value"))] [] : end
+  | Just (n,_) <- CG.maybeLocalVar env e
+                                    = Z.When [(maybeTag env n, Nothing, found (genMaybePayloadBoxed env n))] [] : end
+  | Just v <- justValue env e       = found (ptrCast (gen env v))
+  | isNothingValue env e            = end
+  | otherwise                       = [ Z.Do (Z.Block Nothing
+                                          (Z.Local tmp Nothing (genExp env (tMaybe valT) e) :
+                                           Z.When [(rt "isinstance" .$ [Z.Id tmp, tableRef env qnJust], Nothing,
+                                                    found (ptrCast (zCast env (tJust valT) (Z.Id tmp) .?. "val")))] [] :
+                                           end)) ]
+  where found v                     = set (Z.Deref (nextOut env)) v : genReturn env (Z.Lit "true")
+        end                         = genReturn env (Z.Lit "false")
+        tmp                         = "$next_result" ++ show (blkDepth env)
+
+-- What just(v) holds, and whether an expression is nothing()
+justValue env (Call _ f (PosArg v PosNil) KwdNil)
+  | isBuiltinCon env qnJust f       = Just v
+justValue env (Box _ e)             = justValue env e
+justValue env (Paren _ e)           = justValue env e
+justValue _ _                       = Nothing
+
+isNothingValue env (Call _ f PosNil KwdNil)
+                                    = isBuiltinCon env qnNothing f
+isNothingValue env (Box _ e)        = isNothingValue env e
+isNothingValue env (Paren _ e)      = isNothingValue env e
+isNothingValue _ _                  = False
+
+isBuiltinCon env c (Var _ n)        = unalias env n == c
+isBuiltinCon env c (TApp _ f _)     = isBuiltinCon env c f
+isBuiltinCon _ _ _                  = False
 
 -- Return: inside a lifted try-body, store the value through the captured ret
 -- slot and relay tag 1 to the caller.
