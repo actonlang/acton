@@ -35,6 +35,7 @@ import Acton.Transform (termsubst)
 import Acton.Embed (embedExprs, pathDigits)
 import Acton.ExtSource (ExtLang(..))
 import qualified Acton.Boxing as B
+import qualified Acton.Specialise as Spec
 import qualified Acton.LoopOpt as Loop
 import qualified Acton.ZigSyntax as Zig
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
@@ -69,18 +70,18 @@ generateCode supportInclude env srcbase srcText emitLines =
     generateOptimized supportInclude env srcbase srcText emitLines . Loop.optimize
 
 generateOptimized                   :: Maybe FilePath -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
-generateOptimized supportInclude env srcbase srcText emitLines = generateModule supportInclude Nothing ExtC env srcbase srcText emitLines
+generateOptimized supportInclude env srcbase srcText emitLines = generateModule Map.empty supportInclude Nothing ExtC env srcbase srcText emitLines
 
 -- | The code of a module, given the contents of its .ext.h, which the header
 -- copies, and the language of its extension, which decides whether the .c
 -- includes the .ext.c.
-generateModule                      :: Maybe FilePath -> Maybe String -> ExtLang -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
-generateModule supportInclude extHeader extLang env srcbase srcText emitLines (Loop.Optimized m plans) =
+generateModule                      :: Spec.Plans -> Maybe FilePath -> Maybe String -> ExtLang -> Acton.Env.Env0 -> FilePath -> String -> Bool -> Loop.Optimized -> IO (String,String,String,String)
+generateModule specialisations supportInclude extHeader extLang env srcbase srcText emitLines (Loop.Optimized m plans) =
     return (n,h,render cDoc,render supportDoc)
   where n                           = modNameToString (modname m)
         h                           = render $ hModule extHeader env0 m
         (cDoc,supportDoc)           = cModuleParts supportInclude extLang env0 srcbase srcText emitLines m
-        env0                        = moduleGenEnv env plans m
+        env0                        = modX (moduleGenEnv env plans m) $ \x -> x{specialisationsX = specialisations}
 
 -- | The environment that the code of module 'm' is generated in, with the
 -- loop plans of the module.
@@ -245,6 +246,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       optionalLocalsX = Map.empty,
                                                       optionalParamsX = Map.empty,
                                                       functionParamsX = HashSet.empty,
+                                                      specialisationsX = Map.empty,
                                                       loopPlansX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty, verifiedZigX = Map.empty,
                                                       literalConstsX = Map.empty,
@@ -293,6 +295,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , optionalLocalsX :: Map.Map Name Type -- tagged local -> scalar payload type
                                            , optionalParamsX :: Map.Map Name Type -- private initializer parameters
                                            , functionParamsX :: HashSet.HashSet Name
+                                           , specialisationsX :: Spec.Plans
                                            , loopPlansX :: Loop.Plans
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
@@ -794,7 +797,7 @@ decl env (Class _ n q a b _ ddoc)
                                       char '}' <> semi $+$
                                       gcFieldMacros env n gcFields
 decl env (Def _ n q p _ (Just t) _ _ fx ddoc)
-                                    = repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
+                                    = workerStorage env n <+> repType env (exposeMsg fx t) <+> genTopName env n <+> parens (repParams env $ prowOf p) <> semi
 decl env Typedef{}                  = empty
 
 -- A generated class holds the optional attributes that it inherits from a
@@ -1286,8 +1289,30 @@ genPosPar env n d t p
           isInit (Derived _ n)      = n == initKW 
           isInit n                  = n == initKW
         
+workerStorage :: GenEnv -> Name -> Doc
+workerStorage env n = case Map.lookup n (specialisationsX (envX env)) of
+    Just Spec.PrivateWorker -> text "static __attribute__((noinline))"
+    _ -> empty
+
+-- Only the original entry point accepts arbitrary witnesses. Compare all
+-- of them before unboxing an argument or touching the caller's storage.
+workerDispatch :: GenEnv -> Name -> Doc
+workerDispatch env n
+    | not (contextIs env CtxClass),
+      Just (Spec.Dispatch calls) <- Map.lookup n (specialisationsX (envX env)) = vmap dispatch calls
+    | otherwise = empty
+  where
+    dispatch plan = text "if" <+> parens condition <+> text "return" <+> result <> semi
+      where condition = hsep (punctuate (text " &&") (map same (Spec.checks plan)))
+            call = genTopName env (Spec.targetName plan) <> parens (commaSep arg (Spec.arguments plan))
+            result = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
+    same (v,sw) = text "(void *)" <> gen env v <+> text "== (void *)"
+                  <> staticWitnessValue env (B.staticWitnessExpr sw)
+    arg (v,Nothing) = gen env v
+    arg (v,Just ty) = genUnboxed env ty (gen env v)
+
 declDecl :: GenEnv -> Decl -> Doc
-declDecl env d@Def{}                = declFunction env (genTopName env (dname d)) d
+declDecl env d@Def{dname=n}         = declFunctionWithStorage env (workerStorage env n) (genTopName env n) d
 
 declDecl env (Class _ n q as b _ ddoc)
     | Just (family,_) <- sharedClosureSpec env (NoQ n) = declSharedClosure env1 n q b' family
@@ -1374,7 +1399,7 @@ declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d f
           | otherwise               = genSuite env1 b
         decl                        = emit dloc $+$
                                       storage <+> t3 <+> symbol <+> parens (genPosPar (setVolVars vs env) n d t1 p) <+> char '{' $+$
-                                      nest 4 (stackIteratorDecls env1 $+$ ss') $+$
+                                      nest 4 (workerDispatch env1 n $+$ stackIteratorDecls env1 $+$ ss') $+$
                                       char '}'
         env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else stackIteratorLocals env3 b,
                                                          optionalLocalsX = optionalParamsX x `Map.union` Map.fromList
@@ -4136,8 +4161,6 @@ rawNumericSource env (Call _ (TApp _ (Var _ n) [src, dst]) (PosArg e PosNil) Kwd
   | n == primCAST,
     boxedRepType dst == tAtom       = Just (boxedRepType src, e)
 rawNumericSource env e              = Just (boxedRepType $ typeOf env e, e)
-
-fixedIntegralTypes                  = [tInt, tI32, tI16, tI8, tU64, tU32, tU16, tU8, tU1]
 
 -- The Bool in the metadata is True for a signed representation.
 fixedIntegralInfo t

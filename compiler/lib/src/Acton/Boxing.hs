@@ -432,6 +432,24 @@ hashWitnessMethod env (Dot _ wit@(Var _ (NoQ w)) attr)
     Just _ <- hashWitnessOf env wit = Just attr
 hashWitnessMethod _ _              = Nothing
 
+-- Specialise also queries these accessors before Boxing, with the
+-- substituted receiver type and the arguments of the lifted call.
+rawArrayAccessor :: Type -> Name -> [Expr] -> Maybe Expr
+rawArrayAccessor (TCon _ (TC q [t])) attr args
+    | q == qnArray = case args of
+        [_,_]   | attr == getitemKW -> select primUArrayGetInt primUArrayGetFloat
+        [_,_,_] | attr == setitemKW -> select primUArraySetInt primUArraySetFloat
+        _ -> Nothing
+  where
+    select int float
+        | t == tInt   = Just (eQVar int)
+        | t == tFloat = Just (eQVar float)
+        | otherwise   = Nothing
+rawArrayAccessor (TCon _ (TC q [size,t])) attr [_,_]
+    | q == qnFixedArray, t == tFloat, attr == getitemKW =
+        Just (tApp (eQVar primUFixedArrayGetFloat) [size])
+rawArrayAccessor _ _ _ = Nothing
+
 -- Reject unrelated methods before inspecting the receiver type.  Besides
 -- avoiding needless QuickType work, this is important for chained calls such
 -- as bytes.from_hex(...).hex(): a probe for hex must not try to instantiate
@@ -469,19 +487,7 @@ rawOtherBuiltinMethod env attr es@(recv:_)
                                         (TCon _ (TC q [t]), n, _)
                                           | Just worker <- lookup (q, n, length es) builtinSequenceWorkers
                                             -> Just $ tApp (eQVar worker) [t]
-                                        (TCon _ (TC q [t]), n, [_, _])
-                                          | q == qnArray, t == tInt, n == getitemKW
-                                            -> Just $ eQVar primUArrayGetInt
-                                          | q == qnArray, t == tFloat, n == getitemKW
-                                            -> Just $ eQVar primUArrayGetFloat
-                                        (TCon _ (TC q [size,t]), n, [_, _])
-                                          | q == qnFixedArray, t == tFloat, n == getitemKW
-                                            -> Just $ tApp (eQVar primUFixedArrayGetFloat) [size]
-                                        (TCon _ (TC q [t]), n, [_, _, _])
-                                          | q == qnArray, t == tInt, n == setitemKW
-                                            -> Just $ eQVar primUArraySetInt
-                                          | q == qnArray, t == tFloat, n == setitemKW
-                                            -> Just $ eQVar primUArraySetFloat
+                                        (t, n, _) | Just f <- rawArrayAccessor t n es -> Just f
                                         (TCon _ (TC q []), n, [_, _])
                                           | q == qnStr, n == eqKW
                                             -> Just $ eQVar primUStrEq
@@ -705,7 +711,12 @@ matrixCoordinates _                = Nothing
 rawMatrixMethod                    :: BoxEnv -> Name -> [Expr]
                                    -> Maybe (Expr, [Expr])
 rawMatrixMethod env attr es@(recv:_)
-                                    = case (unalias env (typeOf env recv), attr, es) of
+                                    = rawMatrixAccessor (unalias env (typeOf env recv)) attr es
+rawMatrixMethod _ _ _              = Nothing
+
+rawMatrixAccessor                  :: Type -> Name -> [Expr] -> Maybe (Expr, [Expr])
+rawMatrixAccessor ty attr es@(recv:_)
+                                    = case (ty, attr, es) of
                                         (TCon _ (TC q [t]), n, [_, index])
                                           | q == qnMatrix,
                                             Just (row, column) <- matrixCoordinates index,
@@ -727,7 +738,7 @@ rawMatrixMethod env attr es@(recv:_)
           | t == tInt               = Just qnMatrixSetInt
           | t == tFloat             = Just qnMatrixSetFloat
           | otherwise               = Nothing
-rawMatrixMethod _ _ _              = Nothing
+rawMatrixAccessor _ _ _            = Nothing
 
 rawMatrixMethodCall                :: BoxEnv -> Name -> PosArg -> Maybe Expr
 rawMatrixMethodCall env attr p      = do (f, args) <- rawMatrixMethod env attr (posargs p)
@@ -801,7 +812,7 @@ rtypeOf' env w f                     = rtypeOf env tc f
 
 -- unboxing
 
-integralTypes                      = [tBigint, tInt, tI32, tI16, tI8, tU64, tU32, tU16, tU8, tU1]
+integralTypes                      = tBigint : fixedIntegralTypes
 numericTypes                       = integralTypes ++ [tFloat]
 -- A scalar is a raw C value, and an optional scalar adds a presence bit
 scalarTypes                        = tBool : tail numericTypes

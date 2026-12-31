@@ -52,6 +52,7 @@ import Acton.Embed (embedExprs)
 import Acton.ExtSource (ExtLang(..))
 import qualified Acton.Boxing as B
 import qualified Acton.CodeGen as CG
+import qualified Acton.Specialise as Spec
 import Acton.ZigSyntax (Ident, (.>), (.?.), (.$), (.?$), rt, at, asType, ptrCast, cast, refTo, binary, num, string, nil, void, set, ret, valueOf)
 import qualified Acton.ZigSyntax as Z
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
@@ -74,10 +75,10 @@ import Prelude hiding ((<>))
 -- Entry point --------------------------------------------------------------------------------------
 
 -- | The Zig file of a module, given the module with the plans for its loops.
-generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Loop.Optimized -> String
-generate env ext lang (Loop.Optimized m plans)
+generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Spec.Plans -> Loop.Optimized -> String
+generate env ext lang specialisations (Loop.Optimized m plans)
                                     = Z.moduleFile $ zModule env1 m
-  where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans }
+  where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans, CG.specialisationsX = specialisations }
 
 -- | The environment that module m is generated in. ext says whether the module
 -- has an .ext.h, and lang is the language of its NotImplemented bodies.
@@ -1030,11 +1031,30 @@ extCall env f result args           = [ ret (rt "call" .$ [result, implementatio
           | contextIs env CtxClass  = extStruct env c .> cnameStr n
         implementation n            = extStruct env n
 
+-- The public function accepts arbitrary witnesses. Compare their addresses
+-- before converting any argument, leaving the original body as the fallback.
+workerDispatch                      :: GenEnv -> Name -> [Z.Stmt]
+workerDispatch env n
+  | not (contextIs env CtxClass),
+    Just (Spec.Dispatch calls) <- Map.lookup n (CG.specialisationsX (envX env))
+                                    = map dispatch calls
+  | otherwise                       = []
+  where dispatch plan               = Z.Guard (allOf (map same (Spec.checks plan))) (ret result)
+          where call                = genTopName env (Spec.targetName plan) .$ map arg (Spec.arguments plan)
+                result              = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
+        address p                   = at "intFromPtr" [p]
+        same (v,sw)                 = binary "==" (address (genLocal env v)) (address (staticWitnessValue env (B.staticWitnessExpr sw)))
+        arg (v,Nothing)             = genLocal env v
+        arg (v,Just ty)             = zUnboxVal env ty (genLocal env v)
+
 declFunction                        :: GenEnv -> Name -> Decl -> [Z.Decl]
 declFunction env f def@(Def dloc n q p KwdNIL (Just t) b d fx ddoc)
   | hasNotImpl b, not (extZig env)  = zForeign env f def
-  | otherwise                       = [ cFn (defName env f) params t3 (retslot ++ body ++ capstone), zExport env f ]
+  | Just Spec.PrivateWorker <- Map.lookup f (CG.specialisationsX (envX env))
+                                    = [ function ]
+  | otherwise                       = [ function, zExport env f ]
   where (params, t1, t3)            = defSignature env def
+        function                    = cFn (defName env f) params t3 (workerDispatch env2 f ++ retslot ++ body ++ capstone)
         -- The C backend lets control fall off the end (UB that never happens:
         -- the front end guarantees all paths return).  Zig must be told.
         body
@@ -2062,12 +2082,12 @@ genNew env n p
 genRawNumericConstructor env dst (PosArg e PosNil)
   | Just (src, e') <- CG.rawNumericSource env e,
     dst == tFloat,
-    src == tFloat || src `elem` CG.fixedIntegralTypes
+    src == tFloat || src `elem` fixedIntegralTypes
                                     = Just $ genRawNumericCast env src dst e'
 genRawNumericConstructor env dst (PosArg e (PosArg (None _) PosNil))
   | Just (src, e') <- CG.rawNumericSource env e,
-    dst `elem` CG.fixedIntegralTypes,
-    src `elem` CG.fixedIntegralTypes = Just $ genRawNumericCast env src dst e'
+    dst `elem` fixedIntegralTypes,
+    src `elem` fixedIntegralTypes = Just $ genRawNumericCast env src dst e'
 genRawNumericConstructor _ _ _      = Nothing
 
 genRawNumericCast                   :: GenEnv -> Type -> Type -> Expr -> Z.Expr
