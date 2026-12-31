@@ -45,6 +45,8 @@ iterator of a builtin collection lives in the frame.
 bytearrays. A builtin worker only reads its slice during the call, so both
 backends keep the slice and its bounds on the stack.
 
+`shadowed_names` assigns a local that has the name of its function.
+
 `native_layout.ext.zig` has the instance struct of the class `Native`, its
 constructor and its serialization, and puts a field of its own before the
 attribute of the Acton source, so code that guesses the layout reads the wrong

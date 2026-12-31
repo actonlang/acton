@@ -61,7 +61,7 @@ import qualified Acton.ZigGen as Kernel
 import Control.Monad (foldM, guard)
 import Control.Monad.State.Strict (State, get, modify, put, runState)
 import Acton.CodeGen ( GenEnv, genEnv, gdefine, ldefine, classdefine, setRet,
-                       isGlobal, isDefined, excludeDefined, localDefined,
+                       isGlobal, isDefined, excludeDefined, excludeLocalDefined, localDefined,
                        modNames, exposeMsg, exposeMsg', methodname, tableName, witName, conName,
                        qnSuperClass, classKW, classnameKW, superclassKW, componentsKW,
                        initFlag, mkCident, unCreserved, class_id,
@@ -1503,7 +1503,7 @@ genSuite env (initIter : loop : ss)
   | Just plan <- CG.countedRangeLoop env initIter loop ss
                                     = genLoop env ss plan ++ genSuite env ss
 genSuite env (s:ss)
-  | fallsThroughS s                 = genStmt env s ++ genSuite (declare (excludeDefined env (envOf s)) $ CG.genEnvAfter env s) ss
+  | fallsThroughS s                 = genStmt env s ++ genSuite (declare (excludeLocalDefined env (envOf s)) $ CG.genEnvAfter env s) ss
   | otherwise                       = genStmt env s
 
 -- Zig gives a variable one type, that of its first assignment. In Acton a
@@ -1566,7 +1566,7 @@ genStmt env (Assign _ [PVar _ n (Just t)] e)
   | not (n `HashSet.member` localDefined env)
                                     = [ Z.Local (local env n) (Just (storageType env t)) (witnessRhs env n t e (declRhs env t e)) ]
 genStmt env s                       = [ Z.Local (local env n) (Just (storageType env t)) (Z.Lit "undefined") | (n,NVar t) <- te ] ++ genS env1 s
-  where te                          = [ (n,i) | (n,i) <- excludeDefined env (envOf s), not (CG.isListIterator env (eVar n)) ]
+  where te                          = [ (n,i) | (n,i) <- excludeLocalDefined env (envOf s), not (CG.isListIterator env (eVar n)) ]
         env1                        = declare te $ ldefine te env
 
 -- C allows implicit pointer conversion at initialization; the static C type
@@ -2321,7 +2321,7 @@ genCountedRange env range@(bounds, stride, n, payload, consumerEnv, consumer)
                                             RangeOptional first stop ->
                                               ([ Z.Local range' Nothing (rt "bounds" .$ [raw first, genOptRaw env tInt stop]) ],
                                                Z.Id range' .> "start", [], Z.Id range' .> "end")
-                                          bodyEnv = declare (excludeDefined consumerEnv (envOf s)) $ CG.genEnvAfter consumerEnv s
+                                          bodyEnv = declare (excludeLocalDefined consumerEnv (envOf s)) $ CG.genEnvAfter consumerEnv s
                                       in genCounter (local env i) before start after limit (genSuite (pushV mLoop bodyEnv) body)
   | otherwise                       = [ Z.Do (Z.Block Nothing (header ++
                                           [ Z.While (binary "<" (Z.Id counter) end) Nothing (Just counter)
@@ -2600,7 +2600,7 @@ genVersionedRows env (CG.VersionedRows kind arr len opt stride width) (lengthStm
                                       genFast guards (genSuite rowEnv loops) (genSuite env1 loops) ++
                                       genSuite env1 end
   where (loops, end)                = splitAt 2 body
-        env1                        = declare (excludeDefined env (envOf lengthStmt)) $ CG.genEnvAfter env lengthStmt
+        env1                        = declare (excludeLocalDefined env (envOf lengthStmt)) $ CG.genEnvAfter env lengthStmt
         array                       = genLocal env arr
         memory                      = madeFrom arr "_floats"
         rowEnv                      = modX env1 $ \x -> x{ CG.verifiedZigX = Map.singleton arr (element (Z.Id memory)) }
@@ -2625,7 +2625,7 @@ genSchedule env limits (Loop.Counted i body)
   where steps _ []                  = []
         steps e (Loop.Run ss : rest) = genSuite e ss ++ steps (foldl after e ss) rest
         steps e (loop : rest)       = genSchedule e limits loop ++ steps e rest
-        after e s                   = declare (excludeDefined e (envOf s)) $ CG.genEnvAfter e s
+        after e s                   = declare (excludeLocalDefined e (envOf s)) $ CG.genEnvAfter e s
 
 -- The loop that runs body with i from start up to end, and what comes before
 -- and after the declaration of i
