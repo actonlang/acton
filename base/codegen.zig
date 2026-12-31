@@ -108,7 +108,12 @@ pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_
 
 // acton_zig with decls as its acton_decls
 fn withDeclarations(b: *std.Build, acton_zig: *std.Build.Module, decls: *std.Build.Module) *std.Build.Module {
-    const zig = b.createModule(.{ .root_source_file = acton_zig.root_source_file });
+    // The helpers have no debug info: in a Debug build, each parameter of an
+    // inlined one would be a variable at every call.
+    const zig = b.createModule(.{
+        .root_source_file = acton_zig.root_source_file,
+        .strip = true,
+    });
     var it = acton_zig.import_table.iterator();
     while (it.next()) |entry| zig.addImport(entry.key_ptr.*, entry.value_ptr.*);
     zig.addImport("acton_decls", decls);
