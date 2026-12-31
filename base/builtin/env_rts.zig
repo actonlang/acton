@@ -22,8 +22,7 @@ const Cont = function.Cont;
 const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
 const EnvRTS = common.Opaque("struct B_EnvRTS");
-const Dict = common.Opaque("struct B_dict");
-const DictBase = common.Opaque("struct B_dict_base");
+const Dict = @import("dict.zig").Dict;
 const ListBase = common.Opaque("struct B_list_base");
 const Loop = common.Opaque("uv_loop_t");
 const Handle = common.Opaque("uv_handle_t");
@@ -44,8 +43,6 @@ pub const c_values = .{
     .{ "GC_VDB_SOFT", backends[5].flag },
     .{ "GC_VDB_UFFDWP", backends[6].flag },
     .{ "UV_TCP", uv_tcp },
-    .{ "sizeof(struct B_dict)", @sizeOf(DictStruct) },
-    .{ "ACTON_GC_KIND(struct B_dict, B_dictG_GCFIELDS)", @intFromEnum(common.kindOf(DictStruct)) },
 } ++ dir.c_values;
 
 // What this file uses of C
@@ -111,7 +108,7 @@ pub const c = struct {
     pub extern var B_HashableD_intG_witness: *Hashable;
     pub extern var B_dictG_methods: common.Class;
     pub extern fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) ?*NoneType;
-    pub extern fn B_dict_base_setitem(d: *DictBase, key: Word, value: Word) ?*NoneType;
+    pub extern fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern fn B_listG_new(wit: ?*common.Iterable, iterable: Word) *List;
     pub extern fn B_list_base_append(lst: *ListBase, elem: Word) ?*NoneType;
     pub extern fn actStrFromCString(s: [*:0]const u8) *Str;
@@ -126,19 +123,16 @@ fn u64Box(x: anytype) Word {
     return int.boxed(@as(u64, x));
 }
 
-// struct B_dict, as dict.zig has it
-const DictStruct = @import("dict.zig").Dict;
-
 // A new empty dict, made as $NEW(B_dict, hashwit, NULL, NULL) makes it, in
 // memory of the kind of a dict
 fn newDict(hashwit: *Hashable) *Dict {
-    const d: *Dict = @ptrCast(common.cleared(DictStruct, common.kindOf(DictStruct), &c.B_dictG_methods));
+    const d = common.cleared(Dict, common.kindOf(Dict), &c.B_dictG_methods);
     _ = c.B_dictD___init__(d, hashwit, null, null);
     return d;
 }
 
 fn setItem(d: *Dict, key: Word, value: Word) void {
-    _ = c.B_dict_base_setitem(@ptrCast(d), key, value);
+    _ = c.B_dict_base_setitem(d, key, value);
 }
 
 // The collector /////////////////////////////////////////////////////////////

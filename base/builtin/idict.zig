@@ -8,6 +8,7 @@ const hash_table = @import("hash_table.zig");
 const hash_tree = @import("hash_tree.zig");
 const dict = @import("dict.zig");
 const int = @import("int.zig");
+const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -18,19 +19,22 @@ const Hashable = common.Hashable;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const List = common.List;
+const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const State = common.State;
 const Tuple = common.Tuple;
 const Dict = dict.Dict;
 const Map = hash_table.Map(hash_table.KeyValue);
 
-// IDICT_ID in registration.h
-const class_id = 72;
+const class_id = registration.id("IDICT_ID");
 
 // struct B_idict
 pub const Idict = extern struct {
     class: *Class,
     val: Map,
+
+    pub const c_name = "struct B_idict";
+    pub const c_fields = .{ .val = "" };
 
     // The operations, for both forms
     pub const ops = hash_tree.Values(Idict, "idict", &c.B_idictG_methods);
@@ -59,7 +63,7 @@ pub const Idict = extern struct {
         w.put(.{ .hash = 0, .key = kv[0], .value = kv[1] }, room);
     }
 
-    pub fn __init__(self: *Idict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+    pub fn __init__(self: *Idict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
         const d = new(hashwit, wit, iterable);
         self.val.hashwit = d.val.hashwit;
         self.val.numelements = d.val.numelements;
@@ -189,7 +193,7 @@ pub fn iteratorClass(
         }
     };
     return .{
-        .class = .{ .name = name, .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = name, .descriptor = common.descriptor(Value.Iter), .superclass = &c.B_IteratorG_methods },
         .__init__ = &own.init,
         .__serialize__ = serialize,
         .__deserialize__ = &own.deserialize,
@@ -229,17 +233,25 @@ pub fn tableOf(d: *const Idict, room: usize) *hash_table.Table(hash_table.KeyVal
 }
 
 const FreezeD_dict = opaque {
+    pub const c_name = "struct B_FreezeD_dict";
+
     // A flat idict with the entries of d in a table of its own
     pub fn freeze(_: ?*FreezeD_dict, d: *Dict) callconv(.c) *Idict {
         return Idict.ops.newValue(Idict.ops.copy(@ptrCast(d), 0));
     }
 };
 
-// struct B_IMappingD_idict
+// The start of struct B_IMappingD_idict
 const IMappingD_idict = extern struct {
     class: *Class,
     parents: [4]*anyopaque,
     key: *Hashable,
+
+    pub const c_start = "struct B_IMappingD_idict";
+    pub const c_fields = .{
+        .parents = [_][]const u8{ "W_EqD_AD_Container", "W_EqD_AD_IMapping", "W_ShowD_AD_IMapping", "W_IIndexed" },
+        .key = "W_HashableD_AD_IMappingD_idict",
+    };
 
     pub fn __iter__(_: ?*IMappingD_idict, d: *Idict) callconv(.c) *Iterator {
         return d.keys();
@@ -288,12 +300,17 @@ const IIndexedD_IMappingD_idict = extern struct {
     key_eq: *Eq,
     key_show: *Show,
 
+    pub const c_start = "struct B_IIndexedD_IMappingD_idict";
+    pub const c_fields = .{ .key_eq = "W_EqD_AD_IIndexed", .key_show = "W_ShowD_AD_IIndexed" };
+
     pub fn __getitem__(wit: *IIndexedD_IMappingD_idict, d: *Idict, key: Word) callconv(.c) Word {
         return d.getitem(key, wit.key_show);
     }
 };
 
 const LogicalD_idict = opaque {
+    pub const c_name = "struct B_LogicalD_idict";
+
     pub fn __and__(_: ?*LogicalD_idict, a: *Idict, b: *Idict) callconv(.c) *Idict {
         return a.@"and"(b);
     }
@@ -308,6 +325,8 @@ const LogicalD_idict = opaque {
 };
 
 const MinusD_idict = opaque {
+    pub const c_name = "struct B_MinusD_idict";
+
     pub fn __sub__(_: ?*MinusD_idict, a: *Idict, b: *Idict) callconv(.c) *Idict {
         return a.sub(b);
     }
@@ -318,6 +337,9 @@ const OrdD_idict = extern struct {
     class: *Class,
     key: *Hashable,
     value: *Eq,
+
+    pub const c_name = "struct B_OrdD_idict";
+    pub const c_fields = .{ .key = "W_HashableD_AD_OrdD_idict", .value = "W_EqD_BD_OrdD_idict" };
 
     pub fn __eq__(wit: *OrdD_idict, a: *Idict, b: *Idict) callconv(.c) bool {
         return a == b or (a.val.numelements == b.val.numelements and Idict.ops.isPart(a, b, wit.value));
@@ -345,6 +367,8 @@ const OrdD_idict = extern struct {
 };
 
 const BoolD_idict = opaque {
+    pub const c_name = "struct B_BoolD_idict";
+
     pub fn __bool__(_: ?*BoolD_idict, d: *Idict) callconv(.c) bool {
         return d.bool();
     }
@@ -356,6 +380,13 @@ const ShowD_idict = extern struct {
     hash: *Hashable,
     key: *Show,
     value: *Show,
+
+    pub const c_name = "struct B_ShowD_idict";
+    pub const c_fields = .{
+        .hash = "W_HashableD_AD_ShowD_idict",
+        .key = "W_ShowD_AD_ShowD_idict",
+        .value = "W_ShowD_BD_ShowD_idict",
+    };
 
     pub fn __str__(wit: *ShowD_idict, d: *Idict) callconv(.c) *Str {
         return d.text(wit.key, wit.value);

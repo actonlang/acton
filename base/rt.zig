@@ -17,10 +17,15 @@ const array = @import("builtin/array.zig");
 const bitarray = @import("builtin/bitarray.zig");
 const bitset = @import("builtin/bitset.zig");
 const cell = @import("builtin/cell.zig");
+const dict = @import("builtin/dict.zig");
 const function = @import("builtin/function.zig");
+const idict = @import("builtin/idict.zig");
+const ilist = @import("builtin/ilist.zig");
+const iset = @import("builtin/iset.zig");
 const reduce = @import("builtin/reduce.zig");
 const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
+const set = @import("builtin/set.zig");
 const wbar = @import("rts/wbar.zig");
 
 pub const Word = common.Word;
@@ -212,12 +217,12 @@ pub const native = struct {
     pub const hasher = common.Hasher;
 
     pub const list = common.List;
-    pub const ilist = common.Opaque("struct B_ilist");
-    pub const dict = Dict;
-    pub const idict = common.Opaque("struct B_idict");
+    pub const ilist = ilist_zig.Ilist;
+    pub const dict = dict_zig.Dict;
+    pub const idict = idict_zig.Idict;
     pub const flatdict = Flatdict;
-    pub const set = common.Opaque("struct B_set");
-    pub const iset = common.Opaque("struct B_iset");
+    pub const set = set_zig.Set;
+    pub const iset = iset_zig.Iset;
     pub const array = array_zig.Array;
     pub const bitarray = bitarray_zig.Bitarray;
     pub const bitset = bitset_zig.Bitset;
@@ -238,6 +243,11 @@ pub fn Boxing(comptime Box: type) type {
 const array_zig = array;
 const bitarray_zig = bitarray;
 const bitset_zig = bitset;
+const dict_zig = dict;
+const idict_zig = idict;
+const ilist_zig = ilist;
+const iset_zig = iset;
+const set_zig = set;
 
 pub const tuple = common.Tuple;
 
@@ -327,18 +337,10 @@ pub const c_values = .{
 
 const Bytes = common.Bytes;
 const Flatdict = @import("builtin/flatdict.zig").Flatdict;
-// Also one in the frame, for a function that slices
+// Generated code has these two in the frame too, for a loop over a range and
+// for a function that slices
+pub const Range = @import("builtin/range.zig").Range;
 pub const Slice = @import("builtin/slice.zig").Slice;
-
-// struct B_dict in dict.h
-const Dict = extern struct {
-    class: *Class,
-    hashwit: ?*anyopaque,
-    table: ?*anyopaque,
-    numelements: i64,
-
-    pub const c_name = "struct B_dict";
-};
 
 // struct B_Actor in rts.h, the header that every actor starts with
 const ActorHeader = extern struct {
@@ -438,7 +440,7 @@ pub inline fn newSet(hashable: anytype, values: []const Word) *B.set {
 
 pub inline fn newDict(hashable: anytype, items: []const [2]Word) *B.dict {
     const d = c.B_dictG_new(@ptrCast(@alignCast(hashable)), null, null);
-    for (items) |kv| _ = c.B_dict_base_setitem(@ptrCast(d), kv[0], kv[1]);
+    for (items) |kv| _ = c.B_dict_base_setitem(d, kv[0], kv[1]);
     return @ptrCast(d);
 }
 
@@ -606,13 +608,13 @@ pub fn Maybe(comptime T: type) type {
 }
 
 pub const IteratorD_list = registration.ListIterator;
-pub const IteratorD_ilist = registration.IlistIterator;
-pub const IteratorD_dict = registration.DictIterator;
-pub const IteratorD_dict_values = registration.DictIterator;
-pub const IteratorD_dict_items = registration.DictIterator;
-pub const IteratorD_idict = registration.TreeIterator;
-pub const IteratorD_iset = registration.TreeIterator;
-pub const IteratorD_set = registration.SetIterator;
+pub const IteratorD_ilist = ilist.IteratorD_ilist;
+pub const IteratorD_dict = dict.IteratorD_dict;
+pub const IteratorD_dict_values = dict.IteratorD_dict_values;
+pub const IteratorD_dict_items = dict.IteratorD_dict_items;
+pub const IteratorD_idict = idict.Idict.Iter;
+pub const IteratorD_iset = iset.Iset.Iter;
+pub const IteratorD_set = set.IteratorD_set;
 pub const IteratorD_str = registration.StrIterator;
 pub const IteratorD_bytes = registration.StrIterator;
 pub const IteratorD_bytearray = registration.BytearrayIterator;
@@ -647,11 +649,11 @@ pub inline fn dictD_U_keys_init(it: *IteratorD_dict, src: anytype) *common.Itera
 }
 
 pub inline fn dictD_U_values_init(it: *IteratorD_dict_values, src: anytype) *common.Iterator {
-    return c.@"$dictD_U_values_init"(@ptrCast(it), toRef(anyopaque, src));
+    return c.@"$dictD_U_values_init"(it, toRef(anyopaque, src));
 }
 
 pub inline fn dictD_U_items_init(it: *IteratorD_dict_items, src: anytype) *common.Iterator {
-    return c.@"$dictD_U_items_init"(@ptrCast(it), toRef(anyopaque, src));
+    return c.@"$dictD_U_items_init"(it, toRef(anyopaque, src));
 }
 
 // The class goes in last, so that the compiler knows what __next__ is
@@ -678,68 +680,35 @@ pub inline fn bitsetD_U_iter_init(it: *IteratorD_bitset, src: anytype) *common.I
 }
 
 pub inline fn set_iter_init(it: *IteratorD_set, src: anytype) *common.Iterator {
-    it.src = toRef(anyopaque, src);
+    it.src = toRef(set.Set, src);
     it.nxt = 1;
-    it.class = &c.B_IteratorD_setG_methods;
+    it.class = @ptrCast(&c.B_IteratorD_setG_methods);
     return @ptrCast(it);
 }
 
 pub inline fn iset_iter_init(it: *IteratorD_iset, src: anytype) *common.Iterator {
-    c.B_iset_iter_start(@ptrCast(it), toRef(native.iset, src));
-    it.class = &c.B_IteratorD_isetG_methods;
+    c.B_iset_iter_start(it, toRef(native.iset, src));
+    it.class = @ptrCast(&c.B_IteratorD_isetG_methods);
     return @ptrCast(it);
 }
 
 pub inline fn idict_keys_init(it: *IteratorD_idict, src: anytype) *common.Iterator {
     c.B_idict_iter_start(it, toRef(native.idict, src));
-    it.class = &c.B_IteratorD_idict_keysG_methods;
+    it.class = @ptrCast(&c.B_IteratorD_idict_keysG_methods);
     return @ptrCast(it);
 }
 
 pub inline fn idict_values_init(it: *IteratorD_idict, src: anytype) *common.Iterator {
     c.B_idict_iter_start(it, toRef(native.idict, src));
-    it.class = &c.B_IteratorD_idict_valuesG_methods;
+    it.class = @ptrCast(&c.B_IteratorD_idict_valuesG_methods);
     return @ptrCast(it);
 }
 
 pub inline fn idict_items_init(it: *IteratorD_idict, src: anytype) *common.Iterator {
     c.B_idict_iter_start(it, toRef(native.idict, src));
-    it.class = &c.B_IteratorD_idict_itemsG_methods;
+    it.class = @ptrCast(&c.B_IteratorD_idict_itemsG_methods);
     return @ptrCast(it);
 }
-
-// struct B_range in range.h. One in the frame, for a loop.
-pub const Range = extern struct {
-    class: *Class,
-    nxt: i64,
-    step: i64,
-    remaining: u64,
-
-    pub const c_name = "struct B_range";
-
-    // $rangeD_U_init in range.h: the range from start to stop by step, which
-    // may lie at the edges of int
-    pub inline fn init(self: *Range, start: i64, stop: i64, step: i64) void {
-        if (step == 0) raise(&c.B_range_zero_step_error);
-        const first: u64 = @bitCast(start);
-        const last: u64 = @bitCast(stop);
-        const by: u64 = @bitCast(step);
-        self.class = &c.B_rangeG_methods;
-        self.step = step;
-        self.nxt = start -% step;
-        self.remaining = if (step > 0)
-            (if (start < stop) (last -% first -% 1) / by + 1 else 0)
-        else
-            (if (start > stop) (first -% last -% 1) / (0 -% by) + 1 else 0);
-    }
-
-    pub inline fn next(self: *Range) ?i64 {
-        if (self.remaining == 0) return null;
-        self.remaining -= 1;
-        self.nxt +%= self.step;
-        return self.nxt;
-    }
-};
 
 // The next element of it, an iterator over an array of T
 pub inline fn nextRaw(comptime T: type, it: anytype) ?T {
@@ -942,13 +911,11 @@ pub inline fn bitsetD_U__len(s: anytype) i64 {
 }
 
 pub inline fn dictD_U__len(d: anytype) i64 {
-    return toRef(Dict, d).?.numelements;
+    return toRef(dict.Dict, d).?.val.numelements;
 }
 
-// The number of elements, by the same offset in an idict as in a dict, and in
-// an iset as in a set
 pub inline fn idictD_U__len(d: anytype) i64 {
-    return toRef(Dict, d).?.numelements;
+    return toRef(idict.Idict, d).?.val.numelements;
 }
 
 pub inline fn flatdictD_U__len(d: anytype) i64 {
@@ -956,35 +923,11 @@ pub inline fn flatdictD_U__len(d: anytype) i64 {
 }
 
 pub inline fn setD_U__len(s: anytype) i64 {
-    return toRef(Set, s).?.numelements;
+    return toRef(set.Set, s).?.val.numelements;
 }
 
 pub inline fn isetD_U__len(s: anytype) i64 {
-    return toRef(Set, s).?.numelements;
-}
-
-// The start of the sets
-const Set = extern struct {
-    class: *Class,
-    hashwit: ?*anyopaque,
-    table: ?*anyopaque,
-    numelements: i64,
-
-    pub const c_start = .{ "struct B_set", "struct B_iset" };
-};
-
-// The start of an idict, of which idictD_U__len reads the length
-const DictStart = extern struct {
-    class: *Class,
-    hashwit: ?*anyopaque,
-    table: ?*anyopaque,
-    numelements: i64,
-
-    pub const c_start = "struct B_idict";
-};
-
-comptime {
-    if (@offsetOf(DictStart, "numelements") != @offsetOf(Dict, "numelements")) @compileError("the dicts differ");
+    return toRef(iset.Iset, s).?.val.numelements;
 }
 
 // The builtin operations that C has as inline functions, by their C names.
@@ -1019,7 +962,7 @@ const inlined = struct {
     }
 
     pub inline fn B_ilist_len(l: ?*B.ilist) i64 {
-        return @as(*const Ilist, @ptrCast(@alignCast(l.?))).length;
+        return toRef(ilist.Ilist, l).?.length;
     }
 
     pub inline fn B_list_base_iadd(l: ?*B.list, other: ?*B.list) ?*B.list {
@@ -1078,15 +1021,6 @@ const inlined = struct {
 };
 
 const Bytearray = common.Bytearray;
-
-const Ilist = extern struct {
-    class: *Class,
-    data: ?[*]Word,
-    part: ?*anyopaque,
-    length: i64,
-
-    pub const c_name = "struct B_ilist";
-};
 
 // The builtin operation that C calls name, a function of type F: the inline
 // function above, or the one in base
@@ -1490,11 +1424,9 @@ pub const c = struct {
     pub extern fn B_list_base_imul(l: ?*ListBase, n: i64) void;
     pub extern fn B_set_sized(hashable: *common.Hashable, n: usize) *native.set;
     pub extern fn B_set_add(s: *native.set, elem: Word) ?*NoneType;
-    pub extern fn B_dictG_new(hashable: *common.Hashable, iterable: ?*common.Iterable, source: Word) *Dict;
-    pub extern fn B_dict_base_setitem(d: *DictBase, key: Word, value: Word) ?*NoneType;
+    pub extern fn B_dictG_new(hashable: *common.Hashable, iterable: ?*common.Iterable, source: Word) *native.dict;
+    pub extern fn B_dict_base_setitem(d: *native.dict, key: Word, value: Word) ?*NoneType;
 
-    pub extern var B_rangeG_methods: Class;
-    pub extern var B_range_zero_step_error: common.Exception;
     pub extern var B_bitset_element_error: common.Exception;
     pub extern var B_IteratorD_arrayG_methods: Class;
     pub extern var B_IteratorD_bitarrayG_methods: Class;
@@ -1510,9 +1442,9 @@ pub const c = struct {
     pub extern fn B_bytes_iter_init(it: *common.Opaque("struct B_IteratorD_bytes"), src: ?*Bytes) *common.Iterator;
     pub extern fn B_bytearray_iter_init(it: *IteratorD_bytearray, src: ?*native.bytearray) *common.Iterator;
     pub extern fn @"$dictD_U_keys_init"(it: *IteratorD_dict, src: Word) *common.Iterator;
-    pub extern fn @"$dictD_U_values_init"(it: *common.Opaque("struct B_IteratorD_dict_values"), src: Word) *common.Iterator;
-    pub extern fn @"$dictD_U_items_init"(it: *common.Opaque("struct B_IteratorD_dict_items"), src: Word) *common.Iterator;
-    pub extern fn B_iset_iter_start(it: *common.Opaque("struct B_IteratorD_iset"), src: ?*native.iset) void;
+    pub extern fn @"$dictD_U_values_init"(it: *IteratorD_dict_values, src: Word) *common.Iterator;
+    pub extern fn @"$dictD_U_items_init"(it: *IteratorD_dict_items, src: Word) *common.Iterator;
+    pub extern fn B_iset_iter_start(it: *IteratorD_iset, src: ?*native.iset) void;
     pub extern fn B_idict_iter_start(it: *IteratorD_idict, src: ?*native.idict) void;
     pub extern fn B_array_index_error(index: i64) noreturn;
     pub extern fn B_bitarray_index_error(index: i64) noreturn;
@@ -1593,4 +1525,3 @@ pub const c = struct {
 const ActionRestore = fn (?*action, ?*State) callconv(.c) *action;
 
 const ListBase = common.Opaque("struct B_list_base");
-const DictBase = common.Opaque("struct B_dict_base");

@@ -30,9 +30,10 @@ pub const TableClass = extern struct {
     name: [*:0]const u8,
     descriptor: usize,
     size: u64,
-};
 
-pub extern var B_dict_tableG_classes: [64]TableClass;
+    pub const c_name = "struct $TableG_class";
+    pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr" };
+};
 
 // The value of a deleted entry, or its key if it has no value
 const deleted: Word = @ptrFromInt(1);
@@ -44,7 +45,7 @@ pub const KeyValue = extern struct {
     hash: u64,
 
     pub const none: KeyValue = .{ .key = null, .value = deleted, .hash = 0 };
-    const classes = &B_dict_tableG_classes;
+    const classes = &c.B_dict_tableG_classes;
 
     pub inline fn isDeleted(e: *const KeyValue) bool {
         return e.value == deleted;
@@ -68,20 +69,33 @@ const GcEntries = extern struct {
     stride: usize,
     per: usize,
     bm: usize,
+
+    pub const c_name = "struct acton_gc_entries";
 };
 
-extern fn acton_gc_scan_descriptor(scan: *const anyopaque) usize;
-extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *anyopaque, limit: *anyopaque) *anyopaque;
+// An entry of the mark stack of the collector
+pub const MarkEntry = common.Opaque("struct GC_ms_entry");
+// GC_mark_proc of the collector: marks what env says of the object at addr
+const MarkProc = fn (addr: *usize, top: *MarkEntry, limit: *MarkEntry, env: usize) callconv(.c) *MarkEntry;
+
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_dict_tableG_classes: [64]TableClass;
+
+    pub extern fn B_hash(wit: *Hashable, key: Word) u64;
+    pub extern fn acton_gc_scan_descriptor(scan: *const MarkProc) usize;
+    pub extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *MarkEntry, limit: *MarkEntry) *MarkEntry;
+};
 
 // The body of the scan function of a table t, which marks n entries of type
 // Entry, from entries on, as env says
-pub inline fn scanEntries(comptime Entry: type, t: *anyopaque, class: *const TableClass, entries: [*]Entry, env: usize, n: usize, top: *anyopaque, limit: *anyopaque) *anyopaque {
+pub inline fn scanEntries(comptime Entry: type, t: *anyopaque, class: *const TableClass, entries: [*]Entry, env: usize, n: usize, top: *MarkEntry, limit: *MarkEntry) *MarkEntry {
     const stride = @sizeOf(Entry) / 8;
     const per = common.descriptor_words / stride;
     const layout = struct {
         const gc_entries: GcEntries = .{ .stride = stride, .per = per, .bm = common.descriptor([per]Entry) };
     };
-    return acton_gc_scan_entries(t, class.descriptor, entries, env, n, &layout.gc_entries, top, limit);
+    return c.acton_gc_scan_entries(t, class.descriptor, entries, env, n, &layout.gc_entries, top, limit);
 }
 
 // The classes of the tables of 2^i buckets of a type, whose tables are
@@ -89,19 +103,19 @@ pub inline fn scanEntries(comptime Entry: type, t: *anyopaque, class: *const Tab
 // of those that one covers
 pub fn tableClasses(comptime name: [*:0]const u8, comptime min_size: usize, comptime Layout: fn (comptime usize) type) [64]TableClass {
     var res: [64]TableClass = undefined;
-    for (&res, 0..) |*c, i| c.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
+    for (&res, 0..) |*class, i| class.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
     var size = min_size;
     while (@sizeOf(Layout(size)) / 8 <= common.descriptor_words) : (size *= 2)
         res[@ctz(size)].descriptor = common.descriptor(Layout(size));
     return res;
 }
 
-// Give the classes without a bitmap descriptor the scan function, a mark
-// procedure of the collector. Called once, before the first table is made.
-pub fn registerScan(classes: *[64]TableClass, scan: *const anyopaque) void {
-    const descriptor = acton_gc_scan_descriptor(scan);
-    for (classes) |*c| {
-        if (c.descriptor == 0) c.descriptor = descriptor;
+// Give the classes of the tables of type T without a bitmap descriptor its
+// scan function. Called once, before the first table is made.
+pub fn registerScan(comptime T: type, classes: *[64]TableClass) void {
+    const descriptor = c.acton_gc_scan_descriptor(@ptrCast(&T.scan));
+    for (classes) |*class| {
+        if (class.descriptor == 0) class.descriptor = descriptor;
     }
 }
 
@@ -151,10 +165,8 @@ fn setIndices(Entry: type, indices: [*]c_int, size: usize, entries: []const Entr
     }
 }
 
-extern fn B_hash(wit: *Hashable, key: Word) u64;
-
 pub inline fn hashOf(wit: *Hashable, key: Word) u64 {
-    return B_hash(wit, key);
+    return c.B_hash(wit, key);
 }
 
 // Whether a and b hash and compare keys alike. Two witnesses of one class do if
@@ -204,7 +216,7 @@ pub fn Table(comptime Entry: type) type {
             return tableClasses(name, init_size, Layout);
         }
 
-        pub fn scan(t: *Self, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
+        pub fn scan(t: *Self, top: *MarkEntry, limit: *MarkEntry, env: usize) callconv(.c) *MarkEntry {
             return scanEntries(Entry, t, t.class, t.entries(), env, @intCast(t.nentries), top, limit);
         }
 

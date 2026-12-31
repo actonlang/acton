@@ -22,7 +22,6 @@ const List = common.List;
 const NoneType = common.Opaque("struct B_NoneType");
 const ListBase = common.Opaque("struct B_list_base");
 const Dict = common.Opaque("struct B_dict");
-const DictBase = common.Opaque("struct B_dict_base");
 const HashableStr = common.Opaque("struct B_HashableD_str");
 
 pub const c_include =
@@ -74,9 +73,9 @@ pub const c = struct {
     pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern var B_HashableD_strG_witness: *HashableStr;
     pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
-    pub extern fn B_dict_base_setitem(dict: *DictBase, key: Word, value: Word) ?*NoneType;
-    pub extern fn B_dict_base_key_iterator(dict: *DictBase) *common.Iterator;
-    pub extern fn B_dict_base_values_iterator(dict: *DictBase) *common.Iterator;
+    pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
+    pub extern fn B_dict_base_key_iterator(dict: *Dict) *common.Iterator;
+    pub extern fn B_dict_base_values_iterator(dict: *Dict) *common.Iterator;
     pub extern fn toB_bigint2(digits: [*:0]u8) *Bigint;
     pub extern fn get_str(n: *Bigint.Value) [*:0]u8;
 };
@@ -187,7 +186,7 @@ const Val = extern struct {
         for (0..v.tag().len) |_| {
             const name = newStr(key.text());
             const value = key.next();
-            _ = c.B_dict_base_setitem(@ptrCast(dict), name, value.decode());
+            _ = c.B_dict_base_setitem(dict, name, value.decode());
             key = value.next();
         }
         return dict;
@@ -500,7 +499,7 @@ const Encoder = struct {
         e.ascii("]");
     }
 
-    fn dict(e: *Encoder, v: *DictBase, depth: usize) void {
+    fn dict(e: *Encoder, v: *Dict, depth: usize) void {
         const keys = c.B_dict_base_key_iterator(v);
         const values = c.B_dict_base_values_iterator(v);
         var next = keys.next();

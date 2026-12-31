@@ -6,6 +6,7 @@ const common = @import("common.zig");
 const hash_table = @import("hash_table.zig");
 const idict = @import("idict.zig");
 const int = @import("int.zig");
+const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -17,6 +18,8 @@ const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const Tuple = common.Tuple;
 const List = common.List;
+const ListBase = common.Opaque("struct B_list_base");
+const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const State = common.State;
 const Row = common.Row;
@@ -27,14 +30,16 @@ const hashOf = hash_table.hashOf;
 const Map = hash_table.Map(Entry);
 const Idict = idict.Idict;
 
-// DICT_ID and NONE_ID in registration.h
-const class_id = 8;
-const none_id = 0;
+const class_id = registration.id("DICT_ID");
+const none_id = registration.id("NONE_ID");
 
 // struct B_dict
 pub const Dict = extern struct {
     class: *Class,
     val: Map,
+
+    pub const c_name = "struct B_dict";
+    pub const c_fields = .{ .val = "" };
 
     fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
         const d = common.new(Dict{ .class = &c.B_dictG_methods, .val = .{ .hashwit = hashwit } });
@@ -42,7 +47,7 @@ pub const Dict = extern struct {
         return d;
     }
 
-    pub fn __init__(d: *Dict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+    pub fn __init__(d: *Dict, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
         wbar.store(&d.val.hashwit, hashwit);
         d.val.numelements = 0;
         d.val.table = null;
@@ -65,7 +70,7 @@ pub const Dict = extern struct {
         while (it.next()) |item| d.setPair(item);
     }
 
-    pub fn reserve(d: *Dict, n: i64) callconv(.c) Word {
+    pub fn reserve(d: *Dict, n: i64) callconv(.c) ?*NoneType {
         if (n < 0) common.raise(&c.B_ValueErrorG_methods, "dict.reserve requires a nonnegative entry count");
         const more = n - d.val.numelements;
         if (more <= 0) return null;
@@ -130,7 +135,7 @@ pub const Dict = extern struct {
         return (d.val.lookup(key) orelse raiseKeyError(d.val.numelements, show_key, key)).value;
     }
 
-    fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) Word {
+    fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
         const t = if (d.hasRoom()) d.val.table.? else d.resize();
         const hash = t.hashFor(d.val.hashwit, key);
         const found = t.search(d.val.hashwit, hash, key, true);
@@ -144,7 +149,7 @@ pub const Dict = extern struct {
     }
 
     inline fn setPair(d: *Dict, item: Word) void {
-        const kv = @as(*common.Tuple, @ptrCast(@alignCast(item.?))).components();
+        const kv = @as(*Tuple, @ptrCast(@alignCast(item.?))).components();
         _ = d.setitem(kv[0], kv[1]);
     }
 
@@ -180,12 +185,12 @@ pub const Dict = extern struct {
         return value;
     }
 
-    fn delitem(d: *Dict, key: Word) callconv(.c) Word {
+    fn delitem(d: *Dict, key: Word) callconv(.c) ?*NoneType {
         _ = d.pop(key, null);
         return null;
     }
 
-    fn popitem(d: *Dict) callconv(.c) ?*common.Tuple {
+    fn popitem(d: *Dict) callconv(.c) ?*Tuple {
         if (d.val.numelements == 0) return null;
         const t = d.val.table.?;
         var ix: usize = @intCast(t.nentries - 1);
@@ -200,7 +205,7 @@ pub const Dict = extern struct {
         return item;
     }
 
-    fn update(d: *Dict, wit: *Iterable, other: Word) callconv(.c) Word {
+    fn update(d: *Dict, wit: *Iterable, other: Word) callconv(.c) ?*NoneType {
         const it = wit.iter(other);
         while (it.next()) |item| d.setPair(item);
         return null;
@@ -223,8 +228,8 @@ pub const Dict = extern struct {
     }
 };
 
-const IteratorD_dict = DictIterator("B_IteratorD_dict", readKey);
-const IteratorD_dict_values = DictIterator("B_IteratorD_dict_values", readValue);
+pub const IteratorD_dict = DictIterator("B_IteratorD_dict", readKey);
+pub const IteratorD_dict_values = DictIterator("B_IteratorD_dict_values", readValue);
 pub const IteratorD_dict_items = DictIterator("B_IteratorD_dict_items", readItem);
 
 // struct B_IteratorD_dict, B_IteratorD_dict_values and B_IteratorD_dict_items,
@@ -237,15 +242,18 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         data: ?*Dict,
         nxt: c_int = 0,
 
+        pub const c_name = "struct " ++ name;
+
         const Self = @This();
         const Methods = common.IteratorClass(Self, Dict);
 
-        fn new(d: *Dict) callconv(.c) *Self {
-            return common.new(Self{ .src = d, .data = d });
+        fn new(d: *Dict) callconv(.c) *Iterator {
+            return @ptrCast(common.new(Self{ .src = d, .data = d }));
         }
 
-        fn start(it: *Self, src: *Dict) callconv(.c) *Iterator {
-            it.* = .{ .src = src, .data = src };
+        // src is a dict
+        fn start(it: *Self, src: Word) callconv(.c) *Iterator {
+            it.* = .{ .src = src, .data = @ptrCast(@alignCast(src)) };
             return @ptrCast(it);
         }
 
@@ -288,7 +296,7 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         }
 
         pub var methods: Methods = .{
-            .class = .{ .name = name, .superclass = &c.B_IteratorG_methods },
+            .class = .{ .name = name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
             .__init__ = __init__,
             .__serialize__ = __serialize__,
             .__deserialize__ = __deserialize__,
@@ -317,14 +325,23 @@ pub inline fn readItem(e: *const Entry) Word {
     return Tuple.pair(e.key, e.value);
 }
 
-// struct B_MappingD_dict
+// The start of struct B_MappingD_dict
 const MappingD_dict = extern struct {
     class: *Class,
     parents: [7]*anyopaque,
     key: *Hashable,
 
+    pub const c_start = "struct B_MappingD_dict";
+    pub const c_fields = .{
+        .parents = [_][]const u8{
+            "W_EqD_AD_Container", "W_EqD_AD_IMapping",  "W_ShowD_AD_IMapping", "W_IIndexed",
+            "W_EqD_AD_Mapping",   "W_ShowD_AD_Mapping", "W_Indexed",
+        },
+        .key = "W_HashableD_AD_MappingD_dict",
+    };
+
     pub fn __iter__(_: ?*MappingD_dict, d: *Dict) callconv(.c) *Iterator {
-        return @ptrCast(IteratorD_dict.new(d));
+        return IteratorD_dict.new(d);
     }
 
     pub fn __fromiter__(wit: *MappingD_dict, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
@@ -360,22 +377,22 @@ const MappingD_dict = extern struct {
     }
 
     pub fn keys(_: ?*MappingD_dict, d: *Dict) callconv(.c) *Iterator {
-        return @ptrCast(IteratorD_dict.new(d));
+        return IteratorD_dict.new(d);
     }
 
     pub fn values(_: ?*MappingD_dict, d: *Dict) callconv(.c) *Iterator {
-        return @ptrCast(IteratorD_dict_values.new(d));
+        return IteratorD_dict_values.new(d);
     }
 
     pub fn items(_: ?*MappingD_dict, d: *Dict) callconv(.c) *Iterator {
-        return @ptrCast(IteratorD_dict_items.new(d));
+        return IteratorD_dict_items.new(d);
     }
 
-    pub fn update(_: ?*MappingD_dict, d: *Dict, wit: *Iterable, other: Word) callconv(.c) Word {
+    pub fn update(_: ?*MappingD_dict, d: *Dict, wit: *Iterable, other: Word) callconv(.c) ?*NoneType {
         return d.update(wit, other);
     }
 
-    pub fn popitem(_: ?*MappingD_dict, d: *Dict) callconv(.c) ?*common.Tuple {
+    pub fn popitem(_: ?*MappingD_dict, d: *Dict) callconv(.c) ?*Tuple {
         return d.popitem();
     }
 
@@ -390,15 +407,18 @@ const IndexedD_MappingD_dict = extern struct {
     key_eq: *Eq,
     key_show: *Show,
 
+    pub const c_start = "struct B_IndexedD_MappingD_dict";
+    pub const c_fields = .{ .key_eq = "W_EqD_AD_IIndexed", .key_show = "W_ShowD_AD_IIndexed" };
+
     pub fn __getitem__(wit: *IndexedD_MappingD_dict, d: *Dict, key: Word) callconv(.c) Word {
         return d.getitem(key, wit.key_show);
     }
 
-    pub fn __setitem__(_: ?*IndexedD_MappingD_dict, d: *Dict, key: Word, value: Word) callconv(.c) Word {
+    pub fn __setitem__(_: ?*IndexedD_MappingD_dict, d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
         return d.setitem(key, value);
     }
 
-    pub fn __delitem__(_: ?*IndexedD_MappingD_dict, d: *Dict, key: Word) callconv(.c) Word {
+    pub fn __delitem__(_: ?*IndexedD_MappingD_dict, d: *Dict, key: Word) callconv(.c) ?*NoneType {
         return d.delitem(key);
     }
 };
@@ -408,6 +428,9 @@ const IIndexedD_MappingD_dict = extern struct {
     class: *Class,
     key_eq: *Eq,
     key_show: *Show,
+
+    pub const c_start = "struct B_IIndexedD_MappingD_dict";
+    pub const c_fields = .{ .key_eq = "W_EqD_AD_IIndexed", .key_show = "W_ShowD_AD_IIndexed" };
 
     pub fn __getitem__(wit: *IIndexedD_MappingD_dict, d: *Dict, key: Word) callconv(.c) Word {
         return d.getitem(key, wit.key_show);
@@ -419,6 +442,9 @@ const OrdD_dict = extern struct {
     class: *Class,
     key: *Hashable,
     value: *Eq,
+
+    pub const c_name = "struct B_OrdD_dict";
+    pub const c_fields = .{ .key = "W_HashableD_AD_OrdD_dict", .value = "W_EqD_BD_OrdD_dict" };
 
     pub fn __eq__(wit: *OrdD_dict, a: *Dict, b: *Dict) callconv(.c) bool {
         return a == b or (a.val.numelements == b.val.numelements and a.isPart(b, wit.value));
@@ -446,6 +472,8 @@ const OrdD_dict = extern struct {
 };
 
 const BoolD_dict = opaque {
+    pub const c_name = "struct B_BoolD_dict";
+
     pub fn __bool__(_: ?*BoolD_dict, d: *Dict) callconv(.c) bool {
         return d.bool();
     }
@@ -457,6 +485,13 @@ const ShowD_dict = extern struct {
     hash: *Hashable,
     key: *Show,
     value: *Show,
+
+    pub const c_name = "struct B_ShowD_dict";
+    pub const c_fields = .{
+        .hash = "W_HashableD_AD_ShowD_dict",
+        .key = "W_ShowD_AD_ShowD_dict",
+        .value = "W_ShowD_BD_ShowD_dict",
+    };
 
     pub fn __str__(wit: *ShowD_dict, d: *Dict) callconv(.c) *Str {
         return d.text(wit.key, wit.value);
@@ -471,7 +506,7 @@ const ShowD_dict = extern struct {
 
 pub fn raiseKeyError(numelements: i64, show_key: *Show, key: Word) noreturn {
     @branchHint(.cold);
-    c.B_KeyError_raise(show_key, key, if (numelements == 0) &empty_message else &key_message);
+    c.B_KeyError_raise(show_key, key, @constCast(if (numelements == 0) &empty_message else &key_message));
 }
 
 // Constant messages, so that a raise allocates none
@@ -484,7 +519,7 @@ pub fn textOf(d: *const Map, keys: *Show, values: *Show) *Str {
     if (d.table) |t| {
         for (t.entries()[0..@intCast(t.nentries)]) |*e| {
             if (e.isDeleted()) continue;
-            _ = c.B_list_base_append(parts, pairText(e.key, e.value, keys, values));
+            _ = c.B_list_base_append(@ptrCast(parts), pairText(e.key, e.value, keys, values));
         }
     }
     return c.B_strD_join_par('{', parts, '}');
@@ -620,7 +655,7 @@ var table_classes: [64]hash_table.TableClass = Table.classes("dict table");
 
 // Called by $register_builtin
 fn registerTables() callconv(.c) void {
-    hash_table.registerScan(&table_classes, &Table.scan);
+    hash_table.registerScan(Table, &table_classes);
 }
 
 // What this file uses of C
@@ -630,14 +665,14 @@ pub const c = struct {
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
 
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: *const Str) noreturn;
+    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
     pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *List, x: Word) Word;
-    pub extern fn B_strD_join_par(left: u8, elems: *List, right: u8) *Str;
+    pub extern fn B_list_base_append(list: *ListBase, x: Word) ?*NoneType;
+    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
     pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
     pub extern fn actStrCopyTo(to: [*]u8, s: *Str) void;
     pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) void;
+    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
 };
 
 // What this file exports
@@ -658,15 +693,12 @@ pub const c_exports = .{
     .{ "B_dict_base_update", &Dict.update },
     .{ "B_dict_base_str", &Dict.text },
     .{ "B_IteratorD_dictG_methods", &IteratorD_dict.methods },
-    .{ "B_IteratorD_dictG_new", &IteratorD_dict.new },
     .{ "B_dict_base_key_iterator", &IteratorD_dict.new },
     .{ "$dictD_U_keys_init", &IteratorD_dict.start },
     .{ "B_IteratorD_dict_valuesG_methods", &IteratorD_dict_values.methods },
-    .{ "B_IteratorD_dict_valuesG_new", &IteratorD_dict_values.new },
     .{ "B_dict_base_values_iterator", &IteratorD_dict_values.new },
     .{ "$dictD_U_values_init", &IteratorD_dict_values.start },
     .{ "B_IteratorD_dict_itemsG_methods", &IteratorD_dict_items.methods },
-    .{ "B_IteratorD_dict_itemsG_new", &IteratorD_dict_items.new },
     .{ "B_dict_base_items_iterator", &IteratorD_dict_items.new },
     .{ "$dictD_U_items_init", &IteratorD_dict_items.start },
     .{ "B_MappingD_dictD_", MappingD_dict },

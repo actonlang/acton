@@ -14,7 +14,6 @@ const Tuple = common.Tuple;
 const List = common.List;
 const NoneType = common.Opaque("struct B_NoneType");
 const ListBase = common.Opaque("struct B_list_base");
-const DictBase = common.Opaque("struct B_dict_base");
 
 const id = registration.id;
 
@@ -64,7 +63,7 @@ pub const c = struct {
     pub extern fn B_bitset_repr(self: *Box("B_bitset")) *Str;
     pub extern fn B_list_base_str(self: *ListBase, elements: *Show) *Str;
     pub extern fn B_ilist_str(self: *Box("B_ilist"), elements: *Show) *Str;
-    pub extern fn B_dict_base_str(self: *DictBase, keys: *Show, values: *Show) *Str;
+    pub extern fn B_dict_base_str(self: *Box("B_dict"), keys: *Show, values: *Show) *Str;
     pub extern fn B_idict_str(self: *Box("B_idict"), keys: *Show, values: *Show) *Str;
     pub extern fn B_set_str(self: *Box("B_set"), elements: *Show) *Str;
     pub extern fn B_iset_str(self: *Box("B_iset"), elements: *Show) *Str;
@@ -136,7 +135,7 @@ fn tupleRepr(witness: *Show, tuple: *Tuple) *Str {
 }
 
 pub fn format_data(data: *Box("B_dict")) callconv(.c) *Str {
-    return c.B_dict_base_str(@ptrCast(data), @ptrCast(@alignCast(c.B_ShowD_strG_witness)), &show);
+    return c.B_dict_base_str(data, @ptrCast(@alignCast(c.B_ShowD_strG_witness)), &show);
 }
 
 pub const c_exports = .{

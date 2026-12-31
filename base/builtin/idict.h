@@ -23,15 +23,6 @@ struct B_idict {
     F(struct B_idict, numelements, X)
 ACTON_GC_CHECK_FIELDS(struct B_idict, B_idictG_GCFIELDS, 1);
 
-_Static_assert(sizeof(struct B_dict) == sizeof(struct B_idict),
-               "dict and idict must have the same size");
-_Static_assert(offsetof(struct B_dict, hashwit) == offsetof(struct B_idict, hashwit),
-               "dict and idict must have the same Hashable offset");
-_Static_assert(offsetof(struct B_dict, numelements) == offsetof(struct B_idict, numelements),
-               "dict and idict must have the same element-count offset");
-_Static_assert(offsetof(struct B_dict, table) == offsetof(struct B_idict, table),
-               "dict and idict must have the same table offset");
-
 void B_idictD___serialize__(B_idict self, $Serial$state state);
 B_idict B_idictD___deserialize__(B_idict self, $Serial$state state);
 
@@ -119,17 +110,3 @@ static inline B_Iterator B_idict_items_init(B_IteratorD_idict iter, B_idict src)
     iter->$class = &B_IteratorD_idict_itemsG_methods;
     return (B_Iterator)iter;
 }
-
-// idict.zig and hash_tree.zig mirror these C layouts and constants
-_Static_assert(IDICT_ID == 72, "idict.zig: class id");
-_Static_assert(offsetof(struct B_IteratorD_idict, src) == 8, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_idict, nxt) == 16, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_idict, end) == 24, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_idict, run_end) == 32, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_idict, base) == 40, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_idict, leaf) == 48, "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IMappingD_idict, W_HashableD_AD_IMappingD_idict) == 40, "idict.zig: IMappingD_idict");
-_Static_assert(offsetof(struct B_IIndexedD_IMappingD_idict, W_ShowD_AD_IIndexed) == 16, "idict.zig: IIndexedD_IMappingD_idict");
-_Static_assert(offsetof(struct B_OrdD_idict, W_EqD_BD_OrdD_idict) == 16, "idict.zig: OrdD_idict");
-_Static_assert(offsetof(struct B_ShowD_idict, W_ShowD_AD_ShowD_idict) == 16, "idict.zig: ShowD_idict");
-_Static_assert(offsetof(struct B_ShowD_idict, W_ShowD_BD_ShowD_idict) == 24, "idict.zig: ShowD_idict");

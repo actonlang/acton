@@ -6,6 +6,7 @@ const common = @import("common.zig");
 const ilist_tree = @import("ilist_tree.zig");
 const dict = @import("dict.zig");
 const int = @import("int.zig");
+const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -16,11 +17,13 @@ const Ord = common.Ord;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const List = common.List;
+const ListBase = common.Opaque("struct B_list_base");
+const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
+const Slice = @import("slice.zig").Slice;
 const State = common.State;
 
-// ILIST_ID in registration.h
-const class_id = 71;
+const class_id = registration.id("ILIST_ID");
 
 // struct B_ilist, whose forms ilist.h describes
 pub const Ilist = extern struct {
@@ -28,6 +31,8 @@ pub const Ilist = extern struct {
     data: ?[*]const Word = null,
     part: ?*const anyopaque = null,
     length: i64 = 0,
+
+    pub const c_name = "struct B_ilist";
 
     // A flat ilist of the elements of iterable: iterable itself if it is one
     fn new(iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Ilist {
@@ -52,7 +57,7 @@ pub const Ilist = extern struct {
         return ilist_tree.fromElems(data);
     }
 
-    pub fn __init__(self: *Ilist, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+    pub fn __init__(self: *Ilist, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
         const il = new(wit, iterable);
         self.data = il.data;
         self.length = il.length;
@@ -72,7 +77,7 @@ pub const Ilist = extern struct {
     // Every form is restored flat
     pub fn __deserialize__(restored: ?*Ilist, state: *State) callconv(.c) *Ilist {
         const self = restored orelse unfilled(Ilist, &c.B_ilistG_methods, state);
-        const n: i64 = @bitCast(c.@"$val_deserialize"(state));
+        const n: i64 = @bitCast(@intFromPtr(c.@"$val_deserialize"(state)));
         ilist_tree.checkLen(n);
         self.length = n;
         self.part = null;
@@ -114,11 +119,11 @@ pub const Ilist = extern struct {
         return ilist_tree.fromElems(data).iter();
     }
 
-    fn run(il: *Ilist, i: i64, start: *i64, n: *i64) callconv(.c) [*]const Word {
+    fn run(il: *Ilist, i: i64, start: *i64, n: *i64) callconv(.c) [*]Word {
         const r = ilist_tree.runAt(il, @intCast(i));
         start.* = @intCast(r.start);
         n.* = @intCast(r.data.len);
-        return r.data.ptr;
+        return @constCast(r.data.ptr);
     }
 
     fn contiguous(il: *Ilist) callconv(.c) *Ilist {
@@ -131,11 +136,11 @@ pub const Ilist = extern struct {
 
     fn getitem(il: *Ilist, n: i64) callconv(.c) Word {
         const i = if (n < 0) il.length + n else n;
-        if (i < 0 or i >= il.length) c.B_IndexError_raise(i, &c.list_getitem_msg);
+        if (i < 0 or i >= il.length) c.B_IndexError_raise(i, @constCast(&c.list_getitem_msg));
         return ilist_tree.get(il, @intCast(i));
     }
 
-    fn getslice(il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
+    fn getslice(il: *Ilist, slc: *Slice) callconv(.c) *Ilist {
         var start: i64 = undefined;
         var stop: i64 = undefined;
         var step: i64 = undefined;
@@ -162,7 +167,7 @@ pub const Ilist = extern struct {
     }
 
     fn text(il: *Ilist, elements: *Show) callconv(.c) *Str {
-        const list: *List = @ptrCast(il.contiguous());
+        const list: *ListBase = @ptrCast(il.contiguous());
         return c.@"$FORMAT_len"("ilist(%s)", 9, c.B_list_base_str(list, elements));
     }
 
@@ -193,12 +198,14 @@ pub const Ilist = extern struct {
 };
 
 // struct B_IteratorD_ilist
-const IteratorD_ilist = extern struct {
+pub const IteratorD_ilist = extern struct {
     class: *const Methods = &methods,
     src: *Ilist,
     nxt: i64 = 0,
     run_end: i64 = 0,
     base: usize = 0,
+
+    pub const c_name = "struct B_IteratorD_ilist";
 
     const Methods = common.IteratorClass(IteratorD_ilist, Ilist);
 
@@ -252,7 +259,7 @@ const IteratorD_ilist = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_ilist", .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_ilist", .descriptor = common.descriptor(IteratorD_ilist), .superclass = &c.B_IteratorG_methods },
         .__init__ = __init__,
         .__serialize__ = __serialize__,
         .__deserialize__ = __deserialize__,
@@ -269,17 +276,21 @@ fn unfilled(comptime T: type, class: *const anyopaque, state: *State) *T {
 }
 
 const FreezeD_list = opaque {
+    pub const c_name = "struct B_FreezeD_list";
+
     pub fn freeze(_: ?*FreezeD_list, list: *List) callconv(.c) *Ilist {
         return Ilist.ofList(list);
     }
 };
 
 const ISequenceD_ilist = opaque {
+    pub const c_name = "struct B_ISequenceD_ilist";
+
     pub fn __getitem__(_: ?*ISequenceD_ilist, il: *Ilist, n: *common.Int) callconv(.c) Word {
         return il.getitem(n.val);
     }
 
-    pub fn __getslice__(_: ?*ISequenceD_ilist, il: *Ilist, slc: *anyopaque) callconv(.c) *Ilist {
+    pub fn __getslice__(_: ?*ISequenceD_ilist, il: *Ilist, slc: *Slice) callconv(.c) *Ilist {
         return il.getslice(slc);
     }
 
@@ -289,6 +300,8 @@ const ISequenceD_ilist = opaque {
 };
 
 const CollectionD_ISequenceD_ilist = opaque {
+    pub const c_name = "struct B_CollectionD_ISequenceD_ilist";
+
     pub fn __iter__(_: ?*CollectionD_ISequenceD_ilist, il: *Ilist) callconv(.c) *Iterator {
         return il.iter();
     }
@@ -303,6 +316,8 @@ const CollectionD_ISequenceD_ilist = opaque {
 };
 
 const TimesD_ISequenceD_ilist = opaque {
+    pub const c_name = "struct B_TimesD_ISequenceD_ilist";
+
     pub fn __add__(_: ?*TimesD_ISequenceD_ilist, a: *Ilist, b: *Ilist) callconv(.c) *Ilist {
         return a.add(b);
     }
@@ -322,6 +337,9 @@ const ContainerD_ilist = extern struct {
     parents: [3]*anyopaque,
     elem: *Eq,
 
+    pub const c_name = "struct B_ContainerD_ilist";
+    pub const c_fields = .{ .parents = [_][]const u8{ "W_EqD_AD_Container", "", "" }, .elem = "W_EqD_AD_ContainerD_ilist" };
+
     pub fn __contains__(wit: *ContainerD_ilist, il: *Ilist, x: Word) callconv(.c) bool {
         return il.contains(wit.elem, x);
     }
@@ -336,6 +354,9 @@ const EqD_ilist = extern struct {
     class: *Class,
     elem: *Eq,
 
+    pub const c_name = "struct B_EqD_ilist";
+    pub const c_fields = .{ .elem = "W_EqD_AD_EqD_ilist" };
+
     pub fn __eq__(wit: *EqD_ilist, a: *Ilist, b: *Ilist) callconv(.c) bool {
         return a.eq(b, wit.elem);
     }
@@ -346,12 +367,17 @@ const OrdD_ilist = extern struct {
     class: *Class,
     elem: *Ord,
 
+    pub const c_name = "struct B_OrdD_ilist";
+    pub const c_fields = .{ .elem = "W_OrdD_AD_OrdD_ilist" };
+
     pub fn __lt__(wit: *OrdD_ilist, a: *Ilist, b: *Ilist) callconv(.c) bool {
         return a.lt(b, wit.elem);
     }
 };
 
 const BoolD_ilist = opaque {
+    pub const c_name = "struct B_BoolD_ilist";
+
     pub fn __bool__(_: ?*BoolD_ilist, il: *Ilist) callconv(.c) bool {
         return il.bool();
     }
@@ -361,6 +387,9 @@ const BoolD_ilist = opaque {
 const ShowD_ilist = extern struct {
     class: *Class,
     elem: *Show,
+
+    pub const c_name = "struct B_ShowD_ilist";
+    pub const c_fields = .{ .elem = "W_ShowD_AD_ShowD_ilist" };
 
     pub fn __str__(wit: *ShowD_ilist, il: *Ilist) callconv(.c) *Str {
         return il.text(wit.elem);
@@ -379,13 +408,13 @@ pub const c = struct {
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
     pub extern const list_getitem_msg: Str;
 
-    pub extern fn B_IndexError_raise(index: i64, message: *const Str) noreturn;
+    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
     pub extern fn B_listG_new(wit: *Iterable, iterable: Word) *List;
-    pub extern fn B_list_base_str(list: *List, show: *Show) *Str;
+    pub extern fn B_list_base_str(list: *ListBase, show: *Show) *Str;
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
-    pub extern fn normalize_slice(slc: *anyopaque, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
-    pub extern fn @"$val_serialize"(id: c_int, val: *const anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) usize;
+    pub extern fn normalize_slice(slc: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
+    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
+    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

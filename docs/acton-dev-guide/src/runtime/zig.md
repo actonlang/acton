@@ -81,11 +81,10 @@ the headers that the checks include in `prelude`, and hands both to
 The text lies in a constant of the object, between two markers.
 `c_checks_copy.zig`, a tool built for the host, copies it out to
 `c_checks.c`, and base compiles that file with the C headers and the flags
-of its other C files. A backend can leave more than one copy of the text in
-the object, and parts of it without the end marker, as Zig's own x86_64
-backend does: the copies must be the same, and the parts don't count. A difference
+of its other C files. LLVM compiles the object, as Zig's own x86_64 backend
+can leave old copies of the text there, overwritten in part. A difference
 stops the build, with a message that names the mirror and the field, or
-the function and its Zig file. The checks cost about a second for each
+the function and its Zig file. The checks cost some seconds for each
 target, once; Zig caches the object.
 
 The checks do not see:
@@ -130,7 +129,9 @@ members of the C struct itself, as the fields of `struct $SuperG_class` are
 in every class struct. Any other struct field is a C member, and its fields
 are checked as `member.field`. A list of names for an array field names one
 C member for each element: the closures of `function.zig` hold `refs`, an
-array of words, which is `ref0` to `ref7` in C.
+array of words, which is `ref0` to `ref7` in C. An empty name in the list
+leaves that member unchecked: the compiler numbers some members of a witness
+struct, so their names change with the source.
 
 ```zig
 pub const Class = extern struct {

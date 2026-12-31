@@ -27,7 +27,8 @@
 //   of $SuperG_class are in every class struct. Another struct field is a C
 //   struct member, whose fields are checked as member.field. A list of
 //   names for an array field names one C member for each element, as
-//   ref0 to ref7 for the elements of refs.
+//   ref0 to ref7 for the elements of refs. An empty name in the list
+//   leaves that member unchecked, for one that the compiler numbers.
 // - c: a namespace of the extern functions and variables of a file, which
 //   C defines, by their C names
 // - c_exports: the list of what a file exports (common.exportAll)
@@ -294,7 +295,9 @@ fn fields(comptime T: type, comptime cname: []const u8, comptime path: []const u
         if (elementNames(T, n)) |list| {
             const a = @typeInfo(F).array;
             if (a.len != list.len) @compileError(where ++ ": field " ++ n ++ " has " ++ number(a.len) ++ " elements and " ++ number(list.len) ++ " C names");
-            for (list, 0..) |m, i| out = out ++ member(cname, path ++ m, a.child, offset + i * @sizeOf(a.child), where);
+            for (list, 0..) |m, i| if (m.len > 0) {
+                out = out ++ member(cname, path ++ m, a.child, offset + i * @sizeOf(a.child), where);
+            };
             continue;
         }
         const c = fieldName(T, n);

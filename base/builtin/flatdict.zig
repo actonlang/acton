@@ -82,13 +82,13 @@ const Table = extern struct {
     // those of a larger one by a mark procedure, which calls scan.
     var classes: [64]TableClass = hash_table.tableClasses("flatdict table", min_size, Layout);
 
-    fn scan(t: *Table, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
+    pub fn scan(t: *Table, top: *hash_table.MarkEntry, limit: *hash_table.MarkEntry, env: usize) callconv(.c) *hash_table.MarkEntry {
         return hash_table.scanEntries(Entry, t, t.class, t.buckets(), env, t.size, top, limit);
     }
 
     // B_flatdict_register_tables, which $register_builtin calls
     fn registerAll() callconv(.c) void {
-        hash_table.registerScan(&classes, &scan);
+        hash_table.registerScan(Table, &classes);
     }
 
     // A table of size buckets, all empty

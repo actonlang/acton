@@ -28,19 +28,6 @@ struct B_iset {
     F(struct B_iset, mask, X)
 ACTON_GC_CHECK_FIELDS(struct B_iset, B_isetG_GCFIELDS, 1);
 
-_Static_assert(sizeof(struct B_set) == sizeof(struct B_iset),
-               "set and iset must have the same size");
-_Static_assert(offsetof(struct B_set, hashwit) == offsetof(struct B_iset, hashwit),
-               "set and iset must have the same Hashable offset");
-_Static_assert(offsetof(struct B_set, table) == offsetof(struct B_iset, table),
-               "set and iset must have the same table offset");
-_Static_assert(offsetof(struct B_set, numelements) == offsetof(struct B_iset, numelements),
-               "set and iset must have the same element-count offset");
-_Static_assert(offsetof(struct B_set, fill) == offsetof(struct B_iset, fill),
-               "set and iset must have the same fill offset");
-_Static_assert(offsetof(struct B_set, mask) == offsetof(struct B_iset, mask),
-               "set and iset must have the same mask offset");
-
 void B_isetD___serialize__(B_iset self, $Serial$state state);
 B_iset B_isetD___deserialize__(B_iset self, $Serial$state state);
 
@@ -106,15 +93,3 @@ static inline B_Iterator B_iset_iter_init(B_IteratorD_iset iter, B_iset src) {
     iter->$class = &B_IteratorD_isetG_methods;
     return (B_Iterator)iter;
 }
-
-// iset.zig and hash_tree.zig mirror these C layouts and constants
-_Static_assert(ISET_ID == 70, "iset.zig: class id");
-_Static_assert(sizeof(struct B_IteratorD_iset) == sizeof(struct B_IteratorD_idict), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_iset, src) == offsetof(struct B_IteratorD_idict, src), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_iset, nxt) == offsetof(struct B_IteratorD_idict, nxt), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_iset, end) == offsetof(struct B_IteratorD_idict, end), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_iset, run_end) == offsetof(struct B_IteratorD_idict, run_end), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_iset, base) == offsetof(struct B_IteratorD_idict, base), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_IteratorD_iset, leaf) == offsetof(struct B_IteratorD_idict, leaf), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_ISetD_iset, W_HashableD_AD_ISetD_iset) == 48, "iset.zig: ISetD_iset");
-_Static_assert(offsetof(struct B_ShowD_iset, W_ShowD_AD_ShowD_iset) == 16, "iset.zig: ShowD_iset");

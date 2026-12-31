@@ -52,6 +52,9 @@ fn addOwnDeclarations(b: *std.Build, zig: *std.Build.Module) void {
 fn addCChecks(b: *std.Build, lib: *std.Build.Step.Compile, gc_options: *std.Build.Step.Options, flags: []const []const u8) void {
     const checks = b.addObject(.{
         .name = "c_checks",
+        // LLVM puts the text into the object once. Zig's own backend can leave
+        // old copies there, which other data then overwrites in part.
+        .use_llvm = true,
         .root_module = b.createModule(.{
             .root_source_file = b.path("c_checks.zig"),
             .target = lib.root_module.resolved_target,

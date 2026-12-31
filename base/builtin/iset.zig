@@ -11,6 +11,7 @@ const slot_table = @import("slot_table.zig");
 const dict = @import("dict.zig");
 const idict = @import("idict.zig");
 const int = @import("int.zig");
+const registration = @import("registration.zig");
 const set = @import("set.zig");
 
 const Word = common.Word;
@@ -20,18 +21,21 @@ const Hashable = common.Hashable;
 const Hasher = common.Hasher;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
+const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const State = common.State;
 const Slots = slot_table.Slots;
 const Set = set.Set;
 
-// ISET_ID in registration.h
-const class_id = 70;
+const class_id = registration.id("ISET_ID");
 
 // struct B_iset
 pub const Iset = extern struct {
     class: *Class,
     val: Slots,
+
+    pub const c_name = "struct B_iset";
+    pub const c_fields = .{ .val = "" };
 
     // The operations, for both forms
     pub const ops = hash_tree.Values(Iset, "iset", &c.B_isetG_methods);
@@ -47,7 +51,7 @@ pub const Iset = extern struct {
         return ops.newValue(set.collected(hashwit, wit, iterable));
     }
 
-    pub fn __init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+    pub fn __init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
         self.val = new(hashwit, wit, iterable).val;
         return null;
     }
@@ -173,7 +177,7 @@ pub const Iset = extern struct {
         return if (b.val.numelements < a.val.numelements) ops.isApart(b, a) else ops.isApart(a, b);
     }
 
-    fn hash(s: *Iset, hasher: *Hasher) callconv(.c) Word {
+    fn hash(s: *Iset, hasher: *Hasher) callconv(.c) ?*NoneType {
         const n: u64 = @bitCast(s.val.numelements);
         var hashes: Hashes = .{ .xors = Hashes.odd ^ n };
         if (s.val.isChanged()) {
@@ -217,6 +221,8 @@ fn serializeIter(it: *Iset.Iter, state: *State) callconv(.c) void {
 }
 
 const FreezeD_set = opaque {
+    pub const c_name = "struct B_FreezeD_set";
+
     // A flat iset with the elements of s in a table of its own
     pub fn freeze(_: ?*FreezeD_set, s: *Set) callconv(.c) *Iset {
         return Iset.ops.newValue(Iset.ops.copy(@ptrCast(s), 0));
@@ -228,6 +234,12 @@ const ISetD_iset = extern struct {
     class: *Class,
     parents: [5]*anyopaque,
     element: *Hashable,
+
+    pub const c_name = "struct B_ISetD_iset";
+    pub const c_fields = .{
+        .parents = [_][]const u8{ "W_EqD_AD_Container", "W_EqD_AD_ISet", "W_Ord", "W_Logical", "W_Minus" },
+        .element = "W_HashableD_AD_ISetD_iset",
+    };
 
     pub fn __iter__(_: ?*ISetD_iset, s: *Iset) callconv(.c) *Iterator {
         return s.iter();
@@ -255,6 +267,8 @@ const ISetD_iset = extern struct {
 };
 
 const OrdD_ISetD_iset = opaque {
+    pub const c_name = "struct B_OrdD_ISetD_iset";
+
     pub fn __eq__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
         return a.eq(b);
     }
@@ -281,12 +295,16 @@ const OrdD_ISetD_iset = opaque {
 };
 
 const MinusD_ISetD_iset = opaque {
+    pub const c_name = "struct B_MinusD_ISetD_iset";
+
     pub fn __sub__(_: ?*MinusD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) *Iset {
         return a.sub(b);
     }
 };
 
 const LogicalD_ISetD_iset = opaque {
+    pub const c_name = "struct B_LogicalD_ISetD_iset";
+
     pub fn __and__(_: ?*LogicalD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) *Iset {
         return a.@"and"(b);
     }
@@ -301,12 +319,16 @@ const LogicalD_ISetD_iset = opaque {
 };
 
 const HashableD_iset = opaque {
-    pub fn hash(_: ?*HashableD_iset, s: *Iset, hasher: *Hasher) callconv(.c) Word {
+    pub const c_name = "struct B_HashableD_iset";
+
+    pub fn hash(_: ?*HashableD_iset, s: *Iset, hasher: *Hasher) callconv(.c) ?*NoneType {
         return s.hash(hasher);
     }
 };
 
 const BoolD_iset = opaque {
+    pub const c_name = "struct B_BoolD_iset";
+
     pub fn __bool__(_: ?*BoolD_iset, s: *Iset) callconv(.c) bool {
         return s.bool();
     }
@@ -317,6 +339,9 @@ const ShowD_iset = extern struct {
     class: *Class,
     hash: *Hashable,
     element: *Show,
+
+    pub const c_name = "struct B_ShowD_iset";
+    pub const c_fields = .{ .hash = "W_HashableD_AD_ShowD_iset", .element = "W_ShowD_AD_ShowD_iset" };
 
     pub fn __str__(wit: *ShowD_iset, s: *Iset) callconv(.c) *Str {
         return s.text(wit.element);

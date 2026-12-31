@@ -30,7 +30,6 @@ const Serializable = class_hierarchy.Serializable;
 const NoneType = common.Opaque("struct B_NoneType");
 const Value = common.Opaque("struct B_value");
 const Dict = common.Opaque("struct B_dict");
-const DictBase = common.Opaque("struct B_dict_base");
 const HashableInt = common.Opaque("struct B_HashableD_int");
 
 const Bytes = common.Bytes;
@@ -62,7 +61,7 @@ pub const c = struct {
     pub extern var B_HashableD_intG_witness: *HashableInt;
     pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dictD_get(dict: *Dict, key: Word, deflt: Word) Word;
-    pub extern fn B_dict_base_setitem(dict: *DictBase, key: Word, value: Word) ?*NoneType;
+    pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern fn actBytesRead(b: *Bytes, copy: *volatile ?[*]u8) [*]const u8;
     pub extern fn actBytesUnfilled(len: i64) *Bytes;
 };
@@ -138,7 +137,7 @@ fn doneOf(state: *State) *Dict {
 }
 
 fn setItem(state: *State, key: Word, value: Word) void {
-    _ = c.B_dict_base_setitem(@ptrCast(doneOf(state)), key, value);
+    _ = c.B_dict_base_setitem(doneOf(state), key, value);
 }
 
 // The number of the first row of an earlier serialization of x, or null

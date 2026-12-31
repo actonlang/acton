@@ -19,6 +19,7 @@ const wbar = @import("../rts/wbar.zig");
 const Word = common.Word;
 const Hashable = common.Hashable;
 const TableClass = hash_table.TableClass;
+const MarkEntry = hash_table.MarkEntry;
 const hashOf = hash_table.hashOf;
 
 // The slots of the smallest table, a power of two
@@ -31,7 +32,10 @@ const large_growth: usize = 2;
 const large = 50_000;
 const spread: usize = 2;
 
-extern var B_set_tableG_classes: [64]TableClass;
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_set_tableG_classes: [64]TableClass;
+};
 
 // The key of a deleted entry
 const deleted: Word = @ptrFromInt(1);
@@ -106,13 +110,13 @@ pub const Table = extern struct {
         return hash_table.tableClasses(name, min_size, Layout);
     }
 
-    pub fn scan(t: *Table, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
+    pub fn scan(t: *Table, top: *MarkEntry, limit: *MarkEntry, env: usize) callconv(.c) *MarkEntry {
         return hash_table.scanEntries(Element, t, t.class, t.entries() + 1, env, t.len() - 1, top, limit);
     }
 
     // An empty table of size slots, a power of two of at least min_size
     fn new(size: usize) *Table {
-        return @ptrCast(@alignCast(common.make(.class, &B_set_tableG_classes[@ctz(size)], size * @sizeOf(Element))));
+        return @ptrCast(@alignCast(common.make(.class, &c.B_set_tableG_classes[@ctz(size)], size * @sizeOf(Element))));
     }
 
     // A table for a set with mask that is restored, or null if there is none
@@ -157,7 +161,7 @@ pub const Table = extern struct {
         slots[0].key = deleted;
         for (from) |e| slots[freeSlot(&slots, size - 1, e.hash)] = e;
         const t: Layout(size) = .{
-            .head = .{ .class = &B_set_tableG_classes[@ctz(size)], .pop_from = 0 },
+            .head = .{ .class = &c.B_set_tableG_classes[@ctz(size)], .pop_from = 0 },
             .slots = slots[1..].*,
         };
         return &t.head;
