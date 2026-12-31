@@ -261,7 +261,7 @@ const Decoder = struct {
         var next_ns = node.nsDef;
         while (next_ns) |ns| : (next_ns = ns.next) {
             const prefix = if (ns.prefix) |p| newStr(span(p)) else null;
-            append(nsdefs, common.pair(prefix, newStr(if (ns.href) |h| span(h) else "")));
+            append(nsdefs, common.Tuple.pair(prefix, newStr(if (ns.href) |h| span(h) else "")));
         }
 
         const prefix = if (node.ns) |ns| if (ns.prefix) |p| newStr(span(p)) else null else null;
@@ -276,7 +276,7 @@ const Decoder = struct {
             const value_str = newStr(span(value));
             c.xmlFree(value);
             d.value = null;
-            append(attributes, common.pair(name, value_str));
+            append(attributes, common.Tuple.pair(name, value_str));
         }
 
         const children = c.B_listD_new(0);

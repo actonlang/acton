@@ -35,68 +35,38 @@ pub const Range = extern struct {
     remaining: u64,
 
     pub const c_name = "struct B_range";
-};
 
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_rangeG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
+    fn new(start: i64, stop: ?*common.Int, step: i64) callconv(.c) *Range {
+        const self: *Range = @ptrCast(@alignCast(common.make(.pointer_free, &c.B_rangeG_methods, @sizeOf(Range))));
+        _ = self.__init__(start, stop, step);
+        return self;
+    }
 
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-};
-
-// B_range_zero_step_error, which $rangeD_U_init in range.h raises, as
-// STATIC_EXCEPTION in exceptions.h makes it
-const zero_step_message = common.staticStr("range() step size must not be zero");
-var zero_step_error: common.Exception = .{
-    .class = &c.B_ValueErrorG_methods,
-    .error_message = &zero_step_message,
-    .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-};
-
-// $rangeD_U_init in range.h, which generated C inlines: keep the two in step.
-// A range holds no heap pointers, so it is allocated pointer-free and not
-// zeroed: this writes every field. Arithmetic wraps, as C is built with
-// -fwrapv.
-fn init(self: *Range, start: i64, stop: i64, step: i64) void {
-    if (step == 0) common.c.@"$RAISE"(&zero_step_error);
-    self.class = &c.B_rangeG_methods;
-    self.step = step;
-    // __next__ adds step
-    self.nxt = start -% step;
-    // The span and the size of the step in u64, which holds the distance
-    // between any two i64 and the size of minInt(i64).
-    // range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
-    const span: u64 = if (step > 0)
-        (if (stop > start) @as(u64, @bitCast(stop)) -% @as(u64, @bitCast(start)) else 0)
-    else
-        (if (start > stop) @as(u64, @bitCast(start)) -% @as(u64, @bitCast(stop)) else 0);
-    const size: u64 = @abs(step);
-    self.remaining = span / size + @intFromBool(span % size != 0);
-}
-
-// B_rangeG_new
-fn new(start: i64, stop: ?*common.Int, step: i64) callconv(.c) *Range {
-    const self: *Range = @ptrCast(@alignCast(common.make(.pointer_free, &c.B_rangeG_methods, @sizeOf(Range))));
-    _ = Methods.__init__(self, start, stop, step);
-    return self;
-}
-
-fn isTrue(_: *Range) callconv(.c) bool {
-    return true;
-}
-
-// B_range_str and B_range_repr, which are the same
-fn text(self: *Range) callconv(.c) *Str {
-    return common.c.@"$FORMAT"("<range object at %p>", self);
-}
-
-// B_rangeD_: the methods of the class
-const Methods = struct {
     // range(stop) when stop is None. Returns None, which is NULL.
     pub fn __init__(self: *Range, start: i64, stop: ?*common.Int, step: i64) callconv(.c) ?*NoneType {
-        if (stop) |s| init(self, start, s.val, step) else init(self, 0, start, step);
+        if (stop) |s| self.init(start, s.val, step) else self.init(0, start, step);
         return null;
+    }
+
+    // $rangeD_U_init in range.h, which generated C inlines: keep the two in step.
+    // A range holds no heap pointers, so it is allocated pointer-free and not
+    // zeroed: this writes every field. Arithmetic wraps, as C is built with
+    // -fwrapv.
+    fn init(self: *Range, start: i64, stop: i64, step: i64) void {
+        if (step == 0) common.c.@"$RAISE"(&zero_step_error);
+        self.class = &c.B_rangeG_methods;
+        self.step = step;
+        // __next__ adds step
+        self.nxt = start -% step;
+        // The span and the size of the step in u64, which holds the distance
+        // between any two i64 and the size of minInt(i64).
+        // range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
+        const span: u64 = if (step > 0)
+            (if (stop > start) @as(u64, @bitCast(stop)) -% @as(u64, @bitCast(start)) else 0)
+        else
+            (if (start > stop) @as(u64, @bitCast(start)) -% @as(u64, @bitCast(stop)) else 0);
+        const size: u64 = @abs(step);
+        self.remaining = span / size + @intFromBool(span % size != 0);
     }
 
     // As $rangeD_U__next_i64 in range.h, with the value boxed
@@ -134,40 +104,64 @@ const Methods = struct {
         dict.register(res, state);
         return res;
     }
-};
 
-// B_ShowD_range
-const Show = struct {
-    const W = common.Opaque("struct B_ShowD_range");
-
-    pub fn __str__(_: ?*W, self: *Range) callconv(.c) *Str {
-        return text(self);
-    }
-
-    pub fn __repr__(_: ?*W, self: *Range) callconv(.c) *Str {
-        return text(self);
-    }
-};
-
-// B_BoolD_range
-const BoolWitness = struct {
-    const W = common.Opaque("struct B_BoolD_range");
-
-    pub fn __bool__(_: ?*W, _: *Range) callconv(.c) bool {
+    fn @"bool"(_: *Range) callconv(.c) bool {
         return true;
     }
+
+    // str and repr, which are the same
+    fn text(self: *Range) callconv(.c) *Str {
+        return common.c.@"$FORMAT"("<range object at %p>", self);
+    }
+
+    // B_range_zero_step_error, which $rangeD_U_init in range.h raises, as
+    // STATIC_EXCEPTION in exceptions.h makes it
+    var zero_step_error: common.Exception = .{
+        .class = &c.B_ValueErrorG_methods,
+        .error_message = &zero_step_message,
+        .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
+    };
+    const zero_step_message = common.staticStr("range() step size must not be zero");
+};
+
+const ShowD_range = opaque {
+    pub const c_name = "struct B_ShowD_range";
+
+    pub fn __str__(_: ?*ShowD_range, self: *Range) callconv(.c) *Str {
+        return self.text();
+    }
+
+    pub fn __repr__(_: ?*ShowD_range, self: *Range) callconv(.c) *Str {
+        return self.text();
+    }
+};
+
+const BoolD_range = opaque {
+    pub const c_name = "struct B_BoolD_range";
+
+    pub fn __bool__(_: ?*BoolD_range, self: *Range) callconv(.c) bool {
+        return self.bool();
+    }
+};
+
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_rangeG_methods: Class;
+    pub extern var B_ValueErrorG_methods: Class;
+
+    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports
 pub const c_exports = .{
-    .{ "B_rangeD_", Methods },
-    .{ "B_ShowD_rangeD_", Show },
-    .{ "B_BoolD_rangeD_", BoolWitness },
-    .{ "B_rangeG_new", &new },
-    .{ "B_range_bool", &isTrue },
-    .{ "B_range_str", &text },
-    .{ "B_range_repr", &text },
-    .{ "B_range_zero_step_error", &zero_step_error },
+    .{ "B_rangeG_new", &Range.new },
+    .{ "B_rangeD_", Range },
+    .{ "B_range_bool", &Range.bool },
+    .{ "B_range_str", &Range.text },
+    .{ "B_range_repr", &Range.text },
+    .{ "B_range_zero_step_error", &Range.zero_step_error },
+    .{ "B_ShowD_rangeD_", ShowD_range },
+    .{ "B_BoolD_rangeD_", BoolD_range },
 };
 
 comptime {

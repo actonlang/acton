@@ -5,6 +5,8 @@
 
 const std = @import("std");
 const common = @import("common.zig");
+const hash_table = @import("hash_table.zig");
+const hash_tree = @import("hash_tree.zig");
 const slot_table = @import("slot_table.zig");
 const dict = @import("dict.zig");
 const idict = @import("idict.zig");
@@ -15,115 +17,314 @@ const Word = common.Word;
 const Class = common.Class;
 const Str = common.Str;
 const Hashable = common.Hashable;
+const Hasher = common.Hasher;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const Show = common.Show;
 const State = common.State;
+const Slots = slot_table.Slots;
+const Set = set.Set;
 
 // ISET_ID in registration.h
 const class_id = 70;
 
-const Iset = slot_table.Set;
-pub const impl = @import("hash_tree.zig").Values(Iset, "iset", &B_isetG_methods);
-const Iter = impl.Iter;
-
-extern var B_isetG_methods: Class;
-
-extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
-extern fn zig_hash_wyhash_update(hasher: *anyopaque, bytes: [*]const u8, n: usize) void;
-
-fn B_iset_bool(s: *Iset) callconv(.c) bool {
-    return s.numelements > 0;
-}
-
-fn B_iset_contains(s: *Iset, x: Word) callconv(.c) bool {
-    return impl.lookup(s, x) != null;
-}
-
-fn areFlat(a: *const Iset, b: *const Iset) bool {
-    return !a.isChanged() and !b.isChanged();
-}
-
-// s, or if it has changes, a flat iset with its elements
-fn flat(s: *Iset) *Iset {
-    return if (s.isChanged()) impl.newValue(impl.flat(s, 0)) else s;
-}
-
-// A new flat iset of the elements of s, to change. It has room for more if s has
-// changes.
-fn copied(s: *const Iset, room: usize) *Iset {
-    return impl.newValue(impl.copy(s, room));
-}
-
-// The elements of a whose presence in b is in, by a walk over a
-fn filtered(a: *const Iset, b: *const Iset, in: bool) *Iset {
-    const res = impl.newValue(.{ .hashwit = a.hashwit });
-    var it = impl.iterate(a);
-    while (it.next()) |e| {
-        if ((impl.findEntry(b, e, true) != null) == in) res.add(e.hash, e.key);
-    }
-    return res;
-}
-
-// a if res, which has all elements of a or only elements of a, has as many
-fn result(res: *Iset, a: *Iset) *Iset {
-    return if (res.numelements == a.numelements) a else res;
-}
-
-fn B_iset_or(a: *Iset, b: *Iset) callconv(.c) *Iset {
-    if (b.numelements > a.numelements) return B_iset_or(b, a);
-    if (a == b or b.numelements == 0) return a;
-    if (impl.isFew(a, b.len())) return impl.eitherFew(a, b);
-    return result(set.B_set_ior(copied(a, b.len()), flat(b)), a);
-}
-
-fn B_iset_and(a: *Iset, b: *Iset) callconv(.c) *Iset {
-    if (b.numelements < a.numelements) return B_iset_and(b, a);
-    if (a == b) return a;
-    return result(if (areFlat(a, b)) impl.newValue(set.both(a, b)) else filtered(a, b, true), a);
-}
-
-fn B_iset_sub(a: *Iset, b: *Iset) callconv(.c) *Iset {
-    if (b.numelements == 0) return a;
-    if (impl.isFew(a, b.len())) return impl.withoutFew(a, b);
-    return result(if (areFlat(a, b)) set.B_set_isub(copied(a, 0), b) else filtered(a, b, false), a);
-}
-
-fn B_iset_xor(a: *Iset, b: *Iset) callconv(.c) *Iset {
-    if (b.numelements > a.numelements) return B_iset_xor(b, a);
-    if (b.numelements == 0) return a;
-    if (impl.isFew(a, b.len())) return impl.oneOfFew(a, b);
-    return set.B_set_ixor(copied(a, b.len()), flat(b));
-}
-
-// Whether b has every element of a
-fn isPart(a: *const Iset, b: *const Iset) bool {
-    return if (areFlat(a, b)) set.isPart(a, b) else impl.isPart(a, b, {});
-}
-
-fn B_iset_eq(a: *Iset, b: *Iset) callconv(.c) bool {
-    if (a == b) return true;
-    if (areFlat(a, b)) return a.table == b.table or set.equal(a, b);
-    return a.numelements == b.numelements and impl.isPart(a, b, {});
-}
-
-fn B_iset_gt(a: *Iset, b: *Iset) callconv(.c) bool {
-    return a.numelements > b.numelements and isPart(b, a);
-}
-
-fn B_iset_ge(a: *Iset, b: *Iset) callconv(.c) bool {
-    return a.numelements >= b.numelements and isPart(b, a);
-}
-
-fn B_iset_isdisjoint(a: *Iset, b: *Iset) callconv(.c) bool {
-    if (areFlat(a, b)) return set.isApart(a, b);
-    return if (b.numelements < a.numelements) impl.isApart(b, a) else impl.isApart(a, b);
-}
-
-// struct B_hasher in hasher.h
-const Hasher = extern struct {
+// struct B_iset
+pub const Iset = extern struct {
     class: *Class,
-    state: *anyopaque,
+    val: Slots,
+
+    // The operations, for both forms
+    pub const ops = hash_tree.Values(Iset, "iset", &c.B_isetG_methods);
+    pub const Iter = ops.Iter;
+
+    // A flat iset of the elements of iterable: iterable itself if it is one
+    fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
+        if (wit != null and iterable != null) {
+            if (view(hashwit, iterable.?)) |s| {
+                if (s.class == &c.B_isetG_methods and !s.val.isChanged()) return s;
+            }
+        }
+        return ops.newValue(set.collected(hashwit, wit, iterable));
+    }
+
+    pub fn __init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+        self.val = new(hashwit, wit, iterable).val;
+        return null;
+    }
+
+    // x as an iset, if it is a set or an iset that hashes its elements as
+    // hashwit does. A set has the fields of a flat iset.
+    pub fn view(hashwit: *Hashable, x: *anyopaque) ?*Iset {
+        const s: *Iset = @ptrCast(@alignCast(x));
+        if (s.class != &c.B_setG_methods and s.class != &c.B_isetG_methods) return null;
+        return if (hash_table.sameHashing(hashwit, s.val.hashwit)) s else null;
+    }
+
+    // An iset is restored flat
+    pub fn __serialize__(s: *Iset, state: *State) callconv(.c) void {
+        set.serializeSlots(&s.flat().val, class_id, state);
+    }
+
+    pub fn __deserialize__(restored: ?*Iset, state: *State) callconv(.c) *Iset {
+        const s = dict.restoredValue(Iset, &c.B_isetG_methods, restored, state);
+        set.deserializeSlots(&s.val, state.takeRow(), state);
+        return s;
+    }
+
+    // What generated code calls for an iset without a witness
+
+    fn iter(s: *Iset) callconv(.c) *Iterator {
+        return @ptrCast(Iter.new(&IteratorD_iset, s));
+    }
+
+    fn @"bool"(s: *Iset) callconv(.c) bool {
+        return s.val.numelements > 0;
+    }
+
+    fn contains(s: *Iset, x: Word) callconv(.c) bool {
+        return ops.lookup(s, x) != null;
+    }
+
+    fn @"or"(a: *Iset, b: *Iset) callconv(.c) *Iset {
+        if (b.val.numelements > a.val.numelements) return b.@"or"(a);
+        if (a == b or b.val.numelements == 0) return a;
+        if (ops.isFew(a, b.val.len())) return ops.eitherFew(a, b);
+        const res = a.copied(b.val.len());
+        res.val.addAll(&b.flat().val);
+        return res.unlessAll(a);
+    }
+
+    fn @"and"(a: *Iset, b: *Iset) callconv(.c) *Iset {
+        if (b.val.numelements < a.val.numelements) return b.@"and"(a);
+        if (a == b) return a;
+        const res = if (areFlat(a, b)) ops.newValue(a.val.both(&b.val)) else a.filtered(b, true);
+        return res.unlessAll(a);
+    }
+
+    fn sub(a: *Iset, b: *Iset) callconv(.c) *Iset {
+        if (b.val.numelements == 0) return a;
+        if (ops.isFew(a, b.val.len())) return ops.withoutFew(a, b);
+        if (!areFlat(a, b)) return a.filtered(b, false).unlessAll(a);
+        const res = a.copied(0);
+        res.val.discardAll(&b.val);
+        return res.unlessAll(a);
+    }
+
+    fn xor(a: *Iset, b: *Iset) callconv(.c) *Iset {
+        if (b.val.numelements > a.val.numelements) return b.xor(a);
+        if (b.val.numelements == 0) return a;
+        if (ops.isFew(a, b.val.len())) return ops.oneOfFew(a, b);
+        const res = a.copied(b.val.len());
+        res.val.toggleAll(&b.flat().val);
+        return res;
+    }
+
+    // s, or if it has changes, a flat iset with its elements
+    fn flat(s: *Iset) *Iset {
+        return if (s.val.isChanged()) ops.newValue(ops.flat(s, 0)) else s;
+    }
+
+    // A new flat iset of the elements of s, to change. It has room for more if
+    // s has changes.
+    fn copied(s: *const Iset, room: usize) *Iset {
+        return ops.newValue(ops.copy(s, room));
+    }
+
+    // The elements of a whose presence in b is in, by a walk over a
+    fn filtered(a: *const Iset, b: *const Iset, in: bool) *Iset {
+        const res = ops.newValue(.{ .hashwit = a.val.hashwit });
+        var it = ops.iterate(a);
+        while (it.next()) |e| {
+            if ((ops.findEntry(b, e, true) != null) == in) res.val.add(e.hash, e.key);
+        }
+        return res;
+    }
+
+    // a if res, which has all elements of a or only elements of a, has as many
+    fn unlessAll(res: *Iset, a: *Iset) *Iset {
+        return if (res.val.numelements == a.val.numelements) a else res;
+    }
+
+    fn areFlat(a: *const Iset, b: *const Iset) bool {
+        return !a.val.isChanged() and !b.val.isChanged();
+    }
+
+    fn eq(a: *Iset, b: *Iset) callconv(.c) bool {
+        if (a == b) return true;
+        if (areFlat(a, b)) return a.val.table == b.val.table or a.val.equal(&b.val);
+        return a.val.numelements == b.val.numelements and ops.isPart(a, b, {});
+    }
+
+    fn gt(a: *Iset, b: *Iset) callconv(.c) bool {
+        return a.val.numelements > b.val.numelements and b.isPart(a);
+    }
+
+    fn ge(a: *Iset, b: *Iset) callconv(.c) bool {
+        return a.val.numelements >= b.val.numelements and b.isPart(a);
+    }
+
+    // Whether b has every element of a
+    fn isPart(a: *const Iset, b: *const Iset) bool {
+        return if (areFlat(a, b)) a.val.isPart(&b.val) else ops.isPart(a, b, {});
+    }
+
+    fn isdisjoint(a: *Iset, b: *Iset) callconv(.c) bool {
+        if (areFlat(a, b)) return a.val.isApart(&b.val);
+        return if (b.val.numelements < a.val.numelements) ops.isApart(b, a) else ops.isApart(a, b);
+    }
+
+    fn hash(s: *Iset, hasher: *Hasher) callconv(.c) Word {
+        const n: u64 = @bitCast(s.val.numelements);
+        var hashes: Hashes = .{ .xors = Hashes.odd ^ n };
+        if (s.val.isChanged()) {
+            var it = ops.iterate(s);
+            while (it.next()) |e| hashes.add(e.hash);
+        } else for (s.val.entries()) |*e| {
+            if (!e.isDeleted()) hashes.add(e.hash);
+        }
+        const parts = [_]u64{ n, hashes.sum, hashes.xors };
+        hasher.wyhash.update(std.mem.sliceAsBytes(&parts));
+        return null;
+    }
+
+    fn text(s: *Iset, elements: *Show) callconv(.c) *Str {
+        return c.@"$FORMAT_len"("iset(%s)", 8, set.textOf(&s.flat().val, elements));
+    }
+};
+
+var IteratorD_iset: common.IteratorClass(Iset.Iter, Iset) =
+    idict.iteratorClass(Iset, &IteratorD_iset, "B_IteratorD_iset", &serializeIter, dict.readKey);
+
+fn startIter(it: *Iset.Iter, src: *Iset) callconv(.c) void {
+    it.start(src);
+}
+
+// The table that an iset with changes is restored with has its elements at other
+// positions, so the elements that the iterator has left are saved as an iset of
+// their own. A flat iset keeps its positions.
+fn serializeIter(it: *Iset.Iter, state: *State) callconv(.c) void {
+    var src = it.src;
+    var nxt = it.nxt;
+    if (src.val.isChanged()) {
+        var left: Slots = .{ .hashwit = src.val.hashwit };
+        var rest = it.*;
+        while (rest.next()) |e| left.add(e.hash, e.key);
+        src = Iset.ops.newValue(left);
+        nxt = Slots.first;
+    }
+    common.stepSerialize(src, state);
+    common.stepSerialize(int.boxed(nxt), state);
+}
+
+const FreezeD_set = opaque {
+    // A flat iset with the elements of s in a table of its own
+    pub fn freeze(_: ?*FreezeD_set, s: *Set) callconv(.c) *Iset {
+        return Iset.ops.newValue(Iset.ops.copy(@ptrCast(s), 0));
+    }
+};
+
+// struct B_ISetD_iset
+const ISetD_iset = extern struct {
+    class: *Class,
+    parents: [5]*anyopaque,
+    element: *Hashable,
+
+    pub fn __iter__(_: ?*ISetD_iset, s: *Iset) callconv(.c) *Iterator {
+        return s.iter();
+    }
+
+    pub fn __fromiter__(wit: *ISetD_iset, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
+        return Iset.new(wit.element, iterable_wit, iterable);
+    }
+
+    pub fn __len__(_: ?*ISetD_iset, s: *Iset) callconv(.c) i64 {
+        return s.val.numelements;
+    }
+
+    pub fn __contains__(_: ?*ISetD_iset, s: *Iset, x: Word) callconv(.c) bool {
+        return s.contains(x);
+    }
+
+    pub fn __containsnot__(_: ?*ISetD_iset, s: *Iset, x: Word) callconv(.c) bool {
+        return !s.contains(x);
+    }
+
+    pub fn isdisjoint(_: ?*ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return a.isdisjoint(b);
+    }
+};
+
+const OrdD_ISetD_iset = opaque {
+    pub fn __eq__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return a.eq(b);
+    }
+
+    pub fn __ne__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return !a.eq(b);
+    }
+
+    pub fn __lt__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return b.gt(a);
+    }
+
+    pub fn __le__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return b.ge(a);
+    }
+
+    pub fn __gt__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return a.gt(b);
+    }
+
+    pub fn __ge__(_: ?*OrdD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) bool {
+        return a.ge(b);
+    }
+};
+
+const MinusD_ISetD_iset = opaque {
+    pub fn __sub__(_: ?*MinusD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) *Iset {
+        return a.sub(b);
+    }
+};
+
+const LogicalD_ISetD_iset = opaque {
+    pub fn __and__(_: ?*LogicalD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) *Iset {
+        return a.@"and"(b);
+    }
+
+    pub fn __or__(_: ?*LogicalD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) *Iset {
+        return a.@"or"(b);
+    }
+
+    pub fn __xor__(_: ?*LogicalD_ISetD_iset, a: *Iset, b: *Iset) callconv(.c) *Iset {
+        return a.xor(b);
+    }
+};
+
+const HashableD_iset = opaque {
+    pub fn hash(_: ?*HashableD_iset, s: *Iset, hasher: *Hasher) callconv(.c) Word {
+        return s.hash(hasher);
+    }
+};
+
+const BoolD_iset = opaque {
+    pub fn __bool__(_: ?*BoolD_iset, s: *Iset) callconv(.c) bool {
+        return s.bool();
+    }
+};
+
+// struct B_ShowD_iset
+const ShowD_iset = extern struct {
+    class: *Class,
+    hash: *Hashable,
+    element: *Show,
+
+    pub fn __str__(wit: *ShowD_iset, s: *Iset) callconv(.c) *Str {
+        return s.text(wit.element);
+    }
+
+    pub fn __repr__(wit: *ShowD_iset, s: *Iset) callconv(.c) *Str {
+        return s.text(wit.element);
+    }
 };
 
 // The hashes of elements, combined in a way that does not depend on their order
@@ -139,223 +340,41 @@ const Hashes = struct {
     }
 };
 
-fn B_iset_hash(s: *Iset, hasher: *Hasher) callconv(.c) Word {
-    const n: u64 = @bitCast(s.numelements);
-    var hashes: Hashes = .{ .xors = Hashes.odd ^ n };
-    if (s.isChanged()) {
-        var it = impl.iterate(s);
-        while (it.next()) |e| hashes.add(e.hash);
-    } else for (s.entries()) |*e| {
-        if (!e.isDeleted()) hashes.add(e.hash);
-    }
-    const parts = [_]u64{ n, hashes.sum, hashes.xors };
-    zig_hash_wyhash_update(hasher.state, std.mem.sliceAsBytes(&parts).ptr, @sizeOf(@TypeOf(parts)));
-    return null;
-}
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_setG_methods: Class;
+    pub extern var B_isetG_methods: Class;
 
-// Construction, freeze and formatting /////////////////////////////////////////
-
-// A flat iset of the elements of iterable: iterable itself if it is one
-fn B_isetG_new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
-    if (wit != null and iterable != null) {
-        if (set.asSet(hashwit, iterable.?)) |s| {
-            if (s.class == &B_isetG_methods and !s.isChanged()) return s;
-        }
-    }
-    return impl.newValue(set.collected(hashwit, wit, iterable));
-}
-
-fn B_isetD___init__(self: *Iset, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
-    const s = B_isetG_new(hashwit, wit, iterable);
-    const class = self.class;
-    self.* = s.*;
-    self.class = class;
-    return null;
-}
-
-// A flat iset with the elements of s in a table of its own
-fn B_FreezeD_setD_freeze(_: *anyopaque, s: *Iset) callconv(.c) *Iset {
-    return impl.newValue(impl.copy(s, 0));
-}
-
-fn B_iset_str(s: *Iset, elements: *Show) callconv(.c) *Str {
-    return @"$FORMAT_len"("iset(%s)", 8, set.B_set_str(flat(s), elements));
-}
-
-// Serialization ///////////////////////////////////////////////////////////////
-
-// An iset is restored flat
-fn B_isetD___serialize__(s: *Iset, state: *State) callconv(.c) void {
-    set.serializePayload(flat(s), class_id, state);
-}
-
-fn B_isetD___deserialize__(restored: ?*Iset, state: *State) callconv(.c) *Iset {
-    const s = dict.restoredValue(Iset, &B_isetG_methods, restored, state);
-    set.deserializePayload(s, state.takeRow(), state);
-    return s;
-}
-
-// Iterators ///////////////////////////////////////////////////////////////////
-
-fn B_iset_iter_start(it: *Iter, src: *Iset) callconv(.c) void {
-    it.start(src);
-}
-
-// The table that an iset with changes is restored with has its elements at other
-// positions, so the elements that the iterator has left are saved as an iset of
-// their own. A flat iset keeps its positions.
-fn serializeIter(it: *Iter, state: *State) callconv(.c) void {
-    var src = it.src;
-    var nxt = it.nxt;
-    if (src.isChanged()) {
-        var left: Iset = .{ .hashwit = src.hashwit };
-        var rest = it.*;
-        while (rest.next()) |e| left.add(e.hash, e.key);
-        src = impl.newValue(left);
-        nxt = Iset.first;
-    }
-    common.stepSerialize(src, state);
-    common.stepSerialize(int.boxed(nxt), state);
-}
-
-var B_IteratorD_isetG_methods: common.IteratorClass(Iter, Iset) =
-    idict.iteratorClass(impl, &B_IteratorD_isetG_methods, "B_IteratorD_iset", &serializeIter, dict.readKey);
-
-fn B_iset_iter(s: *Iset) callconv(.c) *Iterator {
-    return @ptrCast(Iter.new(&B_IteratorD_isetG_methods, s));
-}
-
-// Protocols ///////////////////////////////////////////////////////////////////
-
-// struct B_ISetD_iset
-const SetWitness = extern struct {
-    class: *Class,
-    parents: [5]*anyopaque,
-    element: *Hashable,
+    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 };
-
-fn B_ISetD_isetD___iter__(_: *anyopaque, s: *Iset) callconv(.c) *Iterator {
-    return B_iset_iter(s);
-}
-
-fn B_ISetD_isetD___fromiter__(wit: *SetWitness, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
-    return B_isetG_new(wit.element, iterable_wit, iterable);
-}
-
-fn B_ISetD_isetD___len__(_: *anyopaque, s: *Iset) callconv(.c) i64 {
-    return s.numelements;
-}
-
-fn B_ISetD_isetD___contains__(_: *anyopaque, s: *Iset, x: Word) callconv(.c) bool {
-    return B_iset_contains(s, x);
-}
-
-fn B_ISetD_isetD___containsnot__(_: *anyopaque, s: *Iset, x: Word) callconv(.c) bool {
-    return !B_iset_contains(s, x);
-}
-
-fn B_ISetD_isetD_isdisjoint(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return B_iset_isdisjoint(a, b);
-}
-
-fn B_OrdD_ISetD_isetD___eq__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return B_iset_eq(a, b);
-}
-
-fn B_OrdD_ISetD_isetD___ne__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return !B_iset_eq(a, b);
-}
-
-fn B_OrdD_ISetD_isetD___lt__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return B_iset_gt(b, a);
-}
-
-fn B_OrdD_ISetD_isetD___le__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return B_iset_ge(b, a);
-}
-
-fn B_OrdD_ISetD_isetD___gt__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return B_iset_gt(a, b);
-}
-
-fn B_OrdD_ISetD_isetD___ge__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) bool {
-    return B_iset_ge(a, b);
-}
-
-fn B_MinusD_ISetD_isetD___sub__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
-    return B_iset_sub(a, b);
-}
-
-fn B_LogicalD_ISetD_isetD___and__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
-    return B_iset_and(a, b);
-}
-
-fn B_LogicalD_ISetD_isetD___or__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
-    return B_iset_or(a, b);
-}
-
-fn B_LogicalD_ISetD_isetD___xor__(_: *anyopaque, a: *Iset, b: *Iset) callconv(.c) *Iset {
-    return B_iset_xor(a, b);
-}
-
-fn B_HashableD_isetD_hash(_: *anyopaque, s: *Iset, hasher: *Hasher) callconv(.c) Word {
-    return B_iset_hash(s, hasher);
-}
-
-fn B_BoolD_isetD___bool__(_: *anyopaque, s: *Iset) callconv(.c) bool {
-    return s.numelements > 0;
-}
-
-fn B_ShowD_isetD___str__(wit: *set.ShowWitness, s: *Iset) callconv(.c) *Str {
-    return B_iset_str(s, wit.element);
-}
-
-fn B_ShowD_isetD___repr__(wit: *set.ShowWitness, s: *Iset) callconv(.c) *Str {
-    return B_iset_str(s, wit.element);
-}
 
 // What this file exports
 pub const c_exports = .{
-    .{ "B_iset_bool", &B_iset_bool },
-    .{ "B_iset_contains", &B_iset_contains },
-    .{ "B_iset_or", &B_iset_or },
-    .{ "B_iset_and", &B_iset_and },
-    .{ "B_iset_sub", &B_iset_sub },
-    .{ "B_iset_xor", &B_iset_xor },
-    .{ "B_iset_eq", &B_iset_eq },
-    .{ "B_iset_gt", &B_iset_gt },
-    .{ "B_iset_ge", &B_iset_ge },
-    .{ "B_iset_isdisjoint", &B_iset_isdisjoint },
-    .{ "B_iset_hash", &B_iset_hash },
-    .{ "B_isetG_new", &B_isetG_new },
-    .{ "B_isetD___init__", &B_isetD___init__ },
-    .{ "B_FreezeD_setD_freeze", &B_FreezeD_setD_freeze },
-    .{ "B_iset_str", &B_iset_str },
-    .{ "B_isetD___serialize__", &B_isetD___serialize__ },
-    .{ "B_isetD___deserialize__", &B_isetD___deserialize__ },
-    .{ "B_iset_iter_start", &B_iset_iter_start },
-    .{ "B_IteratorD_isetG_methods", &B_IteratorD_isetG_methods },
-    .{ "B_iset_iter", &B_iset_iter },
-    .{ "B_ISetD_isetD___iter__", &B_ISetD_isetD___iter__ },
-    .{ "B_ISetD_isetD___fromiter__", &B_ISetD_isetD___fromiter__ },
-    .{ "B_ISetD_isetD___len__", &B_ISetD_isetD___len__ },
-    .{ "B_ISetD_isetD___contains__", &B_ISetD_isetD___contains__ },
-    .{ "B_ISetD_isetD___containsnot__", &B_ISetD_isetD___containsnot__ },
-    .{ "B_ISetD_isetD_isdisjoint", &B_ISetD_isetD_isdisjoint },
-    .{ "B_OrdD_ISetD_isetD___eq__", &B_OrdD_ISetD_isetD___eq__ },
-    .{ "B_OrdD_ISetD_isetD___ne__", &B_OrdD_ISetD_isetD___ne__ },
-    .{ "B_OrdD_ISetD_isetD___lt__", &B_OrdD_ISetD_isetD___lt__ },
-    .{ "B_OrdD_ISetD_isetD___le__", &B_OrdD_ISetD_isetD___le__ },
-    .{ "B_OrdD_ISetD_isetD___gt__", &B_OrdD_ISetD_isetD___gt__ },
-    .{ "B_OrdD_ISetD_isetD___ge__", &B_OrdD_ISetD_isetD___ge__ },
-    .{ "B_MinusD_ISetD_isetD___sub__", &B_MinusD_ISetD_isetD___sub__ },
-    .{ "B_LogicalD_ISetD_isetD___and__", &B_LogicalD_ISetD_isetD___and__ },
-    .{ "B_LogicalD_ISetD_isetD___or__", &B_LogicalD_ISetD_isetD___or__ },
-    .{ "B_LogicalD_ISetD_isetD___xor__", &B_LogicalD_ISetD_isetD___xor__ },
-    .{ "B_HashableD_isetD_hash", &B_HashableD_isetD_hash },
-    .{ "B_BoolD_isetD___bool__", &B_BoolD_isetD___bool__ },
-    .{ "B_ShowD_isetD___str__", &B_ShowD_isetD___str__ },
-    .{ "B_ShowD_isetD___repr__", &B_ShowD_isetD___repr__ },
+    .{ "B_isetG_new", &Iset.new },
+    .{ "B_isetD_", Iset },
+    .{ "B_iset_iter", &Iset.iter },
+    .{ "B_iset_bool", &Iset.bool },
+    .{ "B_iset_contains", &Iset.contains },
+    .{ "B_iset_or", &Iset.@"or" },
+    .{ "B_iset_and", &Iset.@"and" },
+    .{ "B_iset_sub", &Iset.sub },
+    .{ "B_iset_xor", &Iset.xor },
+    .{ "B_iset_eq", &Iset.eq },
+    .{ "B_iset_gt", &Iset.gt },
+    .{ "B_iset_ge", &Iset.ge },
+    .{ "B_iset_isdisjoint", &Iset.isdisjoint },
+    .{ "B_iset_hash", &Iset.hash },
+    .{ "B_iset_str", &Iset.text },
+    .{ "B_IteratorD_isetG_methods", &IteratorD_iset },
+    .{ "B_iset_iter_start", &startIter },
+    .{ "B_FreezeD_setD_", FreezeD_set },
+    .{ "B_ISetD_isetD_", ISetD_iset },
+    .{ "B_OrdD_ISetD_isetD_", OrdD_ISetD_iset },
+    .{ "B_MinusD_ISetD_isetD_", MinusD_ISetD_iset },
+    .{ "B_LogicalD_ISetD_isetD_", LogicalD_ISetD_iset },
+    .{ "B_HashableD_isetD_", HashableD_iset },
+    .{ "B_BoolD_isetD_", BoolD_iset },
+    .{ "B_ShowD_isetD_", ShowD_iset },
 };
 
 comptime {

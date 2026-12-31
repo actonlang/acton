@@ -9,21 +9,17 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const float = @import("float.zig");
-const complex = @import("complex.zig");
-const boolean = @import("bool.zig");
+const Float = @import("float.zig").Float;
+const Complex = @import("complex.zig").Complex;
+const Bool = @import("bool.zig").Bool;
 const witnesses = @import("staticWitnesses.zig");
 
 const Wyhash = std.hash.Wyhash;
 const Word = common.Word;
 const Class = common.Class;
 const Str = common.Str;
-const Hasher = common.Hasher;
 const State = common.State;
 const NoneType = common.Opaque("struct B_NoneType");
-const ShowWitness = common.Opaque("struct B_ShowD_hasher");
-const BoolWitness = common.Opaque("struct B_BoolD_hasher");
-
 const Bytes = common.Bytes;
 const Chunks = common.Chunks;
 
@@ -60,61 +56,82 @@ pub const c = struct {
     pub extern fn actChunkNext(it: *Chunks, p: *[*]const u8, n: *i64) bool;
 };
 
-// The hasher class ////////////////////////////////////////////////////////////
+// struct B_hasher
+pub const Hasher = extern struct {
+    class: *Class = &c.B_hasherG_methods,
+    wyhash: *Wyhash,
 
-// The state of a hasher comes from the collector, without pointers, since
-// the hasher may outlive the function that made it
-fn init(self: *Hasher, seed: u64) callconv(.c) ?*NoneType {
-    const state = &common.pointerFree(Wyhash, 1)[0];
-    state.* = Wyhash.init(seed);
-    self.wyhash = state;
-    return null;
-}
+    pub const c_name = "struct B_hasher";
+    pub const c_fields = .{ .wyhash = "_hasher" };
+
+    fn new(seed: u64) callconv(.c) *Hasher {
+        const self: *Hasher = @ptrCast(@alignCast(common.make(comptime common.kindOf(Hasher), &c.B_hasherG_methods, @sizeOf(Hasher))));
+        _ = self.__init__(seed);
+        return self;
+    }
+
+    // The state comes from the collector, without pointers, since the hasher
+    // may outlive the function that made it
+    pub fn __init__(self: *Hasher, seed: u64) callconv(.c) ?*NoneType {
+        const state = &common.pointerFree(Wyhash, 1)[0];
+        state.* = Wyhash.init(seed);
+        self.wyhash = state;
+        return null;
+    }
+
+    pub fn update(self: *Hasher, data: *Bytes) callconv(.c) ?*NoneType {
+        var it: Chunks = undefined;
+        c.actBytesChunks(&it, data);
+        updateLeaves(self.wyhash, &it);
+        return null;
+    }
+
+    pub fn finalize(self: *Hasher) callconv(.c) u64 {
+        return self.wyhash.final();
+    }
+
+    pub fn __serialize__(_: *Hasher, _: *State) callconv(.c) void {}
+
+    pub fn __deserialize__(_: ?*Hasher, _: *State) callconv(.c) *Hasher {
+        return new(0);
+    }
+
+    // What generated code calls for a hasher without a witness
+
+    fn @"bool"(_: *Hasher) callconv(.c) bool {
+        return true;
+    }
+
+    fn text(self: *Hasher) callconv(.c) *Str {
+        return common.c.@"$FORMAT"("<hasher object at %p>", self);
+    }
+};
+
+const ShowD_hasher = opaque {
+    pub const c_name = "struct B_ShowD_hasher";
+
+    pub fn __str__(_: *ShowD_hasher, self: *Hasher) callconv(.c) *Str {
+        return self.text();
+    }
+
+    pub fn __repr__(_: *ShowD_hasher, self: *Hasher) callconv(.c) *Str {
+        return self.text();
+    }
+};
+
+const BoolD_hasher = opaque {
+    pub const c_name = "struct B_BoolD_hasher";
+
+    pub fn __bool__(_: *BoolD_hasher, self: *Hasher) callconv(.c) bool {
+        return self.bool();
+    }
+};
 
 // The Wyhash of the leaves of a value, a str or a bytes, one at a time
 fn updateLeaves(h: *Wyhash, it: *Chunks) void {
     var p: [*]const u8 = undefined;
     var n: i64 = undefined;
     while (c.actChunkNext(it, &p, &n)) h.update(p[0..@intCast(n)]);
-}
-
-fn update(self: *Hasher, data: *Bytes) callconv(.c) ?*NoneType {
-    var it: Chunks = undefined;
-    c.actBytesChunks(&it, data);
-    updateLeaves(self.wyhash, &it);
-    return null;
-}
-
-fn finalize(self: *Hasher) callconv(.c) u64 {
-    return self.wyhash.final();
-}
-
-fn new(seed: u64) callconv(.c) *Hasher {
-    const self: *Hasher = @ptrCast(@alignCast(common.make(comptime common.kindOf(Hasher), &c.B_hasherG_methods, @sizeOf(Hasher))));
-    _ = init(self, seed);
-    return self;
-}
-
-fn serializeHasher(_: *Hasher, _: *State) callconv(.c) void {}
-
-fn deserializeHasher(_: ?*Hasher, _: *State) callconv(.c) *Hasher {
-    return new(0);
-}
-
-fn isTrue(_: *Hasher) callconv(.c) bool {
-    return true;
-}
-
-fn text(self: *Hasher) callconv(.c) *Str {
-    return common.c.@"$FORMAT"("<hasher object at %p>", self);
-}
-
-fn showStr(_: *ShowWitness, self: *Hasher) callconv(.c) *Str {
-    return text(self);
-}
-
-fn boolBool(_: *BoolWitness, self: *Hasher) callconv(.c) bool {
-    return isTrue(self);
 }
 
 // B_hash //////////////////////////////////////////////////////////////////////
@@ -168,14 +185,14 @@ fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
         return hashLeaves(v, true);
     }
     if (is(w, &witnesses.B_HashableD_floatG_instance)) {
-        const x = @as(*float.Float, @ptrCast(@alignCast(v))).val;
+        const x = @as(*Float, @ptrCast(@alignCast(v))).val;
         // Equal positive and negative zero hash the same
         return hashBytesOf(&@as(f64, if (x == 0.0) 0.0 else x));
     }
     if (is(w, &witnesses.B_HashableD_complexG_instance)) {
-        return hashBytesOf(&complex.hashParts(@as(*complex.Complex, @ptrCast(@alignCast(v))).val));
+        return hashBytesOf(&@as(*Complex, @ptrCast(@alignCast(v))).val.hashParts());
     }
-    if (is(w, &witnesses.B_HashableD_boolG_instance)) return hashBytesOf(&@as(*boolean.Bool, @ptrCast(@alignCast(v))).val);
+    if (is(w, &witnesses.B_HashableD_boolG_instance)) return hashBytesOf(&@as(*Bool, @ptrCast(@alignCast(v))).val);
     if (is(w, &witnesses.B_HashableD_i32G_instance)) return hashBytesOf(&intOf(i32, v));
     if (is(w, &witnesses.B_HashableD_i16G_instance)) return hashBytesOf(&intOf(i16, v));
     if (is(w, &witnesses.B_HashableD_i8G_instance)) return hashBytesOf(&intOf(i8, v));
@@ -186,25 +203,20 @@ fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
     if (is(w, &witnesses.B_HashableD_u1G_instance)) return hashBytesOf(&@as(u8, intOf(u1, v)));
 
     var state = Wyhash.init(0);
-    var h: Hasher = .{ .class = &c.B_hasherG_methods, .wyhash = &state };
+    var h: Hasher = .{ .wyhash = &state };
     wit.hash(value, &h);
     return state.final();
 }
 
 // What this file exports
 pub const c_exports = .{
-    .{ "B_hasherD___init__", &init },
-    .{ "B_hasherD_update", &update },
-    .{ "B_hasherD_finalize", &finalize },
-    .{ "B_hasherD___serialize__", &serializeHasher },
-    .{ "B_hasherD___deserialize__", &deserializeHasher },
-    .{ "B_hasherG_new", &new },
-    .{ "B_hasher_bool", &isTrue },
-    .{ "B_hasher_str", &text },
-    .{ "B_hasher_repr", &text },
-    .{ "B_ShowD_hasherD___str__", &showStr },
-    .{ "B_ShowD_hasherD___repr__", &showStr },
-    .{ "B_BoolD_hasherD___bool__", &boolBool },
+    .{ "B_hasherG_new", &Hasher.new },
+    .{ "B_hasherD_", Hasher },
+    .{ "B_hasher_bool", &Hasher.bool },
+    .{ "B_hasher_str", &Hasher.text },
+    .{ "B_hasher_repr", &Hasher.text },
+    .{ "B_ShowD_hasherD_", ShowD_hasher },
+    .{ "B_BoolD_hasherD_", BoolD_hasher },
     .{ "B_hash", &hash },
 };
 

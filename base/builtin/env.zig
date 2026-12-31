@@ -12,18 +12,16 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const tuple = @import("tuple.zig");
-const boolean = @import("bool.zig");
+const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
 
-const Word = common.Word;
 const Class = common.Class;
 const Str = common.Str;
+const Bytes = common.Bytes;
 const Cont = function.Cont;
 const Action = function.Action;
 const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
-const Bool = boolean.Bool;
 const File = common.Opaque("FILE");
 pub const Loop = common.Opaque("uv_loop_t");
 pub const Handle = common.Opaque("uv_handle_t");
@@ -104,14 +102,6 @@ pub const c = struct {
     pub extern fn uv_fs_req_cleanup(req: *FsReq) void;
 };
 
-// The start of struct B_bytes in bytes.h
-pub const Bytes = extern struct {
-    class: *Class,
-    nbytes: i64,
-
-    pub const c_start = "struct B_bytes";
-};
-
 // Stdio ///////////////////////////////////////////////////////////////////////
 
 // stdout and stderr of C
@@ -158,15 +148,15 @@ pub const Stdio = opaque {
     }
 
     pub fn stdin_is_ttyG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
-        return R.proceed(cont, boolean.box(c.isatty(0) != 0));
+        return R.proceed(cont, Bool.box(c.isatty(0) != 0));
     }
 
     pub fn stdout_is_ttyG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
-        return R.proceed(cont, boolean.box(c.isatty(1) != 0));
+        return R.proceed(cont, Bool.box(c.isatty(1) != 0));
     }
 
     pub fn stderr_is_ttyG_local(_: *Stdio, cont: ?*Cont) callconv(.c) R {
-        return R.proceed(cont, boolean.box(c.isatty(2) != 0));
+        return R.proceed(cont, Bool.box(c.isatty(2) != 0));
     }
 
     pub fn set_stdinG_local(_: *Stdio, cont: ?*Cont, canonical: ?*Bool, echo: ?*Bool, raw: ?*Bool) callconv(.c) R {
@@ -181,7 +171,7 @@ pub const Stdio = opaque {
         var rows: i64 = 0;
         term.size(&columns, &rows);
         if (columns <= 0 or rows <= 0) return R.proceed(cont, null);
-        return R.proceed(cont, tuple.make(&.{ int.boxed(columns), int.boxed(rows) }));
+        return R.proceed(cont, common.Tuple.of(&.{ int.boxed(columns), int.boxed(rows) }));
     }
 
     pub fn _install_stdin_bytesG_local(_: *Stdio, cont: ?*Cont, cb: *Action) callconv(.c) R {

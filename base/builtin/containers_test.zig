@@ -7,7 +7,8 @@ const common = @import("common.zig");
 const ilist = @import("ilist_tree.zig");
 const hash_table = @import("hash_table.zig");
 const slot_table = @import("slot_table.zig");
-const hash_tree = @import("hash_tree.zig");
+const Idict = @import("idict.zig").Idict;
+const Iset = @import("iset.zig").Iset;
 
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
@@ -128,9 +129,7 @@ const Int = common.Int;
 const KeyValue = hash_table.KeyValue;
 const str_hashing = &Hashing(Str).witness;
 const int_hashing = &Hashing(Int).witness;
-const Idict = hash_tree.Values(hash_table.Header(KeyValue), "idict", &B_idictG_methods);
 const Element = slot_table.Element;
-const Iset = hash_tree.Values(slot_table.Set, "iset", &B_isetG_methods);
 
 // Values //////////////////////////////////////////////////////////////////////
 
@@ -227,10 +226,10 @@ test "an ilist tree constant" {
 
 test "idict constants" {
     inline for (.{ 0, 1, 2, 3, 6, 100, 1000 }) |n| {
-        const d = comptime Idict.constant(str_hashing, &entries(n));
-        try expect(!d.isChanged());
+        const d = comptime Idict.ops.constant(str_hashing, &entries(n));
+        try expect(!d.val.isChanged());
         try std.testing.expectEqualStrings("idict", std.mem.span(d.class.name.?));
-        try expectEqual(n, d.numelements);
+        try expectEqual(n, d.val.numelements);
         var buf: [32]u8 = undefined;
         for (0..n + 10) |i| {
             const text = try std.fmt.bufPrint(&buf, "key{d}", .{i});
@@ -238,11 +237,11 @@ test "idict constants" {
             k.bytes = text.ptr;
             k.nbytes = @intCast(text.len);
             k.nchars = k.nbytes;
-            const e = Idict.lookup(d, &k);
+            const e = Idict.ops.lookup(d, &k);
             try expectEqual(i < n, e != null);
             if (e) |found| try expectEqual(@as(i64, @intCast(i)), intOf(found.value));
         }
-        var it: Idict.Iter = undefined;
+        var it: Idict.ops.Iter = undefined;
         it.start(d);
         var i: usize = 0;
         while (it.next()) |e| : (i += 1) try expectEqual(@as(i64, @intCast(i)), intOf(e.value));
@@ -251,36 +250,36 @@ test "idict constants" {
 }
 
 test "changes of an idict constant" {
-    const d = @constCast(comptime Idict.constant(str_hashing, &entries(1000)));
-    const more = @constCast(comptime Idict.constant(str_hashing, &.{
+    const d = @constCast(comptime Idict.ops.constant(str_hashing, &entries(1000)));
+    const more = @constCast(comptime Idict.ops.constant(str_hashing, &.{
         .{ .hash = hash_table.constantHash(key(17)), .key = word(key(17)), .value = word(int(-1)) },
         .{ .hash = hash_table.constantHash(key(5000)), .key = word(key(5000)), .value = word(int(-2)) },
     }));
-    const e = Idict.either(d, more);
-    try expect(e.isChanged());
-    try expectEqual(1001, e.numelements);
-    try expectEqual(-1, intOf(Idict.lookup(e, word(key(17))).?.value));
-    try expectEqual(-2, intOf(Idict.lookup(e, word(key(5000))).?.value));
-    try expectEqual(17, intOf(Idict.lookup(d, word(key(17))).?.value));
-    const f = Idict.without(e, more);
-    try expectEqual(999, f.numelements);
-    try expectEqual(null, Idict.lookup(f, word(key(17))));
-    try expectEqual(null, Idict.lookup(f, word(key(5000))));
-    try expectEqual(16, intOf(Idict.lookup(f, word(key(16))).?.value));
+    const e = Idict.ops.either(d, more);
+    try expect(e.val.isChanged());
+    try expectEqual(1001, e.val.numelements);
+    try expectEqual(-1, intOf(Idict.ops.lookup(e, word(key(17))).?.value));
+    try expectEqual(-2, intOf(Idict.ops.lookup(e, word(key(5000))).?.value));
+    try expectEqual(17, intOf(Idict.ops.lookup(d, word(key(17))).?.value));
+    const f = Idict.ops.without(e, more);
+    try expectEqual(999, f.val.numelements);
+    try expectEqual(null, Idict.ops.lookup(f, word(key(17))));
+    try expectEqual(null, Idict.ops.lookup(f, word(key(5000))));
+    try expectEqual(16, intOf(Idict.ops.lookup(f, word(key(16))).?.value));
 }
 
 // An iset of the words of constants, each a str or an int
-fn elements(comptime constants: anytype) *const Iset.Value {
+fn elements(comptime constants: anytype) *const Iset {
     return comptime s: {
         var es: [constants.len]Element = undefined;
         for (&es, constants) |*e, x| e.* = .{ .key = word(x), .hash = hash_table.constantHash(x) };
-        break :s Iset.constant(if (@TypeOf(constants[0]) == *const Str) str_hashing else int_hashing, &es);
+        break :s Iset.ops.constant(if (@TypeOf(constants[0]) == *const Str) str_hashing else int_hashing, &es);
     };
 }
 
 test "iset constants" {
     const strs = elements(.{ key(0), key(1), key(2), key(3), key(4), key(5), key(6) });
-    try expectEqual(7, strs.numelements);
+    try expectEqual(7, strs.val.numelements);
     try std.testing.expectEqualStrings("iset", std.mem.span(strs.class.name.?));
     var buf: [32]u8 = undefined;
     for (0..20) |i| {
@@ -289,7 +288,7 @@ test "iset constants" {
         k.bytes = text.ptr;
         k.nbytes = @intCast(text.len);
         k.nchars = k.nbytes;
-        try expectEqual(i < 7, Iset.lookup(strs, &k) != null);
+        try expectEqual(i < 7, Iset.ops.lookup(strs, &k) != null);
     }
     const n = 1000;
     const large = comptime large: {
@@ -299,23 +298,23 @@ test "iset constants" {
         break :large elements(xs);
     };
     const small = elements(.{ int(3), int(6) });
-    const none_of = comptime Iset.constant(int_hashing, &.{});
-    try expect(none_of.table == null and none_of.numelements == 0);
+    const none_of = comptime Iset.ops.constant(int_hashing, &.{});
+    try expect(none_of.val.table == null and none_of.val.numelements == 0);
     var box: Int = .{ .class = &B_intG_methods, .val = 0 };
     for (0..3 * n + 10) |i| {
         box.val = @intCast(i);
-        try expectEqual(i < 3 * n and i % 3 == 0, Iset.lookup(large, &box) != null);
-        try expectEqual(i == 3 or i == 6, Iset.lookup(small, &box) != null);
-        try expectEqual(null, Iset.lookup(none_of, &box));
+        try expectEqual(i < 3 * n and i % 3 == 0, Iset.ops.lookup(large, &box) != null);
+        try expectEqual(i == 3 or i == 6, Iset.ops.lookup(small, &box) != null);
+        try expectEqual(null, Iset.ops.lookup(none_of, &box));
     }
     // Values built at run time share the table of the constant
-    const less = Iset.withoutFew(@constCast(large), small);
-    try expect(less.isChanged());
-    try expectEqual(n - 2, less.numelements);
-    try expect(Iset.isPart(less, large, {}) and !Iset.isPart(large, less, {}));
-    const again = Iset.eitherFew(less, small);
-    try expect(Iset.isPart(again, large, {}) and Iset.isPart(large, again, {}));
-    try expect(Iset.isApart(less, small) and !Iset.isApart(small, again));
+    const less = Iset.ops.withoutFew(@constCast(large), small);
+    try expect(less.val.isChanged());
+    try expectEqual(n - 2, less.val.numelements);
+    try expect(Iset.ops.isPart(less, large, {}) and !Iset.ops.isPart(large, less, {}));
+    const again = Iset.ops.eitherFew(less, small);
+    try expect(Iset.ops.isPart(again, large, {}) and Iset.ops.isPart(large, again, {}));
+    try expect(Iset.ops.isApart(less, small) and !Iset.ops.isApart(small, again));
 }
 
 test "few changes of isets" {
@@ -325,28 +324,28 @@ test "few changes of isets" {
     var model: [n]bool = @splat(false);
     var random: std.Random.DefaultPrng = .init(1);
     const r = random.random();
-    var start: slot_table.Set = .{ .hashwit = int_hashing };
+    var start: slot_table.Slots = .{ .hashwit = int_hashing };
     for (0..n / 2) |i| {
         model[i] = true;
         start.add(hash_table.hashOf(int_hashing, &boxes[i]), &boxes[i]);
     }
-    var s = Iset.newValue(start);
+    var s = Iset.ops.newValue(start);
     for (0..3000) |_| {
         const m = r.uintLessThan(usize, 12);
         var other: [n]bool = @splat(false);
-        var some: slot_table.Set = .{ .hashwit = int_hashing };
+        var some: slot_table.Slots = .{ .hashwit = int_hashing };
         for (0..m) |_| {
             const i = r.uintLessThan(usize, n);
             other[i] = true;
             some.add(hash_table.hashOf(int_hashing, &boxes[i]), &boxes[i]);
         }
-        const o = Iset.newValue(some);
-        try expect(Iset.isFew(s, o.len()));
+        const o = Iset.ops.newValue(some);
+        try expect(Iset.ops.isFew(s, o.val.len()));
         const op = r.uintLessThan(u8, 3);
         s = switch (op) {
-            0 => Iset.eitherFew(s, o),
-            1 => Iset.withoutFew(s, o),
-            else => Iset.oneOfFew(s, o),
+            0 => Iset.ops.eitherFew(s, o),
+            1 => Iset.ops.withoutFew(s, o),
+            else => Iset.ops.oneOfFew(s, o),
         };
         var count: i64 = 0;
         for (&model, other) |*x, y| {
@@ -357,8 +356,8 @@ test "few changes of isets" {
             };
             count += @intFromBool(x.*);
         }
-        try expectEqual(count, s.numelements);
-        for (model, 0..) |x, i| try expectEqual(x, Iset.lookup(s, &boxes[i]) != null);
+        try expectEqual(count, s.val.numelements);
+        for (model, 0..) |x, i| try expectEqual(x, Iset.ops.lookup(s, &boxes[i]) != null);
         var it: Iset.Iter = undefined;
         it.start(s);
         while (it.next()) |e| {

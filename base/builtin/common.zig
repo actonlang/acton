@@ -32,6 +32,14 @@ pub const Class = extern struct {
     pub const c_fields = .{ .name = "$name", .descriptor = "$GCdescr", .class_id = "$class_id", .superclass = "$superclass" };
 };
 
+// $ISINSTANCE0 in common.h: whether x is an instance of class or a subclass.
+// None, which is NULL, is an instance of no class.
+pub fn isInstance(x: Word, class: *const Class) bool {
+    var k: ?*const Class = if (x) |v| @as(*const *Class, @ptrCast(@alignCast(v))).* else null;
+    while (k) |cl| : (k = cl.superclass) if (cl == class) return true;
+    return false;
+}
+
 // The values of C constants
 pub const c_values = .{
     .{ "UNASSIGNED", Class.unassigned },
@@ -83,35 +91,13 @@ pub fn Opaque(comptime name: []const u8) type {
     };
 }
 
-// struct B_str in str.h
-pub const Str = extern struct {
-    class: *Class,
-    nbytes: i64,
-    nchars: i64,
-    bytes: ?[*]const u8,
-    base: ?*const Str = null,
-
-    pub const c_name = "struct B_str";
-};
-
-// The start of struct B_bytes in str.h
-pub const Bytes = extern struct {
-    class: *const anyopaque,
-    nbytes: i64,
-    // null in a node, whose bytes lie in its leaves
-    bytes: ?[*]const u8,
-
-    pub const c_start = "struct B_bytes";
-};
-
-// The start of struct B_bytearray in str.h
-pub const Bytearray = extern struct {
-    class: *const anyopaque,
-    str: [*]u8,
-    nbytes: i64,
-
-    pub const c_start = "struct B_bytearray";
-};
+// The builtin types, each defined in its own file
+pub const Str = @import("str.zig").Str;
+pub const Bytes = @import("str.zig").Bytes;
+pub const Bytearray = @import("str.zig").Bytearray;
+pub const Int = @import("int.zig").Int;
+pub const Tuple = @import("tuple.zig").Tuple;
+pub const Hasher = @import("hasher.zig").Hasher;
 
 // act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
 // lives on the stack of the walk. Zig only holds it, for the functions of
@@ -157,14 +143,6 @@ pub fn eachChunk(b: *Bytes, context: anytype, comptime f: fn (@TypeOf(context), 
     while (c.actChunkNext(&it, &p, &n)) f(context, p[0..@intCast(n)]);
 }
 
-// struct B_int in int.h
-pub const Int = extern struct {
-    class: *Class,
-    val: i64,
-
-    pub const c_name = "struct B_int";
-};
-
 // struct B_list in list.h
 pub const List = extern struct {
     class: *Class,
@@ -177,18 +155,6 @@ pub const List = extern struct {
     // The elements. An empty list can have null for data.
     pub fn elements(list: *const List) []Word {
         return if (list.length == 0) &.{} else list.data.?[0..@intCast(list.length)];
-    }
-};
-
-// struct B_tuple in tuple.h, whose components follow size
-pub const Tuple = extern struct {
-    class: *Class,
-    size: c_int,
-
-    pub const c_name = "struct B_tuple";
-
-    pub inline fn components(t: *Tuple) [*]Word {
-        return @ptrCast(@alignCast(@as([*]Tuple, @ptrCast(t)) + 1));
     }
 };
 
@@ -283,11 +249,12 @@ pub const Iterator = extern struct {
     }
 };
 
-// The class struct of an iterator It over an Src
+// The class struct of an iterator It over an Src. __init__ is null for one
+// that generated code does not name.
 pub fn IteratorClass(comptime It: type, comptime Src: type) type {
     return extern struct {
         class: Class,
-        __init__: *const fn (*It, *Src) callconv(.c) void,
+        __init__: ?*const fn (*It, *Src) callconv(.c) void = null,
         __serialize__: *const fn (*It, *State) callconv(.c) void,
         __deserialize__: *const fn (?*It, *State) callconv(.c) *It,
         __next__: *const fn (*It, *Word) callconv(.c) bool,
@@ -387,26 +354,6 @@ fn RealWitness(comptime class: []const u8, comptime name: []const u8) type {
 pub const Real = RealWitness("struct B_RealG_class", "struct B_Real");
 pub const Integral = RealWitness("struct B_IntegralG_class", "struct B_Integral");
 
-// struct B_hasher in hasher.h
-pub const Hasher = extern struct {
-    class: *Class,
-    wyhash: *std.hash.Wyhash,
-
-    pub const c_name = "struct B_hasher";
-    pub const c_fields = .{ .wyhash = "_hasher" };
-};
-
-// A new tuple of a and b, made as $NEWTUPLE in tuple.h makes it with acton_new
-// and GC_I_NORMAL. Keep the two in step
-pub inline fn pair(a: Word, b: Word) *Tuple {
-    const bytes = @sizeOf(Tuple) + 2 * @sizeOf(Word);
-    const t: *Tuple = @ptrCast(@alignCast(make(.normal, &c.B_tupleG_methods, bytes)));
-    t.size = 2;
-    t.components()[0] = a;
-    t.components()[1] = b;
-    return t;
-}
-
 // Exceptions //////////////////////////////////////////////////////////////////
 
 // The fields that the struct of every actor starts with in a generated header
@@ -457,7 +404,7 @@ pub const Exception = extern struct {
     // _Atomic(B_value) in C
     exception_show: ?*const anyopaque,
 
-    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_RuntimeError", "struct B_OSError", "struct B_MemoryError" };
+    pub const c_name = .{ "struct B_BaseException", "struct B_ValueError", "struct B_ZeroDivisionError", "struct B_RuntimeError", "struct B_OSError", "struct B_MemoryError" };
     pub const c_fields = .{ .exception_show = "_exception_show" };
 };
 
@@ -814,9 +761,11 @@ fn Holder(comptime p: anytype) type {
     };
 }
 
-// The exports of a list. An entry is .{ name, &value }, .{ prefix, Namespace }
-// for every pub declaration of Namespace by prefix ++ its name, a type with a
-// list c_exports of its own, or a list.
+// The exports of a list. An entry is .{ name, &value }, .{ prefix, T } for
+// every pub declaration of the type T by prefix ++ its name, a type with a list
+// c_exports of its own, or a list. A prefix leaves out the tags of T for
+// ../c_checker.zig, such as c_name, and what C cannot use: types and the
+// functions without the calling convention of C.
 pub fn exports(comptime list: anytype) []const Export {
     comptime var out: []const Export = &.{};
     inline for (list) |e| {
@@ -825,8 +774,10 @@ pub fn exports(comptime list: anytype) []const Export {
             out = out ++ exports(e.c_exports);
         } else if (@typeInfo(E) == .@"struct" and e.len == 2 and isName(@TypeOf(e[0]))) {
             if (@TypeOf(e[1]) == type) {
-                for (@typeInfo(e[1]).@"struct".decl_names) |n|
-                    out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
+                for (std.meta.declarations(e[1])) |n| {
+                    if (!std.mem.startsWith(u8, n, "c_") and isForC(@TypeOf(@field(e[1], n))))
+                        out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
+                }
             } else {
                 out = out ++ [_]Export{.{ .name = e[0], .holder = Holder(e[1]) }};
             }
@@ -835,6 +786,14 @@ pub fn exports(comptime list: anytype) []const Export {
         }
     }
     return out;
+}
+
+fn isForC(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .type => false,
+        .@"fn" => |f| f.attrs.@"callconv".eql(.c),
+        else => true,
+    };
 }
 
 fn isName(comptime T: type) bool {

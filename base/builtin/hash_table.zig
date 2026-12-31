@@ -14,7 +14,6 @@ const common = @import("common.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
-const Class = common.Class;
 const Eq = common.Eq;
 const Hashable = common.Hashable;
 
@@ -85,6 +84,18 @@ pub inline fn scanEntries(comptime Entry: type, t: *anyopaque, class: *const Tab
     return acton_gc_scan_entries(t, class.descriptor, entries, env, n, &layout.gc_entries, top, limit);
 }
 
+// The classes of the tables of 2^i buckets of a type, whose tables are
+// Layout(size) and have at least min_size buckets, with the bitmap descriptors
+// of those that one covers
+pub fn tableClasses(comptime name: [*:0]const u8, comptime min_size: usize, comptime Layout: fn (comptime usize) type) [64]TableClass {
+    var res: [64]TableClass = undefined;
+    for (&res, 0..) |*c, i| c.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
+    var size = min_size;
+    while (@sizeOf(Layout(size)) / 8 <= common.descriptor_words) : (size *= 2)
+        res[@ctz(size)].descriptor = common.descriptor(Layout(size));
+    return res;
+}
+
 // Give the classes without a bitmap descriptor the scan function, a mark
 // procedure of the collector. Called once, before the first table is made.
 pub fn registerScan(classes: *[64]TableClass, scan: *const anyopaque) void {
@@ -95,7 +106,7 @@ pub fn registerScan(classes: *[64]TableClass, scan: *const anyopaque) void {
 }
 
 // The most entries of a table of size buckets
-fn capacity(size: usize) usize {
+pub fn capacity(size: usize) usize {
     return 2 * size / 3;
 }
 
@@ -165,7 +176,7 @@ pub fn Table(comptime Entry: type) type {
 
         const Self = @This();
 
-        pub const Head = Header(Entry);
+        pub const Head = Map(Entry);
 
         // A table of size buckets as one struct
         fn Layout(comptime size: usize) type {
@@ -190,12 +201,7 @@ pub fn Table(comptime Entry: type) type {
         // entries that a larger table counts in nentries by a mark procedure,
         // which calls scan. The entries after those hold no pointer.
         pub fn classes(comptime name: [*:0]const u8) [64]TableClass {
-            var res: [64]TableClass = undefined;
-            for (&res, 0..) |*c, i| c.* = .{ .name = name, .descriptor = 0, .size = 1 << i };
-            var size: usize = init_size;
-            while (@sizeOf(Layout(size)) / 8 <= common.descriptor_words) : (size *= 2)
-                res[@ctz(size)].descriptor = common.descriptor(Layout(size));
-            return res;
+            return tableClasses(name, init_size, Layout);
         }
 
         pub fn scan(t: *Self, top: *anyopaque, limit: *anyopaque, env: usize) callconv(.c) *anyopaque {
@@ -389,11 +395,10 @@ pub const tree_class: TableClass = .{
     .size = 0,
 };
 
-// struct B_dict and struct B_idict. An idict with changes has a Tree as table,
-// which the class tells apart.
-pub fn Header(comptime Entry_: type) type {
+// The fields of struct B_dict and struct B_idict after the class. An idict
+// with changes has a Tree as table, which the class of the table tells apart.
+pub fn Map(comptime Entry_: type) type {
     return extern struct {
-        class: *Class = undefined,
         // How to hash and compare the keys, set by the constructor
         hashwit: *Hashable,
         table: ?*Table(Entry) = null,

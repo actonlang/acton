@@ -122,7 +122,7 @@ pub const c = struct {
     pub extern fn B_arrayG_new(elements: *Element, length: i64, initial: Word) *Array;
     pub extern fn B_arrayD___getitem__(self: *Array, index: i64) Word;
     pub extern fn B_arrayD___setitem__(self: *Array, index: i64, value: Word) ?*NoneType;
-    pub extern fn B_IteratorD_arrayG_new(src: *Array) *acton.array.Iterator;
+    pub extern fn B_IteratorD_arrayG_new(src: *Array) *acton.array.IteratorD_array;
     pub extern fn B_array_index_error(index: i64) noreturn;
     pub extern fn @"$dregister"(obj: Word, state: *State) void;
 };

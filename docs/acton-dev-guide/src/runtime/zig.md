@@ -16,6 +16,50 @@ Nothing checks these by itself: Zig reads its own mirror, C reads its
 header, and a difference between the two gives a program that reads the
 wrong memory. `base/c_checks.zig` makes the build check them.
 
+## The shape of a type
+
+A type of Acton is one Zig struct, which holds its fields and its methods. A
+method has the name that it has in the Acton source, `__init__` or `append`,
+and is `pub` with the C calling convention. Helpers of the type are
+functions of the same struct, with names of their own. An extension of the
+type by a protocol is a struct next to it, named as the compiler names it,
+such as `ShowD_slice`: an `extern struct` with the fields of the witness, or
+an `opaque` when the witness has none. Another Zig file imports the type and
+calls what is `pub` of it, as in `Float.box(x)`.
+
+```zig
+// struct B_slice in slice.h
+pub const Slice = extern struct {
+    class: *Class,
+    start: ?*i64,
+    stop: ?*i64,
+    step: ?*i64,
+
+    pub const c_name = "struct B_slice";
+
+    pub fn __init__(self: *Slice, start: ?*common.Int, stop: ?*common.Int, step: ?*common.Int) callconv(.c) ?*NoneType {
+        ...
+    }
+
+    fn text(self: *Slice) callconv(.c) *Str {
+        ...
+    }
+};
+
+const ShowD_slice = opaque {
+    pub const c_name = "struct B_ShowD_slice";
+
+    pub fn __str__(_: ?*ShowD_slice, s: *Slice) callconv(.c) *Str {
+        return s.text();
+    }
+};
+```
+
+The C names of all this, such as `B_sliceD___init__`, are only in the list
+of what the file exports. A struct that more than one file uses is defined
+in the file of its type, and the others import it: `common.zig` names the
+types that most files need.
+
 ## The checks
 
 `base/build.zig` compiles `c_checks.zig` to an object for the target that
@@ -118,8 +162,9 @@ the list of the file that it is given:
 
 ```zig
 pub const c_exports = .{
-    .{ "B_int_small", &B_int_small },
-    .{ "B_IntegralD_", Integral },
+    .{ "B_sliceG_new", &Slice.new },
+    .{ "B_sliceD_", Slice },
+    .{ "B_ShowD_sliceD_", ShowD_slice },
 };
 
 comptime {
@@ -128,9 +173,11 @@ comptime {
 ```
 
 An entry with a pointer exports one symbol under its name. An entry with a
-type exports every public declaration of the type, under the name with the
-declaration's name appended. An entry can also be another list, or a type
-that has a `c_exports` of its own.
+type exports the public declarations of the type, each under the name with
+the declaration's name appended: its variables, and its functions with the C
+calling convention. It leaves out types and the tags above, whose names start
+with `c_`. An entry can also be another list, or a type that has a
+`c_exports` of its own.
 
 `exportAll` exports only in base's own compilation, whose root,
 `base/__root.zig`, declares `acton_base`. Elsewhere it returns before it

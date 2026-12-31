@@ -20,39 +20,22 @@ pub const Cptr = extern struct {
     val: ?*anyopaque,
 
     pub const c_name = "struct B_cptr";
-};
 
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_cptrG_methods: Class;
+    // None for NULL, otherwise a box of the normal kind, which the collector
+    // scans whole, so that the box of a pointer to GC memory keeps that memory
+    // alive
+    fn box(p: ?*anyopaque) callconv(.c) ?*Cptr {
+        const v = p orelse return null;
+        const res = common.cleared(Cptr, .normal, &c.B_cptrG_methods);
+        res.val = v;
+        return res;
+    }
 
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
-};
+    // NULL for None
+    fn unbox(self: ?*Cptr) callconv(.c) ?*anyopaque {
+        return if (self) |b| b.val else null;
+    }
 
-// str and repr never show the address, so that they are the same in every run
-const cptr_text = common.staticStr("cptr(...)");
-
-fn text(_: *Cptr) callconv(.c) *Str {
-    return @constCast(&cptr_text);
-}
-
-// None for NULL, otherwise a box of the normal kind, which the collector scans
-// whole, so that the box of a pointer to GC memory keeps that memory alive
-fn box(p: ?*anyopaque) callconv(.c) ?*Cptr {
-    const v = p orelse return null;
-    const res = common.cleared(Cptr, .normal, &c.B_cptrG_methods);
-    res.val = v;
-    return res;
-}
-
-// NULL for None
-fn unbox(p: ?*Cptr) callconv(.c) ?*anyopaque {
-    return if (p) |b| b.val else null;
-}
-
-// B_cptrD_: the methods of the class
-const Methods = struct {
     // The row holds a zero word, see valSize in serialize.zig
     pub fn __serialize__(self: *Cptr, state: *State) callconv(.c) void {
         c.@"$val_serialize"(serial_id, @ptrCast(&self.val), state);
@@ -63,38 +46,53 @@ const Methods = struct {
         _ = c.@"$val_deserialize"(state);
         return null;
     }
+
+    // str and repr, which never show the address, so that they are the same in
+    // every run
+    fn text(_: *Cptr) callconv(.c) *Str {
+        return @constCast(&hidden);
+    }
+
+    const hidden = common.staticStr("cptr(...)");
 };
 
-// B_EqD_cptr
-const Eq = struct {
-    const W = common.Opaque("struct B_EqD_cptr");
+const EqD_cptr = opaque {
+    pub const c_name = "struct B_EqD_cptr";
 
-    pub fn __eq__(_: ?*W, a: *Cptr, b: *Cptr) callconv(.c) bool {
+    pub fn __eq__(_: ?*EqD_cptr, a: *Cptr, b: *Cptr) callconv(.c) bool {
         return a.val == b.val;
     }
 };
 
-// B_ShowD_cptr
-const Show = struct {
-    const W = common.Opaque("struct B_ShowD_cptr");
+const ShowD_cptr = opaque {
+    pub const c_name = "struct B_ShowD_cptr";
 
-    pub fn __str__(_: ?*W, self: *Cptr) callconv(.c) *Str {
-        return text(self);
+    pub fn __str__(_: ?*ShowD_cptr, self: *Cptr) callconv(.c) *Str {
+        return self.text();
     }
 
-    pub fn __repr__(_: ?*W, self: *Cptr) callconv(.c) *Str {
-        return text(self);
+    pub fn __repr__(_: ?*ShowD_cptr, self: *Cptr) callconv(.c) *Str {
+        return self.text();
     }
 };
 
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_cptrG_methods: Class;
+
+    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
+    pub extern fn @"$val_deserialize"(state: *State) Word;
+};
+
+// What this file exports
 pub const c_exports = .{
-    .{ "B_cptrD_", Methods },
-    .{ "B_EqD_cptrD_", Eq },
-    .{ "B_ShowD_cptrD_", Show },
-    .{ "toB_cptr", &box },
-    .{ "fromB_cptr", &unbox },
-    .{ "B_cptr_str", &text },
-    .{ "B_cptr_repr", &text },
+    .{ "toB_cptr", &Cptr.box },
+    .{ "fromB_cptr", &Cptr.unbox },
+    .{ "B_cptrD_", Cptr },
+    .{ "B_cptr_str", &Cptr.text },
+    .{ "B_cptr_repr", &Cptr.text },
+    .{ "B_EqD_cptrD_", EqD_cptr },
+    .{ "B_ShowD_cptrD_", ShowD_cptr },
 };
 
 comptime {

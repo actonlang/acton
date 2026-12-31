@@ -33,15 +33,7 @@ const Dict = common.Opaque("struct B_dict");
 const DictBase = common.Opaque("struct B_dict_base");
 const HashableInt = common.Opaque("struct B_HashableD_int");
 
-// The start of struct B_bytes in str.h
-const Bytes = extern struct {
-    class: *const anyopaque,
-    nbytes: i64,
-    // NULL in a node, whose bytes lie in its leaves
-    bytes: ?[*]u8,
-
-    pub const c_start = "struct B_bytes";
-};
+const Bytes = common.Bytes;
 
 // The class ids that this file tests, beyond the fixed ones of registration.zig
 const item_id = 14;
@@ -430,7 +422,7 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
         size += 2 * @sizeOf(c_int) + @as(i64, row.blob_size) * @sizeOf(Word);
     if (size > max_str_len) raise("serialize: object graph too large");
     const res = c.actBytesUnfilled(size);
-    var p = res.bytes.?;
+    var p = common.bytesBuffer(res).ptr;
     r = rows;
     while (r) |row| : (r = row.next) {
         p[0..4].* = @bitCast(row.class_id);

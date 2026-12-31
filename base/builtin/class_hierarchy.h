@@ -63,14 +63,6 @@ struct $TableG_class {
 _Static_assert(offsetof(struct $TableG_class, $GCdescr) == 8,
                "the GC descriptor of a table class is at byte 8");
 
-// Fills classes, the classes of the tables of 2^i buckets, with name and the
-// descriptor of scan
-void $TableG_init_classes(struct $TableG_class classes[64], char *name, GC_mark_proc scan);
-
-// A table of size bytes of class cls, cleared but for its first word, which
-// points to cls. Raises MemoryError if there is no memory for it.
-void *$TableG_new(size_t size, struct $TableG_class *cls);
-
 struct $Super {
     $SuperG_class $class;
 };

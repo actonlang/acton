@@ -173,9 +173,9 @@ B_str B_dict_base_str(B_dict_base self, B_Show keys, B_Show values);
 
 // dict.zig and hash_table.zig mirror these C layouts and constants
 _Static_assert(DICT_ID == 8 && NONE_ID == 0, "dict.zig: class ids");
-_Static_assert(offsetof(struct B_dict, hashwit) == 8, "hash_table.zig: Header");
-_Static_assert(offsetof(struct B_dict, table) == 16, "hash_table.zig: Header");
-_Static_assert(offsetof(struct B_dict, numelements) == 24, "hash_table.zig: Header");
+_Static_assert(offsetof(struct B_dict, hashwit) == 8, "hash_table.zig: Map");
+_Static_assert(offsetof(struct B_dict, table) == 16, "hash_table.zig: Map");
+_Static_assert(offsetof(struct B_dict, numelements) == 24, "hash_table.zig: Map");
 _Static_assert(offsetof(struct $TableG_class, size) == 16, "hash_table.zig: TableClass");
 _Static_assert(offsetof(struct acton_gc_entries, per) == 8, "hash_table.zig: GcEntries");
 _Static_assert(offsetof(struct acton_gc_entries, bm) == 16, "hash_table.zig: GcEntries");
@@ -184,9 +184,9 @@ _Static_assert(offsetof(struct B_IteratorD_dict, data) == 16, "dict.zig: DictIte
 _Static_assert(offsetof(struct B_IteratorD_dict, nxt) == 24, "dict.zig: DictIterator");
 _Static_assert(sizeof(struct B_IteratorD_dict_values) == sizeof(struct B_IteratorD_dict), "dict.zig: DictIterator");
 _Static_assert(sizeof(struct B_IteratorD_dict_items) == sizeof(struct B_IteratorD_dict), "dict.zig: DictIterator");
-_Static_assert(offsetof(struct B_MappingD_dict, W_HashableD_AD_MappingD_dict) == 64, "dict.zig: MappingWitness");
-_Static_assert(offsetof(struct B_IndexedD_MappingD_dict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IndexedWitness");
-_Static_assert(offsetof(struct B_IIndexedD_MappingD_dict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IndexedWitness");
-_Static_assert(offsetof(struct B_OrdD_dict, W_EqD_BD_OrdD_dict) == 16, "dict.zig: OrdWitness");
-_Static_assert(offsetof(struct B_ShowD_dict, W_ShowD_AD_ShowD_dict) == 16, "dict.zig: ShowWitness");
-_Static_assert(offsetof(struct B_ShowD_dict, W_ShowD_BD_ShowD_dict) == 24, "dict.zig: ShowWitness");
+_Static_assert(offsetof(struct B_MappingD_dict, W_HashableD_AD_MappingD_dict) == 64, "dict.zig: MappingD_dict");
+_Static_assert(offsetof(struct B_IndexedD_MappingD_dict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IndexedD_MappingD_dict");
+_Static_assert(offsetof(struct B_IIndexedD_MappingD_dict, W_ShowD_AD_IIndexed) == 16, "dict.zig: IIndexedD_MappingD_dict");
+_Static_assert(offsetof(struct B_OrdD_dict, W_EqD_BD_OrdD_dict) == 16, "dict.zig: OrdD_dict");
+_Static_assert(offsetof(struct B_ShowD_dict, W_ShowD_AD_ShowD_dict) == 16, "dict.zig: ShowD_dict");
+_Static_assert(offsetof(struct B_ShowD_dict, W_ShowD_BD_ShowD_dict) == 24, "dict.zig: ShowD_dict");

@@ -116,6 +116,5 @@ _Static_assert(offsetof(struct B_IteratorD_iset, end) == offsetof(struct B_Itera
 _Static_assert(offsetof(struct B_IteratorD_iset, run_end) == offsetof(struct B_IteratorD_idict, run_end), "hash_tree.zig: Iter");
 _Static_assert(offsetof(struct B_IteratorD_iset, base) == offsetof(struct B_IteratorD_idict, base), "hash_tree.zig: Iter");
 _Static_assert(offsetof(struct B_IteratorD_iset, leaf) == offsetof(struct B_IteratorD_idict, leaf), "hash_tree.zig: Iter");
-_Static_assert(offsetof(struct B_ISetD_iset, W_HashableD_AD_ISetD_iset) == 48, "iset.zig: SetWitness");
-_Static_assert(offsetof(struct B_ShowD_iset, W_ShowD_AD_ShowD_iset) == 16, "set.zig: ShowWitness");
-_Static_assert(offsetof(struct B_hasher, _hasher) == 8, "iset.zig: Hasher");
+_Static_assert(offsetof(struct B_ISetD_iset, W_HashableD_AD_ISetD_iset) == 48, "iset.zig: ISetD_iset");
+_Static_assert(offsetof(struct B_ShowD_iset, W_ShowD_AD_ShowD_iset) == 16, "iset.zig: ShowD_iset");

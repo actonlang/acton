@@ -9,9 +9,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const float = @import("float.zig");
-const boolean = @import("bool.zig");
-const tuple = @import("tuple.zig");
+const Float = @import("float.zig").Float;
+const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
 
 const Word = common.Word;
@@ -276,25 +275,25 @@ fn gcInfo(_: *EnvRTS) callconv(.c) *Tuple {
     const thread_local_size_limit = c.acton_gc_get_thread_local_size_limit();
     const thread_local = thread_local_size_limit != 0;
     const pause_target: Word = if (info.incremental != 0 and info.time_limit.tv_ms != time_unlimited)
-        float.box(@as(f64, @floatFromInt(info.time_limit.tv_ms)) + @as(f64, @floatFromInt(info.time_limit.tv_nsec)) / 1000000.0)
+        Float.box(@as(f64, @floatFromInt(info.time_limit.tv_ms)) + @as(f64, @floatFromInt(info.time_limit.tv_nsec)) / 1000000.0)
     else
         null;
 
-    return tuple.make(&.{
+    return Tuple.of(&.{
         str(mode),
         str(backend),
         supported,
         u64Box(c.acton_gc_get_page_hash_table_log2()),
         u64Box(c.acton_gc_get_block_size()),
-        boolean.box(c.acton_gc_get_end_padding() != 0),
+        Bool.box(c.acton_gc_get_end_padding() != 0),
         u64Box(thread_local_size_limit),
-        boolean.box(thread_local and info.no_thread_local_warmup != 0),
+        Bool.box(thread_local and info.no_thread_local_warmup != 0),
         u64Box(if (thread_local) info.tl_refill_max else 0),
-        boolean.box(info.realloc_no_free != 0),
+        Bool.box(info.realloc_no_free != 0),
         u64Box(info.stats.markers_m1 +% 1),
         u64Box(bytes_per_marker),
-        boolean.box(c.acton_gc_get_mark_range_stealing() != 0),
-        boolean.box(c.acton_gc_get_mark_bits() != 0),
+        Bool.box(c.acton_gc_get_mark_range_stealing() != 0),
+        Bool.box(c.acton_gc_get_mark_bits() != 0),
         u64Box(c.acton_gc_get_initial_mark_stack_size()),
         pause_target,
         u64Box(info.free_space_divisor),
@@ -324,7 +323,7 @@ fn gcStats(_: *EnvRTS) callconv(.c) *Tuple {
     var stats: GcStats = undefined;
     withReaderLock(readGcStats, &stats);
     const heap = &stats.heap;
-    return tuple.make(&.{
+    return Tuple.of(&.{
         u64Box(heap.heapsize_full),
         u64Box(heap.free_bytes_full),
         u64Box(heap.unmapped_bytes),
@@ -371,7 +370,7 @@ fn processStats(_: *EnvRTS) callconv(.c) *Tuple {
     const peak_rss: Word = if (c.rts_perf_peak_rss(&peak)) u64Box(peak) else null;
     var usage: Rusage = undefined;
     const available = c.uv_getrusage(&usage) == 0;
-    return tuple.make(&.{
+    return Tuple.of(&.{
         resident,
         peak_rss,
         if (available) u64Box(nanoseconds(usage.ru_utime)) else null,
@@ -458,7 +457,7 @@ fn fdStats(_: *EnvRTS) callconv(.c) *Tuple {
         null
     else
         u64Box(@as(u64, @bitCast(@as(i64, dir.getdtablesize()))));
-    return tuple.make(&.{ count, limit });
+    return Tuple.of(&.{ count, limit });
 }
 
 // struct rts_perf_sample in rts/perf.h
@@ -480,7 +479,7 @@ pub const PerfSample = extern struct {
 fn perfStats(_: *EnvRTS) callconv(.c) *Tuple {
     var s: PerfSample = undefined;
     c.rts_perf_read(&s);
-    return tuple.make(&.{
+    return Tuple.of(&.{
         if (s.cpu_available) u64Box(s.user_ns) else null,
         if (s.cpu_available) u64Box(s.system_ns) else null,
         if (s.hardware_available) u64Box(s.instructions) else null,
@@ -577,7 +576,7 @@ fn walkHandle(handle: *Handle, arg: ?*anyopaque) callconv(.c) void {
         @intFromPtr(c.uv_handle_get_data(handle))
     else
         0;
-    setItem(d, u64Box(@intFromPtr(handle)), tuple.make(&.{ str(c.uv_handle_type_name(t)), u64Box(actor) }));
+    setItem(d, u64Box(@intFromPtr(handle)), Tuple.of(&.{ str(c.uv_handle_type_name(t)), u64Box(actor) }));
 }
 
 const uv_tcp = 12;
@@ -662,7 +661,7 @@ fn workerInfo(_: *EnvRTS) callconv(.c) *Dict {
     while (i <= c.num_wthreads) : (i += 1) {
         const name: Word = if (i == 0) str("main") else common.c.@"$FORMAT"("Worker %lld", @as(c_longlong, i));
         const size = statGet(workerStat(@intCast(i)), "stack_size");
-        setItem(res, int.boxed(i), tuple.make(&.{ name, if (size != 0) u64Box(size) else null }));
+        setItem(res, int.boxed(i), Tuple.of(&.{ name, if (size != 0) u64Box(size) else null }));
     }
     return res;
 }
@@ -677,9 +676,9 @@ fn workerStats(_: *EnvRTS) callconv(.c) *Dict {
         const s = workerStat(@intCast(i));
         var values: [2 + counters.len]Word = undefined;
         values[0] = str(c.WT_State_name[statGet(s, "state")]);
-        values[1] = boolean.box(c.record_waits);
+        values[1] = Bool.box(c.record_waits);
         inline for (counters, 0..) |name, k| values[2 + k] = u64Box(statGet(s, name));
-        setItem(res, int.boxed(i), tuple.make(&values));
+        setItem(res, int.boxed(i), Tuple.of(&values));
     }
     return res;
 }

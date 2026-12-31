@@ -60,9 +60,8 @@ the builtin `deserialize()`, which the top level of a module can call, runs
 them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
 stored first: `make` in `base/builtin/common.zig` for every kind, `tuple3`
-in `base/builtin/str.zig` and `tuple2` in `base/builtin/int.zig` as for
-`GC_I_NORMAL`, and `box` and `complex` in `base/builtin/int.zig` as for
-`GC_I_PTRFREE`.
+in `base/builtin/str.zig` as for `GC_I_NORMAL`, and `box` in
+`base/builtin/int.zig` as for `GC_I_PTRFREE`.
 The containers written in Zig make their objects with `new` and `cleared`
 of `base/builtin/common.zig`. These refuse to compile for a struct that has a
 scalar before a pointer, so that the pointers of an object are always the
@@ -75,29 +74,28 @@ and by the C functions that make such objects, `RAISE` for an exception and
 the generated constructors, such as `stdQ_xmlQ_NodeG_new`. `$NEW` and
 `$DNEW` allocate an object of a builtin class in the kind that its field
 list gives, and so does the C code that allocates an `Actor`, a bigint, an
-array, a bitarray, a bitset, a bytearray, a list, a flatdict or an
-iterator of a list or a flatdict. Zig code allocates an object in the kind
-of its struct, which `kindOf` in `base/builtin/common.zig` computes by the
-rule below, as for a field list of the same layout, or in a kind that it
-names at the site. It allocates bytearrays, and ilists, dicts, idicts,
-sets, isets and their iterators, in the kinds of their structs. So the
-bytearrays, lists, ilists, dicts, idicts, sets, isets and flatdicts, the
-iterators of these and of arrays, bitarrays and bitsets, and the iterators
-that `$NEW` and `$DNEW` make are of a count kind or the class kind, as the
-rule below gives. The classes of one word, such as
-`NoneType`, `$Cont` and `$Serializable`, and the ranges that `$DNEW` makes
-are of the pointer-free kind, which is not cleared. The
-struct that holds the root and the tail of a tree, `struct B_ilist_tree`,
-which is not an object of a class, and the nodes of an ilist, idict or
-iset are of the normal kind. The objects that hold the changes of an idict
-or iset and the entries that they have beside their tables are in the
-count kinds of their structs (`base/builtin/hash_tree.zig`). The C code of
-base allocates the other builtin objects that it makes by hand, in the
-kind that it names at each site, whatever their field lists give. Messages
-and the RTS's construction contexts are of the class kind,
-`ACTON_GC_CLASS_KIND`, and the boxed scalars of `toB_int` and its
-siblings, `complex` and `range` are pointer-free, `GC_I_PTRFREE`, as their
-constructors write every field.
+array, a bitarray, a bitset, a bytearray, a list or an iterator of a list.
+Zig code allocates an object in the kind of its struct, which `kindOf` in
+`base/builtin/common.zig` computes by the rule below, as for a field list
+of the same layout, or in a kind that it names at the site. It allocates
+bytearrays, and ilists, dicts, idicts, flatdicts, sets, isets and their
+iterators, in the kinds of their structs. So the bytearrays, lists, ilists,
+dicts, idicts, sets, isets and flatdicts, the iterators of these and of
+arrays, bitarrays and bitsets, and the iterators that `$NEW` and `$DNEW`
+make are of a count kind or the class kind, as the rule below gives. The
+classes of one word, such as `NoneType`, `$Cont` and `$Serializable`, and
+the ranges that `$DNEW` makes are of the pointer-free kind, which is not
+cleared. The struct that holds the root and the tail of a tree, `struct
+B_ilist_tree`, which is not an object of a class, and the nodes of an
+ilist, idict or iset are of the normal kind. The objects that hold the
+changes of an idict or iset and the entries that they have beside their
+tables are in the count kinds of their structs
+(`base/builtin/hash_tree.zig`). The C code of base allocates the other
+builtin objects that it makes by hand, in the kind that it names at each
+site, whatever their field lists give. Messages and the RTS's construction
+contexts are of the class kind, `ACTON_GC_CLASS_KIND`, and the boxed
+scalars of `toB_int` and its siblings, `complex` and `range` are
+pointer-free, `GC_I_PTRFREE`, as their constructors write every field.
 `str.c` allocates the values of strings and bytes in the kinds of their
 forms (`str_describe`), and their iterators in the class kind. The field
 lists of `struct B_str` and `struct B_bytes` do not show those forms, but

@@ -11,6 +11,49 @@ def check(ok: bool, message: str):
     if not ok:
         raise ValueError(message)
 
+# A key whose hash is one of three, so that most searches pass other keys
+class Key(object):
+    n: int
+    def __init__(self, n: int):
+        self.n = n
+
+extension Key(Hashable):
+    def __eq__(self, other):
+        return self.n == other.n
+    def hash(self, h):
+        (self.n % 3).hash(h)
+
+extension Key(Show):
+    def __str__(self) -> str:
+        return "K" + str(self.n)
+    def __repr__(self) -> str:
+        return "K" + repr(self.n)
+
+def check_collisions():
+    d: flatdict[Key, int] = flatdict([(Key(i), i) for i in range(60)])
+    # Each deletion moves later entries back into the bucket that it empties
+    for i in range(0, 60, 2):
+        check(d.pop(Key(i)) == i, "pop among colliding keys")
+        for j in range(60):
+            check((Key(j) in d) == (j > i or j % 2 == 1), "colliding keys stay reachable")
+    check(len(d) == 30, "length after popping colliding keys")
+
+def check_views():
+    d: flatdict[int, str] = flatdict([(i, str(i)) for i in range(100)])
+    for i in range(5, 100):
+        del d[i]
+    check(sorted(list(d.keys())) == [0, 1, 2, 3, 4], "keys after shrinking")
+    check(sorted(list(d.values())) == ["0", "1", "2", "3", "4"], "values after shrinking")
+    n = 0
+    for k, v in d.items():
+        check(str(k) == v, "items pair keys with their values")
+        n += 1
+    check(n == 5, "number of items")
+    one: flatdict[str, ?int] = flatdict([("a", None)])
+    check(str(one) == "flatdict({{'a':None}})" and repr(one) == str(one), "str and repr")
+    none: flatdict[str, int] = flatdict()
+    check(str(none) == "flatdict({{}})" and none.popitem() is None, "an empty flatdict")
+
 actor main(env):
     action def __startup__():
         d: flatdict[int, ?str] = flatdict([(1, "one"), (2, None)])
@@ -62,5 +105,7 @@ actor main(env):
               "deleting all entries keeps the reservation")
         empty["again"] = 42
         check(empty["again"] == 42, "insert after deleting all contents")
+        check_collisions()
+        check_views()
         print("flatdict checks passed")
         env.exit(0)

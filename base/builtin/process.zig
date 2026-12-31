@@ -334,9 +334,9 @@ pub const Process = extern struct {
 
         var variables: ?[*]?[*:0]const u8 = null;
         if (self.new_env) |d| {
-            variables = @ptrCast(common.elems(@intCast(d.numelements + 1)).ptr);
+            variables = @ptrCast(common.elems(@intCast(d.val.numelements + 1)).ptr);
             var n: usize = 0;
-            for (d.entries()) |*e| {
+            for (d.val.entries()) |*e| {
                 if (e.isDeleted()) continue;
                 const key = cString(e.key) orelse return self.hasNul(cont, "environment variable name contains a NUL byte");
                 const value = cString(e.value) orelse return self.hasNul(cont, "environment variable value contains a NUL byte");

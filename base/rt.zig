@@ -21,7 +21,6 @@ const function = @import("builtin/function.zig");
 const reduce = @import("builtin/reduce.zig");
 const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
-const tuple_zig = @import("builtin/tuple.zig");
 const wbar = @import("rts/wbar.zig");
 
 pub const Word = common.Word;
@@ -190,7 +189,7 @@ pub const native = struct {
     pub const ilist = common.Opaque("struct B_ilist");
     pub const dict = Dict;
     pub const idict = common.Opaque("struct B_idict");
-    pub const flatdict = common.Opaque("struct B_flatdict");
+    pub const flatdict = Flatdict;
     pub const set = common.Opaque("struct B_set");
     pub const iset = common.Opaque("struct B_iset");
     pub const array = array_zig.Array;
@@ -288,25 +287,9 @@ pub const c_values = .{
     .{ "CPTR_ID", CPTR_ID },
 };
 
-// struct B_bytes in str.h
-const Bytes = extern struct {
-    class: *Class,
-    nbytes: i64,
-    bytes: ?[*]const u8,
-    base: ?*const Bytes = null,
-
-    pub const c_name = "struct B_bytes";
-};
-
-// struct B_slice in slice.h
-const Slice = extern struct {
-    class: *Class,
-    start: ?*i64,
-    stop: ?*i64,
-    step: ?*i64,
-
-    pub const c_name = "struct B_slice";
-};
+const Bytes = common.Bytes;
+const Slice = @import("builtin/slice.zig").Slice;
+const Flatdict = @import("builtin/flatdict.zig").Flatdict;
 
 // struct B_dict in dict.h
 const Dict = extern struct {
@@ -395,7 +378,7 @@ pub inline fn strIs(s: ?*common.Str, comptime lit: []const u8) bool {
 // Collections of the values of a literal or a comprehension's start ///////////
 
 pub inline fn newTuple(values: []const Word) *tuple {
-    return tuple_zig.make(values);
+    return tuple.of(values);
 }
 
 pub inline fn newList(values: []const Word) *common.List {
@@ -594,9 +577,9 @@ pub const IteratorD_set = registration.SetIterator;
 pub const IteratorD_str = registration.StrIterator;
 pub const IteratorD_bytes = registration.StrIterator;
 pub const IteratorD_bytearray = registration.BytearrayIterator;
-pub const IteratorD_array = array.Iterator;
-pub const IteratorD_bitarray = bitarray.Iterator;
-pub const IteratorD_bitset = bitset.Iterator;
+pub const IteratorD_array = array.IteratorD_array;
+pub const IteratorD_bitarray = bitarray.IteratorD_bitarray;
+pub const IteratorD_bitset = bitset.IteratorD_bitset;
 
 // These set up an iterator over src and return it
 
@@ -923,14 +906,14 @@ pub inline fn dictD_U__len(d: anytype) i64 {
     return toRef(Dict, d).?.numelements;
 }
 
-// The number of elements, by the same offset in an idict and a flatdict as in
-// a dict, and in an iset as in a set
+// The number of elements, by the same offset in an idict as in a dict, and in
+// an iset as in a set
 pub inline fn idictD_U__len(d: anytype) i64 {
     return toRef(Dict, d).?.numelements;
 }
 
 pub inline fn flatdictD_U__len(d: anytype) i64 {
-    return toRef(Dict, d).?.numelements;
+    return toRef(Flatdict, d).?.len();
 }
 
 pub inline fn setD_U__len(s: anytype) i64 {
@@ -951,14 +934,14 @@ const Set = extern struct {
     pub const c_start = .{ "struct B_set", "struct B_iset" };
 };
 
-// The start of the dicts that dictD_U__len reads
+// The start of an idict, of which idictD_U__len reads the length
 const DictStart = extern struct {
     class: *Class,
     hashwit: ?*anyopaque,
     table: ?*anyopaque,
     numelements: i64,
 
-    pub const c_start = .{ "struct B_idict", "struct B_flatdict" };
+    pub const c_start = "struct B_idict";
 };
 
 comptime {
@@ -1055,14 +1038,7 @@ const inlined = struct {
     }
 };
 
-const Bytearray = extern struct {
-    class: *Class,
-    str: ?[*]u8,
-    nbytes: i64,
-    capacity: i64,
-
-    pub const c_name = "struct B_bytearray";
-};
+const Bytearray = common.Bytearray;
 
 const Ilist = extern struct {
     class: *Class,

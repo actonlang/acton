@@ -20,6 +20,7 @@ const files = .{
     .{ "builtin/complex.zig", @import("builtin/complex.zig") },
     .{ "builtin/cptr.zig", @import("builtin/cptr.zig") },
     .{ "builtin/exceptions.zig", @import("builtin/exceptions.zig") },
+    .{ "builtin/flatdict.zig", @import("builtin/flatdict.zig") },
     .{ "builtin/float.zig", @import("builtin/float.zig") },
     .{ "builtin/function.zig", @import("builtin/function.zig") },
     .{ "builtin/hasher.zig", @import("builtin/hasher.zig") },
