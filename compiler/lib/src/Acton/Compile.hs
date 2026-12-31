@@ -3763,7 +3763,7 @@ runBackPasses gopts job shouldWrite onProgress = do
                           <- pass BackPassCodeGen             (do generated <- Acton.CodeGen.generateModule plans supportInclude (bjExtHeader job) (bjExtLang job)
                                                                                    env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized
                                                                   let zigOf f = f env4 (isJust (bjExtHeader job))
-                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls zigExtLang boxed, zigOf Acton.CodeGenZig.generate zigExtLang optimized,
+                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls zigExtLang boxed, zigOf Acton.CodeGenZig.generate zigExtLang plans optimized,
                                                                                         zigOf Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed) | zigSelected ]))
       let header  = headerTag hBody
           h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
