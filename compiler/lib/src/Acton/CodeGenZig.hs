@@ -2330,24 +2330,24 @@ genField env e n
 -- Component i of tuple e
 component env e i                   = Z.Index (genReceiver env e .?. "components" .$ []) (num i)
 
--- A slice argument of a builtin worker, as CG.genTemporarySlice: the worker
--- only reads the slice during the call, so the descriptor and the cells of its
--- bounds are locals of the block around the call (genBuiltinCall). Gives those
--- declarations and the argument. Each bound must be left out or a raw int,
--- which the type checker ensures; anything else keeps the slice on the heap.
+-- A slice argument of a builtin worker (CG.builtinSliceArgument): the worker
+-- only reads the slice during the call, so the descriptor and its bounds are
+-- locals of the block around the call (genBuiltinCall). Gives those
+-- declarations and the argument. A bound that can be None is read in its box.
 temporarySlice                      :: GenEnv -> Expr -> Maybe ([Z.Stmt], Z.Expr)
 temporarySlice env (Call _ f p KwdNil)
   | Var _ q <- CG.stripTApp f, unalias env q == qnSlice,
-    [_,_,_] <- posargs p,
-    Just bounds <- mapM bound (zip ["start","stop","step"] (posargs p))
-                                    = Just (concat [ ds | (ds,_) <- bounds ] ++ [ Z.Local slice Nothing (Z.Fields (Just (rt "Slice")) (map snd bounds)) ],
+    [_,_,_] <- posargs p            = Just (concat [ ds | (ds,_) <- bounds ] ++ [ Z.Local slice Nothing (Z.Fields (Just (rt "Slice")) (map snd bounds)) ],
                                             ptrCast (Z.Addr (Z.Id slice)))
   where slice                       = "$slice" ++ show (blkDepth env)
-        bound (field, e)
-          | CG.missingRangeArg e    = Just ([], (field, nil))
-          | CG.rawIntArg env e      = Just ([ Z.Local cell (Just (scalar tInt)) (genRawExprAs (pushBlk env) tInt e) ], (field, Z.Addr (Z.Id cell)))
-          | otherwise               = Nothing
+        bounds                      = zipWith bound ["start","stop","step"] (posargs p)
+        bound field e
+          | CG.missingRangeArg e    = ([], (field, nil))
+          | CG.rawIntArg env e      = ([ Z.Local cell (Just (scalar tInt)) (genRawExprAs (pushBlk env) tInt e) ], (field, Z.Addr (Z.Id cell)))
+          | otherwise               = ([ Z.Local cell (Just box) (intoType (pushBlk env) box e) ],
+                                       (field, Z.If (binary "!=" (Z.Id cell) nil) (Z.Addr (Z.Id cell .?. "val")) nil))
           where cell                = "$slice_" ++ field ++ show (blkDepth env)
+                box                 = refTo (btn env "B_int")
 temporarySlice _ _                  = Nothing
 
 -- Loop iterators and tagged maybe locals ------------------------------------------------------------
