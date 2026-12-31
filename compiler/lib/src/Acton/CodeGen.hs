@@ -36,6 +36,7 @@ import Acton.Embed (embedExprs, pathDigits)
 import Acton.ExtSource (ExtLang(..))
 import qualified Acton.Boxing as B
 import qualified Acton.LoopOpt as Loop
+import qualified Acton.ZigSyntax as Zig
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
 import qualified Acton.WitnessSharing as W
 import Data.Functor.Identity (Identity(..))
@@ -245,7 +246,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       optionalParamsX = Map.empty,
                                                       functionParamsX = HashSet.empty,
                                                       loopPlansX = Map.empty,
-                                                      plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
+                                                      plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty, verifiedZigX = Map.empty,
                                                       literalConstsX = Map.empty,
                                                       cStructsX = [], extHeaderX = False, extZigX = False,
                                                       topNamesX = HashSet.empty, structX = Nothing, newactsX = Map.empty, nativeX = HashSet.empty, declaredX = Map.empty }
@@ -296,6 +297,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , verifiedArraysX :: Map.Map Name (Doc -> Doc) -- verified array element or matrix row
+                                           , verifiedZigX :: Map.Map Name (Zig.Expr -> Zig.Expr) -- the same in Zig
                                            , literalConstsX :: Map.Map Literal Doc -- str or bytes literal -> its constant
                                            , cStructsX :: [Name]
                                            , extHeaderX :: Bool -- the module has an .ext.h: see extCopies
@@ -304,7 +306,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , structX :: Maybe (Name, HashSet.HashSet String) -- the class whose Zig struct the code is in, and the names in it
                                            , newactsX :: Map.Map Name Decl -- the function that makes an actor, by its class
                                            , nativeX :: HashSet.HashSet Name -- the classes of the module with a NotImplemented method, for Zig
-                                           , declaredX :: Map.Map Name String -- the Zig type that a function declares a local variable with
+                                           , declaredX :: Map.Map Name Zig.Expr -- the Zig type that a function declares a local variable with
                                            }
 
 gdefine te env                      = modX env1 $ \x -> x{ globalX = foldr HashSet.insert (globalX x) (dom te) }

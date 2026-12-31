@@ -38,6 +38,7 @@ import qualified Acton.Embed as Embed
 import qualified Acton.Graph as Graph
 import qualified Acton.Project as Project
 import qualified Acton.Zon as Zon
+import qualified Acton.ZigSyntax as Z
 import qualified Acton.CommandLineParser as C
 import qualified Acton.Fingerprint as Fingerprint
 import qualified Acton.Completion as Completion
@@ -2032,6 +2033,76 @@ main = do
             number key = AeTypes.parseMaybe (Ae.withObject "stats" (Ae..: key)) stats :: Maybe Int
         map number ["module_level","functions_closed","functions_parameter_dependent","functions_untracked"]
           `shouldBe` map Just [1,1,1,0]
+
+    describe "Zig syntax" $ do
+      let i64 = Z.Lit "i64"
+          (a, b, c) = (Z.Id "a", Z.Id "b", Z.Id "c")
+          call f = Z.Do (Z.Id f Z..$ [])
+          use x = Z.Discard (Z.Id "use" Z..$ [Z.Id x])
+          local x = Z.Local x (Just i64)
+          -- The lines of a function f with these parameters and this body
+          f ps body = lines $ Z.moduleFile [Z.Fn "" "f" [ (p, i64) | p <- ps ] False Z.void body]
+          text e = case f [] [Z.Discard e] of
+                     [_, l, _] -> drop (length ("    _ = " :: String)) (init l)
+                     ls        -> unlines ls
+          x -+ y = Z.binary "-" x y
+          x -* y = Z.binary "*" x y
+      it "makes a variable that changes a var, and any other a const" $
+        f [] [local "x" (Z.num 1), local "y" (Z.num 2), Z.set (Z.Id "x") (Z.Id "y"), use "x"] `shouldBe`
+          [ "fn f() void {", "    var x: i64 = 1;", "    const y: i64 = 2;", "    x = y;", "    _ = use(x);", "}" ]
+      it "takes the address of a var, but not to reach what a pointer leads to" $
+        f [] [local "x" (Z.num 1), Z.Do (Z.Id "g" Z..$ [Z.Addr (Z.Id "x")]), Z.Local "p" Nothing a, Z.Do (Z.Id "g" Z..$ [Z.Addr (Z.Id "p" Z..?. "next")])] `shouldBe`
+          [ "fn f() void {", "    var x: i64 = 1;", "    g(&x);", "    const p = a;", "    g(&p.?.next);", "}" ]
+      it "leaves out a variable that nothing uses, unless its value does something" $
+        f [] [local "x" (Z.num 1), Z.Local "y" (Just i64) (Z.Id "x"), Z.Local "z" Nothing (Z.Id "g" Z..$ []), local "w" (Z.Id "g" Z..$ [])] `shouldBe`
+          [ "fn f() void {", "    _ = g();", "    const w: i64 = g();", "    _ = &w;", "}" ]
+      it "copies a parameter that changes, and has no name for an unused one" $
+        f ["x", "y", "z"] [Z.set (Z.Id "x") (Z.Id "y"), use "x"] `shouldBe`
+          [ "fn f(x_par: i64, y: i64, _: i64) void {", "    var x = x_par;", "    x = y;", "    _ = use(x);", "}" ]
+      it "sees a use inside a block, a condition and the next round of a loop" $
+        f [] [local "i" (Z.num 0), Z.While (Z.binary "<" (Z.Id "i") a) Nothing (Just "i") [Z.When [(b, Just "v", [use "v"]), (c, Just "w", [])] [call "g"]]] `shouldBe`
+          [ "fn f() void {", "    var i: i64 = 0;", "    while (i < a) : (i += 1) {", "        if (b) |v| {", "            _ = use(v);"
+          , "        } else if (c) |_| {} else {", "            g();", "        }", "    }", "}" ]
+      it "has no name for a value that an arm of a switch does not use" $
+        f [] [Z.Switch a [(Z.Enum "x", Just "v", Z.Id "g" Z..$ [Z.Id "v"]), (Z.Enum "y", Just "w", Z.Id "h" Z..$ [])]] `shouldBe`
+          [ "fn f() void {", "    switch (a) {", "        .x => |v| g(v),", "        .y => h(),", "    }", "}" ]
+      it "needs no braces for a block at the end of a block" $
+        f [] [Z.Do (Z.Block Nothing [call "g"]), Z.Do (Z.Block Nothing [call "h", Z.Do (Z.Block Nothing [call "i"])])] `shouldBe`
+          [ "fn f() void {", "    {", "        g();", "    }", "    h();", "    i();", "}" ]
+      it "writes the parentheses that the order of the operators needs" $ do
+        text ((a -+ b) -+ c) `shouldBe` "a - b - c"
+        text (a -+ (b -+ c)) `shouldBe` "a - (b - c)"
+        text ((a -* b) -+ (b -* c)) `shouldBe` "a * b - b * c"
+        text ((a -+ b) -* c) `shouldBe` "(a - b) * c"
+        text (Z.Prefix "-" (a -+ b) -* c) `shouldBe` "-(a - b) * c"
+        text (Z.Prefix "!" (Z.Id "g" Z..$ [a -+ b])) `shouldBe` "!g(a - b)"
+        text (Z.Unwrap (Z.Prefix "-" a)) `shouldBe` "(-a).?"
+        text (Z.Op "and" [Z.binary "or" a b, Z.binary "==" (a -+ b) c]) `shouldBe` "(a or b) and a - b == c"
+        text (Z.binary "&" (a -+ b) (Z.num 1)) `shouldBe` "(a - b) & 1"
+      it "writes the parentheses that Zig demands between operators" $ do
+        text (Z.binary "or" (Z.binary "and" a b) c) `shouldBe` "(a and b) or c"
+        text (Z.binary "or" a (Z.binary "or" b c)) `shouldBe` "a or b or c"
+        text (Z.binary "%" (Z.binary "*" a b) c) `shouldBe` "(a * b) % c"
+        text (Z.binary "*" (Z.binary "%" a b) c) `shouldBe` "(a % b) * c"
+        text (Z.binary "+" (Z.binary "%" a b) c) `shouldBe` "a % b + c"
+        text (Z.binary "|" (Z.binary "&" a b) c) `shouldBe` "(a & b) | c"
+        text (Z.binary "==" (Z.binary "==" a b) c) `shouldBe` "(a == b) == c"
+        text (Z.binary "==" (Z.binary "orelse" a b) c) `shouldBe` "(a orelse b) == c"
+        text (Z.If a b c -+ a) `shouldBe` "(if (a) b else c) - a"
+        text (Z.If a (Z.If a b c) (Z.If a b c)) `shouldBe` "if (a) (if (a) b else c) else if (a) b else c"
+        text (Z.binary "orelse" a (Z.Return Nothing)) `shouldBe` "a orelse return"
+      it "gives what the compiler made up a plain name that nothing else has" $
+        f [] [local "$x" a, local "x" b, local "$type" c, local "$1y" a, use "$x", use "x", use "$type", use "$1y"] `shouldBe`
+          [ "fn f() void {", "    const x_: i64 = a;", "    const x: i64 = b;", "    const type_: i64 = c;", "    const _1y: i64 = a;"
+          , "    _ = use(x_);", "    _ = use(x);", "    _ = use(type_);", "    _ = use(_1y);", "}" ]
+      it "imports the modules that the file names, under the last part of their names" $
+        Z.moduleFile [Z.Imports, Z.Const False "x" (Z.Module "a.b" Z..> "x"), Z.Const False "y" (Z.Module "c.b" Z..> "type"), Z.Const False "z" (Z.Module "__builtin__" Z..> "int")] `shouldBe`
+          unlines [ "const B = @import(\"__builtin__\");", "const b = @import(\"a.b\");", "const c_b = @import(\"c.b\");"
+                  , "const x = b.x;", "const y = c_b.@\"type\";", "const z = B.int;" ]
+      it "writes the exports of a struct at the end of the file" $
+        Z.moduleFile [Z.Const True "T" (Z.Struct "struct" [Z.Field "x" i64, Z.Var "y" i64 (Z.num 0), Z.Export (Z.Id "T" Z..> "y") "T_y"]), Z.Const False "z" (Z.num 0)] `shouldBe`
+          unlines [ "pub const T = struct {", "    x: i64,", "    var y: i64 = 0;", "};", "", "const z = 0;", ""
+                  , "comptime { @export(&T.y, .{ .name = \"T_y\" }); }" ]
 
     describe "Zon (build.zig.zon)" $ do
       let deps src = case Zon.parseZon src of
