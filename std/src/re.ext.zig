@@ -44,7 +44,6 @@ const Hashable = common.Hashable;
 const Exception = common.Exception;
 const NoneType = common.Opaque("struct B_NoneType");
 const Dict = common.Opaque("struct B_dict");
-const DictBase = common.Opaque("struct B_dict_base");
 const Match = common.Opaque("struct stdQ_reQ_Match");
 
 const utf = 0x00080000;
@@ -120,7 +119,7 @@ pub const c = struct {
     pub extern fn B_listD_new(capacity: i64) *List;
     pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_dictG_new(hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
-    pub extern fn B_dict_base_setitem(dict: *DictBase, key: Word, value: Word) ?*NoneType;
+    pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern var B_HashableD_strG_witness: *HashableStr;
     pub extern fn stdQ_reQ_MatchG_new(pattern: *Str, string: *Str, start_pos: i64, end_pos: i64, group: *List, named_group: *Dict) *Match;
 };
@@ -292,7 +291,7 @@ const Search = struct {
                 const n = std.mem.readInt(u16, entry[0..2], .big);
                 const name = std.mem.sliceTo(entry[2..size], 0);
                 const value = if (n < spans.len) spans[n].str(subject) else null;
-                _ = c.B_dict_base_setitem(@ptrCast(named), newStr(name), value);
+                _ = c.B_dict_base_setitem(named, newStr(name), value);
                 entry += size;
             }
         }

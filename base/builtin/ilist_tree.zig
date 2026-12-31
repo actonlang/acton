@@ -28,17 +28,30 @@ const add_copy_limit = 2 * width;
 // The extra children that a join leaves in a node
 const slack = 2;
 
-// MAX_LIST_LEN in list.h
 const max_len: i64 = std.math.maxInt(i64) / 8;
 
-extern var B_ValueErrorG_methods: Class;
+// The values of C constants
+pub const c_values = .{
+    .{ "ILIST_BITS", bits },
+    .{ "ILIST_COPY_LIMIT", copy_limit },
+    .{ "ILIST_ADD_COPY_LIMIT", add_copy_limit },
+    .{ "ILIST_SLACK", slack },
+    .{ "MAX_LIST_LEN", max_len },
+};
+
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_ValueErrorG_methods: Class;
+};
 
 // struct B_ilist_tree
-const Tree = extern struct {
+pub const Tree = extern struct {
     root: *const Node,
     tail: [*]const Word,
     shift: u8,
     tail_len: u8,
+
+    pub const c_name = "struct B_ilist_tree";
 
     inline fn tailElems(t: *const Tree) []const Word {
         return t.tail[0..t.tail_len];
@@ -53,12 +66,16 @@ inline fn treeOf(il: *const Ilist) *const Tree {
 const Sizes = extern struct {
     // int64_t in C
     total: [width]usize,
+
+    pub const c_name = "struct B_ilist_sizes";
 };
 
 // struct B_ilist_node
 const Node = extern struct {
     sizes: ?*const Sizes,
     child: [width]?*const anyopaque,
+
+    pub const c_name = "struct B_ilist_node";
 };
 
 inline fn asNode(child: ?*const anyopaque) *const Node {
@@ -92,7 +109,7 @@ pub fn checkLen(n: i64) void {
 }
 
 fn raiseTooLong() noreturn {
-    common.raise(&B_ValueErrorG_methods, "result too long");
+    common.raise(&c.B_ValueErrorG_methods, "result too long");
 }
 
 // A copy of a and then b

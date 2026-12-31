@@ -18,7 +18,9 @@ ACTON_GC_CHECK_FIELDS(struct B_set, B_setG_GCFIELDS, 1);
 void B_setD___serialize__(B_set self, $Serial$state state);
 B_set B_setD___deserialize__(B_set self, $Serial$state state);
 
-// Sets the descriptors of the classes of the tables
+// The classes of the tables, by the binary logarithm of the number of slots
+extern struct $TableG_class B_set_tableG_classes[64];
+// Sets their descriptors
 void B_set_register_tables(void);
 
 // Operations that generated code and the protocol wrappers call
@@ -85,15 +87,3 @@ static inline B_Iterator B_set_iter_init(B_IteratorD_set iter, B_set src) {
     iter->$class = &B_IteratorD_setG_methods;
     return (B_Iterator)iter;
 }
-
-// set.zig and slot_table.zig mirror these C layouts and constants
-_Static_assert(SET_ID == 9, "set.zig: class id");
-_Static_assert(offsetof(struct B_set, hashwit) == 8, "slot_table.zig: Slots");
-_Static_assert(offsetof(struct B_set, table) == 16, "slot_table.zig: Slots");
-_Static_assert(offsetof(struct B_set, numelements) == 24, "slot_table.zig: Slots");
-_Static_assert(offsetof(struct B_set, fill) == 32, "slot_table.zig: Slots");
-_Static_assert(offsetof(struct B_set, mask) == 40, "slot_table.zig: Slots");
-_Static_assert(offsetof(struct B_IteratorD_set, src) == 8, "set.zig: IteratorD_set");
-_Static_assert(offsetof(struct B_IteratorD_set, nxt) == 16, "set.zig: IteratorD_set");
-_Static_assert(offsetof(struct B_SetD_set, W_HashableD_AD_SetD_set) == 56, "set.zig: SetD_set");
-_Static_assert(offsetof(struct B_ShowD_set, W_ShowD_AD_ShowD_set) == 16, "set.zig: ShowD_set");

@@ -129,7 +129,9 @@ members of the C struct itself, as the fields of `struct $SuperG_class` are
 in every class struct. Any other struct field is a C member, and its fields
 are checked as `member.field`. A list of names for an array field names one
 C member for each element: the closures of `function.zig` hold `refs`, an
-array of words, which is `ref0` to `ref7` in C.
+array of words, which is `ref0` to `ref7` in C. An empty name in the list
+leaves that member unchecked: the compiler numbers some members of a witness
+struct, so their names change with the source.
 
 ```zig
 pub const Class = extern struct {

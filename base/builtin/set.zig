@@ -11,6 +11,7 @@ const slot_table = @import("slot_table.zig");
 const dict = @import("dict.zig");
 const int = @import("int.zig");
 const iset = @import("iset.zig");
+const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -20,6 +21,8 @@ const Hashable = common.Hashable;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const List = common.List;
+const ListBase = common.Opaque("struct B_list_base");
+const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const State = common.State;
 const Row = common.Row;
@@ -29,13 +32,15 @@ const Table = slot_table.Table;
 const hashOf = hash_table.hashOf;
 const Iset = iset.Iset;
 
-// SET_ID in registration.h
-const class_id = 9;
+const class_id = registration.id("SET_ID");
 
 // struct B_set
 pub const Set = extern struct {
     class: *Class,
     val: Slots,
+
+    pub const c_name = "struct B_set";
+    pub const c_fields = .{ .val = "" };
 
     fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Set {
         return Set.of(collected(hashwit, wit, iterable));
@@ -46,7 +51,7 @@ pub const Set = extern struct {
         return common.new(Set{ .class = &c.B_setG_methods, .val = s });
     }
 
-    pub fn __init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) Word {
+    pub fn __init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
         const from = collected(hashwit, wit, iterable);
         wbar.store(&s.val.hashwit, hashwit);
         s.val.numelements = from.numelements;
@@ -89,12 +94,12 @@ pub const Set = extern struct {
         return s.val.lookup(x) != null;
     }
 
-    fn add(s: *Set, x: Word) callconv(.c) Word {
+    fn add(s: *Set, x: Word) callconv(.c) ?*NoneType {
         s.val.add(hashOf(s.val.hashwit, x), x);
         return null;
     }
 
-    fn discard(s: *Set, x: Word) callconv(.c) Word {
+    fn discard(s: *Set, x: Word) callconv(.c) ?*NoneType {
         _ = s.val.discard(hashOf(s.val.hashwit, x), x);
         return null;
     }
@@ -104,7 +109,7 @@ pub const Set = extern struct {
         return s.val.pop();
     }
 
-    fn update(s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
+    fn update(s: *Set, wit: *Iterable, other: Word) callconv(.c) ?*NoneType {
         if (other == @as(Word, s)) return null;
         const it = wit.iter(other);
         while (it.next()) |x| _ = s.add(x);
@@ -171,11 +176,13 @@ pub const Set = extern struct {
 };
 
 // struct B_IteratorD_set
-const IteratorD_set = extern struct {
+pub const IteratorD_set = extern struct {
     class: *const Methods = &methods,
     src: ?*Set,
     // The slot to go on at. Slot 0 has no element
     nxt: u64 = 1,
+
+    pub const c_name = "struct B_IteratorD_set";
 
     const Methods = common.IteratorClass(IteratorD_set, Set);
 
@@ -222,7 +229,7 @@ const IteratorD_set = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_set", .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_set", .descriptor = common.descriptor(IteratorD_set), .superclass = &c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -235,6 +242,12 @@ const SetD_set = extern struct {
     class: *Class,
     parents: [6]*anyopaque,
     element: *Hashable,
+
+    pub const c_name = "struct B_SetD_set";
+    pub const c_fields = .{
+        .parents = [_][]const u8{ "W_EqD_AD_Container", "W_EqD_AD_ISet", "W_Ord", "W_Logical", "W_Minus", "W_EqD_AD_Set" },
+        .element = "W_HashableD_AD_SetD_set",
+    };
 
     pub fn __iter__(_: ?*SetD_set, s: *Set) callconv(.c) *Iterator {
         return s.iter();
@@ -260,11 +273,11 @@ const SetD_set = extern struct {
         return a.isdisjoint(b);
     }
 
-    pub fn add(_: ?*SetD_set, s: *Set, x: Word) callconv(.c) Word {
+    pub fn add(_: ?*SetD_set, s: *Set, x: Word) callconv(.c) ?*NoneType {
         return s.add(x);
     }
 
-    pub fn discard(_: ?*SetD_set, s: *Set, x: Word) callconv(.c) Word {
+    pub fn discard(_: ?*SetD_set, s: *Set, x: Word) callconv(.c) ?*NoneType {
         return s.discard(x);
     }
 
@@ -272,12 +285,14 @@ const SetD_set = extern struct {
         return s.pop();
     }
 
-    pub fn update(_: ?*SetD_set, s: *Set, wit: *Iterable, other: Word) callconv(.c) Word {
+    pub fn update(_: ?*SetD_set, s: *Set, wit: *Iterable, other: Word) callconv(.c) ?*NoneType {
         return s.update(wit, other);
     }
 };
 
 const OrdD_SetD_set = opaque {
+    pub const c_name = "struct B_OrdD_SetD_set";
+
     pub fn __eq__(_: ?*OrdD_SetD_set, a: *Set, b: *Set) callconv(.c) bool {
         return a.eq(b);
     }
@@ -304,6 +319,8 @@ const OrdD_SetD_set = opaque {
 };
 
 const MinusD_SetD_set = opaque {
+    pub const c_name = "struct B_MinusD_SetD_set";
+
     pub fn __sub__(_: ?*MinusD_SetD_set, a: *Set, b: *Set) callconv(.c) *Set {
         return a.sub(b);
     }
@@ -314,6 +331,8 @@ const MinusD_SetD_set = opaque {
 };
 
 const LogicalD_SetD_set = opaque {
+    pub const c_name = "struct B_LogicalD_SetD_set";
+
     pub fn __and__(_: ?*LogicalD_SetD_set, a: *Set, b: *Set) callconv(.c) *Set {
         return a.@"and"(b);
     }
@@ -340,6 +359,8 @@ const LogicalD_SetD_set = opaque {
 };
 
 const BoolD_set = opaque {
+    pub const c_name = "struct B_BoolD_set";
+
     pub fn __bool__(_: ?*BoolD_set, s: *Set) callconv(.c) bool {
         return s.bool();
     }
@@ -350,6 +371,9 @@ const ShowD_set = extern struct {
     class: *Class,
     hash: *Hashable,
     element: *Show,
+
+    pub const c_name = "struct B_ShowD_set";
+    pub const c_fields = .{ .hash = "W_HashableD_AD_ShowD_set", .element = "W_ShowD_AD_ShowD_set" };
 
     pub fn __str__(wit: *ShowD_set, s: *Set) callconv(.c) *Str {
         return s.text(wit.element);
@@ -377,7 +401,7 @@ pub fn collected(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: Word) S
 pub fn textOf(s: *const Slots, elements: *Show) *Str {
     const parts = c.B_listD_new(s.numelements);
     for (s.entries()) |*e| {
-        if (!e.isDeleted()) _ = c.B_list_base_append(parts, elements.repr(e.key));
+        if (!e.isDeleted()) _ = c.B_list_base_append(@ptrCast(parts), elements.repr(e.key));
     }
     return c.B_strD_join_par('{', parts, '}');
 }
@@ -438,7 +462,7 @@ var table_classes: [64]hash_table.TableClass = Table.classes("set table");
 
 // Called by $register_builtin
 fn registerTables() callconv(.c) void {
-    hash_table.registerScan(&table_classes, &Table.scan);
+    hash_table.registerScan(Table, &table_classes);
 }
 
 // What this file uses of C
@@ -449,8 +473,8 @@ pub const c = struct {
     pub extern var B_ValueErrorG_methods: Class;
 
     pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *List, x: Word) Word;
-    pub extern fn B_strD_join_par(left: u8, elems: *List, right: u8) *Str;
+    pub extern fn B_list_base_append(list: *ListBase, x: Word) ?*NoneType;
+    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
     pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 };
 

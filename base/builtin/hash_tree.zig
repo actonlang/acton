@@ -35,7 +35,10 @@ const few = 8;
 // A new table is made at base / new_table changes
 const new_table = 4;
 
-extern var B_ValueErrorG_methods: Class;
+// What this file uses of C
+pub const c = struct {
+    pub extern var B_ValueErrorG_methods: Class;
+};
 
 const Shift = u6;
 
@@ -264,10 +267,10 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
                 };
                 const n = node.len(shift);
                 if (equal) return node.splice(0, n + 1, n, n, 0, slot);
-                const c = count(node.children & (bit - 1));
+                const at = count(node.children & (bit - 1));
                 if (node.children & bit != 0) {
-                    const child = t.addSlot(node.child(c), shift + bits, hash, slot);
-                    return node.splice(node.children, node.slots, n, c, 1, @intFromPtr(child));
+                    const child = t.addSlot(node.child(at), shift + bits, hash, slot);
+                    return node.splice(node.children, node.slots, n, at, 1, @intFromPtr(child));
                 }
                 const s = count(node.children) + count(node.slots & (bit - 1));
                 if (node.slots & bit == 0)
@@ -280,9 +283,9 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
                 const res = Index.new(node.children | bit, node.slots & ~bit, n);
                 const to = res.words();
                 const words = node.words();
-                @memcpy(to[0..c], words[0..c]);
-                to[c] = @intFromPtr(two);
-                @memcpy(to[c + 1 .. s + 1], words[c..s]);
+                @memcpy(to[0..at], words[0..at]);
+                to[at] = @intFromPtr(two);
+                @memcpy(to[at + 1 .. s + 1], words[at..s]);
                 @memcpy(to[s + 1 .. n], words[s + 1 .. n]);
                 return res;
             }
@@ -301,7 +304,7 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
             fn append(t: *Tree, e: Entry) void {
                 // A slot has 32 bits for the position
                 if (t.next > std.math.maxInt(u32))
-                    common.raise(&B_ValueErrorG_methods, name ++ ": too many entries");
+                    common.raise(&c.B_ValueErrorG_methods, name ++ ": too many entries");
                 const pos = t.next;
                 t.next += 1;
                 t.set(pos, common.new(Changed{ .entry = e }));
@@ -351,14 +354,14 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
             if (node.slots & bit != 0)
                 return node.splice(node.children, node.slots & ~bit, n, s, 1, null);
             // A child has at least two slots below it, so one is left
-            const c = count(node.children & (bit - 1));
-            const child = removeSlot(node.child(c), shift + bits, hash, pos).?;
+            const at = count(node.children & (bit - 1));
+            const child = removeSlot(node.child(at), shift + bits, hash, pos).?;
             if (count(child.children) != 0 or child.len(shift + bits) != 1)
-                return node.splice(node.children, node.slots, n, c, 1, @intFromPtr(child));
+                return node.splice(node.children, node.slots, n, at, 1, @intFromPtr(child));
             const res = Index.new(node.children & ~bit, node.slots | bit, n);
             const to = res.words();
-            @memcpy(to[0..c], words[0..c]);
-            @memcpy(to[c .. s - 1], words[c + 1 .. s]);
+            @memcpy(to[0..at], words[0..at]);
+            @memcpy(to[at .. s - 1], words[at + 1 .. s]);
             to[s - 1] = child.words()[0];
             @memcpy(to[s..n], words[s..n]);
             return res;
@@ -415,6 +418,8 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
             run_end: i64,
             base: usize,
             leaf: usize,
+
+            pub const c_name = "struct B_IteratorD_" ++ name;
 
             pub fn new(methods: *const common.IteratorClass(Iter, Value), src: *const Value) *Iter {
                 var it: Iter = undefined;
@@ -481,9 +486,9 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
                 // branch
                 const leaf: *const At = @ptrFromInt(it.leaf);
                 const changed: ?*const Changed = @ptrCast(@alignCast(leaf.child[childOf(i, 0)]));
-                if (changed) |c| {
+                if (changed) |own| {
                     @branchHint(.unpredictable);
-                    return &c.entry;
+                    return &own.entry;
                 } else {
                     @branchHint(.unpredictable);
                     return e;
@@ -775,7 +780,7 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
                     continue;
                 }
                 const changed: ?*const Changed = @ptrCast(@alignCast(x));
-                const e = if (changed) |c| &c.entry else e: {
+                const e = if (changed) |own| &own.entry else e: {
                     // d has a change here. Past its table, t can have no entry
                     if (pos >= t.base.len()) continue;
                     break :e &t.base.entries()[pos];

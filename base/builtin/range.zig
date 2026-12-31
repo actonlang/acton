@@ -48,33 +48,37 @@ pub const Range = extern struct {
         return null;
     }
 
-    // $rangeD_U_init in range.h, which generated C inlines: keep the two in step.
-    // A range holds no heap pointers, so it is allocated pointer-free and not
-    // zeroed: this writes every field. Arithmetic wraps, as C is built with
-    // -fwrapv.
-    fn init(self: *Range, start: i64, stop: i64, step: i64) void {
-        if (step == 0) common.c.@"$RAISE"(&zero_step_error);
+    // $rangeD_U_init in range.h, which generated C inlines, as generated Zig
+    // inlines this for a loop: keep the two in step. A range holds no heap
+    // pointers, so it is allocated pointer-free and not zeroed: this writes
+    // every field. start and stop may lie at the edges of int: the span is
+    // computed in u64, which holds the distance between any two i64 and the
+    // size of minInt(i64). range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
+    pub inline fn init(self: *Range, start: i64, stop: i64, step: i64) void {
+        if (step == 0) common.c.@"$RAISE"(&c.B_range_zero_step_error);
+        const first: u64 = @bitCast(start);
+        const last: u64 = @bitCast(stop);
+        const by: u64 = @bitCast(step);
         self.class = &c.B_rangeG_methods;
         self.step = step;
-        // __next__ adds step
+        // next adds step
         self.nxt = start -% step;
-        // The span and the size of the step in u64, which holds the distance
-        // between any two i64 and the size of minInt(i64).
-        // range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
-        const span: u64 = if (step > 0)
-            (if (stop > start) @as(u64, @bitCast(stop)) -% @as(u64, @bitCast(start)) else 0)
+        self.remaining = if (step > 0)
+            (if (start < stop) (last -% first -% 1) / by + 1 else 0)
         else
-            (if (start > stop) @as(u64, @bitCast(start)) -% @as(u64, @bitCast(stop)) else 0);
-        const size: u64 = @abs(step);
-        self.remaining = span / size + @intFromBool(span % size != 0);
+            (if (start > stop) (first -% last -% 1) / (0 -% by) + 1 else 0);
     }
 
-    // As $rangeD_U__next_i64 in range.h, with the value boxed
-    pub fn __next__(self: *Range, out: *Word) callconv(.c) bool {
-        if (self.remaining == 0) return false;
+    // As $rangeD_U__next_i64 in range.h
+    pub inline fn next(self: *Range) ?i64 {
+        if (self.remaining == 0) return null;
         self.remaining -= 1;
         self.nxt +%= self.step;
-        out.* = int.boxed(self.nxt);
+        return self.nxt;
+    }
+
+    pub fn __next__(self: *Range, out: *Word) callconv(.c) bool {
+        out.* = int.boxed(self.next() orelse return false);
         return true;
     }
 
@@ -146,6 +150,7 @@ const BoolD_range = opaque {
 
 // What this file uses of C
 pub const c = struct {
+    pub extern var B_range_zero_step_error: common.Exception;
     pub extern var B_rangeG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
 

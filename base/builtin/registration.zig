@@ -163,47 +163,6 @@ pub const ListIterator = extern struct {
     pub const c_name = "struct B_IteratorD_list";
 };
 
-pub const IlistIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: i64,
-    run_end: i64,
-    base: usize,
-
-    pub const c_name = "struct B_IteratorD_ilist";
-};
-
-// The iterators of the keys, values and items of a dict
-pub const DictIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    data: ?*anyopaque,
-    nxt: c_int,
-
-    pub const c_name = .{ "struct B_IteratorD_dict", "struct B_IteratorD_dict_values", "struct B_IteratorD_dict_items" };
-};
-
-// The iterators of an idict, of its keys, values and items, and of an iset
-pub const TreeIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: i64,
-    end: i64,
-    run_end: i64,
-    base: usize,
-    leaf: usize,
-
-    pub const c_name = .{ "struct B_IteratorD_idict", "struct B_IteratorD_iset" };
-};
-
-pub const SetIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: u64,
-
-    pub const c_name = "struct B_IteratorD_set";
-};
-
 // The class structs that registerBuiltin describes, by name, with the
 // mirrors of their objects
 const described = .{
@@ -211,15 +170,6 @@ const described = .{
     .{ "B_IteratorD_bytearrayG_methods", BytearrayIterator },
     .{ "B_IteratorD_bytesG_methods", StrIterator },
     .{ "B_IteratorD_listG_methods", ListIterator },
-    .{ "B_IteratorD_ilistG_methods", IlistIterator },
-    .{ "B_IteratorD_dictG_methods", DictIterator },
-    .{ "B_IteratorD_dict_valuesG_methods", DictIterator },
-    .{ "B_IteratorD_dict_itemsG_methods", DictIterator },
-    .{ "B_IteratorD_idict_keysG_methods", TreeIterator },
-    .{ "B_IteratorD_idict_valuesG_methods", TreeIterator },
-    .{ "B_IteratorD_idict_itemsG_methods", TreeIterator },
-    .{ "B_IteratorD_setG_methods", SetIterator },
-    .{ "B_IteratorD_isetG_methods", TreeIterator },
 };
 
 // Gives each class of described that has no descriptor yet the one of its
