@@ -93,6 +93,30 @@ pub inline fn store(slot: anytype, value: @TypeOf(slot.*)) void {
     wbar.store(slot, value);
 }
 
+// Checks that Own, the struct that the .ext.zig of a module has for a class,
+// starts with the fields that the attributes of the class in Acton give, by
+// their names, which c_fields has for a field with another one. The witnesses
+// (W_) are the compiler's, and any name will do. The fields after them are the
+// module's own.
+pub fn startsLayout(comptime Class_: type, comptime Own: type) void {
+    const a = @typeInfo(Class_).@"struct".field_names;
+    const b = @typeInfo(Own).@"struct".field_names;
+    const starts = a.len <= b.len and for (a, b[0..a.len]) |x, y| {
+        const attribute = if (@hasDecl(Own, "c_fields") and @hasField(@TypeOf(Own.c_fields), y)) @field(Own.c_fields, y) else y;
+        if (!std.mem.startsWith(u8, x, "W_") and !std.mem.eql(u8, x, attribute)) break false;
+        if (@offsetOf(Class_, x) != @offsetOf(Own, y) or @sizeOf(@FieldType(Class_, x)) != @sizeOf(@FieldType(Own, y))) break false;
+    } else true;
+    if (!starts) @compileError(@typeName(Own) ++ " does not start with the attributes of its class in Acton");
+}
+
+// The same for a class whose objects the generated code lays out, as its
+// __init__ is in Acton: the struct has no other fields
+pub fn sameLayout(comptime Class_: type, comptime Own: type) void {
+    startsLayout(Class_, Own);
+    if (@typeInfo(Class_).@"struct".field_names.len != @typeInfo(Own).@"struct".field_names.len)
+        @compileError(@typeName(Own) ++ " has fields that its class in Acton lacks: only a class whose __init__ is NotImplemented can have them");
+}
+
 // Calls f, a function of the module's own Zig (its .ext.zig), which may know
 // a reference by another type than the generated code
 pub inline fn call(comptime Result: type, comptime f: anytype, args: anytype) Result {
@@ -154,8 +178,10 @@ const Value = common.Opaque("struct B_value");
 
 // The builtin types whose objects are not written in Acton ////////////////////
 
-// The instance structs, by the names of the classes in __builtin__.act. Those
-// of the scalar types also have
+// The instance structs, by the names of the classes in __builtin__.act, for
+// this file and for the .ext.zig of a module. Generated code knows the objects
+// by the types that the compiler declares for them (B), which hold the
+// functions of base for each type. Those of the scalar types also have
 // - Raw: the type of the value
 // - id: the class id of their boxes (registration.h)
 // - box: a value as an object
@@ -196,6 +222,18 @@ pub const native = struct {
     pub const bitarray = bitarray_zig.Bitarray;
     pub const bitset = bitset_zig.Bitset;
 };
+
+const B = @import("acton_decls").@"__builtin__";
+
+// How the declared type Box of a scalar makes an object of a value
+pub fn Boxing(comptime Box: type) type {
+    const Own = @field(native, Box.type_name);
+    return struct {
+        pub inline fn box(x: Box.Raw) (if (Box.Raw == ?*anyopaque) ?*Box else *Box) {
+            return @ptrCast(Own.box(x));
+        }
+    };
+}
 
 const array_zig = array;
 const bitarray_zig = bitarray;
@@ -288,8 +326,9 @@ pub const c_values = .{
 };
 
 const Bytes = common.Bytes;
-const Slice = @import("builtin/slice.zig").Slice;
 const Flatdict = @import("builtin/flatdict.zig").Flatdict;
+// Also one in the frame, for a function that slices
+pub const Slice = @import("builtin/slice.zig").Slice;
 
 // struct B_dict in dict.h
 const Dict = extern struct {
@@ -340,36 +379,36 @@ pub inline fn fixedarray8_make(a0: f64, a1: f64, a2: f64, a3: f64, a4: f64, a5: 
 
 // The str s, whose characters are all ASCII, one constant in the program. The
 // empty str and those of one character are the shared ones of base.
-pub inline fn str(comptime s: []const u8) *common.Str {
-    if (s.len == 0) return &c.null_struct;
-    if (s.len == 1) return &c.ascii_char_strs[s[0]];
+pub inline fn str(comptime s: []const u8) *B.str {
+    if (s.len == 0) return @ptrCast(&c.null_struct);
+    if (s.len == 1) return @ptrCast(&c.ascii_char_strs[s[0]]);
     return strn(s, s.len);
 }
 
 // The str s of nchars characters
-pub inline fn strn(comptime s: []const u8, comptime nchars: i64) *common.Str {
+pub inline fn strn(comptime s: []const u8, comptime nchars: i64) *B.str {
     const literal = struct {
         const object: common.Str = .{ .class = &common.c.B_strG_methods, .nbytes = s.len, .nchars = nchars, .bytes = s.ptr };
     };
-    return @constCast(&literal.object);
+    return @ptrCast(@constCast(&literal.object));
 }
 
-pub inline fn bytes(comptime s: []const u8) *Bytes {
+pub inline fn bytes(comptime s: []const u8) *B.bytes {
     const literal = struct {
         const object: Bytes = .{ .class = &c.B_bytesG_methods, .nbytes = s.len, .bytes = s.ptr };
     };
-    return @constCast(&literal.object);
+    return @ptrCast(@constCast(&literal.object));
 }
 
 // The bytes of a file that the module embeds
-pub inline fn embedded(data: []const u8) *Bytes {
-    return c.actBytesFromCStringLength(@ptrCast(data.ptr), @intCast(data.len));
+pub inline fn embedded(data: []const u8) *B.bytes {
+    return @ptrCast(c.actBytesFromCStringLength(@ptrCast(data.ptr), @intCast(data.len)));
 }
 
 // s == lit, comparing the UTF-8 bytes without making a str (B_str_eq_lit): a
 // str that is a node has no bytes of its own
-pub inline fn strIs(s: ?*common.Str, comptime lit: []const u8) bool {
-    const x = s.?;
+pub inline fn strIs(s: ?*B.str, comptime lit: []const u8) bool {
+    const x = toRef(common.Str, s).?;
     if (x.nbytes != lit.len) return false;
     if (x.bytes) |p| return std.mem.eql(u8, p[0..lit.len], lit);
     return c.B_str_eq_lit_leaves(x, @ptrCast(lit.ptr), lit.len);
@@ -381,26 +420,26 @@ pub inline fn newTuple(values: []const Word) *tuple {
     return tuple.of(values);
 }
 
-pub inline fn newList(values: []const Word) *common.List {
+pub inline fn newList(values: []const Word) *B.list {
     const l = c.B_listD_new(@intCast(values.len));
     l.length = @intCast(values.len);
     if (values.len > 0) {
         wbar.range(@ptrCast(l.data.?), values.len * @sizeOf(Word));
         @memcpy(l.data.?[0..values.len], values);
     }
-    return l;
+    return @ptrCast(l);
 }
 
-pub inline fn newSet(hashable: anytype, values: []const Word) *native.set {
+pub inline fn newSet(hashable: anytype, values: []const Word) *B.set {
     const s = c.B_set_sized(@ptrCast(@alignCast(hashable)), values.len);
     for (values) |x| _ = c.B_set_add(s, x);
-    return s;
+    return @ptrCast(@alignCast(s));
 }
 
-pub inline fn newDict(hashable: anytype, items: []const [2]Word) *Dict {
+pub inline fn newDict(hashable: anytype, items: []const [2]Word) *B.dict {
     const d = c.B_dictG_new(@ptrCast(@alignCast(hashable)), null, null);
     for (items) |kv| _ = c.B_dict_base_setitem(@ptrCast(d), kv[0], kv[1]);
-    return d;
+    return @ptrCast(d);
 }
 
 // Numbers /////////////////////////////////////////////////////////////////////
@@ -451,12 +490,12 @@ pub inline fn convert(comptime Box: type, x: anytype) Box.Raw {
     return @intCast(c.@"$checked_uint_from_u64"(x, max, name));
 }
 
-pub fn bigint(x: i64) *native.bigint {
-    return c.toB_bigint(x);
+pub fn bigint(x: i64) *B.bigint {
+    return @ptrCast(@alignCast(c.toB_bigint(x)));
 }
 
-pub fn bigintText(comptime digits: [:0]const u8) *native.bigint {
-    return c.toB_bigint2(@constCast(digits.ptr));
+pub fn bigintText(comptime digits: [:0]const u8) *B.bigint {
+    return @ptrCast(@alignCast(c.toB_bigint2(@constCast(digits.ptr))));
 }
 
 // Optional scalars ////////////////////////////////////////////////////////////
@@ -669,8 +708,8 @@ pub inline fn idict_items_init(it: *IteratorD_idict, src: anytype) *common.Itera
     return @ptrCast(it);
 }
 
-// struct B_range in range.h
-const Range = extern struct {
+// struct B_range in range.h. One in the frame, for a loop.
+pub const Range = extern struct {
     class: *Class,
     nxt: i64,
     step: i64,
@@ -797,7 +836,7 @@ pub inline fn denseRows(m: anytype, class: anytype, rows: i64, columns: i64) ?[*
     const x = m.?;
     if (rows <= 0 or rows > x._rows or columns > x._columns or !isDense(m, class, x._rows, x._columns)) return null;
     const size = std.math.mul(i64, rows, x._columns) catch return null;
-    return if (size > x._data.?.length) null else floats(x._data);
+    return if (size > arrayD_U__len(x._data)) null else floats(x._data);
 }
 
 // The eight floats from index start on
@@ -951,21 +990,21 @@ comptime {
 // The builtin operations that C has as inline functions, by their C names.
 // worker takes these in place of a symbol.
 const inlined = struct {
-    pub inline fn B_str_len(s: ?*common.Str) i64 {
-        return s.?.nchars;
+    pub inline fn B_str_len(s: ?*B.str) i64 {
+        return toRef(common.Str, s).?.nchars;
     }
 
-    pub inline fn B_bytes_len(s: ?*Bytes) i64 {
-        return s.?.nbytes;
+    pub inline fn B_bytes_len(s: ?*B.bytes) i64 {
+        return toRef(Bytes, s).?.nbytes;
     }
 
-    pub inline fn B_bytearray_len(s: ?*native.bytearray) i64 {
+    pub inline fn B_bytearray_len(s: ?*B.bytearray) i64 {
         return @as(*const Bytearray, @ptrCast(@alignCast(s.?))).nbytes;
     }
 
-    pub inline fn B_str_eq(a: ?*common.Str, b: ?*common.Str) bool {
-        const x = a.?;
-        const y = b.?;
+    pub inline fn B_str_eq(a: ?*B.str, b: ?*B.str) bool {
+        const x = toRef(common.Str, a).?;
+        const y = toRef(common.Str, b).?;
         if (x == y) return true;
         if (x.nbytes != y.nbytes) return false;
         if (x.bytes) |p| if (y.bytes) |q| {
@@ -975,65 +1014,65 @@ const inlined = struct {
         return c.B_str_eq_leaves(x, y);
     }
 
-    pub inline fn B_list_base_len(l: ?*common.List) i64 {
-        return l.?.length;
+    pub inline fn B_list_base_len(l: ?*B.list) i64 {
+        return toRef(common.List, l).?.length;
     }
 
-    pub inline fn B_ilist_len(l: ?*native.ilist) i64 {
+    pub inline fn B_ilist_len(l: ?*B.ilist) i64 {
         return @as(*const Ilist, @ptrCast(@alignCast(l.?))).length;
     }
 
-    pub inline fn B_list_base_iadd(l: ?*common.List, other: ?*common.List) ?*common.List {
+    pub inline fn B_list_base_iadd(l: ?*B.list, other: ?*B.list) ?*B.list {
         _ = c.B_list_base_extend(@ptrCast(l), @ptrCast(other));
         return l;
     }
 
-    pub inline fn B_list_base_irepeat(l: ?*common.List, n: i64) ?*common.List {
+    pub inline fn B_list_base_irepeat(l: ?*B.list, n: i64) ?*B.list {
         c.B_list_base_imul(@ptrCast(l), n);
         return l;
     }
 
-    pub inline fn B_float_bool(x: ?*native.float) bool {
+    pub inline fn B_float_bool(x: ?*B.float) bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_bool_bool(x: ?*native.bool) bool {
+    pub inline fn B_bool_bool(x: ?*B.@"bool") bool {
         return x.?.val;
     }
 
-    pub inline fn B_int_bool(x: ?*native.int) bool {
+    pub inline fn B_int_bool(x: ?*B.int) bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_i32_bool(x: ?*native.i32) bool {
+    pub inline fn B_i32_bool(x: ?*B.@"i32") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_i16_bool(x: ?*native.i16) bool {
+    pub inline fn B_i16_bool(x: ?*B.@"i16") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_i8_bool(x: ?*native.i8) bool {
+    pub inline fn B_i8_bool(x: ?*B.@"i8") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_u64_bool(x: ?*native.u64) bool {
+    pub inline fn B_u64_bool(x: ?*B.@"u64") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_u32_bool(x: ?*native.u32) bool {
+    pub inline fn B_u32_bool(x: ?*B.@"u32") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_u16_bool(x: ?*native.u16) bool {
+    pub inline fn B_u16_bool(x: ?*B.@"u16") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_u8_bool(x: ?*native.u8) bool {
+    pub inline fn B_u8_bool(x: ?*B.@"u8") bool {
         return x.?.val != 0;
     }
 
-    pub inline fn B_u1_bool(x: ?*native.u1) bool {
+    pub inline fn B_u1_bool(x: ?*B.@"u1") bool {
         return x.?.val != 0;
     }
 };
@@ -1099,10 +1138,22 @@ pub const cont_class_init = c.@"$cont_class_init";
 pub const cont_restore = c.@"$cont_restore";
 pub const proc0_class_init = c.@"$proc0_class_init";
 pub const proc0_restore = c.@"$proc0_restore";
-pub const action0_class_init = c.@"$action0_class_init";
-pub const action1_class_init = c.@"$action1_class_init";
-pub const action2_class_init = c.@"$action2_class_init";
-pub const action3_class_init = c.@"$action3_class_init";
+pub inline fn action0_class_init(methods: *function.Action0Class, class_name: [*:0]u8, asyn: anytype, restore: *const ActionRestore) void {
+    c.@"$action0_class_init"(methods, class_name, @ptrCast(asyn), restore);
+}
+
+pub inline fn action1_class_init(methods: *function.Action1Class, class_name: [*:0]u8, asyn: anytype, restore: *const ActionRestore) void {
+    c.@"$action1_class_init"(methods, class_name, @ptrCast(asyn), restore);
+}
+
+pub inline fn action2_class_init(methods: *function.Action2Class, class_name: [*:0]u8, asyn: anytype, restore: *const ActionRestore) void {
+    c.@"$action2_class_init"(methods, class_name, @ptrCast(asyn), restore);
+}
+
+pub inline fn action3_class_init(methods: *function.Action3Class, class_name: [*:0]u8, asyn: anytype, restore: *const ActionRestore) void {
+    c.@"$action3_class_init"(methods, class_name, @ptrCast(asyn), restore);
+}
+
 pub const action_r1_restore = c.@"$action_r1_restore";
 
 // A new closure of layout Refs, one of those above, that holds refs
@@ -1165,24 +1216,24 @@ inline fn toRef(comptime T: type, x: anytype) ?*T {
 // Generated code passes these any reference: an actor of its own class, a
 // closure or null.
 
-pub inline fn ASYNC(actor: anytype, cont: anytype) ?*native.Msg {
-    return c.@"$ASYNC"(toRef(ActorHeader, actor), toRef(Cont, cont));
+pub inline fn ASYNC(actor: anytype, cont: anytype) ?*B.Msg {
+    return @ptrCast(@alignCast(c.@"$ASYNC"(toRef(ActorHeader, actor), toRef(Cont, cont))));
 }
 
-pub inline fn AFTER(delay: anytype, cont: anytype) ?*native.Msg {
-    return c.@"$AFTER"(toRef(native.float, delay), toRef(Cont, cont));
+pub inline fn AFTER(delay: anytype, cont: anytype) ?*B.Msg {
+    return @ptrCast(@alignCast(c.@"$AFTER"(toRef(native.float, delay), toRef(Cont, cont))));
 }
 
-pub inline fn AFTER_NOW(delay: anytype, cont: anytype) ?*native.Msg {
-    return c.@"$AFTER_NOW"(toRef(native.float, delay), toRef(Cont, cont));
+pub inline fn AFTER_NOW(delay: anytype, cont: anytype) ?*B.Msg {
+    return @ptrCast(@alignCast(c.@"$AFTER_NOW"(toRef(native.float, delay), toRef(Cont, cont))));
 }
 
 pub inline fn AWAIT(cont: anytype, msg: anytype) R {
     return c.@"$AWAIT"(toRef(Cont, cont), toRef(native.Msg, msg));
 }
 
-pub inline fn COMPLETED(value: anytype) ?*native.Msg {
-    return c.@"$COMPLETED"(toRef(anyopaque, value));
+pub inline fn COMPLETED(value: anytype) ?*B.Msg {
+    return @ptrCast(@alignCast(c.@"$COMPLETED"(toRef(anyopaque, value))));
 }
 
 pub inline fn CONSTCONT(value: anytype, cont: anytype) ?*Cont {
@@ -1196,7 +1247,11 @@ pub inline fn PUSH_C(cont: anytype) R {
 pub const PUSHF_C = PUSH_C;
 pub const POP_C = c.@"$POP_C";
 pub const DROP_C = c.@"$DROP_C";
-pub const ConstructionBegin = c.@"$ConstructionBegin";
+
+pub inline fn ConstructionBegin() ?*B.Actor {
+    return @ptrCast(c.@"$ConstructionBegin"());
+}
+
 
 pub inline fn ConstructionEnter(actor: anytype) ?*NoneType {
     return c.@"$ConstructionEnter"(toRef(ActorHeader, actor));
@@ -1337,11 +1392,17 @@ pub const dregister = c.@"$dregister";
 
 // Formatting //////////////////////////////////////////////////////////////////
 
-pub const FORMAT_len = c.@"$FORMAT_len";
-pub const None_str = &c.B_None_str;
-pub const str_from_str = c.B_str_from_str;
-pub const str_concat = c.B_str_concat;
-pub const bytes_concat = c.B_bytes_concat;
+pub const FORMAT_len = declared(c, "$FORMAT_len", *const fn ([*:0]const u8, i64, ...) callconv(.c) *B.str);
+pub const None_str = declared(c, "B_None_str", **B.str);
+pub const str_from_str = declared(c, "B_str_from_str", *const fn (?*B.str) callconv(.c) *B.str);
+pub const str_concat = declared(c, "B_str_concat", *const fn (i64, [*]const *B.str) callconv(.c) *B.str);
+pub const bytes_concat = declared(c, "B_bytes_concat", *const fn (i64, [*]const *B.bytes) callconv(.c) *B.bytes);
+
+// name of C, which declarations has as well, by the types of generated code
+fn declared(comptime declarations: type, comptime name: []const u8, comptime T: type) T {
+    if (!@hasDecl(declarations, name)) @compileError(name ++ " is not declared");
+    return @extern(T, .{ .name = name });
+}
 
 // Protocol witnesses of the types that Acton does not declare /////////////////
 

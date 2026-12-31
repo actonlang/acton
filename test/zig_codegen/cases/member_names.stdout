@@ -1,0 +1,8 @@
+1 attribute 1.5 method argument, attribute function argument
+2 True
+argument!? module!? rt std fn 64 str 1
+10 attribute 1.5 method argument, attribute function argument
+11 True
+argument!? module!? sub rt std fn 64 str 10
+method newact
+42 43 method Class of an actor

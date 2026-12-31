@@ -1,0 +1,86 @@
+import time
+
+# The struct of a class in generated Zig holds its methods, and names of the
+# compiler's own beside them: Class, methods, new and newact. Here attributes
+# and methods have those names, and those of functions, imports, local
+# variables, Zig's words and types.
+
+def parse(x: str) -> str:
+    return "function " + x
+
+class Other(object):
+    value: int
+
+    def __init__(self, value: int):
+        self.value = value
+
+class Names(object):
+    new: int
+    methods: str
+    Class: float
+
+    def __init__(self, new: int, methods: str = "attribute"):
+        self.new = new
+        self.methods = methods
+        self.Class = 1.5
+
+    def parse(self, x: str) -> str:
+        return "method " + x + ", " + self.methods
+
+    def other(self) -> Other:
+        return Other(self.new + 1)
+
+    def time(self) -> bool:
+        before = time.monotonic()
+        return time.monotonic() >= before
+
+    def local(self, parse: str) -> str:
+        Other = parse + "!"
+        module = Other + "?"
+        return module
+
+    def module(self) -> str:
+        return self.local("module")
+
+    def rt(self) -> str:
+        return "rt"
+
+    def std(self) -> str:
+        return "std"
+
+    def fn(self) -> str:
+        return "fn"
+
+    def i64(self) -> int:
+        return 64
+
+    def str(self) -> str:
+        return "str %d" % self.new
+
+class Sub(Names):
+    def rt(self) -> str:
+        return "sub " + Names.rt(self)
+
+    def newact(self) -> str:
+        return "method newact"
+
+actor Counter(new: int):
+    var methods = new
+
+    def newact() -> int:
+        methods += 1
+        return methods
+
+    def Class() -> str:
+        return "method Class of an actor"
+
+actor main(env):
+    action def __startup__():
+        for x in [Names(1), Sub(10)]:
+            print(x.new, x.methods, x.Class, x.parse("argument"), parse("argument"))
+            print(x.other().value, x.time())
+            print(x.local("argument"), x.module(), x.rt(), x.std(), x.fn(), x.i64(), x.str())
+        print(Sub(3).newact())
+        c = Counter(41)
+        print(c.newact(), c.newact(), c.Class())
+        env.exit(0)

@@ -252,12 +252,20 @@ function calls the one in the file through `rt.call`, which casts
 references and stops the build when a scalar or the number of parameters
 does not match the Acton declaration.
 
-Generated Zig reads and writes the attributes of an object as fields of its
-instance struct, also those of a class of another module, so a struct in an
-`.ext.zig` has the attributes that the Acton source declares under their
-Acton names. With `--zig-codegen` no class can have its struct in C: the build
-stops at a class whose `__init__` is `NotImplemented` in a module with an
-`.ext.c`.
+An instance struct in an `.ext.zig` starts with `class` and the attributes that
+the class declares in Acton, if any, in the same order and with the same names
+(or with the Acton names in `c_fields`), and may have more fields after them.
+Generated Zig, also that of other modules, has a struct of its own for the
+class with the declared attributes only, and makes objects of the size of the
+one in the `.ext.zig`. The build stops:
+
+- if the struct in the `.ext.zig` does not start with the declared attributes,
+- if it has more fields but `__init__` is written in Acton, where the compiler
+  lays out the objects,
+- if a class subclasses a class with its struct in an `.ext.zig`, as the
+  attributes of the subclass would have the place of the other fields,
+- if `__init__` is `NotImplemented` in a module with an `.ext.c`: with
+  `--zig-codegen` no class can have its struct in C.
 
 A module of base has its `.ext.zig` in `base/src`, as a part of base's own
 Zig: it imports the files of base by their paths and exports its own
@@ -279,6 +287,41 @@ does not know.
 base's files: it makes a `c_checks.zig` that lists them and includes the
 generated header of each module, from which `c_checker.zig` writes the C.
 Their tags are the same as those of base's files.
+
+## The structs in generated Zig
+
+The Zig that the compiler generates for a class is one struct. It has the
+fields of the attributes, and what belongs to the class:
+
+```zig
+const Parser = extern struct {
+    class: *Class,
+    cmd: ?*B.str,
+    ...
+
+    const Class = extern struct { ... };    // the struct of the methods table
+
+    fn parse(self: ?*Parser, argv: ?*B.list) callconv(.c) ?*Args { ... }
+    fn new(cmd: ?*B.str) callconv(.c) ?*Parser { ... }
+
+    var methods: Class = std.mem.zeroes(Class);
+};
+```
+
+An actor has `newact` as well. `Class`, `methods`, `new` and `newact` get an
+underscore at the end in a class with an attribute of that name.
+
+Other modules see the class through the declaration file of its module, which
+has the same struct with links to the C symbols in place of the functions:
+`argparse.Parser.new(cmd)` calls `stdQ_argparseQ_ParserG_new`. So modules are
+still compiled apart from each other.
+
+The types of `__builtin__` that are not written in Acton, such as `str`, `list`
+and `slice`, have a struct there too. It holds links to the functions of base,
+as in `B.list.append(xs, x)`, whether base has them in Zig or in C. Generated
+Zig sees none of the fields of such an object but `class`, and `val` of a
+scalar. `rt.zig` reads the others by the structs in `rt.native`, and gives its
+results the types of the declaration file, which it imports as `acton_decls`.
 
 ## Types
 

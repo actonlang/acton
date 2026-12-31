@@ -20,6 +20,7 @@ fn putLibrary(paths: *Declarations, b: *std.Build, library: *std.Build.Step.Comp
     const decls = dependency.step.owner.modules.get("acton_decls") orelse return;
     var it = decls.import_table.iterator();
     while (it.next()) |entry| {
+        if (!std.mem.endsWith(u8, entry.key_ptr.*, ".h")) continue;
         const module = entry.value_ptr.*;
         put(paths, b, entry.key_ptr.*[0 .. entry.key_ptr.len - ".h".len], .{
             .file = module.root_source_file.?,
@@ -39,8 +40,10 @@ fn putLibrary(paths: *Declarations, b: *std.Build, library: *std.Build.Step.Comp
 // Acton module has one declaration file in a build, as its C symbols carry
 // its name. Declaration files import acton_zig (generated.zig) and
 // acton_decls, and that of a module with Zig of its own (exts) imports it as
-// ext, built in ext_optimize. Call it once everything is linked: Zig caches
-// the dependency graph.
+// ext, built in ext_optimize. rt, a part of acton_zig, hands out objects of the
+// builtin types by their declarations, so acton_decls comes with an acton_zig
+// of its own that imports it. Call it once everything is linked: Zig caches the
+// dependency graph.
 pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_path: std.Build.LazyPath, files: []const []const u8, exts: Exts, acton_zig: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, ext_optimize: std.builtin.Optimize) *std.Build.Module {
     var paths: Declarations = .empty;
     for (files) |file| {
@@ -78,6 +81,8 @@ pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_
         .target = target,
         .optimize = optimize,
     });
+    const zig = withDeclarations(b, acton_zig, hub);
+    hub.addImport("acton_zig", zig);
     var it = paths.iterator();
     while (it.next()) |entry| {
         const module = b.createModule(.{
@@ -85,7 +90,7 @@ pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_
             .target = target,
             .optimize = optimize,
         });
-        module.addImport("acton_zig", acton_zig);
+        module.addImport("acton_zig", zig);
         module.addImport("acton_decls", hub);
         if (entry.value_ptr.ext) |own| {
             const ext = b.createModule(.{
@@ -93,12 +98,21 @@ pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_
                 .target = target,
                 .optimize = own.optimize,
             });
-            ext.addImport("acton_zig", acton_zig);
+            ext.addImport("acton_zig", zig);
             module.addImport("ext", ext);
         }
         hub.addImport(b.fmt("{s}.h", .{entry.key_ptr.*}), module);
     }
     return hub;
+}
+
+// acton_zig with decls as its acton_decls
+fn withDeclarations(b: *std.Build, acton_zig: *std.Build.Module, decls: *std.Build.Module) *std.Build.Module {
+    const zig = b.createModule(.{ .root_source_file = acton_zig.root_source_file });
+    var it = acton_zig.import_table.iterator();
+    while (it.next()) |entry| zig.addImport(entry.key_ptr.*, entry.value_ptr.*);
+    zig.addImport("acton_decls", decls);
+    return zig;
 }
 
 // The Acton module of path, a path under out/types without its extension:
@@ -118,10 +132,10 @@ fn put(paths: *Declarations, b: *std.Build, name: []const u8, declaration: Decla
 }
 
 // Add one object per module to library. A module imports base's Zig
-// (acton_zig, generated.zig), the declarations (acton_decls) and Zig of its
+// (acton_zig, generated.zig, as decls has it), the declarations (acton_decls) and Zig of its
 // own (ext): see addDeclarations. A module that has some is built in the mode
 // of that Zig, which it holds.
-pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []const []const u8, project_path: std.Build.LazyPath, acton_zig: *std.Build.Module, decls: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize) void {
+pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []const []const u8, project_path: std.Build.LazyPath, decls: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize) void {
     for (sources) |source| {
         const name = moduleName(b, source[0 .. source.len - ".zig".len]);
         const declaration = decls.import_table.get(b.fmt("{s}.h", .{name}));
@@ -137,6 +151,12 @@ pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []co
             .link_libc = true,
             .pic = library.root_module.pic,
         });
+        // __builtin__ declares the builtin types itself
+        const acton_zig = if (std.mem.eql(u8, name, "__builtin__")) own: {
+            const self = b.createModule(.{ .root_source_file = b.addWriteFiles().add("builtin_decls.zig", "pub const @\"__builtin__\" = @import(\"acton_module\");\n") });
+            self.addImport("acton_module", module);
+            break :own withDeclarations(b, decls.import_table.get("acton_zig").?, self);
+        } else decls.import_table.get("acton_zig").?;
         module.addImport("acton_zig", acton_zig);
         module.addImport("acton_decls", decls);
         if (ext) |own| module.addImport("ext", own);
@@ -144,6 +164,7 @@ pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []co
         // in Acton, but for those that are Zig's own (ZigTidy.hs)
         var others = decls.import_table.iterator();
         while (others.next()) |entry| {
+            if (!std.mem.endsWith(u8, entry.key_ptr.*, ".h")) continue;
             const other = entry.key_ptr.*[0 .. entry.key_ptr.len - ".h".len];
             for ([_][]const u8{ "std", "root", "builtin" }) |own| {
                 if (std.mem.eql(u8, other, own)) break;

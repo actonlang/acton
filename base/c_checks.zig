@@ -4,6 +4,9 @@
 
 const checker = @import("c_checker.zig");
 
+// For the declarations of the builtin types that rt.zig imports (build.zig)
+pub const rt = @import("rt.zig");
+
 // The files that the check covers, with their names for the messages
 const files = .{
     .{ "builtin/common.zig", @import("builtin/common.zig") },

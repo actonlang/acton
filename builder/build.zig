@@ -586,9 +586,9 @@ pub fn build(b: *std.Build) void {
             }
         }
         const decls = codegen.addDeclarations(b, libActonProject, project_path, decl_files.items, exts, acton_zig, target, optimize, optimize);
-        codegen.addSources(b, libActonProject, zig_files.items, project_path, acton_zig, decls, target, optimize);
+        codegen.addSources(b, libActonProject, zig_files.items, project_path, decls, target, optimize);
         for (zig_libraries.items) |entry| {
-            codegen.addSources(b, entry.library, entry.sources, project_path, acton_zig, decls, target, optimize);
+            codegen.addSources(b, entry.library, entry.sources, project_path, decls, target, optimize);
         }
     }
 
