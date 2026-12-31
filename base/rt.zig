@@ -594,6 +594,23 @@ pub inline fn next(it: anytype) ?Word {
     return if (i.class.method.__next__(i, &val)) val else null;
 }
 
+// The place of a loop in a list. The body can change the list, also through
+// another reference, so each step reads its length and elements again.
+pub const ListIterator = struct {
+    list: *const common.List,
+    index: usize = 0,
+
+    pub inline fn init(list: anytype) ListIterator {
+        return .{ .list = toRef(common.List, list).? };
+    }
+
+    pub inline fn next(self: *ListIterator) ?Word {
+        if (self.index >= self.list.length) return null;
+        defer self.index += 1;
+        return self.list.data.?[self.index];
+    }
+};
+
 // A step of an iterator that is no loop: whether there is a value, and the
 // value
 pub fn Maybe(comptime T: type) type {
@@ -607,7 +624,6 @@ pub fn Maybe(comptime T: type) type {
     };
 }
 
-pub const IteratorD_list = registration.ListIterator;
 pub const IteratorD_ilist = ilist.IteratorD_ilist;
 pub const IteratorD_dict = dict.IteratorD_dict;
 pub const IteratorD_dict_values = dict.IteratorD_dict_values;
@@ -623,10 +639,6 @@ pub const IteratorD_bitarray = bitarray.IteratorD_bitarray;
 pub const IteratorD_bitset = bitset.IteratorD_bitset;
 
 // These set up an iterator over src and return it
-
-pub inline fn list_base_iter_init(it: *IteratorD_list, src: anytype) *common.Iterator {
-    return c.B_list_base_iter_init(it, toRef(anyopaque, src));
-}
 
 pub inline fn ilist_iter_init(it: *IteratorD_ilist, src: anytype) *common.Iterator {
     return c.B_ilist_iter_init(it, toRef(native.ilist, src));
@@ -959,6 +971,13 @@ const inlined = struct {
 
     pub inline fn B_list_base_len(l: ?*B.list) i64 {
         return toRef(common.List, l).?.length;
+    }
+
+    pub inline fn B_list_base_getitem(l: ?*B.list, n: i64) Word {
+        const list = toRef(common.List, l).?;
+        const index = if (n < 0) list.length + n else n;
+        if (index < 0 or index >= list.length) c.B_IndexError_raise(index, @constCast(&c.list_getitem_msg));
+        return list.data.?[@intCast(index)];
     }
 
     pub inline fn B_ilist_len(l: ?*B.ilist) i64 {
@@ -1436,7 +1455,6 @@ pub const c = struct {
     pub extern var B_IteratorD_idict_keysG_methods: Class;
     pub extern var B_IteratorD_idict_valuesG_methods: Class;
     pub extern var B_IteratorD_idict_itemsG_methods: Class;
-    pub extern fn B_list_base_iter_init(it: *IteratorD_list, src: Word) *common.Iterator;
     pub extern fn B_ilist_iter_init(it: *IteratorD_ilist, src: ?*native.ilist) *common.Iterator;
     pub extern fn B_str_iter_init(it: *IteratorD_str, src: ?*common.Str) *common.Iterator;
     pub extern fn B_bytes_iter_init(it: *common.Opaque("struct B_IteratorD_bytes"), src: ?*Bytes) *common.Iterator;
@@ -1446,6 +1464,8 @@ pub const c = struct {
     pub extern fn @"$dictD_U_items_init"(it: *IteratorD_dict_items, src: Word) *common.Iterator;
     pub extern fn B_iset_iter_start(it: *IteratorD_iset, src: ?*native.iset) void;
     pub extern fn B_idict_iter_start(it: *IteratorD_idict, src: ?*native.idict) void;
+    pub extern const list_getitem_msg: common.Str;
+    pub extern fn B_IndexError_raise(index: i64, message: ?*common.Str) noreturn;
     pub extern fn B_array_index_error(index: i64) noreturn;
     pub extern fn B_bitarray_index_error(index: i64) noreturn;
 

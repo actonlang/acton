@@ -181,6 +181,17 @@ zigCodeGenTests = testGroup "Zig code generation"
         assertBool (name ++ " counts integers") (any (`isInfixOf` body name) ["G_counter: u64", "_range = rt.bounds("])
         assertBool (name ++ " has no range object") (not (runtimeRange `isInfixOf` body name))
       assertBool "dynamic steps retain the runtime iterator" (runtimeRange `isInfixOf` body "dynamic_step")
+  , testCase "only a loop's own iterator over a list skips dispatch" $ do
+      zig <- zigOf "zig_codegen/cases" "iterators"
+      let body name = unlines $ takeWhile (/= "}") $ dropWhile (not . isPrefixOf ("fn " ++ name ++ "(")) (lines zig)
+          own = "rt.ListIterator = .init("
+          dispatch = "rt.next("
+      forM_ ["joined", "in_try"] $ \name -> do
+        assertBool (name ++ " has an iterator of its own") (own `isInfixOf` body name)
+        assertBool (name ++ " needs no dispatch") (not (dispatch `isInfixOf` body name))
+      forM_ ["generic", "named"] $ \name -> do
+        assertBool (name ++ " has no iterator of its own") (not (own `isInfixOf` body name))
+        assertBool (name ++ " dispatches") (any (`isInfixOf` body name) [dispatch, "__next__"])
   , testCase "loops over arrays of floats have a fast version" $ do
       -- What the fast version of each function has. The loop as it is written
       -- comes after it, with a check of every index.
