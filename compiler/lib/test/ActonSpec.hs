@@ -6684,7 +6684,7 @@ main = do
         , "rt.str(\"\")"
         , "rt.str(\"a\")"
         , "rt.str(\"many\")"
-        , "rt.FORMAT_len(\"%ld of %s\", 9, "
+        , "rt.format(\"%d of %s\", .{ "
         ]
       testCodeGenContains env0 "bytes_literals"
         [ "rt.bytes(\"abc\")"

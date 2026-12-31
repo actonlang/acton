@@ -185,13 +185,9 @@ inline fn digits(letter: u8, comptime bits: u6, wit: *Integral, x: Word) *Str {
     return res;
 }
 
-// Surrogates are not chars and have no UTF-8 encoding
 fn chr(wit: *Integral, x: Word) callconv(.c) *Str {
-    const message = "chr: argument is not a valid Unicode code point";
-    var char: [4]u8 = undefined;
-    const code_point = std.math.cast(u21, wit.int(x)) orelse common.raise(&c.B_ValueErrorG_methods, message);
-    _ = std.unicode.utf8Encode(code_point, &char) catch common.raise(&c.B_ValueErrorG_methods, message);
-    return str.charFrom(&char);
+    return str.fromCodePoint(wit.int(x)) orelse
+        common.raise(&c.B_ValueErrorG_methods, "chr: argument is not a valid Unicode code point");
 }
 
 fn ord(s: *Str) callconv(.c) i64 {

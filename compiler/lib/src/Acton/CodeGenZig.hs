@@ -35,6 +35,7 @@ import qualified Data.Set as Set
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Int (Int64)
 import Data.Word (Word8)
+import Data.Char (isDigit)
 import Numeric (showHex)
 import qualified Acton.Env
 import Utils
@@ -70,7 +71,7 @@ import Acton.CodeGen ( GenEnv, genEnv, gdefine, ldefine, classdefine, setRet,
                        boxedRepType, isUnboxedRep, unboxedVar, unboxedField,
                        rawExpr, boxedExpr,
                        genCallableType, targetType,
-                       staticWitnessName, formatLit, adjust,
+                       staticWitnessName, adjust,
                        gname )
 import Prelude hiding ((<>))
 
@@ -607,7 +608,7 @@ refType env (Call _ f _ KwdNil)
     Just t <- lookup (nstr (noq q)) results
                                     = Just t
   where msg                         = refTo (btn env "B_Msg")
-        results                     = [ ("ASYNC",msg), ("AFTER",msg), ("AFTER_NOW",msg), ("COMPLETED",msg), ("CONSTCONT",refTo (rt "Cont")),
+        results                     = [ ("ASYNC",msg), ("AFTER",msg), ("AFTER_NOW",msg), ("COMPLETED",msg), ("CONSTCONT",refTo (rt "Cont")), ("FORMAT",gen env tStr),
                                         ("ConstructionBegin", refTo (btn env "B_Actor")) ]
 refType env (Call _ (TApp _ (Var _ q) [t]) PosNil KwdNil)
   | q == primNEWACTOR               = knownRef env t
@@ -2105,9 +2106,8 @@ genCall env ts (Var _ n) (PosArg e PosNil)
   | n == primISNONE0                = zIsNone env True (PosArg e PosNil)
   | n == primISNOTNONE0             = zIsNone env False (PosArg e PosNil)
 genCall env [row] (Var _ n) (PosArg s@Strings{} (PosArg tup PosNil))
-  | n == primFORMAT                 = rt "FORMAT_len" .$ (zigBytes fmt : num (length fmt) : castLit env s (flatten tup))
-  where fmt                         = CG.literalTokenBytes (sval (formatLit s))
-        flatten (Tuple _ p KwdNil)  = p
+  | n == primFORMAT                 = rt "format" .$ [zigBytes (CG.literalTokenBytes (sval s)), Z.Items (formatArgs env (concat (sval s)) (flatten tup))]
+  where flatten (Tuple _ p KwdNil)  = p
         flatten e                   = foldr PosArg PosNil $ map (DotI l0 e) [0..]
 genCall env [t] (Var _ n) PosNil
   | n == primNEWACTOR               = zNewActor env t
@@ -3422,36 +3422,28 @@ instance Gen Pattern where
       | otherwise                   = genLocal env n
     gen env p                       = error ("Internal error: CodeGenZig.gen for Pattern: " ++ prstr p)
 
--- $FORMAT argument lowering (mirrors CodeGen.castLit)
-castLit                             :: GenEnv -> Expr -> PosArg -> [Z.Expr]
-castLit env (Strings l ss) p        = format (concat ss) p
-  where format [] p                 = []
-        format ('%':s) p            = flags s p
-        format (c:s) p              = format s p
-        flags (f:s) p
-          | f `elem` "#0- +"        = flags s p
-        flags s p                   = width s p
-        width ('*':s) (PosArg e p)  = count e : dot2 s p
-        width (n:s) p
-          | n `elem` "123456789"    = let (n',s') = span (`elem` "0123456789") s in dot2 s' p
-        width s p                   = dot2 s p
-        dot2 ('.':s) p              = prec s p
-        dot2 s p                    = len s p
-        prec ('*':s) (PosArg e p)   = count e : len s p
-        prec (n:s) p
-          | n `elem` "0123456789"   = let (n',s') = span (`elem` "0123456789") s in len s' p
-        prec s p                    = len s p
-        len (l:s) p
-          | l `elem` "hlL"          = conv s p
-        len s p                     = conv s p
-        conv (t:s) (PosArg e p)
-          | t `elem` "diouxXc"      = zUnboxVal env tInt (gen env e) : format s p
-        conv (t:s) (PosArg e p)
-          | t `elem` "eEfFgG"       = zUnboxVal env tFloat (gen env e) : format s p
-        conv (t:s) (PosArg e p)
-          | t `elem` "rsa"          = castTo env tStr e : format s p
-        conv ('%':s) p              = format s p
-        count e                     = asType (Z.Lit "c_int") (at "intCast" [zUnboxVal env tInt (gen env e)])
+-- The arguments of a format of the % operator, each as the conversion that
+-- takes it reads it: an integer, a float or a str
+formatArgs                          :: GenEnv -> String -> PosArg -> [Z.Expr]
+formatArgs env s p                  = text s p
+  where text ('%':s) p              = width (dropWhile (`elem` "#0- +") s) p
+        text (_:s) p                = text s p
+        text [] p                   = []
+        width ('*':s) (PosArg e p)  = int e : precision s p
+        width s p                   = precision (dropWhile isDigit s) p
+        precision ('.':'*':s) (PosArg e p)
+                                    = int e : letter s p
+        precision ('.':s) p         = letter (dropWhile isDigit s) p
+        precision s p               = letter s p
+        letter (c:s) p
+          | c `elem` "hlL"          = letter s p
+          | c == '%'                = text s p
+        letter (c:s) (PosArg e p)
+          | c `elem` "eEfFgG"       = genRawExprAs env tFloat e : text s p
+          | c `elem` "rsa"          = zWordArg env e : text s p
+          | otherwise               = int e : text s p
+        letter s p                  = error ("CodeGenZig.formatArgs: " ++ show s)
+        int                         = genRawExprAs env tInt
 
 -- String literals -------------------------------------------------------------------------------------
 

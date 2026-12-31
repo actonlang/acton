@@ -65,7 +65,6 @@ pub const c = struct {
     pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
     pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
     pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
-    pub extern fn @"$FORMAT"(format: [*:0]const u8, ...) *Str;
     pub extern var acton__allocator: Allocator;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count1(size: usize) ?*anyopaque;

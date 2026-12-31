@@ -13,6 +13,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
+const str_format = @import("str_format.zig");
 const Bool = @import("bool.zig").Bool;
 const bigint = @import("bigint.zig");
 const Complex = @import("complex.zig").Complex;
@@ -105,7 +106,7 @@ pub const Float = extern struct {
 
     // str and repr, which are the same
     fn text(self: *Float) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("%g", self.val);
+        return str_format.format("%g", &.{.of(self.val)});
     }
 };
 
@@ -155,7 +156,7 @@ const RealFloatD_float = opaque {
 
     pub fn __pow__(_: ?*RealFloatD_float, a: *Float, b: *Float) callconv(.c) *Float {
         if (b.val < 0)
-            common.raiseValueError(common.c.@"$FORMAT"("int.__pow__: negative exponent %f ", b.val));
+            common.raiseValueError(str_format.format("int.__pow__: negative exponent %f ", &.{.of(b.val)}));
         return Float.box(c.exp(b.val * c.log(a.val)));
     }
 

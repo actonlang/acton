@@ -65,25 +65,24 @@ B_str actStrUnfilled(int64_t nchars, int64_t nbytes);
 // reports the error in another way.
 const char *actStrToCString(B_str s, B_ValueError nul_error);
 
+// The str that printf would print
 B_str $FORMAT(const char *format, ...);
 
-// Format for the % operator and interpolated strings: the format is nbytes long
-// and %s, %r and %a take a B_str, so NUL bytes survive (see str_format.zig).
-B_str $FORMAT_len(const char *format, int64_t nbytes, ...);
-
-// The arguments of $FORMAT_len, which str_format.zig reads in order through
-// the functions here, as Zig has no va_list on every target
-struct format_args {
-    va_list list;
+// A value to format. kind says which member value has: 0 for as_int, 1 for
+// as_float and 2 for as_str.
+struct format_arg {
+    int64_t kind;
+    union {
+        int64_t as_int;
+        double as_float;
+        B_str as_str;
+    } value;
 };
-int format_args_int(struct format_args *args);
-int64_t format_args_int64(struct format_args *args);
-double format_args_double(struct format_args *args);
-B_str format_args_str(struct format_args *args);
 
-// The str of the format and arguments of $FORMAT_len. sizing holds the same
-// arguments as args.
-B_str str_format(const char *format, int64_t nbytes, struct format_args *sizing, struct format_args *args);
+// The str that a format of the % operator, nbytes long, makes of its nargs
+// arguments. Generated code calls it for that operator and for interpolated
+// strings.
+B_str str_format(const uint8_t *format, int64_t nbytes, const struct format_arg *args, int64_t nargs);
 
 // The str of the text that a function like printf wrote into s, a new str
 // with room for it: n is what that function returned. A negative n raises

@@ -1221,6 +1221,14 @@ pub inline fn charFrom(p: [*]const u8) *Str {
     return longChar(p, byteLength(p[0]));
 }
 
+// The str of the char with code point n, or null if there is none. Surrogates
+// are not chars and have no UTF-8 encoding.
+pub fn fromCodePoint(n: i64) ?*Str {
+    var char: [4]u8 = undefined;
+    _ = std.unicode.utf8Encode(std.math.cast(u21, n) orelse return null, &char) catch return null;
+    return charFrom(&char);
+}
+
 // A new str of the char at p, of n bytes, 2 to 4
 inline fn longChar(p: [*]const u8, n: usize) *Str {
     const res = unfilled(Str, 1, n);

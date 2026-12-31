@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const common = @import("common.zig");
+const str_format = @import("str_format.zig");
 const Float = @import("float.zig").Float;
 
 const Word = common.Word;
@@ -173,7 +174,7 @@ pub const Complex = extern struct {
 
     // str and repr, which are the same
     fn text(z: *Complex) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("%f + %f*I", z.val.re, z.val.im);
+        return str_format.format("%f + %f*I", &.{ .of(z.val.re), .of(z.val.im) });
     }
 
     fn @"bool"(z: *Complex) callconv(.c) bool {

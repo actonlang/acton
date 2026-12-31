@@ -1819,31 +1819,6 @@ fixedArrayLoopPlan params body = runStateT (mapM rewriteStmt body) Data.Set.empt
 
     inParams n = n `HashSet.member` params
 
-formatLit (Strings l ss)            = Strings l [format $ concat ss]
-  where format []                   = []
-        format ('%':s)              = '%' : flags s
-        format (c:s)                = c : format s
-        flags (f:s)
-          | f `elem` "#0- +"        = f : flags s
-        flags s                     = width s
-        width ('*':s)               = '*' : dot s
-        width (n:s)
-          | n `elem` "123456789"    = let (n',s') = span (`elem` "0123456789") s in n : n' ++ dot s'
-        width s                     = dot s
-        dot ('.':s)                 = '.' : prec s
-        dot s                       = len s
-        prec ('*':s)                = '*' : len s
-        prec (n:s)
-          | n `elem` "0123456789"   = let (n',s') = span (`elem` "0123456789") s in n : n' ++ len s'
-        prec s                      = len s
-        len (l:s)
-          | l `elem` "hlL"          = 'l' : conv s
-        len s                       = conv0 s
-        conv0 (t:s)
-          | t `elem` "diouxXc"      = 'l' : conv (t:s)
-        conv0 s                     = conv s
-        conv (t:s)                  = t : format s
-
 -- Helpers for choosing the C representation at call boundaries.
 --
 -- Boxing decides where Acton values are represented raw in the IR, but CodeGen
@@ -2276,9 +2251,8 @@ builtinSliceArgument w
   | otherwise                       = Nothing
 
 -- After the Normalizer, each sval fragment is a C string literal token: the
--- parser's escaped text in double quotes (formatLit may join several tokens
--- into one string). Decode each token separately, so an escape can never run
--- on into the next token.
+-- parser's escaped text in double quotes, or several of them. Decode each token
+-- separately, so an escape can never run on into the next token.
 literalTokenBytes                   :: [String] -> [Word8]
 literalTokenBytes                   = concatMap tokens
   where tokens s                    = case dropWhile isSpace s of

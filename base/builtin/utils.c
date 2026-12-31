@@ -62,29 +62,3 @@ B_str $FORMAT(const char *format, ...) {
     va_end(args);
     return str_printed(res, size);
 }
-
-int format_args_int(struct format_args *args) {
-    return va_arg(args->list, int);
-}
-
-int64_t format_args_int64(struct format_args *args) {
-    return va_arg(args->list, int64_t);
-}
-
-double format_args_double(struct format_args *args) {
-    return va_arg(args->list, double);
-}
-
-B_str format_args_str(struct format_args *args) {
-    return va_arg(args->list, B_str);
-}
-
-B_str $FORMAT_len(const char *format, int64_t nbytes, ...) {
-    struct format_args args, sizing;
-    va_start(args.list, nbytes);
-    va_copy(sizing.list, args.list);
-    B_str res = str_format(format, nbytes, &sizing, &args);
-    va_end(sizing.list);
-    va_end(args.list);
-    return res;
-}

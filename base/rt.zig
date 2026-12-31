@@ -27,6 +27,7 @@ const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
 const set = @import("builtin/set.zig");
 const wbar = @import("rts/wbar.zig");
+const FormatArg = @import("builtin/str_format.zig").Arg;
 
 pub const Word = common.Word;
 pub const Class = common.Class;
@@ -1381,7 +1382,14 @@ pub const dregister = c.@"$dregister";
 
 // Formatting //////////////////////////////////////////////////////////////////
 
-pub const FORMAT_len = declared(c, "$FORMAT_len", *const fn ([*:0]const u8, i64, ...) callconv(.c) *B.str);
+// The str that text, a format of Acton's % operator, makes of a tuple of
+// values, each an integer, a float or a str
+pub inline fn format(text: []const u8, values: anytype) *B.str {
+    var args: [values.len]FormatArg = undefined;
+    inline for (&args, values) |*arg, value| arg.* = .of(value);
+    return @ptrCast(c.str_format(text.ptr, @intCast(text.len), &args, args.len));
+}
+
 pub const None_str = declared(c, "B_None_str", **B.str);
 pub const str_from_str = declared(c, "B_str_from_str", *const fn (?*B.str) callconv(.c) *B.str);
 pub const str_concat = declared(c, "B_str_concat", *const fn (i64, [*]const *B.str) callconv(.c) *B.str);
@@ -1472,7 +1480,7 @@ pub const c = struct {
     pub extern fn B_str_from_str(s: ?*common.Str) *common.Str;
     pub extern fn B_str_concat(n: i64, parts: [*]const *common.Str) *common.Str;
     pub extern fn B_bytes_concat(n: i64, parts: [*]const *Bytes) *Bytes;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *common.Str;
+    pub extern fn str_format(format: [*]const u8, nbytes: i64, args: [*]const FormatArg, nargs: i64) *common.Str;
 
     pub extern fn B_list_pack_int(l: *common.List) *common.List;
     pub extern fn B_list_pack_float(l: *common.List) *common.List;

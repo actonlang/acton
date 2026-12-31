@@ -17,6 +17,7 @@ const registration = @import("registration.zig");
 const serialize = @import("serialize.zig");
 const IndexError = @import("exceptions.zig").IndexError;
 const int = @import("int.zig");
+const str_format = @import("str_format.zig");
 const Float = @import("float.zig").Float;
 const wbar = @import("../rts/wbar.zig");
 
@@ -155,7 +156,7 @@ pub const Array = extern struct {
                 else
                     show.?.repr(int.boxed(self.ints()[i])),
                 .float => if (by_format)
-                    common.c.@"$FORMAT"("%g", self.floats()[i])
+                    str_format.format("%g", &.{.of(self.floats()[i])})
                 else
                     show.?.repr(Float.box(self.floats()[i])),
             };
