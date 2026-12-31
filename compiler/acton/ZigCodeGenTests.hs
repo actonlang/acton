@@ -101,7 +101,7 @@ zigCodeGenTests = testGroup "Zig code generation"
         fixtures <- canonicalizePath "../../test/zig_codegen/cases"
         let common = ["arithmetic", "bounded_division", "boxed_try", "parity",
                       "optional_fields", "optional_consumer", "field_barriers", "iterators", "slices", "large_class",
-                      "vector_field", "member_names"]
+                      "vector_field", "member_names", "override_types", "override_consumer"]
             copyCase name = copyFile (fixtures </> name <.> "act") (project </> "src" </> name <.> "act")
             run = runCases acton project fixtures
         removeFile (project </> "src/main.act")

@@ -1,0 +1,45 @@
+import override_types
+
+class Sub(override_types.Leaf):
+    def __init__(self, n: int):
+        self.n = n
+        self.items = []
+
+    def itself(self) -> override_types.Node:
+        return override_types.Leaf.itself(self)
+
+    def weight(self, m: override_types.Leaf) -> int:
+        return override_types.Leaf.weight(self, m) + 100
+
+def n_of(x: override_types.Node) -> int:
+    if isinstance(x, override_types.Leaf):
+        return x.n
+    return 0
+
+def describe(leaf: override_types.Leaf) -> str:
+    m = leaf.maybe()
+    if m is not None:
+        return " ".join([str(n) for n in [n_of(leaf.itself()), n_of(leaf.grow(2)), leaf.weight(leaf), m]])
+    return "none"
+
+def swapped(h: override_types.Holder[str]) -> str:
+    x = h.swap("other")
+    if isinstance(x, str):
+        return x
+    return "no string"
+
+actor main(env):
+    action def __startup__():
+        print(describe(override_types.Leaf(2)))
+        print(describe(Sub(4)))
+        print(n_of(override_types.Leaf.fresh(5)), n_of(override_types.widened(override_types.Leaf(1))))
+        print(override_types.Narrowed().itself().n)
+        w = override_types.Words()
+        print(swapped(w), swapped(w), w.value)
+        scale = override_types.Scale()
+        print(n_of(scale.heaviest(override_types.Leaf(8), override_types.Leaf(9))))
+        scale.weigh(done, override_types.Leaf(10))
+
+    def done(n: int):
+        print(n)
+        env.exit(0)

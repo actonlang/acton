@@ -31,6 +31,11 @@ stores inline. `optional_consumer` subclasses them in another module and
 reads and writes the inherited fields. One of its functions has a parameter
 with the name of the module it imports.
 
+`override_types` has methods that take more, or return something narrower,
+than the parent's, and a function and actor methods whose signatures do.
+`override_consumer` calls and subclasses them from another module, which knows
+the types of the parent and of the signature.
+
 `iterators` loops over ranges, lists, dicts and numeric arrays, which
 both backends specialize: a for-loop range lives in the frame and `next`
 stores its result in a tagged local, with no `just` object, and the

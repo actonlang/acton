@@ -2857,7 +2857,8 @@ storedCodegenTag env module' implHash =
 
 -- | A back job for a typed module read back from a .tydb, with the embedded
 -- files that the .tydb records: its source read again, its environment
--- rebuilt with protocols converted.
+-- rebuilt with the protocols of other modules converted, as the type checker
+-- gives it.
 loadBackJob :: BuildEnv -> Acton.Env.Env0 -> TaskKey -> Paths -> C.CompileOptions -> [InterfaceFiles.EmbeddedFile] -> A.Module -> B.ByteString -> IO BackJob
 loadBackJob build base key paths opts embeds typed tag = do
     let file = srcFile paths (tkMod key)
@@ -2865,14 +2866,15 @@ loadBackJob build base key paths opts embeds typed tag = do
     header <- if A.hasNotImpl (A.mbody typed) then ExtSource.readExtHeader file else return Nothing
     lang   <- ExtSource.readExtLang file
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
-    -- Restore this module's own namespace for qualified references in defaults.
-    ownScope <- if tkMod key == mBuiltin then return scope else do
+    -- Restore this module's own interface, for qualified references in defaults
+    -- and for the types that other modules know its names with.
+    typeEnv <- if tkMod key == mBuiltin then return (Converter.convEnvProtos scope) else do
       db <- InterfaceFiles.openInterfaceDB (tyDbPath paths (tkMod key))
       (imports, doc) <- InterfaceFiles.readInterfaceDBModuleInfo db
       let own = (Acton.Env.mkTyFileModuleInfo (tkMod key) imports doc db) {
                   Acton.Env.moduleLookupName = Acton.Env.memoLookup (\n -> snd <$> Acton.Env.tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)) }
-      return (Acton.Env.addModuleInfo (tkMod key) own scope)
-    return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = Converter.convEnvProtos ownScope
+      return (Acton.Env.addModuleInfo (tkMod key) own (Converter.convEnvProtos scope))
+    return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = typeEnv
                    , bjModule = typed, bjSource = Source.ssText snap, bjExtHeader = header, bjExtLang = lang
                    , bjCodegenTag = tag, bjEmbeds = embeds }
 

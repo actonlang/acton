@@ -763,10 +763,46 @@ zDeclFile env (Module m _ _ stmts)  = zImports env ++
 -- passes made up.
 zDecls                              :: Bool -> GenEnv -> Suite -> [Z.Decl]
 zDecls decl env []                  = []
-zDecls decl env (s : ss)            = zDeclStmt decl env s ++ zDecls decl (gdefine (envOf s) env) ss
+zDecls decl env (s : ss)            = zDeclStmt decl env s ++ zDecls decl (zDefine decl env (envOf s)) ss
 
-zDeclStmt decl env (Decl _ ds)      = concat [ zDecl decl env1 d | d <- ds, not (decl && madeUp (dname' d)) ]
-  where env1                        = gdefine (envOf ds) env
+-- The names te defined in env. A declaration file (decl) has the types that the
+-- other modules know, those of the module's interface, where a signature or the
+-- method of a parent class decides: the definition may take more, or return
+-- something narrower. The classes of protocols and extensions are not in the
+-- interface, and their methods have the types of the parents'.
+zDefine                             :: Bool -> GenEnv -> TEnv -> GenEnv
+zDefine False env te                = gdefine te env
+zDefine True env te                 = gdefine [ (n, declared (interface n) i) | (n,i) <- te ] env
+  where interface n                 = thismod env >>= (`lookupModuleInfo` env) >>= (`moduleLookupName` n)
+        declared (Just i') (NDef sc d doc)
+          | Just sc' <- schema i'   = NDef (sc `typedAs` sc') d doc
+        declared i' (NClass q us te' fin doc)
+                                    = NClass q us [ (m, method m i) | (m,i) <- te' ] fin doc
+          where method m (NDef sc d doc)
+                  | Just sc' <- lookup m known
+                                    = NDef (sc `typedAs` sc') d doc
+                method _ i          = i
+                known               = [ (m,sc) | Just (NClass _ _ te _ _) <- [i'], (m,i) <- te, Just sc <- [schema i] ] ++
+                                      [ (m,sc) | (m,i) <- reverse (parentTEnv (gdefine te env) us), m /= initKW, Just sc <- [schema i] ]
+        declared _ i                = i
+        schema (NDef sc _ _)        = Just sc
+        schema (NSig sc _ _)        = Just sc
+        schema _                    = Nothing
+
+-- The type of a definition with the parameters and the result of its signature.
+-- The definition takes the witnesses too, after the continuation.
+typedAs                             :: TSchema -> TSchema -> TSchema
+typedAs sc sc'
+  | TFun l fx p k _ <- sctype sc, TFun _ _ p' _ t <- sctype sc'
+                                    = let (cont, params) = span isCont (CG.rowTypes p')
+                                          definition     = drop (length cont) (CG.rowTypes p)
+                                          witnesses      = take (length definition - length params) definition
+                                      in sc{ sctype = TFun l fx (foldr posRow posNil (cont ++ witnesses ++ params)) k t }
+  | otherwise                       = sc
+  where isCont (TCon _ c)           = tcname c == primCont
+        isCont _                    = False
+
+zDeclStmt decl env (Decl _ ds)      = concat [ zDecl decl (zDefine decl env (envOf ds)) d | d <- ds, not (decl && madeUp (dname' d)) ]
 zDeclStmt True env s                = [ Z.Const True (topIdent env n) (zExtern env n (Z.Prefix "*" (storageType env t))) | (n,NVar t) <- envOf s, not (madeUp n) ]
 zDeclStmt False _ _                 = []
 
@@ -783,9 +819,8 @@ zDecl decl env (Class _ n q as b _ _)
         witness env                 = [ zWitness env True (Derived n suffixWitness) n | inBuiltin env ]
         externs env                 = Z.Const True (defName env t) (zExtern env t (Z.Prefix "*" (genTopName env (Derived n suffixClass)))) :
                                       zConstructor env True n b ++
-                                      [ zFunDecl (setInClass (defineTVars q env)) (methodname n (dname d)) d{ dname = methodname n (dname d) }
-                                      | Decl _ ds <- vsubst [(tvSelf, tCon tc)] b, d@Def{} <- ds,
-                                        not (CG.isClosureName n) || CG.emitClosureMethod env n (dname d) ]
+                                      [ Z.Const True (defName env m) (zExtern env m (uncurry pointerNN (fromJust (zMethodType (setInClass (defineTVars q env)) tc d (deco d')))))
+                                      | d' <- methods, let { d = dname d'; m = methodname n d }, not (CG.isClosureName n) || CG.emitClosureMethod env n d ]
           where t                   = Derived n suffixMethods
 zDecl True env d@Def{}
   | Derived c _ <- dname d, nested env c
@@ -797,8 +832,9 @@ zDecl _ _ _                         = []
 zWitness env public w c             = Z.Const public (defName env w) (zExtern env w (Z.Prefix "**" (genTopName env c)))
 
 -- Function d of the module, which another object defines
-zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env source (pointerNN (repParams env (prowOf (pos d))) (repType env (exposeMsg (dfx d) (fromJust (ann d)))))) ]
-  where source | extCopied env d    = CG.extCopyName (dname d)
+zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env source (pointerNN (repParams env row) (repType env result))) ]
+  where (row, result)               = fromMaybe (prowOf (pos d), exposeMsg (dfx d) (fromJust (ann d))) (functionSig env [] (NoQ (dname d)))
+        source | extCopied env d    = CG.extCopyName (dname d)
                | otherwise          = dname d
 
 -- The function that makes an actor of class n, if n is an actor's
@@ -849,10 +885,6 @@ zConstructor env public n b
   | otherwise                       = []
   where c                           = Derived n suffixNew
 
--- Method n, whose definition is def, by its symbol
-zFunDecl env n def                  = Z.Const True (defName env n) (zExtern env n (pointerNN (map snd params) result))
-  where (params, _, result)         = defSignature env def
-
 -- The objects of builtin witness classes for the common types of an element
 -- or key (CG.staticWitnessName, Boxing), which base defines
 zSpecialWitnesses env               = [ zWitness env True (Derived (Derived c k) suffixWitness) c
@@ -871,10 +903,8 @@ zWorkers env stmts                  = [ zWorker env (drop 2 c) w | (c,w) <- Map.
 zWorker                             :: GenEnv -> Ident -> BuiltinWorker -> Z.Decl
 zWorker env n w                     = Z.Const True n (rt "worker" .$ [string (bwCName w), pointerNN params result])
   where (params,result)             = signature
-        signature                   = (zipWith param [0..] (rows r) ++ map extra (bwExtraArgs w) ++ classArg, resultType t)
+        signature                   = (zipWith param [0..] (CG.rowTypes r) ++ map extra (bwExtraArgs w) ++ classArg, resultType t)
           where TFun _ _ r _ t      = sctype (bwSchema w)
-        rows (TRow _ _ _ t _ r)     = t : rows r
-        rows _                      = []
         param i t                   = case bwABI w of
                                         BoxedValue c   -> cref c
                                         OptionalShow c -> cref c
@@ -908,18 +938,20 @@ workersOf env n                     = [ (m,w) | (c,w) <- Map.toList builtinWorke
 -- class variables
 zFields                             :: GenEnv -> TCon -> [(Ident, Z.Expr)]
 zFields env c                       = concatMap field (vsubst [(tvSelf,tCon c)] (fullAttrEnv env c))
-  where field (n, NDef _ Static _)  = [(cnameStr n, slot n Nothing)]
-        field (n, NDef _ NoDec _)   = [(cnameStr n, slot n (Just c))]
+  where field (n, NDef sc dec _)    = [(cnameStr n, slot n dec sc)]
         field (n, NVar t)           = [(cnameStr n, memberType env t)]
-        field (n, NSig _ Static _)  = [(cnameStr n, slot n Nothing)]
-        field (n, NSig _ NoDec _)   = [(cnameStr n, slot n (Just c))]
         field (n, NSig _ Property _) = []
-        slot n self                 = case B.rtypeOf env c n of
+        field (n, NSig sc dec _)    = [(cnameStr n, slot n dec sc)]
+        slot n dec sc               = maybe (memberType env (sctype sc)) (uncurry pointerTo) (zMethodType env c n dec)
+
+-- The parameters and the result of method n of class c
+zMethodType                         :: GenEnv -> TCon -> Name -> Deco -> Maybe ([Z.Expr], Z.Expr)
+zMethodType env c n dec             = case B.rtypeOf env c n of
                                         ft@(TFun _ fx p _ t)
-                                          | CG.isMaybeOutFunction n ft -> pointerTo (params self p ++ [Z.Prefix "*" word]) (Z.Lit "bool")
-                                          | otherwise                 -> pointerTo (params self p) (repType env (exposeMsg fx t))
-                                        t                           -> memberType env t
-        params self p               = repParams env (maybe p (\c -> posRow (tCon c) p) self)
+                                          | CG.isMaybeOutFunction n ft -> Just (params p ++ [Z.Prefix "*" word], Z.Lit "bool")
+                                          | otherwise                 -> Just (params p, repType env (exposeMsg fx t))
+                                        _                           -> Nothing
+  where params p                    = repParams env (vsubst [(tvSelf,tCon c)] (if dec == Static then p else posRow (tCon c) p))
 
 -- The fields of the instance struct of class n after its method table link,
 -- as the C header lays them out (CG.optionalFieldDecls). An optional scalar
@@ -1811,12 +1843,10 @@ genU1Norm e                         = binary "&" e (num 1)
 -- definition after it: the parameters then take their types from Zig.
 genSlotArgs                         :: GenEnv -> PosRow -> PosArg -> [Z.Expr]
 genSlotArgs env row p
-  | and (zipWith fits (rows row) (posargs p))
+  | and (zipWith fits (CG.rowTypes row) (posargs p))
                                     = genCallPosArgs env row p
-  | otherwise                       = zipWith arg (rows row) (posargs p)
-  where rows (TRow _ _ _ t _ r)     = t : rows r
-        rows _                      = []
-        fits TUnboxed{} _           = True
+  | otherwise                       = zipWith arg (CG.rowTypes row) (posargs p)
+  where fits TUnboxed{} _           = True
         fits t e
           | t' == word              = not (witness e)
           | otherwise               = maybe True (== t') (refType env e)
@@ -1979,7 +2009,7 @@ genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ 
                                           Nothing
                                             | i < bwContainerArgs w -> container t e
                                             | otherwise -> arg t e
-                                      | (i,t,e) <- zip3 [0 :: Int ..] (rowTypes r) (posargs p) ]
+                                      | (i,t,e) <- zip3 [0 :: Int ..] (CG.rowTypes r) (posargs p) ]
         -- Boxing decides each argument's representation; the schema can
         -- name the boxed type of a raw argument.
         arg t e
@@ -2006,8 +2036,6 @@ genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ 
         castResult e
           | typed                   = zCast env (boxedRepType $ typeOf env call) e
           | otherwise               = e
-        rowTypes (TRow _ _ _ t _ r) = t : rowTypes r
-        rowTypes _                  = []
 
 -- Boxing can replace a witness constructor with a specialized static object
 -- whose name is deliberately absent from the type environment.
