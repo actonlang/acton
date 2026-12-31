@@ -3582,10 +3582,11 @@ writeUtilNativeProject nativeImports utilComments = do
     , "        env.exit(0)"
     ]
 
--- | The generated .c, .h and closure support file of a cases module.
+-- | The generated .c, .h, closure support file and Zig header of a cases
+-- module.
 generatedFilesOf :: String -> [FilePath]
 generatedFilesOf name =
-  [ casesProjDir </> "out" </> "types" </> casesProjName </> name <.> ext | ext <- ["c", "h", "closures.inc"] ]
+  [ casesProjDir </> "out" </> "types" </> casesProjName </> name <.> ext | ext <- ["c", "h", "closures.inc", "h.zig"] ]
 
 p66_eager_import_edit_regenerates_code :: TestTree
 p66_eager_import_edit_regenerates_code =
@@ -3593,7 +3594,7 @@ p66_eager_import_edit_regenerates_code =
     let proj = casesProjDir
         src = casesSrcDir
         modNative = modLabel proj "native"
-        [nativeC, nativeH, _] = generatedFilesOf "native"
+        [nativeC, nativeH, _, _] = generatedFilesOf "native"
         helperInit = T.pack casesProjName <> "Q_helperQ___init__"
     ensureCasesProject
     writeFileUtf8 (src </> "helper.act") $ T.unlines
@@ -3628,7 +3629,7 @@ p67_dbp_line_edit_moves_line_directives :: TestTree
 p67_dbp_line_edit_moves_line_directives =
   testCase "67-a line-only edit of a deferred module moves its #line directives" $ do
     let proj = casesProjDir
-        [utilC, utilH, _] = generatedFilesOf "util"
+        [utilC, utilH, _, _] = generatedFilesOf "util"
         greetAt :: Int -> T.Text
         greetAt n = "#line " <> T.pack (show n) <> " \"src/util.act\""
     ensureCasesProject
@@ -3655,8 +3656,8 @@ p68_dbg_no_lines_regenerates_code :: TestTree
 p68_dbg_no_lines_regenerates_code =
   testCase "68-toggling --dbg-no-lines generates cached code again" $ do
     let proj = casesProjDir
-        [utilC, _, _] = generatedFilesOf "util"
-        [nativeC, _, _] = generatedFilesOf "native"
+        [utilC, _, _, _] = generatedFilesOf "util"
+        [nativeC, _, _, _] = generatedFilesOf "native"
         hasLines file = T.isInfixOf "#line " <$> T.readFile file
     ensureCasesProject
     writeUtilNativeProject [] 0
@@ -4063,8 +4064,8 @@ p77_body_and_ext_c_edits_keep_header =
         modShapes = modLabel proj "shapes"
         modNative = modLabel proj "native"
         modUser = modLabel proj "header_user"
-        [shapesC, shapesH, _] = generatedFilesOf "shapes"
-        [_, nativeH, _] = generatedFilesOf "native"
+        [shapesC, shapesH, _, _] = generatedFilesOf "shapes"
+        [_, nativeH, _, _] = generatedFilesOf "native"
         lifted = T.pack casesProjName <> "Q_shapesQ_L_"
         prefix = T.pack casesProjName <> "Q_nativeQ_"
         shapesAct :: [T.Text] -> T.Text
@@ -4097,8 +4098,8 @@ p77_body_and_ext_c_edits_keep_header =
           , "    return " <> T.pack (show n) <> ";"
           , "}"
           ]
-        userObjects = zigObjectDirsOf "header_user"
-    -- The C of header_user differs in every run of this test, so that Zig
+        userObjects = zigObjectDirsOf (casesProjName ++ ".header_user")
+    -- The Zig of header_user differs in every run of this test, so that Zig
     -- compiles it into a directory of its cache that no earlier run made.
     nonce <- T.pack . show <$> getCurrentTime
     ensureCasesProject
@@ -4178,7 +4179,7 @@ p95_ext_header_updates_caller =
         src = casesSrcDir
         prefix = T.pack casesProjName <> "Q_nativeQ_"
         extH = src </> "native.ext.h"
-        [_, generatedH, _] = generatedFilesOf "native"
+        [_, generatedH, _, _] = generatedFilesOf "native"
         header n = T.unlines
           [ "#define HAS_INLINE_ANSWER"
           , "static inline int64_t " <> prefix <> "answer(void) { return " <> n <> "; }"

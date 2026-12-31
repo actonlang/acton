@@ -265,8 +265,8 @@ one in the `.ext.zig`. The build stops:
   lays out the objects,
 - if a class subclasses a class with its struct in an `.ext.zig`, as the
   attributes of the subclass would have the place of the other fields,
-- if `__init__` is `NotImplemented` in a module with an `.ext.c`: with
-  `--zig-codegen` no class can have its struct in C.
+- if `__init__` is `NotImplemented` in a module with an `.ext.c`: only with
+  `--c-codegen` can a class have its struct in C.
 
 A module of base has its `.ext.zig` in `base/src`, as a part of base's own
 Zig: it imports the files of base by their paths and exports its own

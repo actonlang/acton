@@ -82,8 +82,8 @@ main = do
     regressionSegfaultTests <- createTests "Regression segfaults" "../../test/regression_segfault" False [] (testBuild "" ExitSuccess)
     rtsAutoTests <- createAutoTests "RTS auto" "../../test/rts_auto"
     stdlibAutoTests <- createAutoTests "stdlib auto" "../../test/stdlib_auto"
-    zigProgramTests <- testGroup "Programs with Zig" . concat <$>
-      mapM zigPrograms ["builtins_auto", "core_lang_auto", "regression_auto", "rts_auto", "stdlib_auto"]
+    cProgramTests <- testGroup "Programs with C" . concat <$>
+      mapM cPrograms ["builtins_auto", "core_lang_auto", "regression_auto", "rts_auto", "stdlib_auto"]
     syntaxErrorAutoTests <- createGoldenErrorAutoTests "syntax errors" "test/syntaxerrors" ""
     typeErrorAutoTests <- createGoldenErrorAutoTests "type errors" "test/typeerrors" ""
     -- Root actor errors come after type checking, so --quiet keeps the
@@ -128,7 +128,7 @@ main = do
       , TestOutputTests.testOutputTests
       , ZigProgressTests.zigProgressTests
       , ZigCodeGenTests.zigCodeGenTests
-      , zigProgramTests
+      , cProgramTests
       , PerfScalingTests.scaleOptionTests
       , PerfScalingTests.scaleTests
       , PerfScalingTests.perfMemoryTests
@@ -558,7 +558,7 @@ compilerTests =
                  "division.act", "division.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ [False, True] $ \zig -> do
-            let flags = if zig then "--fast --zig-codegen" else "--fast"
+            let flags = if zig then "--fast" else "--fast --c-codegen"
                 suffix = if zig then ".zig" else ".c"
                 both = ["int","float"]
                 witness cls = if zig then "B." ++ cls ++ ".witness.*" else "B_" ++ cls ++ "G_witness"
@@ -1376,7 +1376,7 @@ compilerTests =
         -- the Zig again and the program prints the new sum. With a
         -- main.ext.c next to the .ext.zig, the build stops with a message
         -- that names both.
-        withCProject "zig_ext" $ \proj build -> do
+        withCProject "zig_ext" [] $ \proj build -> do
           let buildAndRun label = do
                 (code, out, err) <- build
                 assertEqual (label ++ ": the project builds\n" ++ out ++ err) ExitSuccess code
@@ -1408,7 +1408,7 @@ compilerTests =
         -- of a Sub of base. Each of the nine classes stops the build with one
         -- #error that names the class written in C that it descends from and
         -- states the rule, and there is no other error.
-        withCProject "c_subclass" $ \_ build -> do
+        withCProject "c_subclass" cCodegen $ \_ build -> do
           (code, out, err) <- build
           let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
               other = " of module c_subclass.base"
@@ -1435,7 +1435,7 @@ compilerTests =
         -- and error_message, which they inherit and the program reads, nor
         -- for _exception_show of Failure. Plain, written in C, subclasses
         -- Empty, which declares no attribute, and gives no error.
-        withCProject "c_parent" $ \_ build -> do
+        withCProject "c_parent" cCodegen $ \_ build -> do
           (code, out, err) <- build
           let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
               failed = filter ("static assertion failed" `isInfixOf`) (cErrorLines (out ++ err))
@@ -1462,7 +1462,7 @@ compilerTests =
         -- inherits from Base, in the struct of Sub, which is complete there.
         -- Each of the four stops the build with the #error of the rule in its
         -- module, and there is no other error.
-        withCProject "c_third" $ \_ build -> do
+        withCProject "c_third" cCodegen $ \_ build -> do
           (code, out, err) <- build
           let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
               other = " of module c_third.base"
@@ -4422,10 +4422,11 @@ actonProjTests =
           _ <- build "one"
           summary <- build "two"
           -- The first line of a library has the result, later ones only refer
-          -- to it. The code of a project is always in its own library.
+          -- to it. The code of a project is always in its own library and in
+          -- the objects of its modules, which carry the project's name.
           let libs = nubBy (\a b -> fst a == fst b)
                 [ (name, line) | line <- lines summary, "compile" : kind : name : _ <- tails (words line)
-                               , kind `elem` ["lib", "obj"], name /= "ActonProject" ]
+                               , kind `elem` ["lib", "obj"], name /= "ActonProject", not ("app." `isPrefixOf` name) ]
           assertBool ("zig's summary should name base\n" ++ summary) ("Acton" `elem` map fst libs)
           assertEqual ("the second project should build no library again\n" ++ summary) []
             [ name | (name, line) <- libs, not (" cached " `isInfixOf` line) ]
@@ -6564,9 +6565,9 @@ createAutoTests name dir = do
     actFiles <- findThings dir
     return $ testGroup name $ map (createAutoTest "" ($)) actFiles
 
--- The programs of a directory of auto tests, compiled with --zig-codegen. The
+-- The programs of a directory of auto tests, compiled with --c-codegen. The
 -- other groups build the same programs in place, so each gets a copy here.
-zigPrograms dir = map (createAutoTest "--zig-codegen" withCopy) <$> findThings ("../../test/" ++ dir)
+cPrograms dir = map (createAutoTest "--c-codegen" withCopy) <$> findThings ("../../test/" ++ dir)
 
 -- Passes a copy of a test program: of its project, or of its .act file with
 -- the files that start with the same name, such as its extension
@@ -6665,9 +6666,9 @@ cErrorLines :: String -> [String]
 cErrorLines = filter (\l -> ": error: " `isInfixOf` l && not ("expression result unused" `isInfixOf` l)) . lines
 
 -- A project of the sources of test/project/<name> in a temporary directory:
--- passes its directory and an action that builds it
-withCProject :: String -> (FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
-withCProject name act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
+-- passes its directory and an action that builds it with the options args
+withCProject :: String -> [String] -> (FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
+withCProject name args act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
   acton <- canonicalizePath "../../dist/bin/acton"
   let src = "test/project" </> name </> "src"
   createDirectoryIfMissing True (proj </> "src")
@@ -6679,12 +6680,18 @@ withCProject name act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
     [ "name = \"" ++ name ++ "\""
     , "fingerprint = " ++ fp
     ]
-  act proj (readCreateProcessWithExitCode (proc acton ["build", "--color", "never"]){ cwd = Just proj } "")
+  act proj (readCreateProcessWithExitCode (proc acton (["build", "--color", "never"] ++ args)){ cwd = Just proj } "")
+
+-- For the tests of the checks that the C compiler makes on generated C: those
+-- on classes written in C, which generated Zig cannot have, and those on the
+-- field lists of instance structs
+cCodegen :: [String]
+cCodegen = ["--c-codegen"]
 
 -- The project test/project/c_struct: passes its directory, the path of its C
 -- extension and an action that builds it
 withCStructProject :: (FilePath -> FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
-withCStructProject act = withCProject "c_struct" $ \proj -> act proj (proj </> "src" </> "main.ext.c")
+withCStructProject act = withCProject "c_struct" cCodegen $ \proj -> act proj (proj </> "src" </> "main.ext.c")
 
 -- A project of the module fields, whose classes have field lists of one and
 -- of two chunks, and of a parent and a subclass, in a temporary directory:
@@ -6696,7 +6703,7 @@ withFieldListProject act = withSystemTempDirectory "acton-gc-field-list" $ \proj
   let fp = Fingerprint.formatFingerprint
              (Fingerprint.updateFingerprintPrefix
                (Fingerprint.fingerprintPrefixForName "gc_field_list") 1)
-      build args = readCreateProcessWithExitCode (proc actonExe (args ++ ["--color", "never"])){ cwd = Just proj } ""
+      build args = readCreateProcessWithExitCode (proc actonExe (args ++ ["--color", "never"] ++ cCodegen)){ cwd = Just proj } ""
       ints from to = [ "    f" ++ show i ++ ": int" | i <- [from .. to :: Int] ]
       setInts from to = [ "        self.f" ++ show i ++ " = n" | i <- [from .. to :: Int] ]
   createDirectoryIfMissing True (proj </> "src")

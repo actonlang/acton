@@ -66,8 +66,9 @@ theirs, while its parse can run alongside them.
 - Codegen
 
 The back end consumes the typed module from the front end and emits C, header
-and closure support files (`.c`, `.h`, `.closures.inc`). With `--zig-codegen`
-it also emits Zig implementations and declarations (`.zig`, `.h.zig`). The
+and closure support files (`.c`, `.h`, `.closures.inc`). Without
+`--c-codegen` it also emits Zig implementations and declarations (`.zig`,
+`.h.zig`), which the build compiles instead of the `.c`. The
 back end can run after the front end finishes and even in the
 background. The CLI waits for all back jobs to finish before invoking Zig. The
 LSP server reports its checked modules first, then waits for its back jobs so

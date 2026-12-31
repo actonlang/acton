@@ -111,7 +111,7 @@ reduction local made (L.Nest scope domains checks _) proof (L.Interchange requir
     unit e = any (\r -> case r of L.UnitStride x -> L.unwrap x == e; _ -> False) requirements
     sum' = Z.Id (made "sum")
     item n = made (local n ++ "_item")
-    field n = Z.Id "self" Z..> n
+    field n = Z.Id (local (name "self")) Z..> n
 
     dotted i k j statements term = do
         ((a,ar,ak),(b,bk,bc)) <- L.productLayout i k j statements term

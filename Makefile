@@ -517,13 +517,13 @@ dist/deps/libyyjson: deps/libyyjson $(DIST_ZIG)
 	cp -a "$</"* "$(TD)/$@"
 
 # top level targets
-.PHONY: test test-base test-benchgames test-builtins test-compiler test-db test-examples test-lang test-regressions test-rts test-stdlib test-gc-check test-zig-codegen online-tests
+.PHONY: test test-base test-benchgames test-builtins test-compiler test-db test-examples test-lang test-regressions test-rts test-stdlib test-gc-check test-c-codegen online-tests
 .PHONY: test-compiler-accept test-lib-accept test-acton-goldens-accept test-goldens-accept
 .PHONY: test-performance
 # These run stack against libacton/acton, which link liblmdb, so the bdeps
 # archives must exist first. (test, test-stdlib, test-incremental, online-tests
 # already pull it in transitively via dist/bin/acton[c].)
-test-benchgames test-builtins test-compiler test-lib-accept test-acton-goldens-accept test-cross-compile test-syntaxerrors test-syntaxerrors-accept test-typeerrors test-typeerrors-accept test-db test-examples test-lang test-regressions test-rts test-zig-codegen: $(BDEPS)
+test-benchgames test-builtins test-compiler test-lib-accept test-acton-goldens-accept test-cross-compile test-syntaxerrors test-syntaxerrors-accept test-typeerrors test-typeerrors-accept test-db test-examples test-lang test-regressions test-rts test-c-codegen: $(BDEPS)
 test: dist/bin/acton
 	cd compiler && stack test libacton acton:incremental
 	# Exclude the cross-compilation group from the default run: it builds for
@@ -531,8 +531,8 @@ test: dist/bin/acton
 	# Exclude stdlib here because `test-stdlib` below runs the same compiler
 	# stdlib group before the standalone stdlib_tests project. Exclude the
 	# benchmark programs too: `make test-benchgames` runs them, and CI runs that
-	# as a separate step, as it does `make test-zig-codegen`.
-	cd compiler && stack test acton:test_acton --ta '-p "! /cross-compilation/ && ! /stdlib/ && ! /Benchmark programs/ && ! /Programs with Zig/"'
+	# as a separate step, as it does `make test-c-codegen`.
+	cd compiler && stack test acton:test_acton --ta '-p "! /cross-compilation/ && ! /stdlib/ && ! /Benchmark programs/ && ! /Programs with C/"'
 	$(MAKE) test-stdlib
 	$(MAKE) test-base
 	$(MAKE) -C backend test
@@ -614,10 +614,10 @@ test-benchgames: dist/bin/acton dist/std
 	cd test/perf && "$(ACTON)" build
 	cd utils/perf_compare && "$(ACTON)" build && "$(ACTON)" test
 
-# The programs of the auto test directories, compiled from the Zig that
-# --zig-codegen generates
-test-zig-codegen: dist/bin/acton dist/std
-	cd compiler && stack test acton:test_acton --ta '-p "Programs with Zig"'
+# The programs of the auto test directories, compiled from the C that
+# --c-codegen generates
+test-c-codegen: dist/bin/acton dist/std
+	cd compiler && stack test acton:test_acton --ta '-p "Programs with C"'
 
 test-lang:
 	cd compiler && stack test acton --ta '-p "Core language"'
@@ -632,7 +632,7 @@ test-rts-db:
 	$(MAKE) -C test
 
 test-stdlib: dist/bin/acton dist/std
-	cd compiler && stack test acton --ta '-p "/stdlib/ && ! /Programs with Zig/"'
+	cd compiler && stack test acton --ta '-p "/stdlib/ && ! /Programs with C/"'
 	$(MAKE) -C test tls-test-server
 	cd test/stdlib_tests && "$(ACTON)" test
 	# The cleanup tests once more in an optimized build. There the worker
@@ -701,7 +701,7 @@ dist/base: base base/.build base/__root.zig base/codegen.zig base/build.zig base
 	mkdir -p "$@" "$@/.build" "$@/out"
 	rm -rf "$@/src" "$@/out/types/std"
 	cp -a base/__root.zig base/Build.act base/codegen.zig base/build.zig base/c_checks.zig base/c_checker.zig base/c_checks_copy.zig base/generated.zig base/rt.zig base/build.zig.zon base/tests.zig base/builtin base/rts base/src dist/base/
-	cd dist/base && ../bin/acton build --skip-build --no-dbp --zig-codegen && rm -rf .build
+	cd dist/base && ../bin/acton build --skip-build --no-dbp && rm -rf .build
 	find "$@/out/types" -name lock.mdb -type f -delete
 	find "$@/out/types" -name data.mdb -type f -exec chmod 0644 {} +
 
@@ -710,7 +710,7 @@ dist/std: std std/Build.act std/build.zig std/build.zig.zon dist/base dist/bin/a
 	mkdir -p "$@" "$@/.build" "$@/out"
 	rm -rf "$@/src" "$@/out/types"
 	cp -a std/Build.act std/build.zig std/build.zig.zon std/src dist/std/
-	cd dist/std && ../bin/acton build --skip-build --no-dbp --zig-codegen && rm -rf .build
+	cd dist/std && ../bin/acton build --skip-build --no-dbp && rm -rf .build
 	find "$@/out/types" -name lock.mdb -type f -delete
 	find "$@/out/types" -name data.mdb -type f -exec chmod 0644 {} +
 

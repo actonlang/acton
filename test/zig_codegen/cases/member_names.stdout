@@ -5,4 +5,6 @@ argument!? module!? rt std fn 64 str 1
 11 True
 argument!? module!? sub rt std fn 64 str 10
 method newact
+kind! kind A kind!kind A method class
 42 43 method Class of an actor
+total 36

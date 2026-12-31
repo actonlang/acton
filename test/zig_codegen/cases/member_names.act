@@ -1,12 +1,23 @@
 import time
 
 # The struct of a class in generated Zig holds its methods, and names of the
-# compiler's own beside them: Class, methods, new and newact. Here attributes
-# and methods have those names, and those of functions, imports, local
-# variables, Zig's words and types.
+# compiler's own beside them: Class, methods, new and newact, and class, the
+# first field of the struct. Here attributes and methods have those names, and
+# those of functions, imports, local variables, Zig's words and types.
+# Functions have the names of the parameters and variables that the compiler
+# makes, and a closure captures variables with the names of its struct's own.
 
 def parse(x: str) -> str:
     return "function " + x
+
+def state(n: int) -> int:
+    return n + 1
+
+def obj(n: int) -> int:
+    return state(n) * 2
+
+def tmp(n: int) -> int:
+    return obj(n) * 3
 
 class Other(object):
     value: int
@@ -57,6 +68,25 @@ class Names(object):
     def str(self) -> str:
         return "str %d" % self.new
 
+class Kind(object):
+    class: str
+    A_class: str
+
+    def __init__(self, class: str):
+        self.class = class
+        self.A_class = class + " A"
+
+class SubKind(Kind):
+    def both(self) -> str:
+        return self.class + self.A_class
+
+class Method(object):
+    def __init__(self):
+        pass
+
+    def class(self) -> str:
+        return "method class"
+
 class Sub(Names):
     def rt(self) -> str:
         return "sub " + Names.rt(self)
@@ -74,13 +104,26 @@ actor Counter(new: int):
     def Class() -> str:
         return "method Class of an actor"
 
+    action def __cleanup__():
+        pass
+
 actor main(env):
+    def total(fields: list[int], layout: str) -> str:
+        n = 0
+        for f in fields:
+            n += Counter(f).newact()
+        return layout + str(tmp(n))
+
     action def __startup__():
         for x in [Names(1), Sub(10)]:
             print(x.new, x.methods, x.Class, x.parse("argument"), parse("argument"))
             print(x.other().value, x.time())
             print(x.local("argument"), x.module(), x.rt(), x.std(), x.fn(), x.i64(), x.str())
         print(Sub(3).newact())
+        k = SubKind("kind")
+        k.class += "!"
+        print(k.class, k.A_class, k.both(), Method().class())
         c = Counter(41)
         print(c.newact(), c.newact(), c.Class())
+        print(total([1, 2], "total "))
         env.exit(0)

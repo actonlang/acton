@@ -1,6 +1,41 @@
 # Codegen
 
-Implementation lives in `compiler/lib/src/Acton/CodeGen.hs`.
+The compiler has two code generators. `Acton.CodeGenZig` generates the Zig
+that a build compiles. `Acton.CodeGen` generates C, which a build compiles
+instead with `--c-codegen`, and the `.h` of the module, which C extensions
+include in both cases. The C generator will go away. `Acton.CodeGenZig` uses
+its environment and its analyses, such as those of loops, optional fields and
+closures.
+
+## Zig
+
+`Acton.CodeGenZig` turns the declarations of a module into declarations of a
+Zig file, in the syntax of `Acton.ZigSyntax`, which prints the file. The
+generator says what the code does. The printer decides what depends on the code
+around a name, for which it looks at all statements that can see the name:
+
+- whether a local variable is a `var` or a `const`, and whether a parameter
+  that changes needs a copy,
+- what becomes of a variable or a parameter that nothing uses,
+- the names of what the compiler made up, whose identifiers have a `$`, and
+  those of the modules that the file imports,
+- where parentheses go.
+
+`Acton.ZigGen` generates the fast versions of loops from the plans of
+`Acton.LoopOpt`, in the same syntax.
+
+A module has three files for Zig in `out/types`:
+
+- `<module>.zig` has the definitions. Each class is one struct, which holds its
+  fields, its methods, its methods table and its constructor.
+- `<module>.h.zig` declares the names of the module's source for the Zig files
+  of other modules, as the `.h` does for C.
+- `<module>.native.c` includes the module's `.ext.c`, if it has one.
+
+[Zig in base](../../runtime/zig.md) describes the runtime that the generated
+code calls, and how an `.ext.zig` fits in.
+
+## C
 
 `Acton.CodeGen.generateCode` returns the text of the `.h`, the `.c` and the
 `.closures.inc`, and `Acton.CodeGen.tagged` puts a tag line in front of each:

@@ -31,11 +31,11 @@ zigCodeGenTests = testGroup "Zig code generation"
             stableInputs = [output <.> "h", output <.> "h.zig", output <.> "native.c"]
             hashHeader = take 1 . drop 4 . BC.words . BC.takeWhile (/= '\n')
             snapshot path = (,) <$> BS.readFile path <*> getModificationTime path
-        build []
+        build usingC
         assertBool "C output exists" =<< doesFileExist (output <.> "c")
         forM_ ["zig", "h.zig", "native.c"] $ \ext ->
           assertBool ("C code generation writes no ." ++ ext) . not =<< doesFileExist (output <.> ext)
-        build usingZig
+        build []
         first <- readZig
         assertBool "Zig code generation emits actual Zig definitions" (contains "@export(" first)
         assertBool "the Zig contains the first body" (contains "first-body" first)
@@ -45,7 +45,7 @@ zigCodeGenTests = testGroup "Zig code generation"
         forM_ stableInputs $ \path -> setModificationTime path (posixSecondsToUTCTime 946684800)
         before <- mapM snapshot stableInputs
         writeFile source (program "second-longer-body")
-        build usingZig
+        build []
         second <- readZig
         assertBool "body edit refreshes the Zig implementation" (first /= second && contains "second-longer-body" second)
         after <- mapM snapshot stableInputs
@@ -53,11 +53,11 @@ zigCodeGenTests = testGroup "Zig code generation"
           assertEqual (takeFileName path ++ " content remains unchanged") oldContent newContent
           assertEqual (takeFileName path ++ " modification time remains unchanged") oldTime newTime
         writeFile source (program "third-body-written-while-using-C")
-        build []
+        build usingC
         assertEqual "C compilation leaves the previous Zig artifact in place" second =<< readZig
         c <- BS.readFile (output <.> "c")
         assertBool "C compilation includes the source edit" (contains "third-body-written-while-using-C" c)
-        build usingZig
+        build []
         third <- readZig
         assertBool "returning to Zig regenerates its stale implementation"
           (second /= third && contains "third-body-written-while-using-C" third)
@@ -70,7 +70,7 @@ zigCodeGenTests = testGroup "Zig code generation"
             stableInputs = [output <.> "h", output <.> "h.zig", output <.> "native.c"]
             snapshot path = (,) <$> BS.readFile path <*> getModificationTime path
             build = do
-              (code, out, err) <- runBuild acton project usingZig
+              (code, out, err) <- runBuild acton project []
               assertEqual (out ++ err) ExitSuccess code
         writeFile source (nativeProgram "first-native-body")
         writeFile (project </> "src/main.ext.c") $ unlines
@@ -101,18 +101,18 @@ zigCodeGenTests = testGroup "Zig code generation"
         fixtures <- canonicalizePath "../../test/zig_codegen/cases"
         let common = ["arithmetic", "bounded_division", "boxed_try", "parity",
                       "optional_fields", "optional_consumer", "field_barriers", "iterators", "slices", "large_class",
-                      "vector_field", "member_names"]
+                      "vector_field", "member_names", "override_types", "override_consumer"]
             copyCase name = copyFile (fixtures </> name <.> "act") (project </> "src" </> name <.> "act")
             run = runCases acton project fixtures
         removeFile (project </> "src/main.act")
         mapM_ copyCase common
-        run "C" [] common
+        run "C" usingC common
         -- The layout of a class of native_layout is in its .ext.zig, which
         -- generated C would need in a header as well.
         let layouts = ["native_layout", "native_consumer", "native_fields"]
         mapM_ copyCase layouts
         copyFile (fixtures </> "native_layout.ext.zig") (project </> "src/native_layout.ext.zig")
-        run "Zig" usingZig (layouts ++ common)
+        run "Zig" [] (layouts ++ common)
   , testCase "a class layout written in C is refused" $
       withProject $ \acton project -> do
         -- The build stops with a message that names the class and says where
@@ -129,10 +129,10 @@ zigCodeGenTests = testGroup "Zig code generation"
           ]
         writeFile (project </> "src/main.ext.c") "void zig_codegenQ_mainQ___ext_init__(void) {}\n"
         (code, out, err) <- readCreateProcessWithExitCode
-          (proc acton (["build", "--color", "never"] ++ usingZig)) { cwd = Just project } ""
+          (proc acton ["build", "--color", "never"]) { cwd = Just project } ""
         assertBool ("the build fails\n" ++ out ++ err) (code /= ExitSuccess)
         assertBool ("the message names the class and .ext.zig\n" ++ out ++ err)
-          ("the layout of class Native is written in C: with --zig-codegen it belongs in Zig, in the .ext.zig of its module" `isInfixOf` (out ++ err))
+          ("the layout of class Native is written in C: it belongs in Zig, in the .ext.zig of its module" `isInfixOf` (out ++ err))
   , testCase "a class layout in an .ext.zig starts with the attributes and has no subclasses" $
       withProject $ \acton project -> do
         fixtures <- canonicalizePath "../../test/zig_codegen/cases"
@@ -163,7 +163,7 @@ zigCodeGenTests = testGroup "Zig code generation"
           , "        env.exit(0)"
           ]
         (code, out, err) <- readCreateProcessWithExitCode
-          (proc acton (["build", "--color", "never"] ++ usingZig)) { cwd = Just project } ""
+          (proc acton ["build", "--color", "never"]) { cwd = Just project } ""
         assertBool ("the build fails\n" ++ out ++ err) (code /= ExitSuccess)
         forM_ [ "Native does not start with the attributes of its class in Acton"
               , "class Near subclasses zig_codegen.swapped.Native, whose struct is in the .ext.zig of its module: such a class cannot be subclassed"
@@ -243,8 +243,8 @@ zigCodeGenTests = testGroup "Zig code generation"
             forM_ absent $ \text -> assertBool (program' ++ "." ++ name ++ " has no " ++ text ++ "\n" ++ body) (not (has text))
   ]
 
-usingZig :: [String]
-usingZig = ["--zig-codegen"]
+usingC :: [String]
+usingC = ["--c-codegen"]
 
 -- | The Zig generated for a program of a directory of test programs.
 zigOf :: String -> String -> IO String
@@ -253,7 +253,7 @@ zigOf dir name = withSystemTempDirectory "acton-zig-of" $ \tmp -> do
   let src = tmp </> name <.> "act"
   copyFile ("../../test" </> dir </> name <.> "act") src
   (code, _, err) <- readCreateProcessWithExitCode
-    (proc acton (src : ["--quiet", "--skip-build", "--no-dbp", "--tempdir", tmp </> "gen"] ++ usingZig)) ""
+    (proc acton [src, "--quiet", "--skip-build", "--no-dbp", "--tempdir", tmp </> "gen"]) ""
   assertEqual ("Zig generation should succeed:\n" ++ err) ExitSuccess code
   zig <- readFile (tmp </> "gen/out/types" </> name <.> "zig")
   length zig `seq` return zig
@@ -268,7 +268,7 @@ runCases acton project fixtures label args modules = do
       { cwd = Just project } ""
   assertEqual (label ++ " build\n" ++ out ++ err) ExitSuccess code
   forM_ modules $ \name -> do
-    when (args == usingZig) $ do
+    when (args /= usingC) $ do
       implementation <- BS.readFile (project </> "out/types/zig_codegen" </> name <.> "zig")
       assertBool (label ++ ": " ++ name ++ " must compile its Zig implementation")
         (BC.pack "@export(" `BS.isInfixOf` implementation)

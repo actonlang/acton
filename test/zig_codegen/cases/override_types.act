@@ -1,0 +1,103 @@
+# Methods and functions whose definitions take more, or return something
+# narrower, than other modules know: the type that a method has in a parent
+# class and the type of a signature are what override_consumer calls.
+
+class Node(object):
+    itself: () -> Node
+
+    def __init__(self):
+        pass
+
+    def itself(self) -> Node:
+        return self
+
+    def grow(self, n: int, s: ?str=None) -> Node:
+        return self
+
+    def weight(self, m: Leaf) -> int:
+        return m.n
+
+    def maybe(self) -> ?int:
+        return None
+
+    @staticmethod
+    def fresh(n: int) -> Node:
+        return Node()
+
+class Between(Node):
+    items: list[int]
+
+class Leaf(Between):
+    n: int
+
+    def __init__(self, n: int):
+        self.n = n
+        self.items = []
+
+    def itself(self) -> Leaf:
+        return self
+
+    def grow(self, n: int, s: ?str=None):
+        return Leaf(self.n + n)
+
+    def weight(self, m: Node) -> int:
+        return self.n
+
+    def maybe(self) -> int:
+        return self.n
+
+    @staticmethod
+    def fresh(n: int) -> Leaf:
+        return Leaf(n)
+
+# The signature of the class itself decides, and not the parent's.
+class Narrowed(Node):
+    itself: () -> Leaf
+
+    def __init__(self):
+        pass
+
+    def itself(self) -> Leaf:
+        return Leaf(50)
+
+class Holder[A](object):
+    value: A
+
+    def __init__(self, value: A):
+        self.value = value
+
+    def swap(self, other: A) -> value:
+        return self.value
+
+class Words(Holder[str]):
+    def __init__(self):
+        self.value = "words"
+
+    def swap(self, other: value) -> str:
+        old = self.value
+        self.value = "none"
+        return old
+
+widened : (Leaf) -> Node
+def widened(n: Node) -> Leaf:
+    return Leaf(7)
+
+actor Scale():
+    weigh: action(cb: action(int) -> None, leaf: Leaf) -> None
+    def weigh(cb, leaf):
+        cb(count(leaf))
+
+    heaviest: (Leaf, Leaf) -> Node
+    def heaviest(x: Leaf, y: Leaf) -> Leaf:
+        return x if x.n > y.n else y
+
+def count(node: Node) -> int:
+    if isinstance(node, Leaf):
+        return node.n
+    return 0
+
+actor main(env):
+    action def __startup__():
+        leaf = Leaf(1)
+        print(leaf.n, leaf.maybe(), leaf.weight(leaf))
+        env.exit(0)

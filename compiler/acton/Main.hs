@@ -1749,10 +1749,10 @@ deriveDriver gopts opts withLog wrote = Driver
 
 -- | Build the executable of a root module of a runner project, which runs
 -- the function of a derived module: for the machine the build runs on, in
--- the optimization mode of the build, without progress lines.  Returns
--- whether it was built.  Like a build under --watch, it reports an error
--- and returns, so that the caller says which derived module the error
--- belongs to.
+-- the optimization mode of the build and with its backend, without progress
+-- lines.  Returns whether it was built.  Like a build under --watch, it
+-- reports an error and returns, so that the caller says which derived
+-- module the error belongs to.
 buildRunner :: C.GlobalOptions -> C.CompileOptions -> FilePath -> IO Bool
 buildRunner gopts opts source =
     not <$> compileFilesChanged Source.diskSourceProvider gopts { C.quiet = True } runnerOpts KeepDerived [source] SelectedFiles Nothing Nothing
@@ -1761,6 +1761,7 @@ buildRunner gopts opts source =
       { C.optimize                = C.optimize opts
       , C.syspath                 = C.syspath opts
       , C.searchpath              = C.searchpath opts
+      , C.zigCodegen              = C.zigCodegen opts
       , C.ignore_compiler_version = C.ignore_compiler_version opts
       , C.watch                   = True
       }

@@ -165,9 +165,22 @@ tryReturns ss                       = any sT ss
 -- The names that a Zig file imports
 zigImports                          = ["std", "rt", "B", "ext"]
 
--- The name of a field, or of a local variable before genLocal
+-- The name of a local variable, before genLocal, or of a part of a module's
+zident                              :: Name -> String
+zident nm                           = unCreserved $ mkCident $ nstr nm
+
+-- The name of a member of a class
 cnameStr                            :: Name -> String
-cnameStr nm                         = unCreserved $ mkCident $ nstr nm
+cnameStr nm                         = unZreserved $ zident nm
+
+-- Every object and methods table has its class in the member class. As
+-- unCreserved, this reserves the escaped spellings too.
+unZreserved                         :: String -> String
+unZreserved s
+  | reserved s                      = "A_" ++ s
+  | otherwise                       = s
+  where reserved ('A':'_':s)        = reserved s
+        reserved s                  = s == "class"
 
 -- The symbol of a qualified name, the name that C gives it
 cqnameStr                           :: GenEnv -> QName -> String
@@ -175,10 +188,10 @@ cqnameStr env (GName m n)
   | m == mPrim                      = '$' : nstr n
   | m == mBuiltin                   = "B_" ++ nstr n
   | otherwise                       = cmodStr m ++ "Q_" ++ mkCident (nstr n)
-cqnameStr env (NoQ n)               = cnameStr n
+cqnameStr env (NoQ n)               = zident n
 cqnameStr env n@QName{}             = cqnameStr env (unalias env n)
 
-cmodStr (ModName ns)                = concat $ Data.List.intersperse "Q_" $ map cnameStr ns
+cmodStr (ModName ns)                = concat $ Data.List.intersperse "Q_" $ map zident ns
 
 -- The symbol of name n of the module
 symbol env n                        = cqnameStr env (gname env n)
@@ -240,11 +253,11 @@ memberName env c x
   | x == ownLayout                  = free "own_layout"
   | s `elem` zigImports             = free (s ++ "_")
   | otherwise                       = s
-  where s                           = mkCident (nstr x)
+  where s                           = unZreserved $ mkCident $ nstr x
         free s                      = head [ s' | s' <- iterate (++ "_") s, not (hasAttr env (TC c []) (name s')) ]
 
-closureFields                       = name "fields"
-closureLayout                       = name "layout"
+closureFields                       = primKW "fields"
+closureLayout                       = primKW "layout"
 
 -- Marks the struct of a class whose objects have the struct of an .ext.zig
 ownLayout                           = name "own_layout"
@@ -306,7 +319,7 @@ instance Gen QName where
     gen env qn                      = globalRef env qn
 
 instance Gen Name where
-    gen env nm                      = Z.Id (cnameStr nm)
+    gen env nm                      = Z.Id (zident nm)
 
 -- The value of a module-level name: outside its module, a variable is known
 -- by its address
@@ -426,7 +439,7 @@ local env n
   | s `HashSet.member` CG.topNamesX (envX env) || s `HashSet.member` structNames env || s `elem` zigImports || Z.primitive s
                                     = '$' : s
   | otherwise                       = s
-  where s                           = cnameStr n
+  where s                           = zident n
 
 genLocal                            :: GenEnv -> Name -> Z.Expr
 genLocal env n                      = Z.Id (local env n)
@@ -750,10 +763,46 @@ zDeclFile env (Module m _ _ stmts)  = zImports env ++
 -- passes made up.
 zDecls                              :: Bool -> GenEnv -> Suite -> [Z.Decl]
 zDecls decl env []                  = []
-zDecls decl env (s : ss)            = zDeclStmt decl env s ++ zDecls decl (gdefine (envOf s) env) ss
+zDecls decl env (s : ss)            = zDeclStmt decl env s ++ zDecls decl (zDefine decl env (envOf s)) ss
 
-zDeclStmt decl env (Decl _ ds)      = concat [ zDecl decl env1 d | d <- ds, not (decl && madeUp (dname' d)) ]
-  where env1                        = gdefine (envOf ds) env
+-- The names te defined in env. A declaration file (decl) has the types that the
+-- other modules know, those of the module's interface, where a signature or the
+-- method of a parent class decides: the definition may take more, or return
+-- something narrower. The classes of protocols and extensions are not in the
+-- interface, and their methods have the types of the parents'.
+zDefine                             :: Bool -> GenEnv -> TEnv -> GenEnv
+zDefine False env te                = gdefine te env
+zDefine True env te                 = gdefine [ (n, declared (interface n) i) | (n,i) <- te ] env
+  where interface n                 = thismod env >>= (`lookupModuleInfo` env) >>= (`moduleLookupName` n)
+        declared (Just i') (NDef sc d doc)
+          | Just sc' <- schema i'   = NDef (sc `typedAs` sc') d doc
+        declared i' (NClass q us te' fin doc)
+                                    = NClass q us [ (m, method m i) | (m,i) <- te' ] fin doc
+          where method m (NDef sc d doc)
+                  | Just sc' <- lookup m known
+                                    = NDef (sc `typedAs` sc') d doc
+                method _ i          = i
+                known               = [ (m,sc) | Just (NClass _ _ te _ _) <- [i'], (m,i) <- te, Just sc <- [schema i] ] ++
+                                      [ (m,sc) | (m,i) <- reverse (parentTEnv (gdefine te env) us), m /= initKW, Just sc <- [schema i] ]
+        declared _ i                = i
+        schema (NDef sc _ _)        = Just sc
+        schema (NSig sc _ _)        = Just sc
+        schema _                    = Nothing
+
+-- The type of a definition with the parameters and the result of its signature.
+-- The definition takes the witnesses too, after the continuation.
+typedAs                             :: TSchema -> TSchema -> TSchema
+typedAs sc sc'
+  | TFun l fx p k _ <- sctype sc, TFun _ _ p' _ t <- sctype sc'
+                                    = let (cont, params) = span isCont (CG.rowTypes p')
+                                          definition     = drop (length cont) (CG.rowTypes p)
+                                          witnesses      = take (length definition - length params) definition
+                                      in sc{ sctype = TFun l fx (foldr posRow posNil (cont ++ witnesses ++ params)) k t }
+  | otherwise                       = sc
+  where isCont (TCon _ c)           = tcname c == primCont
+        isCont _                    = False
+
+zDeclStmt decl env (Decl _ ds)      = concat [ zDecl decl (zDefine decl env (envOf ds)) d | d <- ds, not (decl && madeUp (dname' d)) ]
 zDeclStmt True env s                = [ Z.Const True (topIdent env n) (zExtern env n (Z.Prefix "*" (storageType env t))) | (n,NVar t) <- envOf s, not (madeUp n) ]
 zDeclStmt False _ _                 = []
 
@@ -770,9 +819,8 @@ zDecl decl env (Class _ n q as b _ _)
         witness env                 = [ zWitness env True (Derived n suffixWitness) n | inBuiltin env ]
         externs env                 = Z.Const True (defName env t) (zExtern env t (Z.Prefix "*" (genTopName env (Derived n suffixClass)))) :
                                       zConstructor env True n b ++
-                                      [ zFunDecl (setInClass (defineTVars q env)) (methodname n (dname d)) d{ dname = methodname n (dname d) }
-                                      | Decl _ ds <- vsubst [(tvSelf, tCon tc)] b, d@Def{} <- ds,
-                                        not (CG.isClosureName n) || CG.emitClosureMethod env n (dname d) ]
+                                      [ Z.Const True (defName env m) (zExtern env m (uncurry pointerNN (fromJust (zMethodType (setInClass (defineTVars q env)) tc d (deco d')))))
+                                      | d' <- methods, let { d = dname d'; m = methodname n d }, not (CG.isClosureName n) || CG.emitClosureMethod env n d ]
           where t                   = Derived n suffixMethods
 zDecl True env d@Def{}
   | Derived c _ <- dname d, nested env c
@@ -784,8 +832,9 @@ zDecl _ _ _                         = []
 zWitness env public w c             = Z.Const public (defName env w) (zExtern env w (Z.Prefix "**" (genTopName env c)))
 
 -- Function d of the module, which another object defines
-zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env source (pointerNN (repParams env (prowOf (pos d))) (repType env (exposeMsg (dfx d) (fromJust (ann d)))))) ]
-  where source | extCopied env d    = CG.extCopyName (dname d)
+zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env source (pointerNN (repParams env row) (repType env result))) ]
+  where (row, result)               = fromMaybe (prowOf (pos d), exposeMsg (dfx d) (fromJust (ann d))) (functionSig env [] (NoQ (dname d)))
+        source | extCopied env d    = CG.extCopyName (dname d)
                | otherwise          = dname d
 
 -- The function that makes an actor of class n, if n is an actor's
@@ -799,7 +848,7 @@ zStruct                             :: GenEnv -> Bool -> Name -> QBinds -> [TCon
 zStruct env public n q as b defs members
   | CG.definedInC env n b, not (inBuiltin env), not (extZig env)
                                     = [ Z.Const public (topIdent env n) (at "compileError" [string ("the layout of class " ++ nstr n ++
-                                          " is written in C: with --zig-codegen it belongs in Zig, in the .ext.zig of its module")]) ]
+                                          " is written in C: it belongs in Zig, in the .ext.zig of its module")]) ]
   | not (definedInC env n b)        = struct ([ Z.Field f t | (f,t) <- zProps env1 n tc as b ] ++
                                               [ Z.Const True (defName env1 (Derived n ownLayout)) (Z.Lit "true") | definedInExt env n b ] ++
                                               members env1)
@@ -836,10 +885,6 @@ zConstructor env public n b
   | otherwise                       = []
   where c                           = Derived n suffixNew
 
--- Method n, whose definition is def, by its symbol
-zFunDecl env n def                  = Z.Const True (defName env n) (zExtern env n (pointerNN (map snd params) result))
-  where (params, _, result)         = defSignature env def
-
 -- The objects of builtin witness classes for the common types of an element
 -- or key (CG.staticWitnessName, Boxing), which base defines
 zSpecialWitnesses env               = [ zWitness env True (Derived (Derived c k) suffixWitness) c
@@ -858,10 +903,8 @@ zWorkers env stmts                  = [ zWorker env (drop 2 c) w | (c,w) <- Map.
 zWorker                             :: GenEnv -> Ident -> BuiltinWorker -> Z.Decl
 zWorker env n w                     = Z.Const True n (rt "worker" .$ [string (bwCName w), pointerNN params result])
   where (params,result)             = signature
-        signature                   = (zipWith param [0..] (rows r) ++ map extra (bwExtraArgs w) ++ classArg, resultType t)
+        signature                   = (zipWith param [0..] (CG.rowTypes r) ++ map extra (bwExtraArgs w) ++ classArg, resultType t)
           where TFun _ _ r _ t      = sctype (bwSchema w)
-        rows (TRow _ _ _ t _ r)     = t : rows r
-        rows _                      = []
         param i t                   = case bwABI w of
                                         BoxedValue c   -> cref c
                                         OptionalShow c -> cref c
@@ -895,18 +938,20 @@ workersOf env n                     = [ (m,w) | (c,w) <- Map.toList builtinWorke
 -- class variables
 zFields                             :: GenEnv -> TCon -> [(Ident, Z.Expr)]
 zFields env c                       = concatMap field (vsubst [(tvSelf,tCon c)] (fullAttrEnv env c))
-  where field (n, NDef _ Static _)  = [(cnameStr n, slot n Nothing)]
-        field (n, NDef _ NoDec _)   = [(cnameStr n, slot n (Just c))]
+  where field (n, NDef sc dec _)    = [(cnameStr n, slot n dec sc)]
         field (n, NVar t)           = [(cnameStr n, memberType env t)]
-        field (n, NSig _ Static _)  = [(cnameStr n, slot n Nothing)]
-        field (n, NSig _ NoDec _)   = [(cnameStr n, slot n (Just c))]
         field (n, NSig _ Property _) = []
-        slot n self                 = case B.rtypeOf env c n of
+        field (n, NSig sc dec _)    = [(cnameStr n, slot n dec sc)]
+        slot n dec sc               = maybe (memberType env (sctype sc)) (uncurry pointerTo) (zMethodType env c n dec)
+
+-- The parameters and the result of method n of class c
+zMethodType                         :: GenEnv -> TCon -> Name -> Deco -> Maybe ([Z.Expr], Z.Expr)
+zMethodType env c n dec             = case B.rtypeOf env c n of
                                         ft@(TFun _ fx p _ t)
-                                          | CG.isMaybeOutFunction n ft -> pointerTo (params self p ++ [Z.Prefix "*" word]) (Z.Lit "bool")
-                                          | otherwise                 -> pointerTo (params self p) (repType env (exposeMsg fx t))
-                                        t                           -> memberType env t
-        params self p               = repParams env (maybe p (\c -> posRow (tCon c) p) self)
+                                          | CG.isMaybeOutFunction n ft -> Just (params p ++ [Z.Prefix "*" word], Z.Lit "bool")
+                                          | otherwise                 -> Just (params p, repType env (exposeMsg fx t))
+                                        _                           -> Nothing
+  where params p                    = repParams env (vsubst [(tvSelf,tCon c)] (if dec == Static then p else posRow (tCon c) p))
 
 -- The fields of the instance struct of class n after its method table link,
 -- as the C header lays them out (CG.optionalFieldDecls). An optional scalar
@@ -1142,6 +1187,13 @@ declDecl env Typedef{}              = []
 -- The methods table of class n, which the module initialization fills in
 zTable env n t                      = [ Z.Var (defName env (Derived n suffixMethods)) t (Z.Id "std" .> "mem" .> "zeroes" .$ [t]), zExport env (Derived n suffixMethods) ]
 
+-- The parameters of a function that serializes or restores an object of type t
+serialParams                        :: GenEnv -> Z.Expr -> [(Ident, Z.Expr)]
+serialParams env t                  = [ (local env selfParam, t), (local env stateParam, gen env tSerialstate) ]
+
+selfParam                           = name "self"
+stateParam                          = name "state"
+
 -- A closure of a runtime family: its typed body, a restore wrapper that
 -- supplies its descriptor, and the descriptor, which the family's class_init
 -- fills in (initTables).
@@ -1150,8 +1202,8 @@ declSharedClosure env n q b family  = [ cFn (topIdent env call) ((self', receive
                                            genSuite env1 body ++
                                            [ unreachable | fallsThrough body ]),
                                         zExport env call,
-                                        cFn (topIdent env restorer) [("self", Z.Prefix "?" receiver), ("state", gen env tSerialstate)] receiver
-                                          [ ret (rtn (render (CG.sharedHelper family "restore")) .$ [tableAddr env (NoQ n), Z.Id "self", Z.Id "state"]) ],
+                                        cFn (topIdent env restorer) (serialParams env (Z.Prefix "?" receiver)) receiver
+                                          [ ret (rtn (render (CG.sharedHelper family "restore")) .$ [tableAddr env (NoQ n), genLocal env selfParam, genLocal env stateParam]) ],
                                         zExport env restorer,
                                         Z.Var (topIdent env table) (rtn (render (CG.sharedClass family))) (Z.Lit "undefined"),
                                         zExport env table ]
@@ -1201,8 +1253,8 @@ declClosure env n q b               = concat [ declDecl env d{ dname = methodnam
           | hasVectorCapture        = []
           | otherwise               = define closureLayout (rt "closureLayout" .$ [struct n, tableRef env (NoQ n), Z.Addr (if null props then Z.Items [] else own owner closureFields)])
         self                        = gen env (tCon tc)
-        parameters                  = [ ("self", self), ("state", gen env tSerialstate) ]
-        codec f                     = rt f .$ [ptrCast (Z.Id "self"), Z.Addr (own n closureLayout), Z.Id "state"]
+        parameters                  = serialParams env self
+        codec f                     = rt f .$ [ptrCast (genLocal env selfParam), Z.Addr (own n closureLayout), genLocal env stateParam]
         serializer
           | hasVectorCapture        = declSerialize env n tc props []
           | otherwise               = [ cFn (defName env (methodname n serializeKW)) parameters void [ Z.Do (codec "closure_serialize") ],
@@ -1222,7 +1274,7 @@ declClosure env n q b               = concat [ declDecl env d{ dname = methodnam
           | Just t <- lookup i props, B.isUnboxable (boxedRepType t) = genLocal env arg
           | otherwise               = cast (genLocal env arg)
         constructor                 = [ cFn (defName env (Derived n suffixNew)) (genPars env conPars) self
-                                          (Z.Local (cnameStr tmpV) (Just self) (ptrCast (act_new env n)) : assignments ++ [ ret (gen env tmpV) ]),
+                                          (Z.Local (zident tmpV) (Just self) (ptrCast (act_new env n)) : assignments ++ [ ret (gen env tmpV) ]),
                                         zExport env (Derived n suffixNew) ]
 
 -- The body of __get_attr__(self, name), as CG.genGetAttr: one branch per
@@ -1246,18 +1298,19 @@ nativeDecls env n b c               = zConstructor env False n b ++
         linked f params result      = Z.Const False (defName env f) (zExtern env f (pointerNN params result))
 
 -- The serialization of class n, whose instance struct the module's own Zig has
-extSerialization env n c            = concat [ [ cFn (defName env f) [("self", self), ("state", gen env tSerialstate)] result (extCall env f result [Z.Id "self", Z.Id "state"]),
+extSerialization env n c            = concat [ [ cFn (defName env f) (serialParams env self) result (extCall env f result [genLocal env selfParam, genLocal env stateParam]),
                                                  zExport env f ]
                                              | (i,result) <- [(serializeKW, void), (deserializeKW, self)], let f = methodname n i ]
   where self                        = gen env (tCon c)
 
 declCleanup env n sup_c
-  | not (null sup_c)                = [ cFn (defName env f) [("obj", anyRef), ("$context", anyRef)] void
-                                          [ Z.Local (local env self) (Just (genTypeName env (NoQ n))) (cast (Z.Id "obj")),
+  | not (null sup_c)                = [ cFn (defName env f) [(local env obj, anyRef), ("$context", anyRef)] void
+                                          [ Z.Local (local env self) (Just (genTypeName env (NoQ n))) (cast (genLocal env obj)),
                                             Z.Discard (genLocal env self .?. "class" .> cnameStr cleanupKW .?$ [genLocal env self]) ],
                                         zExport env f ]
   | otherwise                       = []
   where self                        = name "self"
+        obj                         = name "obj"
         f                           = methodname n attr_finalizer
 
 declSerialize env n c props sup_c   = [ cFn (defName env f) (genPars env pars) void (super_step ++ [ step i | i <- props, fst i `notElem` super_attrs ]),
@@ -1309,7 +1362,7 @@ store lv v                          = Z.Do (rt "store" .$ [Z.Addr lv, v])
 
 declCon env n q b
   | CG.hasConstructor env n b       = [ cFn (defName env (Derived n suffixNew)) (genPars env pars) (gen env tRes)
-                                          (Z.Local (cnameStr tmpV) (Just (gen env tObj)) (ptrCast (rt "new" .$ [objectStruct env1 n b, tableRef env1 (NoQ n)])) :
+                                          (Z.Local (zident tmpV) (Just (gen env tObj)) (ptrCast (rt "new" .$ [objectStruct env1 n b, tableRef env1 (NoQ n)])) :
                                            optMaskClear env n (gen env tmpV) ++
                                            [ set (gen env tmpV .?. "_exception_show") nil | CG.isExceptionClass env tc ] ++
                                            altcall ++
@@ -1790,12 +1843,10 @@ genU1Norm e                         = binary "&" e (num 1)
 -- definition after it: the parameters then take their types from Zig.
 genSlotArgs                         :: GenEnv -> PosRow -> PosArg -> [Z.Expr]
 genSlotArgs env row p
-  | and (zipWith fits (rows row) (posargs p))
+  | and (zipWith fits (CG.rowTypes row) (posargs p))
                                     = genCallPosArgs env row p
-  | otherwise                       = zipWith arg (rows row) (posargs p)
-  where rows (TRow _ _ _ t _ r)     = t : rows r
-        rows _                      = []
-        fits TUnboxed{} _           = True
+  | otherwise                       = zipWith arg (CG.rowTypes row) (posargs p)
+  where fits TUnboxed{} _           = True
         fits t e
           | t' == word              = not (witness e)
           | otherwise               = maybe True (== t') (refType env e)
@@ -1958,7 +2009,7 @@ genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ 
                                           Nothing
                                             | i < bwContainerArgs w -> container t e
                                             | otherwise -> arg t e
-                                      | (i,t,e) <- zip3 [0 :: Int ..] (rowTypes r) (posargs p) ]
+                                      | (i,t,e) <- zip3 [0 :: Int ..] (CG.rowTypes r) (posargs p) ]
         -- Boxing decides each argument's representation; the schema can
         -- name the boxed type of a raw argument.
         arg t e
@@ -1985,8 +2036,6 @@ genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ 
         castResult e
           | typed                   = zCast env (boxedRepType $ typeOf env call) e
           | otherwise               = e
-        rowTypes (TRow _ _ _ t _ r) = t : rowTypes r
-        rowTypes _                  = []
 
 -- Boxing can replace a witness constructor with a specialized static object
 -- whose name is deliberately absent from the type environment.
@@ -2376,7 +2425,7 @@ element a i                         = Z.Index a (at "intCast" [i])
 
 -- A name that the compiler makes up from that of a variable
 madeFrom                            :: Name -> String -> Ident
-madeFrom n s                        = "$" ++ cnameStr n ++ s
+madeFrom n s                        = "$" ++ zident n ++ s
 
 -- dst[i] = value for every element of dst
 genPointwise env plan loop          = genFast (Const "$count" (lengthOf (array dst)) : SlowIf (binary "==" n (num 0)) : [ SlowIf (binary "<" (lengthOf (array a)) n) | a <- inputs ])
@@ -2522,7 +2571,7 @@ genNest env nest1@(Loop.Nest _ _ checks _) proof matrices loop@(bounds, stride, 
         -- The struct holds what a step of a sum reads, and rt has the loops
         genReduction r              = Z.Local "$Sums" Nothing (Z.Struct "struct" ([ Z.Field f (argType a) | (f,a) <- Kernel.fields r ] ++
                                                                                   [ Z.Fn "pub " "step" parameters False (scalar tFloat) (Kernel.step r) ])) : reduce
-          where parameters          = [ ("self", at "This" []) ] ++
+          where parameters          = [ (localName selfParam, at "This" []) ] ++
                                       [ (localName i, scalar tInt) | i <- [Kernel.rows r, Kernel.depth r, Kernel.columns r] ] ++
                                       [ ("$sum", scalar tFloat) ] ++
                                       [ (madeFrom' a "_item", scalar tFloat) | Just a <- [Kernel.panel r] ]
@@ -2822,7 +2871,7 @@ genTarget env e                     = gen env e
 
 genEnter                            :: GenEnv -> [Type] -> Expr -> Name -> PosArg -> Z.Expr
 genEnter env ts e n p
-  | costly e                        = valueOf (blkLabel env) [ Z.Local (cnameStr tv) (Just (gen env1 t)) (genInto env1 t e) ] (genEnter env2 ts (eVar tv) n p)
+  | costly e                        = valueOf (blkLabel env) [ Z.Local (zident tv) (Just (gen env1 t)) (genInto env1 t e) ] (genEnter env2 ts (eVar tv) n p)
   where costly Var{}                = False
         costly (Dot _ e n)          = costly e
         costly (DotI _ e i)         = costly e
