@@ -68,8 +68,27 @@ const char *actStrToCString(B_str s, B_ValueError nul_error);
 B_str $FORMAT(const char *format, ...);
 
 // Format for the % operator and interpolated strings: the format is nbytes long
-// and %s, %r and %a take a B_str, so NUL bytes survive (see str.c).
+// and %s, %r and %a take a B_str, so NUL bytes survive (see str_format.zig).
 B_str $FORMAT_len(const char *format, int64_t nbytes, ...);
+
+// The arguments of $FORMAT_len, which str_format.zig reads in order through
+// the functions here, as Zig has no va_list on every target
+struct format_args {
+    va_list list;
+};
+int format_args_int(struct format_args *args);
+int64_t format_args_int64(struct format_args *args);
+double format_args_double(struct format_args *args);
+B_str format_args_str(struct format_args *args);
+
+// The str of the format and arguments of $FORMAT_len. sizing holds the same
+// arguments as args.
+B_str str_format(const char *format, int64_t nbytes, struct format_args *sizing, struct format_args *args);
+
+// The str of the text that a function like printf wrote into s, a new str
+// with room for it: n is what that function returned. A negative n raises
+// ValueError.
+B_str str_printed(B_str s, int n);
 
 // Find byte position in text from char position.
 // Assume i is a valid char index in text
@@ -132,10 +151,6 @@ struct B_bytearray {
     F(struct B_bytearray, nbytes, X) \
     F(struct B_bytearray, capacity, X)
 ACTON_GC_CHECK_FIELDS(struct B_bytearray, B_bytearrayG_GCFIELDS, 1);
-
- 
-B_bytearray toB_bytearray(char *str); 
-unsigned char *fromB_bytearray(B_bytearray b);
 
 // Iterators over bytearrays ///////////////////////////////////////////////////////
 
@@ -247,27 +262,24 @@ const unsigned char *actBytesRead(B_bytes b, unsigned char *volatile *copy);
 // leaves ahead of the one it hands out, so that their headers and bytes
 // load while it hands out the ones before them. It lives in C locals only,
 // so its stack and the leaves it has found are on the C stack, which the
-// collector scans.
-#define ACT_CHUNKS_AHEAD 16
-// The bytes of a value from which a cursor finds leaves ahead: values of
-// fewer are likely in the caches
-#define ACT_CHUNKS_AHEAD_BYTES (8 << 20)
+// collector scans. The fields are those of Walk in str.zig.
+#define ACT_CHUNKS_AHEAD_BYTES (8 << 20) // a shorter value is likely in the
+                                         // caches, and no leaves are found
+                                         // ahead
 typedef struct act_chunks {
-    $WORD value;             // the str or bytes walked
-    int64_t pos;             // the offset of the next leaf
-    int64_t sp;              // entries in use, or 0 in a walk that finds
-                             // leaves ahead
-    int64_t asp;             // entries in use in a walk that finds leaves
-                             // ahead, else 0
-    bool is_bytes;           // whether value is a bytes, else a str
-    int32_t want;            // the leaves to find ahead, or 0 in a walk
-                             // that hands out one leaf at a time
-    int32_t head;            // the next leaf to hand out, in ahead
-    int32_t count;           // the leaves found and not handed out
-    int32_t same;            // the times in a row that loaded came again
-    $WORD loaded;            // the leaf whose bytes were prefetched last
-    $WORD ahead[ACT_CHUNKS_AHEAD]; // the leaves found, in order from head
     $WORD stack[96];         // the subtrees still to visit
+    size_t sp;               // entries in use, or 0 in a walk that finds
+                             // leaves ahead
+    size_t asp;              // entries in use in a walk that finds leaves
+                             // ahead, else 0
+    $WORD ahead[16];         // the leaves found, in order from head
+    size_t head;             // the next leaf to hand out, in ahead
+    size_t count;            // the leaves found and not handed out
+    size_t want;             // the leaves to find ahead, or 0 in a walk
+                             // that hands out one leaf at a time
+    $WORD loaded;            // the leaf whose bytes were prefetched last
+    size_t same;             // the times in a row that loaded came again
+    bool is_bytes;           // whether the value is a bytes, else a str
 } act_chunks;
 void actStrChunks(act_chunks *it, B_str s);
 void actBytesChunks(act_chunks *it, B_bytes b);
@@ -311,45 +323,29 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 
 // Internal auxiliary function /////////////////////////////////////////////
 
-// For the methods in str.zig: the one-char strs of the ASCII chars, the empty
-// str and bytes, the exceptions they raise, the parts of a join and new
-// nodes over two values, which slices of nodes make. The str literals of
-// generated code point to the strs too.
+// The one-char strs of the ASCII chars, which the str literals of generated
+// code point to, and the empty str and bytes
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
 extern struct B_bytes null_bytes_struct;
-extern struct B_MemoryError B_str_allocation_failed_error;
-extern struct B_ValueError B_str_too_long_error;
-extern struct B_ValueError B_str_empty_separator_error;
-extern struct B_ValueError B_str_invalid_center_fill_error;
-extern struct B_ValueError B_str_invalid_ljust_fill_error;
-extern struct B_ValueError B_str_invalid_rjust_fill_error;
-extern struct B_ValueError B_str_invalid_bytes_center_fill_error;
-extern struct B_ValueError B_str_invalid_bytes_ljust_fill_error;
-extern struct B_ValueError B_str_invalid_bytearray_center_fill_error;
-extern struct B_ValueError B_str_invalid_bytearray_ljust_fill_error;
-extern struct B_ValueError B_str_odd_hex_length_error;
-extern struct B_ValueError B_str_invalid_hex_error;
-extern struct B_ValueError B_str_expandtabs_too_long_error;
-extern struct B_ValueError B_str_empty_bytes_separator_error;
-extern struct B_ValueError B_str_empty_bytearray_separator_error;
-_Noreturn void str_raise_index_error(int64_t i);
-_Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
-B_list str_join_parts(B_Iterable wit, $WORD iter);
-void *str_new_view(const void *methods, size_t size);
+// Stores the descriptors by which the collector marks str and bytes. The
+// extension initialization of __builtin__ calls it, before the first object
+// is allocated.
 void str_describe(void);
+// A new node over two values that are not empty
 B_str str_node(B_str left, B_str right);
 B_bytes bytes_node(B_bytes left, B_bytes right);
-// join and * of str and bytes past the copy limit
-B_str str_join(B_str sep, int64_t n, const B_str *parts);
-B_bytes bytes_join(B_bytes sep, int64_t n, const B_bytes *parts);
-B_str str_repeat(B_str s, int64_t n);
-B_bytes bytes_repeat(B_bytes s, int64_t n);
+
+// The methods of the classes, which the generated closures.inc names
+void B_strD___serialize__(B_str self, $Serial$state state);
+B_str B_strD___deserialize__(B_str self, $Serial$state state);
+void B_bytesD___serialize__(B_bytes self, $Serial$state state);
+B_bytes B_bytesD___deserialize__(B_bytes self, $Serial$state state);
+void B_bytearrayD___serialize__(B_bytearray self, $Serial$state state);
+B_bytearray B_bytearrayD___deserialize__(B_bytearray self, $Serial$state state);
 
 // used in defining __str__ method for collection types (list, dict, set)
 B_str B_strD_join_par(char lpar,B_list elems, char rpar);
-
-B_str $default__str__(B_value);
 
 // Raw indexing workers used when the compiler resolves a builtin witness.
 B_str B_str_getitem(B_str s, int64_t i);

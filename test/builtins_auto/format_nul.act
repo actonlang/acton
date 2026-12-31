@@ -27,6 +27,10 @@ def check_width():
     assert "[%-*s]" % (3, "é") == "[é  ]"
     assert "[%.1s]" % "éa" == "[é]"
     assert "[%5s][%.3s]" % ("abcdefg", "abcdefg") == "[abcdefg][abc]"
+    # A str that long is a tree of nodes
+    long = "abc" * 1000
+    assert "[%.0s][%3.0s][%.*s]" % (long, long, 0, long) == "[][   ][]"
+    assert "[%.4s][%.2999s]" % (long, long) == "[abca][" + long[:2999] + "]"
 
 def check_other_conversions():
     nul = chr(0)

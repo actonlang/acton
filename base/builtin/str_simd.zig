@@ -1,4 +1,4 @@
-// Vector loops for the str, bytes and bytearray methods in str.c and str.zig.
+// Vector loops for the str, bytes and bytearray methods in str.zig.
 // Each takes a pointer and a length. The vectors are 16 bytes, the width of
 // NEON and of the SSE in x86_64_v2, which the default targets of every
 // platform have, and some loops take 8 to 15 bytes as two vectors of 8.
@@ -515,11 +515,9 @@ inline fn asciiTail(p: [*]const u8, r: usize) bool {
     return (p[0] | p[r / 2] | p[r - 1]) & 0x80 == 0;
 }
 
-/// The number of chars in p[0..n), or -1 if p[0..n) breaks the rules of
+/// The number of chars in p[0..len), or null if p[0..len) breaks the rules of
 /// utf8proc_iterate. NUL is a char like any other.
-fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
-    const p = ptr orelse return 0;
-    const len: usize = @intCast(n);
+pub fn utf8Chars(p: [*]const u8, len: usize) ?u64 {
     var i: usize = 0;
     // The block before, or zeros after a block of ASCII
     var prev = splat(0);
@@ -565,8 +563,13 @@ fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
         conts += contBytes(.{v});
     }
     if (@reduce(.Max, err) != 0)
-        return -1;
-    return @intCast(len - conts);
+        return null;
+    return len - conts;
+}
+
+fn zig_str_utf8_chars(ptr: ?[*]const u8, n: i64) callconv(.c) i64 {
+    const p = ptr orelse return 0;
+    return if (utf8Chars(p, @intCast(n))) |chars| @intCast(chars) else -1;
 }
 
 /// The number of chars that start in p[0..len): the bytes that are not
@@ -663,7 +666,7 @@ fn zig_str_skip_chars_back(ptr: ?[*]const u8, end: i64, k: i64) callconv(.c) i64
     return @intCast(skipCharsBack(p, @intCast(end), @intCast(k)));
 }
 
-// What this file exports
+// What this file exports, for the tests of the loops
 pub const c_exports = .{
     .{ "zig_str_utf8_chars", &zig_str_utf8_chars },
     .{ "zig_str_char_starts", &zig_str_char_starts },
