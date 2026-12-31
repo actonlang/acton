@@ -70,6 +70,9 @@ fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, optimize: std.bu
     zig.lto = lib.lto;
     const checks = b.addObject(.{
         .name = "c_checks",
+        // LLVM puts the text into the object once. Zig's own backend can leave
+        // old copies there, which other data then overwrites in part.
+        .use_llvm = true,
         .root_module = b.createModule(.{
             .target = mod.resolved_target,
             // The text comes out the same, and Debug compiles the fastest
