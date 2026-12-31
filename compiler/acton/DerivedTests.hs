@@ -630,7 +630,7 @@ derivedModuleTests = testGroup "derived modules"
         prints "a file was added" "3 14 True\nlet a = 2\n"
         -- The module of the removed file goes with what was compiled from
         -- it, the data C file among it.
-        let compiled = [ proj </> "out/types/shop/page/site" ++ suffix | suffix <- [".tydb", ".c", ".embed.c"] ]
+        let compiled = [ proj </> "out/types/shop/page/site" ++ suffix | suffix <- [".tydb", ".zig", ".embed.c"] ]
         forM_ compiled $ \path -> assertBool (path ++ " is in place") =<< doesPathExist path
         removeFile (proj </> "web/site.css")
         _ <- build "a file was removed" (both "2")

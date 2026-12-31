@@ -1,8 +1,5 @@
-// FixedArray, a class written in C to the compiler, with its methods in
-// fixedarray.ext.zig: its struct and field list, and the serialization
-// that the methods table names
-#define stdQ_fixedarrayQ_FixedArrayG_CUSTOM_SERIALIZATION
-
+// FixedArray for C: its struct, which fixedarray.ext.zig has for Zig, its
+// field list and its serialization
 struct stdQ_fixedarrayQ_FixedArray {
     struct stdQ_fixedarrayQ_FixedArrayG_class *$class;
     B_ArrayElement W_ArrayElementD_A;

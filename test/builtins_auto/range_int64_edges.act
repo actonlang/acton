@@ -4,11 +4,9 @@
 # range(start, stop, step) and, with a step of 1, the counted loop that such
 # a for loop becomes.
 #
-# range(start, stop, step) with ints is set up by $rangeD_U_init in
-# range.h, inlined in the generated C. With an optional stop it goes
-# through the constructor, init in range.zig. __next__ in range.zig gives
-# the values to list() and next(), $rangeD_U__next_i64 in range.h to the
-# for loops.
+# With an optional stop, range(start, stop, step) goes through the
+# constructor, init in range.zig. __next__ in range.zig gives the values to
+# list() and next().
 
 MAX = 9223372036854775807
 MIN = -MAX - 1

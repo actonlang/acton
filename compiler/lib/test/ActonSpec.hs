@@ -28,6 +28,8 @@ import qualified Acton.Deactorizer
 import qualified Acton.CPS
 import qualified Acton.LambdaLifter
 import qualified Acton.Boxing
+import qualified Acton.LoopOpt
+import qualified Acton.Specialise
 import qualified Acton.QuickType as QuickType
 import qualified Acton.CodeGen
 import qualified Acton.CodeGenZig
@@ -1604,9 +1606,9 @@ main = do
             target = S.Dot NoLoc (S.eVar self) wit
             stmt = S.MutAssign NoLoc target (rhs (call ord []))
             genenv = Acton.CodeGen.genEnv (Acton.Env.define te local)
-            code = Pretty.render (fst (Acton.CodeGen.genV genenv stmt))
-        code `shouldContain` "B_OrdD_intG_witness"
-        ("B_OrdD_intG_new(" `isInfixOf` code) `shouldBe` False
+            code = Z.text $ Z.moduleFile [Z.Fn "" "assign" [] False (Z.Id "void") (Acton.CodeGenZig.genSuite genenv [stmt])]
+        code `shouldContain` "OrdD_int.witness"
+        ("OrdD_int.new(" `isInfixOf` code) `shouldBe` False
 
     describe "Module witness registry" $ do
       let w i = S.Internal S.Witness "registry-test" i
@@ -4002,7 +4004,7 @@ main = do
                            , hashOf "web/a.txt" (Just (3, "ab")), hashOf "web/b.txt" (Just (3, "aa")) ]
           nub hashes `shouldBe` hashes
 
-        it "names a path in the generated C by 32 hexadecimal digits of its SHA-256" $ do
+        it "names a path in the generated code by 32 hexadecimal digits of its SHA-256" $ do
           Embed.pathDigits "web/app.js" `shouldBe` "e24e4bd32090b0c400a70f02d1b844df"
           Embed.pathDigits "web/\229.txt" `shouldBe` take 32 (B8.unpack (Base16.encode (SHA256.hash (B8.pack "web/\195\165.txt"))))
 
@@ -4085,10 +4087,11 @@ main = do
           (cpstyled, cpsEnv) <- Acton.CPS.convert deactEnv deacted
           (lifted, liftEnv) <- Acton.LambdaLifter.liftModule cpsEnv cpstyled
           boxed <- Acton.Boxing.doBoxing liftEnv lifted
-          (_, _, c) <- Acton.CodeGen.generate liftEnv "src/assets" src True boxed "test-hash"
-          filter ("extern const unsigned char" `isPrefixOf`) (lines c) `shouldBe` ["extern const unsigned char " ++ array ++ "[];"]
-          length (filter (("actBytesFromCStringLength((const char *)" ++ array ++ ", 1234)") `isInfixOf`) (lines c)) `shouldBe` 2
-          c `shouldContain` "actBytesFromCStringLength(\"\", 0)"
+          let zig = Z.text $ Acton.CodeGenZig.generate liftEnv False ExtSource.ExtC M.empty (Acton.LoopOpt.optimize boxed)
+              linesWith sub = length (filter (sub `isInfixOf`) (lines zig))
+          linesWith ("@extern(*const [1234]u8, .{ .name = \"" ++ array ++ "\" })") `shouldBe` 1
+          linesWith "rt.embedded(shopQ_assetsQ_embed" `shouldBe` 2
+          linesWith "rt.embedded(\"\")" `shouldBe` 1
 
         it "gives the SHA-256 of the content of a file" $
           withSystemTempDirectory "acton-embed-hash" $ \dir -> do
@@ -6354,9 +6357,9 @@ main = do
       testNorm env0 ["deact"]
       testNorm env0 ["norm_comprehension_condition"]
       testCodeGenContains env0 "normalizer_static_witnesses"
-        [ "B_SequenceD_listG_witness", "B_dict_base_setitem(" ]
+        [ "B.SequenceD_list.witness", "B.dict.setitem(" ]
       testCodeGenDoesNotContain env0 "normalizer_static_witnesses"
-        [ "B_SequenceD_listG_new(", "B_MappingD_dict" ]
+        [ "B.SequenceD_list.new(", "B.MappingD_dict" ]
 
     describe "Pass 5: Deactorizer" $ do
       testDeact env0 ["deact", "deact_from_import"]
@@ -6391,22 +6394,18 @@ main = do
         map Acton.CodeGen.unCreserved ["A_stdout", "A_A_stdout", "A_ERROR", "A_int", "A_value"] `shouldBe`
           ["A_A_stdout", "A_A_A_stdout", "A_A_ERROR", "A_A_int", "A_value"]
       testCodeGen env0 ["ints"]
+      -- An attribute of an optional scalar type is stored raw, with a bit that
+      -- tells whether it has a value.
       testCodeGenContains env0 "optional_int_fields"
-        [ "optional_int_fieldsQ_SlotG_new_optional(B_optional_int_some(x))"
-        , "optional_int_fieldsQ_SlotG_new_optional(B_optional_int_none())"
-        , "optional_int_fieldsQ_SlotG_optional_set_item"
+        [ "item: bool = false"
+        , "rt.Optional(B.int).fromBox(item).parts()"
+        , "rt.Optional(B.float).fromBox(real).parts()"
+        , "rt.Optional(B.bool).fromBox(flag).parts()"
+        , "rt.Optional(B.i8).fromBox(small).parts()"
+        , "rt.Optional(B.u64).fromBox(large).parts()"
+        , "export fn optional_int_fieldsQ_SlotG_new_optional(G_1: rt.Optional(B.int))"
         ]
-      testCodeGenContains env0 "optional_int_fields"
-        [ "B_optional_float_some(real)"
-        , "B_optional_bool_some(flag)"
-        , "B_optional_i8_some(small)"
-        , "B_optional_u64_some(large)"
-        , "return optional_int_fieldsQ_SlotD___init___optional(self, B_optional_int_from_box(item));"
-        ]
-      testCodeGenDoesNotContain env0 "optional_int_fields"
-        ["toB_int(x)", "toB_float(real)", "toB_bool(flag)", "toB_i8(small)", "toB_u64(large)"]
       testCodeGen env0 ["deact"]
-      testCodeGen env0 ["lines"]
       testCodeGen env0 ["chunking"]
       testCodeGen env0 ["boxparam"]
       testCodeGen env0 ["witness_forward"]
@@ -6414,308 +6413,296 @@ main = do
       testCodeGen env0 ["cptr_fields"]
       testCodeGen env0 ["generic_field_storage"]
       testCodeGen env0 ["gc_field_lists"]
-      testCodeGenContains env0 "protocol_generic_siblings" ["SecondD_InheritedD___init__"]
-      -- Non-throwing iteration lowers for-loops to a bool/out __next__ call, so
-      -- locals live across the loop no longer need StopIteration longjmp protection.
-      testCodeGenContains env0 "forloop_volatile"
-        [ "B_IteratorD_listD_next((B_IteratorD_list)N_1maybeG_next_iter, &N_1maybe.val)"
-        , "B_str marker = B_None;"
+      testCodeGenContains env0 "protocol_generic_siblings"
+        [ "const SecondD_Inherited = extern struct {"
+        , "fn __init__(W_self: ?*SecondD_Inherited, W_Inherited: ?*Inherited)"
         ]
-      testCodeGenDoesNotContain env0 "forloop_volatile" ["volatile B_str marker", "$PUSH(", "->$class->__next__("]
+      -- Iteration raises nothing, so a variable that is live across a loop is an
+      -- ordinary one, and a loop over a list calls no method.
+      testCodeGenContains env0 "forloop_volatile"
+        [ "var N_iter: rt.ListIterator = .init(items);"
+        , "while (N_iter.next()) |N_1maybe| {"
+        , "var marker: ?*B.str = null;"
+        ]
+      testCodeGenDoesNotContain env0 "forloop_volatile"
+        [ "rt.attempt"
+        , "rt.next("
+        ]
+      -- A value that next gave is kept as a flag and the value itself; a just or
+      -- nothing object is made only where the program uses the whole maybe.
       testCodeGenContains env0 "next_peephole"
-        [ "$MaybeWord item;"
-        , "itemG_next_iter->$class->__next__(itemG_next_iter, &item.val)"
-        , "if ((item.just&&same))"
-        , "(item.just ? (B_maybe)B_justG_new(item.val) : (B_maybe)B_nothingG_new())"
-        , "B_range it = $rangeD_U_new(0LL, stop, 1LL);"
-        , "identity_iterator_int((B_Iterator)it)"
-        , "$MaybeI64 item;"
-        , "$rangeD_U__next_i64(itemG_next_iter, &item.val)"
-        , "B_justG_new(toB_int(item.val))"
-        , "B_range heap2 = $rangeD_U_new(start, stop, 1LL);"
-        , "B_range heap3 = $rangeD_U_new(start, stop, step);"
-        , "const int64_t N_4iterG_limit = stop;"
-        , "for (int64_t N_4iterG_counter = 0;"
-        , "const int64_t N_8iterG_first = start;"
-        , "for (uint64_t N_8iterG_counter = 0;"
-        , "struct B_range N_12iterG_range_storage;"
-        , "$rangeD_U_init(N_12iter, start, stop, step);"
-        , "for (int64_t N_20iterG_counter = 0;"
-        , "G_distance % 8ULL != 0"
-        , "$arrayD_U__getitem_float(data,"
-        , "*$next_out = item.val;"
-        , "return $next_iter->$class->__next__($next_iter, $next_out);"
+        [ "const item: rt.Maybe(rt.Word) = .from(rt.next(it));"
+        , "if (item.just and same) {"
+        , "@ptrCast(@alignCast(B.just.new(@ptrCast(item.val))))"
+        , "identity_iterator_int(it)"
+        , "const item: rt.Maybe(i64) = .from(@as(?*rt.Range, @ptrCast(@alignCast(it))).?.next());"
+        , "B.just.new(@ptrCast(B.int.box(item.val)))"
+        , "B.range.new(start, B.int.box(stop), step);"
+        , "while (i < stop) : (i += 1) {"
+        , "var N_12iterG_range_storage: rt.Range = undefined;"
+        , "N_12iterG_range_storage.init(start, stop, step);"
+        , "const column_end: i64 = width +% row;"
+        , "while (column < column_end) : (column += 1) {"
+        , "N_24iterG_distance % 8 != 0"
+        , "rt.arrayD_U__getitem_float(data, i)"
+        , "next_out.* = item.val;"
+        , "if (rt.next(self.?.inner)) |next_value| {"
         ]
       testCodeGenDoesNotContain env0 "next_peephole"
-        [ "B_next)(it)"
-        , "$ISINSTANCE0(item, B_just)"
-        , "B_rangeG_new"
-        , "N_4iterG_range_storage"
-        , "N_8iterG_range_storage"
-        , "N_20iterG_range_storage"
-        , "$rangeD_U_new(0LL, (((int64_t)(width + row)))"
+        [ "rt.isinstance("
+        , "N_4iter"
+        , "N_8iter"
+        , "N_20iter"
         ]
       testCodeGenContains env0 "generator_fusion"
-        [ "$rangeD_U__next_i64"
-        , "struct B_range"
+        [ "@as(?*rt.Range, @ptrCast(@alignCast(N_4iter))).?.next()"
+        , "while (N_1gen < N_gen) : (N_1gen += 1) {"
         ]
       testCodeGenDoesNotContain env0 "generator_fusion"
-        [ "B_mapG_new"
-        , "B_filterG_new"
-        , "B_flatmapG_new"
-        , "B_sum)("
-        , "B_any)("
-        , "B_all)("
-        , "B_max)("
-        , "B_min)("
-        , "B_max_def)("
-        , "B_min_def)("
-        , "toB_int("
+        [ "B.map.new("
+        , "B.filter.new("
+        , "B.flatmap.new("
+        , "B.sum("
+        , "B.any("
+        , "B.all("
+        , "B.max("
+        , "B.min("
+        , "B.max_def("
+        , "B.min_def("
         ]
-      testCodeGenContains env0 "generator_escape_fallback" ["B_mapG_new"]
-      testCodeGenContains env0 "generator_short_circuit_fallback" ["B_mapG_new"]
+      testCodeGenContains env0 "generator_escape_fallback"
+        [ "B.map.new("
+        ]
+      testCodeGenContains env0 "generator_short_circuit_fallback"
+        [ "B.map.new("
+        ]
       testCodeGenDoesNotContain env0 "generator_local_context_fusion"
-        [ "B_mapG_new"
-        , "B_filterG_new"
-        , "B_flatmapG_new"
-        , "B_sum)("
+        [ "B.map.new("
+        , "B.filter.new("
+        , "B.flatmap.new("
+        , "B.sum("
         ]
       testCodeGenContains env0 "generator_collection_fusion"
-        [ "for (int64_t ", "G_limit = limit;", "G_limit = n;" ]
-      testCodeGenDoesNotContain env0 "generator_collection_fusion"
-        [ "$rangeD_U__next_i64"
-        , "B_mapG_new"
-        , "B_filterG_new"
-        , "B_flatmapG_new"
-        , "B_list)("
-        , "B_set)("
-        , "B_dict)("
-        , "$NEWTUPLE(2"
+        [ "while (n < limit) : (n += 1) {"
+        , "while (i < n) : (i += 1) {"
+        , "rt.appendListNumber(i64, "
+        , "B.set.add("
+        , "rt.B_dict_i64_setitem("
         ]
-      testCodeGenContains env0 "range_cps" ["$rangeD_U_new(0LL, 3LL, 1LL)"]
-      testCodeGenDoesNotContain env0 "range_cps" ["struct B_range"]
+      testCodeGenDoesNotContain env0 "generator_collection_fusion"
+        [ "rt.Range"
+        , "B.map.new("
+        , "B.filter.new("
+        , "B.flatmap.new("
+        , "rt.newTuple("
+        , "B.tuple"
+        ]
+      -- The iterator of a loop that waits lives in continuations, so its range is
+      -- an object.
+      testCodeGenContains env0 "range_cps"
+        [ "B.range.new(3, null, 1)"
+        ]
+      testCodeGenDoesNotContain env0 "range_cps"
+        [ "rt.Range = undefined"
+        ]
       testCodeGenContains env0 "stack_iterators"
-        [ "struct B_IteratorD_list "
-        , "struct B_IteratorD_ilist "
-        , "struct B_IteratorD_array "
-        , "struct B_IteratorD_bitarray "
-        , "struct B_IteratorD_bitset "
-        , "struct B_IteratorD_dict "
-        , "struct B_IteratorD_dict_values "
-        , "struct B_IteratorD_dict_items "
-        , "struct B_IteratorD_set "
-        , "struct B_IteratorD_iset "
-        , "struct B_IteratorD_str "
-        , "struct B_IteratorD_bytes "
-        , "struct B_IteratorD_bytearray "
-        , "B_list_base_iter_init(&"
-        , "B_ilist_iter_init(&"
-        , "$arrayD_U_iter_init(&"
-        , "$bitarrayD_U_iter_init(&"
-        , "$bitsetD_U_iter_init(&"
-        , "$dictD_U_keys_init(&"
-        , "B_dict_i64_next((B_IteratorD_dict)"
-        , "$dictD_U_values_init(&"
-        , "$dictD_U_items_init(&"
-        , "B_idict_keys_init(&"
-        , "B_idict_values_init(&"
-        , "B_idict_items_init(&"
-        , "B_set_iter_init(&"
-        , "B_iset_iter_init(&"
-        , "B_str_iter_init(&"
-        , "B_bytes_iter_init(&"
-        , "B_bytearray_iter_init(&"
+        [ "var N_iter: rt.ListIterator = .init(xs);"
+        , "iterator_storage: rt.IteratorD_ilist = undefined;"
+        , "iterator_storage: rt.IteratorD_array = undefined;"
+        , "iterator_storage: rt.IteratorD_bitarray = undefined;"
+        , "iterator_storage: rt.IteratorD_bitset = undefined;"
+        , "iterator_storage: rt.IteratorD_dict = undefined;"
+        , "iterator_storage: rt.IteratorD_dict_values = undefined;"
+        , "iterator_storage: rt.IteratorD_dict_items = undefined;"
+        , "iterator_storage: rt.IteratorD_idict = undefined;"
+        , "iterator_storage: rt.IteratorD_set = undefined;"
+        , "iterator_storage: rt.IteratorD_iset = undefined;"
+        , "iterator_storage: rt.IteratorD_str = undefined;"
+        , "iterator_storage: rt.IteratorD_bytes = undefined;"
+        , "iterator_storage: rt.IteratorD_bytearray = undefined;"
+        , "rt.ilist_iter_init(&"
+        , "rt.arrayD_U_iter_init(&"
+        , "rt.bitarrayD_U_iter_init(&"
+        , "rt.bitsetD_U_iter_init(&"
+        , "rt.dictD_U_keys_init(&"
+        , "rt.dictD_U_values_init(&"
+        , "rt.dictD_U_items_init(&"
+        , "rt.idict_keys_init(&"
+        , "rt.idict_values_init(&"
+        , "rt.idict_items_init(&"
+        , "rt.set_iter_init(&"
+        , "rt.iset_iter_init(&"
+        , "rt.str_iter_init(&"
+        , "rt.bytes_iter_init(&"
+        , "rt.bytearray_iter_init(&"
         ]
       testCodeGenDoesNotContain env0 "stack_iterators"
-        [ "B_CollectionD_SequenceD_listD___iter__("
-        , "B_CollectionD_ISequenceD_ilistD___iter__("
-        , "B_MappingD_dictD_keys("
-        , "B_MappingD_dictD_values("
-        , "B_MappingD_dictD_items("
-        , "B_IMappingD_idictD_keys("
-        , "B_IMappingD_idictD_values("
-        , "B_IMappingD_idictD_items("
-        , "B_SequenceD_listG_new("
-        , "->$class->__iter__"
-        , "->$class->keys"
-        , "->$class->values"
-        , "->$class->items"
+        [ "witness"
+        , "B.list.iter("
+        , "__iter__"
+        , ".keys("
+        , ".values("
+        , ".items("
         ]
       testCodeGenContains env0 "stack_iterators_fallback"
-        [ "B_list_base_iter(", "->$class->__next__(" ]
+        [ "B.list.iter("
+        , ".?.class.__iter__.?("
+        ]
       testCodeGenDoesNotContain env0 "stack_iterators_fallback"
-        [ "iterator_storage", "B_list_base_iter_init(", "B_IteratorD_listD_next(" ]
+        [ "iterator_storage"
+        , "rt.ListIterator"
+        ]
       testCodeGenContains env0 "static_witness_path"
-        [ "B_list_base_setitem(((B_list_base)xs), index, toB_int(0LL))"
-        , "B_list_base_setslice(((B_list_base)xs),"
-        , "B_SequenceD_listG_witness->W_Collection"
+        [ "B.list.setitem(xs, index, B.int.box(0))"
+        , "B.list.setslice(xs, "
+        , "B.SequenceD_list.witness.*.W_Collection"
+        ]
+      testCodeGenDoesNotContain env0 "static_witness_path"
+        [ "B.SequenceD_list.new("
         ]
       testCodeGenContains env0 "numeric_casts"
-        [ "double N_tmp = ((double)(x));"
-        , "int16_t N_1tmp = ((int16_t)(x));"
-        , "int8_t N_2tmp = ((int8_t)($checked_int_from_i64(x, INT8_MIN, INT8_MAX, \"i8\")));"
-        , "uint8_t N_3tmp = ((uint8_t)($checked_uint_from_i64(x, UINT8_MAX, \"u8\")));"
-        , "int64_t N_4tmp = ((int64_t)($checked_int_from_u64(x, INT64_MAX, \"int\")));"
-        , "uint8_t N_5tmp = ((uint8_t)($checked_uint_from_u64(x, UINT8_MAX, \"u8\")));"
+        [ "const N_tmp: f64 = @as(f64, @floatFromInt(x));"
+        , "const N_1tmp: i16 = @as(i16, @intCast(x));"
+        , "const N_2tmp: i8 = @as(i8, @intCast(rt.convert(B.i8, @as(i64, x))));"
+        , "const N_3tmp: u8 = @as(u8, @intCast(rt.convert(B.u8, @as(i64, x))));"
+        , "const N_4tmp: i64 = @as(i64, @intCast(rt.convert(B.int, @as(u64, x))));"
+        , "const N_5tmp: u8 = @as(u8, @intCast(rt.convert(B.u8, @as(u16, x))));"
         ]
-      testCodeGenDoesNotContain env0 "numeric_casts" ["toB_int(x)", "B_bigintG_new", "B_floatG_new"]
+      testCodeGenDoesNotContain env0 "numeric_casts"
+        [ ".box("
+        , ".new("
+        ]
       testCodeGenContains env0 "tuple_assign_scalar"
-        [ "double N_tmp ="
-        , "double N_1tmp ="
+        [ "const N_tmp: f64 ="
+        , "const N_1tmp: f64 ="
         , "zr = N_tmp;"
         , "zi = N_1tmp;"
         ]
       testCodeGenDoesNotContain env0 "tuple_assign_scalar"
-        [ "$NEWTUPLE(2"
-        , "toB_float("
+        [ "uple("
+        , ".box("
         ]
-      testCodeGenDoesNotContain env0 "static_witness_path" ["B_SequenceD_listG_new()"]
       testCodeGenContains env0 "raw_builtin_indexing"
-        [ "B_list_read_int((B_list_base)xs, i, B_LIST_DYNAMIC)"
-        , "B_list_append_int("
-        , "B_list_kind(xs) == B_LIST_FLOAT"
-        , "B_list_next_float("
-        , "B_LIST_RAW_READ"
-        , "B_LIST_BOXED_READ"
-        , "B_list_base_setitem(((B_list_base)xs), i, toB_int(v))"
-        , "B_list_base_delitem(((B_list_base)xs), i)"
-        , "B_ilist_getitem(xs, i)"
-        , "B_str_getitem(xs, i)"
-        , "B_bytes_getitem(xs, i)"
-        , "B_bytearray_getitem(xs, i)"
-        , "B_bytearray_setitem(xs, i, v)"
-        , "B_bytearray_delitem(xs, i)"
-        , "B_dict_i64_getitem(((B_dict_base)xs), i,"
-        , "B_dict_i64_setitem(((B_dict_base)xs), i,"
-        , "B_dict_i64_contains(((B_dict_base)xs), i)"
-        , "B_dict_i64_delitem(((B_dict_base)xs), i)"
-        , "B_dict_i64_setdefault(((B_dict_base)xs), i,"
-        , "B_dict_i64_get(((B_dict_base)xs), i,"
-        , "B_dict_i64_pop(((B_dict_base)xs), i,"
+        [ "rt.readListNumber(i64, xs, i)"
+        , "B.list.setitem(xs, i, B.int.box(v))"
+        , "B.list.delitem(xs, i)"
+        , "B.ilist.getitem(xs, i)"
+        , "B.str.getitem(xs, i)"
+        , "B.bytes.getitem(xs, i)"
+        , "B.bytearray.getitem(xs, i)"
+        , "B.bytearray.setitem(xs, i, v)"
+        , "B.bytearray.delitem(xs, i)"
+        , "rt.B_dict_i64_getitem(xs, i, "
+        , "rt.B_dict_i64_setitem(xs, i, "
+        , "rt.B_dict_i64_contains(xs, i)"
+        , "rt.B_dict_i64_delitem(xs, i)"
+        , "rt.B_dict_i64_setdefault(xs, i, "
+        , "rt.B_dict_i64_get(xs, i, "
+        , "rt.B_dict_i64_pop(xs, i, "
         ]
       testCodeGenDoesNotContain env0 "raw_builtin_indexing"
-        [ "toB_int(i)"
-        , "$dictD_U__getitem__"
-        , "B_int i"
+        [ "i: ?*B.int"
         ]
       testCodeGenContains env0 "raw_array"
-        [ "B_ArrayElementD_intG_witness;"
-        , "B_arrayG_new(W_make_int_array_"
-        , "B_arrayG_new(W_make_filled_int_array_"
-        , "toB_int(initial)"
-        , "$arrayD_U__getitem_int(xs, i)"
-        , "$arrayD_U__setitem_int(xs, i, value)"
-        , "$arrayD_U__getitem_int(xs, i) + value"
-        , "$arrayD_U__len(xs)"
-        , "$arrayD_U__getitem_float(xs, i)"
-        , "$arrayD_U__setitem_float(xs, i, value)"
-        , "$arrayD_U__next_int((B_IteratorD_array)"
-        , "$arrayD_U__next_float((B_IteratorD_array)"
+        [ "B.ArrayElementD_int.witness"
+        , "B.array.new(W_make_int_array_"
+        , "B.array.new(W_make_filled_int_array_"
+        , "B.int.box(initial)"
+        , "rt.arrayD_U__getitem_int(xs, i)"
+        , "rt.arrayD_U__setitem_int(xs, i, value)"
+        , "rt.arrayD_U__getitem_int(xs, i) +% value"
+        , "rt.arrayD_U__len(xs)"
+        , "rt.arrayD_U__getitem_float(xs, i)"
+        , "rt.arrayD_U__setitem_float(xs, i, value)"
+        , "while (rt.nextRaw(i64, N_3iter)) |N_4maybe| {"
+        , "while (rt.nextRaw(f64, N_7iter)) |N_8maybe| {"
         ]
       testCodeGenDoesNotContain env0 "raw_array"
-        [ "B_arrayD___getitem__(xs, i)"
-        , "B_arrayD___setitem__(xs, i"
-        , "toB_int(value)"
-        , "toB_float(value)"
-        , "((B_int)value)->val"
-        , "((B_float)value)->val"
-        , "->$class->__next__("
+        [ "B.array.__getitem__("
+        , "B.array.__setitem__("
+        , "B.int.box(value)"
+        , "B.float.box(value)"
+        , "rt.unbox("
+        , "rt.next("
         ]
       testCodeGenContains env0 "raw_matrix"
-        [ "matrixQ_get_int(values, row, column)"
-        , "matrixQ_set_int(values, row, column, value)"
-        , "matrixQ_get_int(values, row, column) + value"
-        , "matrixQ_get_float(values, row, column)"
-        , "matrixQ_set_float(values, row, column, value)"
+        [ "matrix.get_int(values, row, column)"
+        , "matrix.set_int(values, row, column, value)"
+        , "matrix.get_int(values, row, column) +% value"
+        , "matrix.get_float(values, row, column)"
+        , "matrix.set_float(values, row, column, value)"
         ]
       testCodeGenDoesNotContain env0 "raw_matrix"
-        [ "$NEWTUPLE(2"
-        , "toB_int(row)"
-        , "toB_int(column)"
-        , "toB_float(value)"
-        , "matrixQ_MutIndexedD_matrixG_new"
+        [ "uple("
+        , ".box("
+        , "matrix.MutIndexedD_matrix"
         ]
       testCodeGenContains env0 "raw_bitarray"
-        [ "B_bitarrayG_new(n, initial)"
-        , "B_bitarrayG_new(n, false)"
-        , "$bitarrayD_U__getitem__(xs, i)"
-        , "$bitarrayD_U__setitem__(xs, i, value)"
-        , "$bitarrayD_U__setitem__(xs, i, (!$bitarrayD_U__getitem__(xs, i)))"
-        , "$bitarrayD_U__len(xs)"
+        [ "B.bitarray.new(n, initial)"
+        , "B.bitarray.new(n, false)"
+        , "rt.bitarrayD_U__getitem__(xs, i)"
+        , "rt.bitarrayD_U__setitem__(xs, i, value)"
+        , "rt.bitarrayD_U__setitem__(xs, i, !rt.bitarrayD_U__getitem__(xs, i))"
+        , "rt.bitarrayD_U__len(xs)"
         ]
       testCodeGenDoesNotContain env0 "raw_bitarray"
-        [ "xs->$class->__getitem__"
-        , "xs->$class->__setitem__"
-        , "xs->$class->__len__"
+        [ ".class."
         ]
       testCodeGenContains env0 "raw_bitset"
-        [ "$bitsetD_U__contains__(xs, i)"
-        , "$bitsetD_U__containsnot__(xs, i)"
-        , "$bitsetD_U_add(xs, i)"
-        , "$bitsetD_U_discard(xs, i)"
+        [ "rt.bitsetD_U__contains__(xs, i)"
+        , "rt.bitsetD_U__containsnot__(xs, i)"
+        , "rt.bitsetD_U_add(xs, i)"
+        , "rt.bitsetD_U_discard(xs, i)"
         ]
       testCodeGenDoesNotContain env0 "raw_bitset"
-        [ "toB_int(i)"
-        , "B_SetD_bitsetD___contains__"
-        , "B_SetD_bitsetD___containsnot__"
-        , "B_SetD_bitsetD_add"
-        , "B_SetD_bitsetD_discard"
+        [ ".box("
+        , "B.SetD_bitset"
         ]
-      testCodeGenContains env0 "local_shadows_function" ["B_str boom;", "return boom;"]
+      -- The local has a name of its own, as Zig forbids one that hides the function
+      testCodeGenContains env0 "local_shadows_function"
+        [ "fn boom(flag: bool)"
+        , "var boom_: ?*B.str = undefined;"
+        , "return boom_;"
+        ]
       testCodeGenContains env0 "identity_lambda"
         [ "return x;"
-        , "toB_int("
-        , "toB_float("
+        , "B.int.box(x.?.val +% 1)"
+        , "B.float.box("
         ]
       testCodeGenDoesNotContain env0 "identity_lambda"
-        [ "toB_int(((B_int)x)->val)"
-        , "toB_float(((B_float)x)->val)"
-        , "toB_i8(((B_i8)x)->val)"
+        [ "B.int.box(x.?.val)"
+        , "B.float.box(x.?.val)"
+        , "B.i8.box(x.?.val)"
         ]
-      -- A str literal of two or more bytes points to a constant str of its
-      -- module, which carries the character count the compiler decoded and
-      -- serves every literal with the same bytes. The empty str and a str of
-      -- one ASCII byte are shared objects of the builtin str. The format of
-      -- the % operator is a C string.
+      -- A str literal gives its bytes, and the character count that the compiler
+      -- decoded where that is not the number of bytes.
       testCodeGenContains env0 "str_literal_chars"
-        [ "static const struct B_str str_literal_charsQ_str$0 = {&B_strG_methods, 3, 3, (unsigned char *)\"abc\"};"
-        , "static const struct B_str str_literal_charsQ_str$1 = {&B_strG_methods, 2, 1, (unsigned char *)\"\\303\\251\"};"
-        , "static const struct B_str str_literal_charsQ_str$2 = {&B_strG_methods, 6, 2, (unsigned char *)\"\\346\\227\\245\\346\\234\\254\"};"
-        , "static const struct B_str str_literal_charsQ_str$3 = {&B_strG_methods, 3, 3, (unsigned char *)\"a\\000b\"};"
-        , "static const struct B_str str_literal_charsQ_str$4 = {&B_strG_methods, 4, 4, (unsigned char *)\"many\"};"
-        , "((B_str)&str_literal_charsQ_str$1)"
-        , "(&null_struct)"
-        , "(&ascii_char_strs[97])"
-        , "$FORMAT_len(\"%ld of %s\", 9,"
+        [ "rt.str(\"abc\")"
+        , "rt.strn(\"\\xc3\\xa9\", 1)"
+        , "rt.strn(\"\\xe6\\x97\\xa5\\xe6\\x9c\\xac\", 2)"
+        , "rt.str(\"a\\x00b\")"
+        , "rt.str(\"\")"
+        , "rt.str(\"a\")"
+        , "rt.str(\"many\")"
+        , "rt.FORMAT_len(\"%ld of %s\", 9, "
         ]
-      testCodeGenDoesNotContain env0 "str_literal_chars"
-        [ "str_literal_charsQ_str$5"
-        , "actStrFromLiteral"
-        ]
-      -- Every bytes literal, the empty one too, points to a constant bytes of
-      -- its module, which serves every literal with the same bytes.
       testCodeGenContains env0 "bytes_literals"
-        [ "static const struct B_bytes bytes_literalsQ_bytes$0 = {&B_bytesG_methods, 3, (unsigned char *)\"abc\"};"
-        , "static const struct B_bytes bytes_literalsQ_bytes$1 = {&B_bytesG_methods, 2, (unsigned char *)\"\\377\\000\"};"
-        , "static const struct B_bytes bytes_literalsQ_bytes$2 = {&B_bytesG_methods, 0, (unsigned char *)\"\"};"
-        , "static const struct B_bytes bytes_literalsQ_bytes$3 = {&B_bytesG_methods, 1, (unsigned char *)\"a\"};"
-        , "((B_bytes)&bytes_literalsQ_bytes$0)"
-        ]
-      testCodeGenDoesNotContain env0 "bytes_literals"
-        [ "bytes_literalsQ_bytes$4"
-        , "actBytesFromCStringLength"
+        [ "rt.bytes(\"abc\")"
+        , "rt.bytes(\"\\xff\\x00\")"
+        , "rt.bytes(\"\")"
+        , "rt.bytes(\"a\")"
         ]
       -- A chain of three or more + on str or bytes, grouped or not, is one
-      -- call over all its operands; a single + stays a call of B_str_add.
+      -- call over all its operands; a single + stays a call of add.
       testCodeGenContains env0 "str_concat_chains"
-        [ "B_str_concat(4, (B_str[]){a, b, c, d})"
-        , "B_str_concat(3, (B_str[]){a, b, c})"
-        , "B_str_add(a, b)"
-        , "B_bytes_concat(3, (B_bytes[]){a, b, c})"
+        [ "rt.str_concat(4, "
+        , "rt.str_concat(3, "
+        , "B.str.add(a, b)"
+        , "rt.bytes_concat(3, "
         ]
       testCodeGenDoesNotContain env0 "str_concat_chains"
-        [ "B_str_add(B_str_add("
-        , "B_bytes_add("
+        [ "B.str.add(B.str.add("
+        , "B.bytes.add("
         ]
 
     describe "Test run context" $ do
@@ -8783,82 +8770,57 @@ testBoxing env0 modulePaths = do
   forM_ modules $ \(modName, lifted, boxed) ->
     genTests "Boxing" dir modName lifted boxed
 
--- pass 9 CodeGen
-testCodeGen :: Acton.Env.Env0 -> [String] -> Spec
-testCodeGen env0 modulePaths = do
-  let dir = "test" </> "9-codegen"
-
-  modules <- runIO $ do
-    let processModule (accEnv, accModules) modulePath = do
-          (env, parsed) <- parseAct accEnv modulePath
-          kchecked <- Acton.Kinds.check env parsed
-          (nmod, tchecked, env0Typed, _) <- Acton.Types.reconstruct Nothing Nothing env kchecked Nothing
-          let I.NModule imps tenv mdoc = nmod
-          (normalized, normEnv) <- Acton.Normalizer.normalize env0Typed tchecked
-          (deacted, deactEnv) <- Acton.Deactorizer.deactorize normEnv normalized
-          (cpstyled, cpsEnv) <- Acton.CPS.convert deactEnv deacted
-          (lifted,liftEnv) <- Acton.LambdaLifter.liftModule cpsEnv cpstyled
-          boxed <- Acton.Boxing.doBoxing liftEnv lifted
-          let act_file = "test" </> "src" </> modulePath ++ ".act"
-          srcText <- readFile act_file
-          let srcbase = "test" </> "src" </> modulePath
-          (n,h,c) <- Acton.CodeGen.generate liftEnv srcbase srcText True boxed "test-hash"
-          let newAccEnv = Acton.Env.addMod (S.modname parsed) imps tenv mdoc accEnv
-          return (newAccEnv, accModules ++ [(takeFileName modulePath, boxed, n, h, c)])
-
-    (_, modules) <- foldM processModule (env0, []) modulePaths
-    return modules
-
-  forM_ modules $ \(modName, boxed, n, h, c) -> do
-    let pass_name = "CodeGen"
-    let input_golden = dir </> modName ++ ".input"
-        h_golden = dir </> modName ++ ".h"
-        c_golden = dir </> modName ++ ".c"
-
-    describe modName $ do
-      it ("Check " ++ pass_name ++ " input") $ do
-        goldenTextFile input_golden $ return $ T.pack $ Pretty.print boxed
-      it ("Check " ++ pass_name ++ " .h output") $ do
-        goldenTextFile h_golden $ return $ T.pack $ Pretty.print h
-      it ("Check " ++ pass_name ++ " .c output") $ do
-        goldenTextFile c_golden $ return $ T.pack $ Pretty.print c
-
-
--- pass 9 CodeGen, targeted: run the full pipeline (through Boxing) and assert that
--- specific substrings appear in the generated C, without a brittle full-file golden.
-codeGenCFor :: Acton.Env.Env0 -> String -> IO String
-codeGenCFor env0 modulePath = do
+-- pass 9 CodeGen: the module as Boxing leaves it, its C header and its Zig,
+-- made by the passes that a build runs
+generatedCode :: Acton.Env.Env0 -> String -> IO (S.Module, String, String)
+generatedCode env0 modulePath = do
   (env, parsed) <- parseAct env0 modulePath
   kchecked <- Acton.Kinds.check env parsed
-  (nmod, tchecked, env0Typed, _) <- Acton.Types.reconstruct Nothing Nothing env kchecked Nothing
+  (_, tchecked, env0Typed, _) <- Acton.Types.reconstruct Nothing Nothing env kchecked Nothing
   (normalized, normEnv) <- Acton.Normalizer.normalize env0Typed tchecked
   (deacted, deactEnv) <- Acton.Deactorizer.deactorize normEnv normalized
   (cpstyled, cpsEnv) <- Acton.CPS.convert deactEnv deacted
   (lifted, liftEnv) <- Acton.LambdaLifter.liftModule cpsEnv cpstyled
-  boxed <- Acton.Boxing.doBoxing liftEnv lifted
-  let act_file = "test" </> "src" </> modulePath ++ ".act"
-  srcText <- readFile act_file
-  let srcbase = "test" </> "src" </> modulePath
-  (_, _, c) <- Acton.CodeGen.generate liftEnv srcbase srcText True boxed "test-hash"
-  return c
+  let (specialised, plans) = Acton.Specialise.specialise liftEnv lifted
+  boxed <- Acton.Boxing.doBoxing liftEnv specialised
+  return ( boxed
+         , Acton.CodeGen.generateHeader Nothing liftEnv boxed
+         , Z.text $ Acton.CodeGenZig.generate liftEnv False ExtSource.ExtC plans (Acton.LoopOpt.optimize boxed) )
 
+testCodeGen :: Acton.Env.Env0 -> [String] -> Spec
+testCodeGen env0 modulePaths =
+  forM_ modulePaths $ \modulePath -> do
+    (boxed, h, zig) <- runIO $ generatedCode env0 modulePath
+    let golden ext = "test" </> "9-codegen" </> takeFileName modulePath ++ ext
+
+    describe (takeFileName modulePath) $ do
+      it "Check CodeGen input" $ do
+        goldenTextFile (golden ".input") $ return $ T.pack $ Pretty.print boxed
+      it "Check CodeGen .h output" $ do
+        goldenTextFile (golden ".h") $ return $ T.pack h
+      it "Check CodeGen .zig output" $ do
+        goldenTextFile (golden ".zig") $ return $ T.pack zig
+
+
+-- pass 9 CodeGen, targeted: assert that specific substrings appear in the
+-- generated Zig, without a brittle full-file golden.
 testCodeGenContains :: Acton.Env.Env0 -> String -> [String] -> Spec
 testCodeGenContains env0 modulePath expected = do
-  c <- runIO $ codeGenCFor env0 modulePath
+  (_, _, zig) <- runIO $ generatedCode env0 modulePath
 
   describe modulePath $
     forM_ expected $ \sub ->
-      it ("generated C contains " ++ show sub) $
-        c `shouldContain` sub
+      it ("generated Zig contains " ++ show sub) $
+        zig `shouldContain` sub
 
 testCodeGenDoesNotContain :: Acton.Env.Env0 -> String -> [String] -> Spec
 testCodeGenDoesNotContain env0 modulePath forbidden = do
-  c <- runIO $ codeGenCFor env0 modulePath
+  (_, _, zig) <- runIO $ generatedCode env0 modulePath
 
   describe modulePath $
     forM_ forbidden $ \sub ->
-      it ("generated C does not contain " ++ show sub) $
-        c `shouldSatisfy` (not . isInfixOf sub)
+      it ("generated Zig does not contain " ++ show sub) $
+        zig `shouldSatisfy` (not . isInfixOf sub)
 
 
 testDocstrings :: Acton.Env.Env0 -> String -> Spec

@@ -83,8 +83,6 @@ main = do
     regressionSegfaultTests <- createTests "Regression segfaults" "../../test/regression_segfault" False [] (testBuild "" ExitSuccess)
     rtsAutoTests <- createAutoTests "RTS auto" "../../test/rts_auto"
     stdlibAutoTests <- createAutoTests "stdlib auto" "../../test/stdlib_auto"
-    cProgramTests <- testGroup "Programs with C" . concat <$>
-      mapM cPrograms ["builtins_auto", "core_lang_auto", "regression_auto", "rts_auto", "stdlib_auto"]
     syntaxErrorAutoTests <- createGoldenErrorAutoTests "syntax errors" "test/syntaxerrors" ""
     typeErrorAutoTests <- createGoldenErrorAutoTests "type errors" "test/typeerrors" ""
     -- Root actor errors come after type checking, so --quiet keeps the
@@ -129,7 +127,6 @@ main = do
       , TestOutputTests.testOutputTests
       , ZigProgressTests.zigProgressTests
       , ZigCodeGenTests.zigCodeGenTests
-      , cProgramTests
       , PerfScalingTests.scaleOptionTests
       , PerfScalingTests.scaleTests
       , PerfScalingTests.perfMemoryTests
@@ -363,90 +360,6 @@ compilerTests =
             , "star item 9\n", "one\0two\n", "True|True|True\n", "item 12\n"
             , "tick1|tick2\n", "item 1 item 2\n" ]) out
           assertEqual "stderr uses the same Show policies" "error item 10\n" err
-  , testCase "Show and Bool slots exist only in protocol tables" $ do
-        withSystemTempDirectory "acton-show-bool-slots" $ \tmp -> do
-          let src = tmp </> "show_bool_slots.act"
-          copyFile "../../test/regression_auto/show_bool_slots.act" src
-          copyFile "../../test/regression_auto/show_bool_slots.ext.c" (tmp </> "show_bool_slots.ext.c")
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf "show_bool_slotsQ_conditional_raise (") (lines generated)
-              beforeFailure = takeWhile (not . isInfixOf "if (") (lines body)
-          assertBool "a failed check retains the concrete Show implementation"
-            ("ShowD_DetailG_new" `isInfixOf` body && "$exceptionShow(" `isInfixOf` body)
-          assertBool "successful checks do not construct diagnostic evidence"
-            (not $ any (isInfixOf "G_new(") beforeFailure)
-          testBuild "--jobs 2" ExitSuccess False src
-          (runCode, out, runErr) <- runThing "" src
-          assertEqual ("protocol layout/evidence tests should succeed: " ++ out ++ runErr) ExitSuccess runCode
-  , testCase "KeyError retains key Show evidence through native lookup and serialization" $ do
-        withSystemTempDirectory "acton-keyerror-show" $ \tmp -> do
-          let src = tmp </> "keyerror_show.act"
-          copyFile "../../test/regression_auto/keyerror_show.act" src
-          copyFile "../../test/regression_auto/keyerror_show.ext.c" (tmp </> "keyerror_show.ext.c")
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("keyerror_showQ_" ++ name ++ " (")) (lines generated)
-          forM_ [("direct_lookup", "B_dict_base_getitem("), ("frozen_lookup", "B_idict_getitem(")] $ \(name, native) -> do
-            let c = body name
-            assertBool (name ++ " passes key Show to the native lookup")
-              (native `isInfixOf` c && "W_ShowD_K" `isInfixOf` c)
-            assertBool (name ++ " avoids allocating or dispatching on Mapping")
-              (not $ any (`isInfixOf` c) ["G_new", "$class->", "B_Mapping", "B_IMapping"])
-          assertBool "generic indexing keeps protocol dispatch"
-            ("$class->__getitem__" `isInfixOf` body "generic_lookup")
-          testBuild "--jobs 2" ExitSuccess False src
-          (runCode, out, runErr) <- runThing "" src
-          assertEqual ("KeyError tests should succeed: " ++ out ++ runErr) ExitSuccess runCode
-  , testCase "typed Show/Bool conversions preserve native and generic paths" $ do
-        withSystemTempDirectory "acton-show-bool-conversions" $ \tmp -> do
-          let src = tmp </> "show_bool_conversions.act"
-          copyFile "../../test/regression_auto/show_bool_conversions.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("show_bool_conversionsQ_" ++ name ++ " (")) (lines generated)
-          forM_ ["raw_int", "raw_float", "raw_str", "raw_tuple", "raw_dict"] $ \name -> do
-            let c = body name
-            assertBool (name ++ " should have a generated body") (not $ null c)
-            assertBool (name ++ " must not box its truth result or dispatch on a witness")
-              (not $ any (`isInfixOf` c) ["toB_int(", "toB_float(", "toB_bool(", "$class->", "G_new("])
-          assertBool "tuple truth uses the native size test" ("B_tuple_bool(" `isInfixOf` body "raw_tuple")
-          assertBool "dict truth uses its native worker" ("B_dict_bool(" `isInfixOf` body "raw_dict")
-          assertBool "inherited default rendering calls the shared native default"
-            ("B_valueD___str__(" `isInfixOf` body "inherited_display")
-          assertBool "generic truth retains the supplied Bool witness"
-            ("$class->__bool__" `isInfixOf` body "truth")
-          assertBool "source logical operators no longer use the legacy class-slot macros"
-            (not $ any (`isInfixOf` generated) ["$AND(", "$OR(", "$NOT("])
-  , testCase "builtin Show/Bool scalar witnesses remain static" $ do
-        withSystemTempDirectory "acton-show-bool-builtins" $ \tmp -> do
-          let src = tmp </> "show_bool_builtins.act"
-          copyFile "../../test/regression_auto/show_bool_builtins.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          forM_ ["int", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "u1"
-                ,"bigint", "float", "bool", "complex", "str", "bytes", "bytearray"
-                ,"slice", "range", "hasher", "bitarray", "bitset"] $ \typ ->
-            forM_ ["Show", "Bool"] $ \protocol -> do
-              let name = "B_" ++ protocol ++ "D_" ++ typ
-              assertBool (name ++ " should use its static witness")
-                ((name ++ "G_witness") `isInfixOf` generated)
-              assertBool (name ++ " should not allocate a scalar witness")
-                (not ((name ++ "G_new(") `isInfixOf` generated))
-  , testCase "inherited Show/Bool defaults use static root witnesses" $ do
-        withSystemTempDirectory "acton-show-bool-inherited" $ \tmp -> do
-          let src = tmp </> "show_bool_inherited_defaults.act"
-          copyFile "../../test/regression_auto/show_bool_inherited_defaults.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          forM_ ["ShowD_value", "BoolD_value", "ShowD_object", "BoolD_object"] $ \name -> do
-            assertBool (name ++ " should use the static witness")
-              (("B_" ++ name ++ "G_witness") `isInfixOf` generated)
-            assertBool (name ++ " should not allocate a root witness")
-              (not (("B_" ++ name ++ "G_new(") `isInfixOf` generated))
   , testCase "inherited Show/Bool overrides load from cached interfaces" $ do
         withSystemTempDirectory "acton-show-bool-interfaces" $ \tmp -> do
           let project = "show_bool_interfaces"
@@ -464,12 +377,7 @@ compilerTests =
                 (code,out,err) <- buildThing "--skip-build --jobs 2 --verbose" tmp
                 assertEqual (label ++ ":\n" ++ out ++ err) ExitSuccess code
                 pure out
-              consumerCode = do
-                c <- BC.unpack <$> BS.readFile (tmp </> "out/types" </> project </> "consumer.c")
-                let inc = tmp </> "out/types" </> project </> "consumer.closures.inc"
-                exists <- doesFileExist inc
-                support <- if exists then BC.unpack <$> BS.readFile inc else pure ""
-                pure (c ++ support)
+              consumerCode = BC.unpack <$> BS.readFile (tmp </> "out/types" </> project </> "consumer.zig")
           createDirectoryIfMissing True (tmp </> "src")
           writeFile (tmp </> "Build.act") $ unlines
             [ "name = \"" ++ project ++ "\"", "fingerprint = " ++ fp ]
@@ -492,7 +400,7 @@ compilerTests =
             ("Fresh consumer: using cached .tydb" `isInfixOf` cached)
           defaults <- consumerCode
           assertBool "initially the consumer uses the value default"
-            ("B_ShowD_valueG_witness" `isInfixOf` defaults)
+            ("B.ShowD_value.witness" `isInfixOf` defaults)
           writeFile provider custom
           -- Instance-set invalidation is a separate incremental-build issue.
           -- Recheck this consumer explicitly; the test here verifies lookup
@@ -504,7 +412,7 @@ compilerTests =
             ("Fresh provider: using cached .tydb" `isInfixOf` changed)
           overrides <- consumerCode
           assertBool "the consumer should use the explicit implementation"
-            ("providerQ_ShowD_ExampleG_new" `isInfixOf` overrides)
+            ("provider.ShowD_Example.new" `isInfixOf` overrides)
           writeFile provider plain
           _ <- build "export restored inherited defaults"
           appendFile (tmp </> "src/consumer.act") "\n# Recheck cached inherited defaults.\n"
@@ -513,38 +421,8 @@ compilerTests =
             ("Fresh provider: using cached .tydb" `isInfixOf` restored)
           final <- consumerCode
           assertBool "removing overrides should restore the inherited implementation"
-            ("B_ShowD_valueG_witness" `isInfixOf` final &&
-             not ("providerQ_ShowD_ExampleG_new" `isInfixOf` final))
-  , testCase "isinstance on scalars without a class walk" $ do
-        withSystemTempDirectory "acton-scalar-isinstance" $ \tmp -> do
-          let src = tmp </> "scalar_isinstance.act"
-          copyFile "../../test/regression_auto/scalar_isinstance.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ err) ExitSuccess code
-          let walks = filter ("$ISINSTANCE" `isInfixOf`) (lines generated)
-          assertEqual "class walks in the generated C" [] walks
-  , testCase "builtin len and append eliminate concrete witness arguments" $ do
-        withSystemTempDirectory "acton-builtin-len-append" $ \tmp -> do
-          let src = tmp </> "builtin_len_append.act"
-          copyFile "../../test/regression_auto/builtin_len_append.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_len_appendQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("list_length", "B_list_base_len"), ("ilist_length", "B_ilist_len")
-                        , ("dict_length", "$dictD_U__len"), ("idict_length", "$idictD_U__len")
-                        , ("set_length", "$setD_U__len"), ("iset_length", "$isetD_U__len")
-                        , ("str_length", "B_str_len"), ("bytes_length", "B_bytes_len")
-                        , ("bytearray_length", "B_bytearray_len"), ("bitset_length", "$bitsetD_U__len")
-                        , ("array_length", "$arrayD_U__len"), ("bitarray_length", "$bitarrayD_U__len")
-                        , ("append_value", "B_list_base_append") ]
-          forM_ workers $ \(name, worker) -> do
-            let c = body name
-            assertBool (name ++ " should call its witness-free worker") (worker `isInfixOf` c)
-            assertBool (name ++ " should not call generic len or append")
-              (not ("B_len" `isInfixOf` c || "$class->append" `isInfixOf` c))
-          assertBool "generic Collection should retain len dispatch" ("B_len" `isInfixOf` body "generic_length")
-          assertBool "generic Sequence should retain append dispatch" ("$class->append" `isInfixOf` body "generic_append")
+            ("B.ShowD_value.witness" `isInfixOf` final &&
+             not ("provider.ShowD_Example.new" `isInfixOf` final))
   , fixedArrayWitnessTests
   , testCase "numeric specialisation preserves the generic entry and checked loops" $ do
         withSystemTempDirectory "acton-specialise" $ \tmp -> do
@@ -558,669 +436,83 @@ compilerTests =
           forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c",
                  "division.act", "division.ext.c", "steps.act", "steps.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
-          forM_ [False, True] $ \zig -> do
-            let flags = if zig then "--fast" else "--fast --c-codegen"
-                suffix = if zig then ".zig" else ".c"
-                both = ["int","float"]
-                witness cls = if zig then "B." ++ cls ++ ".witness.*" else "B_" ++ cls ++ "G_witness"
-                prefix modName = if zig then "" else "numericQ_" ++ modName ++ "Q_"
-                definition modName name = if zig then "fn " ++ name ++ "(" else prefix modName ++ name ++ " ("
-                -- C also emits forward declarations for private workers.
-                body modName source name = unlines $ takeWhile (/= "}") $ dropWhile
-                  (\line -> '{' `notElem` line || not (definition modName name `isInfixOf` line)) (lines source)
-                checkSelection modName source (name,expected) = do
-                  let entry = body modName source name
-                  assertBool (flags ++ " missing " ++ name) (not (null entry))
-                  forM_ both $ \ty -> do
-                    let worker = "U_" ++ ty ++ "_worker_" ++ name
-                        wanted = ty `elem` expected
-                    assertEqual (flags ++ " definition of " ++ worker) wanted
-                      (not (null (body modName source worker)))
-                    assertEqual (flags ++ " dispatch to " ++ worker) wanted
-                      ((prefix modName ++ worker ++ "(") `isInfixOf` entry)
-            testBuildThing flags ExitSuccess False tmp
-            header <- readOutput (if zig then "kernels.h.zig" else "kernels.h")
-            kernels <- readOutput ("kernels" ++ suffix)
-            caller <- readOutput ("main" ++ suffix)
-            selected <- readOutput ("selection" ++ suffix)
-            division <- readOutput ("division" ++ suffix)
-            steps <- readOutput ("steps" ++ suffix)
-            mapM_ (checkSelection "selection" selected)
-              [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
-              , ("nested_arg",both), ("pick",["float"])
-              , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
-              , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",both)
-              , ("plain",both), ("copy_all",both), ("contains",both), ("count_below",both)
-              , ("subtract",both), ("ordered",both), ("decrement",both) ]
-            mapM_ (checkSelection "steps" steps)
-              [ ("fold",both), ("accumulate",both), ("forwarded",[]), ("squared",[]) ]
-            mapM_ (checkSelection "division" division)
-              [ ("sum_ratios",both), ("divide_into",both), ("above",both)
-              , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
-            mapM_ (checkSelection "kernels" kernels)
-              [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[])
-              , ("list_sum",both), ("list_indexed",both), ("list_once",[]), ("scalar_sum",both)
-              , ("without_protocol",[]), ("unsupported",[]), ("loop_index",[])
-              , ("list_count",both), ("list_ratio",["float"]) ]
-            assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
-            assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
-            let listSum = body "kernels" kernels "list_sum"
-            assertBool "list sum keeps generic addition" ("__add__" `isInfixOf` listSum)
-            forM_ [("int","IntegralD_int"), ("float","RealFloatD_float")] $ \(ty,root) -> do
-              let worker = body "kernels" kernels ("U_" ++ ty ++ "_worker_list_sum")
-              assertBool ("list sum checks the " ++ ty ++ " Plus witness") (witness root `isInfixOf` listSum)
-              assertBool ("list sum uses direct " ++ ty ++ " addition") (not ("__add__" `isInfixOf` worker))
-            forM_ ["total","dot","scale","rows"] $ \name -> do
-              let entry = body "kernels" kernels name
-              assertBool (name ++ " keeps its generic loop") ("__getitem__" `isInfixOf` entry)
-              forM_ both $ \ty ->
-                assertBool (name ++ " guards " ++ ty) (witness ("ArrayElementD_" ++ ty) `isInfixOf` entry)
-            forM_ both $ \ty -> do
-              assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` kernels)
-              let guard = (if zig then "@intFromPtr(W_DivD_A) == @intFromPtr(" else "W_DivD_A == (void *)") ++ witness ("DivD_" ++ ty)
-              assertBool ("guard uses the " ++ ty ++ " division witness") (guard `isInfixOf` body "division" division "sum_ratios")
-            forM_ ["IntegralD_int", "RealFloatD_float"] $ \root -> do
-              let guard = if zig then witness root ++ ".W_Minus" else "W_MinusD_A == (void *)" ++ witness root ++ "->W_Minus"
-              assertBool ("guard uses the inherited Minus witness for " ++ root) (guard `isInfixOf` body "selection" selected "subtract")
-            assertBool "integer true division uses the checked float-returning helper"
-              ((if zig then "rt.div(B.int," else "int_DIV(") `isInfixOf` body "division" division "U_int_worker_sum_ratios")
-            when zig $ do
-              assertBool "no exported worker" (not (any (\l -> "@export(" `isInfixOf` l && "_worker_" `isInfixOf` l) (lines kernels)))
-              assertBool "specialised dot has its own reduction plan"
-                ("rt.orderedDot(false," `isInfixOf` body "kernels" kernels "U_float_worker_dot")
-              assertBool "specialised scale has its own pointwise plan"
-                ("|*a_item|" `isInfixOf` body "kernels" kernels "U_float_worker_scale")
-            (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
-            assertEqual (flags ++ "\n" ++ out ++ err) ExitSuccess status
+          let both = ["int","float"]
+              witness cls = "B." ++ cls ++ ".witness.*"
+              body source name = unlines $ takeWhile (/= "}") $ dropWhile
+                (\line -> '{' `notElem` line || not (("fn " ++ name ++ "(") `isInfixOf` line)) (lines source)
+              checkSelection source (name,expected) = do
+                let entry = body source name
+                assertBool ("missing " ++ name) (not (null entry))
+                forM_ both $ \ty -> do
+                  let worker = "U_" ++ ty ++ "_worker_" ++ name
+                      wanted = ty `elem` expected
+                  assertEqual ("definition of " ++ worker) wanted (not (null (body source worker)))
+                  assertEqual ("dispatch to " ++ worker) wanted ((worker ++ "(") `isInfixOf` entry)
+          testBuildThing "--fast" ExitSuccess False tmp
+          header <- readOutput "kernels.h.zig"
+          kernels <- readOutput "kernels.zig"
+          caller <- readOutput "main.zig"
+          selected <- readOutput "selection.zig"
+          division <- readOutput "division.zig"
+          steps <- readOutput "steps.zig"
+          mapM_ (checkSelection selected)
+            [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
+            , ("nested_arg",both), ("pick",["float"])
+            , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
+            , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",both)
+            , ("plain",both), ("copy_all",both), ("contains",both), ("count_below",both)
+            , ("subtract",both), ("ordered",both), ("decrement",both) ]
+          mapM_ (checkSelection division)
+            [ ("sum_ratios",both), ("divide_into",both), ("above",both)
+            , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
+          mapM_ (checkSelection steps)
+            [ ("fold",both), ("accumulate",both), ("forwarded",[]), ("squared",[]) ]
+          mapM_ (checkSelection kernels)
+            [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[])
+            , ("list_sum",both), ("list_indexed",both), ("list_once",[]), ("scalar_sum",both)
+            , ("without_protocol",[]), ("unsupported",[]), ("loop_index",[])
+            , ("list_count",both), ("list_ratio",["float"]) ]
+          let listSum = body kernels "list_sum"
+          assertBool "list sum keeps generic addition" ("__add__" `isInfixOf` listSum)
+          forM_ [("int","IntegralD_int"), ("float","RealFloatD_float")] $ \(ty,root) -> do
+            let worker = body kernels ("U_" ++ ty ++ "_worker_list_sum")
+            assertBool ("list sum checks the " ++ ty ++ " Plus witness") (witness root `isInfixOf` listSum)
+            assertBool ("list sum uses direct " ++ ty ++ " addition") (not ("__add__" `isInfixOf` worker))
+          assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
+          assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
+          forM_ ["total","dot","scale","rows"] $ \name -> do
+            let entry = body kernels name
+            assertBool (name ++ " keeps its generic loop") ("__getitem__" `isInfixOf` entry)
+            forM_ both $ \ty ->
+              assertBool (name ++ " guards " ++ ty) (witness ("ArrayElementD_" ++ ty) `isInfixOf` entry)
+          forM_ both $ \ty -> do
+            assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` kernels)
+            assertBool ("guard uses the " ++ ty ++ " division witness")
+              (("@intFromPtr(W_DivD_A) == @intFromPtr(" ++ witness ("DivD_" ++ ty)) `isInfixOf` body division "sum_ratios")
+          forM_ ["IntegralD_int", "RealFloatD_float"] $ \root ->
+            assertBool ("guard uses the inherited Minus witness for " ++ root)
+              ((witness root ++ ".W_Minus") `isInfixOf` body selected "subtract")
+          assertBool "integer true division uses the checked float-returning helper"
+            ("rt.div(B.int," `isInfixOf` body division "U_int_worker_sum_ratios")
+          assertBool "no exported worker" (not (any (\l -> "@export(" `isInfixOf` l && "_worker_" `isInfixOf` l) (lines kernels)))
+          assertBool "specialised dot has its own reduction plan"
+            ("rt.orderedDot(false," `isInfixOf` body kernels "U_float_worker_dot")
+          assertBool "specialised scale has its own pointwise plan"
+            ("|*a_item|" `isInfixOf` body kernels "U_float_worker_scale")
+          (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
+          assertEqual (out ++ err) ExitSuccess status
 
   , testCase "std.linalg products and dot views have specialised workers" $ do
-        let types = "../../dist/std/out/types/std"
-        c <- Projects.readFileStrict (types </> "linalg.c")
-        zig <- Projects.readFileStrict (types </> "linalg.zig")
+        zig <- Projects.readFileStrict "../../dist/std/out/types/std/linalg.zig"
         forM_ ["float", "int"] $ \ty -> do
-          forM_ ["product", "dot_view"] $ \name -> do
-            let worker = "U_" ++ ty ++ "_worker_" ++ name
-            assertBool ("specialised " ++ ty ++ " " ++ name) ((worker ++ " (") `isInfixOf` c)
-            assertBool ("specialised " ++ ty ++ " " ++ name ++ " in Zig") (("fn " ++ worker ++ "(") `isInfixOf` zig)
+          forM_ ["product", "dot_view"] $ \name ->
+            assertBool ("specialised " ++ ty ++ " " ++ name) (("fn U_" ++ ty ++ "_worker_" ++ name ++ "(") `isInfixOf` zig)
           assertBool ("guard checks the " ++ ty ++ " extension class")
-            (("->$class == (void *)&stdQ_linalgQ_MulAddD_" ++ ty ++ "G_methods") `isInfixOf` c)
-          assertBool ("guard checks the " ++ ty ++ " extension class in Zig")
             ((".?.class) == @intFromPtr(&MulAddD_" ++ ty ++ ".methods)") `isInfixOf` zig)
-        assertBool "generic loop calls the supplied witness" ("$class->mul_add" `isInfixOf` c)
-        assertBool "generic loop calls the supplied witness in Zig" (".?.class.mul_add" `isInfixOf` zig)
-        assertBool "checked matrix reads feed the fused step" ("stdQ_mathQ_fma(matrixQ_get_float(" `isInfixOf` c)
+        assertBool "generic loop calls the supplied witness" (".?.class.mul_add" `isInfixOf` zig)
         assertBool "the kernel fuses each step" ("@mulAdd(f64," `isInfixOf` zig)
         assertBool "the kernel tries the SME product" (".tryProduct(" `isInfixOf` zig)
         assertBool "the kernel uses the shared reduction" ("rt.reduceRows(" `isInfixOf` zig)
-  , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
-        withSystemTempDirectory "acton-pointwise" $ \tmp -> do
-          let src = tmp </> "pointwise.act"
-          copyFile "../../test/core_lang_auto/pointwise.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("pointwiseQ_" ++ name ++ " (")) (lines generated)
-              count token s = length (splitOn token s) - 1
-              check name inputs reads = do
-                let (prefix, loops) = break (isInfixOf "for (") (lines (body name))
-                    (fast, slow) = break (isInfixOf "} else {") loops
-                assertEqual (name ++ " length guards") inputs (count "->length >=" (unlines prefix))
-                assertEqual (name ++ " storage pointers") (inputs + 1) (count "->data" (unlines prefix))
-                assertBool (name ++ " must allow aliases") (not ("restrict" `isInfixOf` body name))
-                assertBool (name ++ " direct loop") (not (null fast) &&
-                    all (\s -> not (s `isInfixOf` unlines fast)) ["->data", "->length", "$arrayD_U__"])
-                assertEqual (name ++ " fallback reads") reads (count "$arrayD_U__getitem_float(" (unlines slow))
-                assertEqual (name ++ " fallback store") 1 (count "$arrayD_U__setitem_float(" (unlines slow))
-          check "combine" 3 3
-          check "repeated" 2 3
-          check "axpy" 1 2
-          check "weighted" 1 3
-          forM_ ["shifted", "other_bound", "strided", "changing"] $ \name -> do
-            let c = body name
-            assertBool (name ++ " stays checked") ("$arrayD_U__getitem_float(" `isInfixOf` c &&
-                "$arrayD_U__setitem_float(" `isInfixOf` c && not ("->data" `isInfixOf` c))
-  , testCase "float array row loops hoist bounds checks only for aligned rows" $ do
-        withSystemTempDirectory "acton-array-rows" $ \tmp -> do
-          let src = tmp </> "rows.act"
-          copyFile "../../test/builtins_auto/array.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual (generated ++ err) ExitSuccess code
-          let body name = takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("rowsQ_" ++ name ++ " (")) (lines generated)
-              count token = length . filter (isInfixOf token)
-          forM_ [("update_float_rows",1), ("update_counted_rows",2)] $ \(name,stores) -> do
-            let (fast,slow) = break (isInfixOf "} else {") (body name)
-                (guards,loops) = break (isInfixOf "for (") fast
-            forM_ ["size % 2 == 0", "INT64_MAX - 4", "->data"] $ \token ->
-              assertEqual (name ++ " hoists " ++ token) 1 (count token guards)
-            assertBool (name ++ " uses direct indexing") (any (isInfixOf "$verified_row_data[") loops)
-            forM_ ["$arrayD_U__", "->data"] $ \token ->
-              assertEqual (name ++ " fast loop avoids " ++ token) 0 (count token loops)
-            assertEqual (name ++ " checked stores") stores (count "$arrayD_U__setitem_float(" slow)
-            assertBool (name ++ " checked reads") (any (isInfixOf "$arrayD_U__getitem_float(") slow)
-          forM_ ["shifted_rows", "mixed_strides"] $ \name -> do
-            assertEqual (name ++ " stays checked") 1 (count "$arrayD_U__getitem_float(" (body name))
-            assertEqual (name ++ " no direct storage") 0 (count "->data" (body name))
-  , testCase "counted ranges resolve optional stops before entering the loop" $ do
-        withSystemTempDirectory "acton-counted-range" $ \tmp -> do
-          let src = tmp </> "counted_range.act"
-          copyFile "../../test/core_lang_auto/counted_range.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("counted_rangeQ_" ++ name ++ " (")) (lines generated)
-          forM_ ["optional_bounds", "optional_stride", "varying_stop"] $ \name -> do
-              let c = body name
-              assertBool (name ++ " counts integer iterations") ("for (uint64_t " `isInfixOf` c)
-              forM_ ["B_rangeG_new", "$rangeD_U_init", "$rangeD_U__next_i64"] $ \token ->
-                  assertBool (name ++ " avoids " ++ token) (not (token `isInfixOf` c))
-          assertBool "dynamic steps retain the runtime iterator"
-              ("$rangeD_U__next_i64" `isInfixOf` body "dynamic_step")
-  , testCase "loop backend preserves explicit FMA in C schedules and checked fallbacks" $ do
-        withSystemTempDirectory "acton-fused" $ \tmp -> do
-          let src = tmp </> "fused_reductions.act"
-          copyFile "../../test/core_lang_auto/fused_reductions.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual (generated ++ err) ExitSuccess code
-          let body name = takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("fused_reductionsQ_" ++ name ++ " (")) (lines generated)
-              count name = length (filter (isInfixOf "stdQ_mathQ_fma(") (body name))
-          forM_ ["product","row_dots","convolution"] $ \name ->
-            assertEqual (name ++ " fused in reordered, original and checked loops") 3 (count name)
-          assertEqual "dependent update keeps original order" 2 (count "recurrence")
-          forM_ ["ordinary","unrelated"] $ \name ->
-            assertEqual (name ++ " has no implicit FMA") 0 (count name)
-  , testCase "loop backend guards dense matrix fills, products and row updates in C" $ do
-        withSystemTempDirectory "acton-dense-matrix" $ \tmp -> do
-          let src = tmp </> "dense_matrix.act"
-          copyFile "../../test/core_lang_auto/dense_matrix.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual (generated ++ err) ExitSuccess code
-          let body name = takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("dense_matrixQ_" ++ name ++ " (")) (lines generated)
-              count token = length . filter (isInfixOf token)
-          forM_ [("fill",1),("product",3),("ordinary",3)] $ \(name,matrices) -> do
-            let (fast,slow) = break (isInfixOf "} else {") (body name)
-                (guards,loops) = break (isInfixOf "for (") fast
-            forM_ ["== &matrixQ_matrixG_methods", "->_offset == 0", "->_rows ==",
-                   "->_columns ==", "->_row_stride ==", "->_column_stride == 1",
-                   "__builtin_mul_overflow(", "__builtin_add_overflow(", "->length"] $ \token ->
-              assertEqual (name ++ " guards " ++ token) matrices (count token guards)
-            assertEqual (name ++ " checks output separation") (matrices - 1) (count "->data !=" guards)
-            assertBool (name ++ " directly indexes storage") (any (isInfixOf "G_storage[") loops)
-            forM_ ["matrixQ_set_float(", "matrixQ_get_float(", "->data", "->length"] $ \token ->
-              assertEqual (name ++ " fast loop avoids " ++ token) 0 (count token loops)
-            assertEqual (name ++ " checked store") 1 (count "matrixQ_set_float(" slow)
-            when (name /= "fill") $ do
-              assertBool (name ++ " checked reads") (any (isInfixOf "matrixQ_get_float(") slow)
-              assertEqual (name ++ " FMA only if explicit") (name == "product")
-                (any (isInfixOf "stdQ_mathQ_fma(") loops)
-          forM_ ["shifted","changing"] $ \name -> do
-            assertEqual (name ++ " stays checked") 1 (count "matrixQ_set_float(" (body name))
-            assertEqual (name ++ " no dense shortcut") 0 (count "G_storage[" (body name))
-          let (fastRows, checkedRows) = break (isInfixOf "} else {") (body "update_rows")
-              (rowGuards, rowLoops) = break (isInfixOf "for (") fastRows
-          forM_ ["== &matrixQ_matrixG_methods", "->_offset == 0", "->_rows >=",
-                 "->_columns >= 3", "->_row_stride ==", "->_column_stride == 1",
-                 "__builtin_mul_overflow(", "->length", "->data"] $ \token ->
-            assertEqual ("matrix rows hoist " ++ token) 1 (count token rowGuards)
-          assertBool "row addressing uses the actual width"
-            (any (isInfixOf "* $row_width") rowLoops)
-          forM_ ["matrixQ_set_float(", "matrixQ_get_float(", "->data", "->length"] $ \token ->
-            assertEqual ("row loops avoid " ++ token) 0 (count token rowLoops)
-          assertEqual "both passes keep checked stores" 2 (count "matrixQ_set_float(" checkedRows)
-          assertBool "fallback keeps checked reads" (any (isInfixOf "matrixQ_get_float(") checkedRows)
-          assertEqual "dynamic row bound also hoists storage" 1
-            (count "->data" (body "dynamic_rows"))
-          let optionalGuards = takeWhile (not . isInfixOf "for (") (body "optional_rows")
-          forM_ [".present", "$verified_row_data"] $ \token ->
-            assertBool ("optional row bound checks " ++ token) (any (isInfixOf token) optionalGuards)
-          forM_ ["shifted_rows","variable_column"] $ \name -> do
-            assertEqual (name ++ " stays checked") 1 (count "matrixQ_set_float(" (body name))
-            assertEqual (name ++ " no row shortcut") 0 (count "$verified_row_data" (body name))
-  , testCase "nested float loops guard interchange and transposition and retain both original-order paths" $ do
-        withSystemTempDirectory "acton-nested" $ \tmp -> do
-          let src = tmp </> "nested_arrays.act"
-          copyFile "../../test/core_lang_auto/nested_arrays.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("nested_arraysQ_" ++ name ++ " (")) (lines generated)
-              count token ls = length (filter (isInfixOf token) ls)
-              check name limits (arrays, accesses) (moved, copied) = do
-                let (prefix, loops) = break (isInfixOf "for (") (body name)
-                    indices = map (last . words) . filter (isInfixOf "G_limit = ")
-                    paths = map lines $ splitOn "} else {" (unlines loops)
-                assertEqual (name ++ " allocates at most one transpose")
-                    (if copied then 1 else 0) (count "acton_malloc_atomic(" (body name))
-                assertEqual (name ++ " length guards") accesses (count "->length" prefix)
-                assertEqual (name ++ " storage pointers") arrays (count "->data" prefix)
-                forM_ ["__builtin_mul_overflow", "__builtin_add_overflow"] $ \op ->
-                    assertBool (name ++ " verifies bounds without overflow") (count op prefix > 0)
-                assertEqual (name ++ " paths") (if moved then 3 else 2) (length paths)
-                let slow = last paths
-                    fast = last (init paths)
-                assertEqual (name ++ " depth") (length limits) (count "for (" fast)
-                assertEqual (name ++ " original order") limits (indices (prefix ++ fast))
-                assertEqual (name ++ " fallback order") limits (indices slow)
-                forM_ ["->data", "->length", "$arrayD_U__"] $ \token ->
-                    assertEqual (name ++ " hoisted " ++ token) 0 (count token (concat (init paths)))
-                forM_ ["getitem_float(", "setitem_float("] $ \token ->
-                    assertBool (name ++ " checked fallback") (count token slow > 0)
-                when moved $ do
-                    let reordered = head paths
-                        bounds = [lim | line <- reordered, "for (" `isInfixOf` line,
-                                    "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
-                        copyBounds = if copied then ["nk;", "nc;"] else []
-                        guards = if copied then ["nr >= 16", "nc >= 64", "nk >= 64",
-                                                 "nc <= 1048576 / nk", "!= NULL"]
-                                           else ["nc >= 16", "nk >= 2"]
-                    assertEqual (name ++ " copy before initialising j and reducing in k,j order")
-                        (copyBounds ++ ["nr;", "nc;", "nk;", "nc;"]) bounds
-                    when copied $ do
-                        assertEqual (name ++ " allocation before any loop") 1 (count "acton_malloc_atomic(" prefix)
-                        assertEqual (name ++ " copy from dense storage") 1 (count "G_storage[j * nk + k]" reordered)
-                        assertEqual (name ++ " write and read transposed slot") 2 (count "G_transpose[k * nc + j]" reordered)
-                        assertEqual (name ++ " original paths ignore transpose") 0 (count "G_transpose" (fast ++ slow))
-                    forM_ guards $ \token ->
-                        assertBool (name ++ " guards " ++ token) (count token prefix > 0)
-                    assertEqual (name ++ " test both input buffers")
-                        2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
-          let reduced = ["nr;", "nc;", "nk;"]
-              direct = (False, False)
-              interchange = (True, False)
-              transpose = (True, True)
-          check "product" reduced (3, 3) interchange
-          check "seeded_sum" reduced (3, 5) interchange
-          check "padded_product" reduced (3, 3) interchange
-          check "distances_t" reduced (3, 3) interchange
-          check "distances" reduced (3, 3) transpose
-          check "row_dots" reduced (3, 3) transpose
-          check "mixed_reads" reduced (2, 3) direct
-          check "offset_read" reduced (2, 2) direct
-          check "two_inputs" reduced (3, 3) direct
-          check "copy_rows" ["rows;", "cols;"] (2, 2) direct
-          assertEqual "only unit column stride" 1 (count "rcs == 1" (body "product"))
-          assertBool "check the one-past induction update" $
-              count "__builtin_mul_overflow(nk, ls," (body "product") == 1
-          forM_ ["repeated_slot", "read_output", "recurrence"] $ \name -> do
-              assertBool (name ++ " still hoists storage") (count "->data" (body name) > 0)
-              assertEqual (name ++ " must not interchange") 1 (count "} else {" (body name))
-          forM_ ["nonlinear", "early_step", "reversed_difference", "bad_window", "missing_stop"] $ \name -> do
-              assertEqual (name ++ " stays checked") 0 (count "->data" (body name))
-              assertBool (name ++ " retains reads") (count "getitem_float(" (body name) > 0)
-          let varying name arrays guards (outerLimit, innerLimit) transformed = do
-                let paths = map lines $ splitOn "} else {" (unlines (body name))
-                assertEqual (name ++ " paths") (maybe 2 (const 3) transformed) (length paths)
-                let (prefix, firstLoop) = break (isInfixOf "for (") (head paths)
-                    original = last (init paths)
-                    fast = dropWhile (not . isInfixOf "for (") original
-                    slow = last paths
-                forM_ transformed $ \(dest, index) -> do
-                    let bounds = [lim | line <- firstLoop, "for (" `isInfixOf` line,
-                                  "<" : lim : _ <- [dropWhile (/= "<") (words line)]]
-                    assertEqual (name ++ " initialise once then accumulate across the filter")
-                        [dest ++ "->length;", "m;", "n;"] bounds
-                    forM_ ["n >= 64", "->length - m == n - 1"] $ \token ->
-                        assertEqual (name ++ " guards " ++ token) 1 (count token prefix)
-                    assertEqual (name ++ " disjoint from both inputs")
-                        2 (length (splitOn "G_storage !=" (unlines prefix)) - 1)
-                    assertEqual (name ++ " updates the sum index") 1 (count index firstLoop)
-                    forM_ ["$arrayD_U__", "acton_malloc", "G_transpose", "G_trips"] $ \token ->
-                        assertEqual (name ++ " direct accumulation avoids " ++ token) 0 (count token firstLoop)
-                assertEqual (name ++ " pointers before first loop") arrays (count "->data" prefix)
-                forM_ guards $ \token ->
-                    assertBool (name ++ " checks " ++ token) (count token prefix > 0)
-                forM_ ["->data", "->length", "$arrayD_U__getitem_float(", "$arrayD_U__setitem_float("] $ \token ->
-                    assertEqual (name ++ " hoists " ++ token) 0 (count token fast)
-                forM_ ["getitem_float(", "setitem_float("] $ \token ->
-                    assertBool (name ++ " checked fallback") (count token slow > 0)
-                forM_ [original, slow] $ \path -> do
-                    assertEqual (name ++ " two counted loops") 2 (count "for (" path)
-                    forM_ ["toB_int(", "B_rangeG_new", "$rangeD_U__next_i64"] $ \token ->
-                        assertEqual (name ++ " avoids " ++ token) 0 (count token path)
-                    let (outer, inner) = break (isInfixOf "for (") path
-                    assertBool (name ++ " original outer limit") (count outerLimit outer == 1)
-                    assertBool (name ++ " row-dependent inner limit") (count innerLimit inner > 0)
-          let clips = ["out->length > 0", "m > 0", "n > 0", "(m - 1) < a->length", "(n - 1) < b->length"]
-          assertEqual "only the two alternative headers call len(out)"
-              2 (count "$arrayD_U__len(out)" (body "convolution"))
-          -- The inferred ?int stop is always present. An annotated int works too.
-          varying "convolution" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;")
-              (Just ("out", "k + iD_kG_offset"))
-          varying "seeded" 3 ["(m - 1) < x->length", "(n - 1) < y->length"]
-              ("G_limit = $arrayD_U__len(dst)", "G_limit = last;") (Just ("dst", "p + tD_pG_offset"))
-          varying "single_slot" 3 clips ("G_limit = $arrayD_U__len(out)", "G_stop = hi;") Nothing
-          varying "window_sum" 3 clips ("G_limit = $arrayD_U__len(out)", "G_limit = hi;") Nothing
-          varying "triangular" 2 ["n > 1", "((n - 1) - 1) < a->length", "(n - 1) < dst->length"]
-              ("G_limit = n;", "G_limit = i;") Nothing
-          varying "inclusive" 2 ["n > 0", "(n - 1) < a->length"] ("G_limit = n;", "i + 1LL") Nothing
-  , testCase "fixedarray combines consecutive float loads and stores" $ do
-        withSystemTempDirectory "acton-fixedarray-access" $ \tmp -> do
-          let src = tmp </> "concrete_vectors.act"
-          copyFile "../../test/core_lang_auto/fixedarray_lengths/src/concrete_vectors.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("concrete_vectorsQ_" ++ name ++ " (")) (lines generated)
-              calls name worker = length (splitOn (worker ++ "(") (body name)) - 1
-              checkLoads name vectors scalars = do
-                assertEqual (name ++ " vector loads") vectors (calls name "$arrayD_U_load8_float")
-                assertEqual (name ++ " scalar reads") scalars (calls name "$arrayD_U__getitem_float")
-              checkStores name vectors scalars = do
-                assertEqual (name ++ " vector stores") vectors (calls name "$arrayD_U_store8_float")
-                assertEqual (name ++ " scalar writes") scalars (calls name "$arrayD_U__setitem_float")
-          checkLoads "load_eight" 1 0
-          checkLoads "load_permuted" 0 8
-          checkLoads "load_mixed" 0 8
-          checkStores "store_eight" 1 0
-          checkStores "store_reversed" 0 1
-          checkStores "store_seven" 0 1
-          checkStores "store_strided" 0 1
-  , testCase "builtin string operators eliminate concrete witness arguments" $ do
-        withSystemTempDirectory "acton-builtin-str-ops" $ \tmp -> do
-          let src = tmp </> "builtin_str_ops.act"
-          copyFile "../../test/regression_auto/builtin_str_ops.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_str_opsQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("string_equal", "B_str_eq"), ("string_not_equal", "B_str_eq")
-                        , ("string_concat", "B_str_add"), ("string_iadd", "B_str_add") ]
-          forM_ workers $ \(name, worker) -> do
-            let c = body name
-            assertBool (name ++ " should call its witness-free worker") (worker `isInfixOf` c)
-            assertBool (name ++ " should not retain string witnesses")
-              (not ("G_witness" `isInfixOf` c || "$class->" `isInfixOf` c))
-          forM_ [("generic_equal", "__eq__"), ("generic_not_equal", "__ne__"),
-                 ("generic_concat", "__add__"), ("generic_iadd", "__iadd__")] $ \(name, method) ->
-            assertBool (name ++ " should retain protocol dispatch") (("$class->" ++ method) `isInfixOf` body name)
-  , testCase "builtin Sequence calls use shared native implementations" $ do
-        withSystemTempDirectory "acton-builtin-sequence-ops" $ \tmp -> do
-          let src = tmp </> "builtin_sequence_ops.act"
-          copyFile "../../test/regression_auto/builtin_sequence_ops.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_sequence_opsQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("list_read", "B_list_base_getitem"), ("ilist_read", "B_ilist_getitem")
-                        , ("list_write", "B_list_base_setitem"), ("list_delete", "B_list_base_delitem")
-                        , ("list_insert", "B_list_base_insert"), ("list_reverse", "B_list_base_reverse")
-                        , ("list_slice", "B_list_base_getslice"), ("list_del_slice", "B_list_base_delslice")
-                        , ("list_iterator", "B_list_base_iter"), ("list_reversed", "B_list_base_reversed")
-                        , ("list_add", "B_list_base_add"), ("list_repeat", "B_list_base_mul")
-                        , ("list_iadd", "B_list_base_iadd"), ("list_irepeat", "B_list_base_irepeat")
-                        , ("list_zero", "B_list_base_new")
-                        , ("ilist_slice", "B_ilist_getslice"), ("ilist_iterator", "B_ilist_iter")
-                        , ("ilist_reversed", "B_ilist_reversed"), ("ilist_add", "B_ilist_add")
-                        , ("ilist_repeat", "B_ilist_mul"), ("ilist_zero", "B_ilist_zero") ]
-          forM_ workers $ \(name, worker) -> do
-            let c = body name
-            assertBool (name ++ " should call its witness-free worker") (worker `isInfixOf` c)
-            assertBool (name ++ " should have no dead receiver witness binding")
-              (not (" W_" `isInfixOf` c || "G_witness" `isInfixOf` c || "$class->" `isInfixOf` c || "B_Sequence" `isInfixOf` c || "B_ISequence" `isInfixOf` c))
-          assertBool "list workers should not emit the old forwarding symbols"
-            (not ("$listD_U" `isInfixOf` generated || "$ilistD_U" `isInfixOf` generated))
-          forM_ [("list_slice", "B_list"), ("list_add", "B_list"),
-                 ("list_repeat", "B_list"), ("list_zero", "B_list"), ("list_reversed", "B_list")] $ \(name,cls) ->
-            assertBool (name ++ " should select its concrete result class")
-              (("&" ++ cls ++ "G_methods") `isInfixOf` body name)
-          forM_ [("list_set_slice", "B_list_base_setslice"),
-                 ("list_from_iter", "B_listG_new"), ("ilist_from_iter", "B_ilistG_new")] $ \(name, worker) -> do
-            let c = body name
-            assertBool (name ++ " should call its worker with the input witness")
-              (worker `isInfixOf` c && "B_Iterable" `isInfixOf` c)
-            assertBool (name ++ " should drop the receiver witness")
-              (not ("G_witness" `isInfixOf` c || "B_Sequence" `isInfixOf` c || "B_Collection" `isInfixOf` c))
-          forM_ [("list_total", "B_IteratorD_list", "B_list_base_iter"),
-                 ("ilist_total", "B_IteratorD_ilist", "B_ilist_iter")] $ \(name, iterator, worker) -> do
-            let c = body name
-            assertBool (name ++ " should retain stack iterator storage")
-              (("struct " ++ iterator ++ " ") `isInfixOf` c && (worker ++ "_init(") `isInfixOf` c)
-            assertBool (name ++ " should not allocate its loop iterator")
-              (not ((worker ++ "(") `isInfixOf` c))
-          assertBool "generic reverse should retain dispatch" ("$class->reverse" `isInfixOf` body "generic_reverse")
-          assertBool "generic slicing should retain dispatch" ("$class->__getslice__" `isInfixOf` body "generic_slice")
-  , testCase "builtin slice temporaries stay within their native consumer" $ do
-        withSystemTempDirectory "acton-builtin-slice-temporaries" $ \tmp -> do
-          let src = tmp </> "builtin_slice_temporaries.act"
-          copyFile "../../test/regression_auto/builtin_slice_temporaries.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_slice_temporariesQ_" ++ name ++ " (")) (lines generated)
-          forM_ ["list_slice", "ilist_slice", "str_slice", "bytes_slice", "bytearray_slice",
-                 "optional_slice", "nested_slices", "list_set_slice", "list_del_slice",
-                 "bytearray_set_slice", "bytearray_del_slice"] $ \name -> do
-            let c = body name
-            assertBool (name ++ " should use an automatic descriptor")
-              ("&(struct B_slice)" `isInfixOf` c)
-            assertBool (name ++ " should not allocate its descriptor or bound boxes")
-              (not ("B_sliceG_new(" `isInfixOf` c || "toB_int(" `isInfixOf` c))
-          assertBool "optional bounds should be evaluated into locals"
-            ("B_int $slice_start = a;" `isInfixOf` body "optional_slice")
-          forM_ ["make_slice", "generic_slice", "custom_slice"] $ \name -> do
-            assertBool (name ++ " must keep its heap descriptor")
-              ("B_sliceG_new(" `isInfixOf` body name)
-            assertBool (name ++ " must not use automatic descriptor storage")
-              (not ("&(struct B_slice)" `isInfixOf` body name))
-          assertBool "an existing descriptor should pass through unchanged"
-            ("span" `isInfixOf` body "stored_slice" &&
-             not ("&(struct B_slice)" `isInfixOf` body "stored_slice"))
-  , testCase "builtin dict and set operations call shared native implementations" $ do
-        withSystemTempDirectory "acton-builtin-hash-containers" $ \tmp -> do
-          let src = tmp </> "builtin_hash_container_ops.act"
-          copyFile "../../test/regression_auto/builtin_hash_container_ops.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_hash_container_opsQ_" ++ name ++ " (")) (lines generated)
-              direct = [("dict_lookup", "B_dict_base_getitem"), ("idict_lookup", "B_idict_getitem"),
-                        ("dict_contains", "B_dict_base_contains"), ("idict_missing", "B_idict_contains"),
-                        ("dict_get", "B_dict_base_get"), ("idict_get_default", "B_idict_get"),
-                        ("dict_store", "B_dict_base_setitem"), ("dict_delete", "B_dict_base_delitem"),
-                        ("dict_pop", "B_dict_base_pop"), ("dict_pop_default", "B_dict_base_pop"),
-                        ("dict_default", "B_dict_base_setdefault"), ("dict_popitem", "B_dict_base_popitem"),
-                        ("dict_keys", "B_dict_base_key_iterator"), ("dict_values", "B_dict_base_values_iterator"),
-                        ("dict_items", "B_dict_base_items_iterator"), ("idict_items", "B_idict_items"),
-                        ("idict_union", "B_idict_or"), ("idict_ior", "B_idict_or"),
-                        ("idict_intersection", "B_idict_and"), ("idict_iand", "B_idict_and"),
-                        ("idict_difference", "B_idict_sub"), ("idict_isub", "B_idict_sub"),
-                        ("idict_xor", "B_idict_xor"), ("idict_ixor", "B_idict_xor"),
-                        ("set_contains", "B_set_contains"), ("set_missing", "B_set_contains"),
-                        ("iset_contains", "B_iset_contains"), ("set_add", "B_set_add"),
-                        ("set_discard", "B_set_discard"), ("set_pop", "B_set_pop"),
-                        ("set_iterator", "B_set_iter"), ("iset_iterator", "B_iset_iter"),
-                        ("set_equal", "B_set_eq"), ("set_not_equal", "B_set_eq"),
-                        ("set_lt", "B_set_gt"), ("set_le", "B_set_ge"),
-                        ("set_gt", "B_set_gt"), ("set_ge", "B_set_ge"),
-                        ("set_disjoint", "B_set_isdisjoint"), ("set_union", "B_set_or"),
-                        ("set_intersection", "B_set_and"), ("set_difference", "B_set_sub"),
-                        ("set_xor", "B_set_xor"), ("iset_union", "B_iset_or"),
-                        ("iset_difference", "B_iset_sub"), ("iset_equal", "B_iset_eq"),
-                        ("named_union", "B_set_or"), ("set_ior", "B_set_ior"),
-                        ("set_iand", "B_set_iand"), ("set_isub", "B_set_isub"),
-                        ("set_ixor", "B_set_ixor"), ("iset_hash", "B_iset_hash")]
-          forM_ direct $ \(name, native) -> do
-            let c = body name
-            assertBool (name ++ " should call the shared native implementation") (native `isInfixOf` c)
-            let unused = ["G_new", "$class->", "B_Mapping", "B_IMapping", "B_LogicalD", "B_MinusD", "B_SetD", "B_ISetD"] ++
-                  ["G_witness" | name `notElem` ["dict_lookup", "idict_lookup"]]
-            assertBool (name ++ " should discard its receiver witness")
-              (not (any (`isInfixOf` c) unused))
-          forM_ [("dict_update", "B_dict_base_update"), ("set_update", "B_set_update")] $ \(name,native) -> do
-            let c = body name
-            assertBool (name ++ " keeps its source Iterable witness")
-              (native `isInfixOf` c && "B_Iterable" `isInfixOf` c)
-            assertBool (name ++ " discards its destination witness")
-              (not (any (`isInfixOf` c) ["B_Mapping", "B_SetD", "G_new", "$class->"]))
-          forM_ [("dict_total", "B_IteratorD_dict_items", "$dictD_U_items_init"),
-                 ("idict_total", "B_IteratorD_idict", "B_idict_keys_init"),
-                 ("set_total", "B_IteratorD_set", "B_set_iter_init"),
-                 ("iset_total", "B_IteratorD_iset", "B_iset_iter_init")] $ \(name,storage,init) -> do
-            let c = body name
-            assertBool (name ++ " keeps its stack iterator")
-              (("struct " ++ storage) `isInfixOf` c && init `isInfixOf` c)
-          assertBool "generic membership retains dispatch" ("$class->__contains__" `isInfixOf` body "generic_contains")
-          assertBool "generic mutation retains dispatch" ("$class->add" `isInfixOf` body "generic_add")
-          assertBool "factory retains the witness supplying Hashable" ("$class->__fromiter__" `isInfixOf` body "factory")
-          assertBool "dict comparison retains value Eq" ("W_EqD_B" `isInfixOf` body "dict_compare" && "$class->__eq__" `isInfixOf` body "dict_compare")
-          let customSrc = tmp </> "builtin_hash_container_override.act"
-          copyFile "../../test/regression_auto/builtin_hash_container_override.act" customSrc
-          (customCode, customC, customErr) <- buildThing "--quiet --dbg-no-lines --cgen" customSrc
-          assertEqual ("custom protocol should compile:\n" ++ customC ++ customErr) ExitSuccess customCode
-          let customBody = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf "builtin_hash_container_overrideQ_custom_get (") (lines customC)
-          assertBool "an unrelated user protocol keeps its implementation"
-            ("$class->get" `isInfixOf` customBody && not ("B_dict_base_get" `isInfixOf` customBody))
-  , testCase "builtin text protocol workers discard dead receiver witnesses" $ do
-        withSystemTempDirectory "acton-builtin-text-ops" $ \tmp -> do
-          let src = tmp </> "builtin_text_ops.act"
-          copyFile "../../test/regression_auto/builtin_text_ops.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_text_opsQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("str_lt", "B_str_compare", False)
-                        , ("str_le", "B_str_compare", False)
-                        , ("str_gt", "B_str_compare", False)
-                        , ("str_ge", "B_str_compare", False)
-                        , ("str_hash", "B_str_hash", False)
-                        , ("str_zero", "B_str_zero", False)
-                        , ("str_mul", "B_str_mul", False)
-                        , ("str_fromiter", "B_str_fromiter", True)
-                        , ("str_contains", "B_str_contains", False)
-                        , ("str_containsnot", "B_str_contains", False)
-                        , ("str_iter", "B_str_iter", False)
-                        , ("str_getslice", "B_str_getslice", False)
-                        , ("bytes_eq", "B_bytes_eq", False)
-                        , ("bytes_ne", "B_bytes_eq", False)
-                        , ("bytes_lt", "B_bytes_lt", False)
-                        , ("bytes_le", "B_bytes_lt", False)
-                        , ("bytes_gt", "B_bytes_lt", False)
-                        , ("bytes_ge", "B_bytes_lt", False)
-                        , ("bytes_contains", "B_bytes_contains", False)
-                        , ("bytes_containsnot", "B_bytes_contains", False)
-                        , ("bytearray_eq", "B_bytearray_eq", False)
-                        , ("bytearray_ne", "B_bytearray_eq", False)
-                        , ("bytearray_lt", "B_bytearray_lt", False)
-                        , ("bytearray_le", "B_bytearray_lt", False)
-                        , ("bytearray_gt", "B_bytearray_lt", False)
-                        , ("bytearray_ge", "B_bytearray_lt", False)
-                        , ("bytearray_contains", "B_bytearray_contains", False)
-                        , ("bytearray_containsnot", "B_bytearray_contains", False)
-                        , ("bytes_hash", "B_bytes_hash", False)
-                        , ("bytes_fromiter", "B_bytesG_new", True)
-                        , ("bytes_iter", "B_bytes_iter", False)
-                        , ("bytes_getslice", "B_bytes_getslice", False)
-                        , ("bytes_add", "B_bytes_add", False)
-                        , ("bytes_zero", "B_bytes_zero", False)
-                        , ("bytes_mul", "B_bytes_mul", False)
-                        , ("bytearray_insert", "B_bytearray_insert", False)
-                        , ("bytearray_append", "B_bytearray_append", False)
-                        , ("bytearray_reverse", "B_bytearray_reverse", False)
-                        , ("bytearray_reversed", "B_bytearray_reversed", False)
-                        , ("bytearray_getslice", "B_bytearray_getslice", False)
-                        , ("bytearray_setslice", "B_bytearray_setslice", True)
-                        , ("bytearray_delslice", "B_bytearray_delslice", False)
-                        , ("bytearray_fromiter", "B_bytearray_fromiter", True)
-                        , ("bytearray_iter", "B_bytearray_iter", False)
-                        , ("bytearray_add", "B_bytearray_add", False)
-                        , ("bytearray_zero", "B_bytearray_zero", False)
-                        , ("bytearray_mul", "B_bytearray_mul", False)
-                        , ("bytearray_iadd", "B_bytearray_iadd", False)
-                        , ("bytearray_imul", "B_bytearray_imul", False) ]
-          forM_ workers $ \(name, worker, inputWitness) -> do
-            let c = body name
-            assertBool (name ++ " should call its worker") (worker `isInfixOf` c)
-            assertBool (name ++ " should drop the receiver witness")
-              (not ("G_witness" `isInfixOf` c || "$class->" `isInfixOf` c))
-            if inputWitness
-              then assertBool (name ++ " must keep the input Iterable witness") ("B_Iterable" `isInfixOf` c)
-              else assertBool (name ++ " must have no dead witness binding") (not (" W_" `isInfixOf` c))
-          forM_ [("str", "str"), ("bytes", "bytes"), ("bytearray", "bytearray")] $ \(name, ctype) -> do
-            let c = body (name ++ "_loop")
-            assertBool (name ++ " iteration should stay on the stack")
-              (("struct B_IteratorD_" ++ ctype) `isInfixOf` c && ("B_" ++ ctype ++ "_iter_init") `isInfixOf` c)
-          assertBool "generic Ord retains dispatch" ("$class->__le__" `isInfixOf` body "generic_le")
-          assertBool "generic Container retains dispatch" ("$class->__contains__" `isInfixOf` body "generic_contains")
-  , testCase "builtin numeric workers retain result conversion witnesses" $ do
-        withSystemTempDirectory "acton-builtin-number-ops" $ \tmp -> do
-          let src = tmp </> "builtin_number_ops.act"
-          copyFile "../../test/regression_auto/builtin_number_ops.act" src
-          (code, generated, err) <- buildThing "--quiet --dbg-no-lines --cgen" src
-          assertEqual ("C generation should succeed:\n" ++ generated ++ err) ExitSuccess code
-          let body name = unlines $ takeWhile (/= "}") $ dropWhile
-                (not . isInfixOf ("builtin_number_opsQ_" ++ name ++ " (")) (lines generated)
-              workers = [ ("bigint_add", "B_bigint_add", False)
-                        , ("bigint_zero", "B_bigint_zero", False)
-                        , ("bigint_complex", "B_bigint_complex", False)
-                        , ("bigint_fromatom", "B_bigint_fromatom", False)
-                        , ("bigint_mul", "B_bigint_mul", False)
-                        , ("bigint_pow", "B_bigint_pow", False)
-                        , ("bigint_neg", "B_bigint_neg", False)
-                        , ("bigint_pos", "B_bigint_pos", False)
-                        , ("bigint_real", "B_bigint_real", True)
-                        , ("bigint_imag", "B_bigint_imag", True)
-                        , ("bigint_abs", "B_bigint_abs", True)
-                        , ("bigint_conjugate", "B_bigint_conjugate", False)
-                        , ("bigint_float", "B_bigint_float", False)
-                        , ("bigint_trunc", "B_bigint_trunc", True)
-                        , ("bigint_floor", "B_bigint_floor", True)
-                        , ("bigint_ceil", "B_bigint_ceil", True)
-                        , ("bigint_round", "B_bigint_round", False)
-                        , ("bigint_numerator", "B_bigint_numerator", True)
-                        , ("bigint_denominator", "B_bigint_denominator", True)
-                        , ("bigint_int", "B_bigint_int", False)
-                        , ("bigint_index", "B_bigint_index", False)
-                        , ("bigint_divmod", "B_bigint_divmod", False)
-                        , ("bigint_floordiv", "B_bigint_floordiv", False)
-                        , ("bigint_mod", "B_bigint_mod", False)
-                        , ("bigint_lshift", "B_bigint_lshift", False)
-                        , ("bigint_rshift", "B_bigint_rshift", False)
-                        , ("bigint_invert", "B_bigint_invert", False)
-                        , ("bigint_and", "B_bigint_and", False)
-                        , ("bigint_or", "B_bigint_or", False)
-                        , ("bigint_xor", "B_bigint_xor", False)
-                        , ("bigint_sub", "B_bigint_sub", False)
-                        , ("bigint_truediv", "B_bigint_truediv", False)
-                        , ("bigint_eq", "B_bigint_eq", False)
-                        , ("bigint_ne", "B_bigint_ne", False)
-                        , ("bigint_lt", "B_bigint_lt", False)
-                        , ("bigint_le", "B_bigint_le", False)
-                        , ("bigint_gt", "B_bigint_gt", False)
-                        , ("bigint_ge", "B_bigint_ge", False)
-                        , ("bigint_hash", "B_bigint_hash", False)
-                        , ("complex_add", "B_complex_add", False)
-                        , ("complex_zero", "B_complex_zero", False)
-                        , ("complex_complex", "B_complex_complex", False)
-                        , ("complex_mul", "B_complex_mul", False)
-                        , ("complex_fromatom", "B_complex_fromatom", False)
-                        , ("complex_pow", "B_complex_pow", False)
-                        , ("complex_neg", "B_complex_neg", False)
-                        , ("complex_pos", "B_complex_pos", False)
-                        , ("complex_real", "B_complex_real", True)
-                        , ("complex_imag", "B_complex_imag", True)
-                        , ("complex_abs", "B_complex_abs", True)
-                        , ("complex_conjugate", "B_complex_conjugate", False)
-                        , ("complex_truediv", "B_complex_truediv", False)
-                        , ("complex_sub", "B_complex_sub", False)
-                        , ("complex_eq", "B_complex_eq", False)
-                        , ("complex_ne", "B_complex_ne", False)
-                        , ("complex_hash", "B_complex_hash", False) ]
-          forM_ workers $ \(name, worker, resultWitness) -> do
-            let c = body name
-            assertBool (name ++ " should call its worker") (worker `isInfixOf` c)
-            assertBool (name ++ " should drop its receiver witness")
-              (not ("B_Ord " `isInfixOf` c || "B_Number " `isInfixOf` c || "B_Hashable " `isInfixOf` c || "B_Div " `isInfixOf` c))
-            if resultWitness
-              then assertBool (name ++ " must retain the result conversion witness") (" W_" `isInfixOf` c)
-              else assertBool (name ++ " must discard its dead witness bindings")
-                     (not (" W_" `isInfixOf` c || "G_witness" `isInfixOf` c || "$class->" `isInfixOf` c))
-          assertBool "generic addition retains dispatch" ("$class->__add__" `isInfixOf` body "generic_add")
-          assertBool "generic ordering retains dispatch" ("$class->__le__" `isInfixOf` body "generic_le")
-          assertBool "generic Real result is retained" ("B_complex_real" `isInfixOf` body "generic_real" && "B_Real" `isInfixOf` body "generic_real")
-          assertBool "generic Integral result is retained" ("B_bigint_trunc" `isInfixOf` body "generic_trunc" && "B_Integral" `isInfixOf` body "generic_trunc")
   , testCase "release-mode loop-carried local survives setjmp" $ do
         -- A local assigned inside a for-loop and read afterwards must be emitted
         -- as C volatile so it survives the loop's StopIteration setjmp/longjmp.
@@ -1282,124 +574,6 @@ compilerTests =
           assertMissing "acton build FILE FILE in a project" proj ["build", "src/main.act", "src/missing.act"] "src/missing.act"
           outExists <- doesDirectoryExist (proj </> "out")
           assertBool "a missing file should not build the project" (not outExists)
-  , testCase "a member left out of a field list stops the build" $ do
-        -- The .c of a module checks the field list of each instance struct
-        -- that the module declares against the struct, in chunks of 64 words
-        -- (ACTON_GC_CHECK_FIELDS and ACTON_GC_CHECK_WORDS in
-        -- base/rts/common.h). The generated header without the str member of
-        -- Holder's list, at word 1, must not compile, and neither must the
-        -- header without the member f62 of Wide's list, at word 64, which
-        -- only the check of chunk 1 covers, nor the header without the
-        -- member z of Vectored's list, at word 67, after the vector of eight
-        -- floats of its FixedArray[8, float] at words 59 to 66: the check of
-        -- chunk 1 exists only if the vector counts as eight words.
-        -- --only-build compiles the C that is in out/types as it is.
-        withFieldListProject $ \header build -> do
-          (code, out, err) <- build ["build"]
-          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
-          h <- readFile header
-          let leftOut struct name check = do
-                let member = "$F(struct " ++ struct ++ ", " ++ name ++ ", $X)"
-                    hasMember = isInfixOf member
-                    -- The line of the member becomes empty, or a bare line
-                    -- continuation if it ends in one, so that the macro of
-                    -- the list keeps its other members and does not run
-                    -- into the line after it
-                    blank l = if "\\" `isSuffixOf` l then "    \\" else ""
-                    kept = map (\l -> if hasMember l then blank l else l) (lines h)
-                assertEqual ("the header has one line " ++ member) 1 (length (filter hasMember (lines h)))
-                writeFile header (unlines kept)
-                (code', out', err') <- build ["build", "--only-build"]
-                let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
-                assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
-                assertBool ("the check names the struct and the missing member\n" ++ ctx)
-                  ((struct ++ ": a member is missing from the field list") `isInfixOf` (out' ++ err'))
-                assertBool ("the check that fails is " ++ check ++ "\n" ++ ctx) (check `isInfixOf` (out' ++ err'))
-                assertEqual ("the check is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out' ++ err')))
-          leftOut "gc_field_listQ_fieldsQ_Holder" "s"
-            "ACTON_GC_CHECK_FIELDS(struct gc_field_listQ_fieldsQ_Holder, gc_field_listQ_fieldsQ_HolderG_GCFIELDS, 1)"
-          leftOut "gc_field_listQ_fieldsQ_Wide" "f62"
-            "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Wide, gc_field_listQ_fieldsQ_WideG_GCFIELDS, 1)"
-          leftOut "gc_field_listQ_fieldsQ_Vectored" "z"
-            "ACTON_GC_CHECK_WORDS(struct gc_field_listQ_fieldsQ_Vectored, gc_field_listQ_fieldsQ_VectoredG_GCFIELDS, 1)"
-  , testCase "a subclass struct that lacks a member of its parent stops the build" $ do
-        -- The list of Child starts with the list of Parent, whose entries name
-        -- struct Parent, and goes on with s and n, which Child declares
-        -- itself. Struct Child holds the optional int o of Parent in the line
-        -- of the layout macro of o, and the code reads and writes o through
-        -- the macros of Parent. The generated header without that line in
-        -- struct Child compiles, and the entries of Parent and of Child still
-        -- cover every word of Child, so the check of the words passes. Only the
-        -- check of the list of the parent (ACTON_GC_CHECK_PARENT in
-        -- base/rts/common.h) stops the build: o of Parent ends after the start
-        -- of s.
-        withFieldListProject $ \header build -> do
-          (code, out, err) <- build ["build"]
-          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
-          h <- readFile header
-          let struct = "struct gc_field_listQ_fieldsQ_Child"
-              layout = "    gc_field_listQ_fieldsQ_ChildG_optional_layout_o"
-              kept = filter (/= layout) (lines h)
-          assertEqual ("the header has one line " ++ layout) (length (lines h) - 1) (length kept)
-          writeFile header (unlines kept)
-          (code', out', err') <- build ["build", "--only-build"]
-          let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
-          assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
-          assertBool ("the check names the struct and its first own member\n" ++ ctx)
-            ((struct ++ ": a member of the parent's field list ends after the start of s, the first member that "
-              ++ struct ++ " declares itself") `isInfixOf` (out' ++ err'))
-          assertEqual ("the check is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out' ++ err')))
-  , testCase "an instance struct written in C has its field list checked" $ do
-        -- A class whose __init__ is NotImplemented has its instance struct
-        -- written in C. test/project/c_struct/src/main.ext.c writes those of
-        -- Handle and Counted with their field lists, from which the module
-        -- initialization makes the descriptors in their class structs, and
-        -- the .c of the module checks the lists after the C extension.
-        -- Counted subclasses Countable, whose objects hold no attributes, and
-        -- the program calls the method that Counted inherits from it. It
-        -- prints the words that the descriptors name: word 2 of Handle, its
-        -- str member, and none of Counted. Without the line of the str member
-        -- in the list of Handle, the build stops.
-        withCStructProject $ \proj ext build -> do
-          (code, out, err) <- build
-          assertEqual ("the project builds:\n" ++ out ++ err) ExitSuccess code
-          (runCode, runOut, runErr) <- readCreateProcessWithExitCode
-            (proc (proj </> "out" </> "bin" </> "main") []){ cwd = Just proj } ""
-          assertEqual ("the program runs:\n" ++ runOut ++ runErr) ExitSuccess runCode
-          assertEqual "the attributes and the words that the descriptors name"
-            "c_struct 5 five 2 countable [2] []\n" runOut
-          c <- readFile ext
-          let member = "F(struct c_structQ_mainQ_Handle, name, X)"
-              kept = filter (not . isInfixOf member) (lines c)
-          assertEqual ("main.ext.c has one line " ++ member) (length (lines c) - 1) (length kept)
-          writeFile ext (unlines kept)
-          (code', out', err') <- build
-          let ctx = "stdout:\n" ++ out' ++ "\nstderr:\n" ++ err'
-          assertBool ("the build without the member fails\n" ++ ctx) (code' /= ExitSuccess)
-          assertBool ("the check names the struct\n" ++ ctx)
-            ("struct c_structQ_mainQ_Handle: a member is missing from the field list" `isInfixOf` (out' ++ err'))
-  , testCase "an instance struct written in C without a field list stops the build" $ do
-        -- Without the field list of Handle in main.ext.c, the .c of the
-        -- module stops the build with a message that names the list and the
-        -- section of the guide on classes written in C, and so it does
-        -- without the list of Counted. The .c defines a missing list as empty
-        -- only after all its checks, so that the module initialization, which
-        -- makes the descriptor from the list, adds no error.
-        forM_ [("Handle", 3), ("Counted", 2)] $ \(cls, listed) -> withCStructProject $ \_ ext build -> do
-          c <- IO.readFile' ext
-          let struct = "c_structQ_mainQ_" ++ cls
-              inList l = (struct ++ "G_GCFIELDS") `isInfixOf` l || ("F(struct " ++ struct ++ ",") `isInfixOf` l
-              kept = filter (not . inList) (lines c)
-          assertEqual ("main.ext.c has " ++ show listed ++ " lines of the list of " ++ cls) (length (lines c) - listed) (length kept)
-          writeFile ext (unlines kept)
-          (code, out, err) <- build
-          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
-          assertBool ("the build without the list of " ++ cls ++ " fails\n" ++ ctx) (code /= ExitSuccess)
-          assertBool ("the message names the list and the guide\n" ++ ctx)
-            (("class " ++ cls ++ " has its instance struct written in C: define its field list "
-              ++ struct ++ "G_GCFIELDS next to struct " ++ struct ++ " "
-              ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
-          assertEqual ("the message is the only error of the C compiler\n" ++ ctx) 1 (length (cErrorLines (out ++ err)))
   , testCase "NotImplemented bodies written in Zig" $ do
         -- In test/project/zig_ext, main.ext.zig writes twice of main.act in
         -- Zig and imports helper.zig, which holds the number that twice adds.
@@ -1408,7 +582,7 @@ compilerTests =
         -- the Zig again and the program prints the new sum. With a
         -- main.ext.c next to the .ext.zig, the build stops with a message
         -- that names both.
-        withCProject "zig_ext" [] $ \proj build -> do
+        withProject "zig_ext" $ \proj build -> do
           let buildAndRun label = do
                 (code, out, err) <- build
                 assertEqual (label ++ ": the project builds\n" ++ out ++ err) ExitSuccess code
@@ -1424,87 +598,6 @@ compilerTests =
           assertBool ("the build of a module with both fails\n" ++ out ++ err) (code /= ExitSuccess)
           assertBool ("the message names both files\n" ++ out ++ err)
             ("has both main.ext.c and main.ext.zig" `isInfixOf` (out ++ err))
-  , testCase "a class written in C cannot be subclassed" $ do
-        -- In test/project/c_subclass, the C extension of module base writes
-        -- the instance structs of Base and Plain, Base with two attributes
-        -- that it declares in Acton, x and the optional o, and Plain without,
-        -- and only there are their structs and field lists complete. In base,
-        -- Sub subclasses Base, SubSub subclasses Sub, Twin, written in C as
-        -- well, subclasses Plain and Thick, written in C as well, subclasses
-        -- Base. In main, Other subclasses Base, OtherPlain subclasses Plain,
-        -- Grand subclasses Sub, GreatGrand subclasses Grand and Wide, written
-        -- in C as well, subclasses Base, and the .c of main finds that Base
-        -- and Plain are written in C because base.h defines no list for them.
-        -- The structs of Thick and Wide hold only the attribute that each
-        -- declares itself, not x and o, and the program reads o of Grand and
-        -- of a Sub of base. Each of the nine classes stops the build with one
-        -- #error that names the class written in C that it descends from and
-        -- states the rule, and there is no other error.
-        withCProject "c_subclass" cCodegen $ \_ build -> do
-          (code, out, err) <- build
-          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
-              other = " of module c_subclass.base"
-          assertBool ("the build fails\n" ++ ctx) (code /= ExitSuccess)
-          forM_ [ ("Sub", "Base", ""), ("SubSub", "Base", ""), ("Twin", "Plain", ""), ("Thick", "Base", "")
-                , ("Other", "Base", other), ("OtherPlain", "Plain", other)
-                , ("Grand", "Base", other), ("GreatGrand", "Base", other), ("Wide", "Base", other) ] $ \(c, p, m) ->
-            assertBool ("the message for " ++ c ++ " states the rule\n" ++ ctx)
-              (("class " ++ c ++ " subclasses " ++ p ++ m ++ ", whose instance struct is written in C: "
-                ++ "a class written in C cannot be subclassed "
-                ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
-          assertEqual ("the nine messages are the only errors of the C compiler\n" ++ ctx) 9 (length (cErrorLines (out ++ err)))
-  , testCase "a class written in C can only subclass classes whose objects hold no attributes" $ do
-        -- The struct of a class written in C never follows the layout of the
-        -- struct of another class: the struct of each of its ancestors but
-        -- object and value is as large as the struct of object. In
-        -- test/project/c_parent, Labeled is written in C and subclasses
-        -- Local, which declares an attribute, Remote subclasses Named of
-        -- module base, which declares one, and Failure subclasses
-        -- Exception. Each of them stops the build at a static assertion that
-        -- names the class, its parent and the rule, where the C compiler
-        -- names the struct that is larger, and there is no other error. The
-        -- structs of Labeled, Remote and Failure hold no member for n, name
-        -- and error_message, which they inherit and the program reads, nor
-        -- for _exception_show of Failure. Plain, written in C, subclasses
-        -- Empty, which declares no attribute, and gives no error.
-        withCProject "c_parent" cCodegen $ \_ build -> do
-          (code, out, err) <- build
-          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
-              failed = filter ("static assertion failed" `isInfixOf`) (cErrorLines (out ++ err))
-          assertBool ("the build fails\n" ++ ctx) (code /= ExitSuccess)
-          forM_ [ ("Labeled", "Local", "c_parentQ_mainQ_Local"), ("Remote", "Named", "c_parentQ_baseQ_Named")
-                , ("Failure", "Exception", "B_Exception") ] $ \(c, p, s) ->
-            assertBool ("the static assertion of " ++ c ++ " names struct " ++ s ++ " and states the rule\n" ++ ctx)
-              (any (\l -> ("'sizeof(struct " ++ s ++ ") == sizeof(struct B_object)'") `isInfixOf` l
-                          && ("class " ++ c ++ " has its instance struct written in C and subclasses " ++ p ++ ": "
-                              ++ "a class written in C can only subclass classes whose objects hold no attributes "
-                              ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` l)
-                   failed)
-          assertEqual ("the three static assertions are the only errors of the C compiler\n" ++ ctx)
-            (3, 3) (length failed, length (cErrorLines (out ++ err)))
-  , testCase "a module that uses subclasses of classes written in C gets no error" $ do
-        -- In test/project/c_third, the C extension of module base writes the
-        -- instance structs of Base, with an int, an optional int and a str,
-        -- and of Cell[T], with a T and an optional T, and only there are they
-        -- complete. Sub subclasses Base and IntCell subclasses Cell[int] in
-        -- base, and in mid Other subclasses Base and Near, written in C,
-        -- subclasses Sub. Module main declares no class and reads and writes
-        -- the attributes that Sub, IntCell and Other inherit, through the
-        -- headers of base and mid, and mid reads and writes those that Near
-        -- inherits from Base, in the struct of Sub, which is complete there.
-        -- Each of the four stops the build with the #error of the rule in its
-        -- module, and there is no other error.
-        withCProject "c_third" cCodegen $ \_ build -> do
-          (code, out, err) <- build
-          let ctx = "stdout:\n" ++ out ++ "\nstderr:\n" ++ err
-              other = " of module c_third.base"
-          assertBool ("the build fails\n" ++ ctx) (code /= ExitSuccess)
-          forM_ [ ("Sub", "Base", ""), ("IntCell", "Cell", ""), ("Other", "Base", other), ("Near", "Base", other) ] $ \(c, p, m) ->
-            assertBool ("the message for " ++ c ++ " states the rule\n" ++ ctx)
-              (("class " ++ c ++ " subclasses " ++ p ++ m ++ ", whose instance struct is written in C: "
-                ++ "a class written in C cannot be subclassed "
-                ++ "(https://acton.guide/ext/integrating_c_library.html#classes-written-in-c)") `isInfixOf` (out ++ err))
-          assertEqual ("the four messages are the only errors of the C compiler\n" ++ ctx) 4 (length (cErrorLines (out ++ err)))
   , testCase "dynamic module library build" $ do
         withSystemTempDirectory "acton-dynamic-module-build" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
@@ -2087,9 +1180,9 @@ compilerTests =
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
           assertBool "initial build should report DBP selection" ("DBP provider: total names" `isInfixOf` firstLog)
           assertBool "initial build should select a subset" ("selected closure" `isInfixOf` firstLog)
-          providerC <- readFile (typesDir </> "provider.c")
-          assertBool "selected provider C should include selected root" ("make_box" `isInfixOf` providerC)
-          assertBool "selected provider C should omit unused definitions" (not ("unused_1" `isInfixOf` providerC))
+          providerZig <- readFile (typesDir </> "provider.zig")
+          assertBool "selected provider should include selected root" ("fn make_box(" `isInfixOf` providerZig)
+          assertBool "selected provider should omit unused definitions" (not ("unused_1" `isInfixOf` providerZig))
           writeFile (srcDir </> "main.act") $ unlines
             [ "import provider"
             , ""
@@ -2102,21 +1195,21 @@ compilerTests =
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
           assertBool "changed consumer should rerun provider DBP" ("DBP provider: total names" `isInfixOf` changedConsumerLog)
           assertBool "changed consumer should make DBP codegen stale" ("generated code out of date" `isInfixOf` changedConsumerLog)
-          providerC1b <- readFile (typesDir </> "provider.c")
-          assertBool "changed consumer C should include newly interested root" ("unused_0" `isInfixOf` providerC1b)
-          assertBool "changed consumer C should omit previously selected root" (not ("make_box" `isInfixOf` providerC1b))
+          providerZig1b <- readFile (typesDir </> "provider.zig")
+          assertBool "changed consumer should include newly interested root" ("unused_0" `isInfixOf` providerZig1b)
+          assertBool "changed consumer should omit previously selected root" (not ("make_box" `isInfixOf` providerZig1b))
           sameSelectionLog <- assertOk "cached dbp selection is up to date" =<<
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
           assertBool "same selection should reuse cached consumer" ("Fresh main: using cached .tydb" `isInfixOf` sameSelectionLog)
           assertBool "same selection should skip provider back passes" ("generated code up to date" `isInfixOf` sameSelectionLog)
-          let providerSupport = typesDir </> "provider.closures.inc"
-          supportBefore <- readFile providerSupport
-          removeFile providerSupport
-          _ <- assertOk "missing support fragment is regenerated" =<<
+          let providerDecls = typesDir </> "provider.h.zig"
+          declsBefore <- IO.readFile' providerDecls
+          removeFile providerDecls
+          _ <- assertOk "missing declaration file is regenerated" =<<
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
-          supportAfter <- readFile providerSupport
-          assertEqual "regenerated support must preserve the selected provider" supportBefore supportAfter
-          removeFile (typesDir </> "provider.c")
+          declsAfter <- IO.readFile' providerDecls
+          assertEqual "the declaration file must have the selected provider" declsBefore declsAfter
+          removeFile (typesDir </> "provider.zig")
           removeFile (typesDir </> "provider.h")
           secondLog <- assertOk "cached dbp build" =<<
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
@@ -2134,8 +1227,8 @@ compilerTests =
             ]
           _thirdLog <- assertOk "dbp local name shadows builtin" =<<
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
-          providerC2 <- readFile (typesDir </> "provider.c")
-          assertBool "selected provider C should keep local Container dependency" ("providerQ_Container" `isInfixOf` providerC2)
+          providerZig2 <- readFile (typesDir </> "provider.zig")
+          assertBool "selected provider should keep local Container dependency" ("const Container = " `isInfixOf` providerZig2)
           writeFile (srcDir </> "main.act") $ unlines
             [ "import provider"
             , ""
@@ -2147,8 +1240,8 @@ compilerTests =
           fourthLog <- assertOk "dbp keeps extension" =<<
             runBuild ["build", "--skip-build", "--verbose", "--color", "never"]
           assertBool "extension selection should not fall back" (not ("fallback:" `isInfixOf` fourthLog))
-          providerC3 <- readFile (typesDir </> "provider.c")
-          assertBool "selected provider C should keep extension" ("providerQ_RenderableD_Box" `isInfixOf` providerC3)
+          providerZig3 <- readFile (typesDir </> "provider.zig")
+          assertBool "selected provider should keep extension" ("const RenderableD_Box = " `isInfixOf` providerZig3)
           writeFile (srcDir </> "main.act") $ unlines
             [ "import provider"
             , ""
@@ -2161,22 +1254,22 @@ compilerTests =
           assertBool "empty interest should not fall back" (not ("fallback:" `isInfixOf` fifthLog))
           assertBool "empty interest should be reported" ("interested names 0" `isInfixOf` fifthLog)
           assertBool "empty interest should select empty closure" ("selected closure 0" `isInfixOf` fifthLog)
-          providerC4 <- readFile (typesDir </> "provider.c")
-          assertBool "empty provider C should omit provider definitions" (not ("make_box" `isInfixOf` providerC4))
-          removeIfExists (typesDir </> "main.c")
+          providerZig4 <- readFile (typesDir </> "provider.zig")
+          assertBool "empty provider should omit provider definitions" (not ("make_box" `isInfixOf` providerZig4))
+          removeIfExists (typesDir </> "main.zig")
           removeIfExists (typesDir </> "main.h")
           removeIfExists (typesDir </> "main.root.c")
           sixthLog <- assertOk "dbp keeps executable root actor" =<<
             runBuild ["build", "--verbose", "--color", "never"]
           assertBool "root module should report root seed" ("DBP main: total names" `isInfixOf` sixthLog)
           assertBool "root module should count root name" ("root names 1" `isInfixOf` sixthLog)
-          mainC <- readFile (typesDir </> "main.c")
-          assertBool "selected main C should keep root actor" ("mainQ_main" `isInfixOf` mainC)
+          mainZig <- readFile (typesDir </> "main.zig")
+          assertBool "selected main should keep root actor" ("const main = " `isInfixOf` mainZig)
           seventhLog <- assertOk "no-dbp disables dbp" =<<
             runBuild ["build", "--skip-build", "--verbose", "--no-dbp", "--color", "never"]
           assertBool "no-dbp should suppress provider DBP" (not ("DBP provider:" `isInfixOf` seventhLog))
-          providerC5 <- readFile (typesDir </> "provider.c")
-          assertBool "no-dbp provider C should include full module definitions" ("unused_1" `isInfixOf` providerC5)
+          providerZig5 <- readFile (typesDir </> "provider.zig")
+          assertBool "no-dbp provider should include full module definitions" ("unused_1" `isInfixOf` providerZig5)
 
   , testCase "dbp excludes explicit library boundary modules" $ do
         withSystemTempDirectory "acton-dbp-library-boundary" $ \proj -> do
@@ -2232,11 +1325,11 @@ compilerTests =
             ("DBP a: total names" `isInfixOf` logTxt)
           assertBool "boundary library module should not run DBP"
             (not ("DBP b:" `isInfixOf` logTxt))
-          aC <- readFile (typesDir </> "a.c")
-          bC <- readFile (typesDir </> "b.c")
-          assertBool "internal DBP module should keep used name" ("used" `isInfixOf` aC)
-          assertBool "internal DBP module should omit unused name" (not ("unused_a" `isInfixOf` aC))
-          assertBool "boundary module should be compiled whole" ("unused_b" `isInfixOf` bC)
+          aZig <- readFile (typesDir </> "a.zig")
+          bZig <- readFile (typesDir </> "b.zig")
+          assertBool "internal DBP module should keep used name" ("used" `isInfixOf` aZig)
+          assertBool "internal DBP module should omit unused name" (not ("unused_a" `isInfixOf` aZig))
+          assertBool "boundary module should be compiled whole" ("unused_b" `isInfixOf` bZig)
 
   , testCase "dbp regenerates code after an import-only edit" $ do
         withSystemTempDirectory "acton-dbp-import-edit" $ \proj -> do
@@ -2275,18 +1368,18 @@ compilerTests =
           writeProvider ["import std.json"]
           firstLog <- build "initial build"
           assertBool "provider should be a deferred module" ("DBP provider: total names" `isInfixOf` firstLog)
-          providerC <- readFile (typesDir </> "provider.c")
-          assertBool "provider C should initialize std.json" ("stdQ_jsonQ___init__" `isInfixOf` providerC)
+          providerZig <- readFile (typesDir </> "provider.zig")
+          assertBool "provider should initialize std.json" ("json.__init__()" `isInfixOf` providerZig)
           writeProvider []
           _ <- build "build after removing the import"
-          providerC2 <- readFile (typesDir </> "provider.c")
+          providerZig2 <- readFile (typesDir </> "provider.zig")
           providerH2 <- readFile (typesDir </> "provider.h")
-          assertBool "provider C should no longer initialize std.json" (not ("stdQ_jsonQ___init__" `isInfixOf` providerC2))
+          assertBool "provider should no longer initialize std.json" (not ("json.__init__()" `isInfixOf` providerZig2))
           assertBool "provider header should no longer include std.json" (not ("std/json.h" `isInfixOf` providerH2))
           writeProvider ["import std.math"]
           _ <- build "build after adding an import"
-          providerC3 <- readFile (typesDir </> "provider.c")
-          assertBool "provider C should initialize std.math" ("stdQ_mathQ___init__" `isInfixOf` providerC3)
+          providerZig3 <- readFile (typesDir </> "provider.zig")
+          assertBool "provider should initialize std.math" ("math.__init__()" `isInfixOf` providerZig3)
 
   , testCase "path dependency fetches transitive cached deps before discovery" $ do
         withSystemTempDirectory "acton-transitive-path-fetch" $ \tmp -> do
@@ -2590,8 +1683,8 @@ compilerTests =
               ]
 
             assertBuildOk "initial build of mid dependency" =<< runBuild midProj
-            staleCExists <- doesFileExist (midProj </> "out" </> "types" </> "mid" </> "stale.c")
-            assertBool "expected stale dependency C output to exist" staleCExists
+            staleExists <- doesFileExist (midProj </> "out" </> "types" </> "mid" </> "stale.zig")
+            assertBool "expected stale dependency output to exist" staleExists
             assertBuildOk "build of app with transitive dep override" =<< runBuild appProj
 
   , testCase "Zig sorts 24 StaticStringMap keys that come longest first" $ do
@@ -2835,11 +1928,10 @@ parseFlagTests =
   , flagGolden "cps flag prints CPS" "test/parse/simple.cps.golden" ["--quiet", "--cps"]
   , flagGolden "llift flag prints lifted" "test/parse/simple.llift.golden" ["--quiet", "--llift"]
   , flagGolden "box flag prints boxing" "test/parse/simple.box.golden" ["--quiet", "--box"]
-  -- Avoid #line directives (absolute paths) so hgen/cgen goldens stay stable across machines
-  , flagGolden "hgen flag prints header" "test/parse/simple.hgen.golden" ["--quiet", "--dbg-no-lines", "--hgen"]
-  , flagGolden "cgen flag prints c" "test/parse/simple.cgen.golden" ["--quiet", "--dbg-no-lines", "--cgen"]
+  , flagGolden "hgen flag prints header" "test/parse/simple.hgen.golden" ["--quiet", "--hgen"]
+  , flagGolden "zgen flag prints Zig" "test/parse/simple.zgen.golden" ["--quiet", "--zgen"]
   , flagGolden "all flags combined" "test/parse/simple.all.golden"
-        ["--quiet", "--parse", "--kinds", "--types", "--sigs", "--norm", "--deact", "--cps", "--llift", "--box", "--dbg-no-lines", "--hgen"]
+        ["--quiet", "--parse", "--kinds", "--types", "--sigs", "--norm", "--deact", "--cps", "--llift", "--box", "--hgen"]
   -- "e = a == b" must parse as one assignment of a comparison (not "e = a = () = b"),
   -- so the assigned name gets type bool for int as well as bytes operands
   , sampleGolden "test/parse/compare_assign.act" "parse flag prints comparison assignment" "test/parse/compare_assign.golden" ["--quiet", "--parse"]
@@ -3281,7 +2373,7 @@ parseFlagTests =
               (Fingerprint.updateFingerprintPrefix
                 (Fingerprint.fingerprintPrefixForName name) 1)
             srcDir = proj </> "src"
-            cFile m = proj </> "out" </> "types" </> name </> m <.> "c"
+            zigFile m = proj </> "out" </> "types" </> name </> m <.> "zig"
             testBin m = proj </> "out" </> "bin" </> (".test_" ++ m)
             appBin = proj </> "out" </> "bin" </> "app"
             runTest args = readCreateProcessWithExitCode
@@ -3364,12 +2456,12 @@ parseFlagTests =
         assertBool "invalid regex should report the pattern error"
           ("Invalid regex" `isInfixOf` (invalidOut ++ invalidErr))
         forM_ ["chosen", "provider", "actors", "named", "broken", "app"] $ \m -> do
-          assertFile "no match or invalid regex should not compile modules" False (cFile m)
+          assertFile "no match or invalid regex should not compile modules" False (zigFile m)
           assertFile "no match or invalid regex should not build executables" False (testBin m)
 
         forM_ ["Foo", "_test_Foo"] $ \pattern -> do
           checkTests ["--name", pattern] ["_test_Foo"]
-          assertFile "actor without a test prefix should be selected from source" True (cFile "named")
+          assertFile "actor without a test prefix should be selected from source" True (zigFile "named")
           -- Exercise both names without a cached discovered-test list.
           cleanOut proj
 
@@ -3381,13 +2473,13 @@ parseFlagTests =
         appTime <- getModificationTime appBin
 
         checkTests ["--name", "foo"] ["_test_foo_wrapper"]
-        assertFile "selected module should compile" True (cFile "chosen")
-        assertFile "selected module's import should compile" True (cFile "provider")
+        assertFile "selected module should compile" True (zigFile "chosen")
+        assertFile "selected module's import should compile" True (zigFile "provider")
         assertFile "selected test executable should exist" True (testBin "chosen")
         assertFile "imported test module should not get an executable" False (testBin "provider")
-        assertFile "unselected actor module should not compile" False (cFile "actors")
-        assertFile "unselected module's type error should not be compiled" False (cFile "broken")
-        chosenTime <- getModificationTime (cFile "chosen")
+        assertFile "unselected actor module should not compile" False (zigFile "actors")
+        assertFile "unselected module's type error should not be compiled" False (zigFile "broken")
+        chosenTime <- getModificationTime (zigFile "chosen")
         forM_ [([], True), (["--quiet"], False), (["--json"], False), (["--types"], False)] $ \(outputFlags, visible) -> do
           (timingCode, timingOut, timingErr) <- readCreateProcessWithExitCode
             (proc acton (["test", "--name", "foo", "--timing", "--iter", "1"] ++ outputFlags)) { cwd = Just proj } ""
@@ -3400,18 +2492,18 @@ parseFlagTests =
         assertBool "listing should include the selected test" ("foo" `isInfixOf` listOut)
         assertBool "listing should omit other tests in the module" (not ("foobar" `isInfixOf` listOut))
         checkTests ["--module", "actors", "--name", "foo"] []
-        assertFile "disjoint module/name selection should not compile the module" False (cFile "actors")
+        assertFile "disjoint module/name selection should not compile the module" False (zigFile "actors")
         checkTests ["--name", "_test_foobar", "--name", "_test_bar_wrapper"]
           ["_test_foobar", "_test_bar_wrapper"]
         assertFile "selected actor executable should exist" True (testBin "actors")
         checkTests ["--module", "actors", "--name", "bar"] ["_test_bar_wrapper"]
         checkTests ["--module", "actors"] ["_test_bar_wrapper"]
         checkTests ["--name", "foo.*"] ["_test_foo_wrapper", "_test_foobar"]
-        assertFile "switching selection should preserve other generated modules" True (cFile "actors")
+        assertFile "switching selection should preserve other generated modules" True (zigFile "actors")
         assertFile "switching selection should preserve other test executables" True (testBin "actors")
         assertFile "imported test module should still have no executable" False (testBin "provider")
-        assertEqual "unchanged selected source should reuse its generated C"
-          chosenTime =<< getModificationTime (cFile "chosen")
+        assertEqual "unchanged selected source should reuse its generated code"
+          chosenTime =<< getModificationTime (zigFile "chosen")
 
         writeFile (srcDir </> "broken.act") $ unlines
           [ "def ready() -> bool:"
@@ -4017,9 +3109,9 @@ parseFlagTests =
     -- goldens keep the tag's line but not its hash.
     maskCodegenTag = intercalate "\n" . map maskLine . splitOn "\n"
     maskLine line
-      | tag `isPrefixOf` line = tag ++ " <hash> */"
-      | otherwise             = line
-      where tag = "/* Acton impl hash:"
+      | "/* Acton impl hash:" `isPrefixOf` line = "/* Acton impl hash: <hash> */"
+      | "// Acton impl hash:" `isPrefixOf` line = "// Acton impl hash: <hash>"
+      | otherwise                               = line
 
 actonProjTests =
   testGroup "compiler project tests"
@@ -4621,7 +3713,7 @@ actonProjTests =
             barAct = srcDir </> "bar.act"
             fooContent = "actor main(env):\n    action def __startup__():\n        print(\"foo\")\n        env.exit(0)\n"
             barContent = "actor main(env):\n    action def __startup__():\n        print(\"bar\")\n        env.exit(0)\n"
-            barC    = proj </> "out/types/prune_partials/bar.c"
+            barZig  = proj </> "out/types/prune_partials/bar.zig"
             barH    = proj </> "out/types/prune_partials/bar.h"
             barTydb = proj </> "out/types/prune_partials/bar.tydb"
         createDirectoryIfMissing True srcDir
@@ -4637,7 +3729,7 @@ actonProjTests =
         (returnCode, _, _) <- readCreateProcessWithExitCode (proc acton ["--skip-build", "src/foo.act"]){ cwd = Just proj } ""
         writeFile fooAct fooContent
         assertEqual "acton single-file build should succeed" ExitSuccess returnCode
-        mapM_ (\p -> doesFileExist p >>= assertBool (p ++ " should exist")) [barC, barH]
+        mapM_ (\p -> doesFileExist p >>= assertBool (p ++ " should exist")) [barZig, barH]
         doesDirectoryExist barTydb >>= assertBool (barTydb ++ " should exist")
 
   , testCase "--tydb copies nested module interface next to source" $ do
@@ -6595,29 +5687,9 @@ createTest allExpFail fails testFunc file = do
 
 createAutoTests name dir = do
     actFiles <- findThings dir
-    return $ testGroup name $ map (createAutoTest "" ($)) actFiles
+    return $ testGroup name $ map createAutoTest actFiles
 
--- The programs of a directory of auto tests, compiled with --c-codegen. The
--- other groups build the same programs in place, so each gets a copy here.
-cPrograms dir = map (createAutoTest "--c-codegen" withCopy) <$> findThings ("../../test/" ++ dir)
-
--- Passes a copy of a test program: of its project, or of its .act file with
--- the files that start with the same name, such as its extension
-withCopy :: (FilePath -> IO a) -> FilePath -> IO a
-withCopy act thing = withSystemTempDirectory "acton-test-copy" $ \tmp -> do
-    isProj <- doesDirectoryExist thing
-    let from = if isProj then thing else takeDirectory thing
-        to   = if isProj then tmp </> takeFileName thing else tmp
-        base = takeWhile (/= '.') . takeFileName
-    files <- if isProj
-               then filter ((/= "out") . head . splitDirectories) . map (makeRelative from) <$> getFilesRecursive from
-               else filter (\f -> base thing `isPrefixOf` f && hasExtension f) <$> listDirectory from
-    forM_ files $ \file -> do
-      createDirectoryIfMissing True (takeDirectory (to </> file))
-      copyFile (from </> file) (to </> file)
-    act (if isProj then to else tmp </> takeFileName thing)
-
-createAutoTest opts place file = do
+createAutoTest file = do
     -- guesstimate how to run this test
     -- no suffix = compile and run test program and expect success (exit 0)
     -- __bf = build failure, expect acton to exit 1
@@ -6630,13 +5702,13 @@ createAutoTest opts place file = do
                       then head fileParts
                       else (head fileParts) ++ " (" ++testExp ++ ")"
         testFunc  = case testExp of
-                        "bf" -> testBuild opts
-                        _    -> testBuildAndRunRepeat opts "" 2
+                        "bf" -> testBuild ""
+                        _    -> testBuildAndRunRepeat "" "" 2
         expRet    = case testExp of
                         "bf" -> (ExitFailure 1)
                         "rf" -> (ExitFailure 1)
                         _    -> ExitSuccess
-    testCase testName $ place (testFunc expRet False) file
+    testCase testName $ testFunc expRet False file
   where (fileBody, fileExt) = splitExtension $ takeFileName file
 
 createGoldenErrorAutoTests name dir opts = do
@@ -6690,17 +5762,10 @@ testWrap testFunc thing =
 cleanOut :: FilePath -> IO ()
 cleanOut proj = removePathForcibly (proj </> "out") `catch` (\(_ :: IOException) -> return ())
 
--- The lines of the output of the C compiler that report an error. Zig lists
--- the warnings of a C file that fails to compile as errors too, and the
--- __init__ that the code generator writes for an actor holds a cast of self
--- whose value is unused, which clang warns about. Those lines are left out.
-cErrorLines :: String -> [String]
-cErrorLines = filter (\l -> ": error: " `isInfixOf` l && not ("expression result unused" `isInfixOf` l)) . lines
-
 -- A project of the sources of test/project/<name> in a temporary directory:
--- passes its directory and an action that builds it with the options args
-withCProject :: String -> [String] -> (FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
-withCProject name args act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
+-- passes its directory and an action that builds it
+withProject :: String -> (FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
+withProject name act = withSystemTempDirectory ("acton-" ++ name) $ \proj -> do
   acton <- canonicalizePath "../../dist/bin/acton"
   let src = "test/project" </> name </> "src"
   createDirectoryIfMissing True (proj </> "src")
@@ -6712,86 +5777,7 @@ withCProject name args act = withSystemTempDirectory ("acton-" ++ name) $ \proj 
     [ "name = \"" ++ name ++ "\""
     , "fingerprint = " ++ fp
     ]
-  act proj (readCreateProcessWithExitCode (proc acton (["build", "--color", "never"] ++ args)){ cwd = Just proj } "")
-
--- For the tests of the checks that the C compiler makes on generated C: those
--- on classes written in C, which generated Zig cannot have, and those on the
--- field lists of instance structs
-cCodegen :: [String]
-cCodegen = ["--c-codegen"]
-
--- The project test/project/c_struct: passes its directory, the path of its C
--- extension and an action that builds it
-withCStructProject :: (FilePath -> FilePath -> IO (ExitCode, String, String) -> IO a) -> IO a
-withCStructProject act = withCProject "c_struct" cCodegen $ \proj -> act proj (proj </> "src" </> "main.ext.c")
-
--- A project of the module fields, whose classes have field lists of one and
--- of two chunks, and of a parent and a subclass, in a temporary directory:
--- passes the path of the generated header of fields and an action that runs
--- acton with the given arguments in the project
-withFieldListProject :: (FilePath -> ([String] -> IO (ExitCode, String, String)) -> IO a) -> IO a
-withFieldListProject act = withSystemTempDirectory "acton-gc-field-list" $ \proj -> do
-  actonExe <- canonicalizePath "../../dist/bin/acton"
-  let fp = Fingerprint.formatFingerprint
-             (Fingerprint.updateFingerprintPrefix
-               (Fingerprint.fingerprintPrefixForName "gc_field_list") 1)
-      build args = readCreateProcessWithExitCode (proc actonExe (args ++ ["--color", "never"] ++ cCodegen)){ cwd = Just proj } ""
-      ints from to = [ "    f" ++ show i ++ ": int" | i <- [from .. to :: Int] ]
-      setInts from to = [ "        self.f" ++ show i ++ " = n" | i <- [from .. to :: Int] ]
-  createDirectoryIfMissing True (proj </> "src")
-  writeFile (proj </> "Build.act") $ unlines
-    [ "name = \"gc_field_list\""
-    , "fingerprint = " ++ fp
-    ]
-  writeFile (proj </> "src" </> "fields.act") $ unlines $
-    [ "from std.fixedarray import FixedArray, filled"
-    , ""
-    , "class Holder:"
-    , "    s: str"
-    , "    n: int"
-    , ""
-    , "    def __init__(self, s: str, n: int):"
-    , "        self.s = s"
-    , "        self.n = n"
-    , ""
-    , "class Wide:"
-    ] ++ ints 0 63 ++ ["    s: str"] ++ ints 64 68 ++
-    [ ""
-    , "    def __init__(self, s: str, n: int):"
-    ] ++ setInts 0 63 ++ ["        self.s = s"] ++ setInts 64 68 ++
-    [ ""
-    , "class Vectored:"
-    ] ++ ints 0 56 ++ ["    v: FixedArray[8, float]", "    z: int", "    s: str"] ++
-    [ ""
-    , "    def __init__(self, s: str, n: int):"
-    ] ++ setInts 0 56 ++ ["        self.v = filled(0.5)", "        self.z = n", "        self.s = s"] ++
-    [ ""
-    , "class Parent:"
-    , "    o: ?int"
-    , "    p: str"
-    , ""
-    , "    def __init__(self, o: ?int, p: str):"
-    , "        self.o = o"
-    , "        self.p = p"
-    , ""
-    , "class Child(Parent):"
-    , "    s: str"
-    , "    n: int"
-    , ""
-    , "    def __init__(self, o: ?int, p: str):"
-    , "        Parent.__init__(self, o, p)"
-    , "        self.s = p"
-    , "        self.n = 1"
-    , ""
-    , "actor main(env):"
-    , "    action def __startup__():"
-    , "        h = Holder(\"h\", 1)"
-    , "        w = Wide(\"w\", 2)"
-    , "        v = Vectored(\"v\", 3)"
-    , "        c = Child(4, \"c\")"
-    , "        env.exit(0 if h.n == 1 and w.f68 == 2 and v.f56 == 3 and v.v[7] == 0.5 and v.s == \"v\" and c.o == 4 and c.s == \"c\" else 1)"
-    ]
-  act (proj </> "out" </> "types" </> "gc_field_list" </> "fields.h") build
+  act proj (readCreateProcessWithExitCode (proc acton ["build", "--color", "never"]){ cwd = Just proj } "")
 
 -- Actual test functions
 -- expRet refers to the return code of acton

@@ -276,7 +276,7 @@ optionalShowWorker (_,w) = w{ bwName = GName mPrim (Derived (noq $ bwName w) ini
                              bwABI = case bwABI w of BoxedValue t -> OptionalShow t }
 
 -- Reuse the existing boxing schemas. Input Iterable witnesses remain explicit.
--- The IR names are private: generated C calls the B_list_* and B_ilist_* entry
+-- The IR names are private: generated code calls the B_list_* and B_ilist_* entry
 -- points below. A list goes through its shared base struct, and an operation
 -- that allocates one is given its class; an ilist, whose elements need not lie
 -- in one array, has functions of its own.

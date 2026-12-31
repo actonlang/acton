@@ -45,27 +45,11 @@ A `--static` program still loads the C library of the system. For a program with
 
 The `--safe`, `--fast` and `--small` modes always put base in the program, and so do debug builds for musl, for Windows and for another kind of machine than your own.
 
-## Zig code generation
+## Generated code
 
 The compiler generates Zig, for the modules of the project, of its
 dependencies, of base and of std. The generated files are in `out/types`.
-
-With `--c-codegen` it generates C instead, as earlier versions did:
-
-```sh
-acton build --c-codegen
-```
-
-This option is there for a while and will go away. Programs behave the same
-either way, with these differences:
-
-- Debuggers and backtraces show the file and line of the generated Zig. In C
-  the `#line` directive names the line of the Acton source that the code comes
-  from, and Zig has no such directive.
-- A class whose memory layout an extension defines must have it in Zig, in an
-  `.ext.zig` file, see
-  [Classes with their fields in Zig](ext/integrating_c_library.md#classes-with-their-fields-in-zig).
-  Functions and methods in `.ext.c` files work with both.
+Debuggers and backtraces show the file and line of the generated Zig.
 
 ## Optimized for native CPU features
 

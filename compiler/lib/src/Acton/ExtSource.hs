@@ -2,14 +2,13 @@
 {-|
 The hand-written code of a module's NotImplemented bodies lives next to its
 source, in C in an .ext.c or in Zig in an .ext.zig, never in both.  The
-generated .c includes the .ext.c.  The build compiles the .ext.zig and links
-it with the module's .c.  The generated header copies the contents of the
-optional .ext.h so callers can inline wrappers, and the C of the module can
-name what the Zig defines.
+generated .native.c includes the .ext.c.  The generated .zig calls the
+.ext.zig, which the build compiles.  The generated header copies the contents
+of the optional .ext.h, so that C code can name what the Zig defines.
 The compiler follows project includes and imports and folds the
 content of all of them into the module's recorded source hash and into the
 impl hashes of its NotImplemented names (Acton.Compile, Acton.Hashing), so
-that an edit of any of them counts as an edit of the module: its generated .c
+that an edit of any of them counts as an edit of the module: its generated .zig
 gets a new tag, which Zig always notices, and the tests that use those names
 run again.  Zig's own cache cannot stand in for this.  The cache of a whole
 library learns the files a C file includes only when it compiles that file,
@@ -93,7 +92,7 @@ extSourceOwner path
         matches suffix = suffix `isSuffixOf` name && length name > length suffix
 
 -- | The language of a module's NotImplemented bodies: C in its .ext.c, which
--- the generated .c includes, or Zig in its .ext.zig, which the build
+-- the generated .native.c includes, or Zig in its .ext.zig, which the build
 -- compiles on its own.
 data ExtLang = ExtC | ExtZig deriving (Eq, Show)
 
@@ -127,8 +126,8 @@ readExtLang file = do
 
 -- | A module with NotImplemented still needs the .ext.c or .ext.zig for
 -- __ext_init__.  Preserve the existing hash of an .ext.c when there is no
--- header.  The generated .c of __builtin__ also includes builtin/builtin.c
--- (Acton.CodeGen).  A module with both an .ext.c and an .ext.zig is refused:
+-- header.  The generated .native.c of __builtin__ also includes
+-- builtin/builtin.c (Acton.CodeGenZig).  A module with both an .ext.c and an .ext.zig is refused:
 -- its bodies are in one or the other.
 readExtSource :: Paths -> A.ModName -> FilePath -> IO (Maybe ExtSource)
 readExtSource paths mn file = do

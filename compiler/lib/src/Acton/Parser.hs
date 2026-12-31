@@ -862,10 +862,8 @@ Prefix sequences are also as in subsection 2.4.1 with the following exceptions
   are disallowed (unlike Python where they are allowed but the language reference declares that they will
   become illegal in a future Python version.).
 - universal character names \uxxxx and \Uxxxxxxxx are unrecognized in bytes literals.
-- \x must be followed by exactly two hex digits (unlike in C). To avoid a compilation error in the
-  generated C code, e.g. the string "\x12a" is changed to "\x12" "a" so that the 'a' is not interpreted by
-  the C compiler as a third hexadecimal digit in the \x... sequence. Note that C allows sequences of string
-  literals which are concatenated during C compilation.
+- \x must be followed by exactly two hex digits (unlike in C). The string "\x12a" is changed to "\x12" "a",
+  so that no reader of the tokens can take the 'a' for a third hexadecimal digit of the \x... sequence.
 
 -}
 

@@ -69,20 +69,19 @@ The steps are:
 
 A module whose `.act` source contains `NotImplemented` (as the body of a
 function or method, or as a module-level value) is partly implemented in C, in
-a file `<module>.ext.c` next to `<module>.act`. The generated C file for the
-module includes the `.ext.c` file and calls its hook as step 1 above. For a
-module without `NotImplemented`, the compiler neither includes the `.ext.c`
-file nor calls a hook. A module can have its `NotImplemented` bodies in Zig
-instead, in `<module>.ext.zig`, which defines and exports the hook (see
-[Zig in base](zig.md)): the generated C file then declares the hook and
-calls it the same way.
+a file `<module>.ext.c` next to `<module>.act`. The generated
+`<module>.native.c` includes the `.ext.c` file, and the generated Zig calls its
+hook as step 1 above. For a module without `NotImplemented`, the compiler
+neither includes the `.ext.c` file nor calls a hook. A module can have its
+`NotImplemented` bodies in Zig instead, in `<module>.ext.zig`, where the hook is
+optional (see [Zig in base](zig.md)).
 
 The hook takes no arguments and returns nothing. Its name is the module's C
 prefix followed by `___ext_init__`, for example `stdQ_mathQ___ext_init__` in
 `std/src/math.ext.c`.
-The commented-out skeleton in the generated `out/types/.../<module>.c` shows
-the exact name. The hook must be defined: the call is unconditional, so a
-missing definition is a C compile error.
+The generated `out/types/.../<module>.h` shows the prefix in the names that it
+declares. The hook must be defined in an `.ext.c`: the call is unconditional, so
+a program that uses a module without it does not link.
 
 ### Purpose
 

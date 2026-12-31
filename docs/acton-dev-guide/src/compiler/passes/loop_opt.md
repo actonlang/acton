@@ -298,7 +298,7 @@ for i in range(nr):
         output[i * nc + j] = total
 ```
 
-If direct interchange is unavailable, generated C can copy one read-only
+If direct interchange is unavailable, the generated code can copy one read-only
 input into a temporary with `tmp[k * nc + j] = b[j * nk + k]` before the
 outer loop. All `nr` rows reuse that copy. The interchanged loop reads
 consecutive columns and preserves the order of terms in each sum.
@@ -318,8 +318,7 @@ runs the original checked loop from the beginning.
 
 ## The loops in generated Zig
 
-The C and the Zig code generators execute the same plans. `Acton.CodeGenZig`
-puts the two versions of a loop in one block.
+`Acton.CodeGenZig` puts the two versions of a loop in one block.
 
 ```zig
 loop: {
@@ -394,8 +393,8 @@ uses panel-local indices. Other inputs retain the original column index,
 and the output stride and cache-blocking decision use the full width.
 
 Other supported schedules, including padded outputs and full convolutions,
-become loops in the function itself. Those schedules and generated C retain
-the full transpose where required, with the same 8 MiB cap. If the workspace
+become loops in the function itself. Those schedules retain the full
+transpose where required, with the same 8 MiB cap. If the workspace
 would exceed the limit or allocation fails, the original-order loop runs on
 the input buffers.
 

@@ -1,6 +1,6 @@
 # isinstance(x, T) where x has a scalar type or an optional scalar type is
 # decided from the type of x, without boxing x. The compiler test "isinstance
-# on scalars without a class walk" checks the generated C of this program.
+# on scalars without a class walk" checks the generated Zig of this program.
 
 class Holder(object):
     a: ?int

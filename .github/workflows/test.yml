@@ -198,11 +198,6 @@ jobs:
           make -C ${{ github.workspace }} test
       - name: "Run benchmark program tests"
         run: make -C ${{ github.workspace }} test-benchgames
-      # The test programs compiled from generated C instead of Zig, on arm64
-      # only.
-      - name: "Run test programs with C code generation"
-        if: matrix.arch == 'aarch64'
-        run: make -C ${{ github.workspace }} test-c-codegen
       # Small programs in the write barrier's checker mode, on arm64 only for
       # now: a pointer store without its barrier fails the program.
       - name: "Run tests with the write-barrier checker"
@@ -336,7 +331,7 @@ jobs:
       # The nightly (schedule) run skips this so it builds cold and saves a clean
       # snapshot of the build (after "Build a release" below) that PRs and pushes
       # restore the next day. See test-macos for the full rationale.
-      # A builtin interface change rebuilds most generated C. Start a fresh
+      # A builtin interface change rebuilds most generated code. Start a fresh
       # cache so retaining the old build alongside it cannot fill the runner.
       - name: "Restore Acton compile cache (~/.cache/acton)"
         if: matrix.cache == true && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
@@ -419,11 +414,6 @@ jobs:
           make -C ${GITHUB_WORKSPACE} test
       - name: "Run benchmark program tests"
         run: make -C ${GITHUB_WORKSPACE} test-benchgames
-      # The test programs compiled from generated C instead of Zig, on one
-      # x86_64 image.
-      - name: "Run test programs with C code generation"
-        if: matrix.arch == 'x86_64' && matrix.os == 'ubuntu' && matrix.version == '20.04'
-        run: make -C ${GITHUB_WORKSPACE} test-c-codegen
       # Small programs in the write barrier's checker mode, on one x86_64
       # image for now: a pointer store without its barrier fails the program.
       - name: "Run tests with the write-barrier checker"

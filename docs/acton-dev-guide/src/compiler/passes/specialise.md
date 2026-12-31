@@ -15,9 +15,8 @@ def dot[A(ArrayElement, Times[A])](a: array[A], b: array[A]) -> A:
 The defining module keeps the original function and its calling convention.
 It also compiles a worker for `int` and one for `float`. A caller in another
 module supplies the usual witnesses, even when it is itself polymorphic.
-For `dot`, the public C and Zig headers declare only the generic entry point.
-The Zig generator emits private functions in the same `.zig` module as
-`dot`. With `--c-codegen`, the C generator makes the workers `static`.
+For `dot`, the generated `.h` and `.h.zig` declare only the generic entry point.
+The workers are private functions in the same `.zig` as `dot`.
 
 ## Selection
 

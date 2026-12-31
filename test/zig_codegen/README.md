@@ -1,12 +1,8 @@
-# Zig backend fixtures
-
-`acton build` compiles every module with the Zig backend, and
-`acton build --c-codegen` with the C backend.
+# Programs for the code generator
 
 Every program in `cases/` has its expected output in a `.stdout` file next to
 it. The `Zig code generation` group of the compiler tests copies them into one
-project and runs them twice: every module compiled with C, then every module
-with Zig.
+project and runs them.
 
 The programs run in the write barrier's checker mode (`ACTON_GC_CHECK=1`),
 where a pointer store without its barrier makes a program exit with status
@@ -36,14 +32,14 @@ than the parent's, and a function and actor methods whose signatures do.
 `override_consumer` calls and subclasses them from another module, which knows
 the types of the parent and of the signature.
 
-`iterators` loops over ranges, lists, dicts and numeric arrays, which
-both backends specialize: a for-loop range lives in the frame and `next`
-stores its result in a tagged local, with no `just` object, and the
-iterator of a builtin collection lives in the frame.
+`iterators` loops over ranges, lists, dicts and numeric arrays, which the
+compiler specializes: a for-loop range lives in the frame and `next` stores
+its result in a tagged local, with no `just` object, and the iterator of a
+builtin collection lives in the frame.
 
 `slices` gets, sets and deletes slices of lists, strings, bytes and
-bytearrays. A builtin worker only reads its slice during the call, so both
-backends keep the slice and its bounds on the stack.
+bytearrays. A builtin worker only reads its slice during the call, so the
+slice and its bounds are on the stack.
 
 `own_iterators` has iterators written in Acton, whose `__next__` returns
 `just(x)`, `nothing()`, the result of another `next`, a local and the result
@@ -55,5 +51,4 @@ of a function.
 constructor and its serialization, and puts a field of its own before the
 attribute of the Acton source, so code that guesses the layout reads the wrong
 field. `native_consumer` reaches the attribute through a function of
-`native_layout` and `native_fields` reads and writes it directly. The three run
-with Zig only.
+`native_layout` and `native_fields` reads and writes it directly.

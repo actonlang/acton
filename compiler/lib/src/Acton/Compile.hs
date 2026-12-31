@@ -25,14 +25,13 @@ of the names it uses.  A name's pub hash covers its signature without
 docstrings, its escape summary and the pub hashes of the names its
 signature uses.  Its impl hash covers its implementation and the impl
 hashes of the names it uses.  Acton.Hashing defines both.  The first line
-of a module's generated .c and closure support file is tagged with its
-codegen tag (codegenTag): its impl hash with everything else the back
-passes read, namely its imports, a deferred back job's selected names, its
-source path where the code names it and, unless --dbg-no-lines is given, its
-source hash, which the #line directives follow.  Its generated header
-declares only the names of its source, which the modules that import it use,
-and is tagged with the hash of its own text, which the .c records after its
-own tag (headerTag).  The first line of its documentation page is tagged with
+of a module's generated .zig is tagged with its codegen tag (codegenTag): its
+impl hash with everything else the back passes read, namely its imports, a
+deferred back job's selected names and its source path where the code names
+it.  The files that go with the .zig (companionFiles), such as its declaration
+file with the names that the modules that import it use, are tagged with the
+hash of their own text, which the .zig records after its own tag (textTag).
+The first line of its documentation page is tagged with
 its source hash, which covers the docstrings, and its pub hash (docTag).
 The test result cache keys each test on its name's impl hash.
 
@@ -47,11 +46,12 @@ stamps with the build time of a development build.  acton and
 lsp-server-acton share it, and with it the out/ directory of a project.
 
 A module's NotImplemented bodies live in its .ext.c and optional .ext.h.
-The generated .c includes the former, and the generated .h carries the
+The generated .native.c includes the former, and the generated .h carries the
 latter for use by callers.  The extension hash covers both files and their
 project includes (Acton.ExtSource).  It contributes to the recorded source
-hash and to the own impl hash of each NotImplemented name.  An edit thus changes the impl hash of the module, the tag of its
-generated .c and the key of every test that uses those names.  The C
+hash and to the own impl hash of each NotImplemented name.  An edit thus
+changes the impl hash of the module, the tag of its generated .zig and the
+key of every test that uses those names.  The C
 compiler's cache cannot stand in for this: Zig learns the files a C file
 includes only when it compiles that file, and the cache of a whole library
 forgets them when a build reuses the object, so a later edit of only the
@@ -202,12 +202,12 @@ order:
      stored rows (refreshImpl), or runs the front passes when a hash it
      needs is unavailable.
   4. A module whose code is generated whole, in a build without
-     alternative output, compares the tags of its .c and closure support
-     file with its codegen tag, the tag of its header with the one its .c
+     alternative output, compares the tag of its .zig with its codegen
+     tag, the tags of the files that go with it with those its .zig
      records and the tag of its data C file, when it embeds files, with
      dataTag.  It generates its code again from the stored typed module
-     when they differ, another build of the compiler wrote a file or a
-     file other than the header is older than the compiler binary
+     when they differ, another build of the compiler wrote a file or its
+     .zig or data C file is older than the compiler binary
      (refreshCodegen).  A build that wrote the .tydb but not the code, such
      as acton build --sigs or an interrupted build, thus leaves no stale
      code behind.  __builtin__, which only the base library compiles,
@@ -349,7 +349,6 @@ module Acton.Compile
   , GlobalTask(..)
   , taskSourceFile
   , taskSources
-  , moduleSourceFile
   , CompileTask(..)
   , CacheMiss(..)
   , importsOf
@@ -540,18 +539,13 @@ taskSourceFile t                        = srcFile (gtPaths t) (tkMod (gtKey t))
 
 -- | The translation units to link for this task: its generated files and
 -- the .ext.zig next to its source, if it has one.
-taskSources :: C.CompileOptions -> GlobalTask -> IO [FilePath]
-taskSources opts t = do
+taskSources :: GlobalTask -> IO [FilePath]
+taskSources t = do
     hasData <- doesFileExist (generated dataFile)
     hasExt <- doesFileExist ext
-    return (generated (moduleSourceFile opts) : [generated dataFile | hasData] ++ [ext | hasExt])
+    return (generated zigFile : [generated dataFile | hasData] ++ [ext | hasExt])
   where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
         ext       = ExtSource.extZigFile (taskSourceFile t)
-
--- | The generated file that the build compiles for a module: its Zig file, or
--- with --c-codegen its .c.
-moduleSourceFile :: C.CompileOptions -> GeneratedFile
-moduleSourceFile opts = if C.zigCodegen opts then zigFile else cFile
 
 -- | A module as discovery found it.  A module read from its source carries
 -- why its .tydb header was not used.
@@ -604,10 +598,10 @@ data BackJob = BackJob
   , bjOpts        :: C.CompileOptions
   , bjTypeEnv     :: Acton.Env.Env0     -- protocols converted
   , bjModule      :: A.Module           -- typed; only the selected names for a deferred module
-  , bjSource      :: String             -- for #line directives
+  , bjSource      :: String             -- for the line map
   , bjExtHeader   :: Maybe String       -- inline C definitions for callers
   , bjExtLang     :: ExtSource.ExtLang  -- the language of the NotImplemented bodies
-  , bjCodegenTag  :: B.ByteString       -- tagged into the first line of the .c and the closure support file
+  , bjCodegenTag  :: B.ByteString       -- tagged into the first line of the .zig
   , bjEmbeds      :: [InterfaceFiles.EmbeddedFile]   -- the files the whole module embeds, as its .tydb records them
   }
 
@@ -1332,7 +1326,7 @@ selectAffected ctx g blocked files
         _        -> False
       where t = graphIndex g M.! k
 
--- | DBP may prune generated C/H for internal library modules, but a module at
+-- | DBP may prune the generated code of internal library modules, but a module at
 -- an explicit library boundary must keep its full generated surface.  A
 -- member is at the boundary when a module outside its library imports it, so
 -- members nobody imports stay DBP-eligible.
@@ -1662,7 +1656,7 @@ recordedSourceMeta source
 -- with the content hash of its C extension (.ext.c, optional .ext.h and
 -- project includes) when it has one, and with the path and the SHA-256 of
 -- each file it embeds.  The C compiler sees an .ext.c only through the
--- generated .c, so an edit of the .ext.c or of a file it includes must count
+-- generated .native.c, so an edit of the .ext.c or of a file it includes must count
 -- as a change of the module.  The content of an embedded file is the value
 -- of an expression, so new content must count as one too.
 moduleSourceHash :: B.ByteString -> Maybe B.ByteString -> [InterfaceFiles.EmbeddedFile] -> B.ByteString
@@ -2863,7 +2857,7 @@ storedCodegenTag env module' implHash =
 loadBackJob :: BuildEnv -> Acton.Env.Env0 -> TaskKey -> Paths -> C.CompileOptions -> [InterfaceFiles.EmbeddedFile] -> A.Module -> B.ByteString -> IO BackJob
 loadBackJob build base key paths opts embeds typed tag = do
     let file = srcFile paths (tkMod key)
-    snap  <- Source.readSource (buildSources build) file
+    snap   <- Source.readSource (buildSources build) file
     header <- if A.hasNotImpl (A.mbody typed) then ExtSource.readExtHeader file else return Nothing
     lang   <- ExtSource.readExtLang file
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
@@ -3028,7 +3022,7 @@ forceTypeResult interface typed typeEnv tests = do
 -- size and the SHA-256 of the file that its path names below embedRoot.  A
 -- path that names no file as embed takes it fails the module, with a
 -- diagnostic at each expression that has such a path, and so do a file that
--- changed since the plan first looked at it, two paths that the generated C
+-- changed since the plan first looked at it, two paths that the generated code
 -- names alike (Embed.pathDigits) and a prefix of the #embed lines that
 -- cannot stand between double quotes.  A file that the plan looked at
 -- before, or whose stat is the one that the module's .tydb records, is not
@@ -3577,40 +3571,38 @@ describeDbp label stats upToDate =
 -- that its deferred back job selected.
 data CodegenScope = WholeModule | SelectedNames (Data.Set.Set A.Name)
 
--- | The tag of a module's generated .c and closure support file.  The impl
--- hash covers the module's statements, and through the impl hashes of the
--- names they use, the code of other modules.  The tag adds what else the
--- back passes read:
+-- | The tag of a module's generated .zig.  The impl hash covers the module's
+-- statements, and through the impl hashes of the names they use, the code
+-- of other modules.  The tag adds what else the back passes read:
 --
 --   * the imports, in the order of the .tydb header: the code calls the
---     init function of each and includes its header;
+--     init function of each and imports its declarations;
 --   * the selected names of a deferred module;
---   * where the code names it, the source path relative to the project, in
---     #line directives and in the #include of the .ext.c of a module with
---     NotImplemented bodies, which differs from the module's name only in
---     a scratch build;
---   * while the debug info has the lines of the source (no --dbg-no-lines),
---     by #line directives in C and the line map in Zig, the source hash,
---     since an edit that only moves lines moves them.
+--   * the source path relative to the project of a module with
+--     NotImplemented bodies, which the code includes the .ext.c by.  It
+--     differs from the module's name only in a scratch build;
+--   * while there is a line map (no --dbg-no-lines), the source hash, since
+--     an edit that only moves lines changes the map, and the source path,
+--     which the map starts with.
 --
 -- Every input is in the .tydb header and its NotImplemented flag, so a
 -- cached module's tag is computed without reading its statements, and the
 -- front passes compute the same tag from the values they record.
 --
--- The header is tagged with the hash of its own text instead (headerTag).
--- It declares only the names of the module's source, or of a deferred
--- module's selection and any .ext.h, so an edit of the .ext.c or of
--- a body that selects no other name leaves it as it is, and with it the
--- objects of every module that includes it.
+-- The files that go with the .zig are tagged with the hash of their own
+-- text instead (textTag).  The declarations hold only the names of the
+-- module's source, or of a deferred module's selection and any .ext.h, so
+-- an edit of the .ext.c or of a body that selects no other name leaves them
+-- as they are, and with them the objects of every module that imports them.
 codegenTag :: C.CompileOptions -> Paths -> A.ModName -> Bool -> B.ByteString -> B.ByteString -> [A.ModName] -> CodegenScope -> B.ByteString
 codegenTag opts paths mn hasNotImpl sourceHash implHash imports scope =
     SHA256.hash (BL.toStrict (encode ("codegen" :: String, implHash, map modNameToString imports, selection, sourcePath, lineSource)))
-  where emitLines  = not (C.dbg_no_lines opts)
+  where hasLines   = not (C.dbg_no_lines opts)
         selection  = case scope of
                        WholeModule         -> Nothing
                        SelectedNames names -> Just (map A.nstr (sortedNames names))
-        sourcePath = if emitLines || hasNotImpl then Just (generatedSrcBase paths mn) else Nothing
-        lineSource = if emitLines then Just sourceHash else Nothing
+        sourcePath = if hasLines || hasNotImpl then Just (generatedSrcBase paths mn) else Nothing
+        lineSource = if hasLines then Just sourceHash else Nothing
 
 -- | The codegen tag of a cached module from its .tydb header, given its
 -- NotImplemented flag and its impl hash.
@@ -3618,26 +3610,23 @@ headerCodegenTag :: C.CompileOptions -> Paths -> A.ModName -> InterfaceFiles.Hea
 headerCodegenTag opts paths mn header hasNotImpl implHash =
     codegenTag opts paths mn hasNotImpl (InterfaceFiles.summarySourceHash header) implHash (map fst (InterfaceFiles.summaryImports header))
 
--- | The tag of a generated header: the hash of its text after the tag line.
--- The .c generated with the header records it after its own tag and stamp,
--- following the word recordedHeaderLabel.  So one build of the compiler
--- writes the same file for the same text, and a header that a later job
--- left next to an earlier job's .c carries another tag than the .c records.
-headerTag :: String -> B.ByteString
-headerTag text = SHA256.hash (BL.toStrict (encode ("header" :: String, text)))
+-- | The tag of a file that goes with a module's .zig (companionFiles): the
+-- hash of its text after the tag line.  The .zig generated with the files
+-- records their tags after its own tag and stamp, following the word
+-- companionsLabel, in the order of companionFiles.  So one build of the
+-- compiler writes the same file for the same text, and a file that a later
+-- job left next to an earlier job's .zig carries another tag than the .zig
+-- records.
+textTag :: GeneratedFile -> String -> B.ByteString
+textTag file text = SHA256.hash (BL.toStrict (encode (generatedLabel file, text)))
 
--- | The tag of a file of the Zig backend that changes with its own text only,
--- as the header's.
-textTag :: String -> String -> B.ByteString
-textTag label text = SHA256.hash (BL.toStrict (encode (label, text)))
-
--- | The word on the first line of a generated .c that the tag of its header
--- follows.
-recordedHeaderLabel :: String
-recordedHeaderLabel = "header"
+-- | The word on the first line of a generated .zig that the tags of the
+-- files that go with it follow.
+companionsLabel :: String
+companionsLabel = "with"
 
 -- | A module's source path relative to its project, without the .act
--- extension: the generated code names its .ext.c and its #line file by it.
+-- extension: the generated code names its .ext.c by it.
 generatedSrcBase :: Paths -> A.ModName -> FilePath
 generatedSrcBase paths mn = makeRelative (projPath paths) (srcBase paths mn)
 
@@ -3700,15 +3689,15 @@ pruneTopStmt selected stmt = case stmt of
 -- Back passes --------------------------------------------------------------------------------------
 
 -- | What a job does with its generated code.
-data BackOutput = PrintHeader | PrintCode | RenderOnly | WriteFiles deriving Eq
+data BackOutput = PrintHeader | PrintZig | RenderOnly | WriteFiles deriving Eq
 
--- | --hgen prints the header and --cgen the C file (--hgen wins).  Any other
+-- | --hgen prints the C header and --zgen the Zig (--hgen wins).  Any other
 -- alternative output renders the code and discards it.  A normal build
 -- writes the generated files.
 backOutput                      :: C.CompileOptions -> BackOutput
 backOutput opts
   | C.hgen opts                 = PrintHeader
-  | C.cgen opts                 = PrintCode
+  | C.zgen opts                 = PrintZig
   | C.altOutput opts            = RenderOnly
   | otherwise                   = WriteFiles
 
@@ -3728,8 +3717,8 @@ backPassDump _                  = Nothing
 -- dump, so a pass's failure surfaces after Render has started.  Nothing is
 -- forced between passes.  A dump prints inside its pass.  shouldWrite is
 -- asked once, right before writing, and the data C file, unless it is up to
--- date, the closure support file, the .h, unless its text is unchanged, and
--- the .c are written in that order.
+-- date, the files that go with the .zig, except those whose text is
+-- unchanged, and the .zig are written in that order.
 -- The elapsed time is Nothing when quiet, and the timing is collected only
 -- with --timing.
 runBackPasses :: C.GlobalOptions -> BackJob -> IO Bool -> (BackPassProgress -> IO ()) -> IO (Maybe TimeSpec, Maybe BackTiming)
@@ -3763,43 +3752,30 @@ runBackPasses gopts job shouldWrite onProgress = do
       (specialised,plans) <- pass BackPassSpecialise          (pure (Acton.Specialise.specialise env4 lifted))
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 specialised >>= witnessStats env4 specialised)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
-      ((_, hBody, cBody, supportBody), zigBodies)
-                          <- pass BackPassCodeGen             (do generated <- Acton.CodeGen.generateModule plans supportInclude (bjExtHeader job) (bjExtLang job)
-                                                                                   env4 relSrcBase (bjSource job) (not (C.dbg_no_lines opts)) optimized
-                                                                  let zigOf f = f env4 (isJust (bjExtHeader job))
-                                                                  return (generated, [ (zigOf Acton.CodeGenZig.generateDecls zigExtLang boxed, zigOf Acton.CodeGenZig.generate zigExtLang plans optimized,
-                                                                                        zigOf Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed) | zigSelected ]))
-      let header  = headerTag hBody
-          h       = Acton.CodeGen.tagged (stampedHex gopts header) hBody
-          c       = Acton.CodeGen.tagged (stampedHex gopts code ++ " " ++ recordedHeaderLabel ++ " " ++ Hashing.hashHex header) cBody
-          support = Acton.CodeGen.tagged (stampedHex gopts code) supportBody
-          -- What the Zig backend writes: the Zig counterpart of the header and
-          -- the native C file, tagged with the hash of their own text, as the
-          -- header is, and the Zig file, tagged as the .c is, with its line map
-          zig     = [ (ownTag Acton.CodeGenZig.tagged "zig header" hText, Acton.CodeGenZig.tagged (stampedHex gopts code) (Z.text zFile),
-                       Acton.CodeGenZig.lineMap (srcFromOutput paths mn) (bjSource job) (Z.places zFile), ownTag Acton.CodeGen.tagged "native" nText)
-                    | (hText, zFile, nText) <- zigBodies ]
-          ownTag tagged label text = tagged (stampedHex gopts (textTag label text)) text
-          renderAll = render h >> render c >> render support >> mapM_ (\(zh, z, l, n) -> mapM_ render [zh, z, l, n]) zig
+      let inZig f          = f env4 (isJust (bjExtHeader job))
+      (zigModule, bodies) <- pass BackPassCodeGen             (pure (inZig Acton.CodeGenZig.generate zigExtLang plans optimized,
+                                                                     [ inZig Acton.CodeGenZig.generateDecls zigExtLang boxed
+                                                                     , Acton.CodeGen.generateHeader (bjExtHeader job) env4 boxed
+                                                                     , inZig Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed ]))
+      let companions = [ (file, textTag file body, body) | (file, body) <- zip companionFiles bodies ]
+          texts      = [ (file, taggedText file (stampedHex gopts tag) body) | (file, tag, body) <- companions ]
+          zig        = taggedText zigFile (unwords (stampedHex gopts code : companionsLabel : [ Hashing.hashHex tag | (_, tag, _) <- companions ])) (Z.text zigModule)
+          lineMap    = Acton.CodeGenZig.lineMap (srcFromOutput paths mn) (bjSource job) (Z.places zigModule)
+          renderAll  = mapM_ (render . snd) texts >> unless (C.dbg_no_lines opts) (render lineMap) >> render zig
       case output of
-        PrintHeader -> pass BackPassRender (render h) >> putStrLn h
-        PrintCode   -> pass BackPassRender (render c) >> putStrLn c
+        PrintHeader -> forM_ (lookup headerFile texts) $ \h -> pass BackPassRender (render h) >> putStrLn h
+        PrintZig    -> pass BackPassRender (render zig) >> putStrLn zig
         RenderOnly  -> pass BackPassRender renderAll
         WriteFiles  -> do
           pass BackPassRender renderAll
           current <- shouldWrite
           if current
             then pass BackPassWrite (do writeDataFile gopts job
-                                        writeGenerated closureSupportFile support
-                                        writeUnchanged headerFile h
-                                        forM_ zig $ \(zh, z, l, n) -> do
-                                          writeUnchanged zigHeaderFile zh
-                                          writeUnchanged nativeFile n
-                                          if C.dbg_no_lines opts
-                                            then removePathForcibly (generatedPath paths mn lineMapFile)
-                                            else writeGenerated lineMapFile l
-                                          writeGenerated zigFile z
-                                        writeGenerated cFile c)
+                                        mapM_ (uncurry writeUnchanged) texts
+                                        if C.dbg_no_lines opts
+                                          then removePathForcibly (generatedPath paths mn lineMapFile)
+                                          else writeFileUtf8Atomic (generatedPath paths mn lineMapFile) lineMap
+                                        writeFileUtf8Atomic (generatedPath paths mn zigFile) zig)
             else report BackPassWrite (fromEnum BackPassWrite + 1) BackPassSkipped
     timing <- reverse <$> readIORef laps
     return ( reportedTime gopts opts elapsed
@@ -3809,12 +3785,8 @@ runBackPasses gopts job shouldWrite onProgress = do
     paths          = bjPaths job
     mn             = tkMod (bjKey job)
     output         = backOutput opts
-    -- A build that writes the generated files puts the closure support in
-    -- a file of its own, which the .c next to it includes by file name.
-    supportInclude = if output == WriteFiles then Just (takeFileName (generatedPath paths mn closureSupportFile)) else Nothing
     relSrcBase     = generatedSrcBase paths mn
     code           = bjCodegenTag job
-    zigSelected    = C.zigCodegen opts
     -- base compiles the .ext.zig files of its modules with the rest of its
     -- Zig, so the generated Zig calls what they define by the C names, as it
     -- calls C
@@ -3822,11 +3794,10 @@ runBackPasses gopts job shouldWrite onProgress = do
       | projName (bjPaths job) == "base" = ExtSource.ExtC
       | otherwise                        = bjExtLang job
     total          = fromEnum (maxBound :: BackPass) + (if output == WriteFiles then 1 else 0)
-    writeGenerated file text = writeFileUtf8Atomic (generatedPath paths mn file) text
-    -- A header, or a native C file, with the same text is left as it is:
-    -- the C compiler's cache then sees no change in any module that
-    -- includes it.  Its tag is the hash of its text, so it needs no newer
-    -- file to show that this compiler generated it (codegenStatus).
+    -- A file that goes with the .zig and has the same text is left as it is:
+    -- Zig's cache then sees no change in any module that imports or includes
+    -- it.  Its tag is the hash of its text, so it needs no newer file to
+    -- show that this compiler generated it (codegenStatus).
     writeUnchanged file text = do
       let path = generatedPath paths mn file
       existing <- trySync (withFile path ReadMode (\hdl -> hSetEncoding hdl utf8 >> hGetContents' hdl))
@@ -4341,54 +4312,51 @@ outputStatus gopts opts outputs = do
              status
 
 -- | The status of a module's generated files, in the order generatedFiles
--- lists them: of the .c and the closure support file against its codegen
--- tag, and of the header against the tag that the .c records.  The writes
--- of a back job end with the .c, so a .c that carries the codegen tag
--- names the header generated with it, and a header that a later,
--- interrupted job wrote carries another tag.  The header's tag is the hash
--- of its own text, and a header with the same text is not written again,
--- so a header older than the compiler binary is not out of date.  When the
--- .c records no header, as a missing .c or one that another build of the
--- compiler wrote does not, the .c decides, and the header only has to
--- carry a tag.  A module that embeds files has one more file, its data C
--- file, which should carry dataTag.  The line map only has to be there: it
--- has no tag, as Zig reads it from its first line, and it is written before
--- the files that have one.
+-- lists them, and last of the line map: of the .zig against its codegen tag,
+-- and of the files that go with it against the tags that the .zig records.
+-- The writes of a back job end with the .zig, so a .zig that carries the
+-- codegen tag names the files generated with it, and a file that a later,
+-- interrupted job wrote carries another tag.  The tag of such a file is the
+-- hash of its own text, and a file with the same text is not written again, so
+-- one that is older than the compiler binary is not out of date.  When the .zig
+-- records no tags, as a missing .zig or one that another build of the compiler
+-- wrote may not, the .zig decides, and the other files only have to carry a
+-- tag.  A module that embeds files has one more file, its data C file, which
+-- should carry dataTag.  The line map only has to be there: it has no tag, as
+-- Zig reads it from its first line, and it is written before the .zig.
 codegenStatus :: C.GlobalOptions -> C.CompileOptions -> Paths -> A.ModName -> B.ByteString -> [InterfaceFiles.EmbeddedFile] -> IO OutputStatus
 codegenStatus gopts opts paths mn code embeds = do
-    recorded <- recordedHeaderTag (generatedPath paths mn cFile)
+    recorded <- recordedTags (generatedPath paths mn zigFile)
     dataFiles <- if null embeds then return []
                  else do prefix <- embedPrefix paths mn
                          return [dataFileOutput paths mn (dataTag mn prefix embeds)]
-    status    <- outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ zigOutputs ++ dataFiles)
+    status    <- outputStatus gopts opts (output zigFile (Just (Hashing.hashHex code)) True :
+                                          [ output file tag False | (file, tag) <- zip companionFiles (map Just recorded ++ repeat Nothing) ] ++ dataFiles)
     hasLines  <- doesFileExist (generatedPath paths mn lineMapFile)
-    return status{ osOutputs = osOutputs status ++ [ (zigOutput lineMapFile Nothing False, if hasLines then Just "" else Nothing)
-                                                   | C.zigCodegen opts, not (C.dbg_no_lines opts) ] }
+    return status{ osOutputs = osOutputs status ++ [ (output lineMapFile Nothing False, if hasLines then Just "" else Nothing) | not (C.dbg_no_lines opts) ] }
   where
-    outputOf file recorded
-      | generatedLabel file == generatedLabel headerFile = output file recorded False
-      | otherwise                                        = output file (Just (Hashing.hashHex code)) True
-    output file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) Acton.CodeGen.implHashTag
-    -- Without --c-codegen a module also has its Zig file, which should carry
-    -- the codegen tag, and the Zig counterpart of its header and its native C
-    -- file, whose tags are the hashes of their own text, as the header's is.
-    zigOutputs
-      | C.zigCodegen opts                                = [ zigOutput zigFile (Just (Hashing.hashHex code)) True
-                                                           , zigOutput zigHeaderFile Nothing False
-                                                           , output nativeFile Nothing False ]
-      | otherwise                                        = []
-    zigOutput file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) Acton.CodeGenZig.zigHashTag
+    output file = TaggedOutput (generatedLabel file) (generatedPath paths mn file) (tagPrefix file)
 
--- | The tag of the header that a generated .c records on its first line
--- after the word recordedHeaderLabel, when the file can be read and the
--- line records one.
-recordedHeaderTag :: FilePath -> IO (Maybe String)
-recordedHeaderTag path = either (const Nothing) recorded <$> trySync (withFile path ReadMode hGetLine)
-  where recorded line = do
-          rest <- Data.List.stripPrefix Acton.CodeGen.implHashTag line
-          case dropWhile (/= recordedHeaderLabel) (words rest) of
-            _ : tag : _ | not (null tag), all isHexDigit tag -> Just tag
-            _                                                -> Nothing
+-- | The tags of the files that go with a generated .zig, which it records on
+-- its first line after the word companionsLabel, when the file can be read
+-- and the line records them.
+recordedTags :: FilePath -> IO [String]
+recordedTags path = either (const []) recorded <$> trySync (withFile path ReadMode hGetLine)
+  where recorded line = takeWhile (all isHexDigit) (drop 1 (dropWhile (/= companionsLabel) (words line)))
+
+-- | The text that starts the first line of a generated file, before its tag:
+-- a comment in Zig or C.
+tagPrefix :: GeneratedFile -> String
+tagPrefix file
+  | ".zig" `Data.List.isSuffixOf` generatedSuffix file = Acton.CodeGenZig.zigHashTag
+  | otherwise                                          = Acton.CodeGen.implHashTag
+
+-- | The text of a generated file: its tag line, holding the given text, then
+-- its body.
+taggedText :: GeneratedFile -> String -> String -> String
+taggedText file
+  | tagPrefix file == Acton.CodeGenZig.zigHashTag = Acton.CodeGenZig.tagged
+  | otherwise                                     = Acton.CodeGen.tagged
 
 -- | Whether every output carries the tag it should, this build of the
 -- compiler wrote them all and none is older than the compiler binary.

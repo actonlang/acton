@@ -1,11 +1,57 @@
-// Build each generated Zig module as its own compilation, as each C module is
-// its own object: an edit compiles one module again.
+// Build each generated Zig module as its own compilation: an edit compiles one
+// module again.
 const std = @import("std");
 
 // The Zig that the modules have of their own, <module>.ext.zig, with their
 // NotImplemented bodies: its path by the path of the module's generated files
 // without the extension
 pub const Exts = std.StringHashMapUnmanaged([]const u8);
+
+// The generated files of a system library: the Zig of its modules, and the C
+// files that hold the content of the files that they embed
+pub const Sources = struct {
+    zig: []const []const u8,
+    data: []const []const u8,
+};
+
+// The generated files of the system library that b builds, under out/types.
+// Each module has a declaration file, <module>.h.zig, next to its Zig.
+pub fn findSources(b: *std.Build) Sources {
+    var zig: std.ArrayList([]const u8) = .empty;
+    var data: std.ArrayList([]const u8) = .empty;
+    const io = b.graph.io;
+    b.dependOnDirectoryContents(b.path("out/types"));
+    var dir = b.root.openDir(io, "out/types", .{ .iterate = true }) catch |err| {
+        std.log.err("Error opening out/types: {}", .{err});
+        std.process.exit(1);
+    };
+    defer dir.close(io);
+    var walker = dir.walk(b.allocator) catch @panic("OOM");
+    defer walker.deinit(io);
+    while (walker.next(io) catch |err| {
+        std.log.err("Error walking out/types: {}", .{err});
+        std.process.exit(1);
+    }) |entry| {
+        const path = b.pathJoin(&.{ "out/types", entry.path });
+        if (entry.kind == .directory) b.dependOnDirectoryContents(b.path(path));
+        if (entry.kind != .file) continue;
+        if (std.mem.endsWith(u8, path, ".h.zig")) {
+            zig.append(b.allocator, b.fmt("{s}.zig", .{stem(path, ".h.zig")})) catch @panic("OOM");
+        } else if (std.mem.endsWith(u8, path, ".embed.c")) {
+            data.append(b.allocator, path) catch @panic("OOM");
+        }
+    }
+    return .{
+        .zig = zig.toOwnedSlice(b.allocator) catch @panic("OOM"),
+        .data = data.toOwnedSlice(b.allocator) catch @panic("OOM"),
+    };
+}
+
+// path without its suffix, such as .zig
+pub fn stem(path: []const u8, suffix: []const u8) []const u8 {
+    std.debug.assert(std.mem.endsWith(u8, path, suffix));
+    return path[0 .. path.len - suffix.len];
+}
 
 // The declaration file of a module, and its own Zig
 const Declaration = struct {
@@ -30,11 +76,11 @@ fn putLibrary(paths: *Declarations, b: *std.Build, library: *std.Build.Step.Comp
 }
 
 // The declarations that generated Zig files import as acton_decls: one
-// module for each declaration file (<module>.h.zig, the Zig counterpart of
-// the module's C header) in files and in the packages whose libraries
-// library links, which their acton_decls list. acton_decls names each by
-// its Acton module and imports it as <module>.h, a name that no import of
-// Zig's own takes. The package makes all the modules itself: a package that
+// module for the declaration file (<module>.h.zig, the Zig counterpart of the
+// module's C header) of each module in sources, the Zig files of modules, and
+// for those of the packages whose libraries library links, which their
+// acton_decls list. acton_decls names each by its Acton module and imports it
+// as <module>.h, a name that no import of Zig's own takes. The package makes all the modules itself: a package that
 // two others link has a build of its own in each, so a module of another
 // package's build would share its file with one of this package's. Each
 // Acton module has one declaration file in a build, as its C symbols carry
@@ -44,14 +90,14 @@ fn putLibrary(paths: *Declarations, b: *std.Build, library: *std.Build.Step.Comp
 // builtin types by their declarations, so acton_decls comes with an acton_zig
 // of its own that imports it. Call it once everything is linked: Zig caches the
 // dependency graph.
-pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_path: std.Build.LazyPath, files: []const []const u8, exts: Exts, acton_zig: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, ext_optimize: std.builtin.Optimize) *std.Build.Module {
+pub fn addDeclarations(b: *std.Build, library: *std.Build.Step.Compile, project_path: std.Build.LazyPath, sources: []const []const u8, exts: Exts, acton_zig: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize, ext_optimize: std.builtin.Optimize) *std.Build.Module {
     var paths: Declarations = .empty;
-    for (files) |file| {
-        const stem = file[0 .. file.len - ".h.zig".len];
-        put(&paths, b, moduleName(b, stem), .{
-            .file = project_path.path(b, file),
-            .ext = if (exts.get(stem)) |path| b.createModule(.{
-                .root_source_file = project_path.path(b, path),
+    for (sources) |source| {
+        const path = stem(source, ".zig");
+        put(&paths, b, moduleName(b, path), .{
+            .file = project_path.path(b, b.fmt("{s}.h.zig", .{path})),
+            .ext = if (exts.get(path)) |ext| b.createModule(.{
+                .root_source_file = project_path.path(b, ext),
                 .optimize = ext_optimize,
             }) else null,
         });
@@ -142,7 +188,7 @@ fn put(paths: *Declarations, b: *std.Build, name: []const u8, declaration: Decla
 // of that Zig, which it holds.
 pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []const []const u8, project_path: std.Build.LazyPath, decls: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize) void {
     for (sources) |source| {
-        const name = moduleName(b, source[0 .. source.len - ".zig".len]);
+        const name = moduleName(b, stem(source, ".zig"));
         const declaration = decls.import_table.get(b.fmt("{s}.h", .{name}));
         const ext = if (declaration) |d| d.import_table.get("ext") else null;
         const mode = if (ext) |own| own.optimize.? else optimize;
@@ -166,7 +212,7 @@ pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []co
         module.addImport("acton_decls", decls);
         if (ext) |own| module.addImport("ext", own);
         // The Zig of a module imports the others by the names that they have
-        // in Acton, but for those that are Zig's own (ZigTidy.hs)
+        // in Acton, but for those that are Zig's own (Acton.CodeGenZig)
         var others = decls.import_table.iterator();
         while (others.next()) |entry| {
             if (!std.mem.endsWith(u8, entry.key_ptr.*, ".h")) continue;
@@ -212,33 +258,4 @@ pub fn addSources(b: *std.Build, library: *std.Build.Step.Compile, sources: []co
 // the wrong registers (an optional float field) and has no atomics.
 fn ownBackend(target: std.Build.ResolvedTarget) bool {
     return target.result.cpu.arch == .x86_64;
-}
-
-// The Zig files of a system library's modules, which replace their C files
-// in 'c_files' when 'zig' is set. A module is a C file with a Zig header next
-// to it; other C files, such as embedded data, stay. Every module must have
-// its Zig file and the native C file that goes with it.
-pub fn selectSources(b: *std.Build, c_files: *std.ArrayList([]const u8), zig: bool) []const []const u8 {
-    var zig_files: std.ArrayList([]const u8) = .empty;
-    if (!zig) return zig_files.toOwnedSlice(b.allocator) catch @panic("OOM");
-    const io = b.graph.io;
-    var retained: usize = 0;
-    for (c_files.items) |entry| {
-        const stem = entry[0 .. entry.len - ".c".len];
-        b.root.access(io, b.fmt("{s}.h.zig", .{stem}), .{}) catch {
-            c_files.items[retained] = entry;
-            retained += 1;
-            continue;
-        };
-        for ([_][]const u8{ ".zig", ".native.c" }) |suffix| {
-            const file = b.fmt("{s}{s}", .{ stem, suffix });
-            b.root.access(io, file, .{}) catch |err| {
-                std.log.err("Missing generated Zig source {s}: {}", .{ file, err });
-                std.process.exit(1);
-            };
-        }
-        zig_files.append(b.allocator, b.fmt("{s}.zig", .{stem})) catch @panic("OOM");
-    }
-    c_files.shrinkRetainingCapacity(retained);
-    return zig_files.toOwnedSlice(b.allocator) catch @panic("OOM");
 }

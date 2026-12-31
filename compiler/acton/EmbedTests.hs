@@ -418,15 +418,14 @@ linkedOutProgram = withSystemTempDirectory "acton-embed-linked-out" $ \tmp -> do
 
 -- | A file that is compiled without a project embeds a file beside itself.
 -- Two such files with the same name, in two directories, are built with one
--- --tempdir and with --dbg-no-lines, under which the generated code of the
--- module does not name its source file.  Each program gets the file of its
--- own directory, also when the two sources and the two embedded files have
--- the same content, so that only the data C file tells the builds apart.
+-- --tempdir.  Each program gets the file of its own directory, also when the
+-- two sources and the two embedded files have the same content, so that only
+-- the data C file tells the builds apart.
 looseProgram :: IO ()
 looseProgram = withSystemTempDirectory "acton-embed-loose" $ \tmp -> do
     root <- canonicalizePath tmp
     let scratch     = root </> "scratch"
-        build dir   = runActon root [dir </> "prog.act", "--color", "never", "--tempdir", scratch, "--dbg-no-lines"]
+        build dir   = runActon root [dir </> "prog.act", "--color", "never", "--tempdir", scratch]
         text dir    = root </> dir </> "text.txt"
         printed dir = programOutput (root </> dir </> "prog")
     createDirectory scratch

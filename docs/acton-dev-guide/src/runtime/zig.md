@@ -2,7 +2,7 @@
 
 Base moves from C to Zig one piece at a time. For a piece that has moved,
 the Zig file is the source. Its C header stays and is written by hand: the
-rest of base and the generated C include it, and C code inlines what the
+rest of base and C extensions include it, and C code inlines what the
 header defines, such as the box functions in `builtin/int.h`.
 
 A Zig file shares three things with C:
@@ -228,12 +228,10 @@ C name: without one the check stops with "has no c_name".
 
 A module of std or of a project can have its `NotImplemented` bodies in
 Zig, in `<module>.ext.zig` next to `<module>.act`, in place of an
-`.ext.c`. A module with both is refused. The generated `.c` declares the
-`__ext_init__` hook and does not include an extension. The structs and
-prototypes that the C of the module needs from the Zig, such as the
-instance struct of a class whose `__init__` is `NotImplemented`, go in the
-`.ext.h`, which the generated header copies. `std/src/fixedarray.ext.zig`
-is one, with `fixedarray.ext.h`.
+`.ext.c`. A module with both is refused. The structs and prototypes that C
+code needs from the Zig, such as the instance struct of a class whose
+`__init__` is `NotImplemented`, go in the `.ext.h`, which the generated header
+copies. `std/src/fixedarray.ext.zig` is one, with `fixedarray.ext.h`.
 
 An `.ext.zig` lists what it defines in `c_exports` and exports nothing
 itself. The Zig of a library has one root, which exports the lists of all
@@ -265,8 +263,8 @@ one in the `.ext.zig`. The build stops:
   lays out the objects,
 - if a class subclasses a class with its struct in an `.ext.zig`, as the
   attributes of the subclass would have the place of the other fields,
-- if `__init__` is `NotImplemented` in a module with an `.ext.c`: only with
-  `--c-codegen` can a class have its struct in C.
+- if `__init__` is `NotImplemented` in a module with an `.ext.c`: a class cannot
+  have its struct in C.
 
 A module of base has its `.ext.zig` in `base/src`, as a part of base's own
 Zig: it imports the files of base by their paths and exports its own
