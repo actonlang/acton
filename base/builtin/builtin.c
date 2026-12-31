@@ -18,6 +18,7 @@
 #endif
 #endif
 
+#define ACTON_BUILTIN_IMPLEMENTATION
 #include "builtin.h"
 
 //#include "hash.c"

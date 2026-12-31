@@ -66,7 +66,38 @@ def test_list_pop_big_index():
         pass
     return l == [1, 2, 3] and l.pop(-3) == 1 and l == [2, 3]
 
+def invalid_read(xs: list[int], i: int, expected: int) -> bool:
+    try:
+        x = xs[i]
+        print("xs[{i}] gave {x} instead of IndexError")
+        return False
+    except IndexError as e:
+        return e.index == expected and e.error_message == "getitem: index outside list"
+
+def test_list_getitem_bounds():
+    xs = [10, 20, 30]
+    # IndexError reports the index after counting negative positions from the end.
+    return (xs[0] == 10 and xs[-3] == 10 and xs[2] == 30 and xs[-1] == 30
+            and invalid_read(xs, 3, 3) and invalid_read(xs, -4, -1)
+            and invalid_read(xs, 2**32, 2**32) and invalid_read(xs, -2**32, 3 - 2**32)
+            and invalid_read([], 0, 0) and invalid_read([], -1, -1))
+
+def test_list_getitem_after_shrink():
+    # The range keeps its original stop, but each read must use the current length.
+    xs = [10, 20, 30]
+    try:
+        for i in range(len(xs)):
+            if i == 1:
+                xs.pop()
+            if xs[i] != 10 * (i + 1):
+                return False
+    except IndexError as e:
+        return e.index == 2
+    return False
+
 tests = {
+    "test_list_getitem_bounds": test_list_getitem_bounds,
+    "test_list_getitem_after_shrink": test_list_getitem_after_shrink,
     "test_list_repeat_too_long": test_list_repeat_too_long,
     "test_list_repeat_out_of_memory": test_list_repeat_out_of_memory,
     "test_list_index_big_positions": test_list_index_big_positions,
