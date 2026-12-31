@@ -2993,12 +2993,15 @@ nextMaybeLocal _ _                  = Nothing
 
 nextIterName n                      = Derived n (globalName "next_iter")
 
--- Only bypass dispatch for a private loop iterator over a known builtin list.
-genNextBoolCallOn env (Var _ (NoQ iter)) recv out
-  | Just spec@(ctype, _) <- lookup iter (stackIteratorsX $ envX env),
-    spec == listIteratorSpec        = text "B_IteratorD_listD_next" <>
-                                      parens (parens (text ctype) <> recv <> comma <+> char '&' <> out)
-genNextBoolCallOn _ _ recv out      = recv <> text "->$class->__next__" <> parens (recv <> comma <+> char '&' <> out)
+-- Whether an expression is the private iterator of a loop over a known
+-- builtin list, whose __next__ needs no dispatch
+isListIterator env (Var _ (NoQ n))  = lookup n (stackIteratorsX $ envX env) == Just listIteratorSpec
+isListIterator _ _                  = False
+
+genNextBoolCallOn env it recv out
+  | isListIterator env it           = text "B_IteratorD_listD_next" <>
+                                      parens (parens (text (fst listIteratorSpec)) <> recv <> comma <+> char '&' <> out)
+  | otherwise                       = recv <> text "->$class->__next__" <> parens (recv <> comma <+> char '&' <> out)
 
 genRangeNextBoolCallOn recv out     = text "$rangeD_U__next_i64" <> parens (recv <> comma <+> char '&' <> out)
 

@@ -178,11 +178,11 @@ uses toks                           = Map.fromListWith (flip (<>)) (go [] toks)
         operand (Sym s)             = s `elem` [")", "]", ".*", ".?"]
         operand Sp{}                = False
         -- An assignment to the variable or to a field of it, or a call of
-        -- the function that sets a range up
+        -- the function that sets a range up or takes a step in a list
         changed (Sym s : _)
           | s `elem` assignments    = True
         changed (Sym "." : ts)
-          | Id "init" : ts' <- next ts, Sym "(" : _ <- next ts'
+          | Id f : ts' <- next ts, f `elem` ["init", "next"], Sym "(" : _ <- next ts'
                                     = True
           | Id _ : ts' <- next ts   = changed (next ts')
         changed _                   = False

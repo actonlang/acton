@@ -52,6 +52,44 @@ def others(s: set[int], text: str, raw: bytes, buf: bytearray, d: dict[str, int]
         out.append(str(v))
     return out
 
+# Not the loop's own iterator over a list, so these call __next__ as any other
+def generic[A(Iterable[int])](xs: A) -> int:
+    total = 0
+    for x in xs:
+        total += x
+    return total
+
+mut def named(xs: list[int]) -> int:
+    it = iter(xs)
+    total = 0
+    for _ in range(len(xs) + 1):
+        x = next(it)
+        if isinstance(x, just):
+            total = 10 * total + x.val
+    return total
+
+# The loops see what they do to the list, also through another reference
+mut def growing(xs: list[int], same: list[int]) -> int:
+    total = 0
+    for x in xs:
+        total += x
+        if x < 20:
+            same.append(x + 1)
+    return total
+
+mut def shrinking(xs: list[int]) -> list[int]:
+    seen = []
+    for x in xs:
+        seen.append(x)
+        if len(seen) == 2:
+            xs.clear()
+    for i in range(3):
+        try:
+            seen.append(xs[i - 3])
+        except IndexError as e:
+            seen.append(e.index)
+    return seen
+
 def in_try(xs: list[int]) -> int:
     total = 0
     try:
@@ -93,6 +131,10 @@ actor main(env):
         print(keys_and_values({"one": 1, "three": 3}))
         print(array_sums())
         print(in_try([1, 2, 3]))
+        print(generic([1, 2, 3]), named([1, 2, 3]))
+        grown = [1]
+        print(growing(grown, grown), growing([1], []), len(grown))
+        print(shrinking([4, 5, 6]))
         print(squares(5))
         print(others({1, 2, 3}, "xyz", b"AB", bytearray(b"C"), {"one": 1, "three": 3}))
         counter = Counter()

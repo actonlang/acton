@@ -1594,7 +1594,7 @@ genStmt env (Assign _ [PVar _ n (Just t)] e)
 genStmt env s                       = vcat [ text "var" <+> genLocal env n <> colon <+> storageType env t <+> equals <+> text "undefined" <> semi $+$
                                              text "_ = &" <> genLocal env n <> semi | (n,NVar t) <- te ] $+$
                                       genS env1 s
-  where te                          = excludeDefined env (envOf s)
+  where te                          = [ (n,i) | (n,i) <- excludeDefined env (envOf s), not (CG.isListIterator env (eVar n)) ]
         env1                        = declare te $ ldefine te env
 
 -- C allows implicit pointer conversion at initialization; the static C type
@@ -2707,13 +2707,15 @@ verifiedAccess env (Call _ f (PosArg a (PosArg i rest)) KwdNil)
         value v                     = Just (genRawExprAs env tFloat v)
 verifiedAccess _ _                  = Nothing
 
--- A for-loop over a builtin collection, as CG.genStackIterator: the
+-- A for-loop over a list has a rt.ListIterator, which only the loop sees.
+-- One over another builtin collection is as CG.genStackIterator: the
 -- iterator object lives in the frame. C declares it at function scope; here
 -- it is declared with the iterator, as a range is, since the body of a try
 -- becomes a function of its own (zSyncTry) that cannot reach the enclosing
 -- frame's locals.
-genStackIterator env n t (ctype,init) src
-                                    = text "var" <+> storage <> colon <+> rtn ctype <+> equals <+> text "undefined" <> semi $+$
+genStackIterator env n t spec@(ctype,init) src
+  | spec == CG.listIteratorSpec     = text "var" <+> genLocal env n <> colon <+> text "rt.ListIterator" <+> equals <+> text ".init" <> parens (genLoose env src) <> semi
+  | otherwise                       = text "var" <+> storage <> colon <+> rtn ctype <+> equals <+> text "undefined" <> semi $+$
                                       iteratorInit env n t (text "@ptrCast" <> parens (rtn init <> parens (char '&' <> storage <> comma <+> genLoose env src)))
   where storage                     = genLocal env (CG.stackIteratorStorage n)
 
@@ -2750,6 +2752,9 @@ genNext env it (CG.MaybeLocal _ rep)
                                           | otherwise
                                             -> text "rt.nextRaw" <> parens (text (unboxed_zig_type (boxedRepType t)) <> comma <+> gen env it)
                                         CG.PayloadWord
+                                          | CG.isListIterator env it
+                                            -> gen env it <> text ".next()"
+                                          | otherwise
                                             -> text "rt.next" <> parens (gen env it)
 
 genNextMaybeLocal env n it ml       = text "var" <+> genLocal env n <> colon <+> maybeLocalType ml <+> equals <+> text ".from" <> parens (genNext env it ml) <> semi $+$
