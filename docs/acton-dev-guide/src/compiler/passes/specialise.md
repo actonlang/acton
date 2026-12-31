@@ -15,7 +15,9 @@ def dot[A(ArrayElement, Times[A], Eq)](a: array[A], b: array[A]) -> A:
 The defining module keeps the original function and its calling convention.
 It also compiles a worker for `int` and one for `float`. A caller in another
 module supplies the usual witnesses, even when it is itself polymorphic.
-The public header contains only the generic entry point for `dot`.
+For `dot`, the public C and Zig headers declare only the generic entry point.
+The C generator makes the workers `static`. With `--zig-codegen`, the Zig
+generator emits private functions in the same `.zig` module as `dot`.
 
 ## Selection
 
@@ -82,8 +84,9 @@ accumulator and return value are `float`. A function requiring `Div[A]`
 instead gets only a `float` worker, since `int` lacks `Div[int]`. This check
 applies even when indexing alone makes the loop worth specialising.
 
-For integer operands the generated code calls `int_DIV`, which checks for
-zero before converting both operands to `double` and dividing. A zero
+For integer operands the generated code calls `int_DIV` in C or
+`rt.div(B.int, ...)` in Zig. Both check for zero before converting the
+operands to double precision and dividing. A zero
 raises `ZeroDivisionError` at the original operation, preserving earlier
 writes. For floating-point operands ordinary division retains signed
 infinities and NaNs. QuickType preserves the floating result of raw integer
@@ -91,8 +94,8 @@ true division when the quotient occurs in a comparison or another call.
 
 ## Dispatch and fallback
 
-The pass records the canonical builtin witnesses for each worker. CodeGen
-compares every corresponding witness pointer once at function entry.
+The pass records the canonical builtin witnesses for each worker. Both code
+generators use this plan to compare witness pointers at function entry.
 `Eq` and `Ord` use the same builtin witness for each element type.
 `Minus` has its own witness, reached through the `W_Minus` field of the
 `Integral` witness for `int` or the `RealFloat` witness for `float`.

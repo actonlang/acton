@@ -557,56 +557,69 @@ compilerTests =
           forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c",
                  "division.act", "division.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
-          testBuildThing "--fast" ExitSuccess False tmp
-          header <- readOutput "kernels.h"
-          c <- readOutput "kernels.c"
-          caller <- readOutput "main.c"
-          selected <- readOutput "selection.c"
-          division <- readOutput "division.c"
-          let both = ["int","float"]
-              checkSelection modName source (name,expected) = do
-                let prefix = "numericQ_" ++ modName ++ "Q_"
-                    entry = unlines $ takeWhile (/= "}") $ dropWhile
-                      (not . isInfixOf (prefix ++ name ++ " (")) (lines source)
-                assertBool (name ++ " must be present") (not (null entry))
-                forM_ both $ \ty -> do
-                  let worker = prefix ++ "U_" ++ ty ++ "_worker_" ++ name
-                      wanted = ty `elem` expected
-                  assertEqual (worker ++ " declaration") wanted ((worker ++ " (") `isInfixOf` source)
-                  assertEqual (worker ++ " dispatch") wanted ((worker ++ "(") `isInfixOf` entry)
-          mapM_ (checkSelection "selection" selected)
-            [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
-            , ("nested_arg",both), ("pick",["float"])
-            , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
-            , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",[])
-            , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
-            , ("subtract",both), ("ordered",both), ("decrement",both) ]
-          mapM_ (checkSelection "division" division)
-            [ ("sum_ratios",both), ("divide_into",both), ("above",both)
-            , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
-          forM_ both $ \ty ->
-            assertBool ("guard uses the " ++ ty ++ " division witness")
-              (("W_DivD_A == (void *)B_DivD_" ++ ty ++ "G_witness") `isInfixOf` division)
-          assertBool "integer true division uses the checked float-returning helper"
-            ("int_DIV(" `isInfixOf` division)
-          forM_ ["B_IntegralD_int", "B_RealFloatD_float"] $ \root ->
-            assertBool ("guard uses the inherited Minus witness for " ++ root)
-              (("W_MinusD_A == (void *)" ++ root ++ "G_witness->W_Minus") `isInfixOf` selected)
-          assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
-          assertBool "constrained fallback only" (not ("_worker_general" `isInfixOf` c))
-          assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
-          forM_ ["total","dot","scale","rows"] $ \name -> do
-            let entry = unlines $ takeWhile (/= "}") $ dropWhile
-                  (not . isInfixOf ("numericQ_kernelsQ_" ++ name ++ " (")) (lines c)
-            assertBool (name ++ " keeps its generic loop") ("$class->__getitem__" `isInfixOf` entry)
-            forM_ ["int","float"] $ \ty -> do
-              let worker = "U_" ++ ty ++ "_worker_" ++ name
-              assertBool (name ++ " calls " ++ worker) (worker `isInfixOf` entry)
-              assertBool (name ++ " guards " ++ ty) (("B_ArrayElementD_" ++ ty ++ "G_witness") `isInfixOf` entry)
-          forM_ ["int","float"] $ \ty ->
-            assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` c)
-          (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
-          assertEqual (out ++ err) ExitSuccess status
+          forM_ [False, True] $ \zig -> do
+            let flags = if zig then "--fast --zig-codegen" else "--fast"
+                suffix = if zig then ".zig" else ".c"
+                both = ["int","float"]
+                witness cls = if zig then "B." ++ cls ++ ".witness.*" else "B_" ++ cls ++ "G_witness"
+                prefix modName = if zig then "" else "numericQ_" ++ modName ++ "Q_"
+                definition modName name = if zig then "fn " ++ name ++ "(" else prefix modName ++ name ++ " ("
+                -- C also emits forward declarations for private workers.
+                body modName source name = unlines $ takeWhile (/= "}") $ dropWhile
+                  (\line -> '{' `notElem` line || not (definition modName name `isInfixOf` line)) (lines source)
+                checkSelection modName source (name,expected) = do
+                  let entry = body modName source name
+                  assertBool (flags ++ " missing " ++ name) (not (null entry))
+                  forM_ both $ \ty -> do
+                    let worker = "U_" ++ ty ++ "_worker_" ++ name
+                        wanted = ty `elem` expected
+                    assertEqual (flags ++ " definition of " ++ worker) wanted
+                      (not (null (body modName source worker)))
+                    assertEqual (flags ++ " dispatch to " ++ worker) wanted
+                      ((prefix modName ++ worker ++ "(") `isInfixOf` entry)
+            testBuildThing flags ExitSuccess False tmp
+            header <- readOutput (if zig then "kernels.h.zig" else "kernels.h")
+            kernels <- readOutput ("kernels" ++ suffix)
+            caller <- readOutput ("main" ++ suffix)
+            selected <- readOutput ("selection" ++ suffix)
+            division <- readOutput ("division" ++ suffix)
+            mapM_ (checkSelection "selection" selected)
+              [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
+              , ("nested_arg",both), ("pick",["float"])
+              , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
+              , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",[])
+              , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
+              , ("subtract",both), ("ordered",both), ("decrement",both) ]
+            mapM_ (checkSelection "division" division)
+              [ ("sum_ratios",both), ("divide_into",both), ("above",both)
+              , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
+            mapM_ (checkSelection "kernels" kernels)
+              [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[]) ]
+            assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
+            assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
+            forM_ ["total","dot","scale","rows"] $ \name -> do
+              let entry = body "kernels" kernels name
+              assertBool (name ++ " keeps its generic loop") ("__getitem__" `isInfixOf` entry)
+              forM_ both $ \ty ->
+                assertBool (name ++ " guards " ++ ty) (witness ("ArrayElementD_" ++ ty) `isInfixOf` entry)
+            forM_ both $ \ty -> do
+              assertBool ("unboxed indexing for " ++ ty) (("getitem_" ++ ty ++ "(") `isInfixOf` kernels)
+              let guard = (if zig then "@intFromPtr(W_DivD_A) == @intFromPtr(" else "W_DivD_A == (void *)") ++ witness ("DivD_" ++ ty)
+              assertBool ("guard uses the " ++ ty ++ " division witness") (guard `isInfixOf` body "division" division "sum_ratios")
+            forM_ ["IntegralD_int", "RealFloatD_float"] $ \root -> do
+              let guard = if zig then witness root ++ ".W_Minus" else "W_MinusD_A == (void *)" ++ witness root ++ "->W_Minus"
+              assertBool ("guard uses the inherited Minus witness for " ++ root) (guard `isInfixOf` body "selection" selected "subtract")
+            assertBool "integer true division uses the checked float-returning helper"
+              ((if zig then "rt.div(B.int," else "int_DIV(") `isInfixOf` body "division" division "U_int_worker_sum_ratios")
+            when zig $ do
+              assertBool "no exported worker" (not (any (\l -> "@export(" `isInfixOf` l && "_worker_" `isInfixOf` l) (lines kernels)))
+              assertBool "specialised dot has its own reduction plan"
+                ("rt.orderedDot(false," `isInfixOf` body "kernels" kernels "U_float_worker_dot")
+              assertBool "specialised scale has its own pointwise plan"
+                ("|*a_item|" `isInfixOf` body "kernels" kernels "U_float_worker_scale")
+            (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
+            assertEqual (flags ++ "\n" ++ out ++ err) ExitSuccess status
+
   , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
         withSystemTempDirectory "acton-pointwise" $ \tmp -> do
           let src = tmp </> "pointwise.act"
