@@ -358,7 +358,7 @@ const ContainerD_bitarray = opaque {
     }
 
     pub fn __fromiter__(_: ?*ContainerD_bitarray, iter_wit: ?*Iterable, iterable: Word) callconv(.c) *Bitarray {
-        const values = c.B_listG_new(iter_wit, iterable);
+        const values = common.List.new(iter_wit, iterable);
         const result = Bitarray.new(values.length, false);
         for (0..@intCast(values.length)) |i| {
             if (@as(*Bool, @ptrCast(@alignCast(values.data.?[i]))).val) result.setBit(i, true);
@@ -435,7 +435,6 @@ pub const c = struct {
     pub extern var B_MemoryErrorG_methods: Class;
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn B_listG_new(wit: ?*Iterable, iterable: Word) *common.List;
 };
 
 // What this file exports

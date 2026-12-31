@@ -34,6 +34,7 @@ comptime {
     _ = @import("builtin/int.zig");
     _ = @import("builtin/iterator.zig");
     _ = @import("builtin/iset.zig");
+    _ = @import("builtin/list.zig");
     _ = @import("builtin/none.zig");
     _ = @import("builtin/process.zig");
     _ = @import("builtin/range.zig");

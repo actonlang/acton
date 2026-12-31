@@ -24,8 +24,6 @@ const R = function.R;
 const Loop = env.Loop;
 const FsReq = env.FsReq;
 const UvBuf = env.UvBuf;
-const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 
 const windows = builtin.os.tag == .windows;
 const macos = builtin.os.tag == .macos;
@@ -161,8 +159,6 @@ pub const c = struct {
     pub extern fn log_log(level: c_int, file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) void;
     pub extern fn actStrToCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) ?[*:0]const u8;
     pub extern fn actStrFromCStringCopy(str: [*:0]const u8) *Str;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: common.Word) ?*NoneType;
     pub extern fn fileQ_FileStatG_new(name: *Str, dev: u64, mode: u64, nlink: u64, uid: u64, gid: u64, rdev: u64, ino: u64, size: u64, blksize: u64, blocks: u64, flags: u64, gen: u64, atime: f64, mtime: f64, ctime: f64, birthtime: f64) *FileStat;
 
     pub extern fn uv_strerror_r(err: c_int, buf: [*:0]u8, buflen: usize) [*:0]u8;
@@ -357,13 +353,13 @@ pub const FS = opaque {
     }
 
     pub fn listdirG_local(_: *FS, cont: ?*Cont, path: *Str) callconv(.c) R {
-        const res = c.B_listD_new(0);
+        const res = List.sized(0);
         var req: FsReq = undefined;
         const r = c.uv_fs_scandir(c.get_uv_loop(), &req, pathCString(path), 0, null);
         if (r < 0) end(&req, r, @src(), "Error listing directory: ");
         var ent: Dirent = undefined;
         while (c.uv_fs_scandir_next(&req, &ent) != uv_eof)
-            _ = c.B_list_base_append(@ptrCast(res), c.actStrFromCStringCopy(ent.name));
+            res.append(c.actStrFromCStringCopy(ent.name));
         c.uv_fs_req_cleanup(&req);
         return R.proceed(cont, res);
     }

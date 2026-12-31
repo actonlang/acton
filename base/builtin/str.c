@@ -1937,14 +1937,14 @@ B_bytes B_strD_encode(B_str s) {
 // list, or an ilist whose elements lie in one array, already provides stable
 // contiguous storage for both passes, so borrowing it avoids constructing an
 // identical temporary list.
-B_list_base str_join_parts(B_Iterable wit, $WORD iter) {
+B_list str_join_parts(B_Iterable wit, $WORD iter) {
     if (iter && wit == (B_Iterable)B_CollectionD_SequenceD_listG_witness)
-        return (B_list_base)iter;
+        return iter;
     if (iter && wit == (B_Iterable)B_CollectionD_ISequenceD_ilistG_witness)
-        return (B_list_base)B_ilist_contiguous(iter);
+        return (B_list)B_ilist_contiguous(iter);
 
     B_CollectionD_SequenceD_list list_wit = B_CollectionD_SequenceD_listG_witness;
-    return (B_list_base)list_wit->$class->__fromiter__(list_wit, wit, iter);
+    return list_wit->$class->__fromiter__(list_wit, wit, iter);
 }
 
 

@@ -17,7 +17,6 @@ const Ord = common.Ord;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const List = common.List;
-const ListBase = common.Opaque("struct B_list_base");
 const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const Slice = @import("slice.zig").Slice;
@@ -45,7 +44,7 @@ pub const Ilist = extern struct {
         if (wit == &c.B_CollectionD_SequenceD_listG_instance)
             return ofList(@ptrCast(@alignCast(x)));
         // Nothing else has the array of this list
-        const list = c.B_listG_new(wit, x);
+        const list = List.new(wit, x);
         return if (list.length == 0) zero() else ilist_tree.fromElems(list.data.?[0..@intCast(list.length)]);
     }
 
@@ -141,16 +140,12 @@ pub const Ilist = extern struct {
     }
 
     fn getslice(il: *Ilist, slc: *Slice) callconv(.c) *Ilist {
-        var start: i64 = undefined;
-        var stop: i64 = undefined;
-        var step: i64 = undefined;
-        var n: i64 = undefined;
-        c.normalize_slice(slc, il.length, &n, &start, &stop, &step);
-        if (n == 0) return zero();
-        if (step == 1) return ilist_tree.slice(il, @intCast(start), @intCast(start + n));
-        const data = common.elems(@intCast(n));
+        const part = slc.of(il.length);
+        if (part.len == 0) return zero();
+        if (part.step == 1) return ilist_tree.slice(il, @intCast(part.start), @intCast(part.stop));
+        const data = common.elems(@intCast(part.len));
         var r: ilist_tree.Reader = .{ .il = il };
-        for (data, 0..) |*x, i| x.* = r.read(@intCast(start + @as(i64, @intCast(i)) * step));
+        for (data, 0..) |*x, i| x.* = r.read(part.at(i));
         return ilist_tree.fromElems(data);
     }
 
@@ -167,8 +162,8 @@ pub const Ilist = extern struct {
     }
 
     fn text(il: *Ilist, elements: *Show) callconv(.c) *Str {
-        const list: *ListBase = @ptrCast(il.contiguous());
-        return c.@"$FORMAT_len"("ilist(%s)", 9, c.B_list_base_str(list, elements));
+        const list: *List = @ptrCast(il.contiguous());
+        return c.@"$FORMAT_len"("ilist(%s)", 9, list.text(elements));
     }
 
     fn eq(a: *Ilist, b: *Ilist, wit: *Eq) bool {
@@ -409,10 +404,7 @@ pub const c = struct {
     pub extern const list_getitem_msg: Str;
 
     pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn B_listG_new(wit: *Iterable, iterable: Word) *List;
-    pub extern fn B_list_base_str(list: *ListBase, show: *Show) *Str;
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
-    pub extern fn normalize_slice(slc: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
     pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
     pub extern fn @"$val_deserialize"(state: *State) Word;
 };

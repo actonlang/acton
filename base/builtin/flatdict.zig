@@ -323,10 +323,10 @@ pub const Flatdict = extern struct {
 
     // "flatdict({key:value, ...})"
     fn text(d: *Flatdict, keys: *Show, values: *Show) *Str {
-        const parts = c.B_listD_new(d.len());
+        const parts = List.sized(d.len());
         if (d.table) |t| {
             for (t.buckets()[0..t.size]) |*e| {
-                if (!e.isEmpty()) _ = c.B_list_base_append(@ptrCast(parts), dict.pairText(e.key, e.value, keys, values));
+                if (!e.isEmpty()) parts.append(dict.pairText(e.key, e.value, keys, values));
             }
         }
         return c.@"$FORMAT_len"("flatdict(%s)", 12, c.B_strD_join_par('{', parts, '}'));
@@ -618,8 +618,6 @@ pub const c = struct {
     pub extern var B_MemoryErrorG_methods: Class;
 
     pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *common.Opaque("struct B_list_base"), x: Word) ?*NoneType;
     pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
     pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;

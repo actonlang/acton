@@ -261,6 +261,3 @@ extern struct $IdentityActorG_class $IdentityActorG_methods;
 $IdentityActor $IdentityActorG_new(void);
 
 $WORD $ASSERT(bool, B_str);
-
-// sorted sorts by the timsort of timsort.c
-void B_tim_sort(B_Ord, $WORD *, size_t);

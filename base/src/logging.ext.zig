@@ -12,8 +12,6 @@ const Str = common.Str;
 const Show = common.Show;
 const Tuple = common.Tuple;
 const List = common.List;
-const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 
 const id = registration.id;
 
@@ -61,15 +59,12 @@ pub const c = struct {
     pub extern fn B_slice_repr(self: *Box("B_slice")) *Str;
     pub extern fn B_bitarray_repr(self: *Box("B_bitarray")) *Str;
     pub extern fn B_bitset_repr(self: *Box("B_bitset")) *Str;
-    pub extern fn B_list_base_str(self: *ListBase, elements: *Show) *Str;
     pub extern fn B_ilist_str(self: *Box("B_ilist"), elements: *Show) *Str;
     pub extern fn B_dict_base_str(self: *Box("B_dict"), keys: *Show, values: *Show) *Str;
     pub extern fn B_idict_str(self: *Box("B_idict"), keys: *Show, values: *Show) *Str;
     pub extern fn B_set_str(self: *Box("B_set"), elements: *Show) *Str;
     pub extern fn B_iset_str(self: *Box("B_iset"), elements: *Show) *Str;
     pub extern fn B_array_str(self: *Box("B_array"), elements: ?*Show) *Str;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *List, rpar: c_char) *Str;
 };
 
@@ -115,7 +110,7 @@ fn repr(witness: *Show, value: Word) callconv(.c) *Str {
         slice.serial_id => c.B_slice_repr(@ptrCast(v)),
         id("BITARRAY_ID") => c.B_bitarray_repr(@ptrCast(v)),
         id("BITSET_ID") => c.B_bitset_repr(@ptrCast(v)),
-        id("LIST_ID") => c.B_list_base_str(@ptrCast(v), witness),
+        id("LIST_ID") => @as(*List, @ptrCast(@alignCast(v))).text(witness),
         id("ILIST_ID") => c.B_ilist_str(@ptrCast(v), witness),
         id("DICT_ID") => c.B_dict_base_str(@ptrCast(v), witness, witness),
         id("IDICT_ID") => c.B_idict_str(@ptrCast(v), witness, witness),
@@ -129,8 +124,8 @@ fn repr(witness: *Show, value: Word) callconv(.c) *Str {
 
 fn tupleRepr(witness: *Show, tuple: *Tuple) *Str {
     const n: usize = @intCast(tuple.size);
-    const parts = c.B_listD_new(@intCast(n));
-    for (tuple.components()[0..n]) |x| _ = c.B_list_base_append(@ptrCast(parts), repr(witness, x));
+    const parts = List.sized(@intCast(n));
+    for (tuple.components()[0..n]) |x| parts.append(repr(witness, x));
     return c.B_strD_join_par('(', parts, ')');
 }
 

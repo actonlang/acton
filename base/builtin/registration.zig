@@ -17,8 +17,6 @@ const common = @import("common.zig");
 const Word = common.Word;
 const Class = common.Class;
 const List = common.List;
-const ListBase = common.Opaque("struct B_list_base");
-const NoneType = common.Opaque("struct B_NoneType");
 
 // The number of fixed class ids, which the table holds from the start.
 // Registered classes follow them.
@@ -121,8 +119,6 @@ pub fn id(comptime name: []const u8) c_int {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_dict_register_tables() void;
     pub extern fn B_set_register_tables() void;
     pub extern fn B_flatdict_register_tables() void;
@@ -154,22 +150,12 @@ pub const BytearrayIterator = extern struct {
     pub const c_name = "struct B_IteratorD_bytearray";
 };
 
-pub const ListIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    data: ?*anyopaque,
-    nxt: i64,
-
-    pub const c_name = "struct B_IteratorD_list";
-};
-
 // The class structs that registerBuiltin describes, by name, with the
 // mirrors of their objects
 const described = .{
     .{ "B_IteratorD_strG_methods", StrIterator },
     .{ "B_IteratorD_bytearrayG_methods", BytearrayIterator },
     .{ "B_IteratorD_bytesG_methods", StrIterator },
-    .{ "B_IteratorD_listG_methods", ListIterator },
 };
 
 // Gives each class of described that has no descriptor yet the one of its
@@ -203,7 +189,7 @@ fn registerForce(class_id: c_int, methods: Word) callconv(.c) void {
 
 // Registers the class struct methods under the next free id
 pub fn register(methods: Word) callconv(.c) void {
-    _ = c.B_list_base_append(@ptrCast(table()), methods);
+    table().append(methods);
     classOf(methods).class_id = @intCast(table().length - 1);
 }
 
@@ -212,7 +198,7 @@ pub fn register(methods: Word) callconv(.c) void {
 // in rts/rts.c registers, they let base serialize without the RTS.
 fn registerBuiltin() callconv(.c) void {
     // Room for as many registered classes as fixed ones before the table grows
-    G_methods = c.B_listD_new(2 * preassigned);
+    G_methods = List.sized(2 * preassigned);
     c.B_dict_register_tables();
     c.B_set_register_tables();
     c.B_flatdict_register_tables();

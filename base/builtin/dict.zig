@@ -18,7 +18,6 @@ const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const Tuple = common.Tuple;
 const List = common.List;
-const ListBase = common.Opaque("struct B_list_base");
 const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const State = common.State;
@@ -515,11 +514,11 @@ const key_message = common.staticStr("getitem: key not in dictionary");
 
 // The text of a flat map: "{key:value, ...}"
 pub fn textOf(d: *const Map, keys: *Show, values: *Show) *Str {
-    const parts = c.B_listD_new(d.numelements);
+    const parts = List.sized(d.numelements);
     if (d.table) |t| {
         for (t.entries()[0..@intCast(t.nentries)]) |*e| {
             if (e.isDeleted()) continue;
-            _ = c.B_list_base_append(@ptrCast(parts), pairText(e.key, e.value, keys, values));
+            parts.append(pairText(e.key, e.value, keys, values));
         }
     }
     return c.B_strD_join_par('{', parts, '}');
@@ -666,8 +665,6 @@ pub const c = struct {
     pub extern var B_ValueErrorG_methods: Class;
 
     pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, x: Word) ?*NoneType;
     pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
     pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
     pub extern fn actStrCopyTo(to: [*]u8, s: *Str) void;

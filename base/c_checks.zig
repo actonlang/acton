@@ -36,6 +36,7 @@ const files = .{
     .{ "builtin/int.zig", @import("builtin/int.zig") },
     .{ "builtin/iset.zig", @import("builtin/iset.zig") },
     .{ "builtin/iterator.zig", @import("builtin/iterator.zig") },
+    .{ "builtin/list.zig", @import("builtin/list.zig") },
     .{ "builtin/none.zig", @import("builtin/none.zig") },
     .{ "builtin/process.zig", @import("builtin/process.zig") },
     .{ "builtin/range.zig", @import("builtin/range.zig") },

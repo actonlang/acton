@@ -112,7 +112,7 @@ __attribute__((noinline, zero_call_used_regs("all-gpr")))
 static void make_list_delslice(void) {
     B_list lst = list_of_targets(8);
     held = lst;
-    B_list_base_delslice((B_list_base)lst, B_sliceG_new(toB_int(1), toB_int(7), toB_int(2)));
+    B_list_base_delslice(lst, B_sliceG_new(toB_int(1), toB_int(7), toB_int(2)));
 }
 
 B_list gc_exact_collectionsQ_list_delslice(void) {
@@ -127,7 +127,7 @@ __attribute__((noinline, zero_call_used_regs("all-gpr")))
 static void make_list_setslice(void) {
     B_list lst = list_of_targets(8);
     held = lst;
-    B_list_base_setslice((B_list_base)lst, NULL, B_sliceG_new(toB_int(2), toB_int(6), NULL), NULL);
+    B_list_base_setslice(lst, NULL, B_sliceG_new(toB_int(2), toB_int(6), NULL), NULL);
 }
 
 B_list gc_exact_collectionsQ_list_setslice(void) {

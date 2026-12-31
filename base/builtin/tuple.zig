@@ -15,7 +15,6 @@ const Class = common.Class;
 const Str = common.Str;
 const State = common.State;
 const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 
 const serial_id = registration.id("TUPLE_ID");
 
@@ -108,10 +107,10 @@ pub const Tuple = extern struct {
     // parentheses
     pub fn text(self: *Tuple, witnesses: *Tuple) callconv(.c) *Str {
         const n: usize = @intCast(self.size);
-        const reprs = c.B_listD_new(self.size);
+        const reprs = common.List.sized(self.size);
         for (self.components()[0..n], witnesses.components()[0..n]) |elem, w| {
             const show: *common.Show = @ptrCast(@alignCast(w.?));
-            _ = c.B_list_base_append(@ptrCast(reprs), show.repr(elem));
+            reprs.append(show.repr(elem));
         }
         return c.B_strD_join_par('(', reprs, ')');
     }
@@ -122,8 +121,6 @@ pub const c = struct {
     pub extern var B_valueG_methods: Class;
 
     pub extern fn B_tupleD___init__(self: *Tuple, size: c_int, ...) ?*NoneType;
-    pub extern fn B_listD_new(capacity: i64) *common.List;
-    pub extern fn B_list_base_append(lst: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
     pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
 };

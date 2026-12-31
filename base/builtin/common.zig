@@ -97,6 +97,7 @@ pub const Bytes = @import("str.zig").Bytes;
 pub const Bytearray = @import("str.zig").Bytearray;
 pub const Int = @import("int.zig").Int;
 pub const Tuple = @import("tuple.zig").Tuple;
+pub const List = @import("list.zig").List;
 pub const Hasher = @import("hasher.zig").Hasher;
 
 // act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
@@ -142,21 +143,6 @@ pub fn eachChunk(b: *Bytes, context: anytype, comptime f: fn (@TypeOf(context), 
     var n: i64 = 0;
     while (c.actChunkNext(&it, &p, &n)) f(context, p[0..@intCast(n)]);
 }
-
-// struct B_list in list.h
-pub const List = extern struct {
-    class: *Class,
-    data: ?[*]Word,
-    capacity: i64,
-    length: i64,
-
-    pub const c_name = "struct B_list";
-
-    // The elements. An empty list can have null for data.
-    pub fn elements(list: *const List) []Word {
-        return if (list.length == 0) &.{} else list.data.?[0..@intCast(list.length)];
-    }
-};
 
 // The start of the method table of a protocol, C struct name
 fn Methods(comptime name: []const u8, comptime methods: type) type {
@@ -497,13 +483,13 @@ pub fn raiseValueErrorText(comptime message: []const u8) noreturn {
 
 // Allocation //////////////////////////////////////////////////////////////////
 
-// The start of acton__allocator_t in rts/common.h. acton_malloc and
-// acton_malloc_atomic only call it, and would not inline here as they do into
-// C.
+// The start of acton__allocator_t in rts/common.h. acton_malloc and the like
+// only call it, and would not inline here as they do into C.
 pub const Allocator = extern struct {
     malloc_cleared: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc: *const fn (usize) callconv(.c) ?*anyopaque,
     malloc_atomic: *const fn (usize) callconv(.c) ?*anyopaque,
+    realloc: *const fn (?*anyopaque, usize) callconv(.c) ?*anyopaque,
 
     pub const c_start = "acton__allocator_t";
 };
@@ -764,8 +750,8 @@ fn Holder(comptime p: anytype) type {
 // The exports of a list. An entry is .{ name, &value }, .{ prefix, T } for
 // every pub declaration of the type T by prefix ++ its name, a type with a list
 // c_exports of its own, or a list. A prefix leaves out the tags of T for
-// ../c_checker.zig, such as c_name, and what C cannot use: types and the
-// functions without the calling convention of C.
+// ../c_checker.zig, such as c_name, and what C cannot use: types, numbers
+// without a type and the functions without the calling convention of C.
 pub fn exports(comptime list: anytype) []const Export {
     comptime var out: []const Export = &.{};
     inline for (list) |e| {
@@ -790,7 +776,7 @@ pub fn exports(comptime list: anytype) []const Export {
 
 fn isForC(comptime T: type) bool {
     return switch (@typeInfo(T)) {
-        .type => false,
+        .type, .comptime_int => false,
         .@"fn" => |f| f.attrs.@"callconv".eql(.c),
         else => true,
     };

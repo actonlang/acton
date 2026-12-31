@@ -33,7 +33,6 @@ const UvBuf = env.UvBuf;
 const OsSock = env.OsSock;
 const Msg = common.Opaque("struct B_Msg");
 const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 const Udp = common.Opaque("uv_udp_t");
 const Timer = common.Opaque("uv_timer_t");
 const GetAddrInfo = common.Opaque("uv_getaddrinfo_t");
@@ -168,8 +167,6 @@ pub const c = struct {
     pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
     pub extern fn actBytesFromCStringLengthCopy(s: [*]const c_char, len: i64) *Bytes;
     pub extern fn actBytesCopyTo(dst: [*]u8, b: *Bytes) void;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
 
     pub extern fn netQ_UDPConnectionD__udp_connected(self: *UDPConnection) ?*Msg;
     pub extern fn netQ_UDPConnectionD__udp_failed(self: *UDPConnection, err: i64, errmsg: *Str) ?*Msg;
@@ -686,13 +683,13 @@ const NameLookup = struct {
             _ = self.on_error.call2(self.name, format("DNS lookup error: %s", c.uv_strerror(status)));
             return;
         }
-        const list = c.B_listD_new(0);
+        const list = List.sized(0);
         var next = addresses;
         while (next) |a| : (next = a.next) {
             // Without the zone, unlike Sockaddr.text
             var ip: [max_ip]c_char = undefined;
             if (c.uv_ip_name(a.addr.?, &ip, ip.len) == 0)
-                _ = c.B_list_base_append(@ptrCast(list), c.actStrFromCStringCopy(@ptrCast(&ip)));
+                list.append(c.actStrFromCStringCopy(@ptrCast(&ip)));
         }
         _ = self.on_resolve.call1(list);
     }
@@ -1775,12 +1772,12 @@ const TlsStream = extern struct {
     // The chain of certificates of the peer in DER, its own first
     fn peerCertificates(self: *TlsStream) *List {
         const engine = self.tls_engine.?;
-        const list = c.B_listD_new(0);
+        const list = List.sized(0);
         var der: [*]const u8 = undefined;
         var len: usize = undefined;
         var i: c_int = 0;
         while (engine.get_peer_cert(engine, i, &der, &len) == 0) : (i += 1)
-            _ = c.B_list_base_append(@ptrCast(list), c.actBytesFromCStringLengthCopy(@ptrCast(der), @intCast(len)));
+            list.append(c.actBytesFromCStringLengthCopy(@ptrCast(der), @intCast(len)));
         return list;
     }
 
