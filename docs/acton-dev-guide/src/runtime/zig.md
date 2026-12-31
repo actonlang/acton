@@ -349,7 +349,7 @@ that the prototype matches.
 
 A function that does not return has `noreturn` in Zig and keeps the return
 type of its C declaration: `$RAISE` returns `B_value` in C. Only its
-parameters are checked. A variadic function, such as `$FORMAT`, ends its
+parameters are checked. A variadic function, such as `log_log`, ends its
 parameters with `...` in both.
 
 ## Rules for Zig in base
@@ -363,7 +363,9 @@ The collector names them by their number. `common.new` and
 `common.cleared` check this at compile time.
 
 `common.strPrint` makes the str of a message, from a format of `std.fmt`:
-`{s}` prints a C string or a slice of bytes, `{f}` a str.
+`{s}` prints a C string or a slice of bytes, `{f}` a str. `$FORMAT` does the
+same for C extensions with a format of `printf`, and is the one variadic
+function that base defines.
 
 Objects come from the allocation functions of `builtin/common.zig`:
 `alloc`, `elems`, `pointerFree`, `make`, `new` and `cleared`. They take the

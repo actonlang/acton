@@ -1111,7 +1111,7 @@ pub fn asciiStr(parts: []const []const u8) *Str {
     return res;
 }
 
-// A new tuple of x, y and z, as $NEWTUPLE in tuple.h makes it
+// A new tuple of x, y and z
 inline fn tuple3(x: *anyopaque, y: *anyopaque, z: *anyopaque) *Tuple {
     const bytes = @sizeOf(Tuple) + 3 * @sizeOf(Word);
     const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));

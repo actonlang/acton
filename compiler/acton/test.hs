@@ -665,7 +665,7 @@ compilerTests =
         -- liba resolves the symbols of base it uses against the executable
         -- when the executable loads it. Class Foo, the list and the range loop
         -- in module a use symbols that module b does not use, for example
-        -- B_OrdD_strG_witness, B_mk_list and $rangeD_U_init. A release build
+        -- B_OrdD_strG_witness, B_listD_new and $rangeD_U_init. A release build
         -- links the executable with dead stripping, which must keep them.
         withSystemTempDirectory "acton-release-dynamic-module-build" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"

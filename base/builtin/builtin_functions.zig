@@ -528,8 +528,7 @@ pub const ShowTuple = extern struct {
         if (b.size == 0) return start;
         const na: usize = @intCast(a.size);
         const nb: usize = @intCast(b.size);
-        // A new tuple, as $NEWTUPLE in tuple.h makes one, which needs no write
-        // barrier while no other object holds it
+        // A new tuple needs no write barrier while no other object holds it
         const bytes = @sizeOf(Tuple) + (na + nb) * @sizeOf(Word);
         const ws: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
         ws.size = @intCast(na + nb);
