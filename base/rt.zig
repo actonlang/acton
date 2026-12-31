@@ -382,9 +382,11 @@ pub inline fn fixedarray8_make(a0: f64, a1: f64, a2: f64, a3: f64, a4: f64, a5: 
 // The str s, whose characters are all ASCII, one constant in the program. The
 // empty str and those of one character are the shared ones of base.
 pub inline fn str(comptime s: []const u8) *B.str {
-    if (s.len == 0) return @ptrCast(&c.null_struct);
-    if (s.len == 1) return @ptrCast(&c.ascii_char_strs[s[0]]);
-    return strn(s, s.len);
+    return comptime switch (s.len) {
+        0 => @ptrCast(&c.null_struct),
+        1 => @ptrCast(&c.ascii_char_strs[s[0]]),
+        else => strn(s, s.len),
+    };
 }
 
 // The str s of nchars characters
@@ -422,7 +424,7 @@ pub inline fn newTuple(values: []const Word) *tuple {
     return tuple.of(values);
 }
 
-pub inline fn newList(values: []const Word) *B.list {
+pub fn newList(values: []const Word) *B.list {
     const l = c.B_listD_new(@intCast(values.len));
     l.length = @intCast(values.len);
     if (values.len > 0) {
