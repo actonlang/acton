@@ -11,6 +11,7 @@ import qualified Acton.LoopOpt as L
 import Acton.Syntax
 import Acton.Builtin (tFloat, tInt)
 import Acton.BuiltinCalls (primUArrayGetFloat, primUArraySetFloat)
+import qualified Acton.ZigSyntax as Z
 import Data.List (find)
 import Control.Monad (foldM, guard)
 import Control.Monad.State.Strict (StateT, get, put, runStateT)
@@ -22,9 +23,8 @@ data Reduction = Reduction
     , output   :: Name                          -- the array that takes the sums
     , seed     :: Double                        -- what each sum starts with
     , panel    :: Maybe Name                    -- the array that is read by columns, which step gets the element of
-    , fields   :: [(String,Argument)]
-    , step     :: [String]
-    , unused   :: S.Set String                  -- the parameters that step does not read
+    , fields   :: [(Z.Ident,Argument)]
+    , step     :: [Z.Stmt]
     , factors  :: Maybe (Name,Name,[(Expr,Maybe Name)])
                                                 -- set for a product of two dense matrices, if each stride has the
                                                 -- extent of its loop, or without a loop is 1
@@ -33,22 +33,15 @@ data Reduction = Reduction
 -- Values from outside the nest
 data Argument = Limit Name | Invariant Expr | Buffer Name deriving Eq
 
--- An expression of Zig and the names that it reads
-data Value = V String [String]
-data Line = Line String String [String]
-type Locals = M.Map Name Value
-type Gen = StateT (S.Set String,[(Argument,String)]) Maybe
+type Locals = M.Map Name Z.Expr
+type Gen = StateT (S.Set Z.Ident,[(Argument,Z.Ident)]) Maybe
 
-lit, ref :: String -> Value
-lit s = V s []
-ref s = V s [s]
-
-bin :: String -> Value -> Value -> Value
-bin "*" x (V "1" []) = x
-bin op (V x xs) (V y ys) = V ("(" ++ x ++ " " ++ op ++ " " ++ y ++ ")") (xs ++ ys)
+bin :: String -> Z.Expr -> Z.Expr -> Z.Expr
+bin "*" x (Z.Lit "1") = x
+bin op x y = Z.binary op x y
 
 -- A name that no other one of the struct has
-fresh :: String -> Gen String
+fresh :: Z.Ident -> Gen Z.Ident
 fresh s = do
     (used,args) <- get
     let n = head [x | x <- iterate (++ "_") s, S.notMember x used]
@@ -57,7 +50,7 @@ fresh s = do
 
 -- | The reduction that a plan holds, if it has one. local gives the name of a
 -- local variable in Zig, and made a name that the compiler makes up.
-reduction :: (Name -> String) -> (String -> String) -> L.Nest -> L.Limits -> L.Interchange -> Maybe Reduction
+reduction :: (Name -> Z.Ident) -> (Z.Ident -> Z.Ident) -> L.Nest -> L.Limits -> L.Interchange -> Maybe Reduction
 reduction local made (L.Nest scope domains checks _) proof (L.Interchange requirements layout tree) = do
     guard (length domains == 3 && M.null (L.differenceBounds proof))
     [dst] <- pure [n | L.Fits L.WriteAt n _ <- checks]
@@ -96,33 +89,29 @@ reduction local made (L.Nest scope domains checks _) proof (L.Interchange requir
             pure (Just input)
 
     let statements = row ++ reverse revStmts
-        indexes = M.fromList [(n,ref (local n)) | n <- [i,k,j]]
+        indexes = M.fromList [(n,Z.Id (local n)) | n <- [i,k,j]]
         nest = do
             (env,code) <- foldM (statement packed) (indexes,[]) statements
-            V x xs <- case term of
+            x <- case term of
                 L.AddTerm t -> bin "+" sum' <$> value packed env t
                 L.Fused u v -> mulAdd <$> value packed env u <*> value packed env v <*> pure sum'
-            return (code,x,xs)
-    ((code,x,xs),(_,args)) <- runStateT nest (S.empty,[])
-    -- Code that is only for an address that the panel takes the place of
-    -- goes: Zig takes no constant and no parameter that nothing uses
-    let (used,body) = foldl live (S.fromList xs,["return " ++ x ++ ";"]) code
-        live (seen,kept) (Line n s deps)
-          | S.member n seen = (foldr S.insert seen deps,s:kept)
-          | otherwise = (seen,kept)
-    guard (S.notMember (field (local dst)) used)
+            return (reverse code ++ [Z.ret x])
+    (body,(_,args)) <- runStateT nest (S.empty,[])
+    -- The code can have an address that the panel takes the place of, which
+    -- nothing uses then
+    let used = Z.members body
+    guard (S.notMember (local dst) used)
     return Reduction{ rows = i, depth = k, columns = j, output = dst, seed = start, panel = packed
-                    , fields = [(name,arg) | (arg,name) <- reverse args, S.member (field name) used]
+                    , fields = [(name,arg) | (arg,name) <- reverse args, S.member name used]
                     , step = body
-                    , unused = S.fromList [n | n <- map local [i,k,j], S.notMember n used]
                     , factors = if packed == Nothing && start == 0 && not (isNegativeZero start)
                                 then dotted i k j statements term else Nothing }
   where
     limits = L.scheduleBounds proof
     unit e = any (\r -> case r of L.UnitStride x -> L.unwrap x == e; _ -> False) requirements
-    sum' = ref (made "sum")
+    sum' = Z.Id (made "sum")
     item n = made (local n ++ "_item")
-    field n = "self." ++ n
+    field n = Z.Id "self" Z..> n
 
     dotted i k j statements term = do
         ((a,ar,ak),(b,bk,bc)) <- L.productLayout i k j statements term
@@ -136,18 +125,18 @@ reduction local made (L.Nest scope domains checks _) proof (L.Interchange requir
             _ <- runStateT (value Nothing M.empty e) (S.empty,[])
             return [(e,want)]
 
-    argument :: String -> Argument -> Gen Value
+    argument :: Z.Ident -> Argument -> Gen Z.Expr
     argument s a = do
         (used,args) <- get
         case lookup a args of
-            Just n -> return (ref (field n))
+            Just n -> return (field n)
             Nothing -> do
                 let n = head [x | x <- iterate (++ "_") s, x `notElem` map snd args]
                 put (used,(a,n):args)
-                return (ref (field n))
-    invariant :: Expr -> Gen Value
+                return (field n)
+    invariant :: Expr -> Gen Z.Expr
     invariant e
-        | unit e = pure (lit "1")
+        | unit e = pure (Z.num (1 :: Int))
         | Just (i,_) <- find ((== e) . L.unwrap . snd) (M.toList limits) = argument (named e (local i ++ "_end")) (Limit i)
         | otherwise = argument (named e "stride") (Invariant e)
     named e other = case e of
@@ -155,40 +144,41 @@ reduction local made (L.Nest scope domains checks _) proof (L.Interchange requir
         Dot _ _ n -> local n
         _ -> other
 
-    mulAdd (V x xs) (V y ys) (V z zs) = V ("@mulAdd(f64, " ++ x ++ ", " ++ y ++ ", " ++ z ++ ")") (xs ++ ys ++ zs)
-    value :: Maybe Name -> Locals -> Expr -> Gen Value
+    mulAdd x y z = Z.at "mulAdd" [f64,x,y,z]
+    (i64,f64) = (Z.Lit "i64",Z.Lit "f64")
+    value :: Maybe Name -> Locals -> Expr -> Gen Z.Expr
     value packed env e = case L.unwrap e of
         call | Just (x,y,z) <- L.fmaArgs call ->
             mulAdd <$> value packed env x <*> value packed env y <*> value packed env z
         Var _ (NoQ n) | Just x <- M.lookup n env -> pure x
                       | M.member n scope -> invariant (L.unwrap e)
         dot@Dot{} -> invariant dot
-        Int _ n _ | n >= 0 -> pure (lit (show n))
-        Float _ f _ | not (isNaN f || isInfinite f) -> pure (lit ("@as(f64, " ++ show f ++ ")"))
+        Int _ n _ | n >= 0 -> pure (Z.num n)
+        Float _ f _ | not (isNaN f || isInfinite f) -> pure (Z.asType f64 (Z.num f))
         BinOp _ x op y -> do
             tok <- case op of Plus -> pure "+"; Minus -> pure "-"; Mult -> pure "*"; _ -> fail "operator"
             bin tok <$> value packed env x <*> value packed env y
         Call _ f (PosArg a (PosArg ix PosNil)) KwdNil | L.primitive f == Just primUArrayGetFloat -> do
             Just n <- pure (L.local a)
-            if packed == Just n then pure (ref (item n)) else do
-                V p ps <- argument (local n) (Buffer n)
-                V x xs <- value packed env ix
-                return (V (p ++ "[@intCast(" ++ x ++ ")]") (ps ++ xs))
+            if packed == Just n then pure (Z.Id (item n)) else do
+                p <- argument (local n) (Buffer n)
+                x <- value packed env ix
+                return (Z.Index p (Z.at "intCast" [x]))
         _ -> fail "unsupported expression"
 
-    -- The lines come out with the last one first
-    statement :: Maybe Name -> (Locals,[Line]) -> Stmt -> Gen (Locals,[Line])
+    -- The code comes out with the last statement first
+    statement :: Maybe Name -> (Locals,[Z.Stmt]) -> Stmt -> Gen (Locals,[Z.Stmt])
     statement packed (env,code) stmt = case stmt of
         Assign _ [PVar _ n (Just (TUnboxed _ t))] rhs | t == tInt || t == tFloat ->
-            value packed env rhs >>= bind n (local n) (if t == tInt then "i64" else "f64")
+            value packed env rhs >>= bind n (local n) (if t == tInt then i64 else f64)
         -- LoopOpt reconstructs induction variables from the reduction index
         AugAssign _ target PlusA rhs -> do
             Just n <- pure (L.local target)
             Just old <- pure (M.lookup n env)
             v <- bin "+" old <$> value packed env rhs
-            bind n (made (local n)) "i64" v
+            bind n (made (local n)) i64 v
         _ -> fail "unsupported statement"
       where
-        bind n s ty (V x xs) = do
+        bind n s t x = do
             name <- fresh s
-            return (M.insert n (ref name) env,Line name ("const " ++ name ++ ": " ++ ty ++ " = " ++ x ++ ";") xs : code)
+            return (M.insert n (Z.Id name) env,Z.Local name (Just t) x : code)

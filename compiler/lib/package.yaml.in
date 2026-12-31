@@ -96,7 +96,7 @@ library:
     - Acton.LambdaLifter
     - Acton.LoopOpt
     - Acton.ZigGen
-    - Acton.ZigTidy
+    - Acton.ZigSyntax
     - Acton.NameInfo
     - Acton.Names
     - Acton.Normalizer
