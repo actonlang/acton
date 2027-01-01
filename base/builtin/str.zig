@@ -16,7 +16,7 @@ const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
 const str_format = @import("str_format.zig");
 const common = @import("common.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const hasher = @import("hasher.zig");
 const ilist_tree = @import("ilist_tree.zig");
 const int = @import("int.zig");
@@ -3991,11 +3991,11 @@ fn LeafIterator(comptime T: type) type {
         fn __deserialize__(restored: ?*Self, state: *State) callconv(.c) *Self {
             const it = restored orelse it: {
                 const it = common.cleared(Self, .class, &methods);
-                dict.register(it, state);
+                serialize.register(it, state);
                 break :it it;
             };
             wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
-            it.nxt = dict.unboxed(state).val;
+            it.nxt = serialize.unboxed(state).val;
             it.leaf_end = 0;
             it.base = 0;
             return it;
@@ -4053,11 +4053,11 @@ const IteratorD_bytearray = extern struct {
     fn __deserialize__(restored: ?*IteratorD_bytearray, state: *State) callconv(.c) *IteratorD_bytearray {
         const it = restored orelse it: {
             const it = common.cleared(IteratorD_bytearray, common.kindOf(IteratorD_bytearray), &methods);
-            dict.register(it, state);
+            serialize.register(it, state);
             break :it it;
         };
         wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
-        it.nxt = dict.unboxed(state).val;
+        it.nxt = serialize.unboxed(state).val;
         return it;
     }
 

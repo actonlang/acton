@@ -811,8 +811,9 @@ fn Holder(comptime p: anytype) type {
 // The exports of a list. An entry is .{ name, &value }, .{ prefix, T } for
 // every pub declaration of the type T by prefix ++ its name, a type with a list
 // c_exports of its own, or a list. A prefix leaves out the tags of T for
-// ../c_checker.zig, such as c_name, and what C cannot use: types, numbers
-// without a type and the functions without the calling convention of C.
+// ../c_checker.zig, such as c_name, what the list exports by a name of its own,
+// and what C cannot use: types, numbers without a type and the functions
+// without the calling convention of C.
 pub fn exports(comptime list: anytype) []const Export {
     comptime var out: []const Export = &.{};
     inline for (list) |e| {
@@ -822,7 +823,7 @@ pub fn exports(comptime list: anytype) []const Export {
         } else if (@typeInfo(E) == .@"struct" and e.len == 2 and isName(@TypeOf(e[0]))) {
             if (@TypeOf(e[1]) == type) {
                 for (std.meta.declarations(e[1])) |n| {
-                    if (!std.mem.startsWith(u8, n, "c_") and isForC(@TypeOf(@field(e[1], n))))
+                    if (!std.mem.startsWith(u8, n, "c_") and isForC(@TypeOf(@field(e[1], n))) and !isListed(list, &@field(e[1], n)))
                         out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
                 }
             } else {
@@ -833,6 +834,14 @@ pub fn exports(comptime list: anytype) []const Export {
         }
     }
     return out;
+}
+
+// Whether a list has an entry .{ name, p }
+fn isListed(comptime list: anytype, comptime p: anytype) bool {
+    inline for (list) |e| {
+        if (@typeInfo(@TypeOf(e)) == .@"struct" and e.len == 2 and @TypeOf(e[1]) == @TypeOf(p) and e[1] == p) return true;
+    }
+    return false;
 }
 
 fn isForC(comptime T: type) bool {

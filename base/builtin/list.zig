@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const common = @import("common.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const Float = @import("float.zig").Float;
 // Only a fresh, statically typed literal can acquire a numeric tag.
@@ -187,19 +187,19 @@ pub const List = extern struct {
     }
 
     pub fn __serialize__(l: *List, state: *State) callconv(.c) void {
-        if (dict.serializedBefore(l, class_id, state)) return;
+        if (serialize.serializedBefore(l, class_id, state)) return;
         c.@"$val_serialize"(class_id, &l.length, state);
         for (0..l.len()) |i| common.stepSerialize(l.at(i), state);
     }
 
     pub fn __deserialize__(restored: ?*List, state: *State) callconv(.c) *List {
         const row = state.takeRow();
-        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
         const n: i64 = @bitCast(@intFromPtr(row.blob()[0]));
         checkLen(n);
         const l = restored orelse List.sized(n);
         l.class = &c.B_listG_methods;
-        dict.register(l, state);
+        serialize.register(l, state);
         l.length = n;
         l.capacity = n;
         // The --db restore fills a list that an earlier pass allocated
@@ -684,12 +684,12 @@ pub const IteratorD_list = extern struct {
     fn __deserialize__(restored: ?*IteratorD_list, state: *State) callconv(.c) *IteratorD_list {
         const it = restored orelse it: {
             const it = common.cleared(IteratorD_list, common.kindOf(IteratorD_list), &methods);
-            dict.register(it, state);
+            serialize.register(it, state);
             break :it it;
         };
         wbar.store(&it.src, common.stepDeserialize(state));
         wbar.store(&it.data, sourceOf(it.src));
-        it.nxt = dict.unboxed(state).val;
+        it.nxt = serialize.unboxed(state).val;
         return it;
     }
 
@@ -913,6 +913,7 @@ pub const c_exports = .{
     .{ "B_listD_", List },
     .{ "B_list_bool", &List.bool },
     .{ "B_list_base_append", &Entry.append },
+    .{ "B_listD_extend", &List.extend },
     .{ "B_list_base_extend", &List.extend },
     .{ "B_list_base_setitem", &List.setitem },
     .{ "B_list_base_delitem", &List.delitem },

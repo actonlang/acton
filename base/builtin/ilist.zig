@@ -4,7 +4,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const ilist_tree = @import("ilist_tree.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
@@ -266,7 +266,7 @@ pub const IteratorD_ilist = extern struct {
 // row before its attributes are restored, as they may lead back to it
 fn unfilled(comptime T: type, class: *const anyopaque, state: *State) *T {
     const x = common.cleared(T, common.kindOf(T), class);
-    dict.register(x, state);
+    serialize.register(x, state);
     return x;
 }
 

@@ -8,7 +8,7 @@ const std = @import("std");
 const common = @import("common.zig");
 const hash_table = @import("hash_table.zig");
 const slot_table = @import("slot_table.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const iset = @import("iset.zig");
 const registration = @import("registration.zig");
@@ -61,15 +61,15 @@ pub const Set = extern struct {
     }
 
     pub fn __serialize__(s: *Set, state: *State) callconv(.c) void {
-        if (!dict.serializedBefore(s, class_id, state)) serializeSlots(&s.val, class_id, state);
+        if (!serialize.serializedBefore(s, class_id, state)) serializeSlots(&s.val, class_id, state);
     }
 
     pub fn __deserialize__(restored: ?*Set, state: *State) callconv(.c) *Set {
         const row = state.takeRow();
-        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
         const s = restored orelse common.cleared(Set, common.kindOf(Set), &c.B_setG_methods);
         s.class = &c.B_setG_methods;
-        dict.register(s, state);
+        serialize.register(s, state);
         deserializeSlots(&s.val, row, state);
         return s;
     }
@@ -216,14 +216,14 @@ pub const IteratorD_set = extern struct {
     fn __deserialize__(restored: ?*IteratorD_set, state: *State) callconv(.c) *IteratorD_set {
         const it = restored orelse it: {
             const it = common.cleared(IteratorD_set, common.kindOf(IteratorD_set), &methods);
-            dict.register(it, state);
+            serialize.register(it, state);
             break :it it;
         };
         const s: *Set = @ptrCast(@alignCast(common.stepDeserialize(state).?));
         if (s.class != &c.B_setG_methods and s.class != &c.B_isetG_methods)
             common.raise(&c.B_ValueErrorG_methods, "set iterator source is not a set");
         wbar.store(&it.src, s);
-        it.nxt = @max(1, @as(u64, @bitCast(dict.unboxed(state).val)));
+        it.nxt = @max(1, @as(u64, @bitCast(serialize.unboxed(state).val)));
         return it;
     }
 
@@ -444,7 +444,7 @@ pub fn deserializeSlots(s: *Slots, row: *Row, state: *State) void {
     t.pop_from = blob[3];
     var first: ?Element = null;
     for (t.entries()[0 .. s.mask + 1], 0..) |*e, i| {
-        const hash: u64 = @bitCast(dict.unboxed(state).val);
+        const hash: u64 = @bitCast(serialize.unboxed(state).val);
         const key = common.stepDeserialize(state);
         const entry: Element = if (key == null and hash == deleted_hash) .none else .{ .key = key, .hash = hash };
         // An element in slot 0, of a set that was serialized when that slot

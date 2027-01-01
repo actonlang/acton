@@ -76,10 +76,7 @@ pub const Tuple = extern struct {
     // A row of the size, then the components, or a row of the first row of an
     // earlier serialization of self
     fn __serialize__(self: *Tuple, state: *State) callconv(.c) void {
-        if (serialize.previous(self, state)) |first| {
-            var row = first;
-            return c.@"$val_serialize"(-serial_id, &row, state);
-        }
+        if (serialize.serializedBefore(self, serial_id, state)) return;
         var len: i64 = self.size;
         c.@"$val_serialize"(serial_id, &len, state);
         for (self.components()[0..@intCast(self.size)]) |x| common.stepSerialize(x, state);
@@ -87,9 +84,8 @@ pub const Tuple = extern struct {
 
     fn __deserialize__(_: ?*Tuple, state: *State) callconv(.c) ?*Tuple {
         const row = state.takeRow();
-        const word: i64 = @bitCast(@intFromPtr(row.blob()[0]));
-        if (row.class_id < 0) return @ptrCast(@alignCast(serialize.byRow(word, state)));
-        const len: c_int = @truncate(word);
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        const len: c_int = @truncate(@as(i64, @bitCast(@intFromPtr(row.blob()[0]))));
         const n: usize = @intCast(len);
         const res: *Tuple = @ptrCast(@alignCast(common.make(.normal, &methods, @sizeOf(Tuple) + n * @sizeOf(Word))));
         serialize.register(res, state);

@@ -29,7 +29,7 @@ const Kind = common.Kind;
 const Serializable = class_hierarchy.Serializable;
 const NoneType = common.Opaque("struct B_NoneType");
 const Value = common.Opaque("struct B_value");
-const Dict = common.Opaque("struct B_dict");
+const Dict = @import("dict.zig").Dict;
 const HashableInt = common.Opaque("struct B_HashableD_int");
 
 const Bytes = common.Bytes;
@@ -59,9 +59,6 @@ pub const c = struct {
     pub extern fn free(p: ?*anyopaque) void;
     pub extern var B_HashableG_methods: Class;
     pub extern var B_HashableD_intG_witness: *HashableInt;
-    pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
-    pub extern fn B_dictD_get(dict: *Dict, key: Word, deflt: Word) Word;
-    pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern fn actBytesRead(b: *Bytes, copy: *volatile ?[*]u8) [*]const u8;
     pub extern fn actBytesUnfilled(len: i64) *Bytes;
 };
@@ -132,32 +129,55 @@ var word_witness: WordWitness = .{ .class = &word_class };
 
 // The dict of done ////////////////////////////////////////////////////////////
 
+// The objects that are serialized or restored, with the numbers of their rows
 fn doneOf(state: *State) *Dict {
     return @ptrCast(@alignCast(state.done));
 }
 
-fn setItem(state: *State, key: Word, value: Word) void {
-    _ = c.B_dict_base_setitem(doneOf(state), key, value);
+// Whether x, of class id, has been serialized: then a row refers to the first
+// time. Else x is registered under the number of the next row.
+pub fn serializedBefore(x: Word, id: c_int, state: *State) bool {
+    if (doneOf(state).get(x, null)) |first| {
+        const row_no: *common.Int = @ptrCast(@alignCast(first));
+        valSerialize(-id, &row_no.val, state);
+        return true;
+    }
+    _ = doneOf(state).setitem(x, int.boxed(state.row_no));
+    return false;
 }
 
-// The number of the first row of an earlier serialization of x, or null
-// after it records that the rows of x start at the next row
-pub fn previous(x: Word, state: *State) ?i64 {
-    if (c.B_dictD_get(doneOf(state), x, null)) |prev| return @as(*common.Int, @ptrCast(@alignCast(prev))).val;
-    setItem(state, x, int.boxed(state.row_no));
-    return null;
+// The object that row, from serializedBefore, stands for
+pub fn restoredBefore(row: *Row, state: *State) Word {
+    if (row.class_id >= 0) return null;
+    return byRow(@bitCast(@intFromPtr(row.blob()[0])), state);
 }
 
-// The object that a deserialization made of the rows from row on
-pub fn byRow(row: i64, state: *State) Word {
-    return c.B_dictD_get(doneOf(state), int.boxed(row), null);
+// The object that a deserialization made of the rows from row_no on
+pub fn byRow(row_no: i64, state: *State) Word {
+    return doneOf(state).get(int.boxed(row_no), null);
+}
+
+// The next object, an int
+pub fn unboxed(state: *State) *common.Int {
+    return @ptrCast(@alignCast(stepDeserialize(state).?));
 }
 
 // $DREGISTER in common.h: registers x, which a deserializer allocated, under
 // the number of its row, before its attributes are restored: they may lead
 // back to it
 pub fn register(x: Word, state: *State) void {
-    setItem(state, int.boxed(state.row_no - 1), x);
+    _ = doneOf(state).setitem(int.boxed(state.row_no - 1), x);
+}
+
+// The idict or iset to restore, registered under the number of its row
+pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *State) *D {
+    const d = restored orelse d: {
+        const d = common.cleared(D, common.kindOf(D), class);
+        register(d, state);
+        break :d d;
+    };
+    d.class = class;
+    return d;
 }
 
 // $dregister, register for Zig outside base, which cannot use the macro
@@ -170,7 +190,7 @@ fn newState(hashwit: *anyopaque, globmap: ?*const Globmap, row_no: i64, row: ?*R
     const state: *State = @ptrCast(@alignCast(c.acton_malloc(@sizeOf(State)) orelse common.raiseNoMemory()));
     state.* = .{
         .name = null,
-        .done = c.B_dictG_new(@ptrCast(@alignCast(hashwit)), null, null),
+        .done = Dict.new(@ptrCast(@alignCast(hashwit)), null, null),
         .globmap = globmap,
         .row_no = row_no,
         .row = row,
@@ -249,10 +269,7 @@ fn stepSerialize(self: Word, state: *State) callconv(.c) void {
         var key: i64 = @bitCast(@intFromPtr(globmap(self)));
         if (key < 0) return valSerialize(-class_id, &key, state);
     }
-    if (previous(self, state)) |first| {
-        var row = first;
-        return valSerialize(-class_id, &row, state);
-    }
+    if (serializedBefore(self, class_id, state)) return;
     _ = addHeader(class_id, 0, state);
     x.class.__serialize__.?(x, state);
 }
@@ -271,7 +288,7 @@ fn stepDeserialize(state: *State) callconv(.c) Word {
     // Classes with recursive fields register before they restore them. The
     // decoders of scalars return a value without doing so, but the serializer
     // can still emit back references to their boxes.
-    setItem(state, int.boxed(key), res);
+    _ = doneOf(state).setitem(int.boxed(key), res);
     return res;
 }
 

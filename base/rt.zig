@@ -428,9 +428,9 @@ pub inline fn newTuple(values: []const Word) *tuple {
 pub fn newList(values: []const Word) *B.list {
     const l = c.B_listD_new(@intCast(values.len));
     l.length = @intCast(values.len);
-    if (values.len > 0) {
-        wbar.range(@ptrCast(l.data.?), values.len * @sizeOf(Word));
-        @memcpy(l.data.?[0..values.len], values);
+    if (l.data) |data| {
+        wbar.range(@ptrCast(data), values.len * @sizeOf(Word));
+        @memcpy(data[0..values.len], values);
     }
     return @ptrCast(l);
 }

@@ -14,7 +14,7 @@ const common = @import("common.zig");
 const class_hierarchy = @import("class_hierarchy.zig");
 const none = @import("none.zig");
 const Bool = @import("bool.zig").Bool;
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -334,12 +334,12 @@ fn HiddenClass(comptime name: []const u8, comptime Object: type, comptime Init: 
 }
 
 // The class struct of a hidden exception, with the descriptor of its objects
-fn hiddenClass(comptime C: type, comptime Object: type, comptime name: [:0]const u8, init: anytype, serialize: anytype, deserialize: anytype) C {
+fn hiddenClass(comptime C: type, comptime Object: type, comptime name: [:0]const u8, init: anytype, write: anytype, read: anytype) C {
     return .{
         .class = .{ .name = name, .descriptor = common.descriptor(Object), .superclass = &c.B_ExceptionG_methods },
         .__init__ = init,
-        .__serialize__ = serialize,
-        .__deserialize__ = deserialize,
+        .__serialize__ = write,
+        .__deserialize__ = read,
     };
 }
 
@@ -350,7 +350,7 @@ fn deserializeInto(comptime T: type, self: ?*T, class: *const anyopaque, state: 
     if (self) |e| return e;
     const s = state orelse return null;
     const e = common.cleared(T, .normal, class);
-    dict.register(e, s);
+    serialize.register(e, s);
     return e;
 }
 

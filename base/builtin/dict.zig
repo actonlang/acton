@@ -7,6 +7,7 @@ const hash_table = @import("hash_table.zig");
 const idict = @import("idict.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
+const serialize = @import("serialize.zig");
 const wbar = @import("../rts/wbar.zig");
 
 const Word = common.Word;
@@ -165,7 +166,7 @@ pub const Dict = extern struct {
     pub const c_name = "struct B_dict";
     pub const c_fields = .{ .val = "" };
 
-    fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
+    pub fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
         const d = common.new(Dict{ .class = &c.B_dictG_methods, .val = .{ .hashwit = hashwit } });
         d.addItems(wit, iterable);
         return d;
@@ -210,7 +211,7 @@ pub const Dict = extern struct {
     }
 
     pub fn __serialize__(d: *Dict, state: *State) callconv(.c) void {
-        if (serializedBefore(d, class_id, state)) return;
+        if (serialize.serializedBefore(d, class_id, state)) return;
         if (intWitness(d.val.hashwit))
             serializeMap(d.integers(), class_id, state)
         else
@@ -219,10 +220,10 @@ pub const Dict = extern struct {
 
     pub fn __deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
         const row = state.takeRow();
-        if (restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
         const d = restored orelse common.cleared(Dict, common.kindOf(Dict), &c.B_dictG_methods);
         d.class = &c.B_dictG_methods;
-        register(d, state);
+        serialize.register(d, state);
         deserializeMap(&d.val, row, state, true);
         return d;
     }
@@ -250,7 +251,7 @@ pub const Dict = extern struct {
         return &(d.val.lookup(key) orelse return null).value;
     }
 
-    fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
+    pub fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
         return if (intWitness(d.val.hashwit)) d.raw().setitem(int.value(i64, key.?), value) else d.boxed().setitem(key, value);
     }
 
@@ -420,13 +421,13 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         fn __deserialize__(restored: ?*Self, state: *State) callconv(.c) *Self {
             const it = restored orelse it: {
                 const it = common.cleared(Self, common.kindOf(Self), &methods);
-                register(it, state);
+                serialize.register(it, state);
                 break :it it;
             };
             wbar.store(&it.src, common.stepDeserialize(state));
             wbar.store(&it.data, sourceOf(it.src));
             it.class = methodsFor(it.data);
-            it.nxt = @truncate(unboxed(state).val);
+            it.nxt = @truncate(serialize.unboxed(state).val);
             return it;
         }
 
@@ -755,7 +756,7 @@ fn restoreTable(comptime E: type, state: *State, size: i64, usable: i64, nentrie
             e.* = .none;
             continue;
         }
-        const hash = unboxed(state);
+        const hash = serialize.unboxed(state);
         const key = common.stepDeserialize(state);
         if (E == IntEntry) {
             e.key = int.value(i64, key.?);
@@ -766,54 +767,6 @@ fn restoreTable(comptime E: type, state: *State, size: i64, usable: i64, nentrie
         e.value = common.stepDeserialize(state);
     }
     return @ptrCast(t);
-}
-
-// Rows ///////////////////////////////////////////////////////////////////////
-
-// The objects that are serialized or restored, with the numbers of their rows
-fn doneOf(state: *State) *Dict {
-    return @ptrCast(@alignCast(state.done));
-}
-
-pub fn unboxed(state: *State) *common.Int {
-    return @ptrCast(@alignCast(common.stepDeserialize(state).?));
-}
-
-// Serialize the number of the row of x, a dict or a set of class id, if it has
-// been serialized. Else register x under the number of the next row.
-pub fn serializedBefore(x: Word, id: c_int, state: *State) bool {
-    if (doneOf(state).get(x, null)) |row_no| {
-        const row: *common.Int = @ptrCast(@alignCast(row_no));
-        c.@"$val_serialize"(-id, &row.val, state);
-        return true;
-    }
-    _ = doneOf(state).setitem(x, int.boxed(state.row_no));
-    return false;
-}
-
-// The object that row, from serializedBefore, stands for
-pub fn restoredBefore(row: *Row, state: *State) ?*anyopaque {
-    if (row.class_id >= 0) return null;
-    const row_no: i64 = @bitCast(@intFromPtr(row.blob()[0]));
-    return doneOf(state).get(int.boxed(row_no), null).?;
-}
-
-// The idict or iset to restore, registered under the number of its row
-pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *State) *D {
-    const d = restored orelse d: {
-        const d = common.cleared(D, common.kindOf(D), class);
-        register(d, state);
-        break :d d;
-    };
-    d.class = class;
-    return d;
-}
-
-// $DREGISTER in common.h: register x, which a deserializer allocated, under
-// the number of its row before its attributes are restored, as they may lead
-// back to it
-pub fn register(x: Word, state: *State) void {
-    _ = doneOf(state).setitem(int.boxed(state.row_no - 1), x);
 }
 
 // The classes of the tables //////////////////////////////////////////////////
@@ -911,6 +864,7 @@ pub const c_exports = .{
     .{ "B_dictD_", Dict },
     .{ "B_dict_bool", &Dict.bool },
     .{ "B_dict_base_contains", &Dict.contains },
+    .{ "B_dictD_get", &Dict.get },
     .{ "B_dict_base_get", &Dict.get },
     .{ "B_dict_base_getitem", &Dict.getitem },
     .{ "B_dict_base_setitem", &Dict.setitem },

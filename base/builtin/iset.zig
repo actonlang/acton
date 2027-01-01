@@ -9,6 +9,7 @@ const hash_table = @import("hash_table.zig");
 const hash_tree = @import("hash_tree.zig");
 const slot_table = @import("slot_table.zig");
 const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const idict = @import("idict.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
@@ -70,7 +71,7 @@ pub const Iset = extern struct {
     }
 
     pub fn __deserialize__(restored: ?*Iset, state: *State) callconv(.c) *Iset {
-        const s = dict.restoredValue(Iset, &c.B_isetG_methods, restored, state);
+        const s = serialize.restoredValue(Iset, &c.B_isetG_methods, restored, state);
         set.deserializeSlots(&s.val, state.takeRow(), state);
         return s;
     }

@@ -12,7 +12,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -88,7 +88,7 @@ pub const Range = extern struct {
     // was serialized before: a range is an iterator, so two references to
     // one range must give one range back.
     pub fn __serialize__(self: *Range, state: *State) callconv(.c) void {
-        if (dict.serializedBefore(self, serial_id, state)) return;
+        if (serialize.serializedBefore(self, serial_id, state)) return;
         const row = c.@"$add_header"(serial_id, 3, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.nxt)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.step)));
@@ -97,7 +97,7 @@ pub const Range = extern struct {
 
     pub fn __deserialize__(_: ?*Range, state: *State) callconv(.c) *Range {
         const row = state.takeRow();
-        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
         if (row.blob_size != 3) common.raise(&c.B_ValueErrorG_methods, "invalid serialized range");
         const res = common.new(Range{
             .class = &c.B_rangeG_methods,
@@ -105,7 +105,7 @@ pub const Range = extern struct {
             .step = @bitCast(@intFromPtr(row.blob()[1])),
             .remaining = @bitCast(@intFromPtr(row.blob()[2])),
         });
-        dict.register(res, state);
+        serialize.register(res, state);
         return res;
     }
 

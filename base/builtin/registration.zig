@@ -50,6 +50,7 @@ const fixed = .{
     .{ "TUPLE_ID", 11, "B_tupleG_methods" },
     .{ "BYTEARRAY_ID", 12, "B_bytearrayG_methods" },
     .{ "BYTES_ID", 13, "B_bytesG_methods" },
+    .{ "SLICE_ID", 18, "B_sliceG_methods" },
     .{ "STRITERATOR_ID", 22, "B_IteratorD_strG_methods" },
     .{ "BYTESITERATOR_ID", 93, "B_IteratorD_bytesG_methods" },
     .{ "BYTEARRAYITERATOR_ID", 94, "B_IteratorD_bytearrayG_methods" },

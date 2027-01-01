@@ -7,6 +7,7 @@ const common = @import("common.zig");
 const hash_table = @import("hash_table.zig");
 const hash_tree = @import("hash_tree.zig");
 const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
@@ -78,7 +79,7 @@ pub const Idict = extern struct {
     }
 
     pub fn __deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
-        const d = dict.restoredValue(Idict, &c.B_idictG_methods, restored, state);
+        const d = serialize.restoredValue(Idict, &c.B_idictG_methods, restored, state);
         dict.deserializeMap(&d.val, state.takeRow(), state, false);
         return d;
     }
@@ -167,7 +168,7 @@ pub fn iteratorClass(
     comptime Value: type,
     comptime class: *const common.IteratorClass(Value.Iter, Value),
     comptime name: [:0]const u8,
-    comptime serialize: *const fn (*Value.Iter, *State) callconv(.c) void,
+    comptime write: *const fn (*Value.Iter, *State) callconv(.c) void,
     comptime read: anytype,
 ) common.IteratorClass(Value.Iter, Value) {
     const own = struct {
@@ -178,7 +179,7 @@ pub fn iteratorClass(
         fn deserialize(restored: ?*Value.Iter, state: *State) callconv(.c) *Value.Iter {
             const it = restored orelse it: {
                 const it = common.cleared(Value.Iter, common.kindOf(Value.Iter), class);
-                dict.register(it, state);
+                serialize.register(it, state);
                 break :it it;
             };
             wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
@@ -195,7 +196,7 @@ pub fn iteratorClass(
     return .{
         .class = .{ .name = name, .descriptor = common.descriptor(Value.Iter), .superclass = &c.B_IteratorG_methods },
         .__init__ = &own.init,
-        .__serialize__ = serialize,
+        .__serialize__ = write,
         .__deserialize__ = &own.deserialize,
         .__next__ = &Value.Iter.Next(read).next,
     };
