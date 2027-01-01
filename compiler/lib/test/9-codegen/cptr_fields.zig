@@ -70,7 +70,7 @@ const Handle = extern struct {
             const new_: ?*Handle = rt.new(Handle, &methods);
             rt.clearOptionals("optional_cptr_fieldsQ_Handle_0", new_);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.p = rt.deserializeRaw(B.cptr, state);
@@ -80,7 +80,7 @@ const Handle = extern struct {
     }
 
     fn new(G_1: ?*anyopaque) callconv(.c) ?*Handle {
-        const tmp: ?*Handle = @ptrCast(rt.new(Handle, &methods));
+        const tmp: ?*Handle = rt.new(Handle, &methods);
         rt.clearOptionals("optional_cptr_fieldsQ_Handle_0", tmp);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
@@ -127,7 +127,7 @@ fn same(p: ?*anyopaque, q: ?*anyopaque) callconv(.c) bool {
 fn describe(ps: ?*B.list, q: ?*anyopaque) callconv(.c) ?*B.str {
     const W_describe_17: ?*B.Show = @ptrCast(B.ShowD_cptr.witness.*);
     const W_describe_4: ?*B.Show = @ptrCast(@alignCast(W_89module));
-    const N_5tmp: ?*B.str = @ptrCast(@alignCast(B.str.add(B.str.new(W_describe_4, ps), B.str.new(W_describe_17, B.cptr.box(q)))));
+    const N_5tmp: ?*B.str = B.str.add(B.str.new(W_describe_4, ps), B.str.new(W_describe_17, B.cptr.box(q)));
     return N_5tmp;
 }
 
@@ -203,16 +203,16 @@ const L_1proc = extern struct {
     const layout = rt.closureLayout(L_1proc, &methods, &L_1proc.fields);
 
     fn __serialize__(self: ?*L_1proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_1proc.layout, state);
+        rt.closure_serialize(self, &L_1proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_1proc, state: ?*rt.State) callconv(.c) ?*L_1proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_1proc.layout, state)));
+        return rt.closure_deserialize(self, &L_1proc.layout, state);
     }
 
     fn new(G_1: ?*Conn, G_2: ?*anyopaque) callconv(.c) ?*L_1proc {
-        const tmp: ?*L_1proc = @ptrCast(rt.new(L_1proc, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_1proc = rt.new(L_1proc, &methods);
+        tmp.?.self = G_1;
         tmp.?.h = G_2;
         return tmp;
     }
@@ -247,16 +247,16 @@ const L_2proc = extern struct {
     const layout = rt.closureLayout(L_2proc, &methods, &L_1proc.fields);
 
     fn __serialize__(self: ?*L_2proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_2proc.layout, state);
+        rt.closure_serialize(self, &L_2proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_2proc, state: ?*rt.State) callconv(.c) ?*L_2proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_2proc.layout, state)));
+        return rt.closure_deserialize(self, &L_2proc.layout, state);
     }
 
     fn new(G_1: ?*Conn, G_2: ?*anyopaque) callconv(.c) ?*L_2proc {
-        const tmp: ?*L_2proc = @ptrCast(rt.new(L_2proc, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_2proc = rt.new(L_2proc, &methods);
+        tmp.?.self = G_1;
         tmp.?.h = G_2;
         return tmp;
     }
@@ -353,7 +353,7 @@ const Conn = extern struct {
         const self: ?*Conn = self0 orelse create: {
             const new_: ?*Conn = rt.new(Conn, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         _ = B.Actor.methods.__deserialize__.?(@as(?*B.Actor, @ptrCast(@alignCast(self))), state);
@@ -367,7 +367,7 @@ const Conn = extern struct {
     }
 
     fn new() callconv(.c) ?*Conn {
-        const tmp: ?*Conn = @ptrCast(rt.new(Conn, &methods));
+        const tmp: ?*Conn = rt.new(Conn, &methods);
         _ = methods.__init__.?(tmp);
         return tmp;
     }

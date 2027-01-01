@@ -48,14 +48,14 @@ const Base = extern struct {
         const self: ?*Base = self0 orelse create: {
             const new_: ?*Base = rt.new(Base, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         return self;
     }
 
     fn new() callconv(.c) ?*Base {
-        const tmp: ?*Base = @ptrCast(rt.new(Base, &methods));
+        const tmp: ?*Base = rt.new(Base, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp);
         return tmp;
@@ -116,14 +116,14 @@ const Deriv = extern struct {
         const self: ?*Deriv = self0 orelse create: {
             const new_: ?*Deriv = rt.new(Deriv, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         return self;
     }
 
     fn new() callconv(.c) ?*Deriv {
-        const tmp: ?*Deriv = @ptrCast(rt.new(Deriv, &methods));
+        const tmp: ?*Deriv = rt.new(Deriv, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp);
         return tmp;

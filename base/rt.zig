@@ -1157,7 +1157,11 @@ pub inline fn closure(comptime Refs: type, methods: anytype, refs: @FieldType(Re
 pub const ClosureField = serialize.ClosureField;
 pub const ClosureLayout = serialize.ClosureLayout;
 pub const closure_serialize = c.@"$closure_serialize";
-pub const closure_deserialize = c.@"$closure_deserialize";
+
+// self, or a new closure if it is null, with the captures that state has next
+pub inline fn closure_deserialize(self: anytype, layout: *const ClosureLayout, state: ?*State) @TypeOf(self) {
+    return @ptrCast(@alignCast(c.@"$closure_deserialize"(self, layout, state)));
+}
 
 pub fn closureLayout(comptime T: type, methods: anytype, fields: []const ClosureField) ClosureLayout {
     return .{
@@ -1363,6 +1367,11 @@ fn Jump(comptime name: []const u8) type {
 pub const register = c.@"$register";
 pub const step_serialize = c.@"$step_serialize";
 pub const step_deserialize = c.@"$step_deserialize";
+
+// Stores the next value of state in slot, a field that holds a reference
+pub inline fn deserialize(slot: anytype, state: ?*State) void {
+    store(slot, @ptrCast(@alignCast(step_deserialize(state))));
+}
 
 pub inline fn serializeRaw(comptime Box: type, value: anytype, state: ?*State) void {
     c.@"$val_serialize"(Box.id, @ptrCast(@constCast(value)), state);

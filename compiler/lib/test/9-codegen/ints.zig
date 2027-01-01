@@ -28,7 +28,7 @@ var bigint_u64_overflow: ?*B.bigint = null;
 var xint_i64_min_minus1: ?*B.bigint = null;
 
 fn __init___g0() void {
-    @setEvalBranchQuota(2230);
+    @setEvalBranchQuota(1990);
     int64_min = -9223372036854775808;
     int64_max = 9223372036854775807;
     int32_min = -2147483648;
@@ -45,10 +45,10 @@ fn __init___g0() void {
     uint16_max = 65535;
     uint8_min = 0;
     uint8_max = 255;
-    bigint_small = @ptrCast(@alignCast(B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(42))))));
-    bigint_neg_small = @ptrCast(@alignCast(B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(-1))))));
-    bigint_i64_max = @ptrCast(@alignCast(B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(9223372036854775807))))));
-    bigint_i64_min = @ptrCast(@alignCast(B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(-9223372036854775808))))));
+    bigint_small = B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(42))));
+    bigint_neg_small = B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(-1))));
+    bigint_i64_max = B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(9223372036854775807))));
+    bigint_i64_min = B.bigint.fromatom(@ptrCast(@alignCast(B.int.box(-9223372036854775808))));
     bigint_i64_underflow = @ptrCast(@alignCast(rt.bigintText("-9223372036854775809")));
     bigint_u64_edge = B.bigint.new(@ptrCast(@alignCast(B.u64.box(18446744073709551615))), null);
     bigint_u64_edge_minus1 = B.bigint.new(@ptrCast(@alignCast(B.u64.box(18446744073709551614))), null);

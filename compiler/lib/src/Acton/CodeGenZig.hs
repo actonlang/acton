@@ -612,11 +612,10 @@ refType env (Call _ f _ KwdNil)
                                         ("ConstructionBegin", refTo (btn env "B_Actor")) ]
 refType env (Call _ (TApp _ (Var _ q) [t]) PosNil KwdNil)
   | q == primNEWACTOR               = knownRef env t
-refType env e@(Call _ f _ KwdNil)
+refType env e@(Call _ f p KwdNil)
   | Var _ q <- CG.stripTApp f, not (isPrim q),
     Just NClass{} <- nameInfo env q = knownRef env (typeOf env e)
-  | Var _ q <- CG.stripTApp f, isJust (builtinCallPrimitive q)
-                                    = Nothing
+  | Just w <- builtinWorker f p     = workerRef env w
   | CG.containsGeneratedMethodCall env e
                                     = Nothing
   | otherwise                       = callRef env f
@@ -635,6 +634,17 @@ refType _ _                         = Nothing
 
 isPrim (GName m _)                  = m == mPrim
 isPrim _                            = False
+
+-- The type of the reference that builtin worker w returns, as zWorker declares
+-- it. That of a container's element is known to the caller only.
+workerRef env w
+  | known (bwABI w), TCon{} <- t    = knownRef env t
+  | otherwise                       = Nothing
+  where TFun _ _ _ _ t              = sctype (bwSchema w)
+        known OptionalShow{}        = False
+        known ListBuild{}           = False
+        known ListInplace           = False
+        known _                     = take 2 (bwCName w) == "B_"
 
 knownRef env t
   | B.isUnboxable (boxedRepType t)  = Nothing
@@ -1388,27 +1398,29 @@ declClosure env n q b               = concat [ declDecl env d{ dname = methodnam
           | otherwise               = define closureLayout (rt "closureLayout" .$ [struct n, tableRef env (NoQ n), Z.Addr (if null props then Z.Items [] else own owner closureFields)])
         self                        = gen env (tCon tc)
         parameters                  = serialParams env self
-        codec f                     = rt f .$ [ptrCast (genLocal env selfParam), Z.Addr (own n closureLayout), genLocal env stateParam]
+        codec f                     = rt f .$ [genLocal env selfParam, Z.Addr (own n closureLayout), genLocal env stateParam]
         serializer
           | hasVectorCapture        = declSerialize env n tc props []
           | otherwise               = [ cFn (defName env (methodname n serializeKW)) parameters void [ Z.Do (codec "closure_serialize") ],
                                         zExport env (methodname n serializeKW) ]
         deserializer
           | hasVectorCapture        = declDeserialize env n tc props []
-          | otherwise               = [ cFn (defName env (methodname n deserializeKW)) parameters self [ ret (cast (codec "closure_deserialize")) ],
+          | otherwise               = [ cFn (defName env (methodname n deserializeKW)) parameters self [ ret (codec "closure_deserialize") ],
                                         zExport env (methodname n deserializeKW) ]
         TFun _ _ r _ _              = sctype $ fst $ schemaOf env (eVar n)
         conPars                     = pPar paramNames r
+        parTypes                    = zip (bound conPars) (map snd (genPars env conPars))
         captures                    = concat [ drop 1 (bound p) | Decl _ ds <- b, Def{dname=i,pos=p} <- ds, i == initKW ]
         assignments
           | Data.List.sort captures == Data.List.sort (map fst props), length captures == length (bound conPars)
                                     = [ set (gen env tmpV .?. cnameStr i) (capture i arg) | (i,arg) <- zip captures (bound conPars) ]
           | otherwise               = error "Internal error CodeGenZig.declClosure: capture/constructor mismatch"
         capture i arg
-          | Just t <- lookup i props, B.isUnboxable (boxedRepType t) = genLocal env arg
+          | Just t <- lookup i props, lookup arg parTypes == Just (storageType env t)
+                                    = genLocal env arg
           | otherwise               = cast (genLocal env arg)
         constructor                 = [ cFn (defName env (Derived n suffixNew)) (genPars env conPars) self
-                                          (Z.Local (zident tmpV) (Just self) (ptrCast (act_new env n)) : assignments ++ [ ret (gen env tmpV) ]),
+                                          (Z.Local (zident tmpV) (Just self) (act_new env n) : assignments ++ [ ret (gen env tmpV) ]),
                                         zExport env (Derived n suffixNew) ]
 
 -- The body of __get_attr__(self, name): one branch per property, comparing the
@@ -1472,7 +1484,7 @@ declDeserialize env n c props sup_c = [ cFn (defName env f) (genPars env pars) (
   where create                      = valueOf "create" (Z.Local (local env new) (Just (gen env (tCon c))) (act_new env n) :
                                                         optMaskClear env n (genLocal env new) ++
                                                         [ Z.Guard (binary "==" (genLocal env st) nil) (ret (genLocal env new)),
-                                                          Z.Do (rt "dregister" .$ [ptrCast (genLocal env new), genLocal env st]) ]) (genLocal env new)
+                                                          Z.Do (rt "dregister" .$ [genLocal env new, genLocal env st]) ]) (genLocal env new)
         f                           = methodname n deserializeKW
         pars                        = PosPar self0 (Just $ tCon c) Nothing $ PosPar st (Just tSerialstate) Nothing PosNIL
         st                          = name "state"
@@ -1489,14 +1501,14 @@ declDeserialize env n c props sup_c = [ cFn (defName env f) (genPars env pars) (
            | t == tFixed8           = set (field i) (toVector env object)
            | B.isUnboxable t        = set (field i) (rt "deserializeRaw" .$ [boxType env t, genLocal env st])
            -- The --db restore fills objects that an earlier pass allocated
-           | otherwise              = store (field i) (cast object)
+           | otherwise              = Z.Do (rt "deserialize" .$ [Z.Addr (field i), genLocal env st])
 
 -- lv = v with the write barrier
 store lv v                          = Z.Do (rt "store" .$ [Z.Addr lv, v])
 
 declCon env n q b
   | CG.hasConstructor env n b       = [ cFn (defName env (Derived n suffixNew)) (genPars env pars) (gen env tRes)
-                                          (Z.Local (zident tmpV) (Just (gen env tObj)) (ptrCast (rt "new" .$ [objectStruct env1 n b, tableRef env1 (NoQ n)])) :
+                                          (Z.Local (zident tmpV) (Just (gen env tObj)) object :
                                            optMaskClear env n (gen env tmpV) ++
                                            [ set (gen env tmpV .?. "_exception_show") nil | CG.isExceptionClass env tc ] ++
                                            altcall ++
@@ -1507,6 +1519,13 @@ declCon env n q b
   where TFun _ fx r _ t             = sctype $ fst $ schemaOf env (eVar n)
         tc                          = TC (NoQ n) (map tVar $ qbound q)
         tObj                        = tCon tc
+        -- The struct of an .ext.zig is another type than the one that this
+        -- module declares for the class
+        object
+          | struct == zstructRef env1 (NoQ n)
+                                    = act_new env1 n
+          | otherwise               = ptrCast (rt "new" .$ [struct, tableRef env1 (NoQ n)])
+          where struct              = objectStruct env1 n b
         tRes                        = if t == tR then tR else tObj
         pars                        = pPar paramNames r
         args                        = pArg pars

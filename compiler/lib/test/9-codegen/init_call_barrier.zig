@@ -99,15 +99,15 @@ const Base = extern struct {
         const self: ?*Base = self0 orelse create: {
             const new_: ?*Base = rt.new(Base, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.items, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.items, state);
         return self;
     }
 
     fn new(G_1: ?*rt.Cont) callconv(.c) rt.R {
-        const tmp: ?*Base = @ptrCast(rt.new(Base, &methods));
+        const tmp: ?*Base = rt.new(Base, &methods);
         _ = methods.G_init.?(tmp);
         return methods.__init__.?(tmp, rt.CONSTCONT(tmp, G_1));
     }
@@ -152,15 +152,15 @@ const Derived = extern struct {
         const self: ?*Derived = self0 orelse create: {
             const new_: ?*Derived = rt.new(Derived, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.items, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.items, state);
         return self;
     }
 
     fn new(G_1: ?*rt.Cont) callconv(.c) rt.R {
-        const tmp: ?*Derived = @ptrCast(rt.new(Derived, &methods));
+        const tmp: ?*Derived = rt.new(Derived, &methods);
         _ = methods.G_init.?(tmp);
         return methods.__init__.?(tmp, rt.CONSTCONT(tmp, G_1));
     }
@@ -205,15 +205,15 @@ const Later = extern struct {
         const self: ?*Later = self0 orelse create: {
             const new_: ?*Later = rt.new(Later, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.items, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.items, state);
         return self;
     }
 
     fn new(G_1: ?*rt.Cont) callconv(.c) rt.R {
-        const tmp: ?*Later = @ptrCast(rt.new(Later, &methods));
+        const tmp: ?*Later = rt.new(Later, &methods);
         _ = methods.G_init.?(tmp);
         return methods.__init__.?(tmp, rt.CONSTCONT(tmp, G_1));
     }
@@ -259,10 +259,10 @@ const Renew = extern struct {
         const self: ?*Renew = self0 orelse create: {
             const new_: ?*Renew = rt.new(Renew, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.items, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.items, state);
         return self;
     }
 

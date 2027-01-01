@@ -128,16 +128,16 @@ const L_9proc = extern struct {
     const layout = rt.closureLayout(L_9proc, &methods, &L_9proc.fields);
 
     fn __serialize__(self: ?*L_9proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_9proc.layout, state);
+        rt.closure_serialize(self, &L_9proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_9proc, state: ?*rt.State) callconv(.c) ?*L_9proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_9proc.layout, state)));
+        return rt.closure_deserialize(self, &L_9proc.layout, state);
     }
 
     fn new(G_1: ?*Apa, G_2: i64) callconv(.c) ?*L_9proc {
-        const tmp: ?*L_9proc = @ptrCast(rt.new(L_9proc, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_9proc = rt.new(L_9proc, &methods);
+        tmp.?.self = G_1;
         tmp.?.i = G_2;
         return tmp;
     }
@@ -185,16 +185,16 @@ const L_11proc = extern struct {
     const layout = rt.closureLayout(L_11proc, &methods, &L_9proc.fields);
 
     fn __serialize__(self: ?*L_11proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_11proc.layout, state);
+        rt.closure_serialize(self, &L_11proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_11proc, state: ?*rt.State) callconv(.c) ?*L_11proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_11proc.layout, state)));
+        return rt.closure_deserialize(self, &L_11proc.layout, state);
     }
 
     fn new(G_1: ?*Bepa, G_2: i64) callconv(.c) ?*L_11proc {
-        const tmp: ?*L_11proc = @ptrCast(rt.new(L_11proc, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_11proc = rt.new(L_11proc, &methods);
+        tmp.?.self = G_1;
         tmp.?.i = G_2;
         return tmp;
     }
@@ -279,18 +279,18 @@ const L_19proc = extern struct {
     const layout = rt.closureLayout(L_19proc, &methods, &L_19proc.fields);
 
     fn __serialize__(self: ?*L_19proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_19proc.layout, state);
+        rt.closure_serialize(self, &L_19proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_19proc, state: ?*rt.State) callconv(.c) ?*L_19proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_19proc.layout, state)));
+        return rt.closure_deserialize(self, &L_19proc.layout, state);
     }
 
     fn new(G_1: i64, G_2: ?*B.Show, G_3: ?*main) callconv(.c) ?*L_19proc {
-        const tmp: ?*L_19proc = @ptrCast(rt.new(L_19proc, &methods));
+        const tmp: ?*L_19proc = rt.new(L_19proc, &methods);
         tmp.?.G_1 = G_1;
-        tmp.?.W_Apa_455 = @ptrCast(@alignCast(G_2));
-        tmp.?.self = @ptrCast(@alignCast(G_3));
+        tmp.?.W_Apa_455 = G_2;
+        tmp.?.self = G_3;
         return tmp;
     }
 
@@ -324,17 +324,17 @@ const L_20action = extern struct {
     const layout = rt.closureLayout(L_20action, &methods, &L_20action.fields);
 
     fn __serialize__(self: ?*L_20action, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_20action.layout, state);
+        rt.closure_serialize(self, &L_20action.layout, state);
     }
 
     fn __deserialize__(self: ?*L_20action, state: ?*rt.State) callconv(.c) ?*L_20action {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_20action.layout, state)));
+        return rt.closure_deserialize(self, &L_20action.layout, state);
     }
 
     fn new(G_1: ?*B.Show, G_2: ?*main) callconv(.c) ?*L_20action {
-        const tmp: ?*L_20action = @ptrCast(rt.new(L_20action, &methods));
-        tmp.?.W_Apa_455 = @ptrCast(@alignCast(G_1));
-        tmp.?.self = @ptrCast(@alignCast(G_2));
+        const tmp: ?*L_20action = rt.new(L_20action, &methods);
+        tmp.?.W_Apa_455 = G_1;
+        tmp.?.self = G_2;
         return tmp;
     }
 
@@ -465,7 +465,7 @@ const Apa = extern struct {
         const self: ?*Apa = self0 orelse create: {
             const new_: ?*Apa = rt.new(Apa, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         _ = B.Actor.methods.__deserialize__.?(@as(?*B.Actor, @ptrCast(@alignCast(self))), state);
@@ -478,7 +478,7 @@ const Apa = extern struct {
     }
 
     fn new() callconv(.c) ?*Apa {
-        const tmp: ?*Apa = @ptrCast(rt.new(Apa, &methods));
+        const tmp: ?*Apa = rt.new(Apa, &methods);
         _ = methods.__init__.?(tmp);
         return tmp;
     }
@@ -579,7 +579,7 @@ const Bepa = extern struct {
         const self: ?*Bepa = self0 orelse create: {
             const new_: ?*Bepa = rt.new(Bepa, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         _ = B.Actor.methods.__deserialize__.?(@as(?*B.Actor, @ptrCast(@alignCast(self))), state);
@@ -592,7 +592,7 @@ const Bepa = extern struct {
     }
 
     fn new() callconv(.c) ?*Bepa {
-        const tmp: ?*Bepa = @ptrCast(rt.new(Bepa, &methods));
+        const tmp: ?*Bepa = rt.new(Bepa, &methods);
         _ = methods.__init__.?(tmp);
         return tmp;
     }
@@ -688,11 +688,11 @@ const main = extern struct {
         const self: ?*main = self0 orelse create: {
             const new_: ?*main = rt.new(main, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         _ = B.Actor.methods.__deserialize__.?(@as(?*B.Actor, @ptrCast(@alignCast(self))), state);
-        rt.store(&self.?.mainD_deactD_envG_capture, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.mainD_deactD_envG_capture, state);
         return self;
     }
 
@@ -702,7 +702,7 @@ const main = extern struct {
     }
 
     fn new(G_1: ?*B.Env) callconv(.c) ?*main {
-        const tmp: ?*main = @ptrCast(rt.new(main, &methods));
+        const tmp: ?*main = rt.new(main, &methods);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
     }

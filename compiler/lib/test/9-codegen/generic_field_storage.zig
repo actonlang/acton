@@ -45,15 +45,15 @@ const Holder = extern struct {
         const self: ?*Holder = self0 orelse create: {
             const new_: ?*Holder = rt.new(Holder, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.item, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.item, state);
         return self;
     }
 
     fn new(G_1: rt.Word) callconv(.c) ?*Holder {
-        const tmp: ?*Holder = @ptrCast(rt.new(Holder, &methods));
+        const tmp: ?*Holder = rt.new(Holder, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -112,15 +112,15 @@ const IntHolder = extern struct {
         const self: ?*IntHolder = self0 orelse create: {
             const new_: ?*IntHolder = rt.new(IntHolder, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.item, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.item, state);
         return self;
     }
 
     fn new(G_1: i64) callconv(.c) ?*IntHolder {
-        const tmp: ?*IntHolder = @ptrCast(rt.new(IntHolder, &methods));
+        const tmp: ?*IntHolder = rt.new(IntHolder, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -168,15 +168,15 @@ const OptHolder = extern struct {
         const self: ?*OptHolder = self0 orelse create: {
             const new_: ?*OptHolder = rt.new(OptHolder, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.item, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.item, state);
         return self;
     }
 
     fn new(G_1: ?*B.int) callconv(.c) ?*OptHolder {
-        const tmp: ?*OptHolder = @ptrCast(rt.new(OptHolder, &methods));
+        const tmp: ?*OptHolder = rt.new(OptHolder, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -237,16 +237,16 @@ const Pair = extern struct {
         const self: ?*Pair = self0 orelse create: {
             const new_: ?*Pair = rt.new(Pair, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.a, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?.b, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.a, state);
+        rt.deserialize(&self.?.b, state);
         return self;
     }
 
     fn new(G_1: rt.Word, G_2: rt.Word) callconv(.c) ?*Pair {
-        const tmp: ?*Pair = @ptrCast(rt.new(Pair, &methods));
+        const tmp: ?*Pair = rt.new(Pair, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1, G_2);
         return tmp;
@@ -308,16 +308,16 @@ const Flags = extern struct {
         const self: ?*Flags = self0 orelse create: {
             const new_: ?*Flags = rt.new(Flags, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.a, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?.b, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.a, state);
+        rt.deserialize(&self.?.b, state);
         return self;
     }
 
     fn new() callconv(.c) ?*Flags {
-        const tmp: ?*Flags = @ptrCast(rt.new(Flags, &methods));
+        const tmp: ?*Flags = rt.new(Flags, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp);
         return tmp;

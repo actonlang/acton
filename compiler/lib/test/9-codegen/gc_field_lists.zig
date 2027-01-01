@@ -62,18 +62,18 @@ const Scalars = extern struct {
         const self: ?*Scalars = self0 orelse create: {
             const new_: ?*Scalars = rt.new(Scalars, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.i = rt.deserializeRaw(B.int, state);
         self.?.f = rt.deserializeRaw(B.float, state);
         self.?.b = rt.deserializeRaw(B.bool, state);
-        rt.store(&self.?.s, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.s, state);
         return self;
     }
 
     fn new(G_1: i64, G_2: ?*B.str) callconv(.c) ?*Scalars {
-        const tmp: ?*Scalars = @ptrCast(rt.new(Scalars, &methods));
+        const tmp: ?*Scalars = rt.new(Scalars, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1, G_2);
         return tmp;
@@ -169,7 +169,7 @@ const Fixed = extern struct {
         const self: ?*Fixed = self0 orelse create: {
             const new_: ?*Fixed = rt.new(Fixed, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.a = rt.deserializeRaw(B.i8, state);
@@ -180,12 +180,12 @@ const Fixed = extern struct {
         self.?.f = rt.deserializeRaw(B.u32, state);
         self.?.g = rt.deserializeRaw(B.u64, state);
         self.?.h = rt.deserializeRaw(B.u1, state);
-        rt.store(&self.?.s, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.s, state);
         return self;
     }
 
     fn new(G_1: ?*B.str) callconv(.c) ?*Fixed {
-        const tmp: ?*Fixed = @ptrCast(rt.new(Fixed, &methods));
+        const tmp: ?*Fixed = rt.new(Fixed, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -263,20 +263,20 @@ const Optionals = extern struct {
             const new_: ?*Optionals = rt.new(Optionals, &methods);
             rt.clearOptionals("optional_gc_field_listsQ_Optionals_0", new_);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.oi, self.?.optional_gc_field_listsQ_Optionals_0.oi = rt.Optional(B.int).fromBox(rt.step_deserialize(state)).parts();
         self.?.of, self.?.optional_gc_field_listsQ_Optionals_0.of = rt.Optional(B.float).fromBox(rt.step_deserialize(state)).parts();
         self.?.ob, self.?.optional_gc_field_listsQ_Optionals_0.ob = rt.Optional(B.bool).fromBox(rt.step_deserialize(state)).parts();
         self.?.o8, self.?.optional_gc_field_listsQ_Optionals_0.o8 = rt.Optional(B.u8).fromBox(rt.step_deserialize(state)).parts();
-        rt.store(&self.?.s, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?.ol, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.s, state);
+        rt.deserialize(&self.?.ol, state);
         return self;
     }
 
     fn new(G_1: ?*B.str) callconv(.c) ?*Optionals {
-        const tmp: ?*Optionals = @ptrCast(rt.new(Optionals, &methods));
+        const tmp: ?*Optionals = rt.new(Optionals, &methods);
         rt.clearOptionals("optional_gc_field_listsQ_Optionals_0", tmp);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
@@ -329,7 +329,7 @@ const Point = extern struct {
         const self: ?*Point = self0 orelse create: {
             const new_: ?*Point = rt.new(Point, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.x = rt.deserializeRaw(B.int, state);
@@ -338,7 +338,7 @@ const Point = extern struct {
     }
 
     fn new(G_1: i64) callconv(.c) ?*Point {
-        const tmp: ?*Point = @ptrCast(rt.new(Point, &methods));
+        const tmp: ?*Point = rt.new(Point, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -390,16 +390,16 @@ const Holder = extern struct {
         const self: ?*Holder = self0 orelse create: {
             const new_: ?*Holder = rt.new(Holder, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.item, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.item, state);
         self.?.count = rt.deserializeRaw(B.int, state);
         return self;
     }
 
     fn new(G_1: rt.Word) callconv(.c) ?*Holder {
-        const tmp: ?*Holder = @ptrCast(rt.new(Holder, &methods));
+        const tmp: ?*Holder = rt.new(Holder, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -463,18 +463,18 @@ const IntHolder = extern struct {
         const self: ?*IntHolder = self0 orelse create: {
             const new_: ?*IntHolder = rt.new(IntHolder, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.item, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.item, state);
         self.?.count = rt.deserializeRaw(B.int, state);
         self.?.extra = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.name, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.name, state);
         return self;
     }
 
     fn new(G_1: i64, G_2: ?*B.str) callconv(.c) ?*IntHolder {
-        const tmp: ?*IntHolder = @ptrCast(rt.new(IntHolder, &methods));
+        const tmp: ?*IntHolder = rt.new(IntHolder, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1, G_2);
         return tmp;
@@ -534,17 +534,17 @@ const OptHolder = extern struct {
             const new_: ?*OptHolder = rt.new(OptHolder, &methods);
             rt.clearOptionals("optional_gc_field_listsQ_OptHolder_0", new_);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.item, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.item, state);
         self.?.count = rt.deserializeRaw(B.int, state);
         self.?.o, self.?.optional_gc_field_listsQ_OptHolder_0.o = rt.Optional(B.int).fromBox(rt.step_deserialize(state)).parts();
         return self;
     }
 
     fn new(G_1: ?*B.int) callconv(.c) ?*OptHolder {
-        const tmp: ?*OptHolder = @ptrCast(rt.new(OptHolder, &methods));
+        const tmp: ?*OptHolder = rt.new(OptHolder, &methods);
         rt.clearOptionals("optional_gc_field_listsQ_OptHolder_0", tmp);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
@@ -601,16 +601,16 @@ const Pair = extern struct {
         const self: ?*Pair = self0 orelse create: {
             const new_: ?*Pair = rt.new(Pair, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.a, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?.b, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.a, state);
+        rt.deserialize(&self.?.b, state);
         return self;
     }
 
     fn new(G_1: rt.Word, G_2: rt.Word) callconv(.c) ?*Pair {
-        const tmp: ?*Pair = @ptrCast(rt.new(Pair, &methods));
+        const tmp: ?*Pair = rt.new(Pair, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1, G_2);
         return tmp;
@@ -662,16 +662,16 @@ const Flags = extern struct {
         const self: ?*Flags = self0 orelse create: {
             const new_: ?*Flags = rt.new(Flags, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.a, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?.b, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.a, state);
+        rt.deserialize(&self.?.b, state);
         return self;
     }
 
     fn new() callconv(.c) ?*Flags {
-        const tmp: ?*Flags = @ptrCast(rt.new(Flags, &methods));
+        const tmp: ?*Flags = rt.new(Flags, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp);
         return tmp;
@@ -1130,88 +1130,88 @@ const Wide = extern struct {
     }
 
     fn __deserialize__(self0: ?*Wide, state: ?*rt.State) callconv(.c) ?*Wide {
-        @setEvalBranchQuota(6340);
+        @setEvalBranchQuota(3160);
         const self: ?*Wide = self0 orelse create: {
             const new_: ?*Wide = rt.new(Wide, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.f0 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f1, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f1, state);
         self.?.f2 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f3, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f3, state);
         self.?.f4 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f5, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f5, state);
         self.?.f6 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f7, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f7, state);
         self.?.f8 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f9, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f9, state);
         self.?.f10 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f11, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f11, state);
         self.?.f12 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f13, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f13, state);
         self.?.f14 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f15, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f15, state);
         self.?.f16 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f17, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f17, state);
         self.?.f18 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f19, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f19, state);
         self.?.f20 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f21, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f21, state);
         self.?.f22 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f23, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f23, state);
         self.?.f24 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f25, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f25, state);
         self.?.f26 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f27, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f27, state);
         self.?.f28 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f29, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f29, state);
         self.?.f30 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f31, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f31, state);
         self.?.f32 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f33, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f33, state);
         self.?.f34 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f35, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f35, state);
         self.?.f36 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f37, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f37, state);
         self.?.f38 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f39, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f39, state);
         self.?.f40 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f41, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f41, state);
         self.?.f42 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f43, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f43, state);
         self.?.f44 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f45, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f45, state);
         self.?.f46 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f47, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f47, state);
         self.?.f48 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f49, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f49, state);
         self.?.f50 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f51, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f51, state);
         self.?.f52 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f53, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f53, state);
         self.?.f54 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f55, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f55, state);
         self.?.f56 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f57, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f57, state);
         self.?.f58 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f59, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f59, state);
         self.?.f60 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f61, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f61, state);
         self.?.f62 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f63, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f63, state);
         self.?.f64 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f65, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f65, state);
         self.?.f66 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f67, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f67, state);
         self.?.f68 = rt.deserializeRaw(B.int, state);
-        rt.store(&self.?.f69, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.f69, state);
         return self;
     }
 
     fn new(G_1: i64, G_2: ?*B.str) callconv(.c) ?*Wide {
-        const tmp: ?*Wide = @ptrCast(rt.new(Wide, &methods));
+        const tmp: ?*Wide = rt.new(Wide, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1, G_2);
         return tmp;
@@ -1295,28 +1295,27 @@ const SubOptionals = extern struct {
     }
 
     fn __deserialize__(self0: ?*SubOptionals, state: ?*rt.State) callconv(.c) ?*SubOptionals {
-        @setEvalBranchQuota(2110);
         const self: ?*SubOptionals = self0 orelse create: {
             const new_: ?*SubOptionals = rt.new(SubOptionals, &methods);
             rt.clearOptionals("optional_gc_field_listsQ_Optionals_0", new_);
             rt.clearOptionals("optional_gc_field_listsQ_SubOptionals_0", new_);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.oi, self.?.optional_gc_field_listsQ_Optionals_0.oi = rt.Optional(B.int).fromBox(rt.step_deserialize(state)).parts();
         self.?.of, self.?.optional_gc_field_listsQ_Optionals_0.of = rt.Optional(B.float).fromBox(rt.step_deserialize(state)).parts();
         self.?.ob, self.?.optional_gc_field_listsQ_Optionals_0.ob = rt.Optional(B.bool).fromBox(rt.step_deserialize(state)).parts();
         self.?.o8, self.?.optional_gc_field_listsQ_Optionals_0.o8 = rt.Optional(B.u8).fromBox(rt.step_deserialize(state)).parts();
-        rt.store(&self.?.s, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?.ol, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.s, state);
+        rt.deserialize(&self.?.ol, state);
         self.?.oj, self.?.optional_gc_field_listsQ_SubOptionals_0.oj = rt.Optional(B.int).fromBox(rt.step_deserialize(state)).parts();
-        rt.store(&self.?.t, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.t, state);
         return self;
     }
 
     fn new(G_1: ?*B.str) callconv(.c) ?*SubOptionals {
-        const tmp: ?*SubOptionals = @ptrCast(rt.new(SubOptionals, &methods));
+        const tmp: ?*SubOptionals = rt.new(SubOptionals, &methods);
         rt.clearOptionals("optional_gc_field_listsQ_Optionals_0", tmp);
         rt.clearOptionals("optional_gc_field_listsQ_SubOptionals_0", tmp);
         _ = methods.G_init.?(tmp);
@@ -1376,17 +1375,17 @@ const Fault = extern struct {
         const self: ?*Fault = self0 orelse create: {
             const new_: ?*Fault = rt.new(Fault, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.error_message, @ptrCast(@alignCast(rt.step_deserialize(state))));
-        rt.store(&self.?._exception_show, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.error_message, state);
+        rt.deserialize(&self.?._exception_show, state);
         self.?.code = rt.deserializeRaw(B.int, state);
         return self;
     }
 
     fn new(G_1: i64) callconv(.c) ?*Fault {
-        const tmp: ?*Fault = @ptrCast(rt.new(Fault, &methods));
+        const tmp: ?*Fault = rt.new(Fault, &methods);
         tmp.?._exception_show = null;
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
@@ -1426,17 +1425,17 @@ const L_1pure = extern struct {
     const layout = rt.closureLayout(L_1pure, &methods, &L_1pure.fields);
 
     fn __serialize__(self: ?*L_1pure, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_1pure.layout, state);
+        rt.closure_serialize(self, &L_1pure.layout, state);
     }
 
     fn __deserialize__(self: ?*L_1pure, state: ?*rt.State) callconv(.c) ?*L_1pure {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_1pure.layout, state)));
+        return rt.closure_deserialize(self, &L_1pure.layout, state);
     }
 
     fn new(G_1: i64, G_2: ?*B.str) callconv(.c) ?*L_1pure {
-        const tmp: ?*L_1pure = @ptrCast(rt.new(L_1pure, &methods));
+        const tmp: ?*L_1pure = rt.new(L_1pure, &methods);
         tmp.?.k = G_1;
-        tmp.?.s = @ptrCast(@alignCast(G_2));
+        tmp.?.s = G_2;
         return tmp;
     }
 
@@ -1474,16 +1473,16 @@ const L_2proc = extern struct {
     const layout = rt.closureLayout(L_2proc, &methods, &L_2proc.fields);
 
     fn __serialize__(self: ?*L_2proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_2proc.layout, state);
+        rt.closure_serialize(self, &L_2proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_2proc, state: ?*rt.State) callconv(.c) ?*L_2proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_2proc.layout, state)));
+        return rt.closure_deserialize(self, &L_2proc.layout, state);
     }
 
     fn new(G_1: ?*Worker, G_2: i64) callconv(.c) ?*L_2proc {
-        const tmp: ?*L_2proc = @ptrCast(rt.new(L_2proc, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_2proc = rt.new(L_2proc, &methods);
+        tmp.?.self = G_1;
         tmp.?.n = G_2;
         return tmp;
     }
@@ -1530,19 +1529,19 @@ const L_7Cont = extern struct {
     const layout = rt.closureLayout(L_7Cont, &methods, &L_7Cont.fields);
 
     fn __serialize__(self: ?*L_7Cont, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_7Cont.layout, state);
+        rt.closure_serialize(self, &L_7Cont.layout, state);
     }
 
     fn __deserialize__(self: ?*L_7Cont, state: ?*rt.State) callconv(.c) ?*L_7Cont {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_7Cont.layout, state)));
+        return rt.closure_deserialize(self, &L_7Cont.layout, state);
     }
 
     fn new(G_1: i64, G_2: ?*B.Iterator, G_3: ?*Counter, G_4: ?*rt.Cont) callconv(.c) ?*L_7Cont {
-        const tmp: ?*L_7Cont = @ptrCast(rt.new(L_7Cont, &methods));
+        const tmp: ?*L_7Cont = rt.new(L_7Cont, &methods);
         tmp.?.total = G_1;
-        tmp.?.N_2iter = @ptrCast(@alignCast(G_2));
-        tmp.?.self = @ptrCast(@alignCast(G_3));
-        tmp.?.C_cont = @ptrCast(@alignCast(G_4));
+        tmp.?.N_2iter = G_2;
+        tmp.?.self = G_3;
+        tmp.?.C_cont = G_4;
         return tmp;
     }
 
@@ -1589,19 +1588,19 @@ const L_8Cont = extern struct {
     const layout = rt.closureLayout(L_8Cont, &methods, &L_7Cont.fields);
 
     fn __serialize__(self: ?*L_8Cont, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_8Cont.layout, state);
+        rt.closure_serialize(self, &L_8Cont.layout, state);
     }
 
     fn __deserialize__(self: ?*L_8Cont, state: ?*rt.State) callconv(.c) ?*L_8Cont {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_8Cont.layout, state)));
+        return rt.closure_deserialize(self, &L_8Cont.layout, state);
     }
 
     fn new(G_1: i64, G_2: ?*B.Iterator, G_3: ?*Counter, G_4: ?*rt.Cont) callconv(.c) ?*L_8Cont {
-        const tmp: ?*L_8Cont = @ptrCast(rt.new(L_8Cont, &methods));
+        const tmp: ?*L_8Cont = rt.new(L_8Cont, &methods);
         tmp.?.total = G_1;
-        tmp.?.N_2iter = @ptrCast(@alignCast(G_2));
-        tmp.?.self = @ptrCast(@alignCast(G_3));
-        tmp.?.C_cont = @ptrCast(@alignCast(G_4));
+        tmp.?.N_2iter = G_2;
+        tmp.?.self = G_3;
+        tmp.?.C_cont = G_4;
         return tmp;
     }
 
@@ -1638,18 +1637,18 @@ const L_9Cont = extern struct {
     const layout = rt.closureLayout(L_9Cont, &methods, &L_9Cont.fields);
 
     fn __serialize__(self: ?*L_9Cont, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_9Cont.layout, state);
+        rt.closure_serialize(self, &L_9Cont.layout, state);
     }
 
     fn __deserialize__(self: ?*L_9Cont, state: ?*rt.State) callconv(.c) ?*L_9Cont {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_9Cont.layout, state)));
+        return rt.closure_deserialize(self, &L_9Cont.layout, state);
     }
 
     fn new(G_1: ?*Counter, G_2: i64, G_3: ?*rt.Cont) callconv(.c) ?*L_9Cont {
-        const tmp: ?*L_9Cont = @ptrCast(rt.new(L_9Cont, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_9Cont = rt.new(L_9Cont, &methods);
+        tmp.?.self = G_1;
         tmp.?.total = G_2;
-        tmp.?.C_cont = @ptrCast(@alignCast(G_3));
+        tmp.?.C_cont = G_3;
         return tmp;
     }
 
@@ -1699,19 +1698,19 @@ const L_10Cont = extern struct {
     const layout = rt.closureLayout(L_10Cont, &methods, &L_7Cont.fields);
 
     fn __serialize__(self: ?*L_10Cont, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_10Cont.layout, state);
+        rt.closure_serialize(self, &L_10Cont.layout, state);
     }
 
     fn __deserialize__(self: ?*L_10Cont, state: ?*rt.State) callconv(.c) ?*L_10Cont {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_10Cont.layout, state)));
+        return rt.closure_deserialize(self, &L_10Cont.layout, state);
     }
 
     fn new(G_1: i64, G_2: ?*B.Iterator, G_3: ?*Counter, G_4: ?*rt.Cont) callconv(.c) ?*L_10Cont {
-        const tmp: ?*L_10Cont = @ptrCast(rt.new(L_10Cont, &methods));
+        const tmp: ?*L_10Cont = rt.new(L_10Cont, &methods);
         tmp.?.total = G_1;
-        tmp.?.N_2iter = @ptrCast(@alignCast(G_2));
-        tmp.?.self = @ptrCast(@alignCast(G_3));
-        tmp.?.C_cont = @ptrCast(@alignCast(G_4));
+        tmp.?.N_2iter = G_2;
+        tmp.?.self = G_3;
+        tmp.?.C_cont = G_4;
         return tmp;
     }
 
@@ -1757,16 +1756,16 @@ const L_11proc = extern struct {
     const layout = rt.closureLayout(L_11proc, &methods, &L_2proc.fields);
 
     fn __serialize__(self: ?*L_11proc, state: ?*rt.State) callconv(.c) void {
-        rt.closure_serialize(@ptrCast(self), &L_11proc.layout, state);
+        rt.closure_serialize(self, &L_11proc.layout, state);
     }
 
     fn __deserialize__(self: ?*L_11proc, state: ?*rt.State) callconv(.c) ?*L_11proc {
-        return @ptrCast(@alignCast(rt.closure_deserialize(@ptrCast(self), &L_11proc.layout, state)));
+        return rt.closure_deserialize(self, &L_11proc.layout, state);
     }
 
     fn new(G_1: ?*Counter, G_2: i64) callconv(.c) ?*L_11proc {
-        const tmp: ?*L_11proc = @ptrCast(rt.new(L_11proc, &methods));
-        tmp.?.self = @ptrCast(@alignCast(G_1));
+        const tmp: ?*L_11proc = rt.new(L_11proc, &methods);
+        tmp.?.self = G_1;
         tmp.?.n = G_2;
         return tmp;
     }
@@ -1823,7 +1822,7 @@ const Worker = extern struct {
         const self: ?*Worker = self0 orelse create: {
             const new_: ?*Worker = rt.new(Worker, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         _ = B.Actor.methods.__deserialize__.?(@as(?*B.Actor, @ptrCast(@alignCast(self))), state);
@@ -1836,7 +1835,7 @@ const Worker = extern struct {
     }
 
     fn new() callconv(.c) ?*Worker {
-        const tmp: ?*Worker = @ptrCast(rt.new(Worker, &methods));
+        const tmp: ?*Worker = rt.new(Worker, &methods);
         _ = methods.__init__.?(tmp);
         return tmp;
     }
@@ -1938,14 +1937,14 @@ const Counter = extern struct {
         const self: ?*Counter = self0 orelse create: {
             const new_: ?*Counter = rt.new(Counter, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         _ = B.Actor.methods.__deserialize__.?(@as(?*B.Actor, @ptrCast(@alignCast(self))), state);
-        rt.store(&self.?.CounterD_gc_field_listsD_wG_capture, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.CounterD_gc_field_listsD_wG_capture, state);
         self.?.count = rt.deserializeRaw(B.int, state);
         self.?.ratio = rt.deserializeRaw(B.float, state);
-        rt.store(&self.?.label, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.label, state);
         return self;
     }
 
@@ -1955,7 +1954,7 @@ const Counter = extern struct {
     }
 
     fn new(G_1: ?*Worker) callconv(.c) ?*Counter {
-        const tmp: ?*Counter = @ptrCast(rt.new(Counter, &methods));
+        const tmp: ?*Counter = rt.new(Counter, &methods);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
     }

@@ -25,7 +25,7 @@ const PA = extern struct {
         const self: ?*PA = self0 orelse create: {
             const new_: ?*PA = rt.new(PA, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         return self;
@@ -59,7 +59,7 @@ const PB = extern struct {
         const self: ?*PB = self0 orelse create: {
             const new_: ?*PB = rt.new(PB, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         return self;
@@ -93,7 +93,7 @@ const PC = extern struct {
         const self: ?*PC = self0 orelse create: {
             const new_: ?*PC = rt.new(PC, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         return self;
@@ -139,7 +139,7 @@ const Thing = extern struct {
         const self: ?*Thing = self0 orelse create: {
             const new_: ?*Thing = rt.new(Thing, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         self.?.n = rt.deserializeRaw(B.int, state);
@@ -147,7 +147,7 @@ const Thing = extern struct {
     }
 
     fn new(G_1: i64) callconv(.c) ?*Thing {
-        const tmp: ?*Thing = @ptrCast(rt.new(Thing, &methods));
+        const tmp: ?*Thing = rt.new(Thing, &methods);
         _ = methods.G_init.?(tmp);
         _ = methods.__init__.?(tmp, G_1);
         return tmp;
@@ -195,14 +195,14 @@ const PBD_Thing = extern struct {
         const self: ?*PBD_Thing = self0 orelse create: {
             const new_: ?*PBD_Thing = rt.new(PBD_Thing, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
         return self;
     }
 
     fn new() callconv(.c) ?*PBD_Thing {
-        const tmp: ?*PBD_Thing = @ptrCast(rt.new(PBD_Thing, &methods));
+        const tmp: ?*PBD_Thing = rt.new(PBD_Thing, &methods);
         _ = methods.__init__.?(tmp);
         return tmp;
     }
@@ -253,15 +253,15 @@ const PCD_Thing = extern struct {
         const self: ?*PCD_Thing = self0 orelse create: {
             const new_: ?*PCD_Thing = rt.new(PCD_Thing, &methods);
             if (state == null) return new_;
-            rt.dregister(@ptrCast(new_), state);
+            rt.dregister(new_, state);
             break :create new_;
         };
-        rt.store(&self.?.W_PA_34, @ptrCast(@alignCast(rt.step_deserialize(state))));
+        rt.deserialize(&self.?.W_PA_34, state);
         return self;
     }
 
     fn new() callconv(.c) ?*PCD_Thing {
-        const tmp: ?*PCD_Thing = @ptrCast(rt.new(PCD_Thing, &methods));
+        const tmp: ?*PCD_Thing = rt.new(PCD_Thing, &methods);
         _ = methods.__init__.?(tmp);
         return tmp;
     }
