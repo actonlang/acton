@@ -220,6 +220,11 @@ pub const Value = extern struct {
 };
 ```
 
+`c_opaque` names the C struct that an extern struct is when the headers only
+declare the C struct, without members. It is for the instance struct of a class
+in an `.ext.zig` of std, of which the generated header has no more than that.
+Nothing of the layout is checked.
+
 The checks find mirrors among the public types of a file and in the types
 of what it imports and exports. A struct or opaque in a prototype needs a
 C name: without one the check stops with "has no c_name".
@@ -228,10 +233,7 @@ C name: without one the check stops with "has no c_name".
 
 A module of std or of a project can have its `NotImplemented` bodies in
 Zig, in `<module>.ext.zig` next to `<module>.act`, in place of an
-`.ext.c`. A module with both is refused. The structs and prototypes that C
-code needs from the Zig, such as the instance struct of a class whose
-`__init__` is `NotImplemented`, go in the `.ext.h`, which the generated header
-copies. `std/src/fixedarray.ext.zig` is one, with `fixedarray.ext.h`.
+`.ext.c`. A module with both is refused. `std/src/math.ext.zig` is a small one.
 
 An `.ext.zig` lists what it defines in `c_exports` and exports nothing
 itself. The Zig of a library has one root, which exports the lists of all
@@ -340,7 +342,7 @@ declaration:
 | `[*:0]u8` | `char *` |
 | `*const fn (...) callconv(.c) R` | `R (*)(...)` |
 | a mirror | its first C name |
-| a struct with `c_type` | that type |
+| a struct with `c_type` or `c_opaque` | that type |
 
 `$WORD`, any Acton value or `NULL` for `None`, is `void *`, so Zig has it as
 `?*anyopaque` (`common.Word`). A pointer to a struct that Zig does not read

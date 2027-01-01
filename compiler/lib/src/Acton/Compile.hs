@@ -45,17 +45,16 @@ the user switches back to.  A build is named by its version, which make
 stamps with the build time of a development build.  acton and
 lsp-server-acton share it, and with it the out/ directory of a project.
 
-A module's NotImplemented bodies live in its .ext.c and optional .ext.h.
-The generated .native.c includes the former, and the generated .h carries the
-latter for use by callers.  The extension hash covers both files and their
-project includes (Acton.ExtSource).  It contributes to the recorded source
-hash and to the own impl hash of each NotImplemented name.  An edit thus
-changes the impl hash of the module, the tag of its generated .zig and the
-key of every test that uses those names.  The C
-compiler's cache cannot stand in for this: Zig learns the files a C file
-includes only when it compiles that file, and the cache of a whole library
-forgets them when a build reuses the object, so a later edit of only the
-.ext.c would reuse the old library.
+A module's NotImplemented bodies live in its .ext.c, which the generated
+.native.c includes, or in its .ext.zig.  The extension hash covers that file
+and its project includes or imports (Acton.ExtSource).  It contributes to the
+recorded source hash and to the own impl hash of each NotImplemented name.  An
+edit thus changes the impl hash of the module, the tag of its generated .zig
+and the key of every test that uses those names.  The C compiler's cache
+cannot stand in for this: Zig learns the files a C file includes only when it
+compiles that file, and the cache of a whole library forgets them when a build
+reuses the object, so a later edit of only the .ext.c would reuse the old
+library.
 
 An expression embed("path") has the content of a file as its value.  The
 path counts from the root of the module's project, or from the directory of
@@ -598,7 +597,6 @@ data BackJob = BackJob
   , bjTypeEnv     :: Acton.Env.Env0     -- protocols converted
   , bjModule      :: A.Module           -- typed; only the selected names for a deferred module
   , bjSource      :: String             -- for the line map
-  , bjExtHeader   :: Maybe String       -- inline C definitions for callers
   , bjExtLang     :: ExtSource.ExtLang  -- the language of the NotImplemented bodies
   , bjCodegenTag  :: B.ByteString       -- tagged into the first line of the .zig
   , bjEmbeds      :: [InterfaceFiles.EmbeddedFile]   -- the files the whole module embeds, as its .tydb records them
@@ -1652,12 +1650,12 @@ recordedSourceMeta source
   | otherwise                     = sourceMeta source
 
 -- | The source hash a module's .tydb records: of the source bytes, combined
--- with the content hash of its C extension (.ext.c, optional .ext.h and
--- project includes) when it has one, and with the path and the SHA-256 of
--- each file it embeds.  The C compiler sees an .ext.c only through the
--- generated .native.c, so an edit of the .ext.c or of a file it includes must count
--- as a change of the module.  The content of an embedded file is the value
--- of an expression, so new content must count as one too.
+-- with the content hash of its extension (the .ext.c or .ext.zig and the
+-- project files it includes or imports) when it has one, and with the path
+-- and the SHA-256 of each file it embeds.  The C compiler sees an .ext.c only
+-- through the generated .native.c, so an edit of the .ext.c or of a file it
+-- includes must count as a change of the module.  The content of an embedded
+-- file is the value of an expression, so new content must count as one too.
 moduleSourceHash :: B.ByteString -> Maybe B.ByteString -> [InterfaceFiles.EmbeddedFile] -> B.ByteString
 moduleSourceHash bytes extHash embeds = withEmbeds (maybe source withExt extHash)
   where
@@ -2856,9 +2854,8 @@ storedCodegenTag env module' implHash =
 loadBackJob :: BuildEnv -> Acton.Env.Env0 -> TaskKey -> Paths -> C.CompileOptions -> [InterfaceFiles.EmbeddedFile] -> A.Module -> B.ByteString -> IO BackJob
 loadBackJob build base key paths opts embeds typed tag = do
     let file = srcFile paths (tkMod key)
-    snap   <- Source.readSource (buildSources build) file
-    header <- if A.hasNotImpl (A.mbody typed) then ExtSource.readExtHeader file else return Nothing
-    lang   <- ExtSource.readExtLang file
+    snap  <- Source.readSource (buildSources build) file
+    lang  <- ExtSource.readExtLang file
     scope <- Acton.Env.mkEnv (searchPath paths) base typed
     -- Restore this module's own interface, for qualified references in defaults
     -- and for the types that other modules know its names with.
@@ -2869,7 +2866,7 @@ loadBackJob build base key paths opts embeds typed tag = do
                   Acton.Env.moduleLookupName = Acton.Env.memoLookup (\n -> snd <$> Acton.Env.tydbRead (InterfaceFiles.readInterfaceDBNameInfoMaybe db n)) }
       return (Acton.Env.addModuleInfo (tkMod key) own (Converter.convEnvProtos scope))
     return BackJob { bjKey = key, bjPaths = paths, bjOpts = opts, bjTypeEnv = typeEnv
-                   , bjModule = typed, bjSource = Source.ssText snap, bjExtHeader = header, bjExtLang = lang
+                   , bjModule = typed, bjSource = Source.ssText snap, bjExtLang = lang
                    , bjCodegenTag = tag, bjEmbeds = embeds }
 
 
@@ -2982,7 +2979,7 @@ runFrontPasses env source written = do
           -- Tagged with the hashes and imports the .tydb records, so that a
           -- later build computes the same tag from the header.
           job    = BackJob { bjKey = keyOf env, bjPaths = pathsOf env, bjOpts = opts, bjTypeEnv = typeEnv
-                           , bjModule = typed, bjSource = sourceText source, bjExtHeader = sourceExt source >>= ExtSource.extHeader
+                           , bjModule = typed, bjSource = sourceText source
                            , bjExtLang = maybe ExtSource.ExtC ExtSource.extLang (sourceExt source)
                            , bjCodegenTag = codegenTag opts (pathsOf env) mn (A.hasNotImpl (A.mbody typed)) (hashedSource hashed) (hashedImpl hashed)
                                                        (map fst (hashedImports hashed)) WholeModule
@@ -3588,11 +3585,11 @@ data CodegenScope = WholeModule | SelectedNames (Data.Set.Set A.Name)
 -- cached module's tag is computed without reading its statements, and the
 -- front passes compute the same tag from the values they record.
 --
--- The files that go with the .zig are tagged with the hash of their own
--- text instead (textTag).  The declarations hold only the names of the
--- module's source, or of a deferred module's selection and any .ext.h, so
--- an edit of the .ext.c or of a body that selects no other name leaves them
--- as they are, and with them the objects of every module that imports them.
+-- The files that go with the .zig are tagged with the hash of their own text
+-- instead (textTag).  The declarations hold only the names of the module's
+-- source, or of a deferred module's selection, so an edit of the .ext.c or of
+-- a body that selects no other name leaves them as they are, and with them
+-- the objects of every module that imports them.
 codegenTag :: C.CompileOptions -> Paths -> A.ModName -> Bool -> B.ByteString -> B.ByteString -> [A.ModName] -> CodegenScope -> B.ByteString
 codegenTag opts paths mn hasNotImpl sourceHash implHash imports scope =
     SHA256.hash (BL.toStrict (encode ("codegen" :: String, implHash, map modNameToString imports, selection, sourcePath, lineSource)))
@@ -3751,11 +3748,10 @@ runBackPasses gopts job shouldWrite onProgress = do
       (specialised,plans) <- pass BackPassSpecialise          (pure (Acton.Specialise.specialise env4 lifted))
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 specialised >>= witnessStats env4 specialised)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
-      let inZig f          = f env4 (isJust (bjExtHeader job))
-      (zigModule, companions) <- pass BackPassCodeGen         (pure (inZig Acton.CodeGenZig.generate zigExtLang plans optimized,
-                                                                     [ (zigHeaderFile, inZig Acton.CodeGenZig.generateDecls zigExtLang boxed)
-                                                                     , (headerFile, Acton.CodeGen.generateHeader (bjExtHeader job) env4 boxed) ] ++
-                                                                     [ (nativeFile, body) | Just body <- [inZig Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed] ]))
+      (zigModule, companions) <- pass BackPassCodeGen         (pure (Acton.CodeGenZig.generate env4 zigExtLang plans optimized,
+                                                                     [ (zigHeaderFile, Acton.CodeGenZig.generateDecls env4 zigExtLang boxed)
+                                                                     , (headerFile, Acton.CodeGen.generateHeader env4 boxed) ] ++
+                                                                     [ (nativeFile, body) | Just body <- [Acton.CodeGenZig.generateNative env4 (bjExtLang job) relSrcBase boxed] ]))
       let tags       = [ textTag file body | (file, body) <- companions ]
           texts      = [ (file, taggedText file (stampedHex gopts tag) body) | ((file, body), tag) <- zip companions tags ]
           zig        = taggedText zigFile (unwords (stampedHex gopts code : companionsLabel : map Hashing.hashHex tags)) (Z.text zigModule)

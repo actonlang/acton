@@ -1,7 +1,6 @@
-// The NotImplemented bodies of fixedarray.act: the methods of FixedArray,
-// whose struct fixedarray.ext.h has, and the helpers that generated code
-// calls, which base/builtin/array.h declares. A FixedArray holds its
-// elements in an array of base.
+// The NotImplemented bodies of fixedarray.act: FixedArray with its methods,
+// and the helpers that generated code calls, which base/builtin/array.h
+// declares. A FixedArray holds its elements in an array of base.
 
 const acton = @import("acton_zig");
 const common = acton.common;
@@ -17,13 +16,12 @@ const Array = acton.array.Array;
 const Element = common.Opaque("struct B_ArrayElement");
 const NoneType = common.Opaque("struct B_NoneType");
 
-// struct stdQ_fixedarrayQ_FixedArray in fixedarray.ext.h
 pub const FixedArray = extern struct {
     class: *const anyopaque,
     elements: ?*Element,
     storage: ?*Array,
 
-    pub const c_name = "struct stdQ_fixedarrayQ_FixedArray";
+    pub const c_opaque = "struct stdQ_fixedarrayQ_FixedArray";
     pub const c_fields = .{ .elements = "W_ArrayElementD_A" };
 
     pub fn __init__(self: ?*FixedArray, elements: *Element, length: i64, initial: Word, values: ?*Iterator) callconv(.c) ?*NoneType {
@@ -108,10 +106,6 @@ pub const CollectionD_FixedArray = extern struct {
     pub fn __fromiter__(witness: *CollectionD_FixedArray, iterable: *Iterable, values: Word) callconv(.c) *FixedArray {
         return c.stdQ_fixedarrayQ_FixedArrayG_new(witness.elements, witness.length, null, iterable.iter(values));
     }
-};
-
-pub const c_values = .{
-    .{ "ACTON_GC_KIND(struct stdQ_fixedarrayQ_FixedArray, stdQ_fixedarrayQ_FixedArrayG_GCFIELDS)", @backingInt(common.kindOf(FixedArray)) },
 };
 
 // What this file uses of C and of base

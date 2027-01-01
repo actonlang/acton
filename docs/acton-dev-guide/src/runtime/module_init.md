@@ -77,8 +77,8 @@ neither includes the `.ext.c` file nor calls a hook. A module can have its
 optional (see [Zig in base](zig.md)).
 
 The hook takes no arguments and returns nothing. Its name is the module's C
-prefix followed by `___ext_init__`, for example `stdQ_mathQ___ext_init__` in
-`std/src/math.ext.c`.
+prefix followed by `___ext_init__`, for example `acton_zlibQ_zlibQ___ext_init__`
+in `zlib.ext.c` of the project `acton_zlib`.
 The generated `out/types/.../<module>.h` shows the prefix in the names that it
 declares. The hook must be defined in an `.ext.c`: the call is unconditional, so
 a program that uses a module without it does not link.
@@ -139,31 +139,3 @@ only assigned in step 4.
 The C functions that implement the `NotImplemented` declarations are not
 covered by these rules. They are called from Acton code, which only runs after
 the hook has returned.
-
-## Inline wrappers in an optional `.ext.h`
-
-A module can put small `static inline` definitions in `<module>.ext.h`
-beside its `.ext.c`. The compiler copies the header into the generated
-module header after the imports and before the function prototypes. This
-gives callers the function bodies even when link-time optimization is off.
-The C compiler checks the generated prototypes against the definitions.
-
-For example, `std/src/math.ext.h` includes `<math.h>` and defines
-
-```c
-static inline double stdQ_mathQ_sqrt(double x) {
-    return sqrt(x);
-}
-```
-
-Keep the `NotImplemented` declaration in the Acton source and the
-`__ext_init__` hook in `.ext.c`. Define each wrapper in just one place.
-Use headers available to every caller. The copied text is compiled from
-the generated header's location, so a private header next to the original
-`.ext.h` will not travel with it.
-
-Zig code cannot call a `static inline` definition. With Zig code
-generation, the module's native C defines an external copy of each
-top-level `NotImplemented` function, named `<function>G_ext`, that calls
-the function, and Zig calls the copy. Methods get no copy, so keep them
-out of the `.ext.h`.

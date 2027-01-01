@@ -73,16 +73,16 @@ import Prelude hiding ((<>))
 -- Entry point --------------------------------------------------------------------------------------
 
 -- | The Zig file of a module, given the module with the plans for its loops.
-generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Spec.Plans -> Loop.Optimized -> Z.File
-generate env ext lang specialisations (Loop.Optimized m plans)
+generate                            :: Acton.Env.Env0 -> ExtLang -> Spec.Plans -> Loop.Optimized -> Z.File
+generate env lang specialisations (Loop.Optimized m plans)
                                     = Z.moduleFile $ zModule env1 m
-  where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans, CG.specialisationsX = specialisations }
+  where env1                        = modX (zigGenEnv env lang m) $ \x -> x{ CG.loopPlansX = plans, CG.specialisationsX = specialisations }
 
--- | The environment that module m is generated in. ext says whether the module
--- has an .ext.h, and lang is the language of its NotImplemented bodies.
-zigGenEnv                           :: Acton.Env.Env0 -> Bool -> ExtLang -> Module -> GenEnv
-zigGenEnv env ext lang m@(Module mn _ _ stmts)
-                                    = modX (CG.moduleGenEnv env Map.empty m) $ \x -> x{ CG.extHeaderX = ext && lang == ExtC, CG.extZigX = lang == ExtZig && hasNotImpl stmts,
+-- | The environment that module m is generated in, whose NotImplemented bodies
+-- are in the language lang.
+zigGenEnv                           :: Acton.Env.Env0 -> ExtLang -> Module -> GenEnv
+zigGenEnv env lang m@(Module mn _ _ stmts)
+                                    = modX (CG.moduleGenEnv env Map.empty m) $ \x -> x{ CG.extZigX = lang == ExtZig && hasNotImpl stmts,
                                                                                                 CG.topNamesX = names, CG.nativeX = native, CG.newactsX = newacts }
   where names                       = HashSet.fromList [ topName mn n | (n,_) <- envOf stmts ]
         native                      = HashSet.fromList [ n | Decl _ ds <- stmts, Class{dname=n,dbody=b} <- ds, CG.nativeLayout b ]
@@ -141,14 +141,13 @@ definedInExt env n b                = extZig env && CG.handwrittenStruct env n b
 
 -- | The native C of a module with a C extension, which Zig calls. The build of
 -- base has the NotImplemented bodies of __builtin__.
-generateNative                     :: Acton.Env.Env0 -> Bool -> ExtLang -> FilePath -> Module -> Maybe String
-generateNative env0 ext lang srcbase (Module m _ _ stmts)
+generateNative                     :: Acton.Env.Env0 -> ExtLang -> FilePath -> Module -> Maybe String
+generateNative env0 lang srcbase (Module m _ _ stmts)
   | inBuiltin env || not (hasNotImpl stmts) || lang /= ExtC = Nothing
   | otherwise                       = Just $ render $
                                       text "#include \"rts/common.h\"" $+$
                                       CG.include env "out/types" m $+$
-                                      text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c") $+$
-                                      (if ext then CG.extCopies env stmts else empty)
+                                      text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c")
   where env                         = classdefine stmts $ genEnv $ setMod m env0
 
 -- Strip representation wrappers off an expression (to recognize prim calls)
@@ -771,8 +770,8 @@ embedIdent env m p                  = render (CG.embedName env m p)
 
 -- | What the Zig files of other modules use of module m: its types, and the
 -- functions, methods tables and variables of its source, by their symbols
-generateDecls                       :: Acton.Env.Env0 -> Bool -> ExtLang -> Module -> String
-generateDecls env ext lang m        = Z.text $ Z.declarationFile $ zDeclFile (zigGenEnv env ext lang m) m
+generateDecls                       :: Acton.Env.Env0 -> ExtLang -> Module -> String
+generateDecls env lang m            = Z.text $ Z.declarationFile $ zDeclFile (zigGenEnv env lang m) m
 
 zDeclFile                           :: GenEnv -> Module -> [Z.Decl]
 zDeclFile env (Module m _ _ stmts)  = zImports env ++
@@ -855,10 +854,8 @@ zDecl _ _ _                         = []
 zWitness env public w c             = Z.Const public (defName env w) (zExtern env w (Z.Prefix "**" (genTopName env c)))
 
 -- Function d of the module, which another object defines
-zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env source (pointerNN (repParams env row) (repType env result))) ]
+zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env (dname d) (pointerNN (repParams env row) (repType env result))) ]
   where (row, result)               = fromMaybe (prowOf (pos d), exposeMsg (dfx d) (fromJust (ann d))) (functionSig env [] (NoQ (dname d)))
-        source | extCopied env d    = CG.extCopyName (dname d)
-               | otherwise          = dname d
 
 -- The function that makes an actor of class n, if n is an actor's
 newactOf env n                      = Map.lookup n (CG.newactsX (envX env))
@@ -1099,10 +1096,6 @@ defSignature env (Def _ n q p KwdNIL (Just t) _ d fx _)
         rawReturn TUnboxed{}        = True
         rawReturn _                 = False
 
--- Whether Zig calls top-level function def through its external copy in the
--- module's native C (see CG.extCopies)
-extCopied env d                     = CG.extHeaderX (envX env) && not (contextIs env CtxClass) && hasNotImpl (dbody d)
-
 -- Function def, which another object defines with the symbol of name s
 zForeign env s def                  = [ Z.Extern (symbol env s) (map snd params) result, Z.Const False (defName env (dname def)) (Z.Id (symbol env s)) ]
   where (params, _, result)         = defSignature env def
@@ -1256,7 +1249,6 @@ declDecl                            :: GenEnv -> Decl -> [Z.Decl]
 declDecl env d@Def{}
   | Derived c s <- dname d, s == suffixNewact, nested env c
                                     = []          -- in the struct of the actor's class
-  | extCopied env d                 = zForeign env (CG.extCopyName (dname d)) d
   | otherwise                       = declFunction env (dname d) d
 
 declDecl env (Class _ n q as b _ ddoc)

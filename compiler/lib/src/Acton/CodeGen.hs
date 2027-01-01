@@ -54,9 +54,9 @@ import Data.Int (Int64)
 import Data.Word (Word8)
 
 -- | The text of a module's C header, without the tag line that starts the
--- file (see 'tagged'), given the contents of its .ext.h, which it copies.
-generateHeader                      :: Maybe String -> Acton.Env.Env0 -> Module -> String
-generateHeader extHeader env m      = render $ hModule extHeader (moduleGenEnv env Map.empty m) m
+-- file (see 'tagged').
+generateHeader                      :: Acton.Env.Env0 -> Module -> String
+generateHeader env m                = render $ hModule (moduleGenEnv env Map.empty m) m
 
 -- | The environment that the code of module 'm' is generated in, with the
 -- loop plans of the module.
@@ -200,7 +200,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       specialisationsX = Map.empty,
                                                       loopPlansX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
-                                                      extHeaderX = False, extZigX = False,
+                                                      extZigX = False,
                                                       topNamesX = HashSet.empty, structX = Nothing, newactsX = Map.empty, nativeX = HashSet.empty, declaredX = Map.empty }
 
 type GenEnv                         = EnvF GenX
@@ -251,7 +251,6 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , plainClassX :: Bool
                                            , freshSelfX :: Maybe Name
                                            , verifiedArraysX :: Map.Map Name (Zig.Expr -> Zig.Expr) -- verified array element or matrix row
-                                           , extHeaderX :: Bool -- the module has an .ext.h: see extCopies
                                            , extZigX :: Bool -- the NotImplemented bodies are in an .ext.zig, for Zig
                                            , topNamesX :: HashSet.HashSet String -- the names of the module in Zig
                                            , structX :: Maybe (Name, HashSet.HashSet String) -- the class whose Zig struct the code is in, and the names in it
@@ -541,22 +540,16 @@ shareClosureFields env stmts        = modX env $ \x -> x{ closureFieldsX = owner
 -- top-level expressions. So an edit of a body that selects no other name
 -- leaves the header as it is, and with it the objects of the C that includes
 -- it.
-hModule extHeader env (Module m imps _ stmts)
+hModule env (Module m imps _ stmts)
                                     = text "#pragma" <+> text "once" $+$
                                       (if inBuiltin env
                                        then empty
                                        else text "#include \"builtin/builtin.h\"" $+$ -- TODO: can we include out/types/__builtin__.h instead?
                                             include env "rts" (modName ["rts"])) $+$
                                       vcat (map (include env "out/types") $ modNames imps) $+$
-                                      -- Define static inline functions before their generated
-                                      -- prototypes so the latter inherit internal linkage.
-                                      inlineDefs $+$
                                       hSuite 1 env1 stmts $+$ hSuite 2 env1 stmts $+$
                                       text "void" <+> genTopName env initKW <+> parens empty <> semi
   where env1                        = classdefine stmts env
-        inlineDefs
-          | Just body <- extHeader, hasNotImpl stmts = vcat (map text (lines body))
-          | otherwise                                = empty
 
 hSuite phase env []                 = empty
 hSuite phase env (s:ss)             = hStmt phase env s $+$ hSuite phase (gdefine (envOf s) env) ss
@@ -810,29 +803,6 @@ unboxedMethodParams env (Derived c n) (PosPar wit wt wd (PosPar recv (Just t) No
 unboxedMethodParams _ _ _            = Nothing
 
 unboxedMethodSymbol symbol          = symbol <> text "_unboxed_receiver"
-
--- The external copies, for the Zig backend, of the top-level NotImplemented
--- functions of a module with an .ext.h. Its definitions are static inline,
--- so a function that it defines has no symbol that Zig can call. A copy
--- takes the name extCopyName gives and calls the function by its own name,
--- which reaches a definition in the .ext.c as well.
-extCopies env stmts                 = vcat [ extCopy env1 d | Decl _ ds <- stmts, let env1 = gdefine (envOf ds) env,
-                                                              d@Def{} <- ds, hasNotImpl (dbody d) ]
-
-extCopy env (Def _ n q p KwdNIL (Just t) _ d fx _)
-                                    = result <+> genTopName env (extCopyName n) <> parens (genPosPar env1 n d t1 p) <+> char '{' $+$
-                                      nest 4 (text "return" <+> genTopName env n <> parens (hsep (punctuate comma args)) <> semi) $+$
-                                      char '}'
-  where env1                        = defineTVars q env
-        t1                          = fromMaybe (error ("Internal error: CodeGen.extCopy " ++ show n)) (B.generalType env n)
-        result
-          | isMaybeOutFunction n t1 = boolType
-          | otherwise               = settype env (unboxed (restype t1)) (exposeMsg fx t)
-        unboxed TUnboxed{}          = True
-        unboxed _                   = False
-        args                        = map (gen env) (bound p) ++ [ maybeOutParamName | isMaybeOutFunction n t1 ]
-
-extCopyName n                       = Derived n (globalName "ext")
 
 -- Emit module-global init as helpers of <= globalsPerChunk statements, returning
 -- (definitions, in-order calls). At -O0 each temporary gets its own never-reused

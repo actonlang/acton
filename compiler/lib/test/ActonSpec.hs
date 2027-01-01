@@ -4086,7 +4086,7 @@ main = do
           (cpstyled, cpsEnv) <- Acton.CPS.convert deactEnv deacted
           (lifted, liftEnv) <- Acton.LambdaLifter.liftModule cpsEnv cpstyled
           boxed <- Acton.Boxing.doBoxing liftEnv lifted
-          let zig = Z.text $ Acton.CodeGenZig.generate liftEnv False ExtSource.ExtC M.empty (Acton.LoopOpt.optimize boxed)
+          let zig = Z.text $ Acton.CodeGenZig.generate liftEnv ExtSource.ExtC M.empty (Acton.LoopOpt.optimize boxed)
               linesWith sub = length (filter (sub `isInfixOf`) (lines zig))
           linesWith ("@extern(*const [1234]u8, .{ .name = \"" ++ array ++ "\" })") `shouldBe` 1
           linesWith "rt.embedded(shopQ_assetsQ_embed" `shouldBe` 2
@@ -8793,8 +8793,8 @@ generatedCode env0 modulePath = do
   let (specialised, plans) = Acton.Specialise.specialise liftEnv lifted
   boxed <- Acton.Boxing.doBoxing liftEnv specialised
   return ( boxed
-         , Acton.CodeGen.generateHeader Nothing liftEnv boxed
-         , Z.text $ Acton.CodeGenZig.generate liftEnv False ExtSource.ExtC plans (Acton.LoopOpt.optimize boxed) )
+         , Acton.CodeGen.generateHeader liftEnv boxed
+         , Z.text $ Acton.CodeGenZig.generate liftEnv ExtSource.ExtC plans (Acton.LoopOpt.optimize boxed) )
 
 testCodeGen :: Acton.Env.Env0 -> [String] -> Spec
 testCodeGen env0 modulePaths =

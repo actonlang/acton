@@ -39,6 +39,8 @@
 //   its members: a type that is no C struct, such as double _Complex, or a
 //   struct whose members Zig does not name, such as a witness struct whose
 //   members the compiler numbers. Only its size and alignment are checked.
+// - c_opaque: the C struct that an extern struct is when the C headers only
+//   declare it, without members. Nothing of its layout is checked.
 //
 // A function that does not return keeps the return type of its C
 // declaration, as $RAISE has B_value, and only its parameters are checked.
@@ -212,6 +214,8 @@ fn cType(comptime T: type, comptime where: []const u8) []const u8 {
             },
             .@"struct", .@"opaque" => if (@hasDecl(T, "c_type"))
                 T.c_type
+            else if (@hasDecl(T, "c_opaque"))
+                T.c_opaque
             else if (names(T).len > 0)
                 names(T)[0]
             else

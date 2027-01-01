@@ -581,7 +581,7 @@ compilerTests =
         -- neither main.act nor main.ext.zig sees, the next build compiles
         -- the Zig again and the program prints the new sum. With a
         -- main.ext.c next to the .ext.zig, the build stops with a message
-        -- that names both.
+        -- that names both, and with a main.ext.h with one that names it.
         withProject "zig_ext" $ \proj build -> do
           let buildAndRun label = do
                 (code, out, err) <- build
@@ -598,6 +598,11 @@ compilerTests =
           assertBool ("the build of a module with both fails\n" ++ out ++ err) (code /= ExitSuccess)
           assertBool ("the message names both files\n" ++ out ++ err)
             ("has both main.ext.c and main.ext.zig" `isInfixOf` (out ++ err))
+          renameFile (proj </> "src" </> "main.ext.c") (proj </> "src" </> "main.ext.h")
+          (hCode, hOut, hErr) <- build
+          assertBool ("the build of a module with an .ext.h fails\n" ++ hOut ++ hErr) (hCode /= ExitSuccess)
+          assertBool ("the message names the file\n" ++ hOut ++ hErr)
+            ("has main.ext.h, which is not used" `isInfixOf` (hOut ++ hErr))
   , testCase "dynamic module library build" $ do
         withSystemTempDirectory "acton-dynamic-module-build" $ \proj -> do
           actonExe <- canonicalizePath "../../dist/bin/acton"
