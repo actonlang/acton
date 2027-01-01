@@ -21,7 +21,5 @@
 #include "builtin.h"
 
 //#include "hash.c"
-#include "timsort.c"
-#include "list.c"
 #include "str.c"
 #include "utils.c"

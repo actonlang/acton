@@ -28,15 +28,12 @@ const add_copy_limit = 2 * width;
 // The extra children that a join leaves in a node
 const slack = 2;
 
-const max_len: i64 = std.math.maxInt(i64) / 8;
-
 // The values of C constants
 pub const c_values = .{
     .{ "ILIST_BITS", bits },
     .{ "ILIST_COPY_LIMIT", copy_limit },
     .{ "ILIST_ADD_COPY_LIMIT", add_copy_limit },
     .{ "ILIST_SLACK", slack },
-    .{ "MAX_LIST_LEN", max_len },
 };
 
 // What this file uses of C
@@ -105,7 +102,7 @@ pub fn fromElems(data: []const Word) *Ilist {
 }
 
 pub fn checkLen(n: i64) void {
-    if (n > max_len) raiseTooLong();
+    if (n > common.List.max_len) raiseTooLong();
 }
 
 fn raiseTooLong() noreturn {
@@ -709,7 +706,7 @@ pub fn mul(il: *Ilist, count: i64) *Ilist {
     if (count == 1) return il;
     // The count times the length could overflow, so the count is checked
     // against how many copies fit instead
-    if (count > @divTrunc(max_len, il.length)) raiseTooLong();
+    if (count > @divTrunc(common.List.max_len, il.length)) raiseTooLong();
     const n = il.len();
     const data = elems(n * @as(usize, @intCast(count)));
     copyElems(data[0..n], il, 0);

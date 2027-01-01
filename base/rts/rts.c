@@ -1152,7 +1152,7 @@ B_NoneType $ConstructionEnd(B_Actor parent) {
         if (db && parent) {
             if (!parent->$newborns)
                 ACTON_STORE(parent, parent->$newborns, B_listG_new(NULL, NULL));
-            B_list_base_append((B_list_base)parent->$newborns, entry->actor);
+            B_list_base_append(parent->$newborns, entry->actor);
         }
 #endif
     }

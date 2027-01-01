@@ -43,10 +43,15 @@ fn mallocPlain(size: usize) callconv(.c) ?*anyopaque {
     return std.c.malloc(size);
 }
 
+fn reallocPlain(ptr: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
+    return std.c.realloc(ptr, size);
+}
+
 export var acton__allocator: common.Allocator = .{
     .malloc_cleared = &mallocNormal,
     .malloc = &mallocPlain,
     .malloc_atomic = &mallocAtomic,
+    .realloc = &reallocPlain,
 };
 
 export fn acton_malloc_class(size: usize) callconv(.c) ?*anyopaque {

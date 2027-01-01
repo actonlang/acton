@@ -298,12 +298,9 @@ extern fn @"$RAISE"(e: *Exception) noreturn;
 extern fn acton_malloc(size: usize) ?*anyopaque;
 extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
 extern fn str_new_view(methods: *const anyopaque, size: usize) *anyopaque;
-extern fn normalize_slice(slc: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) void;
 extern fn str_raise_index_error(i: i64) noreturn;
 extern fn str_raise_key_error(show: *anyopaque, key: *anyopaque, message: [*:0]const u8) noreturn;
 extern fn memchr(p: [*]const u8, c: c_int, n: usize) ?[*]const u8;
-extern fn B_listD_new(capacity: i64) *List;
-extern fn B_list_base_append(lst: *List, elem: *anyopaque) ?*anyopaque;
 extern fn str_join_parts(wit: ?*anyopaque, iter: ?*anyopaque) *List;
 extern fn str_node(left: *Str, right: *Str) *Str;
 extern fn bytes_node(left: *Bytes, right: *Bytes) *Bytes;
@@ -458,12 +455,9 @@ inline fn empty(comptime T: type) *T {
     };
 }
 
-// MAX_LIST_LEN in list.h
-const max_list_len: u64 = std.math.maxInt(i64) / 8;
-
 // A new empty list with room for n items
 inline fn newList(n: u64) *List {
-    return B_listD_new(@intCast(@min(n, max_list_len)));
+    return List.sized(@intCast(@min(n, List.max_len)));
 }
 
 // The number of bytes of the char that starts with byte c
@@ -2194,7 +2188,7 @@ fn Shared(comptime T: type) type {
                 if (i == len)
                     break;
                 if (words == maxs) {
-                    _ = B_list_base_append(res, slicePart(s, i, len));
+                    res.append(slicePart(s, i, len));
                     break;
                 }
                 const b = i;
@@ -2204,7 +2198,7 @@ fn Shared(comptime T: type) type {
                         break;
                     i += n;
                 }
-                _ = B_list_base_append(res, slicePart(s, b, i));
+                res.append(slicePart(s, b, i));
                 words += 1;
             }
             return res;
@@ -2232,13 +2226,13 @@ fn Shared(comptime T: type) type {
                     const space = isSpace(kind, p + i, k);
                     if (word) |b| {
                         if (space) {
-                            _ = B_list_base_append(res, nodeSlice(s, b, off + i, null));
+                            res.append(nodeSlice(s, b, off + i, null));
                             words += 1;
                             word = null;
                         }
                     } else if (!space) {
                         if (words == maxs) {
-                            _ = B_list_base_append(res, nodeSlice(s, off + i, len, null));
+                            res.append(nodeSlice(s, off + i, len, null));
                             return res;
                         }
                         word = off + i;
@@ -2248,7 +2242,7 @@ fn Shared(comptime T: type) type {
                 off += n;
             }
             if (word) |b|
-                _ = B_list_base_append(res, nodeSlice(s, b, len, null));
+                res.append(nodeSlice(s, b, len, null));
             return res;
         }
 
@@ -2266,7 +2260,7 @@ fn Shared(comptime T: type) type {
             pub const allocates = true;
 
             fn found(self: *Splitter, p: usize) bool {
-                _ = B_list_base_append(self.res, nodeSlice(self.s, self.b, p, null));
+                self.res.append(nodeSlice(self.s, self.b, p, null));
                 self.b = p + self.seplen;
                 self.left -= 1;
                 return self.left > 0;
@@ -2285,7 +2279,7 @@ fn Shared(comptime T: type) type {
             var sp = Splitter{ .s = s, .res = res, .b = 0, .seplen = data(sep).len, .left = maxs };
             if (maxs > 0 and sep.nbytes <= s.nbytes)
                 scan(s, 0, sizeOf(s), &pat, &sp);
-            _ = B_list_base_append(res, nodeSlice(s, sp.b, sizeOf(s), null));
+            res.append(nodeSlice(s, sp.b, sizeOf(s), null));
             return res;
         }
 
@@ -2327,13 +2321,13 @@ fn Shared(comptime T: type) type {
                 more = @min(pat.count(text[b..]), @as(usize, @intCast(maxs)) - n);
             const res = newList(n + more + 1);
             for (first[0..n]) |piece|
-                _ = B_list_base_append(res, piece);
+                res.append(piece);
             for (0..more) |_| {
                 const k = pat.search(text[b..]).?;
-                _ = B_list_base_append(res, slicePart(s, b, b + k));
+                res.append(slicePart(s, b, b + k));
                 b += k + seplen;
             }
-            _ = B_list_base_append(res, slicePart(s, b, text.len));
+            res.append(slicePart(s, b, text.len));
             return res;
         }
 
@@ -2369,7 +2363,7 @@ fn Shared(comptime T: type) type {
                     // next leaf
                     const lf = if (k + 1 < n) p[k + 1] == '\n' else (w.peek() orelse 0) == '\n';
                     const brk: usize = if (p[k] == '\r' and lf) 2 else 1;
-                    _ = B_list_base_append(res, nodeSlice(s, b, off + k + if (keep) brk else 0, null));
+                    res.append(nodeSlice(s, b, off + k + if (keep) brk else 0, null));
                     b = off + k + brk;
                     i = k + brk;
                 }
@@ -2377,7 +2371,7 @@ fn Shared(comptime T: type) type {
                 off += n;
             }
             if (b < sizeOf(s))
-                _ = B_list_base_append(res, nodeSlice(s, b, sizeOf(s), null));
+                res.append(nodeSlice(s, b, sizeOf(s), null));
             return res;
         }
 
@@ -2387,7 +2381,7 @@ fn Shared(comptime T: type) type {
                 return nodeSplitlines(s, keep);
             const text = data(s);
             if (text.len == 0)
-                return B_listD_new(0);
+                return List.sized(0);
             // Every \n ends a line, alone or after \r. The list is made with
             // room for as many lines as there are \n, and one more if the
             // last line has none.
@@ -2397,13 +2391,13 @@ fn Shared(comptime T: type) type {
             while (b < text.len) {
                 const i = b + simd.findLineBreak(text.ptr + b, text.len - b, kind);
                 if (i == text.len) {
-                    _ = B_list_base_append(res, slicePart(s, b, i));
+                    res.append(slicePart(s, b, i));
                     break;
                 }
                 // The line breaks are ASCII, one byte each. \r\n ends a line
                 // as one.
                 const brk: usize = if (text[i] == '\r' and i + 1 < text.len and text[i + 1] == '\n') 2 else 1;
-                _ = B_list_base_append(res, slicePart(s, b, if (keep) i + brk else i));
+                res.append(slicePart(s, b, if (keep) i + brk else i));
                 b = i + brk;
             }
             return res;
@@ -2897,11 +2891,8 @@ fn Shared(comptime T: type) type {
         // What generated code calls for a slice or a product
 
         pub fn getslice(s: *T, slc: *Slice) callconv(.c) *T {
-            var slen: i64 = undefined;
-            var start: i64 = undefined;
-            var stop: i64 = undefined;
-            var step: i64 = undefined;
-            normalize_slice(slc, length(s), &slen, &start, &stop, &step);
+            const part = slc.of(length(s));
+            const start, const step, const slen = .{ part.start, part.step, part.len };
             if (slen == 0)
                 return empty(T);
             // A node is sliced over its subtrees, or flattened for a slice
@@ -2921,7 +2912,7 @@ fn Shared(comptime T: type) type {
             if (oneByteChars(s)) {
                 const res = unfilled(T, slen, n);
                 for (data(res), 0..) |*c, j|
-                    c.* = p[@intCast(start + @as(i64, @intCast(j)) * step)];
+                    c.* = p[part.at(j)];
                 return res;
             }
             // The first pass computes the length of the result in bytes and

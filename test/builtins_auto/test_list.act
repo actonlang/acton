@@ -22,6 +22,20 @@ def list_out_of_memory(f: () -> list[int]) -> bool:
     except MemoryError:
         return True
 
+def test_list_repeat_copies() -> bool:
+    # * and *= give the elements in order as many times as asked
+    for n in range(10):
+        xs = [i + 1 for i in range(n)]
+        expected: list[int] = []
+        for count in range(21):
+            ys = list(xs)
+            ys *= count
+            if xs * count != expected or ys != expected:
+                print("{xs} repeated {count} times gave {xs * count} with * and {ys} with *=")
+                return False
+            expected.extend(xs)
+    return True
+
 def test_list_repeat_out_of_memory():
     # A repetition of 2**60 - 1 elements fits a list but not in memory, and
     # raises MemoryError
@@ -99,6 +113,7 @@ tests = {
     "test_list_getitem_bounds": test_list_getitem_bounds,
     "test_list_getitem_after_shrink": test_list_getitem_after_shrink,
     "test_list_repeat_too_long": test_list_repeat_too_long,
+    "test_list_repeat_copies": test_list_repeat_copies,
     "test_list_repeat_out_of_memory": test_list_repeat_out_of_memory,
     "test_list_index_big_positions": test_list_index_big_positions,
     "test_list_pop_big_index": test_list_pop_big_index,

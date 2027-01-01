@@ -21,7 +21,6 @@ const Hashable = common.Hashable;
 const Iterable = common.Iterable;
 const Iterator = common.Iterator;
 const List = common.List;
-const ListBase = common.Opaque("struct B_list_base");
 const NoneType = common.Opaque("struct B_NoneType");
 const Show = common.Show;
 const State = common.State;
@@ -399,9 +398,9 @@ pub fn collected(hashwit: *Hashable, iterable_wit: ?*Iterable, iterable: Word) S
 
 // The text of a flat set: "{element, ...}"
 pub fn textOf(s: *const Slots, elements: *Show) *Str {
-    const parts = c.B_listD_new(s.numelements);
+    const parts = List.sized(s.numelements);
     for (s.entries()) |*e| {
-        if (!e.isDeleted()) _ = c.B_list_base_append(@ptrCast(parts), elements.repr(e.key));
+        if (!e.isDeleted()) parts.append(elements.repr(e.key));
     }
     return c.B_strD_join_par('{', parts, '}');
 }
@@ -472,8 +471,6 @@ pub const c = struct {
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
 
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, x: Word) ?*NoneType;
     pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
     pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 };

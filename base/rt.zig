@@ -976,10 +976,7 @@ const inlined = struct {
     }
 
     pub inline fn B_list_base_getitem(l: ?*B.list, n: i64) Word {
-        const list = toRef(common.List, l).?;
-        const index = if (n < 0) list.length + n else n;
-        if (index < 0 or index >= list.length) c.B_IndexError_raise(index, @constCast(&c.list_getitem_msg));
-        return list.data.?[@intCast(index)];
+        return toRef(common.List, l).?.getitem(n);
     }
 
     pub inline fn B_ilist_len(l: ?*B.ilist) i64 {
@@ -1441,8 +1438,8 @@ pub const c = struct {
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *common.Str;
 
     pub extern fn B_listD_new(capacity: i64) *common.List;
-    pub extern fn B_list_base_extend(l: ?*ListBase, other: ?*ListBase) ?*NoneType;
-    pub extern fn B_list_base_imul(l: ?*ListBase, n: i64) void;
+    pub extern fn B_list_base_extend(l: ?*common.List, other: ?*common.List) ?*NoneType;
+    pub extern fn B_list_base_imul(l: ?*common.List, n: i64) void;
     pub extern fn B_set_sized(hashable: *common.Hashable, n: usize) *native.set;
     pub extern fn B_set_add(s: *native.set, elem: Word) ?*NoneType;
     pub extern fn B_dictG_new(hashable: *common.Hashable, iterable: ?*common.Iterable, source: Word) *native.dict;
@@ -1466,8 +1463,6 @@ pub const c = struct {
     pub extern fn @"$dictD_U_items_init"(it: *IteratorD_dict_items, src: Word) *common.Iterator;
     pub extern fn B_iset_iter_start(it: *IteratorD_iset, src: ?*native.iset) void;
     pub extern fn B_idict_iter_start(it: *IteratorD_idict, src: ?*native.idict) void;
-    pub extern const list_getitem_msg: common.Str;
-    pub extern fn B_IndexError_raise(index: i64, message: ?*common.Str) noreturn;
     pub extern fn B_array_index_error(index: i64) noreturn;
     pub extern fn B_bitarray_index_error(index: i64) noreturn;
 
@@ -1545,5 +1540,3 @@ pub const c = struct {
 };
 
 const ActionRestore = fn (?*action, ?*State) callconv(.c) *action;
-
-const ListBase = common.Opaque("struct B_list_base");

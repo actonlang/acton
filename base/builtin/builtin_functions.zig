@@ -13,6 +13,7 @@ const common = @import("common.zig");
 const class_hierarchy = @import("class_hierarchy.zig");
 const none = @import("none.zig");
 const serialize = @import("serialize.zig");
+const timsort = @import("timsort.zig");
 const wbar = @import("../rts/wbar.zig");
 const witnesses = @import("staticWitnesses.zig");
 const hasher = @import("hasher.zig");
@@ -37,8 +38,6 @@ const File = common.Opaque("FILE");
 // What this file uses of C
 pub const c = struct {
     pub extern var B_AssertionErrorG_methods: AssertionErrorClass;
-    pub extern fn B_CollectionD_SequenceD_listD___fromiter__(w: *witnesses.B_CollectionD_SequenceD_list, wit: *Iterable, iter: Word) *List;
-    pub extern fn B_tim_sort(w: *Ord, dst: ?[*]Word, size: usize) void;
     pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
@@ -124,9 +123,8 @@ fn print(show: *Show, t: *Tuple, sep_arg: ?*Str, end_arg: ?*Str, to_stderr: bool
 // sorted //////////////////////////////////////////////////////////////////////
 
 fn sorted(wit: *Ord, wit2: *Iterable, iter: Word) callconv(.c) *List {
-    const lists = @constCast(&witnesses.B_CollectionD_SequenceD_listG_instance);
-    const res = c.B_CollectionD_SequenceD_listD___fromiter__(lists, wit2, iter);
-    c.B_tim_sort(wit, res.data, @intCast(res.length));
+    const res = List.new(wit2, iter);
+    timsort.sort(wit, res.elements());
     return res;
 }
 

@@ -116,15 +116,12 @@ pub const c = struct {
     pub extern fn actStrFromCStringLengthCopy(s: [*]const c_char, nbytes: i64) *Str;
     pub extern fn @"$byte_no"(s: *Str, i: i64) i64;
     pub extern fn @"$char_no"(s: *Str, i: i64) i64;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_dictG_new(hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern var B_HashableD_strG_witness: *HashableStr;
     pub extern fn stdQ_reQ_MatchG_new(pattern: *Str, string: *Str, start_pos: i64, end_pos: i64, group: *List, named_group: *Dict) *Match;
 };
 
-const ListBase = common.Opaque("struct B_list_base");
 const HashableStr = common.Opaque("struct B_HashableD_str");
 
 fn extInit() callconv(.c) void {}
@@ -277,8 +274,8 @@ const Search = struct {
         const subject = bytesOf(s.text);
         const spans = data.match(s.code, subject, s.start) orelse return;
 
-        const groups = c.B_listD_new(@intCast(spans.len));
-        for (spans) |span| _ = c.B_list_base_append(@ptrCast(groups), span.str(subject));
+        const groups = List.sized(@intCast(spans.len));
+        for (spans) |span| groups.append(span.str(subject));
 
         const named = c.B_dictG_new(@ptrCast(@alignCast(c.B_HashableD_strG_witness)), null, null);
         const names = s.code.info(u32, info_namecount).?;

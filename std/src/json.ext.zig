@@ -20,7 +20,6 @@ const Class = common.Class;
 const Str = common.Str;
 const List = common.List;
 const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 const Dict = common.Opaque("struct B_dict");
 const HashableStr = common.Opaque("struct B_HashableD_str");
 
@@ -69,8 +68,6 @@ pub const c = struct {
     pub extern fn actStrFromCStringLengthCopy(s: [*]const c_char, nbytes: i64) *Str;
     pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
     pub extern fn actStrChunks(it: *common.Chunks, s: *Str) void;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern var B_HashableD_strG_witness: *HashableStr;
     pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
@@ -171,10 +168,10 @@ const Val = extern struct {
 
     fn decodeList(v: *const Val) *List {
         const n = v.tag().len;
-        const list = c.B_listD_new(n);
+        const list = List.sized(n);
         var item = v.first();
         for (0..n) |_| {
-            _ = c.B_list_base_append(@ptrCast(list), item.decode());
+            list.append(item.decode());
             item = item.next();
         }
         return list;

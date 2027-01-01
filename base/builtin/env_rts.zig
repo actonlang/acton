@@ -23,7 +23,6 @@ const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
 const EnvRTS = common.Opaque("struct B_EnvRTS");
 const Dict = @import("dict.zig").Dict;
-const ListBase = common.Opaque("struct B_list_base");
 const Loop = common.Opaque("uv_loop_t");
 const Handle = common.Opaque("uv_handle_t");
 
@@ -109,8 +108,6 @@ pub const c = struct {
     pub extern var B_dictG_methods: common.Class;
     pub extern fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) ?*NoneType;
     pub extern fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) ?*NoneType;
-    pub extern fn B_listG_new(wit: ?*common.Iterable, iterable: Word) *List;
-    pub extern fn B_list_base_append(lst: *ListBase, elem: Word) ?*NoneType;
     pub extern fn actStrFromCString(s: [*:0]const u8) *Str;
     pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
 };
@@ -258,11 +255,11 @@ fn gcInfo(_: *EnvRTS) callconv(.c) *Tuple {
     // collector marks each collection in steps or in one stop.
     const mode: [*:0]const u8 = if (info.incremental != 0) "generational" else "ordinary";
     var backend: [*:0]const u8 = if (info.backend == vdb_none) "none" else "unknown";
-    const supported = c.B_listG_new(null, null);
+    const supported = List.sized(0);
     for (backends) |b| {
         if (info.backend == b.flag) backend = b.name;
         if (info.supported_backends & b.flag != 0)
-            _ = c.B_list_base_append(@ptrCast(supported), str(b.name));
+            supported.append(str(b.name));
     }
     // The warm-up and refill settings have no effect without thread-local
     // allocation, which a zero limit tells.

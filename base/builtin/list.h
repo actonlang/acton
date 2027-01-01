@@ -1,25 +1,9 @@
- 
 /*
  * The layout of a list, which quite a bit of runtime C code reads directly.
  * Code that reads only data and length also takes an ilist whose elements lie
- * in one array (ilist.h). Shared base entry points serve both generic protocol
- * wrappers and concrete calls in generated C.
+ * in one array (ilist.h). list.zig has the functions, and ../c_checks.zig
+ * checks what this file declares against it.
  */
-typedef struct B_list_base *B_list_base;
-
-// The longest list, in elements. The data of a list then takes at most
-// INT64_MAX bytes, so its size in bytes, the length times sizeof($WORD), never
-// overflows, and neither does the sum of two lengths or a doubled capacity. It
-// is far more than any machine has memory for.
-#define MAX_LIST_LEN (INT64_MAX / (int64_t)sizeof($WORD))
-
-struct __attribute__((__may_alias__)) B_list_base {
-  $SuperG_class $class;
-  $WORD *data;
-  int64_t capacity;
-  int64_t length;
-};
-
 struct B_list {
   struct B_listG_class *$class;
   $WORD *data;
@@ -32,22 +16,12 @@ struct B_list {
     F(struct B_list, length, X)
 ACTON_GC_CHECK_FIELDS(struct B_list, B_listG_GCFIELDS, 1);
 
-_Static_assert(sizeof(struct B_list_base) == sizeof(struct B_list),
-               "generic list and list must have the same size");
-_Static_assert(offsetof(struct B_list_base, data) == offsetof(struct B_list, data),
-               "generic list and list must have the same data offset");
-_Static_assert(offsetof(struct B_list_base, length) == offsetof(struct B_list, length),
-               "generic list and list must have the same length offset");
-_Static_assert(offsetof(struct B_list_base, capacity) == offsetof(struct B_list, capacity),
-               "generic list and list must have the same capacity offset");
-/*
-extern struct B_SequenceD_list *B_SequenceD_listG_witness;
-extern struct B_CollectionD_SequenceD_list *B_CollectionD_SequenceD_listG_witness;
-*/
+// What the B_list_base functions below, which generated code calls, take
+typedef B_list B_list_base;
 
 // Iterators over lists ///////////////////////////////////////////////////////
 
-typedef struct B_IteratorD_list *B_IteratorD_list; ;
+typedef struct B_IteratorD_list *B_IteratorD_list;
 
 struct B_IteratorD_listG_class {
   char *$name;
@@ -72,8 +46,7 @@ struct B_IteratorD_list {
     F(struct B_IteratorD_list, nxt, X)
 ACTON_GC_CHECK_FIELDS(struct B_IteratorD_list, B_IteratorD_listG_GCFIELDS, 1);
 
-extern struct  B_IteratorD_listG_class  B_IteratorD_listG_methods;
-B_IteratorD_list B_IteratorD_listG_new(B_list);
+extern struct B_IteratorD_listG_class B_IteratorD_listG_methods;
 
 static inline B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src) {
     iter->$class = &B_IteratorD_listG_methods;
@@ -92,11 +65,11 @@ static inline bool B_IteratorD_listD_next(B_IteratorD_list self, $WORD *out) {
     return true;
 }
 
-//convenience functions used at various places.
+// An empty list with room for capacity elements
 B_list B_listD_new(int64_t capacity);
-B_list B_listD_copy(B_list lst);
 
-// Shared operations called directly by generated code and protocol wrappers.
+// The operations that generated code calls without a witness. One that makes a
+// list takes the class of the result last, which is always that of list.
 B_list_base B_list_base_new(int64_t capacity, $SuperG_class cls);
 B_NoneType B_list_base_append(B_list_base lst, $WORD elem);
 B_NoneType B_list_base_setitem(B_list_base lst, int64_t n, $WORD val);
@@ -138,7 +111,7 @@ static inline __attribute__((always_inline)) B_list_base B_list_base_irepeat(B_l
     return lst;
 }
 
-// Formatting uses the element Show witnesses, independently of stored hashing.
 bool B_list_bool(B_list self);
 
-B_str B_list_base_str(B_list_base self, B_Show elements);
+void B_listD___serialize__(B_list self, $Serial$state state);
+B_list B_listD___deserialize__(B_list self, $Serial$state state);

@@ -15,8 +15,6 @@ const Str = common.Str;
 const List = common.List;
 const Tuple = common.Tuple;
 const Exception = common.Exception;
-const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 const Show = common.Opaque("struct stdQ_xmlQ_ShowD_XmlParseError");
 const ParserCtxt = common.Opaque("xmlParserCtxt");
 const ParserInput = common.Opaque("xmlParserInput");
@@ -74,8 +72,6 @@ pub const c = struct {
     pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
     pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn actStrChunks(it: *common.Chunks, s: *Str) void;
-    pub extern fn B_listD_new(capacity: i64) *List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn stdQ_xmlQ_NodeG_new(tag: *Str, nsdefs: *List, prefix: ?*Str, attributes: *List, children: *List, text: ?*Str, tail: ?*Str) *Node;
     pub extern fn stdQ_xmlQ_XmlParseErrorG_new_optional(msg: *Str, line: OptionalInt, column: OptionalInt) *XmlParseError;
     pub extern fn stdQ_xmlQ_ShowD_XmlParseErrorG_new() *Show;
@@ -166,10 +162,6 @@ fn newStr(s: []const u8) *Str {
     return c.actStrFromCStringLengthCopy(@ptrCast(s.ptr), @intCast(s.len));
 }
 
-fn append(list: *List, elem: Word) void {
-    _ = c.B_list_base_append(@ptrCast(list), elem);
-}
-
 // XmlParseError ///////////////////////////////////////////////////////////////
 
 // ?int in optional.h
@@ -257,16 +249,16 @@ const Decoder = struct {
     // The Node of element node. Its tail, the text up to the next element, is
     // left None: that is among the children of the parent, which sets it.
     fn element(d: *Decoder, node: *const XmlNode) *Node {
-        const nsdefs = c.B_listD_new(0);
+        const nsdefs = List.sized(0);
         var next_ns = node.nsDef;
         while (next_ns) |ns| : (next_ns = ns.next) {
             const prefix = if (ns.prefix) |p| newStr(span(p)) else null;
-            append(nsdefs, common.Tuple.pair(prefix, newStr(if (ns.href) |h| span(h) else "")));
+            nsdefs.append(common.Tuple.pair(prefix, newStr(if (ns.href) |h| span(h) else "")));
         }
 
         const prefix = if (node.ns) |ns| if (ns.prefix) |p| newStr(span(p)) else null else null;
 
-        const attributes = c.B_listD_new(0);
+        const attributes = List.sized(0);
         var next_attr = node.properties;
         while (next_attr) |attr| : (next_attr = attr.next) {
             const name = attr.fullName();
@@ -276,10 +268,10 @@ const Decoder = struct {
             const value_str = newStr(span(value));
             c.xmlFree(value);
             d.value = null;
-            append(attributes, common.Tuple.pair(name, value_str));
+            attributes.append(common.Tuple.pair(name, value_str));
         }
 
-        const children = c.B_listD_new(0);
+        const children = List.sized(0);
         // The text before the first child element is that of the node, and the
         // text after a child element is its tail
         const text = Text.collect(node.children);
@@ -288,7 +280,7 @@ const Decoder = struct {
             const n = d.element(child);
             const tail = Text.collect(child.next);
             wbar.store(&n.tail, tail.str);
-            append(children, n);
+            children.append(n);
             next = tail.end;
         }
         return c.stdQ_xmlQ_NodeG_new(newStr(span(node.name)), nsdefs, prefix, attributes, children, text.str, null);

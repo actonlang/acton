@@ -1,5 +1,5 @@
-// The type slice: normalize_slice, which the sequences call to slice, and the
-// constructor, __init__, serialization, str and repr of slice.
+// The type slice: Slice.of, normalize_slice in C, which the sequences call to
+// slice, and the constructor, __init__, serialization, str and repr of slice.
 //
 // slice.h is what C sees of slice: the struct and the declarations of what
 // this file exports. ../c_checks.zig checks them against the Zig code.
@@ -7,7 +7,6 @@
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
 // that, so no defer or errdefer may wait in a function that can raise.
 
-const std = @import("std");
 const common = @import("common.zig");
 
 const Class = common.Class;
@@ -83,23 +82,44 @@ pub const Slice = extern struct {
         return common.c.@"$FORMAT"("Slice [%lld:%lld:%lld]", start, stop, step);
     }
 
-    // Normalizes the slice of a sequence of len elements, so that
-    // - start, from 0 to len, is the starting position
-    // - stop, from 0 to len, is the ending position, not included
-    // - step is the step size, which may be negative
-    // - slen is the number of elements in the slice.
-    // A step of 0 raises ValueError.
-    fn normalize(self: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) callconv(.c) void {
-        step.* = if (self.step) |s| s.* else 1;
-        if (step.* == 0) common.raise(&c.B_ValueErrorG_methods, "step size 0 in slice");
-        start.* = if (self.start) |s| position(s.*, len, step.*) else if (step.* > 0) 0 else len - 1;
-        stop.* = if (self.stop) |s| position(s.*, len, step.*) else if (step.* > 0) len else -1;
-        if ((step.* > 0 and start.* >= stop.*) or (step.* < 0 and start.* <= stop.*)) {
-            slen.* = 0;
-        } else {
-            const d = stop.* - start.*;
-            slen.* = @divTrunc(d, step.*) + @intFromBool(@rem(d, step.*) != 0);
+    // The part of a sequence that a slice takes
+    pub const Part = struct {
+        // The starting position, from 0 to the length of the sequence
+        start: i64,
+        // The ending position, from 0 to the length, not included
+        stop: i64,
+        // The step size, which may be negative
+        step: i64,
+        // The number of elements
+        len: i64,
+
+        // The index in the sequence of element i of the part
+        pub inline fn at(part: Part, i: usize) usize {
+            return @intCast(part.start + @as(i64, @intCast(i)) * part.step);
         }
+    };
+
+    // The part that the slice takes of a sequence of len elements. A step of 0
+    // raises ValueError.
+    pub inline fn of(self: *Slice, len: i64) Part {
+        const step = if (self.step) |s| s.* else 1;
+        if (step == 0) common.raise(&c.B_ValueErrorG_methods, "step size 0 in slice");
+        const start = if (self.start) |s| position(s.*, len, step) else if (step > 0) 0 else len - 1;
+        const stop = if (self.stop) |s| position(s.*, len, step) else if (step > 0) len else -1;
+        const d = stop - start;
+        const n = if ((step > 0 and d <= 0) or (step < 0 and d >= 0))
+            0
+        else
+            @divTrunc(d, step) + @intFromBool(@rem(d, step) != 0);
+        return .{ .start = start, .stop = stop, .step = step, .len = n };
+    }
+
+    fn normalize(self: *Slice, len: i64, slen: *i64, start: *i64, stop: *i64, step: *i64) callconv(.c) void {
+        const part = self.of(len);
+        slen.* = part.len;
+        start.* = part.start;
+        stop.* = part.stop;
+        step.* = part.step;
     }
 
     // The position of index i in a sequence of len elements. An index below

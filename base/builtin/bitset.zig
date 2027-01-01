@@ -26,7 +26,6 @@ const State = common.State;
 const Row = common.Row;
 const Iterable = common.Iterable;
 const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 
 const serial_id = registration.id("BITSET_ID");
 
@@ -173,10 +172,10 @@ pub const Bitset = extern struct {
 
     // "bitset(capacity, [elements])"
     fn text(self: *Bitset) callconv(.c) *Str {
-        const elements = c.B_listD_new(self.count);
+        const elements = common.List.sized(self.count);
         var from: u64 = 0;
         while (self.find(from, @intCast(self.capacity))) |elem| {
-            _ = c.B_list_base_append(@ptrCast(elements), c.B_int_repr(@ptrCast(@alignCast(int.boxed(elem)))));
+            elements.append(c.B_int_repr(@ptrCast(@alignCast(int.boxed(elem)))));
             from = @as(u64, @intCast(elem)) + 1;
         }
         const joined = c.B_strD_join_par('[', elements, ']');
@@ -385,7 +384,7 @@ const SetD_bitset = opaque {
     // The bitset of the ints of iterable, with the capacity that the largest
     // needs
     pub fn __fromiter__(_: ?*SetD_bitset, iter_wit: ?*Iterable, iterable: Word) callconv(.c) *Bitset {
-        const values = c.B_listG_new(iter_wit, iterable);
+        const values = common.List.new(iter_wit, iterable);
         const elems: []Word = if (values.length == 0) &.{} else values.data.?[0..@intCast(values.length)];
         var maximum: i64 = -1;
         for (elems) |v| {
@@ -568,9 +567,6 @@ pub const c = struct {
     pub extern var B_ValueErrorG_methods: Class;
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn B_listG_new(wit: ?*Iterable, iterable: Word) *common.List;
-    pub extern fn B_listD_new(capacity: i64) *common.List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
     pub extern fn actStrFlatten(s: *Str) *Str;
     pub extern fn B_int_repr(x: *common.Int) *Str;

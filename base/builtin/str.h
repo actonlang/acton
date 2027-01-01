@@ -335,7 +335,7 @@ extern struct B_ValueError B_str_empty_bytes_separator_error;
 extern struct B_ValueError B_str_empty_bytearray_separator_error;
 _Noreturn void str_raise_index_error(int64_t i);
 _Noreturn void str_raise_key_error(B_Show show, $WORD key, const char *message);
-B_list_base str_join_parts(B_Iterable wit, $WORD iter);
+B_list str_join_parts(B_Iterable wit, $WORD iter);
 void *str_new_view(const void *methods, size_t size);
 void str_describe(void);
 B_str str_node(B_str left, B_str right);

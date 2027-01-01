@@ -29,7 +29,6 @@ const Show = common.Show;
 const Eq = common.Eq;
 const Iterable = common.Iterable;
 const NoneType = common.Opaque("struct B_NoneType");
-const ListBase = common.Opaque("struct B_list_base");
 
 const serial_id = registration.id("ARRAY_ID");
 
@@ -142,7 +141,7 @@ pub const Array = extern struct {
     // The elements in [| and |], each by show, or as %lld or %g if show is null
     // or the Show of int or float
     fn text(self: *Array, show: ?*Show) callconv(.c) *Str {
-        const parts = c.B_listD_new(self.length);
+        const parts = common.List.sized(self.length);
         const native = switch (self.kind) {
             .int => &c.B_ShowD_intG_methods,
             .float => &c.B_ShowD_floatG_methods,
@@ -160,7 +159,7 @@ pub const Array = extern struct {
                 else
                     show.?.repr(Float.box(self.floats()[i])),
             };
-            _ = c.B_list_base_append(@ptrCast(parts), part);
+            parts.append(part);
         }
         const joined = c.B_strD_join_par('[', parts, ']');
         const bracketed = if (joined.bytes != null) joined else c.actStrFlatten(joined);
@@ -448,8 +447,6 @@ pub const c = struct {
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
     pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
-    pub extern fn B_listD_new(capacity: i64) *common.List;
-    pub extern fn B_list_base_append(list: *ListBase, elem: Word) ?*NoneType;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
     pub extern fn actStrFlatten(s: *Str) *Str;
 };
