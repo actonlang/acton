@@ -1526,7 +1526,7 @@ readModuleTask sp gopts opts facts paths mn file = do
       Left miss    -> parseTask miss mn file =<< readModuleSource sp paths mn file
       Right header -> do
         let records = recordedEmbeds header
-        ext <- ExtSource.readExtSource paths mn file
+        ext <- ExtSource.readExtSource paths file
         embeds  <- sequence <$> embedFacts facts (embedRoot paths) records (M.keys records)
         overlay <- Source.spReadOverlay sp file
         case overlay of
@@ -1623,7 +1623,7 @@ compilerNewerThan opts ns
 -- taken (readSourceFile).
 readModuleSource :: Source.SourceProvider -> Paths -> A.ModName -> FilePath -> IO ModuleSource
 readModuleSource sp paths mn file = do
-    ext <- ExtSource.readExtSource paths mn file
+    ext <- ExtSource.readExtSource paths file
     overlay <- Source.spReadOverlay sp file
     case overlay of
       Just snap -> return (snapshotSource Nothing ext snap)

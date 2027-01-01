@@ -413,6 +413,34 @@ pub const Actor = extern struct {
     pub const c_type = "struct B_Actor";
 };
 
+// struct B_Msg in rts/rts.h
+pub const Msg = extern struct {
+    class: *Class,
+    next: ?*Msg,
+    to: ?*anyopaque,
+    cont: ?*anyopaque,
+    waiting: ?*anyopaque,
+    value: ?*anyopaque,
+    // time_t
+    baseline: i64,
+    // $Lock
+    wait_lock: u8,
+    ready_us: u32,
+    globkey: i64,
+
+    pub const c_name = "struct B_Msg";
+    pub const c_fields = .{
+        .next = "$next",
+        .to = "$to",
+        .cont = "$cont",
+        .waiting = "$waiting",
+        .baseline = "$baseline",
+        .wait_lock = "$wait_lock",
+        .ready_us = "$ready_us",
+        .globkey = "$globkey",
+    };
+};
+
 // The start of an exception object, all of one without fields of its own. A
 // static one is a var: a raise statement calls $exceptionShow in
 // exceptions.zig, whose compare-exchange on exception_show faults on

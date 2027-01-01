@@ -64,9 +64,8 @@ the sources, as a module's own header is. When a directive
 names its file through a macro, every other file under `src/` counts. Two kinds
 of project file stay out of reach: one that only a header outside the project
 includes, through the project root on the include path, and, in a scratch build,
-one that a directive names through a macro. An `.ext.c` that includes no project file keeps the plain
-SHA-256 of its content. For `__builtin__`, whose generated `.native.c` also includes
-`builtin/builtin.c`, that file counts as if its `.ext.c` included it.
+one that a directive names through a macro. An `.ext.c` that includes no project
+file keeps the plain SHA-256 of its content.
 
 The hash of an `.ext.zig` covers the project files that it imports and
 embeds, directly or not, found by text as well: the operand of every

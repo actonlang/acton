@@ -730,10 +730,6 @@ gcFieldMacros env n (inherited, own) = defineLines (gcFieldsName env (NoQ n) <> 
         defineLines d ls            = text "#define" <+> d <+> char '\\' $+$
                                       nest 4 (vcat (map (<+> char '\\') (init ls) ++ [last ls]))
 
--- Stores the descriptor of the objects of the class of method table table,
--- whose instance struct and field list are struct and fields, into the table
-gcDescribe table struct fields      = text "ACTON_GC_DESCRIBE" <> parens (table <> comma <+> struct <> comma <+> fields) <> semi
-
 gcName env q s                      = gen env (unalias env q) <> text ("G_" ++ s)
 
 gcFieldsName env q                  = gcName env q "GCFIELDS"

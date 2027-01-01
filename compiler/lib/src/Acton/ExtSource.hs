@@ -48,9 +48,7 @@ module Acton.ExtSource
   , zigClosureHash
   ) where
 
-import Acton.Builtin (mBuiltin)
 import Acton.Project (Paths(..), collapseDots, isActFile, isInterfaceCopy, isScratchFile, isUnder, throwProjectError)
-import qualified Acton.Syntax as A
 
 import Control.Exception (IOException, throwIO, try)
 import Control.Monad (forM)
@@ -126,11 +124,10 @@ readExtLang file = do
 
 -- | A module with NotImplemented still needs the .ext.c or .ext.zig for
 -- __ext_init__.  Preserve the existing hash of an .ext.c when there is no
--- header.  The generated .native.c of __builtin__ also includes
--- builtin/builtin.c (Acton.CodeGenZig).  A module with both an .ext.c and an .ext.zig is refused:
--- its bodies are in one or the other.
-readExtSource :: Paths -> A.ModName -> FilePath -> IO (Maybe ExtSource)
-readExtSource paths mn file = do
+-- header.  A module with both an .ext.c and an .ext.zig is refused: its bodies
+-- are in one or the other.
+readExtSource :: Paths -> FilePath -> IO (Maybe ExtSource)
+readExtSource paths file = do
     cBytes   <- readOptional c
     zigBytes <- readOptional z
     case (cBytes, zigBytes) of
@@ -142,15 +139,14 @@ readExtSource paths mn file = do
   where c = extSourceFile file
         z = extZigFile file
         h = extHeaderFile file
-        extra = [ CRef False "builtin/builtin.c" True | mn == mBuiltin ]
-        hashC bytes = extClosureHash (SHA256.hash bytes) <$> extIncludedFiles paths c bytes extra
+        hashC bytes = extClosureHash (SHA256.hash bytes) <$> extIncludedFiles paths c bytes
         hashZig bytes = zigClosureHash (SHA256.hash bytes) <$> zigImportedFiles paths z bytes
         load lang srcHash = do
           header <- readOptional h
           case header of
             Nothing -> return (ExtSource srcHash Nothing lang)
             Just body -> do
-              hHash <- extClosureHash (SHA256.hash body) <$> extIncludedFiles paths h body []
+              hHash <- extClosureHash (SHA256.hash body) <$> extIncludedFiles paths h body
               let combined = SHA256.hash (BL.toStrict (encode ("ext.h" :: String, srcHash, hHash)))
               return (ExtSource combined (Just (T.unpack (TE.decodeUtf8 body))) lang)
 
@@ -345,20 +341,20 @@ resolveCRef root includer ref = firstFile candidates
 -- When a reference names its file through a macro, every other file under
 -- the source directory counts, since any of them may be the one, except in
 -- a scratch build.
-extIncludedFiles :: Paths -> FilePath -> B.ByteString -> [CRef] -> IO [(FilePath, B.ByteString)]
+extIncludedFiles :: Paths -> FilePath -> B.ByteString -> IO [(FilePath, B.ByteString)]
 extIncludedFiles paths = reachedFiles cFileRefs (resolveCRef (projPath paths)) paths
 
 -- | The project files that an .ext.zig reaches through its imports and
 -- embeds and theirs, as extIncludedFiles finds those of an .ext.c.
 zigImportedFiles :: Paths -> FilePath -> B.ByteString -> IO [(FilePath, B.ByteString)]
-zigImportedFiles paths file bytes = reachedFiles zigFileRefs resolveZigRef paths file bytes []
+zigImportedFiles = reachedFiles zigFileRefs resolveZigRef
 
 -- | The project files that the file 'ext' reaches, given how a file of its
 -- language refers to others ('refsOf') and which file a reference reads
 -- ('resolve').
 reachedFiles :: (B.ByteString -> ([CRef], Bool)) -> (FilePath -> CRef -> IO (Maybe FilePath))
-             -> Paths -> FilePath -> B.ByteString -> [CRef] -> IO [(FilePath, B.ByteString)]
-reachedFiles refsOf resolve paths ext bytes extra = do
+             -> Paths -> FilePath -> B.ByteString -> IO [(FilePath, B.ByteString)]
+reachedFiles refsOf resolve paths ext bytes = do
     let region = clean (if isTmp paths then srcDir paths else projPath paths)
         out    = clean (projOut paths)
     regionC <- canonical region
@@ -390,7 +386,7 @@ reachedFiles refsOf resolve paths ext bytes extra = do
               go (S.insert canon seen) (M.insert (key path canon) (SHA256.hash content) found)
                  (anyComputed || (follow && computed'))
                  (if follow then rest ++ [(path, refs'')] else rest)
-    (found, anyComputed) <- go (S.singleton selfC) M.empty computed [(ext, refs ++ extra)]
+    (found, anyComputed) <- go (S.singleton selfC) M.empty computed [(ext, refs)]
     others <- if anyComputed && not (isTmp paths)
                 then do
                   files   <- sourceFiles S.empty (clean (srcDir paths))

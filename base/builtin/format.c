@@ -1,6 +1,10 @@
 // The one variadic function of base, for C extensions and rts.c. Zig cannot
 // define one on every target that Acton builds for, so it is in C.
 
+#include <stdarg.h>
+
+#include "builtin.h"
+
 // The str that vsnprintf makes of its arguments
 B_str $FORMAT(const char *format, ...) {
     va_list args, sizing;

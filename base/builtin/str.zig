@@ -556,33 +556,24 @@ const BytesN = extern struct {
     pub const c_name = "struct B_bytesN";
 };
 
-// Stores the descriptors of str and bytes, by which the collector marks the
-// views and nodes, of the class kind: the word of a view's base and a node's
-// left, and the word of a node's right, which a view, allocated one word
-// longer than its struct, holds as zero. Not bytes, which in a view points
-// into the block that base holds and in a node is null. Blocks and borrowed
-// headers are of the pointer-free kind, which the collector does not scan.
-// The extension initialization of __builtin__ calls it before the module
-// initialization describes the classes, which leaves a descriptor that a
-// class has as it is.
-fn describe() callconv(.c) void {
-    c.B_strG_methods.descriptor = comptime childrenOf(Str);
-    c.B_bytesG_methods.descriptor = comptime childrenOf(Bytes);
-}
-
-// The bitmap descriptor of the children of a node of T
-fn childrenOf(comptime T: type) usize {
+// What the collector sees of str and bytes, by the descriptors that
+// registration.zig gives their classes. It marks the views and nodes, of the
+// class kind: the word of a view's base and a node's left, and the word of a
+// node's right, which a view, allocated one word longer than its struct, holds
+// as zero. Not bytes, which in a view points into the block that base holds and
+// in a node is null. Blocks and borrowed headers are of the pointer-free kind,
+// which the collector does not scan.
+pub fn Children(comptime T: type) type {
     const N = Node(T);
     std.debug.assert(@offsetOf(N, "bytes") == @offsetOf(T, "bytes"));
     std.debug.assert(@offsetOf(N, "left") == @offsetOf(T, "base"));
     std.debug.assert(@offsetOf(N, "right") == @sizeOf(T));
-    const children = extern struct {
+    return extern struct {
         class: *Class,
         rest: [@offsetOf(N, "left") / @sizeOf(usize) - 1]usize,
         left: *T,
         right: *T,
     };
-    return common.descriptor(children);
 }
 
 pub const Bytearray = extern struct {
@@ -4450,7 +4441,6 @@ pub const c_exports = .{
     .{ "ascii_char_strs", &ascii_chars },
     .{ "null_struct", &empty_str },
     .{ "null_bytes_struct", &empty_bytes },
-    .{ "str_describe", &describe },
 
     .{ "B_strG_new", &Str.new },
     .{ "B_strD_", Str },

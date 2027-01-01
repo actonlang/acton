@@ -193,7 +193,7 @@ const Value = common.Opaque("struct B_value");
 // - box: a value as an object
 pub const native = struct {
     pub const Actor = ActorHeader;
-    pub const Msg = common.Opaque("struct B_Msg");
+    pub const Msg = common.Msg;
 
     pub const int = Scalar("int", i64, I64_ID);
     pub const @"i32" = Scalar("i32", i32, I32_ID);

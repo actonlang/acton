@@ -457,6 +457,10 @@ pub fn build(b: *std.Build) void {
     const acton_zig = b.addModule("acton_zig", .{ .root_source_file = b.path("generated.zig") });
     acton_zig.addOptions("acton_gc_config", gc_options);
     addOwnDeclarations(b, acton_zig);
+    // The runtime, and the one variadic function of base
+    for ([_][]const u8{ "rts/rts.c", "builtin/format.c" }) |file| {
+        libActon.root_module.addCSourceFile(.{ .file = b.path(file), .flags = flags.items });
+    }
     for (sources.c) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }

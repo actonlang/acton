@@ -92,7 +92,7 @@ The checks do not see:
 - the type of a field beyond its size and whether it is a pointer: an
   `int64_t` that Zig reads as an `f64` passes
 - declarations outside the headers that `c_checks.c` includes, such as
-  those in the `.ext.c` files of std and in `__builtin__.ext.c`
+  those in the `.ext.c` files of std
 - a Zig file that is not in `files`
 - the `.ext.zig` of a project: only base's files and std's `.ext.zig` are
   checked
@@ -378,8 +378,9 @@ Every struct that C also reads is a tagged mirror, and every function that
 C defines is declared in `c`.
 
 A class struct that Zig defines holds the descriptor of its objects from
-the start, `.descriptor = common.descriptor(T)` in its `Class`, so that
-`$register_builtin` need not describe it.
+the start, `.descriptor = common.descriptor(T)` in its `Class`. The class
+structs of the other types of base are in `described` in `registration.zig`,
+which gives them theirs.
 
 ## Porting a piece
 
@@ -390,7 +391,7 @@ the start, `.descriptor = common.descriptor(T)` in its `Class`, so that
    of C, and list in `c_exports` what C calls.
 4. Keep the header, written by hand: the structs, the prototypes and the
    inline functions. Remove the C file from the C sources in
-   `base/build.zig`, or its `#include` from `builtin/builtin.c`.
+   `base/build.zig`.
 5. Add the Zig file to `files` in `base/c_checks.zig`.
 6. Build base for the native target and cross-compile it for
    `x86_64-linux-gnu` and `x86_64-windows-gnu`, and fix what the checks

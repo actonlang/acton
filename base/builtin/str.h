@@ -13,7 +13,7 @@ struct B_strG_class;
 // the bytes through the accessors below, which handle both. A block and a
 // borrowed header are of the pointer-free kind, which the collector does
 // not scan, and a view and a node of the class kind, which it marks by base
-// and by the children (str_describe).
+// and by the children (Children in str.zig).
 struct B_str {
     struct B_strG_class *$class;
     int64_t nbytes;          // length of str in bytes
@@ -328,10 +328,6 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
 extern struct B_bytes null_bytes_struct;
-// Stores the descriptors by which the collector marks str and bytes. The
-// extension initialization of __builtin__ calls it, before the first object
-// is allocated.
-void str_describe(void);
 // A new node over two values that are not empty
 B_str str_node(B_str left, B_str right);
 B_bytes bytes_node(B_bytes left, B_bytes right);

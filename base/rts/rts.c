@@ -764,20 +764,6 @@ B_Msg B_ActorD___startup__(B_Actor self) {
     return $COMPLETED(B_None);
 }
 
-struct B_ActorG_class B_ActorG_methods = {
-    ACTOR_HEADER,
-    0,
-    UNASSIGNED,
-    NULL,
-    B_ActorD___init__,
-    B_ActorD___serialize__,
-    B_ActorD___deserialize__,
-    B_ActorD___resume__,
-    B_ActorD___cleanup__,
-    B_ActorD___startup__,
-    B_ActorD___startup__G_local
-};
-
 struct $CatcherG_class $CatcherG_methods = {
     CATCHER_HEADER,
     0,

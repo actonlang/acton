@@ -3275,19 +3275,18 @@ main = do
                 , Project.binDir = root </> "out" </> "bin", Project.srcDir = root </> "src", Project.derived = Set.empty
                 , Project.isTmp = False, Project.projName = "p", Project.runSource = Nothing }
               source = root </> "src" </> "m.act"
-              mn = S.ModName [S.name "m"]
-              hashOf = fmap (fmap ExtSource.extHash) (ExtSource.readExtSource paths mn source)
+              hashOf = fmap (fmap ExtSource.extHash) (ExtSource.readExtSource paths source)
           writeFile (root </> "src" </> "m.ext.zig") "const helper = @import(\"helper.zig\");\n"
           writeFile (root </> "src" </> "helper.zig") "pub const x = 1;\n"
           ExtSource.readExtLang source >>= (`shouldBe` ExtSource.ExtZig)
-          fmap (fmap ExtSource.extLang) (ExtSource.readExtSource paths mn source) >>= (`shouldBe` Just ExtSource.ExtZig)
+          fmap (fmap ExtSource.extLang) (ExtSource.readExtSource paths source) >>= (`shouldBe` Just ExtSource.ExtZig)
           before <- hashOf
           writeFile (root </> "src" </> "helper.zig") "pub const x = 2;\n"
           after <- hashOf
           after `shouldNotBe` before
           writeFile (root </> "src" </> "m.ext.c") ""
           ExtSource.readExtLang source >>= (`shouldBe` ExtSource.ExtC)
-          ExtSource.readExtSource paths mn source `shouldThrow` (\(_ :: Project.ProjectError) -> True)
+          ExtSource.readExtSource paths source `shouldThrow` (\(_ :: Project.ProjectError) -> True)
       it "tells the files that editors leave next to the files they save" $ do
         forM_ [".x.swp", "x~", "#x#", "4913", ".DS_Store", ".#x.c", "x.c___jb_tmp___"] $ \f ->
           Project.isScratchFile ("/p/src" </> f) `shouldBe` True

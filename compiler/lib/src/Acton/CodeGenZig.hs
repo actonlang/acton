@@ -144,32 +144,17 @@ definedInC env n b                  = inBuiltin env && CG.handwrittenStruct env 
 -- Whether the module's own Zig has the instance struct of class n
 definedInExt env n b                = extZig env && CG.handwrittenStruct env n b
 
--- | The native C of a module with a C extension, which Zig calls: that
--- extension, and for __builtin__ the C files of base. Other modules have none.
+-- | The native C of a module with a C extension, which Zig calls. The build of
+-- base has the NotImplemented bodies of __builtin__.
 generateNative                     :: Acton.Env.Env0 -> Bool -> ExtLang -> FilePath -> Module -> Maybe String
 generateNative env0 ext lang srcbase (Module m _ _ stmts)
-  | not (inBuiltin env || hasNotImpl stmts && lang == ExtC) = Nothing
-  | otherwise                       = Just $ render $ (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
+  | inBuiltin env || not (hasNotImpl stmts) || lang /= ExtC = Nothing
+  | otherwise                       = Just $ render $
                                       text "#include \"rts/common.h\"" $+$
-                                      (if inBuiltin env then CG.include env "" m else
-                                        CG.include env "out/types" m) $+$
-                                      (if hasNotImpl stmts then text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c") else empty) $+$
-                                      -- Zig defines the tables of closure classes, whose
-                                      -- structs only the module's Zig has.
-                                      vcat [ text "struct" <+> CG.classname env n <+> CG.methodtable env n <> semi
-                                           | inBuiltin env, Decl _ ds <- stmts, Class{dname=n} <- ds, not (CG.isClosureName n) ] $+$
-                                      vcat [ nativeDescribe env n | Decl _ ds <- stmts, Class _ n _ _ b _ _ <- ds, definedInC env n b ] $+$
+                                      CG.include env "out/types" m $+$
+                                      text "#include" <+> doubleQuotes (text srcbase <> text ".ext.c") $+$
                                       (if ext then CG.extCopies env stmts else empty)
   where env                         = classdefine stmts $ genEnv $ setMod m env0
-
--- The function of the native C of __builtin__ that stores the descriptor of the
--- objects of class c, whose instance struct C has, into its class struct, as
--- ACTON_GC_DESCRIBE does in the initialization of a C module
-nativeDescribeName c               = CG.methodname c (name "$GCdescribe")
-
-nativeDescribe env n                = text "void" <+> CG.genTopName env (nativeDescribeName n) <> text "(void) {" $+$
-                                      nest 4 (CG.gcDescribe (char '&' <> CG.methodtable env n) (CG.instStruct env n) (CG.gcFieldsName env (NoQ n))) $+$
-                                      char '}'
 
 -- Strip representation wrappers off an expression (to recognize prim calls)
 pushUnwrap (UnBox _ e)              = pushUnwrap e
@@ -403,10 +388,9 @@ tableAddr env n
   | tableIsPointer env n            = declRef env (tableName $ unalias env n)
   | otherwise                       = Z.Addr (declRef env (tableName $ unalias env n))
 
--- Outside its module a table is known by its address, and so are those of
--- the classes of the builtin module, which C defines
+-- Outside its module a table is known by its address
 tableIsPointer env n                = case unalias env n of
-                                        GName m c -> not (isOwn env m) || m == mBuiltin && not (CG.isClosureName c)
+                                        GName m _ -> not (isOwn env m)
                                         _         -> False
 
 methodtable env n                   = tableVal env (NoQ n)
@@ -736,7 +720,7 @@ zModule env (Module m imps _ stmts) = Z.Const False "std" (at "import" [string "
                                       zDecls False (declEnv env stmts) stmts ++
                                       (if inBuiltin env then zWorkers env stmts ++ zSpecialWitnesses env else []) ++
                                       zEmbedDecls env m stmts ++
-                                      [ Z.Extern (symbol env extInit) [] void | hasNotImpl stmts, not (extZig env) ] ++
+                                      [ Z.Extern (symbol env extInit) [] void | extC ] ++
                                       adapters ++
                                       declModule env1 stmts ++
                                       globalDefs ++
@@ -752,8 +736,9 @@ zModule env (Module m imps _ stmts) = Z.Const False "std" (at "import" [string "
   where extInit                     = name "__ext_init__"
         callExtInit
           | extZig env              = [ Z.Guard (at "hasDecl" [ext, string "__ext_init__"]) (Z.Do (ext .> "__ext_init__" .$ [])) ]
-          | hasNotImpl stmts        = [ Z.Do (Z.Id (symbol env extInit) .$ []) ]
+          | extC                    = [ Z.Do (Z.Id (symbol env extInit) .$ []) ]
           | otherwise               = []
+        extC                        = hasNotImpl stmts && not (extZig env) && not (inBuiltin env)
         env1                        = moduleDeclEnv env m stmts
         (globalDefs, globalCalls)   = initGlobalChunks env1 stmts
         -- The methods of closures that share one implementation.
@@ -1293,8 +1278,6 @@ declDecl env (Class _ n q as b _ ddoc)
                                       zStruct env (definedInC env n b) n q as b defs
                                         (\env -> zTableStruct env False n q ++ members env ++ maybe [] (\d -> declFunction env (dname d) d) (newactOf env n))
   | otherwise                       = members env
-  -- Builtin C owns storage so its bootstrap initializers survive until the
-  -- registry is ready. Zig fills the same tables during module initialization.
   where -- The Zig of the module has a struct of its own for a class with methods there
         checkLayout                 = [ Z.Comptime [ Z.Do (rt (if definedInExt env n b then "startsLayout" else "sameLayout") .$ [genTopName env n, extStruct env n]) ]
                                       | extZig env, CG.nativeLayout b ]
@@ -1308,13 +1291,8 @@ declDecl env (Class _ n q as b _ ddoc)
         members env                 = let env1 = setInClass (defineTVars q env)
                                       in [ zWitness env False (Derived n suffixWitness) n | inBuiltin env, nested env n ] ++
                                          concat [ declDecl (CG.setPlainClass (null sup_c) env1) d{ dname = methodname n (dname d) } | d <- defs ] ++
-                                         support env1 ++ table env
+                                         support env1 ++ zTable env n (genTopName env (Derived n suffixClass))
         defs                        = [ d | Decl _ ds <- b', d@Def{} <- ds ]
-        table env
-          | inBuiltin env           = [ Z.Const False (defName env t) (zExtern env t (Z.Prefix "*" (tableType env))) ]
-          | otherwise               = zTable env n (tableType env)
-        t                           = Derived n suffixMethods
-        tableType env               = genTopName env (Derived n suffixClass)
         b'                          = vsubst [(tvSelf, tCon c)] b
         c                           = TC (NoQ n) (map tVar $ qbound q)
         props                       = CG.declaredProps env n
@@ -1582,12 +1560,11 @@ initTables env (Decl _ ds : ss)     = concat [ initOne n q as b | Class _ n q as
                                            [ Z.Addr (genTopName env1 (methodname n $ CG.sharedPrimary family)), Z.Addr (genTopName env1 (methodname n deserializeKW)) ])),
                                         -- Its objects have the layout of the family's payload
                                         describe (rtn (render (CG.sharedPayload spec))) ]
-          | otherwise               = [ Z.Do (Z.Block Nothing (initClassBase env1 n q as cDefined ++ [described] ++ initClass cDefined env1 n q b)) ]
+          | otherwise               = [ Z.Do (Z.Block Nothing (initClassBase env1 n q as cDefined ++
+                                                               -- registration.zig describes the classes of base
+                                                               [ describe (objectStruct env1 n b) | not cDefined ] ++
+                                                               initClass cDefined env1 n q b)) ]
           where cDefined            = definedInC env n b
-                -- C describes the objects of a class whose struct it has
-                described
-                  | cDefined        = Z.Do (zExtern env1 (nativeDescribeName n) (pointerNN [] void) .$ [])
-                  | otherwise       = describe (objectStruct env1 n b)
                 describe struct     = Z.Guard (binary "==" descr (num 0)) (set descr (rt "descriptor" .$ [struct]))
                 descr               = tableVal env1 (NoQ n) .> "class" .> "descriptor"
         shapeArg CG.SharedAction{} _ = []
