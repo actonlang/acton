@@ -161,7 +161,7 @@ fn kept(p: ?*anyopaque) callconv(.c) ?*anyopaque {
             .ended => {},
             .raised => |raised0| {
                 N_10x = @ptrCast(@alignCast(raised0));
-                if (rt.isinstance(N_10x, B.ValueError.methods)) {} else {
+                if (!rt.isinstance(N_10x, B.ValueError.methods)) {
                     rt.RAISE(N_10x);
                 }
             },

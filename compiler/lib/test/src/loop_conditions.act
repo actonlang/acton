@@ -1,0 +1,26 @@
+def count(n: int) -> int:
+    i = 0
+    while i < n:
+        i += 1
+        if i == 3:
+            continue
+        if i > 7:
+            break
+    return i
+
+def wait(done: bool, n: int) -> int:
+    while not done:
+        n -= 1
+        done = n == 0
+    return n
+
+def only_else(a: int, b: int) -> int:
+    if a < b:
+        pass
+    else:
+        a -= b
+    if not (a == b):
+        pass
+    else:
+        a = 0
+    return a

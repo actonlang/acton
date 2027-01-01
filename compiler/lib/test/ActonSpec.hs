@@ -6674,6 +6674,16 @@ main = do
         , "B.float.box(x.?.val)"
         , "B.i8.box(x.?.val)"
         ]
+      testCodeGenContains env0 "loop_conditions"
+        [ "while (i < n) {"
+        , "while (!done) {"
+        , "if (!(a < b)) {"
+        , "if (a == b) {"
+        ]
+      testCodeGenDoesNotContain env0 "loop_conditions"
+        [ "while (true)"
+        , "{} else"
+        ]
       -- A str literal gives its bytes, and the character count that the compiler
       -- decoded where that is not the number of bytes.
       testCodeGenContains env0 "str_literal_chars"

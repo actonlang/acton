@@ -1801,6 +1801,10 @@ genS env (If _ (Branch (Bool _ True) [Pass _] : _) _)
                                     = []
 genS env s@(If _ [Branch e body] els)
   | isPUSH (pushUnwrap e)           = zSyncTry env body els
+  | [Pass _] <- body, any (not . isPass) els
+                                    = [ Z.When [ (zNot (genBool env e), Nothing, genSuite env els) ] [] ]
+  where isPass Pass{}               = True
+        isPass _                    = False
 genS env (If _ bs els)              = [ Z.When [ (genBool env e, Nothing, genSuite env b) | Branch e b <- bs ] (genSuite env els) ]
 genS env (While _ c [If _ [Branch entry [Pass _]] [Break _], next, If _ [Branch test consumer] [Break _]] [])
   | isTrue c, isTrue entry,
@@ -1810,6 +1814,10 @@ genS env (While _ c [If _ [Branch entry [Pass _]] [Break _], next, If _ [Branch 
   where isTrue e                    = case pushUnwrap e of
                                         Bool _ True -> True
                                         _           -> False
+-- The normalizer moves the condition of a loop into its body
+genS env (While l c (If _ [Branch e [Pass _]] [Break _] : b) [])
+  | Bool _ True <- pushUnwrap c, not (isPUSH (pushUnwrap e))
+                                    = genS env (While l e b [])
 genS env (While _ e b [])           = [ Z.While (genBool env e) Nothing Nothing (genSuite (pushMark mLoop env) b) ]
 genS env Signature{}                = []
 genS env s                          = error ("CodeGenZig.genS: " ++ show s)
@@ -3452,6 +3460,11 @@ binPretty And                       = "and"
 binPretty Or                        = "or"
 binPretty EuDiv                     = "/"
 binPretty op                        = render (pretty op)
+
+-- The condition that e does not hold
+zNot                                :: Z.Expr -> Z.Expr
+zNot (Z.Prefix "!" e)               = e
+zNot e                              = Z.Prefix "!" e
 
 -- Conditions: produce a Zig bool. Unbox at the expression's own type, then run
 -- the re-typing pass (qType/adjust), which inserts implicit-upcast casts on
