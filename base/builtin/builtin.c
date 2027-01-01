@@ -20,6 +20,4 @@
 
 #include "builtin.h"
 
-//#include "hash.c"
-#include "str.c"
 #include "utils.c"

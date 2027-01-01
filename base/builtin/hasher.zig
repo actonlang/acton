@@ -9,6 +9,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
+const str = @import("str.zig");
 const Float = @import("float.zig").Float;
 const Complex = @import("complex.zig").Complex;
 const Bool = @import("bool.zig").Bool;
@@ -21,7 +22,6 @@ const Str = common.Str;
 const State = common.State;
 const NoneType = common.Opaque("struct B_NoneType");
 const Bytes = common.Bytes;
-const Chunks = common.Chunks;
 
 // struct B_Hashable, a Hashable witness, with all the methods of its class:
 // common.Hashable leaves out those that only hashing calls
@@ -51,9 +51,6 @@ pub const HashableClass = extern struct {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_hasherG_methods: Class;
-    pub extern fn actStrChunks(it: *Chunks, s: *Str) void;
-    pub extern fn actBytesChunks(it: *Chunks, b: *Bytes) void;
-    pub extern fn actChunkNext(it: *Chunks, p: *[*]const u8, n: *i64) bool;
 };
 
 // struct B_hasher
@@ -80,9 +77,7 @@ pub const Hasher = extern struct {
     }
 
     pub fn update(self: *Hasher, data: *Bytes) callconv(.c) ?*NoneType {
-        var it: Chunks = undefined;
-        c.actBytesChunks(&it, data);
-        updateLeaves(self.wyhash, &it);
+        str.addToHash(data, self.wyhash);
         return null;
     }
 
@@ -127,26 +122,14 @@ const BoolD_hasher = opaque {
     }
 };
 
-// The Wyhash of the leaves of a value, a str or a bytes, one at a time
-fn updateLeaves(h: *Wyhash, it: *Chunks) void {
-    var p: [*]const u8 = undefined;
-    var n: i64 = undefined;
-    while (c.actChunkNext(it, &p, &n)) h.update(p[0..@intCast(n)]);
-}
-
 // B_hash //////////////////////////////////////////////////////////////////////
 
-// The Wyhash, seed 0, of the leaves of a value, a str or a bytes, the same as
-// of all its bytes in one run. Out of line, so that the cursor is not in the
+// The Wyhash, seed 0, of the leaves of value, a str or a bytes, the same as
+// of all its bytes in one run. Out of line, so that the walk is not in the
 // frame of B_hash during the call of a witness there, which may allocate.
-noinline fn hashLeaves(value: *anyopaque, is_bytes: bool) u64 {
-    var it: Chunks = undefined;
-    if (is_bytes)
-        c.actBytesChunks(&it, @ptrCast(@alignCast(value)))
-    else
-        c.actStrChunks(&it, @ptrCast(@alignCast(value)));
+noinline fn hashLeaves(value: anytype) u64 {
     var h = Wyhash.init(0);
-    updateLeaves(&h, &it);
+    str.addToHash(value, &h);
     return h.final();
 }
 
@@ -177,12 +160,12 @@ fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
     if (is(w, &witnesses.B_HashableD_strG_instance)) {
         const s: *Str = @ptrCast(@alignCast(v));
         if (s.bytes) |bytes| return Wyhash.hash(0, bytes[0..@intCast(s.nbytes)]);
-        return hashLeaves(v, false);
+        return hashLeaves(s);
     }
     if (is(w, &witnesses.B_HashableD_bytesG_instance)) {
         const b: *Bytes = @ptrCast(@alignCast(v));
         if (b.bytes) |bytes| return Wyhash.hash(0, bytes[0..@intCast(b.nbytes)]);
-        return hashLeaves(v, true);
+        return hashLeaves(b);
     }
     if (is(w, &witnesses.B_HashableD_floatG_instance)) {
         const x = @as(*Float, @ptrCast(@alignCast(v))).val;

@@ -100,14 +100,8 @@ pub const Tuple = @import("tuple.zig").Tuple;
 pub const List = @import("list.zig").List;
 pub const Hasher = @import("hasher.zig").Hasher;
 
-// act_chunks in str.h, the cursor over the leaves of a str or a bytes, which
-// lives on the stack of the walk. Zig only holds it, for the functions of
-// str.c.
-pub const Chunks = extern struct {
-    words: [120]u64,
-
-    pub const c_type = "act_chunks";
-};
+// The cursor over the leaves of a str or a bytes
+pub const Chunks = @import("str.zig").Chunks;
 
 // The bytes of s, read from a flat copy, as actStrFlat in str.h makes it,
 // when s is a node
@@ -304,8 +298,24 @@ fn RealMethods(comptime W: type) type {
     return extern struct {
         number: NumberMethods(W),
         __float__: *const fn (*W, Word) callconv(.c) f64,
+        __trunc__: ?*const anyopaque,
+        __floor__: ?*const anyopaque,
+        __ceil__: ?*const anyopaque,
+        __round__: ?*const anyopaque,
 
         pub const c_fields = .{ .number = "" };
+    };
+}
+
+// The methods that the table of Integral starts with
+fn IntegralMethods(comptime W: type) type {
+    return extern struct {
+        real: RealMethods(W),
+        numerator: ?*const anyopaque,
+        denominator: ?*const anyopaque,
+        __int__: *const fn (*W, Word) callconv(.c) i64,
+
+        pub const c_fields = .{ .real = "" };
     };
 }
 
@@ -321,24 +331,37 @@ pub const Number = extern struct {
     }
 };
 
-fn RealWitness(comptime class: []const u8, comptime name: []const u8) type {
-    return extern struct {
-        class: *const Methods(class, RealMethods(@This())),
+pub const Real = extern struct {
+    class: *const Methods("struct B_RealG_class", RealMethods(Real)),
 
-        pub const c_start = name;
+    pub const c_start = "struct B_Real";
 
-        pub inline fn fromatom(w: *@This(), a: Word) Word {
-            return w.class.method.number.__fromatom__(w, a);
-        }
+    pub inline fn fromatom(w: *Real, a: Word) Word {
+        return w.class.method.number.__fromatom__(w, a);
+    }
 
-        pub inline fn float(w: *@This(), x: Word) f64 {
-            return w.class.method.__float__(w, x);
-        }
-    };
-}
+    pub inline fn float(w: *Real, x: Word) f64 {
+        return w.class.method.__float__(w, x);
+    }
+};
 
-pub const Real = RealWitness("struct B_RealG_class", "struct B_Real");
-pub const Integral = RealWitness("struct B_IntegralG_class", "struct B_Integral");
+pub const Integral = extern struct {
+    class: *const Methods("struct B_IntegralG_class", IntegralMethods(Integral)),
+
+    pub const c_start = "struct B_Integral";
+
+    pub inline fn fromatom(w: *Integral, a: Word) Word {
+        return w.class.method.real.number.__fromatom__(w, a);
+    }
+
+    pub inline fn float(w: *Integral, x: Word) f64 {
+        return w.class.method.real.__float__(w, x);
+    }
+
+    pub inline fn int(w: *Integral, x: Word) i64 {
+        return w.class.method.__int__(w, x);
+    }
+};
 
 // Exceptions //////////////////////////////////////////////////////////////////
 

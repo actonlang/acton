@@ -59,9 +59,8 @@ The deserializers of `B_Msg` and `B_Actor` allocate with `acton_new`, since
 the builtin `deserialize()`, which the top level of a module can call, runs
 them.
 Zig code, which cannot call `acton_new`, allocates as it does, with `$class`
-stored first: `make` in `base/builtin/common.zig` for every kind, `tuple3`
-in `base/builtin/str.zig` as for `GC_I_NORMAL`, and `box` in
-`base/builtin/int.zig` as for `GC_I_PTRFREE`.
+stored first: `make` in `base/builtin/common.zig` for every kind, and `box`
+in `base/builtin/int.zig` as for `GC_I_PTRFREE`.
 The containers written in Zig make their objects with `new` and `cleared`
 of `base/builtin/common.zig`. These refuse to compile for a struct that has a
 scalar before a pointer, so that the pointers of an object are always the
@@ -96,10 +95,10 @@ site, whatever their field lists give. Messages and the RTS's construction
 contexts are of the class kind, `ACTON_GC_CLASS_KIND`, and the boxed
 scalars of `toB_int` and its siblings, `complex` and `range` are
 pointer-free, `GC_I_PTRFREE`, as their constructors write every field.
-`str.c` allocates the values of strings and bytes in the kinds of their
-forms (`str_describe`), and their iterators in the class kind. The field
+`str.zig` allocates the values of strings and bytes in the kinds of their
+forms (`describe`), and their iterators in the class kind. The field
 lists of `struct B_str` and `struct B_bytes` do not show those forms, but
-they give the class kind, whose descriptors mark every form, and `str.c`
+they give the class kind, whose descriptors mark every form, and `str.zig`
 checks that they do. The tuples and the payloads of the shared closures
 that base makes by hand are of the normal kind, `GC_I_NORMAL`. Zig code
 names the class kind for the tables of dicts, idicts, sets and isets,

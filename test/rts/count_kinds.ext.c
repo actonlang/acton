@@ -91,26 +91,6 @@ int64_t count_kindsQ_tree_kind(B_ilist il) {
     return GC_get_kind_and_size(il->part, NULL);
 }
 
-// str.c defines these, and no header declares them
-B_bytearray actBytearrayFromCStringNoCopy(char *str);
-B_bytearray actBytearrayFromCStringLengthNoCopy(char *str, int64_t length);
-
-// The strings are pointer-free memory of the collector, which the
-// bytearrays keep
-static char *ab(void) {
-    char *s = acton_malloc_atomic(3);
-    memcpy(s, "ab", 3);
-    return s;
-}
-
-B_bytearray count_kindsQ_c_bytearray(void) {
-    return actBytearrayFromCStringNoCopy(ab());
-}
-
-B_bytearray count_kindsQ_c_bytearray_length(void) {
-    return actBytearrayFromCStringLengthNoCopy(ab(), 2);
-}
-
 static void append(B_list words, int64_t w) {
     B_SequenceD_list wit = B_SequenceD_listG_witness;
     wit->$class->append(wit, words, toB_int(w));

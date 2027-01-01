@@ -91,7 +91,7 @@ static bool bytes_chunks_at(B_bytes b, B_bytes *leaves, int64_t k) {
 
 // A view of the nbytes bytes of block, a str of ASCII chars, from offset b
 static B_str str_view_at(B_str block, int64_t b, int64_t nbytes) {
-    B_str v = str_new_view(&B_strG_methods, sizeof(struct B_str) + sizeof(void *));
+    B_str v = acton_new(sizeof(struct B_str) + sizeof(void *), &B_strG_methods, ACTON_GC_CLASS_KIND);
     v->nbytes = nbytes;
     v->nchars = nbytes;
     v->bytes = block->bytes + b;
@@ -100,7 +100,7 @@ static B_str str_view_at(B_str block, int64_t b, int64_t nbytes) {
 }
 
 static B_bytes bytes_view_at(B_bytes block, int64_t b, int64_t nbytes) {
-    B_bytes v = str_new_view(&B_bytesG_methods, sizeof(struct B_bytes) + sizeof(void *));
+    B_bytes v = acton_new(sizeof(struct B_bytes) + sizeof(void *), &B_bytesG_methods, ACTON_GC_CLASS_KIND);
     v->nbytes = nbytes;
     v->bytes = block->bytes + b;
     v->base = block;

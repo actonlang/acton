@@ -1,6 +1,6 @@
 void str_concat_nodesQ___ext_init__() {}
 
-// The copy limit of str.c: every node holds more bytes than this
+// The copy limit of str.zig: every node holds more bytes than this
 #define COPY_LIMIT 1024
 
 int64_t str_concat_nodesQ_node_depth(B_str s) {

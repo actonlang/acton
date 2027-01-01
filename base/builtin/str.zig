@@ -1,7 +1,12 @@
-// str, bytes and bytearray methods written in Zig, so that the vector loops of
-// str_simd.zig are inlined into them. The structs and functions of the C
-// runtime that they use are declared here. unfilled and tuple3 allocate new
-// objects as the macros of str.c and tuple.h do.
+// The types str, bytes and bytearray: their structs and methods, their
+// iterators and the methods of their witnesses. The vector loops of
+// str_simd.zig are inlined into the methods. str_nodes.zig has what makes
+// trees of long values, for + and *, and str_format.zig what makes the text
+// of values, for repr and the % operator.
+//
+// str.h is what C sees: the structs, what generated C inlines and the
+// declarations of what this file exports. ../c_checks.zig checks them against
+// this file.
 //
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
 // that, so no defer or errdefer may wait in a function that can raise.
@@ -10,16 +15,59 @@ const std = @import("std");
 const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
 const common = @import("common.zig");
-const Slice = @import("slice.zig").Slice;
+const dict = @import("dict.zig");
+const format = @import("str_format.zig");
+const hasher = @import("hasher.zig");
+const ilist_tree = @import("ilist_tree.zig");
+const int = @import("int.zig");
+const none = @import("none.zig");
+const registration = @import("registration.zig");
+const wbar = @import("../rts/wbar.zig");
+const Array = @import("array.zig").Array;
 const Bool = @import("bool.zig").Bool;
+const Hasher = hasher.Hasher;
+const Nodes = @import("str_nodes.zig").Nodes;
+const Slice = @import("slice.zig").Slice;
 
+const Word = common.Word;
 const Class = common.Class;
 const Exception = common.Exception;
+const Iterable = common.Iterable;
+const Iterator = common.Iterator;
 const List = common.List;
+const NoneType = common.Opaque("struct B_NoneType");
+const Show = common.Show;
+const State = common.State;
 const Tuple = common.Tuple;
 const Int = common.Int;
 
-// struct B_str in str.h
+const str_id = registration.id("STR_ID");
+const bytes_id = registration.id("BYTES_ID");
+const bytearray_id = registration.id("BYTEARRAY_ID");
+
+pub const c_include =
+    \\#include <utf8proc.h>
+;
+
+pub const c_values = .{
+    .{ "MAX_STR_LEN", max_str_len },
+    .{ "ACT_CHUNKS_AHEAD_BYTES", walk_ahead_bytes },
+    .{ "UTF8PROC_CATEGORY_LU", utf8proc_category_lu },
+    .{ "UTF8PROC_CATEGORY_LL", utf8proc_category_ll },
+    .{ "UTF8PROC_CATEGORY_LT", utf8proc_category_lt },
+    .{ "UTF8PROC_CATEGORY_LO", utf8proc_category_lo },
+    .{ "UTF8PROC_CATEGORY_ND", utf8proc_category_nd },
+    .{ "UTF8PROC_CATEGORY_ZS", utf8proc_category_zs },
+    .{ "UTF8PROC_BIDI_CLASS_B", utf8proc_bidi_class_b },
+    .{ "UTF8PROC_BIDI_CLASS_WS", utf8proc_bidi_class_ws },
+    // The kind that the field list of str or bytes gives, as $NEW would
+    // allocate a value in, is the class kind, which marks a value by the
+    // descriptors of describe whatever its form
+    .{ "ACTON_GC_KIND(struct B_str, B_strG_GCFIELDS)", @backingInt(common.Kind.class) },
+    .{ "ACTON_GC_KIND(struct B_bytes, B_bytesG_GCFIELDS)", @backingInt(common.Kind.class) },
+    .{ "ACTON_GC_KIND(struct B_bytearray, B_bytearrayG_GCFIELDS)", @backingInt(common.kindOf(Bytearray)) },
+};
+
 pub const Str = extern struct {
     class: *Class,
     nbytes: i64,
@@ -76,19 +124,227 @@ pub const Str = extern struct {
         return shared.allInClass(.printable, s);
     }
 
+    pub fn encode(s: *Str) callconv(.c) *Bytes {
+        const res = unfilled(Bytes, 0, sizeOf(s));
+        copyAll(s, bytesOf(res));
+        return res;
+    }
+
+    // The constructor and serialization
+
+    fn new(wit: *Show, x: Word) callconv(.c) *Str {
+        return owned(textOf(wit, x));
+    }
+
+    pub fn __init__(self: *Str, wit: *Show, x: Word) callconv(.c) ?*NoneType {
+        const res = flat(textOf(wit, x));
+        self.nchars = res.nchars;
+        self.nbytes = res.nbytes;
+        self.bytes = res.bytes;
+        self.base = blockOf(res);
+        return null;
+    }
+
+    // str(x) by the witness of x, which is not called for None
+    fn textOf(wit: *Show, x: Word) *Str {
+        return if (x == null) none.str else wit.str(x);
+    }
+
+    // The row holds the two lengths and then the bytes, with a 0 byte after
+    // them: $add_header zeroes the row
+    pub fn __serialize__(s: *Str, state: *State) callconv(.c) void {
+        const row = c.@"$add_header"(str_id, 3 + @divTrunc(s.nbytes, @sizeOf(Word)), state);
+        row.blob()[0] = @ptrFromInt(sizeOf(s));
+        row.blob()[1] = @ptrFromInt(@as(usize, @intCast(s.nchars)));
+        copyAll(s, @ptrCast(row.blob() + 2));
+    }
+
+    pub fn __deserialize__(_: ?*Str, state: *State) callconv(.c) *Str {
+        const row = state.takeRow();
+        const res = unfilled(Str, @intCast(@intFromPtr(row.blob()[1])), @intFromPtr(row.blob()[0]));
+        @memcpy(data(res), @as([*]const u8, @ptrCast(row.blob() + 2)));
+        return res;
+    }
+
+    // What C and generated code make strs of
+
+    // The shared str of no bytes or of one ASCII char
+    inline fn sharedOf(text: []const u8) ?*Str {
+        if (text.len == 0)
+            return empty(Str);
+        if (text.len == 1 and text[0] < 0x80)
+            return asciiChar(text[0]);
+        return null;
+    }
+
+    // The number of chars in text, or a ValueError if it is not valid UTF-8
+    fn charsIn(text: []const u8) i64 {
+        const n = simd.utf8Chars(text.ptr, text.len) orelse raiseValueError("Unicode decode error");
+        return @intCast(n);
+    }
+
+    // A str over text, which is permanent storage that is never freed or
+    // changed
+    pub fn borrow(text: []const u8) *Str {
+        if (sharedOf(text)) |s|
+            return s;
+        const nchars = charsIn(text);
+        const res = borrowed(Str, text);
+        res.nchars = nchars;
+        return res;
+    }
+
+    // A str of a copy of text
+    pub fn copy(text: []const u8) *Str {
+        if (sharedOf(text)) |s|
+            return s;
+        const nchars = charsIn(text);
+        const res = unfilled(Str, nchars, text.len);
+        @memcpy(bytesOf(res), text);
+        return res;
+    }
+
+    // s, new and with room for n bytes or more, as the str of the UTF-8 that
+    // lies in its first n bytes, or the shared str of that text
+    pub fn filled(s: *Str, n: usize) *Str {
+        const text = bytesOf(s)[0..n];
+        if (sharedOf(text)) |x|
+            return x;
+        s.nchars = charsIn(text);
+        s.nbytes = @intCast(n);
+        return s;
+    }
+
+    // filled for n bytes that a function like printf wrote, or a ValueError
+    // for the negative number that it returns for an invalid format
+    fn printed(s: *Str, n: c_int) callconv(.c) *Str {
+        if (n < 0)
+            format.raiseInvalid();
+        return s.filled(@intCast(n));
+    }
+
+    // A copy of s that ends with a NUL. A NUL in s raises nul_error, or gives
+    // null when that is null.
+    fn toCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) callconv(.c) ?[*:0]const u8 {
+        const res = common.pointerFree(u8, sizeOf(s) + 1);
+        if (!copyNoNul(s, res.ptr))
+            common.c.@"$RAISE"(@ptrCast(@alignCast(nul_error orelse return null)));
+        res[sizeOf(s)] = 0;
+        return @ptrCast(res.ptr);
+    }
+
+    // Copies the bytes of s to out and returns true, or returns false at the
+    // first leaf that holds a NUL. Out of line, for its walk: see Walk.
+    noinline fn copyNoNul(s: *Str, out: [*]u8) bool {
+        var w: Walk(Str, true) = undefined;
+        w.begin(s);
+        var n: usize = 0;
+        while (w.next()) |leaf| {
+            if (findByte(data(leaf), 0) != null)
+                return false;
+            @memcpy(out[n..][0..data(leaf).len], data(leaf));
+            n += data(leaf).len;
+        }
+        return true;
+    }
+
+    // left, the strs of elems with ", " between them, and right: the text of
+    // a collection
+    fn bracketed(left: c_char, elems: *List, right: c_char) callconv(.c) *Str {
+        const parts: []const *Str = @ptrCast(elems.elements());
+        // The total is checked as it grows, so it can't overflow before it is
+        // checked
+        var nbytes: i64 = 2;
+        var nchars: i64 = 2;
+        for (parts, 0..) |x, i| {
+            const sep: i64 = if (i > 0) 2 else 0;
+            nbytes += sep + x.nbytes;
+            nchars += sep + x.nchars;
+            checkLen(nbytes);
+        }
+        const res = unfilled(Str, nchars, @intCast(nbytes));
+        const out = data(res);
+        out[0] = @bitCast(left);
+        var n: usize = 1;
+        for (parts, 0..) |x, i| {
+            if (i > 0) {
+                out[n..][0..2].* = ", ".*;
+                n += 2;
+            }
+            copyAll(x, out.ptr + n);
+            n += sizeOf(x);
+        }
+        out[n] = @bitCast(right);
+        return res;
+    }
+
+    // The offset in s, which is flat, of char i
+    fn byteNo(s: *Str, i: i64) callconv(.c) i64 {
+        return @intCast(skipChars(s, 0, i));
+    }
+
+    // The number of the char at offset b in s, which is flat
+    fn charNo(s: *Str, b: i64) callconv(.c) i64 {
+        return charsBetween(s, 0, @intCast(b));
+    }
+
     // What generated code calls for a str without a witness
 
+    const @"bool" = shared.bool;
+    const compare = shared.compare;
+    const eql = shared.eql;
+    const lt = shared.lt;
+    const hash = shared.hash;
     const getslice = shared.getslice;
     const mul = shared.mul;
+    const add = Nodes(Str).add;
+    const concat = Nodes(Str).concat;
+    const repr = format.repr;
+
+    fn str(s: *Str) callconv(.c) *Str {
+        return s;
+    }
+
+    // str(s) of a str
+    fn fromStr(s: *Str) callconv(.c) *Str {
+        return owned(s);
+    }
+
+    fn zero() callconv(.c) *Str {
+        return empty(Str);
+    }
+
+    fn iter(s: *Str) callconv(.c) *Iterator {
+        return @ptrCast(IteratorD_str.new(s));
+    }
+
+    fn fromiter(wit: ?*Iterable, iterable: Word) callconv(.c) *Str {
+        return empty(Str).join(wit, iterable);
+    }
+
+    // Whether s, a node, holds the bytes at text, as many as s has
+    fn eqlText(s: *Str, text: [*]const c_char, _: i64) callconv(.c) bool {
+        var w: Walk(Str, true) = undefined;
+        w.begin(s);
+        var n: usize = 0;
+        while (w.next()) |leaf| {
+            if (!eqlBytes(data(leaf), @ptrCast(text[n..][0..data(leaf).len])))
+                return false;
+            n += data(leaf).len;
+        }
+        return true;
+    }
+
+    const index_message = common.staticStr("index outside str");
 
     fn getitem(s: *Str, i: i64) callconv(.c) *Str {
         // A negative index counts from the end
         const ix = if (i < 0) i + s.nchars else i;
         if (ix < 0 or ix >= s.nchars)
-            str_raise_index_error(i);
+            c.B_IndexError_raise(i, @constCast(&index_message));
         if (isNode(s)) {
-            const leaf, _, const c = leafOfChar(s, ix);
-            return charAt(leaf, charOffset(leaf, ix - c));
+            const leaf, _, const first = leafOfChar(s, ix);
+            return charAt(leaf, charOffset(leaf, ix - first));
         }
         return charAt(s, charOffset(s, ix));
     }
@@ -111,7 +367,6 @@ pub const Str = extern struct {
     }
 };
 
-// struct B_bytes in str.h
 pub const Bytes = extern struct {
     class: *Class,
     nbytes: i64,
@@ -161,13 +416,118 @@ pub const Bytes = extern struct {
     pub const hex = byte.hex;
     pub const from_hex = byte.from_hex;
 
+    // A node is copied leaf by leaf and the copy validated, as a leaf of a
+    // bytes can end inside a char
+    pub fn decode(b: *Bytes) callconv(.c) *Str {
+        if (!isNode(b))
+            return Str.copy(data(b));
+        const res = unfilled(Str, 0, sizeOf(b));
+        copyAll(b, bytesOf(res));
+        return res.filled(sizeOf(b));
+    }
+
+    // The constructor and serialization
+
+    // bytes(x) of a bytes x is x or a copy, as owned makes it, and of any
+    // other iterable a new bytes of its values
+    fn new(wit: ?*Iterable, iterable: Word) callconv(.c) *Bytes {
+        if (iterable) |x| {
+            const b: *Bytes = @ptrCast(@alignCast(x));
+            if (b.class == &c.B_bytesG_methods)
+                return owned(b);
+        }
+        return fromValues(wit, iterable);
+    }
+
+    // A new bytes of the values of iterable
+    fn fromValues(wit: ?*Iterable, iterable: Word) *Bytes {
+        const values = Values.of(wit, iterable, block_header);
+        const res: *Bytes = @ptrCast(@alignCast(values.memory));
+        res.class = &c.B_bytesG_methods;
+        res.nbytes = @intCast(values.len);
+        res.bytes = values.items();
+        return res;
+    }
+
+    pub fn __init__(self: *Bytes, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
+        const res = fromValues(wit, iterable);
+        self.nbytes = res.nbytes;
+        self.bytes = res.bytes;
+        self.base = res;
+        return null;
+    }
+
+    pub fn __serialize__(b: *Bytes, state: *State) callconv(.c) void {
+        const row = c.@"$add_header"(bytes_id, 1 + wordsFor(b.nbytes), state);
+        row.blob()[0] = @ptrFromInt(sizeOf(b));
+        copyAll(b, @ptrCast(row.blob() + 1));
+    }
+
+    pub fn __deserialize__(_: ?*Bytes, state: *State) callconv(.c) *Bytes {
+        const row = state.takeRow();
+        const res = unfilled(Bytes, 0, @intFromPtr(row.blob()[0]));
+        @memcpy(data(res), @as([*]const u8, @ptrCast(row.blob() + 1)));
+        return res;
+    }
+
+    // A bytes over text, which is permanent storage, as Str.borrow
+    pub fn borrow(text: []const u8) *Bytes {
+        return borrowed(Bytes, text);
+    }
+
+    // A bytes of a copy of text
+    pub fn copy(text: []const u8) *Bytes {
+        const res = unfilled(Bytes, 0, text.len);
+        @memcpy(bytesOf(res), text);
+        return res;
+    }
+
     // What generated code calls for a bytes without a witness
+
+    const @"bool" = shared.bool;
+    const eql = shared.eql;
+    const lt = shared.lt;
+    const hash = shared.hash;
     const getslice = shared.getslice;
     const mul = shared.mul;
+    const add = Nodes(Bytes).add;
+    const concat = Nodes(Bytes).concat;
+    const repr = str;
+
+    fn zero() callconv(.c) *Bytes {
+        return empty(Bytes);
+    }
+
+    fn iter(b: *Bytes) callconv(.c) *Iterator {
+        return @ptrCast(IteratorD_bytes.new(b));
+    }
+
+    fn str(b: *Bytes) callconv(.c) *Str {
+        return format.quoted("b", data(flat(b)), "");
+    }
+
+    const index_message = common.staticStr("getitem: index outside bytes");
+
+    fn getitem(b: *Bytes, i: i64) callconv(.c) i64 {
+        const ix = position(b.nbytes, i, &index_message);
+        const leaf, const first = leafOfByte(b, ix);
+        return bytesOf(leaf)[ix - first];
+    }
+
+    fn contains(b: *Bytes, n: i64) callconv(.c) bool {
+        if (n < 0 or n > 255)
+            return false;
+        var w: Walk(Bytes, true) = undefined;
+        w.begin(b);
+        while (w.next()) |leaf| {
+            if (findByte(data(leaf), @intCast(n)) != null)
+                return true;
+        }
+        return false;
+    }
 };
 
-// struct B_strN in str.h: a node, which holds two strs, its children, in
-// place of bytes
+// A node: it holds two strs, its children, in place of bytes
 const StrN = extern struct {
     class: *Class,
     nbytes: i64,
@@ -176,9 +536,10 @@ const StrN = extern struct {
     left: *Str,
     right: *Str,
     depth: i64,
+
+    pub const c_name = "struct B_strN";
 };
 
-// struct B_bytesN in str.h
 const BytesN = extern struct {
     class: *Class,
     nbytes: i64,
@@ -186,21 +547,39 @@ const BytesN = extern struct {
     left: *Bytes,
     right: *Bytes,
     depth: i64,
+
+    pub const c_name = "struct B_bytesN";
 };
 
-// A node's left lies where a view's base does, and its right in the word
-// past a view's struct, as the descriptors of str and bytes name them
-// (str_describe in str.c)
-comptime {
-    std.debug.assert(@offsetOf(StrN, "bytes") == @offsetOf(Str, "bytes"));
-    std.debug.assert(@offsetOf(BytesN, "bytes") == @offsetOf(Bytes, "bytes"));
-    std.debug.assert(@offsetOf(StrN, "left") == @offsetOf(Str, "base"));
-    std.debug.assert(@offsetOf(BytesN, "left") == @offsetOf(Bytes, "base"));
-    std.debug.assert(@offsetOf(StrN, "right") == @sizeOf(Str));
-    std.debug.assert(@offsetOf(BytesN, "right") == @sizeOf(Bytes));
+// Stores the descriptors of str and bytes, by which the collector marks the
+// views and nodes, of the class kind: the word of a view's base and a node's
+// left, and the word of a node's right, which a view, allocated one word
+// longer than its struct, holds as zero. Not bytes, which in a view points
+// into the block that base holds and in a node is null. Blocks and borrowed
+// headers are of the pointer-free kind, which the collector does not scan.
+// The extension initialization of __builtin__ calls it before the module
+// initialization describes the classes, which leaves a descriptor that a
+// class has as it is.
+fn describe() callconv(.c) void {
+    c.B_strG_methods.descriptor = comptime childrenOf(Str);
+    c.B_bytesG_methods.descriptor = comptime childrenOf(Bytes);
 }
 
-// struct B_bytearray in str.h
+// The bitmap descriptor of the children of a node of T
+fn childrenOf(comptime T: type) usize {
+    const N = Node(T);
+    std.debug.assert(@offsetOf(N, "bytes") == @offsetOf(T, "bytes"));
+    std.debug.assert(@offsetOf(N, "left") == @offsetOf(T, "base"));
+    std.debug.assert(@offsetOf(N, "right") == @sizeOf(T));
+    const children = extern struct {
+        class: *Class,
+        rest: [@offsetOf(N, "left") / @sizeOf(usize) - 1]usize,
+        left: *T,
+        right: *T,
+    };
+    return common.descriptor(children);
+}
+
 pub const Bytearray = extern struct {
     class: *Class,
     str: [*]u8,
@@ -249,80 +628,338 @@ pub const Bytearray = extern struct {
     pub const hex = byte.hex;
     pub const from_hex = byte.from_hex;
 
+    pub fn decode(b: *Bytearray) callconv(.c) *Str {
+        return Str.copy(data(b));
+    }
+
+    // The constructor and serialization
+
+    fn new(b: *Bytes) callconv(.c) *Bytearray {
+        const res = unfilled(Bytearray, 0, sizeOf(b));
+        copyAll(b, res.str);
+        return res;
+    }
+
+    pub fn __init__(self: *Bytearray, b: *Bytes) callconv(.c) ?*NoneType {
+        self.nbytes = b.nbytes;
+        self.capacity = b.nbytes;
+        self.str = common.pointerFree(u8, sizeOf(b)).ptr;
+        copyAll(b, self.str);
+        return null;
+    }
+
+    pub fn __serialize__(b: *Bytearray, state: *State) callconv(.c) void {
+        const row = c.@"$add_header"(bytearray_id, 1 + wordsFor(b.nbytes), state);
+        row.blob()[0] = @ptrFromInt(sizeOf(b));
+        copyAll(b, @ptrCast(row.blob() + 1));
+    }
+
+    pub fn __deserialize__(restored: ?*Bytearray, state: *State) callconv(.c) *Bytearray {
+        const row = state.takeRow();
+        const res = restored orelse common.cleared(Bytearray, common.kindOf(Bytearray), &c.B_bytearrayG_methods);
+        res.class = &c.B_bytearrayG_methods;
+        const text = common.pointerFree(u8, @intFromPtr(row.blob()[0]));
+        @memcpy(text, @as([*]const u8, @ptrCast(row.blob() + 1)));
+        // The --db restore fills a bytearray that an earlier pass allocated
+        wbar.store(&res.str, text.ptr);
+        res.nbytes = @intCast(text.len);
+        res.capacity = @intCast(text.len);
+        return res;
+    }
+
     // What generated code calls for a bytearray without a witness
+
+    const @"bool" = shared.bool;
+    const eql = shared.eql;
+    const lt = shared.lt;
     const getslice = shared.getslice;
     const mul = shared.mul;
+    const repr = toStr;
+
+    fn toStr(b: *Bytearray) callconv(.c) *Str {
+        return format.quoted("bytearray(b", data(b), ")");
+    }
+
+    fn zero() callconv(.c) *Bytearray {
+        return empty(Bytearray);
+    }
+
+    fn fromiter(wit: ?*Iterable, iterable: Word) callconv(.c) *Bytearray {
+        const values = Values.of(wit, iterable, 0);
+        return common.new(Bytearray{
+            .class = &c.B_bytearrayG_methods,
+            .str = values.memory.?,
+            .nbytes = @intCast(values.len),
+            .capacity = @intCast(values.capacity),
+        });
+    }
+
+    fn iter(b: *Bytearray) callconv(.c) *Iterator {
+        return @ptrCast(IteratorD_bytearray.new(b));
+    }
+
+    // The iterator owns a copy, so a later change of b does not show in it
+    fn reversed(b: *Bytearray) callconv(.c) *Iterator {
+        const res = whole(b);
+        std.mem.reverse(u8, data(res));
+        return res.iter();
+    }
+
+    fn reverse(b: *Bytearray) callconv(.c) ?*NoneType {
+        std.mem.reverse(u8, data(b));
+        return null;
+    }
+
+    fn contains(b: *Bytearray, n: i64) callconv(.c) bool {
+        return n >= 0 and n <= 255 and findByte(data(b), @intCast(n)) != null;
+    }
+
+    // Memory for n more bytes
+    inline fn reserve(b: *Bytearray, n: usize) void {
+        const total = b.nbytes + @as(i64, @intCast(n));
+        if (b.capacity < total)
+            b.grow(total);
+    }
+
+    // Doubles the capacity until n bytes fit
+    noinline fn grow(b: *Bytearray, n: i64) void {
+        checkLen(n);
+        var capacity = @max(b.capacity, 1);
+        while (capacity < n) capacity <<= 1;
+        // Doubling can pass the limit on lengths
+        capacity = @min(capacity, max_str_len);
+        wbar.store(&b.str, resized(b.str, @intCast(capacity)));
+        b.capacity = capacity;
+    }
+
+    const getitem_message = common.staticStr("getitem: index outside bytearray");
+    const setitem_message = common.staticStr("setitem: index outside bytearray");
+    const delitem_message = common.staticStr("delitem: index outside bytearray");
+
+    fn getitem(b: *Bytearray, i: i64) callconv(.c) i64 {
+        return b.str[position(b.nbytes, i, &getitem_message)];
+    }
+
+    fn setitem(b: *Bytearray, i: i64, val: i64) callconv(.c) ?*NoneType {
+        const ix = position(b.nbytes, i, &setitem_message);
+        b.str[ix] = byteOf(val, "setitem for bytearray: value outside [0..255]");
+        return null;
+    }
+
+    fn delitem(b: *Bytearray, i: i64) callconv(.c) ?*NoneType {
+        const ix = position(b.nbytes, i, &delitem_message);
+        b.move(ix + 1, ix);
+        b.nbytes -= 1;
+        return null;
+    }
+
+    // Moves the bytes from offset from on to offset to
+    fn move(b: *Bytearray, from: usize, to: usize) void {
+        const n = sizeOf(b) - from;
+        @memmove(b.str[to..][0..n], b.str[from..][0..n]);
+    }
+
+    fn insert(b: *Bytearray, i: i64, val: i64) callconv(.c) ?*NoneType {
+        const x = byteOf(val, "insert for bytearray: value outside [0..255]");
+        const ix: usize = @intCast(if (i < 0) @max(b.nbytes + i, 0) else @min(i, b.nbytes));
+        b.reserve(1);
+        b.move(ix, ix + 1);
+        b.str[ix] = x;
+        b.nbytes += 1;
+        return null;
+    }
+
+    fn append(b: *Bytearray, val: i64) callconv(.c) ?*NoneType {
+        const x = byteOf(val, "append for bytearray: value outside [0..255]");
+        b.reserve(1);
+        b.str[sizeOf(b)] = x;
+        b.nbytes += 1;
+        return null;
+    }
+
+    fn setslice(b: *Bytearray, wit: *Iterable, slc: *Slice, iterable: Word) callconv(.c) ?*NoneType {
+        const new_bytes = empty(Bytearray);
+        const it = wit.iter(iterable);
+        while (it.next()) |x| _ = new_bytes.append(int.value(i64, x.?));
+        const text = data(new_bytes);
+        const part = slc.of(b.nbytes);
+        const old_len: usize = @intCast(part.len);
+        if (part.step != 1) {
+            if (text.len != old_len)
+                raiseValueError("setslice for bytearray: illegal slice");
+            for (text, 0..) |x, i| b.str[part.at(i)] = x;
+            return null;
+        }
+        const from = part.at(0);
+        if (text.len > old_len)
+            b.reserve(text.len - old_len);
+        if (text.len != old_len) {
+            b.move(from + old_len, from + text.len);
+            b.nbytes += new_bytes.nbytes - part.len;
+        }
+        @memcpy(b.str[from..][0..text.len], text);
+        return null;
+    }
+
+    fn delslice(b: *Bytearray, slc: *Slice) callconv(.c) ?*NoneType {
+        const part = slc.of(b.nbytes);
+        if (part.len == 0)
+            return null;
+        const deleted: usize = @intCast(part.len);
+        // With a backward step the last byte of the slice is the first in b
+        const from = part.at(if (part.step < 0) deleted - 1 else 0);
+        const gap = @abs(part.step) - 1;
+        // The bytes between two deleted ones move down as one block
+        const text = data(b)[from..];
+        for (0..deleted - 1) |i|
+            @memmove(text[i * gap ..][0..gap], text[i * (gap + 1) + 1 ..][0..gap]);
+        const last = (deleted - 1) * (gap + 1) + 1;
+        const rest = text.len - last;
+        @memmove(text[last - deleted ..][0..rest], text[last..][0..rest]);
+        b.nbytes -= part.len;
+        return null;
+    }
+
+    fn add(a: *Bytearray, b: *Bytearray) callconv(.c) *Bytearray {
+        checkLen(a.nbytes + b.nbytes);
+        const res = unfilled(Bytearray, 0, sizeOf(a) + sizeOf(b));
+        @memcpy(res.str, data(a));
+        @memcpy(res.str + sizeOf(a), data(b));
+        return res;
+    }
+
+    fn iadd(a: *Bytearray, b: *Bytearray) callconv(.c) *Bytearray {
+        // b can be a, whose bytes reserve moves
+        const n = sizeOf(b);
+        a.reserve(n);
+        @memcpy(a.str[sizeOf(a)..][0..n], b.str[0..n]);
+        a.nbytes += @intCast(n);
+        return a;
+    }
+
+    // Repeats the bytes of b n times in b, or removes them if n <= 0. Only
+    // the added copies are written.
+    fn imul(b: *Bytearray, n: i64) callconv(.c) *Bytearray {
+        if (n <= 0) {
+            b.nbytes = 0;
+            return b;
+        }
+        if (b.nbytes == 0 or n == 1)
+            return b;
+        const len = sizeOf(b);
+        const nbytes = repeatedLen(b, n);
+        b.reserve(nbytes - len);
+        repeat(b.str[0..nbytes], len);
+        b.nbytes = @intCast(nbytes);
+        return b;
+    }
 };
 
-// The start of utf8proc_property_t in utf8proc.h
 const Utf8procProperty = extern struct {
     category: i16,
     combining_class: i16,
     bidi_class: i16,
+
+    pub const c_start = "utf8proc_property_t";
 };
 
-// MAX_STR_LEN in str.h
-const max_str_len: i64 = std.math.maxInt(i64) / 8;
+// MAX_STR_LEN in str.h: the longest str, bytes or bytearray, in bytes
+pub const max_str_len: i64 = std.math.maxInt(i64) / 8;
 
-// The one-char strs of the ASCII chars, the empty str and the empty bytes
-extern var ascii_char_strs: [128]Str;
-extern var null_struct: Str;
-extern var null_bytes_struct: Bytes;
+// What this file uses of C
+pub const c = struct {
+    // The classes of the objects that the methods make
+    pub extern var B_strG_methods: Class;
+    pub extern var B_bytesG_methods: Class;
+    pub extern var B_bytearrayG_methods: Class;
+    pub extern var B_arrayG_methods: Class;
+    pub extern var B_CollectionG_methods: Class;
+    pub extern var B_IteratorG_methods: Class;
+    pub extern var B_ValueErrorG_methods: Class;
 
-extern var B_str_too_long_error: Exception;
-extern var B_str_empty_separator_error: Exception;
-extern var B_str_invalid_center_fill_error: Exception;
-extern var B_str_invalid_ljust_fill_error: Exception;
-extern var B_str_invalid_rjust_fill_error: Exception;
-extern var B_str_expandtabs_too_long_error: Exception;
-extern var B_str_invalid_bytes_center_fill_error: Exception;
-extern var B_str_invalid_bytes_ljust_fill_error: Exception;
-extern var B_str_invalid_bytearray_center_fill_error: Exception;
-extern var B_str_invalid_bytearray_ljust_fill_error: Exception;
-extern var B_str_odd_hex_length_error: Exception;
-extern var B_str_invalid_hex_error: Exception;
-extern var B_str_empty_bytes_separator_error: Exception;
-extern var B_str_empty_bytearray_separator_error: Exception;
-extern var B_str_allocation_failed_error: Exception;
-extern var B_ShowD_strG_witness: *anyopaque;
-extern var B_ShowD_bytesG_witness: *anyopaque;
-extern var B_ShowD_bytearrayG_witness: *anyopaque;
+    pub extern var B_ShowD_strG_witness: *Show;
+    pub extern var B_ShowD_bytesG_witness: *Show;
+    pub extern var B_ShowD_bytearrayG_witness: *Show;
+    pub extern var B_CollectionD_SequenceD_listG_witness: *Iterable;
+    pub extern var B_CollectionD_ISequenceD_ilistG_witness: *Iterable;
 
-// The classes of the objects that the methods make
-extern var B_strG_methods: Class;
-extern var B_bytesG_methods: Class;
-extern var B_bytearrayG_methods: Class;
-extern var B_tupleG_methods: Class;
+    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
+    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
+    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *common.Row;
+    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
 
-extern fn @"$RAISE"(e: *Exception) noreturn;
-extern fn acton_malloc(size: usize) ?*anyopaque;
-extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
-extern fn str_new_view(methods: *const anyopaque, size: usize) *anyopaque;
-extern fn str_raise_index_error(i: i64) noreturn;
-extern fn str_raise_key_error(show: *anyopaque, key: *anyopaque, message: [*:0]const u8) noreturn;
-extern fn memchr(p: [*]const u8, c: c_int, n: usize) ?[*]const u8;
-extern fn str_join_parts(wit: ?*anyopaque, iter: ?*anyopaque) *List;
-extern fn str_node(left: *Str, right: *Str) *Str;
-extern fn bytes_node(left: *Bytes, right: *Bytes) *Bytes;
-extern fn str_join(sep: *Str, n: i64, parts: [*]const *Str) *Str;
-extern fn bytes_join(sep: *Bytes, n: i64, parts: [*]const *Bytes) *Bytes;
-extern fn str_repeat(s: *Str, n: i64) *Str;
-extern fn bytes_repeat(s: *Bytes, n: i64) *Bytes;
-extern fn actStrFlatten(s: *Str) *Str;
-extern fn actBytesFlatten(b: *Bytes) *Bytes;
-extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
-extern fn utf8proc_toupper(cp: i32) i32;
-extern fn utf8proc_tolower(cp: i32) i32;
-extern fn utf8proc_totitle(cp: i32) i32;
+    pub extern fn malloc(size: usize) ?*anyopaque;
+    pub extern fn memcmp(a: *const anyopaque, b: *const anyopaque, n: usize) c_int;
+
+    pub extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
+    pub extern fn utf8proc_toupper(cp: i32) i32;
+    pub extern fn utf8proc_tolower(cp: i32) i32;
+    pub extern fn utf8proc_totitle(cp: i32) i32;
+};
+
+// Raises a ValueError with message
+pub fn raiseValueError(comptime message: []const u8) noreturn {
+    common.raise(&c.B_ValueErrorG_methods, message);
+}
+
+pub fn raiseTooLong() noreturn {
+    raiseValueError("result too long");
+}
+
+// The length of a result is computed in 64 bits and checked with this before
+// allocating it. The terms added up are lengths, which are at most
+// max_str_len, and counts and widths checked on their own first, multiplied
+// by at most 4, so the sum can't overflow. A count times a length can, and is
+// checked by division instead.
+pub inline fn checkLen(nbytes: i64) void {
+    if (nbytes > max_str_len)
+        raiseTooLong();
+}
+
+// The position of index i among n elements, where a negative index counts
+// from the end, or an IndexError with message
+inline fn position(n: i64, i: i64, message: *const Str) usize {
+    const ix = if (i < 0) n + i else i;
+    if (ix < 0 or ix >= n)
+        c.B_IndexError_raise(ix, @constCast(message));
+    return @intCast(ix);
+}
+
+// n as a byte, or a ValueError with message
+inline fn byteOf(n: i64, comptime message: []const u8) u8 {
+    if (n < 0 or n > 255)
+        raiseValueError(message);
+    return @intCast(n);
+}
+
+// The number of words that hold n bytes
+fn wordsFor(n: i64) i64 {
+    return @divTrunc(n + @sizeOf(Word) - 1, @sizeOf(Word));
+}
+
+// Whether a and b, of the same length, hold the same bytes
+inline fn eqlBytes(a: []const u8, b: []const u8) bool {
+    return c.memcmp(a.ptr, b.ptr, a.len) == 0;
+}
+
+// The class of T, a str, bytes or bytearray
+pub inline fn classOf(comptime T: type) *Class {
+    return switch (T) {
+        Str => &c.B_strG_methods,
+        Bytes => &c.B_bytesG_methods,
+        Bytearray => &c.B_bytearrayG_methods,
+        else => comptime unreachable,
+    };
+}
 
 // The bytes of s, a str, bytes or bytearray, which is flat: a node's bytes
 // field is null
-inline fn bytesOf(s: anytype) [*]u8 {
+pub inline fn bytesOf(s: anytype) [*]u8 {
     return if (@TypeOf(s.*) == Bytearray) s.str else @constCast(s.bytes.?);
 }
 
 // The bytes of s, a str, bytes or bytearray, as a slice
-inline fn data(s: anytype) []u8 {
+pub inline fn data(s: anytype) []u8 {
     return bytesOf(s)[0..@intCast(s.nbytes)];
 }
 
@@ -333,21 +970,16 @@ inline fn oneByteChars(s: anytype) bool {
 }
 
 // The number of chars in s
-inline fn length(s: anytype) i64 {
+pub inline fn length(s: anytype) i64 {
     return if (@TypeOf(s.*) == Str) s.nchars else s.nbytes;
 }
 
-// The data of a new str, bytes or bytearray, nbytes long with nothing after
-// it, as alloc_data in str.c allocates it. alloc_data accepts a NULL for 0
-// bytes, but the allocators Acton uses return NULL only when memory runs out,
-// and the data pointer of the Zig types is never NULL.
-inline fn allocData(nbytes: usize) [*]u8 {
-    const p = acton_malloc_atomic(nbytes) orelse @"$RAISE"(&B_str_allocation_failed_error);
-    return @ptrCast(p);
-}
-
-// The size of the header of a block, the one object of a str or bytes, whose
-// data follows it: BLOCK_HEADER in str.c
+// A str or bytes that is made here is one block: a header of block_header
+// bytes with its data right behind it, and no base field. The pointers in the
+// header lead to the class, which is static, and into the block itself, so
+// the block is pointer-free. The header of a bytes, 24 bytes, is padded to
+// the size of that of a str, so that the data of both start at the same
+// offset.
 const block_header = 32;
 
 comptime {
@@ -375,8 +1007,7 @@ inline fn blockOf(s: anytype) ?@TypeOf(s) {
 // descriptor of its class names, is its own and zero.
 inline fn viewOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
     const T = @TypeOf(s.*);
-    const methods: *const Class = if (T == Str) &B_strG_methods else &B_bytesG_methods;
-    const res: *T = @ptrCast(@alignCast(str_new_view(methods, @sizeOf(T) + @sizeOf(usize))));
+    const res: *T = @ptrCast(@alignCast(common.make(.class, classOf(T), @sizeOf(T) + @sizeOf(usize))));
     if (T == Str)
         res.nchars = nchars;
     res.nbytes = @intCast(e - b);
@@ -385,37 +1016,81 @@ inline fn viewOf(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
     return res;
 }
 
-// A new T of nchars chars in nbytes bytes, which the caller fills in. It is
-// made as NEW_UNFILLED_STR, NEW_UNFILLED_BYTES and NEW_UNFILLED_BYTEARRAY in
-// str.c make it: a str or bytes as one block from the pointer-free kind, a
-// bytearray as its data and a header in the kind of its struct. Class is
-// stored before any other field, as acton_new stores it. Keep the two in
-// step.
-inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
+// A header of T, a str or bytes, over text, which is permanent storage: it
+// holds nothing that the collector follows
+fn borrowed(comptime T: type, text: []const u8) *T {
+    const res: *T = @ptrCast(@alignCast(common.make(.pointer_free, classOf(T), @sizeOf(T))));
+    res.nbytes = @intCast(text.len);
+    res.bytes = text.ptr;
+    res.base = null;
+    return res;
+}
+
+// A new T of nchars chars in nbytes bytes, which the caller fills in: a str
+// or bytes as one block, a bytearray as a header and its data, which can
+// grow. The data is nbytes long, with nothing after it. NUL is an ordinary
+// byte.
+pub inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
     switch (T) {
         Str, Bytes => {
-            const block = allocData(block_header + nbytes);
+            const block = common.make(.pointer_free, classOf(T), block_header + nbytes);
             const res: *T = @ptrCast(@alignCast(block));
             if (T == Str) {
                 std.debug.assert(nbytes >= nchars);
-                res.class = &B_strG_methods;
                 res.nchars = nchars;
-            } else {
-                res.class = &B_bytesG_methods;
             }
             res.nbytes = @intCast(nbytes);
-            res.bytes = block + block_header;
+            res.bytes = @as([*]u8, @ptrCast(block)) + block_header;
             return res;
         },
         Bytearray => {
-            const res = common.cleared(T, common.kindOf(T), &B_bytearrayG_methods);
+            const res = common.cleared(T, comptime common.kindOf(T), classOf(T));
             res.capacity = @intCast(nbytes);
             res.nbytes = @intCast(nbytes);
-            res.str = allocData(nbytes);
+            res.str = common.pointerFree(u8, nbytes).ptr;
             return res;
         },
         else => comptime unreachable,
     }
+}
+
+// The memory at p, pointer-free data or null for none, resized to n bytes
+fn resized(p: ?[*]u8, n: usize) [*]u8 {
+    return @ptrCast(c.acton_realloc_atomic(p, n) orelse common.raiseNoMemory());
+}
+
+// Fills out with copies of its first n bytes, twice as many each time
+pub fn repeat(out: []u8, n: usize) void {
+    var done = n;
+    while (done < out.len) {
+        const more = @min(done, out.len - done);
+        @memcpy(out[done..][0..more], out[0..more]);
+        done += more;
+    }
+}
+
+// The number of bytes in n copies of s, n > 0, which is not empty. n times
+// the length could overflow, so n is checked against how many copies fit.
+fn repeatedLen(s: anytype, n: i64) usize {
+    if (n > @divTrunc(max_str_len, s.nbytes))
+        raiseTooLong();
+    return @intCast(s.nbytes * n);
+}
+
+// The shared values: the empty str and bytes, and the str of each ASCII char
+
+const empty_str = common.staticStr("");
+const empty_bytes: Bytes = .{ .class = &c.B_bytesG_methods, .nbytes = 0, .bytes = "" };
+
+const ascii_chars: [128]Str = blk: {
+    var strs: [128]Str = undefined;
+    for (&strs, 0..) |*s, ch|
+        s.* = common.staticStr(&[_]u8{ch});
+    break :blk strs;
+};
+
+inline fn asciiChar(ch: u8) *Str {
+    return @constCast(&ascii_chars[ch]);
 }
 
 // A new str of the ASCII chars of parts, one after the other
@@ -431,25 +1106,20 @@ pub fn asciiStr(parts: []const []const u8) *Str {
     return res;
 }
 
-// A new tuple of a, b and c, made as $NEWTUPLE in tuple.h makes it with
-// acton_new and GC_I_NORMAL: from acton_malloc, with class stored before any
-// other field. Keep the two in step
-inline fn tuple3(a: *anyopaque, b: *anyopaque, c: *anyopaque) *Tuple {
-    const t: *Tuple = @ptrCast(@alignCast(acton_malloc(@sizeOf(Tuple) + 3 * @sizeOf(*anyopaque)).?));
-    t.class = &B_tupleG_methods;
+// A new tuple of x, y and z, as $NEWTUPLE in tuple.h makes it
+inline fn tuple3(x: *anyopaque, y: *anyopaque, z: *anyopaque) *Tuple {
+    const bytes = @sizeOf(Tuple) + 3 * @sizeOf(Word);
+    const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
     t.size = 3;
-    const components = t.components();
-    components[0] = a;
-    components[1] = b;
-    components[2] = c;
+    t.components()[0..3].* = .{ x, y, z };
     return t;
 }
 
 // The empty str or bytes, or a new empty bytearray, which can grow
-inline fn empty(comptime T: type) *T {
+pub inline fn empty(comptime T: type) *T {
     return switch (T) {
-        Str => &null_struct,
-        Bytes => &null_bytes_struct,
+        Str => @constCast(&empty_str),
+        Bytes => @constCast(&empty_bytes),
         Bytearray => unfilled(Bytearray, 0, 0),
         else => comptime unreachable,
     };
@@ -460,13 +1130,13 @@ inline fn newList(n: u64) *List {
     return List.sized(@intCast(@min(n, List.max_len)));
 }
 
-// The number of bytes of the char that starts with byte c
-inline fn byteLength(c: u8) usize {
-    if (c < 0x80)
+// The number of bytes of the char that starts with byte ch
+inline fn byteLength(ch: u8) usize {
+    if (ch < 0x80)
         return 1;
-    if (c < 0xe0)
+    if (ch < 0xe0)
         return 2;
-    if (c < 0xf0)
+    if (ch < 0xf0)
         return 3;
     return 4;
 }
@@ -539,15 +1209,27 @@ inline fn charIndex(s: anytype, b: usize) i64 {
     return length(s) - charsBetween(s, b, len);
 }
 
+// The str of the char at p, in valid UTF-8
+pub inline fn charFrom(p: [*]const u8) *Str {
+    if (p[0] < 0x80)
+        return asciiChar(p[0]);
+    return longChar(p, byteLength(p[0]));
+}
+
+// A new str of the char at p, of n bytes, 2 to 4
+inline fn longChar(p: [*]const u8, n: usize) *Str {
+    const res = unfilled(Str, 1, n);
+    // Copies of a size known here need no call of memcpy
+    switch (n) {
+        inline 2, 3, 4 => |size| bytesOf(res)[0..size].* = p[0..size].*,
+        else => unreachable,
+    }
+    return res;
+}
+
 // The str of the char at offset b in s
 inline fn charAt(s: *const Str, b: usize) *Str {
-    const c = bytesOf(s)[b];
-    if (c < 0x80)
-        return &ascii_char_strs[c];
-    const n = byteLength(c);
-    const res = unfilled(Str, 1, n);
-    @memcpy(bytesOf(res)[0..n], bytesOf(s)[b..][0..n]);
-    return res;
+    return charFrom(bytesOf(s) + b);
 }
 
 // A new str, bytes or bytearray of the nchars chars of s from offset b to
@@ -562,6 +1244,16 @@ inline fn copyPart(s: anytype, b: usize, e: usize, nchars: i64) @TypeOf(s) {
 // never does
 inline fn whole(s: anytype) @TypeOf(s) {
     return if (@TypeOf(s.*) == Bytearray) copyPart(s, 0, data(s).len, s.nbytes) else s;
+}
+
+// s, a str or bytes, itself when it is a block or its bytes lie in permanent
+// storage, and else, for a node or a view of a block, a copy into a block of
+// its own, which keeps no other value's bytes alive
+fn owned(s: anytype) @TypeOf(s) {
+    if (isNode(s))
+        return flatten(s);
+    const block = blockOf(s);
+    return if (block == null or block == s) s else copyPart(s, 0, data(s).len, length(s));
 }
 
 // The part of s from offset b to offset e if that is all of s or nothing,
@@ -595,18 +1287,18 @@ inline fn slicePart(s: anytype, b: usize, e: usize) @TypeOf(s) {
 }
 
 // The bits that a continuation byte adds to a code point
-inline fn contBits(c: u8) i32 {
-    return c & 0x3f;
+inline fn contBits(ch: u8) i32 {
+    return ch & 0x3f;
 }
 
 // The code point of the char of n bytes at p, in valid UTF-8
-inline fn decode(p: [*]const u8, n: usize) i32 {
-    const c: i32 = p[0];
+pub inline fn decode(p: [*]const u8, n: usize) i32 {
+    const ch: i32 = p[0];
     return switch (n) {
-        1 => c,
-        2 => ((c & 0x1f) << 6) | contBits(p[1]),
-        3 => ((c & 0x0f) << 12) | (contBits(p[1]) << 6) | contBits(p[2]),
-        else => ((c & 0x07) << 18) | (contBits(p[1]) << 12) | (contBits(p[2]) << 6) | contBits(p[3]),
+        1 => ch,
+        2 => ((ch & 0x1f) << 6) | contBits(p[1]),
+        3 => ((ch & 0x0f) << 12) | (contBits(p[1]) << 6) | contBits(p[2]),
+        else => ((ch & 0x07) << 18) | (contBits(p[1]) << 12) | (contBits(p[2]) << 6) | contBits(p[3]),
     };
 }
 
@@ -626,7 +1318,7 @@ const utf8proc_bidi_class_ws = 18;
 inline fn isSpace(comptime kind: simd.Kind, p: [*]const u8, n: usize) bool {
     if (n == 1)
         return simd.isAsciiSpace(p[0], kind);
-    const prop = utf8proc_get_property(decode(p, n));
+    const prop = c.utf8proc_get_property(decode(p, n));
     return prop.category == utf8proc_category_zs or
         (prop.bidi_class >= utf8proc_bidi_class_b and prop.bidi_class <= utf8proc_bidi_class_ws);
 }
@@ -658,9 +1350,13 @@ inline fn byteRange(s: anytype, r: Range) [2]usize {
     return .{ b, charOffsetAfter(s, b, r.start, r.end) };
 }
 
-// The offset in text of the first byte c
-inline fn findByte(text: []const u8, c: u8) ?usize {
-    const found = memchr(text.ptr, c, text.len) orelse return null;
+// Not in c, since string.h makes it a macro on some systems, which the checks
+// of c can't declare again
+extern fn memchr(p: *const anyopaque, ch: c_int, n: usize) ?*anyopaque;
+
+// The offset in text of the first byte ch
+pub inline fn findByte(text: []const u8, ch: u8) ?usize {
+    const found = memchr(text.ptr, ch, text.len) orelse return null;
     return @intFromPtr(found) - @intFromPtr(text.ptr);
 }
 
@@ -682,8 +1378,8 @@ const Bmh = struct {
         if (pat.len < 2)
             return;
         self.skip = @splat(@min(pat.len, max_skip));
-        for (pat[0 .. pat.len - 1], 0..) |c, i|
-            self.skip[c] = @min(pat.len - 1 - i, max_skip);
+        for (pat[0 .. pat.len - 1], 0..) |ch, i|
+            self.skip[ch] = @min(pat.len - 1 - i, max_skip);
     }
 
     // The offset in text of the first occurrence of the pattern
@@ -802,53 +1498,71 @@ inline fn limitOf(n: ?*Int) i64 {
 // Nodes //////////////////////////////////////////////////////////////////////
 
 // A value of at most this many bytes is flat, and a slice of a node of at
-// most this many bytes is one flat copy: STR_COPY_LIMIT in str.c
-const copy_limit = 1024;
+// most this many bytes is one flat copy
+pub const copy_limit = 1024;
 
-// The entries of a walk stack, more than any node is deep, as the C cursor
-// act_chunks in str.h has them
+// The entries of a walk stack, more than any node is deep
 const walk_depth = 96;
 
 // Whether s, a str, bytes or bytearray, is a node. A bytearray never is.
-inline fn isNode(s: anytype) bool {
+pub inline fn isNode(s: anytype) bool {
     return @TypeOf(s.*) != Bytearray and s.bytes == null;
 }
 
 // The node struct of T, a str or bytes
-fn Node(comptime T: type) type {
+pub fn Node(comptime T: type) type {
     return if (T == Str) StrN else BytesN;
 }
 
 // s, a node, as its node struct
-inline fn nodeOf(s: anytype) *Node(@TypeOf(s.*)) {
+pub inline fn nodeOf(s: anytype) *Node(@TypeOf(s.*)) {
     return @ptrCast(@alignCast(s));
 }
 
 // The number of bytes of s, a str, bytes or bytearray, a node too
-inline fn sizeOf(s: anytype) usize {
+pub inline fn sizeOf(s: anytype) usize {
     return @intCast(s.nbytes);
+}
+
+// A new flat value of the bytes of s, a str or bytes
+noinline fn flatten(s: anytype) @TypeOf(s) {
+    const res = unfilled(@TypeOf(s.*), length(s), sizeOf(s));
+    copyAll(s, bytesOf(res));
+    return res;
 }
 
 // s itself when it is flat, else a new flat value of its bytes, which the
 // methods that build new bytes read in place of a node
-inline fn flat(s: anytype) @TypeOf(s) {
-    return switch (@TypeOf(s.*)) {
-        Str => if (s.bytes != null) s else actStrFlatten(s),
-        Bytes => if (s.bytes != null) s else actBytesFlatten(s),
-        else => s,
-    };
+pub inline fn flat(s: anytype) @TypeOf(s) {
+    return if (isNode(s)) flatten(s) else s;
 }
 
-// A walk of a value of walk_ahead_bytes or more finds leaves up to
-// walk_find ahead of the one it hands out, each prefetched, and prefetches
-// the bytes of the leaf walk_load ahead into the second level cache. A walk
-// of a smaller value hands out one leaf at a time with no prefetch. A walk
-// where the leaf walk_load ahead has been the one before it walk_same times
-// in a row stops finding leaves ahead, and goes on one leaf at a time once
-// it has handed out those it found. All as the C cursor act_chunks does,
-// with ACT_CHUNKS_AHEAD_BYTES in str.h and CHUNKS_FIND, CHUNKS_LOAD and
-// CHUNKS_SAME in str.c, where a note says what the numbers were measured
-// on and what they follow.
+// A walk of a value of walk_ahead_bytes or more finds leaves up to walk_find
+// ahead of the one it hands out, each prefetched, and prefetches the bytes of
+// the leaf walk_load ahead, whose header has loaded by then, into the second
+// level cache: in a tree larger than the caches, the walk would otherwise
+// wait on memory for the header and the bytes of every leaf. It finds one
+// leaf ahead at its first step and twice as many at each step after, up to
+// walk_find, so that a walk that stops early, as a comparison of values that
+// differ in their first leaf does, reads no more than it hands out.
+//
+// A walk of a smaller value, whose leaves are likely in the caches, hands out
+// one leaf at a time with no prefetch. A walk where the leaf walk_load ahead
+// has been the one before it walk_same times in a row, as in a value repeated
+// with *, stops finding leaves ahead, which there cost more than they gain,
+// and goes on one leaf at a time once it has handed out those it found.
+//
+// These numbers were measured on an Apple M4 Pro only, and another processor
+// may want others. walk_ahead_bytes follows the size of the caches.
+// walk_load_bytes follows how many misses the processor keeps in flight and
+// how far its own prefetcher runs ahead: a leaf of 2048 bytes takes 17
+// prefetches with lines of 128 bytes, and 33 with lines of 64. walk_find and
+// walk_load follow how long memory takes against the work at each leaf, and
+// the hint into the second level cache what the processor does with it
+// (PREFETCHT1 on x86_64). The trees of test/perf/src/string_ropes.act,
+// balanced from 4 to 128 MiB and random, show what each gains, and the trees
+// of one shared leaf in string_operations.act, at 8 KiB and 1 GiB, what a
+// walk costs where the work at each leaf is least.
 const walk_ahead_bytes = 8 << 20;
 const walk_find = 8;
 const walk_load = 4;
@@ -859,7 +1573,7 @@ const walk_load_bytes = 2 * copy_limit;
 // The leaves found, which a node of depth 1 can take one past walk_find
 const walk_ahead = 16;
 // The bytes that a prefetch loads, a cache line: 128 on Apple's arm64
-// processors and 64 on most others, as CHUNKS_LINE in str.c
+// processors and 64 on most others
 const cache_line = if (builtin.cpu.arch == .aarch64 and builtin.os.tag.isDarwin()) 128 else 64;
 
 comptime {
@@ -875,8 +1589,8 @@ comptime {
 // result. A function that holds a walk is out of line where its callers
 // allocate, so that the walk is on the stack only while it runs, and one
 // that allocates while it holds a walk clears it first.
-fn Walk(comptime T: type, comptime forward: bool) type {
-    return struct {
+pub fn Walk(comptime T: type, comptime forward: bool) type {
+    return extern struct {
         const Self = @This();
 
         // The subtrees still to walk, the next one on top: the first sp
@@ -902,6 +1616,31 @@ fn Walk(comptime T: type, comptime forward: bool) type {
         loaded: ?*T,
         same: usize,
 
+        fn reset(self: *Self) void {
+            self.sp = 0;
+            self.asp = 0;
+            self.head = 0;
+            self.count = 0;
+            self.want = 0;
+            self.loaded = null;
+            self.same = 0;
+        }
+
+        // Before the first leaf of s, which next returns, in a walk forward,
+        // or after the last one in a walk back. An empty s has no leaf.
+        pub fn begin(self: *Self, s: *T) void {
+            self.reset();
+            if (s.nbytes == 0)
+                return;
+            self.stack[0] = s;
+            if (sizeOf(s) >= walk_ahead_bytes) {
+                self.asp = 1;
+                self.want = 1;
+            } else {
+                self.sp = 1;
+            }
+        }
+
         // The leaf of s that holds byte b, b < s.nbytes, and the offset of
         // its first byte in s. The subtrees after it are left on the stack,
         // or those before it in a walk back. A walk is declared undefined,
@@ -910,13 +1649,7 @@ fn Walk(comptime T: type, comptime forward: bool) type {
         // stores, so only a walk that is on the stack during an allocation
         // is cleared, by clear.
         fn start(self: *Self, s: *T, b: usize) struct { *T, usize } {
-            self.sp = 0;
-            self.asp = 0;
-            self.head = 0;
-            self.count = 0;
-            self.want = 0;
-            self.loaded = null;
-            self.same = 0;
+            self.reset();
             var x = s;
             var off: usize = 0;
             while (isNode(x)) {
@@ -948,7 +1681,7 @@ fn Walk(comptime T: type, comptime forward: bool) type {
         }
 
         // The next leaf of the walk, or null after the last
-        fn next(self: *Self) ?*T {
+        pub fn next(self: *Self) ?*T {
             if (self.sp == 0)
                 return if (self.want > 0) self.nextAhead() else null;
             return self.step();
@@ -1098,32 +1831,76 @@ fn Walk(comptime T: type, comptime forward: bool) type {
     };
 }
 
+// Adds the bytes of s, a str or bytes, to h. The leaves of a node, one after
+// the other, give the hash of the flat value.
+pub fn addToHash(s: anytype, h: *std.hash.Wyhash) void {
+    if (!isNode(s))
+        return h.update(data(s));
+    var w: Walk(@TypeOf(s.*), true) = undefined;
+    w.begin(s);
+    while (w.next()) |leaf| h.update(data(leaf));
+}
+
+// The order of the bytes of a and b, two strs or bytes, compared run by run
+// where their leaves overlap, as memcmp orders them, a shorter value first
+// when it is a prefix of the other
+noinline fn orderLeaves(a: anytype, b: @TypeOf(a)) c_int {
+    const T = @TypeOf(a.*);
+    var wa: Walk(T, true) = undefined;
+    var wb: Walk(T, true) = undefined;
+    wa.begin(a);
+    wb.begin(b);
+    // What is left of the leaf of each: nothing after its last leaf, as no
+    // leaf is empty
+    var x: []const u8 = &.{};
+    var y: []const u8 = &.{};
+    while (true) {
+        if (x.len == 0)
+            x = if (wa.next()) |leaf| data(leaf) else x;
+        if (y.len == 0)
+            y = if (wb.next()) |leaf| data(leaf) else y;
+        if (x.len == 0 or y.len == 0)
+            return @as(c_int, @intFromBool(x.len > 0)) - @intFromBool(y.len > 0);
+        const n = @min(x.len, y.len);
+        const order = c.memcmp(x.ptr, y.ptr, n);
+        if (order != 0)
+            return order;
+        x = x[n..];
+        y = y[n..];
+    }
+}
+
 // The leaf of s, a node, that holds char i, 0 <= i <= length(s), the last
 // leaf for i = length(s), with the offsets in s of its first byte and its
 // first char: a descent by the lengths of the children in chars
 fn leafOfChar(s: anytype, i: i64) struct { @TypeOf(s), usize, i64 } {
     var x = s;
     var b: usize = 0;
-    var c: i64 = 0;
+    var first: i64 = 0;
     while (isNode(x)) {
         const n = nodeOf(x);
-        if (i - c < length(n.left)) {
+        if (i - first < length(n.left)) {
             x = n.left;
         } else {
-            c += length(n.left);
+            first += length(n.left);
             b += sizeOf(n.left);
             x = n.right;
         }
     }
-    return .{ x, b, c };
+    return .{ x, b, first };
 }
 
 // The offset in s, a node, of char i, 0 <= i <= length(s)
 fn nodeCharOffset(s: anytype, i: i64) usize {
     if (oneByteChars(s))
         return @intCast(i);
-    const leaf, const b, const c = leafOfChar(s, i);
-    return b + charOffset(leaf, i - c);
+    const leaf, const b, const first = leafOfChar(s, i);
+    return b + charOffset(leaf, i - first);
+}
+
+// The offset in s, a str or a node, of char i, 0 <= i <= length(s)
+pub fn offsetOf(s: *Str, i: i64) usize {
+    return if (isNode(s)) nodeCharOffset(s, i) else charOffset(s, i);
 }
 
 // The number of chars in s, a node, before offset b, the offset of a char in
@@ -1133,7 +1910,7 @@ fn nodeCharIndex(s: anytype, b: usize) i64 {
         return @intCast(b);
     var x = s;
     var off: usize = 0;
-    var c: i64 = 0;
+    var chars: i64 = 0;
     while (isNode(x)) {
         const n = nodeOf(x);
         const ln = sizeOf(n.left);
@@ -1141,11 +1918,11 @@ fn nodeCharIndex(s: anytype, b: usize) i64 {
             x = n.left;
         } else {
             off += ln;
-            c += length(n.left);
+            chars += length(n.left);
             x = n.right;
         }
     }
-    return c + charIndex(x, b - off);
+    return chars + charIndex(x, b - off);
 }
 
 // The leaf of s, a node, that holds byte b, b < sizeOf(s), with the offset
@@ -1194,23 +1971,21 @@ inline fn copyAll(s: anytype, out: [*]u8) void {
     }
 }
 
-// a and then b, pieces of a slice of a node: a node over them, or one flat
-// copy when they hold at most the copy limit together, and so are flat
-fn catPieces(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    const T = @TypeOf(a.*);
-    const n = sizeOf(a) + sizeOf(b);
-    if (n > copy_limit)
-        return if (T == Str) str_node(a, b) else bytes_node(a, b);
-    const res = unfilled(T, length(a) + length(b), n);
-    @memcpy(bytesOf(res)[0..data(a).len], data(a));
-    @memcpy(bytesOf(res)[data(a).len..n], data(b));
-    return res;
+// Copies the first n bytes of s, a node too, to out
+pub fn copyStart(s: *Str, n: usize, out: [*]u8) void {
+    if (n == 0)
+        return;
+    if (isNode(s)) {
+        copyRange(s, 0, n, out);
+    } else {
+        @memcpy(out[0..n], data(s)[0..n]);
+    }
 }
 
 // The chars of x from offset b to offset e, both offsets of chars in x or
 // its length, b < e: x itself when they are all of it, a slice of a leaf, or
-// the pieces of its two children joined by catPieces. The new nodes are no
-// deeper than x.
+// the pieces of its two children joined by cat. The new nodes are no deeper
+// than x.
 fn sliceTree(x: anytype, b: usize, e: usize) @TypeOf(x) {
     if (b == 0 and e == sizeOf(x))
         return x;
@@ -1222,7 +1997,7 @@ fn sliceTree(x: anytype, b: usize, e: usize) @TypeOf(x) {
         return sliceTree(n.left, b, e);
     if (b >= ln)
         return sliceTree(n.right, b - ln, e - ln);
-    return catPieces(sliceTree(n.left, b, ln), sliceTree(n.right, 0, e - ln));
+    return Nodes(@TypeOf(x.*)).cat(sliceTree(n.left, b, ln), sliceTree(n.right, 0, e - ln));
 }
 
 // The chars of s, a node, from offset b to offset e, both offsets of chars
@@ -1437,8 +2212,8 @@ const CharSet = struct {
 
     fn init(cs: anytype) CharSet {
         var set = CharSet{ .bits = .{ 0, 0 }, .others = &.{} };
-        for (data(cs)) |c|
-            set.bits[c >> 7] |= @as(u128, 1) << @intCast(c & 0x7f);
+        for (data(cs)) |ch|
+            set.bits[ch >> 7] |= @as(u128, 1) << @intCast(ch & 0x7f);
         if (!oneByteChars(cs))
             set.others = data(cs);
         return set;
@@ -1463,8 +2238,8 @@ const CharSet = struct {
 // What strip, lstrip and rstrip remove when they are given no chars
 const whitespace: CharSet = blk: {
     var set = CharSet{ .bits = .{ 0, 0 }, .others = &.{} };
-    for (" \t\n\r\x0b\x0c") |c|
-        set.bits[0] |= @as(u128, 1) << c;
+    for (" \t\n\r\x0b\x0c") |ch|
+        set.bits[0] |= @as(u128, 1) << ch;
     break :blk set;
 };
 
@@ -1472,12 +2247,12 @@ const whitespace: CharSet = blk: {
 // overlapping the one before. A call of memset costs more for the short runs
 // of pads, but less for runs of more than 256 bytes. The loop stays out of
 // the callers.
-noinline fn setLong(out: []u8, c: u8) void {
+noinline fn setLong(out: []u8, ch: u8) void {
     if (out.len > 256) {
-        @memset(out, c);
+        @memset(out, ch);
         return;
     }
-    const w: @Vector(16, u8) = @splat(c);
+    const w: @Vector(16, u8) = @splat(ch);
     const p = out.ptr;
     var i: usize = 0;
     while (out.len - i > 16) : (i += 16)
@@ -1485,14 +2260,14 @@ noinline fn setLong(out: []u8, c: u8) void {
     @as(*align(1) @Vector(16, u8), @ptrCast(p + out.len - 16)).* = w;
 }
 
-// Sets the bytes of out to c
-inline fn setBytes(out: []u8, c: u8) void {
+// Sets the bytes of out to ch
+inline fn setBytes(out: []u8, ch: u8) void {
     const n = out.len;
     if (n > 16)
-        return setLong(out, c);
+        return setLong(out, ch);
     // Two stores that overlap set from one to two times their size. Each
-    // byte of v is c, so the byte order does not matter.
-    const v = @as(u64, c) * 0x0101010101010101;
+    // byte of v is ch, so the byte order does not matter.
+    const v = @as(u64, ch) * 0x0101010101010101;
     const p = out.ptr;
     if (n >= 8) {
         @as(*align(1) u64, @ptrCast(p)).* = v;
@@ -1504,7 +2279,7 @@ inline fn setBytes(out: []u8, c: u8) void {
         @as(*align(1) u16, @ptrCast(p)).* = @truncate(v);
         @as(*align(1) u16, @ptrCast(p + n - 2)).* = @truncate(v);
     } else if (n == 1) {
-        p[0] = c;
+        p[0] = ch;
     }
 }
 
@@ -1538,9 +2313,9 @@ const CaseMap = enum { upper, lower, title };
 
 inline fn mapCase(comptime m: CaseMap, cp: i32) i32 {
     return switch (m) {
-        .upper => utf8proc_toupper(cp),
-        .lower => utf8proc_tolower(cp),
-        .title => utf8proc_totitle(cp),
+        .upper => c.utf8proc_toupper(cp),
+        .lower => c.utf8proc_tolower(cp),
+        .title => c.utf8proc_totitle(cp),
     };
 }
 
@@ -1550,8 +2325,8 @@ inline fn changesFrom(comptime m: CaseMap) u8 {
     return if (m == .lower) 'A' else 'a';
 }
 
-inline fn mapAscii(comptime m: CaseMap, c: u8) u8 {
-    return if (simd.isLetterFrom(c, changesFrom(m))) c ^ 0x20 else c;
+inline fn mapAscii(comptime m: CaseMap, ch: u8) u8 {
+    return if (simd.isLetterFrom(ch, changesFrom(m))) ch ^ 0x20 else ch;
 }
 
 // The number of bytes of code point cp in UTF-8
@@ -1567,26 +2342,26 @@ inline fn encodedLength(cp: i32) usize {
 
 // Writes code point cp in UTF-8 at out and returns the number of bytes
 inline fn encode(cp: i32, out: [*]u8) usize {
-    const c: u32 = @intCast(cp);
-    if (c < 0x80) {
-        out[0] = @intCast(c);
+    const ch: u32 = @intCast(cp);
+    if (ch < 0x80) {
+        out[0] = @intCast(ch);
         return 1;
     }
-    if (c < 0x800) {
-        out[0] = @intCast(0xc0 | (c >> 6));
-        out[1] = @intCast(0x80 | (c & 0x3f));
+    if (ch < 0x800) {
+        out[0] = @intCast(0xc0 | (ch >> 6));
+        out[1] = @intCast(0x80 | (ch & 0x3f));
         return 2;
     }
-    if (c < 0x10000) {
-        out[0] = @intCast(0xe0 | (c >> 12));
-        out[1] = @intCast(0x80 | ((c >> 6) & 0x3f));
-        out[2] = @intCast(0x80 | (c & 0x3f));
+    if (ch < 0x10000) {
+        out[0] = @intCast(0xe0 | (ch >> 12));
+        out[1] = @intCast(0x80 | ((ch >> 6) & 0x3f));
+        out[2] = @intCast(0x80 | (ch & 0x3f));
         return 3;
     }
-    out[0] = @intCast(0xf0 | (c >> 18));
-    out[1] = @intCast(0x80 | ((c >> 12) & 0x3f));
-    out[2] = @intCast(0x80 | ((c >> 6) & 0x3f));
-    out[3] = @intCast(0x80 | (c & 0x3f));
+    out[0] = @intCast(0xf0 | (ch >> 18));
+    out[1] = @intCast(0x80 | ((ch >> 12) & 0x3f));
+    out[2] = @intCast(0x80 | ((ch >> 6) & 0x3f));
+    out[3] = @intCast(0x80 | (ch & 0x3f));
     return 4;
 }
 
@@ -1602,19 +2377,19 @@ inline fn mapRest(comptime write: bool, comptime m: CaseMap, s: *const Str, b: u
     var o: usize = 0;
     var changed = false;
     while (i < len) {
-        const c = p[i];
-        if (c < 0x80) {
-            const d = mapAscii(m, c);
+        const ch = p[i];
+        if (ch < 0x80) {
+            const d = mapAscii(m, ch);
             if (write) {
                 out[o] = d;
             } else {
-                changed = changed or d != c;
+                changed = changed or d != ch;
             }
             i += 1;
             o += 1;
             continue;
         }
-        const n = byteLength(c);
+        const n = byteLength(ch);
         const cp = decode(p + i, n);
         const d = mapCase(m, cp);
         if (write) {
@@ -1645,8 +2420,7 @@ fn mapUtf8(s: *Str, k: usize, comptime first: CaseMap, comptime rest: CaseMap) *
     if (!size.changed and !r.changed)
         return s;
     const nbytes = size.nbytes + r.nbytes;
-    if (nbytes > max_str_len)
-        @"$RAISE"(&B_str_too_long_error);
+    checkLen(@intCast(nbytes));
     const res = unfilled(Str, s.nchars, nbytes);
     const o = if (k > 0) encode(d, bytesOf(res)) else 0;
     _ = mapRest(true, rest, s, k, bytesOf(res) + o);
@@ -1655,7 +2429,7 @@ fn mapUtf8(s: *Str, k: usize, comptime first: CaseMap, comptime rest: CaseMap) *
 
 // The category of the char of n bytes at p, which is not ASCII
 inline fn category(p: [*]const u8, n: usize) i16 {
-    return utf8proc_get_property(decode(p, n)).category;
+    return c.utf8proc_get_property(decode(p, n)).category;
 }
 
 const CharClass = simd.CharClass;
@@ -1706,43 +2480,42 @@ fn Shared(comptime T: type) type {
         // Whether a value of T can be a node: a bytearray never is
         const nodes = T != Bytearray;
 
-        // The errors that name the type in their message
+        // The messages of the errors that name the type
         const errors = switch (T) {
             Str => .{
-                .separator = &B_str_empty_separator_error,
-                .center = &B_str_invalid_center_fill_error,
-                .ljust = &B_str_invalid_ljust_fill_error,
-            },
-            Bytes => .{
-                .separator = &B_str_empty_bytes_separator_error,
-                .center = &B_str_invalid_bytes_center_fill_error,
-                .ljust = &B_str_invalid_bytes_ljust_fill_error,
-            },
-            Bytearray => .{
-                .separator = &B_str_empty_bytearray_separator_error,
-                .center = &B_str_invalid_bytearray_center_fill_error,
-                .ljust = &B_str_invalid_bytearray_ljust_fill_error,
-            },
-            else => unreachable,
-        };
-
-        // The KeyError of index and rindex shows the key with the Show witness
-        // of T, and the message of rindex names the type
-        const key_error = switch (T) {
-            Str => .{
-                .show = &B_ShowD_strG_witness,
+                .separator = "split: separator is empty string",
+                .center = "center: fill string not single char",
+                .ljust = "ljust: fill str not single char",
                 .rindex = "rindex: substring not found",
             },
             Bytes => .{
-                .show = &B_ShowD_bytesG_witness,
+                .separator = "split for bytes: separator is empty string",
+                .center = "center: fill bytes not single char",
+                .ljust = "bytes ljust: fill array not single char",
                 .rindex = "rindex for bytes: substring not found",
             },
             Bytearray => .{
-                .show = &B_ShowD_bytearrayG_witness,
+                .separator = "split for bytearray: separator is empty string",
+                .center = "center: fill bytearray not single char",
+                .ljust = "bytearray ljust: fill array not single char",
                 .rindex = "rindex for bytearray: substring not found",
             },
             else => unreachable,
         };
+
+        // A KeyError for sub, which index or rindex did not find
+        fn raiseNotFound(sub: *T, comptime message: []const u8) noreturn {
+            const text = struct {
+                const static = common.staticStr(message);
+            };
+            const show = switch (T) {
+                Str => &c.B_ShowD_strG_witness,
+                Bytes => &c.B_ShowD_bytesG_witness,
+                Bytearray => &c.B_ShowD_bytearrayG_witness,
+                else => unreachable,
+            };
+            c.B_KeyError_raise(show.*, sub, @constCast(&text.static));
+        }
 
         // The index of the char at offset m in s, from b to e, the offsets
         // of the chars at r.start and r.end, counted from the nearer of them
@@ -1885,14 +2658,14 @@ fn Shared(comptime T: type) type {
         pub fn index(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
             const n = find(s, sub, start, end);
             if (n < 0)
-                str_raise_key_error(key_error.show.*, sub, "index: substring not found");
+                raiseNotFound(sub, "index: substring not found");
             return n;
         }
 
         pub fn rindex(s: *T, sub: *T, start: i64, end: i64) callconv(.c) i64 {
             const n = rfind(s, sub, start, end);
             if (n < 0)
-                str_raise_key_error(key_error.show.*, sub, key_error.rindex);
+                raiseNotFound(sub, errors.rindex);
             return n;
         }
 
@@ -2106,18 +2879,18 @@ fn Shared(comptime T: type) type {
             var pat: Bmh = undefined;
             pat.init(data(old));
             // A byte is counted leaf by leaf with SIMD, as count counts it
-            const c = if (old.nbytes == 1)
+            const times = if (old.nbytes == 1)
                 @min(limit, @as(i64, @intCast(nodeMatches(s, old, 0, sizeOf(s)))))
             else
                 leafMatches(false, s, &pat, limit, "", undefined);
-            if (c == 0)
+            if (times == 0)
                 return s;
             const growth = new.nbytes - old.nbytes;
-            if (growth > 0 and c > @divTrunc(max_str_len - s.nbytes, growth))
-                @"$RAISE"(&B_str_too_long_error);
-            const nchars = length(s) + c * (length(new) - length(old));
-            const res = unfilled(T, nchars, @intCast(s.nbytes + c * growth));
-            _ = leafMatches(true, s, &pat, c, data(flat(new)), bytesOf(res));
+            if (growth > 0 and times > @divTrunc(max_str_len - s.nbytes, growth))
+                raiseTooLong();
+            const nchars = length(s) + times * (length(new) - length(old));
+            const res = unfilled(T, nchars, @intCast(s.nbytes + times * growth));
+            _ = leafMatches(true, s, &pat, times, data(flat(new)), bytesOf(res));
             return res;
         }
 
@@ -2131,22 +2904,22 @@ fn Shared(comptime T: type) type {
             pat.init(data(old));
             // An empty old occurs before every char and at the end
             const found: i64 = if (old.nbytes == 0) length(s) + 1 else @intCast(pat.count(data(s)));
-            const c = @min(limit, found);
-            if (c == 0)
+            const times = @min(limit, found);
+            if (times == 0)
                 return whole(s);
             // The result can be far longer than the input. The count times
             // the growth of each replacement could overflow, so the count is
             // checked against how many replacements fit instead.
             const growth = new.nbytes - old.nbytes;
-            if (growth > 0 and c > @divTrunc(max_str_len - s.nbytes, growth))
-                @"$RAISE"(&B_str_too_long_error);
-            const nchars = length(s) + c * (length(new) - length(old));
-            const res = unfilled(T, nchars, @intCast(s.nbytes + c * growth));
+            if (growth > 0 and times > @divTrunc(max_str_len - s.nbytes, growth))
+                raiseTooLong();
+            const nchars = length(s) + times * (length(new) - length(old));
+            const res = unfilled(T, nchars, @intCast(s.nbytes + times * growth));
             const src = data(s);
             const out = data(res);
             var p: usize = 0;
             var q: usize = 0;
-            for (0..@intCast(c)) |i| {
+            for (0..@intCast(times)) |i| {
                 // An empty old occurs before every char: step over one char,
                 // not one byte
                 const n = if (i == 0 or old.nbytes > 0) pat.search(src[p..]).? else charLength(src[p]);
@@ -2292,7 +3065,7 @@ fn Shared(comptime T: type) type {
             else
                 splitWhitespace(false, s, maxs);
             if (sp.nbytes == 0)
-                @"$RAISE"(errors.separator);
+                raiseValueError(errors.separator);
             if (nodes and (isNode(s) or isNode(sp))) {
                 if (isNode(s) and streams(sp))
                     return nodeSplit(s, sp, maxs);
@@ -2403,20 +3176,16 @@ fn Shared(comptime T: type) type {
             return res;
         }
 
-        pub fn join(s: *T, wit: ?*anyopaque, iter: ?*anyopaque) callconv(.c) *T {
-            // Joining needs two passes over its parts: one to size the
-            // result and one to fill it
-            const lst = str_join_parts(wit, iter);
-            const n: usize = @intCast(lst.length);
-            if (n == 0)
+        pub fn join(s: *T, wit: ?*Iterable, iterable: Word) callconv(.c) *T {
+            const parts: []const *T = @ptrCast(partsOf(wit, iterable));
+            if (parts.len == 0)
                 return empty(T);
-            const parts: []const *T = @ptrCast(lst.data.?[0..n]);
-            if (n == 1)
+            if (parts.len == 1)
                 return whole(parts[0]);
             // A str or bytes is one concatenation of the parts and the
             // separators, with nodes past the copy limit
             if (nodes)
-                return if (T == Str) str_join(s, @intCast(n), parts.ptr) else bytes_join(s, @intCast(n), parts.ptr);
+                return Nodes(T).join(s, parts);
             // The total is checked as it grows by a part and a separator, so
             // it can't overflow before it is checked
             var nchars = length(parts[0]);
@@ -2424,8 +3193,7 @@ fn Shared(comptime T: type) type {
             for (parts[1..]) |x| {
                 nchars += length(s) + length(x);
                 nbytes += s.nbytes + x.nbytes;
-                if (nbytes > max_str_len)
-                    @"$RAISE"(&B_str_too_long_error);
+                checkLen(nbytes);
             }
             const res = unfilled(T, nchars, @intCast(nbytes));
             const out = data(res);
@@ -2446,13 +3214,13 @@ fn Shared(comptime T: type) type {
             return res;
         }
 
-        // The number of bytes of the char that starts with byte c
-        inline fn charLength(c: u8) usize {
-            return if (T == Str) byteLength(c) else 1;
+        // The number of bytes of the char that starts with byte ch
+        inline fn charLength(ch: u8) usize {
+            return if (T == Str) byteLength(ch) else 1;
         }
 
         inline fn stripSet(cs: ?*T) CharSet {
-            return if (cs) |c| CharSet.init(flat(c)) else whitespace;
+            return if (cs) |chars| CharSet.init(flat(chars)) else whitespace;
         }
 
         // The offset in s of the first char from offset b on that is not in
@@ -2474,14 +3242,14 @@ fn Shared(comptime T: type) type {
             var i = e;
             while (i > b) {
                 // The start of the char before i
-                var c = i - 1;
+                var k = i - 1;
                 if (T == Str) {
-                    while (bytesOf(s)[c] >> 6 == 2)
-                        c -= 1;
+                    while (bytesOf(s)[k] >> 6 == 2)
+                        k -= 1;
                 }
-                if (!set.has(bytesOf(s) + c, i - c))
+                if (!set.has(bytesOf(s) + k, i - k))
                     break;
-                i = c;
+                i = k;
             }
             return i;
         }
@@ -2554,10 +3322,10 @@ fn Shared(comptime T: type) type {
 
         // The fill char of center, ljust and rjust: space, or the one char
         // of fill
-        inline fn fillChar(fill: ?*T, err: *Exception) []const u8 {
+        inline fn fillChar(fill: ?*T, comptime message: []const u8) []const u8 {
             const f = fill orelse return " ";
             if (length(f) != 1)
-                @"$RAISE"(err);
+                raiseValueError(message);
             return data(f);
         }
 
@@ -2569,7 +3337,7 @@ fn Shared(comptime T: type) type {
             // n is checked on its own first, so n times the bytes of f can't
             // overflow
             if (n > max_str_len or s.nbytes + n * size > max_str_len)
-                @"$RAISE"(&B_str_too_long_error);
+                raiseTooLong();
             const res = unfilled(T, width, @intCast(s.nbytes + n * size));
             const out = data(res);
             const b: usize = @intCast(left * size);
@@ -2596,7 +3364,7 @@ fn Shared(comptime T: type) type {
         }
 
         pub fn rjust(s: *T, width: i64, fill: ?*T) callconv(.c) *T {
-            const f = fillChar(fill, &B_str_invalid_rjust_fill_error);
+            const f = fillChar(fill, "rjust: fill string not single char");
             if (width <= length(s))
                 return whole(s);
             return pad(s, width, f, width - length(s));
@@ -2610,7 +3378,7 @@ fn Shared(comptime T: type) type {
             const n = width - length(s);
             // n is checked on its own first, so the sum can't overflow
             if (n > max_str_len or s.nbytes + n > max_str_len)
-                @"$RAISE"(&B_str_too_long_error);
+                raiseTooLong();
             const res = unfilled(T, width, @intCast(s.nbytes + n));
             const out = data(res);
             const text = data(s);
@@ -2639,12 +3407,12 @@ fn Shared(comptime T: type) type {
             while (true) {
                 var k = i;
                 while (k < text.len) : (k += 1) {
-                    const c = bytesOf(s)[k];
-                    if (c == '\t' or c == '\n' or c == '\r')
+                    const ch = bytesOf(s)[k];
+                    if (ch == '\t' or ch == '\n' or ch == '\r')
                         break;
                 }
                 if (k - i > max_str_len - @as(i64, @intCast(len)))
-                    @"$RAISE"(&B_str_expandtabs_too_long_error);
+                    raiseValueError("expandtabs: result too long");
                 if (write)
                     @memcpy(out[len..][0 .. k - i], text[i..k]);
                 const run = charsBetween(s, i, k);
@@ -2656,7 +3424,7 @@ fn Shared(comptime T: type) type {
                 // A tab or a line break
                 const n = if (text[k] == '\t') tab - @rem(col, tab) else 1;
                 if (n > max_str_len - @as(i64, @intCast(len)))
-                    @"$RAISE"(&B_str_expandtabs_too_long_error);
+                    raiseValueError("expandtabs: result too long");
                 if (write)
                     setBytes(out[len..][0..@intCast(n)], if (text[k] == '\t') ' ' else text[k]);
                 len += @intCast(n);
@@ -2697,11 +3465,11 @@ fn Shared(comptime T: type) type {
             // The ASCII letters change in blocks, and no other char of one
             // byte does. A str or bytes where none changes is the result.
             const lo = changesFrom(rest);
-            const c = if (k == 0) p[0] else mapAscii(first, p[0]);
-            if (T != Bytearray and c == p[0] and !simd.hasLetter(p + k, len - k, lo))
+            const ch = if (k == 0) p[0] else mapAscii(first, p[0]);
+            if (T != Bytearray and ch == p[0] and !simd.hasLetter(p + k, len - k, lo))
                 return s;
             const res = unfilled(T, length(s), len);
-            bytesOf(res)[0] = c;
+            bytesOf(res)[0] = ch;
             simd.swapLetters(bytesOf(res) + k, p + k, len - k, lo);
             return res;
         }
@@ -2806,10 +3574,10 @@ fn Shared(comptime T: type) type {
             var i: usize = 0;
             while (i < text.len) {
                 const n = charLength(text[i]);
-                const c = caseOf(bytesOf(s) + i, n);
-                if (c == bad)
+                const case = caseOf(bytesOf(s) + i, n);
+                if (case == bad)
                     return false;
-                if (c != .none)
+                if (case != .none)
                     cased.* = true;
                 i += n;
             }
@@ -2888,7 +3656,41 @@ fn Shared(comptime T: type) type {
             return titleRuns(s, &t) and t.cased;
         }
 
-        // What generated code calls for a slice or a product
+        // What generated code calls for a value without a witness
+
+        pub fn @"bool"(s: *T) callconv(.c) bool {
+            return s.nbytes > 0;
+        }
+
+        // The order of the bytes of a and b, which does not follow the
+        // conventions of any locale
+        pub fn compare(a: *T, b: *T) callconv(.c) c_int {
+            if (nodes and (isNode(a) or isNode(b)))
+                return orderLeaves(a, b);
+            const order = c.memcmp(bytesOf(a), bytesOf(b), @min(sizeOf(a), sizeOf(b)));
+            if (order != 0)
+                return order;
+            return @as(c_int, @intFromBool(a.nbytes > b.nbytes)) - @intFromBool(a.nbytes < b.nbytes);
+        }
+
+        pub fn lt(a: *T, b: *T) callconv(.c) bool {
+            return compare(a, b) < 0;
+        }
+
+        pub fn eql(a: *T, b: *T) callconv(.c) bool {
+            if (a == b)
+                return true;
+            if (a.nbytes != b.nbytes)
+                return false;
+            if (nodes and (isNode(a) or isNode(b)))
+                return orderLeaves(a, b) == 0;
+            return eqlBytes(data(a), data(b));
+        }
+
+        pub fn hash(s: *T, h: *Hasher) callconv(.c) ?*NoneType {
+            addToHash(s, h.wyhash);
+            return null;
+        }
 
         pub fn getslice(s: *T, slc: *Slice) callconv(.c) *T {
             const part = slc.of(length(s));
@@ -2911,8 +3713,8 @@ fn Shared(comptime T: type) type {
             const n: usize = @intCast(slen);
             if (oneByteChars(s)) {
                 const res = unfilled(T, slen, n);
-                for (data(res), 0..) |*c, j|
-                    c.* = p[part.at(j)];
+                for (data(res), 0..) |*x, j|
+                    x.* = p[part.at(j)];
                 return res;
             }
             // The first pass computes the length of the result in bytes and
@@ -2942,31 +3744,20 @@ fn Shared(comptime T: type) type {
                 return empty(T);
             if (n == 1)
                 return whole(s);
-            // n times the length could overflow, so n is checked against how
-            // many copies fit instead
-            if (n > @divTrunc(max_str_len, s.nbytes))
-                @"$RAISE"(&B_str_too_long_error);
             const len = sizeOf(s);
-            const nbytes = len * @as(usize, @intCast(n));
+            const nbytes = repeatedLen(s, n);
             // Past twice the copy limit, a str or bytes is a tree of nodes
             // over one shared unit, so s is flat below it
             if (T != Bytearray and nbytes > 2 * copy_limit)
-                return if (T == Str) str_repeat(s, n) else bytes_repeat(s, n);
+                return Nodes(T).repeated(s, @intCast(n));
             const res = unfilled(T, length(s) * n, nbytes);
             const out = data(res);
             if (len == 1) {
                 setBytes(out, bytesOf(s)[0]);
                 return res;
             }
-            // One copy, then the copies so far copied again, which doubles
-            // them until the rest takes fewer
             copyAll(s, out.ptr);
-            var done = len;
-            while (done < nbytes) {
-                const k = @min(done, nbytes - done);
-                @memcpy(out[done..][0..k], out[0..k]);
-                done += k;
-            }
+            repeat(out, len);
             return res;
         }
     };
@@ -2982,10 +3773,9 @@ fn ByteMethods(comptime T: type) type {
         pub fn hex(s: *T) callconv(.c) *Str {
             const text = data(flat(s));
             if (text.len == 0)
-                return &null_struct;
-            if (text.len > max_str_len / 2)
-                @"$RAISE"(&B_str_too_long_error);
+                return empty(Str);
             const n = 2 * text.len;
+            checkLen(@intCast(n));
             const res = unfilled(Str, @intCast(n), n);
             simd.hexEncode(bytesOf(res), text.ptr, text.len);
             return res;
@@ -2994,31 +3784,782 @@ fn ByteMethods(comptime T: type) type {
         pub fn from_hex(s: *Str) callconv(.c) *T {
             const text = data(flat(s));
             if (text.len % 2 != 0)
-                @"$RAISE"(&B_str_odd_hex_length_error);
+                raiseValueError("from_hex: hex string must have even length");
             if (text.len == 0)
                 return empty(T);
             const n = text.len / 2;
             const res = unfilled(T, @intCast(n), n);
             if (!simd.hexDecode(bytesOf(res), text.ptr, n))
-                @"$RAISE"(&B_str_invalid_hex_error);
+                raiseValueError("from_hex: invalid hex character");
             return res;
         }
     };
 }
 
-// What this file exports
+// Values of iterables /////////////////////////////////////////////////////////
+
+// The class of a Collection witness
+const CollectionClass = extern struct {
+    class: Class,
+    __init__: ?*const anyopaque,
+    __serialize__: ?*const anyopaque,
+    __deserialize__: ?*const anyopaque,
+    __iter__: ?*const anyopaque,
+    __fromiter__: ?*const anyopaque,
+    __len__: *const fn (*Iterable, Word) callconv(.c) i64,
+
+    pub const c_name = "struct B_CollectionG_class";
+    pub const c_fields = .{ .class = "" };
+};
+
+// The values of an iterable of ints as bytes, for a new bytes or bytearray.
+// They are written into its final memory, whose first header bytes are left
+// for the header of a block. A Collection tells the capacity to start with;
+// the iterator determines the length. Unknown or underestimated sizes grow
+// geometrically, and no temporary list holds the boxed ints.
+const Values = struct {
+    memory: ?[*]u8 = null,
+    header: usize,
+    len: usize = 0,
+    capacity: usize = 0,
+
+    const max: usize = @intCast(max_str_len);
+
+    // None for a null wit or iterable
+    fn of(wit: ?*Iterable, iterable: Word, header: usize) Values {
+        var values = Values{ .header = header };
+        if (wit) |w| if (iterable) |x| values.fill(w, x);
+        if (values.memory == null)
+            values.resize(0);
+        return values;
+    }
+
+    inline fn items(values: *const Values) [*]u8 {
+        return values.memory.? + values.header;
+    }
+
+    fn resize(values: *Values, capacity: usize) void {
+        values.memory = resized(values.memory, values.header + capacity);
+        values.capacity = capacity;
+    }
+
+    fn fill(values: *Values, wit: *Iterable, iterable: *anyopaque) void {
+        if (common.isInstance(iterable, &c.B_arrayG_methods)) {
+            const array: *Array = @ptrCast(@alignCast(iterable));
+            if (array.kind == .int)
+                return values.fillFromArray(array);
+        }
+        if (common.isInstance(wit, &c.B_CollectionG_methods)) {
+            const class: *const CollectionClass = @ptrCast(wit.class);
+            const n = class.__len__(wit, iterable);
+            if (n < 0)
+                raiseValueError("collection length must be non-negative");
+            checkLen(n);
+            values.resize(@intCast(n));
+        }
+        const it = wit.iter(iterable);
+        // In a register: a count in values is stored before each call of next
+        // and loaded after it
+        var len: usize = 0;
+        while (it.next()) |x| : (len += 1) {
+            const value = valueOf(int.value(i64, x.?));
+            if (len == values.capacity)
+                values.grow();
+            values.items()[len] = value;
+        }
+        values.len = len;
+    }
+
+    fn fillFromArray(values: *Values, array: *Array) void {
+        checkLen(array.length);
+        values.resize(@intCast(array.length));
+        values.len = values.capacity;
+        for (values.items()[0..values.len], 0..) |*out, i|
+            out.* = valueOf(@bitCast(array.data.?[i]));
+    }
+
+    inline fn valueOf(n: i64) u8 {
+        return byteOf(n, "bytes constructor: element outside [0..255]");
+    }
+
+    noinline fn grow(values: *Values) void {
+        if (values.capacity == max)
+            raiseTooLong();
+        values.resize(if (values.capacity == 0) 16 else @min(2 * values.capacity, max));
+    }
+};
+
+// The elements of iterable, in one run of memory for the two passes of join
+// over them. Those of a list, and those of an ilist that lie in one array,
+// are read where they are.
+fn partsOf(wit: ?*Iterable, iterable: Word) []const Word {
+    if (iterable) |x| {
+        if (wit == c.B_CollectionD_SequenceD_listG_witness)
+            return @as(*List, @ptrCast(@alignCast(x))).elements();
+        if (wit == c.B_CollectionD_ISequenceD_ilistG_witness)
+            return @as(*List, @ptrCast(ilist_tree.contiguous(@ptrCast(@alignCast(x))))).elements();
+    }
+    return List.new(wit, iterable).elements();
+}
+
+// Iterators ///////////////////////////////////////////////////////////////////
+
+const IteratorD_str = LeafIterator(Str);
+const IteratorD_bytes = LeafIterator(Bytes);
+
+// An iterator over src, a str or bytes. nxt is the offset of its next char.
+// The leaf of src that ends at offset leaf_end, a flat src being its own leaf,
+// holds the byte at offset i at address base + i: base is the address of the
+// leaf's bytes less the offset of the leaf in src. It is an integer, which
+// the collector does not follow, as src holds the leaf. leaf_end is 0 until
+// the first char is read.
+fn LeafIterator(comptime T: type) type {
+    return extern struct {
+        const Self = @This();
+
+        class: *const Methods = &methods,
+        src: *T,
+        nxt: i64 = 0,
+        leaf_end: i64 = 0,
+        base: usize = 0,
+
+        const acton_name = "B_IteratorD_" ++ nameOf(T);
+        pub const c_name = "struct " ++ acton_name;
+
+        const Methods = common.IteratorClass(Self, T);
+
+        fn new(src: *T) callconv(.c) *Self {
+            return common.newIn(.class, Self{ .src = src });
+        }
+
+        fn __init__(it: *Self, src: *T) callconv(.c) void {
+            it.src = src;
+            it.nxt = 0;
+            it.leaf_end = 0;
+            it.base = 0;
+        }
+
+        // The iterator that generated code has memory for
+        fn initAt(it: *Self, src: *T) callconv(.c) *Iterator {
+            it.class = &methods;
+            it.__init__(src);
+            return @ptrCast(it);
+        }
+
+        // A leaf holds whole chars
+        fn __next__(it: *Self, out: *Word) callconv(.c) bool {
+            const nxt = it.nxt;
+            if (nxt >= it.leaf_end and !it.findLeaf())
+                return false;
+            const p: [*]const u8 = @ptrFromInt(it.base +% @as(usize, @intCast(nxt)));
+            if (T == Bytes) {
+                it.nxt = nxt + 1;
+                out.* = int.boxed(@as(i64, p[0]));
+            } else if (p[0] < 0x80) {
+                // A branch, so that the next call need not wait for the load
+                // of p[0] to know its offset
+                it.nxt = nxt + 1;
+                out.* = asciiChar(p[0]);
+            } else {
+                const n = byteLength(p[0]);
+                it.nxt = nxt + @as(i64, @intCast(n));
+                out.* = longChar(p, n);
+            }
+            return true;
+        }
+
+        // Whether src has a byte at offset nxt, and if so, the leaf that
+        // holds it set in leaf_end and base
+        fn findLeaf(it: *Self) bool {
+            if (it.nxt >= it.src.nbytes)
+                return false;
+            const leaf, const start = leafOfByte(it.src, @intCast(it.nxt));
+            it.leaf_end = @as(i64, @intCast(start)) + leaf.nbytes;
+            it.base = @intFromPtr(bytesOf(leaf)) -% start;
+            return true;
+        }
+
+        fn __serialize__(it: *Self, state: *State) callconv(.c) void {
+            common.stepSerialize(it.src, state);
+            common.stepSerialize(int.boxed(it.nxt), state);
+        }
+
+        fn __deserialize__(restored: ?*Self, state: *State) callconv(.c) *Self {
+            const it = restored orelse it: {
+                const it = common.cleared(Self, .class, &methods);
+                dict.register(it, state);
+                break :it it;
+            };
+            wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
+            it.nxt = dict.unboxed(state).val;
+            it.leaf_end = 0;
+            it.base = 0;
+            return it;
+        }
+
+        var methods: Methods = .{
+            .class = .{ .name = acton_name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
+            .__init__ = &__init__,
+            .__serialize__ = &__serialize__,
+            .__deserialize__ = &__deserialize__,
+            .__next__ = &__next__,
+        };
+    };
+}
+
+const IteratorD_bytearray = extern struct {
+    class: *const Methods = &methods,
+    src: *Bytearray,
+    nxt: i64 = 0,
+
+    pub const c_name = "struct B_IteratorD_bytearray";
+
+    const Methods = common.IteratorClass(IteratorD_bytearray, Bytearray);
+
+    fn new(src: *Bytearray) callconv(.c) *IteratorD_bytearray {
+        return common.new(IteratorD_bytearray{ .src = src });
+    }
+
+    fn __init__(it: *IteratorD_bytearray, src: *Bytearray) callconv(.c) void {
+        it.src = src;
+        it.nxt = 0;
+    }
+
+    fn initAt(it: *IteratorD_bytearray, src: *Bytearray) callconv(.c) *Iterator {
+        it.class = &methods;
+        it.__init__(src);
+        return @ptrCast(it);
+    }
+
+    // Reads the length and the bytes on every step: the body of the loop can
+    // change the bytearray
+    fn __next__(it: *IteratorD_bytearray, out: *Word) callconv(.c) bool {
+        if (it.nxt >= it.src.nbytes)
+            return false;
+        out.* = int.boxed(@as(i64, it.src.str[@intCast(it.nxt)]));
+        it.nxt += 1;
+        return true;
+    }
+
+    fn __serialize__(it: *IteratorD_bytearray, state: *State) callconv(.c) void {
+        common.stepSerialize(it.src, state);
+        common.stepSerialize(int.boxed(it.nxt), state);
+    }
+
+    fn __deserialize__(restored: ?*IteratorD_bytearray, state: *State) callconv(.c) *IteratorD_bytearray {
+        const it = restored orelse it: {
+            const it = common.cleared(IteratorD_bytearray, common.kindOf(IteratorD_bytearray), &methods);
+            dict.register(it, state);
+            break :it it;
+        };
+        wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
+        it.nxt = dict.unboxed(state).val;
+        return it;
+    }
+
+    var methods: Methods = .{
+        .class = .{ .name = "B_IteratorD_bytearray", .descriptor = common.descriptor(IteratorD_bytearray), .superclass = &c.B_IteratorG_methods },
+        .__init__ = &__init__,
+        .__serialize__ = &__serialize__,
+        .__deserialize__ = &__deserialize__,
+        .__next__ = &__next__,
+    };
+};
+
+// The protocols ///////////////////////////////////////////////////////////////
+
+// The Acton name of T, a str, bytes or bytearray
+fn nameOf(comptime T: type) []const u8 {
+    return T.c_name["struct B_".len..];
+}
+
+fn ShowD(comptime T: type) type {
+    return opaque {
+        const Self = @This();
+        pub const c_name = "struct B_ShowD_" ++ nameOf(T);
+
+        pub fn __str__(_: ?*Self, s: *T) callconv(.c) *Str {
+            return if (T == Bytearray) s.toStr() else s.str();
+        }
+
+        pub fn __repr__(_: ?*Self, s: *T) callconv(.c) *Str {
+            return T.repr(s);
+        }
+    };
+}
+
+fn BoolD(comptime T: type) type {
+    return opaque {
+        const Self = @This();
+        pub const c_name = "struct B_BoolD_" ++ nameOf(T);
+
+        pub fn __bool__(_: ?*Self, s: *T) callconv(.c) bool {
+            return s.bool();
+        }
+    };
+}
+
+fn OrdD(comptime T: type) type {
+    return opaque {
+        const Self = @This();
+        pub const c_name = "struct B_OrdD_" ++ nameOf(T);
+
+        pub fn __eq__(_: ?*Self, a: *T, b: *T) callconv(.c) bool {
+            return a.eql(b);
+        }
+
+        pub fn __lt__(_: ?*Self, a: *T, b: *T) callconv(.c) bool {
+            return a.lt(b);
+        }
+    };
+}
+
+fn HashableD(comptime T: type) type {
+    return opaque {
+        const Self = @This();
+        pub const c_name = "struct B_HashableD_" ++ nameOf(T);
+
+        pub fn hash(_: ?*Self, s: *T, h: *Hasher) callconv(.c) ?*NoneType {
+            return s.hash(h);
+        }
+    };
+}
+
+fn TimesD(comptime T: type) type {
+    return opaque {
+        const Self = @This();
+        pub const c_name = "struct B_TimesD_" ++ nameOf(T);
+
+        pub fn __add__(_: ?*Self, s: *T, t: *T) callconv(.c) *T {
+            return s.add(t);
+        }
+
+        pub fn __zero__(_: ?*Self) callconv(.c) *T {
+            return T.zero();
+        }
+
+        pub fn __mul__(_: ?*Self, s: *T, n: *Int) callconv(.c) *T {
+            return s.mul(n.val);
+        }
+    };
+}
+
+const ContainerD_str = opaque {
+    pub const c_name = "struct B_ContainerD_str";
+
+    pub fn __iter__(_: ?*ContainerD_str, s: *Str) callconv(.c) *Iterator {
+        return s.iter();
+    }
+
+    pub fn __fromiter__(_: ?*ContainerD_str, wit: ?*Iterable, iterable: Word) callconv(.c) *Str {
+        return Str.fromiter(wit, iterable);
+    }
+
+    pub fn __len__(_: ?*ContainerD_str, s: *Str) callconv(.c) i64 {
+        return s.nchars;
+    }
+
+    pub fn __contains__(_: ?*ContainerD_str, s: *Str, sub: *Str) callconv(.c) bool {
+        return s.contains(sub);
+    }
+
+    pub fn __containsnot__(_: ?*ContainerD_str, s: *Str, sub: *Str) callconv(.c) bool {
+        return !s.contains(sub);
+    }
+};
+
+const ISliceableD_str = opaque {
+    pub const c_name = "struct B_ISliceableD_str";
+
+    pub fn __getitem__(_: ?*ISliceableD_str, s: *Str, i: *Int) callconv(.c) *Str {
+        return s.getitem(i.val);
+    }
+
+    pub fn __getslice__(_: ?*ISliceableD_str, s: *Str, slc: *Slice) callconv(.c) *Str {
+        return s.getslice(slc);
+    }
+};
+
+const ContainerD_bytes = opaque {
+    pub const c_name = "struct B_ContainerD_bytes";
+
+    pub fn __iter__(_: ?*ContainerD_bytes, b: *Bytes) callconv(.c) *Iterator {
+        return b.iter();
+    }
+
+    pub fn __fromiter__(_: ?*ContainerD_bytes, wit: ?*Iterable, iterable: Word) callconv(.c) *Bytes {
+        return Bytes.new(wit, iterable);
+    }
+
+    pub fn __len__(_: ?*ContainerD_bytes, b: *Bytes) callconv(.c) i64 {
+        return b.nbytes;
+    }
+
+    pub fn __contains__(_: ?*ContainerD_bytes, b: *Bytes, n: *Int) callconv(.c) bool {
+        return b.contains(n.val);
+    }
+
+    pub fn __containsnot__(_: ?*ContainerD_bytes, b: *Bytes, n: *Int) callconv(.c) bool {
+        return !b.contains(n.val);
+    }
+};
+
+const ISliceableD_bytes = opaque {
+    pub const c_name = "struct B_ISliceableD_bytes";
+
+    pub fn __getitem__(_: ?*ISliceableD_bytes, b: *Bytes, i: *Int) callconv(.c) *Int {
+        return boxedInt(b.getitem(i.val));
+    }
+
+    pub fn __getslice__(_: ?*ISliceableD_bytes, b: *Bytes, slc: *Slice) callconv(.c) *Bytes {
+        return b.getslice(slc);
+    }
+};
+
+inline fn boxedInt(n: i64) *Int {
+    return @ptrCast(@alignCast(int.boxed(n)));
+}
+
+const ContainerD_bytearray = opaque {
+    pub const c_name = "struct B_ContainerD_bytearray";
+
+    pub fn __contains__(_: ?*ContainerD_bytearray, b: *Bytearray, n: *Int) callconv(.c) bool {
+        return b.contains(n.val);
+    }
+
+    pub fn __containsnot__(_: ?*ContainerD_bytearray, b: *Bytearray, n: *Int) callconv(.c) bool {
+        return !b.contains(n.val);
+    }
+};
+
+const SequenceD_bytearray = opaque {
+    pub const c_name = "struct B_SequenceD_bytearray";
+
+    pub fn __getitem__(_: ?*SequenceD_bytearray, b: *Bytearray, i: *Int) callconv(.c) *Int {
+        return boxedInt(b.getitem(i.val));
+    }
+
+    pub fn __getslice__(_: ?*SequenceD_bytearray, b: *Bytearray, slc: *Slice) callconv(.c) *Bytearray {
+        return b.getslice(slc);
+    }
+
+    pub fn __reversed__(_: ?*SequenceD_bytearray, b: *Bytearray) callconv(.c) *Iterator {
+        return b.reversed();
+    }
+
+    pub fn insert(_: ?*SequenceD_bytearray, b: *Bytearray, i: i64, val: *Int) callconv(.c) ?*NoneType {
+        return b.insert(i, val.val);
+    }
+
+    pub fn append(_: ?*SequenceD_bytearray, b: *Bytearray, val: *Int) callconv(.c) ?*NoneType {
+        return b.append(val.val);
+    }
+
+    pub fn reverse(_: ?*SequenceD_bytearray, b: *Bytearray) callconv(.c) ?*NoneType {
+        return b.reverse();
+    }
+};
+
+const SliceableD_SequenceD_bytearray = opaque {
+    const Self = @This();
+    pub const c_name = "struct B_SliceableD_SequenceD_bytearray";
+
+    pub fn __getitem__(_: ?*Self, b: *Bytearray, i: *Int) callconv(.c) *Int {
+        return boxedInt(b.getitem(i.val));
+    }
+
+    pub fn __getslice__(_: ?*Self, b: *Bytearray, slc: *Slice) callconv(.c) *Bytearray {
+        return b.getslice(slc);
+    }
+
+    pub fn __setslice__(_: ?*Self, b: *Bytearray, wit: *Iterable, slc: *Slice, iterable: Word) callconv(.c) ?*NoneType {
+        return b.setslice(wit, slc, iterable);
+    }
+
+    pub fn __delslice__(_: ?*Self, b: *Bytearray, slc: *Slice) callconv(.c) ?*NoneType {
+        return b.delslice(slc);
+    }
+};
+
+const IndexedD_SliceableD_SequenceD_bytearray = opaque {
+    const Self = @This();
+    pub const c_name = "struct B_IndexedD_SliceableD_SequenceD_bytearray";
+
+    pub fn __getitem__(_: ?*Self, b: *Bytearray, i: *Int) callconv(.c) *Int {
+        return boxedInt(b.getitem(i.val));
+    }
+
+    pub fn __setitem__(_: ?*Self, b: *Bytearray, i: *Int, val: *Int) callconv(.c) ?*NoneType {
+        return b.setitem(i.val, val.val);
+    }
+
+    pub fn __delitem__(_: ?*Self, b: *Bytearray, i: *Int) callconv(.c) ?*NoneType {
+        return b.delitem(i.val);
+    }
+};
+
+const CollectionD_SequenceD_bytearray = opaque {
+    const Self = @This();
+    pub const c_name = "struct B_CollectionD_SequenceD_bytearray";
+
+    pub fn __iter__(_: ?*Self, b: *Bytearray) callconv(.c) *Iterator {
+        return b.iter();
+    }
+
+    pub fn __fromiter__(_: ?*Self, wit: ?*Iterable, iterable: Word) callconv(.c) *Bytearray {
+        return Bytearray.fromiter(wit, iterable);
+    }
+
+    pub fn __len__(_: ?*Self, b: *Bytearray) callconv(.c) i64 {
+        return b.nbytes;
+    }
+};
+
+const TimesD_SequenceD_bytearray = opaque {
+    const Self = @This();
+    pub const c_name = "struct B_TimesD_SequenceD_bytearray";
+
+    pub fn __add__(_: ?*Self, a: *Bytearray, b: *Bytearray) callconv(.c) *Bytearray {
+        return a.add(b);
+    }
+
+    pub fn __zero__(_: ?*Self) callconv(.c) *Bytearray {
+        return Bytearray.zero();
+    }
+
+    pub fn __mul__(_: ?*Self, b: *Bytearray, n: *Int) callconv(.c) *Bytearray {
+        return b.mul(n.val);
+    }
+
+    pub fn __iadd__(_: ?*Self, a: *Bytearray, b: *Bytearray) callconv(.c) *Bytearray {
+        return a.iadd(b);
+    }
+
+    pub fn __imul__(_: ?*Self, b: *Bytearray, n: *Int) callconv(.c) *Bytearray {
+        return b.imul(n.val);
+    }
+};
+
+// What C calls ////////////////////////////////////////////////////////////////
+
+// The conversions of C strings for T, a str or bytes, and what C reads the
+// bytes of a value with
+fn Conversions(comptime T: type) type {
+    return struct {
+        fn borrow(text: [*:0]const u8) callconv(.c) *T {
+            return T.borrow(std.mem.span(text));
+        }
+
+        fn copy(text: [*:0]const u8) callconv(.c) *T {
+            return T.copy(std.mem.span(text));
+        }
+
+        fn borrowLen(text: [*]const c_char, n: i64) callconv(.c) *T {
+            return T.borrow(textAt(text, n));
+        }
+
+        fn copyLen(text: [*]const c_char, n: i64) callconv(.c) *T {
+            return T.copy(textAt(text, n));
+        }
+
+        fn textAt(text: [*]const c_char, n: i64) []const u8 {
+            return @as([*]const u8, @ptrCast(text))[0..@intCast(n)];
+        }
+
+        fn copyTo(out: [*]u8, s: *T) callconv(.c) void {
+            copyAll(s, out);
+        }
+
+        fn flattened(s: *T) callconv(.c) *T {
+            return flatten(s);
+        }
+
+        // The bytes of s where they are, or for a node, a copy in malloc'd
+        // memory, which copy_out gets for the caller to free
+        fn read(s: *T, copy_out: *volatile ?[*]u8) callconv(.c) [*]const u8 {
+            if (!isNode(s))
+                return bytesOf(s);
+            const res: [*]u8 = @ptrCast(c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
+            copy_out.* = res;
+            copyAll(s, res);
+            return res;
+        }
+    };
+}
+
+fn unfilledStr(nchars: i64, nbytes: i64) callconv(.c) *Str {
+    checkLen(nbytes);
+    return unfilled(Str, nchars, @intCast(nbytes));
+}
+
+fn unfilledBytes(nbytes: i64) callconv(.c) *Bytes {
+    checkLen(nbytes);
+    return unfilled(Bytes, 0, @intCast(nbytes));
+}
+
+// A walk of a str or bytes for C and Zig that take its bytes one leaf at a
+// time (str.h). It lives on the stack only, which the collector scans.
+pub const Chunks = extern struct {
+    // Of a bytes if is_bytes, else of a str
+    walk: Walk(Str, true),
+    is_bytes: bool,
+
+    pub const c_name = "struct act_chunks";
+    pub const c_fields = .{ .walk = "" };
+
+    fn ofStr(it: *Chunks, s: *Str) callconv(.c) void {
+        it.is_bytes = false;
+        it.walk.begin(s);
+    }
+
+    fn ofBytes(it: *Chunks, b: *Bytes) callconv(.c) void {
+        it.is_bytes = true;
+        it.bytesWalk().begin(b);
+    }
+
+    fn bytesWalk(it: *Chunks) *Walk(Bytes, true) {
+        return @ptrCast(&it.walk);
+    }
+
+    // Whether there is another leaf, whose bytes are then in p and n
+    fn next(it: *Chunks, p: *[*]const u8, n: *i64) callconv(.c) bool {
+        const text = if (it.is_bytes)
+            data(it.bytesWalk().next() orelse return false)
+        else
+            data(it.walk.next() orelse return false);
+        p.* = text.ptr;
+        n.* = @intCast(text.len);
+        return true;
+    }
+};
+
 pub const c_exports = .{
+    .{ "ascii_char_strs", &ascii_chars },
+    .{ "null_struct", &empty_str },
+    .{ "null_bytes_struct", &empty_bytes },
+    .{ "str_describe", &describe },
+
+    .{ "B_strG_new", &Str.new },
     .{ "B_strD_", Str },
-    .{ "B_str_getslice", &Str.getslice },
+    .{ "B_strD_join_par", &Str.bracketed },
+    .{ "B_str_from_str", &Str.fromStr },
+    .{ "B_str_bool", &Str.bool },
+    .{ "B_str_str", &Str.str },
+    .{ "B_str_repr", &Str.repr },
+    .{ "B_str_compare", &Str.compare },
+    .{ "B_str_eq_leaves", &Str.eql },
+    .{ "B_str_eq_lit_leaves", &Str.eqlText },
+    .{ "B_str_hash", &Str.hash },
+    .{ "B_str_add", &Str.add },
+    .{ "B_str_concat", &Str.concat },
+    .{ "B_str_zero", &Str.zero },
     .{ "B_str_mul", &Str.mul },
     .{ "B_str_getitem", &Str.getitem },
+    .{ "B_str_getslice", &Str.getslice },
     .{ "B_str_contains", &Str.contains },
+    .{ "B_str_fromiter", &Str.fromiter },
+    .{ "B_str_iter", &Str.iter },
+    .{ "B_str_iter_init", &IteratorD_str.initAt },
+    .{ "B_IteratorD_strG_new", &IteratorD_str.new },
+    .{ "B_IteratorD_strG_methods", &IteratorD_str.methods },
+    .{ "B_ShowD_strD_", ShowD(Str) },
+    .{ "B_BoolD_strD_", BoolD(Str) },
+    .{ "B_OrdD_strD_", OrdD(Str) },
+    .{ "B_HashableD_strD_", HashableD(Str) },
+    .{ "B_TimesD_strD_", TimesD(Str) },
+    .{ "B_ContainerD_strD_", ContainerD_str },
+    .{ "B_ISliceableD_strD_", ISliceableD_str },
+    .{ "actStrFromCString", &Conversions(Str).borrow },
+    .{ "actStrFromCStringCopy", &Conversions(Str).copy },
+    .{ "actStrFromCStringLength", &Conversions(Str).borrowLen },
+    .{ "actStrFromCStringLengthCopy", &Conversions(Str).copyLen },
+    .{ "actStrUnfilled", &unfilledStr },
+    .{ "actStrToCString", &Str.toCString },
+    .{ "actStrFlatten", &Conversions(Str).flattened },
+    .{ "actStrCopyTo", &Conversions(Str).copyTo },
+    .{ "actStrRead", &Conversions(Str).read },
+    .{ "$byte_no", &Str.byteNo },
+    .{ "$char_no", &Str.charNo },
+    .{ "str_printed", &Str.printed },
+    .{ "str_node", &Nodes(Str).node },
+
+    .{ "B_bytesG_new", &Bytes.new },
     .{ "B_bytesD_", Bytes },
-    .{ "B_bytes_getslice", &Bytes.getslice },
+    .{ "B_bytes_bool", &Bytes.bool },
+    .{ "B_bytes_str", &Bytes.str },
+    .{ "B_bytes_repr", &Bytes.repr },
+    .{ "B_bytes_eq", &Bytes.eql },
+    .{ "B_bytes_lt", &Bytes.lt },
+    .{ "B_bytes_hash", &Bytes.hash },
+    .{ "B_bytes_add", &Bytes.add },
+    .{ "B_bytes_concat", &Bytes.concat },
+    .{ "B_bytes_zero", &Bytes.zero },
     .{ "B_bytes_mul", &Bytes.mul },
+    .{ "B_bytes_getitem", &Bytes.getitem },
+    .{ "B_bytes_getslice", &Bytes.getslice },
+    .{ "B_bytes_contains", &Bytes.contains },
+    .{ "B_bytes_iter", &Bytes.iter },
+    .{ "B_bytes_iter_init", &IteratorD_bytes.initAt },
+    .{ "B_IteratorD_bytesG_new", &IteratorD_bytes.new },
+    .{ "B_IteratorD_bytesG_methods", &IteratorD_bytes.methods },
+    .{ "B_ShowD_bytesD_", ShowD(Bytes) },
+    .{ "B_BoolD_bytesD_", BoolD(Bytes) },
+    .{ "B_OrdD_bytesD_", OrdD(Bytes) },
+    .{ "B_HashableD_bytesD_", HashableD(Bytes) },
+    .{ "B_TimesD_bytesD_", TimesD(Bytes) },
+    .{ "B_ContainerD_bytesD_", ContainerD_bytes },
+    .{ "B_ISliceableD_bytesD_", ISliceableD_bytes },
+    .{ "actBytesFromCString", &Conversions(Bytes).borrow },
+    .{ "actBytesFromCStringCopy", &Conversions(Bytes).copy },
+    .{ "actBytesFromCStringLength", &Conversions(Bytes).borrowLen },
+    .{ "actBytesFromCStringLengthCopy", &Conversions(Bytes).copyLen },
+    .{ "actBytesUnfilled", &unfilledBytes },
+    .{ "actBytesFlatten", &Conversions(Bytes).flattened },
+    .{ "actBytesCopyTo", &Conversions(Bytes).copyTo },
+    .{ "actBytesRead", &Conversions(Bytes).read },
+    .{ "bytes_node", &Nodes(Bytes).node },
+
+    .{ "actStrChunks", &Chunks.ofStr },
+    .{ "actBytesChunks", &Chunks.ofBytes },
+    .{ "actChunkNext", &Chunks.next },
+
+    .{ "B_bytearrayG_new", &Bytearray.new },
     .{ "B_bytearrayD_", Bytearray },
-    .{ "B_bytearray_getslice", &Bytearray.getslice },
+    .{ "B_bytearray_bool", &Bytearray.bool },
+    .{ "B_bytearray_str", &Bytearray.toStr },
+    .{ "B_bytearray_repr", &Bytearray.repr },
+    .{ "B_bytearray_eq", &Bytearray.eql },
+    .{ "B_bytearray_lt", &Bytearray.lt },
+    .{ "B_bytearray_add", &Bytearray.add },
+    .{ "B_bytearray_zero", &Bytearray.zero },
     .{ "B_bytearray_mul", &Bytearray.mul },
+    .{ "B_bytearray_iadd", &Bytearray.iadd },
+    .{ "B_bytearray_imul", &Bytearray.imul },
+    .{ "B_bytearray_getitem", &Bytearray.getitem },
+    .{ "B_bytearray_setitem", &Bytearray.setitem },
+    .{ "B_bytearray_delitem", &Bytearray.delitem },
+    .{ "B_bytearray_getslice", &Bytearray.getslice },
+    .{ "B_bytearray_setslice", &Bytearray.setslice },
+    .{ "B_bytearray_delslice", &Bytearray.delslice },
+    .{ "B_bytearray_insert", &Bytearray.insert },
+    .{ "B_bytearray_append", &Bytearray.append },
+    .{ "B_bytearray_reverse", &Bytearray.reverse },
+    .{ "B_bytearray_reversed", &Bytearray.reversed },
+    .{ "B_bytearray_contains", &Bytearray.contains },
+    .{ "B_bytearray_fromiter", &Bytearray.fromiter },
+    .{ "B_bytearray_iter", &Bytearray.iter },
+    .{ "B_bytearray_iter_init", &IteratorD_bytearray.initAt },
+    .{ "B_IteratorD_bytearrayG_new", &IteratorD_bytearray.new },
+    .{ "B_IteratorD_bytearrayG_methods", &IteratorD_bytearray.methods },
+    .{ "B_ShowD_bytearrayD_", ShowD(Bytearray) },
+    .{ "B_BoolD_bytearrayD_", BoolD(Bytearray) },
+    .{ "B_OrdD_bytearrayD_", OrdD(Bytearray) },
+    .{ "B_ContainerD_bytearrayD_", ContainerD_bytearray },
+    .{ "B_SequenceD_bytearrayD_", SequenceD_bytearray },
+    .{ "B_SliceableD_SequenceD_bytearrayD_", SliceableD_SequenceD_bytearray },
+    .{ "B_IndexedD_SliceableD_SequenceD_bytearrayD_", IndexedD_SliceableD_SequenceD_bytearray },
+    .{ "B_CollectionD_SequenceD_bytearrayD_", CollectionD_SequenceD_bytearray },
+    .{ "B_TimesD_SequenceD_bytearrayD_", TimesD_SequenceD_bytearray },
 };
 
 comptime {

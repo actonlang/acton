@@ -400,7 +400,7 @@ static inline void *acton_new_gc(size_t size, const void *methods, int kind) {
 // struct methods, from the pointer members of the field list FIELDS, unless
 // the class has a descriptor: one whose objects take forms that T does not
 // show, as str and bytes, gets its own from the extension initialization of
-// its module, which comes first (str_describe in builtin/str.c). Called
+// its module, which comes first (str_describe in builtin/str.zig). Called
 // before the first object of the class is allocated from the collector. If
 // every pointer member lies in the first 62 words, the descriptor is a
 // constant: the bitmap descriptor of the pointer members, and for a struct

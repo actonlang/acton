@@ -21,17 +21,16 @@
 #
 # Of the builtin classes of base, the objects that $NEW and $DNEW make are in
 # the kinds of their field lists, and so are all bigints, arrays, bitarrays,
-# bitsets, lists and flatdicts, the iterators of lists and flatdicts and the
-# bytearrays that str.c makes. The bytearrays that str.zig allocates, the
-# ilists that ilist.zig allocates, the dicts, idicts, sets and isets that
-# dict.zig, idict.zig, set.zig and iset.zig allocate and their iterators are
-# in the kinds of their structs, which kindOf in base/builtin/common.zig
-# gives as for the field lists of the same layouts. str.c makes the iterators
-# of str and bytes in the class kind. An object of these that mixes pointers
-# and scalars is in a count kind or the class kind, and both points above
-# hold for it, where its pointer words hold the only references to its data,
-# its digits, its table or what it iterates over. The program checks this
-# for:
+# bitsets, lists and flatdicts and the iterators of lists and flatdicts. The
+# bytearrays that str.zig allocates, the ilists that ilist.zig allocates, the
+# dicts, idicts, sets and isets that dict.zig, idict.zig, set.zig and
+# iset.zig allocate and their iterators are in the kinds of their structs,
+# which kindOf in base/builtin/common.zig gives as for the field lists of the
+# same layouts. str.zig makes the iterators of str and bytes in the class
+# kind. An object of these that mixes pointers and scalars is in a count kind
+# or the class kind, and both points above hold for it, where its pointer
+# words hold the only references to its data, its digits, its table or what it
+# iterates over. The program checks this for:
 #
 # - bigints, arrays, bitarrays, bitsets and bytearrays, made by their
 #   constructors or other C code and by deserialize, and bytearrays that
@@ -708,7 +707,7 @@ actor main(env):
                          "iterator of the items of an idict", "changed iset",
                          "iterator of an iset", "bytearray", "sum of bytearrays",
                          "upper of a bytearray"]
-        # str.c makes the iterators of a str and of bytes in the class kind. A
+        # str.zig makes the iterators of a str and of bytes in the class kind. A
         # view, a tree, a changed idict and a changed iset have two pointers,
         # and their iterators and a bytearray one
         builtin_kinds = ([count(1) for _ in range(10)] + [4, 4, count(1)] +

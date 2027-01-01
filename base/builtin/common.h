@@ -20,7 +20,7 @@ uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_n
 // An object of class $T, initialized by __init__, and one for deserialize,
 // registered before its attributes are restored. Both are in the kind of the
 // field list of $T, as generated code allocates the objects of a class in
-// <C>G_GCKIND. str.c allocates the values of str and bytes in the kinds of
+// <C>G_GCKIND. str.zig allocates the values of str and bytes in the kinds of
 // their forms instead (str_describe), and their iterators in the class kind.
 // Memory of the pointer-free kind is not cleared, so __init__ or the
 // deserializer writes every field of such a class. $NEW calls __init__ from
@@ -78,8 +78,6 @@ uint64_t $checked_uint_from_u64(uint64_t value, uint64_t max, const char *type_n
     RAISE_EXC(acton_exception_); \
 } while (0)
 #define RAISE($T, ...) RAISE_SHOW($T, NATIVE_EXCEPTION_SHOW(($T)0), ##__VA_ARGS__)
-
-// $FORMAT is now a C function in str.c
 
 // The name of a class as Acton writes it, in class_hierarchy.zig
 char *unmangle_name(char *input);

@@ -44,6 +44,7 @@ comptime {
     _ = @import("builtin/slice.zig");
     _ = @import("builtin/staticWitnesses.zig");
     _ = @import("builtin/str.zig");
+    _ = @import("builtin/str_format.zig");
     _ = @import("builtin/str_simd.zig");
     _ = @import("builtin/tuple.zig");
     _ = @import("src/file.ext.zig");
@@ -57,7 +58,7 @@ comptime {
     if (target.os.tag == .macos and target.cpu.arch == .aarch64) _ = @import("builtin/sme.zig");
 }
 
-// Wyhash.update for the hasher class of base, which str.c calls
+// Wyhash.update for C that hashes into a hasher of base
 export fn zig_hash_wyhash_update(hasher: *std.hash.Wyhash, ptr: [*]const u8, len: usize) callconv(.c) void {
     hasher.update(ptr[0..len]);
 }

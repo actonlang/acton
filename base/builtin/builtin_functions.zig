@@ -1,7 +1,8 @@
-// The builtin functions print, sorted, type and actorid, the witnesses that
-// the compiler makes for optional values and tuples (EqOpt, EqTuple,
-// OrdTuple, HashableTuple, ShowOpt, BoolOpt, ShowTuple and BoolTuple), those
-// of None, IdentityActor, and $ASSERT, which an assert statement calls.
+// The builtin functions print, sorted, type, actorid, ascii, bin, hex, chr and
+// ord, the witnesses that the compiler makes for optional values and tuples
+// (EqOpt, EqTuple, OrdTuple, HashableTuple, ShowOpt, BoolOpt, ShowTuple and
+// BoolTuple), those of None, IdentityActor, and $ASSERT, which an assert
+// statement calls.
 //
 // builtin_functions.h is what C sees: the class structs and objects, and the
 // declarations of what this file exports. ../c_checks.zig checks them against
@@ -17,6 +18,9 @@ const timsort = @import("timsort.zig");
 const wbar = @import("../rts/wbar.zig");
 const witnesses = @import("staticWitnesses.zig");
 const hasher = @import("hasher.zig");
+const int = @import("int.zig");
+const format = @import("str_format.zig");
+const str = @import("str.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -29,6 +33,7 @@ const Eq = common.Eq;
 const Ord = common.Ord;
 const Hashable = hasher.Hashable;
 const Show = common.Show;
+const Integral = common.Integral;
 const Bool = common.Bool;
 const Iterable = common.Iterable;
 const Exception = common.Exception;
@@ -38,6 +43,8 @@ const File = common.Opaque("FILE");
 // What this file uses of C
 pub const c = struct {
     pub extern var B_AssertionErrorG_methods: AssertionErrorClass;
+    pub extern var B_ValueErrorG_methods: Class;
+    pub extern var B_IntegralD_u64G_methods: Class;
     pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
@@ -102,9 +109,9 @@ fn print(show: *Show, t: *Tuple, sep_arg: ?*Str, end_arg: ?*Str, to_stderr: bool
     var len: usize = @intCast(end.nbytes);
     for (strs, 0..) |*s, i| {
         const w: *Show = @ptrCast(@alignCast(shows.components()[i]));
-        const str = w.str(t.components()[i]);
-        s.* = str;
-        len += @intCast(str.nbytes);
+        const text = w.str(t.components()[i]);
+        s.* = text;
+        len += @intCast(text.nbytes);
         if (i > 0) len += @intCast(sep.nbytes);
     }
     const line = common.pointerFree(u8, len);
@@ -138,6 +145,59 @@ pub fn @"type"(a: ?*class_hierarchy.Value) callconv(.c) *Str {
 // The id of the actor that runs
 pub fn actorid() callconv(.c) *Str {
     return common.c.@"$FORMAT"("%lld", @as(c_longlong, c.get_self().?.fields.globkey));
+}
+
+// Text of values //////////////////////////////////////////////////////////////
+
+fn ascii(wit: *Show, x: Word) callconv(.c) *Str {
+    return format.quoted("", str.data(str.flat(wit.str(x))), "");
+}
+
+fn bin(wit: *Integral, x: Word) callconv(.c) *Str {
+    return digits('b', 1, wit, x);
+}
+
+fn hex(wit: *Integral, x: Word) callconv(.c) *Str {
+    return digits('x', 4, wit, x);
+}
+
+// The sign of x, 0 and letter, and then the magnitude of x in digits of bits
+// bits
+inline fn digits(letter: u8, comptime bits: u6, wit: *Integral, x: Word) *Str {
+    // A u64 must not pass through __int__, whose result is signed
+    const is_u64 = @as(*const anyopaque, wit.class) == @as(*const anyopaque, &c.B_IntegralD_u64G_methods);
+    const n: i64 = if (is_u64) 0 else wit.int(x);
+    const magnitude: u64 = if (is_u64) int.value(u64, x.?) else @abs(n);
+    const count = (64 - @clz(magnitude | 1) + @as(usize, bits) - 1) / bits;
+    const before = @as(usize, @intFromBool(n < 0)) + 2;
+    const res = str.unfilled(Str, @intCast(before + count), before + count);
+    const out = str.bytesOf(res);
+    // The 0 comes over it in a text without a sign
+    out[0] = '-';
+    out[before - 2 ..][0..2].* = .{ '0', letter };
+    var rest = magnitude;
+    var i = before + count;
+    while (i > before) {
+        i -= 1;
+        out[i] = "0123456789abcdef"[rest % (1 << bits)];
+        rest >>= bits;
+    }
+    return res;
+}
+
+// Surrogates are not chars and have no UTF-8 encoding
+fn chr(wit: *Integral, x: Word) callconv(.c) *Str {
+    const message = "chr: argument is not a valid Unicode code point";
+    var char: [4]u8 = undefined;
+    const code_point = std.math.cast(u21, wit.int(x)) orelse common.raise(&c.B_ValueErrorG_methods, message);
+    _ = std.unicode.utf8Encode(code_point, &char) catch common.raise(&c.B_ValueErrorG_methods, message);
+    return str.charFrom(&char);
+}
+
+fn ord(s: *Str) callconv(.c) i64 {
+    if (s.nchars != 1)
+        common.raise(&c.B_ValueErrorG_methods, "ord: argument is not a single Unicode char");
+    return str.decode(str.bytesOf(s), str.sizeOf(s));
 }
 
 // The witnesses ///////////////////////////////////////////////////////////////
@@ -712,6 +772,11 @@ pub const c_exports = .{
     .{ "B_sorted", &sorted },
     .{ "B_type", &@"type" },
     .{ "B_actorid", &actorid },
+    .{ "B_ascii", &ascii },
+    .{ "B_bin", &bin },
+    .{ "B_hex", &hex },
+    .{ "B_chr", &chr },
+    .{ "B_ord", &ord },
     .{ "$EqOptG_methods", &EqOpt.methods },
     .{ "$EqOptG_new", &EqOpt.new },
     .{ "$EqTupleG_methods", &EqTuple.methods },
