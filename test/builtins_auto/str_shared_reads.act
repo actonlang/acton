@@ -1,7 +1,7 @@
 # Many actors read the same str and bytes values at once: nodes, views,
 # flat values, module constants and nodes over them, CONST_B and CONST_D
 # being longer than the copy limit of 1024 bytes. Before and after each
-# round a C extension takes a checksum of every value's header, of the
+# round an extension in Zig takes a checksum of every value's header, of the
 # nodes under it and of its bytes. Every reader must compute the same
 # results, and no checksum may change. An argument sets the number of
 # rounds.
