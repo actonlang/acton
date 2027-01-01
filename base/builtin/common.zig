@@ -63,6 +63,8 @@ pub const c = struct {
     pub extern fn @"$sync_try"(body: *const fn (Word) callconv(.c) c_int, ctx: Word, tag: *c_int) ?*Exception;
     pub extern fn @"$DROP"() void;
     pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
+    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
+    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
     pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
     pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
     pub extern var acton__allocator: Allocator;
@@ -200,12 +202,18 @@ pub const Ord = extern struct {
 pub const Hashable = extern struct {
     class: *const Methods("struct B_HashableG_class", extern struct {
         __eq__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
+        __ne__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
+        hash: *const fn (*Hashable, Word, *Hasher) callconv(.c) ?*Opaque("struct B_NoneType"),
     }),
 
     pub const c_name = "struct B_Hashable";
 
     pub inline fn eq(w: *Hashable, a: Word, b: Word) bool {
         return w.class.method.__eq__(w, a, b);
+    }
+
+    pub inline fn hash(w: *Hashable, x: Word, h: *Hasher) void {
+        _ = w.class.method.hash(w, x, h);
     }
 };
 

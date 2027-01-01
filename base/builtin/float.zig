@@ -16,6 +16,8 @@ const int = @import("int.zig");
 const str_format = @import("str_format.zig");
 const Bool = @import("bool.zig").Bool;
 const bigint = @import("bigint.zig");
+const serialize = @import("serialize.zig");
+const str = @import("str.zig");
 const Complex = @import("complex.zig").Complex;
 
 const Word = common.Word;
@@ -85,7 +87,7 @@ pub const Float = extern struct {
         var small: [64]u8 = undefined;
         const n: usize = @intCast(s.nbytes);
         const cs: [*]u8 = if (n < small.len) &small else @ptrCast(c.malloc(n + 1) orelse common.raiseNoMemory());
-        c.actStrCopyTo(cs, s);
+        str.copyAll(s, cs);
         cs[n] = 0;
         var end: [*:0]u8 = undefined;
         const x = c.strtod(@ptrCast(cs), &end);
@@ -96,12 +98,12 @@ pub const Float = extern struct {
     }
 
     pub fn __serialize__(self: *Float, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(serial_id, &self.val, state);
+        serialize.valSerialize(serial_id, &self.val, state);
     }
 
     // The value comes back in the bits of a word
     pub fn __deserialize__(_: ?*Float, state: *State) callconv(.c) *Float {
-        return box(@bitCast(@intFromPtr(c.@"$val_deserialize"(state))));
+        return box(@bitCast(@intFromPtr(serialize.valDeserialize(state))));
     }
 
     // str and repr, which are the same
@@ -261,15 +263,12 @@ pub const c = struct {
     pub extern var B_strG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
 
-    pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn strtod(s: [*:0]const u8, end: *[*:0]u8) f64;
     pub extern fn malloc(size: usize) ?*anyopaque;
     pub extern fn free(p: ?*anyopaque) void;
     pub extern fn pow(x: f64, y: f64) f64;
     pub extern fn exp(x: f64) f64;
     pub extern fn log(x: f64) f64;
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

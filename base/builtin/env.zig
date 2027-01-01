@@ -14,6 +14,7 @@ const common = @import("common.zig");
 const int = @import("int.zig");
 const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
+const str = @import("str.zig");
 
 const Class = common.Class;
 const Str = common.Str;
@@ -78,12 +79,6 @@ pub const c = struct {
     pub extern fn isatty(fd: c_int) c_int;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
 
-    pub extern fn actStrRead(s: *Str, copy: *volatile ?[*]u8) [*]const u8;
-    pub extern fn actBytesRead(b: *Bytes, copy: *volatile ?[*]u8) [*]const u8;
-    pub extern fn actBytesCopyTo(dst: [*]u8, b: *Bytes) void;
-    pub extern fn actBytesFromCStringCopy(s: [*:0]const u8) *Bytes;
-    pub extern fn actBytesFromCStringLengthCopy(s: [*]const c_char, len: i64) *Bytes;
-
     pub extern fn uv_strerror(err: c_int) [*:0]const u8;
     pub extern fn uv_os_getenv(name: [*:0]const u8, buffer: [*:0]u8, size: *usize) c_int;
     pub extern fn uv_os_setenv(name: [*:0]const u8, value: [*:0]const u8) c_int;
@@ -111,14 +106,14 @@ const streams = @import("builtin_functions.zig").streams;
 // output from other threads; a node is copied into one buffer first.
 fn writeStr(to_stderr: bool, s: *Str) void {
     var copy: ?[*]u8 = null;
-    const p = c.actStrRead(s, &copy);
+    const p = str.readBytes(s, &copy);
     _ = c.fwrite(p, 1, @intCast(s.nbytes), streams.get(to_stderr));
     c.free(copy);
 }
 
 fn writeBytes(to_stderr: bool, b: *Bytes) void {
     var copy: ?[*]u8 = null;
-    const p = c.actBytesRead(b, &copy);
+    const p = str.readBytes(b, &copy);
     _ = c.fwrite(p, 1, @intCast(b.nbytes), streams.get(to_stderr));
     c.free(copy);
 }
@@ -430,7 +425,7 @@ var stdin_file_buf: ?[*]u8 = null;
 
 fn deliverStdin(data: [*]const u8, nread: isize) void {
     const cb = stdin_cb.?;
-    _ = cb.class.__asyn__.?(cb, c.actBytesFromCStringLengthCopy(@ptrCast(data), nread));
+    _ = cb.class.__asyn__.?(cb, Bytes.copy(@as([*]const u8, @ptrCast(data))[0..@intCast(nread)]));
 }
 
 fn endStdin() void {
@@ -556,7 +551,7 @@ pub const EnvVar = opaque {
     // it raises rather than being cut short there.
     fn cString(b: *Bytes, comptime what: []const u8) [*:0]const u8 {
         const res = common.pointerFree(u8, @intCast(b.nbytes + 1));
-        c.actBytesCopyTo(res.ptr, b);
+        str.copyAll(b, res.ptr);
         if (std.mem.indexOfScalar(u8, res[0 .. res.len - 1], 0) != null)
             common.raise(&c.B_ValueErrorG_methods, "environment variable " ++ what ++ " contains a NUL byte");
         res[res.len - 1] = 0;
@@ -584,7 +579,7 @@ pub const EnvVar = opaque {
             r = c.uv_os_getenv(n, @ptrCast(value), &size);
         }
         check(r, "read", n);
-        return R.proceed(cont, c.actBytesFromCStringCopy(@ptrCast(value)));
+        return R.proceed(cont, Bytes.copy(std.mem.span(@as([*:0]const u8, @ptrCast(value)))));
     }
 
     pub fn setenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes, value: *Bytes) callconv(.c) R {

@@ -402,7 +402,7 @@ pub fn textOf(s: *const Slots, elements: *Show) *Str {
     for (s.entries()) |*e| {
         if (!e.isDeleted()) parts.append(elements.repr(e.key));
     }
-    return c.B_strD_join_par('{', parts, '}');
+    return Str.bracketed('{', parts, '}');
 }
 
 // The row of a set holds its counts, the mask and the slot where pop() goes on.
@@ -411,7 +411,7 @@ pub fn textOf(s: *const Slots, elements: *Show) *Str {
 const deleted_hash = std.math.maxInt(u64);
 
 pub fn serializeSlots(s: *const Slots, id: c_int, state: *State) void {
-    const row = c.@"$add_header"(id, 4, state);
+    const row = serialize.addHeader(id, 4, state);
     const blob: [*]u64 = @ptrCast(row.blob());
     blob[0] = @bitCast(s.numelements);
     blob[1] = @bitCast(s.fill);
@@ -457,10 +457,10 @@ pub fn deserializeSlots(s: *Slots, row: *Row, state: *State) void {
 
 // The classes of the tables //////////////////////////////////////////////////
 
-var table_classes: [64]hash_table.TableClass = Table.classes("set table");
+pub var table_classes: [64]hash_table.TableClass = Table.classes("set table");
 
 // Called by $register_builtin
-fn registerTables() callconv(.c) void {
+pub fn registerTables() callconv(.c) void {
     hash_table.registerScan(Table, &table_classes);
 }
 
@@ -470,9 +470,6 @@ pub const c = struct {
     pub extern var B_isetG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

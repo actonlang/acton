@@ -151,9 +151,9 @@ pub const Str = extern struct {
     }
 
     // The row holds the two lengths and then the bytes, with a 0 byte after
-    // them: $add_header zeroes the row
+    // them: addHeader zeroes the row
     pub fn __serialize__(s: *Str, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(str_id, 3 + @divTrunc(s.nbytes, @sizeOf(Word)), state);
+        const row = serialize.addHeader(str_id, 3 + @divTrunc(s.nbytes, @sizeOf(Word)), state);
         row.blob()[0] = @ptrFromInt(sizeOf(s));
         row.blob()[1] = @ptrFromInt(@as(usize, @intCast(s.nchars)));
         copyAll(s, @ptrCast(row.blob() + 2));
@@ -225,7 +225,7 @@ pub const Str = extern struct {
 
     // A copy of s that ends with a NUL. A NUL in s raises nul_error, or gives
     // null when that is null.
-    fn toCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) callconv(.c) ?[*:0]const u8 {
+    pub fn toCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) callconv(.c) ?[*:0]const u8 {
         const res = common.pointerFree(u8, sizeOf(s) + 1);
         if (!copyNoNul(s, res.ptr))
             common.c.@"$RAISE"(@ptrCast(@alignCast(nul_error orelse return null)));
@@ -250,7 +250,7 @@ pub const Str = extern struct {
 
     // left, the strs of elems with ", " between them, and right: the text of
     // a collection
-    fn bracketed(left: c_char, elems: *List, right: c_char) callconv(.c) *Str {
+    pub fn bracketed(left: c_char, elems: *List, right: c_char) callconv(.c) *Str {
         const parts: []const *Str = @ptrCast(elems.elements());
         // The total is checked as it grows, so it can't overflow before it is
         // checked
@@ -299,7 +299,7 @@ pub const Str = extern struct {
     const mul = shared.mul;
     const add = Nodes(Str).add;
     const concat = Nodes(Str).concat;
-    const repr = str_format.repr;
+    pub const repr = str_format.repr;
 
     // What std.fmt prints for {f}
     pub fn format(s: *Str, w: *std.Io.Writer) std.Io.Writer.Error!void {
@@ -346,7 +346,7 @@ pub const Str = extern struct {
         // A negative index counts from the end
         const ix = if (i < 0) i + s.nchars else i;
         if (ix < 0 or ix >= s.nchars)
-            c.B_IndexError_raise(i, @constCast(&index_message));
+            common.c.B_IndexError_raise(i, @constCast(&index_message));
         if (isNode(s)) {
             const leaf, _, const first = leafOfChar(s, ix);
             return charAt(leaf, charOffset(leaf, ix - first));
@@ -463,7 +463,7 @@ pub const Bytes = extern struct {
     }
 
     pub fn __serialize__(b: *Bytes, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(bytes_id, 1 + wordsFor(b.nbytes), state);
+        const row = serialize.addHeader(bytes_id, 1 + wordsFor(b.nbytes), state);
         row.blob()[0] = @ptrFromInt(sizeOf(b));
         copyAll(b, @ptrCast(row.blob() + 1));
     }
@@ -645,7 +645,7 @@ pub const Bytearray = extern struct {
     }
 
     pub fn __serialize__(b: *Bytearray, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(bytearray_id, 1 + wordsFor(b.nbytes), state);
+        const row = serialize.addHeader(bytearray_id, 1 + wordsFor(b.nbytes), state);
         row.blob()[0] = @ptrFromInt(sizeOf(b));
         copyAll(b, @ptrCast(row.blob() + 1));
     }
@@ -879,9 +879,6 @@ pub const c = struct {
     pub extern var B_CollectionD_SequenceD_listG_witness: *Iterable;
     pub extern var B_CollectionD_ISequenceD_ilistG_witness: *Iterable;
 
-    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *common.Row;
     pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
 
     pub extern fn malloc(size: usize) ?*anyopaque;
@@ -917,7 +914,7 @@ pub inline fn checkLen(nbytes: i64) void {
 inline fn position(n: i64, i: i64, message: *const Str) usize {
     const ix = if (i < 0) n + i else i;
     if (ix < 0 or ix >= n)
-        c.B_IndexError_raise(ix, @constCast(message));
+        common.c.B_IndexError_raise(ix, @constCast(message));
     return @intCast(ix);
 }
 
@@ -1529,7 +1526,7 @@ pub inline fn sizeOf(s: anytype) usize {
 }
 
 // A new flat value of the bytes of s, a str or bytes
-noinline fn flatten(s: anytype) @TypeOf(s) {
+pub noinline fn flatten(s: anytype) @TypeOf(s) {
     const res = unfilled(@TypeOf(s.*), length(s), sizeOf(s));
     copyAll(s, bytesOf(res));
     return res;
@@ -1967,7 +1964,7 @@ noinline fn copyRange(s: anytype, b: usize, e: usize, out: [*]u8) void {
 }
 
 // Copies the bytes of s, a str, bytes or bytearray, a node too, to out
-inline fn copyAll(s: anytype, out: [*]u8) void {
+pub inline fn copyAll(s: anytype, out: [*]u8) void {
     if (isNode(s)) {
         copyRange(s, 0, sizeOf(s), out);
     } else {
@@ -2518,7 +2515,7 @@ fn Shared(comptime T: type) type {
                 Bytearray => &c.B_ShowD_bytearrayG_witness,
                 else => unreachable,
             };
-            c.B_KeyError_raise(show.*, sub, @constCast(&text.static));
+            common.c.B_KeyError_raise(show.*, sub, @constCast(&text.static));
         }
 
         // The index of the char at offset m in s, from b to e, the offsets
@@ -4378,25 +4375,29 @@ fn Conversions(comptime T: type) type {
             return flatten(s);
         }
 
-        // The bytes of s where they are, or for a node, a copy in malloc'd
-        // memory, which copy_out gets for the caller to free
         fn read(s: *T, copy_out: *volatile ?[*]u8) callconv(.c) [*]const u8 {
-            if (!isNode(s))
-                return bytesOf(s);
-            const res: [*]u8 = @ptrCast(c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
-            copy_out.* = res;
-            copyAll(s, res);
-            return res;
+            return readBytes(s, copy_out);
         }
     };
 }
 
-fn unfilledStr(nchars: i64, nbytes: i64) callconv(.c) *Str {
+// The bytes of s, a str or bytes, where they are, or for a node, a copy in
+// malloc'd memory, which copy_out gets for the caller to free
+pub fn readBytes(s: anytype, copy_out: *volatile ?[*]u8) [*]const u8 {
+    if (!isNode(s))
+        return bytesOf(s);
+    const res: [*]u8 = @ptrCast(c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
+    copy_out.* = res;
+    copyAll(s, res);
+    return res;
+}
+
+pub fn unfilledStr(nchars: i64, nbytes: i64) callconv(.c) *Str {
     checkLen(nbytes);
     return unfilled(Str, nchars, @intCast(nbytes));
 }
 
-fn unfilledBytes(nbytes: i64) callconv(.c) *Bytes {
+pub fn unfilledBytes(nbytes: i64) callconv(.c) *Bytes {
     checkLen(nbytes);
     return unfilled(Bytes, 0, @intCast(nbytes));
 }

@@ -190,7 +190,7 @@ pub const Bitarray = extern struct {
         const ws = self.words();
         if (ws.len > std.math.maxInt(c_int) - 1)
             common.raise(&c.B_ValueErrorG_methods, "bitarray is too large to serialize");
-        const row = c.@"$add_header"(serial_id, @intCast(ws.len + 1), state);
+        const row = serialize.addHeader(serial_id, @intCast(ws.len + 1), state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@as(usize, @bitCast(self.length)));
         if (ws.len > 0) @memcpy(@as([*]u64, @ptrCast(blob + 1))[0..ws.len], ws);
@@ -433,8 +433,6 @@ pub const c = struct {
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
     pub extern var B_MemoryErrorG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

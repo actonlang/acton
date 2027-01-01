@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const common = @import("common.zig");
+const serialize = @import("serialize.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -51,12 +52,12 @@ pub const Bool = extern struct {
     }
 
     pub fn __serialize__(self: *Bool, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(serial_id, &self.val, state);
+        serialize.valSerialize(serial_id, &self.val, state);
     }
 
     // The value comes back as a word, which is true if it is not 0
     pub fn __deserialize__(_: ?*Bool, state: *State) callconv(.c) *Bool {
-        return box(@intFromPtr(c.@"$val_deserialize"(state)) != 0);
+        return box(@intFromPtr(serialize.valDeserialize(state)) != 0);
     }
 
     const true_str = common.staticStr("True");
@@ -112,9 +113,6 @@ fn defaultBool(_: ?*Value) callconv(.c) bool {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_boolG_methods: Class;
-
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

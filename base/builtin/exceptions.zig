@@ -74,7 +74,7 @@ const BaseException = extern struct {
     }
 
     fn repr(self: *BaseException) callconv(.c) *Str {
-        return common.strPrint("{f}({f})", .{ self.nameOf(), c.B_str_repr(self.error_message) });
+        return common.strPrint("{f}({f})", .{ self.nameOf(), Str.repr(self.error_message.?) });
     }
 };
 
@@ -90,7 +90,7 @@ pub const IndexError = extern struct {
     }
 
     fn repr(self: *IndexError) callconv(.c) *Str {
-        return common.strPrint("{f}({d}, {f})", .{ self.base.nameOf(), self.index, c.B_str_repr(self.base.error_message) });
+        return common.strPrint("{f}({d}, {f})", .{ self.base.nameOf(), self.index, Str.repr(self.base.error_message.?) });
     }
 
     pub fn raise(index: i64, message: ?*Str) callconv(.c) noreturn {
@@ -124,7 +124,7 @@ const KeyError = extern struct {
     }
 
     fn repr(self: *KeyError) callconv(.c) *Str {
-        return common.strPrint("{f}({f}, {f})", .{ self.base.nameOf(), self.keyText(true), c.B_str_repr(self.base.error_message) });
+        return common.strPrint("{f}({f}, {f})", .{ self.base.nameOf(), self.keyText(true), Str.repr(self.base.error_message.?) });
     }
 
     fn raise(show_key: *Show, key: Word, message: ?*Str) callconv(.c) noreturn {
@@ -147,7 +147,7 @@ pub const FileNotFoundError = extern struct {
     }
 
     fn repr(self: *FileNotFoundError) callconv(.c) *Str {
-        return common.strPrint("{f}({f})", .{ self.base.nameOf(), c.B_str_repr(self.filename) });
+        return common.strPrint("{f}({f})", .{ self.base.nameOf(), Str.repr(self.filename.?) });
     }
 
     pub fn raise(filename: *Str) noreturn {
@@ -226,7 +226,6 @@ pub const c = struct {
     pub extern var B_FileNotFoundErrorG_methods: FileNotFoundErrorClass;
     pub extern fn B_BaseExceptionD___serialize__(self: *BaseException, state: *State) void;
     pub extern fn B_BaseExceptionD___deserialize__(self: *BaseException, state: ?*State) *BaseException;
-    pub extern fn B_str_repr(self: ?*Str) *Str;
 };
 
 // Show ////////////////////////////////////////////////////////////////////////

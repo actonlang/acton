@@ -68,7 +68,7 @@ pub const Ilist = extern struct {
     // and $step_deserialize has read it. The next row holds the length, and the
     // rows of the elements follow.
     pub fn __serialize__(il: *Ilist, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(class_id, &il.length, state);
+        serialize.valSerialize(class_id, &il.length, state);
         var r: ilist_tree.Reader = .{ .il = il };
         for (0..il.len()) |i| common.stepSerialize(r.read(i), state);
     }
@@ -76,7 +76,7 @@ pub const Ilist = extern struct {
     // Every form is restored flat
     pub fn __deserialize__(restored: ?*Ilist, state: *State) callconv(.c) *Ilist {
         const self = restored orelse unfilled(Ilist, &c.B_ilistG_methods, state);
-        const n: i64 = @bitCast(@intFromPtr(c.@"$val_deserialize"(state)));
+        const n: i64 = @bitCast(@intFromPtr(serialize.valDeserialize(state)));
         ilist_tree.checkLen(n);
         self.length = n;
         self.part = null;
@@ -135,7 +135,7 @@ pub const Ilist = extern struct {
 
     fn getitem(il: *Ilist, n: i64) callconv(.c) Word {
         const i = if (n < 0) il.length + n else n;
-        if (i < 0 or i >= il.length) c.B_IndexError_raise(i, @constCast(&c.list_getitem_msg));
+        if (i < 0 or i >= il.length) common.c.B_IndexError_raise(i, @constCast(&c.list_getitem_msg));
         return ilist_tree.get(il, @intCast(i));
     }
 
@@ -402,10 +402,6 @@ pub const c = struct {
     pub extern var B_CollectionD_ISequenceD_ilistG_instance: Iterable;
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
     pub extern const list_getitem_msg: Str;
-
-    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

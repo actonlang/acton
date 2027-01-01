@@ -7,6 +7,7 @@ const common = @import("common.zig");
 const ilist = @import("ilist_tree.zig");
 const hash_table = @import("hash_table.zig");
 const slot_table = @import("slot_table.zig");
+const witnesses = @import("staticWitnesses.zig");
 const Idict = @import("idict.zig").Idict;
 const Iset = @import("iset.zig").Iset;
 
@@ -98,11 +99,27 @@ export var B_idictG_methods: Class = .{ .name = "idict" };
 export var B_isetG_methods: Class = .{ .name = "iset" };
 export var B_MemoryErrorG_methods: Class = .{ .name = "MemoryError" };
 export var B_ValueErrorG_methods: Class = .{ .name = "ValueError" };
+export var B_hasherG_methods: Class = .{ .name = "hasher" };
 export var B_ShowD_BaseExceptionG_instance: Class = .{ .name = "Show" };
 export var B_dict_tableG_classes = hash_table.Table(KeyValue).classes("dict table");
 export var B_set_tableG_classes = slot_table.Table.classes("set table");
 
-// The Hashable witnesses of str and int
+// The classes of base's witnesses of Hashable, which hash compares with. Only
+// those of str and int have methods here.
+comptime {
+    @export(&Hashing(Str).methods, .{ .name = "B_HashableD_strG_methods" });
+    @export(&Hashing(Int).methods, .{ .name = "B_HashableD_intG_methods" });
+    for (.{ "bytes", "float", "complex", "bool", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "u1" }) |name|
+        @export(&Unused(name).class, .{ .name = "B_HashableD_" ++ name ++ "G_methods" });
+}
+
+fn Unused(comptime name: []const u8) type {
+    return struct {
+        var class: Class = .{ .name = "Hashable of " ++ name };
+    };
+}
+
+// The Hashable of T, a str or an int
 fn Hashing(comptime T: type) type {
     return struct {
         const methods: @typeInfo(@FieldType(Hashable, "class")).pointer.child = .{
@@ -110,9 +127,8 @@ fn Hashing(comptime T: type) type {
             .__init__ = null,
             .__serialize__ = null,
             .__deserialize__ = null,
-            .method = .{ .__eq__ = equal },
+            .method = .{ .__eq__ = equal, .__ne__ = undefined, .hash = undefined },
         };
-        var witness: Hashable = .{ .class = &methods };
 
         fn equal(_: *Hashable, a: Word, b: Word) callconv(.c) bool {
             return std.mem.eql(u8, bytesOf(a), bytesOf(b));
@@ -125,15 +141,11 @@ fn Hashing(comptime T: type) type {
     };
 }
 
-export fn B_hash(wit: *Hashable, x: Word) callconv(.c) u64 {
-    return std.hash.Wyhash.hash(0, if (wit == str_hashing) Hashing(Str).bytesOf(x) else Hashing(Int).bytesOf(x));
-}
-
 const Str = common.Str;
 const Int = common.Int;
 const KeyValue = hash_table.KeyValue;
-const str_hashing = &Hashing(Str).witness;
-const int_hashing = &Hashing(Int).witness;
+const str_hashing: *Hashable = @ptrCast(@constCast(&witnesses.B_HashableD_strG_instance));
+const int_hashing: *Hashable = @ptrCast(@constCast(&witnesses.B_HashableD_intG_instance));
 const Element = slot_table.Element;
 
 // Values //////////////////////////////////////////////////////////////////////

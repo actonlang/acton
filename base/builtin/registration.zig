@@ -15,6 +15,9 @@ const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
 const str = @import("str.zig");
+const dict = @import("dict.zig");
+const set = @import("set.zig");
+const flatdict = @import("flatdict.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -120,13 +123,6 @@ pub fn id(comptime name: []const u8) c_int {
     @compileError("no fixed class id " ++ name);
 }
 
-// What this file uses of C
-pub const c = struct {
-    pub extern fn B_dict_register_tables() void;
-    pub extern fn B_set_register_tables() void;
-    pub extern fn B_flatdict_register_tables() void;
-};
-
 // Descriptors ////////////////////////////////////////////////////////////////
 
 // The class structs whose objects the Zig of base has the struct of, but whose
@@ -224,9 +220,9 @@ fn registerBuiltin() callconv(.c) void {
     describeClasses();
     // Room for as many registered classes as fixed ones before the table grows
     G_methods = List.sized(2 * preassigned);
-    c.B_dict_register_tables();
-    c.B_set_register_tables();
-    c.B_flatdict_register_tables();
+    dict.registerTables();
+    set.registerTables();
+    flatdict.Table.registerAll();
     @memset(table().data.?[0..preassigned], null);
     table().length = preassigned;
     inline for (fixed) |f| registerForce(f[1], @extern(*anyopaque, .{ .name = f[2] }));

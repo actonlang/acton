@@ -163,7 +163,7 @@ pub const Zz = extern struct {
         const n: usize = @intCast(s.nbytes);
         if (s.bytes) |bytes| return setStr(a, bytes[0..n], base);
         var copy: ?[*]u8 = null;
-        const bytes = c.actStrRead(s, &copy)[0..n];
+        const bytes = strs.readBytes(s, &copy)[0..n];
         const lit = Literal.scan(bytes, base);
         switch (lit) {
             .number => |k| setNumber(a, k.negative, k.base, k.digits),
@@ -325,7 +325,7 @@ pub const Bigint = extern struct {
     // One row: the size, then the limbs of the magnitude
     pub fn __serialize__(self: *Bigint, state: *State) callconv(.c) void {
         const l = self.val.limbs();
-        const row = c.@"$add_header"(serial_id, @intCast(1 + l.len), state);
+        const row = serialize.addHeader(serial_id, @intCast(1 + l.len), state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.val.size)));
         const dst: [*]u64 = @ptrCast(row.blob() + 1);
         @memcpy(dst[0..l.len], l);
@@ -1050,7 +1050,7 @@ fn message(parts: []const []const u8) *Str {
         n += k;
     }
     buf[n] = 0;
-    return c.actStrFromCStringCopy(buf[0..n :0]);
+    return Str.copy(buf[0..n]);
 }
 
 // The decimal digits of n
@@ -1088,13 +1088,10 @@ pub const c = struct {
     pub extern fn nn_shl_c(a: [*]u64, b: [*]const u64, m: i64, bits: i64, ci: u64) u64;
     pub extern fn nn_shr_c(a: [*]u64, b: [*]const u64, m: i64, bits: i64, ci: u64) u64;
 
-    pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
-    pub extern fn actStrRead(s: *Str, copy: *volatile ?[*]u8) [*]const u8;
     pub extern fn free(p: ?*anyopaque) void;
     pub extern fn exit(status: c_int) noreturn;
     pub extern fn log2(x: f64) f64;
     pub extern fn log10(x: f64) f64;
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

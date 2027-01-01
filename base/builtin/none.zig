@@ -6,6 +6,7 @@
 
 const common = @import("common.zig");
 const registration = @import("registration.zig");
+const serialize = @import("serialize.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -48,7 +49,7 @@ pub const NoneType = extern struct {
 
     // A header row and no fields
     fn __serialize__(_: ?*NoneType, state: *State) callconv(.c) void {
-        _ = c.@"$add_header"(serial_id, 0, state);
+        _ = serialize.addHeader(serial_id, 0, state);
     }
 
     fn __deserialize__(_: ?*NoneType, state: *State) callconv(.c) ?*NoneType {
@@ -60,8 +61,6 @@ pub const NoneType = extern struct {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_valueG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *common.Row;
 };
 
 const none_text = common.staticStr("None");

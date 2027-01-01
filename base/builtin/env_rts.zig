@@ -105,31 +105,23 @@ pub const c = struct {
     pub extern var B_HashableD_strG_witness: *Hashable;
     pub extern var B_HashableD_u64G_witness: *Hashable;
     pub extern var B_HashableD_intG_witness: *Hashable;
-    pub extern var B_dictG_methods: common.Class;
-    pub extern fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) ?*NoneType;
-    pub extern fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) ?*NoneType;
-    pub extern fn actStrFromCString(s: [*:0]const u8) *Str;
-    pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
 };
 
 fn str(s: [*:0]const u8) Word {
-    return c.actStrFromCString(s);
+    return Str.borrow(std.mem.span(s));
 }
 
 fn u64Box(x: anytype) Word {
     return int.boxed(@as(u64, x));
 }
 
-// A new empty dict, made as $NEW(B_dict, hashwit, NULL, NULL) makes it, in
-// memory of the kind of a dict
+// A new empty dict
 fn newDict(hashwit: *Hashable) *Dict {
-    const d = common.cleared(Dict, common.kindOf(Dict), &c.B_dictG_methods);
-    _ = c.B_dictD___init__(d, hashwit, null, null);
-    return d;
+    return Dict.new(hashwit, null, null);
 }
 
 fn setItem(d: *Dict, key: Word, value: Word) void {
-    _ = c.B_dict_base_setitem(d, key, value);
+    _ = d.setitem(key, value);
 }
 
 // The collector /////////////////////////////////////////////////////////////
@@ -507,15 +499,15 @@ fn perfInfo(_: *EnvRTS) callconv(.c) *Dict {
     setItem(info, str("status"), str(c.rts_perf_status()));
     var system: Utsname = undefined;
     if (c.uv_os_uname(&system) == 0) {
-        setItem(info, str("os"), c.actStrFromCStringCopy(@ptrCast(&system.sysname)));
-        setItem(info, str("release"), c.actStrFromCStringCopy(@ptrCast(&system.release)));
-        setItem(info, str("arch"), c.actStrFromCStringCopy(@ptrCast(&system.machine)));
+        setItem(info, str("os"), Str.copy(std.mem.span(@as([*:0]const u8, @ptrCast(&system.sysname)))));
+        setItem(info, str("release"), Str.copy(std.mem.span(@as([*:0]const u8, @ptrCast(&system.release)))));
+        setItem(info, str("arch"), Str.copy(std.mem.span(@as([*:0]const u8, @ptrCast(&system.machine)))));
     }
     var cpus: ?[*]CpuInfo = null;
     var count: c_int = 0;
     if (c.uv_cpu_info(&cpus, &count) == 0) {
         if (count > 0)
-            setItem(info, str("cpu"), c.actStrFromCStringCopy(cpus.?[0].model));
+            setItem(info, str("cpu"), Str.copy(std.mem.span(cpus.?[0].model)));
         c.uv_free_cpu_info(cpus, count);
     }
     return info;

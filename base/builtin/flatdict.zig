@@ -62,7 +62,7 @@ const min_size = 4;
 const max_size = (std.math.maxInt(usize) - @sizeOf(Table)) / @sizeOf(Entry);
 
 // struct B_flatdict_table in flatdict.h, whose size buckets follow it
-const Table = extern struct {
+pub const Table = extern struct {
     class: *const TableClass,
     // The number of buckets that reserve asked for, which deletions keep, or 0
     reserved: usize,
@@ -87,7 +87,7 @@ const Table = extern struct {
     }
 
     // B_flatdict_register_tables, which $register_builtin calls
-    fn registerAll() callconv(.c) void {
+    pub fn registerAll() callconv(.c) void {
         hash_table.registerScan(Table, &classes);
     }
 
@@ -279,7 +279,7 @@ pub const Flatdict = extern struct {
     // What the witnesses call
 
     fn getitem(d: *Flatdict, key: Word, show_key: *Show) Word {
-        return (d.find(key) orelse c.B_KeyError_raise(show_key, key, @constCast(&key_message))).value;
+        return (d.find(key) orelse common.c.B_KeyError_raise(show_key, key, @constCast(&key_message))).value;
     }
 
     // A constant message, so that a raise allocates none
@@ -329,7 +329,7 @@ pub const Flatdict = extern struct {
                 if (!e.isEmpty()) parts.append(dict.pairText(e.key, e.value, keys, values));
             }
         }
-        return common.strPrint("flatdict({f})", .{c.B_strD_join_par('{', parts, '}')});
+        return common.strPrint("flatdict({f})", .{Str.bracketed('{', parts, '}')});
     }
 
     // FLATDICT_ID is above ITEM_ID, so the generic serializer has written the
@@ -337,7 +337,7 @@ pub const Flatdict = extern struct {
     // in the order of their buckets, a None for each empty one, so that a
     // restored iterator goes on in the same place.
     pub fn __serialize__(d: *Flatdict, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(serial_id, 3, state);
+        const row = serialize.addHeader(serial_id, 3, state);
         const blob: [*]usize = @ptrCast(row.blob());
         blob[0] = d.numelements;
         blob[1] = if (d.table) |t| t.size else 0;
@@ -433,7 +433,7 @@ const FlatdictIterator = extern struct {
     }
 
     fn __serialize__(it: *FlatdictIterator, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(iterator_serial_id, 2, state);
+        const row = serialize.addHeader(iterator_serial_id, 2, state);
         const blob: [*]usize = @ptrCast(row.blob());
         blob[0] = it.cursor;
         blob[1] = @backingInt(it.view);
@@ -616,10 +616,6 @@ pub const c = struct {
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
     pub extern var B_MemoryErrorG_methods: Class;
-
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

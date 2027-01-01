@@ -55,7 +55,7 @@ pub const Range = extern struct {
     // computed in u64, which holds the distance between any two i64 and the
     // size of minInt(i64). range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
     pub inline fn init(self: *Range, start: i64, stop: i64, step: i64) void {
-        if (step == 0) common.c.@"$RAISE"(&c.B_range_zero_step_error);
+        if (step == 0) common.c.@"$RAISE"(&zero_step_error);
         const first: u64 = @bitCast(start);
         const last: u64 = @bitCast(stop);
         const by: u64 = @bitCast(step);
@@ -89,7 +89,7 @@ pub const Range = extern struct {
     // one range must give one range back.
     pub fn __serialize__(self: *Range, state: *State) callconv(.c) void {
         if (serialize.serializedBefore(self, serial_id, state)) return;
-        const row = c.@"$add_header"(serial_id, 3, state);
+        const row = serialize.addHeader(serial_id, 3, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.nxt)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.step)));
         row.blob()[2] = @ptrFromInt(@as(usize, @bitCast(self.remaining)));
@@ -150,11 +150,8 @@ const BoolD_range = opaque {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_range_zero_step_error: common.Exception;
     pub extern var B_rangeG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

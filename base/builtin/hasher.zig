@@ -20,33 +20,9 @@ const Word = common.Word;
 const Class = common.Class;
 const Str = common.Str;
 const State = common.State;
+const Hashable = common.Hashable;
 const NoneType = common.Opaque("struct B_NoneType");
 const Bytes = common.Bytes;
-
-// struct B_Hashable, a Hashable witness, with all the methods of its class:
-// common.Hashable leaves out those that only hashing calls
-pub const Hashable = extern struct {
-    class: *const HashableClass,
-
-    pub const c_name = "struct B_Hashable";
-
-    pub inline fn hash(w: *Hashable, x: Word, h: *Hasher) void {
-        _ = w.class.hash(w, x, h);
-    }
-};
-
-pub const HashableClass = extern struct {
-    class: Class,
-    __init__: ?*const anyopaque,
-    __serialize__: ?*const anyopaque,
-    __deserialize__: ?*const anyopaque,
-    __eq__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
-    __ne__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
-    hash: *const fn (*Hashable, Word, *Hasher) callconv(.c) ?*NoneType,
-
-    pub const c_name = "struct B_HashableG_class";
-    pub const c_fields = .{ .class = "" };
-};
 
 // What this file uses of C
 pub const c = struct {
@@ -161,7 +137,7 @@ pub inline fn intHash(key: i64) u64 {
 // buffer, which takes no hasher, so the keys of dict and set allocate none
 // for them. Any other witness hashes into a hasher on the stack: the hasher
 // argument of Hashable.hash does not escape, as the compiler checks.
-fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
+pub fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
     const w: *const anyopaque = wit;
     const v = value.?;
     if (isIntWitness(w)) return intHash(intOf(i64, v));

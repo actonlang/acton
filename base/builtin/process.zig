@@ -13,6 +13,7 @@ const function = @import("function.zig");
 const int = @import("int.zig");
 const streams = @import("builtin_functions.zig").streams;
 const wbar = @import("../rts/wbar.zig");
+const str = @import("str.zig");
 
 const Word = common.Word;
 const Str = common.Str;
@@ -97,9 +98,6 @@ pub const c = struct {
     pub extern fn log_log(level: c_int, file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) void;
     pub extern fn malloc(size: usize) ?*anyopaque;
     pub extern fn fflush(stream: *File) c_int;
-    pub extern fn actStrToCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) ?[*:0]const u8;
-    pub extern fn actStrFlatten(s: *Str) *Str;
-    pub extern fn actBytesFromCStringLengthCopy(s: [*]const c_char, len: i64) *Bytes;
     pub extern fn B_ProcessD__report_exit(self: *Process, exit_code: i64, term_signal: i64) ?*Msg;
 
     pub extern fn alloc_buffer(handle: *Handle, size: usize, buf: *UvBuf) void;
@@ -228,7 +226,7 @@ const Child = struct {
                 const self = of(stream);
                 const on_data = @field(self, "on_" ++ name);
                 if (nread > 0) {
-                    _ = on_data.call2(self.process, c.actBytesFromCStringLengthCopy(@ptrCast(buf.base.?), nread));
+                    _ = on_data.call2(self.process, Bytes.copy(@as([*]const u8, @ptrCast(buf.base.?))[0..@intCast(nread)]));
                 } else if (nread == env.uv_eof) {
                     c.io_close(@ptrCast(stream));
                     _ = on_data.call2(self.process, null);
@@ -259,7 +257,7 @@ const Child = struct {
 
 // s, a str, as a C string, or null if there is a NUL in it
 fn cString(s: Word) ?[*:0]const u8 {
-    return c.actStrToCString(@ptrCast(@alignCast(s.?)), null);
+    return Str.toCString(@ptrCast(@alignCast(s.?)), null);
 }
 
 // The actor ///////////////////////////////////////////////////////////////////
@@ -308,7 +306,7 @@ pub const Process = extern struct {
     // notStarted for a command, working directory or environment with a NUL
     // in it, with the command name up to any NUL
     fn hasNul(self: *Process, cont: ?*Cont, reason: [*:0]const u8) R {
-        const name = c.actStrFlatten(@ptrCast(@alignCast(self.cmd.elements()[0])));
+        const name = str.flatten(@as(*Str, @ptrCast(@alignCast(self.cmd.elements()[0]))));
         const bytes = name.bytes.?[0..@intCast(name.nbytes)];
         return self.notStarted(cont, bytes[0 .. std.mem.indexOfScalar(u8, bytes, 0) orelse bytes.len], reason);
     }

@@ -16,6 +16,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const str_format = @import("str_format.zig");
+const serialize = @import("serialize.zig");
 const Float = @import("float.zig").Float;
 
 const Word = common.Word;
@@ -87,7 +88,7 @@ pub const Complex = extern struct {
 
     // One row of two words, which hold the bits of the parts
     pub fn __serialize__(self: *Complex, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(serial_id, 2, state);
+        const row = serialize.addHeader(serial_id, 2, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.val.re)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.val.im)));
     }
@@ -298,7 +299,6 @@ pub const c = struct {
     // From compiler_rt: what C calls for * and / of two complex doubles
     pub extern fn __muldc3(a: f64, b: f64, c: f64, d: f64) Value;
     pub extern fn __divdc3(a: f64, b: f64, c: f64, d: f64) Value;
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

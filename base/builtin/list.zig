@@ -188,7 +188,7 @@ pub const List = extern struct {
 
     pub fn __serialize__(l: *List, state: *State) callconv(.c) void {
         if (serialize.serializedBefore(l, class_id, state)) return;
-        c.@"$val_serialize"(class_id, &l.length, state);
+        serialize.valSerialize(class_id, &l.length, state);
         for (0..l.len()) |i| common.stepSerialize(l.at(i), state);
     }
 
@@ -377,7 +377,7 @@ pub const List = extern struct {
         var i = @max(from, 0);
         while (i < @min(to, l.length)) : (i += 1)
             if (eq_wit.eq(val, l.at(@intCast(i)))) return i;
-        c.B_KeyError_raise(show, val, @constCast(&index_message));
+        common.c.B_KeyError_raise(show, val, @constCast(&index_message));
     }
 
     pub fn count(l: *List, wit: *Eq, val: Word) callconv(.c) i64 {
@@ -397,7 +397,7 @@ pub const List = extern struct {
     // negative. No element there raises an IndexError with message.
     inline fn position(l: *const List, n: i64, message: *const Str) usize {
         const i = if (n < 0) l.length + n else n;
-        if (i < 0 or i >= l.length) c.B_IndexError_raise(i, @constCast(message));
+        if (i < 0 or i >= l.length) common.c.B_IndexError_raise(i, @constCast(message));
         return @intCast(i);
     }
 
@@ -561,7 +561,7 @@ pub const List = extern struct {
         const parts = List.sized(l.length);
         var i: usize = 0;
         while (i < l.len()) : (i += 1) parts.append(show.repr(l.at(i)));
-        return c.B_strD_join_par('[', parts, ']');
+        return Str.bracketed('[', parts, ']');
     }
 
     fn contains(l: *List, wit: *Eq, x: Word) bool {
@@ -895,11 +895,6 @@ pub const c = struct {
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
     pub extern const list_getitem_msg: Str;
-
-    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
 };
 
 // What this file exports

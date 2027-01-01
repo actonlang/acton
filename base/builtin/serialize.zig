@@ -19,6 +19,7 @@ const class_hierarchy = @import("class_hierarchy.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
+const str = @import("str.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -59,8 +60,6 @@ pub const c = struct {
     pub extern fn free(p: ?*anyopaque) void;
     pub extern var B_HashableG_methods: Class;
     pub extern var B_HashableD_intG_witness: *HashableInt;
-    pub extern fn actBytesRead(b: *Bytes, copy: *volatile ?[*]u8) [*]const u8;
-    pub extern fn actBytesUnfilled(len: i64) *Bytes;
 };
 
 // The ValueError of message, raised in place of a serialization that cannot
@@ -232,7 +231,7 @@ const RowList = struct {
 };
 
 // Appends a row of class_id with room for blob_size words
-fn addHeader(class_id: c_int, blob_size: i64, state: *State) callconv(.c) *Row {
+pub fn addHeader(class_id: c_int, blob_size: i64, state: *State) callconv(.c) *Row {
     // A row keeps the size of its blob as an int
     if (blob_size > std.math.maxInt(c_int)) raise("serialize: object too large");
     const row = newRow(@intCast(blob_size)) orelse common.raiseNoMemory();
@@ -310,13 +309,13 @@ fn valSize(class_id: c_int) usize {
 // than a word at the end of an object, so only the value's own bytes are
 // read. The new row is cleared, so its word holds the value followed by
 // zeros.
-fn valSerialize(class_id: c_int, val: *anyopaque, state: *State) callconv(.c) void {
+pub fn valSerialize(class_id: c_int, val: *anyopaque, state: *State) callconv(.c) void {
     const row = addHeader(class_id, 1, state);
     const n = valSize(class_id);
     @memcpy(blobBytes(row)[0..n], @as([*]const u8, @ptrCast(val))[0..n]);
 }
 
-fn valDeserialize(state: *State) callconv(.c) Word {
+pub fn valDeserialize(state: *State) callconv(.c) Word {
     return state.takeRow().blob()[0];
 }
 
@@ -437,7 +436,7 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
     while (r) |row| : (r = row.next)
         size += 2 * @sizeOf(c_int) + @as(i64, row.blob_size) * @sizeOf(Word);
     if (size > max_str_len) raise("serialize: object graph too large");
-    const res = c.actBytesUnfilled(size);
+    const res = str.unfilledBytes(size);
     var p = common.bytesBuffer(res).ptr;
     r = rows;
     while (r) |row| : (r = row.next) {
@@ -497,7 +496,7 @@ fn builtinSerialize(obj: ?*Value) callconv(.c) *Bytes {
 fn builtinDeserialize(data: *Bytes) callconv(.c) ?*Value {
     // The bytes of a node come from a malloc'd copy
     var copy: ?[*]u8 = null;
-    const rows = bytesToRows(c.actBytesRead(data, &copy), data.nbytes, copy);
+    const rows = bytesToRows(str.readBytes(data, &copy), data.nbytes, copy);
     c.free(copy);
     return @ptrCast(deserialize(rows, null));
 }

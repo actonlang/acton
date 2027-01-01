@@ -8,6 +8,7 @@
 // that, so no defer or errdefer may wait in a function that can raise.
 
 const common = @import("common.zig");
+const serialize = @import("serialize.zig");
 
 const Class = common.Class;
 const Str = common.Str;
@@ -53,7 +54,7 @@ pub const Slice = extern struct {
     // One row of the three parts. A part that is None is read through its
     // null pointer, as in C.
     pub fn __serialize__(self: *Slice, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(serial_id, 3, state);
+        const row = serialize.addHeader(serial_id, 3, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.start.?.*)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.stop.?.*)));
         row.blob()[2] = @ptrFromInt(@as(usize, @bitCast(self.step.?.*)));
@@ -154,8 +155,6 @@ const BoolD_slice = opaque {
 pub const c = struct {
     pub extern var B_sliceG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

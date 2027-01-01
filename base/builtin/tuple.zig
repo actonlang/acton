@@ -78,7 +78,7 @@ pub const Tuple = extern struct {
     fn __serialize__(self: *Tuple, state: *State) callconv(.c) void {
         if (serialize.serializedBefore(self, serial_id, state)) return;
         var len: i64 = self.size;
-        c.@"$val_serialize"(serial_id, &len, state);
+        serialize.valSerialize(serial_id, &len, state);
         for (self.components()[0..@intCast(self.size)]) |x| common.stepSerialize(x, state);
     }
 
@@ -109,16 +109,13 @@ pub const Tuple = extern struct {
             const show: *common.Show = @ptrCast(@alignCast(w.?));
             reprs.append(show.repr(elem));
         }
-        return c.B_strD_join_par('(', reprs, ')');
+        return Str.bracketed('(', reprs, ')');
     }
 };
 
 // What this file uses of C
 pub const c = struct {
     pub extern var B_valueG_methods: Class;
-
-    pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
 };
 
 pub const c_exports = .{

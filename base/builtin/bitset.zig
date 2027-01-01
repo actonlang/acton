@@ -178,7 +178,7 @@ pub const Bitset = extern struct {
             elements.append(c.B_int_repr(@ptrCast(@alignCast(int.boxed(elem)))));
             from = @as(u64, @intCast(elem)) + 1;
         }
-        return common.strPrint("bitset({d}, {f})", .{ self.capacity, c.B_strD_join_par('[', elements, ']') });
+        return common.strPrint("bitset({d}, {f})", .{ self.capacity, Str.bracketed('[', elements, ']') });
     }
 
     // Whether every element of left is in right
@@ -245,7 +245,7 @@ pub const Bitset = extern struct {
     pub fn __serialize__(self: *Bitset, state: *State) callconv(.c) void {
         const ws = self.words();
         if (ws.len > std.math.maxInt(c_int) - 1) tooLarge();
-        const row = c.@"$add_header"(serial_id, @intCast(ws.len + 1), state);
+        const row = serialize.addHeader(serial_id, @intCast(ws.len + 1), state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@as(usize, @bitCast(self.capacity)));
         if (ws.len > 0) @memcpy(@as([*]u64, @ptrCast(blob + 1))[0..ws.len], ws);
@@ -564,8 +564,6 @@ pub const c = struct {
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
 
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
     pub extern fn B_int_repr(x: *common.Int) *Str;
 };
 

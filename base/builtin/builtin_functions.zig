@@ -31,7 +31,7 @@ const State = common.State;
 const Hasher = common.Hasher;
 const Eq = common.Eq;
 const Ord = common.Ord;
-const Hashable = hasher.Hashable;
+const Hashable = common.Hashable;
 const Show = common.Show;
 const Integral = common.Integral;
 const Bool = common.Bool;
@@ -45,7 +45,6 @@ pub const c = struct {
     pub extern var B_AssertionErrorG_methods: AssertionErrorClass;
     pub extern var B_ValueErrorG_methods: Class;
     pub extern var B_IntegralD_u64G_methods: Class;
-    pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
     pub extern fn get_self() ?*common.Actor;
@@ -89,7 +88,7 @@ const newline = common.staticStr("\n");
 
 // Copies the bytes of s to dst, and gives their number
 fn copyStr(dst: []u8, s: *const Str) usize {
-    c.actStrCopyTo(dst.ptr, @constCast(s));
+    str.copyAll(@as(*Str, @constCast(s)), dst.ptr);
     return @intCast(s.nbytes);
 }
 

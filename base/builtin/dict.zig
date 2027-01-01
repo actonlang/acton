@@ -9,6 +9,7 @@ const int = @import("int.zig");
 const registration = @import("registration.zig");
 const serialize = @import("serialize.zig");
 const wbar = @import("../rts/wbar.zig");
+const str = @import("str.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -652,7 +653,7 @@ const ShowD_dict = extern struct {
 
 pub fn raiseKeyError(numelements: i64, show_key: *Show, key: Word) noreturn {
     @branchHint(.cold);
-    c.B_KeyError_raise(show_key, key, @constCast(if (numelements == 0) &empty_message else &key_message));
+    common.c.B_KeyError_raise(show_key, key, @constCast(if (numelements == 0) &empty_message else &key_message));
 }
 
 // Constant messages, so that a raise allocates none
@@ -669,19 +670,19 @@ pub fn textOf(d: anytype, keys: *Show, values: *Show) *Str {
             parts.append(pairText(key, e.value, keys, values));
         }
     }
-    return c.B_strD_join_par('{', parts, '}');
+    return Str.bracketed('{', parts, '}');
 }
 
 // "key:value"
 pub fn pairText(k: Word, v: Word, keys: *Show, values: *Show) *Str {
     const key = keys.repr(k);
     const value = values.repr(v);
-    const pair = c.actStrUnfilled(key.nchars + value.nchars + 1, key.nbytes + value.nbytes + 1);
+    const pair = str.unfilledStr(key.nchars + value.nchars + 1, key.nbytes + value.nbytes + 1);
     const to = @constCast(pair.bytes.?);
     const n: usize = @intCast(key.nbytes);
-    c.actStrCopyTo(to, key);
+    str.copyAll(key, to);
     to[n] = ':';
-    c.actStrCopyTo(to + n + 1, value);
+    str.copyAll(value, to + n + 1);
     return pair;
 }
 
@@ -690,7 +691,7 @@ pub fn pairText(k: Word, v: Word, keys: *Show, values: *Show) *Str {
 pub fn serializeMap(d: anytype, id: c_int, state: *State) void {
     const table = d.table;
     const size: i64 = if (table) |t| t.size else 0;
-    const row = c.@"$add_header"(id, 4 + @divTrunc((size + 1) * @sizeOf(c_int), @sizeOf(Word)), state);
+    const row = serialize.addHeader(id, 4 + @divTrunc((size + 1) * @sizeOf(c_int), @sizeOf(Word)), state);
     const blob: [*]i64 = @ptrCast(row.blob());
     blob[0] = d.numelements;
     blob[1] = size;
@@ -771,10 +772,10 @@ fn restoreTable(comptime E: type, state: *State, size: i64, usable: i64, nentrie
 
 // The classes of the tables //////////////////////////////////////////////////
 
-var table_classes: [64]hash_table.TableClass = Table.classes("dict table");
+pub var table_classes: [64]hash_table.TableClass = Table.classes("dict table");
 
 // Called by $register_builtin
-fn registerTables() callconv(.c) void {
+pub fn registerTables() callconv(.c) void {
     hash_table.registerScan(Table, &table_classes);
     hash_table.registerScan(IntTable, &hash_table.int_classes);
 }
@@ -785,13 +786,6 @@ pub const c = struct {
     pub extern var B_idictG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
     pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
-    pub extern fn actStrCopyTo(to: [*]u8, s: *Str) void;
-    pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
 };
 
 // What this file exports

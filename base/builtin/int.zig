@@ -23,6 +23,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const str = @import("str.zig");
+const serialize = @import("serialize.zig");
 const Float = @import("float.zig").Float;
 const Complex = @import("complex.zig").Complex;
 const Bigint = @import("bigint.zig").Bigint;
@@ -88,9 +89,6 @@ pub const Int = Fixed(types[0]);
 pub const c = struct {
     pub extern var B_intG_methods: Class;
     pub extern var B_ZeroDivisionErrorG_methods: Class;
-
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) ?*anyopaque;
 };
 
 // Raises ValueError with a message of the ASCII parts
@@ -226,12 +224,12 @@ fn Fixed(comptime t: IntType) type {
         }
 
         pub fn __serialize__(self: *B, state: *State) callconv(.c) void {
-            c.@"$val_serialize"(t.serial_id, &self.val, state);
+            serialize.valSerialize(t.serial_id, &self.val, state);
         }
 
         // The value comes back in the low bits of a word
         pub fn __deserialize__(_: ?*B, state: *State) callconv(.c) *B {
-            const w: @Int(.unsigned, @bitSizeOf(S)) = @truncate(@intFromPtr(c.@"$val_deserialize"(state)));
+            const w: @Int(.unsigned, @bitSizeOf(S)) = @truncate(@intFromPtr(serialize.valDeserialize(state)));
             return box(@truncate(@as(S, @bitCast(w))));
         }
 
