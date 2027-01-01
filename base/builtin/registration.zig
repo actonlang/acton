@@ -130,25 +130,6 @@ pub fn id(comptime name: []const u8) c_int {
 // base defines carry theirs from the start, and the module initialization of
 // __builtin__ describes the classes that are written in Acton.
 
-// The iterators of str and bytes
-pub const StrIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: i64,
-    leaf_end: i64,
-    base: usize,
-
-    pub const c_name = .{ "struct B_IteratorD_str", "struct B_IteratorD_bytes" };
-};
-
-pub const BytearrayIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: i64,
-
-    pub const c_name = "struct B_IteratorD_bytearray";
-};
-
 // The class structs that registerBuiltin describes, by name, with the structs
 // of their objects
 const described = .{
@@ -175,9 +156,6 @@ const described = .{
     .{ "B_arrayG_methods", @import("array.zig").Array },
     .{ "B_bitarrayG_methods", @import("bitarray.zig").Bitarray },
     .{ "B_bitsetG_methods", @import("bitset.zig").Bitset },
-    .{ "B_IteratorD_strG_methods", StrIterator },
-    .{ "B_IteratorD_bytearrayG_methods", BytearrayIterator },
-    .{ "B_IteratorD_bytesG_methods", StrIterator },
 };
 
 // Gives each class of described its descriptor, and the fixed-width ints the one

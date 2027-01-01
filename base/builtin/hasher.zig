@@ -138,6 +138,7 @@ pub inline fn intHash(key: i64) u64 {
 // for them. Any other witness hashes into a hasher on the stack: the hasher
 // argument of Hashable.hash does not escape, as the compiler checks.
 pub fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
+    comptime common.onlyInBase();
     const w: *const anyopaque = wit;
     const v = value.?;
     if (isIntWitness(w)) return intHash(intOf(i64, v));

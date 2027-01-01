@@ -192,9 +192,9 @@ pub const Ilist = extern struct {
     }
 };
 
-// struct B_IteratorD_ilist
+// struct B_IteratorD_ilist. The class has no default, as in DictIterator.
 pub const IteratorD_ilist = extern struct {
-    class: *const Methods = &methods,
+    class: *const Methods,
     src: *Ilist,
     nxt: i64 = 0,
     run_end: i64 = 0,
@@ -205,11 +205,11 @@ pub const IteratorD_ilist = extern struct {
     const Methods = common.IteratorClass(IteratorD_ilist, Ilist);
 
     fn new(src: *Ilist) *IteratorD_ilist {
-        return common.new(IteratorD_ilist{ .src = src });
+        return common.new(IteratorD_ilist{ .class = &methods, .src = src });
     }
 
     fn start(it: *IteratorD_ilist, src: *Ilist) callconv(.c) *Iterator {
-        it.* = .{ .src = src };
+        it.* = .{ .class = &methods, .src = src };
         return @ptrCast(it);
     }
 

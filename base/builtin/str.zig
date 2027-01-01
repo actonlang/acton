@@ -3892,20 +3892,21 @@ fn partsOf(wit: ?*Iterable, iterable: Word) []const Word {
 
 // Iterators ///////////////////////////////////////////////////////////////////
 
-const IteratorD_str = LeafIterator(Str);
-const IteratorD_bytes = LeafIterator(Bytes);
+pub const IteratorD_str = LeafIterator(Str);
+pub const IteratorD_bytes = LeafIterator(Bytes);
 
 // An iterator over src, a str or bytes. nxt is the offset of its next char.
 // The leaf of src that ends at offset leaf_end, a flat src being its own leaf,
 // holds the byte at offset i at address base + i: base is the address of the
 // leaf's bytes less the offset of the leaf in src. It is an integer, which
 // the collector does not follow, as src holds the leaf. leaf_end is 0 until
-// the first char is read.
+// the first char is read. The class has no default, as in DictIterator in
+// dict.zig.
 fn LeafIterator(comptime T: type) type {
     return extern struct {
         const Self = @This();
 
-        class: *const Methods = &methods,
+        class: *const Methods,
         src: *T,
         nxt: i64 = 0,
         leaf_end: i64 = 0,
@@ -3917,7 +3918,7 @@ fn LeafIterator(comptime T: type) type {
         const Methods = common.IteratorClass(Self, T);
 
         fn new(src: *T) callconv(.c) *Self {
-            return common.newIn(.class, Self{ .src = src });
+            return common.newIn(.class, Self{ .class = &methods, .src = src });
         }
 
         fn __init__(it: *Self, src: *T) callconv(.c) void {
@@ -3929,8 +3930,7 @@ fn LeafIterator(comptime T: type) type {
 
         // The iterator that generated code has memory for
         fn initAt(it: *Self, src: *T) callconv(.c) *Iterator {
-            it.class = &methods;
-            it.__init__(src);
+            it.* = .{ .class = &methods, .src = src };
             return @ptrCast(it);
         }
 
@@ -3995,8 +3995,8 @@ fn LeafIterator(comptime T: type) type {
     };
 }
 
-const IteratorD_bytearray = extern struct {
-    class: *const Methods = &methods,
+pub const IteratorD_bytearray = extern struct {
+    class: *const Methods,
     src: *Bytearray,
     nxt: i64 = 0,
 
@@ -4005,7 +4005,7 @@ const IteratorD_bytearray = extern struct {
     const Methods = common.IteratorClass(IteratorD_bytearray, Bytearray);
 
     fn new(src: *Bytearray) callconv(.c) *IteratorD_bytearray {
-        return common.new(IteratorD_bytearray{ .src = src });
+        return common.new(IteratorD_bytearray{ .class = &methods, .src = src });
     }
 
     fn __init__(it: *IteratorD_bytearray, src: *Bytearray) callconv(.c) void {
@@ -4014,8 +4014,7 @@ const IteratorD_bytearray = extern struct {
     }
 
     fn initAt(it: *IteratorD_bytearray, src: *Bytearray) callconv(.c) *Iterator {
-        it.class = &methods;
-        it.__init__(src);
+        it.* = .{ .class = &methods, .src = src };
         return @ptrCast(it);
     }
 

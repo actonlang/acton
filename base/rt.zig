@@ -23,9 +23,9 @@ const idict = @import("builtin/idict.zig");
 const ilist = @import("builtin/ilist.zig");
 const iset = @import("builtin/iset.zig");
 const reduce = @import("builtin/reduce.zig");
-const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
 const set = @import("builtin/set.zig");
+const str_types = @import("builtin/str.zig");
 const wbar = @import("rts/wbar.zig");
 const FormatArg = @import("builtin/str_format.zig").Arg;
 
@@ -654,9 +654,9 @@ pub const IteratorD_dict_items = dict.IteratorD_dict_items;
 pub const IteratorD_idict = idict.Idict.Iter;
 pub const IteratorD_iset = iset.Iset.Iter;
 pub const IteratorD_set = set.IteratorD_set;
-pub const IteratorD_str = registration.StrIterator;
-pub const IteratorD_bytes = registration.StrIterator;
-pub const IteratorD_bytearray = registration.BytearrayIterator;
+pub const IteratorD_str = str_types.IteratorD_str;
+pub const IteratorD_bytes = str_types.IteratorD_bytes;
+pub const IteratorD_bytearray = str_types.IteratorD_bytearray;
 pub const IteratorD_array = array.IteratorD_array;
 pub const IteratorD_bitarray = bitarray.IteratorD_bitarray;
 pub const IteratorD_bitset = bitset.IteratorD_bitset;
@@ -676,7 +676,7 @@ pub inline fn bytearray_iter_init(it: *IteratorD_bytearray, src: anytype) *commo
 }
 
 pub inline fn bytes_iter_init(it: *IteratorD_bytes, src: anytype) *common.Iterator {
-    return c.B_bytes_iter_init(@ptrCast(it), toRef(Bytes, src));
+    return c.B_bytes_iter_init(it, toRef(Bytes, src));
 }
 
 pub inline fn dictD_U_keys_init(it: *IteratorD_dict, src: anytype) *common.Iterator {
@@ -1540,7 +1540,7 @@ pub const c = struct {
     pub extern var B_IteratorD_idict_itemsG_methods: Class;
     pub extern fn B_ilist_iter_init(it: *IteratorD_ilist, src: ?*native.ilist) *common.Iterator;
     pub extern fn B_str_iter_init(it: *IteratorD_str, src: ?*common.Str) *common.Iterator;
-    pub extern fn B_bytes_iter_init(it: *common.Opaque("struct B_IteratorD_bytes"), src: ?*Bytes) *common.Iterator;
+    pub extern fn B_bytes_iter_init(it: *IteratorD_bytes, src: ?*Bytes) *common.Iterator;
     pub extern fn B_bytearray_iter_init(it: *IteratorD_bytearray, src: ?*native.bytearray) *common.Iterator;
     pub extern fn @"$dictD_U_keys_init"(it: *IteratorD_dict, src: Word) *common.Iterator;
     pub extern fn @"$dictD_U_values_init"(it: *IteratorD_dict_values, src: Word) *common.Iterator;

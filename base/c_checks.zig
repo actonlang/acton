@@ -87,4 +87,4 @@ const prelude =
 
 // c_checks_copy.zig copies what lies between the markers, which stand here
 // and nowhere else in the object
-export const acton_c_checks_text = ("@@ACTON-C-CHECKS-BEGIN@@\n" ++ checker.text(files, prelude) ++ "@@ACTON-C-CHECKS-END@@").*;
+pub export const acton_c_checks_text = ("@@ACTON-C-CHECKS-BEGIN@@\n" ++ checker.text(files, prelude) ++ "@@ACTON-C-CHECKS-END@@").*;

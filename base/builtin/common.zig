@@ -886,6 +886,14 @@ fn isName(comptime T: type) bool {
     };
 }
 
+// Called at comptime by a function that works only as the one copy in base, as it
+// compares addresses of base's variables: stops the compilation of a copy
+pub fn onlyInBase() void {
+    const root = @import("root");
+    if (!@import("builtin").is_test and !@hasDecl(root, "acton_base") and !@hasDecl(root, "acton_c_checks_text"))
+        @compileError("outside base, this function of base has to be called by its C name");
+}
+
 // Exports what the list c_exports of a file names, in base's own compilation,
 // whose root, ../__root.zig, declares acton_base. Another compilation that
 // imports the file, such as the Zig of a std module, does not read the list,

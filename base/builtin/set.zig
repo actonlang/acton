@@ -174,9 +174,9 @@ pub const Set = extern struct {
     }
 };
 
-// struct B_IteratorD_set
+// struct B_IteratorD_set. The class has no default, as in DictIterator.
 pub const IteratorD_set = extern struct {
-    class: *const Methods = &methods,
+    class: *const Methods,
     src: ?*Set,
     // The slot to go on at. Slot 0 has no element
     nxt: u64 = 1,
@@ -186,7 +186,7 @@ pub const IteratorD_set = extern struct {
     const Methods = common.IteratorClass(IteratorD_set, Set);
 
     fn new(s: *Set) *IteratorD_set {
-        return common.new(IteratorD_set{ .src = s });
+        return common.new(IteratorD_set{ .class = &methods, .src = s });
     }
 
     fn __init__(it: *IteratorD_set, s: *Set) callconv(.c) void {

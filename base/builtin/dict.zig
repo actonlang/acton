@@ -352,10 +352,11 @@ pub const IteratorD_dict_values = DictIterator("B_IteratorD_dict_values", readVa
 pub const IteratorD_dict_items = DictIterator("B_IteratorD_dict_items", readItem);
 
 // struct B_IteratorD_dict, B_IteratorD_dict_values and B_IteratorD_dict_items,
-// which give read of each entry
+// which give read of each entry. The class has no default: a module that loops
+// over a dict has the struct, and a default would compile the methods into it.
 fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
     return extern struct {
-        class: *const Methods = &methods,
+        class: *const Methods,
         src: Word,
         // src as a dict
         data: ?*Dict,
