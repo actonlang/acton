@@ -5,7 +5,7 @@ witness parameters. Before [Boxing](boxing.md), `Acton.Specialise` can
 make private copies of a function for concrete element types. For example,
 
 ```acton
-def dot[A(ArrayElement, Times[A], Eq)](a: array[A], b: array[A]) -> A:
+def dot[A(ArrayElement, Times[A])](a: array[A], b: array[A]) -> A:
     s: A = Plus.__zero__()
     for i in range(len(a)):
         s = s + a[i] * b[i]
@@ -22,22 +22,40 @@ The Zig generator emits private functions in the same `.zig` module as
 ## Selection
 
 The pass considers top-level pure and mutating functions with one element
-type variable `A` of kind Type and any number of length variables. It
-requires `ArrayElement`. The other supported builtin constraints are
-`Eq`, `Ord`, `Plus`, `Times[A]`, `Minus`, `Div[float]` and `Div[A]`.
-An unsupported constraint such as `Show` leaves the function generic.
+type variable `A` of kind Type and any number of length variables. At least
+one protocol witness must have `A` as its receiver. The supported builtin
+constraints are `ArrayElement`, `Eq`, `Ord`, `Plus`, `Times[A]`, `Minus`,
+`Div[float]` and `Div[A]`. An unsupported constraint such as `Show` leaves
+the function generic.
 
-For instance, copying elements needs no arithmetic on `A`.
+For example, the `Plus` witness alone lets the compiler select a worker for
+this sum, even when the caller is in another module.
 
 ```acton
-mut def copy_n[A(ArrayElement)](dst: array[A], src: array[A], n: int):
-    for i in range(n):
+def list_sum[A(Plus)](xs: list[A]) -> A:
+    total: A = Plus.__zero__()
+    for x in xs:
+        total = total + x
+    return total
+```
+
+The numeric workers unbox each element and keep the running total unboxed.
+The list keeps its usual boxed storage. A call with a list of strings uses
+the original polymorphic loop. The same selection rule applies to arithmetic
+on scalar parameters in a loop.
+
+Conversely, copying array elements needs no arithmetic on `A`.
+
+```acton
+mut def copy_all[A(ArrayElement)](dst: array[A], src: array[A]):
+    for i in range(len(src)):
         dst[i] = src[i]
 ```
 
-Using `len(src)` in place of `n` requires `Eq` as well. The `array` type
-provides `Collection` through its `Container` extension, which requires
-equality on the element type.
+The `Collection` extension for `array[A]` requires only `ArrayElement`.
+It provides `len`, iteration and construction from an iterable. The
+`Container` extension adds membership tests (`in` and `not in`), which
+also require `Eq` to compare elements.
 
 For each of `int` and `float`, the pass looks for an operation on `A` that
 Boxing can unbox in a loop condition or body. It follows witness bindings

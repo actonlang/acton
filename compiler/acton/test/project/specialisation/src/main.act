@@ -50,6 +50,43 @@ mut def check_division():
         raise ValueError("float quotient")
 
 
+def forward_list[A(Plus)](xs: list[A]) -> A:
+    return k.list_sum(xs)
+
+
+def check_lists():
+    xs = [1000, -1200, 7]
+    ys = [1e20, 1.0, -1e20, 0.375]
+    if forward_list(xs) != -193 or k.list_indexed(xs, 3) != -193:
+        raise ValueError("integer sum")
+    if k.list_sum(ys) != 0.375 or k.list_indexed(ys, 4) != 0.375:
+        raise ValueError("ordered float sum")
+    empty: list[int] = []
+    if k.list_sum(empty) != 0 or forward_list(["abc", "å"]) != "abcå":
+        raise ValueError("empty or string fallback")
+    if k.scalar_sum(0.25, 4) != 1.0 or k.scalar_sum("ab", 2) != "abab":
+        raise ValueError("generic scalar loop")
+    if k.list_sum([9223372036854775807, 9223372036854775807]) != -2:
+        raise ValueError("wrapping integer sum")
+    if k.without_protocol(xs, 0) != 7 or k.unsupported(xs, 1) != -192 or k.loop_index(7, 2) != 14:
+        raise ValueError("negative selection")
+    if k.list_count(xs, 0) != 1 or k.list_count([1.0, 0.25], 0.5) != 1 or k.list_count(["a", "z"], "b") != 1:
+        raise ValueError("order witness")
+    if k.list_ratio([2.0, 4.0], 10.0) != 1.25:
+        raise ValueError("same-type division")
+    if k.alternate_list([3, 5]) != 29:
+        raise ValueError("alternative list witness")
+    if k.list_once(xs) != -200 or k.scalar_sum(7, 3) != 21:
+        raise ValueError("single addition or scalar sum")
+    try:
+        k.list_indexed(xs, 4)
+    except IndexError as e:
+        if e.index != 3:
+            raise ValueError("wrong list index")
+    else:
+        raise ValueError("missing list bounds check")
+
+
 actor main(env):
     action def __startup__():
         empty: array[int] = array(0)
@@ -107,5 +144,6 @@ actor main(env):
             raise ValueError("missing bounds error on update")
         selection.check()
         steps.check()
+        check_lists()
         check_division()
         env.exit(0)

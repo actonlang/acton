@@ -49,3 +49,65 @@ mut def add_to[A(ArrayElement, Plus, Eq)](a: array[A], b: array[A]):
 
 def alternate(a: array[int]) -> int:
     NotImplemented
+
+
+def list_sum[A(Plus)](xs: list[A]) -> A:
+    total: A = Plus.__zero__()
+    for x in xs:
+        total = total + x
+    return total
+
+
+def list_indexed[A(Plus)](xs: list[A], n: int) -> A:
+    total: A = Plus.__zero__()
+    for i in range(n):
+        total += xs[i]
+    return total
+
+
+def list_once[A(Plus)](xs: list[A]) -> A:
+    return xs[0] + xs[1]
+
+
+def scalar_sum[A(Plus)](x: A, n: int) -> A:
+    total: A = Plus.__zero__()
+    for i in range(n):
+        total = total + x
+    return total
+
+
+def alternate_list(xs: list[int]) -> int:
+    NotImplemented
+
+
+def without_protocol[A](xs: list[A], x: A) -> A:
+    for y in xs:
+        x = y
+    return x
+
+
+def unsupported[A(Plus, Show)](xs: list[A], x: A) -> A:
+    for y in xs:
+        x = x + y
+    return x
+
+
+def loop_index[A(Plus)](x: A, n: int) -> A:
+    k = 0
+    for i in range(n):
+        k = k + i
+    return x + x
+
+
+def list_count[A(Ord)](xs: list[A], x: A) -> int:
+    k = 0
+    for y in xs:
+        if y < x:
+            k += 1
+    return k
+
+
+def list_ratio[A(Div[A])](xs: list[A], x: A) -> A:
+    for y in xs:
+        x = x / y
+    return x

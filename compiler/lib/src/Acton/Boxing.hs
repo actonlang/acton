@@ -310,9 +310,7 @@ staticWitnessOf env (Call _ f p KwdNil)
           | n1 == nSetP,
             n2 == nSetT             = builtinStaticKey env qn
         specialStaticKey env (Derived n1 n2) [TCon _ (TC qn [])]
-          | n1 == nMutIndexed,
-            n2 == nArray            = builtinArrayStaticKey env qn
-          | n1 == nContainer,
+          | n1 `elem` [nMutIndexed,nCollection,nContainer],
             n2 == nArray            = builtinArrayStaticKey env qn
         specialStaticKey _ _ _      = Nothing
 

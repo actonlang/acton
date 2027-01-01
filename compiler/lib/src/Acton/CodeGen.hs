@@ -2709,6 +2709,7 @@ listIteratorSpec                    = ("B_IteratorD_list", "B_list_base_iter_ini
 builtinIteratorCalls               =
     [ ("CollectionD_SequenceD_listD___iter__", listIteratorSpec)
     , ("CollectionD_ISequenceD_ilistD___iter__", ("B_IteratorD_ilist", "B_ilist_iter_init"))
+    , ("CollectionD_arrayD___iter__", ("B_IteratorD_array", "$arrayD_U_iter_init"))
     , ("ContainerD_arrayD___iter__", ("B_IteratorD_array", "$arrayD_U_iter_init"))
     , ("ContainerD_bitarrayD___iter__", ("B_IteratorD_bitarray", "$bitarrayD_U_iter_init"))
     , ("SetD_bitsetD___iter__", ("B_IteratorD_bitset", "$bitsetD_U_iter_init"))
@@ -2905,8 +2906,8 @@ arrayIterExpr env elemT (Box _ e)   = arrayIterExpr env elemT e
 arrayIterExpr _ _ _                 = Nothing
 
 isArrayIteratorCall env f
-  | Var _ n <- stripTApp f          = unalias env n ==
-                                      gBuiltin (Derived (Derived nContainer nArray) iterKW)
+  | Var _ n <- stripTApp f          = unalias env n `elem`
+                                      [gBuiltin (Derived (Derived p nArray) iterKW) | p <- [nCollection,nContainer]]
 isArrayIteratorCall _ _             = False
 
 -- Return an array iterator whose raw element representation agrees with the

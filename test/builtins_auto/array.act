@@ -31,6 +31,26 @@ def generic_get[A(ArrayElement)](xs: array[A], index: int) -> A:
 def generic_set[A(ArrayElement)](xs: array[A], index: int, value: A) -> None:
     xs[index] = value
 
+# Exercise all three Collection operations without an Eq witness.
+def round_trip[A(ArrayElement)](items: list[A]) -> list[A]:
+    xs: array[A] = Collection.__fromiter__(items)
+    if len(xs) != len(items):
+        raise ValueError("wrong generic array length")
+    result: list[A] = []
+    for x in xs:
+        result.append(x)
+    return result
+
+# A Container witness must also support the inherited Collection methods.
+def check_container[A(Eq)](xs: Container[A], present: A, absent: A) -> bool:
+    count = 0
+    for x in xs:
+        count += 1
+    return count == len(xs) and present in xs and absent not in xs
+
+def generic_membership[A(ArrayElement, Eq)](xs: array[A], present: A, absent: A) -> bool:
+    return check_container(xs, present, absent)
+
 mut def update_float_rows(xs: array[float], n: int):
     size = len(xs)
     for _ in range(n):
@@ -80,6 +100,9 @@ actor main(env):
             check(env, generic_get(ints, 1) == 17, "generic int array access failed")
             check(env, list(ints) == [-7, 17, 0, 42], "int array iteration failed")
             check(env, 17 in ints and 99 not in ints, "int array membership failed")
+            check(env, round_trip([1, -3, 5]) == [1, -3, 5], "generic int collection failed")
+            check(env, check_container(ints, 17, 99) and generic_membership(ints, 17, 99),
+                  "int array container dispatch failed")
             check(env, repr(ints) == "[|-7, 17, 0, 42|]", "wrong int array repr")
 
             int_sum = 0
@@ -99,6 +122,9 @@ actor main(env):
             generic_set(floats, 2, -1.5)
             check(env, generic_get(floats, 2) == -1.5, "generic float array access failed")
             check(env, 3.25 in floats and 2.0 not in floats, "float array membership failed")
+            check(env, round_trip([0.5, -2.0]) == [0.5, -2.0], "generic float collection failed")
+            check(env, check_container(floats, 3.25, 2.0) and generic_membership(floats, 3.25, 2.0),
+                  "float array container dispatch failed")
 
             float_sum = 0.0
             for value in floats:

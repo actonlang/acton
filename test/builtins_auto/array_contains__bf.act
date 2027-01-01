@@ -1,0 +1,2 @@
+def contains[A(ArrayElement)](xs: array[A], x: A) -> bool:
+    return x in xs

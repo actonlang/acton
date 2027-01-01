@@ -888,7 +888,9 @@ zConstructor env public n b
 -- The objects of builtin witness classes for the common types of an element
 -- or key (CG.staticWitnessName, Boxing), which base defines
 zSpecialWitnesses env               = [ zWitness env True (Derived (Derived c k) suffixWitness) c
-                                      | (p,t,keys) <- [ (nMapping, nDict, [nInt,nU64,nStr,nBytes]), (nMutIndexed, nArray, [nInt,nFloat]),
+                                      | (p,t,keys) <- [ (nMapping, nDict, [nInt,nU64,nStr,nBytes]),
+                                                        (nMutIndexed, nArray, [nInt,nFloat]),
+                                                        (nCollection, nArray, [nInt,nFloat]),
                                                         (nContainer, nArray, [nInt,nFloat]) ],
                                         let c = Derived p t, k <- keys ]
 
