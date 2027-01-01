@@ -422,7 +422,7 @@ normSuite env ss                    = forwardLocalGenerators env ss >>= normSuit
 normSuite' env []                   = return []
 normSuite' env (s : ss)             = do s' <- norm' env s
                                          ss' <- normSuite' (advanceLocalEnv s env) ss
-                                         return (s' ++ ss')
+                                         return (map (atLoc (sloc s)) s' ++ ss')
 
 -- Keep the helper at the comprehension's lexical position. Its free variables
 -- are ordinary captures, including enclosing lambda and constructor parameters.

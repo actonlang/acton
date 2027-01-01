@@ -1555,10 +1555,13 @@ gc_field_listsQ_L_2proc gc_field_listsQ_L_2procG_new(gc_field_listsQ_Worker G_1,
     return $tmp;
 }
 struct gc_field_listsQ_L_2procG_class gc_field_listsQ_L_2procG_methods;
+#line 283 "test/src/gc_field_lists.act"
 $R gc_field_listsQ_L_3C_2cont (gc_field_listsQ_Counter self, int64_t total, $Cont C_cont, B_NoneType C_3res) {
+    #line 285 "test/src/gc_field_lists.act"
     ((gc_field_listsQ_Counter)(self))->count += total;
     #line 286 "test/src/gc_field_lists.act"
     ((gc_field_listsQ_Counter)(self))->ratio = (((double)(((double)((gc_field_listsQ_Counter)(self))->ratio) / 2.0)));
+    #line 287 "test/src/gc_field_lists.act"
     return $R_CONT(C_cont, toB_int(total));
 }
 $R gc_field_listsQ_L_7ContD___call__ (gc_field_listsQ_L_7Cont L_self, B_NoneType G_skip) {
@@ -1592,8 +1595,11 @@ gc_field_listsQ_L_7Cont gc_field_listsQ_L_7ContG_new(int64_t G_1, B_Iterator G_2
     return $tmp;
 }
 struct gc_field_listsQ_L_7ContG_class gc_field_listsQ_L_7ContG_methods;
+#line 284 "test/src/gc_field_lists.act"
 $R gc_field_listsQ_L_6C_8cont (B_Iterator N_2iter, gc_field_listsQ_Counter self, $Cont C_cont, int64_t C_9res, int64_t total) {
+    #line 284 "test/src/gc_field_lists.act"
     int64_t C_1pre = C_9res;
+    #line 284 "test/src/gc_field_lists.act"
     total += C_1pre;
     return $R_CONT((($Cont)gc_field_listsQ_L_7ContG_new(total, N_2iter, self, C_cont)), B_None);
 }
@@ -1657,6 +1663,7 @@ $R gc_field_listsQ_L_5C_6cont (B_Iterator N_2iter, gc_field_listsQ_Counter self,
     N_3maybe.just = N_3maybeG_next_iter->$class->__next__(N_3maybeG_next_iter, &N_3maybe.val);
     if (N_3maybe.just) {
         int64_t i = ((B_int)N_3maybe.val)->val;
+        #line 284 "test/src/gc_field_lists.act"
         return $AWAIT((($Cont)gc_field_listsQ_L_8ContG_new(total, N_2iter, self, C_cont)), ((B_Msg (*) ($WORD, int64_t))((gc_field_listsQ_Worker)(((gc_field_listsQ_Counter)(self))->CounterD_gc_field_listsD_wG_capture))->$class->work)(((gc_field_listsQ_Counter)(self))->CounterD_gc_field_listsD_wG_capture, i));
     }
     else {
@@ -1689,6 +1696,7 @@ gc_field_listsQ_L_10Cont gc_field_listsQ_L_10ContG_new(int64_t G_1, B_Iterator G
     return $tmp;
 }
 struct gc_field_listsQ_L_10ContG_class gc_field_listsQ_L_10ContG_methods;
+#line 283 "test/src/gc_field_lists.act"
 $R gc_field_listsQ_L_4C_4loop (B_Iterator N_2iter, gc_field_listsQ_Counter self, $Cont C_cont, B_NoneType C_5res, int64_t total) {
     if (true) {
         if (true) {
@@ -1724,6 +1732,7 @@ gc_field_listsQ_L_11proc gc_field_listsQ_L_11procG_new(gc_field_listsQ_Counter G
     return $tmp;
 }
 struct gc_field_listsQ_L_11procG_class gc_field_listsQ_L_11procG_methods;
+#line 272 "test/src/gc_field_lists.act"
 B_NoneType gc_field_listsQ_WorkerD___init__ (gc_field_listsQ_Worker self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
     ((B_Actor)self);
@@ -1731,9 +1740,12 @@ B_NoneType gc_field_listsQ_WorkerD___init__ (gc_field_listsQ_Worker self) {
 }
 #line 273 "test/src/gc_field_lists.act"
 $R gc_field_listsQ_WorkerD_workG_local (gc_field_listsQ_Worker self, $Cont C_cont, int64_t n) {
+    #line 274 "test/src/gc_field_lists.act"
     int64_t N_tmp = (((int64_t)(n * 2LL)));
+    #line 274 "test/src/gc_field_lists.act"
     return $R_CONT(C_cont, toB_int(N_tmp));
 }
+#line 273 "test/src/gc_field_lists.act"
 B_Msg gc_field_listsQ_WorkerD_work (gc_field_listsQ_Worker self, int64_t n) {
     return ((B_Msg)$ASYNC(((B_Actor)self), (($Cont)gc_field_listsQ_L_2procG_new(self, n))));
 }
@@ -1762,6 +1774,7 @@ gc_field_listsQ_Worker gc_field_listsQ_WorkerG_new() {
     return $tmp;
 }
 struct gc_field_listsQ_WorkerG_class gc_field_listsQ_WorkerG_methods;
+#line 276 "test/src/gc_field_lists.act"
 B_NoneType gc_field_listsQ_CounterD___init__ (gc_field_listsQ_Counter self, gc_field_listsQ_Worker w) {
     ACTON_STORE_ATTR(((gc_field_listsQ_Counter)(self)), CounterD_gc_field_listsD_wG_capture, w);
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
@@ -1778,9 +1791,12 @@ B_NoneType gc_field_listsQ_CounterD___init__ (gc_field_listsQ_Counter self, gc_f
 $R gc_field_listsQ_CounterD_runG_local (gc_field_listsQ_Counter self, $Cont C_cont, int64_t n) {
     #line 282 "test/src/gc_field_lists.act"
     int64_t total = 0LL;
+    #line 283 "test/src/gc_field_lists.act"
     B_range N_2iter = $rangeD_U_new(0LL, n, 1LL);
+    #line 283 "test/src/gc_field_lists.act"
     return gc_field_listsQ_L_4C_4loop((B_Iterator)N_2iter, self, C_cont, B_None, total);
 }
+#line 281 "test/src/gc_field_lists.act"
 B_Msg gc_field_listsQ_CounterD_run (gc_field_listsQ_Counter self, int64_t n) {
     return ((B_Msg)$ASYNC(((B_Actor)self), (($Cont)gc_field_listsQ_L_11procG_new(self, n))));
 }
@@ -1819,6 +1835,7 @@ gc_field_listsQ_Counter gc_field_listsQ_CounterG_new(gc_field_listsQ_Worker G_1)
     return $tmp;
 }
 struct gc_field_listsQ_CounterG_class gc_field_listsQ_CounterG_methods;
+#line 272 "test/src/gc_field_lists.act"
 gc_field_listsQ_Worker gc_field_listsQ_WorkerG_newact () {
     B_Actor N_construction_parent = $ConstructionBegin();
     gc_field_listsQ_Worker G_act;
@@ -1842,6 +1859,7 @@ gc_field_listsQ_Worker gc_field_listsQ_WorkerG_newact () {
     $ConstructionEnd(N_construction_parent);
     return G_act;
 }
+#line 276 "test/src/gc_field_lists.act"
 gc_field_listsQ_Counter gc_field_listsQ_CounterG_newact (gc_field_listsQ_Worker w) {
     B_Actor N_construction_parent = $ConstructionBegin();
     gc_field_listsQ_Counter G_act;

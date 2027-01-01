@@ -30,6 +30,7 @@ $R init_call_barrierQ_step ($Cont C_cont) {
     #line 9 "test/src/init_call_barrier.act"
     return $R_CONT(C_cont, B_None);
 }
+#line 17 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_L_1C_1cont ($Cont C_cont, B_NoneType C_2res) {
     return $R_CONT(C_cont, B_None);
 }
@@ -43,6 +44,7 @@ $Cont init_call_barrierQ_L_2ContD___deserialize__($Cont self, $Serial$state stat
     return $cont_restore(&init_call_barrierQ_L_2ContG_methods, self, state);
 }
 struct $ContClass init_call_barrierQ_L_2ContG_methods;
+#line 22 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_L_4C_5cont ($Cont C_cont, B_NoneType C_6res) {
     return $R_CONT(C_cont, B_None);
 }
@@ -56,7 +58,9 @@ $Cont init_call_barrierQ_L_5ContD___deserialize__($Cont self, $Serial$state stat
     return $cont_restore(&init_call_barrierQ_L_5ContG_methods, self, state);
 }
 struct $ContClass init_call_barrierQ_L_5ContG_methods;
+#line 21 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_L_3C_3cont ($Cont C_cont, init_call_barrierQ_Later self, B_NoneType C_4res) {
+    #line 22 "test/src/init_call_barrier.act"
     return (($R (*) (init_call_barrierQ_Base, $Cont))init_call_barrierQ_BaseG_methods.__init__)(acton_wbar_object(((init_call_barrierQ_Base)self), sizeof(struct init_call_barrierQ_Base)), $SKIPRES((($Cont)((init_call_barrierQ_L_5Cont)$Cont_R1_new(&init_call_barrierQ_L_5ContG_methods, C_cont)))));
 }
 $R init_call_barrierQ_L_6ContD___call__($Cont $closure, $WORD $result) {
@@ -118,6 +122,7 @@ B_NoneType init_call_barrierQ_DerivedG_init (init_call_barrierQ_Derived self) {
 }
 #line 16 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_DerivedD___init__ (init_call_barrierQ_Derived self, $Cont C_cont) {
+    #line 17 "test/src/init_call_barrier.act"
     return (($R (*) (init_call_barrierQ_Base, $Cont))init_call_barrierQ_BaseG_methods.__init__)(((init_call_barrierQ_Base)self), $SKIPRES((($Cont)((init_call_barrierQ_L_2Cont)$Cont_R1_new(&init_call_barrierQ_L_2ContG_methods, C_cont)))));
 }
 void init_call_barrierQ_DerivedD___serialize__ (init_call_barrierQ_Derived self, $Serial$state state) {
@@ -153,6 +158,7 @@ B_NoneType init_call_barrierQ_LaterG_init (init_call_barrierQ_Later self) {
 }
 #line 20 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_LaterD___init__ (init_call_barrierQ_Later self, $Cont C_cont) {
+    #line 21 "test/src/init_call_barrier.act"
     return init_call_barrierQ_step($SKIPRES((($Cont)((init_call_barrierQ_L_6Cont)$Cont_R2_new(&init_call_barrierQ_L_6ContG_methods, C_cont, self)))));
 }
 void init_call_barrierQ_LaterD___serialize__ (init_call_barrierQ_Later self, $Serial$state state) {
@@ -207,6 +213,7 @@ init_call_barrierQ_Renew init_call_barrierQ_RenewD___deserialize__ (init_call_ba
     return self;
 }
 struct init_call_barrierQ_RenewG_class init_call_barrierQ_RenewG_methods;
+#line 32 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_L_7C_7cont ($Cont C_cont, B_NoneType C_8res) {
     return $R_CONT(C_cont, B_None);
 }
@@ -222,6 +229,7 @@ $Cont init_call_barrierQ_L_8ContD___deserialize__($Cont self, $Serial$state stat
 struct $ContClass init_call_barrierQ_L_8ContG_methods;
 #line 31 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_reinit ($Cont C_cont, init_call_barrierQ_Base b) {
+    #line 32 "test/src/init_call_barrier.act"
     return (($R (*) (init_call_barrierQ_Base, $Cont))init_call_barrierQ_BaseG_methods.__init__)(acton_wbar_object(b, sizeof(struct init_call_barrierQ_Base)), $SKIPRES((($Cont)((init_call_barrierQ_L_8Cont)$Cont_R1_new(&init_call_barrierQ_L_8ContG_methods, C_cont)))));
 }
 #line 34 "test/src/init_call_barrier.act"

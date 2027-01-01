@@ -91,12 +91,15 @@ B_NoneType cptr_fieldsQ_HandleD___init__ (cptr_fieldsQ_Handle self, $WORD p) {
 }
 #line 17 "test/src/cptr_fields.act"
 B_NoneType cptr_fieldsQ_HandleD_set (cptr_fieldsQ_Handle self, $WORD p, $WORD q) {
+    #line 18 "test/src/cptr_fields.act"
     ACTON_STORE_ATTR(((cptr_fieldsQ_Handle)(self)), p, p);
+    #line 19 "test/src/cptr_fields.act"
     ACTON_STORE_ATTR(((cptr_fieldsQ_Handle)(self)), opt, q);
     return B_None;
 }
 #line 21 "test/src/cptr_fields.act"
 B_NoneType cptr_fieldsQ_HandleD_clear (cptr_fieldsQ_Handle self) {
+    #line 22 "test/src/cptr_fields.act"
     ((cptr_fieldsQ_Handle)(self))->opt = NULL;
     return B_None;
 }
@@ -156,12 +159,14 @@ int64_t cptr_fieldsQ__size ($WORD p) {
 */
 #line 33 "test/src/cptr_fields.act"
 B_list cptr_fieldsQ_handles ($WORD p, $WORD q) {
+    #line 34 "test/src/cptr_fields.act"
     B_list N_tmp = B_mk_list(3, toB_cptr(p) , toB_cptr(q) , B_None);
     #line 34 "test/src/cptr_fields.act"
     return N_tmp;
 }
 #line 36 "test/src/cptr_fields.act"
 $WORD cptr_fieldsQ_first (B_list xs) {
+    #line 37 "test/src/cptr_fields.act"
     $WORD N_1tmp = B_list_base_getitem(((B_list_base)xs), 0LL);
     #line 37 "test/src/cptr_fields.act"
     return N_1tmp;
@@ -172,18 +177,23 @@ int64_t cptr_fieldsQ_size_of (B_list xs) {
     $WORD q = fromB_cptr(((B_cptr (*) (B_list))cptr_fieldsQ_first)(xs));
     #line 41 "test/src/cptr_fields.act"
     if ($ISNOTNONE0(q)) {
+        #line 42 "test/src/cptr_fields.act"
         int64_t N_2tmp = cptr_fieldsQ__size(q);
         #line 42 "test/src/cptr_fields.act"
         return N_2tmp;
     }
+    #line 43 "test/src/cptr_fields.act"
     int64_t N_3tmp = -1LL;
     #line 43 "test/src/cptr_fields.act"
     return N_3tmp;
 }
 #line 45 "test/src/cptr_fields.act"
 bool cptr_fieldsQ_same ($WORD p, $WORD q) {
+    #line 46 "test/src/cptr_fields.act"
     bool V_same_12 = (q == p);
+    #line 46 "test/src/cptr_fields.act"
     bool V_same_13 = ((V_same_12) ? ((B_bool)((B_bool)toB_bool(V_same_12)))->val : (q == NULL));
+    #line 46 "test/src/cptr_fields.act"
     bool N_4tmp = V_same_13;
     #line 46 "test/src/cptr_fields.act"
     return N_4tmp;
@@ -192,6 +202,7 @@ bool cptr_fieldsQ_same ($WORD p, $WORD q) {
 B_str cptr_fieldsQ_describe (B_list ps, $WORD q) {
     B_Show W_describe_17 = (B_Show)B_ShowD_cptrG_witness;
     B_Show W_describe_4 = ((B_Show)cptr_fieldsQ_W_89module);
+    #line 49 "test/src/cptr_fields.act"
     B_str N_5tmp = B_str_add(B_strG_new(W_describe_4, ps), B_strG_new(W_describe_17, toB_cptr(q)));
     #line 49 "test/src/cptr_fields.act"
     return N_5tmp;
@@ -201,6 +212,7 @@ int64_t cptr_fieldsQ_nones (B_list xs) {
     struct B_IteratorD_list N_6iterG_iterator_storage;
     #line 52 "test/src/cptr_fields.act"
     int64_t n = 0LL;
+    #line 53 "test/src/cptr_fields.act"
     B_Iterator N_6iter = B_list_base_iter_init(&N_6iterG_iterator_storage, xs);
     #line 53 "test/src/cptr_fields.act"
     while (true) {
@@ -212,6 +224,7 @@ int64_t cptr_fieldsQ_nones (B_list xs) {
             x = fromB_cptr(N_7maybe.val);
             #line 54 "test/src/cptr_fields.act"
             if ($ISNONE0(x)) {
+                #line 55 "test/src/cptr_fields.act"
                 n += 1LL;
             }
         }
@@ -226,6 +239,7 @@ int64_t cptr_fieldsQ_nones (B_list xs) {
 $WORD cptr_fieldsQ_kept ($WORD p) {
     #line 59 "test/src/cptr_fields.act"
     volatile $WORD q = NULL;
+    #line 60 "test/src/cptr_fields.act"
     B_BaseException N_10x;
     {
         struct JumpBuf $frame;
@@ -253,6 +267,7 @@ $WORD cptr_fieldsQ_kept ($WORD p) {
 }
 #line 67 "test/src/cptr_fields.act"
 bool cptr_fieldsQ_truth ($WORD p) {
+    #line 68 "test/src/cptr_fields.act"
     bool N_11tmp = B_valueD___bool__(((B_value)toB_cptr(p)));
     #line 68 "test/src/cptr_fields.act"
     return N_11tmp;
@@ -314,6 +329,7 @@ $proc cptr_fieldsQ_L_3procD___deserialize__($proc self, $Serial$state state) {
     return $proc0_restore(&cptr_fieldsQ_L_3procG_methods, self, state);
 }
 struct $Proc0Class cptr_fieldsQ_L_3procG_methods;
+#line 70 "test/src/cptr_fields.act"
 B_NoneType cptr_fieldsQ_ConnD___init__ (cptr_fieldsQ_Conn self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
     ((B_Actor)self);
@@ -338,15 +354,20 @@ $R cptr_fieldsQ_ConnD__on_closeG_local (cptr_fieldsQ_Conn self, $Cont C_cont, $W
 }
 #line 80 "test/src/cptr_fields.act"
 $R cptr_fieldsQ_ConnD_closedG_local (cptr_fieldsQ_Conn self, $Cont C_cont) {
+    #line 81 "test/src/cptr_fields.act"
     bool N_12tmp = $ISNONE0((($WORD)((cptr_fieldsQ_Conn)(self))->_h));
+    #line 81 "test/src/cptr_fields.act"
     return $R_CONT(C_cont, toB_bool(N_12tmp));
 }
+#line 73 "test/src/cptr_fields.act"
 B_Msg cptr_fieldsQ_ConnD__on_open (cptr_fieldsQ_Conn self, $WORD h) {
     return $ASYNC(((B_Actor)self), (($Cont)cptr_fieldsQ_L_1procG_new(self, h)));
 }
+#line 76 "test/src/cptr_fields.act"
 B_Msg cptr_fieldsQ_ConnD__on_close (cptr_fieldsQ_Conn self, $WORD h) {
     return $ASYNC(((B_Actor)self), (($Cont)cptr_fieldsQ_L_2procG_new(self, h)));
 }
+#line 80 "test/src/cptr_fields.act"
 B_Msg cptr_fieldsQ_ConnD_closed (cptr_fieldsQ_Conn self) {
     return ((B_Msg)$ASYNC(((B_Actor)self), (($Cont)((cptr_fieldsQ_L_3proc)$Proc0_R1_new(&cptr_fieldsQ_L_3procG_methods, self)))));
 }
@@ -378,6 +399,7 @@ cptr_fieldsQ_Conn cptr_fieldsQ_ConnG_new() {
     return $tmp;
 }
 struct cptr_fieldsQ_ConnG_class cptr_fieldsQ_ConnG_methods;
+#line 70 "test/src/cptr_fields.act"
 cptr_fieldsQ_Conn cptr_fieldsQ_ConnG_newact () {
     B_Actor N_construction_parent = $ConstructionBegin();
     cptr_fieldsQ_Conn G_act;

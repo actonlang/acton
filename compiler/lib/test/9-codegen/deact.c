@@ -175,13 +175,17 @@ $ShowTuple deactQ_W_349module;
 B_ShowD_int deactQ_W_1module;
 B_Show deactQ_W_Apa_550;
 $ShowTuple deactQ_W_445module;
+#line 7 "test/src/deact.act"
 $R deactQ_L_1C_2cont ($action cb, $Cont C_cont, int64_t C_3res) {
+    #line 7 "test/src/deact.act"
     int64_t C_1pre = C_3res;
     #line 7 "test/src/deact.act"
     int64_t v = C_1pre;
     #line 8 "test/src/deact.act"
     B_Msg m = ((B_Msg)((B_Msg (*) ($WORD, B_int))(($action)(cb))->$class->__asyn__)(cb, toB_int(2LL)));
+    #line 9 "test/src/deact.act"
     int64_t N_1tmp = (((int64_t)(v * 10LL)));
+    #line 9 "test/src/deact.act"
     return $R_CONT(C_cont, toB_int(N_1tmp));
 }
 $R deactQ_L_2ContD___call__($Cont $closure, $WORD $result) {
@@ -195,6 +199,7 @@ $Cont deactQ_L_2ContD___deserialize__($Cont self, $Serial$state state) {
     return $cont_restore(&deactQ_L_2ContG_methods, self, state);
 }
 struct $ContClass deactQ_L_2ContG_methods;
+#line 15 "test/src/deact.act"
 $R deactQ_L_3C_4cont (B_Show W_Apa_191, $Cont C_cont, B_NoneType C_5res) {
     #line 16 "test/src/deact.act"
     ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_191, $NEWTUPLE(1, ((B_str)&deactQ_str$0)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
@@ -319,6 +324,7 @@ $R deactQ_L_13myproc (B_Show W_Apa_455, deactQ_main self, $Cont C_cont, int64_t 
         #line 31 "test/src/deact.act"
         ((B_Msg (*) ($WORD, int64_t))((B_Env)(((deactQ_main)(self))->mainD_deactD_envG_capture))->$class->exit)(((deactQ_main)(self))->mainD_deactD_envG_capture, 0LL);
     }
+    #line 32 "test/src/deact.act"
     return $R_CONT(C_cont, toB_int(i));
 }
 B_Msg deactQ_L_15actionD___asyn__($action $closure, $WORD $arg1) {
@@ -394,6 +400,7 @@ deactQ_L_20action deactQ_L_20actionG_new(B_Show G_1, deactQ_main G_2) {
     return $tmp;
 }
 struct deactQ_L_20actionG_class deactQ_L_20actionG_methods;
+#line 38 "test/src/deact.act"
 $R deactQ_L_18C_6cont (B_Show W_Apa_455, deactQ_Apa a, deactQ_main self, B_Show W_Apa_397, $Cont C_cont, int64_t C_7res) {
     #line 38 "test/src/deact.act"
     int64_t r = C_7res;
@@ -429,6 +436,7 @@ $proc deactQ_L_22procD___deserialize__($proc self, $Serial$state state) {
     return $proc0_restore(&deactQ_L_22procG_methods, self, state);
 }
 struct $Proc0Class deactQ_L_22procG_methods;
+#line 1 "test/src/deact.act"
 B_NoneType deactQ_ApaD___init__ (deactQ_Apa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
     ((B_Actor)self);
@@ -450,7 +458,9 @@ $R deactQ_ApaD_computeG_local (deactQ_Apa self, $Cont C_cont, $action cb) {
     B_Show W_Apa_55 = ((B_Show)deactQ_W_349module);
     #line 6 "test/src/deact.act"
     ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_55, $NEWTUPLE(1, ((B_str)&deactQ_str$5)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
+    #line 7 "test/src/deact.act"
     $action N_function = cb;
+    #line 7 "test/src/deact.act"
     return $AWAIT((($Cont)((deactQ_L_2Cont)$Cont_R2_new(&deactQ_L_2ContG_methods, cb, C_cont))), ((B_Msg)((B_Msg (*) ($WORD, B_int))(($action)(N_function))->$class->__asyn__)(N_function, toB_int(1LL))));
 }
 #line 10 "test/src/deact.act"
@@ -459,24 +469,31 @@ $R deactQ_ApaD_noticeG_local (deactQ_Apa self, $Cont C_cont, int64_t i) {
     B_Show W_Apa_131 = ((B_Show)deactQ_W_349module);
     #line 11 "test/src/deact.act"
     ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_131, $NEWTUPLE(1, ((B_str)&deactQ_str$6)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
+    #line 12 "test/src/deact.act"
     int64_t N_2tmp = (((int64_t)(i + 1LL)));
+    #line 12 "test/src/deact.act"
     return $R_CONT(C_cont, toB_int(N_2tmp));
 }
 #line 14 "test/src/deact.act"
 $R deactQ_ApaD___startup__G_local (deactQ_Apa self, $Cont C_cont) {
     B_Show W_Apa_223 = (B_Show)B_ShowD_strG_witness;
     B_Show W_Apa_191 = ((B_Show)deactQ_W_349module);
+    #line 15 "test/src/deact.act"
     return (($R (*) ($WORD, $Cont, $action))((deactQ_Apa)(self))->$class->setupG_local)(self, $SKIPRES((($Cont)((deactQ_L_4Cont)$Cont_R2_new(&deactQ_L_4ContG_methods, W_Apa_191, C_cont)))), (($action)((deactQ_L_6action)$Action_R1_new(&deactQ_L_6actionG_methods, self))));
 }
+#line 2 "test/src/deact.act"
 B_Msg deactQ_ApaD_setup (deactQ_Apa self, $action cb) {
     return $ASYNC(((B_Actor)self), (($Cont)((deactQ_L_7proc)$Proc0_R2_new(&deactQ_L_7procG_methods, self, cb))));
 }
+#line 5 "test/src/deact.act"
 B_Msg deactQ_ApaD_compute (deactQ_Apa self, $action cb) {
     return ((B_Msg)$ASYNC(((B_Actor)self), (($Cont)((deactQ_L_8proc)$Proc0_R2_new(&deactQ_L_8procG_methods, self, cb)))));
 }
+#line 10 "test/src/deact.act"
 B_Msg deactQ_ApaD_notice (deactQ_Apa self, int64_t i) {
     return ((B_Msg)$ASYNC(((B_Actor)self), (($Cont)deactQ_L_9procG_new(self, i))));
 }
+#line 14 "test/src/deact.act"
 B_Msg deactQ_ApaD___startup__ (deactQ_Apa self) {
     return $ASYNC(((B_Actor)self), (($Cont)((deactQ_L_10proc)$Proc0_R1_new(&deactQ_L_10procG_methods, self))));
 }
@@ -505,6 +522,7 @@ deactQ_Apa deactQ_ApaG_new() {
     return $tmp;
 }
 struct deactQ_ApaG_class deactQ_ApaG_methods;
+#line 18 "test/src/deact.act"
 B_NoneType deactQ_BepaD___init__ (deactQ_Bepa self) {
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
     ((B_Actor)self);
@@ -516,7 +534,9 @@ $R deactQ_BepaD_callbackG_local (deactQ_Bepa self, $Cont C_cont, int64_t i) {
     B_Show W_Apa_239 = ((B_Show)deactQ_W_445module);
     #line 20 "test/src/deact.act"
     ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_239, $NEWTUPLE(2, ((B_str)&deactQ_str$7), toB_int(i)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
+    #line 21 "test/src/deact.act"
     int64_t N_5tmp = (((int64_t)(i + 1LL)));
+    #line 21 "test/src/deact.act"
     return $R_CONT(C_cont, toB_int(N_5tmp));
 }
 #line 23 "test/src/deact.act"
@@ -527,9 +547,11 @@ $R deactQ_BepaD___startup__G_local (deactQ_Bepa self, $Cont C_cont) {
     ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_278, $NEWTUPLE(1, ((B_str)&deactQ_str$8)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     return $R_CONT(C_cont, B_None);
 }
+#line 19 "test/src/deact.act"
 B_Msg deactQ_BepaD_callback (deactQ_Bepa self, int64_t i) {
     return ((B_Msg)$ASYNC(((B_Actor)self), (($Cont)deactQ_L_11procG_new(self, i))));
 }
+#line 23 "test/src/deact.act"
 B_Msg deactQ_BepaD___startup__ (deactQ_Bepa self) {
     return $ASYNC(((B_Actor)self), (($Cont)((deactQ_L_12proc)$Proc0_R1_new(&deactQ_L_12procG_methods, self))));
 }
@@ -558,6 +580,7 @@ deactQ_Bepa deactQ_BepaG_new() {
     return $tmp;
 }
 struct deactQ_BepaG_class deactQ_BepaG_methods;
+#line 26 "test/src/deact.act"
 B_NoneType deactQ_mainD___init__ (deactQ_main self, B_Env env) {
     ACTON_STORE_ATTR(((deactQ_main)(self)), mainD_deactD_envG_capture, env);
     ((B_NoneType (*) (B_Actor))B_ActorG_methods.__init__)(acton_wbar_object(((B_Actor)self), sizeof(struct B_Actor)));
@@ -579,8 +602,10 @@ $R deactQ_mainD___startup__G_local (deactQ_main self, $Cont C_cont) {
     ((B_Msg (*) ($WORD, $action))((deactQ_Apa)(a))->$class->setup)(a, (($action)((deactQ_L_15action)$Action_R1_new(&deactQ_L_15actionG_methods, a))));
     #line 37 "test/src/deact.act"
     B_Msg x = ((B_Msg (*) ($WORD, $action))((deactQ_Apa)(a))->$class->compute)(a, (($action)((deactQ_L_17action)$Action_R1_new(&deactQ_L_17actionG_methods, b))));
+    #line 38 "test/src/deact.act"
     return $AWAIT((($Cont)((deactQ_L_21Cont)$Cont_R5_new(&deactQ_L_21ContG_methods, W_Apa_455, a, self, W_Apa_397, C_cont))), x);
 }
+#line 27 "test/src/deact.act"
 B_Msg deactQ_mainD___startup__ (deactQ_main self) {
     return $ASYNC(((B_Actor)self), (($Cont)((deactQ_L_22proc)$Proc0_R1_new(&deactQ_L_22procG_methods, self))));
 }
@@ -611,6 +636,7 @@ deactQ_main deactQ_mainG_new(B_Env G_1) {
     return $tmp;
 }
 struct deactQ_mainG_class deactQ_mainG_methods;
+#line 1 "test/src/deact.act"
 deactQ_Apa deactQ_ApaG_newact () {
     B_Actor N_construction_parent = $ConstructionBegin();
     deactQ_Apa G_act;
@@ -634,6 +660,7 @@ deactQ_Apa deactQ_ApaG_newact () {
     $ConstructionEnd(N_construction_parent);
     return G_act;
 }
+#line 18 "test/src/deact.act"
 deactQ_Bepa deactQ_BepaG_newact () {
     B_Actor N_construction_parent = $ConstructionBegin();
     deactQ_Bepa G_act;
@@ -657,6 +684,7 @@ deactQ_Bepa deactQ_BepaG_newact () {
     $ConstructionEnd(N_construction_parent);
     return G_act;
 }
+#line 26 "test/src/deact.act"
 deactQ_main deactQ_mainG_newact (B_Env env) {
     B_Actor N_construction_parent = $ConstructionBegin();
     deactQ_main G_act;
