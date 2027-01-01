@@ -31,20 +31,16 @@ import qualified Data.List
 import qualified Data.HashSet as HashSet
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map as Map
-import qualified Data.Set as Set
-import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Int (Int64)
 import Data.Word (Word8)
 import Data.Char (chr, isDigit)
 import Numeric (showHex)
-import qualified Acton.Env
 import Utils
 import Pretty
 import Acton.Syntax
 import Acton.Names
 import Acton.Builtin
 import Acton.BuiltinCalls
-import Acton.Printer
 import Acton.Prim
 import Acton.NameInfo
 import Acton.Env
@@ -61,12 +57,11 @@ import qualified Acton.ZigSyntax as Z
 import Acton.LoopOpt (isNormalizedForIterator, RangeBounds(..))
 import qualified Acton.LoopOpt as Loop
 import qualified Acton.ZigGen as Kernel
-import Control.Monad (foldM, guard)
+import Control.Monad (foldM)
 import Control.Monad.State.Strict (State, get, modify, put, runState)
 import Acton.CodeGen ( GenEnv, genEnv, gdefine, ldefine, classdefine, setRet,
-                       isGlobal, isDefined, excludeDefined, excludeLocalDefined, localDefined,
+                       isGlobal, excludeDefined, excludeLocalDefined, localDefined,
                        modNames, exposeMsg, exposeMsg', methodname, tableName, witName, conName,
-                       qnSuperClass, classKW, classnameKW, superclassKW, componentsKW,
                        initFlag, mkCident, unCreserved, class_id,
                        boxedRepType, isUnboxedRep, unboxedVar, unboxedField,
                        rawExpr, boxedExpr,
@@ -1494,7 +1489,7 @@ declCon env n q b
                                         zExport env (Derived n suffixNew) ] ++
                                       optionalCon
   | otherwise                       = []
-  where TFun _ fx r _ t             = sctype $ fst $ schemaOf env (eVar n)
+  where TFun _ _ r _ t              = sctype $ fst $ schemaOf env (eVar n)
         tc                          = TC (NoQ n) (map tVar $ qbound q)
         tObj                        = tCon tc
         -- The struct of an .ext.zig is another type than the one that this
@@ -3126,12 +3121,10 @@ dotCastTy env ent ts e n
     not (CG.needsPrimCallableCast t0 n) = Nothing
   | otherwise                       = Just gen_t
   where t0                          = typeOf env e
-        (argsubst, c0, rtc)         = case t0 of
-                                         TCon _ tc -> let (s,c) = splitTC env tc in (s, c, tc)
-                                         TVar _ tv -> let tc = findTVBound env tv
-                                                          (s,c) = splitTC env tc
-                                                      in (s, c, tc)
-                                         TTuple{}  -> ([], cValue, cValue)
+        (c0, rtc)                   = case t0 of
+                                         TCon _ tc -> (snd (splitTC env tc), tc)
+                                         TVar _ tv -> let tc = findTVBound env tv in (snd (splitTC env tc), tc)
+                                         TTuple{}  -> (cValue, cValue)
         (sc, dec)                   = findAttr' env c0 n
         t1                          = exposeMsg' (sctype sc)
         gen_t                       = zFunPtrTypeNN env $ vsubst (qbound (scbind sc) `zip` ts) $
@@ -3149,13 +3142,13 @@ expAs env t' e
   | CG.containsGeneratedMethodCall env e = e
   | Just dt <- CG.directMethodCallResult env e = adjust dt t' e
   | otherwise                       = adjust t t' e'
-  where (t, fx, e')                 = qType env adjust e
+  where (t, _, e')                  = qType env adjust e
 
 genExp' env e
   | CG.containsGeneratedMethodCall env e = gen env e
   | Just _ <- CG.directMethodCallResult env e = gen env e
   | otherwise                       = gen env e'
-  where (t, fx, e')                 = qType env adjust e
+  where (_, _, e')                  = qType env adjust e
 
 genBoxed env t e
   | boxedRepType t == tFixed8       = fromVector env e

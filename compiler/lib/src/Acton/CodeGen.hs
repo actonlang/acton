@@ -25,7 +25,6 @@ import qualified Data.Set
 import qualified Data.HashSet as HashSet
 import qualified Data.List
 import qualified Data.Map.Strict as Map
-import qualified Acton.Env
 import Utils
 import Pretty
 import Acton.Syntax
