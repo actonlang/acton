@@ -1131,7 +1131,7 @@ instance InfEnv Decl where
             nativeCapture _ = False
 
 
-    infEnv env (Class l n q us b fin ddoc)
+    infEnv env (Class l n q us ss fin ddoc)
       | u:_ <- us, isClass env (tcname u), isFinal env (tcname u)
                                         = err (loc u) ("Cannot inherit from final class " ++ prstr (simp env (tcname u)))
       | not $ null ps                   = notYet (loc n) "Classes with direct extensions"
@@ -1161,6 +1161,13 @@ instance InfEnv Decl where
             q'                          = selfQuant (NoQ n) q
             props te0                   = [ Signature l0 [n] sc Property | (n,NSig sc Property _) <- te0 ]
             tc                          = TC (NoQ n) (map tVar $ qbound q)
+            -- A signature of function type declares a method, unless __init__ assigns the name
+            b                           = concatMap inferDeco ss
+            inferDeco (Signature l ns sc@(TSchema _ [] TFun{}) NoDec)
+                                        = [ Signature l [n] sc (if n `elem` initialized then Property else NoDec) | n <- ns ]
+            inferDeco s                 = [s]
+            initialized                 = [ x | Just (self,body,_) <- [findInitMethod ss], x <- inferClassAttributes self body,
+                                                x `notElem` dom te' ++ methods ss ]
             b0                          = addGetAttr (initComplement env n as b)
             -- Synthesize an empty-bodied reflective attribute getter
             --   pure def __get_attr__(self, name: str) -> ?value: return None

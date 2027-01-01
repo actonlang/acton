@@ -1,0 +1,17 @@
+[error Type error]: Attribute 'f' is not initialized in TestClass.__init__
+     +--> uninit_function_attr.act@4:5-7:1
+     |
+   1 |    class TestClass(object):
+     :    ^-----------------------
+     :    `- In class TestClass
+   2 |        f: () -> int
+     :        ^ 
+     :        `- Attribute 'f' is defined here
+     :
+   4 | +>     def __init__(self, x: bool):
+   5 | |          if x:
+   6 | |              self.f = lambda: 1
+   7 | |> 
+     : | 
+     : `- Attribute 'f' is not initialized in __init__
+-----+
