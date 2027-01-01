@@ -241,7 +241,7 @@ fn readClockData(_: ?*Timer) callconv(.c) void {
     sys.readClock();
 }
 
-fn extInit() callconv(.c) void {
+pub fn __ext_init__() callconv(.c) void {
     if (c.fopen("/proc/sys/kernel/random/boot_id", "r")) |boot_id| {
         var buf: [64]u8 = @splat(0);
         if (c.fread(&buf, 1, buf.len, boot_id) > 0) {
@@ -311,7 +311,7 @@ pub fn gmtime(seconds: i64) callconv(.c) *Tuple {
 }
 
 pub const c_exports = .{
-    .{ "timeQ___ext_init__", &extInit },
+    .{ "timeQ___ext_init__", &__ext_init__ },
     .{ "timeQ__get_incarnation", &_get_incarnation },
     .{ "timeQ_get_monotonic", &get_monotonic },
     .{ "timeQ_monotonic_ns", &monotonic_ns },
