@@ -9,33 +9,117 @@
   collections. [#3617]
 
 ### Compiler & Build
+- Generate and compile Zig by default, including project modules,
+  dependencies, base, and std. Use `--c-codegen` to select C instead;
+  build-time module generators use the selected backend too.
+  Optimized loops over `array[float]` and `matrix[float]` check bounds before
+  entering the fast path and preserve accumulation order, falling back to
+  checked accesses when guards fail.
+  Dense fused matrix products can use SME on supported Apple silicon.
+  [#3646] [#3653] [#3664]
+- Speed up eligible generic numerical functions by compiling private
+  implementations for `int` and `float`. Loops can use unboxed arithmetic,
+  comparisons, and array, matrix, or `FixedArray` accesses with either
+  backend. Each call checks its protocol implementations once and uses
+  the original generic function when they differ from the builtins.
+  Integer true division also keeps its floating-point result type in
+  comparisons and enclosing calls. [#3663]
+- Generate Zig faster and make it easier to inspect: each class groups
+  its fields, methods, and constructor in one struct, and a syntax-aware
+  printer omits unused variables, unnecessary parameter copies, and excess
+  parentheses. [#3659] [#3662]
+- Shorten debug builds of large generated Zig modules with many string
+  and list literals. Reduce repeated inlining and helper debug information,
+  and update the bundled Zig to compile inlined calls faster. [#3666] [#3667]
+- Compile cross-module calls to overridden methods and functions with
+  explicit signatures using their declared interface types. Avoid generated
+  name collisions with attributes named `class` and captured variables or
+  functions named `fields`, `obj`, `state`, or `self`. [#3664]
+- Implement native function and method bodies in `<module>.ext.zig` beside
+  the Acton source, as an alternative to `.ext.c`. Incremental builds and
+  watch mode track imported and embedded project files too. `std.fixedarray`
+  now uses this extension path. [#3645]
 - Make debug programs smaller and quicker to build by loading base and its
   bundled C libraries from one cached shared library, `libActon`, per build
   configuration. This is the default for native macOS and Linux builds,
-  except musl targets. [#3626]
+  except musl targets. Undefined-behavior sanitizer handlers are shared too,
+  further reducing the size of small debug executables. [#3626] [#3628]
 - Reuse compiled base and bundled C libraries across projects in different
   directories, reducing the cost of building a new project. Zig now runs
   in the build root, `out/zig`, so library cache keys no longer depend on the
   project's absolute path. [#3618]
-- Update the bundled Zig to `0.18.0-dev.1240+acton.10`, fixing incorrect
+- Update the bundled Zig to `0.18.0-dev.1240+acton.11`, fixing incorrect
   one-character strings in project dynamic libraries on macOS, where
   `"k" + "e" + "pt"` could become `"kkpt"`. C-header translation also handles
   inline assembly memory barriers, vector subscripts, same-width integer
-  casts, and `__builtin_classify_type`. [#3621] [#3627]
+  casts, and `__builtin_classify_type`. [#3621] [#3627] [#3667]
 - Pack generated class instances more tightly by placing each class's
   pointer fields before its optional and other scalar fields, after the
   inherited fields. Closures and continuations use the same ordering for
   captured values. [#3616]
 - Check the layouts, function declarations, variable sizes, and constants
   shared by base's Zig code and C headers when building base. Mismatches in
-  the checked declarations now stop the build. [#3624]
+  the checked declarations now stop the build. Field checks also distinguish
+  pointers from scalars, catching mismatches that could give the collector
+  an incorrect object layout. Extend the checks to standard-library Zig
+  extensions, declarations from their native dependencies, and builtin
+  collection layouts. [#3624] [#3630] [#3645] [#3655] [#3660] [#3668]
+- Fix x86_64 Linux builds of base and std failing with
+  `c_checks_copy: two different sets of checks` after a source change.
+  [#3660]
+- Compile assignments to `FixedArray[8, float]` attributes correctly on
+  x86_64 with the C backend. [#3646]
 
 ### CLI & Project Workflow
+- Resolve project modules and imports in `acton doc` as in `acton build`,
+  including when run from a subdirectory. Fetch dependencies only when an
+  imported package's interface is needed. HTML pages link project types to
+  their definitions without linking to absent dependency or system pages.
+  [#3648]
 - Add `--static` to embed base in a debug program so it can be copied
   without the cached `libActon`. System libraries remain runtime
   dependencies. [#3626]
 
 ### Standard Library
+- Speed up checked list reads and builtin list iteration with both
+  backends. Direct loops over a list inline each iterator step while
+  preserving negative indices, bounds errors, and changes made to the list
+  during iteration. Named and generic iterators retain normal dispatch.
+  [#3657] [#3661]
+- Speed up list repetition, reversal, appending, and sorting with Zig
+  implementations of lists and timsort. Repetition copies progressively
+  larger blocks, and sorting remains stable. Formatting a list no longer
+  writes past a temporary array when an element's `repr` appends to the
+  list. [#3668]
+- Speed up `flatdict` lookups, iteration, and formatting with a Zig
+  implementation, preserving table order and serialized data. [#3658]
+- Make repeated `reconnect()` calls on TCP and TLS connections start only
+  the latest requested connection, preventing leaked TCP connections and
+  lost TLS writes. A later `close()`, or `abort()` for TCP, cancels a pending
+  reconnect. [#3656]
+- Return complete IPv6 addresses from DNS lookups, including addresses
+  with all 39 characters. Report a failed TLS write once and detach the
+  closed connection from its actor. Programs using `net` now link for
+  `x86_64-windows-gnu`. [#3655]
+- Make `std.random.randint(min, max)` draw uniformly from `[min, max)`
+  using the same generator as `env.random`, including ranges wider than a
+  signed 64-bit integer can hold. Empty or reversed ranges now raise
+  `ValueError` instead of dividing by zero. [#3655]
+- Speed up file reads and JSON and XML encoding while moving base and
+  standard-library native extensions to Zig. The ports also cover logging,
+  networking, time, testing, codecs, compression, cryptographic helpers,
+  regular expressions, and terminal support. [#3655]
+- Speed up `array` iteration and integer element access, `bitarray` indexing
+  and logical operations, and `bitset` set operations. These builtins now
+  use Zig implementations with hot native operations kept inline. [#3641]
+- Speed up dictionary and set operations, scalar hashing, and tuple
+  comparisons with Zig implementations of builtin functions, hashing, and
+  protocol witnesses. Existing hashes and iteration order are preserved.
+  [#3636]
+- Speed up decimal formatting of `bigint` values and reduce its temporary
+  allocations. Converting an infinite float to `bigint` now clamps to signed
+  64-bit limits, and NaN converts to zero, instead of trapping in debug
+  builds. [#3638]
 - Make `freeze()` copy lists, dictionaries, and sets into independent
   `ilist`, `idict`, and `iset` values. The source and its aliases remain
   usable; later mutations cannot change the frozen collection or invalidate
@@ -52,12 +136,34 @@
 - Raise `ValueError` when an `idict` or `iset` exhausts its 32-bit entry
   positions, fixing an incorrectly constructed `IndexError` that could read
   beyond the exception when displayed. [#3623]
+- Iterate `range` values correctly when the distance between start and stop
+  exceeds the signed 64-bit limit, including a step of `-9223372036854775808`.
+  Such ranges no longer appear empty or yield values in the wrong direction.
+  [#3629]
+- Raise `IndexError` for writes to empty integer and float arrays through
+  generic functions, instead of trapping on a null buffer in debug and
+  `--safe` builds. [#3654]
 
 ### Runtime
+- Shorten garbage-collection pauses by letting idle marker threads help
+  walk thread-local free lists before scanning stacks. The existing
+  `gc_bytes_per_marker` setting also controls how many threads join this
+  walk; small walks stay on the collecting thread. [#3632]
 - Reduce garbage-collector marking overhead for objects with one to seven
   leading pointer fields followed by scalars. Their allocation kind
   identifies the pointer words directly, avoiding a class-descriptor lookup
   for each object marked. [#3619]
+- Allocate bytearrays, lists, dictionaries, sets, `flatdict` objects, and
+  their iterators using pointer-count allocation kinds. Length, capacity,
+  and element-count fields no longer retain unrelated objects whose
+  addresses match those numbers. [#3639] [#3643]
+- Deserialize complex numbers, including those nested in collections,
+  without crashing on an unregistered class. [#3633]
+- Move exception formatting, class registration, function and closure
+  support, serialization, and core tuple, None, pointer, cell, and iterator
+  helpers to Zig, preserving Acton behavior and serialized formats. Port
+  environment services, runtime statistics, and process support too.
+  [#3630] [#3634] [#3640] [#3642] [#3655]
 
 ### Packages & Distribution
 - Date Debian packages with their build time so upgrades replace source
@@ -66,16 +172,66 @@
   [#3620]
 
 ### Documentation
+- Show source type parameters and annotations consistently in HTML,
+  Markdown, and terminal API documentation, filling gaps with inferred
+  types. HTML highlights uses of a generic parameter and shows its
+  constraints on hover or keyboard focus; compatible terminals use the
+  HTML light or dark palette while honoring `NO_COLOR`. [#3647]
+- Preserve the relative indentation of docstring examples when parsing,
+  printing, and rendering documentation. Add descriptions and examples for
+  builtin functions, classes, and protocols, and render HTML paragraphs,
+  lists, and code blocks without losing their layout. [#3649] [#3650]
 - Document how to write Zig code in base, including shared C declarations,
   automatic layout checks, allocation, and exception handling. Update the
-  memory guide for pointer-count allocation kinds. [#3619] [#3624] [#3625]
+  memory guide for pointer-count allocation kinds, including mutable
+  collections. Explain pointer-field checks and how shared closure fields
+  and protocol witnesses are checked against C headers. Cover Zig extensions
+  outside base, their build dependencies, and native I/O resource lifetimes.
+  [#3619] [#3624] [#3625] [#3630] [#3634] [#3636] [#3639] [#3643] [#3645] [#3655]
+- Describe the struct and method organization of builtin and generated Zig
+  types, native class layout checks, the default Zig backend and C fallback,
+  and how generic numerical functions select specialized implementations.
+  [#3658] [#3659] [#3660] [#3663] [#3664]
+- Describe parallel free-list walks and their use of `gc_bytes_per_marker`
+  and `GC_BYTES_PER_MARKER` in the build-options guide. [#3632]
 
 ### Testing & CI
+- Run the automatic program tests with the default Zig backend, and also
+  with `--c-codegen` on macOS arm64 and Linux x86_64. Add C/Zig output
+  comparisons, backend-switching and native layout checks, and coverage of
+  optimized numerical loops, generic specialization and fallback, list
+  mutation during iteration, and generated Zig syntax.
+  [#3646] [#3653] [#3657] [#3659] [#3661] [#3662] [#3663] [#3664] [#3668]
+- Cover Zig extension dependencies, documentation signatures and project
+  imports, file operations, JSON formatting, random range boundaries, long
+  IPv6 addresses, and cancellation of pending reconnects.
+  [#3645] [#3647] [#3648] [#3650] [#3655] [#3656]
 - Reuse the user's Zig caches in tests that isolate their home directory,
   avoiding repeated compilation of base and the bundled C libraries.
   [#3618]
+- Reduce copying in the immutable-list tests and reuse existing static
+  builds in shared-library tests, shortening runs with the write-barrier
+  checker. Wait for the child process's exception before exiting in the
+  string-node test, fixing an intermittent empty-stderr failure.
+  [#3628] [#3635] [#3637]
+- Cover native exception formatting and `finally` control flow, shared and
+  cyclic serialized objects, malformed serialized rows, complex-number
+  round trips, ranges at 64-bit limits, and mutable collection allocation
+  kinds. [#3629] [#3630] [#3633] [#3634] [#3639]
 
 ### Compatibility Notes
+- Remove `--zig-codegen` and the earlier experimental `--loop-backend=zig`
+  option: Zig is now the default for the whole program, including optimized
+  numerical loops. Use the temporary `--c-codegen` fallback when C output
+  is needed. [#3653] [#3664]
+- With the default Zig backend, native class layouts must be defined in
+  Acton or the module's `.ext.zig`; move layouts from `.ext.c` or build with
+  `--c-codegen`. A struct in `.ext.zig` must keep the declared Acton
+  attributes before private fields; such classes cannot be subclassed.
+  Functions and methods in `.ext.c` remain supported. [#3646] [#3659] [#3664]
+- Debuggers and backtraces show generated Zig files and lines. Inlined
+  runtime helpers omit their own debug information; use the caller's
+  generated-module location when stepping through them. [#3646] [#3664] [#3667]
 - Debug programs on supported native targets need the cached `libActon` at
   runtime. Rebuild them after clearing the cache, or use `--static` before
   copying a program on its own. `--safe`, `--fast`, and `--small` builds,
@@ -86,6 +242,23 @@
   extensions against the matching headers. Update positional struct
   initializers and code that assumes field offsets. Constructor arguments
   and serialized attributes retain their source order. [#3614] [#3616]
+- Native extensions: the internal file-serialization helpers
+  `$write_serialized`, `$read_serialized`, `$serialize_file`, and
+  `$deserialize_file`, the `$ROWLISTHEADER` type, and the `B_HashableD_WORD`
+  declarations are no longer provided. [#3634]
+- Native extensions: use `toB_bigint()` instead of accessing the removed
+  `B_bigint_strs` array. The shared `bigint` values 0 to 255 are now read-only.
+  [#3638]
+- Native extensions: the internal `$TableG_new`, `$TableG_init_classes`,
+  `acton_gc_entries_descriptor`, `acton_gc_hash_key_value`, `B_flatdict_bool`,
+  and `B_flatdict_tableG_classes` symbols are removed. `B_list_base` now
+  aliases `B_list`; use `struct B_list` instead of `struct B_list_base`.
+  The internal `B_list_base_str`, `B_IteratorD_listG_new`, and `B_tim_sort`
+  entry points are no longer provided. [#3658] [#3668]
+- Native extensions: the internal `zig_crypto_*` bridge entry points and
+  `zig_env_random_fill` are removed. The `zig_hash_wyhash_*` family retains
+  only `zig_hash_wyhash_update`; use Acton's public library APIs for these
+  operations. [#3655]
 - Commands run by a Zig dependency's build script without an explicit
   working directory now run in `out/zig`. Set the directory explicitly if
   the command needs files relative to the project root. [#3618]
@@ -7745,3 +7918,40 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 
 [homebrew-acton#7]: https://github.com/actonlang/homebrew-acton/pull/7
 [homebrew-acton#28]: https://github.com/actonlang/homebrew-acton/pull/28
+
+[#3628]: https://github.com/actonlang/acton/pull/3628
+[#3629]: https://github.com/actonlang/acton/pull/3629
+[#3630]: https://github.com/actonlang/acton/pull/3630
+[#3632]: https://github.com/actonlang/acton/pull/3632
+[#3633]: https://github.com/actonlang/acton/pull/3633
+[#3634]: https://github.com/actonlang/acton/pull/3634
+[#3635]: https://github.com/actonlang/acton/pull/3635
+[#3636]: https://github.com/actonlang/acton/pull/3636
+[#3637]: https://github.com/actonlang/acton/pull/3637
+[#3638]: https://github.com/actonlang/acton/pull/3638
+[#3639]: https://github.com/actonlang/acton/pull/3639
+[#3640]: https://github.com/actonlang/acton/pull/3640
+[#3641]: https://github.com/actonlang/acton/pull/3641
+[#3642]: https://github.com/actonlang/acton/pull/3642
+[#3643]: https://github.com/actonlang/acton/pull/3643
+[#3645]: https://github.com/actonlang/acton/pull/3645
+[#3646]: https://github.com/actonlang/acton/pull/3646
+[#3647]: https://github.com/actonlang/acton/pull/3647
+[#3648]: https://github.com/actonlang/acton/pull/3648
+[#3649]: https://github.com/actonlang/acton/pull/3649
+[#3650]: https://github.com/actonlang/acton/pull/3650
+[#3653]: https://github.com/actonlang/acton/pull/3653
+[#3654]: https://github.com/actonlang/acton/pull/3654
+[#3655]: https://github.com/actonlang/acton/pull/3655
+[#3656]: https://github.com/actonlang/acton/pull/3656
+[#3657]: https://github.com/actonlang/acton/pull/3657
+[#3658]: https://github.com/actonlang/acton/pull/3658
+[#3659]: https://github.com/actonlang/acton/pull/3659
+[#3660]: https://github.com/actonlang/acton/pull/3660
+[#3661]: https://github.com/actonlang/acton/pull/3661
+[#3662]: https://github.com/actonlang/acton/pull/3662
+[#3663]: https://github.com/actonlang/acton/pull/3663
+[#3664]: https://github.com/actonlang/acton/pull/3664
+[#3666]: https://github.com/actonlang/acton/pull/3666
+[#3667]: https://github.com/actonlang/acton/pull/3667
+[#3668]: https://github.com/actonlang/acton/pull/3668
