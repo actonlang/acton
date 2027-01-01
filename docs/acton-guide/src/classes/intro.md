@@ -53,3 +53,19 @@ class Person(object):
         self.name = name
         self.age = age
 ```
+
+An attribute can also hold a function. In a class body, a signature of
+function type normally declares a method, but when `__init__` assigns
+the name it declares an attribute, and each object stores its own
+function.
+
+```python
+class Button(object):
+    on_click: mut() -> str
+
+    def __init__(self, on_click: mut() -> str):
+        self.on_click = on_click
+```
+
+If `__init__` is implemented in C or Zig, there are no assignments to go
+by. Put `@property` before the signature instead.

@@ -7,6 +7,9 @@
   and `bytes`. Parameters typed as `object` no longer accept them; use
   `value` or a suitable collection protocol for APIs that accept immutable
   collections. [#3617]
+- Class attributes of function type no longer need `@property` when
+  `__init__` assigns them. A signature like `callback: mut() -> str` then
+  declares an attribute stored in each instance rather than a method. [#2340]
 
 ### Compiler & Build
 - Generate and compile Zig by default, including project modules,
@@ -7020,6 +7023,7 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#2323]: https://github.com/actonlang/acton/pull/2323
 [#2327]: https://github.com/actonlang/acton/pull/2327
 [#2337]: https://github.com/actonlang/acton/pull/2337
+[#2340]: https://github.com/actonlang/acton/issues/2340
 [#2342]: https://github.com/actonlang/acton/pull/2342
 [#2348]: https://github.com/actonlang/acton/pull/2348
 [#2349]: https://github.com/actonlang/acton/pull/2349

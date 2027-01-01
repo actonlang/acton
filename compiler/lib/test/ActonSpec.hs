@@ -9368,6 +9368,11 @@ testAttributesInitialization env0 = do
     testTypeError   env0 "class_init_attrs/uninit_nested_function_with_self"
     testTypeError   env0 "class_init_attrs/uninit_nested_function_escape"
 
+    testTypeSuccess env0 "class_init_attrs/init_function_attr"
+    testTypeError   env0 "class_init_attrs/uninit_function_attr"
+    testTypeError   env0 "class_init_attrs/assign_inherited_method"
+    testTypeError   env0 "class_init_attrs/assign_own_method"
+
 
 -- Test a file that should produce a type error
 -- Path can be "testname" or "subdir/testname"

@@ -1,0 +1,15 @@
+# The signature in Base declares an abstract method, since Base does not
+# initialize it, and a subclass cannot turn that into an instance attribute.
+class Base(object):
+    f: () -> int
+
+class TestClass(Base):
+    f: () -> int
+
+    def __init__(self):
+        self.f = lambda: 1
+
+actor main(env):
+    action def __startup__():
+        t = TestClass()
+        env.exit(0)

@@ -1131,7 +1131,7 @@ instance InfEnv Decl where
             nativeCapture _ = False
 
 
-    infEnv env (Class l n q us b fin ddoc)
+    infEnv env (Class l n q us ss fin ddoc)
       | u:_ <- us, isClass env (tcname u), isFinal env (tcname u)
                                         = err (loc u) ("Cannot inherit from final class " ++ prstr (simp env (tcname u)))
       | not $ null ps                   = notYet (loc n) "Classes with direct extensions"
@@ -1161,6 +1161,7 @@ instance InfEnv Decl where
             q'                          = selfQuant (NoQ n) q
             props te0                   = [ Signature l0 [n] sc Property | (n,NSig sc Property _) <- te0 ]
             tc                          = TC (NoQ n) (map tVar $ qbound q)
+            b                           = inferPropertySigs te' ss
             b0                          = addGetAttr (initComplement env n as b)
             -- Synthesize an empty-bodied reflective attribute getter
             --   pure def __get_attr__(self, name: str) -> ?value: return None
@@ -2001,18 +2002,30 @@ getInitializedByParent env qn           = -- When calling ParentClass.__init__(s
 
 
 
-infProperties env as b
-  | Just (self,ss) <- inits             = forM newProps $ \n -> do
+infProperties env as b                  = forM newProps $ \n -> do
                                              t <- newUnivarOfKind KType env
                                              return (n, NSig (monotype t) Property Nothing)
-  | otherwise                           = return []
   where inherited                       = concat $ map (conAttrs env . tcname . snd) as
         explicit                        = concat [ ns | Signature _ ns sc dec <- b, isProp dec sc ]
-        inits                           = case findInitMethod b of
-                                              Just (self, body, _) -> Just (self, body)
-                                              Nothing -> Nothing
-        assigned                        = maybe [] (\(self,ss) -> inferClassAttributes self ss) inits
-        newProps                        = assigned \\ (inherited ++ explicit)
+        newProps                        = initAssigned b \\ (inherited ++ explicit)
+
+-- Names that __init__ assigns as attributes of self
+initAssigned                            :: Suite -> [Name]
+initAssigned b                          = case findInitMethod b of
+                                              Just (self, ss, _) -> inferClassAttributes self ss
+                                              Nothing -> []
+
+-- An undecorated signature of function type stands for a method by default. But
+-- if __init__ assigns the name, the signature describes an instance attribute,
+-- so mark it as one here and let all later passes go by the decorator alone.
+-- Names that are inherited or defined in the class keep the kind they already
+-- have, and a polymorphic signature can only describe a method.
+inferPropertySigs                       :: TEnv -> Suite -> Suite
+inferPropertySigs inherited b           = concatMap infer b
+  where infer (Signature l ns sc@(TSchema _ [] TFun{}) NoDec)
+                                        = [ Signature l [n] sc (if n `elem` props then Property else NoDec) | n <- ns ]
+        infer s                         = [s]
+        props                           = initAssigned b \\ (dom inherited ++ methods b)
 
 
 infDefBody env n p@(PosPar x _ _ _) k b

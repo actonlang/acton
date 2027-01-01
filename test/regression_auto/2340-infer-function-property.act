@@ -1,0 +1,70 @@
+# Issue 2340: a class signature of function type declares a method, unless
+# __init__ assigns it. Then it is an attribute stored in each instance, and no
+# @property decorator is needed.
+
+mut def haha():
+    return "haha"
+
+mut def hoho():
+    return "hoho"
+
+class Foo(object):
+    a: int
+    b: mut() -> str
+
+    def __init__(self, a: int, b: mut() -> str):
+        self.a = a
+        self.b = b
+
+class Bar(Foo):
+    def __init__(self, b: mut() -> str):
+        Foo.__init__(self, 3, b)
+
+# first is stored in the instance, while second remains an abstract method
+class Pair(object):
+    first, second: () -> int
+
+    def __init__(self, first: () -> int):
+        self.first = first
+
+class Next(Pair):
+    def second(self) -> int:
+        return self.first() + 1
+
+class Listener(object):
+    on_done: action(str) -> None
+
+    def __init__(self, on_done: action(str) -> None):
+        self.on_done = on_done
+
+    proc def fire(self, msg: str) -> None:
+        self.on_done(msg)
+
+def check(got: str, expected: str) -> None:
+    if got != expected:
+        raise ValueError("Expected " + expected + ", got " + got)
+
+actor main(env):
+    def done(msg: str) -> None:
+        check(msg, "done")
+        env.exit(0)
+
+    action def __startup__():
+        f1 = Foo(1, haha)
+        f2 = Foo(2, hoho)
+        f3 = Bar(haha)
+        check(f1.b(), "haha")
+        check(f2.b(), "hoho")
+        check(f3.b(), "haha")
+
+        # Only the instance assigned to changes
+        f1.b = f2.b
+        check(f1.b(), "hoho")
+        check(f3.b(), "haha")
+
+        pair: Pair = Next(lambda: 41)
+        check(str(pair.first()), "41")
+        check(str(pair.second()), "42")
+
+        after 10: env.exit(1)
+        Listener(done).fire("done")
