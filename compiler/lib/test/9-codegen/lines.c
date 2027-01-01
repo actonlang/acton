@@ -521,7 +521,7 @@ $R linesQ_L_18C_6cont (B_Show W_Apa_741, linesQ_Apa a, linesQ_main self, B_Show 
         #line 73 "test/src/lines.act"
         ((B_NoneType (*) (B_Show, B_tuple, B_str, B_str, bool, bool))B_print)(W_Apa_741, $NEWTUPLE(2, ((B_str)&linesQ_str$13), toB_int(i)), (&ascii_char_strs[32]), (&ascii_char_strs[10]), false, false);
     }
-    B_Iterator N_14iter = ((B_Iterator (*) ($WORD, B_list))((B_Iterable)(W_Apa_816))->$class->__iter__)(W_Apa_816, B_mk_list(3, toB_int(1LL) , toB_int(2LL) , toB_int(3LL)));
+    B_Iterator N_14iter = ((B_Iterator (*) ($WORD, B_list))((B_Iterable)(W_Apa_816))->$class->__iter__)(W_Apa_816, B_list_pack_int(B_mk_list(3, toB_int(1LL) , toB_int(2LL) , toB_int(3LL))));
     #line 78 "test/src/lines.act"
     while (true) {
         $MaybeWord N_15maybe;

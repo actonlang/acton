@@ -1,0 +1,155 @@
+# The same list[int] or list[float] code must work with both representations.
+# Only this test's native helpers inspect the actual storage.
+
+def storage[A](xs: list[A]) -> int:
+    """Check the GC allocation and return 0 for boxed, 1 for int or 2 for float."""
+    NotImplemented
+
+def capacity[A](xs: list[A]) -> int:
+    NotImplemented
+
+def round_trip[A](xs: list[A]) -> list[A]:
+    NotImplemented
+
+def bits(x: float) -> int:
+    NotImplemented
+
+def collect() -> None:
+    NotImplemented
+
+def empty[A](sample: A) -> list[A]:
+    return []
+
+mut def check_reserve[A(Eq)](xs: list[A], a: A, b: A, kind: int):
+    alias = xs
+    xs.reserve(0)
+    assert len(xs) == 0 and capacity(xs) == 0
+    xs.reserve(3)
+    assert storage(xs) == kind and len(xs) == 0 and capacity(xs) == 3
+    xs.append(a)
+    xs.append(a)
+    xs[-1] = b
+    xs.reserve(1)
+    xs.reserve(3)
+    assert capacity(xs) == 3 and alias[0] == a and alias[1] == b
+    xs.append(a)
+    assert capacity(xs) == 3
+    alias.append(b)
+    assert capacity(xs) >= 4 and len(xs) == 4
+    xs.reserve(13)
+    collect()
+    assert capacity(xs) == 13 and len(xs) == 4 and storage(xs) == kind
+    assert alias[0] == a and alias[1] == b and alias[-2] == a and alias[-1] == b
+    for invalid in [-1, 9223372036854775807]:
+        try:
+            xs.reserve(invalid)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("invalid reservation accepted")
+    assert capacity(xs) == 13 and len(xs) == 4 and alias[3] == b
+    alias.clear()
+    alias.reserve(2)
+    xs.append(a)
+    assert storage(xs) == kind and xs[0] == a
+
+def indexed(xs: list[int]) -> int:
+    total = 0
+    for i in range(len(xs)):
+        total += xs[i]
+    return total
+
+def sum_float(xs: list[float]) -> float:
+    total = 0.0
+    for x in xs:
+        total += x
+    return total
+
+mut def grow(xs: list[int], alias: list[int]) -> int:
+    total = 0
+    for x in xs:
+        total += x
+        if x == 1:
+            alias.reserve(8)
+        if x < 128:
+            alias.append(x + 1)
+    return total
+
+mut def shrink(xs: list[float], alias: list[float]) -> float:
+    total = 0.0
+    for x in xs:
+        total += x
+        if x == 2.0:
+            alias.clear()
+    return total
+
+actor main(env):
+    action def __startup__():
+        ints: list[int] = []
+        floats: list[float] = []
+        words: list[str] = []
+        check_reserve(ints, 1000, -23, 1)
+        check_reserve(floats, 0.25, -3.5, 2)
+        check_reserve(empty(0), 1000, -23, 0)
+        check_reserve(empty(0.0), 0.25, -3.5, 0)
+        check_reserve(words, "first", "second", 0)
+
+        xs = [1]
+        grown = grow(xs, xs)
+        assert storage(xs) == 1 and grown == 8256
+        snapshot = freeze(xs)
+        xs.clear()
+        assert len(snapshot) == 128 and snapshot[127] == 128
+        xs.append(-3)
+        xs.append(5)
+        boxed = empty(0)
+        boxed.extend(xs)
+        xs.extend(boxed)
+        assert storage(boxed) == 0 and indexed(boxed) == 2 and indexed(xs) == 4
+        ys = xs.copy()
+        ys.reverse()
+        assert storage(ys) == 1 and ys == xs[::-1] and xs.count(5) == 2 and 5 in xs
+        xs[0:2] = ys
+        assert xs == [5, -3, 5, -3, -3, 5]
+        xs.insert(-1, 37)
+        popped = xs.pop(-2)
+        assert popped == 37
+        xs.extend(xs)
+        assert indexed(xs) == 12 and indexed(boxed + xs) == 14 and indexed(xs + boxed) == 14
+        assert list(freeze(xs)) == xs and xs * 2 == xs + xs
+        assert str(xs) == str(list(xs))
+        try:
+            bad = xs[-len(xs) - 1]
+            print(bad)
+        except IndexError as e:
+            assert e.index == -1
+        else:
+            raise ValueError("unchecked numeric list read")
+
+        fs = [1.0, 2.0, 4.0]
+        before_clear = shrink(fs, fs)
+        assert storage(fs) == 2 and before_clear == 3.0 and len(fs) == 0
+        fs.extend([1e20, 1.0, -1e20, 0.25, 0.125])
+        fallback = empty(0.0)
+        fallback.extend(fs)
+        assert sum_float(fs) == 0.375 and sum_float(fallback) == 0.375
+        fs.extend(fallback)
+        assert fs[5:] == fallback and list(freeze(fs)) == fs
+        exact = [0.0, -0.0, 0.125, -2.25]
+        restored = round_trip(exact)
+        assert restored == exact and storage(restored) == 0
+        assert bits(exact[1]) == bits(-0.0) and bits(restored[1]) == bits(-0.0)
+        assert bits(exact[1]) != bits(exact[0])
+
+        opts: list[?int] = [None, 42]
+        assert storage(opts) == 0 and opts[0] is None
+        many: list[int] = []
+        for i in range(2049):
+            many.append(1000+i)
+        assert many[-2:] == [3047,3048]
+        for i in range(2044):
+            many.pop()
+        collect()
+        assert storage(many) == 1 and indexed(many) == 5010 and many[-1] == 1004
+        assert indexed(round_trip(many)) == 5010
+        env.exit(0)

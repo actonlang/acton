@@ -189,6 +189,9 @@ zigCodeGenTests = testGroup "Zig code generation"
       forM_ ["joined", "in_try"] $ \name -> do
         assertBool (name ++ " has an iterator of its own") (own `isInfixOf` body name)
         assertBool (name ++ " needs no dispatch") (not (dispatch `isInfixOf` body name))
+      assertBool "list[int] yields a raw integer" (".nextNumber(i64)" `isInfixOf` body "growing")
+      assertBool "a numeric append takes a raw integer" ("rt.appendListNumber(i64," `isInfixOf` body "growing")
+      assertBool "numeric indexing uses the checked reader" ("rt.readListNumber(i64," `isInfixOf` body "in_try")
       forM_ ["generic", "named"] $ \name -> do
         assertBool (name ++ " has no iterator of its own") (not (own `isInfixOf` body name))
         assertBool (name ++ " dispatches") (any (`isInfixOf` body name) [dispatch, "__next__"])

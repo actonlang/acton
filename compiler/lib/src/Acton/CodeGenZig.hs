@@ -1585,6 +1585,8 @@ declRhs env t e                     = genValue env t (expAs env t e)
 -- in a box as e is, or another reference
 genValue                            :: GenEnv -> Type -> Expr -> Z.Expr
 genValue env t e
+  | Just el <- CG.numericListLiteral t e
+                                    = rt "packList" .$ [scalar el,gen env e]
   | not (B.isUnboxable t')          = genInto env t e
   | TUnboxed{} <- t                 = gen env e
   | rawExpr env e || t' == tFixed8  = gen env e
@@ -1995,6 +1997,9 @@ genBuiltinCall _ env call w@BuiltinWorker{bwABI = OptionalShow ctype} (PosArg e 
         native                      = btn env (bwCName w) .$ [zCastTo (refTo (btn env ctype)) (Z.Id v)]
         -- str's own formatter returns its input, which can be a subclass.
         result                      = if bwType w == qnStr then rt "str_from_str" .$ [native] else native
+genBuiltinCall _ env (Call _ (TApp _ _ [t]) _ _) w (PosArg a (PosArg val PosNil))
+  | bwName w == primUListAppend, t `elem` [tInt,tFloat]
+                                    = rt "appendListNumber" .$ [scalar t, gen env a, genRawExprAs env t val]
 genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ args
   where TFun _ _ r _ _              = sctype (bwSchema w)
         worker
@@ -2698,6 +2703,8 @@ genNext                             :: GenEnv -> Expr -> CG.LocalRep -> Z.Expr
 genNext env it (CG.MaybeLocal _ rep)
                                     = case rep of
                                         CG.PayloadRaw t
+                                          | CG.isListIterator env it
+                                            -> gen env it .> "nextNumber" .$ [scalar t]
                                           | boxedRepType t == tInt,
                                             Just r <- CG.rangeNextSource env it
                                             -> zCastTo (refTo (rt "Range")) (gen env r) .?. "next" .$ []
@@ -3070,6 +3077,9 @@ instance Gen Expr where
       | otherwise                   = genBoxed env t (gen env e)
     gen env (UnBox t e)
       | Just n <- CG.maybeJustValueExpr env e = genMaybePayloadRaw env t n
+    gen env (UnBox t (Call _ f (PosArg a (PosArg ix PosNil)) KwdNil))
+      | Var _ q <- CG.stripTApp f, q == primUGetItem, t `elem` [tInt,tFloat]
+                                    = rt "readListNumber" .$ [scalar t, gen env a, genRawExprAs env tInt ix]
     gen env (UnBox t (Call _ f p KwdNil))
       | CG.callIsClass env f,
         Just d <- genRawNumericConstructor env (boxedRepType t) p

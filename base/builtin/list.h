@@ -1,8 +1,7 @@
 /*
- * The layout of a list, which quite a bit of runtime C code reads directly.
- * Code that reads only data and length also takes an ilist whose elements lie
- * in one array (ilist.h). list.zig has the functions, and ../c_checks.zig
- * checks what this file declares against it.
+ * Numeric lists store 64-bit values in pointer-free memory. Use B_list_at
+ * for boxed reads and B_list_capacity for the number of available slots.
+ * Only boxed lists have an array of pointers. See list.zig and ../c_checks.zig.
  */
 struct B_list {
   struct B_listG_class *$class;
@@ -18,6 +17,15 @@ ACTON_GC_CHECK_FIELDS(struct B_list, B_listG_GCFIELDS, 1);
 
 // What the B_list_base functions below, which generated code calls, take
 typedef B_list B_list_base;
+_Static_assert(sizeof($WORD) != 8 || sizeof(struct B_list) == 32, "list header");
+enum { B_LIST_BOXED, B_LIST_INT, B_LIST_FLOAT };
+static inline int B_list_kind(B_list l) { return (int)(l->capacity >> 61); }
+static inline int64_t B_list_capacity(B_list l) { return l->capacity & ((INT64_C(1) << 61) - 1); }
+static inline $WORD B_list_at(B_list l, int64_t i);
+B_list B_list_pack_int(B_list);
+B_list B_list_pack_float(B_list);
+B_NoneType B_list_append_int(B_list, int64_t);
+B_NoneType B_list_append_float(B_list, double);
 
 // Iterators over lists ///////////////////////////////////////////////////////
 
@@ -61,7 +69,7 @@ static inline B_Iterator B_list_base_iter_init(B_IteratorD_list iter, $WORD src)
 static inline bool B_IteratorD_listD_next(B_IteratorD_list self, $WORD *out) {
     if (self->nxt >= self->data->length)
         return false;
-    *out = self->data->data[self->nxt++];
+    *out = B_list_at(self->data, self->nxt++);
     return true;
 }
 
@@ -92,7 +100,7 @@ static inline $WORD B_list_base_getitem(B_list_base lst, int64_t n) {
     int64_t ix0 = n < 0 ? len + n : n;
     if (ix0 < 0 || ix0 >= len)
         B_IndexError_raise(ix0, (B_str)&list_getitem_msg);
-    return lst->data[ix0];
+    return B_list_at(lst, ix0);
 }
 
 static inline int64_t B_list_base_len(B_list_base lst) {

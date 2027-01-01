@@ -6551,7 +6551,12 @@ main = do
         ]
       testCodeGenDoesNotContain env0 "static_witness_path" ["B_SequenceD_listG_new()"]
       testCodeGenContains env0 "raw_builtin_indexing"
-        [ "B_list_base_getitem(((B_list_base)xs), i)"
+        [ "B_list_read_int((B_list_base)xs, i, B_LIST_DYNAMIC)"
+        , "B_list_append_int("
+        , "B_list_kind(xs) == B_LIST_FLOAT"
+        , "B_list_next_float("
+        , "B_LIST_RAW_READ"
+        , "B_LIST_BOXED_READ"
         , "B_list_base_setitem(((B_list_base)xs), i, toB_int(v))"
         , "B_list_base_delitem(((B_list_base)xs), i)"
         , "B_ilist_getitem(xs, i)"

@@ -174,7 +174,7 @@ inExpr e                            = case e of
         named _                     = False
         -- The functions that set a range up or take a step in a list
         steps (Dot (Id x) f)
-          | f `elem` ["init","next"] = [Changes x]
+          | f `elem` ["init","next","nextNumber"] = [Changes x]
         steps _                     = []
 
 -- The variable that holds a itself: what a pointer in a variable leads to is

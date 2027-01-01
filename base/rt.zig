@@ -434,6 +434,20 @@ pub fn newList(values: []const Word) *B.list {
     return @ptrCast(l);
 }
 
+pub inline fn packList(comptime T: type, x: anytype) *B.list {
+    const l = toRef(common.List, x).?;
+    return @ptrCast(if (T == i64) c.B_list_pack_int(l) else c.B_list_pack_float(l));
+}
+
+pub inline fn appendListNumber(comptime T: type, x: anytype, value: T) ?*NoneType {
+    const l = toRef(common.List, x).?;
+    return if (T == i64) c.B_list_append_int(l, value) else c.B_list_append_float(l, value);
+}
+
+pub inline fn readListNumber(comptime T: type, x: anytype, i: i64) T {
+    return toRef(common.List, x).?.checkedNumber(T, i);
+}
+
 pub inline fn newSet(hashable: anytype, values: []const Word) *B.set {
     const s = c.B_set_sized(@ptrCast(@alignCast(hashable)), values.len);
     for (values) |x| _ = c.B_set_add(s, x);
@@ -609,7 +623,13 @@ pub const ListIterator = struct {
     pub inline fn next(self: *ListIterator) ?Word {
         if (self.index >= self.list.length) return null;
         defer self.index += 1;
-        return self.list.data.?[self.index];
+        return self.list.at(self.index);
+    }
+
+    pub inline fn nextNumber(self: *ListIterator, comptime T: type) ?T {
+        if (self.index >= self.list.length) return null;
+        defer self.index += 1;
+        return self.list.number(T, self.index);
     }
 };
 
@@ -1437,6 +1457,10 @@ pub const c = struct {
     pub extern fn B_bytes_concat(n: i64, parts: [*]const *Bytes) *Bytes;
     pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *common.Str;
 
+    pub extern fn B_list_pack_int(l: *common.List) *common.List;
+    pub extern fn B_list_pack_float(l: *common.List) *common.List;
+    pub extern fn B_list_append_int(l: *common.List, x: i64) ?*NoneType;
+    pub extern fn B_list_append_float(l: *common.List, x: f64) ?*NoneType;
     pub extern fn B_listD_new(capacity: i64) *common.List;
     pub extern fn B_list_base_extend(l: ?*common.List, other: ?*common.List) ?*NoneType;
     pub extern fn B_list_base_imul(l: ?*common.List, n: i64) void;
