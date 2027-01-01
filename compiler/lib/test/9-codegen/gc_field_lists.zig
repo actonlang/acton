@@ -1998,7 +1998,7 @@ const Counter = extern struct {
 var done: c_int = 0;
 
 fn __init__() callconv(.c) void {
-    @setEvalBranchQuota(5530);
+    @setEvalBranchQuota(2650);
     if (done != 0) return;
     done = 1;
     gc_field_listsQ___ext_init__();
@@ -2006,121 +2006,121 @@ fn __init__() callconv(.c) void {
         Scalars.methods.class.name = "gc_field_listsQ_Scalars";
         Scalars.methods.class.superclass = &B.value.methods.class;
         if (Scalars.methods.class.descriptor == 0) Scalars.methods.class.descriptor = rt.descriptor(Scalars);
-        Scalars.methods.__get_attr__ = @ptrCast(&Scalars.__get_attr__);
-        Scalars.methods.G_init = @ptrCast(&Scalars.G_init);
-        Scalars.methods.__init__ = @ptrCast(&Scalars.__init__);
-        Scalars.methods.__serialize__ = @ptrCast(&Scalars.__serialize__);
-        Scalars.methods.__deserialize__ = @ptrCast(&Scalars.__deserialize__);
+        Scalars.methods.__get_attr__ = &Scalars.__get_attr__;
+        Scalars.methods.G_init = &Scalars.G_init;
+        Scalars.methods.__init__ = &Scalars.__init__;
+        Scalars.methods.__serialize__ = &Scalars.__serialize__;
+        Scalars.methods.__deserialize__ = &Scalars.__deserialize__;
         rt.register(&Scalars.methods);
     }
     {
         Fixed.methods.class.name = "gc_field_listsQ_Fixed";
         Fixed.methods.class.superclass = &B.value.methods.class;
         if (Fixed.methods.class.descriptor == 0) Fixed.methods.class.descriptor = rt.descriptor(Fixed);
-        Fixed.methods.__get_attr__ = @ptrCast(&Fixed.__get_attr__);
-        Fixed.methods.G_init = @ptrCast(&Fixed.G_init);
-        Fixed.methods.__init__ = @ptrCast(&Fixed.__init__);
-        Fixed.methods.__serialize__ = @ptrCast(&Fixed.__serialize__);
-        Fixed.methods.__deserialize__ = @ptrCast(&Fixed.__deserialize__);
+        Fixed.methods.__get_attr__ = &Fixed.__get_attr__;
+        Fixed.methods.G_init = &Fixed.G_init;
+        Fixed.methods.__init__ = &Fixed.__init__;
+        Fixed.methods.__serialize__ = &Fixed.__serialize__;
+        Fixed.methods.__deserialize__ = &Fixed.__deserialize__;
         rt.register(&Fixed.methods);
     }
     {
         Optionals.methods.class.name = "gc_field_listsQ_Optionals";
         Optionals.methods.class.superclass = &B.value.methods.class;
         if (Optionals.methods.class.descriptor == 0) Optionals.methods.class.descriptor = rt.descriptor(Optionals);
-        Optionals.methods.__get_attr__ = @ptrCast(&Optionals.__get_attr__);
-        Optionals.methods.G_init = @ptrCast(&Optionals.G_init);
-        Optionals.methods.__init__ = @ptrCast(&Optionals.__init__);
-        Optionals.methods.__serialize__ = @ptrCast(&Optionals.__serialize__);
-        Optionals.methods.__deserialize__ = @ptrCast(&Optionals.__deserialize__);
+        Optionals.methods.__get_attr__ = &Optionals.__get_attr__;
+        Optionals.methods.G_init = &Optionals.G_init;
+        Optionals.methods.__init__ = &Optionals.__init__;
+        Optionals.methods.__serialize__ = &Optionals.__serialize__;
+        Optionals.methods.__deserialize__ = &Optionals.__deserialize__;
         rt.register(&Optionals.methods);
     }
     {
         Point.methods.class.name = "gc_field_listsQ_Point";
         Point.methods.class.superclass = &B.value.methods.class;
         if (Point.methods.class.descriptor == 0) Point.methods.class.descriptor = rt.descriptor(Point);
-        Point.methods.__get_attr__ = @ptrCast(&Point.__get_attr__);
-        Point.methods.G_init = @ptrCast(&Point.G_init);
-        Point.methods.__init__ = @ptrCast(&Point.__init__);
-        Point.methods.__serialize__ = @ptrCast(&Point.__serialize__);
-        Point.methods.__deserialize__ = @ptrCast(&Point.__deserialize__);
+        Point.methods.__get_attr__ = &Point.__get_attr__;
+        Point.methods.G_init = &Point.G_init;
+        Point.methods.__init__ = &Point.__init__;
+        Point.methods.__serialize__ = &Point.__serialize__;
+        Point.methods.__deserialize__ = &Point.__deserialize__;
         rt.register(&Point.methods);
     }
     {
         Holder.methods.class.name = "gc_field_listsQ_Holder";
         Holder.methods.class.superclass = &B.value.methods.class;
         if (Holder.methods.class.descriptor == 0) Holder.methods.class.descriptor = rt.descriptor(Holder);
-        Holder.methods.__get_attr__ = @ptrCast(&Holder.__get_attr__);
-        Holder.methods.G_init = @ptrCast(&Holder.G_init);
-        Holder.methods.__init__ = @ptrCast(&Holder.__init__);
-        Holder.methods.__serialize__ = @ptrCast(&Holder.__serialize__);
-        Holder.methods.__deserialize__ = @ptrCast(&Holder.__deserialize__);
+        Holder.methods.__get_attr__ = &Holder.__get_attr__;
+        Holder.methods.G_init = &Holder.G_init;
+        Holder.methods.__init__ = &Holder.__init__;
+        Holder.methods.__serialize__ = &Holder.__serialize__;
+        Holder.methods.__deserialize__ = &Holder.__deserialize__;
         rt.register(&Holder.methods);
     }
     {
         IntHolder.methods.class.name = "gc_field_listsQ_IntHolder";
         IntHolder.methods.class.superclass = &Holder.methods.class;
         if (IntHolder.methods.class.descriptor == 0) IntHolder.methods.class.descriptor = rt.descriptor(IntHolder);
-        IntHolder.methods.__get_attr__ = @ptrCast(&IntHolder.__get_attr__);
-        IntHolder.methods.G_init = @ptrCast(&IntHolder.G_init);
-        IntHolder.methods.__init__ = @ptrCast(&IntHolder.__init__);
-        IntHolder.methods.__serialize__ = @ptrCast(&IntHolder.__serialize__);
-        IntHolder.methods.__deserialize__ = @ptrCast(&IntHolder.__deserialize__);
+        IntHolder.methods.__get_attr__ = &IntHolder.__get_attr__;
+        IntHolder.methods.G_init = &IntHolder.G_init;
+        IntHolder.methods.__init__ = &IntHolder.__init__;
+        IntHolder.methods.__serialize__ = &IntHolder.__serialize__;
+        IntHolder.methods.__deserialize__ = &IntHolder.__deserialize__;
         rt.register(&IntHolder.methods);
     }
     {
         OptHolder.methods.class.name = "gc_field_listsQ_OptHolder";
         OptHolder.methods.class.superclass = &Holder.methods.class;
         if (OptHolder.methods.class.descriptor == 0) OptHolder.methods.class.descriptor = rt.descriptor(OptHolder);
-        OptHolder.methods.__get_attr__ = @ptrCast(&OptHolder.__get_attr__);
-        OptHolder.methods.G_init = @ptrCast(&OptHolder.G_init);
-        OptHolder.methods.__init__ = @ptrCast(&OptHolder.__init__);
-        OptHolder.methods.__serialize__ = @ptrCast(&OptHolder.__serialize__);
-        OptHolder.methods.__deserialize__ = @ptrCast(&OptHolder.__deserialize__);
+        OptHolder.methods.__get_attr__ = &OptHolder.__get_attr__;
+        OptHolder.methods.G_init = &OptHolder.G_init;
+        OptHolder.methods.__init__ = &OptHolder.__init__;
+        OptHolder.methods.__serialize__ = &OptHolder.__serialize__;
+        OptHolder.methods.__deserialize__ = &OptHolder.__deserialize__;
         rt.register(&OptHolder.methods);
     }
     {
         Pair.methods.class.name = "gc_field_listsQ_Pair";
         Pair.methods.class.superclass = &B.value.methods.class;
         if (Pair.methods.class.descriptor == 0) Pair.methods.class.descriptor = rt.descriptor(Pair);
-        Pair.methods.__get_attr__ = @ptrCast(&Pair.__get_attr__);
-        Pair.methods.G_init = @ptrCast(&Pair.G_init);
-        Pair.methods.__init__ = @ptrCast(&Pair.__init__);
-        Pair.methods.__serialize__ = @ptrCast(&Pair.__serialize__);
-        Pair.methods.__deserialize__ = @ptrCast(&Pair.__deserialize__);
+        Pair.methods.__get_attr__ = &Pair.__get_attr__;
+        Pair.methods.G_init = &Pair.G_init;
+        Pair.methods.__init__ = &Pair.__init__;
+        Pair.methods.__serialize__ = &Pair.__serialize__;
+        Pair.methods.__deserialize__ = &Pair.__deserialize__;
         rt.register(&Pair.methods);
     }
     {
         Flags.methods.class.name = "gc_field_listsQ_Flags";
         Flags.methods.class.superclass = &Pair.methods.class;
         if (Flags.methods.class.descriptor == 0) Flags.methods.class.descriptor = rt.descriptor(Flags);
-        Flags.methods.__get_attr__ = @ptrCast(&Flags.__get_attr__);
-        Flags.methods.G_init = @ptrCast(&Flags.G_init);
-        Flags.methods.__init__ = @ptrCast(&Flags.__init__);
-        Flags.methods.__serialize__ = @ptrCast(&Flags.__serialize__);
-        Flags.methods.__deserialize__ = @ptrCast(&Flags.__deserialize__);
+        Flags.methods.__get_attr__ = &Flags.__get_attr__;
+        Flags.methods.G_init = &Flags.G_init;
+        Flags.methods.__init__ = &Flags.__init__;
+        Flags.methods.__serialize__ = &Flags.__serialize__;
+        Flags.methods.__deserialize__ = &Flags.__deserialize__;
         rt.register(&Flags.methods);
     }
     {
         Wide.methods.class.name = "gc_field_listsQ_Wide";
         Wide.methods.class.superclass = &B.value.methods.class;
         if (Wide.methods.class.descriptor == 0) Wide.methods.class.descriptor = rt.descriptor(Wide);
-        Wide.methods.__get_attr__ = @ptrCast(&Wide.__get_attr__);
-        Wide.methods.G_init = @ptrCast(&Wide.G_init);
-        Wide.methods.__init__ = @ptrCast(&Wide.__init__);
-        Wide.methods.__serialize__ = @ptrCast(&Wide.__serialize__);
-        Wide.methods.__deserialize__ = @ptrCast(&Wide.__deserialize__);
+        Wide.methods.__get_attr__ = &Wide.__get_attr__;
+        Wide.methods.G_init = &Wide.G_init;
+        Wide.methods.__init__ = &Wide.__init__;
+        Wide.methods.__serialize__ = &Wide.__serialize__;
+        Wide.methods.__deserialize__ = &Wide.__deserialize__;
         rt.register(&Wide.methods);
     }
     {
         SubOptionals.methods.class.name = "gc_field_listsQ_SubOptionals";
         SubOptionals.methods.class.superclass = &Optionals.methods.class;
         if (SubOptionals.methods.class.descriptor == 0) SubOptionals.methods.class.descriptor = rt.descriptor(SubOptionals);
-        SubOptionals.methods.__get_attr__ = @ptrCast(&SubOptionals.__get_attr__);
-        SubOptionals.methods.G_init = @ptrCast(&SubOptionals.G_init);
-        SubOptionals.methods.__init__ = @ptrCast(&SubOptionals.__init__);
-        SubOptionals.methods.__serialize__ = @ptrCast(&SubOptionals.__serialize__);
-        SubOptionals.methods.__deserialize__ = @ptrCast(&SubOptionals.__deserialize__);
+        SubOptionals.methods.__get_attr__ = &SubOptionals.__get_attr__;
+        SubOptionals.methods.G_init = &SubOptionals.G_init;
+        SubOptionals.methods.__init__ = &SubOptionals.__init__;
+        SubOptionals.methods.__serialize__ = &SubOptionals.__serialize__;
+        SubOptionals.methods.__deserialize__ = &SubOptionals.__deserialize__;
         rt.register(&SubOptionals.methods);
     }
     {
@@ -2128,22 +2128,22 @@ fn __init__() callconv(.c) void {
         Fault.methods.class.superclass = &B.Exception.methods.class;
         Fault.methods._name = @ptrCast(B.BaseException.methods._name);
         if (Fault.methods.class.descriptor == 0) Fault.methods.class.descriptor = rt.descriptor(Fault);
-        Fault.methods.__get_attr__ = @ptrCast(&Fault.__get_attr__);
-        Fault.methods.G_init = @ptrCast(&Fault.G_init);
-        Fault.methods.__init__ = @ptrCast(&Fault.__init__);
-        Fault.methods.__serialize__ = @ptrCast(&Fault.__serialize__);
-        Fault.methods.__deserialize__ = @ptrCast(&Fault.__deserialize__);
+        Fault.methods.__get_attr__ = &Fault.__get_attr__;
+        Fault.methods.G_init = &Fault.G_init;
+        Fault.methods.__init__ = &Fault.__init__;
+        Fault.methods.__serialize__ = &Fault.__serialize__;
+        Fault.methods.__deserialize__ = &Fault.__deserialize__;
         rt.register(&Fault.methods);
     }
     {
         Native.methods.class.name = "gc_field_listsQ_Native";
         Native.methods.class.superclass = &B.value.methods.class;
         if (Native.methods.class.descriptor == 0) Native.methods.class.descriptor = rt.descriptor(Native);
-        Native.methods.__get_attr__ = @ptrCast(&Native.__get_attr__);
-        Native.methods.G_init = @ptrCast(&Native.G_init);
-        Native.methods.__init__ = @ptrCast(&Native.__init__);
-        Native.methods.__serialize__ = @ptrCast(&Native.__serialize__);
-        Native.methods.__deserialize__ = @ptrCast(&Native.__deserialize__);
+        Native.methods.__get_attr__ = &Native.__get_attr__;
+        Native.methods.G_init = &Native.G_init;
+        Native.methods.__init__ = &Native.__init__;
+        Native.methods.__serialize__ = &Native.__serialize__;
+        Native.methods.__deserialize__ = &Native.__deserialize__;
         rt.register(&Native.methods);
     }
     {
@@ -2152,9 +2152,9 @@ fn __init__() callconv(.c) void {
         if (L_1pure.methods.class.descriptor == 0) L_1pure.methods.class.descriptor = rt.descriptor(L_1pure);
         L_1pure.methods.__init__ = null;
         L_1pure.methods.__call__ = @ptrCast(&V_1closure_adapter);
-        L_1pure.methods.__eval__ = @ptrCast(&L_1pure.__eval__);
-        L_1pure.methods.__serialize__ = @ptrCast(&L_1pure.__serialize__);
-        L_1pure.methods.__deserialize__ = @ptrCast(&L_1pure.__deserialize__);
+        L_1pure.methods.__eval__ = &L_1pure.__eval__;
+        L_1pure.methods.__serialize__ = &L_1pure.__serialize__;
+        L_1pure.methods.__deserialize__ = &L_1pure.__deserialize__;
         rt.register(&L_1pure.methods);
     }
     {
@@ -2162,9 +2162,9 @@ fn __init__() callconv(.c) void {
         L_2proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_2proc.methods.class.descriptor == 0) L_2proc.methods.class.descriptor = rt.descriptor(L_2proc);
         L_2proc.methods.__init__ = null;
-        L_2proc.methods.__call__ = @ptrCast(&L_2proc.__call__);
-        L_2proc.methods.__serialize__ = @ptrCast(&L_2proc.__serialize__);
-        L_2proc.methods.__deserialize__ = @ptrCast(&L_2proc.__deserialize__);
+        L_2proc.methods.__call__ = &L_2proc.__call__;
+        L_2proc.methods.__serialize__ = &L_2proc.__serialize__;
+        L_2proc.methods.__deserialize__ = &L_2proc.__deserialize__;
         rt.register(&L_2proc.methods);
     }
     {
@@ -2172,9 +2172,9 @@ fn __init__() callconv(.c) void {
         L_7Cont.methods.class.superclass = &rt.ContG_methods.class;
         if (L_7Cont.methods.class.descriptor == 0) L_7Cont.methods.class.descriptor = rt.descriptor(L_7Cont);
         L_7Cont.methods.__init__ = null;
-        L_7Cont.methods.__call__ = @ptrCast(&L_7Cont.__call__);
-        L_7Cont.methods.__serialize__ = @ptrCast(&L_7Cont.__serialize__);
-        L_7Cont.methods.__deserialize__ = @ptrCast(&L_7Cont.__deserialize__);
+        L_7Cont.methods.__call__ = &L_7Cont.__call__;
+        L_7Cont.methods.__serialize__ = &L_7Cont.__serialize__;
+        L_7Cont.methods.__deserialize__ = &L_7Cont.__deserialize__;
         rt.register(&L_7Cont.methods);
     }
     {
@@ -2182,9 +2182,9 @@ fn __init__() callconv(.c) void {
         L_8Cont.methods.class.superclass = &rt.ContG_methods.class;
         if (L_8Cont.methods.class.descriptor == 0) L_8Cont.methods.class.descriptor = rt.descriptor(L_8Cont);
         L_8Cont.methods.__init__ = null;
-        L_8Cont.methods.__call__ = @ptrCast(&L_8Cont.__call__);
-        L_8Cont.methods.__serialize__ = @ptrCast(&L_8Cont.__serialize__);
-        L_8Cont.methods.__deserialize__ = @ptrCast(&L_8Cont.__deserialize__);
+        L_8Cont.methods.__call__ = &L_8Cont.__call__;
+        L_8Cont.methods.__serialize__ = &L_8Cont.__serialize__;
+        L_8Cont.methods.__deserialize__ = &L_8Cont.__deserialize__;
         rt.register(&L_8Cont.methods);
     }
     {
@@ -2192,9 +2192,9 @@ fn __init__() callconv(.c) void {
         L_9Cont.methods.class.superclass = &rt.ContG_methods.class;
         if (L_9Cont.methods.class.descriptor == 0) L_9Cont.methods.class.descriptor = rt.descriptor(L_9Cont);
         L_9Cont.methods.__init__ = null;
-        L_9Cont.methods.__call__ = @ptrCast(&L_9Cont.__call__);
-        L_9Cont.methods.__serialize__ = @ptrCast(&L_9Cont.__serialize__);
-        L_9Cont.methods.__deserialize__ = @ptrCast(&L_9Cont.__deserialize__);
+        L_9Cont.methods.__call__ = &L_9Cont.__call__;
+        L_9Cont.methods.__serialize__ = &L_9Cont.__serialize__;
+        L_9Cont.methods.__deserialize__ = &L_9Cont.__deserialize__;
         rt.register(&L_9Cont.methods);
     }
     {
@@ -2202,9 +2202,9 @@ fn __init__() callconv(.c) void {
         L_10Cont.methods.class.superclass = &rt.ContG_methods.class;
         if (L_10Cont.methods.class.descriptor == 0) L_10Cont.methods.class.descriptor = rt.descriptor(L_10Cont);
         L_10Cont.methods.__init__ = null;
-        L_10Cont.methods.__call__ = @ptrCast(&L_10Cont.__call__);
-        L_10Cont.methods.__serialize__ = @ptrCast(&L_10Cont.__serialize__);
-        L_10Cont.methods.__deserialize__ = @ptrCast(&L_10Cont.__deserialize__);
+        L_10Cont.methods.__call__ = &L_10Cont.__call__;
+        L_10Cont.methods.__serialize__ = &L_10Cont.__serialize__;
+        L_10Cont.methods.__deserialize__ = &L_10Cont.__deserialize__;
         rt.register(&L_10Cont.methods);
     }
     {
@@ -2212,9 +2212,9 @@ fn __init__() callconv(.c) void {
         L_11proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_11proc.methods.class.descriptor == 0) L_11proc.methods.class.descriptor = rt.descriptor(L_11proc);
         L_11proc.methods.__init__ = null;
-        L_11proc.methods.__call__ = @ptrCast(&L_11proc.__call__);
-        L_11proc.methods.__serialize__ = @ptrCast(&L_11proc.__serialize__);
-        L_11proc.methods.__deserialize__ = @ptrCast(&L_11proc.__deserialize__);
+        L_11proc.methods.__call__ = &L_11proc.__call__;
+        L_11proc.methods.__serialize__ = &L_11proc.__serialize__;
+        L_11proc.methods.__deserialize__ = &L_11proc.__deserialize__;
         rt.register(&L_11proc.methods);
     }
     {
@@ -2225,11 +2225,11 @@ fn __init__() callconv(.c) void {
         Worker.methods.__startup__ = @ptrCast(B.Actor.methods.__startup__);
         Worker.methods.__startup__G_local = @ptrCast(B.Actor.methods.__startup__G_local);
         if (Worker.methods.class.descriptor == 0) Worker.methods.class.descriptor = rt.descriptor(Worker);
-        Worker.methods.__init__ = @ptrCast(&Worker.__init__);
-        Worker.methods.workG_local = @ptrCast(&Worker.workG_local);
-        Worker.methods.work = @ptrCast(&Worker.work);
-        Worker.methods.__serialize__ = @ptrCast(&Worker.__serialize__);
-        Worker.methods.__deserialize__ = @ptrCast(&Worker.__deserialize__);
+        Worker.methods.__init__ = &Worker.__init__;
+        Worker.methods.workG_local = &Worker.workG_local;
+        Worker.methods.work = &Worker.work;
+        Worker.methods.__serialize__ = &Worker.__serialize__;
+        Worker.methods.__deserialize__ = &Worker.__deserialize__;
         rt.register(&Worker.methods);
     }
     Counter.methods.class.name = "gc_field_listsQ_Counter";
@@ -2239,11 +2239,11 @@ fn __init__() callconv(.c) void {
     Counter.methods.__startup__ = @ptrCast(B.Actor.methods.__startup__);
     Counter.methods.__startup__G_local = @ptrCast(B.Actor.methods.__startup__G_local);
     if (Counter.methods.class.descriptor == 0) Counter.methods.class.descriptor = rt.descriptor(Counter);
-    Counter.methods.__init__ = @ptrCast(&Counter.__init__);
-    Counter.methods.runG_local = @ptrCast(&Counter.runG_local);
-    Counter.methods.run = @ptrCast(&Counter.run);
-    Counter.methods.__serialize__ = @ptrCast(&Counter.__serialize__);
-    Counter.methods.__deserialize__ = @ptrCast(&Counter.__deserialize__);
+    Counter.methods.__init__ = &Counter.__init__;
+    Counter.methods.runG_local = &Counter.runG_local;
+    Counter.methods.run = &Counter.run;
+    Counter.methods.__serialize__ = &Counter.__serialize__;
+    Counter.methods.__deserialize__ = &Counter.__deserialize__;
     rt.register(&Counter.methods);
 }
 

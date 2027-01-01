@@ -141,27 +141,27 @@ fn __init__() callconv(.c) void {
         Base.methods.class.name = "boxparamQ_Base";
         Base.methods.class.superclass = &B.object.methods.class;
         if (Base.methods.class.descriptor == 0) Base.methods.class.descriptor = rt.descriptor(Base);
-        Base.methods.__get_attr__ = @ptrCast(&Base.__get_attr__);
-        Base.methods.G_init = @ptrCast(&Base.G_init);
-        Base.methods.__init__ = @ptrCast(&Base.__init__);
-        Base.methods.cmp = @ptrCast(&Base.cmp);
-        Base.methods.bump = @ptrCast(&Base.bump);
-        Base.methods.fwd = @ptrCast(&Base.fwd);
-        Base.methods.__serialize__ = @ptrCast(&Base.__serialize__);
-        Base.methods.__deserialize__ = @ptrCast(&Base.__deserialize__);
+        Base.methods.__get_attr__ = &Base.__get_attr__;
+        Base.methods.G_init = &Base.G_init;
+        Base.methods.__init__ = &Base.__init__;
+        Base.methods.cmp = &Base.cmp;
+        Base.methods.bump = &Base.bump;
+        Base.methods.fwd = &Base.fwd;
+        Base.methods.__serialize__ = &Base.__serialize__;
+        Base.methods.__deserialize__ = &Base.__deserialize__;
         rt.register(&Base.methods);
     }
     Deriv.methods.class.name = "boxparamQ_Deriv";
     Deriv.methods.class.superclass = &Base.methods.class;
     if (Deriv.methods.class.descriptor == 0) Deriv.methods.class.descriptor = rt.descriptor(Deriv);
-    Deriv.methods.__init__ = @ptrCast(&Deriv.__init__);
-    Deriv.methods.__get_attr__ = @ptrCast(&Deriv.__get_attr__);
-    Deriv.methods.G_init = @ptrCast(&Deriv.G_init);
-    Deriv.methods.cmp = @ptrCast(&Deriv.cmp);
-    Deriv.methods.bump = @ptrCast(&Deriv.bump);
-    Deriv.methods.fwd = @ptrCast(&Deriv.fwd);
-    Deriv.methods.__serialize__ = @ptrCast(&Deriv.__serialize__);
-    Deriv.methods.__deserialize__ = @ptrCast(&Deriv.__deserialize__);
+    Deriv.methods.__init__ = &Deriv.__init__;
+    Deriv.methods.__get_attr__ = &Deriv.__get_attr__;
+    Deriv.methods.G_init = &Deriv.G_init;
+    Deriv.methods.cmp = &Deriv.cmp;
+    Deriv.methods.bump = &Deriv.bump;
+    Deriv.methods.fwd = &Deriv.fwd;
+    Deriv.methods.__serialize__ = &Deriv.__serialize__;
+    Deriv.methods.__deserialize__ = &Deriv.__deserialize__;
     rt.register(&Deriv.methods);
 }
 

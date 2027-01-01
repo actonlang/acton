@@ -1593,7 +1593,7 @@ initClassBase env c q as cDefined   = [ set (table .> "class" .> "name") (string
 
 -- cDefined: C defines the serialization of the class, which nativeDecls links,
 -- and registers it
-initClass cDefined env c q []       = [ set (methodtable env c .> cnameStr n) (ptrCast ((if cDefined then id else Z.Addr) (genTopName env (methodname c n)))) | n <- [serializeKW,deserializeKW] ] ++
+initClass cDefined env c q []       = [ set (methodtable env c .> cnameStr n) ((if cDefined then id else Z.Addr) (genTopName env (methodname c n))) | n <- [serializeKW,deserializeKW] ] ++
                                       [ Z.Do (rt "register" .$ [tableRef env (NoQ c)]) | not cDefined ]
 initClass cDefined env c q (Decl _ ds : ss)
                                     = [ methodAssign env c q n | Def{dname=n} <- ds ] ++
@@ -1613,7 +1613,7 @@ methodAssign env c q n
   | CG.isClosureName c, n == initKW = set slot nil
   | Just helper <- Map.lookup (c,n) (CG.closureAdaptersX $ envX env)
                                     = set slot (ptrCast (Z.Addr (genTopName env helper)))
-  | otherwise                       = set slot (ptrCast (Z.Addr (genTopName env (methodname c n))))
+  | otherwise                       = set slot (Z.Addr (genTopName env (methodname c n)))
   where slot                        = methodtable env c .> cnameStr n
 
 -- Statements -----------------------------------------------------------------------------------------

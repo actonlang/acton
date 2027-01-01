@@ -298,7 +298,6 @@ fn renew(b: ?*Base) callconv(.c) ?*rt.NoneType {
 var done: c_int = 0;
 
 fn __init__() callconv(.c) void {
-    @setEvalBranchQuota(2320);
     if (done != 0) return;
     done = 1;
     rt.cont_class_init(&L_2ContG_methods, @constCast("init_call_barrierQ_L_2Cont"), rt.shape("$Cont_R1"), &L_2ContD___call__, &L_2ContD___deserialize__);
@@ -311,44 +310,44 @@ fn __init__() callconv(.c) void {
         Base.methods.class.name = "init_call_barrierQ_Base";
         Base.methods.class.superclass = &B.object.methods.class;
         if (Base.methods.class.descriptor == 0) Base.methods.class.descriptor = rt.descriptor(Base);
-        Base.methods.__get_attr__ = @ptrCast(&Base.__get_attr__);
-        Base.methods.G_init = @ptrCast(&Base.G_init);
-        Base.methods.__init__ = @ptrCast(&Base.__init__);
-        Base.methods.__serialize__ = @ptrCast(&Base.__serialize__);
-        Base.methods.__deserialize__ = @ptrCast(&Base.__deserialize__);
+        Base.methods.__get_attr__ = &Base.__get_attr__;
+        Base.methods.G_init = &Base.G_init;
+        Base.methods.__init__ = &Base.__init__;
+        Base.methods.__serialize__ = &Base.__serialize__;
+        Base.methods.__deserialize__ = &Base.__deserialize__;
         rt.register(&Base.methods);
     }
     {
         Derived.methods.class.name = "init_call_barrierQ_Derived";
         Derived.methods.class.superclass = &Base.methods.class;
         if (Derived.methods.class.descriptor == 0) Derived.methods.class.descriptor = rt.descriptor(Derived);
-        Derived.methods.__get_attr__ = @ptrCast(&Derived.__get_attr__);
-        Derived.methods.G_init = @ptrCast(&Derived.G_init);
-        Derived.methods.__init__ = @ptrCast(&Derived.__init__);
-        Derived.methods.__serialize__ = @ptrCast(&Derived.__serialize__);
-        Derived.methods.__deserialize__ = @ptrCast(&Derived.__deserialize__);
+        Derived.methods.__get_attr__ = &Derived.__get_attr__;
+        Derived.methods.G_init = &Derived.G_init;
+        Derived.methods.__init__ = &Derived.__init__;
+        Derived.methods.__serialize__ = &Derived.__serialize__;
+        Derived.methods.__deserialize__ = &Derived.__deserialize__;
         rt.register(&Derived.methods);
     }
     {
         Later.methods.class.name = "init_call_barrierQ_Later";
         Later.methods.class.superclass = &Base.methods.class;
         if (Later.methods.class.descriptor == 0) Later.methods.class.descriptor = rt.descriptor(Later);
-        Later.methods.__get_attr__ = @ptrCast(&Later.__get_attr__);
-        Later.methods.G_init = @ptrCast(&Later.G_init);
-        Later.methods.__init__ = @ptrCast(&Later.__init__);
-        Later.methods.__serialize__ = @ptrCast(&Later.__serialize__);
-        Later.methods.__deserialize__ = @ptrCast(&Later.__deserialize__);
+        Later.methods.__get_attr__ = &Later.__get_attr__;
+        Later.methods.G_init = &Later.G_init;
+        Later.methods.__init__ = &Later.__init__;
+        Later.methods.__serialize__ = &Later.__serialize__;
+        Later.methods.__deserialize__ = &Later.__deserialize__;
         rt.register(&Later.methods);
     }
     {
         Renew.methods.class.name = "init_call_barrierQ_Renew";
         Renew.methods.class.superclass = &B.object.methods.class;
         if (Renew.methods.class.descriptor == 0) Renew.methods.class.descriptor = rt.descriptor(Renew);
-        Renew.methods.__get_attr__ = @ptrCast(&Renew.__get_attr__);
-        Renew.methods.G_init = @ptrCast(&Renew.G_init);
-        Renew.methods.__init__ = @ptrCast(&Renew.__init__);
-        Renew.methods.__serialize__ = @ptrCast(&Renew.__serialize__);
-        Renew.methods.__deserialize__ = @ptrCast(&Renew.__deserialize__);
+        Renew.methods.__get_attr__ = &Renew.__get_attr__;
+        Renew.methods.G_init = &Renew.G_init;
+        Renew.methods.__init__ = &Renew.__init__;
+        Renew.methods.__serialize__ = &Renew.__serialize__;
+        Renew.methods.__deserialize__ = &Renew.__deserialize__;
         rt.register(&Renew.methods);
     }
     rt.cont_class_init(&L_8ContG_methods, @constCast("init_call_barrierQ_L_8Cont"), rt.shape("$Cont_R1"), &L_8ContD___call__, &L_8ContD___deserialize__);

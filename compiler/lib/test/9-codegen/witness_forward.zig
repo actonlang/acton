@@ -272,68 +272,67 @@ const PCD_Thing = extern struct {
 var done: c_int = 0;
 
 fn __init__() callconv(.c) void {
-    @setEvalBranchQuota(2140);
     if (done != 0) return;
     done = 1;
     {
         PA.methods.class.name = "witness_forwardQ_PA";
         PA.methods.class.superclass = &B.value.methods.class;
         if (PA.methods.class.descriptor == 0) PA.methods.class.descriptor = rt.descriptor(PA);
-        PA.methods.__init__ = @ptrCast(&PA.__init__);
-        PA.methods.__serialize__ = @ptrCast(&PA.__serialize__);
-        PA.methods.__deserialize__ = @ptrCast(&PA.__deserialize__);
+        PA.methods.__init__ = &PA.__init__;
+        PA.methods.__serialize__ = &PA.__serialize__;
+        PA.methods.__deserialize__ = &PA.__deserialize__;
         rt.register(&PA.methods);
     }
     {
         PB.methods.class.name = "witness_forwardQ_PB";
         PB.methods.class.superclass = &PA.methods.class;
         if (PB.methods.class.descriptor == 0) PB.methods.class.descriptor = rt.descriptor(PB);
-        PB.methods.__init__ = @ptrCast(&PB.__init__);
-        PB.methods.__serialize__ = @ptrCast(&PB.__serialize__);
-        PB.methods.__deserialize__ = @ptrCast(&PB.__deserialize__);
+        PB.methods.__init__ = &PB.__init__;
+        PB.methods.__serialize__ = &PB.__serialize__;
+        PB.methods.__deserialize__ = &PB.__deserialize__;
         rt.register(&PB.methods);
     }
     {
         PC.methods.class.name = "witness_forwardQ_PC";
         PC.methods.class.superclass = &PA.methods.class;
         if (PC.methods.class.descriptor == 0) PC.methods.class.descriptor = rt.descriptor(PC);
-        PC.methods.__init__ = @ptrCast(&PC.__init__);
-        PC.methods.__serialize__ = @ptrCast(&PC.__serialize__);
-        PC.methods.__deserialize__ = @ptrCast(&PC.__deserialize__);
+        PC.methods.__init__ = &PC.__init__;
+        PC.methods.__serialize__ = &PC.__serialize__;
+        PC.methods.__deserialize__ = &PC.__deserialize__;
         rt.register(&PC.methods);
     }
     {
         Thing.methods.class.name = "witness_forwardQ_Thing";
         Thing.methods.class.superclass = &B.object.methods.class;
         if (Thing.methods.class.descriptor == 0) Thing.methods.class.descriptor = rt.descriptor(Thing);
-        Thing.methods.__get_attr__ = @ptrCast(&Thing.__get_attr__);
-        Thing.methods.G_init = @ptrCast(&Thing.G_init);
-        Thing.methods.__init__ = @ptrCast(&Thing.__init__);
-        Thing.methods.__serialize__ = @ptrCast(&Thing.__serialize__);
-        Thing.methods.__deserialize__ = @ptrCast(&Thing.__deserialize__);
+        Thing.methods.__get_attr__ = &Thing.__get_attr__;
+        Thing.methods.G_init = &Thing.G_init;
+        Thing.methods.__init__ = &Thing.__init__;
+        Thing.methods.__serialize__ = &Thing.__serialize__;
+        Thing.methods.__deserialize__ = &Thing.__deserialize__;
         rt.register(&Thing.methods);
     }
     {
         PBD_Thing.methods.class.name = "witness_forwardQ_PBD_Thing";
         PBD_Thing.methods.class.superclass = &PB.methods.class;
         if (PBD_Thing.methods.class.descriptor == 0) PBD_Thing.methods.class.descriptor = rt.descriptor(PBD_Thing);
-        PBD_Thing.methods.__init__ = @ptrCast(&PBD_Thing.__init__);
-        PBD_Thing.methods.same = @ptrCast(&PBD_Thing.same);
-        PBD_Thing.methods.total = @ptrCast(&PBD_Thing.total);
-        PBD_Thing.methods.beta = @ptrCast(&PBD_Thing.beta);
-        PBD_Thing.methods.__serialize__ = @ptrCast(&PBD_Thing.__serialize__);
-        PBD_Thing.methods.__deserialize__ = @ptrCast(&PBD_Thing.__deserialize__);
+        PBD_Thing.methods.__init__ = &PBD_Thing.__init__;
+        PBD_Thing.methods.same = &PBD_Thing.same;
+        PBD_Thing.methods.total = &PBD_Thing.total;
+        PBD_Thing.methods.beta = &PBD_Thing.beta;
+        PBD_Thing.methods.__serialize__ = &PBD_Thing.__serialize__;
+        PBD_Thing.methods.__deserialize__ = &PBD_Thing.__deserialize__;
         rt.register(&PBD_Thing.methods);
     }
     PCD_Thing.methods.class.name = "witness_forwardQ_PCD_Thing";
     PCD_Thing.methods.class.superclass = &PC.methods.class;
     if (PCD_Thing.methods.class.descriptor == 0) PCD_Thing.methods.class.descriptor = rt.descriptor(PCD_Thing);
-    PCD_Thing.methods.__init__ = @ptrCast(&PCD_Thing.__init__);
-    PCD_Thing.methods.gamma = @ptrCast(&PCD_Thing.gamma);
-    PCD_Thing.methods.total = @ptrCast(&PCD_Thing.total);
-    PCD_Thing.methods.same = @ptrCast(&PCD_Thing.same);
-    PCD_Thing.methods.__serialize__ = @ptrCast(&PCD_Thing.__serialize__);
-    PCD_Thing.methods.__deserialize__ = @ptrCast(&PCD_Thing.__deserialize__);
+    PCD_Thing.methods.__init__ = &PCD_Thing.__init__;
+    PCD_Thing.methods.gamma = &PCD_Thing.gamma;
+    PCD_Thing.methods.total = &PCD_Thing.total;
+    PCD_Thing.methods.same = &PCD_Thing.same;
+    PCD_Thing.methods.__serialize__ = &PCD_Thing.__serialize__;
+    PCD_Thing.methods.__deserialize__ = &PCD_Thing.__deserialize__;
     rt.register(&PCD_Thing.methods);
 }
 

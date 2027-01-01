@@ -415,7 +415,6 @@ fn __init___g0() void {
 var done: c_int = 0;
 
 fn __init__() callconv(.c) void {
-    @setEvalBranchQuota(2200);
     if (done != 0) return;
     done = 1;
     cptr_fieldsQ___ext_init__();
@@ -423,13 +422,13 @@ fn __init__() callconv(.c) void {
         Handle.methods.class.name = "cptr_fieldsQ_Handle";
         Handle.methods.class.superclass = &B.object.methods.class;
         if (Handle.methods.class.descriptor == 0) Handle.methods.class.descriptor = rt.descriptor(Handle);
-        Handle.methods.__get_attr__ = @ptrCast(&Handle.__get_attr__);
-        Handle.methods.G_init = @ptrCast(&Handle.G_init);
-        Handle.methods.__init__ = @ptrCast(&Handle.__init__);
-        Handle.methods.set = @ptrCast(&Handle.set);
-        Handle.methods.clear = @ptrCast(&Handle.clear);
-        Handle.methods.__serialize__ = @ptrCast(&Handle.__serialize__);
-        Handle.methods.__deserialize__ = @ptrCast(&Handle.__deserialize__);
+        Handle.methods.__get_attr__ = &Handle.__get_attr__;
+        Handle.methods.G_init = &Handle.G_init;
+        Handle.methods.__init__ = &Handle.__init__;
+        Handle.methods.set = &Handle.set;
+        Handle.methods.clear = &Handle.clear;
+        Handle.methods.__serialize__ = &Handle.__serialize__;
+        Handle.methods.__deserialize__ = &Handle.__deserialize__;
         rt.register(&Handle.methods);
     }
     {
@@ -437,9 +436,9 @@ fn __init__() callconv(.c) void {
         L_1proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_1proc.methods.class.descriptor == 0) L_1proc.methods.class.descriptor = rt.descriptor(L_1proc);
         L_1proc.methods.__init__ = null;
-        L_1proc.methods.__call__ = @ptrCast(&L_1proc.__call__);
-        L_1proc.methods.__serialize__ = @ptrCast(&L_1proc.__serialize__);
-        L_1proc.methods.__deserialize__ = @ptrCast(&L_1proc.__deserialize__);
+        L_1proc.methods.__call__ = &L_1proc.__call__;
+        L_1proc.methods.__serialize__ = &L_1proc.__serialize__;
+        L_1proc.methods.__deserialize__ = &L_1proc.__deserialize__;
         rt.register(&L_1proc.methods);
     }
     {
@@ -447,9 +446,9 @@ fn __init__() callconv(.c) void {
         L_2proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_2proc.methods.class.descriptor == 0) L_2proc.methods.class.descriptor = rt.descriptor(L_2proc);
         L_2proc.methods.__init__ = null;
-        L_2proc.methods.__call__ = @ptrCast(&L_2proc.__call__);
-        L_2proc.methods.__serialize__ = @ptrCast(&L_2proc.__serialize__);
-        L_2proc.methods.__deserialize__ = @ptrCast(&L_2proc.__deserialize__);
+        L_2proc.methods.__call__ = &L_2proc.__call__;
+        L_2proc.methods.__serialize__ = &L_2proc.__serialize__;
+        L_2proc.methods.__deserialize__ = &L_2proc.__deserialize__;
         rt.register(&L_2proc.methods);
     }
     rt.proc0_class_init(&L_3procG_methods, @constCast("cptr_fieldsQ_L_3proc"), rt.shape("$Proc0_R1"), &L_3procD___call__, &L_3procD___deserialize__);
@@ -462,15 +461,15 @@ fn __init__() callconv(.c) void {
         Conn.methods.__startup__ = @ptrCast(B.Actor.methods.__startup__);
         Conn.methods.__startup__G_local = @ptrCast(B.Actor.methods.__startup__G_local);
         if (Conn.methods.class.descriptor == 0) Conn.methods.class.descriptor = rt.descriptor(Conn);
-        Conn.methods.__init__ = @ptrCast(&Conn.__init__);
-        Conn.methods._on_openG_local = @ptrCast(&Conn._on_openG_local);
-        Conn.methods._on_closeG_local = @ptrCast(&Conn._on_closeG_local);
-        Conn.methods.closedG_local = @ptrCast(&Conn.closedG_local);
-        Conn.methods._on_open = @ptrCast(&Conn._on_open);
-        Conn.methods._on_close = @ptrCast(&Conn._on_close);
-        Conn.methods.closed = @ptrCast(&Conn.closed);
-        Conn.methods.__serialize__ = @ptrCast(&Conn.__serialize__);
-        Conn.methods.__deserialize__ = @ptrCast(&Conn.__deserialize__);
+        Conn.methods.__init__ = &Conn.__init__;
+        Conn.methods._on_openG_local = &Conn._on_openG_local;
+        Conn.methods._on_closeG_local = &Conn._on_closeG_local;
+        Conn.methods.closedG_local = &Conn.closedG_local;
+        Conn.methods._on_open = &Conn._on_open;
+        Conn.methods._on_close = &Conn._on_close;
+        Conn.methods.closed = &Conn.closed;
+        Conn.methods.__serialize__ = &Conn.__serialize__;
+        Conn.methods.__deserialize__ = &Conn.__deserialize__;
         rt.register(&Conn.methods);
     }
     __init___g0();

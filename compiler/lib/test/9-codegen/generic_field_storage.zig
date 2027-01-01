@@ -329,19 +329,18 @@ const Flags = extern struct {
 var done: c_int = 0;
 
 fn __init__() callconv(.c) void {
-    @setEvalBranchQuota(2290);
     if (done != 0) return;
     done = 1;
     {
         Holder.methods.class.name = "generic_field_storageQ_Holder";
         Holder.methods.class.superclass = &B.object.methods.class;
         if (Holder.methods.class.descriptor == 0) Holder.methods.class.descriptor = rt.descriptor(Holder);
-        Holder.methods.__get_attr__ = @ptrCast(&Holder.__get_attr__);
-        Holder.methods.G_init = @ptrCast(&Holder.G_init);
-        Holder.methods.__init__ = @ptrCast(&Holder.__init__);
-        Holder.methods.set = @ptrCast(&Holder.set);
-        Holder.methods.__serialize__ = @ptrCast(&Holder.__serialize__);
-        Holder.methods.__deserialize__ = @ptrCast(&Holder.__deserialize__);
+        Holder.methods.__get_attr__ = &Holder.__get_attr__;
+        Holder.methods.G_init = &Holder.G_init;
+        Holder.methods.__init__ = &Holder.__init__;
+        Holder.methods.set = &Holder.set;
+        Holder.methods.__serialize__ = &Holder.__serialize__;
+        Holder.methods.__deserialize__ = &Holder.__deserialize__;
         rt.register(&Holder.methods);
     }
     {
@@ -349,13 +348,13 @@ fn __init__() callconv(.c) void {
         IntHolder.methods.class.superclass = &Holder.methods.class;
         IntHolder.methods.set = @ptrCast(Holder.methods.set);
         if (IntHolder.methods.class.descriptor == 0) IntHolder.methods.class.descriptor = rt.descriptor(IntHolder);
-        IntHolder.methods.__get_attr__ = @ptrCast(&IntHolder.__get_attr__);
-        IntHolder.methods.G_init = @ptrCast(&IntHolder.G_init);
-        IntHolder.methods.__init__ = @ptrCast(&IntHolder.__init__);
-        IntHolder.methods.read = @ptrCast(&IntHolder.read);
-        IntHolder.methods.bump = @ptrCast(&IntHolder.bump);
-        IntHolder.methods.__serialize__ = @ptrCast(&IntHolder.__serialize__);
-        IntHolder.methods.__deserialize__ = @ptrCast(&IntHolder.__deserialize__);
+        IntHolder.methods.__get_attr__ = &IntHolder.__get_attr__;
+        IntHolder.methods.G_init = &IntHolder.G_init;
+        IntHolder.methods.__init__ = &IntHolder.__init__;
+        IntHolder.methods.read = &IntHolder.read;
+        IntHolder.methods.bump = &IntHolder.bump;
+        IntHolder.methods.__serialize__ = &IntHolder.__serialize__;
+        IntHolder.methods.__deserialize__ = &IntHolder.__deserialize__;
         rt.register(&IntHolder.methods);
     }
     {
@@ -363,35 +362,35 @@ fn __init__() callconv(.c) void {
         OptHolder.methods.class.superclass = &Holder.methods.class;
         OptHolder.methods.set = @ptrCast(Holder.methods.set);
         if (OptHolder.methods.class.descriptor == 0) OptHolder.methods.class.descriptor = rt.descriptor(OptHolder);
-        OptHolder.methods.__get_attr__ = @ptrCast(&OptHolder.__get_attr__);
-        OptHolder.methods.G_init = @ptrCast(&OptHolder.G_init);
-        OptHolder.methods.__init__ = @ptrCast(&OptHolder.__init__);
-        OptHolder.methods.__serialize__ = @ptrCast(&OptHolder.__serialize__);
-        OptHolder.methods.__deserialize__ = @ptrCast(&OptHolder.__deserialize__);
+        OptHolder.methods.__get_attr__ = &OptHolder.__get_attr__;
+        OptHolder.methods.G_init = &OptHolder.G_init;
+        OptHolder.methods.__init__ = &OptHolder.__init__;
+        OptHolder.methods.__serialize__ = &OptHolder.__serialize__;
+        OptHolder.methods.__deserialize__ = &OptHolder.__deserialize__;
         rt.register(&OptHolder.methods);
     }
     {
         Pair.methods.class.name = "generic_field_storageQ_Pair";
         Pair.methods.class.superclass = &B.object.methods.class;
         if (Pair.methods.class.descriptor == 0) Pair.methods.class.descriptor = rt.descriptor(Pair);
-        Pair.methods.__get_attr__ = @ptrCast(&Pair.__get_attr__);
-        Pair.methods.G_init = @ptrCast(&Pair.G_init);
-        Pair.methods.__init__ = @ptrCast(&Pair.__init__);
-        Pair.methods.second = @ptrCast(&Pair.second);
-        Pair.methods.__serialize__ = @ptrCast(&Pair.__serialize__);
-        Pair.methods.__deserialize__ = @ptrCast(&Pair.__deserialize__);
+        Pair.methods.__get_attr__ = &Pair.__get_attr__;
+        Pair.methods.G_init = &Pair.G_init;
+        Pair.methods.__init__ = &Pair.__init__;
+        Pair.methods.second = &Pair.second;
+        Pair.methods.__serialize__ = &Pair.__serialize__;
+        Pair.methods.__deserialize__ = &Pair.__deserialize__;
         rt.register(&Pair.methods);
     }
     Flags.methods.class.name = "generic_field_storageQ_Flags";
     Flags.methods.class.superclass = &Pair.methods.class;
     Flags.methods.second = @ptrCast(Pair.methods.second);
     if (Flags.methods.class.descriptor == 0) Flags.methods.class.descriptor = rt.descriptor(Flags);
-    Flags.methods.__get_attr__ = @ptrCast(&Flags.__get_attr__);
-    Flags.methods.G_init = @ptrCast(&Flags.G_init);
-    Flags.methods.__init__ = @ptrCast(&Flags.__init__);
-    Flags.methods.both = @ptrCast(&Flags.both);
-    Flags.methods.__serialize__ = @ptrCast(&Flags.__serialize__);
-    Flags.methods.__deserialize__ = @ptrCast(&Flags.__deserialize__);
+    Flags.methods.__get_attr__ = &Flags.__get_attr__;
+    Flags.methods.G_init = &Flags.G_init;
+    Flags.methods.__init__ = &Flags.__init__;
+    Flags.methods.both = &Flags.both;
+    Flags.methods.__serialize__ = &Flags.__serialize__;
+    Flags.methods.__deserialize__ = &Flags.__deserialize__;
     rt.register(&Flags.methods);
 }
 

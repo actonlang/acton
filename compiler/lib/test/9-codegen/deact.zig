@@ -754,7 +754,7 @@ fn __init___g0() void {
 var done: c_int = 0;
 
 fn __init__() callconv(.c) void {
-    @setEvalBranchQuota(3910);
+    @setEvalBranchQuota(2860);
     if (done != 0) return;
     done = 1;
     rt.cont_class_init(&L_2ContG_methods, @constCast("deactQ_L_2Cont"), rt.shape("$Cont_R2"), &L_2ContD___call__, &L_2ContD___deserialize__);
@@ -772,9 +772,9 @@ fn __init__() callconv(.c) void {
         L_9proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_9proc.methods.class.descriptor == 0) L_9proc.methods.class.descriptor = rt.descriptor(L_9proc);
         L_9proc.methods.__init__ = null;
-        L_9proc.methods.__call__ = @ptrCast(&L_9proc.__call__);
-        L_9proc.methods.__serialize__ = @ptrCast(&L_9proc.__serialize__);
-        L_9proc.methods.__deserialize__ = @ptrCast(&L_9proc.__deserialize__);
+        L_9proc.methods.__call__ = &L_9proc.__call__;
+        L_9proc.methods.__serialize__ = &L_9proc.__serialize__;
+        L_9proc.methods.__deserialize__ = &L_9proc.__deserialize__;
         rt.register(&L_9proc.methods);
     }
     rt.proc0_class_init(&L_10procG_methods, @constCast("deactQ_L_10proc"), rt.shape("$Proc0_R1"), &L_10procD___call__, &L_10procD___deserialize__);
@@ -784,9 +784,9 @@ fn __init__() callconv(.c) void {
         L_11proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_11proc.methods.class.descriptor == 0) L_11proc.methods.class.descriptor = rt.descriptor(L_11proc);
         L_11proc.methods.__init__ = null;
-        L_11proc.methods.__call__ = @ptrCast(&L_11proc.__call__);
-        L_11proc.methods.__serialize__ = @ptrCast(&L_11proc.__serialize__);
-        L_11proc.methods.__deserialize__ = @ptrCast(&L_11proc.__deserialize__);
+        L_11proc.methods.__call__ = &L_11proc.__call__;
+        L_11proc.methods.__serialize__ = &L_11proc.__serialize__;
+        L_11proc.methods.__deserialize__ = &L_11proc.__deserialize__;
         rt.register(&L_11proc.methods);
     }
     rt.proc0_class_init(&L_12procG_methods, @constCast("deactQ_L_12proc"), rt.shape("$Proc0_R1"), &L_12procD___call__, &L_12procD___deserialize__);
@@ -800,9 +800,9 @@ fn __init__() callconv(.c) void {
         L_19proc.methods.class.superclass = &rt.procG_methods.class;
         if (L_19proc.methods.class.descriptor == 0) L_19proc.methods.class.descriptor = rt.descriptor(L_19proc);
         L_19proc.methods.__init__ = null;
-        L_19proc.methods.__call__ = @ptrCast(&L_19proc.__call__);
-        L_19proc.methods.__serialize__ = @ptrCast(&L_19proc.__serialize__);
-        L_19proc.methods.__deserialize__ = @ptrCast(&L_19proc.__deserialize__);
+        L_19proc.methods.__call__ = &L_19proc.__call__;
+        L_19proc.methods.__serialize__ = &L_19proc.__serialize__;
+        L_19proc.methods.__deserialize__ = &L_19proc.__deserialize__;
         rt.register(&L_19proc.methods);
     }
     {
@@ -810,9 +810,9 @@ fn __init__() callconv(.c) void {
         L_20action.methods.class.superclass = &rt.actionG_methods.class;
         if (L_20action.methods.class.descriptor == 0) L_20action.methods.class.descriptor = rt.descriptor(L_20action);
         L_20action.methods.__init__ = null;
-        L_20action.methods.__asyn__ = @ptrCast(&L_20action.__asyn__);
-        L_20action.methods.__serialize__ = @ptrCast(&L_20action.__serialize__);
-        L_20action.methods.__deserialize__ = @ptrCast(&L_20action.__deserialize__);
+        L_20action.methods.__asyn__ = &L_20action.__asyn__;
+        L_20action.methods.__serialize__ = &L_20action.__serialize__;
+        L_20action.methods.__deserialize__ = &L_20action.__deserialize__;
         rt.register(&L_20action.methods);
     }
     rt.cont_class_init(&L_21ContG_methods, @constCast("deactQ_L_21Cont"), rt.shape("$Cont_R5"), &L_21ContD___call__, &L_21ContD___deserialize__);
@@ -825,17 +825,17 @@ fn __init__() callconv(.c) void {
         Apa.methods.__resume__ = @ptrCast(B.Actor.methods.__resume__);
         Apa.methods.__cleanup__ = @ptrCast(B.Actor.methods.__cleanup__);
         if (Apa.methods.class.descriptor == 0) Apa.methods.class.descriptor = rt.descriptor(Apa);
-        Apa.methods.__init__ = @ptrCast(&Apa.__init__);
-        Apa.methods.setupG_local = @ptrCast(&Apa.setupG_local);
-        Apa.methods.computeG_local = @ptrCast(&Apa.computeG_local);
-        Apa.methods.noticeG_local = @ptrCast(&Apa.noticeG_local);
-        Apa.methods.__startup__G_local = @ptrCast(&Apa.__startup__G_local);
-        Apa.methods.setup = @ptrCast(&Apa.setup);
-        Apa.methods.compute = @ptrCast(&Apa.compute);
-        Apa.methods.notice = @ptrCast(&Apa.notice);
-        Apa.methods.__startup__ = @ptrCast(&Apa.__startup__);
-        Apa.methods.__serialize__ = @ptrCast(&Apa.__serialize__);
-        Apa.methods.__deserialize__ = @ptrCast(&Apa.__deserialize__);
+        Apa.methods.__init__ = &Apa.__init__;
+        Apa.methods.setupG_local = &Apa.setupG_local;
+        Apa.methods.computeG_local = &Apa.computeG_local;
+        Apa.methods.noticeG_local = &Apa.noticeG_local;
+        Apa.methods.__startup__G_local = &Apa.__startup__G_local;
+        Apa.methods.setup = &Apa.setup;
+        Apa.methods.compute = &Apa.compute;
+        Apa.methods.notice = &Apa.notice;
+        Apa.methods.__startup__ = &Apa.__startup__;
+        Apa.methods.__serialize__ = &Apa.__serialize__;
+        Apa.methods.__deserialize__ = &Apa.__deserialize__;
         rt.register(&Apa.methods);
     }
     {
@@ -844,13 +844,13 @@ fn __init__() callconv(.c) void {
         Bepa.methods.__resume__ = @ptrCast(B.Actor.methods.__resume__);
         Bepa.methods.__cleanup__ = @ptrCast(B.Actor.methods.__cleanup__);
         if (Bepa.methods.class.descriptor == 0) Bepa.methods.class.descriptor = rt.descriptor(Bepa);
-        Bepa.methods.__init__ = @ptrCast(&Bepa.__init__);
-        Bepa.methods.callbackG_local = @ptrCast(&Bepa.callbackG_local);
-        Bepa.methods.__startup__G_local = @ptrCast(&Bepa.__startup__G_local);
-        Bepa.methods.callback = @ptrCast(&Bepa.callback);
-        Bepa.methods.__startup__ = @ptrCast(&Bepa.__startup__);
-        Bepa.methods.__serialize__ = @ptrCast(&Bepa.__serialize__);
-        Bepa.methods.__deserialize__ = @ptrCast(&Bepa.__deserialize__);
+        Bepa.methods.__init__ = &Bepa.__init__;
+        Bepa.methods.callbackG_local = &Bepa.callbackG_local;
+        Bepa.methods.__startup__G_local = &Bepa.__startup__G_local;
+        Bepa.methods.callback = &Bepa.callback;
+        Bepa.methods.__startup__ = &Bepa.__startup__;
+        Bepa.methods.__serialize__ = &Bepa.__serialize__;
+        Bepa.methods.__deserialize__ = &Bepa.__deserialize__;
         rt.register(&Bepa.methods);
     }
     {
@@ -859,11 +859,11 @@ fn __init__() callconv(.c) void {
         main.methods.__resume__ = @ptrCast(B.Actor.methods.__resume__);
         main.methods.__cleanup__ = @ptrCast(B.Actor.methods.__cleanup__);
         if (main.methods.class.descriptor == 0) main.methods.class.descriptor = rt.descriptor(main);
-        main.methods.__init__ = @ptrCast(&main.__init__);
-        main.methods.__startup__G_local = @ptrCast(&main.__startup__G_local);
-        main.methods.__startup__ = @ptrCast(&main.__startup__);
-        main.methods.__serialize__ = @ptrCast(&main.__serialize__);
-        main.methods.__deserialize__ = @ptrCast(&main.__deserialize__);
+        main.methods.__init__ = &main.__init__;
+        main.methods.__startup__G_local = &main.__startup__G_local;
+        main.methods.__startup__ = &main.__startup__;
+        main.methods.__serialize__ = &main.__serialize__;
+        main.methods.__deserialize__ = &main.__deserialize__;
         rt.register(&main.methods);
     }
     __init___g0();
