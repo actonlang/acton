@@ -338,6 +338,10 @@ isDefined env n                     = n `HashSet.member` globalX x || n `HashSet
 
 excludeDefined env te               = filter (not . isDefined env . fst) te
 
+-- What of te is new in a function, where a local can have the name of a
+-- definition of the module
+excludeLocalDefined env te          = filter (not . (`HashSet.member` localDefined env) . fst) te
+
 excludeLocalDefined env te          = filter (not . (`HashSet.member` localDefined env) . fst) te
 
 filterDefined env ns                = filter (isDefined env) ns

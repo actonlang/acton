@@ -1,0 +1,11 @@
+def boom(flag: bool) -> str:
+    if flag:
+        boom = "here"
+    else:
+        boom = "there"
+    return boom
+
+actor main(env):
+    action def __startup__():
+        print(boom(True), boom(False))
+        env.exit(0)
