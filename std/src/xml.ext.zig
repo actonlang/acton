@@ -515,12 +515,12 @@ pub const Node = extern struct {
 // libxml2 is built without thread support, so its one-time initialisation is
 // not locked. The initialisation of the module runs before any worker thread
 // parses.
-fn extInit() callconv(.c) void {
+pub fn __ext_init__() callconv(.c) void {
     c.xmlInitParser();
 }
 
 pub const c_exports = .{
-    .{ "stdQ_xmlQ___ext_init__", &extInit },
+    .{ "stdQ_xmlQ___ext_init__", &__ext_init__ },
     .{ "stdQ_xmlQ_decode", &decode },
     .{ "stdQ_xmlQ_NodeD_encode", &Node.encode },
 };

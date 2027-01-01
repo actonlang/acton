@@ -342,8 +342,6 @@ excludeDefined env te               = filter (not . isDefined env . fst) te
 -- definition of the module
 excludeLocalDefined env te          = filter (not . (`HashSet.member` localDefined env) . fst) te
 
-excludeLocalDefined env te          = filter (not . (`HashSet.member` localDefined env) . fst) te
-
 filterDefined env ns                = filter (isDefined env) ns
 
 ret env                             = retX $ envX env
