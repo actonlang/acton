@@ -19,12 +19,12 @@ pub const Hasher = extern struct {
     pub const c_name = "struct stdQ_hashQ_wyhashQ_Hasher";
     pub const c_fields = .{ .state = "_state" };
 
-    pub fn update(self: *Hasher, data: *Bytes) callconv(.c) ?*NoneType {
+    pub fn update(self: *Hasher, data: *Bytes) ?*NoneType {
         common.eachChunk(data, wyhashOf(self), updateChunk);
         return null;
     }
 
-    pub fn finalize(self: *Hasher) callconv(.c) u64 {
+    pub fn finalize(self: *Hasher) u64 {
         return wyhashOf(self).final();
     }
 };
@@ -35,9 +35,7 @@ fn wyhashOf(self: *Hasher) *Wyhash {
     return @ptrCast(@alignCast(self.state.str));
 }
 
-fn extInit() callconv(.c) void {}
-
-pub fn _new_state(seed: u64) callconv(.c) *Bytes {
+pub fn _new_state(seed: u64) *Bytes {
     const state = common.newBytes(@sizeOf(Wyhash));
     const wyhash: *Wyhash = @ptrCast(@alignCast(common.bytesBuffer(state).ptr));
     wyhash.* = Wyhash.init(seed);
@@ -48,14 +46,6 @@ fn updateChunk(wyhash: *Wyhash, chunk: []const u8) void {
     wyhash.update(chunk);
 }
 
-pub fn hash(seed: u64, data: *Bytes) callconv(.c) u64 {
+pub fn hash(seed: u64, data: *Bytes) u64 {
     return Wyhash.hash(seed, common.bytesData(data));
 }
-
-pub const c_exports = .{
-    .{ "stdQ_hashQ_wyhashQ___ext_init__", &extInit },
-    .{ "stdQ_hashQ_wyhashQ__new_state", &_new_state },
-    .{ "stdQ_hashQ_wyhashQ_HasherD_update", &Hasher.update },
-    .{ "stdQ_hashQ_wyhashQ_HasherD_finalize", &Hasher.finalize },
-    .{ "stdQ_hashQ_wyhashQ_hash", &hash },
-};

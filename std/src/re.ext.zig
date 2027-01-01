@@ -124,8 +124,6 @@ pub const c = struct {
 
 const HashableStr = common.Opaque("struct B_HashableD_str");
 
-fn extInit() callconv(.c) void {}
-
 // Compiled code //////////////////////////////////////////////////////////////
 
 const Code = opaque {
@@ -386,7 +384,7 @@ pub const Pattern = extern struct {
     }
 
     // Frees _code with self
-    pub fn _register_finalizer(self: *Pattern) callconv(.c) ?*NoneType {
+    pub fn _register_finalizer(self: *Pattern) ?*NoneType {
         c.GC_register_finalizer_no_order(self, finalize, self._code, null, null);
         return null;
     }
@@ -405,7 +403,7 @@ pub const Pattern = extern struct {
         return fresh;
     }
 
-    pub fn _match(self: *Pattern, string: *Str, start_pos: i64) callconv(.c) ?*Match {
+    pub fn _match(self: *Pattern, string: *Str, start_pos: i64) ?*Match {
         const text = flat(string);
         const start = startOffset(text, start_pos);
         var s: Search = .{ .code = self.compiled(), .pattern = self.pattern, .text = text, .start = start };
@@ -415,14 +413,14 @@ pub const Pattern = extern struct {
         return s.result;
     }
 
-    pub fn count(self: *Pattern, string: *Str) callconv(.c) i64 {
+    pub fn count(self: *Pattern, string: *Str) i64 {
         var s: Scan = .{ .code = self.compiled(), .text = flat(string) };
         s.run();
         common.reachable(self);
         return s.count;
     }
 
-    pub fn replace(self: *Pattern, string: *Str, replacement: *Str) callconv(.c) *Str {
+    pub fn replace(self: *Pattern, string: *Str, replacement: *Str) *Str {
         var s: Scan = .{ .code = self.compiled(), .text = flat(string), .replacement = replacement };
         s.run();
         common.reachable(self);
@@ -430,13 +428,13 @@ pub const Pattern = extern struct {
     }
 };
 
-pub fn _compile(pattern: *Str) callconv(.c) *anyopaque {
+pub fn _compile(pattern: *Str) *anyopaque {
     const code = Code.compile(pattern);
     code.compileJit();
     return code;
 }
 
-pub fn _match(pattern: *Str, string: *Str, start_pos: i64) callconv(.c) ?*Match {
+pub fn _match(pattern: *Str, string: *Str, start_pos: i64) ?*Match {
     const text = flat(string);
     const start = startOffset(text, start_pos);
     const code = Code.compile(pattern);
@@ -447,17 +445,6 @@ pub fn _match(pattern: *Str, string: *Str, start_pos: i64) callconv(.c) ?*Match 
     return s.result;
 }
 
-pub fn _flat(s: *Str) callconv(.c) *Str {
+pub fn _flat(s: *Str) *Str {
     return flat(s);
 }
-
-pub const c_exports = .{
-    .{ "stdQ_reQ___ext_init__", &extInit },
-    .{ "stdQ_reQ__compile", &_compile },
-    .{ "stdQ_reQ__match", &_match },
-    .{ "stdQ_reQ__flat", &_flat },
-    .{ "stdQ_reQ_PatternD__register_finalizer", &Pattern._register_finalizer },
-    .{ "stdQ_reQ_PatternD__match", &Pattern._match },
-    .{ "stdQ_reQ_PatternD_count", &Pattern.count },
-    .{ "stdQ_reQ_PatternD_replace", &Pattern.replace },
-};

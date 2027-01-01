@@ -1,6 +1,6 @@
 // The NotImplemented bodies of fixedarray.act: FixedArray with its methods,
-// and the helpers that generated code calls, which base/builtin/array.h
-// declares. A FixedArray holds its elements in an array of base.
+// and the helpers that generated code calls. A FixedArray holds its elements
+// in an array of base.
 
 const acton = @import("acton_zig");
 const common = acton.common;
@@ -24,7 +24,7 @@ pub const FixedArray = extern struct {
     pub const c_opaque = "struct stdQ_fixedarrayQ_FixedArray";
     pub const c_fields = .{ .elements = "W_ArrayElementD_A" };
 
-    pub fn __init__(self: ?*FixedArray, elements: *Element, length: i64, initial: Word, values: ?*Iterator) callconv(.c) ?*NoneType {
+    pub fn __init__(self: ?*FixedArray, elements: *Element, length: i64, initial: Word, values: ?*Iterator) ?*NoneType {
         const fa = checked(self);
         if (fa.storage != null) ValueError.raise("FixedArray is already initialized", .{});
         if (values != null and initial != null) ValueError.raise("Specify either an initial value or an iterator", .{});
@@ -43,24 +43,24 @@ pub const FixedArray = extern struct {
         return null;
     }
 
-    pub fn _at(self: ?*FixedArray, index: i64) callconv(.c) Word {
+    pub fn _at(self: ?*FixedArray, index: i64) Word {
         return c.B_arrayD___getitem__(storageOf(self), index);
     }
 
-    pub fn _length(self: ?*FixedArray) callconv(.c) i64 {
+    pub fn _length(self: ?*FixedArray) i64 {
         return storageOf(self).length;
     }
 
-    pub fn _iterator(self: ?*FixedArray) callconv(.c) *Iterator {
+    pub fn _iterator(self: ?*FixedArray) *Iterator {
         return @ptrCast(c.B_IteratorD_arrayG_new(storageOf(self)));
     }
 
-    pub fn __serialize__(self: *FixedArray, state: *State) callconv(.c) void {
+    pub fn __serialize__(self: *FixedArray, state: *State) void {
         common.stepSerialize(self.elements, state);
         common.stepSerialize(storageOf(self), state);
     }
 
-    pub fn __deserialize__(restored: ?*FixedArray, state: ?*State) callconv(.c) *FixedArray {
+    pub fn __deserialize__(restored: ?*FixedArray, state: ?*State) *FixedArray {
         const fa = restored orelse fa: {
             const fa = common.cleared(FixedArray, comptime common.kindOf(FixedArray), &c.stdQ_fixedarrayQ_FixedArrayG_methods);
             c.@"$dregister"(fa, state orelse return fa);
@@ -73,7 +73,7 @@ pub const FixedArray = extern struct {
 
     // What generated code calls for an array of floats without a witness
 
-    pub fn getFloat(self: ?*FixedArray, index: i64) callconv(.c) f64 {
+    pub fn getFloat(self: ?*FixedArray, index: i64) f64 {
         const storage = storageOf(self);
         if (index < 0 or index >= storage.length) c.B_array_index_error(index);
         return floats(storage)[@intCast(index)];
@@ -103,7 +103,7 @@ pub const CollectionD_FixedArray = extern struct {
     pub const c_name = "struct stdQ_fixedarrayQ_CollectionD_FixedArray";
     pub const c_fields = .{ .elements = "W_ArrayElementD_AD_CollectionD_FixedArray", .length = "W_length_ND_stored" };
 
-    pub fn __fromiter__(witness: *CollectionD_FixedArray, iterable: *Iterable, values: Word) callconv(.c) *FixedArray {
+    pub fn __fromiter__(witness: *CollectionD_FixedArray, iterable: *Iterable, values: Word) *FixedArray {
         return c.stdQ_fixedarrayQ_FixedArrayG_new(witness.elements, witness.length, null, iterable.iter(values));
     }
 };
@@ -141,33 +141,6 @@ fn floats(storage: *Array) [*]f64 {
     return @ptrCast(storage.data.?);
 }
 
-fn tryStorage(self: ?*FixedArray) callconv(.c) ?*Array {
+fn tryStorage(self: ?*FixedArray) ?*Array {
     return if (hasLayout(self)) self.?.storage else null;
 }
-
-// The C interface: C has no vectors of its own
-fn extInit() callconv(.c) void {}
-
-fn box(values: [*]const f64) callconv(.c) *FixedArray {
-    return FixedArray.fromVector(values[0..8].*);
-}
-
-fn unbox(self: ?*FixedArray, values: [*]f64) callconv(.c) void {
-    values[0..8].* = FixedArray.toVector(self);
-}
-
-// What the Zig root of std exports of this file for generated C
-pub const c_exports = .{
-    .{ "stdQ_fixedarrayQ___ext_init__", &extInit },
-    .{ "stdQ_fixedarrayQ_FixedArrayD___init__", &FixedArray.__init__ },
-    .{ "stdQ_fixedarrayQ_FixedArrayD__at", &FixedArray._at },
-    .{ "stdQ_fixedarrayQ_FixedArrayD__length", &FixedArray._length },
-    .{ "stdQ_fixedarrayQ_FixedArrayD__iterator", &FixedArray._iterator },
-    .{ "stdQ_fixedarrayQ_FixedArrayD___serialize__", &FixedArray.__serialize__ },
-    .{ "stdQ_fixedarrayQ_FixedArrayD___deserialize__", &FixedArray.__deserialize__ },
-    .{ "stdQ_fixedarrayQ_CollectionD_FixedArrayD___fromiter__", &CollectionD_FixedArray.__fromiter__ },
-    .{ "$fixedarrayD_U__getitem_float", &FixedArray.getFloat },
-    .{ "$fixedarrayD_U_try_storage", &tryStorage },
-    .{ "$fixedarray8_box", &box },
-    .{ "$fixedarray8_unbox", &unbox },
-};

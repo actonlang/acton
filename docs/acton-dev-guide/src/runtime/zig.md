@@ -235,23 +235,16 @@ A module of std or of a project can have its `NotImplemented` bodies in
 Zig, in `<module>.ext.zig` next to `<module>.act`, in place of an
 `.ext.c`. A module with both is refused. `std/src/math.ext.zig` is a small one.
 
-An `.ext.zig` lists what it defines in `c_exports` and exports nothing
-itself. The Zig of a library has one root, which exports the lists of all
-its `.ext.zig` files with `common.exportList`: `builder/build.zig` makes
-the root of a project from the `.ext.zig` files that the compiler names in
-`-Dacton_modules`, and `std/build.zig` makes std's from the files under
-`std/src`.
-
-The generated Zig of the module imports the file itself, as `ext`, and does
-not use `c_exports`. It finds what it needs by the names of the Acton
-source: a function `f` is `pub fn f`, a method `m` of class `K` is a
+The generated Zig of the module imports the file as `ext`, and the file
+exports nothing. The generated Zig finds what it needs by the names of the
+Acton source: a function `f` is `pub fn f`, a method `m` of class `K` is a
 function `m` of the struct `K`, and an extension of `K` by protocol `P` is
 the struct `PD_K`. The struct of a class whose `__init__` is
 `NotImplemented` is its instance struct, with the functions `__serialize__`
-and `__deserialize__` too. `__ext_init__` is optional. The generated
-function calls the one in the file through `rt.call`, which casts
-references and stops the build when a scalar or the number of parameters
-does not match the Acton declaration.
+and `__deserialize__` too. A `pub fn __ext_init__() void` is optional and
+runs first when the module starts. The generated function calls the one in
+the file through `rt.call`, which casts references and stops the build when
+a scalar or the number of parameters does not match the Acton declaration.
 
 An instance struct in an `.ext.zig` starts with `class` and the attributes that
 the class declares in Acton, if any, in the same order and with the same names

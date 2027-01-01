@@ -14,10 +14,8 @@ pub const c = struct {
     pub extern fn utf8proc_charwidth(codepoint: i32) c_int;
 };
 
-fn extInit() callconv(.c) void {}
-
 // The width of each code point comes from the Unicode data of utf8proc
-pub fn display_width(s: *Str) callconv(.c) i64 {
+pub fn display_width(s: *Str) i64 {
     var width: i64 = 0;
     var it: Chunks = undefined;
     c.actStrChunks(&it, s);
@@ -36,8 +34,3 @@ pub fn display_width(s: *Str) callconv(.c) i64 {
     }
     return width;
 }
-
-pub const c_exports = .{
-    .{ "stdQ_termQ___ext_init__", &extInit },
-    .{ "stdQ_termQ_display_width", &display_width },
-};

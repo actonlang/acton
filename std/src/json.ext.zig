@@ -283,12 +283,12 @@ const Decoder = struct {
     }
 };
 
-pub fn _decode(data: *Str) callconv(.c) *Dict {
+pub fn _decode(data: *Str) *Dict {
     var d: Decoder = .{ .data = data, .root = .obj };
     return @ptrCast(d.run().?);
 }
 
-pub fn _decode_list(data: *Str) callconv(.c) *List {
+pub fn _decode_list(data: *Str) *List {
     var d: Decoder = .{ .data = data, .root = .arr };
     return @ptrCast(@alignCast(d.run().?));
 }
@@ -594,23 +594,12 @@ const Encoder = struct {
     }
 };
 
-pub fn _encode(data: *Dict, pretty: bool, bigint_as_string: bool) callconv(.c) *Str {
+pub fn _encode(data: *Dict, pretty: bool, bigint_as_string: bool) *Str {
     var e: Encoder = .{ .data = data, .pretty = pretty, .bigint_as_string = bigint_as_string };
     return e.run();
 }
 
-pub fn _encode_list(data: *List, pretty: bool, bigint_as_string: bool) callconv(.c) *Str {
+pub fn _encode_list(data: *List, pretty: bool, bigint_as_string: bool) *Str {
     var e: Encoder = .{ .data = data, .pretty = pretty, .bigint_as_string = bigint_as_string };
     return e.run();
 }
-
-// The generated C of the module calls it, and there is nothing to do
-fn extInit() callconv(.c) void {}
-
-pub const c_exports = .{
-    .{ "stdQ_jsonQ___ext_init__", &extInit },
-    .{ "stdQ_jsonQ__decode", &_decode },
-    .{ "stdQ_jsonQ__decode_list", &_decode_list },
-    .{ "stdQ_jsonQ__encode", &_encode },
-    .{ "stdQ_jsonQ__encode_list", &_encode_list },
-};

@@ -74,19 +74,17 @@ fn readAll(values: [3]*Bytes) [3]Input {
     return inputs;
 }
 
-fn extInit() callconv(.c) void {}
-
 // generate_key and encrypt take the EnvRandom only as the capability to draw
 // random numbers. They fill keys and nonces from its generator directly
 // rather than call its methods, which a subclass could override.
-pub fn generate_key(rand: *EnvRandom) callconv(.c) *Bytes {
+pub fn generate_key(rand: *EnvRandom) *Bytes {
     _ = rand;
     const key = common.newBytes(key_size);
     c.B_EnvRandom_fill(common.bytesBuffer(key).ptr, key_size);
     return key;
 }
 
-pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data: *Bytes) callconv(.c) *Bytes {
+pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data: *Bytes) *Bytes {
     _ = rand;
     checkKey(key);
     if (plaintext.nbytes > max_text_size)
@@ -112,7 +110,7 @@ pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data
 
 // The tag is checked before decrypting, so no plaintext of a ciphertext that
 // fails is ever written
-pub fn decrypt(key: *Bytes, ciphertext: *Bytes, associated_data: *Bytes) callconv(.c) *Bytes {
+pub fn decrypt(key: *Bytes, ciphertext: *Bytes, associated_data: *Bytes) *Bytes {
     checkKey(key);
     // A ciphertext too short to hold a nonce and a tag, or too long for GCM,
     // cannot have come from encrypt
@@ -135,10 +133,3 @@ pub fn decrypt(key: *Bytes, ciphertext: *Bytes, associated_data: *Bytes) callcon
     ok catch raiseDecryptionError("AES-GCM authentication failed");
     return res;
 }
-
-pub const c_exports = .{
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ___ext_init__", &extInit },
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ_generate_key", &generate_key },
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ_encrypt", &encrypt },
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ_decrypt", &decrypt },
-};

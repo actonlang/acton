@@ -902,12 +902,6 @@ pub fn onlyInBase() void {
 // library. ../c_checks.zig reads the lists itself.
 pub fn exportAll(comptime file: type) void {
     if (!@hasDecl(@import("root"), "acton_base")) return;
-    exportList(file.c_exports);
-}
-
-// Exports what a list names. The Zig root of a library outside base calls it
-// with the list c_exports of each <module>.ext.zig that the root imports.
-pub fn exportList(comptime list: anytype) void {
     @setEvalBranchQuota(100_000);
-    for (exports(list)) |e| @export(e.holder.ptr, .{ .name = e.name });
+    for (exports(file.c_exports)) |e| @export(e.holder.ptr, .{ .name = e.name });
 }

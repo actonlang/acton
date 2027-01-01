@@ -11,8 +11,6 @@ const Bytes = common.Bytes;
 const flate = std.compress.flate;
 const container: flate.Container = .gzip;
 
-fn extInit() callconv(.c) void {}
-
 fn deflate(gpa: std.mem.Allocator, input: []const u8) ![]u8 {
     // Text often compresses to less than a quarter, so start there
     var out = try std.Io.Writer.Allocating.initCapacity(gpa, input.len / 4 + 64);
@@ -42,7 +40,7 @@ fn result(out: []const u8) *Bytes {
     return res;
 }
 
-pub fn compress(data: *Bytes) callconv(.c) *Bytes {
+pub fn compress(data: *Bytes) *Bytes {
     const out = deflate(acton.gc.atomicAllocator(), common.bytesData(data)) catch |err| switch (err) {
         error.OutOfMemory => common.MemoryError.raise("OOM while compressing", .{}),
         else => common.ValueError.raise("Cannot compress the data", .{}),
@@ -50,16 +48,10 @@ pub fn compress(data: *Bytes) callconv(.c) *Bytes {
     return result(out);
 }
 
-pub fn decompress(data: *Bytes) callconv(.c) *Bytes {
+pub fn decompress(data: *Bytes) *Bytes {
     const out = inflate(acton.gc.atomicAllocator(), common.bytesData(data)) catch |err| switch (err) {
         error.OutOfMemory => common.MemoryError.raise("OOM while decompressing", .{}),
         else => common.ValueError.raise("Invalid compressed data", .{}),
     };
     return result(out);
 }
-
-pub const c_exports = .{
-    .{ "stdQ_compressQ_gzipQ___ext_init__", &extInit },
-    .{ "stdQ_compressQ_gzipQ_compress", &compress },
-    .{ "stdQ_compressQ_gzipQ_decompress", &decompress },
-};
