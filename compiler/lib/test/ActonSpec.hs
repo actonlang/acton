@@ -6541,10 +6541,12 @@ main = do
       testCodeGenContains env0 "static_witness_path"
         [ "B.list.setitem(xs, index, B.int.box(0))"
         , "B.list.setslice(xs, "
-        , "B.SequenceD_list.witness.*.W_Collection"
+        , "B.SequenceD_list.witness.W_Collection"
+        , "@ptrCast(B.SetD_setD_strG_witness)"
         ]
       testCodeGenDoesNotContain env0 "static_witness_path"
         [ "B.SequenceD_list.new("
+        , "B.SetD_set.new("
         ]
       testCodeGenContains env0 "numeric_casts"
         [ "const N_tmp: f64 = @as(f64, @floatFromInt(x));"

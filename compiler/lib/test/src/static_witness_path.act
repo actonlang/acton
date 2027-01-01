@@ -5,3 +5,7 @@ def replace(xs: list[int], index: int):
 # method which has no raw builtin specialization.
 def replace_slice(xs: list[int], values: list[int]):
     xs[0:1] = values
+
+# The witness of a set of a common type is static as well
+def in_order(names: set[str]) -> list[str]:
+    return sorted(names)

@@ -874,11 +874,11 @@ pub const c = struct {
     pub extern var B_bytearrayG_methods: Class;
     pub extern var B_CollectionG_methods: Class;
 
-    pub extern var B_ShowD_strG_witness: *Show;
-    pub extern var B_ShowD_bytesG_witness: *Show;
-    pub extern var B_ShowD_bytearrayG_witness: *Show;
-    pub extern var B_CollectionD_SequenceD_listG_witness: *Iterable;
-    pub extern var B_CollectionD_ISequenceD_ilistG_witness: *Iterable;
+    pub extern var B_ShowD_strG_instance: Show;
+    pub extern var B_ShowD_bytesG_instance: Show;
+    pub extern var B_ShowD_bytearrayG_instance: Show;
+    pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
+    pub extern var B_CollectionD_ISequenceD_ilistG_instance: Iterable;
 
     pub extern fn memcmp(a: *const anyopaque, b: *const anyopaque, n: usize) c_int;
 
@@ -2497,12 +2497,12 @@ fn Shared(comptime T: type) type {
                 const static = common.staticStr(message);
             };
             const show = switch (T) {
-                Str => &c.B_ShowD_strG_witness,
-                Bytes => &c.B_ShowD_bytesG_witness,
-                Bytearray => &c.B_ShowD_bytearrayG_witness,
+                Str => &c.B_ShowD_strG_instance,
+                Bytes => &c.B_ShowD_bytesG_instance,
+                Bytearray => &c.B_ShowD_bytearrayG_instance,
                 else => unreachable,
             };
-            common.c.B_KeyError_raise(show.*, sub, @constCast(&text.static));
+            common.c.B_KeyError_raise(show, sub, @constCast(&text.static));
         }
 
         // The index of the char at offset m in s, from b to e, the offsets
@@ -3882,9 +3882,9 @@ const Values = struct {
 // are read where they are.
 fn partsOf(wit: ?*Iterable, iterable: Word) []const Word {
     if (iterable) |x| {
-        if (wit == c.B_CollectionD_SequenceD_listG_witness)
+        if (wit == &c.B_CollectionD_SequenceD_listG_instance)
             return @as(*List, @ptrCast(@alignCast(x))).elements();
-        if (wit == c.B_CollectionD_ISequenceD_ilistG_witness)
+        if (wit == &c.B_CollectionD_ISequenceD_ilistG_instance)
             return @as(*List, @ptrCast(ilist_tree.contiguous(@ptrCast(@alignCast(x))))).elements();
     }
     return List.new(wit, iterable).elements();

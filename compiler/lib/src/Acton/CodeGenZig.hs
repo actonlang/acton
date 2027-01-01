@@ -82,9 +82,11 @@ generate env lang specialisations (Loop.Optimized m plans)
 -- are in the language lang.
 zigGenEnv                           :: Acton.Env.Env0 -> ExtLang -> Module -> GenEnv
 zigGenEnv env lang m@(Module mn _ _ stmts)
-                                    = modX (CG.moduleGenEnv env Map.empty m) $ \x -> x{ CG.extZigX = lang == ExtZig && hasNotImpl stmts,
-                                                                                                CG.topNamesX = names, CG.nativeX = native, CG.newactsX = newacts }
-  where names                       = HashSet.fromList [ topName mn n | (n,_) <- envOf stmts ]
+                                    = modX env1 $ \x -> x{ CG.extZigX = lang == ExtZig && hasNotImpl stmts, CG.topNamesX = names,
+                                                            CG.nativeX = native, CG.newactsX = newacts, CG.witnessObjectsX = objects }
+  where env1                        = CG.moduleGenEnv env Map.empty m
+        objects                     = if inBuiltin env1 then CG.witnessObjects env1 stmts else Map.empty
+        names                       = HashSet.fromList [ topName mn n | (n,_) <- envOf stmts ]
         native                      = HashSet.fromList [ n | Decl _ ds <- stmts, Class{dname=n,dbody=b} <- ds, CG.nativeLayout b ]
         newacts                     = Map.fromList [ (c,d) | Decl _ ds <- stmts, d@Def{dname=Derived c s} <- ds, s == suffixNewact ]
 
@@ -225,7 +227,7 @@ isOwn env m                         = thismod env == Just m
 declRef                             :: GenEnv -> QName -> Z.Expr
 declRef env qn
   | Just (c@(GName m n), s) <- memberOf env qn
-                                    = if isOwn env m && inStructOf env n && s `elem` ["Class","methods"] && not (s `HashSet.member` CG.topNamesX (envX env))
+                                    = if isOwn env m && inStructOf env n && s `elem` ["Class","methods","instance"] && not (s `HashSet.member` CG.topNamesX (envX env))
                                       then Z.Id s else declRef env c .> s
 declRef env qn                      = case unalias env qn of
                                         GName m n
@@ -252,7 +254,7 @@ memberOf env qn                     = case unalias env qn of
         isClass _                   = False
         class' (Just NClass{})      = True
         class' _                    = False
-        added                       = [ suffixClass, suffixMethods, suffixNew, suffixNewact, suffixWitness, serializeKW, deserializeKW, attr_finalizer,
+        added                       = [ suffixClass, suffixMethods, suffixNew, suffixNewact, suffixWitness, suffixInstance, serializeKW, deserializeKW, attr_finalizer,
                                         closureFields, closureLayout, ownLayout ]
 
 -- The name that x of class c has in the struct of c. What the compiler adds to
@@ -263,6 +265,7 @@ memberName env c x
   | x == suffixNew                  = free "new"
   | x == suffixNewact               = free "newact"
   | x == suffixWitness              = free "witness"
+  | x == suffixInstance             = free "instance"
   | x == ownLayout                  = free "own_layout"
   | s `elem` zigImports             = free (s ++ "_")
   | otherwise                       = s
@@ -293,7 +296,7 @@ nested env n                        = isJust (memberOf env (gname env (Derived n
 -- Inside the struct of class n, whose names no local variable may take
 inStruct env n ds                   = modX env $ \x -> x{ CG.structX = Just (n, HashSet.fromList (map (memberName env (gname env n)) members ++
                                                                                                    (if inBuiltin env then map fst (workersOf env n) else []))) }
-  where members                     = [ suffixClass, suffixMethods, suffixNew, suffixNewact, suffixWitness, serializeKW, deserializeKW, attr_finalizer ] ++ map dname ds
+  where members                     = [ suffixClass, suffixMethods, suffixNew, suffixNewact, suffixWitness, suffixInstance, serializeKW, deserializeKW, attr_finalizer ] ++ map dname ds
 
 inStructOf env n                    = fmap fst (CG.structX (envX env)) == Just n
 structNames env                     = maybe HashSet.empty snd (CG.structX (envX env))
@@ -390,7 +393,7 @@ tableIsPointer env n                = case unalias env n of
 methodtable env n                   = tableVal env (NoQ n)
 methodtable' env n                  = tableVal env n
 
-staticwitness env n                 = Z.Deref (declRef env (witName (unalias env n)))
+staticwitness env n                 = declRef env (witName (unalias env n))
 
 newcon' env n                       = declRef env (conName (unalias env n))
 
@@ -712,7 +715,7 @@ zZero env t
 zModule                             :: GenEnv -> Module -> [Z.Decl]
 zModule env (Module m imps _ stmts) = Z.Const False "std" (at "import" [string "std"]) : zImports env ++
                                       zDecls False (declEnv env stmts) stmts ++
-                                      (if inBuiltin env then zWorkers env stmts ++ zSpecialWitnesses env else []) ++
+                                      (if inBuiltin env then zWorkers env stmts ++ concatMap (declWitness env) (keyedObjects env) else []) ++
                                       zEmbedDecls env m stmts ++
                                       [ Z.Extern (symbol env extInit) [] void | extC ] ++
                                       adapters ++
@@ -776,7 +779,7 @@ generateDecls env lang m            = Z.text $ Z.declarationFile $ zDeclFile (zi
 zDeclFile                           :: GenEnv -> Module -> [Z.Decl]
 zDeclFile env (Module m _ _ stmts)  = zImports env ++
                                       zDecls True (declEnv env stmts) stmts ++
-                                      (if inBuiltin env then zWorkers env stmts ++ zSpecialWitnesses env else []) ++
+                                      (if inBuiltin env then zWorkers env stmts ++ map (zWitness env) (keyedObjects env) else []) ++
                                       [ Z.Const True (topIdent env initKW) (zExtern env initKW (pointerNN [] void)) ]
 
 -- The types of the classes of stmts and, in a declaration file (decl), the
@@ -836,9 +839,7 @@ zDecl decl env (Class _ n q as b _ _)
   | otherwise                       = []
   where methods                     = [ d | Decl _ ds <- b, d@Def{} <- ds ]
         tc                          = TC (NoQ n) (map tVar $ qbound q)
-        -- The one object of a builtin witness class whose constructor takes
-        -- no arguments, which base defines
-        witness env                 = [ zWitness env True (Derived n suffixWitness) n | inBuiltin env ]
+        witness env                 = [ zWitness env n | hasObject env n ]
         externs env                 = Z.Const True (defName env t) (zExtern env t (Z.Prefix "*" (genTopName env (Derived n suffixClass)))) :
                                       zConstructor env True n b ++
                                       [ Z.Const True (defName env m) (zExtern env m (uncurry pointerNN (fromJust (zMethodType (setInClass (defineTVars q env)) tc d (deco d')))))
@@ -850,8 +851,25 @@ zDecl True env d@Def{}
   | otherwise                       = zFunction env d
 zDecl _ _ _                         = []
 
--- Witness w, an object of class c, which base defines
-zWitness env public w c             = Z.Const public (defName env w) (zExtern env w (Z.Prefix "**" (genTopName env c)))
+-- Static witness o of the builtin module (CG.witnessObjects): a pointer to an
+-- object that the module defines
+zWitness env o                      = Z.Const True (defName env (Derived o suffixWitness)) (zExtern env (Derived o suffixInstance) (Z.Prefix "*" (genTopName env c)))
+  where (c,_)                       = CG.witnessObjectsX (envX env) Map.! o
+
+declWitness env o                   = [ Z.Object (defName env object) (genTopName env c) (("class", Z.Addr (methodtable env c)) :
+                                                                                          [ (cnameStr x, ptrCast (reference w)) | (x,w) <- fields ]),
+                                        Z.Const False (defName env (Derived o suffixWitness)) (at "constCast" [Z.Addr (genTopName env object)]),
+                                        zExport env object ]
+  where (c,fields)                  = CG.witnessObjectsX (envX env) Map.! o
+        object                      = Derived o suffixInstance
+        reference w                 = genTopName env (Derived w suffixWitness)
+
+-- Whether the builtin module has one object of class n, whose constructor then
+-- takes no witnesses, or is called by the constructor of such a class only
+hasObject env n                     = n `Map.member` CG.witnessObjectsX (envX env)
+
+-- The objects of the classes that have one for each of some types
+keyedObjects env                    = [ o | (o,(c,_)) <- Map.toList (CG.witnessObjectsX (envX env)), o /= c ]
 
 -- Function d of the module, which another object defines
 zFunction env d                     = [ Z.Const True (defName env (dname d)) (zExtern env (dname d) (pointerNN (repParams env row) (repType env result))) ]
@@ -904,15 +922,6 @@ zConstructor env public n b
                                     = [ Z.Const public (defName env c) (zExtern env c (pointerNN (zRawParams env r) (rawType env t))) ]
   | otherwise                       = []
   where c                           = Derived n suffixNew
-
--- The objects of builtin witness classes for the common types of an element
--- or key (CG.staticWitnessName, Boxing), which base defines
-zSpecialWitnesses env               = [ zWitness env True (Derived (Derived c k) suffixWitness) c
-                                      | (p,t,keys) <- [ (nMapping, nDict, [nInt,nU64,nStr,nBytes]),
-                                                        (nMutIndexed, nArray, [nInt,nFloat]),
-                                                        (nCollection, nArray, [nInt,nFloat]),
-                                                        (nContainer, nArray, [nInt,nFloat]) ],
-                                        let c = Derived p t, k <- keys ]
 
 -- The functions of builtin types that the compiler calls without a witness
 -- (Acton.BuiltinCalls). Those of a type are in its struct (workersOf), and the
@@ -1274,7 +1283,7 @@ declDecl env (Class _ n q as b _ ddoc)
                                       | Name{} <- [n], a <- as, let p = unalias env (tcname a), GName m _ <- [p], m `notElem` [mBuiltin, mPrim],
                                         extZig env || not (isOwn env m) ]
         members env                 = let env1 = setInClass (defineTVars q env)
-                                      in [ zWitness env False (Derived n suffixWitness) n | inBuiltin env, nested env n ] ++
+                                      in (if hasObject env n then declWitness env n else []) ++
                                          concat [ declDecl (CG.setPlainClass (null sup_c) env1) d{ dname = methodname n (dname d) } | d <- defs ] ++
                                          support env1 ++ zTable env n (genTopName env (Derived n suffixClass))
         defs                        = [ d | Decl _ ds <- b', d@Def{} <- ds ]

@@ -80,7 +80,7 @@ pub const FixedArray = extern struct {
     }
 
     pub fn fromVector(values: @Vector(8, f64)) *FixedArray {
-        const fa = c.stdQ_fixedarrayQ_FixedArrayG_new(c.B_ArrayElementD_floatG_witness, 8, null, null);
+        const fa = c.stdQ_fixedarrayQ_FixedArrayG_new(&c.B_ArrayElementD_floatG_instance, 8, null, null);
         floats(fa.storage.?)[0..8].* = values;
         return fa;
     }
@@ -111,7 +111,7 @@ pub const CollectionD_FixedArray = extern struct {
 // What this file uses of C and of base
 pub const c = struct {
     pub extern var stdQ_fixedarrayQ_FixedArrayG_methods: Class;
-    pub extern var B_ArrayElementD_floatG_witness: *Element;
+    pub extern var B_ArrayElementD_floatG_instance: Element;
     pub extern fn stdQ_fixedarrayQ_FixedArrayG_new(elements: *Element, length: i64, initial: Word, values: ?*Iterator) *FixedArray;
     pub extern fn B_arrayG_new(elements: *Element, length: i64, initial: Word) *Array;
     pub extern fn B_arrayD___getitem__(self: *Array, index: i64) Word;

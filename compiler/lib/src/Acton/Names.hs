@@ -67,6 +67,7 @@ suffixClass                         = globalName "class"
 suffixMethods                       = globalName "methods"
 suffixNew                           = globalName "new"
 suffixWitness                       = globalName "witness"
+suffixInstance                      = globalName "instance"
 
 paramNames                          = globalNames ""
 pNames                              = globalNames "p"

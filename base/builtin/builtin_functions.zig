@@ -16,7 +16,6 @@ const none = @import("none.zig");
 const serialize = @import("serialize.zig");
 const timsort = @import("timsort.zig");
 const wbar = @import("../rts/wbar.zig");
-const witnesses = @import("staticWitnesses.zig");
 const hasher = @import("hasher.zig");
 const int = @import("int.zig");
 const format = @import("str_format.zig");

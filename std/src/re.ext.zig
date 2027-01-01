@@ -118,11 +118,10 @@ pub const c = struct {
     pub extern fn @"$char_no"(s: *Str, i: i64) i64;
     pub extern fn B_dictG_new(hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
-    pub extern var B_HashableD_strG_witness: *HashableStr;
+    pub extern var B_HashableD_strG_instance: Hashable;
     pub extern fn stdQ_reQ_MatchG_new(pattern: *Str, string: *Str, start_pos: i64, end_pos: i64, group: *List, named_group: *Dict) *Match;
 };
 
-const HashableStr = common.Opaque("struct B_HashableD_str");
 
 // Compiled code //////////////////////////////////////////////////////////////
 
@@ -275,7 +274,7 @@ const Search = struct {
         const groups = List.sized(@intCast(spans.len));
         for (spans) |span| groups.append(span.str(subject));
 
-        const named = c.B_dictG_new(@ptrCast(@alignCast(c.B_HashableD_strG_witness)), null, null);
+        const named = c.B_dictG_new(&c.B_HashableD_strG_instance, null, null);
         const names = s.code.info(u32, info_namecount).?;
         if (names > 0) {
             const size = s.code.info(u32, info_nameentrysize).?;

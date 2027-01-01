@@ -153,12 +153,12 @@ staticWitnessName (Call _ (Var _ (QName m n)) PosNil KwdNil)
 staticWitnessName (Call _ (TApp _ (Var _ (GName m n)) ts) _ KwdNil)
    | m == mBuiltin,
      not (isInternal n),
-     Just key <- specialStaticKey n ts
+     Just key <- B.staticKey id n ts
                                     = (Just (gBuiltin (Derived n key)),[])
 staticWitnessName (Call _ (TApp _ (Var _ (QName m n)) ts) _ KwdNil)
    | m == mBuiltin,
      not (isInternal n),
-     Just key <- specialStaticKey n ts
+     Just key <- B.staticKey id n ts
                                     = (Just (gBuiltin (Derived n key)),[])
 staticWitnessName (Call _ (TApp _ (Var _ v@(GName m n)) _) PosNil KwdNil)
     | m == mBuiltin, not (isInternal n)
@@ -168,17 +168,57 @@ staticWitnessName (Call _ (TApp _ (Var _ (QName m n)) _) PosNil KwdNil)
                                     = (Just (GName m n), [])
 staticWitnessName _                 = (Nothing, [])
 
-specialStaticKey (Derived n1 n2) [TCon _ (TC gn1 []), _]
-   | n1 == nMapping && n2 == nDict  = builtinStaticKey gn1
-   | n1 == nSetP && n2 == nSetT     = builtinStaticKey gn1
-specialStaticKey _ _                = Nothing
-
-builtinStaticKey gn                 = case gn of
-                                        GName m key
-                                          | m == mBuiltin,
-                                            key `elem` [nInt, nU64, nStr, nBytes]
-                                              -> Just key
-                                        _ -> Nothing
+-- The static witness objects of the builtin module: one for each witness class
+-- whose constructor takes no witnesses, one for each type of those in
+-- B.keyedWitnesses, and the objects that these make. Each by its name, with its
+-- class and what the __init__ of the class stores in its fields.
+witnessObjects                      :: GenEnv -> Suite -> Map.Map Name (Name, [(Name, Name)])
+witnessObjects env stmts            = objects
+  where objects                     = Map.fromList $ concat $
+                                        [ object Nothing c [] | (c@Derived{},([_],_)) <- inits ] ++
+                                        [ object (Just k) c (map (evidence k . snd) ps) | (c,ks) <- B.keyedWitnesses, Just (_:ps,_) <- [lookup c inits], k <- ks ]
+        inits                       = [ (c, (zip (bound p) (parTypes p), b)) | Decl _ ds <- stmts, Class{dname=c,dbody=ss} <- ds,
+                                                                               Decl _ ds' <- ss, Def{dname=x,pos=p,dbody=b} <- ds', x == initKW, not (hasNotImpl b) ]
+        -- The first witness object of type k that has the protocol of t
+        evidence k t                = head [ c | (c@(Derived _ k'),([_],_)) <- inits, k' == k, hasAncestor' env (NoQ c) (tcname (tcon t)) ]
+        -- The object of class c, for type k, that its constructor makes of
+        -- witnesses ws, and those that it makes on the way
+        object k c ws               = (named k c, (c, fields)) : made
+          where ((fields,made),_)   = runInit k c (named k c : ws)
+        named k c                   = maybe c (Derived c) k
+        runInit k c ws              = run (zip (map fst ps) ws) body
+          where (ps, body)          = fromJust (lookup c inits)
+                run known (Assign _ [PVar _ x _] e : ss)
+                                    = do w <- value known e
+                                         run ((x,w) : known) ss
+                run known (MutAssign _ (Dot _ _ x) e : ss)
+                                    = do w <- value known e
+                                         (([(x,w)], []), ())
+                                         run known ss
+                run known (Expr _ (Call _ f p KwdNil) : ss)
+                  | Dot _ (Var _ super) x <- stripTApp f, x == initKW
+                                    = do ws <- mapM (value known) (posargs p)
+                                         runInit k (noq super) ws
+                                         run known ss
+                run known (Return _ _ : _)
+                                    = return ()
+                run _ (s : _)       = error ("Internal error: CodeGen.witnessObjects: " ++ prstr s)
+                run _ []            = return ()
+                value known (Var _ (NoQ x))
+                  | Just w <- lookup x known
+                                    = return w
+                value known (Dot _ e x)
+                                    = do w <- value known e
+                                         return $ fromJust $ lookup x $ snd $ objects Map.! w
+                value known (Call _ f p KwdNil)
+                  | Var _ x <- stripTApp f
+                                    = do ws <- mapM (value known) (posargs p)
+                                         case ws of
+                                           []  -> return (noq x)
+                                           [w] | x == primCAST
+                                               -> return w
+                                           _   -> (([], object k (noq x) ws), named k (noq x))
+                value _ e           = error ("Internal error: CodeGen.witnessObjects: " ++ prstr e)
 
 -- Environment --------------------------------------------------------------------------------------
 
@@ -201,7 +241,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       loopPlansX = Map.empty,
                                                       plainClassX = False, freshSelfX = Nothing, verifiedArraysX = Map.empty,
                                                       extZigX = False,
-                                                      topNamesX = HashSet.empty, structX = Nothing, newactsX = Map.empty, nativeX = HashSet.empty, declaredX = Map.empty }
+                                                      topNamesX = HashSet.empty, structX = Nothing, newactsX = Map.empty, witnessObjectsX = Map.empty, nativeX = HashSet.empty, declaredX = Map.empty }
 
 type GenEnv                         = EnvF GenX
 
@@ -254,6 +294,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , topNamesX :: HashSet.HashSet String -- the names of the module in Zig
                                            , structX :: Maybe (Name, HashSet.HashSet String) -- the class whose Zig struct the code is in, and the names in it
                                            , newactsX :: Map.Map Name Decl -- the function that makes an actor, by its class
+                                           , witnessObjectsX :: Map.Map Name (Name, [(Name, Name)]) -- witnessObjects of the builtin module, for Zig
                                            , nativeX :: HashSet.HashSet Name -- the classes of the module with a NotImplemented method, for Zig
                                            , declaredX :: Map.Map Name Zig.Expr -- the Zig type that a function declares a local variable with
                                            }
@@ -547,8 +588,13 @@ hModule env (Module m imps _ stmts)
                                             include env "rts" (modName ["rts"])) $+$
                                       vcat (map (include env "out/types") $ modNames imps) $+$
                                       hSuite 1 env1 stmts $+$ hSuite 2 env1 stmts $+$
+                                      (if inBuiltin env then vcat [ hWitness o c | (o,(c,_)) <- Map.toList (witnessObjects env1 stmts) ] else empty) $+$
                                       text "void" <+> genTopName env initKW <+> parens empty <> semi
   where env1                        = classdefine stmts env
+        -- A static witness object, with the name that C has for a reference to it
+        hWitness o c                = text "extern" <+> instStruct env1 c <+> object <> semi $+$
+                                      text "#define" <+> genTopName env1 (Derived o suffixWitness) <+> parens (char '&' <> object)
+          where object              = genTopName env1 (Derived o suffixInstance)
 
 hSuite phase env []                 = empty
 hSuite phase env (s:ss)             = hStmt phase env s $+$ hSuite phase (gdefine (envOf s) env) ss

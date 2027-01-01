@@ -73,6 +73,7 @@ data Stmt                           = Local Ident (Maybe Expr) Expr         -- a
 
 data Decl                           = Const Bool Ident Expr                 -- whether it is pub
                                     | Var Ident Expr Expr
+                                    | Object Ident Expr [(Ident,Expr)]      -- a constant of a struct type, by its fields
                                     | Field Ident Expr
                                     | Fn String Ident [(Ident,Expr)] Bool Expr [Stmt]
                                                                             -- the words in front, the parameters, whether C calls it, its result
@@ -211,6 +212,7 @@ inDecl                              :: Decl -> [Mention]
 inDecl d                            = case d of
                                         Const _ x e -> Declares x : inExpr e
                                         Var x t e -> Declares x : inExpr t ++ inExpr e
+                                        Object x t fs -> Declares x : inExpr t ++ concat [ Member f : inExpr e | (f,e) <- fs ]
                                         Field x t -> Member x : inExpr t
                                         Fn _ x ps _ t b -> let (ms, _) = settle b
                                                                after = foldl' note Map.empty ms
@@ -457,6 +459,7 @@ decls ns ind ds                     = go False [ (tall d, decl ns ind d) | d <- 
         tall Fn{}                   = True
         tall (Const _ _ Struct{})   = True
         tall (Const _ _ Rows{})     = True
+        tall Object{}               = True
         tall Comptime{}             = True
         tall _                      = False
         isExport Export{}           = True
@@ -466,6 +469,9 @@ decl                                :: Names -> Int -> Decl -> Text
 decl ns ind d                       = case d of
                                         Const pub x e -> line ind (str (if pub then "pub const " else "const ") . name x . str " = " . whole e . str ";")
                                         Var x t e -> line ind (str "var " . name x . str ": " . whole t . str " = " . whole e . str ";")
+                                        Object x t fs -> line ind (str "const " . name x . str ": " . whole t . str " = .{") .
+                                                         foldr (.) id [ line (ind+4) (str "." . str (member ns f) . str " = " . whole e . str ",") | (f,e) <- fs ] .
+                                                         line ind (str "};")
                                         Field x t -> line ind (str (member ns x) . str ": " . whole t . str ",")
                                         Fn before x ps c t b -> function ns ind before x ps c t b
                                         Extern x ts t -> line ind (str "extern fn " . name x . str "(" . list ts . str ") callconv(.c) " . whole t . str ";")

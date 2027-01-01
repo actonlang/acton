@@ -744,9 +744,9 @@ const main = extern struct {
 };
 
 fn __init___g0() void {
-    W_348module = @ptrCast(B.ShowD_str.witness.*);
+    W_348module = @ptrCast(B.ShowD_str.witness);
     W_349module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{W_348module}))));
-    W_1module = @ptrCast(B.ShowD_int.witness.*);
+    W_1module = @ptrCast(B.ShowD_int.witness);
     W_Apa_550 = @ptrCast(@alignCast(W_1module));
     W_445module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{ W_348module, W_1module }))));
 }

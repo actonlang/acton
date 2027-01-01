@@ -42,7 +42,6 @@ comptime {
     _ = @import("builtin/serialize.zig");
     _ = @import("builtin/set.zig");
     _ = @import("builtin/slice.zig");
-    _ = @import("builtin/staticWitnesses.zig");
     _ = @import("builtin/str.zig");
     _ = @import("builtin/str_format.zig");
     _ = @import("builtin/str_simd.zig");

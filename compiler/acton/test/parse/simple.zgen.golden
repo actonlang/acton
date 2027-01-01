@@ -12,7 +12,7 @@ fn main() callconv(.c) ?*rt.NoneType {
 }
 
 fn __init___g0() void {
-    W_2module = @ptrCast(B.ShowD_str.witness.*);
+    W_2module = @ptrCast(B.ShowD_str.witness);
     W_3module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{W_2module}))));
 }
 

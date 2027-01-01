@@ -46,7 +46,6 @@ const files = .{
     .{ "builtin/set.zig", @import("builtin/set.zig") },
     .{ "builtin/slice.zig", @import("builtin/slice.zig") },
     .{ "builtin/slot_table.zig", @import("builtin/slot_table.zig") },
-    .{ "builtin/staticWitnesses.zig", @import("builtin/staticWitnesses.zig") },
     .{ "builtin/str.zig", @import("builtin/str.zig") },
     .{ "builtin/str_format.zig", @import("builtin/str_format.zig") },
     .{ "builtin/str_nodes.zig", @import("builtin/str_nodes.zig") },
@@ -87,4 +86,4 @@ const prelude =
 
 // c_checks_copy.zig copies what lies between the markers, which stand here
 // and nowhere else in the object
-pub export const acton_c_checks_text = ("@@ACTON-C-CHECKS-BEGIN@@\n" ++ checker.text(files, prelude) ++ "@@ACTON-C-CHECKS-END@@").*;
+export const acton_c_checks_text = ("@@ACTON-C-CHECKS-BEGIN@@\n" ++ checker.text(files, prelude) ++ "@@ACTON-C-CHECKS-END@@").*;

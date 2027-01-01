@@ -36,7 +36,7 @@ fn Box(comptime name: []const u8) type {
 
 pub const c = struct {
     pub extern const B_None_str: *Str;
-    pub extern var B_ShowD_strG_witness: *Box("B_ShowD_str");
+    pub extern var B_ShowD_strG_instance: Show;
     pub extern fn B_valueD___repr__(value: *Box("B_value")) *Str;
     pub extern fn B_int_repr(self: *Box("B_int")) *Str;
     pub extern fn B_i32_repr(self: *Box("B_i32")) *Str;
@@ -130,7 +130,7 @@ fn tupleRepr(witness: *Show, tuple: *Tuple) *Str {
 }
 
 pub fn format_data(data: *Box("B_dict")) callconv(.c) *Str {
-    return c.B_dict_base_str(data, @ptrCast(@alignCast(c.B_ShowD_strG_witness)), &show);
+    return c.B_dict_base_str(data, &c.B_ShowD_strG_instance, &show);
 }
 
 pub const c_exports = .{

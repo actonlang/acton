@@ -7,7 +7,6 @@ const common = @import("common.zig");
 const ilist = @import("ilist_tree.zig");
 const hash_table = @import("hash_table.zig");
 const slot_table = @import("slot_table.zig");
-const witnesses = @import("staticWitnesses.zig");
 const Idict = @import("idict.zig").Idict;
 const Iset = @import("iset.zig").Iset;
 
@@ -104,24 +103,26 @@ export var B_ShowD_BaseExceptionG_instance: Class = .{ .name = "Show" };
 export var B_dict_tableG_classes = hash_table.Table(KeyValue).classes("dict table");
 export var B_set_tableG_classes = slot_table.Table.classes("set table");
 
-// The classes of base's witnesses of Hashable, which hash compares with. Only
+// The Hashable witnesses of the builtin types, which hash compares with. Only
 // those of str and int have methods here.
 comptime {
-    @export(&Hashing(Str).methods, .{ .name = "B_HashableD_strG_methods" });
-    @export(&Hashing(Int).methods, .{ .name = "B_HashableD_intG_methods" });
+    @export(&Hashing(Str).witness, .{ .name = "B_HashableD_strG_instance" });
+    @export(&Hashing(Int).witness, .{ .name = "B_HashableD_intG_instance" });
     for (.{ "bytes", "float", "complex", "bool", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "u1" }) |name|
-        @export(&Unused(name).class, .{ .name = "B_HashableD_" ++ name ++ "G_methods" });
+        @export(&Unused(name).witness, .{ .name = "B_HashableD_" ++ name ++ "G_instance" });
 }
 
 fn Unused(comptime name: []const u8) type {
     return struct {
-        var class: Class = .{ .name = "Hashable of " ++ name };
+        const witness: *const Class = &class;
+        const class: Class = .{ .name = "Hashable of " ++ name };
     };
 }
 
 // The Hashable of T, a str or an int
 fn Hashing(comptime T: type) type {
     return struct {
+        const witness: Hashable = .{ .class = &methods };
         const methods: @typeInfo(@FieldType(Hashable, "class")).pointer.child = .{
             .class = .{ .name = "Hashable" },
             .__init__ = null,
@@ -144,8 +145,8 @@ fn Hashing(comptime T: type) type {
 const Str = common.Str;
 const Int = common.Int;
 const KeyValue = hash_table.KeyValue;
-const str_hashing: *Hashable = @ptrCast(@constCast(&witnesses.B_HashableD_strG_instance));
-const int_hashing: *Hashable = @ptrCast(@constCast(&witnesses.B_HashableD_intG_instance));
+const str_hashing: *Hashable = @constCast(&Hashing(Str).witness);
+const int_hashing: *Hashable = @constCast(&Hashing(Int).witness);
 const Element = slot_table.Element;
 
 // Values //////////////////////////////////////////////////////////////////////

@@ -31,7 +31,6 @@ const Serializable = class_hierarchy.Serializable;
 const NoneType = common.Opaque("struct B_NoneType");
 const Value = common.Opaque("struct B_value");
 const Dict = @import("dict.zig").Dict;
-const HashableInt = common.Opaque("struct B_HashableD_int");
 
 const Bytes = common.Bytes;
 
@@ -58,7 +57,7 @@ pub const c = struct {
     pub extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count(size: usize, kind: c_int) ?*anyopaque;
     pub extern var B_HashableG_methods: Class;
-    pub extern var B_HashableD_intG_witness: *HashableInt;
+    pub extern var B_HashableD_intG_instance: common.Hashable;
 };
 
 // The witness of the dict of the objects that a serialization has done:
@@ -408,13 +407,13 @@ fn globSerialize(self: *Serializable, globmap: ?*const Globmap) callconv(.c) ?*R
 }
 
 fn deserialize(row: ?*Row, globmap: ?*const Globmap) callconv(.c) ?*Serializable {
-    const state = newState(c.B_HashableD_intG_witness, globmap, 0, row);
+    const state = newState(&c.B_HashableD_intG_instance, globmap, 0, row);
     return @ptrCast(@alignCast(stepDeserialize(state)));
 }
 
 // Restores self, an actor, from row, its header, and the rows after it
 fn globDeserialize(self: *Serializable, row: *Row, globmap: ?*const Globmap) callconv(.c) ?*Serializable {
-    const state = newState(c.B_HashableD_intG_witness, globmap, 1, row.next);
+    const state = newState(&c.B_HashableD_intG_instance, globmap, 1, row.next);
     return self.class.__deserialize__.?(self, state);
 }
 

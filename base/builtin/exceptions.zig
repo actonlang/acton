@@ -97,7 +97,7 @@ pub const IndexError = extern struct {
         @branchHint(.cold);
         const e = make(IndexError, index_error_kind, &c.B_IndexErrorG_methods);
         _ = c.B_IndexErrorG_methods.__init__(e, index, message);
-        raiseWith(&e.base, c.B_ShowD_IndexErrorG_witness);
+        raiseWith(&e.base, &c.B_ShowD_IndexErrorG_instance);
     }
 };
 
@@ -131,7 +131,7 @@ const KeyError = extern struct {
         @branchHint(.cold);
         const e = make(KeyError, key_error_kind, &c.B_KeyErrorG_methods);
         _ = c.B_KeyErrorG_methods.__init__(e, show_key, key, message);
-        raiseWith(&e.base, c.B_ShowD_KeyErrorG_witness);
+        raiseWith(&e.base, &c.B_ShowD_KeyErrorG_instance);
     }
 };
 
@@ -154,7 +154,7 @@ pub const FileNotFoundError = extern struct {
         @branchHint(.cold);
         const e = make(FileNotFoundError, file_not_found_error_kind, &c.B_FileNotFoundErrorG_methods);
         _ = c.B_FileNotFoundErrorG_methods.__init__(e, filename);
-        raiseWith(&e.base, c.B_ShowD_FileNotFoundErrorG_witness);
+        raiseWith(&e.base, &c.B_ShowD_FileNotFoundErrorG_instance);
     }
 };
 
@@ -217,9 +217,9 @@ const Pure = extern struct {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_ShowD_ExceptionG_methods: common.Opaque("struct B_ShowD_ExceptionG_class");
-    pub extern var B_ShowD_IndexErrorG_witness: *common.Opaque("struct B_ShowD_IndexError");
-    pub extern var B_ShowD_KeyErrorG_witness: *common.Opaque("struct B_ShowD_KeyError");
-    pub extern var B_ShowD_FileNotFoundErrorG_witness: *common.Opaque("struct B_ShowD_FileNotFoundError");
+    pub extern var B_ShowD_IndexErrorG_instance: Show;
+    pub extern var B_ShowD_KeyErrorG_instance: Show;
+    pub extern var B_ShowD_FileNotFoundErrorG_instance: Show;
     pub extern var B_IndexErrorG_methods: IndexErrorClass;
     pub extern var B_KeyErrorG_methods: KeyErrorClass;
     pub extern var B_FileNotFoundErrorG_methods: FileNotFoundErrorClass;
@@ -299,8 +299,8 @@ const ShowD_Exception = opaque {
 
 // The witness is static and the exception new, so the store needs no write
 // barrier (rts/wbar.h). Inline, as Zig does not inline into a cold function.
-inline fn raiseWith(e: *BaseException, show: *anyopaque) noreturn {
-    @atomicStore(?*Show, &e.exception_show, @ptrCast(@alignCast(show)), .seq_cst);
+inline fn raiseWith(e: *BaseException, show: *Show) noreturn {
+    @atomicStore(?*Show, &e.exception_show, show, .seq_cst);
     common.c.@"$RAISE"(@ptrCast(e));
 }
 

@@ -97,9 +97,9 @@ pub const c = struct {
     pub extern var WT_State_name: [4][*:0]const u8;
     pub extern var record_waits: bool;
 
-    pub extern var B_HashableD_strG_witness: *Hashable;
-    pub extern var B_HashableD_u64G_witness: *Hashable;
-    pub extern var B_HashableD_intG_witness: *Hashable;
+    pub extern var B_HashableD_strG_instance: Hashable;
+    pub extern var B_HashableD_u64G_instance: Hashable;
+    pub extern var B_HashableD_intG_instance: Hashable;
 };
 
 fn str(s: [*:0]const u8) Word {
@@ -487,7 +487,7 @@ pub const CpuInfo = extern struct {
 };
 
 fn perfInfo(_: *EnvRTS) callconv(.c) *Dict {
-    const info = newDict(c.B_HashableD_strG_witness);
+    const info = newDict(&c.B_HashableD_strG_instance);
     setItem(info, str("version"), str("1"));
     setItem(info, str("backend"), str(c.rts_perf_backend()));
     setItem(info, str("scope"), str(c.rts_perf_scope()));
@@ -559,7 +559,7 @@ fn walkHandle(handle: *Handle, arg: ?*anyopaque) callconv(.c) void {
 
 
 fn rtsIoHandles() callconv(.c) *Dict {
-    const d = newDict(c.B_HashableD_u64G_witness);
+    const d = newDict(&c.B_HashableD_u64G_instance);
     c.uv_walk(rts.c.get_uv_loop(), walkHandle, d);
     return d;
 }
@@ -633,7 +633,7 @@ fn statGet(s: *WtStat, comptime field: []const u8) @FieldType(WtStat, field) {
 }
 
 fn workerInfo(_: *EnvRTS) callconv(.c) *Dict {
-    const res = newDict(c.B_HashableD_intG_witness);
+    const res = newDict(&c.B_HashableD_intG_instance);
     var i: i64 = 0;
     while (i <= c.num_wthreads) : (i += 1) {
         const name: Word = if (i == 0) str("main") else common.strPrint("Worker {d}", .{i});
@@ -647,7 +647,7 @@ fn workerInfo(_: *EnvRTS) callconv(.c) *Dict {
 const counters = std.meta.fieldNames(WtStat)[4..];
 
 fn workerStats(_: *EnvRTS) callconv(.c) *Dict {
-    const res = newDict(c.B_HashableD_intG_witness);
+    const res = newDict(&c.B_HashableD_intG_instance);
     var i: i64 = 0;
     while (i <= c.num_wthreads) : (i += 1) {
         const s = workerStat(@intCast(i));

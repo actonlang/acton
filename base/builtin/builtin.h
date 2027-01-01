@@ -132,4 +132,3 @@ typedef struct $Catcher *$Catcher;
 #include "function.h"
 #include "builtin_functions.h"
 #include "env.h"
-#include "staticWitnesses.h"

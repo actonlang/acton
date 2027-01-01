@@ -13,7 +13,6 @@ const str = @import("str.zig");
 const Float = @import("float.zig").Float;
 const Complex = @import("complex.zig").Complex;
 const Bool = @import("bool.zig").Bool;
-const witnesses = @import("staticWitnesses.zig");
 
 const Wyhash = std.hash.Wyhash;
 const Word = common.Word;
@@ -27,6 +26,22 @@ const Bytes = common.Bytes;
 // What this file uses of C
 pub const c = struct {
     pub extern var B_hasherG_methods: Class;
+
+    // The Hashable witnesses of the builtin types
+    pub extern var B_HashableD_intG_instance: Hashable;
+    pub extern var B_HashableD_u64G_instance: Hashable;
+    pub extern var B_HashableD_strG_instance: Hashable;
+    pub extern var B_HashableD_bytesG_instance: Hashable;
+    pub extern var B_HashableD_floatG_instance: Hashable;
+    pub extern var B_HashableD_complexG_instance: Hashable;
+    pub extern var B_HashableD_boolG_instance: Hashable;
+    pub extern var B_HashableD_i32G_instance: Hashable;
+    pub extern var B_HashableD_i16G_instance: Hashable;
+    pub extern var B_HashableD_i8G_instance: Hashable;
+    pub extern var B_HashableD_u32G_instance: Hashable;
+    pub extern var B_HashableD_u16G_instance: Hashable;
+    pub extern var B_HashableD_u8G_instance: Hashable;
+    pub extern var B_HashableD_u1G_instance: Hashable;
 };
 
 // struct B_hasher
@@ -114,19 +129,14 @@ inline fn hashBytesOf(x: anytype) u64 {
     return @call(.always_inline, Wyhash.hash, .{ 0, std.mem.asBytes(x) });
 }
 
-// Whether w is the witness object x
-inline fn is(w: *const anyopaque, x: *const anyopaque) bool {
-    return w == x;
-}
-
 // The value of a box of an int type T
 inline fn intOf(comptime T: type, value: *anyopaque) T {
     return int.value(T, value);
 }
 
 // A compact dictionary must use the same witness test and hash as B_hash.
-pub inline fn isIntWitness(w: *const anyopaque) bool {
-    return is(w, &witnesses.B_HashableD_intG_instance);
+pub inline fn isIntWitness(wit: *const Hashable) bool {
+    return wit == &c.B_HashableD_intG_instance;
 }
 
 pub inline fn intHash(key: i64) u64 {
@@ -138,38 +148,36 @@ pub inline fn intHash(key: i64) u64 {
 // for them. Any other witness hashes into a hasher on the stack: the hasher
 // argument of Hashable.hash does not escape, as the compiler checks.
 pub fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
-    comptime common.onlyInBase();
-    const w: *const anyopaque = wit;
     const v = value.?;
-    if (isIntWitness(w)) return intHash(intOf(i64, v));
-    if (is(w, &witnesses.B_HashableD_u64G_instance)) return hashBytesOf(&intOf(u64, v));
-    if (is(w, &witnesses.B_HashableD_strG_instance)) {
+    if (isIntWitness(wit)) return intHash(intOf(i64, v));
+    if (wit == &c.B_HashableD_u64G_instance) return hashBytesOf(&intOf(u64, v));
+    if (wit == &c.B_HashableD_strG_instance) {
         const s: *Str = @ptrCast(@alignCast(v));
         if (s.bytes) |bytes| return Wyhash.hash(0, bytes[0..@intCast(s.nbytes)]);
         return hashLeaves(s);
     }
-    if (is(w, &witnesses.B_HashableD_bytesG_instance)) {
+    if (wit == &c.B_HashableD_bytesG_instance) {
         const b: *Bytes = @ptrCast(@alignCast(v));
         if (b.bytes) |bytes| return Wyhash.hash(0, bytes[0..@intCast(b.nbytes)]);
         return hashLeaves(b);
     }
-    if (is(w, &witnesses.B_HashableD_floatG_instance)) {
+    if (wit == &c.B_HashableD_floatG_instance) {
         const x = @as(*Float, @ptrCast(@alignCast(v))).val;
         // Equal positive and negative zero hash the same
         return hashBytesOf(&@as(f64, if (x == 0.0) 0.0 else x));
     }
-    if (is(w, &witnesses.B_HashableD_complexG_instance)) {
+    if (wit == &c.B_HashableD_complexG_instance) {
         return hashBytesOf(&@as(*Complex, @ptrCast(@alignCast(v))).val.hashParts());
     }
-    if (is(w, &witnesses.B_HashableD_boolG_instance)) return hashBytesOf(&@as(*Bool, @ptrCast(@alignCast(v))).val);
-    if (is(w, &witnesses.B_HashableD_i32G_instance)) return hashBytesOf(&intOf(i32, v));
-    if (is(w, &witnesses.B_HashableD_i16G_instance)) return hashBytesOf(&intOf(i16, v));
-    if (is(w, &witnesses.B_HashableD_i8G_instance)) return hashBytesOf(&intOf(i8, v));
-    if (is(w, &witnesses.B_HashableD_u32G_instance)) return hashBytesOf(&intOf(u32, v));
-    if (is(w, &witnesses.B_HashableD_u16G_instance)) return hashBytesOf(&intOf(u16, v));
-    if (is(w, &witnesses.B_HashableD_u8G_instance)) return hashBytesOf(&intOf(u8, v));
+    if (wit == &c.B_HashableD_boolG_instance) return hashBytesOf(&@as(*Bool, @ptrCast(@alignCast(v))).val);
+    if (wit == &c.B_HashableD_i32G_instance) return hashBytesOf(&intOf(i32, v));
+    if (wit == &c.B_HashableD_i16G_instance) return hashBytesOf(&intOf(i16, v));
+    if (wit == &c.B_HashableD_i8G_instance) return hashBytesOf(&intOf(i8, v));
+    if (wit == &c.B_HashableD_u32G_instance) return hashBytesOf(&intOf(u32, v));
+    if (wit == &c.B_HashableD_u16G_instance) return hashBytesOf(&intOf(u16, v));
+    if (wit == &c.B_HashableD_u8G_instance) return hashBytesOf(&intOf(u8, v));
     // A u1 lies in a byte of its box
-    if (is(w, &witnesses.B_HashableD_u1G_instance)) return hashBytesOf(&@as(u8, intOf(u1, v)));
+    if (wit == &c.B_HashableD_u1G_instance) return hashBytesOf(&@as(u8, intOf(u1, v)));
 
     var state = Wyhash.init(0);
     var h: Hasher = .{ .wyhash = &state };

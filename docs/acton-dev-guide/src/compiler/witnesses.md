@@ -63,8 +63,15 @@ values). The lifetime of a recipe, closed, parameter-dependent or untracked,
 follows from its captures.
 
 The registry is built from the module itself, with the module's own names in
-scope. Static witnesses, the preallocated C objects of `__builtin__` such as
-`B_OrdD_intG_witness`, are recognized and never constructed again.
+scope. Static witnesses, the objects of `__builtin__` such as `OrdD_int.witness`,
+are recognized and never constructed again.
+
+The code generator writes those objects into `__builtin__.zig`
+(`witnessObjects` in `CodeGen.hs`): one for each extension in
+`__builtin__.act` that needs no other witness, one for each common key or
+element type of `dict` and `array` (`keyedWitnesses` in `Boxing.hs`), and the
+ones that these hold. It follows each `__init__` to know what an object holds.
+C calls them `B_OrdD_intG_witness`.
 
 ## Spellings
 

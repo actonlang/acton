@@ -21,7 +21,6 @@ const Str = common.Str;
 const List = common.List;
 const NoneType = common.Opaque("struct B_NoneType");
 const Dict = common.Opaque("struct B_dict");
-const HashableStr = common.Opaque("struct B_HashableD_str");
 
 pub const c_include =
     \\#include <yyjson.h>
@@ -68,7 +67,7 @@ pub const c = struct {
     pub extern fn actStrFromCStringLengthCopy(s: [*]const c_char, nbytes: i64) *Str;
     pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
     pub extern fn actStrChunks(it: *common.Chunks, s: *Str) void;
-    pub extern var B_HashableD_strG_witness: *HashableStr;
+    pub extern var B_HashableD_strG_instance: common.Hashable;
     pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern fn B_dict_base_key_iterator(dict: *Dict) *common.Iterator;
@@ -178,7 +177,7 @@ const Val = extern struct {
     }
 
     fn decodeDict(v: *const Val) *Dict {
-        const dict = c.B_dictG_new(@ptrCast(@alignCast(c.B_HashableD_strG_witness)), null, null);
+        const dict = c.B_dictG_new(&c.B_HashableD_strG_instance, null, null);
         var key = v.first();
         for (0..v.tag().len) |_| {
             const name = newStr(key.text());

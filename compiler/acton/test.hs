@@ -437,7 +437,7 @@ compilerTests =
                  "division.act", "division.ext.c", "steps.act", "steps.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           let both = ["int","float"]
-              witness cls = "B." ++ cls ++ ".witness.*"
+              witness cls = "B." ++ cls ++ ".witness"
               body source name = unlines $ takeWhile (/= "}") $ dropWhile
                 (\line -> '{' `notElem` line || not (("fn " ++ name ++ "(") `isInfixOf` line)) (lines source)
               checkSelection source (name,expected) = do

@@ -1917,7 +1917,7 @@ const Counter = extern struct {
 
     fn runG_local(self: ?*Counter, C_cont: ?*rt.Cont, n: i64) callconv(.c) rt.R {
         const total: i64 = 0;
-        const N_2iter: ?*B.Iterator = @ptrCast(@alignCast(B.IterableD_Iterator.__iter__(@as(?*B.IterableD_Iterator, @ptrCast(@alignCast(B.IterableD_Iterator.witness.*))), @ptrCast(@alignCast(B.range.new(n, null, 1))))));
+        const N_2iter: ?*B.Iterator = @ptrCast(@alignCast(B.IterableD_Iterator.__iter__(@as(?*B.IterableD_Iterator, @ptrCast(@alignCast(B.IterableD_Iterator.witness))), @ptrCast(@alignCast(B.range.new(n, null, 1))))));
         return L_4C_4loop(N_2iter, self, C_cont, null, total);
     }
 

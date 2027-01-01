@@ -299,35 +299,28 @@ staticWitnessOf env (Call _ f p KwdNil)
                 knownName q = isJust (lookupModuleInfo (mname q) env >>= (\mi -> moduleLookupName mi (noq q)))
 
         staticWitnessObject env qn@(GName m n) ts p
-          | Just key <- specialStaticKey env n ts
+          | Just key <- staticKey (unalias env) n ts
                                     = Just (GName m (Derived n key))
           | p == PosNil             = Just qn
         staticWitnessObject _ _ _ _ = Nothing
 
-        specialStaticKey env (Derived n1 n2) [TCon _ (TC qn []), _]
-          | n1 == nMapping,
-            n2 == nDict             = builtinStaticKey env qn
-          | n1 == nSetP,
-            n2 == nSetT             = builtinStaticKey env qn
-        specialStaticKey env (Derived n1 n2) [TCon _ (TC qn [])]
-          | n1 `elem` [nMutIndexed,nCollection,nContainer],
-            n2 == nArray            = builtinArrayStaticKey env qn
-        specialStaticKey _ _ _      = Nothing
-
-        builtinStaticKey env qn     = case unalias env qn of
-                                        GName m key
-                                          | m == mBuiltin,
-                                            key `elem` [nInt, nU64, nStr, nBytes]
-                                              -> Just key
-                                        _ -> Nothing
-
-        builtinArrayStaticKey env qn = case unalias env qn of
-                                         GName m key
-                                           | m == mBuiltin,
-                                             key `elem` [nInt, nFloat]
-                                               -> Just key
-                                         _ -> Nothing
 staticWitnessOf _ _                 = Nothing
+
+-- The builtin witness classes whose constructor takes the witnesses of an
+-- element or key, with the types of those that have a static object
+keyedWitnesses                      = [ (Derived nMapping nDict, [nInt, nU64, nStr, nBytes]),
+                                        (Derived nSetP nSetT, [nInt, nU64, nStr, nBytes]),
+                                        (Derived nMutIndexed nArray, [nInt, nFloat]),
+                                        (Derived nCollection nArray, [nInt, nFloat]),
+                                        (Derived nContainer nArray, [nInt, nFloat]) ]
+
+-- The type that the static object of builtin witness class n with type
+-- arguments ts is for
+staticKey resolve n (TCon _ (TC qn []) : _)
+  | Just keys <- lookup n keyedWitnesses,
+    GName m key <- resolve qn,
+    m == mBuiltin, key `elem` keys  = Just key
+staticKey _ _ _                     = Nothing
 
 -- Follow a super-witness path to the witness class whose method table is used.
 staticWitnessMethodClass env w attr

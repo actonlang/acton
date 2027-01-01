@@ -125,7 +125,7 @@ fn same(p: ?*anyopaque, q: ?*anyopaque) callconv(.c) bool {
 }
 
 fn describe(ps: ?*B.list, q: ?*anyopaque) callconv(.c) ?*B.str {
-    const W_describe_17: ?*B.Show = @ptrCast(B.ShowD_cptr.witness.*);
+    const W_describe_17: ?*B.Show = @ptrCast(B.ShowD_cptr.witness);
     const W_describe_4: ?*B.Show = @ptrCast(@alignCast(W_89module));
     const N_5tmp: ?*B.str = B.str.add(B.str.new(W_describe_4, ps), B.str.new(W_describe_17, B.cptr.box(q)));
     return N_5tmp;
@@ -408,7 +408,7 @@ const Conn = extern struct {
 };
 
 fn __init___g0() void {
-    W_88module = @ptrCast(B.ShowD_cptr.witness.*);
+    W_88module = @ptrCast(B.ShowD_cptr.witness);
     W_89module = @ptrCast(@alignCast(B.ShowD_list.new(@ptrCast(@alignCast(W_88module)))));
 }
 
