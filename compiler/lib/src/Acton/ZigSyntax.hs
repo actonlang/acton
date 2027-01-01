@@ -195,7 +195,8 @@ addressed _                         = Nothing
 inStmt                              :: Stmt -> [Mention]
 inStmt s                            = case s of
                                         Local x t e -> Declares x : maybe [] inExpr t ++ inExpr e
-                                        Set xs e -> [ Changes x | Just x <- map stored xs ] ++ concatMap inExpr xs ++ inExpr e
+                                        -- A variable whose field is set holds a pointer, so it stays the same
+                                        Set xs e -> [ Changes x | Id x <- xs ] ++ concatMap inExpr xs ++ inExpr e
                                         Discard e -> inExpr e
                                         Do e -> inExpr e
                                         When bs els -> concat [ map Declares (maybe [] pure x) ++ inExpr e ++ inSuite b | (e,x,b) <- bs ] ++ inSuite els
@@ -204,9 +205,6 @@ inStmt s                            = case s of
                                         For xs b -> concat [ Declares x : inExpr e | (e,_,x) <- xs ] ++ inStmt b
                                         Switch e ps -> inExpr e ++ concat [ map Declares (maybe [] pure x) ++ inExpr b | (_,x,b) <- ps ]
                                         Line _ -> []
-  where stored (Id x)               = Just x
-        stored (Dot a _)            = stored a
-        stored _                    = Nothing
 
 inDecl                              :: Decl -> [Mention]
 inDecl d                            = case d of

@@ -136,10 +136,10 @@ const L_9proc = extern struct {
     }
 
     fn new(G_1: ?*Apa, G_2: i64) callconv(.c) ?*L_9proc {
-        const tmp: ?*L_9proc = rt.new(L_9proc, &methods);
-        tmp.?.self = G_1;
-        tmp.?.i = G_2;
-        return tmp;
+        const self = rt.new(L_9proc, &methods);
+        self.self = G_1;
+        self.i = G_2;
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -193,10 +193,10 @@ const L_11proc = extern struct {
     }
 
     fn new(G_1: ?*Bepa, G_2: i64) callconv(.c) ?*L_11proc {
-        const tmp: ?*L_11proc = rt.new(L_11proc, &methods);
-        tmp.?.self = G_1;
-        tmp.?.i = G_2;
-        return tmp;
+        const self = rt.new(L_11proc, &methods);
+        self.self = G_1;
+        self.i = G_2;
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -287,11 +287,11 @@ const L_19proc = extern struct {
     }
 
     fn new(G_1: i64, G_2: ?*B.Show, G_3: ?*main) callconv(.c) ?*L_19proc {
-        const tmp: ?*L_19proc = rt.new(L_19proc, &methods);
-        tmp.?.G_1 = G_1;
-        tmp.?.W_Apa_455 = G_2;
-        tmp.?.self = G_3;
-        return tmp;
+        const self = rt.new(L_19proc, &methods);
+        self.G_1 = G_1;
+        self.W_Apa_455 = G_2;
+        self.self = G_3;
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -332,10 +332,10 @@ const L_20action = extern struct {
     }
 
     fn new(G_1: ?*B.Show, G_2: ?*main) callconv(.c) ?*L_20action {
-        const tmp: ?*L_20action = rt.new(L_20action, &methods);
-        tmp.?.W_Apa_455 = G_1;
-        tmp.?.self = G_2;
-        return tmp;
+        const self = rt.new(L_20action, &methods);
+        self.W_Apa_455 = G_1;
+        self.self = G_2;
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -411,7 +411,7 @@ const Apa = extern struct {
     };
 
     fn __init__(self: ?*Apa) callconv(.c) ?*rt.NoneType {
-        _ = B.Actor.methods.__init__.?(rt.wbarObject(B.Actor, self));
+        _ = B.Actor.__init__(rt.wbarObject(B.Actor, self));
         return null;
     }
 
@@ -463,7 +463,7 @@ const Apa = extern struct {
 
     fn __deserialize__(self0: ?*Apa, state: ?*rt.State) callconv(.c) ?*Apa {
         const self: ?*Apa = self0 orelse create: {
-            const new_: ?*Apa = rt.new(Apa, &methods);
+            const new_ = rt.new(Apa, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -478,9 +478,9 @@ const Apa = extern struct {
     }
 
     fn new() callconv(.c) ?*Apa {
-        const tmp: ?*Apa = rt.new(Apa, &methods);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(Apa, &methods);
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -546,7 +546,7 @@ const Bepa = extern struct {
     };
 
     fn __init__(self: ?*Bepa) callconv(.c) ?*rt.NoneType {
-        _ = B.Actor.methods.__init__.?(rt.wbarObject(B.Actor, self));
+        _ = B.Actor.__init__(rt.wbarObject(B.Actor, self));
         return null;
     }
 
@@ -577,7 +577,7 @@ const Bepa = extern struct {
 
     fn __deserialize__(self0: ?*Bepa, state: ?*rt.State) callconv(.c) ?*Bepa {
         const self: ?*Bepa = self0 orelse create: {
-            const new_: ?*Bepa = rt.new(Bepa, &methods);
+            const new_ = rt.new(Bepa, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -592,9 +592,9 @@ const Bepa = extern struct {
     }
 
     fn new() callconv(.c) ?*Bepa {
-        const tmp: ?*Bepa = rt.new(Bepa, &methods);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(Bepa, &methods);
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -660,7 +660,7 @@ const main = extern struct {
 
     fn __init__(self: ?*main, env: ?*B.Env) callconv(.c) ?*rt.NoneType {
         rt.store(&self.?.mainD_deactD_envG_capture, env);
-        _ = B.Actor.methods.__init__.?(rt.wbarObject(B.Actor, self));
+        _ = B.Actor.__init__(rt.wbarObject(B.Actor, self));
         return null;
     }
 
@@ -686,7 +686,7 @@ const main = extern struct {
 
     fn __deserialize__(self0: ?*main, state: ?*rt.State) callconv(.c) ?*main {
         const self: ?*main = self0 orelse create: {
-            const new_: ?*main = rt.new(main, &methods);
+            const new_ = rt.new(main, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -702,9 +702,9 @@ const main = extern struct {
     }
 
     fn new(G_1: ?*B.Env) callconv(.c) ?*main {
-        const tmp: ?*main = rt.new(main, &methods);
-        _ = methods.__init__.?(tmp, G_1);
-        return tmp;
+        const self = rt.new(main, &methods);
+        _ = self.__init__(G_1);
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);

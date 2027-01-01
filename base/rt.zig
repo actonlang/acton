@@ -574,7 +574,7 @@ pub fn Optional(comptime Box: type) type {
 // field holds a box, null for None. Only the instance struct shows which: a
 // class with a method written in C declares no mask words.
 pub inline fn getOptional(comptime Box: type, comptime name: []const u8, comptime mask: []const u8, comptime bit: u6, obj: anytype) Optional(Box) {
-    if (comptime packs(@TypeOf(obj), mask)) {
+    if (comptime packs(@TypeOf(obj.?.*), mask)) {
         const o = obj.?;
         if (@as(u64, @bitCast(@field(o, mask))) & (@as(u64, 1) << bit) == 0) return .none;
         return .some(@field(o, name));
@@ -583,7 +583,7 @@ pub inline fn getOptional(comptime Box: type, comptime name: []const u8, comptim
 }
 
 pub inline fn setOptional(comptime Box: type, comptime name: []const u8, comptime mask: []const u8, comptime bit: u6, value: Optional(Box), obj: anytype) void {
-    if (comptime packs(@TypeOf(obj), mask)) {
+    if (comptime packs(@TypeOf(obj.?.*), mask)) {
         const o = obj.?;
         const flag = @as(u64, 1) << bit;
         @field(o, name) = if (value.present != 0) value.get() else std.mem.zeroes(Box.Raw);
@@ -595,11 +595,10 @@ pub inline fn setOptional(comptime Box: type, comptime name: []const u8, comptim
 
 // Clears a mask word of a new object
 pub inline fn clearOptionals(comptime mask: []const u8, obj: anytype) void {
-    if (comptime packs(@TypeOf(obj), mask)) @field(obj.?, mask) = .{};
+    if (comptime packs(@TypeOf(obj.*), mask)) @field(obj, mask) = .{};
 }
 
-fn packs(comptime Ref: type, comptime mask: []const u8) bool {
-    const Instance = @typeInfo(@typeInfo(Ref).optional.child).pointer.child;
+fn packs(comptime Instance: type, comptime mask: []const u8) bool {
     return @typeInfo(Instance) == .@"struct" and @hasField(Instance, mask);
 }
 

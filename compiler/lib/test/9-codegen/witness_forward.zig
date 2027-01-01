@@ -23,7 +23,7 @@ const PA = extern struct {
 
     fn __deserialize__(self0: ?*PA, state: ?*rt.State) callconv(.c) ?*PA {
         const self: ?*PA = self0 orelse create: {
-            const new_: ?*PA = rt.new(PA, &methods);
+            const new_ = rt.new(PA, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -48,7 +48,7 @@ const PB = extern struct {
     };
 
     fn __init__(W_self: ?*PB) callconv(.c) ?*rt.NoneType {
-        _ = PA.methods.__init__.?(@ptrCast(@alignCast(W_self)));
+        _ = PA.__init__(@ptrCast(@alignCast(W_self)));
         return null;
     }
 
@@ -57,7 +57,7 @@ const PB = extern struct {
 
     fn __deserialize__(self0: ?*PB, state: ?*rt.State) callconv(.c) ?*PB {
         const self: ?*PB = self0 orelse create: {
-            const new_: ?*PB = rt.new(PB, &methods);
+            const new_ = rt.new(PB, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -82,7 +82,7 @@ const PC = extern struct {
     };
 
     fn __init__(W_self: ?*PC) callconv(.c) ?*rt.NoneType {
-        _ = PA.methods.__init__.?(@ptrCast(@alignCast(W_self)));
+        _ = PA.__init__(@ptrCast(@alignCast(W_self)));
         return null;
     }
 
@@ -91,7 +91,7 @@ const PC = extern struct {
 
     fn __deserialize__(self0: ?*PC, state: ?*rt.State) callconv(.c) ?*PC {
         const self: ?*PC = self0 orelse create: {
-            const new_: ?*PC = rt.new(PC, &methods);
+            const new_ = rt.new(PC, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -137,7 +137,7 @@ const Thing = extern struct {
 
     fn __deserialize__(self0: ?*Thing, state: ?*rt.State) callconv(.c) ?*Thing {
         const self: ?*Thing = self0 orelse create: {
-            const new_: ?*Thing = rt.new(Thing, &methods);
+            const new_ = rt.new(Thing, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -147,10 +147,10 @@ const Thing = extern struct {
     }
 
     fn new(G_1: i64) callconv(.c) ?*Thing {
-        const tmp: ?*Thing = rt.new(Thing, &methods);
-        _ = methods.G_init.?(tmp);
-        _ = methods.__init__.?(tmp, G_1);
-        return tmp;
+        const self = rt.new(Thing, &methods);
+        _ = self.G_init();
+        _ = self.__init__(G_1);
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -170,7 +170,7 @@ const PBD_Thing = extern struct {
     };
 
     fn __init__(W_self: ?*PBD_Thing) callconv(.c) ?*rt.NoneType {
-        _ = PB.methods.__init__.?(@ptrCast(@alignCast(W_self)));
+        _ = PB.__init__(@ptrCast(@alignCast(W_self)));
         return null;
     }
 
@@ -193,7 +193,7 @@ const PBD_Thing = extern struct {
 
     fn __deserialize__(self0: ?*PBD_Thing, state: ?*rt.State) callconv(.c) ?*PBD_Thing {
         const self: ?*PBD_Thing = self0 orelse create: {
-            const new_: ?*PBD_Thing = rt.new(PBD_Thing, &methods);
+            const new_ = rt.new(PBD_Thing, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -202,9 +202,9 @@ const PBD_Thing = extern struct {
     }
 
     fn new() callconv(.c) ?*PBD_Thing {
-        const tmp: ?*PBD_Thing = rt.new(PBD_Thing, &methods);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(PBD_Thing, &methods);
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -226,7 +226,7 @@ const PCD_Thing = extern struct {
 
     fn __init__(W_self: ?*PCD_Thing) callconv(.c) ?*rt.NoneType {
         W_self.?.W_PA_34 = @ptrCast(@alignCast(PBD_Thing.new()));
-        _ = PC.methods.__init__.?(@ptrCast(@alignCast(W_self)));
+        _ = PC.__init__(@ptrCast(@alignCast(W_self)));
         return null;
     }
 
@@ -251,7 +251,7 @@ const PCD_Thing = extern struct {
 
     fn __deserialize__(self0: ?*PCD_Thing, state: ?*rt.State) callconv(.c) ?*PCD_Thing {
         const self: ?*PCD_Thing = self0 orelse create: {
-            const new_: ?*PCD_Thing = rt.new(PCD_Thing, &methods);
+            const new_ = rt.new(PCD_Thing, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -261,9 +261,9 @@ const PCD_Thing = extern struct {
     }
 
     fn new() callconv(.c) ?*PCD_Thing {
-        const tmp: ?*PCD_Thing = rt.new(PCD_Thing, &methods);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(PCD_Thing, &methods);
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);

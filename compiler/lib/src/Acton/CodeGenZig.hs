@@ -1385,14 +1385,14 @@ declClosure env n q b               = concat [ declDecl env d{ dname = methodnam
         captures                    = concat [ drop 1 (bound p) | Decl _ ds <- b, Def{dname=i,pos=p} <- ds, i == initKW ]
         assignments
           | Data.List.sort captures == Data.List.sort (map fst props), length captures == length (bound conPars)
-                                    = [ set (gen env tmpV .?. cnameStr i) (capture i arg) | (i,arg) <- zip captures (bound conPars) ]
+                                    = [ set (genLocal env newObject .> cnameStr i) (capture i arg) | (i,arg) <- zip captures (bound conPars) ]
           | otherwise               = error "Internal error CodeGenZig.declClosure: capture/constructor mismatch"
         capture i arg
           | Just t <- lookup i props, lookup arg parTypes == Just (storageType env t)
                                     = genLocal env arg
           | otherwise               = cast (genLocal env arg)
         constructor                 = [ cFn (defName env (Derived n suffixNew)) (genPars env conPars) self
-                                          (Z.Local (zident tmpV) (Just self) (act_new env n) : assignments ++ [ ret (gen env tmpV) ]),
+                                          (Z.Local (local env newObject) Nothing (act_new env n) : assignments ++ [ ret (genLocal env newObject) ]),
                                         zExport env (Derived n suffixNew) ]
 
 -- The body of __get_attr__(self, name): one branch per property, comparing the
@@ -1453,7 +1453,7 @@ declDeserialize env n c props sup_c = [ cFn (defName env f) (genPars env pars) (
                                            super_step ++ [ step i | i <- props, fst i `notElem` super_attrs ] ++
                                            [ ret (genLocal env self) ]),
                                         zExport env f ]
-  where create                      = valueOf "create" (Z.Local (local env new) (Just (gen env (tCon c))) (act_new env n) :
+  where create                      = valueOf "create" (Z.Local (local env new) Nothing (act_new env n) :
                                                         optMaskClear env n (genLocal env new) ++
                                                         [ Z.Guard (binary "==" (genLocal env st) nil) (ret (genLocal env new)),
                                                           Z.Do (rt "dregister" .$ [genLocal env new, genLocal env st]) ]) (genLocal env new)
@@ -1480,9 +1480,9 @@ store lv v                          = Z.Do (rt "store" .$ [Z.Addr lv, v])
 
 declCon env n q b
   | CG.hasConstructor env n b       = [ cFn (defName env (Derived n suffixNew)) (genPars env pars) (gen env tRes)
-                                          (Z.Local (zident tmpV) (Just (gen env tObj)) object :
-                                           optMaskClear env n (gen env tmpV) ++
-                                           [ set (gen env tmpV .?. "_exception_show") nil | CG.isExceptionClass env tc ] ++
+                                          (object :
+                                           optMaskClear env n self ++
+                                           [ set (self .> "_exception_show") nil | CG.isExceptionClass env tc ] ++
                                            altcall ++
                                            initcall),
                                         zExport env (Derived n suffixNew) ] ++
@@ -1494,14 +1494,19 @@ declCon env n q b
         -- The struct of an .ext.zig is another type than the one that this
         -- module declares for the class
         object
-          | struct == zstructRef env1 (NoQ n)
-                                    = act_new env1 n
-          | otherwise               = ptrCast (rt "new" .$ [struct, tableRef env1 (NoQ n)])
+          | struct == own           = Z.Local (local env newObject) Nothing (act_new env1 n)
+          | otherwise               = Z.Local (local env newObject) (Just (Z.Prefix "*" own)) (ptrCast (rt "new" .$ [struct, tableRef env1 (NoQ n)]))
           where struct              = objectStruct env1 n b
+                own                 = zstructRef env1 (NoQ n)
+        self                        = genLocal env newObject
         tRes                        = if t == tR then tR else tObj
         pars                        = pPar paramNames r
         args                        = pArg pars
-        initMethod f args           = methodtable env n .> cnameStr f .?$ (gen env1 tmpV : genArgs env1 args)
+        initMethod f args
+          | Just f' <- ownMethod env1 (NoQ n) f,
+            Just (_,s) <- memberOf env1 f'
+                                    = self .> s .$ genArgs env1 args
+          | otherwise               = classMethod env1 (NoQ n) f (self : genArgs env1 args)
         altcall
           | Just (_,sc,_) <- alt    = let i = arity $ posrow $ sctype sc
                                       in [ Z.Discard (initMethod altInit (pArg (chop i pars))) ]
@@ -1509,9 +1514,9 @@ declCon env n q b
           where alt                 = findAttr env tc altInit
         initcall
           | t == tR                 = [ ret (initMethod initKW (retobj args)) ]
-          | otherwise               = [ Z.Discard (initMethod initKW args), ret (gen env tmpV) ]
-        retobj (PosArg e p)         = PosArg (eCall (tApp (eQVar primCONSTCONT) [tObj]) [eVar tmpV, e]) p
-        env1                        = ldefine ((tmpV, NVar tObj) : envOf pars) env
+          | otherwise               = [ Z.Discard (initMethod initKW args), ret self ]
+        retobj (PosArg e p)         = PosArg (eCall (tApp (eQVar primCONSTCONT) [tObj]) [eVar newObject, e]) p
+        env1                        = ldefine ((newObject, NVar tObj) : envOf pars) env
         -- The raw entry that the header declares for an initializer with
         -- optional scalar parameters takes them tagged: box them for the
         -- constructor.
@@ -1525,7 +1530,8 @@ declCon env n q b
           | otherwise               = []
         pts                         = zip paramNames (CG.rowTypes r)
 
-tmpV                                = CG.tmpV
+-- The object that a constructor makes
+newObject                           = name "self"
 tSerialstate                        = CG.tSerialstate
 
 -- The struct that the module's own Zig has for class n, or its function n
@@ -2323,13 +2329,28 @@ genRawNumericCast env src dst e
   where raw                        = genRawExprAs env src e
         checked                    = rt "convert" .$ [boxType env dst, asType (scalar src) raw]
 
+-- A call of method n of class x, whatever the class of the object. It names
+-- the function if x defines it, and takes one that x inherits from its table.
+classMethod                         :: GenEnv -> QName -> Name -> [Z.Expr] -> Z.Expr
+classMethod env x n args            = case ownMethod env x n of
+                                        Just f  -> declRef env f .$ args
+                                        Nothing -> tableVal env x .> cnameStr n .?$ args
+
+-- The function of method n of class x, if x defines it
+ownMethod                           :: GenEnv -> QName -> Name -> Maybe QName
+ownMethod env x n
+  | NClass _ _ te _ _ <- findQName x env,
+    Just NDef{} <- lookup n te,
+    GName m c <- unalias env x      = Just (GName m (methodname c n))
+  | otherwise                       = Nothing
+
 genDotCall                          :: GenEnv -> [Type] -> Maybe Deco -> Expr -> Name -> PosArg -> Z.Expr
 genDotCall env ts dec e@(Var _ x) n p
   | NClass q _ _ _ _ <- info,
     Just d <- dec,
     not (isPrim (unalias env x)),
     Just (env1, c0, row, _) <- slotSig env (TC x []) n
-                                    = tableVal env x .> cnameStr n .?$ args (if d == NoDec then posRow (tCon c0) row else row) p
+                                    = classMethod env x n (args (if d == NoDec then posRow (tCon c0) row else row) p)
   | NClass q _ _ _ _ <- info,
     Just _ <- dec                   = zCastFn (classCastTy env ts x q n) (methodtable' env x .> cnameStr n) .$ args (posrow $ CG.classCallableType env ts x q n) p
   where info                        = findQName x env

@@ -67,7 +67,7 @@ const Handle = extern struct {
 
     fn __deserialize__(self0: ?*Handle, state: ?*rt.State) callconv(.c) ?*Handle {
         const self: ?*Handle = self0 orelse create: {
-            const new_: ?*Handle = rt.new(Handle, &methods);
+            const new_ = rt.new(Handle, &methods);
             rt.clearOptionals("optional_cptr_fieldsQ_Handle_0", new_);
             if (state == null) return new_;
             rt.dregister(new_, state);
@@ -80,11 +80,11 @@ const Handle = extern struct {
     }
 
     fn new(G_1: ?*anyopaque) callconv(.c) ?*Handle {
-        const tmp: ?*Handle = rt.new(Handle, &methods);
-        rt.clearOptionals("optional_cptr_fieldsQ_Handle_0", tmp);
-        _ = methods.G_init.?(tmp);
-        _ = methods.__init__.?(tmp, G_1);
-        return tmp;
+        const self = rt.new(Handle, &methods);
+        rt.clearOptionals("optional_cptr_fieldsQ_Handle_0", self);
+        _ = self.G_init();
+        _ = self.__init__(G_1);
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -211,10 +211,10 @@ const L_1proc = extern struct {
     }
 
     fn new(G_1: ?*Conn, G_2: ?*anyopaque) callconv(.c) ?*L_1proc {
-        const tmp: ?*L_1proc = rt.new(L_1proc, &methods);
-        tmp.?.self = G_1;
-        tmp.?.h = G_2;
-        return tmp;
+        const self = rt.new(L_1proc, &methods);
+        self.self = G_1;
+        self.h = G_2;
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -255,10 +255,10 @@ const L_2proc = extern struct {
     }
 
     fn new(G_1: ?*Conn, G_2: ?*anyopaque) callconv(.c) ?*L_2proc {
-        const tmp: ?*L_2proc = rt.new(L_2proc, &methods);
-        tmp.?.self = G_1;
-        tmp.?.h = G_2;
-        return tmp;
+        const self = rt.new(L_2proc, &methods);
+        self.self = G_1;
+        self.h = G_2;
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -310,7 +310,7 @@ const Conn = extern struct {
     };
 
     fn __init__(self: ?*Conn) callconv(.c) ?*rt.NoneType {
-        _ = B.Actor.methods.__init__.?(rt.wbarObject(B.Actor, self));
+        _ = B.Actor.__init__(rt.wbarObject(B.Actor, self));
         self.?._h = null;
         return null;
     }
@@ -351,7 +351,7 @@ const Conn = extern struct {
 
     fn __deserialize__(self0: ?*Conn, state: ?*rt.State) callconv(.c) ?*Conn {
         const self: ?*Conn = self0 orelse create: {
-            const new_: ?*Conn = rt.new(Conn, &methods);
+            const new_ = rt.new(Conn, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -367,9 +367,9 @@ const Conn = extern struct {
     }
 
     fn new() callconv(.c) ?*Conn {
-        const tmp: ?*Conn = rt.new(Conn, &methods);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(Conn, &methods);
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);

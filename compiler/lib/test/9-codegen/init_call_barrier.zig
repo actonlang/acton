@@ -45,7 +45,7 @@ fn L_5ContD___deserialize__(self: ?*rt.Cont, state: ?*rt.State) callconv(.c) *rt
 var L_5ContG_methods: rt.ContClass = undefined;
 
 fn L_3C_3cont(C_cont: ?*rt.Cont, self: ?*Later, _: ?*rt.NoneType) callconv(.c) rt.R {
-    return Base.methods.__init__.?(rt.wbarObject(Base, self), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_5Cont, &L_5ContG_methods.methods, .{C_cont})))));
+    return Base.__init__(rt.wbarObject(Base, self), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_5Cont, &L_5ContG_methods.methods, .{C_cont})))));
 }
 
 fn L_6ContD___call__(closure_: *rt.Cont, result: rt.Word) callconv(.c) rt.R {
@@ -87,7 +87,7 @@ const Base = extern struct {
     }
 
     fn __init__(self: ?*Base, C_cont: ?*rt.Cont) callconv(.c) rt.R {
-        self.?.items = rt.newList(&.{B.int.box(1)});
+        self.?.items = rt.packList(i64, rt.newList(&.{B.int.box(1)}));
         return rt.R_CONT(C_cont, null);
     }
 
@@ -97,7 +97,7 @@ const Base = extern struct {
 
     fn __deserialize__(self0: ?*Base, state: ?*rt.State) callconv(.c) ?*Base {
         const self: ?*Base = self0 orelse create: {
-            const new_: ?*Base = rt.new(Base, &methods);
+            const new_ = rt.new(Base, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -107,9 +107,9 @@ const Base = extern struct {
     }
 
     fn new(G_1: ?*rt.Cont) callconv(.c) rt.R {
-        const tmp: ?*Base = rt.new(Base, &methods);
-        _ = methods.G_init.?(tmp);
-        return methods.__init__.?(tmp, rt.CONSTCONT(tmp, G_1));
+        const self = rt.new(Base, &methods);
+        _ = self.G_init();
+        return self.__init__(rt.CONSTCONT(self, G_1));
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -136,12 +136,12 @@ const Derived = extern struct {
     }
 
     fn G_init(self: ?*Derived) callconv(.c) ?*rt.NoneType {
-        _ = Base.methods.G_init.?(@ptrCast(@alignCast(self)));
+        _ = Base.G_init(@ptrCast(@alignCast(self)));
         return null;
     }
 
     fn __init__(self: ?*Derived, C_cont: ?*rt.Cont) callconv(.c) rt.R {
-        return Base.methods.__init__.?(@ptrCast(@alignCast(self)), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_2Cont, &L_2ContG_methods.methods, .{C_cont})))));
+        return Base.__init__(@ptrCast(@alignCast(self)), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_2Cont, &L_2ContG_methods.methods, .{C_cont})))));
     }
 
     fn __serialize__(self: ?*Derived, state: ?*rt.State) callconv(.c) void {
@@ -150,7 +150,7 @@ const Derived = extern struct {
 
     fn __deserialize__(self0: ?*Derived, state: ?*rt.State) callconv(.c) ?*Derived {
         const self: ?*Derived = self0 orelse create: {
-            const new_: ?*Derived = rt.new(Derived, &methods);
+            const new_ = rt.new(Derived, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -160,9 +160,9 @@ const Derived = extern struct {
     }
 
     fn new(G_1: ?*rt.Cont) callconv(.c) rt.R {
-        const tmp: ?*Derived = rt.new(Derived, &methods);
-        _ = methods.G_init.?(tmp);
-        return methods.__init__.?(tmp, rt.CONSTCONT(tmp, G_1));
+        const self = rt.new(Derived, &methods);
+        _ = self.G_init();
+        return self.__init__(rt.CONSTCONT(self, G_1));
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -189,7 +189,7 @@ const Later = extern struct {
     }
 
     fn G_init(self: ?*Later) callconv(.c) ?*rt.NoneType {
-        _ = Base.methods.G_init.?(@ptrCast(@alignCast(self)));
+        _ = Base.G_init(@ptrCast(@alignCast(self)));
         return null;
     }
 
@@ -203,7 +203,7 @@ const Later = extern struct {
 
     fn __deserialize__(self0: ?*Later, state: ?*rt.State) callconv(.c) ?*Later {
         const self: ?*Later = self0 orelse create: {
-            const new_: ?*Later = rt.new(Later, &methods);
+            const new_ = rt.new(Later, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -213,9 +213,9 @@ const Later = extern struct {
     }
 
     fn new(G_1: ?*rt.Cont) callconv(.c) rt.R {
-        const tmp: ?*Later = rt.new(Later, &methods);
-        _ = methods.G_init.?(tmp);
-        return methods.__init__.?(tmp, rt.CONSTCONT(tmp, G_1));
+        const self = rt.new(Later, &methods);
+        _ = self.G_init();
+        return self.__init__(rt.CONSTCONT(self, G_1));
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -247,7 +247,7 @@ const Renew = extern struct {
     }
 
     fn __init__(b: ?*Base) callconv(.c) ?*rt.NoneType {
-        rt.store(&b.?.items, rt.newList(&.{B.int.box(3)}));
+        rt.store(&b.?.items, rt.packList(i64, rt.newList(&.{B.int.box(3)})));
         return null;
     }
 
@@ -257,7 +257,7 @@ const Renew = extern struct {
 
     fn __deserialize__(self0: ?*Renew, state: ?*rt.State) callconv(.c) ?*Renew {
         const self: ?*Renew = self0 orelse create: {
-            const new_: ?*Renew = rt.new(Renew, &methods);
+            const new_ = rt.new(Renew, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -287,11 +287,11 @@ fn L_8ContD___deserialize__(self: ?*rt.Cont, state: ?*rt.State) callconv(.c) *rt
 var L_8ContG_methods: rt.ContClass = undefined;
 
 fn reinit(C_cont: ?*rt.Cont, b: ?*Base) callconv(.c) rt.R {
-    return Base.methods.__init__.?(rt.wbarObject(Base, b), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_8Cont, &L_8ContG_methods.methods, .{C_cont})))));
+    return Base.__init__(rt.wbarObject(Base, b), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_8Cont, &L_8ContG_methods.methods, .{C_cont})))));
 }
 
 fn renew(b: ?*Base) callconv(.c) ?*rt.NoneType {
-    _ = Renew.methods.__init__.?(b);
+    _ = Renew.__init__(b);
     return null;
 }
 

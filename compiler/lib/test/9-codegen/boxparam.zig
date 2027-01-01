@@ -46,7 +46,7 @@ const Base = extern struct {
 
     fn __deserialize__(self0: ?*Base, state: ?*rt.State) callconv(.c) ?*Base {
         const self: ?*Base = self0 orelse create: {
-            const new_: ?*Base = rt.new(Base, &methods);
+            const new_ = rt.new(Base, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -55,10 +55,10 @@ const Base = extern struct {
     }
 
     fn new() callconv(.c) ?*Base {
-        const tmp: ?*Base = rt.new(Base, &methods);
-        _ = methods.G_init.?(tmp);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(Base, &methods);
+        _ = self.G_init();
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
@@ -80,7 +80,7 @@ const Deriv = extern struct {
     };
 
     fn __init__(G_1p: ?*Deriv) callconv(.c) ?*rt.NoneType {
-        _ = Base.methods.__init__.?(@ptrCast(@alignCast(G_1p)));
+        _ = Base.__init__(@ptrCast(@alignCast(G_1p)));
         return null;
     }
 
@@ -89,7 +89,7 @@ const Deriv = extern struct {
     }
 
     fn G_init(self: ?*Deriv) callconv(.c) ?*rt.NoneType {
-        _ = Base.methods.G_init.?(@ptrCast(@alignCast(self)));
+        _ = Base.G_init(@ptrCast(@alignCast(self)));
         return null;
     }
 
@@ -114,7 +114,7 @@ const Deriv = extern struct {
 
     fn __deserialize__(self0: ?*Deriv, state: ?*rt.State) callconv(.c) ?*Deriv {
         const self: ?*Deriv = self0 orelse create: {
-            const new_: ?*Deriv = rt.new(Deriv, &methods);
+            const new_ = rt.new(Deriv, &methods);
             if (state == null) return new_;
             rt.dregister(new_, state);
             break :create new_;
@@ -123,10 +123,10 @@ const Deriv = extern struct {
     }
 
     fn new() callconv(.c) ?*Deriv {
-        const tmp: ?*Deriv = rt.new(Deriv, &methods);
-        _ = methods.G_init.?(tmp);
-        _ = methods.__init__.?(tmp);
-        return tmp;
+        const self = rt.new(Deriv, &methods);
+        _ = self.G_init();
+        _ = self.__init__();
+        return self;
     }
 
     var methods: Class = std.mem.zeroes(Class);
