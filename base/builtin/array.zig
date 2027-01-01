@@ -306,27 +306,21 @@ const MutIndexedD_array = opaque {
     }
 };
 
-// struct B_ContainerD_array in the generated __builtin__.h
-const ContainerD_array = extern struct {
+// struct B_CollectionD_array in the generated __builtin__.h
+const CollectionD_array = extern struct {
     class: *const anyopaque,
-    container_eq: ?*Eq,
     element: *Element,
-    eq: *Eq,
 
-    pub const c_name = "struct B_ContainerD_array";
-    pub const c_fields = .{
-        .container_eq = "W_EqD_AD_Container",
-        .element = "W_ArrayElementD_AD_ContainerD_array",
-        .eq = "W_EqD_AD_ContainerD_array",
-    };
+    pub const c_name = "struct B_CollectionD_array";
+    pub const c_fields = .{ .element = "W_ArrayElementD_AD_CollectionD_array" };
 
-    pub fn __iter__(_: ?*ContainerD_array, self: *Array) callconv(.c) *common.Iterator {
+    pub fn __iter__(_: ?*CollectionD_array, self: *Array) callconv(.c) *common.Iterator {
         return @ptrCast(IteratorD_array.new(self));
     }
 
     // Grows the unboxed memory as the values come, so that each box can go
     // as soon as its value is in
-    pub fn __fromiter__(wit: *ContainerD_array, iter_wit: ?*Iterable, iterable: Word) callconv(.c) *Array {
+    pub fn __fromiter__(wit: *CollectionD_array, iter_wit: ?*Iterable, iterable: Word) callconv(.c) *Array {
         const result = Array.new(wit.element, 0, null);
         const w = iter_wit orelse return result;
         if (iterable == null) return result;
@@ -362,9 +356,24 @@ const ContainerD_array = extern struct {
         return result;
     }
 
-    pub fn __len__(_: ?*ContainerD_array, self: *Array) callconv(.c) i64 {
+    pub fn __len__(_: ?*CollectionD_array, self: *Array) callconv(.c) i64 {
         return self.length;
     }
+};
+
+// The compiler supplies the inherited methods through CollectionD_array.
+const ContainerD_array = extern struct {
+    class: *const anyopaque,
+    parents: [3]*anyopaque,
+    element: *Element,
+    eq: *Eq,
+
+    pub const c_name = "struct B_ContainerD_array";
+    pub const c_fields = .{
+        .parents = [_][]const u8{ "W_EqD_AD_Container", "", "" },
+        .element = "W_ArrayElementD_AD_ContainerD_array",
+        .eq = "W_EqD_AD_ContainerD_array",
+    };
 
     pub fn __contains__(wit: *ContainerD_array, self: *Array, value: Word) callconv(.c) bool {
         var i: i64 = 0;
@@ -461,6 +470,7 @@ pub const c_exports = .{
     .{ "B_IteratorD_arrayG_methods", &IteratorD_array.methods },
     .{ "B_IteratorD_arrayG_new", &IteratorD_array.new },
     .{ "B_MutIndexedD_arrayD_", MutIndexedD_array },
+    .{ "B_CollectionD_arrayD_", CollectionD_array },
     .{ "B_ContainerD_arrayD_", ContainerD_array },
     .{ "B_ShowD_arrayD_", ShowD_array },
     .{ "B_BoolD_arrayD_", BoolD_array },

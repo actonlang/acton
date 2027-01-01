@@ -5,7 +5,7 @@ witness parameters. Before [Boxing](boxing.md), `Acton.Specialise` can
 make private copies of a function for concrete element types. For example,
 
 ```acton
-def dot[A(ArrayElement, Times[A], Eq)](a: array[A], b: array[A]) -> A:
+def dot[A(ArrayElement, Times[A])](a: array[A], b: array[A]) -> A:
     s: A = Plus.__zero__()
     for i in range(len(a)):
         s = s + a[i] * b[i]
@@ -47,14 +47,15 @@ on scalar parameters in a loop.
 Conversely, copying array elements needs no arithmetic on `A`.
 
 ```acton
-mut def copy_n[A(ArrayElement)](dst: array[A], src: array[A], n: int):
-    for i in range(n):
+mut def copy_all[A(ArrayElement)](dst: array[A], src: array[A]):
+    for i in range(len(src)):
         dst[i] = src[i]
 ```
 
-Using `len(src)` in place of `n` requires `Eq` as well. The `array` type
-provides `Collection` through its `Container` extension, which requires
-equality on the element type.
+The `Collection` extension for `array[A]` requires only `ArrayElement`.
+It provides `len`, iteration and construction from an iterable. The
+`Container` extension adds membership tests (`in` and `not in`), which
+also require `Eq` to compare elements.
 
 For each of `int` and `float`, the pass looks for an operation on `A` that
 Boxing can unbox in a loop condition or body. It follows witness bindings

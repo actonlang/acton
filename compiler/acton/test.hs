@@ -590,7 +590,7 @@ compilerTests =
               , ("nested_arg",both), ("pick",["float"])
               , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
               , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",both)
-              , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
+              , ("plain",both), ("copy_all",both), ("contains",both), ("count_below",both)
               , ("subtract",both), ("ordered",both), ("decrement",both) ]
             mapM_ (checkSelection "steps" steps)
               [ ("fold",both), ("accumulate",both), ("forwarded",[]), ("squared",[]) ]

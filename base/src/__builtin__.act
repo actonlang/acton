@@ -2243,6 +2243,9 @@ protocol Set[A (Eq)] (ISet[A]):
 extension array[A(ArrayElement)] (MutIndexed[int,A]):
     NotImplemented
 
+extension array[A(ArrayElement)] (Collection[A]):
+    NotImplemented
+
 extension array[A(ArrayElement,Eq)] (Container[A]):
     NotImplemented
 

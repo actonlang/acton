@@ -172,7 +172,8 @@ pub const B_HashableD_int = Witness("B_HashableD_int", 0);
 pub const B_ArrayElementD_int = Witness("B_ArrayElementD_int", 0);
 pub const B_OrdD_int = Witness("B_OrdD_int", 0);
 pub const B_MutIndexedD_array = Witness("B_MutIndexedD_array", 5);
-pub const B_ContainerD_array = Witness("B_ContainerD_array", 3);
+pub const B_CollectionD_array = Witness("B_CollectionD_array", 1);
+pub const B_ContainerD_array = Witness("B_ContainerD_array", 5);
 pub const B_MutIndexedD_bitarray = Witness("B_MutIndexedD_bitarray", 4);
 pub const B_ContainerD_bitarray = Witness("B_ContainerD_bitarray", 1);
 pub const B_LogicalD_bitarray = Witness("B_LogicalD_bitarray", 0);
@@ -521,13 +522,24 @@ pub const B_MutIndexedD_arrayD_floatG_instance: B_MutIndexedD_array = .of(.{
     &B_ShowD_intG_instance,
     &B_ArrayElementD_floatG_instance,
 });
+pub const B_CollectionD_arrayD_intG_instance: B_CollectionD_array = .of(.{
+    &B_ArrayElementD_intG_instance,
+});
+pub const B_CollectionD_arrayD_floatG_instance: B_CollectionD_array = .of(.{
+    &B_ArrayElementD_floatG_instance,
+});
+// Iterable and Collection both use the same parent witness.
 pub const B_ContainerD_arrayD_intG_instance: B_ContainerD_array = .of(.{
     &B_OrdD_intG_instance,
+    &B_CollectionD_arrayD_intG_instance,
+    &B_CollectionD_arrayD_intG_instance,
     &B_ArrayElementD_intG_instance,
     &B_OrdD_intG_instance,
 });
 pub const B_ContainerD_arrayD_floatG_instance: B_ContainerD_array = .of(.{
     &B_OrdD_floatG_instance,
+    &B_CollectionD_arrayD_floatG_instance,
+    &B_CollectionD_arrayD_floatG_instance,
     &B_ArrayElementD_floatG_instance,
     &B_OrdD_floatG_instance,
 });
@@ -924,6 +936,8 @@ pub const witnesses = struct {
     pub const B_HashableD_bytesG_witness: *const B_HashableD_bytes = &B_HashableD_bytesG_instance;
     pub const B_MutIndexedD_arrayD_intG_witness: *const B_MutIndexedD_array = &B_MutIndexedD_arrayD_intG_instance;
     pub const B_MutIndexedD_arrayD_floatG_witness: *const B_MutIndexedD_array = &B_MutIndexedD_arrayD_floatG_instance;
+    pub const B_CollectionD_arrayD_intG_witness: *const B_CollectionD_array = &B_CollectionD_arrayD_intG_instance;
+    pub const B_CollectionD_arrayD_floatG_witness: *const B_CollectionD_array = &B_CollectionD_arrayD_floatG_instance;
     pub const B_ContainerD_arrayD_intG_witness: *const B_ContainerD_array = &B_ContainerD_arrayD_intG_instance;
     pub const B_ContainerD_arrayD_floatG_witness: *const B_ContainerD_array = &B_ContainerD_arrayD_floatG_instance;
     pub const B_MutIndexedD_bitarrayG_witness: *const B_MutIndexedD_bitarray = &B_MutIndexedD_bitarrayG_instance;

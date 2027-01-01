@@ -114,9 +114,9 @@ mut def subtract[A(ArrayElement, Minus, Eq)](a: array[A], x: A):
         a[i] = a[i] - x
 
 
-# The count avoids the Eq constraint required by len(array).
-mut def copy_n[A(ArrayElement)](dst: array[A], src: array[A], n: int):
-    for i in range(n):
+# Both the length and indexed access use ArrayElement alone.
+mut def copy_all[A(ArrayElement)](dst: array[A], src: array[A]):
+    for i in range(len(src)):
         dst[i] = src[i]
 
 
@@ -181,9 +181,9 @@ mut def check():
 
     src: array[int] = array(3, 5)
     src[2] = 9
-    dst: array[int] = array(3)
-    copy_n(dst, src, 2)
-    if dst[0] != 5 or dst[1] != 5 or dst[2] != 0:
+    dst: array[int] = array(4)
+    copy_all(dst, src)
+    if dst[0] != 5 or dst[1] != 5 or dst[2] != 9 or dst[3] != 0:
         raise ValueError("ArrayElement alone")
     if not contains(src, 9) or contains(src, 1) or count_below(src, 9) != 2:
         raise ValueError("integer comparison")
@@ -204,13 +204,14 @@ mut def check():
         raise ValueError("float subtraction")
     short: array[float] = array(2)
     try:
-        copy_n(short, floats, 3)
+        copy_all(short, floats)
     except IndexError:
         if short[0] == short[0] or short[1] != -0.5:
             raise ValueError("wrong prefix on short copy")
     else:
         raise ValueError("missing bounds check on copy")
     empty: array[float] = array(0)
+    copy_all(empty, empty)
     subtract(empty, 1.0)
     if contains(empty, 1.0) or count_below(empty, 0.0) != 0:
         raise ValueError("empty input")
