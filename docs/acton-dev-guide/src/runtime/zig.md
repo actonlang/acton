@@ -277,7 +277,9 @@ The file imports base's Zig as the module `acton_zig`
 (`base/generated.zig`): `common`, `wbar`, `array` and `gc`, for their types
 and for the functions of `common`, `wbar` and `gc`, which define no
 variables. From `rt` it takes the boxes of the scalar types, as in
-`rt.native.int.box(x)` and `rt.unbox(rt.native.int, v)`. It
+`rt.native.int.box(x)` and `rt.unbox(rt.native.int, v)`. The other files of
+base in `acton_zig`, such as `idict`, are there for the tests of base, which
+check the contents of their structs. It
 calls everything else of base through externs in `c`, by the C names. A
 call of a function of base by its Zig name would compile a private copy of
 the function into the library, with copies of the variables it reads, such
