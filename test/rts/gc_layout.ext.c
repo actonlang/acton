@@ -52,7 +52,7 @@ static int64_t poison_from(B_value o, size_t first, B_list words) {
         if (words == NULL)
             fail("a descriptor that is not a bitmap, and no words");
         for (int64_t i = 0; i < words->length; i++) {
-            int64_t w = fromB_int((B_int)words->data[i]);
+            int64_t w = B_list_read_int(words, i, B_LIST_DYNAMIC);
             if (w < 1 || (size_t)w >= nwords)
                 fail("a word outside the object");
             poison_word(&((void **)o)[w]);

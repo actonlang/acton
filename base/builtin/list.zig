@@ -9,6 +9,18 @@ const std = @import("std");
 const common = @import("common.zig");
 const dict = @import("dict.zig");
 const int = @import("int.zig");
+const Float = @import("float.zig").Float;
+// Only a fresh, statically typed literal can acquire a numeric tag.
+// These bits lie above max_len. No extra field or change to the wire format.
+// A machine with smaller pointer slots keeps ordinary boxed lists.
+const numeric_storage = @sizeOf(Word) == 8;
+const int_tag: i64 = 1 << 61;
+const float_tag: i64 = 2 << 61;
+const tag_mask: i64 = int_tag | float_tag;
+comptime {
+    if (numeric_storage and (@sizeOf(List) != 32 or List.max_len >= int_tag))
+        @compileError("packed storage requires 64-bit slots and two spare capacity bits");
+}
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
 
@@ -40,14 +52,98 @@ pub const List = extern struct {
     // maxInt(i64) bytes, so its size in bytes never overflows, and neither
     // does the sum of two lengths or a doubled capacity. It is far more than
     // any machine has memory for.
-    pub const max_len = std.math.maxInt(i64) / @sizeOf(Word);
+    pub const max_len = @min(std.math.maxInt(i64), std.math.maxInt(usize)) / @sizeOf(Word);
+
+    inline fn tag(l: *const List) i64 {
+        if (!numeric_storage) return 0;
+        return l.capacity & tag_mask;
+    }
+
+    // A flat ilist shares data and length with List, but has a pointer
+    // where the capacity would be. Its elements are always boxed.
+    inline fn readTag(l: *const List) i64 {
+        return if (l.class == &c.B_ilistG_methods) 0 else l.tag();
+    }
+
+    pub inline fn room(l: *const List) i64 {
+        return l.capacity & ~tag_mask;
+    }
+
+    inline fn raw(l: *const List, comptime T: type) [*]T {
+        return @ptrCast(@alignCast(l.data.?));
+    }
+
+    inline fn unboxed(comptime T: type, x: Word) T {
+        const Box = if (T == i64) Int else Float;
+        return @as(*const Box, @ptrCast(@alignCast(x.?))).val;
+    }
+
+    pub inline fn at(l: *const List, i: usize) Word {
+        return switch (l.readTag()) {
+            int_tag => int.boxed(l.raw(i64)[i]),
+            float_tag => Float.box(l.raw(f64)[i]),
+            else => l.data.?[i],
+        };
+    }
+
+    pub inline fn number(l: *const List, comptime T: type, i: usize) T {
+        if (l.tag() == (if (T == i64) int_tag else float_tag)) return l.raw(T)[i];
+        return unboxed(T, l.data.?[i]);
+    }
+
+    pub inline fn checkedNumber(l: *const List, comptime T: type, n: i64) T {
+        return l.number(T, l.position(n, &c.list_getitem_msg));
+    }
+
+    inline fn put(l: *List, i: usize, val: Word) void {
+        switch (l.tag()) {
+            int_tag => l.raw(i64)[i] = unboxed(i64, val),
+            float_tag => l.raw(f64)[i] = unboxed(f64, val),
+            else => wbar.store(&l.data.?[i], val),
+        }
+    }
+
+    fn appendNumber(l: *List, comptime T: type, x: T) void {
+        l.ensureAdditional(1);
+        if (l.tag() == (if (T == i64) int_tag else float_tag)) {
+            l.raw(T)[l.len()] = x;
+        } else {
+            wbar.store(&l.data.?[l.len()], if (T == i64) int.boxed(x) else Float.box(x));
+        }
+        l.length += 1;
+    }
+
+    fn packedBuffer(n: usize) ?[*]Word {
+        const ptr = common.c.acton__allocator.malloc_atomic(n * @sizeOf(Word)) orelse return null;
+        return @ptrCast(@alignCast(ptr));
+    }
+
+    // Only on a fresh literal. No transition on an already observable list.
+    fn packFresh(l: *List, kind: i64) *List {
+        if (!numeric_storage) return l;
+        const n = l.len();
+        if (n != 0) {
+            const from = l.elements();
+            const data = packedBuffer(n) orelse common.raiseNoMemory();
+            for (from, 0..) |x, i| {
+                if (kind == int_tag) {
+                    @as([*]i64, @ptrCast(data))[i] = unboxed(i64, x);
+                } else {
+                    @as([*]f64, @ptrCast(data))[i] = unboxed(f64, x);
+                }
+            }
+            wbar.store(&l.data, data);
+        }
+        l.capacity = kind | l.length;
+        return l;
+    }
 
     fn raiseTooLong() noreturn {
         common.raise(&c.B_ValueErrorG_methods, "result too long");
     }
 
     fn checkLen(n: i64) void {
-        if (n > max_len) raiseTooLong();
+        if (n < 0 or n > max_len) raiseTooLong();
     }
 
     pub fn new(wit: ?*Iterable, iterable: Word) *List {
@@ -58,6 +154,7 @@ pub const List = extern struct {
 
     // An empty list with room for capacity elements
     pub fn sized(capacity: i64) *List {
+        checkLen(capacity);
         const l = common.new(List{ .capacity = capacity });
         if (capacity > 0) l.data = common.elems(@intCast(capacity)).ptr;
         return l;
@@ -80,7 +177,7 @@ pub const List = extern struct {
 
     pub fn __init__(l: *List, iterable_wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
         l.data = null;
-        l.capacity = 0;
+        l.capacity = l.tag();
         l.length = 0;
         const wit = iterable_wit orelse return null;
         const x = iterable orelse return null;
@@ -92,7 +189,7 @@ pub const List = extern struct {
     pub fn __serialize__(l: *List, state: *State) callconv(.c) void {
         if (dict.serializedBefore(l, class_id, state)) return;
         c.@"$val_serialize"(class_id, &l.length, state);
-        for (0..l.len()) |i| common.stepSerialize(l.data.?[i], state);
+        for (0..l.len()) |i| common.stepSerialize(l.at(i), state);
     }
 
     pub fn __deserialize__(restored: ?*List, state: *State) callconv(.c) *List {
@@ -118,23 +215,49 @@ pub const List = extern struct {
         return @intCast(l.length);
     }
 
-    // The elements. An empty list can have null for data.
+    // Boxed view for native consumers. Only a boxed list returns a
+    // writable view of its slots. An empty list can have null for data.
     pub fn elements(l: *const List) []Word {
-        return if (l.length == 0) &.{} else l.data.?[0..l.len()];
+        if (l.length == 0) return &.{};
+        if (l.readTag() == 0) return l.data.?[0..l.len()];
+        const xs = common.elems(l.len());
+        for (xs, 0..) |*x, i| x.* = l.at(i);
+        return xs;
     }
 
     // Memory for n more elements
-    inline fn reserve(l: *List, n: i64) void {
-        if (l.capacity < l.length + n) l.grow(l.length + n);
+    inline fn ensureAdditional(l: *List, n: i64) void {
+        if (l.room() < l.length + n) l.grow(l.length + n);
+    }
+
+    // Explicit requests give the total capacity, including existing items.
+    pub fn reserve(l: *List, n: i64) callconv(.c) ?*NoneType {
+        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "list.reserve requires a nonnegative element count");
+        if (n > l.room()) {
+            checkLen(n);
+            l.resizeCapacity(n);
+        }
+        return null;
     }
 
     // Doubles the capacity until n elements fit
     noinline fn grow(l: *List, n: i64) void {
         checkLen(n);
-        var capacity = @max(l.capacity, 1);
+        var capacity = @max(l.room(), 1);
         while (capacity < n) capacity <<= 1;
         // Doubling can pass the limit on lengths
         capacity = @min(capacity, max_len);
+        l.resizeCapacity(capacity);
+    }
+
+    fn resizeCapacity(l: *List, capacity: i64) void {
+        if (l.tag() != 0) {
+            const data = packedBuffer(@intCast(capacity)) orelse common.raiseNoMemory();
+            if (l.length != 0) @memcpy(data[0..l.len()], l.data.?[0..l.len()]);
+            wbar.store(&l.data, data);
+            l.capacity = l.tag() | capacity;
+            return;
+        }
         const size = @as(usize, @intCast(capacity)) * @sizeOf(Word);
         const allocator = &common.c.acton__allocator;
         const data = if (l.data) |old| allocator.realloc(@ptrCast(old), size) else allocator.malloc_cleared(size);
@@ -143,13 +266,20 @@ pub const List = extern struct {
     }
 
     fn shrink(l: *List) void {
-        if (l.capacity <= 20 or 2 * l.length >= l.capacity) return;
+        if (l.room() <= 20 or 2 * l.length >= l.room()) return;
         if (l.length == 0) {
             _ = l.clear();
             return;
         }
         // Shrinking only saves memory, so a list keeps its larger array if the
         // smaller allocation fails
+        if (l.tag() != 0) {
+            const data = packedBuffer(l.len()) orelse return;
+            @memcpy(data[0..l.len()], l.data.?[0..l.len()]);
+            wbar.store(&l.data, data);
+            l.capacity = l.tag() | l.length;
+            return;
+        }
         const memory = common.c.acton__allocator.malloc_cleared(l.len() * @sizeOf(Word)) orelse return;
         // The new array is filled while only a local holds it
         const data: [*]Word = @ptrCast(@alignCast(memory));
@@ -166,7 +296,7 @@ pub const List = extern struct {
     inline fn toWrite(l: *List, i: usize, n: usize) []Word {
         if (n == 0) return &.{};
         const elems = l.data.?[i..][0..n];
-        wbar.range(@ptrCast(elems.ptr), n * @sizeOf(Word));
+        if (l.tag() == 0) wbar.range(@ptrCast(elems.ptr), n * @sizeOf(Word));
         return elems;
     }
 
@@ -177,51 +307,56 @@ pub const List = extern struct {
         @memmove(l.toWrite(to, n), l.data.?[from..][0..n]);
     }
 
-    // Takes the last n elements off. The collector scans the whole array, also
-    // the slots past the end.
+    // The collector scans unused boxed slots too. Drop their references.
     fn truncate(l: *List, n: usize) void {
         if (n == 0) return;
-        @memset(l.data.?[l.len() - n ..][0..n], null);
+        if (l.tag() == 0) @memset(l.data.?[l.len() - n ..][0..n], null);
         l.length -= @intCast(n);
     }
 
     pub fn append(l: *List, elem: Word) void {
-        l.reserve(1);
-        // Reads the length again, as the one that reserve compares comes from
+        l.ensureAdditional(1);
+        // Read length again. The comparison in ensureAdditional uses
         // one load of both capacity and length. The processor waits for the
         // store of length by the previous append before it can do that load,
         // and a loop of appends where the new length depends on it takes
         // almost twice as long.
-        wbar.store(&l.data.?[l.len()], elem);
+        l.put(l.len(), elem);
         l.length += 1;
     }
 
     pub fn clear(l: *List) callconv(.c) ?*NoneType {
         l.data = null;
-        l.capacity = 0;
+        l.capacity = l.tag();
         l.length = 0;
         return null;
     }
 
     pub fn copy(l: *List) callconv(.c) *List {
-        const res, const to = List.ofLen(l.length);
-        @memcpy(to, l.elements());
+        const res = List.sized(0);
+        res.capacity = l.tag();
+        _ = res.reserve(l.length);
+        _ = res.extend(l);
         return res;
     }
 
     pub fn extend(l: *List, other: *List) callconv(.c) ?*NoneType {
         const n = other.len();
         if (n == 0) return null;
-        l.reserve(other.length);
-        // other can be l, whose array reserve replaces
-        @memcpy(l.toWrite(l.len(), n), other.data.?[0..n]);
+        l.ensureAdditional(other.length);
+        // other can be l, whose array ensureAdditional replaces
+        if (l.tag() == other.tag()) {
+            @memcpy(l.toWrite(l.len(), n), other.data.?[0..n]);
+        } else {
+            for (0..n) |i| l.put(l.len() + i, other.at(i));
+        }
         l.length += @intCast(n);
         return null;
     }
 
     pub fn pop(l: *List, n: ?*Int) callconv(.c) Word {
         const i = l.position(if (n) |x| x.val else -1, &pop_message);
-        const elem = l.data.?[i];
+        const elem = l.at(i);
         l.remove(i);
         return elem;
     }
@@ -241,14 +376,14 @@ pub const List = extern struct {
         const to = if (stop) |x| (if (x.val < 0) x.val + l.length else x.val) else l.length;
         var i = @max(from, 0);
         while (i < @min(to, l.length)) : (i += 1)
-            if (eq_wit.eq(val, l.data.?[@intCast(i)])) return i;
+            if (eq_wit.eq(val, l.at(@intCast(i)))) return i;
         c.B_KeyError_raise(show, val, @constCast(&index_message));
     }
 
     pub fn count(l: *List, wit: *Eq, val: Word) callconv(.c) i64 {
         var n: i64 = 0;
         var i: usize = 0;
-        while (i < l.len()) : (i += 1) n += @intFromBool(wit.eq(val, l.data.?[i]));
+        while (i < l.len()) : (i += 1) n += @intFromBool(wit.eq(val, l.at(i)));
         return n;
     }
 
@@ -271,12 +406,12 @@ pub const List = extern struct {
     pub inline fn getitem(l: *const List, n: i64) Word {
         // Before the array, which is null for an empty list
         const i = l.position(n, &c.list_getitem_msg);
-        return l.data.?[i];
+        return l.at(i);
     }
 
     fn setitem(l: *List, n: i64, val: Word) callconv(.c) ?*NoneType {
         const i = l.position(n, &setitem_message);
-        wbar.store(&l.data.?[i], val);
+        l.put(i, val);
         return null;
     }
 
@@ -289,11 +424,11 @@ pub const List = extern struct {
     fn getslice(l: *List, slc: *Slice) *List {
         const part = slc.of(l.length);
         const res, const to = List.ofLen(part.len);
-        const from = l.elements();
-        if (part.step == 1) {
-            @memcpy(to, from[part.at(0)..][0..to.len]);
+        if (part.step == 1 and l.tag() == 0) {
+            @memcpy(to, l.elements()[part.at(0)..][0..to.len]);
         } else {
-            for (to, 0..) |*x, i| x.* = from[part.at(i)];
+            // Box only the selected items, even for a slice of a large list.
+            for (to, 0..) |*x, i| x.* = l.at(part.at(i));
         }
         return res;
     }
@@ -304,20 +439,22 @@ pub const List = extern struct {
         const old_len: usize = @intCast(part.len);
         if (part.step != 1) {
             if (new_elems.len != old_len) common.raise(&c.B_ValueErrorG_methods, "setslice: illegal slice");
-            for (new_elems, 0..) |x, i| wbar.store(&l.data.?[part.at(i)], x);
+            for (new_elems, 0..) |x, i| l.put(part.at(i), x);
             return null;
         }
         const from = part.at(0);
         if (new_elems.len > old_len) {
             const more = new_elems.len - old_len;
-            l.reserve(@intCast(more));
+            l.ensureAdditional(@intCast(more));
             l.move(from + old_len, from + new_elems.len);
             l.length += @intCast(more);
         } else if (new_elems.len < old_len) {
             l.move(from + old_len, from + new_elems.len);
             l.truncate(old_len - new_elems.len);
         }
-        @memcpy(l.toWrite(from, new_elems.len), new_elems);
+        if (l.tag() == 0) {
+            @memcpy(l.toWrite(from, new_elems.len), new_elems);
+        } else for (new_elems, 0..) |x, i| l.put(from + i, x);
         return null;
     }
 
@@ -347,17 +484,18 @@ pub const List = extern struct {
     // The iterator owns a copy, so a later change of l does not show in it
     fn reversed(l: *List) *Iterator {
         const res, const to = List.ofLen(l.length);
-        const from = l.elements();
-        for (to, 1..) |*x, i| x.* = from[from.len - i];
+        for (to, 1..) |*x, i| x.* = l.at(to.len - i);
         return res.iter();
     }
 
     fn add(a: *List, b: *List) *List {
         const n = a.length + b.length;
         checkLen(n);
-        const res, const to = List.ofLen(n);
-        @memcpy(to[0..a.len()], a.elements());
-        @memcpy(to[a.len()..], b.elements());
+        const res = List.sized(0);
+        res.capacity = a.tag();
+        _ = res.reserve(n);
+        _ = res.extend(a);
+        _ = res.extend(b);
         return res;
     }
 
@@ -370,9 +508,11 @@ pub const List = extern struct {
 
     fn mul(l: *List, n: i64) *List {
         if (l.length == 0 or n <= 0) return List.sized(0);
-        const res, const to = List.ofLen(l.repeatedLen(n));
-        @memcpy(to[0..l.len()], l.elements());
-        repeat(to, l.len());
+        const res = List.sized(0);
+        res.capacity = l.tag();
+        _ = res.reserve(l.repeatedLen(n));
+        _ = res.extend(l);
+        res.imul(n);
         return res;
     }
 
@@ -396,19 +536,19 @@ pub const List = extern struct {
         if (l.length == 0 or n == 1) return;
         const total: usize = @intCast(l.repeatedLen(n));
         const old = l.len();
-        l.reserve(@intCast(total - old));
+        l.ensureAdditional(@intCast(total - old));
         const xs = l.data.?[0..total];
-        wbar.range(@ptrCast(xs[old..].ptr), (total - old) * @sizeOf(Word));
+        if (l.tag() == 0) wbar.range(@ptrCast(xs[old..].ptr), (total - old) * @sizeOf(Word));
         repeat(xs, old);
         l.length = @intCast(total);
     }
 
     fn insert(l: *List, n: i64, elem: Word) callconv(.c) ?*NoneType {
         const i: usize = @intCast(if (n < 0) @max(l.length + n, 0) else @min(n, l.length));
-        l.reserve(1);
+        l.ensureAdditional(1);
         l.move(i, i + 1);
         l.length += 1;
-        wbar.store(&l.data.?[i], elem);
+        l.put(i, elem);
         return null;
     }
 
@@ -420,13 +560,13 @@ pub const List = extern struct {
     pub fn text(l: *List, show: *Show) *Str {
         const parts = List.sized(l.length);
         var i: usize = 0;
-        while (i < l.len()) : (i += 1) parts.append(show.repr(l.data.?[i]));
+        while (i < l.len()) : (i += 1) parts.append(show.repr(l.at(i)));
         return c.B_strD_join_par('[', parts, ']');
     }
 
     fn contains(l: *List, wit: *Eq, x: Word) bool {
         var i: usize = 0;
-        while (i < l.len()) : (i += 1) if (wit.eq(x, l.data.?[i])) return true;
+        while (i < l.len()) : (i += 1) if (wit.eq(x, l.at(i))) return true;
         return false;
     }
 
@@ -434,14 +574,14 @@ pub const List = extern struct {
         if (a == b) return true;
         if (a.length != b.length) return false;
         var i: usize = 0;
-        while (i < a.len()) : (i += 1) if (wit.ne(a.data.?[i], b.data.?[i])) return false;
+        while (i < a.len()) : (i += 1) if (wit.ne(a.at(i), b.at(i))) return false;
         return true;
     }
 
     fn lt(a: *List, b: *List, wit: *Ord) bool {
         var i: usize = 0;
         while (i < @min(a.len(), b.len())) : (i += 1)
-            if (!wit.eq(a.data.?[i], b.data.?[i])) return wit.lt(a.data.?[i], b.data.?[i]);
+            if (!wit.eq(a.at(i), b.at(i))) return wit.lt(a.at(i), b.at(i));
         return a.length < b.length;
     }
 };
@@ -456,6 +596,20 @@ const setitem_message = common.staticStr("setitem: index outside list");
 // a list gets the class of the result as its last argument, which is always
 // that of list.
 const Entry = struct {
+    fn packInt(l: *List) callconv(.c) *List {
+        return l.packFresh(int_tag);
+    }
+    fn packFloat(l: *List) callconv(.c) *List {
+        return l.packFresh(float_tag);
+    }
+    fn appendInt(l: *List, x: i64) callconv(.c) ?*NoneType {
+        l.appendNumber(i64, x);
+        return null;
+    }
+    fn appendFloat(l: *List, x: f64) callconv(.c) ?*NoneType {
+        l.appendNumber(f64, x);
+        return null;
+    }
     fn new(wit: ?*Iterable, iterable: Word) callconv(.c) *List {
         return List.new(wit, iterable);
     }
@@ -517,7 +671,7 @@ pub const IteratorD_list = extern struct {
     fn __next__(it: *IteratorD_list, out: *Word) callconv(.c) bool {
         const l = it.data.?;
         if (it.nxt >= l.length) return false;
-        out.* = l.data.?[@intCast(it.nxt)];
+        out.* = l.at(@intCast(it.nxt));
         it.nxt += 1;
         return true;
     }
@@ -750,6 +904,10 @@ pub const c = struct {
 
 // What this file exports
 pub const c_exports = .{
+    .{ "B_list_pack_int", &Entry.packInt },
+    .{ "B_list_pack_float", &Entry.packFloat },
+    .{ "B_list_append_int", &Entry.appendInt },
+    .{ "B_list_append_float", &Entry.appendFloat },
     .{ "B_listG_new", &Entry.new },
     .{ "B_listD_new", &Entry.sized },
     .{ "B_listD_", List },

@@ -239,7 +239,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       sharedClosuresX = Map.empty,
                                                       closureAdaptersX = Map.empty,
                                                       closureAdapterDefsX = [],
-                                                      stackIteratorsX = [], iteratorWitnessesX = [],
+                                                      stackIteratorsX = [], iteratorWitnessesX = [], listEncodingX = [],
                                                       moduleWitnessesX = Map.empty,
                                                       unboxedCallWitnessesX = Map.empty,
                                                       unboxedModuleWitnessesX = Map.empty,
@@ -288,6 +288,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , closureAdaptersX :: Map.Map (Name, Name) Name
                                            , closureAdapterDefsX :: [(Name, QBinds, Decl)]
                                            , stackIteratorsX :: [(Name, StackIteratorSpec)]
+                                           , listEncodingX :: [(Name, Bool)]
                                            , iteratorWitnessesX :: [(Name, Expr)]
                                            , moduleWitnessesX :: Map.Map QName Expr
                                            , unboxedCallWitnessesX :: Map.Map Name Expr
@@ -1400,6 +1401,7 @@ declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d f
         (ss',vs)
           | Derived c n0 <- n, n0 == getAttrKW
                                     = (genGetAttr env1 c, [])
+          | Just body <- genVersionedList env1 p b = body
           | Just body <- genVersionedRows env1 p b = body
           | otherwise               = genSuite env1 b
         decl                        = emit dloc $+$
@@ -1982,6 +1984,32 @@ versionedRows env params body@[lengthStmt, iterStmt, timeLoop, end@(Return _ (Ju
     guard (kind == FlatRows || width > 0)
     return (VersionedRows kind arr len (kind == MatrixRows && optionalScalar lenType == Just tInt) stride width)
 versionedRows _ _ _ = Nothing
+
+-- Split short, single-loop functions on a stable numeric list
+-- parameter. Only the element representation is invariant. Length and
+-- data are re-read by the ordinary checked accessors on both paths.
+genVersionedList :: GenEnv -> PosPar -> Suite -> Maybe (Doc,[Name])
+genVersionedList env params body = do
+    guard (length body <= 7 && ret env /= tR)
+    [(a, ty)] <- pure [(n,t) | (n,NVar t) <- envOf params, t == tList tInt || t == tList tFloat]
+    guard (a `notElem` assigned body)
+    [Loop.NormalizedFor it t src _ _ _ consumer] <-
+        pure [loop | (s,w) <- zip body (drop 1 body), Just loop <- [Loop.normalizedFor s w]]
+    guard (length consumer <= 7 && a `elem` free src)
+    let aliases = case builtinIteratorSource env t src of
+            Just (spec,_,xs) | spec == listIteratorSpec, rowLocal xs == Just a -> [a,it]
+            _ -> [a]
+        emit mode = genSuite (modX env $ \x -> x{listEncodingX = [(n,mode) | n <- aliases]}) body
+        (fast,fv) = emit True
+        (slow,sv) = emit False
+        test = text "B_list_kind" <> parens (gen env a) <+> text "==" <+> text (if ty == tList tInt then "B_LIST_INT" else "B_LIST_FLOAT")
+    return (text "if" <+> parens test <+> lbrace $+$ nest 4 fast $+$ text "} else {" $+$ nest 4 slow $+$ rbrace, Data.List.nub (fv++sv))
+
+listMode :: GenEnv -> Expr -> Doc
+listMode env e = case rowLocal e >>= (\n -> lookup n (listEncodingX (envX env))) of
+                   Just True  -> text "B_LIST_RAW_READ"
+                   Just False -> text "B_LIST_BOXED_READ"
+                   Nothing    -> text "B_LIST_DYNAMIC"
 
 genVersionedRows :: GenEnv -> PosPar -> Suite -> Maybe (Doc, [Name])
 genVersionedRows env params body = do
@@ -3017,6 +3045,8 @@ nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
     Just it <- nextIterator env e   = case if valT == tInt then rangeNextSource env it else Nothing of
                                         Just range -> Just (n, range, MaybeLocal valT (PayloadRaw tInt))
                                         Nothing
+                                          | valT `elem` [tInt,tFloat], isListIterator env it
+                                              -> Just (n, it, MaybeLocal valT (PayloadRaw valT))
                                           | Just _ <- arrayNextSource env valT it
                                               -> Just (n, it, MaybeLocal valT (PayloadRaw valT))
                                           | otherwise
@@ -3076,6 +3106,9 @@ genNextMaybeLocal env n it ml@(MaybeLocal _ payloadRep)
         call                        = case (payloadRep, rangeSource) of
                                         (PayloadWord, _) -> genNextBoolCallOn env it iterNameDoc (genMaybePayload env n)
                                         (PayloadRaw{}, Just _) -> genRangeNextBoolCallOn iterNameDoc (genMaybePayload env n)
+                                        (PayloadRaw t, Nothing) | isListIterator env it ->
+                                            text ("B_list_next_" ++ numericListName t) <>
+                                            parens (text "(B_IteratorD_list)" <> iterNameDoc <> comma <+> char '&' <> genMaybePayload env n <> comma <+> listMode env it)
                                         (PayloadRaw t, Nothing) -> genArrayNextBoolCallOn env t iterNameDoc (genMaybePayload env n)
 
 -- Optional scalar storage ---------------------------------------------------
@@ -4465,7 +4498,19 @@ adjust t t' e
    | B.isUnboxable t'               = e
    | otherwise                      = typecast t t' e
 
+numericListName :: Type -> String
+numericListName t | t == tInt = "int"
+                  | t == tFloat = "float"
+                  | otherwise = error "non-numeric list"
+
+numericListLiteral :: Type -> Expr -> Maybe Type
+numericListLiteral t List{} | t == tList tInt = Just tInt
+                            | t == tList tFloat = Just tFloat
+numericListLiteral _ _ = Nothing
+
 genExp env t' e
+  | Just el <- numericListLiteral t' e
+                                    = text ("B_list_pack_" ++ numericListName el) <> parens (gen env e)
   | containsGeneratedMethodCall env e
                                     = gen env e
   | Just dt <- directMethodCallResult env e
@@ -4526,6 +4571,10 @@ genBuiltinCall env call w (PosArg e PosNil)
           result = if bwType w == qnStr then text "B_str_from_str" <> parens native else native
       in text "({ $WORD $show_value =" <+> gen env e <> semi <+>
          text "$show_value ?" <+> result <+> text ": B_None_str; })"
+genBuiltinCall env (Call _ (TApp _ _ [t]) _ _) w (PosArg a (PosArg val PosNil))
+  | bwName w == primUListAppend, t `elem` [tInt,tFloat]
+                                    = text ("B_list_append_" ++ numericListName t) <>
+                                      parens (text "(B_list_base)" <> gen env a <> comma <+> genRawExprAs env t val)
 genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <> parens (commaSep id args)
   where actuals = zip [0..] (posargs p)
         slices = [ (i,ds,d) | (i,e) <- actuals, Just i == builtinSliceArgument w,
@@ -4739,6 +4788,10 @@ instance Gen Expr where
                                     = d
       | Just (s,source) <- optionalNarrowed env e,
         boxedRepType t == s         = genOptionalPayload env s source
+    gen env (UnBox t (Call _ f (PosArg a (PosArg ix PosNil)) KwdNil))
+        | Var _ q <- stripTApp f, q == primUGetItem, t `elem` [tInt,tFloat]
+                                    = text ("B_list_read_" ++ numericListName t) <>
+                                      parens (text "(B_list_base)" <> gen env a <> comma <+> genRawExprAs env tInt ix <> comma <+> listMode env a)
     gen env (UnBox t (Call _ f p KwdNil))
         | callIsClass env f,
           Just d <- genRawNumericConstructor env (boxedRepType t) p

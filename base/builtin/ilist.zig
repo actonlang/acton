@@ -52,7 +52,7 @@ pub const Ilist = extern struct {
     fn ofList(list: *List) *Ilist {
         if (list.length == 0) return zero();
         const data = common.elems(@intCast(list.length));
-        @memcpy(data, list.data.?[0..data.len]);
+        @memcpy(data, list.elements());
         return ilist_tree.fromElems(data);
     }
 

@@ -1,6 +1,15 @@
 def list_get(xs: list[int], i: int) -> int:
     return xs[i]
 
+def list_sum(xs: list[float]) -> float:
+    total = 0.0
+    for x in xs:
+        total += x
+    return total
+
+mut def list_append(xs: list[int], x: int):
+    xs.append(x)
+
 def list_set(xs: list[int], i: int, v: int) -> None:
     xs[i] = v
 

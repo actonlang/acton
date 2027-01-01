@@ -27,6 +27,29 @@ from context, add an annotation.
 storage grows in chunks, not one item at a time.</p>
 </div>
 
+## Reserving space
+
+When you know roughly how many items you will append, you can reserve space
+once to avoid repeatedly growing the list.
+
+```python
+samples: list[float] = []
+samples.reserve(1000)
+print(len(samples))  # 0
+for i in range(1000):
+    samples.append(float(i))
+```
+
+`reserve(n)` makes room for at least `n` items in total. It preserves the
+items and length, and does nothing if there is already enough space.
+Appending past the reservation grows the list as usual. A negative request
+raises `ValueError`.
+
+Avoid large overestimates. With boxed elements a full garbage collection
+scans all the reserved slots, even the empty ones. The runtime can store
+integers and floats directly in pointer-free buffers, which the collector
+skips. Spare slots still take up space in the heap.
+
 ## Reading values
 
 ```python

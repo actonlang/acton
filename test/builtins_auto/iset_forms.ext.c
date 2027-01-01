@@ -243,7 +243,7 @@ B_NoneType iset_formsQ_hash_elements(B_Hashable wit, B_list elems, B_hasher h) {
     uint64_t sum = UINT64_C(0x1927868237a12d3b);
     uint64_t xors = UINT64_C(0x9e3779b97f4a7c15) ^ elems->length;
     for (int64_t i = 0; i < elems->length; i++) {
-        uint64_t hash = B_hash(wit, elems->data[i]);
+        uint64_t hash = B_hash(wit, B_list_at(elems, i));
         sum += hash;
         xors ^= hash + UINT64_C(0x9e3779b97f4a7c15);
     }

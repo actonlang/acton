@@ -125,6 +125,7 @@ typedef struct $Catcher *$Catcher;
 #include "hasher.h"
 #include "iset.h"
 #include "int.h"
+#include "list_numeric.h"
 #include "cptr.h"
 #include "optional.h"
 #include "range.h"

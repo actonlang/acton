@@ -131,6 +131,27 @@ computed values and numeric conversions retain the required boxing.
 The shared walkers loop over a closure's field descriptors and read each
 descriptor at run time. The same two walkers serve every closure.
 
+## Numeric list storage
+
+On a 64-bit target the compiler can pack a fresh literal with a known
+`list[int]` or `list[float]` type. This includes an empty literal followed by
+appends. A generic factory can produce a boxed list of exactly the same
+Acton type. Both representations use a 32-byte header. Bits 61 and 62 of
+the capacity carry the storage kind, above the maximum legal size. A
+numeric buffer contains raw 64-bit values and is allocated pointer-free.
+
+The representation stays fixed while a list is observable. Both generators
+use checked numeric reads, appends and iterator steps that accept either
+representation. For short loops over one stable numeric list parameter,
+the C generator can select the representation once on entry. Only the
+representation is invariant. Length and the backing pointer can change.
+
+Generic operations box values on read and unpack them on write as needed.
+Native code should use `B_list_at` and `B_list_capacity` in C, or `at` and
+`room` in Zig. Direct pointer-slot access requires a known boxed list.
+Serialisation writes the same stream of elements for both representations.
+Restoring a list uses boxed storage.
+
 ## Automatic storage for builtin loop iterators
 
 For a direct `for` loop over a known builtin collection, CodeGen can place the
@@ -144,11 +165,11 @@ def total(xs: list[int]) -> int:
     return result
 ```
 
-The generated function declares a `struct B_IteratorD_list`, initializes it
-with `$listD_U_iter_init(&storage, xs)`, and uses the ordinary non-throwing
-`__next__` method through a `B_Iterator` pointer. No iterator object is allocated
-on the heap. The source collection and the values yielded by the iterator keep
-their usual representations.
+The generated C function declares a `struct B_IteratorD_list` and initializes
+it with `B_list_base_iter_init`. Generated Zig uses `rt.ListIterator`. Both
+read the current length and data on every step, so an alias can grow or
+clear the list during the loop. A concrete numeric loop can receive the
+next value directly as an integer or float.
 
 The optimization has three requirements:
 
@@ -180,9 +201,8 @@ until the function returns.
 The native helpers share initialization logic with heap iterators and keep the
 ordinary class pointer and source reference. The conservative GC scans C
 stacks and registers, so temporary source collections remain reachable during
-iteration. The helpers preserve mutation behavior by using the existing
-`__next__` implementations. Iterator layouts and serialization methods are
-unchanged. This does not remove allocations made while producing elements,
+iteration. The inline steps follow the same mutation rules as `__next__`.
+Iterator layouts and serialization methods are unchanged. This does not remove allocations made while producing elements,
 such as tuples from dictionary items or boxed byte values.
 
 This local proof does not depend on general escape analysis. Extending it to

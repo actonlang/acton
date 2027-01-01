@@ -82,7 +82,7 @@ B_NoneType init_call_barrierQ_BaseG_init (init_call_barrierQ_Base self) {
 #line 12 "test/src/init_call_barrier.act"
 $R init_call_barrierQ_BaseD___init__ (init_call_barrierQ_Base self, $Cont C_cont) {
     #line 13 "test/src/init_call_barrier.act"
-    ((init_call_barrierQ_Base)(self))->items = B_mk_list(1, toB_int(1LL));
+    ((init_call_barrierQ_Base)(self))->items = B_list_pack_int(B_mk_list(1, toB_int(1LL)));
     return $R_CONT(C_cont, B_None);
 }
 void init_call_barrierQ_BaseD___serialize__ (init_call_barrierQ_Base self, $Serial$state state) {
@@ -188,7 +188,7 @@ B_NoneType init_call_barrierQ_RenewG_init (init_call_barrierQ_Renew self) {
 #line 27 "test/src/init_call_barrier.act"
 B_NoneType init_call_barrierQ_RenewD___init__ (init_call_barrierQ_Base b) {
     #line 29 "test/src/init_call_barrier.act"
-    ACTON_STORE_ATTR(((init_call_barrierQ_Base)(b)), items, B_mk_list(1, toB_int(3LL)));
+    ACTON_STORE_ATTR(((init_call_barrierQ_Base)(b)), items, B_list_pack_int(B_mk_list(1, toB_int(3LL))));
     return B_None;
 }
 void init_call_barrierQ_RenewD___serialize__ (init_call_barrierQ_Renew self, $Serial$state state) {

@@ -221,6 +221,16 @@ class list[A] (object):
         None.
         """
         NotImplemented
+    mut def reserve(self, n: int) -> None:
+        """Make room for at least n items in total without changing the
+        length or contents of this list. A smaller request does nothing.
+        A negative request raises ValueError.
+
+        On lists of boxed items, a full garbage collection scans the
+        reserved slots, including unused ones. Avoid reserving much more
+        than you expect to use. Unboxed numeric buffers are pointer-free.
+        """
+        NotImplemented
     def clear(self) -> None:
         """Remove all items from the list."""
         NotImplemented
