@@ -15,15 +15,13 @@ const Nothing = common.Opaque("struct B_nothing");
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_NotImplementedErrorG_methods: Class;
-
     pub extern fn B_justG_new(value: Word) *Just;
     pub extern fn B_nothingG_new() *Nothing;
 };
 
 // B_IteratorD___next__
 fn next(_: *Iterator, _: *Word) callconv(.c) bool {
-    common.raise(&c.B_NotImplementedErrorG_methods, "");
+    common.NotImplementedError.raise("", .{});
 }
 
 const IterableD_Iterator = opaque {

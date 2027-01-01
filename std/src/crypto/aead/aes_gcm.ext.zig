@@ -38,7 +38,7 @@ fn raiseDecryptionError(comptime message: []const u8) noreturn {
 
 fn checkKey(key: *Bytes) void {
     if (key.nbytes != 16 and key.nbytes != 32)
-        common.raiseValueError(common.strPrint("AES-GCM key must be 16 or 32 bytes, got {d}", .{key.nbytes}));
+        common.ValueError.raise("AES-GCM key must be 16 or 32 bytes, got {d}", .{key.nbytes});
 }
 
 // The bytes of a value, read from a copy on malloc when it is a node, which
@@ -90,7 +90,7 @@ pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data
     _ = rand;
     checkKey(key);
     if (plaintext.nbytes > max_text_size)
-        common.raiseValueErrorText("AES-GCM plaintext must be at most 64 GiB");
+        common.ValueError.raise("AES-GCM plaintext must be at most 64 GiB", .{});
 
     const text_len: usize = @intCast(plaintext.nbytes);
     const res = common.newBytes(nonce_size + text_len + tag_size);

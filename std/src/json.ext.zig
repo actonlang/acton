@@ -194,7 +194,7 @@ const Val = extern struct {
     fn decodeRaw(v: *const Val) *Bigint {
         const number = v.text();
         if (std.mem.findAny(u8, number, ".eE") != null)
-            common.raise(&common.c.B_ValueErrorG_methods.class, "JSON floating-point number is out of range");
+            common.ValueError.raise("JSON floating-point number is out of range", .{});
         // The document is private and parsed, so the byte after the number,
         // which is in no string, can become the NUL that ends its digits
         v.payload.text[number.len] = 0;
@@ -274,11 +274,10 @@ const Decoder = struct {
         c.free(d.copy);
         d.copy = null;
         const doc = d.doc orelse
-            common.raiseValueError(common.strPrint("JSON parsing error: {s} ({d}) at position {d}", .{ err.msg, err.code, err.pos }));
+            common.ValueError.raise("JSON parsing error: {s} ({d}) at position {d}", .{ err.msg, err.code, err.pos });
         if (doc.root.tag().type != d.root) {
-            const class = &common.c.B_ValueErrorG_methods.class;
-            if (d.root == .obj) common.raise(class, "JSON root is not an object");
-            common.raise(class, "JSON root is not an array");
+            if (d.root == .obj) common.ValueError.raise("JSON root is not an object", .{});
+            common.ValueError.raise("JSON root is not an array", .{});
         }
         d.result = doc.root.decode();
     }
@@ -377,7 +376,7 @@ const Encoder = struct {
         e.value(e.data, null, 0);
         // A value of a type that JSON does not have raises first, wherever it is
         if (e.not_finite)
-            common.raise(&common.c.B_ValueErrorG_methods.class, "JSON encoding error: nan or inf number is not allowed");
+            common.ValueError.raise("JSON encoding error: nan or inf number is not allowed", .{});
         e.result = e.str();
     }
 
@@ -588,7 +587,7 @@ const Encoder = struct {
 
     fn raiseUnknown(class: [*:0]const u8, key: ?*Str) noreturn {
         @branchHint(.cold);
-        common.raiseValueError(if (key) |k|
+        common.ValueError.raiseStr(if (key) |k|
             common.strPrint("stdQ_jsonQ_encode_dict: for key {f} unknown type: {s}", .{ k, class })
         else
             common.strPrint("stdQ_jsonQ_encode_list: unknown type: {s}", .{class}));

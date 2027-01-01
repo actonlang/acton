@@ -28,7 +28,7 @@ pub fn decode(data: *Bytes) callconv(.c) *Bytes {
 }
 
 fn invalid() noreturn {
-    common.raiseValueErrorText("Invalid base64 input data");
+    common.ValueError.raise("Invalid base64 input data", .{});
 }
 
 pub const c_exports = .{

@@ -44,16 +44,16 @@ fn result(out: []const u8) *Bytes {
 
 pub fn compress(data: *Bytes) callconv(.c) *Bytes {
     const out = deflate(acton.gc.atomicAllocator(), common.bytesData(data)) catch |err| switch (err) {
-        error.OutOfMemory => common.raise(&common.c.B_MemoryErrorG_methods, "OOM while compressing"),
-        else => common.raiseValueErrorText("Cannot compress the data"),
+        error.OutOfMemory => common.MemoryError.raise("OOM while compressing", .{}),
+        else => common.ValueError.raise("Cannot compress the data", .{}),
     };
     return result(out);
 }
 
 pub fn decompress(data: *Bytes) callconv(.c) *Bytes {
     const out = inflate(acton.gc.atomicAllocator(), common.bytesData(data)) catch |err| switch (err) {
-        error.OutOfMemory => common.raise(&common.c.B_MemoryErrorG_methods, "OOM while decompressing"),
-        else => common.raiseValueErrorText("Invalid compressed data"),
+        error.OutOfMemory => common.MemoryError.raise("OOM while decompressing", .{}),
+        else => common.ValueError.raise("Invalid compressed data", .{}),
     };
     return result(out);
 }

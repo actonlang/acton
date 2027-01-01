@@ -42,8 +42,6 @@ const File = common.Opaque("FILE");
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_AssertionErrorG_methods: AssertionErrorClass;
-    pub extern var B_ValueErrorG_methods: Class;
     pub extern var B_IntegralD_u64G_methods: Class;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
@@ -186,12 +184,12 @@ inline fn digits(letter: u8, comptime bits: u6, wit: *Integral, x: Word) *Str {
 
 fn chr(wit: *Integral, x: Word) callconv(.c) *Str {
     return str.fromCodePoint(wit.int(x)) orelse
-        common.raise(&c.B_ValueErrorG_methods, "chr: argument is not a valid Unicode code point");
+        common.ValueError.raise("chr: argument is not a valid Unicode code point", .{});
 }
 
 fn ord(s: *Str) callconv(.c) i64 {
     if (s.nchars != 1)
-        common.raise(&c.B_ValueErrorG_methods, "ord: argument is not a single Unicode char");
+        common.ValueError.raise("ord: argument is not a single Unicode char", .{});
     return str.decode(str.bytesOf(s), str.sizeOf(s));
 }
 
@@ -729,33 +727,11 @@ pub const IdentityActor = extern struct {
 
 // $ASSERT /////////////////////////////////////////////////////////////////////
 
-// The start of the class struct of AssertionError in the generated
-// __builtin__.h
-const AssertionErrorClass = extern struct {
-    class: Class,
-    __init__: *const fn (*Exception, *Str) callconv(.c) ?*NoneType,
-
-    pub const c_start = "struct B_AssertionErrorG_class";
-    pub const c_fields = .{ .class = "" };
-};
-
-// Raises a new AssertionError with message, made as RAISE in common.h makes
-// it. The witness is static and the exception new, so the store needs no
-// write barrier (rts/wbar.h).
-fn raiseAssertionError(message: *Str) noreturn {
-    @branchHint(.cold);
-    const class = &c.B_AssertionErrorG_methods;
-    const e: *Exception = @ptrCast(@alignCast(common.make(comptime common.kindOf(Exception), class, @sizeOf(Exception))));
-    _ = class.__init__(e, message);
-    @atomicStore(?*const anyopaque, &e.exception_show, &common.c.B_ShowD_BaseExceptionG_instance, .seq_cst);
-    common.c.@"$RAISE"(e);
-}
-
 // Without a message, the one AssertionError with an empty message
 fn assert(ok: bool, message: ?*Str) callconv(.c) Word {
     if (!ok) {
-        if (message) |m| raiseAssertionError(m);
-        common.raise(&c.B_AssertionErrorG_methods.class, "");
+        if (message) |m| common.AssertionError.raiseStr(m);
+        common.AssertionError.raise("", .{});
     }
     return null;
 }

@@ -179,7 +179,7 @@ pub const Str = extern struct {
 
     // The number of chars in text, or a ValueError if it is not valid UTF-8
     fn charsIn(text: []const u8) i64 {
-        const n = simd.utf8Chars(text.ptr, text.len) orelse raiseValueError("Unicode decode error");
+        const n = simd.utf8Chars(text.ptr, text.len) orelse common.ValueError.raise("Unicode decode error", .{});
         return @intCast(n);
     }
 
@@ -782,7 +782,7 @@ pub const Bytearray = extern struct {
         const old_len: usize = @intCast(part.len);
         if (part.step != 1) {
             if (text.len != old_len)
-                raiseValueError("setslice for bytearray: illegal slice");
+                common.ValueError.raise("setslice for bytearray: illegal slice", .{});
             for (text, 0..) |x, i| b.str[part.at(i)] = x;
             return null;
         }
@@ -871,7 +871,6 @@ pub const c = struct {
     pub extern var B_arrayG_methods: Class;
     pub extern var B_CollectionG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 
     pub extern var B_ShowD_strG_witness: *Show;
     pub extern var B_ShowD_bytesG_witness: *Show;
@@ -890,13 +889,8 @@ pub const c = struct {
     pub extern fn utf8proc_totitle(cp: i32) i32;
 };
 
-// Raises a ValueError with message
-pub fn raiseValueError(comptime message: []const u8) noreturn {
-    common.raise(&c.B_ValueErrorG_methods, message);
-}
-
 pub fn raiseTooLong() noreturn {
-    raiseValueError("result too long");
+    common.ValueError.raise("result too long", .{});
 }
 
 // The length of a result is computed in 64 bits and checked with this before
@@ -921,7 +915,7 @@ inline fn position(n: i64, i: i64, message: *const Str) usize {
 // n as a byte, or a ValueError with message
 inline fn byteOf(n: i64, comptime message: []const u8) u8 {
     if (n < 0 or n > 255)
-        raiseValueError(message);
+        common.ValueError.raise(message, .{});
     return @intCast(n);
 }
 
@@ -1086,16 +1080,10 @@ inline fn asciiChar(ch: u8) *Str {
     return @constCast(&ascii_chars[ch]);
 }
 
-// A new str of the ASCII chars of parts, one after the other
-pub fn asciiStr(parts: []const []const u8) *Str {
-    var n: usize = 0;
-    for (parts) |p| n += p.len;
-    const res = unfilled(Str, @intCast(n), n);
-    var i: usize = 0;
-    for (parts) |p| {
-        @memcpy(bytesOf(res)[i..][0..p.len], p);
-        i += p.len;
-    }
+// A new str of the ASCII chars of text
+pub fn asciiStr(text: []const u8) *Str {
+    const res = unfilled(Str, @intCast(text.len), text.len);
+    @memcpy(bytesOf(res)[0..text.len], text);
     return res;
 }
 
@@ -3066,7 +3054,7 @@ fn Shared(comptime T: type) type {
             else
                 splitWhitespace(false, s, maxs);
             if (sp.nbytes == 0)
-                raiseValueError(errors.separator);
+                common.ValueError.raise(errors.separator, .{});
             if (nodes and (isNode(s) or isNode(sp))) {
                 if (isNode(s) and streams(sp))
                     return nodeSplit(s, sp, maxs);
@@ -3326,7 +3314,7 @@ fn Shared(comptime T: type) type {
         inline fn fillChar(fill: ?*T, comptime message: []const u8) []const u8 {
             const f = fill orelse return " ";
             if (length(f) != 1)
-                raiseValueError(message);
+                common.ValueError.raise(message, .{});
             return data(f);
         }
 
@@ -3413,7 +3401,7 @@ fn Shared(comptime T: type) type {
                         break;
                 }
                 if (k - i > max_str_len - @as(i64, @intCast(len)))
-                    raiseValueError("expandtabs: result too long");
+                    common.ValueError.raise("expandtabs: result too long", .{});
                 if (write)
                     @memcpy(out[len..][0 .. k - i], text[i..k]);
                 const run = charsBetween(s, i, k);
@@ -3425,7 +3413,7 @@ fn Shared(comptime T: type) type {
                 // A tab or a line break
                 const n = if (text[k] == '\t') tab - @rem(col, tab) else 1;
                 if (n > max_str_len - @as(i64, @intCast(len)))
-                    raiseValueError("expandtabs: result too long");
+                    common.ValueError.raise("expandtabs: result too long", .{});
                 if (write)
                     setBytes(out[len..][0..@intCast(n)], if (text[k] == '\t') ' ' else text[k]);
                 len += @intCast(n);
@@ -3785,13 +3773,13 @@ fn ByteMethods(comptime T: type) type {
         pub fn from_hex(s: *Str) callconv(.c) *T {
             const text = data(flat(s));
             if (text.len % 2 != 0)
-                raiseValueError("from_hex: hex string must have even length");
+                common.ValueError.raise("from_hex: hex string must have even length", .{});
             if (text.len == 0)
                 return empty(T);
             const n = text.len / 2;
             const res = unfilled(T, @intCast(n), n);
             if (!simd.hexDecode(bytesOf(res), text.ptr, n))
-                raiseValueError("from_hex: invalid hex character");
+                common.ValueError.raise("from_hex: invalid hex character", .{});
             return res;
         }
     };
@@ -3854,7 +3842,7 @@ const Values = struct {
             const class: *const CollectionClass = @ptrCast(wit.class);
             const n = class.__len__(wit, iterable);
             if (n < 0)
-                raiseValueError("collection length must be non-negative");
+                common.ValueError.raise("collection length must be non-negative", .{});
             checkLen(n);
             values.resize(@intCast(n));
         }

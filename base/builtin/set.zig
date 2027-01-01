@@ -104,7 +104,7 @@ pub const Set = extern struct {
     }
 
     fn pop(s: *Set) callconv(.c) Word {
-        if (s.val.numelements == 0) common.raise(&c.B_ValueErrorG_methods, "pop from an empty set");
+        if (s.val.numelements == 0) common.ValueError.raise("pop from an empty set", .{});
         return s.val.pop();
     }
 
@@ -221,7 +221,7 @@ pub const IteratorD_set = extern struct {
         };
         const s: *Set = @ptrCast(@alignCast(common.stepDeserialize(state).?));
         if (s.class != &c.B_setG_methods and s.class != &c.B_isetG_methods)
-            common.raise(&c.B_ValueErrorG_methods, "set iterator source is not a set");
+            common.ValueError.raise("set iterator source is not a set", .{});
         wbar.store(&it.src, s);
         it.nxt = @max(1, @as(u64, @bitCast(serialize.unboxed(state).val)));
         return it;
@@ -440,7 +440,7 @@ pub fn deserializeSlots(s: *Slots, row: *Row, state: *State) void {
     // The table is filled while only a local holds it, then stored into s,
     // which the --db restore may have allocated in an earlier pass
     const t = Table.restored(s.mask) orelse
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized set");
+        common.ValueError.raise("invalid serialized set", .{});
     t.pop_from = blob[3];
     var first: ?Element = null;
     for (t.entries()[0 .. s.mask + 1], 0..) |*e, i| {
@@ -469,7 +469,6 @@ pub const c = struct {
     pub extern var B_setG_methods: Class;
     pub extern var B_isetG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 };
 
 // What this file exports

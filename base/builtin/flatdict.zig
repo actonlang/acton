@@ -118,7 +118,7 @@ pub const Table = extern struct {
     fn sizeFor(n: u64) usize {
         var size: usize = min_size;
         while (n > capacity(size)) {
-            if (size > max_size / 2) common.raise(&c.B_MemoryErrorG_methods, "flatdict allocation failed");
+            if (size > max_size / 2) common.MemoryError.raise("flatdict allocation failed", .{});
             size *= 2;
         }
         return size;
@@ -157,7 +157,7 @@ pub const Flatdict = extern struct {
     }
 
     pub fn reserve(d: *Flatdict, n: i64) callconv(.c) ?*NoneType {
-        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "flatdict.reserve requires a nonnegative entry count");
+        if (n < 0) common.ValueError.raise("flatdict.reserve requires a nonnegative entry count", .{});
         if (n == 0) return null;
         const size = Table.sizeFor(@intCast(n));
         if (d.table) |t| {
@@ -396,7 +396,7 @@ fn rowOf(id: c_int, blob_size: c_int, state: *State) *Row {
 }
 
 fn invalid() noreturn {
-    common.raise(&c.B_ValueErrorG_methods, "invalid serialized flatdict");
+    common.ValueError.raise("invalid serialized flatdict", .{});
 }
 
 // An iterator of a flatdict, for its keys, values and items alike
@@ -614,8 +614,6 @@ const BoolD_flatdict = opaque {
 pub const c = struct {
     pub extern var B_flatdictG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
 };
 
 // What this file exports

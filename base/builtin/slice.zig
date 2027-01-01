@@ -101,7 +101,7 @@ pub const Slice = extern struct {
     // raises ValueError.
     pub inline fn of(self: *Slice, len: i64) Part {
         const step = if (self.step) |s| s.* else 1;
-        if (step == 0) common.raise(&c.B_ValueErrorG_methods, "step size 0 in slice");
+        if (step == 0) common.ValueError.raise("step size 0 in slice", .{});
         const start = if (self.start) |s| position(s.*, len, step) else if (step > 0) 0 else len - 1;
         const stop = if (self.stop) |s| position(s.*, len, step) else if (step > 0) len else -1;
         const d = stop - start;
@@ -154,7 +154,6 @@ const BoolD_slice = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_sliceG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 };
 
 // What this file exports

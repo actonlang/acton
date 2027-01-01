@@ -35,11 +35,6 @@ const few = 8;
 // A new table is made at base / new_table changes
 const new_table = 4;
 
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_ValueErrorG_methods: Class;
-};
-
 const Shift = u6;
 
 // A node of the tree of changes by position: nodes, or at shift 0 changed
@@ -304,7 +299,7 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
             fn append(t: *Tree, e: Entry) void {
                 // A slot has 32 bits for the position
                 if (t.next > std.math.maxInt(u32))
-                    common.raise(&c.B_ValueErrorG_methods, name ++ ": too many entries");
+                    common.ValueError.raise(name ++ ": too many entries", .{});
                 const pos = t.next;
                 t.next += 1;
                 t.set(pos, common.new(Changed{ .entry = e }));

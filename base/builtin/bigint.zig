@@ -153,7 +153,7 @@ pub const Zz = extern struct {
         const lit = Literal.scan(s, base);
         switch (lit) {
             .number => |k| setNumber(a, k.negative, k.base, k.digits),
-            else => common.raiseValueError(lit.complaint(s)),
+            else => common.ValueError.raiseStr(lit.complaint(s)),
         }
     }
 
@@ -170,7 +170,7 @@ pub const Zz = extern struct {
             else => {
                 const why = lit.complaint(bytes);
                 c.free(copy);
-                common.raiseValueError(why);
+                common.ValueError.raiseStr(why);
             },
         }
         c.free(copy);
@@ -275,7 +275,7 @@ pub const Bigint = extern struct {
     pub fn new(a: ?*Atom, base: ?*Int) callconv(.c) *Bigint {
         if (base != null) {
             if (!common.isInstance(a, &common.c.B_strG_methods))
-                common.raise(&c.B_ValueErrorG_methods, "integer type constructor: base argument is only allowed when converting from a str");
+                common.ValueError.raise("integer type constructor: base argument is only allowed when converting from a str", .{});
             const res = fresh();
             res.val.setFromStr(@ptrCast(@alignCast(a)), base);
             return res;
@@ -305,7 +305,7 @@ pub const Bigint = extern struct {
             res.val.setFromStr(@ptrCast(@alignCast(a)), null);
             return res;
         }
-        common.raise(&c.B_ValueErrorG_methods, "integer type constructor: unsupported atom type");
+        common.ValueError.raise("integer type constructor: unsupported atom type", .{});
     }
 
     // The bigint of the C string s, in base 10 unless it has a prefix
@@ -351,7 +351,7 @@ pub const Bigint = extern struct {
 
     // str and repr, which are the same
     fn text(n: *Bigint) callconv(.c) *Str {
-        return strs.asciiStr(&.{std.mem.span(n.val.getStr())});
+        return strs.asciiStr(std.mem.span(n.val.getStr()));
     }
 
     // n as an i64, which it must fit in
@@ -368,7 +368,7 @@ pub const Bigint = extern struct {
     fn checkedI64(n: *Bigint, comptime what: []const u8) i64 {
         const k = n.val.lowLimb();
         if (!fitsI64(n.val.size, k))
-            raiseValueError(&.{ "bigint." ++ what ++ ": value ", std.mem.span(n.val.getStr()), " out of range for type int" });
+            common.ValueError.raise("bigint." ++ what ++ ": value {s} out of range for type int", .{n.val.getStr()});
         return limbI64(n.val.size, k);
     }
 
@@ -395,7 +395,7 @@ pub const Bigint = extern struct {
     }
 
     fn complex(_: *Bigint) callconv(.c) *Complex {
-        common.raise(&c.B_NotImplementedErrorG_methods, "Number.__complex__ not implemented for int");
+        common.NotImplementedError.raise("Number.__complex__ not implemented for int", .{});
     }
 
     fn fromatom(a: ?*Atom) callconv(.c) *Bigint {
@@ -410,9 +410,9 @@ pub const Bigint = extern struct {
 
     fn pow(a: *Bigint, b: *Bigint) callconv(.c) *Bigint {
         if (c.zz_cmpi(&b.val, 0) < 0)
-            raiseValueError(&.{ "int.__pow__(): negative exponent: ", std.mem.span(b.val.getStr()) });
+            common.ValueError.raise("int.__pow__(): negative exponent: {s}", .{b.val.getStr()});
         if (c.zz_cmpi(&b.val, std.math.maxInt(i64)) > 0)
-            raiseValueError(&.{ "int.__pow__(): exponent out of range (>INT64_MAX):  ", std.mem.span(b.val.getStr()) });
+            common.ValueError.raise("int.__pow__(): exponent out of range (>INT64_MAX):  {s}", .{b.val.getStr()});
         const res = fresh();
         if (b.val.size == 0) {
             c.zz_seti(&res.val, 1);
@@ -434,11 +434,11 @@ pub const Bigint = extern struct {
     }
 
     fn real(_: *Bigint, _: *common.Real) callconv(.c) Word {
-        common.raise(&c.B_NotImplementedErrorG_methods, "Number.__real__ not implemented for int");
+        common.NotImplementedError.raise("Number.__real__ not implemented for int", .{});
     }
 
     fn imag(_: *Bigint, _: *common.Real) callconv(.c) Word {
-        common.raise(&c.B_NotImplementedErrorG_methods, "Number.__imag__ not implemented for int");
+        common.NotImplementedError.raise("Number.__imag__ not implemented for int", .{});
     }
 
     fn abs(a: *Bigint, wit: *common.Real) callconv(.c) Word {
@@ -501,7 +501,7 @@ pub const Bigint = extern struct {
 
     fn divmod(a: *Bigint, b: *Bigint) callconv(.c) *Tuple {
         if (b.val.size == 0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "integer divmod: divisor is zero");
+            common.ZeroDivisionError.raise("integer divmod: divisor is zero", .{});
         const q = fresh();
         const r = fresh();
         c.zz_divrem(&q.val, &r.val, &a.val, &b.val);
@@ -510,7 +510,7 @@ pub const Bigint = extern struct {
 
     fn floordiv(a: *Bigint, b: *Bigint) callconv(.c) *Bigint {
         if (b.val.size == 0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "integer floordiv: divisor is zero");
+            common.ZeroDivisionError.raise("integer floordiv: divisor is zero", .{});
         const res = fresh();
         c.zz_div(&res.val, &a.val, &b.val);
         return res;
@@ -518,7 +518,7 @@ pub const Bigint = extern struct {
 
     fn mod(a: *Bigint, b: *Bigint) callconv(.c) *Bigint {
         if (b.val.size == 0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "integer divmod: divisor is zero");
+            common.ZeroDivisionError.raise("integer divmod: divisor is zero", .{});
         // bsdnt has no remainder-only operation, but its quotient need not
         // be a bigint: a zz value that is cleared after
         var q: Zz = .{ .n = null, .size = 0, .alloc = 0 };
@@ -531,10 +531,7 @@ pub const Bigint = extern struct {
     fn lshift(a: *Bigint, b: i64) callconv(.c) *Bigint {
         const ma = a.val.size;
         if (ma == 0 or b == 0) return a;
-        if (b < 0) {
-            var buf: [20]u8 = undefined;
-            raiseValueError(&.{ "bigint.__lshift__: negative shift count: ", decimal(&buf, b) });
-        }
+        if (b < 0) common.ValueError.raise("bigint.__lshift__: negative shift count: {d}", .{b});
         const m: i64 = @intCast(@abs(ma));
         const shw = @divTrunc(b, 64);
         const shb = @rem(b, 64);
@@ -556,10 +553,7 @@ pub const Bigint = extern struct {
     fn rshift(a: *Bigint, b: i64) callconv(.c) *Bigint {
         const ma = a.val.size;
         if (ma == 0 or b == 0) return a;
-        if (b < 0) {
-            var buf: [20]u8 = undefined;
-            raiseValueError(&.{ "bigint.__rshift__: negative shift count: ", decimal(&buf, b) });
-        }
+        if (b < 0) common.ValueError.raise("bigint.__rshift__: negative shift count: {d}", .{b});
         const res = fresh();
         const shw = @divTrunc(b, 64);
         const shb = @rem(b, 64);
@@ -609,7 +603,7 @@ pub const Bigint = extern struct {
     // their gcd, as floats
     fn truediv(a: *Bigint, b: *Bigint) callconv(.c) f64 {
         if (b.val.size == 0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "division by zero");
+            common.ZeroDivisionError.raise("division by zero", .{});
         const ared = fresh();
         const bred = fresh();
         const q = fresh();
@@ -971,19 +965,17 @@ const Literal = union(enum) {
 
     // The message of what is wrong with s, as a str
     fn complaint(lit: Literal, s: []const u8) *Str {
-        var b1: [20]u8 = undefined;
-        var b2: [20]u8 = undefined;
-        return message(switch (lit) {
+        return switch (lit) {
             .number => unreachable,
-            .bad_base => |b| &.{ "integer type constructor: base parameter ", decimal(&b1, b), " is out of range (must be between 2 and 36, inclusive)" },
-            .conflict => |k| &.{ "integer type constructor: base specified in str (", decimal(&b1, k.prefix), ") is in conflict with base in parameter base (", decimal(&b2, k.argument), ")" },
+            .bad_base => |b| common.strPrint("integer type constructor: base parameter {d} is out of range (must be between 2 and 36, inclusive)", .{b}),
+            .conflict => |k| common.strPrint("integer type constructor: base specified in str ({d}) is in conflict with base in parameter base ({d})", .{ k.prefix, k.argument }),
             // The message shows at most 512 bytes of s, up to a NUL
             .not_int => |base| blk: {
                 const shown = s[0..@min(s.len, 512)];
                 const end = std.mem.indexOfScalar(u8, shown, 0) orelse shown.len;
-                break :blk &.{ "integer type constructor: string \"", shown[0..end], "\" cannot be interpreted as an int in base ", decimal(&b1, base) };
+                break :blk common.strPrint("integer type constructor: string \"{s}\" cannot be interpreted as an int in base {d}", .{ shown[0..end], base });
             },
-        });
+        };
     }
 };
 
@@ -1034,38 +1026,11 @@ fn normalise(a: ?[*]const u64, m: i64) i64 {
     return k;
 }
 
-// Raises a ValueError with the message of parts
-fn raiseValueError(parts: []const []const u8) noreturn {
-    @branchHint(.cold);
-    common.raiseValueError(message(parts));
-}
-
-// The message of parts, joined and cut at 1023 bytes
-fn message(parts: []const []const u8) *Str {
-    var buf: [1024]u8 = undefined;
-    var n: usize = 0;
-    for (parts) |p| {
-        const k = @min(p.len, buf.len - 1 - n);
-        @memcpy(buf[n..][0..k], p[0..k]);
-        n += k;
-    }
-    buf[n] = 0;
-    return Str.copy(buf[0..n]);
-}
-
-// The decimal digits of n
-fn decimal(buf: *[20]u8, n: i64) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{n}) catch unreachable;
-}
-
 // What this file uses of C
 pub const c = struct {
     pub extern var B_bigintG_methods: Class;
     pub extern var B_floatG_methods: Class;
     pub extern var B_boolG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_NotImplementedErrorG_methods: Class;
-    pub extern var B_ZeroDivisionErrorG_methods: Class;
 
     pub extern fn zz_init_fit(r: *Zz, m: i64) void;
     pub extern fn zz_clear(r: *Zz) void;

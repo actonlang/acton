@@ -314,7 +314,7 @@ inline fn make(comptime T: type, comptime kind: common.Kind, class: *const anyop
 // The code of x! raises ValueError by this when x is None
 fn raiseValueError(message: *Str) callconv(.c) noreturn {
     @branchHint(.cold);
-    @call(.always_inline, common.raiseValueError, .{message});
+    @call(.always_inline, common.ValueError.raiseStr, .{message});
 }
 
 // The hidden exceptions ///////////////////////////////////////////////////////

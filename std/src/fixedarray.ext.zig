@@ -28,17 +28,17 @@ pub const FixedArray = extern struct {
 
     pub fn __init__(self: ?*FixedArray, elements: *Element, length: i64, initial: Word, values: ?*Iterator) callconv(.c) ?*NoneType {
         const fa = checked(self);
-        if (fa.storage != null) raise("FixedArray is already initialized");
-        if (values != null and initial != null) raise("Specify either an initial value or an iterator");
+        if (fa.storage != null) ValueError.raise("FixedArray is already initialized", .{});
+        if (values != null and initial != null) ValueError.raise("Specify either an initial value or an iterator", .{});
 
         const storage = c.B_arrayG_new(elements, length, initial);
         if (values) |it| {
             var index: i64 = 0;
             while (index < length) : (index += 1) {
-                const element = it.next() orelse raise("FixedArray length mismatch");
+                const element = it.next() orelse ValueError.raise("FixedArray length mismatch", .{});
                 _ = c.B_arrayD___setitem__(storage, index, element);
             }
-            if (it.next() != null) raise("FixedArray length mismatch");
+            if (it.next() != null) ValueError.raise("FixedArray length mismatch", .{});
         }
         wbar.store(&fa.elements, elements);
         wbar.store(&fa.storage, storage);
@@ -88,8 +88,8 @@ pub const FixedArray = extern struct {
     }
 
     pub fn toVector(self: ?*FixedArray) @Vector(8, f64) {
-        const storage = tryStorage(self) orelse raise("Expected eight floats in FixedArray");
-        if (storage.kind != .float or storage.length != 8) raise("Expected eight floats in FixedArray");
+        const storage = tryStorage(self) orelse ValueError.raise("Expected eight floats in FixedArray", .{});
+        if (storage.kind != .float or storage.length != 8) ValueError.raise("Expected eight floats in FixedArray", .{});
         return floats(storage)[0..8].*;
     }
 };
@@ -127,7 +127,7 @@ pub const c = struct {
     pub extern fn @"$dregister"(obj: Word, state: *State) void;
 };
 
-const raise = common.raiseValueErrorText;
+const ValueError = common.ValueError;
 
 fn hasLayout(self: ?*FixedArray) bool {
     const s = self orelse return false;
@@ -135,12 +135,12 @@ fn hasLayout(self: ?*FixedArray) bool {
 }
 
 fn checked(self: ?*FixedArray) *FixedArray {
-    if (!hasLayout(self)) raise("FixedArray has an opaque storage layout");
+    if (!hasLayout(self)) ValueError.raise("FixedArray has an opaque storage layout", .{});
     return self.?;
 }
 
 fn storageOf(self: ?*FixedArray) *Array {
-    return checked(self).storage orelse raise("FixedArray is not initialized");
+    return checked(self).storage orelse ValueError.raise("FixedArray is not initialized", .{});
 }
 
 fn floats(storage: *Array) [*]f64 {

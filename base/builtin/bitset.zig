@@ -70,7 +70,7 @@ pub const Bitset = extern struct {
     // barrier.
     fn initStorage(self: *Bitset, capacity: i64) void {
         if (capacity < 0)
-            common.raise(&c.B_ValueErrorG_methods, "bitset capacity must be non-negative");
+            common.ValueError.raise("bitset capacity must be non-negative", .{});
         const n = wordCount(capacity);
         if (n > std.math.maxInt(usize) / @sizeOf(u64)) tooLarge();
 
@@ -284,18 +284,12 @@ pub const Bitset = extern struct {
     }
 
     fn invalid() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized bitset");
+        common.ValueError.raise("invalid serialized bitset", .{});
     }
-
-    var element_error: common.Exception = .{
-        .class = &c.B_ValueErrorG_methods,
-        .error_message = &element_message,
-        .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-    };
 
     // B_bitset_element_error, which $bitsetD_U_add in bitset.h raises, as
     // STATIC_EXCEPTION in exceptions.h makes it
-    const element_message = common.staticStr("bitset element outside universe");
+    var element_error = common.ValueError.object("bitset element outside universe");
 };
 
 // struct B_IteratorD_bitset in bitset.h
@@ -445,7 +439,7 @@ const SetD_bitset = opaque {
     }
 
     fn emptyPop() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "pop from an empty bitset");
+        common.ValueError.raise("pop from an empty bitset", .{});
     }
 };
 
@@ -555,14 +549,13 @@ fn tailMask(capacity: i64) u64 {
 }
 
 fn tooLarge() noreturn {
-    common.raise(&c.B_ValueErrorG_methods, "bitset is too large");
+    common.ValueError.raise("bitset is too large", .{});
 }
 
 // What this file uses of C
 pub const c = struct {
     pub extern var B_bitsetG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 
     pub extern fn B_int_repr(x: *common.Int) *Str;
 };

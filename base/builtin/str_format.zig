@@ -174,7 +174,7 @@ const Args = struct {
 };
 
 pub fn raiseInvalid() noreturn {
-    str.raiseValueError("Invalid format string");
+    common.ValueError.raise("Invalid format string", .{});
 }
 
 // One conversion of a format, from its % to its letter
@@ -432,7 +432,7 @@ pub fn format(text: []const u8, args: []const Arg) *Str {
 }
 
 fn char(code_point: i64) *Str {
-    return str.fromCodePoint(code_point) orelse str.raiseValueError("%c: argument is not a valid Unicode code point");
+    return str.fromCodePoint(code_point) orelse common.ValueError.raise("%c: argument is not a valid Unicode code point", .{});
 }
 
 // format for generated code

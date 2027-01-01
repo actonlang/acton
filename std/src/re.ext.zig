@@ -140,7 +140,7 @@ const Code = opaque {
         return code orelse {
             var message: [256]u8 = undefined;
             _ = c.pcre2_get_error_message_8(err, &message, message.len);
-            common.raiseValueError(common.strPrint("regex compilation failed at offset {d}: {s}", .{ offset, std.mem.sliceTo(&message, 0) }));
+            common.ValueError.raise("regex compilation failed at offset {d}: {s}", .{ offset, std.mem.sliceTo(&message, 0) });
         };
     }
 
@@ -224,21 +224,21 @@ const MatchData = opaque {
             rc = c.pcre2_match_8(code, subject.ptr, subject.len, start, no_utf_check | no_jit, data, null);
         if (rc == error_nomatch) return null;
         if (rc == error_nomemory) common.raiseNoMemory();
-        if (rc < 0) common.raiseRuntimeError(common.strPrint("PCRE2 matching error: {d}", .{rc}));
-        if (rc == 0) common.raise(&common.c.B_RuntimeErrorG_methods.class, "ovector was not big enough for all captured substrings");
+        if (rc < 0) common.RuntimeError.raise("PCRE2 matching error: {d}", .{rc});
+        if (rc == 0) common.RuntimeError.raise("ovector was not big enough for all captured substrings", .{});
 
         const spans = @as([*]const Span, @ptrCast(c.pcre2_get_ovector_pointer_8(data)))[0..@intCast(rc)];
         // A subroutine using \K inside an assertion can produce a reversed or
         // backward whole-match span on older PCRE2 versions. It cannot be used
         // for forward scanning or replacement. Captures may precede group 0.
         if (spans[0].start < start or spans[0].end < spans[0].start)
-            common.raise(&common.c.B_ValueErrorG_methods.class, "matched substring starts before the search position or ends before it starts");
+            common.ValueError.raise("matched substring starts before the search position or ends before it starts", .{});
         // This also checks named groups and captures that count and replace
         // do not otherwise use
         for (spans) |span| {
             if (span.start == unset or span.end == unset) continue;
             if (!isBoundary(subject, span.start) or !isBoundary(subject, span.end))
-                common.raise(&common.c.B_ValueErrorG_methods.class, "matched substring starts or ends inside a character");
+                common.ValueError.raise("matched substring starts or ends inside a character", .{});
         }
         return spans;
     }
@@ -246,8 +246,8 @@ const MatchData = opaque {
 
 // The byte offset of start_pos, the index of a char, in text
 fn startOffset(text: *Str, start_pos: i64) usize {
-    if (start_pos < 0) common.raise(&common.c.B_ValueErrorG_methods.class, "PCRE2 matching failed: negative start_pos");
-    if (start_pos > text.nchars) common.raise(&common.c.B_ValueErrorG_methods.class, "start position is greater than string length");
+    if (start_pos < 0) common.ValueError.raise("PCRE2 matching failed: negative start_pos", .{});
+    if (start_pos > text.nchars) common.ValueError.raise("start position is greater than string length", .{});
     return @intCast(c.@"$byte_no"(text, start_pos));
 }
 

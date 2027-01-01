@@ -19,7 +19,7 @@ fn fill(_: *anyopaque, buf: []u8) void {
 
 // A value in [min, max), every one as likely as the others
 pub fn randint(min: i64, max: i64) callconv(.c) i64 {
-    if (min >= max) common.raiseValueErrorText("min value must be smaller than max");
+    if (min >= max) common.ValueError.raise("min value must be smaller than max", .{});
     const generator: std.Random = .{ .ptr = undefined, .fillFn = fill };
     return generator.intRangeLessThan(i64, min, max);
 }

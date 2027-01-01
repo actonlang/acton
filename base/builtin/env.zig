@@ -64,8 +64,6 @@ pub const c_values = .{
 // What this file uses of C
 pub const c = struct {
     pub extern var B_WorldCapG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_OSErrorG_methods: Class;
     pub extern var return_val: c_int;
     pub extern fn rts_shutdown() void;
     pub extern fn pin_actor_affinity() void;
@@ -553,7 +551,7 @@ pub const EnvVar = opaque {
         const res = common.pointerFree(u8, @intCast(b.nbytes + 1));
         str.copyAll(b, res.ptr);
         if (std.mem.indexOfScalar(u8, res[0 .. res.len - 1], 0) != null)
-            common.raise(&c.B_ValueErrorG_methods, "environment variable " ++ what ++ " contains a NUL byte");
+            common.ValueError.raise("environment variable " ++ what ++ " contains a NUL byte", .{});
         res[res.len - 1] = 0;
         return @ptrCast(res.ptr);
     }
@@ -562,7 +560,7 @@ pub const EnvVar = opaque {
     // an error
     fn check(r: c_int, comptime doing: []const u8, name: [*:0]const u8) void {
         if (r < 0)
-            common.raiseRuntimeError(common.strPrint("Failed to " ++ doing ++ " the environment variable {s}: {s}", .{ name, c.uv_strerror(r) }));
+            common.RuntimeError.raise("Failed to " ++ doing ++ " the environment variable {s}: {s}", .{ name, c.uv_strerror(r) });
     }
 
     pub fn getenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes) callconv(.c) R {
@@ -615,7 +613,7 @@ pub const EnvRandom = opaque {
             var seed: [Csprng.secret_seed_length]u8 = undefined;
             const io = std.Io.Threaded.global_single_threaded.io();
             io.randomSecure(&seed) catch
-                common.raise(&c.B_OSErrorG_methods, "Unable to get secure random bytes from the operating system");
+                common.OSError.raise("Unable to get secure random bytes from the operating system", .{});
             csprng = Csprng.init(seed);
             std.crypto.secureZero(u8, &seed);
         }
@@ -630,7 +628,7 @@ pub const EnvRandom = opaque {
 
     pub fn rand_bytes(_: *EnvRandom, n: i64) callconv(.c) *common.Bytes {
         if (n < 0)
-            common.raiseValueError(common.strPrint("rand_bytes: n must not be negative, got {d}", .{n}));
+            common.ValueError.raise("rand_bytes: n must not be negative, got {d}", .{n});
         const res = common.newBytes(@intCast(n));
         fill(common.bytesBuffer(res));
         return res;

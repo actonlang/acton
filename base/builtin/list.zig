@@ -139,7 +139,7 @@ pub const List = extern struct {
     }
 
     fn raiseTooLong() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "result too long");
+        common.ValueError.raise("result too long", .{});
     }
 
     fn checkLen(n: i64) void {
@@ -232,7 +232,7 @@ pub const List = extern struct {
 
     // Explicit requests give the total capacity, including existing items.
     pub fn reserve(l: *List, n: i64) callconv(.c) ?*NoneType {
-        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "list.reserve requires a nonnegative element count");
+        if (n < 0) common.ValueError.raise("list.reserve requires a nonnegative element count", .{});
         if (n > l.room()) {
             checkLen(n);
             l.resizeCapacity(n);
@@ -438,7 +438,7 @@ pub const List = extern struct {
         const part = slc.of(l.length);
         const old_len: usize = @intCast(part.len);
         if (part.step != 1) {
-            if (new_elems.len != old_len) common.raise(&c.B_ValueErrorG_methods, "setslice: illegal slice");
+            if (new_elems.len != old_len) common.ValueError.raise("setslice: illegal slice", .{});
             for (new_elems, 0..) |x, i| l.put(part.at(i), x);
             return null;
         }
@@ -699,7 +699,7 @@ pub const IteratorD_list = extern struct {
     fn sourceOf(src: Word) ?*List {
         const l: *List = @ptrCast(@alignCast(src orelse return null));
         if (l.class != &c.B_listG_methods and l.class != &c.B_ilistG_methods)
-            common.raise(&c.B_ValueErrorG_methods, "list iterator source is not a list");
+            common.ValueError.raise("list iterator source is not a list", .{});
         return l;
     }
 
@@ -893,7 +893,6 @@ pub const c = struct {
     pub extern var B_listG_methods: Class;
     pub extern var B_ilistG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
     pub extern const list_getitem_msg: Str;
 };
 

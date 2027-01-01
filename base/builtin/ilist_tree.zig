@@ -36,11 +36,6 @@ pub const c_values = .{
     .{ "ILIST_SLACK", slack },
 };
 
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_ValueErrorG_methods: Class;
-};
-
 // struct B_ilist_tree
 pub const Tree = extern struct {
     root: *const Node,
@@ -106,7 +101,7 @@ pub fn checkLen(n: i64) void {
 }
 
 fn raiseTooLong() noreturn {
-    common.raise(&c.B_ValueErrorG_methods, "result too long");
+    common.ValueError.raise("result too long", .{});
 }
 
 // A copy of a and then b

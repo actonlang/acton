@@ -151,7 +151,6 @@ pub const c_values = .{
 const Callback = ?*const fn (*FsReq) callconv(.c) void;
 
 pub const c = struct {
-    pub extern var B_ValueErrorG_methods: Class;
     pub extern fn get_uv_loop() *Loop;
     pub extern fn pin_actor_affinity() void;
     pub extern fn realloc(ptr: ?*anyopaque, size: usize) ?*anyopaque;
@@ -195,7 +194,7 @@ fn raiseOSError(src: Src, prefix: []const u8, err: c_int) noreturn {
     @memcpy(buf[0..prefix.len], prefix);
     _ = c.uv_strerror_r(err, buf[prefix.len..].ptr, buf.len - prefix.len);
     c.log_log(log_warn, src.file, @intCast(src.line), "%s", &buf);
-    common.raiseOSError(c.actStrFromCStringCopy(&buf));
+    common.OSError.raiseStr(c.actStrFromCStringCopy(&buf));
 }
 
 // The end of request req with result r: raises OSError if it failed
@@ -215,7 +214,7 @@ fn endNamed(req: *FsReq, r: c_int, filename: *Str, src: Src, prefix: []const u8)
 // system would take the path to end
 fn pathCString(path: *Str) [*:0]const u8 {
     return c.actStrToCString(path, null) orelse
-        common.raise(&c.B_ValueErrorG_methods, "path contains a NUL byte");
+        common.ValueError.raise("path contains a NUL byte", .{});
 }
 
 // struct fileQ_FileStat in the generated file.h

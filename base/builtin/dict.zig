@@ -197,7 +197,7 @@ pub const Dict = extern struct {
     }
 
     pub fn reserve(d: *Dict, n: i64) callconv(.c) ?*NoneType {
-        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "dict.reserve requires a nonnegative entry count");
+        if (n < 0) common.ValueError.raise("dict.reserve requires a nonnegative entry count", .{});
         const more = n - d.val.numelements;
         if (more <= 0) return null;
         if (d.val.table) |t| {
@@ -456,7 +456,7 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
 fn sourceOf(src: Word) ?*Dict {
     const d: *Dict = @ptrCast(@alignCast(src orelse return null));
     if (d.class != &c.B_dictG_methods and d.class != &c.B_idictG_methods)
-        common.raise(&c.B_ValueErrorG_methods, "dict iterator source is not a dict");
+        common.ValueError.raise("dict iterator source is not a dict", .{});
     return d;
 }
 
@@ -735,7 +735,7 @@ pub fn deserializeMap(d: *Map, row: *Row, state: *State, comptime mutable: bool)
     const nentries = blob[3];
     if (size < init_size or size & (size - 1) != 0 or nentries < 0 or usable < 0 or
         nentries > @divTrunc(2 *% size, 3) - usable)
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized dict");
+        common.ValueError.raise("invalid serialized dict", .{});
     // The table is filled while only a local holds it, then stored into d,
     // which the --db restore may have allocated in an earlier pass
     const indices: [*]const c_int = @ptrCast(blob + 4);
@@ -785,7 +785,6 @@ pub const c = struct {
     pub extern var B_dictG_methods: Class;
     pub extern var B_idictG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 };
 
 // What this file exports

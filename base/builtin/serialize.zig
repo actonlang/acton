@@ -62,12 +62,6 @@ pub const c = struct {
     pub extern var B_HashableD_intG_witness: *HashableInt;
 };
 
-// The ValueError of message, raised in place of a serialization that cannot
-// be made or read
-fn raise(comptime message: []const u8) noreturn {
-    common.raise(&common.c.B_ValueErrorG_methods.class, message);
-}
-
 // The witness of the dict of the objects that a serialization has done:
 // words equal by identity ////////////////////////////////////////////////////
 
@@ -233,7 +227,7 @@ const RowList = struct {
 // Appends a row of class_id with room for blob_size words
 pub fn addHeader(class_id: c_int, blob_size: i64, state: *State) callconv(.c) *Row {
     // A row keeps the size of its blob as an int
-    if (blob_size > std.math.maxInt(c_int)) raise("serialize: object too large");
+    if (blob_size > std.math.maxInt(c_int)) common.ValueError.raise("serialize: object too large", .{});
     const row = newRow(@intCast(blob_size)) orelse common.raiseNoMemory();
     row.class_id = class_id;
     state.row_no += 1;
@@ -259,11 +253,11 @@ fn stepSerialize(self: Word, state: *State) callconv(.c) void {
     const class_id = x.class.class.class_id;
     // An unregistered class would serialize without a header row, which
     // misaligns the blob and corrupts deserialization
-    if (class_id == Class.unassigned) raise("serialize: class not registered");
+    if (class_id == Class.unassigned) common.ValueError.raise("serialize: class not registered", .{});
     // The builtin types of Acton serialize by hand
     if (class_id <= item_id) return x.class.__serialize__.?(x, state);
     // This also catches Msg and Cont, which reach their actor
-    if (state.globmap == null and registration.issubtype(class_id, actor_id)) raise("serialize: cannot serialize actors");
+    if (state.globmap == null and registration.issubtype(class_id, actor_id)) common.ValueError.raise("serialize: cannot serialize actors", .{});
     if (state.globmap) |globmap| {
         var key: i64 = @bitCast(@intFromPtr(globmap(self)));
         if (key < 0) return valSerialize(-class_id, &key, state);
@@ -435,7 +429,7 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
     var r = rows;
     while (r) |row| : (r = row.next)
         size += 2 * @sizeOf(c_int) + @as(i64, row.blob_size) * @sizeOf(Word);
-    if (size > max_str_len) raise("serialize: object graph too large");
+    if (size > max_str_len) common.ValueError.raise("serialize: object graph too large", .{});
     const res = str.unfilledBytes(size);
     var p = common.bytesBuffer(res).ptr;
     r = rows;
@@ -454,7 +448,7 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
 // ValueError of message
 inline fn fail(copy: ?[*]u8, comptime message: []const u8) noreturn {
     c.free(copy);
-    raise(message);
+    common.ValueError.raise(message, .{});
 }
 
 // The rows of the len bytes at bytes, which are copy if it is not null. Each

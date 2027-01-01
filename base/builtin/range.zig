@@ -98,7 +98,7 @@ pub const Range = extern struct {
     pub fn __deserialize__(_: ?*Range, state: *State) callconv(.c) *Range {
         const row = state.takeRow();
         if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
-        if (row.blob_size != 3) common.raise(&c.B_ValueErrorG_methods, "invalid serialized range");
+        if (row.blob_size != 3) common.ValueError.raise("invalid serialized range", .{});
         const res = common.new(Range{
             .class = &c.B_rangeG_methods,
             .nxt = @bitCast(@intFromPtr(row.blob()[0])),
@@ -120,12 +120,7 @@ pub const Range = extern struct {
 
     // B_range_zero_step_error, which $rangeD_U_init in range.h raises, as
     // STATIC_EXCEPTION in exceptions.h makes it
-    var zero_step_error: common.Exception = .{
-        .class = &c.B_ValueErrorG_methods,
-        .error_message = &zero_step_message,
-        .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-    };
-    const zero_step_message = common.staticStr("range() step size must not be zero");
+    var zero_step_error = common.ValueError.object("range() step size must not be zero");
 };
 
 const ShowD_range = opaque {
@@ -151,7 +146,6 @@ const BoolD_range = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_rangeG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 };
 
 // What this file exports

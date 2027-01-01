@@ -64,10 +64,10 @@ pub const Bitarray = extern struct {
     // barrier.
     fn initStorage(self: *Bitarray, length: i64, initial: bool) void {
         if (length < 0)
-            common.raise(&c.B_ValueErrorG_methods, "bitarray length must be non-negative");
+            common.ValueError.raise("bitarray length must be non-negative", .{});
         const n = wordCount(length);
         if (n > std.math.maxInt(usize) / @sizeOf(u64))
-            common.raise(&c.B_MemoryErrorG_methods, "bitarray is too large");
+            common.MemoryError.raise("bitarray is too large", .{});
 
         self.length = length;
         self.count = if (initial) length else 0;
@@ -189,7 +189,7 @@ pub const Bitarray = extern struct {
     pub fn __serialize__(self: *Bitarray, state: *State) callconv(.c) void {
         const ws = self.words();
         if (ws.len > std.math.maxInt(c_int) - 1)
-            common.raise(&c.B_ValueErrorG_methods, "bitarray is too large to serialize");
+            common.ValueError.raise("bitarray is too large to serialize", .{});
         const row = serialize.addHeader(serial_id, @intCast(ws.len + 1), state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@as(usize, @bitCast(self.length)));
@@ -230,7 +230,7 @@ pub const Bitarray = extern struct {
     }
 
     fn invalid() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized bitarray");
+        common.ValueError.raise("invalid serialized bitarray", .{});
     }
 };
 
@@ -431,8 +431,6 @@ fn tailMask(length: i64) u64 {
 pub const c = struct {
     pub extern var B_bitarrayG_methods: Class;
     pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
 };
 
 // What this file exports

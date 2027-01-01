@@ -57,16 +57,19 @@ pub const c_values = .{
 pub const c = struct {
     pub extern var B_tupleG_methods: Class;
     pub extern var B_strG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
+    pub extern var B_AssertionErrorG_methods: ErrorClass("B_AssertionError");
+    pub extern var B_MemoryErrorG_methods: ErrorClass("B_MemoryError");
+    pub extern var B_NotImplementedErrorG_methods: ErrorClass("B_NotImplementedError");
+    pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
+    pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
+    pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
+    pub extern var B_ZeroDivisionErrorG_methods: ErrorClass("B_ZeroDivisionError");
     pub extern var B_ShowD_BaseExceptionG_instance: Show;
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
     pub extern fn @"$sync_try"(body: *const fn (Word) callconv(.c) c_int, ctx: Word, tag: *c_int) ?*Exception;
     pub extern fn @"$DROP"() void;
-    pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
     pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
     pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
-    pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
     pub extern var acton__allocator: Allocator;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count1(size: usize) ?*anyopaque;
@@ -469,20 +472,57 @@ pub fn staticStr(comptime s: []const u8) Str {
     return .{ .class = &c.B_strG_methods, .nbytes = s.len, .nchars = s.len, .bytes = s.ptr };
 }
 
-// Raises the exception of class with message, one object for every raise, as
-// STATIC_EXCEPTION in exceptions.h makes it. A class with fields of its own,
-// such as IndexError, needs a larger object.
-pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
-    @branchHint(.cold);
-    const static = struct {
-        const str = staticStr(message);
-        var exception: Exception = .{
-            .class = class,
-            .error_message = &str,
-            .exception_show = &c.B_ShowD_BaseExceptionG_instance,
-        };
+// The builtin exceptions that Zig code raises, as in
+// ValueError.raise("n must not be negative, got {d}", .{n})
+pub const AssertionError = Raised(&c.B_AssertionErrorG_methods);
+pub const MemoryError = Raised(&c.B_MemoryErrorG_methods);
+pub const NotImplementedError = Raised(&c.B_NotImplementedErrorG_methods);
+pub const OSError = Raised(&c.B_OSErrorG_methods);
+pub const RuntimeError = Raised(&c.B_RuntimeErrorG_methods);
+pub const ValueError = Raised(&c.B_ValueErrorG_methods);
+pub const ZeroDivisionError = Raised(&c.B_ZeroDivisionErrorG_methods);
+
+// The raises of class, an ErrorClass
+fn Raised(comptime class: anytype) type {
+    return struct {
+        // Raises the exception with the message that std.fmt prints args to by
+        // format. Without args it is one object for every raise.
+        pub fn raise(comptime format: []const u8, args: anytype) noreturn {
+            @branchHint(.cold);
+            if (args.len > 0) {
+                raiseStr(strPrint(format, args));
+            } else {
+                const static = struct {
+                    var exception = object(std.fmt.comptimePrint(format, .{}));
+                };
+                c.@"$RAISE"(&static.exception);
+            }
+        }
+
+        // Raises a new exception with message, made as RAISE in common.h makes
+        // it
+        pub fn raiseStr(message: *Str) noreturn {
+            @branchHint(.cold);
+            const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), class, @sizeOf(Exception))));
+            _ = class.__init__(e, message);
+            // No write barrier: e is new and the witness is static (rts/wbar.h)
+            @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
+            c.@"$RAISE"(e);
+        }
+
+        // An exception for a static variable, with an ASCII message, as
+        // STATIC_EXCEPTION in exceptions.h makes it
+        pub fn object(comptime message: []const u8) Exception {
+            const static = struct {
+                const str = staticStr(message);
+            };
+            return .{
+                .class = &class.class,
+                .error_message = &static.str,
+                .exception_show = &c.B_ShowD_BaseExceptionG_instance,
+            };
+        }
     };
-    c.@"$RAISE"(&static.exception);
 }
 
 // Calls f(context), context a pointer, and gives the exception that it raises,
@@ -502,7 +542,7 @@ pub fn catching(context: anytype, comptime f: fn (@TypeOf(context)) void) ?*Exce
 }
 
 pub fn raiseNoMemory() noreturn {
-    raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
+    MemoryError.raise("memory allocation failed", .{});
 }
 
 // The start of the class struct of the exception name in the generated
@@ -515,39 +555,6 @@ fn ErrorClass(comptime name: []const u8) type {
         pub const c_start = "struct " ++ name ++ "G_class";
         pub const c_fields = .{ .class = "" };
     };
-}
-
-// Raises a new exception of class, an ErrorClass, with message, made as RAISE
-// in common.h makes it
-pub fn raiseNew(class: anytype, message: *Str) noreturn {
-    @branchHint(.cold);
-    const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), class, @sizeOf(Exception))));
-    _ = class.__init__(e, message);
-    // No write barrier: e is new and the witness is static (rts/wbar.h)
-    @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
-    c.@"$RAISE"(e);
-}
-
-// Raises a new ValueError with message
-pub fn raiseValueError(message: *Str) noreturn {
-    raiseNew(&c.B_ValueErrorG_methods, message);
-}
-
-// Raises a new RuntimeError with message
-pub fn raiseRuntimeError(message: *Str) noreturn {
-    raiseNew(&c.B_RuntimeErrorG_methods, message);
-}
-
-// Raises a new OSError with message
-pub fn raiseOSError(message: *Str) noreturn {
-    raiseNew(&c.B_OSErrorG_methods, message);
-}
-
-// Raises a new ValueError with the ASCII message
-pub fn raiseValueErrorText(comptime message: []const u8) noreturn {
-    @branchHint(.cold);
-    const text = comptime staticStr(message);
-    raiseValueError(@constCast(&text));
 }
 
 // Allocation //////////////////////////////////////////////////////////////////

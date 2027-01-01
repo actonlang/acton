@@ -119,7 +119,7 @@ pub const Complex = extern struct {
     }
 
     fn fromatom(_: ?*Atom) callconv(.c) *Complex {
-        common.raise(&c.B_NotImplementedErrorG_methods, "__fromatom__ not implemented for complex");
+        common.NotImplementedError.raise("__fromatom__ not implemented for complex", .{});
     }
 
     fn pow(a: *Complex, b: *Complex) callconv(.c) *Complex {
@@ -152,7 +152,7 @@ pub const Complex = extern struct {
 
     fn truediv(a: *Complex, b: *Complex) callconv(.c) *Complex {
         if (b.val.re == 0.0 and b.val.im == 0.0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "complex truediv: divisor is zero");
+            common.ZeroDivisionError.raise("complex truediv: divisor is zero", .{});
         return of(c.__divdc3(a.val.re, a.val.im, b.val.re, b.val.im));
     }
 
@@ -291,8 +291,6 @@ const HashableD_complex = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_complexG_methods: Class;
-    pub extern var B_NotImplementedErrorG_methods: Class;
-    pub extern var B_ZeroDivisionErrorG_methods: Class;
 
     pub extern fn cpow(a: Value, b: Value) Value;
     pub extern fn cabs(z: Value) f64;

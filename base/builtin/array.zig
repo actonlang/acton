@@ -76,9 +76,9 @@ pub const Array = extern struct {
     // the store of data has the barrier.
     fn initStorage(self: *Array, kind: ElementKind, length: i64, initial: Word) void {
         if (length < 0)
-            common.raise(&c.B_ValueErrorG_methods, "array length must be non-negative");
+            common.ValueError.raise("array length must be non-negative", .{});
         if (@as(u64, @intCast(length)) > max_words)
-            common.raise(&c.B_MemoryErrorG_methods, "array is too large");
+            common.MemoryError.raise("array is too large", .{});
 
         self.kind = kind;
         self.length = length;
@@ -171,7 +171,7 @@ pub const Array = extern struct {
     // row holds the kind, the length and the elements.
     pub fn __serialize__(self: *Array, state: *State) callconv(.c) void {
         if (self.length > std.math.maxInt(c_int) - 2)
-            common.raise(&c.B_ValueErrorG_methods, "array is too large to serialize");
+            common.ValueError.raise("array is too large to serialize", .{});
         const row = c.@"$add_header"(serial_id, self.length + 2, state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@backingInt(self.kind));
@@ -210,7 +210,7 @@ pub const Array = extern struct {
     }
 
     fn invalid() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized array");
+        common.ValueError.raise("invalid serialized array", .{});
     }
 };
 
@@ -329,7 +329,7 @@ const CollectionD_array = extern struct {
         const it = w.iter(iterable);
         while (it.next()) |value| {
             if (@as(u64, @intCast(result.length)) >= max_words or result.length == std.math.maxInt(i64))
-                common.raise(&c.B_MemoryErrorG_methods, "array is too large");
+                common.MemoryError.raise("array is too large", .{});
             const needed: usize = @intCast(result.length + 1);
             if (needed > capacity) {
                 var new_capacity: usize = if (capacity == 0) 16 else capacity;
@@ -342,7 +342,7 @@ const CollectionD_array = extern struct {
                 }
                 // No barrier: this code allocated result and holds it
                 const data = c.acton_realloc_atomic(result.data, new_capacity * @sizeOf(u64)) orelse
-                    common.raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
+                    common.MemoryError.raise("memory allocation failed", .{});
                 result.data = @ptrCast(@alignCast(data));
                 capacity = new_capacity;
             }
@@ -431,7 +431,7 @@ const max_words = std.math.maxInt(usize) / @sizeOf(u64);
 fn kindFor(wit: *Element) ElementKind {
     if (wit.class == @as(*const anyopaque, &c.B_ArrayElementD_intG_methods)) return .int;
     if (wit.class == @as(*const anyopaque, &c.B_ArrayElementD_floatG_methods)) return .float;
-    common.raise(&c.B_ValueErrorG_methods, "array element type must be int or float");
+    common.ValueError.raise("array element type must be int or float", .{});
 }
 
 // The values of x, a box of int or float: fromB_int and fromB_float
@@ -451,8 +451,6 @@ pub const c = struct {
     pub extern var B_ArrayElementD_floatG_methods: Class;
     pub extern var B_ShowD_intG_methods: Class;
     pub extern var B_ShowD_floatG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
     pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;

@@ -269,7 +269,7 @@ fn timeError(err: c_int) noreturn {
     @memcpy(buf[0..prefix.len], prefix);
     _ = c.uv_strerror_r(err, buf[prefix.len..].ptr, buf.len - prefix.len);
     c.log_log(log_warn, @src().file, @src().line, "%s", &buf);
-    common.raiseRuntimeError(c.actStrFromCStringCopy(&buf));
+    common.RuntimeError.raiseStr(c.actStrFromCStringCopy(&buf));
 }
 
 fn clock(id: ClockId) Timespec {

@@ -160,7 +160,7 @@ fn fail(self: *PerfLoop, comptime message: []const u8) noreturn {
     var state = @atomicLoad(u64, &self._state, .acquire);
     while (state & closed == 0)
         state = @cmpxchgStrong(u64, &self._state, state, state | invalid, .acq_rel, .acquire) orelse break;
-    common.raise(&common.c.B_ValueErrorG_methods.class, message);
+    common.ValueError.raise(message, .{});
 }
 
 // Phase 0 times nothing and phase 3 also counts what the runtime does
