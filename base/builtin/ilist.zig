@@ -26,7 +26,7 @@ const class_id = registration.id("ILIST_ID");
 
 // struct B_ilist, whose forms ilist.h describes
 pub const Ilist = extern struct {
-    class: *Class = &c.B_ilistG_methods,
+    class: *Class = &common.c.B_ilistG_methods,
     data: ?[*]const Word = null,
     part: ?*const anyopaque = null,
     length: i64 = 0,
@@ -75,7 +75,7 @@ pub const Ilist = extern struct {
 
     // Every form is restored flat
     pub fn __deserialize__(restored: ?*Ilist, state: *State) callconv(.c) *Ilist {
-        const self = restored orelse unfilled(Ilist, &c.B_ilistG_methods, state);
+        const self = restored orelse unfilled(Ilist, &common.c.B_ilistG_methods, state);
         const n: i64 = @bitCast(@intFromPtr(serialize.valDeserialize(state)));
         ilist_tree.checkLen(n);
         self.length = n;
@@ -254,7 +254,7 @@ pub const IteratorD_ilist = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_ilist", .descriptor = common.descriptor(IteratorD_ilist), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_ilist", .descriptor = common.descriptor(IteratorD_ilist), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = __init__,
         .__serialize__ = __serialize__,
         .__deserialize__ = __deserialize__,
@@ -397,8 +397,6 @@ const ShowD_ilist = extern struct {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_ilistG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern var B_CollectionD_ISequenceD_ilistG_instance: Iterable;
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
     pub extern const list_getitem_msg: Str;

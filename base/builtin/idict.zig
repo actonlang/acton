@@ -38,7 +38,7 @@ pub const Idict = extern struct {
     pub const c_fields = .{ .val = "" };
 
     // The operations, for both forms
-    pub const ops = hash_tree.Values(Idict, "idict", &c.B_idictG_methods);
+    pub const ops = hash_tree.Values(Idict, "idict", &common.c.B_idictG_methods);
     pub const Iter = ops.Iter;
     const Draft = Map.Draft;
 
@@ -79,7 +79,7 @@ pub const Idict = extern struct {
     }
 
     pub fn __deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
-        const d = serialize.restoredValue(Idict, &c.B_idictG_methods, restored, state);
+        const d = serialize.restoredValue(Idict, &common.c.B_idictG_methods, restored, state);
         dict.deserializeMap(&d.val, state.takeRow(), state, false);
         return d;
     }
@@ -194,7 +194,7 @@ pub fn iteratorClass(
         }
     };
     return .{
-        .class = .{ .name = name, .descriptor = common.descriptor(Value.Iter), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = name, .descriptor = common.descriptor(Value.Iter), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &own.init,
         .__serialize__ = write,
         .__deserialize__ = &own.deserialize,
@@ -220,7 +220,7 @@ pub fn itemsSource(wit: *Hashable, iterable: *anyopaque, source: *Idict) bool {
     } else {
         return false;
     }
-    source.class = &c.B_idictG_methods;
+    source.class = &common.c.B_idictG_methods;
     source.val.hashwit = wit;
     return true;
 }
@@ -238,7 +238,7 @@ const FreezeD_dict = opaque {
 
     // A flat idict with the entries of d in a table of its own
     pub fn freeze(_: ?*FreezeD_dict, d: *Dict) callconv(.c) *Idict {
-        const view: Idict = .{ .class = &c.B_idictG_methods, .val = dict.boxedMap(d) };
+        const view: Idict = .{ .class = &common.c.B_idictG_methods, .val = dict.boxedMap(d) };
         if (view.val.table != d.val.table) return Idict.ops.newValue(view.val);
         return Idict.ops.newValue(Idict.ops.copy(&view, 0));
     }
@@ -402,8 +402,6 @@ const ShowD_idict = extern struct {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_idictG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
 };
 

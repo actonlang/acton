@@ -57,7 +57,6 @@ pub const c = struct {
     pub extern fn acton_malloc(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count(size: usize, kind: c_int) ?*anyopaque;
-    pub extern fn free(p: ?*anyopaque) void;
     pub extern var B_HashableG_methods: Class;
     pub extern var B_HashableD_intG_witness: *HashableInt;
 };
@@ -447,7 +446,7 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
 // Frees copy, a malloc'd copy of the bytes of a node, and raises the
 // ValueError of message
 inline fn fail(copy: ?[*]u8, comptime message: []const u8) noreturn {
-    c.free(copy);
+    std.c.free(copy);
     common.ValueError.raise(message, .{});
 }
 
@@ -467,7 +466,7 @@ fn bytesToRows(bytes: [*]const u8, len: i64, copy: ?[*]u8) *Row {
         const blob_bytes = @as(i64, blob_size) * @sizeOf(Word);
         if (remaining < blob_bytes) fail(copy, "deserialize: truncated row data");
         const row = newRow(blob_size) orelse {
-            c.free(copy);
+            std.c.free(copy);
             common.raiseNoMemory();
         };
         row.next = null;
@@ -491,7 +490,7 @@ fn builtinDeserialize(data: *Bytes) callconv(.c) ?*Value {
     // The bytes of a node come from a malloc'd copy
     var copy: ?[*]u8 = null;
     const rows = bytesToRows(str.readBytes(data, &copy), data.nbytes, copy);
-    c.free(copy);
+    std.c.free(copy);
     return @ptrCast(deserialize(rows, null));
 }
 

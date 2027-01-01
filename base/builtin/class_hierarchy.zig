@@ -150,7 +150,7 @@ fn unmangleName(input: ?[*:0]u8) callconv(.c) ?[*:0]u8 {
 
 // The name of class as Acton writes it
 pub fn nameOf(class: *const Class) *Str {
-    return Str.copy(std.mem.span(unmangleName(@constCast(class.name)).?));
+    return Str.copyC(unmangleName(@constCast(class.name)).?);
 }
 
 // <name object at address>, the name without the prefix B_

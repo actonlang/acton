@@ -344,7 +344,7 @@ pub const IteratorD_bitset = extern struct {
     }
 
     var methods: IteratorClass = .{
-        .class = .{ .name = "B_IteratorD_bitset", .descriptor = common.descriptor(IteratorD_bitset), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_bitset", .descriptor = common.descriptor(IteratorD_bitset), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -555,7 +555,6 @@ fn tooLarge() noreturn {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_bitsetG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
 
     pub extern fn B_int_repr(x: *common.Int) *Str;
 };

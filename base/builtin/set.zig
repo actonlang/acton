@@ -47,7 +47,7 @@ pub const Set = extern struct {
 
     // A new set that holds s
     fn of(s: Slots) *Set {
-        return common.new(Set{ .class = &c.B_setG_methods, .val = s });
+        return common.new(Set{ .class = &common.c.B_setG_methods, .val = s });
     }
 
     pub fn __init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
@@ -67,8 +67,8 @@ pub const Set = extern struct {
     pub fn __deserialize__(restored: ?*Set, state: *State) callconv(.c) *Set {
         const row = state.takeRow();
         if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
-        const s = restored orelse common.cleared(Set, common.kindOf(Set), &c.B_setG_methods);
-        s.class = &c.B_setG_methods;
+        const s = restored orelse common.cleared(Set, common.kindOf(Set), &common.c.B_setG_methods);
+        s.class = &common.c.B_setG_methods;
         serialize.register(s, state);
         deserializeSlots(&s.val, row, state);
         return s;
@@ -220,7 +220,7 @@ pub const IteratorD_set = extern struct {
             break :it it;
         };
         const s: *Set = @ptrCast(@alignCast(common.stepDeserialize(state).?));
-        if (s.class != &c.B_setG_methods and s.class != &c.B_isetG_methods)
+        if (s.class != &common.c.B_setG_methods and s.class != &common.c.B_isetG_methods)
             common.ValueError.raise("set iterator source is not a set", .{});
         wbar.store(&it.src, s);
         it.nxt = @max(1, @as(u64, @bitCast(serialize.unboxed(state).val)));
@@ -228,7 +228,7 @@ pub const IteratorD_set = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_set", .descriptor = common.descriptor(IteratorD_set), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_set", .descriptor = common.descriptor(IteratorD_set), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -463,13 +463,6 @@ pub var table_classes: [64]hash_table.TableClass = Table.classes("set table");
 pub fn registerTables() callconv(.c) void {
     hash_table.registerScan(Table, &table_classes);
 }
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_setG_methods: Class;
-    pub extern var B_isetG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-};
 
 // What this file exports
 pub const c_exports = .{

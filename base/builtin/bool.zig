@@ -31,8 +31,8 @@ pub const Bool = extern struct {
     // The only boxes of bool, which toB_bool in bool.h returns. Nothing writes
     // them. The casts are for C, where a B_bool points to a struct that is not
     // const.
-    const true_box: Bool = .{ .class = &c.B_boolG_methods, .val = true };
-    const false_box: Bool = .{ .class = &c.B_boolG_methods, .val = false };
+    const true_box: Bool = .{ .class = &common.c.B_boolG_methods, .val = true };
+    const false_box: Bool = .{ .class = &common.c.B_boolG_methods, .val = false };
     const B_True: *Bool = @constCast(&true_box);
     const B_False: *Bool = @constCast(&false_box);
 
@@ -109,11 +109,6 @@ const HashableD_bool = opaque {
 fn defaultBool(_: ?*Value) callconv(.c) bool {
     return true;
 }
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_boolG_methods: Class;
-};
 
 // What this file exports
 pub const c_exports = .{

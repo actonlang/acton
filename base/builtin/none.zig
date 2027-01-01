@@ -37,7 +37,7 @@ pub const NoneType = extern struct {
     };
 
     var methods: Methods = .{
-        .class = .{ .name = "B_NoneType", .descriptor = common.descriptor(NoneType), .superclass = &c.B_valueG_methods },
+        .class = .{ .name = "B_NoneType", .descriptor = common.descriptor(NoneType), .superclass = &common.c.B_valueG_methods },
         .__init__ = &defaultInit,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -56,11 +56,6 @@ pub const NoneType = extern struct {
         _ = state.takeRow();
         return null;
     }
-};
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_valueG_methods: Class;
 };
 
 const none_text = common.staticStr("None");

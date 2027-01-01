@@ -169,11 +169,11 @@ pub const Zz = extern struct {
             .number => |k| setNumber(a, k.negative, k.base, k.digits),
             else => {
                 const why = lit.complaint(bytes);
-                c.free(copy);
+                std.c.free(copy);
                 common.ValueError.raiseStr(why);
             },
         }
-        c.free(copy);
+        std.c.free(copy);
     }
 
     // Sets a to the value of the digits of number
@@ -231,7 +231,7 @@ pub const Bigint = extern struct {
     // A new bigint of the value zero, which has no limbs: bsdnt allocates them
     // when an operation stores into it. Cleared fields are the zero of zz_init.
     fn fresh() *Bigint {
-        return common.cleared(Bigint, comptime common.kindOf(Bigint), &c.B_bigintG_methods);
+        return common.cleared(Bigint, comptime common.kindOf(Bigint), &common.c.B_bigintG_methods);
     }
 
     // A new bigint of one limb, word, and size 1 or -1
@@ -247,7 +247,7 @@ pub const Bigint = extern struct {
     const small: [256]Bigint = blk: {
         var t: [256]Bigint = undefined;
         for (&t, 0..) |*b, i| b.* = .{
-            .class = &c.B_bigintG_methods,
+            .class = &common.c.B_bigintG_methods,
             .val = .{ .n = @constCast(small_limbs[i..].ptr), .size = if (i == 0) 0 else 1, .alloc = 1 },
         };
         break :blk t;
@@ -280,7 +280,7 @@ pub const Bigint = extern struct {
             res.val.setFromStr(@ptrCast(@alignCast(a)), base);
             return res;
         }
-        if (common.isInstance(a, &c.B_bigintG_methods)) return @ptrCast(@alignCast(a));
+        if (common.isInstance(a, &common.c.B_bigintG_methods)) return @ptrCast(@alignCast(a));
         inline for (ints.types) |t| {
             const class = @extern(*Class, .{ .name = "B_" ++ t.name ++ "G_methods" });
             if (common.isInstance(a, class)) {
@@ -288,7 +288,7 @@ pub const Bigint = extern struct {
                 return if (comptime @typeInfo(t.T).int.signedness == .signed) of(v) else ofUnsigned(v);
             }
         }
-        if (common.isInstance(a, &c.B_floatG_methods)) {
+        if (common.isInstance(a, &common.c.B_floatG_methods)) {
             const x = @as(*Float, @ptrCast(@alignCast(a))).val;
             const fr = std.math.frexp(x);
             if (fr.exponent > 52) {
@@ -298,7 +298,7 @@ pub const Bigint = extern struct {
             // Out of range, the nearest i64, as float.zig converts
             return of(std.math.lossyCast(i64, x));
         }
-        if (common.isInstance(a, &c.B_boolG_methods))
+        if (common.isInstance(a, &common.c.B_boolG_methods))
             return of(@intFromBool(@as(*Bool, @ptrCast(@alignCast(a))).val));
         if (common.isInstance(a, &common.c.B_strG_methods)) {
             const res = fresh();
@@ -1028,10 +1028,6 @@ fn normalise(a: ?[*]const u64, m: i64) i64 {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_bigintG_methods: Class;
-    pub extern var B_floatG_methods: Class;
-    pub extern var B_boolG_methods: Class;
-
     pub extern fn zz_init_fit(r: *Zz, m: i64) void;
     pub extern fn zz_clear(r: *Zz) void;
     pub extern fn zz_fit(r: *Zz, m: i64) void;
@@ -1053,7 +1049,6 @@ pub const c = struct {
     pub extern fn nn_shl_c(a: [*]u64, b: [*]const u64, m: i64, bits: i64, ci: u64) u64;
     pub extern fn nn_shr_c(a: [*]u64, b: [*]const u64, m: i64, bits: i64, ci: u64) u64;
 
-    pub extern fn free(p: ?*anyopaque) void;
     pub extern fn exit(status: c_int) noreturn;
     pub extern fn log2(x: f64) f64;
     pub extern fn log10(x: f64) f64;

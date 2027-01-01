@@ -43,7 +43,7 @@ pub const Float = extern struct {
     // GC_I_PTRFREE. Keep the two in step. toB_float is static inline, which
     // Zig cannot call.
     pub inline fn box(x: f64) *Float {
-        return common.new(Float{ .class = &c.B_floatG_methods, .val = x });
+        return common.new(Float{ .class = &common.c.B_floatG_methods, .val = x });
     }
 
     // The atom a as a float
@@ -52,10 +52,10 @@ pub const Float = extern struct {
             const class = @extern(*Class, .{ .name = "B_" ++ t.name ++ "G_methods" });
             if (common.isInstance(a, class)) return @floatFromInt(int.value(t.T, a));
         }
-        if (common.isInstance(a, &c.B_bigintG_methods)) return fromBigint(&@as(*bigint.Bigint, @ptrCast(@alignCast(a))).val);
-        if (common.isInstance(a, &c.B_floatG_methods)) return @as(*Float, @ptrCast(@alignCast(a))).val;
-        if (common.isInstance(a, &c.B_boolG_methods)) return if (@as(*Bool, @ptrCast(@alignCast(a))).val) 1.0 else 0.0;
-        if (common.isInstance(a, &c.B_strG_methods)) return fromStr(@ptrCast(@alignCast(a)));
+        if (common.isInstance(a, &common.c.B_bigintG_methods)) return fromBigint(&@as(*bigint.Bigint, @ptrCast(@alignCast(a))).val);
+        if (common.isInstance(a, &common.c.B_floatG_methods)) return @as(*Float, @ptrCast(@alignCast(a))).val;
+        if (common.isInstance(a, &common.c.B_boolG_methods)) return if (@as(*Bool, @ptrCast(@alignCast(a))).val) 1.0 else 0.0;
+        if (common.isInstance(a, &common.c.B_strG_methods)) return fromStr(@ptrCast(@alignCast(a)));
         common.ValueError.raise("float(): unsupported atom type", .{});
     }
 
@@ -86,13 +86,13 @@ pub const Float = extern struct {
     fn fromStr(s: *Str) f64 {
         var small: [64]u8 = undefined;
         const n: usize = @intCast(s.nbytes);
-        const cs: [*]u8 = if (n < small.len) &small else @ptrCast(c.malloc(n + 1) orelse common.raiseNoMemory());
+        const cs: [*]u8 = if (n < small.len) &small else @ptrCast(std.c.malloc(n + 1) orelse common.raiseNoMemory());
         str.copyAll(s, cs);
         cs[n] = 0;
         var end: [*:0]u8 = undefined;
         const x = c.strtod(@ptrCast(cs), &end);
         const parsed = @intFromPtr(end) - @intFromPtr(cs);
-        if (cs != @as([*]u8, &small)) c.free(cs);
+        if (cs != @as([*]u8, &small)) std.c.free(cs);
         if (parsed > 0 and parsed == n) return x;
         common.ValueError.raise("float_fromatom(): invalid str literal for type float", .{});
     }
@@ -257,14 +257,7 @@ const HashableD_float = opaque {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_floatG_methods: Class;
-    pub extern var B_bigintG_methods: Class;
-    pub extern var B_boolG_methods: Class;
-    pub extern var B_strG_methods: Class;
-
     pub extern fn strtod(s: [*:0]const u8, end: *[*:0]u8) f64;
-    pub extern fn malloc(size: usize) ?*anyopaque;
-    pub extern fn free(p: ?*anyopaque) void;
     pub extern fn pow(x: f64, y: f64) f64;
     pub extern fn exp(x: f64) f64;
     pub extern fn log(x: f64) f64;

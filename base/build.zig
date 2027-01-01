@@ -40,6 +40,7 @@ fn addCChecks(b: *std.Build, lib: *std.Build.Step.Compile, gc_options: *std.Buil
             // The text comes out the same, and Debug compiles the fastest
             .optimize = .Debug,
             .strip = true,
+            .link_libc = true,
         }),
     });
     checks.root_module.addOptions("acton_gc_config", gc_options);

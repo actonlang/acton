@@ -216,7 +216,6 @@ const Pure = extern struct {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_ExceptionG_methods: Class;
     pub extern var B_ShowD_ExceptionG_methods: common.Opaque("struct B_ShowD_ExceptionG_class");
     pub extern var B_ShowD_IndexErrorG_witness: *common.Opaque("struct B_ShowD_IndexError");
     pub extern var B_ShowD_KeyErrorG_witness: *common.Opaque("struct B_ShowD_KeyError");
@@ -335,7 +334,7 @@ fn HiddenClass(comptime name: []const u8, comptime Object: type, comptime Init: 
 // The class struct of a hidden exception, with the descriptor of its objects
 fn hiddenClass(comptime C: type, comptime Object: type, comptime name: [:0]const u8, init: anytype, write: anytype, read: anytype) C {
     return .{
-        .class = .{ .name = name, .descriptor = common.descriptor(Object), .superclass = &c.B_ExceptionG_methods },
+        .class = .{ .name = name, .descriptor = common.descriptor(Object), .superclass = &common.c.B_ExceptionG_methods },
         .__init__ = init,
         .__serialize__ = write,
         .__deserialize__ = read,

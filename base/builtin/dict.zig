@@ -433,7 +433,7 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         }
 
         const template: Methods = .{
-            .class = .{ .name = name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
+            .class = .{ .name = name, .descriptor = common.descriptor(Self), .superclass = &common.c.B_IteratorG_methods },
             .__init__ = __init__,
             .__serialize__ = __serialize__,
             .__deserialize__ = __deserialize__,
@@ -455,7 +455,7 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
 // src, a dict, an idict or null, as a dict
 fn sourceOf(src: Word) ?*Dict {
     const d: *Dict = @ptrCast(@alignCast(src orelse return null));
-    if (d.class != &c.B_dictG_methods and d.class != &c.B_idictG_methods)
+    if (d.class != &c.B_dictG_methods and d.class != &common.c.B_idictG_methods)
         common.ValueError.raise("dict iterator source is not a dict", .{});
     return d;
 }
@@ -783,8 +783,6 @@ pub fn registerTables() callconv(.c) void {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_dictG_methods: Class;
-    pub extern var B_idictG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
 };
 
 // What this file exports

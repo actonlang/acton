@@ -15,6 +15,8 @@ const int = @import("int.zig");
 const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
 const str = @import("str.zig");
+const uv = @import("uv.zig");
+const rts = @import("rts.zig");
 
 const Class = common.Class;
 const Str = common.Str;
@@ -24,40 +26,20 @@ const Action = function.Action;
 const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
 const File = common.Opaque("FILE");
-pub const Loop = common.Opaque("uv_loop_t");
-pub const Handle = common.Opaque("uv_handle_t");
-pub const Stream = common.Opaque("uv_stream_t");
+const Loop = uv.Loop;
+const Handle = uv.Handle;
+const Stream = uv.Stream;
 const Tty = common.Opaque("uv_tty_t");
-pub const Pipe = common.Opaque("uv_pipe_t");
-pub const Tcp = common.Opaque("uv_tcp_t");
+const Pipe = uv.Pipe;
+const Tcp = uv.Tcp;
+const FsReq = uv.FsReq;
+const UvBuf = uv.Buf;
+const HandleType = uv.HandleType;
 
 const windows = builtin.os.tag == .windows;
 
-// uv_fs_t in uv.h, which Zig reads through functions of libuv
-pub const FsReq = extern struct {
-    words: [if (windows) 57 else 55]u64,
-
-    pub const c_type = "uv_fs_t";
-};
-
-// uv_os_sock_t in uv.h
-pub const OsSock = if (windows) usize else c_int;
-
 // The values of C constants
 pub const c_values = .{
-    .{ "UV_EOF", uv_eof },
-    .{ "UV_ENOMEM", uv_enomem },
-    .{ "UV_ENOENT", uv_enoent },
-    .{ "UV_ENOBUFS", uv_enobufs },
-    .{ "UV_UNKNOWN_HANDLE", @intFromEnum(HandleType.unknown) },
-    .{ "UV_PROCESS", @intFromEnum(HandleType.process) },
-    .{ "UV_FILE", @intFromEnum(HandleType.file) },
-    .{ "UV_TTY", @intFromEnum(HandleType.tty) },
-    .{ "UV_NAMED_PIPE", @intFromEnum(HandleType.named_pipe) },
-    .{ "UV_TCP", @intFromEnum(HandleType.tcp) },
-    .{ "UV_TIMER", @intFromEnum(HandleType.timer) },
-    .{ "UV_UDP", @intFromEnum(HandleType.udp) },
-    .{ "LOG_ERROR", log_error_level },
     .{ "B_WorldCapG_GCKIND", @intFromEnum(common.kindOf(WorldCap)) },
 } ++ term.c_values;
 
@@ -66,33 +48,18 @@ pub const c = struct {
     pub extern var B_WorldCapG_methods: Class;
     pub extern var return_val: c_int;
     pub extern fn rts_shutdown() void;
-    pub extern fn pin_actor_affinity() void;
-    pub extern fn get_uv_loop() *Loop;
-    pub extern fn alloc_buffer(handle: *Handle, size: usize, buf: *UvBuf) void;
-    pub extern fn io_close(handle: *Handle) void;
-    pub extern fn log_log(level: c_int, file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) void;
-    pub extern fn acton_malloc_rescanned(size: usize) ?*anyopaque;
-    pub extern fn malloc(size: usize) ?*anyopaque;
-    pub extern fn free(p: ?*anyopaque) void;
     pub extern fn isatty(fd: c_int) c_int;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
 
-    pub extern fn uv_strerror(err: c_int) [*:0]const u8;
     pub extern fn uv_os_getenv(name: [*:0]const u8, buffer: [*:0]u8, size: *usize) c_int;
     pub extern fn uv_os_setenv(name: [*:0]const u8, value: [*:0]const u8) c_int;
     pub extern fn uv_os_unsetenv(name: [*:0]const u8) c_int;
     pub extern fn uv_guess_handle(file: c_int) HandleType;
-    pub extern fn uv_handle_size(t: HandleType) usize;
     pub extern fn uv_tty_init(loop: *Loop, tty: *Tty, fd: c_int, readable: c_int) c_int;
-    pub extern fn uv_pipe_init(loop: *Loop, pipe: *Pipe, ipc: c_int) c_int;
     pub extern fn uv_pipe_open(pipe: *Pipe, file: c_int) c_int;
-    pub extern fn uv_tcp_init(loop: *Loop, tcp: *Tcp) c_int;
-    pub extern fn uv_tcp_open(tcp: *Tcp, sock: OsSock) c_int;
-    pub extern fn uv_read_start(stream: *Stream, alloc_cb: *const fn (*Handle, usize, *UvBuf) callconv(.c) void, read_cb: *const fn (*Stream, isize, *const UvBuf) callconv(.c) void) c_int;
+    pub extern fn uv_tcp_open(tcp: *Tcp, sock: uv.OsSock) c_int;
     pub extern fn uv_buf_init(base: ?[*]c_char, len: c_uint) UvBuf;
-    pub extern fn uv_fs_read(loop: *Loop, req: *FsReq, file: c_int, bufs: [*]const UvBuf, nbufs: c_uint, offset: i64, cb: *const fn (*FsReq) callconv(.c) void) c_int;
     pub extern fn uv_fs_get_result(req: *const FsReq) isize;
-    pub extern fn uv_fs_req_cleanup(req: *FsReq) void;
 };
 
 // Stdio ///////////////////////////////////////////////////////////////////////
@@ -106,14 +73,14 @@ fn writeStr(to_stderr: bool, s: *Str) void {
     var copy: ?[*]u8 = null;
     const p = str.readBytes(s, &copy);
     _ = c.fwrite(p, 1, @intCast(s.nbytes), streams.get(to_stderr));
-    c.free(copy);
+    std.c.free(copy);
 }
 
 fn writeBytes(to_stderr: bool, b: *Bytes) void {
     var copy: ?[*]u8 = null;
     const p = str.readBytes(b, &copy);
     _ = c.fwrite(p, 1, @intCast(b.nbytes), streams.get(to_stderr));
-    c.free(copy);
+    std.c.free(copy);
 }
 
 // struct B_Stdio in the generated __builtin__.h, which Zig only points to
@@ -172,10 +139,10 @@ pub const Stdio = opaque {
         if (stdin_reading) return R.proceed(cont, null);
         // This should be the only call in Stdio that uses the libuv loop, so it
         // is safe to pin affinity here (and not earlier).
-        c.pin_actor_affinity();
-        const r = startStdin(c.get_uv_loop());
+        rts.c.pin_actor_affinity();
+        const r = startStdin(rts.c.get_uv_loop());
         if (r < 0) {
-            c.log_log(log_error_level, @src().file, line(@src()), "Unable to read stdin: %s", c.uv_strerror(r));
+            rts.log(@src(), .err, "Unable to read stdin: {s}", .{uv.c.uv_strerror(r)});
             endStdin();
         }
         return R.proceed(cont, null);
@@ -367,49 +334,6 @@ const term = if (windows) struct {
 var stdin_cb: ?*Action = null;
 var stdin_reading = false;
 
-// uv_buf_t in uv.h, whose members are in another order on Windows
-pub const UvBuf = if (windows) extern struct {
-    len: c_ulong,
-    base: ?[*]u8,
-
-    pub const c_name = "uv_buf_t";
-} else extern struct {
-    base: ?[*]u8,
-    len: usize,
-
-    pub const c_name = "uv_buf_t";
-};
-
-// uv_handle_type in uv.h, of the kinds that base uses
-pub const HandleType = enum(c_uint) {
-    unknown = 0,
-    named_pipe = 7,
-    process = 10,
-    tcp = 12,
-    timer = 13,
-    tty = 14,
-    udp = 15,
-    file = 17,
-    _,
-};
-
-pub const uv_eof = -4095;
-const uv_enomem = if (windows) -4057 else -12;
-const uv_enoent = if (windows) -4058 else -2;
-const uv_enobufs = switch (builtin.os.tag) {
-    .windows => -4060,
-    .macos => -55,
-    else => -105,
-};
-
-// LOG_ERROR in rts/log.h
-const log_error_level = 4;
-
-// The line of src, for log_log
-fn line(comptime src: std.builtin.SourceLocation) c_int {
-    return src.line;
-}
-
 // A regular file or a character device such as /dev/null is always readable,
 // so libuv cannot poll it. uv_fs_read runs each read() on the libuv thread
 // pool and then calls readStdinFile on the loop. libuv joins the thread pool
@@ -436,39 +360,39 @@ fn readStdin(stream: *Stream, nread: isize, buf: *const UvBuf) callconv(.c) void
     if (nread > 0) {
         deliverStdin(buf.base.?, nread);
     } else if (nread < 0) {
-        if (nread != uv_eof)
-            c.log_log(log_error_level, @src().file, line(@src()), "Error reading stdin: %s", c.uv_strerror(@intCast(nread)));
-        c.io_close(@ptrCast(stream));
+        if (nread != uv.eof)
+            rts.log(@src(), .err, "Error reading stdin: {s}", .{uv.c.uv_strerror(@intCast(nread))});
+        rts.c.io_close(@ptrCast(stream));
         endStdin();
     }
 }
 
 fn readStdinFileNext(loop: *Loop) c_int {
     const buf = c.uv_buf_init(@ptrCast(stdin_file_buf), stdin_file_buf_size);
-    return c.uv_fs_read(loop, &stdin_file_req, 0, @ptrCast(&buf), 1, -1, readStdinFile);
+    return uv.c.uv_fs_read(loop, &stdin_file_req, 0, @ptrCast(&buf), 1, -1, readStdinFile);
 }
 
 fn readStdinFile(req: *FsReq) callconv(.c) void {
     const nread = c.uv_fs_get_result(req);
-    c.uv_fs_req_cleanup(req);
+    uv.c.uv_fs_req_cleanup(req);
     if (nread > 0) {
         deliverStdin(stdin_file_buf.?, nread);
-        const r = readStdinFileNext(c.get_uv_loop());
+        const r = readStdinFileNext(rts.c.get_uv_loop());
         if (r == 0) return;
-        c.log_log(log_error_level, @src().file, line(@src()), "Error reading stdin: %s", c.uv_strerror(r));
+        rts.log(@src(), .err, "Error reading stdin: {s}", .{uv.c.uv_strerror(r)});
     } else if (nread < 0) {
-        c.log_log(log_error_level, @src().file, line(@src()), "Error reading stdin: %s", c.uv_strerror(@intCast(nread)));
+        rts.log(@src(), .err, "Error reading stdin: {s}", .{uv.c.uv_strerror(@intCast(nread))});
     }
-    c.free(stdin_file_buf);
+    std.c.free(stdin_file_buf);
     stdin_file_buf = null;
     endStdin();
 }
 
 fn startStdinFile(loop: *Loop) c_int {
-    stdin_file_buf = @ptrCast(c.malloc(stdin_file_buf_size) orelse return uv_enomem);
+    stdin_file_buf = @ptrCast(std.c.malloc(stdin_file_buf_size) orelse return uv.enomem);
     const r = readStdinFileNext(loop);
     if (r < 0) {
-        c.free(stdin_file_buf);
+        std.c.free(stdin_file_buf);
         stdin_file_buf = null;
         return r;
     }
@@ -480,7 +404,7 @@ fn startStdinFile(loop: *Loop) c_int {
 // and writes pointers into it, so it is rescanned memory. io_close keeps a
 // closed handle alive until libuv has closed it.
 pub fn newHandle(comptime T: type, t: HandleType) *T {
-    return @ptrCast(c.acton_malloc_rescanned(c.uv_handle_size(t)).?);
+    return @ptrCast(rts.c.acton_malloc_rescanned(uv.c.uv_handle_size(t)).?);
 }
 
 fn startStdin(loop: *Loop) c_int {
@@ -498,27 +422,27 @@ fn startStdin(loop: *Loop) c_int {
         .named_pipe => {
             const pipe = newHandle(Pipe, t);
             h = @ptrCast(pipe);
-            r = c.uv_pipe_init(loop, pipe, 0);
+            r = uv.c.uv_pipe_init(loop, pipe, 0);
             if (r < 0) return r;
             r = c.uv_pipe_open(pipe, 0);
         },
         .tcp => {
             const tcp = newHandle(Tcp, t);
             h = @ptrCast(tcp);
-            r = c.uv_tcp_init(loop, tcp);
+            r = uv.c.uv_tcp_init(loop, tcp);
             if (r < 0) return r;
             r = c.uv_tcp_open(tcp, 0);
         },
         else => {
-            c.log_log(log_error_level, @src().file, line(@src()), "Unable to read stdin: it is not a terminal, pipe, TCP socket or file");
+            rts.log(@src(), .err, "Unable to read stdin: it is not a terminal, pipe, TCP socket or file", .{});
             endStdin();
             return 0;
         },
     }
     if (r == 0)
-        r = c.uv_read_start(@ptrCast(h), c.alloc_buffer, readStdin);
+        r = uv.c.uv_read_start(@ptrCast(h), rts.c.alloc_buffer, readStdin);
     if (r < 0) {
-        c.io_close(h);
+        rts.c.io_close(h);
         return r;
     }
     stdin_reading = true;
@@ -560,7 +484,7 @@ pub const EnvVar = opaque {
     // an error
     fn check(r: c_int, comptime doing: []const u8, name: [*:0]const u8) void {
         if (r < 0)
-            common.RuntimeError.raise("Failed to " ++ doing ++ " the environment variable {s}: {s}", .{ name, c.uv_strerror(r) });
+            common.RuntimeError.raise("Failed to " ++ doing ++ " the environment variable {s}: {s}", .{ name, uv.c.uv_strerror(r) });
     }
 
     pub fn getenvbG_local(_: *EnvVar, cont: ?*Cont, name: *Bytes) callconv(.c) R {
@@ -570,8 +494,8 @@ pub const EnvVar = opaque {
         var value: [*]u8 = &buf;
         var size: usize = buf.len;
         var r = c.uv_os_getenv(n, @ptrCast(value), &size);
-        if (r == uv_enoent) return R.proceed(cont, null);
-        if (r == uv_enobufs) {
+        if (r == uv.enoent) return R.proceed(cont, null);
+        if (r == uv.enobufs) {
             // size is now the size that the value needs
             value = common.pointerFree(u8, size).ptr;
             r = c.uv_os_getenv(n, @ptrCast(value), &size);

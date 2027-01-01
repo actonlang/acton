@@ -287,7 +287,7 @@ pub const IteratorD_bitarray = extern struct {
     }
 
     var methods: IteratorClass = .{
-        .class = .{ .name = "B_IteratorD_bitarray", .descriptor = common.descriptor(IteratorD_bitarray), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_bitarray", .descriptor = common.descriptor(IteratorD_bitarray), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -430,7 +430,6 @@ fn tailMask(length: i64) u64 {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_bitarrayG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
 };
 
 // What this file exports

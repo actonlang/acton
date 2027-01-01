@@ -62,7 +62,7 @@ pub const List = extern struct {
     // A flat ilist shares data and length with List, but has a pointer
     // where the capacity would be. Its elements are always boxed.
     inline fn readTag(l: *const List) i64 {
-        return if (l.class == &c.B_ilistG_methods) 0 else l.tag();
+        return if (l.class == &common.c.B_ilistG_methods) 0 else l.tag();
     }
 
     pub inline fn room(l: *const List) i64 {
@@ -698,13 +698,13 @@ pub const IteratorD_list = extern struct {
     // read.
     fn sourceOf(src: Word) ?*List {
         const l: *List = @ptrCast(@alignCast(src orelse return null));
-        if (l.class != &c.B_listG_methods and l.class != &c.B_ilistG_methods)
+        if (l.class != &c.B_listG_methods and l.class != &common.c.B_ilistG_methods)
             common.ValueError.raise("list iterator source is not a list", .{});
         return l;
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_list", .descriptor = common.descriptor(IteratorD_list), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_list", .descriptor = common.descriptor(IteratorD_list), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -891,8 +891,6 @@ const ShowD_list = extern struct {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_listG_methods: Class;
-    pub extern var B_ilistG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern const list_getitem_msg: Str;
 };
 

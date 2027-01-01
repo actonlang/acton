@@ -21,6 +21,7 @@ const hasher = @import("hasher.zig");
 const int = @import("int.zig");
 const format = @import("str_format.zig");
 const str = @import("str.zig");
+const rts = @import("rts.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -45,7 +46,6 @@ pub const c = struct {
     pub extern var B_IntegralD_u64G_methods: Class;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
-    pub extern fn get_self() ?*common.Actor;
 };
 
 // The values of C constants
@@ -141,7 +141,7 @@ pub fn @"type"(a: ?*class_hierarchy.Value) callconv(.c) *Str {
 
 // The id of the actor that runs
 pub fn actorid() callconv(.c) *Str {
-    return common.strPrint("{d}", .{c.get_self().?.fields.globkey});
+    return common.strPrint("{d}", .{rts.c.get_self().?.fields.globkey});
 }
 
 // Text of values //////////////////////////////////////////////////////////////

@@ -61,7 +61,7 @@ pub const Array = extern struct {
     }
 
     fn new(wit: *Element, length: i64, initial: Word) callconv(.c) *Array {
-        const self = common.cleared(Array, comptime common.kindOf(Array), &c.B_arrayG_methods);
+        const self = common.cleared(Array, comptime common.kindOf(Array), &common.c.B_arrayG_methods);
         self.initStorage(kindFor(wit), length, initial);
         return self;
     }
@@ -184,10 +184,10 @@ pub const Array = extern struct {
     // registered under its row before the row of its elements is read.
     pub fn __deserialize__(restored: ?*Array, state: *State) callconv(.c) *Array {
         const self = if (restored) |r| r: {
-            r.class = &c.B_arrayG_methods;
+            r.class = &common.c.B_arrayG_methods;
             break :r r;
         } else self: {
-            const a = common.cleared(Array, comptime common.kindOf(Array), &c.B_arrayG_methods);
+            const a = common.cleared(Array, comptime common.kindOf(Array), &common.c.B_arrayG_methods);
             serialize.register(a, state);
             break :self a;
         };
@@ -272,7 +272,7 @@ pub const IteratorD_array = extern struct {
     }
 
     var methods: IteratorClass = .{
-        .class = .{ .name = "B_IteratorD_array", .descriptor = common.descriptor(IteratorD_array), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_array", .descriptor = common.descriptor(IteratorD_array), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -341,7 +341,7 @@ const CollectionD_array = extern struct {
                     new_capacity *= 2;
                 }
                 // No barrier: this code allocated result and holds it
-                const data = c.acton_realloc_atomic(result.data, new_capacity * @sizeOf(u64)) orelse
+                const data = common.c.acton_realloc_atomic(result.data, new_capacity * @sizeOf(u64)) orelse
                     common.MemoryError.raise("memory allocation failed", .{});
                 result.data = @ptrCast(@alignCast(data));
                 capacity = new_capacity;
@@ -445,15 +445,12 @@ fn floatOf(x: Word) f64 {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_arrayG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern var B_ArrayElementD_intG_methods: Class;
     pub extern var B_ArrayElementD_floatG_methods: Class;
     pub extern var B_ShowD_intG_methods: Class;
     pub extern var B_ShowD_floatG_methods: Class;
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
 };
 

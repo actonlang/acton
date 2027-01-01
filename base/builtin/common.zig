@@ -56,7 +56,18 @@ pub const c_values = .{
 // What this file uses of C
 pub const c = struct {
     pub extern var B_tupleG_methods: Class;
+    pub extern var B_IteratorG_methods: Class;
+    pub extern var B_ExceptionG_methods: Class;
+    pub extern var B_arrayG_methods: Class;
+    pub extern var B_bigintG_methods: Class;
+    pub extern var B_boolG_methods: Class;
+    pub extern var B_floatG_methods: Class;
+    pub extern var B_idictG_methods: Class;
+    pub extern var B_ilistG_methods: Class;
+    pub extern var B_isetG_methods: Class;
+    pub extern var B_setG_methods: Class;
     pub extern var B_strG_methods: Class;
+    pub extern var B_valueG_methods: Class;
     pub extern var B_AssertionErrorG_methods: ErrorClass("B_AssertionError");
     pub extern var B_MemoryErrorG_methods: ErrorClass("B_MemoryError");
     pub extern var B_NotImplementedErrorG_methods: ErrorClass("B_NotImplementedError");
@@ -71,6 +82,7 @@ pub const c = struct {
     pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
     pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
     pub extern var acton__allocator: Allocator;
+    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count1(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count2(size: usize) ?*anyopaque;

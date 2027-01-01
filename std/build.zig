@@ -49,6 +49,7 @@ fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, acton_zig: *std.
             // The text comes out the same, and Debug compiles the fastest
             .optimize = .Debug,
             .strip = true,
+            .link_libc = true,
         }),
     });
     var files = ArrayList(u8).empty;

@@ -39,14 +39,14 @@ pub const Iset = extern struct {
     pub const c_fields = .{ .val = "" };
 
     // The operations, for both forms
-    pub const ops = hash_tree.Values(Iset, "iset", &c.B_isetG_methods);
+    pub const ops = hash_tree.Values(Iset, "iset", &common.c.B_isetG_methods);
     pub const Iter = ops.Iter;
 
     // A flat iset of the elements of iterable: iterable itself if it is one
     fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Iset {
         if (wit != null and iterable != null) {
             if (view(hashwit, iterable.?)) |s| {
-                if (s.class == &c.B_isetG_methods and !s.val.isChanged()) return s;
+                if (s.class == &common.c.B_isetG_methods and !s.val.isChanged()) return s;
             }
         }
         return ops.newValue(set.collected(hashwit, wit, iterable));
@@ -61,7 +61,7 @@ pub const Iset = extern struct {
     // hashwit does. A set has the fields of a flat iset.
     pub fn view(hashwit: *Hashable, x: *anyopaque) ?*Iset {
         const s: *Iset = @ptrCast(@alignCast(x));
-        if (s.class != &c.B_setG_methods and s.class != &c.B_isetG_methods) return null;
+        if (s.class != &common.c.B_setG_methods and s.class != &common.c.B_isetG_methods) return null;
         return if (hash_table.sameHashing(hashwit, s.val.hashwit)) s else null;
     }
 
@@ -71,7 +71,7 @@ pub const Iset = extern struct {
     }
 
     pub fn __deserialize__(restored: ?*Iset, state: *State) callconv(.c) *Iset {
-        const s = serialize.restoredValue(Iset, &c.B_isetG_methods, restored, state);
+        const s = serialize.restoredValue(Iset, &common.c.B_isetG_methods, restored, state);
         set.deserializeSlots(&s.val, state.takeRow(), state);
         return s;
     }
@@ -364,12 +364,6 @@ const Hashes = struct {
         h.sum +%= hash;
         h.xors ^= hash +% odd;
     }
-};
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_setG_methods: Class;
-    pub extern var B_isetG_methods: Class;
 };
 
 // What this file exports

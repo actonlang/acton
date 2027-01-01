@@ -41,7 +41,7 @@ pub const Tuple = extern struct {
     };
 
     var methods: Methods = .{
-        .class = .{ .name = "tuple", .descriptor = common.descriptor(Tuple), .superclass = &c.B_valueG_methods },
+        .class = .{ .name = "tuple", .descriptor = common.descriptor(Tuple), .superclass = &common.c.B_valueG_methods },
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
     };
@@ -111,11 +111,6 @@ pub const Tuple = extern struct {
         }
         return Str.bracketed('(', reprs, ')');
     }
-};
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_valueG_methods: Class;
 };
 
 pub const c_exports = .{

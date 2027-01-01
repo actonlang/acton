@@ -12,6 +12,8 @@ const int = @import("int.zig");
 const Float = @import("float.zig").Float;
 const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
+const uv = @import("uv.zig");
+const rts = @import("rts.zig");
 
 const Word = common.Word;
 const Str = common.Str;
@@ -23,8 +25,8 @@ const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
 const EnvRTS = common.Opaque("struct B_EnvRTS");
 const Dict = @import("dict.zig").Dict;
-const Loop = common.Opaque("uv_loop_t");
-const Handle = common.Opaque("uv_handle_t");
+const Loop = uv.Loop;
+const Handle = uv.Handle;
 
 // ACTON_GC_THREADS in acton_gc_config.h: whether the collector has threads
 const gc_threads = !builtin.cpu.arch.isWasm();
@@ -41,7 +43,6 @@ pub const c_values = .{
     .{ "GC_VDB_PROC", backends[4].flag },
     .{ "GC_VDB_SOFT", backends[5].flag },
     .{ "GC_VDB_UFFDWP", backends[6].flag },
-    .{ "UV_TCP", uv_tcp },
 } ++ dir.c_values;
 
 // What this file uses of C
@@ -82,15 +83,9 @@ pub const c = struct {
     pub extern fn uv_os_uname(system: *Utsname) c_int;
     pub extern fn uv_cpu_info(cpus: *?[*]CpuInfo, count: *c_int) c_int;
     pub extern fn uv_free_cpu_info(cpus: ?[*]CpuInfo, count: c_int) void;
-    pub extern fn uv_sleep(msec: c_uint) void;
     pub extern fn uv_walk(loop: *Loop, cb: *const fn (*Handle, ?*anyopaque) callconv(.c) void, arg: ?*anyopaque) void;
-    pub extern fn uv_handle_get_type(handle: *const Handle) c_uint;
-    pub extern fn uv_handle_type_name(t: c_uint) [*:0]const u8;
-    pub extern fn uv_handle_get_data(handle: *const Handle) ?*anyopaque;
-    pub extern fn uv_is_closing(handle: *const Handle) c_int;
+    pub extern fn uv_handle_type_name(t: uv.HandleType) [*:0]const u8;
 
-    pub extern fn get_uv_loop() *Loop;
-    pub extern fn set_actor_affinity(wthread_id: c_int) void;
     pub extern fn rts_perf_read(sample: *PerfSample) void;
     pub extern fn rts_perf_peak_rss(bytes: *u64) bool;
     pub extern fn rts_perf_backend() [*:0]const u8;
@@ -499,15 +494,15 @@ fn perfInfo(_: *EnvRTS) callconv(.c) *Dict {
     setItem(info, str("status"), str(c.rts_perf_status()));
     var system: Utsname = undefined;
     if (c.uv_os_uname(&system) == 0) {
-        setItem(info, str("os"), Str.copy(std.mem.span(@as([*:0]const u8, @ptrCast(&system.sysname)))));
-        setItem(info, str("release"), Str.copy(std.mem.span(@as([*:0]const u8, @ptrCast(&system.release)))));
-        setItem(info, str("arch"), Str.copy(std.mem.span(@as([*:0]const u8, @ptrCast(&system.machine)))));
+        setItem(info, str("os"), Str.copyC(@ptrCast(&system.sysname)));
+        setItem(info, str("release"), Str.copyC(@ptrCast(&system.release)));
+        setItem(info, str("arch"), Str.copyC(@ptrCast(&system.machine)));
     }
     var cpus: ?[*]CpuInfo = null;
     var count: c_int = 0;
     if (c.uv_cpu_info(&cpus, &count) == 0) {
         if (count > 0)
-            setItem(info, str("cpu"), Str.copy(std.mem.span(cpus.?[0].model)));
+            setItem(info, str("cpu"), Str.copyC(cpus.?[0].model));
         c.uv_free_cpu_info(cpus, count);
     }
     return info;
@@ -543,7 +538,7 @@ fn sleep(_: *EnvRTS, sleep_time: f64) callconv(.c) ?*NoneType {
         while (nanosleep(&ts, &ts) != 0) {}
     } else {
         const ms = @as(u64, @bitCast(ts.tv_sec)) *% 1000 +% @as(u64, @bitCast(@as(i64, ts.tv_nsec))) / 1000000;
-        c.uv_sleep(@truncate(ms));
+        uv.c.uv_sleep(@truncate(ms));
     }
     return null;
 }
@@ -552,21 +547,20 @@ fn sleep(_: *EnvRTS, sleep_time: f64) callconv(.c) ?*NoneType {
 // name of their type and for a TCP handle the actor that owns it
 fn walkHandle(handle: *Handle, arg: ?*anyopaque) callconv(.c) void {
     const d: *Dict = @ptrCast(@alignCast(arg.?));
-    const t = c.uv_handle_get_type(handle);
+    const t = uv.c.uv_handle_get_type(handle);
     // A closing handle has no actor, and its data may hold the cell of
     // io_close
-    const actor: usize = if (t == uv_tcp and c.uv_is_closing(handle) == 0)
-        @intFromPtr(c.uv_handle_get_data(handle))
+    const actor: usize = if (t == .tcp and uv.c.uv_is_closing(handle) == 0)
+        @intFromPtr(uv.c.uv_handle_get_data(handle))
     else
         0;
     setItem(d, u64Box(@intFromPtr(handle)), Tuple.of(&.{ str(c.uv_handle_type_name(t)), u64Box(actor) }));
 }
 
-const uv_tcp = 12;
 
 fn rtsIoHandles() callconv(.c) *Dict {
     const d = newDict(c.B_HashableD_u64G_witness);
-    c.uv_walk(c.get_uv_loop(), walkHandle, d);
+    c.uv_walk(rts.c.get_uv_loop(), walkHandle, d);
     return d;
 }
 
@@ -677,7 +671,7 @@ pub const WorkerMonitor = extern struct {
 
 // Pin the worker monitor to its worker
 fn workerMonitorInit(self: *WorkerMonitor, cont: ?*Cont) callconv(.c) R {
-    c.set_actor_affinity(@truncate(self.wthread_id));
+    rts.c.set_actor_affinity(@truncate(self.wthread_id));
     return R.proceed(cont, null);
 }
 

@@ -204,6 +204,11 @@ pub const Str = extern struct {
         return res;
     }
 
+    // A str of a copy of the C string text
+    pub fn copyC(text: [*:0]const u8) *Str {
+        return copy(std.mem.span(text));
+    }
+
     // s, new and with room for n bytes or more, as the str of the UTF-8 that
     // lies in its first n bytes, or the shared str of that text
     pub fn filled(s: *Str, n: usize) *Str {
@@ -865,12 +870,9 @@ pub const max_str_len: i64 = std.math.maxInt(i64) / 8;
 // What this file uses of C
 pub const c = struct {
     // The classes of the objects that the methods make
-    pub extern var B_strG_methods: Class;
     pub extern var B_bytesG_methods: Class;
     pub extern var B_bytearrayG_methods: Class;
-    pub extern var B_arrayG_methods: Class;
     pub extern var B_CollectionG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
 
     pub extern var B_ShowD_strG_witness: *Show;
     pub extern var B_ShowD_bytesG_witness: *Show;
@@ -878,9 +880,6 @@ pub const c = struct {
     pub extern var B_CollectionD_SequenceD_listG_witness: *Iterable;
     pub extern var B_CollectionD_ISequenceD_ilistG_witness: *Iterable;
 
-    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
-
-    pub extern fn malloc(size: usize) ?*anyopaque;
     pub extern fn memcmp(a: *const anyopaque, b: *const anyopaque, n: usize) c_int;
 
     pub extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
@@ -932,7 +931,7 @@ inline fn eqlBytes(a: []const u8, b: []const u8) bool {
 // The class of T, a str, bytes or bytearray
 pub inline fn classOf(comptime T: type) *Class {
     return switch (T) {
-        Str => &c.B_strG_methods,
+        Str => &common.c.B_strG_methods,
         Bytes => &c.B_bytesG_methods,
         Bytearray => &c.B_bytearrayG_methods,
         else => comptime unreachable,
@@ -1043,7 +1042,7 @@ pub inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
 
 // The memory at p, pointer-free data or null for none, resized to n bytes
 fn resized(p: ?[*]u8, n: usize) [*]u8 {
-    return @ptrCast(c.acton_realloc_atomic(p, n) orelse common.raiseNoMemory());
+    return @ptrCast(common.c.acton_realloc_atomic(p, n) orelse common.raiseNoMemory());
 }
 
 // Fills out with copies of its first n bytes, twice as many each time
@@ -3833,7 +3832,7 @@ const Values = struct {
     }
 
     fn fill(values: *Values, wit: *Iterable, iterable: *anyopaque) void {
-        if (common.isInstance(iterable, &c.B_arrayG_methods)) {
+        if (common.isInstance(iterable, &common.c.B_arrayG_methods)) {
             const array: *Array = @ptrCast(@alignCast(iterable));
             if (array.kind == .int)
                 return values.fillFromArray(array);
@@ -3987,7 +3986,7 @@ fn LeafIterator(comptime T: type) type {
         }
 
         var methods: Methods = .{
-            .class = .{ .name = acton_name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
+            .class = .{ .name = acton_name, .descriptor = common.descriptor(Self), .superclass = &common.c.B_IteratorG_methods },
             .__init__ = &__init__,
             .__serialize__ = &__serialize__,
             .__deserialize__ = &__deserialize__,
@@ -4047,7 +4046,7 @@ const IteratorD_bytearray = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_bytearray", .descriptor = common.descriptor(IteratorD_bytearray), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_bytearray", .descriptor = common.descriptor(IteratorD_bytearray), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -4374,7 +4373,7 @@ fn Conversions(comptime T: type) type {
 pub fn readBytes(s: anytype, copy_out: *volatile ?[*]u8) [*]const u8 {
     if (!isNode(s))
         return bytesOf(s);
-    const res: [*]u8 = @ptrCast(c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
+    const res: [*]u8 = @ptrCast(std.c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
     copy_out.* = res;
     copyAll(s, res);
     return res;

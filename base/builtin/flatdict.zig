@@ -457,7 +457,7 @@ const FlatdictIterator = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_flatdict_iterator", .descriptor = common.descriptor(FlatdictIterator), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_flatdict_iterator", .descriptor = common.descriptor(FlatdictIterator), .superclass = &common.c.B_IteratorG_methods },
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
         .__next__ = &__next__,
@@ -613,7 +613,6 @@ const BoolD_flatdict = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_flatdictG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
 };
 
 // What this file exports

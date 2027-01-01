@@ -14,6 +14,8 @@ const int = @import("int.zig");
 const streams = @import("builtin_functions.zig").streams;
 const wbar = @import("../rts/wbar.zig");
 const str = @import("str.zig");
+const uv = @import("uv.zig");
+const rts = @import("rts.zig");
 
 const Word = common.Word;
 const Str = common.Str;
@@ -21,14 +23,14 @@ const Bytes = common.Bytes;
 const Cont = function.Cont;
 const Action = function.Action;
 const R = function.R;
-const Loop = env.Loop;
-const Handle = env.Handle;
-const Stream = env.Stream;
-const Pipe = env.Pipe;
-const UvBuf = env.UvBuf;
+const Loop = uv.Loop;
+const Handle = uv.Handle;
+const Stream = uv.Stream;
+const Pipe = uv.Pipe;
+const UvBuf = uv.Buf;
 const Msg = common.Opaque("struct B_Msg");
 const File = common.Opaque("FILE");
-const WriteReq = common.Opaque("uv_write_t");
+const WriteReq = uv.Write;
 
 const windows = builtin.os.tag == .windows;
 
@@ -71,58 +73,25 @@ const uv_inherit_fd = 0x02;
 const uv_readable_pipe = 0x10;
 const uv_writable_pipe = 0x20;
 
-const uv_ecanceled = switch (builtin.os.tag) {
-    .windows => -4081,
-    .macos => -89,
-    else => -125,
-};
-
 const sigterm = 15;
-
-// LOG_WARN in rts/log.h
-const log_warn = 3;
 
 pub const c_values = .{
     .{ "UV_CREATE_PIPE", uv_create_pipe },
     .{ "UV_INHERIT_FD", uv_inherit_fd },
     .{ "UV_READABLE_PIPE", uv_readable_pipe },
     .{ "UV_WRITABLE_PIPE", uv_writable_pipe },
-    .{ "UV_ECANCELED", uv_ecanceled },
     .{ "SIGTERM", sigterm },
-    .{ "LOG_WARN", log_warn },
 };
 
 pub const c = struct {
-    pub extern fn get_uv_loop() *Loop;
-    pub extern fn pin_actor_affinity() void;
-    pub extern fn log_log(level: c_int, file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) void;
-    pub extern fn malloc(size: usize) ?*anyopaque;
     pub extern fn fflush(stream: *File) c_int;
     pub extern fn B_ProcessD__report_exit(self: *Process, exit_code: i64, term_signal: i64) ?*Msg;
 
-    pub extern fn alloc_buffer(handle: *Handle, size: usize, buf: *UvBuf) void;
-    pub extern fn io_close(handle: *Handle) void;
-    pub extern fn io_request_free(request: *anyopaque) void;
-    pub extern fn io_stream_write(stream: *Stream, data: [*]c_char, len: usize, owner: *anyopaque, cb: *const fn (*WriteReq, c_int) callconv(.c) void) c_int;
-
-    pub extern fn uv_strerror(err: c_int) [*:0]const u8;
-    pub extern fn uv_handle_get_data(handle: *const Handle) ?*anyopaque;
-    pub extern fn uv_handle_set_data(handle: *Handle, data: ?*anyopaque) void;
-    pub extern fn uv_handle_get_type(handle: *const Handle) env.HandleType;
-    pub extern fn uv_is_closing(handle: *const Handle) c_int;
-    pub extern fn uv_pipe_init(loop: *Loop, pipe: *Pipe, ipc: c_int) c_int;
-    pub extern fn uv_read_start(stream: *Stream, alloc_cb: *const fn (*Handle, usize, *UvBuf) callconv(.c) void, read_cb: *const fn (*Stream, isize, *const UvBuf) callconv(.c) void) c_int;
     pub extern fn uv_spawn(loop: *Loop, handle: *Handler, options: *const Options) c_int;
     pub extern fn uv_process_get_pid(handle: *const Handler) c_int;
     pub extern fn uv_process_kill(handle: *Handler, signum: c_int) c_int;
     pub extern fn uv_kill(pid: c_int, signum: c_int) c_int;
 };
-
-const Src = std.builtin.SourceLocation;
-
-fn warn(src: Src, message: [*:0]const u8) void {
-    c.log_log(log_warn, src.file, @intCast(src.line), "%s", message);
-}
 
 // The children to terminate at exit ///////////////////////////////////////////
 
@@ -143,8 +112,8 @@ fn addTerminateSlot(pid: c_int) ?*TerminateSlot {
     while (slot) |s| : (slot = s.next) {
         if (@cmpxchgStrong(c_int, &s.pid, 0, pid, .seq_cst, .seq_cst) == null) return s;
     }
-    const s: *TerminateSlot = @ptrCast(@alignCast(c.malloc(@sizeOf(TerminateSlot)) orelse {
-        c.log_log(log_warn, @src().file, @src().line, "Out of memory, process %d will not get SIGTERM at exit", pid);
+    const s: *TerminateSlot = @ptrCast(@alignCast(std.c.malloc(@sizeOf(TerminateSlot)) orelse {
+        rts.log(@src(), .warn, "Out of memory, process {d} will not get SIGTERM at exit", .{pid});
         return null;
     }));
     s.* = .{ .pid = pid, .next = @atomicLoad(?*TerminateSlot, &terminate_slots, .seq_cst) };
@@ -176,13 +145,13 @@ const Child = struct {
     terminate_slot: ?*TerminateSlot,
 
     fn of(handle: anytype) *Child {
-        return @ptrCast(@alignCast(c.uv_handle_get_data(@ptrCast(handle)).?));
+        return @ptrCast(@alignCast(uv.c.uv_handle_get_data(@ptrCast(handle)).?));
     }
 
     fn newPipe(inherit: bool) ?*Pipe {
         if (inherit) return null;
         const pipe = env.newHandle(Pipe, .named_pipe);
-        _ = c.uv_pipe_init(c.get_uv_loop(), pipe, 0);
+        _ = uv.c.uv_pipe_init(rts.c.get_uv_loop(), pipe, 0);
         return pipe;
     }
 
@@ -190,7 +159,7 @@ const Child = struct {
     // or writes, or file descriptor fd of this program
     fn container(self: *Child, fd: c_int, pipe: ?*Pipe, flags: c_uint) Container {
         const p = pipe orelse return .{ .flags = uv_inherit_fd, .data = .{ .fd = fd } };
-        c.uv_handle_set_data(@ptrCast(p), self);
+        uv.c.uv_handle_set_data(@ptrCast(p), self);
         return .{ .flags = uv_create_pipe | flags, .data = .{ .stream = @ptrCast(p) } };
     }
 
@@ -198,14 +167,14 @@ const Child = struct {
     // done_writing
     fn closePipe(pipe: ?*Pipe) void {
         const handle: *Handle = @ptrCast(pipe orelse return);
-        if (c.uv_is_closing(handle) == 0) c.io_close(handle);
+        if (uv.c.uv_is_closing(handle) == 0) rts.c.io_close(handle);
     }
 
     fn exited(handle: *Handler, exit_status: i64, term_signal: c_int) callconv(.c) void {
         const self = of(handle);
         if (self.terminate_slot) |s| @atomicStore(c_int, &s.pid, 0, .seq_cst);
         closePipe(self.stdin);
-        c.io_close(@ptrCast(handle));
+        rts.c.io_close(@ptrCast(handle));
 
         const process = self.process;
         process._p = null;
@@ -227,11 +196,11 @@ const Child = struct {
                 const on_data = @field(self, "on_" ++ name);
                 if (nread > 0) {
                     _ = on_data.call2(self.process, Bytes.copy(@as([*]const u8, @ptrCast(buf.base.?))[0..@intCast(nread)]));
-                } else if (nread == env.uv_eof) {
-                    c.io_close(@ptrCast(stream));
+                } else if (nread == uv.eof) {
+                    rts.c.io_close(@ptrCast(stream));
                     _ = on_data.call2(self.process, null);
                 } else if (nread < 0) {
-                    warn(@src(), "Error reading from " ++ name);
+                    rts.log(@src(), .warn, "Error reading from " ++ name, .{});
                 }
             }
         };
@@ -241,17 +210,17 @@ const Child = struct {
     // None at once: this program reads nothing from it.
     fn startReading(self: *Child, comptime name: [:0]const u8) void {
         if (@field(self, name)) |pipe| {
-            _ = c.uv_read_start(@ptrCast(pipe), c.alloc_buffer, Reader(name).read);
+            _ = uv.c.uv_read_start(@ptrCast(pipe), rts.c.alloc_buffer, Reader(name).read);
         } else {
             _ = @field(self, "on_" ++ name).call2(self.process, null);
         }
     }
 
     fn written(req: *WriteReq, status: c_int) callconv(.c) void {
-        c.io_request_free(req);
+        rts.c.io_request_free(req);
         // UV_ECANCELED: stdin was closed with the write still queued
-        if (status < 0 and status != uv_ecanceled)
-            c.log_log(log_warn, @src().file, @src().line, "Error writing to stdin of process: %s", c.uv_strerror(status));
+        if (status < 0 and status != uv.ecanceled)
+            rts.log(@src(), .warn, "Error writing to stdin of process: {s}", .{uv.c.uv_strerror(status)});
     }
 };
 
@@ -298,7 +267,7 @@ pub const Process = extern struct {
     // Reports through on_error that the process name did not start
     fn notStarted(self: *Process, cont: ?*Cont, name: []const u8, reason: [*:0]const u8) R {
         const message = common.strPrint("Failed to spawn process '{s}': {s}", .{ name, reason });
-        c.log_log(log_warn, @src().file, @src().line, "%.*s", @as(c_int, @intCast(message.nbytes)), message.bytes);
+        rts.log(@src(), .warn, "{f}", .{message});
         _ = self.on_error.call2(self, message);
         return R.proceed(cont, null);
     }
@@ -312,7 +281,7 @@ pub const Process = extern struct {
     }
 
     pub fn _create_processG_local(self: *Process, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
 
         const cmd = self.cmd.elements();
         if (cmd.len == 0) return self.notStarted(cont, "<empty command>", "empty command");
@@ -358,7 +327,7 @@ pub const Process = extern struct {
             .terminate_slot = null,
         };
         _ = common.keep(child);
-        c.uv_handle_set_data(@ptrCast(handler), child);
+        uv.c.uv_handle_set_data(@ptrCast(handler), child);
         wbar.store(&self._p, handler);
 
         var stdio = [_]Container{
@@ -383,15 +352,15 @@ pub const Process = extern struct {
             _ = c.fflush(streams.get(true));
         }
 
-        const r = c.uv_spawn(c.get_uv_loop(), handler, &options);
+        const r = c.uv_spawn(rts.c.get_uv_loop(), handler, &options);
         if (r != 0) {
             self._p = null;
             const handle: *Handle = @ptrCast(handler);
-            if (c.uv_handle_get_type(handle) != .unknown and c.uv_is_closing(handle) == 0) c.io_close(handle);
+            if (uv.c.uv_handle_get_type(handle) != .unknown and uv.c.uv_is_closing(handle) == 0) rts.c.io_close(handle);
             Child.closePipe(stdin);
             Child.closePipe(stdout);
             Child.closePipe(stderr);
-            return self.notStarted(cont, std.mem.span(args[0].?), c.uv_strerror(r));
+            return self.notStarted(cont, std.mem.span(args[0].?), uv.c.uv_strerror(r));
         }
         // The exit handler runs on this loop, after this returns, and frees
         // the slot
@@ -407,11 +376,11 @@ pub const Process = extern struct {
     // process does not run or inherits stdin
     fn stdinFor(self: *Process, comptime request: []const u8) ?*Pipe {
         const handler = self._p orelse {
-            warn(@src(), "Process is not running, ignoring " ++ request ++ " request");
+            rts.log(@src(), .warn, "Process is not running, ignoring " ++ request ++ " request", .{});
             return null;
         };
         return Child.of(handler).stdin orelse {
-            warn(@src(), "Process stdin is inherited, ignoring " ++ request ++ " request");
+            rts.log(@src(), .warn, "Process stdin is inherited, ignoring " ++ request ++ " request", .{});
             return null;
         };
     }
@@ -424,7 +393,7 @@ pub const Process = extern struct {
 
     pub fn pidG_local(self: *Process, cont: ?*Cont) callconv(.c) R {
         const handler = self._p orelse {
-            warn(@src(), "Process is not running, ignoring PID request");
+            rts.log(@src(), .warn, "Process is not running, ignoring PID request", .{});
             return R.proceed(cont, null);
         };
         return R.proceed(cont, int.boxed(@as(i64, c.uv_process_get_pid(handler))));
@@ -434,7 +403,7 @@ pub const Process = extern struct {
         if (self._p) |handler| {
             _ = c.uv_process_kill(handler, @truncate(signum));
         } else {
-            warn(@src(), "Process is not running, ignoring signal request");
+            rts.log(@src(), .warn, "Process is not running, ignoring signal request", .{});
         }
         return R.proceed(cont, null);
     }
@@ -442,9 +411,9 @@ pub const Process = extern struct {
     pub fn writeG_local(self: *Process, cont: ?*Cont, data: *Bytes) callconv(.c) R {
         const stdin = self.stdinFor("write") orelse return R.proceed(cont, null);
         const flat = common.bytesData(data);
-        const r = c.io_stream_write(@ptrCast(stdin), @ptrCast(@constCast(flat.ptr)), flat.len, self, Child.written);
+        const r = rts.c.io_stream_write(@ptrCast(stdin), @ptrCast(@constCast(flat.ptr)), flat.len, self, Child.written);
         if (r != 0)
-            c.log_log(log_warn, @src().file, @src().line, "Error writing to stdin of process: %s", c.uv_strerror(r));
+            rts.log(@src(), .warn, "Error writing to stdin of process: {s}", .{uv.c.uv_strerror(r)});
         return R.proceed(cont, null);
     }
 };

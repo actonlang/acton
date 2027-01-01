@@ -5,6 +5,7 @@ const common = @import("../builtin/common.zig");
 const class_hierarchy = @import("../builtin/class_hierarchy.zig");
 const registration = @import("../builtin/registration.zig");
 const slice = @import("../builtin/slice.zig");
+const rts = @import("../builtin/rts.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -20,11 +21,11 @@ pub const Message = opaque {
     pub const c_name = "struct loggingQ_Message";
 
     pub fn _get_actor_id(_: *Message) callconv(.c) i64 {
-        return c.get_self().?.fields.globkey;
+        return rts.c.get_self().?.fields.globkey;
     }
 
     pub fn _get_actor_class(_: *Message) callconv(.c) *Str {
-        return class_hierarchy.nameOf(c.get_self().?.fields.class);
+        return class_hierarchy.nameOf(rts.c.get_self().?.fields.class);
     }
 };
 
@@ -34,7 +35,6 @@ fn Box(comptime name: []const u8) type {
 }
 
 pub const c = struct {
-    pub extern fn get_self() ?*common.Actor;
     pub extern const B_None_str: *Str;
     pub extern var B_ShowD_strG_witness: *Box("B_ShowD_str");
     pub extern fn B_valueD___repr__(value: *Box("B_value")) *Str;
