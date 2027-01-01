@@ -589,7 +589,7 @@ compilerTests =
               [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
               , ("nested_arg",both), ("pick",["float"])
               , ("unrelated",[]), ("forwarding",[]), ("after_loop",[])
-              , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",[])
+              , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",both)
               , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
               , ("subtract",both), ("ordered",both), ("decrement",both) ]
             mapM_ (checkSelection "steps" steps)
@@ -598,9 +598,18 @@ compilerTests =
               [ ("sum_ratios",both), ("divide_into",both), ("above",both)
               , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
             mapM_ (checkSelection "kernels" kernels)
-              [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[]) ]
+              [ ("total",both), ("dot",both), ("scale",both), ("rows",both), ("general",[])
+              , ("list_sum",both), ("list_indexed",both), ("list_once",[]), ("scalar_sum",both)
+              , ("without_protocol",[]), ("unsupported",[]), ("loop_index",[])
+              , ("list_count",both), ("list_ratio",["float"]) ]
             assertBool "workers are private" (not ("_worker_" `isInfixOf` header))
             assertBool "no clones in forwarding module" (not ("_worker_forward" `isInfixOf` caller))
+            let listSum = body "kernels" kernels "list_sum"
+            assertBool "list sum keeps generic addition" ("__add__" `isInfixOf` listSum)
+            forM_ [("int","IntegralD_int"), ("float","RealFloatD_float")] $ \(ty,root) -> do
+              let worker = body "kernels" kernels ("U_" ++ ty ++ "_worker_list_sum")
+              assertBool ("list sum checks the " ++ ty ++ " Plus witness") (witness root `isInfixOf` listSum)
+              assertBool ("list sum uses direct " ++ ty ++ " addition") (not ("__add__" `isInfixOf` worker))
             forM_ ["total","dot","scale","rows"] $ \name -> do
               let entry = body "kernels" kernels name
               assertBool (name ++ " keeps its generic loop") ("__getitem__" `isInfixOf` entry)

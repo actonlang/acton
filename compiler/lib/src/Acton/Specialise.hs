@@ -67,8 +67,11 @@ candidate Def{dname=Name{}, qbinds=qs, pos=p, kwd=KwdNIL, ann=Just result,
     [a] <- pure [v | QBind v _ <- qs, tvkind v /= KLength]
     guard (tvkind a == KType)
     ps <- params p
-    -- Reject unrelated polymorphic functions before walking their bodies.
-    guard (any (\(n,t) -> isWitness n && t == tCon (TC qnArrayElement [tVar a])) ps)
+    -- A protocol witness for A can identify the concrete type at entry.
+    -- Each worker still needs a useful loop and guards for every witness.
+    let forElement (n,TCon _ (TC _ (receiver:_))) = isWitness n && receiver == tVar a
+        forElement _ = False
+    guard (any forElement ps)
     let writes = assigned b
     guard (all (\(n,_) -> not (isWitness n) || n `notElem` writes) ps)
     return (a,ps,result)

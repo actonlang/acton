@@ -22,12 +22,29 @@ The Zig generator emits private functions in the same `.zig` module as
 ## Selection
 
 The pass considers top-level pure and mutating functions with one element
-type variable `A` of kind Type and any number of length variables. It
-requires `ArrayElement`. The other supported builtin constraints are
-`Eq`, `Ord`, `Plus`, `Times[A]`, `Minus`, `Div[float]` and `Div[A]`.
-An unsupported constraint such as `Show` leaves the function generic.
+type variable `A` of kind Type and any number of length variables. At least
+one protocol witness must have `A` as its receiver. The supported builtin
+constraints are `ArrayElement`, `Eq`, `Ord`, `Plus`, `Times[A]`, `Minus`,
+`Div[float]` and `Div[A]`. An unsupported constraint such as `Show` leaves
+the function generic.
 
-For instance, copying elements needs no arithmetic on `A`.
+For example, the `Plus` witness alone lets the compiler select a worker for
+this sum, even when the caller is in another module.
+
+```acton
+def list_sum[A(Plus)](xs: list[A]) -> A:
+    total: A = Plus.__zero__()
+    for x in xs:
+        total = total + x
+    return total
+```
+
+The numeric workers unbox each element and keep the running total unboxed.
+The list keeps its usual boxed storage. A call with a list of strings uses
+the original polymorphic loop. The same selection rule applies to arithmetic
+on scalar parameters in a loop.
+
+Conversely, copying array elements needs no arithmetic on `A`.
 
 ```acton
 mut def copy_n[A(ArrayElement)](dst: array[A], src: array[A], n: int):

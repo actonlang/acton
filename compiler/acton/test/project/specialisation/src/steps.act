@@ -26,8 +26,8 @@ def fold[A(ArrayElement, Plus, Step)](a: array[A], b: array[A], n: int) -> A:
     return total
 
 
-# No indexing or other arithmetic to trigger worker selection.
-def accumulate[A(ArrayElement, Step)](x: A, y: A, acc: A, n: int) -> A:
+# The local Step witness alone must identify the worker.
+def accumulate[A(Step)](x: A, y: A, acc: A, n: int) -> A:
     for i in range(n):
         acc = Step.advance(x, y, acc)
     return acc
@@ -72,6 +72,8 @@ def check():
     b[1] = 1.0 - delta
     if fold(a, b, 2) != -(delta * delta) or forwarded(a, b, 0.0, 2) != -(delta * delta):
         raise ValueError("lost fused rounding")
+    if accumulate(a[1], b[1], -1.0, 1) != -(delta * delta):
+        raise ValueError("wrong float step")
     if alternate(a) != 37.0:
         raise ValueError("ignored alternate witness")
     ints: array[int] = array(3, 4)

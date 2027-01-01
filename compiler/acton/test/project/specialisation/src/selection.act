@@ -192,8 +192,8 @@ mut def check():
     subtract(src, 2)
     if src[0] != 3 or src[2] != 7 or decrement(7, 2, 3) != 1:
         raise ValueError("integer subtraction")
-    if ratio(src, 3, 3) != 1 or no_element(5, 1, 2) != 3:
-        raise ValueError("division comparison or generic subtraction")
+    if ratio(src, 3, 3) != 1 or no_element(5, 1, 2) != 3 or no_element(2.5, 0.5, 2) != 1.5:
+        raise ValueError("division comparison or scalar subtraction")
     floats: array[float] = array(3, -0.0)
     floats[0] = float("nan")
     floats[2] = 1.5
