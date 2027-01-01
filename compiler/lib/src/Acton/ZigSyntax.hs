@@ -45,7 +45,7 @@ data Expr                           = Id Ident                              -- a
                                     | If Expr Expr Expr
                                     | Enum Ident                            -- .name
                                     | Fields (Maybe Expr) [(Ident,Expr)]    -- T{ .name = e } or .{ .name = e }
-                                    | Items [Expr]                          -- .{ e, e }
+                                    | Items [Expr]                          -- .{ e, e } or .{e}
                                     | Rows Expr [Expr]                      -- T{ e, e }, each on a line of its own
                                     | FnType [Expr] Expr                    -- a function with the calling convention of C
                                     | Struct String [Decl]                  -- a type, with the words in front of its members
@@ -570,6 +570,7 @@ expr ns ind need e
                                         If a b c -> str "if (" . whole a . str ") " . expr ns ind 1 b . str " else " . whole c
                                         Enum x -> str "." . str (member ns x)
                                         Fields t fs -> maybe (str ".") whole t . braces [ str "." . str (member ns x) . str " = " . whole a | (x,a) <- fs ]
+                                        Items [e] -> str ".{" . whole e . str "}"
                                         Items es -> str "." . braces (map whole es)
                                         Rows t es -> whole t . braced ind (foldr (.) id [ line (ind+4) (expr ns (ind+4) 0 a . str ",") | a <- es ])
                                         FnType ts t -> str "fn (" . list ts . str ") callconv(.c) " . whole t

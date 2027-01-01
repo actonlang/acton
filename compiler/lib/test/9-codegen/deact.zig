@@ -21,7 +21,7 @@ var W_445module: ?*rt.ShowTuple = null;
 fn L_1C_2cont(cb: ?*rt.action, C_cont: ?*rt.Cont, C_3res: i64) callconv(.c) rt.R {
     const C_1pre: i64 = C_3res;
     const v: i64 = C_1pre;
-    const m: ?*B.Msg = rt.callAction(cb, .{ B.int.box(2) });
+    const m: ?*B.Msg = rt.callAction(cb, .{B.int.box(2)});
     _ = &m;
     const N_1tmp: i64 = v *% 10;
     return rt.R_CONT(C_cont, B.int.box(N_1tmp));
@@ -42,7 +42,7 @@ fn L_2ContD___deserialize__(self: ?*rt.Cont, state: ?*rt.State) callconv(.c) *rt
 var L_2ContG_methods: rt.ContClass = undefined;
 
 fn L_3C_4cont(W_Apa_191: ?*B.Show, C_cont: ?*rt.Cont, _: ?*rt.NoneType) callconv(.c) rt.R {
-    _ = B.print(W_Apa_191, rt.newTuple(&.{ rt.str("Apa") }), rt.str(" "), rt.str("\x0a"), false, false);
+    _ = B.print(W_Apa_191, rt.newTuple(&.{rt.str("Apa")}), rt.str(" "), rt.str("\x0a"), false, false);
     return rt.R_CONT(C_cont, null);
 }
 
@@ -345,7 +345,7 @@ fn L_18C_6cont(W_Apa_455: ?*B.Show, a: ?*Apa, self: ?*main, W_Apa_397: ?*B.Show,
     const r: i64 = C_7res;
     _ = B.print(W_Apa_455, rt.newTuple(&.{ rt.str("r ="), B.int.box(r) }), rt.str(" "), rt.str("\x0a"), false, false);
     _ = a.?.class.compute.?(a, @ptrCast(@alignCast(L_20action.new(W_Apa_455, self))));
-    _ = B.print(W_Apa_397, rt.newTuple(&.{ rt.str("main") }), rt.str(" "), rt.str("\x0a"), false, false);
+    _ = B.print(W_Apa_397, rt.newTuple(&.{rt.str("main")}), rt.str(" "), rt.str("\x0a"), false, false);
     return rt.R_CONT(C_cont, null);
 }
 
@@ -417,28 +417,28 @@ const Apa = extern struct {
 
     fn setupG_local(_: ?*Apa, C_cont: ?*rt.Cont, cb: ?*rt.action) callconv(.c) rt.R {
         const W_Apa_10: ?*B.Show = @ptrCast(@alignCast(W_349module));
-        _ = B.print(W_Apa_10, rt.newTuple(&.{ rt.str("setup") }), rt.str(" "), rt.str("\x0a"), false, false);
-        _ = rt.callAction(cb, .{ B.int.box(0) });
+        _ = B.print(W_Apa_10, rt.newTuple(&.{rt.str("setup")}), rt.str(" "), rt.str("\x0a"), false, false);
+        _ = rt.callAction(cb, .{B.int.box(0)});
         return rt.R_CONT(C_cont, null);
     }
 
     fn computeG_local(_: ?*Apa, C_cont: ?*rt.Cont, cb: ?*rt.action) callconv(.c) rt.R {
         const W_Apa_55: ?*B.Show = @ptrCast(@alignCast(W_349module));
-        _ = B.print(W_Apa_55, rt.newTuple(&.{ rt.str("compute") }), rt.str(" "), rt.str("\x0a"), false, false);
+        _ = B.print(W_Apa_55, rt.newTuple(&.{rt.str("compute")}), rt.str(" "), rt.str("\x0a"), false, false);
         const N_function: ?*rt.action = cb;
-        return rt.AWAIT(rt.closure(L_2Cont, &L_2ContG_methods.methods, .{ cb, C_cont }), rt.callAction(N_function, .{ B.int.box(1) }));
+        return rt.AWAIT(rt.closure(L_2Cont, &L_2ContG_methods.methods, .{ cb, C_cont }), rt.callAction(N_function, .{B.int.box(1)}));
     }
 
     fn noticeG_local(_: ?*Apa, C_cont: ?*rt.Cont, i: i64) callconv(.c) rt.R {
         const W_Apa_131: ?*B.Show = @ptrCast(@alignCast(W_349module));
-        _ = B.print(W_Apa_131, rt.newTuple(&.{ rt.str("notice") }), rt.str(" "), rt.str("\x0a"), false, false);
+        _ = B.print(W_Apa_131, rt.newTuple(&.{rt.str("notice")}), rt.str(" "), rt.str("\x0a"), false, false);
         const N_2tmp: i64 = i +% 1;
         return rt.R_CONT(C_cont, B.int.box(N_2tmp));
     }
 
     fn __startup__G_local(self: ?*Apa, C_cont: ?*rt.Cont) callconv(.c) rt.R {
         const W_Apa_191: ?*B.Show = @ptrCast(@alignCast(W_349module));
-        return self.?.class.setupG_local.?(self, @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_4Cont, &L_4ContG_methods.methods, .{ W_Apa_191, C_cont })))), @ptrCast(@alignCast(rt.closure(L_6action, &L_6actionG_methods, .{ self }))));
+        return self.?.class.setupG_local.?(self, @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_4Cont, &L_4ContG_methods.methods, .{ W_Apa_191, C_cont })))), @ptrCast(@alignCast(rt.closure(L_6action, &L_6actionG_methods, .{self}))));
     }
 
     fn setup(self: ?*Apa, cb: ?*rt.action) callconv(.c) ?*B.Msg {
@@ -454,7 +454,7 @@ const Apa = extern struct {
     }
 
     fn __startup__(self: ?*Apa) callconv(.c) ?*B.Msg {
-        return rt.ASYNC(self, rt.closure(L_10proc, &L_10procG_methods.methods, .{ self }));
+        return rt.ASYNC(self, rt.closure(L_10proc, &L_10procG_methods.methods, .{self}));
     }
 
     fn __serialize__(self: ?*Apa, state: ?*rt.State) callconv(.c) void {
@@ -559,7 +559,7 @@ const Bepa = extern struct {
 
     fn __startup__G_local(_: ?*Bepa, C_cont: ?*rt.Cont) callconv(.c) rt.R {
         const W_Apa_278: ?*B.Show = @ptrCast(@alignCast(W_349module));
-        _ = B.print(W_Apa_278, rt.newTuple(&.{ rt.str("Bepa") }), rt.str(" "), rt.str("\x0a"), false, false);
+        _ = B.print(W_Apa_278, rt.newTuple(&.{rt.str("Bepa")}), rt.str(" "), rt.str("\x0a"), false, false);
         return rt.R_CONT(C_cont, null);
     }
 
@@ -568,7 +568,7 @@ const Bepa = extern struct {
     }
 
     fn __startup__(self: ?*Bepa) callconv(.c) ?*B.Msg {
-        return rt.ASYNC(self, rt.closure(L_12proc, &L_12procG_methods.methods, .{ self }));
+        return rt.ASYNC(self, rt.closure(L_12proc, &L_12procG_methods.methods, .{self}));
     }
 
     fn __serialize__(self: ?*Bepa, state: ?*rt.State) callconv(.c) void {
@@ -669,14 +669,14 @@ const main = extern struct {
         const W_Apa_397: ?*B.Show = @ptrCast(@alignCast(W_349module));
         const a: ?*Apa = Apa.newact();
         const b: ?*Bepa = Bepa.newact();
-        _ = B.print(W_Apa_397, rt.newTuple(&.{ rt.str("-----") }), rt.str(" "), rt.str("\x0a"), false, false);
-        _ = a.?.class.setup.?(a, @ptrCast(@alignCast(rt.closure(L_15action, &L_15actionG_methods, .{ a }))));
-        const x: ?*B.Msg = @ptrCast(@alignCast(a.?.class.compute.?(a, @ptrCast(@alignCast(rt.closure(L_17action, &L_17actionG_methods, .{ b }))))));
+        _ = B.print(W_Apa_397, rt.newTuple(&.{rt.str("-----")}), rt.str(" "), rt.str("\x0a"), false, false);
+        _ = a.?.class.setup.?(a, @ptrCast(@alignCast(rt.closure(L_15action, &L_15actionG_methods, .{a}))));
+        const x: ?*B.Msg = @ptrCast(@alignCast(a.?.class.compute.?(a, @ptrCast(@alignCast(rt.closure(L_17action, &L_17actionG_methods, .{b}))))));
         return rt.AWAIT(rt.closure(L_21Cont, &L_21ContG_methods.methods, .{ W_Apa_455, a, self, W_Apa_397, C_cont }), x);
     }
 
     fn __startup__(self: ?*main) callconv(.c) ?*B.Msg {
-        return rt.ASYNC(self, rt.closure(L_22proc, &L_22procG_methods.methods, .{ self }));
+        return rt.ASYNC(self, rt.closure(L_22proc, &L_22procG_methods.methods, .{self}));
     }
 
     fn __serialize__(self: ?*main, state: ?*rt.State) callconv(.c) void {
@@ -745,7 +745,7 @@ const main = extern struct {
 
 fn __init___g0() void {
     W_348module = @ptrCast(B.ShowD_str.witness.*);
-    W_349module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{ W_348module }))));
+    W_349module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{W_348module}))));
     W_1module = @ptrCast(B.ShowD_int.witness.*);
     W_Apa_550 = @ptrCast(@alignCast(W_1module));
     W_445module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{ W_348module, W_1module }))));

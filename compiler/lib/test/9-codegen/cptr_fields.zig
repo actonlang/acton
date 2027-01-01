@@ -341,7 +341,7 @@ const Conn = extern struct {
     }
 
     fn closed(self: ?*Conn) callconv(.c) ?*B.Msg {
-        return rt.ASYNC(self, rt.closure(L_3proc, &L_3procG_methods.methods, .{ self }));
+        return rt.ASYNC(self, rt.closure(L_3proc, &L_3procG_methods.methods, .{self}));
     }
 
     fn __serialize__(self: ?*Conn, state: ?*rt.State) callconv(.c) void {

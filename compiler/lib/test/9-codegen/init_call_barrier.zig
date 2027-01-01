@@ -45,7 +45,7 @@ fn L_5ContD___deserialize__(self: ?*rt.Cont, state: ?*rt.State) callconv(.c) *rt
 var L_5ContG_methods: rt.ContClass = undefined;
 
 fn L_3C_3cont(C_cont: ?*rt.Cont, self: ?*Later, _: ?*rt.NoneType) callconv(.c) rt.R {
-    return Base.methods.__init__.?(rt.wbarObject(Base, self), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_5Cont, &L_5ContG_methods.methods, .{ C_cont })))));
+    return Base.methods.__init__.?(rt.wbarObject(Base, self), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_5Cont, &L_5ContG_methods.methods, .{C_cont})))));
 }
 
 fn L_6ContD___call__(closure_: *rt.Cont, result: rt.Word) callconv(.c) rt.R {
@@ -87,7 +87,7 @@ const Base = extern struct {
     }
 
     fn __init__(self: ?*Base, C_cont: ?*rt.Cont) callconv(.c) rt.R {
-        self.?.items = rt.newList(&.{ B.int.box(1) });
+        self.?.items = rt.newList(&.{B.int.box(1)});
         return rt.R_CONT(C_cont, null);
     }
 
@@ -141,7 +141,7 @@ const Derived = extern struct {
     }
 
     fn __init__(self: ?*Derived, C_cont: ?*rt.Cont) callconv(.c) rt.R {
-        return Base.methods.__init__.?(@ptrCast(@alignCast(self)), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_2Cont, &L_2ContG_methods.methods, .{ C_cont })))));
+        return Base.methods.__init__.?(@ptrCast(@alignCast(self)), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_2Cont, &L_2ContG_methods.methods, .{C_cont})))));
     }
 
     fn __serialize__(self: ?*Derived, state: ?*rt.State) callconv(.c) void {
@@ -247,7 +247,7 @@ const Renew = extern struct {
     }
 
     fn __init__(b: ?*Base) callconv(.c) ?*rt.NoneType {
-        rt.store(&b.?.items, rt.newList(&.{ B.int.box(3) }));
+        rt.store(&b.?.items, rt.newList(&.{B.int.box(3)}));
         return null;
     }
 
@@ -287,7 +287,7 @@ fn L_8ContD___deserialize__(self: ?*rt.Cont, state: ?*rt.State) callconv(.c) *rt
 var L_8ContG_methods: rt.ContClass = undefined;
 
 fn reinit(C_cont: ?*rt.Cont, b: ?*Base) callconv(.c) rt.R {
-    return Base.methods.__init__.?(rt.wbarObject(Base, b), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_8Cont, &L_8ContG_methods.methods, .{ C_cont })))));
+    return Base.methods.__init__.?(rt.wbarObject(Base, b), @ptrCast(@alignCast(rt.SKIPRES(rt.closure(L_8Cont, &L_8ContG_methods.methods, .{C_cont})))));
 }
 
 fn renew(b: ?*Base) callconv(.c) ?*rt.NoneType {
