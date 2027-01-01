@@ -3,8 +3,8 @@
 // Its constructor and __init__, serialization, str, truth, its iterator and
 // the methods of its witnesses.
 //
-// bitset.h is what C sees of it: the structs and what generated C inlines,
-// membership, add, discard, the length and the start of a for loop, and the
+// bitset.h is what C sees of it: the structs and what C extensions inline,
+// membership, add, discard, the length and the start of a loop, and the
 // declarations of what this file exports. ../c_checks.zig checks them
 // against the Zig code. The witness methods here do what the inline
 // functions of bitset.h do: keep the two in step.

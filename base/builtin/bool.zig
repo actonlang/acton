@@ -2,7 +2,7 @@
 // serialization, str and repr and the protocol witness methods.
 //
 // bool.h is what C sees of bool: the box struct, the box functions, which
-// generated C inlines, and the declarations of what this file exports.
+// C extensions inline, and the declarations of what this file exports.
 // ../c_checks.zig checks them against the Zig code.
 
 const std = @import("std");

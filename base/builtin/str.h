@@ -332,7 +332,7 @@ extern struct B_bytes null_bytes_struct;
 B_str str_node(B_str left, B_str right);
 B_bytes bytes_node(B_bytes left, B_bytes right);
 
-// The methods of the classes, which the generated closures.inc names
+// The serialization of str, bytes and bytearray
 void B_strD___serialize__(B_str self, $Serial$state state);
 B_str B_strD___deserialize__(B_str self, $Serial$state state);
 void B_bytesD___serialize__(B_bytes self, $Serial$state state);

@@ -4,9 +4,9 @@
 // bit for each, packed 64 to a word, that keeps the number of its elements.
 // bitset.zig has its constructor, __init__, set operations, serialization,
 // str, iterator class and witness methods. What C needs inline is here: the
-// structs, membership, add, discard, the length and the start of a for loop
-// in generated C. The witness methods in bitset.zig do the same: keep the
-// two in step.
+// structs, membership, add, discard, the length and the start of a loop over
+// the elements. The witness methods in bitset.zig do the same: keep the two
+// in step.
 
 struct B_bitset {
     struct B_bitsetG_class *$class;
@@ -105,7 +105,7 @@ static inline int64_t $bitsetD_U__len(B_bitset self) {
     return (int64_t)self->count;
 }
 
-// The methods of the class, which the generated closures.inc names
+// The serialization of a bitset
 void B_bitsetD___serialize__(B_bitset self, $Serial$state state);
 B_bitset B_bitsetD___deserialize__(B_bitset self, $Serial$state state);
 

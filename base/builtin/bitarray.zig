@@ -3,8 +3,8 @@
 // __init__, serialization, str, truth, its iterator and the methods of its
 // witnesses.
 //
-// bitarray.h is what C sees of it: the structs and what generated C inlines,
-// the checked element access, the length and the start of a for loop, and
+// bitarray.h is what C sees of it: the structs and what C extensions inline,
+// the checked element access, the length and the start of a loop, and
 // the declarations of what this file exports. ../c_checks.zig checks them
 // against the Zig code. The witness methods here do what the inline
 // functions of bitarray.h do: keep the two in step.

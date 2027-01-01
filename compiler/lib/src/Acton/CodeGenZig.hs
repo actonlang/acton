@@ -1780,9 +1780,6 @@ genS env s                          = error ("CodeGenZig.genS: " ++ show s)
 isDROP (Call _ (Var _ x) _ _)       = x == primDROP
 isDROP _                            = False
 
--- C allows implicit pointer conversion in assignments (the static C types of
--- lhs and rhs can differ, e.g. CPS $Box-ing a parameter).  @ptrCast with the
--- result type inferred from the assignment context restores that.
 -- The value stored in witness 'n': the static object of a builtin witness
 -- class constructed without arguments (CG.staticWitnessName), else 'other'.
 witnessRhs env n t e other

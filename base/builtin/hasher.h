@@ -14,7 +14,7 @@ ACTON_GC_CHECK_FIELDS(struct B_hasher, B_hasherG_GCFIELDS, 1);
 
 extern struct B_hasherG_class B_hasherG_methods;
 B_hasher B_hasherG_new(uint64_t);
-// The generated __builtin__.closures.inc puts these in the class struct
+// The serialization of a hasher
 void B_hasherD___serialize__(B_hasher, $Serial$state);
 B_hasher B_hasherD___deserialize__(B_hasher, $Serial$state);
 

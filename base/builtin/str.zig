@@ -4,7 +4,7 @@
 // trees of long values, for + and *, and str_format.zig what makes the text
 // of values, for repr and the % operator.
 //
-// str.h is what C sees: the structs, what generated C inlines and the
+// str.h is what C sees: the structs, what C extensions inline and the
 // declarations of what this file exports. ../c_checks.zig checks them against
 // this file.
 //

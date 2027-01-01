@@ -1,7 +1,6 @@
 // The type range. range.zig has its constructor, __init__, __next__, str and
-// serialization. What C needs inline is here: the struct and what a for loop
-// over a range in generated C calls, $rangeD_U_init, $rangeD_U_new and
-// $rangeD_U__next_i64.
+// serialization. What C needs inline is here: the struct and what a loop over
+// a range calls, $rangeD_U_init, $rangeD_U_new and $rangeD_U__next_i64.
 //
 // A range holds the next value less step, the step and the number of values
 // left. It holds no heap pointers, so it is allocated pointer-free and not

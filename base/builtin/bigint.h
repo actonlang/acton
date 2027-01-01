@@ -1,9 +1,9 @@
 #include <bsdnt/zz.h>
 
 // The type bigint, the int of any size. bigint.zig has its methods,
-// constructors, str and serialization, and the functions below that
-// generated C calls. What C needs inline is here: the box struct and the
-// macros that generated C compares bigints with.
+// constructors, str and serialization, and the functions below that C
+// calls. What C needs inline is here: the box struct and the macros that
+// compare bigints.
 
 struct B_bigint {
     struct B_bigintG_class *$class;
@@ -24,7 +24,7 @@ B_bigint toB_bigint2(char *str);
 char *get_str(zz_ptr n);
 
 B_bigint B_bigintG_new(B_atom a, B_int base);
-// The generated __builtin__.closures.inc puts these in the class struct
+// The serialization of a bigint
 void B_bigintD___serialize__(B_bigint, $Serial$state);
 B_bigint B_bigintD___deserialize__(B_bigint, $Serial$state);
 
@@ -32,7 +32,7 @@ B_bigint B_gcd(B_bigint, B_bigint);
 B_tuple B_xgcd(B_bigint, B_bigint);
 
 
-// Generated C compares bigints with these in place of the Ord witness
+// Comparisons without the Ord witness
 #define ORD_B_bigint__eq__(a,b)  (zz_equal(&a->val,&b->val))
 #define ORD_B_bigint__ne__(a,b)  (1-zz_equal(&a->val,&b->val))
 #define ORD_B_bigint__lt__(a,b)  (zz_cmp(&a->val,&b->val) < 0)

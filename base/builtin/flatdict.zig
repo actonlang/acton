@@ -5,9 +5,9 @@
 // so a search ends at an empty bucket. A deletion moves entries back into the
 // bucket it empties instead of marking it.
 //
-// flatdict.h is what C sees of it: the struct, the length that generated C
-// inlines and the declarations of what this file exports. ../c_checks.zig
-// checks them against the Zig code.
+// flatdict.h is what C sees of it: the struct, the length that C
+// extensions inline and the declarations of what this file exports.
+// ../c_checks.zig checks them against the Zig code.
 //
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
 // that, so no defer or errdefer may wait in a function that can raise.

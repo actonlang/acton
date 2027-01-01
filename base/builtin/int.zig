@@ -9,7 +9,7 @@
 // inline where __int__ and __index__ wrap.
 //
 // int.h is what C sees of these types: the box structs, the box functions
-// and x_DIV, x_FLOORDIV and x_MOD, which generated C inlines, and the
+// and x_DIV, x_FLOORDIV and x_MOD, which C extensions inline, and the
 // declarations of what this file exports. ../c_checks.zig checks them, and
 // the C structs that this file mirrors, against the Zig code.
 //

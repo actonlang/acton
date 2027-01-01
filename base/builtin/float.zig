@@ -4,7 +4,7 @@
 // for **.
 //
 // float.h is what C sees of float: the box struct, the box functions and
-// float_pow, which generated C inlines, and the declarations of what this
+// float_pow, which C extensions inline, and the declarations of what this
 // file exports. ../c_checks.zig checks them against the Zig code.
 //
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of

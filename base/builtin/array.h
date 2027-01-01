@@ -4,9 +4,8 @@
 // The builtin array, an unboxed array of ints or floats of fixed length.
 // array.zig has its constructor, __init__, serialization, str, iterator
 // class and witness methods. What C needs inline is here: the structs, the
-// checked element access, the length and the iteration of a for loop in
-// generated C. The witness methods in array.zig do the same: keep the two in
-// step.
+// checked element access, the length and a loop over the elements. The
+// witness methods in array.zig do the same: keep the two in step.
 
 enum B_array_kind {
     B_ARRAY_INT,
@@ -147,7 +146,7 @@ void $arrayD_U_store8_float(B_array self, int64_t start, acton_vec8 lanes) {
 $WORD B_arrayD___getitem__(B_array self, int64_t index);
 B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
 
-// The methods of the class, which the generated closures.inc names
+// The serialization of an array
 void B_arrayD___serialize__(B_array self, $Serial$state state);
 B_array B_arrayD___deserialize__(B_array self, $Serial$state state);
 

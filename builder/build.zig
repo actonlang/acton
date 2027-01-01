@@ -74,7 +74,7 @@ fn findExts(b: *std.Build, sources: []const u8, exts: *codegen.Exts) void {
     }
 }
 
-// Add a generated C file of a module to library: its C extension (.native.c) or
+// Add a C file of a module to library: its C extension (.native.c) or
 // the content of the files that it embeds (.embed.c). The content is compiled
 // to an object file also in a library with link-time optimization: as bitcode,
 // it would take several times its size in memory when the executable is linked.

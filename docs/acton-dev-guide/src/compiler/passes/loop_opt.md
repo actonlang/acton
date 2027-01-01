@@ -249,8 +249,8 @@ in the original loop order.
 Boxing resolves imported aliases of `std.math.fma` while names are in
 scope. A local function named `fma` has no special meaning. LoopOpt
 checks the accesses in all three arguments and keeps the two factors
-separate until the fused update. The C backend uses the inline math
-wrapper for that update, including on the checked fallback.
+separate until the fused update. Generated Zig calls `std.math.fma` for
+that update, including on the checked fallback.
 
 LoopOpt follows the coefficient of `j` through each affine index, including
 saved offsets and running indices. Unit stride in the output proves that
@@ -411,8 +411,7 @@ for k in range(len(a)):
 With at least eight elements and a sufficiently long `x`, generated Zig
 passes the incoming sum to `orderedDot`. This is a plain scalar loop in
 Zig. Its products can be computed in parallel while the additions stay in
-source order. Short inputs use the original checked loop. Generated C has only
-that loop.
+source order. Short inputs use the original checked loop.
 
 For a dense row-major matrix, the following loop has independent sums
 provided that the output buffer is separate from both inputs.

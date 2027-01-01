@@ -20,7 +20,6 @@ static inline B_float toB_float(double x) {
     return res;
 }
 
-// Generated C boxes floats with to$float
 static inline B_float to$float(double x) {
     return toB_float(x);
 }
@@ -33,12 +32,12 @@ static inline bool B_float_bool(B_float x) {
     return x->val != 0.0;
 }
 
-// / of floats in generated C
+// / of floats
 static inline double float_DIV(double x, double y) {
     return x / y;
 }
 
-// ** of floats in generated C
+// ** of floats
 static inline double float_pow(double x, double y) {
     return pow(x, y);
 }

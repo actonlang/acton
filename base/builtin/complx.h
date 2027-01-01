@@ -6,8 +6,8 @@
 #include <complex.h>
 
 // The type complex. complex.zig has its methods, constructors, str and
-// serialization, and the functions below that generated C calls. What C
-// needs inline is here: the box struct and the box function.
+// serialization, and the functions below that C calls. What C needs inline
+// is here: the box struct and the box function.
 //
 // A box is allocated pointer-free: the only pointer in it is $class, which
 // points to a static method table. box in complex.zig makes boxes the same
@@ -26,8 +26,7 @@ static inline B_complex toB_complex(complex double c) {
     return res;
 }
 
-// What generated C calls for the methods; the conversions to Real still take
-// their witness
+// The methods without a witness; the conversions to Real still take theirs
 B_complex B_complex_add(B_complex a, B_complex b);
 B_complex B_complex_zero(void);
 B_complex B_complex_complex(B_complex c);

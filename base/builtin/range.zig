@@ -1,8 +1,8 @@
 // The type range: its constructor, __init__, __next__, serialization, str and
 // repr, and the ValueError for a step of zero.
 //
-// range.h is what C sees of range: the struct and what generated C inlines
-// for a for loop over a range, $rangeD_U_init, $rangeD_U_new and
+// range.h is what C sees of range: the struct and what C extensions inline
+// for a loop over a range, $rangeD_U_init, $rangeD_U_new and
 // $rangeD_U__next_i64, and the declarations of what this file exports.
 // ../c_checks.zig checks them against the Zig code.
 //
