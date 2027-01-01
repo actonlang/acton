@@ -1103,6 +1103,32 @@ pub const actionG_methods = &c.@"$actionG_methods";
 pub const mutG_methods = &c.@"$mutG_methods";
 pub const pureG_methods = &c.@"$pureG_methods";
 
+// Calls of a function value f with args, a tuple of references. An action
+// returns the message that it sends, and a proc or a continuation what the
+// runtime does next.
+
+pub inline fn callAction(f: anytype, args: anytype) ?*B.Msg {
+    return callMethod(?*B.Msg, f, "__asyn__", args);
+}
+
+pub inline fn callProc(f: anytype, args: anytype) R {
+    return callMethod(R, f, "__call__", args);
+}
+
+pub inline fn callFunction(comptime Result: type, f: anytype, args: anytype) Result {
+    return callMethod(Result, f, "__eval__", args);
+}
+
+inline fn callMethod(comptime Result: type, f: anytype, comptime name: []const u8, args: anytype) Result {
+    const params: [1 + args.len]type = @splat(Word);
+    const Method = @Fn(&params, &@splat(.{}), Result, .{ .@"callconv" = .c });
+    const method: *const Method = @ptrCast(@field(f.?.class, name));
+    var words: @Tuple(&params) = undefined;
+    words[0] = f;
+    inline for (args, 1..) |arg, i| words[i] = arg;
+    return @call(.auto, method, words);
+}
+
 // The classes that most closures share: Cont R1 to R8, Proc0 R1 to R4 and
 // Action0 to Action3 R1, which hold 1 to 8 references
 pub const ContClass = function.ContShared;

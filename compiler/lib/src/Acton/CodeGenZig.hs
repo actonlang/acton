@@ -2293,7 +2293,8 @@ callRef env f                       = case unwrap f of
                                         (Var _ x, ts)
                                           | isPrim (unalias env x) -> Nothing
                                           | Just (_, t) <- functionSig env ts x -> resultRef env t
-                                        (Dot _ e n, _)
+                                        (Dot _ e n, ts)
+                                          | valued e, Just (_, t) <- functionCall env ts e n -> Just t
                                           | n /= nextKW, Just tc <- receiver e, not (isPrim (unalias env (tcname tc))),
                                             Just (env1, _, _, t) <- slotSig env tc n -> resultRef env1 t
                                         _ -> Nothing
@@ -2301,6 +2302,8 @@ callRef env f                       = case unwrap f of
         unwrap (Paren _ f)          = unwrap f
         unwrap (Async _ f)          = unwrap f
         unwrap f                    = (f, [])
+        -- e is no class
+        valued e                    = isJust (receiver e)
         receiver (Var _ x)
           | Just NClass{} <- nameInfo env x
                                     = Nothing
@@ -3074,6 +3077,9 @@ genTarget env e                     = gen env e
 
 genEnter                            :: GenEnv -> [Type] -> Expr -> Name -> PosArg -> Z.Expr
 genEnter env ts e n p
+  | Just (f,result) <- functionCall env ts e n, not (any (rawExpr env) (posargs p))
+                                    = rt f .$ ([ result | n == attr_eval_ ] ++ [genReceiver env e, Z.Items (map (zWordArg env) (posargs p))])
+genEnter env ts e n p
   | costly e                        = valueOf (blkLabel env) [ Z.Local (zident tv) (Just (gen env1 t)) (genInto env1 t e) ] (genEnter env2 ts (eVar tv) n p)
   where costly Var{}                = False
         costly (Dot _ e n)          = costly e
@@ -3092,6 +3098,16 @@ genEnter env ts e n p
   where tc                          = receiverClass env e
 genEnter env ts e n p               = zSlotCall (dotCastTy env True ts e n) (genClass env e .> cnameStr n) (gen env e : genCallPosArgs env r p)
   where TFun _ _ r _ _              = dotCallRType env ts e n
+
+-- For method n of a function value e: the function of the runtime that calls
+-- it, whose arguments are all references, and the type of its result
+functionCall                        :: GenEnv -> [Type] -> Expr -> Name -> Maybe (Ident, Z.Expr)
+functionCall env ts e n
+  | isPrim (unalias env (tcname (receiverClass env e))), Just f <- lookup n functions
+                                    = Just (f, gen env (exposeMsg fx t))
+  | otherwise                       = Nothing
+  where functions                   = [ (attr_asyn_,"callAction"), (attr_call_,"callProc"), (attr_eval_,"callFunction") ]
+        TFun _ fx _ _ t             = dotCallRType env ts e n
 
 genNextCallAsMaybe env e n          = valueOf (blkLabel env)
                                         [ Z.Local value (Just word) nil,

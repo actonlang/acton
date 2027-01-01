@@ -4,7 +4,7 @@ const B = @import("__builtin__");
 extern fn gc_field_listsQ___ext_init__() callconv(.c) void;
 
 fn V_1closure_adapter(V_adapter: ?*rt.pure, V_1adapter: ?*rt.Cont) callconv(.c) rt.R {
-    return rt.R_CONT(V_1adapter, @as(*const fn (rt.Word) callconv(.c) rt.Word, @ptrCast(rt.classOf(rt.pureG_class, V_adapter).__eval__))(V_adapter));
+    return rt.R_CONT(V_1adapter, rt.callFunction(rt.Word, V_adapter, .{}));
 }
 
 const Scalars = extern struct {
