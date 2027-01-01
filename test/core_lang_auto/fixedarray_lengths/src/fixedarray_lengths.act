@@ -3,8 +3,8 @@ from fixedarray_api import Dimensions, advance, capture_length, check_local_leng
 from fixedarray_api import make, weighted_sum, zeros
 from hoisting import check_hoisting
 from concrete_vectors import check_concrete_vectors
-from sized_matrix import matrix, transpose, prod, prod_dot_views
-from sized_matrix import vector_view, row_view, column_view, dot_view
+import std.linalg as la
+from sized_matrix import prod_dot_views
 from matrix_columns8 import prod_columns8
 
 
@@ -106,96 +106,104 @@ def check_wrong_length(values: list[float]) -> None:
     assert False
 
 
+def elements[R, C, A(ArrayElement)](a: la.SizedMatrix[R, C, A]) -> list[A]:
+    return [a[i, j] for i in range(length[R]()) for j in range(length[C]())]
+
+
 def matrix_example() -> None:
-    a: matrix[2, 3, int] = matrix()
+    a: la.SizedMatrix[2, 3, int] = la.zeros()
     for i in range(2):
         for j in range(3):
             a[i, j] = i * 3 + j + 1
-    b: matrix[3, 4, int] = matrix(1)
-    p: matrix[2, 4, int] = prod(a, b)
+    b: la.SizedMatrix[3, 4, int] = la.filled(1)
+    p: la.SizedMatrix[2, 4, int] = la.sized_product(a, b)
     assert p.shape() == (2, 4)
-    assert list(p._data) == [6, 6, 6, 6, 15, 15, 15, 15]
-    t: matrix[3, 2, int] = transpose(a)
+    assert elements(p) == [6, 6, 6, 6, 15, 15, 15, 15]
+    t: la.SizedMatrix[3, 2, int] = a.transpose()
     assert t[2, 1] == 6
     t[2, 1] = 7
     assert a[1, 2] == 7
 
-    x: matrix[2, 3, float] = matrix()
+    x: la.SizedMatrix[2, 3, float] = la.zeros()
     for i in range(2):
         for j in range(3):
             x[i, j] = float(i * 3 + j + 1)
-    y_storage: matrix[4, 3, float] = matrix()
+    y_storage: la.SizedMatrix[4, 3, float] = la.zeros()
     for i in range(4):
         for j in range(3):
             y_storage[i, j] = float(i * 3 + j + 1)
-    y: matrix[3, 4, float] = transpose(y_storage)
+    y: la.SizedMatrix[3, 4, float] = y_storage.transpose()
     expected = [14.0, 32.0, 50.0, 68.0, 32.0, 77.0, 122.0, 167.0]
-    assert list(prod(x, y)._data) == expected
-    product: matrix[2, 4, float] = prod_dot_views(x, y)
-    assert list(product._data) == expected
-    assert list(prod_dot_views(y, y_storage)._data) == list(prod(y, y_storage)._data)
+    assert elements(la.sized_product(x, y)) == expected
+    product: la.SizedMatrix[2, 4, float] = prod_dot_views(x, y)
+    assert elements(product) == expected
+    assert elements(prod_dot_views(y, y_storage)) == elements(la.sized_product(y, y_storage))
 
-    left: vector_view[3, float] = row_view(x, 0)
-    right: vector_view[3, float] = column_view(y, 0)
-    assert dot_view(left, right) == 14.0
+    left: la.SizedVectorView[3, float] = x.row(0)
+    right: la.SizedVectorView[3, float] = y.column(0)
+    assert la.dot_view(left, right) == 14.0
     x[0, 0] = 2.0
     assert left[0] == 2.0
     y_storage[0, 0] = 2.0
     assert right[0] == 2.0
-    assert dot_view(left, right) == 17.0
+    assert la.dot_view(left, right) == 17.0
 
-    empty_left: matrix[2, 0, float] = matrix()
-    empty_right: matrix[0, 3, float] = matrix()
-    zeros = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    assert list(prod(empty_left, empty_right)._data) == zeros
-    assert list(prod_dot_views(empty_left, empty_right)._data) == zeros
+    empty_left: la.SizedMatrix[2, 0, float] = la.zeros()
+    empty_right: la.SizedMatrix[0, 3, float] = la.zeros()
+    expected_zero = [0.0 for j in range(6)]
+    assert elements(la.sized_product(empty_left, empty_right)) == expected_zero
+    assert elements(prod_dot_views(empty_left, empty_right)) == expected_zero
 
 
 def check_matrix_columns8() -> None:
     # A transposed left operand and nine right-hand columns exercise the
     # strided left loads, the eight-lane block, and the scalar tail.
-    left_storage: matrix[3, 2, float] = matrix()
+    left_storage: la.SizedMatrix[3, 2, float] = la.zeros()
     for k in range(3):
         for i in range(2):
             left_storage[k, i] = float(i * 3 + k + 1)
-    lhs: matrix[2, 3, float] = transpose(left_storage)
-    rhs: matrix[3, 9, float] = matrix()
+    lhs: la.SizedMatrix[2, 3, float] = left_storage.transpose()
+    rhs: la.SizedMatrix[3, 9, float] = la.zeros()
     for k in range(3):
         for j in range(9):
             rhs[k, j] = float(k + j + 1)
-    result: matrix[2, 9, float] = prod_columns8(lhs, rhs)
-    assert list(result._data) == [14.0, 20.0, 26.0, 32.0, 38.0, 44.0, 50.0, 56.0, 62.0,
-                                  32.0, 47.0, 62.0, 77.0, 92.0, 107.0, 122.0, 137.0, 152.0]
-    assert list(result._data) == list(prod_dot_views(lhs, rhs)._data)
+    result: la.SizedMatrix[2, 9, float] = prod_columns8(lhs, rhs)
+    assert elements(result) == [14.0, 20.0, 26.0, 32.0, 38.0, 44.0, 50.0, 56.0, 62.0,
+                                32.0, 47.0, 62.0, 77.0, 92.0, 107.0, 122.0, 137.0, 152.0]
+    assert elements(result) == elements(prod_dot_views(lhs, rhs))
 
-    right_storage: matrix[9, 3, float] = matrix()
+    right_storage: la.SizedMatrix[9, 3, float] = la.zeros()
     for j in range(9):
         for k in range(3):
             right_storage[j, k] = rhs[k, j]
-    assert list(prod_columns8(lhs, transpose(right_storage))._data) == list(result._data)
+    assert elements(prod_columns8(lhs, right_storage.transpose())) == elements(result)
 
-    # A fused multiply-add would leave a nonzero result in the vector block.
-    rounding_left: matrix[1, 2, float] = matrix()
+    # The eight-lane block and its scalar tail must round alike.
+    rounding_left: la.SizedMatrix[1, 2, float] = la.zeros()
     rounding_left[0, 0] = 1.0
     rounding_left[0, 1] = 1.000000007450580596923828125
-    rounding_right: matrix[2, 8, float] = matrix()
-    for j in range(8):
+    rounding_right: la.SizedMatrix[2, 9, float] = la.zeros()
+    for j in range(9):
         rounding_right[0, j] = -1.0
         rounding_right[1, j] = 0.999999992549419403076171875
-    assert list(prod_columns8(rounding_left, rounding_right)._data) == [0.0 for j in range(8)]
+    assert elements(prod_columns8(rounding_left, rounding_right)) == [0.0 for j in range(9)]
+    delta = rounding_left[0, 1] - 1.0
+    fused = [-(delta * delta) for j in range(9)]
+    assert elements(la.sized_product(rounding_left, rounding_right)) == fused
+    assert elements(prod_dot_views(rounding_left, rounding_right)) == fused
 
     # Reordering the accumulation could retain the 1.0 that rounds away.
-    cancel_left: matrix[1, 3, float] = matrix(1.0)
-    cancel_right: matrix[3, 8, float] = matrix()
+    cancel_left: la.SizedMatrix[1, 3, float] = la.filled(1.0)
+    cancel_right: la.SizedMatrix[3, 8, float] = la.zeros()
     for j in range(8):
         cancel_right[0, j] = 9007199254740992.0
         cancel_right[1, j] = 1.0
         cancel_right[2, j] = -9007199254740992.0
-    assert list(prod_columns8(cancel_left, cancel_right)._data) == [0.0 for j in range(8)]
+    assert elements(prod_columns8(cancel_left, cancel_right)) == [0.0 for j in range(8)]
 
-    empty_left: matrix[2, 0, float] = matrix()
-    empty_right: matrix[0, 9, float] = matrix()
-    assert list(prod_columns8(empty_left, empty_right)._data) == [0.0 for j in range(18)]
+    empty_left: la.SizedMatrix[2, 0, float] = la.zeros()
+    empty_right: la.SizedMatrix[0, 9, float] = la.zeros()
+    assert elements(prod_columns8(empty_left, empty_right)) == [0.0 for j in range(18)]
 
 
 actor main(env):

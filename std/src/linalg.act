@@ -1,0 +1,167 @@
+"""Matrix products and shared views with statically checked dimensions."""
+
+from matrix import matrix, vector_view
+from fixedarray import FixedArray
+import math
+
+
+protocol MulAdd:
+    """Accumulate x * y into acc, with one rounding per step for float."""
+
+    @staticmethod
+    mul_add : (Self, Self, Self) -> Self
+
+
+extension float (MulAdd):
+    @staticmethod
+    def mul_add(x, y, acc):
+        return math.fma(x, y, acc)
+
+
+extension int (MulAdd):
+    @staticmethod
+    def mul_add(x, y, acc):
+        return acc + x * y
+
+
+@final
+class SizedVectorView[N, A(ArrayElement)](object):
+    """A mutable view of N elements of a matrix row or column."""
+
+    _raw: vector_view[A]
+
+    def __init__(self, value: vector_view[A]):
+        if value.size() != length[N]():
+            raise ValueError("vector length does not match type")
+        self._raw = value
+
+    def size(self) -> int:
+        return length[N]()
+
+    def stride(self) -> int:
+        return self._raw.stride()
+
+    def as_vector_view(self) -> vector_view[A]:
+        """Return the underlying view without copying its elements."""
+        return self._raw
+
+
+extension SizedVectorView[N, A(ArrayElement)] (MutIndexed[int, A]):
+    def __getitem__(self, index: int) -> A:
+        return self._raw[index]
+
+    def __setitem__(self, index: int, value: A):
+        self._raw[index] = value
+
+
+@final
+class SizedMatrix[R, C, A(ArrayElement)](object):
+    """A mutable R by C matrix sharing storage with an ordinary matrix."""
+
+    _raw: matrix[A]
+
+    def __init__(self, value: matrix[A]):
+        """Check the shape once when wrapping an existing matrix or view."""
+        rows, columns = value.shape()
+        if rows != length[R]() or columns != length[C]():
+            raise ValueError("matrix shape does not match type")
+        self._raw = value
+
+    def shape(self) -> (int, int):
+        return length[R](), length[C]()
+
+    def strides(self) -> (int, int):
+        return self._raw.strides()
+
+    def as_matrix(self) -> matrix[A]:
+        """Return the underlying matrix without copying its elements."""
+        return self._raw
+
+    def transpose(self) -> SizedMatrix[C, R, A]:
+        """Exchange the dimensions and share the original storage."""
+        return SizedMatrix(self._raw.transpose())
+
+    def row(self, i: int) -> SizedVectorView[C, A]:
+        return SizedVectorView(self._raw.row(i))
+
+    def column(self, j: int) -> SizedVectorView[R, A]:
+        return SizedVectorView(self._raw.column(j))
+
+    def view(self, row_start: int, row_stop: int,
+             column_start: int, column_stop: int) -> matrix[A]:
+        """Return a shared rectangular view with runtime dimensions."""
+        return self._raw.view(row_start, row_stop, column_start, column_stop)
+
+    def reshape(self, rows: int, columns: int) -> matrix[A]:
+        """Return a shared view of contiguous storage with runtime dimensions."""
+        return self._raw.reshape(rows, columns)
+
+
+extension SizedMatrix[R, C, A(ArrayElement)] (MutIndexed[(int, int), A]):
+    def __getitem__(self, index: (int, int)) -> A:
+        return self._raw[index]
+
+    def __setitem__(self, index: (int, int), value: A):
+        self._raw[index] = value
+
+
+def zeros[R, C, A(ArrayElement)]() -> SizedMatrix[R, C, A]:
+    """Allocate a zero-filled matrix of the expected shape and element type."""
+    return SizedMatrix(matrix(length[R](), length[C]()))
+
+
+def filled[R, C, A(ArrayElement)](value: A) -> SizedMatrix[R, C, A]:
+    """Allocate a matrix of the expected shape filled with value."""
+    return SizedMatrix(matrix(length[R](), length[C](), value))
+
+
+def identity[N]() -> SizedMatrix[N, N, float]:
+    """Allocate an N by N floating-point identity matrix."""
+    result: SizedMatrix[N, N, float] = zeros()
+    for i in range(length[N]()):
+        result[i, i] = 1.0
+    return result
+
+
+def from_rows[N, A(ArrayElement)](rows: list[FixedArray[N, A]]) -> matrix[A]:
+    """Copy the rows into a fresh matrix with N columns, even for an empty list."""
+    m = len(rows)
+    n = length[N]()
+    result: matrix[A] = matrix(m, n)
+    for i in range(m):
+        row = rows[i]
+        for j in range(n):
+            result[i, j] = row[j]
+    return result
+
+
+def dot_view[N, A(ArrayElement, Plus, MulAdd)](
+        a: SizedVectorView[N, A], b: SizedVectorView[N, A]) -> A:
+    """Accumulate in index order, using a fused multiply-add for float."""
+    total: A = Plus.__zero__()
+    for i in range(length[N]()):
+        total = MulAdd.mul_add(a[i], b[i], total)
+    return total
+
+
+def product[A(ArrayElement, Plus, MulAdd)](a: matrix[A], b: matrix[A]) -> matrix[A]:
+    """Multiply into fresh storage in index order, using a fused multiply-add for float."""
+    m, depth = a.shape()
+    rows, n = b.shape()
+    if depth != rows:
+        raise ValueError("incompatible matrix dimensions")
+
+    result: matrix[A] = matrix(m, n)
+    for i in range(m):
+        for j in range(n):
+            total: A = Plus.__zero__()
+            for k in range(depth):
+                total = MulAdd.mul_add(a[i, k], b[k, j], total)
+            result[i, j] = total
+    return result
+
+
+def sized_product[M, N, K, A(ArrayElement, Plus, MulAdd)](
+        a: SizedMatrix[M, N, A], b: SizedMatrix[N, K, A]) -> SizedMatrix[M, K, A]:
+    """Multiply matrices whose inner dimension N agrees at compile time."""
+    return SizedMatrix(product(a.as_matrix(), b.as_matrix()))

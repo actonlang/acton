@@ -61,6 +61,7 @@ import qualified ZigCodeGenTests
 import qualified PerfScalingTests
 import qualified TestGolden
 import TestProjects (ownHome)
+import qualified TestProjects as Projects
 
 -- The default is to build and run each test program with the expectation that
 -- both compilation and running the program is successful as determined by exit
@@ -555,7 +556,7 @@ compilerTests =
           createDirectory src
           writeFile (tmp </> "Build.act") $ unlines ["name = \"numeric\"", "fingerprint = " ++ fp]
           forM_ ["main.act", "kernels.act", "kernels.ext.c", "selection.act", "selection.ext.c",
-                 "division.act", "division.ext.c"] $ \file ->
+                 "division.act", "division.ext.c", "steps.act", "steps.ext.c"] $ \file ->
             copyFile ("test/project/specialisation/src" </> file) (src </> file)
           forM_ [False, True] $ \zig -> do
             let flags = if zig then "--fast" else "--fast --c-codegen"
@@ -583,6 +584,7 @@ compilerTests =
             caller <- readOutput ("main" ++ suffix)
             selected <- readOutput ("selection" ++ suffix)
             division <- readOutput ("division" ++ suffix)
+            steps <- readOutput ("steps" ++ suffix)
             mapM_ (checkSelection "selection" selected)
               [ ("power",both), ("different",both), ("overwrite",both), ("column",both)
               , ("nested_arg",both), ("pick",["float"])
@@ -590,6 +592,8 @@ compilerTests =
               , ("indirect",[]), ("twice",[]), ("ratio",both), ("no_element",[])
               , ("plain",both), ("copy_n",both), ("contains",both), ("count_below",both)
               , ("subtract",both), ("ordered",both), ("decrement",both) ]
+            mapM_ (checkSelection "steps" steps)
+              [ ("fold",both), ("accumulate",both), ("forwarded",[]), ("squared",[]) ]
             mapM_ (checkSelection "division" division)
               [ ("sum_ratios",both), ("divide_into",both), ("above",both)
               , ("normalise",["float"]), ("repeated",["float"]), ("other_result",[]) ]
@@ -620,6 +624,25 @@ compilerTests =
             (status,out,err) <- readProcessWithExitCode (tmp </> "out/bin/main") ["--rts-wthreads","1"] ""
             assertEqual (flags ++ "\n" ++ out ++ err) ExitSuccess status
 
+  , testCase "std.linalg products and dot views have specialised workers" $ do
+        let types = "../../dist/std/out/types/std"
+        c <- Projects.readFileStrict (types </> "linalg.c")
+        zig <- Projects.readFileStrict (types </> "linalg.zig")
+        forM_ ["float", "int"] $ \ty -> do
+          forM_ ["product", "dot_view"] $ \name -> do
+            let worker = "U_" ++ ty ++ "_worker_" ++ name
+            assertBool ("specialised " ++ ty ++ " " ++ name) ((worker ++ " (") `isInfixOf` c)
+            assertBool ("specialised " ++ ty ++ " " ++ name ++ " in Zig") (("fn " ++ worker ++ "(") `isInfixOf` zig)
+          assertBool ("guard checks the " ++ ty ++ " extension class")
+            (("->$class == (void *)&stdQ_linalgQ_MulAddD_" ++ ty ++ "G_methods") `isInfixOf` c)
+          assertBool ("guard checks the " ++ ty ++ " extension class in Zig")
+            ((".?.class) == @intFromPtr(&MulAddD_" ++ ty ++ ".methods)") `isInfixOf` zig)
+        assertBool "generic loop calls the supplied witness" ("$class->mul_add" `isInfixOf` c)
+        assertBool "generic loop calls the supplied witness in Zig" (".?.class.mul_add" `isInfixOf` zig)
+        assertBool "checked matrix reads feed the fused step" ("stdQ_mathQ_fma(matrixQ_get_float(" `isInfixOf` c)
+        assertBool "the kernel fuses each step" ("@mulAdd(f64," `isInfixOf` zig)
+        assertBool "the kernel tries the SME product" (".tryProduct(" `isInfixOf` zig)
+        assertBool "the kernel uses the shared reduction" ("rt.reduceRows(" `isInfixOf` zig)
   , testCase "pointwise float loops hoist guards and storage but retain checked accesses" $ do
         withSystemTempDirectory "acton-pointwise" $ \tmp -> do
           let src = tmp </> "pointwise.act"

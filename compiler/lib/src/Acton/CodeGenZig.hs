@@ -1084,11 +1084,14 @@ workerDispatch env n
     Just (Spec.Dispatch calls) <- Map.lookup n (CG.specialisationsX (envX env))
                                     = map dispatch calls
   | otherwise                       = []
-  where dispatch plan               = Z.Guard (allOf (map same (Spec.checks plan))) (ret result)
-          where call                = genTopName env (Spec.targetName plan) .$ map arg (Spec.arguments plan)
+  where dispatch plan               = Z.Guard (allOf guards) (ret result)
+          where guards              = map same (Spec.checks plan) ++ concatMap sameClass (Spec.classChecks plan)
+                call                = genTopName env (Spec.targetName plan) .$ map arg (Spec.arguments plan)
                 result              = maybe call (\ty -> genBoxed env ty call) (Spec.boxResult plan)
         address p                   = at "intFromPtr" [p]
         same (v,sw)                 = binary "==" (address (genLocal env v)) (address (staticWitnessValue env (B.staticWitnessExpr sw)))
+        sameClass (v,cls)           = [ binary "!=" (genLocal env v) nil,
+                                        binary "==" (address (genLocal env v .?. "class")) (address (tableRef env (NoQ cls))) ]
         arg (v,Nothing)             = genLocal env v
         arg (v,Just ty)             = zUnboxVal env ty (genLocal env v)
 

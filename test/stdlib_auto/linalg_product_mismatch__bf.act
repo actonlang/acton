@@ -1,0 +1,5 @@
+from std.linalg import SizedMatrix, sized_product
+
+
+def mismatch(a: SizedMatrix[2, 3, float], b: SizedMatrix[4, 5, float]):
+    return sized_product(a, b)

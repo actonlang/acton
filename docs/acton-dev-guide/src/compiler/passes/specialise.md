@@ -23,9 +23,9 @@ The Zig generator emits private functions in the same `.zig` module as
 
 The pass considers top-level pure and mutating functions with one element
 type variable `A` of kind Type and any number of length variables. It
-requires `ArrayElement`. The optional constraints are `Eq`, `Ord`, `Plus`,
-`Times[A]`, `Minus`, `Div[float]` and `Div[A]`. Other constraints, including
-`Show`, leave the function generic.
+requires `ArrayElement`. The other supported builtin constraints are
+`Eq`, `Ord`, `Plus`, `Times[A]`, `Minus`, `Div[float]` and `Div[A]`.
+An unsupported constraint such as `Show` leaves the function generic.
 
 For instance, copying elements needs no arithmetic on `A`.
 
@@ -51,6 +51,15 @@ One qualifying operation suffices, regardless of the trip count.
   receiver and index expression. For example, a read of `FixedArray[N, A]`
   alone selects only the `float` worker. Matrix access needs an explicit
   pair of indices that Boxing can split.
+* A call to an eligible scalar method of a local protocol also qualifies.
+  The pass checks a concrete extension defined in the same module. It
+  accepts a single pure method whose entire computation is a call to
+  `std.math.fma(x, y, acc)` or the arithmetic `acc + x * y`. The first
+  two arguments occur once, in order, and the accumulator must be
+  a variable. This covers the two extensions of `std.linalg.MulAdd`.
+  The method body determines the rounding rule independently of the
+  protocol and method names. If a call cannot be expanded or the witness
+  is forwarded, the compiler skips that worker.
 
 Setting up a witness, forwarding it to a helper, taking an array's length
 or doing arithmetic on an unrelated integer index does not qualify.
@@ -100,6 +109,11 @@ generators use this plan to compare witness pointers at function entry.
 `Minus` has its own witness, reached through the `W_Minus` field of the
 `Integral` witness for `int` or the `RealFloat` witness for `float`.
 The guard and the worker use the same path to that object.
+
+A library extension can have multiple witness objects. For these the
+guard compares the method table with the exact class whose method was
+expanded. A different implementation receives the original calls even
+when all builtin witnesses match.
 
 Only after all checks succeed does the entry point unbox element arguments
 and call the worker. A mismatch continues into the original polymorphic
