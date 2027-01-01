@@ -31,11 +31,15 @@ actor Server(env, ready: action(int) -> None):
     def on_close(c):
         pass
 
-    def on_accept(c):
-        conns.append(c)
-        if len(conns) > 64:
-            conns = conns[32:]
-        c.cb_install(on_receive, on_error, on_close)
+    def on_accept(c, error):
+        if c is not None:
+            conns.append(c)
+            if len(conns) > 64:
+                conns = conns[32:]
+            c.cb_install(on_receive, on_error, on_close)
+        elif error is not None:
+            print("accept error", error.reason)
+            env.exit(2)
 
     listener = net.TCPListener(net.TCPListenCap(net.TCPCap(net.NetCap(env.cap))), "127.0.0.1", 0, on_listen, on_accept)
 

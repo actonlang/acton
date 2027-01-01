@@ -702,13 +702,67 @@ actor TCPListenConnection(cap: _TCPListenConnectCap, server_client: ?cptr, worke
         _init()
 
 
+class AcceptError(Exception):
+    """Failure to accept one connection. The peer may not be known yet."""
+    reason: str
+    remote_address: ?str
+    remote_port: ?int
+
+    def __init__(self, reason: str, remote_address: ?str=None, remote_port: ?int=None):
+        Exception.__init__(self, reason)
+        self.reason = reason
+        # Native endpoints use an empty address and port zero for an unknown peer.
+        self.remote_address = remote_address if remote_address else None
+        self.remote_port = remote_port if remote_port else None
+
+
+class TCPAcceptError(AcceptError):
+    """TCP accept failed, on a TCP or TLS listener. code is a libuv status."""
+    code: int
+
+    def __init__(self, reason: str, code: int, remote_address: ?str=None, remote_port: ?int=None):
+        AcceptError.__init__(self, reason, remote_address, remote_port)
+        self.code = code
+
+
+class TLSHandshakeError(AcceptError):
+    """TLS handshake failed without a more specific cause."""
+
+
+class TLSHandshakeTimeout(TLSHandshakeError):
+    """The listener's handshake timeout expired."""
+
+
+class TLSPeerAlert(TLSHandshakeError):
+    """The peer sent a fatal TLS alert with this alert description number."""
+    alert: int
+
+    def __init__(self, reason: str, alert: int, remote_address: ?str=None, remote_port: ?int=None):
+        TLSHandshakeError.__init__(self, reason, remote_address, remote_port)
+        self.alert = alert
+
+
+class TLSCertificateError(TLSHandshakeError):
+    """Client certificate verification failed. verify_result contains CERT_* flags."""
+    verify_result: int
+
+    def __init__(self, reason: str, verify_result: int, remote_address: ?str=None, remote_port: ?int=None):
+        TLSHandshakeError.__init__(self, reason, remote_address, remote_port)
+        self.verify_result = verify_result
+
+
+class TLSPeerRejected(TLSHandshakeError):
+    """The listener's verify_peer callback rejected the client."""
+
+
 @final
-actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(TCPListener, ?str) -> None, on_accept: action(TCPListenConnection) -> None):
+actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(TCPListener, ?str) -> None, on_accept: action(?TCPListenConnection, ?AcceptError) -> None):
     """TCP Listener
 
     Listens on address and port, where port 0 picks a free port, see
-    endpoint(). on_listen is called with None once listening, or with an
-    error. Each accepted connection is passed to on_accept.
+    endpoint(). on_listen is called with None once listening, or with
+    a listener error. on_accept receives (connection, None) on success or
+    (None, TCPAcceptError) if accepting a connection fails.
 
     Address "" is any address: the listener binds "::", or "0.0.0.0" on a
     host without IPv6.
@@ -719,6 +773,11 @@ actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(
     var _stream: ?cptr = None
     var _local_address = ""
     var _local_port = 0
+
+    action def _accept_failed(code: int, reason: str):
+        if _stream is not None:
+            on_accept(None, TCPAcceptError(reason, code))
+
     def create_tcp_listen_connection(cap: _TCPListenConnectCap, client: cptr, worker_id: int):
         """Implementation internal"""
         c = TCPListenConnection(cap, client, worker_id)
@@ -726,7 +785,7 @@ actor TCPListener(cap: TCPListenCap, address: str, port: int, on_listen: action(
             # Accepted just before the listener was closed
             c.close()
             return
-        on_accept(c)
+        on_accept(c, None)
 
     action def close() -> None:
         """Stop listening"""
@@ -855,7 +914,7 @@ actor TLSListenConnection(cap: _TCPListenConnectCap, server_stream: ?cptr, tls_o
 
 
 @final
-actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, key_pem: bytes, on_listen: action(TLSListener, ?str) -> None, on_accept: action(TLSListenConnection) -> None, client_auth: bool=False, verify_tls: bool=True, ca_pem: ?bytes=None, verify_peer: ?action(list[bytes], int) -> bool=None, protocols: list[str]=[], handshake_timeout: float=60.0):
+actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, key_pem: bytes, on_listen: action(TLSListener, ?str) -> None, on_accept: action(?TLSListenConnection, ?AcceptError) -> None, client_auth: bool=False, verify_tls: bool=True, ca_pem: ?bytes=None, verify_peer: ?action(list[bytes], int) -> bool=None, protocols: list[str]=[], handshake_timeout: float=60.0):
     """TLS Listener
 
     Listens on address and port, where port 0 picks a free port, see
@@ -886,14 +945,32 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
     preference. handshake_timeout limits the time a client may take to
     complete the handshake, 0 for no limit.
 
-    on_listen is called with None once listening, or with an error. It is
-    also called with an error for each failed handshake, for example a
-    client without an acceptable certificate.
+    on_listen is called with None once listening, or with a listener error.
+    on_accept receives (connection, None) on success or (None, error) for
+    a TCPAcceptError or TLSHandshakeError, including verify_peer rejection.
+    Closing the listener cancels pending handshakes silently.
     """
     var _stream: ?cptr = None
     var _tls_owner: ?cptr = None
     var _local_address = ""
     var _local_port = 0
+
+    action def _accept_failed(code: int, reason: str, address: str, port: int):
+        if _stream is not None:
+            on_accept(None, TCPAcceptError(reason, code, address, port))
+
+    action def _handshake_failed(reason: str, address: str, port: int, timed_out: bool, alert: int, flags: int):
+        if _stream is None:
+            return
+        if timed_out:
+            on_accept(None, TLSHandshakeTimeout(reason, address, port))
+        elif alert >= 0:
+            on_accept(None, TLSPeerAlert(reason, alert, address, port))
+        elif flags > 0:
+            on_accept(None, TLSCertificateError(reason, flags, address, port))
+        else:
+            on_accept(None, TLSHandshakeError(reason, address, port))
+
     def create_tls_listen_connection(cap: _TCPListenConnectCap, stream: cptr, tls_owner: cptr, worker_id: int):
         """Implementation internal"""
         c = TLSListenConnection(cap, stream, tls_owner, worker_id)
@@ -907,7 +984,7 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
             verifier = _TLSVerifier()
             async verifier.check(v, info.peer_certificates, info.verify_result, lambda ok: _client_verified(c, ok))
             return
-        on_accept(c)
+        on_accept(c, None)
 
     def _client_verified(c: TLSListenConnection, ok: bool):
         if _stream is None:
@@ -916,9 +993,10 @@ actor TLSListener(cap: TCPListenCap, address: str, port: int, cert_pem: bytes, k
         if not ok:
             ep = c.endpoints()
             c.close()
-            on_listen(self, "TLS handshake with client %s failed: client certificate rejected by verify_peer" % _addr_port(ep.remote_address, ep.remote_port))
+            reason = "TLS handshake with client %s failed: client certificate rejected by verify_peer" % _addr_port(ep.remote_address, ep.remote_port)
+            on_accept(None, TLSPeerRejected(reason, ep.remote_address, ep.remote_port))
             return
-        on_accept(c)
+        on_accept(c, None)
 
     action def close() -> None:
         """Stop listening

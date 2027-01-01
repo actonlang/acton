@@ -220,6 +220,11 @@
   kinds. [#3629] [#3630] [#3633] [#3634] [#3639]
 
 ### Compatibility Notes
+- Update TCP, TLS, HTTP and HTTPS listener callbacks to take
+  `on_accept(connection, error)`. Exactly one argument is non-None.
+  Handle individual failures here using `net.AcceptError` and its subclasses.
+  `on_listen` now reports only listener status and listener-wide errors.
+  [#2662]
 - Remove `--zig-codegen` and the earlier experimental `--loop-backend=zig`
   option: Zig is now the default for the whole program, including optimized
   numerical loops. Use the temporary `--c-codegen` fallback when C output

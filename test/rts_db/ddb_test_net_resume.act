@@ -124,16 +124,19 @@ actor main(env: Env):
         for i in range(2):
             tcp_clients.append(net.TCPConnection(connect_cap, "127.0.0.1", port, _on_tcp_client_connect, _on_tcp_client_receive, _on_tcp_client_error))
 
-    action def _on_tcp_accept(c: net.TCPListenConnection):
-        if tcp_installed is None:
-            c.cb_install(_on_tcp_receive, _on_tcp_installed_error)
-            tcp_installed = c
-        else:
-            tcp_parked = c
-        # The connection has started, and installed the callbacks, once it
-        # answers
-        await async c.endpoints()
-        _check_ready()
+    action def _on_tcp_accept(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            if tcp_installed is None:
+                c.cb_install(_on_tcp_receive, _on_tcp_installed_error)
+                tcp_installed = c
+            else:
+                tcp_parked = c
+            # The connection has started, and installed the callbacks, once it
+            # answers
+            await async c.endpoints()
+            _check_ready()
+        elif error is not None:
+            _fail(error.reason)
 
     action def _on_tcp_receive(c: net.TCPListenConnection, data: bytes):
         pass
@@ -181,14 +184,17 @@ actor main(env: Env):
         for i in range(2):
             tls_clients.append(net.TLSConnection(connect_cap, "127.0.0.1", port, _on_tls_client_connect, _on_tls_client_receive, _on_tls_client_error, verify_tls=False))
 
-    action def _on_tls_accept(c: net.TLSListenConnection):
-        if tls_installed is None:
-            c.cb_install(_on_tls_receive, _on_tls_installed_error)
-            tls_installed = c
-        else:
-            tls_parked = c
-        await async c.endpoints()
-        _check_ready()
+    action def _on_tls_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            if tls_installed is None:
+                c.cb_install(_on_tls_receive, _on_tls_installed_error)
+                tls_installed = c
+            else:
+                tls_parked = c
+            await async c.endpoints()
+            _check_ready()
+        elif error is not None:
+            _fail(error.reason)
 
     action def _on_tls_receive(c: net.TLSListenConnection, data: bytes):
         pass

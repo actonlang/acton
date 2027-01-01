@@ -173,6 +173,9 @@ pub const c = struct {
     pub extern fn netQ_TCPConnectionD__tcp_failed(self: *TCPConnection, sockfamily: i64, sock: ?*anyopaque, err: i64, errmsg: *Str) ?*Msg;
     pub extern fn netQ_TCPConnectionD__connected4(self: *TCPConnection, sock: ?*anyopaque) ?*Msg;
     pub extern fn netQ_TCPConnectionD__connected6(self: *TCPConnection, sock: ?*anyopaque) ?*Msg;
+    pub extern fn netQ_TCPListenerD__accept_failed(self: *TCPListener, code: i64, reason: *Str) ?*Msg;
+    pub extern fn netQ_TLSListenerD__accept_failed(self: *TLSListener, code: i64, reason: *Str, address: *Str, port: i64) ?*Msg;
+    pub extern fn netQ_TLSListenerD__handshake_failed(self: *TLSListener, reason: *Str, address: *Str, port: i64, timed_out: bool, alert: i64, flags: i64) ?*Msg;
     pub extern fn netQ_TCPListenerD_create_tcp_listen_connection(self: *TCPListener, cap: ?*ListenConnectCap, client: *anyopaque, worker_id: i64) ?*Msg;
     pub extern fn netQ_TLSListenerD_create_tls_listen_connection(self: *TLSListener, cap: ?*ListenConnectCap, stream: *anyopaque, tls_owner: *anyopaque, worker_id: i64) ?*Msg;
     pub extern fn netQ_TLSConnectionD__tls_connected(self: *TLSConnection, attempt: i64) ?*Msg;
@@ -1481,17 +1484,22 @@ const TCPListener = extern struct {
     fn onConnection(server: *Stream, status: c_int) callconv(.c) void {
         const self = handleData(TCPListener, server) orelse return;
         if (status != 0)
-            return report(@src(), .warn, self.on_listen, self, format("Error on new TCP client connection: %s", c.uv_strerror(status)));
+            return self.acceptFailed(status);
         const client = env.newHandle(Tcp, .tcp);
-        _ = c.uv_tcp_init(c.get_uv_loop(), client);
+        const init = c.uv_tcp_init(c.get_uv_loop(), client);
+        if (init != 0) return self.acceptFailed(init);
         const r = c.uv_accept(server, @ptrCast(client));
         if (r != 0) {
             close(client);
-            return report(@src(), .warn, self.on_listen, self, format("Error in accepting TCP client connection: %s", c.uv_strerror(r)));
+            return self.acceptFailed(r);
         }
         // The handle is in the loop of this worker thread, so the actor of the
         // connection runs on it too
         _ = c.netQ_TCPListenerD_create_tcp_listen_connection(self, null, client, c.get_wtid());
+    }
+
+    fn acceptFailed(self: *TCPListener, code: c_int) void {
+        _ = c.netQ_TCPListenerD__accept_failed(self, code, format("Failed to accept TCP connection: %s", c.uv_strerror(code)));
     }
 
     fn stop(self: *TCPListener) void {
@@ -1793,16 +1801,22 @@ const TlsStream = extern struct {
         wbar.store(&actor._tls_version, c.actStrFromCStringCopy(engine.get_tls_version(engine) orelse ""));
     }
 
+    const FailureInfo = struct {
+        alert: c_int = -1,
+        flags: c_long = -1,
+    };
+
     // Why the handshake failed: an alert from the peer, or what is wrong with
     // its certificate, or else the error of the engine. has_cert is whether we
     // presented a certificate.
-    fn failure(self: *TlsStream, has_cert: bool) *Str {
+    fn failure(self: *TlsStream, has_cert: bool, info: ?*FailureInfo) *Str {
         const engine = self.tls_engine orelse return c.actStrFromCStringCopy("unable to set up TLS");
         const is_server = self.is_server != 0;
         const peer: [*:0]const u8 = if (is_server) "client" else "server";
 
         const alert = engine.peer_alert(engine);
         if (alert >= 0) {
+            if (info) |out| out.alert = alert;
             const name = alertName(alert) orelse cString(format("%d", alert)).?;
             return format(switch (alert) {
                 116 => "%s requires a client certificate (alert %s)",
@@ -1818,6 +1832,7 @@ const TlsStream = extern struct {
 
         const flags = engine.verify_result(engine);
         if (flags > 0 and flags & ~@as(c_long, cert_skip_verify) != 0) {
+            if (info) |out| out.flags = flags;
             if (flags & cert_missing != 0) return format("%s did not present a certificate", peer);
             var text = format("%s certificate", peer);
             var separator: [*:0]const u8 = " ";
@@ -2086,59 +2101,60 @@ const TLSListener = extern struct {
 
     fn onConnection(listening: *Stream, status: c_int) callconv(.c) void {
         const server = handleData(Server, listening).?;
-        const failure = if (status == 0) accept(listening, server) else format("Error on new TLS client connection: %s", c.uv_strerror(status));
-        if (failure) |text| server.actor.failed(@src(), text);
+        var peer: ?Address = null;
+        const code = if (status == 0) accept(listening, server, &peer) else status;
+        if (code != 0) {
+            const end: Endpoint = .of(peer);
+            const reason = format("Failed to accept TLS connection: %s", c.uv_strerror(code));
+            _ = c.netQ_TLSListenerD__accept_failed(server.actor, code, reason, end.address, end.port);
+        }
     }
 
-    // Accepts a connection and starts its handshake, or gives why it could not.
-    // tlsuv takes a socket and no handle of libuv, whose socket is therefore
-    // duplicated.
-    fn accept(listening: *Stream, server: *Server) ?*Str {
-        const tcp = createHandle(Tcp, .tcp) orelse return c.actStrFromCStringCopy("Failed to allocate TLS client handle");
+    // tlsuv takes a socket and no handle of libuv, so duplicate the socket.
+    fn accept(listening: *Stream, server: *Server, peer: *?Address) c_int {
+        const tcp = createHandle(Tcp, .tcp) orelse return uv_enomem;
         var r = c.uv_tcp_init(c.get_uv_loop(), tcp);
         if (r != 0) {
             c.free(tcp);
-            return format("Failed to initialize TLS client handle: %s", c.uv_strerror(r));
+            return r;
         }
-        var sock: OsSock = undefined;
-        var peer: ?Address = null;
+        defer c.uv_close(@ptrCast(tcp), freeHandle);
         r = c.uv_accept(listening, @ptrCast(tcp));
-        const failure = if (r != 0) format("Error in accepting TLS client connection: %s", c.uv_strerror(r)) else failure: {
-            peer = .from(c.uv_tcp_getpeername, tcp);
-            break :failure duplicate(tcp, &sock);
-        };
-        c.uv_close(@ptrCast(tcp), freeHandle);
-        if (failure) |text| return text;
-
-        r = ServerStream.open(server, sock, peer);
-        if (r == 0) return null;
-        // tlsuv takes the socket only when it could start
-        _ = if (windows) sockets.closesocket(sock) else sockets.close(sock);
-        return format("Failed to start TLS handshake: %s", c.uv_strerror(r));
+        if (r != 0) return r;
+        peer.* = .from(c.uv_tcp_getpeername, tcp);
+        var sock: OsSock = undefined;
+        r = duplicate(tcp, &sock);
+        if (r != 0) return r;
+        r = ServerStream.open(server, sock, peer.*);
+        if (r != 0) {
+            // tlsuv takes the socket only when it could start
+            _ = if (windows) sockets.closesocket(sock) else sockets.close(sock);
+            server.actor.handshakeFailed(.of(peer.*), format("Failed to start TLS handshake: %s", c.uv_strerror(r)), false, .{});
+        }
+        return 0;
     }
 
-    // Duplicates the socket of tcp, or gives why it could not
-    fn duplicate(tcp: *Tcp, sock: *OsSock) ?*Str {
+    fn duplicate(tcp: *Tcp, sock: *OsSock) c_int {
         var fd: OsFd = undefined;
         const r = c.uv_fileno(@ptrCast(tcp), &fd);
-        if (r != 0) return format("Error getting TLS client socket fd: %s", c.uv_strerror(r));
+        if (r != 0) return r;
         if (windows) {
             var info: sockets.ProtocolInfo = undefined;
             const from = sockets.from_protocol_info;
             sock.* = sockets.invalid_socket;
             if (sockets.WSADuplicateSocketA(@intFromPtr(fd), sockets.GetCurrentProcessId(), &info) == 0)
                 sock.* = sockets.WSASocketA(from, from, from, &info, 0, sockets.wsa_flag_overlapped);
-            if (sock.* == sockets.invalid_socket)
-                return format("Error duplicating TLS client socket: WSA error %d", sockets.WSAGetLastError());
+            if (sock.* == sockets.invalid_socket) return c.uv_translate_sys_error(sockets.WSAGetLastError());
         } else {
             sock.* = sockets.dup(fd);
-            if (sock.* < 0) return format("Error duplicating TLS client socket: %s", c.uv_strerror(sysError()));
+            if (sock.* < 0) return sysError();
         }
-        return null;
+        return 0;
     }
 
-    fn failed(self: *TLSListener, src: Src, text: *Str) void {
-        report(src, .warn, self.on_listen, self, text);
+    fn handshakeFailed(self: *TLSListener, end: Endpoint, reason: *Str, timed_out: bool, info: TlsStream.FailureInfo) void {
+        log(@src(), .debug, reason);
+        _ = c.netQ_TLSListenerD__handshake_failed(self, reason, end.address, end.port, timed_out, info.alert, info.flags);
     }
 
     fn stop(self: *TLSListener) void {
@@ -2247,13 +2263,15 @@ const ServerStream = struct {
         if (status != 0) {
             const end: Endpoint = .of(self.peer);
             const peer = if (self.peer != null) addressPort(cString(end.address).?, end.port) else "?";
-            listener.failed(@src(), if (self.timed_out)
+            var info: TlsStream.FailureInfo = .{};
+            const reason = if (self.timed_out)
                 format("TLS handshake with client %s timed out", peer)
             else
                 format("TLS handshake with client %s failed: %s", peer, if (status == uv_econnaborted)
-                    cString(self.tls.failure(true)).?
+                    cString(self.tls.failure(true, &info)).?
                 else
-                    c.uv_strerror(status)));
+                    c.uv_strerror(status));
+            listener.handshakeFailed(end, reason, self.timed_out, info);
             return self.close();
         }
         // For the actor of the connection, which releases it
@@ -2409,7 +2427,7 @@ const ClientStream = struct {
         const actor = self.actor orelse return self.close();
         // UV_ECONNABORTED: the handshake failed, on a TCP connection
         if (status == uv_econnaborted)
-            return self.fail(@src(), status, format("TLS handshake failed: %s", cString(self.tls.failure(self.has_cert)).?));
+            return self.fail(@src(), status, format("TLS handshake failed: %s", cString(self.tls.failure(self.has_cert, null)).?));
         if (status != 0)
             return self.fail(@src(), status, format("Error in TLS TCP connect: %s", c.uv_strerror(status)));
         // With verify_peer, reading starts once that accepts the server, so
@@ -2446,7 +2464,7 @@ const ClientStream = struct {
         } else if (nread < 0) {
             const err: c_int = @intCast(nread);
             // UV_ECONNABORTED: an error of TLS rather than of the socket
-            const reason = if (err == uv_econnaborted) cString(self.tls.failure(self.has_cert)).? else c.uv_strerror(err);
+            const reason = if (err == uv_econnaborted) cString(self.tls.failure(self.has_cert, null)).? else c.uv_strerror(err);
             self.fail(@src(), err, format("TLS read error: %s", reason));
         }
     }

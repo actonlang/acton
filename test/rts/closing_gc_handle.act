@@ -144,10 +144,10 @@ actor main(env):
         round += 1
         tick(b"next")
 
-    def on_tcp_accept(c: net.TCPListenConnection):
+    def on_tcp_accept(c: ?net.TCPListenConnection, error: ?net.AcceptError):
         pass
 
-    def on_tls_accept(c: net.TLSListenConnection):
+    def on_tls_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
         pass
 
     def on_udp_receive(l: net.UDPListener, data: bytes, address: str, port: int):

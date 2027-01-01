@@ -117,7 +117,7 @@ actor main(env):
     def _on_client_failure(msg: str):
         _finish_failure(msg)
 
-    def _start_client(port: int):
+    def _start_client():
         client = TLSClient(env, "127.0.0.1", port, _on_client_success, _on_client_failure)
 
     def _on_server_receive(c, data):
@@ -134,10 +134,13 @@ actor main(env):
         if not done:
             _finish_failure("TLS server closed before response")
 
-    def _on_accept(c):
-        c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+    def _on_accept(c, error):
+        if c is not None:
+            c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+        elif error is not None:
+            _finish_failure(error.reason)
 
-    def _on_listen(listener, err):
+    def _on_listen(l, err):
         if err is not None:
             if attempts < 10:
                 attempts += 1
@@ -148,7 +151,7 @@ actor main(env):
         if started:
             return
         started = True
-        _start_client(port)
+        _start_client()
 
     def _timeout():
         _finish_failure("timeout")

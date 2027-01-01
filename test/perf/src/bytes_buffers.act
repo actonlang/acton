@@ -117,10 +117,13 @@ actor TCPWrites(t: testing.EnvT, head: bytes, body: bytes):
     def on_server_error(s: net.TCPListenConnection, error: str):
         finish("server error: " + error)
 
-    def on_accept(s: net.TCPListenConnection):
-        server = s
-        s.cb_install(on_server_receive, on_server_error)
-        start()
+    def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+        if s is not None:
+            server = s
+            s.cb_install(on_server_receive, on_server_error)
+            start()
+        elif error is not None:
+            finish(error.reason)
 
     def on_connect(c: net.TCPConnection):
         connected = True

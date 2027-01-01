@@ -508,20 +508,23 @@ actor _test_SyslogTCPClientWire(t: testing.EnvT):
             peer_closed = True
             progress()
 
-        def accepted(c: net.TCPListenConnection):
-            if done:
-                c.close()
-                return
-            if connection is not None:
-                c.close()
-                fail("Syslog client unexpectedly opened a second connection")
-                return
-            connection = c
-            ep = c.endpoints()
-            if ep.local_address != "127.0.0.1" or ep.local_port != destination_port or ep.remote_address != "127.0.0.1" or ep.remote_port <= 0:
-                fail("Raw TCP collector reported unexpected endpoints")
-                return
-            c.cb_install(received, connection_failed, connection_closed)
+        def accepted(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                if done:
+                    c.close()
+                    return
+                if connection is not None:
+                    c.close()
+                    fail("Syslog client unexpectedly opened a second connection")
+                    return
+                connection = c
+                ep = c.endpoints()
+                if ep.local_address != "127.0.0.1" or ep.local_port != destination_port or ep.remote_address != "127.0.0.1" or ep.remote_port <= 0:
+                    fail("Raw TCP collector reported unexpected endpoints")
+                    return
+                c.cb_install(received, connection_failed, connection_closed)
+            elif error is not None:
+                t.failure(error)
 
         def bound(l: net.TCPListener, error: ?str):
             if done:
@@ -616,16 +619,19 @@ actor _test_SyslogTCPClientNoStartupQueue(t: testing.EnvT):
             close()
             t.success()
 
-        def accepted(c: net.TCPListenConnection):
-            if done:
-                c.close()
-                return
-            if connection is not None:
-                c.close()
-                fail("Zero-queue client opened a second connection")
-                return
-            connection = c
-            c.cb_install(received, connection_failed, connection_closed)
+        def accepted(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                if done:
+                    c.close()
+                    return
+                if connection is not None:
+                    c.close()
+                    fail("Zero-queue client opened a second connection")
+                    return
+                connection = c
+                c.cb_install(received, connection_failed, connection_closed)
+            elif error is not None:
+                t.failure(error)
 
         def bound(l: net.TCPListener, error: ?str):
             if done:
@@ -678,10 +684,13 @@ actor _test_SyslogTCPClientImmediateClose(t: testing.EnvT):
                 listener.close()
             t.success()
 
-        def accepted(c: net.TCPListenConnection):
-            # Do not close the peer before the client processes its own close;
-            # that would turn this into a race with remote-close error reporting.
-            c.cb_install(received, connection_failed, connection_closed)
+        def accepted(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                # Do not close the peer before the client processes its own close;
+                # that would turn this into a race with remote-close error reporting.
+                c.cb_install(received, connection_failed, connection_closed)
+            elif error is not None:
+                t.failure(error)
 
         def received(c: net.TCPListenConnection, data: bytes):
             c.close()

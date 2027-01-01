@@ -153,7 +153,7 @@ actor _test_NulInNetStrs(t: testing.EnvT):
         def _on_tcp_listen(l: net.TCPListener, error: ?str):
             _record("TCPListener", error if error is not None else "listening")
 
-        def _on_tcp_accept(c: net.TCPListenConnection):
+        def _on_tcp_accept(c: ?net.TCPListenConnection, error: ?net.AcceptError):
             pass
 
         def _on_tls_address_listen(l: net.TLSListener, error: ?str):
@@ -162,7 +162,7 @@ actor _test_NulInNetStrs(t: testing.EnvT):
         def _on_tls_protocol_listen(l: net.TLSListener, error: ?str):
             _record("TLSListener protocol", error if error is not None else "listening")
 
-        def _on_tls_accept(c: net.TLSListenConnection):
+        def _on_tls_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
             pass
 
         def _on_udp_listen(l: net.UDPListener, error: ?str):
@@ -201,3 +201,16 @@ actor _test_NulInNetStrs(t: testing.EnvT):
         net.UDPListener(udp_listen_cap, address, 0, _on_udp_listen, _on_udp_listener_receive, _on_udp_listener_error)
         net.UDPListener(udp_listen_cap, "127.0.0.1", 0, _on_sender_listen, _on_sender_receive, _on_sender_error)
         after 2.0: _finish("timeout, net errors so far: " + str(sorted(errors)))
+
+
+def _test_TCPAcceptError():
+    """Accept errors can also be raised and caught by their common base."""
+    try:
+        raise net.TCPAcceptError("accept failed", -1)
+    except net.AcceptError as error:
+        testing.assertEqual(error.error_message, "accept failed")
+        testing.assertTrue(error.remote_address is None and error.remote_port is None)
+        if isinstance(error, net.TCPAcceptError):
+            testing.assertEqual(error.code, -1)
+        else:
+            raise AssertionError("lost TCP accept error type")

@@ -989,35 +989,41 @@ actor StreamServer(cap: net.TCPListenCap, address: str, port: int,
         _connections[key] = (StreamDecoder(max_size), peer, peer_port, close_connection)
         return key
 
-    def accepted(c: net.TCPListenConnection):
-        ep = c.endpoints()
-        key = accept(ep.remote_address, ep.remote_port, c.close)
-        if key is not None:
-            def received(conn: net.TCPListenConnection, data: bytes):
-                data_received(key, data)
+    def accepted(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            ep = c.endpoints()
+            key = accept(ep.remote_address, ep.remote_port, c.close)
+            if key is not None:
+                def received(conn: net.TCPListenConnection, data: bytes):
+                    data_received(key, data)
 
-            def failed(conn: net.TCPListenConnection, error: str):
-                connection_failed(key, error)
+                def failed(conn: net.TCPListenConnection, error: str):
+                    connection_failed(key, error)
 
-            def closed(conn: net.TCPListenConnection):
-                remote_closed(key)
+                def closed(conn: net.TCPListenConnection):
+                    remote_closed(key)
 
-            c.cb_install(received, failed, closed)
+                c.cb_install(received, failed, closed)
+        elif error is not None and not _closed:
+            on_error(self, error.reason)
 
-    def tls_accepted(c: net.TLSListenConnection):
-        ep = c.endpoints()
-        key = accept(ep.remote_address, ep.remote_port, c.close)
-        if key is not None:
-            def received(conn: net.TLSListenConnection, data: bytes):
-                data_received(key, data)
+    def tls_accepted(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            ep = c.endpoints()
+            key = accept(ep.remote_address, ep.remote_port, c.close)
+            if key is not None:
+                def received(conn: net.TLSListenConnection, data: bytes):
+                    data_received(key, data)
 
-            def failed(conn: net.TLSListenConnection, error: str):
-                connection_failed(key, error)
+                def failed(conn: net.TLSListenConnection, error: str):
+                    connection_failed(key, error)
 
-            def closed(conn: net.TLSListenConnection):
-                remote_closed(key)
+                def closed(conn: net.TLSListenConnection):
+                    remote_closed(key)
 
-            c.cb_install(received, failed, closed)
+                c.cb_install(received, failed, closed)
+        elif error is not None and not _closed:
+            on_error(self, error.reason)
 
     def start():
         if _closed:
