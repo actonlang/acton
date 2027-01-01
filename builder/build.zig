@@ -74,6 +74,18 @@ fn findExts(b: *std.Build, sources: []const u8, exts: *codegen.Exts) void {
     }
 }
 
+// Add a generated C file of a module to library: its C extension (.native.c) or
+// the content of the files that it embeds (.embed.c). The content is compiled
+// to an object file also in a library with link-time optimization: as bitcode,
+// it would take several times its size in memory when the executable is linked.
+fn addCFile(b: *std.Build, library: *std.Build.Step.Compile, project_path: std.Build.LazyPath, file: []const u8, flags: []const []const u8) void {
+    const embeds = std.mem.endsWith(u8, file, ".embed.c");
+    library.root_module.addCSourceFile(.{
+        .file = project_path.path(b, file),
+        .flags = if (embeds) std.mem.concat(b.allocator, []const u8, &.{ flags, &.{"-fno-lto"} }) catch @panic("OOM") else flags,
+    });
+}
+
 const ZigLibrary = struct {
     library: *std.Build.Step.Compile,
     sources: []const []const u8,
@@ -192,11 +204,11 @@ pub fn build(b: *std.Build) void {
         if (mimalloc) |lib| lib.lto = .none;
     }
 
-    var data_files = ArrayList([]const u8).empty;
+    var c_files = ArrayList([]const u8).empty;
     var zig_files = ArrayList([]const u8).empty;
     var zig_libraries = ArrayList(ZigLibrary).empty;
     var root_c_files = ArrayList(*FilePath).empty;
-    defer data_files.deinit(b.allocator);
+    defer c_files.deinit(b.allocator);
     defer zig_files.deinit(b.allocator);
     defer zig_libraries.deinit(b.allocator);
     defer root_c_files.deinit(b.allocator);
@@ -206,29 +218,20 @@ pub fn build(b: *std.Build) void {
         const item = std.mem.trim(u8, raw_item, " \t\r");
         if (item.len == 0) continue;
         if (std.mem.endsWith(u8, item, ".ext.zig")) continue;
-        const is_zig = std.mem.endsWith(u8, item, ".zig");
-        if (!is_zig and !std.mem.endsWith(u8, item, ".embed.c")) continue;
         const exists = selectedSourceExists(b, project_dir, project_path, item) catch |err| {
             std.log.err("Error checking selected source ({s}): {}", .{ item, err });
             std.process.exit(1);
         };
         if (!exists) {
-            if (is_zig) {
-                std.log.err("Missing selected Zig source: {s}", .{item});
-                std.process.exit(1);
-            }
-            std.log.warn("Skipping missing selected data file: {s}", .{item});
-            continue;
+            std.log.err("Missing selected source: {s}", .{item});
+            std.process.exit(1);
         }
         const rel = b.allocator.dupe(u8, item) catch |err| {
             std.log.err("Error allocating selected source path: {}", .{err});
             std.process.exit(1);
         };
-        if (is_zig) {
-            zig_files.append(b.allocator, rel) catch @panic("OOM");
-        } else {
-            data_files.append(b.allocator, rel) catch @panic("OOM");
-        }
+        const files = if (std.mem.endsWith(u8, item, ".zig")) &zig_files else &c_files;
+        files.append(b.allocator, rel) catch @panic("OOM");
     }
 
     var root_it = std.mem.splitScalar(u8, acton_root_stubs, ',');
@@ -272,7 +275,7 @@ pub fn build(b: *std.Build) void {
         };
     }
 
-    if (data_files.items.len == 0 and zig_files.items.len == 0) {
+    if (c_files.items.len == 0 and zig_files.items.len == 0) {
         b.graph.poisonCache();
         const dummy_rel = "out/types/acton_empty.c";
         project_dir.createDirPath(io, "out/types") catch |err| {
@@ -296,7 +299,7 @@ pub fn build(b: *std.Build) void {
             std.process.exit(1);
         };
         dummy_file.close(io);
-        data_files.append(b.allocator, dummy_rel) catch |err| {
+        c_files.append(b.allocator, dummy_rel) catch |err| {
             std.log.err("Error appending dummy C file path: {}", .{err});
             std.process.exit(1);
         };
@@ -358,21 +361,8 @@ pub fn build(b: *std.Build) void {
         "-Wno-error=incompatible-pointer-types",
     }) catch unreachable;
 
-    // A data C file (.embed.c) holds the content of the files that a module
-    // embeds. It is compiled to an object file also in a library with
-    // link-time optimization: as bitcode, the content would take several
-    // times its size in memory when the executable is linked.
-    var data_flags = std.ArrayList([]const u8).empty;
-    defer data_flags.deinit(b.allocator);
-    data_flags.appendSlice(b.allocator, flags.items) catch unreachable;
-    data_flags.append(b.allocator, "-fno-lto") catch unreachable;
-
-    for (data_files.items) |entry| {
-        libActonProject.root_module.addCSourceFile(.{ .file = project_path.path(b, entry), .flags = data_flags.items });
-    }
-    for (zig_files.items) |entry| {
-        const native = b.fmt("{s}.native.c", .{codegen.stem(entry, ".zig")});
-        libActonProject.root_module.addCSourceFile(.{ .file = project_path.path(b, native), .flags = flags.items });
+    for (c_files.items) |entry| {
+        addCFile(b, libActonProject, project_path, entry, flags.items);
     }
 
     libActonProject.root_module.addIncludePath(project_path.path(b, "."));
@@ -440,14 +430,12 @@ pub fn build(b: *std.Build) void {
                     std.process.exit(1);
                 };
                 if (!exists) {
-                    std.log.err("Missing selected Zig source: {s}", .{source});
+                    std.log.err("Missing selected source: {s}", .{source});
                     std.process.exit(1);
                 }
                 lib_zig_files.append(b.allocator, source) catch @panic("OOM");
-                const native = b.fmt("{s}.native.c", .{codegen.stem(source, ".zig")});
-                libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, native), .flags = flags.items });
             } else {
-                libActonExplicit.root_module.addCSourceFile(.{ .file = project_path.path(b, source), .flags = data_flags.items });
+                addCFile(b, libActonExplicit, project_path, source, flags.items);
             }
         }
         zig_libraries.append(b.allocator, .{

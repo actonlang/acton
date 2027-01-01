@@ -144,12 +144,12 @@ definedInC env n b                  = inBuiltin env && CG.handwrittenStruct env 
 -- Whether the module's own Zig has the instance struct of class n
 definedInExt env n b                = extZig env && CG.handwrittenStruct env n b
 
--- | The native C of a module: its C extension, which Zig calls, and for
--- __builtin__ the C files of base.
-generateNative                     :: Acton.Env.Env0 -> Bool -> ExtLang -> FilePath -> Module -> String
+-- | The native C of a module with a C extension, which Zig calls: that
+-- extension, and for __builtin__ the C files of base. Other modules have none.
+generateNative                     :: Acton.Env.Env0 -> Bool -> ExtLang -> FilePath -> Module -> Maybe String
 generateNative env0 ext lang srcbase (Module m _ _ stmts)
-  | not (inBuiltin env || hasNotImpl stmts && lang == ExtC) = ""
-  | otherwise                       = render $ (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
+  | not (inBuiltin env || hasNotImpl stmts && lang == ExtC) = Nothing
+  | otherwise                       = Just $ render $ (if inBuiltin env then text "#include \"builtin/builtin.c\"" else empty) $+$
                                       text "#include \"rts/common.h\"" $+$
                                       (if inBuiltin env then CG.include env "" m else
                                         CG.include env "out/types" m) $+$

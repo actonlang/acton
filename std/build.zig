@@ -246,12 +246,8 @@ pub fn build(b: *std.Build) void {
     if (enable_lto) libActonProject.lto = .thin;
     const exts = attachModuleZig(b, libActonProject, actonbase_dep.module("acton_zig"), actonbase_dep.path("c_checks_copy.zig"), flags.items);
 
-    for (sources.data) |entry| {
+    for (sources.c) |entry| {
         libActonProject.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
-    }
-    for (sources.zig) |entry| {
-        const native = b.fmt("{s}.native.c", .{codegen.stem(entry, ".zig")});
-        libActonProject.root_module.addCSourceFile(.{ .file = b.path(native), .flags = flags.items });
     }
 
     libActonProject.root_module.addIncludePath(b.path("."));

@@ -146,28 +146,28 @@ computed without reading its statements (`codegenTag`).
 The debug info of a module gets the lines of the Acton source from its line
 map, `<module>.zig.lines`, which the back passes write next to the `.zig`, and
 before it. Its first line is the path of the source, as seen from the directory
-of the map. Each of the others has a line and a column of the source, as `12:5`, for the line of the `.zig` in the
-same position; `1:1` is for those that come from no place in particular. The
-bundled Zig looks for the map of every file it compiles and takes it into the
-hash of its cache. `--dbg-no-lines` removes the map, and the debug info then
-has the lines of the `.zig`.
+of the map. Each of the others has a line and a column of the source, as `12:5`,
+for the line of the `.zig` in the same position; `1:1` is for those that come
+from no place in particular. The bundled Zig looks for the map of every file it
+compiles and takes it into the hash of its cache. `--dbg-no-lines` removes the
+map, and the debug info then has the lines of the `.zig`.
 
-Three files go with the `.zig` (`companionFiles`): the `.h.zig` and the `.h`,
-which declare the names of the module's source to the Zig of other modules and
-to C, and the `.native.c`, which includes the module's `.ext.c`. The names that
-the compiler makes up, such as the closures, functions and continuations that
-lambda lifting moves to the top level and the witnesses of top-level
-expressions, are in the `.zig` only, since no other module uses them. Each of
-the three files is tagged with the hash of its own text (`textTag`), which the
-`.zig` records after its own tag and stamp, and it is written only when its
-text changes. So an edit of a body or of comments, or of the module's `.ext.c`
-or a file that it includes, leaves the declarations as they are, and Zig reuses
-the object of every module that imports the module and whose own code is
-unchanged. A module that uses a name whose implementation changed gets a new
-impl hash, and with it a new tag and a new object, although its code is the
-same. The declarations of a DBP module are those of its selected names, so a
-body that starts to use a name of its module that nothing selected before adds
-that name to them.
+Up to three files go with the `.zig` (`companionFiles`): the `.h.zig` and the
+`.h`, which declare the names of the module's source to the Zig of other
+modules and to C, and, in a module with an `.ext.c`, the `.native.c`, which
+includes it. The names that the compiler makes up, such as the closures,
+functions and continuations that lambda lifting moves to the top level and the
+witnesses of top-level expressions, are in the `.zig` only, since no other
+module uses them. Each of these files is tagged with the hash of its own text
+(`textTag`), which the `.zig` records after its own tag and stamp, and it is
+written only when its text changes. So an edit of a body or of comments, or of
+the module's `.ext.c` or a file that it includes, leaves the declarations as
+they are, and Zig reuses the object of every module that imports the module and
+whose own code is unchanged. A module that uses a name whose implementation
+changed gets a new impl hash, and with it a new tag and a new object, although
+its code is the same. The declarations of a DBP module are those of its
+selected names, so a body that starts to use a name of its module that nothing
+selected before adds that name to them.
 
 If the tag of the `.zig` is missing or mismatched, one of the files that go
 with it carries another tag than the `.zig` records, another build of the

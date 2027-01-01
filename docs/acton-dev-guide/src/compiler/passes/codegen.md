@@ -30,7 +30,7 @@ A module has these files in `out/types`:
 - `<module>.h.zig` declares the names of the module's source for the Zig files
   of other modules.
 - `<module>.h` declares the same names for C extensions.
-- `<module>.native.c` includes the module's `.ext.c`, if it has one.
+- `<module>.native.c`, only in a module with an `.ext.c`, includes it.
 - `<module>.embed.c`, only in a module that embeds files, has their data.
 
 `--zgen` prints the `.zig` and `--hgen` the `.h`.

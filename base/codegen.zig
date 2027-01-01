@@ -7,18 +7,19 @@ const std = @import("std");
 // without the extension
 pub const Exts = std.StringHashMapUnmanaged([]const u8);
 
-// The generated files of a system library: the Zig of its modules, and the C
-// files that hold the content of the files that they embed
+// The generated files of a system library: the Zig of its modules, and their C
+// files, which include a C extension (.native.c) or hold the content of the
+// files that a module embeds (.embed.c)
 pub const Sources = struct {
     zig: []const []const u8,
-    data: []const []const u8,
+    c: []const []const u8,
 };
 
 // The generated files of the system library that b builds, under out/types.
 // Each module has a declaration file, <module>.h.zig, next to its Zig.
 pub fn findSources(b: *std.Build) Sources {
     var zig: std.ArrayList([]const u8) = .empty;
-    var data: std.ArrayList([]const u8) = .empty;
+    var c: std.ArrayList([]const u8) = .empty;
     const io = b.graph.io;
     b.dependOnDirectoryContents(b.path("out/types"));
     var dir = b.root.openDir(io, "out/types", .{ .iterate = true }) catch |err| {
@@ -37,13 +38,13 @@ pub fn findSources(b: *std.Build) Sources {
         if (entry.kind != .file) continue;
         if (std.mem.endsWith(u8, path, ".h.zig")) {
             zig.append(b.allocator, b.fmt("{s}.zig", .{stem(path, ".h.zig")})) catch @panic("OOM");
-        } else if (std.mem.endsWith(u8, path, ".embed.c")) {
-            data.append(b.allocator, path) catch @panic("OOM");
+        } else if (std.mem.endsWith(u8, path, ".native.c") or std.mem.endsWith(u8, path, ".embed.c")) {
+            c.append(b.allocator, path) catch @panic("OOM");
         }
     }
     return .{
         .zig = zig.toOwnedSlice(b.allocator) catch @panic("OOM"),
-        .data = data.toOwnedSlice(b.allocator) catch @panic("OOM"),
+        .c = c.toOwnedSlice(b.allocator) catch @panic("OOM"),
     };
 }
 

@@ -128,7 +128,7 @@ If no name actually uses the import, per-name deps do not change, so nothing pro
 
 The Zig file of a module, which the build compiles, embeds a hash of everything its code is generated from: the module impl hash, its source and the path of that, which the line map has, and the module's imports, followed by a stamp of the build of the compiler that generated it. If the embedded hash differs from the current one, another build of the compiler generated the file, or the file is older than the compiler, the compiler treats the generated code as out of date and regenerates it.
 
-A module has four more generated files: a line map (`.zig.lines`), from which debuggers and tracebacks get the lines of the Acton source, two that declare its names, one to the Zig files of other modules (`.h.zig`) and one to C extensions (`.h`), and a C file for the parts of the module that its C extension implements (`.native.c`). The last three are tagged with the hash of their own text and are not written again when their text is the same, so a module whose imports only changed inside function bodies is not compiled again.
+A module has a line map (`.zig.lines`), from which debuggers and tracebacks get the lines of the Acton source, and two generated files that declare its names, one to the Zig files of other modules (`.h.zig`) and one to C extensions (`.h`). A module with a C extension has one more, the C file that includes it (`.native.c`). All but the line map are tagged with the hash of their own text and are not written again when their text is the same, so a module whose imports only changed inside function bodies is not compiled again.
 
 ## Documentation pages
 

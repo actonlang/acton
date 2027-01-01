@@ -30,13 +30,13 @@ zigCodeGenTests = testGroup "Zig code generation"
               assertEqual (out ++ err) ExitSuccess code
             readZig = BS.readFile (output <.> "zig")
             contains text bytes = BC.pack text `BS.isInfixOf` bytes
-            others = [output <.> "h", output <.> "h.zig", output <.> "native.c"]
+            others = [output <.> "h", output <.> "h.zig"]
             snapshot path = (,) <$> BS.readFile path <*> getModificationTime path
         build
         first <- readZig
         assertBool "the Zig exports its definitions" (contains "@export(" first)
         assertBool "the Zig contains the first body" (contains "first-body" first)
-        assertEqual "pure Acton has an empty native bridge" BS.empty . BC.drop 1 . BC.dropWhile (/= '\n') =<< BS.readFile (output <.> "native.c")
+        assertBool "pure Acton has no native C" . not =<< doesFileExist (output <.> "native.c")
         -- Give unchanged files an unmistakable timestamp, independent of the
         -- filesystem's timestamp resolution or how quickly the builds finish.
         forM_ others $ \path -> setModificationTime path (posixSecondsToUTCTime 946684800)

@@ -457,14 +457,10 @@ pub fn build(b: *std.Build) void {
     const acton_zig = b.addModule("acton_zig", .{ .root_source_file = b.path("generated.zig") });
     acton_zig.addOptions("acton_gc_config", gc_options);
     addOwnDeclarations(b, acton_zig);
-    for (sources.data) |entry| {
+    for (sources.c) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }
     addCChecks(b, libActon, gc_options, flags.items);
-    for (sources.zig) |entry| {
-        const native = b.fmt("{s}.native.c", .{codegen.stem(entry, ".zig")});
-        libActon.root_module.addCSourceFile(.{ .file = b.path(native), .flags = flags.items });
-    }
     libActon.installHeadersDirectory(b.path("builtin"), "builtin", .{});
 
     // TODO: We should install out/types/*.h with installHeadersDirectory, but

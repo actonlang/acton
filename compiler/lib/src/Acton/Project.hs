@@ -450,18 +450,18 @@ lineMapFile             :: GeneratedFile
 lineMapFile             = GeneratedFile "line map"   ".zig.lines"
 
 -- | The declaration file of a module, which declares its names to the Zig of
--- other modules, its C header, which declares them to C, and the C file for
--- the parts of the module that its C extension implements.
+-- other modules, its C header, which declares them to C, and the C file with
+-- its C extension, which only a module with an .ext.c has.
 zigHeaderFile, headerFile, nativeFile :: GeneratedFile
 zigHeaderFile           = GeneratedFile "zig header" ".h.zig"
 headerFile              = GeneratedFile "h"          ".h"
 nativeFile              = GeneratedFile "native"     ".native.c"
 
--- | The files that go with the Zig of every module.
+-- | The files that go with the Zig of a module.
 companionFiles          :: [GeneratedFile]
 companionFiles          = [zigHeaderFile, headerFile, nativeFile]
 
--- | The files the back passes generate for every module.
+-- | The files the back passes generate for a module.
 generatedFiles          :: [GeneratedFile]
 generatedFiles          = zigFile : lineMapFile : companionFiles
 

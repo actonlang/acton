@@ -541,9 +541,8 @@ taskSourceFile t                        = srcFile (gtPaths t) (tkMod (gtKey t))
 -- the .ext.zig next to its source, if it has one.
 taskSources :: GlobalTask -> IO [FilePath]
 taskSources t = do
-    hasData <- doesFileExist (generated dataFile)
-    hasExt <- doesFileExist ext
-    return (generated zigFile : [generated dataFile | hasData] ++ [ext | hasExt])
+    others <- filterM doesFileExist [generated nativeFile, generated dataFile, ext]
+    return (generated zigFile : others)
   where generated = generatedPath (gtPaths t) (tkMod (gtKey t))
         ext       = ExtSource.extZigFile (taskSourceFile t)
 
@@ -3753,13 +3752,13 @@ runBackPasses gopts job shouldWrite onProgress = do
       boxed               <- transform BackPassBoxing     id  (Acton.Boxing.doBoxing env4 specialised >>= witnessStats env4 specialised)
       optimized           <- pass BackPassLoopOpt             (pure (Acton.LoopOpt.optimize boxed))
       let inZig f          = f env4 (isJust (bjExtHeader job))
-      (zigModule, bodies) <- pass BackPassCodeGen             (pure (inZig Acton.CodeGenZig.generate zigExtLang plans optimized,
-                                                                     [ inZig Acton.CodeGenZig.generateDecls zigExtLang boxed
-                                                                     , Acton.CodeGen.generateHeader (bjExtHeader job) env4 boxed
-                                                                     , inZig Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed ]))
-      let companions = [ (file, textTag file body, body) | (file, body) <- zip companionFiles bodies ]
-          texts      = [ (file, taggedText file (stampedHex gopts tag) body) | (file, tag, body) <- companions ]
-          zig        = taggedText zigFile (unwords (stampedHex gopts code : companionsLabel : [ Hashing.hashHex tag | (_, tag, _) <- companions ])) (Z.text zigModule)
+      (zigModule, companions) <- pass BackPassCodeGen         (pure (inZig Acton.CodeGenZig.generate zigExtLang plans optimized,
+                                                                     [ (zigHeaderFile, inZig Acton.CodeGenZig.generateDecls zigExtLang boxed)
+                                                                     , (headerFile, Acton.CodeGen.generateHeader (bjExtHeader job) env4 boxed) ] ++
+                                                                     [ (nativeFile, body) | Just body <- [inZig Acton.CodeGenZig.generateNative (bjExtLang job) relSrcBase boxed] ]))
+      let tags       = [ textTag file body | (file, body) <- companions ]
+          texts      = [ (file, taggedText file (stampedHex gopts tag) body) | ((file, body), tag) <- zip companions tags ]
+          zig        = taggedText zigFile (unwords (stampedHex gopts code : companionsLabel : map Hashing.hashHex tags)) (Z.text zigModule)
           lineMap    = Acton.CodeGenZig.lineMap (srcFromOutput paths mn) (bjSource job) (Z.places zigModule)
           renderAll  = mapM_ (render . snd) texts >> unless (C.dbg_no_lines opts) (render lineMap) >> render zig
       case output of
@@ -3772,6 +3771,7 @@ runBackPasses gopts job shouldWrite onProgress = do
           if current
             then pass BackPassWrite (do writeDataFile gopts job
                                         mapM_ (uncurry writeUnchanged) texts
+                                        mapM_ (removePathForcibly . generatedPath paths mn) (companionFiles Data.List.\\ map fst texts)
                                         if C.dbg_no_lines opts
                                           then removePathForcibly (generatedPath paths mn lineMapFile)
                                           else writeFileUtf8Atomic (generatedPath paths mn lineMapFile) lineMap
@@ -4319,11 +4319,10 @@ outputStatus gopts opts outputs = do
 -- interrupted job wrote carries another tag.  The tag of such a file is the
 -- hash of its own text, and a file with the same text is not written again, so
 -- one that is older than the compiler binary is not out of date.  When the .zig
--- records no tags, as a missing .zig or one that another build of the compiler
--- wrote may not, the .zig decides, and the other files only have to carry a
--- tag.  A module that embeds files has one more file, its data C file, which
--- should carry dataTag.  The line map only has to be there: it has no tag, as
--- Zig reads it from its first line, and it is written before the .zig.
+-- records no tags, as a missing .zig, the .zig decides.  A module that embeds
+-- files has one more file, its data C file, which should carry dataTag.  The
+-- line map only has to be there: it has no tag, as Zig reads it from its first
+-- line, and it is written before the .zig.
 codegenStatus :: C.GlobalOptions -> C.CompileOptions -> Paths -> A.ModName -> B.ByteString -> [InterfaceFiles.EmbeddedFile] -> IO OutputStatus
 codegenStatus gopts opts paths mn code embeds = do
     recorded <- recordedTags (generatedPath paths mn zigFile)
@@ -4331,7 +4330,7 @@ codegenStatus gopts opts paths mn code embeds = do
                  else do prefix <- embedPrefix paths mn
                          return [dataFileOutput paths mn (dataTag mn prefix embeds)]
     status    <- outputStatus gopts opts (output zigFile (Just (Hashing.hashHex code)) True :
-                                          [ output file tag False | (file, tag) <- zip companionFiles (map Just recorded ++ repeat Nothing) ] ++ dataFiles)
+                                          [ output file tag False | (file, tag) <- zip companionFiles (map Just recorded) ] ++ dataFiles)
     hasLines  <- doesFileExist (generatedPath paths mn lineMapFile)
     return status{ osOutputs = osOutputs status ++ [ (output lineMapFile Nothing False, if hasLines then Just "" else Nothing) | not (C.dbg_no_lines opts) ] }
   where

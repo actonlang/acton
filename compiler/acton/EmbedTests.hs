@@ -454,7 +454,7 @@ looseProgram = withSystemTempDirectory "acton-embed-loose" $ \tmp -> do
     _ <- runActon scratch [root </> "two" </> "prog.act", "--color", "never"]
     printed "two" >>= (@?= "b'from another directory\\n'\n")
 
--- | A release build for Linux compiles C to bitcode for link-time
+-- | A release build for Linux compiles Zig and C to bitcode for link-time
 -- optimization.  The data C file of a module is compiled to an object file
 -- all the same, in the library of the project and in a library that the
 -- project declares.
@@ -490,8 +490,8 @@ linuxDataObjects = withSystemTempDirectory "acton-embed-linux" $ \tmp -> do
     _ <- runActon shop ["build", "--color", "never", "--release", "--target", "x86_64-linux-gnu.2.27"]
     project  <- members "libActonProject.a"
     declared <- members "libs.a"
-    project  @?= [("main.embed.o", elf), ("main.native.o", bitcode), ("shop.main.o", bitcode)]
-    declared @?= [("shop.stat.o", bitcode), ("stat.embed.o", elf), ("stat.native.o", bitcode)]
+    project  @?= [("main.embed.o", elf), ("shop.main.o", bitcode)]
+    declared @?= [("shop.stat.o", bitcode), ("stat.embed.o", elf)]
   where
     elf     = "\DELELF"
     bitcode = "BC\192\222"

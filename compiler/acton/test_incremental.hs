@@ -1574,12 +1574,19 @@ p24_codegen_equal_hash = testCase "24-codegen mismatch names each stale file" $ 
   assertBool "did not expect b.act to type check for its header" (not (typechecked out2 modB))
   header <- T.readFile bH
   assertBool "expected the header to be written again" (not ("deadbeef" `T.isInfixOf` header))
-  -- A .zig that records no tags decides alone, but the other files must exist.
+  -- A .zig that records no tags decides alone, and a missing file is written
+  -- again with it. The tags of a good .zig tell which files go with it.
   rewriteFirstLine bZig staleZigTag
   removeFile bDecls
   out3 <- buildOutInArgs proj ["--no-dbp"]
-  assertBool ("expected a delta for each stale file\n" ++ T.unpack out3)
-    (any (\l -> all (`T.isInfixOf` l) ["{codegen zig deadbeef ->", ", zig header missing ->"]) (staleLine out3))
+  assertBool ("expected only the .zig to be named\n" ++ T.unpack out3)
+    (any (\l -> "{codegen zig deadbeef ->" `T.isInfixOf` l && not ("zig header" `T.isInfixOf` l)) (staleLine out3))
+  assertArtifactsExist [bDecls]
+  removeFile bDecls
+  out4 <- buildOutInArgs proj ["--no-dbp"]
+  assertBool ("expected the missing file to be named\n" ++ T.unpack out4)
+    (any ("{codegen zig header missing ->" `T.isInfixOf`) (staleLine out4))
+  assertArtifactsExist [bDecls]
   -- The line map has no tag, but a missing one is written again
   let bLines = bZig ++ ".lines"
   removeFile bLines
@@ -3268,7 +3275,7 @@ p56_changed_path_prunes_removed_module =
         actMain = src </> "main.act"
         typesDir = proj </> "out" </> "types"
         -- Root stubs sit at the module path without the project prefix.
-        outsA = [ typesDir </> casesProjName </> ("a" ++ ext) | ext <- [".tydb", ".zig", ".h.zig", ".h", ".native.c"] ] ++
+        outsA = [ typesDir </> casesProjName </> ("a" ++ ext) | ext <- [".tydb", ".zig", ".h.zig", ".h"] ] ++
                 [ typesDir </> "a.root.c" ]
         rootMain = typesDir </> "main.root.c"
         zigMain = typesDir </> casesProjName </> "main.zig"
@@ -3302,7 +3309,7 @@ p57_dotted_module_name_keeps_outputs =
         src = casesSrcDir
         -- y.root.c also looks like the root stub of a module y.
         dotted = ["z.dot", "y.root"]
-        outs m = [ proj </> "out" </> "types" </> casesProjName </> (m ++ ext) | ext <- [".tydb", ".zig", ".h.zig", ".h", ".native.c"] ]
+        outs m = [ proj </> "out" </> "types" </> casesProjName </> (m ++ ext) | ext <- [".tydb", ".zig", ".h.zig", ".h"] ]
         generated = filter ((/= ".tydb") . takeExtension) (concatMap outs dotted)
         stamp p = (\st -> (fileID st, modificationTimeHiRes st)) <$> getFileStatus p
     ensureCasesProject
@@ -3489,7 +3496,7 @@ p64_ext_c_edit_rebuilds_module =
 
 p65_ext_c_deletion_rereads_module :: TestTree
 p65_ext_c_deletion_rereads_module =
-  testCase "65-deleting an .ext.c checks its module again" $ do
+  testCase "65-deleting an .ext.c checks its module again and drops its generated C" $ do
     let proj = casesProjDir
         src = casesSrcDir
         modNative = modLabel proj "native"
@@ -3545,6 +3552,14 @@ p65_ext_c_deletion_rereads_module =
     assertBool ("expected native.act to type check after its .ext.c was deleted\n" ++ T.unpack out3) (typechecked out3 modNative)
     assertBool ("expected the build to fail without native.ext.c\n" ++ T.unpack out3) (ec /= ExitSuccess)
     assertBool ("expected the failure to name native.ext.c\n" ++ T.unpack out3) ("native.ext.c" `T.isInfixOf` out3)
+    -- The generated C that includes an .ext.c goes with it.
+    let nativeC = proj </> "out" </> "types" </> casesProjName </> "native.native.c"
+    assertArtifactsExist [nativeC]
+    writeFileUtf8 actNative "def answer() -> int:\n    return 2\n"
+    _ <- buildOutIn proj
+    out4 <- runBinaryIn proj "main"
+    out4 @?= "b 2\n"
+    assertArtifactsGone [nativeC]
 
 -- | The verbose line of a deferred module's back job.
 dbpLineFor :: T.Text -> T.Text -> Maybe T.Text
@@ -3594,10 +3609,10 @@ staleZigTag, staleTag :: String
 staleZigTag = "// Acton impl hash: deadbeef"
 staleTag    = "/* Acton impl hash: deadbeef */"
 
--- | The generated .zig, .h, .h.zig and .native.c of a cases module.
+-- | The generated .zig, .h and .h.zig of a cases module.
 generatedFilesOf :: String -> [FilePath]
 generatedFilesOf name =
-  [ casesProjDir </> "out" </> "types" </> casesProjName </> name <.> ext | ext <- ["zig", "h", "h.zig", "native.c"] ]
+  [ casesProjDir </> "out" </> "types" </> casesProjName </> name <.> ext | ext <- ["zig", "h", "h.zig"] ]
 
 p66_eager_import_edit_regenerates_code :: TestTree
 p66_eager_import_edit_regenerates_code =
@@ -3605,7 +3620,7 @@ p66_eager_import_edit_regenerates_code =
     let proj = casesProjDir
         src = casesSrcDir
         modNative = modLabel proj "native"
-        [nativeZig, nativeH, _, _] = generatedFilesOf "native"
+        [nativeZig, nativeH, _] = generatedFilesOf "native"
         helperInit = "helper.__init__()"
     ensureCasesProject
     writeFileUtf8 (src </> "helper.act") $ T.unlines
@@ -4028,8 +4043,8 @@ p77_body_and_ext_c_edits_keep_header =
         modShapes = modLabel proj "shapes"
         modNative = modLabel proj "native"
         modUser = modLabel proj "header_user"
-        [shapesZig, shapesH, _, _] = generatedFilesOf "shapes"
-        [_, nativeH, _, _] = generatedFilesOf "native"
+        [shapesZig, shapesH, _] = generatedFilesOf "shapes"
+        [_, nativeH, _] = generatedFilesOf "native"
         lifted = "const L_"
         prefix = T.pack casesProjName <> "Q_nativeQ_"
         shapesAct :: [T.Text] -> T.Text
@@ -4143,7 +4158,7 @@ p95_ext_header_updates_caller =
         src = casesSrcDir
         prefix = T.pack casesProjName <> "Q_nativeQ_"
         extH = src </> "native.ext.h"
-        [_, generatedH, _, _] = generatedFilesOf "native"
+        [_, generatedH, _] = generatedFilesOf "native"
         header n = T.unlines
           [ "#define HAS_INLINE_ANSWER"
           , "static inline int64_t " <> prefix <> "answer(void) { return " <> n <> "; }"
