@@ -190,7 +190,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       sharedClosuresX = Map.empty,
                                                       closureAdaptersX = Map.empty,
                                                       closureAdapterDefsX = [],
-                                                      stackIteratorsX = [], dictKeysX = [], iteratorWitnessesX = [], listEncodingX = [],
+                                                      iteratorWitnessesX = [],
                                                       moduleWitnessesX = Map.empty,
                                                       unboxedCallWitnessesX = Map.empty,
                                                       unboxedModuleWitnessesX = Map.empty,
@@ -210,19 +210,21 @@ type GenEnv                         = EnvF GenX
 data PayloadRep                     = PayloadWord
                                     | PayloadRaw Type
 
--- A newly declared range iterator can use B_range directly.  A declaration
--- hoisted out of a conditional already has the protocol-level B_Iterator
--- type, so raw range operations must recover its concrete pointer type.
-data RangePointerRep                = ConcreteRange
-                                    | ErasedIterator
-
 -- Physical representations known only to CodeGen; the type checker still
 -- sees these bindings as ordinary maybe[A] and Iterator[int] values.
 data LocalRep                       = MaybeLocal Type PayloadRep
-                                    | RangeLocal RangePointerRep
-                                    | ArrayIterLocal Type
+                                    | IteratorLocal IteratorSource Bool -- whether it lives in the frame, as a FrameIterator
 
-type StackIteratorSpec              = (String, String) -- concrete C type, initializer
+data IteratorSource                 = FromRange
+                                    | FromArray Type
+                                    | FromList
+                                    | FromIntKeys   -- of a dict
+                                    | FromOther
+
+-- The iterator of a for-loop over a range or another builtin collection, which
+-- rt.zig has a type for: the name of that type and what its init takes
+data FrameIterator                  = RangeIterator RawRangeArgs
+                                    | CollectionIterator String Expr
 
 data SharedClosure                  = SharedCont | SharedProc0 | SharedAction Int deriving Eq
 
@@ -236,9 +238,6 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , sharedClosuresX :: Map.Map QName (SharedClosure, [(Name, Type)])
                                            , closureAdaptersX :: Map.Map (Name, Name) Name
                                            , closureAdapterDefsX :: [(Name, QBinds, Decl)]
-                                           , dictKeysX :: [Name]
-                                           , stackIteratorsX :: [(Name, StackIteratorSpec)]
-                                           , listEncodingX :: [(Name, Bool)]
                                            , iteratorWitnessesX :: [(Name, Expr)]
                                            , moduleWitnessesX :: Map.Map QName Expr
                                            , unboxedCallWitnessesX :: Map.Map Name Expr
@@ -300,12 +299,12 @@ maybeLocal env n                    = case localRep env n of
                                         _                    -> Nothing
 
 rangeIter env n                     = case localRep env n of
-                                        Just (RangeLocal _) -> True
-                                        _                   -> False
+                                        Just (IteratorLocal FromRange _) -> True
+                                        _                                -> False
 
 arrayIter env n                     = case localRep env n of
-                                        Just (ArrayIterLocal t) -> Just t
-                                        _                       -> Nothing
+                                        Just (IteratorLocal (FromArray t) _) -> Just t
+                                        _                                    -> Nothing
 
 
 -- The methods of a class that is neither an actor class nor a closure are
@@ -1196,20 +1195,25 @@ genEnvAfter env s                   = localRepEnvAfter env s $ ldefine (envOf s)
 
 genEnvAfterSuite                    = foldl genEnvAfter
 
--- Track locals whose C representation differs from their Acton type.  A new
+-- Track locals whose representation differs from their Acton type.  A new
 -- binding either introduces one such representation or clears any stale one.
 localRepEnvAfter env s env1
   | Just (n, _, ml) <- nextMaybeLocal env s
                                     = setLocalRep n ml env1
 localRepEnvAfter env (Assign _ [PVar _ n (Just t)] e) env1
   | Just _ <- rangeIterSource env t e
-                                    = setLocalRep n (RangeLocal pointerRep) env1
-  where pointerRep                  = if n `HashSet.member` localDefined env
-                                      then ErasedIterator
-                                      else ConcreteRange
-localRepEnvAfter env (Assign _ [PVar _ n (Just t)] e) env1
+                                    = known FromRange
   | Just elemT <- arrayIterSource env t e
-                                    = setLocalRep n (ArrayIterLocal elemT) env1
+                                    = known (FromArray elemT)
+  | Just (CollectionIterator "ListIterator" _) <- iterator
+                                    = known FromList
+  | isNormalizedForIterator n,
+    Just (CollectionIterator "DictIntKeys" _) <- builtinIteratorSource env t e
+                                    = known FromIntKeys
+  | inFrame                         = known FromOther
+  where known source                = setLocalRep n (IteratorLocal source inFrame) env1
+        inFrame                     = isJust iterator
+        iterator                    = frameIterator env n t e
 localRepEnvAfter _ s env1           = clearLocalReps (bound s) env1
 
 -- Extract the receiver from either it.__next__() or next(it).
@@ -1288,84 +1292,77 @@ presentRangeArg e
 
 rawIntArg env e                     = boxedRepType (typeOf env e) == tInt
 
-listIteratorSpec :: StackIteratorSpec
-listIteratorSpec                    = ("B_IteratorD_list", "B_list_base_iter_init")
-
-dictKeyIteratorSpec :: StackIteratorSpec
-dictKeyIteratorSpec                 = ("B_IteratorD_dict", "$dictD_U_keys_init")
-
 -- These native constructors only initialize a small iterator over their source.
 -- Matching the resolved builtin name also excludes user-defined __iter__ calls.
 -- Reversed iterators and combinators have additional construction semantics.
 builtinIteratorCalls               =
-    [ ("CollectionD_SequenceD_listD___iter__", listIteratorSpec)
-    , ("CollectionD_ISequenceD_ilistD___iter__", ("B_IteratorD_ilist", "B_ilist_iter_init"))
-    , ("CollectionD_arrayD___iter__", ("B_IteratorD_array", "$arrayD_U_iter_init"))
-    , ("ContainerD_arrayD___iter__", ("B_IteratorD_array", "$arrayD_U_iter_init"))
-    , ("ContainerD_bitarrayD___iter__", ("B_IteratorD_bitarray", "$bitarrayD_U_iter_init"))
-    , ("SetD_bitsetD___iter__", ("B_IteratorD_bitset", "$bitsetD_U_iter_init"))
-    , ("MappingD_dictD___iter__", keys)
-    , ("MappingD_dictD_keys", keys)
-    , ("MappingD_dictD_values", values)
-    , ("MappingD_dictD_items", items)
-    , ("IMappingD_idictD___iter__", idict "B_idict_keys_init")
-    , ("IMappingD_idictD_keys", idict "B_idict_keys_init")
-    , ("IMappingD_idictD_values", idict "B_idict_values_init")
-    , ("IMappingD_idictD_items", idict "B_idict_items_init")
-    , ("SetD_setD___iter__", ("B_IteratorD_set", "B_set_iter_init"))
-    , ("ISetD_isetD___iter__", ("B_IteratorD_iset", "B_iset_iter_init"))
-    , ("ContainerD_strD___iter__", ("B_IteratorD_str", "B_str_iter_init"))
-    , ("ContainerD_bytesD___iter__", ("B_IteratorD_bytes", "B_bytes_iter_init"))
-    , ("CollectionD_SequenceD_bytearrayD___iter__", ("B_IteratorD_bytearray", "B_bytearray_iter_init"))
+    [ ("CollectionD_SequenceD_listD___iter__", "ListIterator")
+    , ("CollectionD_ISequenceD_ilistD___iter__", "IlistIterator")
+    , ("CollectionD_arrayD___iter__", "ArrayIterator")
+    , ("ContainerD_arrayD___iter__", "ArrayIterator")
+    , ("ContainerD_bitarrayD___iter__", "BitarrayIterator")
+    , ("SetD_bitsetD___iter__", "BitsetIterator")
+    , ("MappingD_dictD___iter__", "DictKeys")
+    , ("MappingD_dictD_keys", "DictKeys")
+    , ("MappingD_dictD_values", "DictValues")
+    , ("MappingD_dictD_items", "DictItems")
+    , ("IMappingD_idictD___iter__", "IdictKeys")
+    , ("IMappingD_idictD_keys", "IdictKeys")
+    , ("IMappingD_idictD_values", "IdictValues")
+    , ("IMappingD_idictD_items", "IdictItems")
+    , ("SetD_setD___iter__", "SetIterator")
+    , ("ISetD_isetD___iter__", "IsetIterator")
+    , ("ContainerD_strD___iter__", "StrIterator")
+    , ("ContainerD_bytesD___iter__", "BytesIterator")
+    , ("CollectionD_SequenceD_bytearrayD___iter__", "BytearrayIterator")
     ]
-  where keys                        = dictKeyIteratorSpec
-        values                      = ("B_IteratorD_dict_values", "$dictD_U_values_init")
-        items                       = ("B_IteratorD_dict_items", "$dictD_U_items_init")
-        idict init                  = ("B_IteratorD_idict", init)
 
 builtinCallIteratorCalls =
-    [ (bwName w, spec)
+    [ (bwName w, iterator)
       | w <- builtinCallWorkers,
-      Just spec <- [lookup (bwCName w)
-        [("B_list_base_iter", listIteratorSpec),
-         ("B_ilist_iter", ("B_IteratorD_ilist", "B_ilist_iter_init")),
-         ("B_dict_base_key_iterator", dictKeyIteratorSpec),
-         ("B_dict_base_values_iterator", ("B_IteratorD_dict_values", "$dictD_U_values_init")),
-         ("B_dict_base_items_iterator", ("B_IteratorD_dict_items", "$dictD_U_items_init")),
-         ("B_idict_keys", ("B_IteratorD_idict", "B_idict_keys_init")),
-         ("B_idict_values", ("B_IteratorD_idict", "B_idict_values_init")),
-         ("B_idict_items", ("B_IteratorD_idict", "B_idict_items_init")),
-         ("B_set_iter", ("B_IteratorD_set", "B_set_iter_init")),
-         ("B_iset_iter", ("B_IteratorD_iset", "B_iset_iter_init")),
-         ("B_str_iter", ("B_IteratorD_str", "B_str_iter_init")),
-         ("B_bytes_iter", ("B_IteratorD_bytes", "B_bytes_iter_init")),
-         ("B_bytearray_iter", ("B_IteratorD_bytearray", "B_bytearray_iter_init"))]] ]
+      Just iterator <- [lookup (bwCName w)
+        [("B_list_base_iter", "ListIterator"),
+         ("B_ilist_iter", "IlistIterator"),
+         ("B_dict_base_key_iterator", "DictKeys"),
+         ("B_dict_base_values_iterator", "DictValues"),
+         ("B_dict_base_items_iterator", "DictItems"),
+         ("B_idict_keys", "IdictKeys"),
+         ("B_idict_values", "IdictValues"),
+         ("B_idict_items", "IdictItems"),
+         ("B_set_iter", "SetIterator"),
+         ("B_iset_iter", "IsetIterator"),
+         ("B_str_iter", "StrIterator"),
+         ("B_bytes_iter", "BytesIterator"),
+         ("B_bytearray_iter", "BytearrayIterator")]] ]
 
 builtinIteratorSource env t e
-  | Just _ <- iteratorElementType (boxedRepType t)
-                                    = source e
+  | Just elemT <- iteratorElementType (boxedRepType t)
+                                    = ofKeys elemT <$> source e
   | otherwise                       = Nothing
-  where source (Paren _ e)           = source e
+  where ofKeys k (CollectionIterator "DictKeys" xs)
+          | k == tInt               = CollectionIterator "DictIntKeys" xs
+        ofKeys _ iterator           = iterator
+        source (Paren _ e)           = source e
         source (Box _ e)             = source e
-        source (Call _ f (PosArg wit (PosArg xs PosNil)) KwdNil)
+        source (Call _ f (PosArg _ (PosArg xs PosNil)) KwdNil)
           | Var _ q <- stripTApp f,
             GName m n <- unalias env q, m == mBuiltin,
-            Just spec <- lookup (nstr n) builtinIteratorCalls
-                                    = Just (spec, [wit], xs)
+            Just iterator <- lookup (nstr n) builtinIteratorCalls
+                                    = Just (CollectionIterator iterator xs)
           | isIteratorIterCall env f,
-            Just (spec, wits, xs') <- source xs
-                                    = Just (spec, wit:wits, xs')
+            Just iterator <- source xs
+                                    = Just iterator
         source (Call _ f (PosArg xs PosNil) KwdNil)
           -- Boxing can remove a concrete builtin iterator's receiver witness.
           -- Recognize that worker too, so normalized for-loops still use
           -- automatic iterator storage rather than falling back to the heap.
           | Var _ q <- stripTApp f,
-            Just spec <- lookup q builtinCallIteratorCalls
-                                    = Just (spec, [], xs)
+            Just iterator <- lookup q builtinCallIteratorCalls
+                                    = Just (CollectionIterator iterator xs)
           | Dot _ wit method <- stripTApp f,
             Just ctor <- builtinIteratorWitness env [] wit,
-            Just spec <- lookup (ctor ++ "D_" ++ nstr method) builtinIteratorCalls
-                                    = Just (spec, [wit], xs)
+            Just iterator <- lookup (ctor ++ "D_" ++ nstr method) builtinIteratorCalls
+                                    = Just (CollectionIterator iterator xs)
         source _                    = Nothing
 
 -- Some builtin extensions (notably sets and immutable dictionaries) retain
@@ -1417,23 +1414,16 @@ witnessConstructorThrough fields env _ (Call _ f _ KwdNil)
     q'@GName{} <- unalias env q     = Just q'
 witnessConstructorThrough _ _ _ _           = Nothing
 
--- Only Normalizer's private for-loop temporaries qualify. A user-visible
--- iterator may escape even when its creation and use happen in one function.
--- Declaring backing storage at function scope keeps hoisted and conditional
--- initializations alive for every use. CPS functions are excluded above: an
--- iterator saved in a continuation can outlive the current C activation.
-stackIteratorLocals env             = Data.List.nubBy (\(n,_) (m,_) -> n == m) . concatMap collect
-  where collect (Assign _ [PVar _ n (Just t)] e)
-          | isNormalizedForIterator n,
-            Just (spec, _, _) <- builtinIteratorSource env t e
-                                    = [(n,spec)]
-        collect (If _ bs els)        = concat [ stackIteratorLocals env b | Branch _ b <- bs ] ++ stackIteratorLocals env els
-        collect (While _ _ b els)    = stackIteratorLocals env b ++ stackIteratorLocals env els
-        collect _                   = []
-
-stackIteratorStorage n             = Derived n (globalName "iterator_storage")
-
-rangeStorageName n                  = Derived n (globalName "range_storage")
+-- The iterator of a for-loop, if rt.zig has a type for it. Only Normalizer's
+-- private for-loop temporaries qualify: a user-visible iterator may escape even
+-- when its creation and use happen in one function, and one that a CPS function
+-- saves in a continuation outlives the frame.
+frameIterator env n t e
+  | ret env == tR || not (isNormalizedForIterator n)
+                                    = Nothing
+  | Just range <- rangeIterSource env t e
+                                    = RangeIterator <$> rawRangeArgs env range
+  | otherwise                       = builtinIteratorSource env t e
 
 isIteratorIterCall env f
   | Var _ n <- stripTApp f          = let q = unalias env n
@@ -1521,14 +1511,6 @@ maybeLocalVar env (Box _ e)         = maybeLocalVar env e
 maybeLocalVar env (UnBox _ e)       = maybeLocalVar env e
 maybeLocalVar _ _                   = Nothing
 
--- Keep the source proof for private loop iterators even in CPS code.
--- There the iterator itself must remain on the heap.
-keyLoops :: [(Name, StackIteratorSpec)] -> [Name]
-keyLoops loops                      = [n | (n, spec) <- loops, spec == dictKeyIteratorSpec]
-
-dictKeyLoop env (Var _ (NoQ n))     = n `elem` dictKeysX (envX env)
-dictKeyLoop _ _                     = False
-
 -- Ranges, numeric lists and arrays, and private integer dict key iterators
 -- can fill a tagged local directly. Other iterators use the boxed-word ABI.
 nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
@@ -1547,10 +1529,25 @@ nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
                                               -> Just (n, it, MaybeLocal valT PayloadWord)
 nextMaybeLocal _ _                  = Nothing
 
--- Whether an expression is the private iterator of a loop over a known
--- builtin list, whose __next__ needs no dispatch
-isListIterator env (Var _ (NoQ n))  = lookup n (stackIteratorsX $ envX env) == Just listIteratorSpec
+-- Whether an expression is the iterator of a for-loop over a list, which can
+-- give raw numbers
+isListIterator env (Var _ (NoQ n))
+  | Just (IteratorLocal FromList _) <- localRep env n
+                                    = True
 isListIterator _ _                  = False
+
+-- Whether an expression is the iterator of a for-loop over the keys of a dict
+-- that has int keys, which can give them raw. In CPS code it is an object.
+dictKeyLoop env (Var _ (NoQ n))
+  | Just (IteratorLocal FromIntKeys _) <- localRep env n
+                                    = True
+dictKeyLoop _ _                     = False
+
+-- Whether an expression is a FrameIterator
+inFrame env (Var _ (NoQ n))
+  | Just (IteratorLocal _ b) <- localRep env n
+                                    = b
+inFrame _ _                         = False
 
 -- Optional scalar storage ---------------------------------------------------
 

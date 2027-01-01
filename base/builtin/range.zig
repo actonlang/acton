@@ -44,29 +44,30 @@ pub const Range = extern struct {
 
     // range(stop) when stop is None. Returns None, which is NULL.
     pub fn __init__(self: *Range, start: i64, stop: ?*common.Int, step: i64) callconv(.c) ?*NoneType {
-        if (stop) |s| self.init(start, s.val, step) else self.init(0, start, step);
+        self.* = if (stop) |s| .init(start, s.val, step) else .init(0, start, step);
         return null;
     }
 
-    // $rangeD_U_init in range.h, which generated C inlines, as generated Zig
-    // inlines this for a loop: keep the two in step. A range holds no heap
-    // pointers, so it is allocated pointer-free and not zeroed: this writes
-    // every field. start and stop may lie at the edges of int: the span is
-    // computed in u64, which holds the distance between any two i64 and the
-    // size of minInt(i64). range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
-    pub inline fn init(self: *Range, start: i64, stop: i64, step: i64) void {
+    // A loop over a range makes it with this, in its frame. As $rangeD_U_init
+    // in range.h: keep the two in step. start and stop may lie at the edges of
+    // int: the span is computed in u64, which holds the distance between any
+    // two i64 and the size of minInt(i64). range(minInt(i64), maxInt(i64)) has
+    // 2^64 - 1 values.
+    pub inline fn init(start: i64, stop: i64, step: i64) Range {
         if (step == 0) common.c.@"$RAISE"(&zero_step_error);
         const first: u64 = @bitCast(start);
         const last: u64 = @bitCast(stop);
         const by: u64 = @bitCast(step);
-        self.class = &c.B_rangeG_methods;
-        self.step = step;
-        // next adds step
-        self.nxt = start -% step;
-        self.remaining = if (step > 0)
-            (if (start < stop) (last -% first -% 1) / by + 1 else 0)
-        else
-            (if (start > stop) (first -% last -% 1) / (0 -% by) + 1 else 0);
+        return .{
+            .class = &c.B_rangeG_methods,
+            .step = step,
+            // next adds step
+            .nxt = start -% step,
+            .remaining = if (step > 0)
+                (if (start < stop) (last -% first -% 1) / by + 1 else 0)
+            else
+                (if (start > stop) (first -% last -% 1) / (0 -% by) + 1 else 0),
+        };
     }
 
     // As $rangeD_U__next_i64 in range.h

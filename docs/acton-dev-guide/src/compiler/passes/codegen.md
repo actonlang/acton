@@ -184,14 +184,23 @@ def total(xs: list[int]) -> int:
     return result
 ```
 
-The generated function declares an `rt.ListIterator` and calls its `next`, with
-no dispatch. It reads the current length and data on every step, so an alias can
-grow or clear the list during the loop, and a concrete numeric loop receives the
-next value directly as an integer or float. For another collection, as a dict,
-it declares the iterator's struct, `rt.IteratorD_dict`, initializes it with
-`rt.dictD_U_keys_init(&storage, xs)`, and uses the ordinary non-throwing
-`__next__` method through a `B.Iterator` pointer. No iterator object is allocated
-on the heap.
+The generated function declares an iterator of a type in `rt.zig` and calls its
+`next`, with no iterator object on the heap:
+
+```zig
+var N_iter: rt.ListIterator = .init(xs);
+while (N_iter.next()) |N_1maybe| {
+```
+
+There is such a type for each of the collections, as `rt.DictItems`,
+`rt.SetIterator` and `rt.ArrayIterator(i64)`, and `rt.Range` is the one of a
+range that is not a counted loop. A `rt.ListIterator` and a `rt.ArrayIterator` of
+a known element type read the collection directly, its length and data on every
+step, so an alias can grow or clear a list during the loop. A loop over numbers
+in a list gets them unboxed, with `nextNumber(i64)`, and a `rt.DictIntKeys` does
+the same for the keys of a dict that has int keys. The others hold the iterator
+object of base and call its `__next__`. The collection and the values that the
+iterator gives keep their usual representations.
 
 The optimization has three requirements:
 
@@ -209,23 +218,18 @@ The supported families are list/ilist, array, bitarray, bitset, dict/idict
 (keys, values and items), set/iset, str, bytes and bytearray. An inline
 `iter(...)` wrapper around a recognized factory is also eligible. Reverse
 iteration and iterator combinators keep their existing construction behavior.
-Range iteration has a separate, existing optimization.
 
-Backing structs are declared at function scope. This is necessary because
-normalization may initialize a loop iterator inside a conditional while
-hoisting the iterator pointer outside that conditional. The storage therefore
-outlives all uses of the pointer. A recursive call gets its own storage, and
-repeated entry into a loop reinitializes its struct. This reserves one small
-struct per eligible loop in the frame; it does not grow with the number of
-iterations. A source reference in that storage may conservatively remain live
-until the function returns.
+An iterator is declared where its loop is. A recursive call gets its own, and
+repeated entry into a loop initializes it again. This reserves one small struct
+per eligible loop in the frame; it does not grow with the number of iterations.
+The reference to the collection in it may conservatively remain live until the
+function returns.
 
-The native helpers share initialization logic with heap iterators and keep the
-ordinary class pointer and source reference. The conservative GC scans
-stacks and registers, so temporary source collections remain reachable during
-iteration. The inline steps follow the same mutation rules as `__next__`.
-Iterator layouts and serialization methods are unchanged. This does not remove allocations made while producing elements,
-such as tuples from dictionary items or boxed byte values.
+The conservative GC scans stacks and registers, so temporary source collections
+remain reachable during iteration. A loop sees changes of the collection as a
+named iterator does, as both use the `__next__` of base. This does not remove
+allocations made while producing elements, such as tuples from dictionary items
+or boxed byte values.
 
 This local proof does not depend on general escape analysis. Extending it to
 named iterators or helper calls would require proving both that the iterator

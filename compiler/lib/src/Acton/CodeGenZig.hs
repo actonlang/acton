@@ -1234,9 +1234,7 @@ declFunction env f def@(Def dloc n q p KwdNIL (Just t) b d fx ddoc)
             d == NoDec,
             PosPar x _ _ _ <- p     = Just x
           | otherwise               = Nothing
-        env2                        = pushMark mInFn $ modX env3 $ \x -> x{ CG.stackIteratorsX = if t2 == tR then [] else loops, CG.dictKeysX = CG.keyLoops loops }
-        loops                       = CG.stackIteratorLocals env3 b
-        env3                        = modX env1 $ \x -> x{ CG.iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ] }
+        env2                        = pushMark mInFn $ modX env1 $ \x -> x{ CG.iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ] }
         t2                          = exposeMsg fx t
         parTypes                    = parZigTypes (defineTVars q env) n d t1 p
         mbMaybeOut
@@ -1671,20 +1669,13 @@ genStmt env s
   | Just (n, it, ml) <- CG.nextMaybeLocal env s
                                     = genNextMaybeLocal env n it ml
 genStmt env (Assign _ [PVar _ n (Just t)] e)
-  | Just spec <- lookup n (CG.stackIteratorsX $ envX env),
-    Just (actual, _, src) <- CG.builtinIteratorSource env t e, actual == spec
-                                    = genStackIterator env n t spec src
-genStmt env (Assign _ [PVar _ n (Just t)] e)
-  | CG.ret env /= tR,
-    isNormalizedForIterator n,
-    Just r <- CG.rangeIterSource env t e,
-    Just args <- CG.rawRangeArgs env r
-                                    = genStackRange env n t args
+  | Just iterator <- CG.frameIterator env n t e
+                                    = [ genFrameIterator env n t e iterator ]
 genStmt env (Assign _ [PVar _ n (Just t)] e)
   | not (n `HashSet.member` localDefined env)
                                     = [ Z.Local (local env n) (Just (storageType env t)) (witnessRhs env n t e (declRhs env t e)) ]
 genStmt env s                       = [ Z.Local (local env n) (Just (storageType env t)) (Z.Lit "undefined") | (n,NVar t) <- te ] ++ genS env1 s
-  where te                          = [ (n,i) | (n,i) <- excludeLocalDefined env (envOf s), not (CG.isListIterator env (eVar n)) ]
+  where te                          = [ (n,i) | (n,i) <- excludeLocalDefined env (envOf s), not (isNormalizedForIterator n) ]
         env1                        = declare te $ ldefine te env
 
 -- C allows implicit pointer conversion at initialization; the static C type
@@ -2457,13 +2448,6 @@ temporarySlice _ _                  = Nothing
 
 -- Loop iterators and tagged maybe locals ------------------------------------------------------------
 
--- A for-loop range: the range lives in the frame, and the iterator local,
--- declared here or hoisted, points at it.
-genStackRange env n t args          = Z.Local storage (Just (rt "Range")) (Z.Lit "undefined") :
-                                      iteratorInit env n t (ptrCast (Z.Addr (Z.Id storage))) ++
-                                      [ Z.Do (Z.Id storage .> "init" .$ genRawRangeArgs env args) ]
-  where storage                     = local env (CG.rangeStorageName n)
-
 -- The variable that a counted loop gives the numbers to, if it is one of the
 -- loop alone and nothing else changes it: with the statement that sets it and
 -- those after it
@@ -2830,24 +2814,17 @@ verifiedAccess env (Call _ f (PosArg a (PosArg i rest)) KwdNil)
         value v                     = Just (genRawExprAs env tFloat v)
 verifiedAccess _ _                  = Nothing
 
--- A for-loop over a list has a rt.ListIterator, which only the loop sees.
--- For one over another builtin collection, the iterator object lives in the
--- frame. It is declared with the iterator, as a range is, and not at the top
--- of the function, since the body of a try becomes a function of its own
--- (zSyncTry) that cannot reach the enclosing frame's locals.
-genStackIterator                    :: GenEnv -> Name -> Type -> CG.StackIteratorSpec -> Expr -> [Z.Stmt]
-genStackIterator env n t spec@(ctype,init) src
-  | spec == CG.listIteratorSpec     = [ Z.Local (local env n) (Just (rt "ListIterator")) (Z.Enum "init" .$ [genLoose env src]) ]
-  | otherwise                       = Z.Local storage (Just (rtn ctype)) (Z.Lit "undefined") :
-                                      iteratorInit env n t (ptrCast (rtn init .$ [Z.Addr (Z.Id storage), genLoose env src]))
-  where storage                     = local env (CG.stackIteratorStorage n)
-
--- The iterator local of a for-loop, declared here or hoisted
-iteratorInit                        :: GenEnv -> Name -> Type -> Z.Expr -> [Z.Stmt]
-iteratorInit env n t value
-  | n `HashSet.member` localDefined env
-                                    = [ set (genQName env (NoQ n)) value ]
-  | otherwise                       = [ Z.Local (local env n) (Just (storageType env t)) value ]
+-- The iterator of a for-loop over a range or another builtin collection, which
+-- only the loop sees. It is declared where the loop is, and not at the top of
+-- the function, since the body of a try becomes a function of its own (zSyncTry)
+-- that cannot reach the enclosing frame's locals.
+genFrameIterator                    :: GenEnv -> Name -> Type -> Expr -> CG.FrameIterator -> Z.Stmt
+genFrameIterator env n t e iterator = Z.Local (local env n) (Just iteratorType) (Z.Enum "init" .$ args)
+  where (iteratorType, args)        = case iterator of
+                                        CG.RangeIterator r -> (rt "Range", genRawRangeArgs env r)
+                                        CG.CollectionIterator "ArrayIterator" src -> (rt "ArrayIterator" .$ [element], [genLoose env src])
+                                        CG.CollectionIterator name src -> (rt name, [genLoose env src])
+        element                     = maybe word scalar (CG.arrayIterSource env t e)
 
 genRawRangeArgs                     :: GenEnv -> CG.RawRangeArgs -> [Z.Expr]
 genRawRangeArgs env (CG.RawRangeArgs start stop step)
@@ -2861,26 +2838,19 @@ genIteration env n it ml env1 consumer
 
 payloadMark n                       = Derived n (name "$payload")
 
--- next on an iterator: a value or null, and no just object. A range or a
--- numeric array gives its raw element, any other iterator its boxed one.
+-- next on an iterator: a value or null, and no just object. A range, a
+-- numeric array or the int keys of a dict give their raw element, any other
+-- iterator its boxed one.
 genNext                             :: GenEnv -> Expr -> CG.LocalRep -> Z.Expr
 genNext env it (CG.MaybeLocal _ rep)
-                                    = case rep of
-                                        CG.PayloadRaw t
-                                          | CG.isListIterator env it
-                                            -> gen env it .> "nextNumber" .$ [scalar t]
-                                          | CG.dictKeyLoop env it
-                                            -> rt "dictIntNext" .$ [gen env it]
-                                          | boxedRepType t == tInt,
-                                            Just r <- CG.rangeNextSource env it
-                                            -> zCastTo (refTo (rt "Range")) (gen env r) .?. "next" .$ []
-                                          | otherwise
-                                            -> rt "nextRaw" .$ [scalar (boxedRepType t), gen env it]
-                                        CG.PayloadWord
-                                          | CG.isListIterator env it
-                                            -> gen env it .> "next" .$ []
-                                          | otherwise
-                                            -> rt "next" .$ [gen env it]
+  | CG.isListIterator env it,
+    CG.PayloadRaw t <- rep          = gen env it .> "nextNumber" .$ [scalar t]
+  | CG.inFrame env it               = gen env it .> "next" .$ []
+  | CG.dictKeyLoop env it           = rt "dictIntNext" .$ [gen env it]
+  | CG.PayloadRaw t <- rep          = case CG.rangeNextSource env it of
+                                        Just r | boxedRepType t == tInt -> zCastTo (refTo (rt "Range")) (gen env r) .?. "next" .$ []
+                                        _ -> rt "nextRaw" .$ [scalar (boxedRepType t), gen env it]
+  | otherwise                       = rt "next" .$ [gen env it]
 
 genNextMaybeLocal env n it ml       = [ Z.Local (local env n) (Just (maybeLocalType ml)) (Z.Enum "from" .$ [genNext env it ml]) ]
 

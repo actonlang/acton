@@ -256,7 +256,7 @@ zigCodeGenTests = testGroup "Zig code generation"
         | (name, function) <- [ ("list_set_slice", "B.list.setslice"), ("list_from_iter", "B.list.new")
                               , ("ilist_from_iter", "B.ilist.new") ] ] ++
         [ ("list_total", ["rt.ListIterator = .init("], ["B.list.iter("])
-        , ("ilist_total", ["_iterator_storage: rt.IteratorD_ilist", "rt.ilist_iter_init(&"], ["B.ilist.iter("])
+        , ("ilist_total", ["rt.IlistIterator = .init("], ["B.ilist.iter("])
         , ("generic_reverse", [".class.reverse.?("], [])
         , ("generic_slice", [".class.__getslice__.?("], []) ]
   , testCase "a slice that only a builtin function reads is a local" $ do
@@ -301,11 +301,9 @@ zigCodeGenTests = testGroup "Zig code generation"
             , ("set_ixor", "B.set.ixor"), ("iset_hash", "B.iset.hash") ] ] ++
         [ (name, [function ++ "(", "?*B.Iterable"], unused)
         | (name, function) <- [("dict_update", "B.dict.update"), ("set_update", "B.set.update")] ] ++
-        [ (name, ["_iterator_storage: rt." ++ iterator, "rt." ++ start ++ "(&"], [])
-        | (name, iterator, start) <- [ ("dict_total", "IteratorD_dict_items", "dictD_U_items_init")
-                                     , ("idict_total", "IteratorD_idict", "idict_keys_init")
-                                     , ("set_total", "IteratorD_set", "set_iter_init")
-                                     , ("iset_total", "IteratorD_iset", "iset_iter_init") ] ] ++
+        [ (name, ["rt." ++ iterator ++ " = .init("], ["rt.next("])
+        | (name, iterator) <- [ ("dict_total", "DictItems"), ("idict_total", "IdictKeys")
+                              , ("set_total", "SetIterator"), ("iset_total", "IsetIterator") ] ] ++
         [ ("generic_contains", [".class.__contains__.?("], [])
         , ("generic_add", [".class.add.?("], [])
         , ("factory", [".class.__fromiter__.?("], [])
@@ -333,7 +331,8 @@ zigCodeGenTests = testGroup "Zig code generation"
         [ (name, [function ++ "(", "?*B.Iterable"], ["witness", dispatch])
         | (name, function) <- [ ("str_fromiter", "B.str.fromiter"), ("bytes_fromiter", "B.bytes.new")
                               , ("bytearray_setslice", "B.bytearray.setslice"), ("bytearray_fromiter", "B.bytearray.fromiter") ] ] ++
-        [ (t ++ "_loop", ["_iterator_storage: rt.IteratorD_" ++ t, "rt." ++ t ++ "_iter_init(&"], []) | t <- ["str", "bytes", "bytearray"] ] ++
+        [ (t ++ "_loop", ["rt." ++ iterator ++ " = .init("], ["rt.next("])
+        | (t, iterator) <- [("str", "StrIterator"), ("bytes", "BytesIterator"), ("bytearray", "BytearrayIterator")] ] ++
         [ ("generic_le", [".class.__le__.?("], []), ("generic_contains", [".class.__contains__.?("], []) ]
   , testCase "protocol calls on bigint and complex call their functions" $ do
       -- The functions whose result has a type of the caller's choice take its
@@ -367,7 +366,7 @@ zigCodeGenTests = testGroup "Zig code generation"
   , testCase "counted ranges resolve optional stops before entering the loop" $ do
       zig <- zigOf "core_lang_auto" "counted_range"
       let body = zigBody zig
-          runtimeRange = "_range_storage"
+          runtimeRange = ": rt.Range = .init("
       forM_ ["optional_bounds", "optional_stride", "varying_stop"] $ \name -> do
         assertBool (name ++ " counts integers") (any (`isInfixOf` body name) ["G_counter: u64", "_range = rt.bounds("])
         assertBool (name ++ " has no range object") (not (runtimeRange `isInfixOf` body name))
@@ -380,9 +379,8 @@ zigCodeGenTests = testGroup "Zig code generation"
       forM_ ["get", "getitem", "setitem", "contains", "pop", "setdefault", "delitem"] $ \op ->
         assertBool ("integer key for " ++ op) (("rt.B_dict_i64_" ++ op ++ "(") `isInfixOf` body "exercise")
       assertBool "a polymorphic store retains boxed keys" ("B.dict.setitem(d, k, v)" `isInfixOf` body "store")
-      assertBool "the synchronous loop uses automatic storage" ("rt.dictD_U_keys_init(" `isInfixOf` body "keys")
       forM_ ["keys", "exercise"] $ \name ->
-        assertBool (name ++ " reads raw integer keys") ("rt.dictIntNext(" `isInfixOf` body name)
+        assertBool (name ++ " reads raw integer keys") (": rt.DictIntKeys = .init(" `isInfixOf` body name)
       assertBool "the actor loop reads raw integer keys"
         ("rt.dictIntNext(" `isInfixOf` bodyAt "    " "__startup__G_local")
   , testCase "only a loop's own iterator over a list skips dispatch" $ do
