@@ -41,6 +41,8 @@ module Acton.Project
   , generatedFiles
   , dataFile
   , zigFile
+  , lineMapFile
+  , srcFromOutput
   , nativeFile
   , zigFiles
   , generatedPath
@@ -413,6 +415,16 @@ srcBase paths mn        = joinPath (dir : A.modPath local)
         dir | Data.Set.member local (derived paths) = projectDerivedSrcDir (projPath paths)
             | otherwise                             = srcDir paths
 
+-- | A module's source file as its line map names it: by the way to it from the
+-- directory of the map, so that the two can move together, or, for a source
+-- outside of the project, as that of a scratch build, by its full path.
+srcFromOutput           :: Paths -> A.ModName -> FilePath
+srcFromOutput paths mn
+  | isAbsolute src      = src
+  | otherwise           = joinPath (map (const "..") (splitDirectories dir)) </> src
+  where src             = makeRelative (projPath paths) (srcFile paths mn)
+        dir             = makeRelative (projPath paths) (takeDirectory (outBase paths mn))
+
 -- | The output path of a module without extension, under the project's
 -- types directory.  The paths of its .tydb, its generated files and its
 -- root stubs extend it.
@@ -448,16 +460,18 @@ dataFile                = GeneratedFile "data"    ".embed.c"
 
 -- | The files that the compiler generates for a module besides those of the
 -- C backend, unless --c-codegen is given: the module's Zig implementation,
--- which the build compiles in place of the .c, the Zig counterpart of its .h,
--- which declares its names to Zig files, and the C file for the parts of the
--- module that its C extension implements.
-zigFile, zigHeaderFile, nativeFile :: GeneratedFile
+-- which the build compiles in place of the .c, its line map, which gives the
+-- debug info of that the lines of the Acton source, the Zig counterpart of its
+-- .h, which declares its names to Zig files, and the C file for the parts of
+-- the module that its C extension implements.
+zigFile, lineMapFile, zigHeaderFile, nativeFile :: GeneratedFile
 zigFile                 = GeneratedFile "zig module" ".zig"
+lineMapFile             = GeneratedFile "line map"   ".zig.lines"
 zigHeaderFile           = GeneratedFile "zig header" ".h.zig"
 nativeFile              = GeneratedFile "native"   ".native.c"
 
 zigFiles                :: [GeneratedFile]
-zigFiles                = [zigFile, zigHeaderFile, nativeFile]
+zigFiles                = [zigFile, lineMapFile, zigHeaderFile, nativeFile]
 
 -- | The path of a module's generated file.
 generatedPath           :: Paths -> A.ModName -> GeneratedFile -> FilePath

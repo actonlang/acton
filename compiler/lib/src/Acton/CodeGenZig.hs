@@ -29,6 +29,7 @@ module Acton.CodeGenZig where
 
 import qualified Data.List
 import qualified Data.HashSet as HashSet
+import qualified Data.IntMap.Strict as IntMap
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
@@ -75,7 +76,7 @@ import Prelude hiding ((<>))
 -- Entry point --------------------------------------------------------------------------------------
 
 -- | The Zig file of a module, given the module with the plans for its loops.
-generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Spec.Plans -> Loop.Optimized -> String
+generate                            :: Acton.Env.Env0 -> Bool -> ExtLang -> Spec.Plans -> Loop.Optimized -> Z.File
 generate env ext lang specialisations (Loop.Optimized m plans)
                                     = Z.moduleFile $ zModule env1 m
   where env1                        = modX (zigGenEnv env ext lang m) $ \x -> x{ CG.loopPlansX = plans, CG.specialisationsX = specialisations }
@@ -98,6 +99,20 @@ zigHashTag                          = "// Acton impl hash:"
 -- | The text of a generated Zig file: its tag line, then its body.
 tagged                              :: String -> String -> String
 tagged tag body                     = zigHashTag ++ " " ++ tag ++ "\n" ++ body
+
+-- | The text of the line map of a generated Zig file, which Zig reads from the
+-- file next to it: the path of the Acton source, then for each line of the Zig
+-- file, of which the first is its tag, the line and column of the source that
+-- it comes from. Lines that come from no place in particular, such as those of
+-- the initialization of the module, have the start of the source.
+lineMap                             :: FilePath -> String -> [SrcLoc] -> String
+lineMap path source places          = unlines (path : map (position . start) (NoLoc : places))
+  where start (Loc l _)             = l
+        start NoLoc                 = 0
+        position l                  = case IntMap.lookupLE l lineStarts of
+                                        Just (begin, row) -> show row ++ ":" ++ show (l - begin + 1)
+                                        Nothing -> "1:1"
+        lineStarts                  = IntMap.fromDistinctAscList (zip (0 : [ i+1 | (i,'\n') <- zip [0..] source ]) [1 :: Int ..])
 
 -- Whether the module's own Zig (ext, its .ext.zig) has its NotImplemented bodies
 extZig env                          = CG.extZigX (envX env)
@@ -749,7 +764,7 @@ embedIdent env m p                  = render (CG.embedName env m p)
 -- | What the Zig files of other modules use of module m: its types, and the
 -- functions, methods tables and variables of its source, by their symbols
 generateDecls                       :: Acton.Env.Env0 -> Bool -> ExtLang -> Module -> String
-generateDecls env ext lang m        = Z.declarationFile $ zDeclFile (zigGenEnv env ext lang m) m
+generateDecls env ext lang m        = Z.text $ Z.declarationFile $ zDeclFile (zigGenEnv env ext lang m) m
 
 zDeclFile                           :: GenEnv -> Module -> [Z.Decl]
 zDeclFile env (Module m _ _ stmts)  = zImports env ++
@@ -1002,13 +1017,26 @@ zRawParams env t                    = error ("codegenzig unexpected row: " ++ pr
 
 declModule                          :: GenEnv -> Suite -> [Z.Decl]
 declModule env []                   = []
-declModule env (Decl _ ds : ss)     = concat [ declDecl env1 d | d <- ds ] ++ declModule env1 ss
+declModule env (Decl _ ds : ss)     = concat [ placed (dloc d) (declDecl env1 d) | d <- ds ] ++ declModule env1 ss
   where env1                        = gdefine (envOf ds) env
 declModule env (Signature{} : ss)   = declModule env ss
 declModule env (s : ss)             = concat [ [Z.Var (topIdent env n) (storageType env t) (zZero env t), zExport env n] | (n,NVar t) <- te ] ++
                                       declModule env1 ss
   where te                          = excludeDefined env (envOf s)
         env1                        = gdefine te env
+
+-- | Declarations for what is at l in the source: a function among them that has
+-- no place of its own, such as a constructor, has that one
+placed                              :: SrcLoc -> [Z.Decl] -> [Z.Decl]
+placed l ds                         = map put ds
+  where put (Z.Fn before x ps c t b)
+          | null [ () | Z.Line _ <- take 1 b ] = Z.Fn before x ps c t (place l ++ b)
+        put (Z.Const pub x (Z.Struct w ms)) = Z.Const pub x (Z.Struct w (map put ms))
+        put d                       = d
+
+-- The place of the statements that follow, if it is known
+place                               :: SrcLoc -> [Z.Stmt]
+place l                             = [ Z.Line l | l /= NoLoc ]
 
 -- The parameters p of function n of type t with their Zig types
 parZigTypes                         :: GenEnv -> Name -> Deco -> Type -> PosPar -> [(Name, Z.Expr)]
@@ -1104,7 +1132,7 @@ declFunction env f def@(Def dloc n q p KwdNIL (Just t) b d fx ddoc)
                                     = [ function ]
   | otherwise                       = [ function, zExport env f ]
   where (params, t1, t3)            = defSignature env def
-        function                    = cFn (defName env f) params t3 (workerDispatch env2 f ++ retslot ++ body ++ capstone)
+        function                    = cFn (defName env f) params t3 (place dloc ++ workerDispatch env2 f ++ retslot ++ body ++ capstone)
         -- The C backend lets control fall off the end (UB that never happens:
         -- the front end guarantees all paths return).  Zig must be told.
         body
@@ -1455,7 +1483,7 @@ initGlobals                         :: GenEnv -> Suite -> [[Z.Stmt]]
 initGlobals env []                  = []
 initGlobals env (Decl _ ds:ss)      = initGlobals (gdefine (envOf ds) env) ss
 initGlobals env (Signature{}:ss)    = initGlobals env ss
-initGlobals env (s:ss)              = initGlobal env s : initGlobals (gdefine (excludeDefined env (envOf s)) env) ss
+initGlobals env (s:ss)              = (place (sloc s) ++ initGlobal env s) : initGlobals (gdefine (excludeDefined env (envOf s)) env) ss
 
 initGlobal env (Assign _ [PVar _ n (Just t)] e)
   | not (n `HashSet.member` localDefined env)
@@ -1506,10 +1534,10 @@ genSuite                            :: GenEnv -> Suite -> [Z.Stmt]
 genSuite env []                     = []
 genSuite env (initIter : loop : ss)
   | Just plan <- CG.countedRangeLoop env initIter loop ss
-                                    = genLoop env ss plan ++ genSuite env ss
+                                    = place (sloc loop) ++ genLoop env ss plan ++ genSuite env ss
 genSuite env (s:ss)
-  | fallsThroughS s                 = genStmt env s ++ genSuite (declare (excludeLocalDefined env (envOf s)) $ CG.genEnvAfter env s) ss
-  | otherwise                       = genStmt env s
+  | fallsThroughS s                 = place (sloc s) ++ genStmt env s ++ genSuite (declare (excludeLocalDefined env (envOf s)) $ CG.genEnvAfter env s) ss
+  | otherwise                       = place (sloc s) ++ genStmt env s
 
 -- Zig gives a variable one type, that of its first assignment. In Acton a
 -- later assignment, such as another except clause, can give it another.

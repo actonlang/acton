@@ -463,6 +463,7 @@ import qualified Acton.Boxing
 import qualified Acton.LoopOpt
 import qualified Acton.CodeGen
 import qualified Acton.CodeGenZig
+import qualified Acton.ZigSyntax as Z
 import Acton.Builtin (mBuiltin)
 import qualified Acton.BuildSpec as BuildSpec
 import qualified Acton.DocPrinter as DocP
@@ -3588,8 +3589,9 @@ data CodegenScope = WholeModule | SelectedNames (Data.Set.Set A.Name)
 --     #line directives and in the #include of the .ext.c of a module with
 --     NotImplemented bodies, which differs from the module's name only in
 --     a scratch build;
---   * while #line directives are emitted (no --dbg-no-lines), the source
---     hash, since an edit that only moves lines moves them.
+--   * while the debug info has the lines of the source (no --dbg-no-lines),
+--     by #line directives in C and the line map in Zig, the source hash,
+--     since an edit that only moves lines moves them.
 --
 -- Every input is in the .tydb header and its NotImplemented flag, so a
 -- cached module's tag is computed without reading its statements, and the
@@ -3773,11 +3775,12 @@ runBackPasses gopts job shouldWrite onProgress = do
           support = Acton.CodeGen.tagged (stampedHex gopts code) supportBody
           -- What the Zig backend writes: the Zig counterpart of the header and
           -- the native C file, tagged with the hash of their own text, as the
-          -- header is, and the Zig file, tagged as the .c is
-          zig     = [ (ownTag Acton.CodeGenZig.tagged "zig header" hText, Acton.CodeGenZig.tagged (stampedHex gopts code) zText, ownTag Acton.CodeGen.tagged "native" nText)
-                    | (hText, zText, nText) <- zigBodies ]
+          -- header is, and the Zig file, tagged as the .c is, with its line map
+          zig     = [ (ownTag Acton.CodeGenZig.tagged "zig header" hText, Acton.CodeGenZig.tagged (stampedHex gopts code) (Z.text zFile),
+                       Acton.CodeGenZig.lineMap (srcFromOutput paths mn) (bjSource job) (Z.places zFile), ownTag Acton.CodeGen.tagged "native" nText)
+                    | (hText, zFile, nText) <- zigBodies ]
           ownTag tagged label text = tagged (stampedHex gopts (textTag label text)) text
-          renderAll = render h >> render c >> render support >> mapM_ (\(zh, z, n) -> render zh >> render z >> render n) zig
+          renderAll = render h >> render c >> render support >> mapM_ (\(zh, z, l, n) -> mapM_ render [zh, z, l, n]) zig
       case output of
         PrintHeader -> pass BackPassRender (render h) >> putStrLn h
         PrintCode   -> pass BackPassRender (render c) >> putStrLn c
@@ -3789,9 +3792,12 @@ runBackPasses gopts job shouldWrite onProgress = do
             then pass BackPassWrite (do writeDataFile gopts job
                                         writeGenerated closureSupportFile support
                                         writeUnchanged headerFile h
-                                        forM_ zig $ \(zh, z, n) -> do
+                                        forM_ zig $ \(zh, z, l, n) -> do
                                           writeUnchanged zigHeaderFile zh
                                           writeUnchanged nativeFile n
+                                          if C.dbg_no_lines opts
+                                            then removePathForcibly (generatedPath paths mn lineMapFile)
+                                            else writeGenerated lineMapFile l
                                           writeGenerated zigFile z
                                         writeGenerated cFile c)
             else report BackPassWrite (fromEnum BackPassWrite + 1) BackPassSkipped

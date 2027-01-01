@@ -30,6 +30,7 @@ import qualified Acton.LambdaLifter
 import qualified Acton.Boxing
 import qualified Acton.QuickType as QuickType
 import qualified Acton.CodeGen
+import qualified Acton.CodeGenZig
 import qualified Acton.Diagnostics as Diag
 import qualified Acton.Compile as Compile
 import qualified Acton.Derive as Derive
@@ -2041,7 +2042,7 @@ main = do
           use x = Z.Discard (Z.Id "use" Z..$ [Z.Id x])
           local x = Z.Local x (Just i64)
           -- The lines of a function f with these parameters and this body
-          f ps body = lines $ Z.moduleFile [Z.Fn "" "f" [ (p, i64) | p <- ps ] False Z.void body]
+          f ps body = lines $ Z.text $ Z.moduleFile [Z.Fn "" "f" [ (p, i64) | p <- ps ] False Z.void body]
           text e = case f [] [Z.Discard e] of
                      [_, l, _] -> drop (length ("    _ = " :: String)) (init l)
                      ls        -> unlines ls
@@ -2095,12 +2096,30 @@ main = do
         f [] [local "$x" a, local "x" b, local "$type" c, local "$1y" a, use "$x", use "x", use "$type", use "$1y"] `shouldBe`
           [ "fn f() void {", "    const x_: i64 = a;", "    const x: i64 = b;", "    const type_: i64 = c;", "    const _1y: i64 = a;"
           , "    _ = use(x_);", "    _ = use(x);", "    _ = use(type_);", "    _ = use(_1y);", "}" ]
+      it "knows where its lines come from" $ do
+        let (at1, at2, at3, at4) = (Loc 1 1, Loc 2 2, Loc 3 3, Loc 4 4)
+            file = Z.moduleFile
+              [ Z.Const False "x" a
+              , Z.Fn "" "f" [] False Z.void
+                  [ Z.Line at1, call "g"
+                  , Z.Line at2, Z.When [(a, Nothing, [call "h", Z.Line at3, call "i"])] [], call "j"
+                  , Z.Line at4, local "unused" b ]
+              , Z.Fn "" "k" [] False Z.void [call "l", Z.Line at3, call "m"] ]
+        zip (lines (Z.text file)) (Z.places file) `shouldBe`
+          [ ("const x = a;", NoLoc), ("", NoLoc)
+          , ("fn f() void {", at1), ("    g();", at1)
+          , ("    if (a) {", at2), ("        h();", at2), ("        i();", at3), ("    }", at2), ("    j();", at2), ("}", at2)
+          , ("", NoLoc)
+          , ("fn k() void {", NoLoc), ("    l();", NoLoc), ("    m();", at3), ("}", at3) ]
+      it "writes the places as lines and columns" $
+        Acton.CodeGenZig.lineMap "../a.act" "# \229\228\n\nx = 1\n" [NoLoc, Loc 6 11, Loc 10 11] `shouldBe`
+          unlines ["../a.act", "1:1", "1:1", "3:1", "3:5"]
       it "imports the modules that the file names, under the last part of their names" $
-        Z.moduleFile [Z.Imports, Z.Const False "x" (Z.Module "a.b" Z..> "x"), Z.Const False "y" (Z.Module "c.b" Z..> "type"), Z.Const False "z" (Z.Module "__builtin__" Z..> "int")] `shouldBe`
+        Z.text (Z.moduleFile [Z.Imports, Z.Const False "x" (Z.Module "a.b" Z..> "x"), Z.Const False "y" (Z.Module "c.b" Z..> "type"), Z.Const False "z" (Z.Module "__builtin__" Z..> "int")]) `shouldBe`
           unlines [ "const B = @import(\"__builtin__\");", "const b = @import(\"a.b\");", "const c_b = @import(\"c.b\");"
                   , "const x = b.x;", "const y = c_b.@\"type\";", "const z = B.int;" ]
       it "writes the exports of a struct at the end of the file" $
-        Z.moduleFile [Z.Const True "T" (Z.Struct "struct" [Z.Field "x" i64, Z.Var "y" i64 (Z.num 0), Z.Export (Z.Id "T" Z..> "y") "T_y"]), Z.Const False "z" (Z.num 0)] `shouldBe`
+        Z.text (Z.moduleFile [Z.Const True "T" (Z.Struct "struct" [Z.Field "x" i64, Z.Var "y" i64 (Z.num 0), Z.Export (Z.Id "T" Z..> "y") "T_y"]), Z.Const False "z" (Z.num 0)]) `shouldBe`
           unlines [ "pub const T = struct {", "    x: i64,", "    var y: i64 = 0;", "};", "", "const z = 0;", ""
                   , "comptime { @export(&T.y, .{ .name = \"T_y\" }); }" ]
 
