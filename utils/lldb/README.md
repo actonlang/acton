@@ -18,7 +18,7 @@ Commands
     - `--no-demangle`
     - `--all` include statics, out‑of‑scope and artificial
     - `--args-only` only show function arguments
-    - `--no-hide-meta` include meta/runtime variables (by default hides `$`/`__` vars, method tables, `$class`, and `C_cont`)
+    - `--no-hide-meta` include the variables that the compiler made (by default hides `$`/`__` vars, method tables, and names such as `W_Item_147` and `C_cont`)
 - `acton demangle [name]` — Demangle a single name; if omitted, uses the selected frame function
 - `acton break <file.act>:<line>` — Set a breakpoint by Acton source location. Alias: `acton-bp`
 - `acton refs [-s|--summary] [-d|--depth N] ADDRESS...` — What keeps GC objects alive (see below)
@@ -82,7 +82,7 @@ What keeps a GC object alive
 Demangling and name rewrites
 - Heuristics to improve readability:
   - `Q_` → `.` (module separators)
-  - `D___` → `.` and `D_` → `.` (method separators)
+  - `D_` → `.` (method separators)
   - `G_` → `.` (generic/section)
   - `$` → `.` (C identifiers like `to$int` → `to.int`)
   - Drop `B_` prefix for builtins (e.g. `B_str` → `str`)
@@ -90,12 +90,11 @@ Demangling and name rewrites
   - Strip trailing `.local` synthesized from `G_local`
 
 Value summaries / pretty printing
-- Backtrace arguments and locals:
-  - Boxed values are stringified via `B_value.__str__` and printed. This covers objects/actors/classes (e.g. `<stackdemo.main object at 0x…>`), builtin numbers, etc.
-  - Strings (`B_str`) are read directly and printed quoted (UTF‑8, with escaping).
-  - Unboxed C types (e.g. `uint64_t`, `int64_t`) use LLDB’s native formatting.
-  - The CPS continuation arg `C_cont` is hidden by default in `acton locals` and excluded from bt arg lists.
-  - If stringification fails, we fall back to numeric conversions for simple builtins, then raw pointer.
+- `frame variable`, `acton bt` and `acton locals` show Acton values in the same way, in programs built through C and through Zig:
+  - `str`, `bytes`, `bigint` and boxed numbers show their value, by the class of the object that the variable holds: an `x: value` that holds an int shows `4`. A `str` is quoted and ends after 2048 bytes.
+  - Any other object shows its class and address, e.g. `<stackdemo.main object at 0x…>`. To see its attributes: `frame variable *self`.
+  - The values are read from memory. Nothing runs in the stopped program.
+- `acton locals` also shows the types and numbers as Acton names them: `n: int = 4`, `small: u8 = 7`, `flag: bool = True`. A variable that the program has not set yet shows whatever its memory holds.
 
 Colors
 - By default, `acton bt` prints file:line with colors (file in cyan, line in yellow). Use `--no-color` or set `ACTON_LLDB_NO_COLOR=1` to disable.
