@@ -64,6 +64,21 @@ pub const KeyValue = extern struct {
     }
 };
 
+// Mutable ordered dictionaries with the canonical integer witness only.
+// The GC descriptor of this entry marks just value. No integer is reserved.
+pub const IntEntry = extern struct {
+    key: i64,
+    value: Word,
+
+    pub const none: IntEntry = .{ .key = 0, .value = deleted };
+    const classes = &int_classes;
+
+    pub inline fn isDeleted(e: *const IntEntry) bool {
+        return e.value == deleted;
+    }
+};
+pub var int_classes: [64]TableClass = Table(IntEntry).classes("dict i64 table");
+
 // struct acton_gc_entries in rts/common.h
 const GcEntries = extern struct {
     stride: usize,
@@ -159,13 +174,17 @@ const Buckets = struct {
 // indices, which are empty
 fn setIndices(Entry: type, indices: [*]c_int, size: usize, entries: []const Entry) void {
     for (entries, 0..) |*e, ix| {
-        var b: Buckets = .of(e.hash, size);
+        var b: Buckets = .of(if (Entry == IntEntry) intHash(e.key) else e.hash, size);
         while (indices[b.at] != empty) b.next();
         indices[b.at] = @intCast(ix);
     }
 }
 
-pub inline fn hashOf(wit: *Hashable, key: Word) u64 {
+// Incoming and stored integers must give the same probe sequence.
+pub const intHash = @import("hasher.zig").intHash;
+
+pub inline fn hashOf(wit: *Hashable, key: anytype) u64 {
+    if (@TypeOf(key) == i64) return intHash(key);
     return c.B_hash(wit, key);
 }
 
@@ -277,7 +296,7 @@ pub fn Table(comptime Entry: type) type {
                 }
             }
             if (size > init_size) {
-                if (old.?.size == init_size) {
+                if (Entry != IntEntry and old.?.size == init_size) {
                     for (to) |*e| e.hash = hashOf(d.hashwit, e.key);
                 }
                 setIndices(Entry, t.indices(), size, to);
@@ -286,7 +305,7 @@ pub fn Table(comptime Entry: type) type {
         }
 
         // The hash that a search of t for key needs
-        pub inline fn hashFor(t: *const Self, wit: *Hashable, key: Word) u64 {
+        pub inline fn hashFor(t: *const Self, wit: *Hashable, key: @FieldType(Entry, "key")) u64 {
             return if (t.size > init_size) hashOf(wit, key) else 0;
         }
 
@@ -299,10 +318,10 @@ pub fn Table(comptime Entry: type) type {
             bucket: usize,
         };
 
-        pub inline fn search(t: *const Self, wit: *Hashable, hash: u64, key: Word, comptime inserting: bool) Found {
+        pub inline fn search(t: *const Self, wit: *Hashable, hash: u64, key: @FieldType(Entry, "key"), comptime inserting: bool) Found {
             if (t.size == init_size) {
                 for (t.entries()[0..@intCast(t.nentries)], 0..) |*e, ix| {
-                    if (!e.isDeleted() and (e.key == key or wit.eq(key, e.key)))
+                    if (!e.isDeleted() and (if (Entry == IntEntry) e.key == key else (e.key == key or wit.eq(key, e.key))))
                         return .{ .entry = e, .ix = ix, .bucket = undefined };
                 }
                 return .{ .entry = null, .bucket = @intCast(t.nentries) };
@@ -317,7 +336,7 @@ pub fn Table(comptime Entry: type) type {
                     return .{ .entry = null, .bucket = if (free == no_bucket) b.at else free };
                 if (ix >= 0) {
                     const e = &t.entries()[@intCast(ix)];
-                    if (!e.isDeleted() and (e.key == key or (e.hash == hash and wit.eq(key, e.key))))
+                    if (!e.isDeleted() and (if (Entry == IntEntry) e.key == key else (e.key == key or (e.hash == hash and wit.eq(key, e.key)))))
                         return .{ .entry = e, .ix = @intCast(ix), .bucket = b.at };
                 } else if (inserting and free == no_bucket) {
                     // An entry with the key can still follow
@@ -328,7 +347,7 @@ pub fn Table(comptime Entry: type) type {
 
         // The entry with key. hash is not read in a table of init_size
         // buckets.
-        pub inline fn find(t: *const Self, wit: *Hashable, hash: u64, key: Word) ?*Entry {
+        pub inline fn find(t: *const Self, wit: *Hashable, hash: u64, key: @FieldType(Entry, "key")) ?*Entry {
             return t.search(wit, hash, key, false).entry;
         }
 
@@ -431,7 +450,7 @@ pub fn Map(comptime Entry_: type) type {
         }
 
         // The entry with key, of a flat value
-        pub inline fn lookup(d: *const Self, key: Word) ?*Entry {
+        pub inline fn lookup(d: *const Self, key: @FieldType(Entry, "key")) ?*Entry {
             const t = d.table orelse return null;
             return t.find(d.hashwit, t.hashFor(d.hashwit, key), key);
         }

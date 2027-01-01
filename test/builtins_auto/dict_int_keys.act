@@ -1,0 +1,105 @@
+def other_witness() -> dict[int,int]:
+    NotImplemented
+
+def compact(d: dict[int,int]) -> bool:
+    NotImplemented
+
+def restore(d: dict[int,int]) -> dict[int,int]:
+    NotImplemented
+
+def resume(it: Iterator[int]) -> Iterator[int]:
+    NotImplemented
+
+def collect() -> None:
+    NotImplemented
+
+def check(ok: bool, message: str):
+    if not ok:
+        raise ValueError(message)
+
+# Cross the boxed boundary in both directions.
+mut def store[K(Hashable),V](d: dict[K,V], k: K, v: V) -> V:
+    d[k] = v
+    return d[k]
+
+def keys[V](d: dict[int,V]) -> list[int]:
+    result: list[int] = []
+    for k in d.keys():
+        result.append(k)
+    return result
+
+mut def exercise(d: dict[int,int]):
+    low = -0x7fffffffffffffff - 1
+    high = 0x7fffffffffffffff
+    it = d.values()
+    check(store(d,low,10) == 10 and d[low] == 10, "minimum key")
+    d[high] = 20
+    first = next(it)
+    check(isinstance(first, just) and first.val == 10, "iterator made before insert")
+    d.reserve(100)
+    collect()
+    d[0] = 30
+    d[-1] = 40
+    d[1] = 50
+    check(d.setdefault(high,0) == 20 and d.setdefault(2,60) == 60, "setdefault")
+    del d[0]
+    d[high] = 21
+    check(0 not in d and d.get(0) is None and d.get_def(0,7) == 7, "missing")
+    check(d.pop_def(0,7) == 7 and d.pop(1) == 50, "pop")
+    saved = resume(it)
+    check(list(it) == [21,40,60] and list(saved) == [21,40,60], "values across resize and holes")
+    ks = d.keys()
+    next(ks)
+    check(list(resume(ks)) == [high,-1,2], "key iterator position")
+    check(keys(d) == [low,high,-1,2], "stack key iterator")
+    check(restore(d) == d and list(restore(d).items()) == list(d.items()), "round trip")
+    items = d.items()
+    frozen = idict(items)
+    check(list(items) == [] and frozen == freeze(d), "consume all items")
+    check(dict(frozen.items()) == d and frozen[high] == 21, "frozen copy")
+    seen: list[int] = []
+    for v in d.values():
+        seen.append(v)
+        if v == 10:
+            del d[-1]
+            d[0] = 70
+    check(seen == [10,21,60,70] and frozen[-1] == 40, "mutating values loop")
+    check(d.popitem() == (0,70) and d.popitem() == (2,60), "popitem order")
+    check(keys(d) == [low,high], "surviving keys")
+    walked: list[int] = []
+    for k in d:
+        walked.append(k)
+        if k == low:
+            d.reserve(4096)
+            d[42] = 80
+            collect()
+    check(walked == [low,high,42], "key loop across table replacement")
+
+actor main(env):
+    action def __startup__():
+        d: dict[int,int] = {}
+        other = other_witness()
+        exercise(d)
+        exercise(other)
+        check(compact(d) and not compact(other), "storage follows the witness")
+        check(d == other and other == d and str(d) == str(other), "mixed layouts")
+        check(list(resume({"a": 3, "b": 4}.values())) == [3,4], "generic values iterator")
+        nullable: dict[int,?int] = {0:None, 1:1, 2:None}
+        del nullable[1]
+        check(0 in nullable and nullable[0] is None and list(nullable.values()) == [None,None],
+              "None is a live value")
+        data: dict[int,list[int]] = {}
+        for i in range(4096):
+            data[i * 65536] = [i]
+        for i in range(0,4096,2):
+            del data[i * 65536]
+        collect()
+        data.reserve(8192)
+        collect()
+        count = 0
+        for k in data:
+            check(k == (2*count+1)*65536 and data[k] == [2*count+1], "actor loop after GC")
+            count += 1
+        check(count == 2048, "actor key count")
+        print("integer dictionary checks passed")
+        env.exit(0)

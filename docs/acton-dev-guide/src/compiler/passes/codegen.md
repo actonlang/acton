@@ -152,6 +152,42 @@ Native code should use `B_list_at` and `B_list_capacity` in C, or `at` and
 Serialisation writes the same stream of elements for both representations.
 Restoring a list uses boxed storage.
 
+## Integer keys in ordered dictionaries
+
+The C and Zig generators use the key type of a resolved builtin call.
+For example, the compiler can pass `i` as a signed 64-bit integer here
+even though the value type is unknown.
+
+```acton
+def lookup[V](d: dict[int,V], i: int) -> V:
+    return d[i]
+```
+
+The same applies to membership, insertion, deletion, `get`, `pop`,
+their variants with defaults, and `setdefault`. The runtime checks the
+dictionary's stored `Hashable` witness. The builtin integer witness selects
+compact storage. A different witness gets the boxed key and controls hashing
+and equality. Code with an unknown key type still uses the boxed interface,
+which can also read and update compact dictionaries.
+
+An integer entry occupies 16 bytes on 64-bit targets. It holds a signed key
+and a reference to the value. Only the value is traced. The hash is recomputed
+when rebuilding the index or locating the last entry for `popitem()`. The
+insertion order, deletion marker and probing scheme are shared with the
+ordinary 24-byte entries. All integer keys are available, and `None` is a
+valid value. Freezing boxes the keys in an independent `idict`. Serialisation
+keeps the existing format and preserves holes so that iterators resume at
+the correct position.
+
+A private `for k in d` or `for k in d.keys()` loop can read an integer
+directly. The iterator may live on the stack or on the heap. In particular,
+an actor can keep the iterator across a suspension. Named iterators and
+item pairs keep the boxed interface. Key and value iterators select the
+entry layout when created or restored. The raw integer loop tests the
+iterator's method table to distinguish compact and boxed keys. All paths
+reload the current table on each step because the loop body can resize
+the dictionary.
+
 ## Automatic storage for builtin loop iterators
 
 For a direct `for` loop over a known builtin collection, CodeGen can place the

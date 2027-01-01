@@ -1123,7 +1123,8 @@ declFunction env f def@(Def dloc n q p KwdNIL (Just t) b d fx ddoc)
             d == NoDec,
             PosPar x _ _ _ <- p     = Just x
           | otherwise               = Nothing
-        env2                        = pushV mInFn $ modX env3 $ \x -> x{ CG.stackIteratorsX = if t2 == tR then [] else CG.stackIteratorLocals env3 b }
+        env2                        = pushV mInFn $ modX env3 $ \x -> x{ CG.stackIteratorsX = if t2 == tR then [] else loops, CG.dictKeysX = CG.keyLoops loops }
+        loops                       = CG.stackIteratorLocals env3 b
         env3                        = modX env1 $ \x -> x{ CG.iteratorWitnessesX = [ (n,e) | Assign _ [PVar _ n _] e <- b, isWitness n ] }
         t2                          = exposeMsg fx t
         parTypes                    = parZigTypes (defineTVars q env) n d t1 p
@@ -2002,7 +2003,9 @@ genBuiltinCall _ env (Call _ (TApp _ _ [t]) _ _) w (PosArg a (PosArg val PosNil)
                                     = rt "appendListNumber" .$ [scalar t, gen env a, genRawExprAs env t val]
 genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ args
   where TFun _ _ r _ _              = sctype (bwSchema w)
+        rawKey                      = CG.intDictWorker call w
         worker
+          | Just symbol <- rawKey   = rt symbol
           | take 1 (bwCName w) == "$" = rtn (bwCName w)
           | otherwise               = btn env0 (bwCName w)
         slices                      = [ (i,s) | (i,e) <- zip [0 :: Int ..] (posargs p), Just i == CG.builtinSliceArgument w,
@@ -2017,6 +2020,7 @@ genBuiltinCall typed env0 call w p  = scope $ negateResult $ result $ worker .$ 
         converted                   = [ case lookup i slices of
                                           Just (_,e') -> e'
                                           Nothing
+                                            | i == 1, Just _ <- rawKey -> genRawExprAs env tInt e
                                             | i < bwContainerArgs w -> container t e
                                             | otherwise -> arg t e
                                       | (i,t,e) <- zip3 [0 :: Int ..] (CG.rowTypes r) (posargs p) ]
@@ -2705,6 +2709,8 @@ genNext env it (CG.MaybeLocal _ rep)
                                         CG.PayloadRaw t
                                           | CG.isListIterator env it
                                             -> gen env it .> "nextNumber" .$ [scalar t]
+                                          | CG.dictKeyLoop env it
+                                            -> rt "dictIntNext" .$ [gen env it]
                                           | boxedRepType t == tInt,
                                             Just r <- CG.rangeNextSource env it
                                             -> zCastTo (refTo (rt "Range")) (gen env r) .?. "next" .$ []

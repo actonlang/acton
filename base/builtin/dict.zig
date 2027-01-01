@@ -27,10 +27,135 @@ const Table = hash_table.Table(Entry);
 const init_size = hash_table.init_size;
 const hashOf = hash_table.hashOf;
 const Map = hash_table.Map(Entry);
+const IntEntry = hash_table.IntEntry;
+const IntTable = hash_table.Table(IntEntry);
+const IntMap = hash_table.Map(IntEntry);
+const intWitness = @import("hasher.zig").isIntWitness;
+
+comptime {
+    if (@sizeOf(IntEntry) != 16 or @sizeOf(Map) != @sizeOf(IntMap) or
+        @sizeOf(Table) != @sizeOf(IntTable)) @compileError("incompatible dict layouts");
+}
+
+// A frozen dictionary has its own boxed storage. A large reservation or
+// holes in the mutable source need no space in the immutable copy.
+pub fn boxedMap(d: *const Dict) Map {
+    if (!intWitness(d.val.hashwit)) return d.val;
+    if (d.val.numelements == 0) return .{ .hashwit = d.val.hashwit };
+    var copy = Map.sized(d.val.hashwit, d.val.len());
+    for (d.integers().entries()) |*e| {
+        if (!e.isDeleted()) copy.addNew(.{
+            .key = int.boxed(e.key),
+            .value = e.value,
+            .hash = hash_table.intHash(e.key),
+        });
+    }
+    return copy;
+}
+
 const Idict = idict.Idict;
 
 const class_id = registration.id("DICT_ID");
 const none_id = registration.id("NONE_ID");
+
+const Raw = Operations(IntEntry);
+const Boxed = Operations(Entry);
+
+// The dict header is shared. Only the table entry type varies.
+// Convert boxed keys at the API boundary, before hashing and probing.
+fn Operations(comptime E: type) type {
+    return extern struct {
+        class: *Class,
+        val: hash_table.Map(E),
+
+        const Self = @This();
+        const Tbl = hash_table.Table(E);
+        const Key = @FieldType(E, "key");
+
+        fn rebuild(d: *Self, size: usize) void {
+            // The new table is filled while only a local holds it
+            wbar.store(&d.val.table, .rebuilt(&d.val, size));
+        }
+
+        // Make room for more entries. When entries have been deleted, the new table
+        // can be smaller than the old one.
+        fn resize(d: *Self) *Tbl {
+            d.rebuild(hash_table.bucketCount(3 * d.val.len(), init_size));
+            return d.val.table.?;
+        }
+
+        // Whether d has room for one more entry
+        inline fn hasRoom(d: *const Self) bool {
+            const t = d.val.table orelse return false;
+            return t.usable > 0;
+        }
+
+        inline fn newEntry(key: Key, value: Word, hash: u64) E {
+            if (E == IntEntry) return .{ .key = key, .value = value };
+            return .{ .key = key, .value = value, .hash = hash };
+        }
+
+        inline fn setitem(d: *Self, key: Key, value: Word) ?*NoneType {
+            const t = if (d.hasRoom()) d.val.table.? else d.resize();
+            const hash = t.hashFor(d.val.hashwit, key);
+            const found = t.search(d.val.hashwit, hash, key, true);
+            if (found.entry) |e| {
+                if (e.value != value) wbar.store(&e.value, value);
+                return null;
+            }
+            t.append(found.bucket, newEntry(key, value, hash));
+            d.val.numelements += 1;
+            return null;
+        }
+
+        inline fn setdefault(d: *Self, key: Key, default: Word) Word {
+            const hash = hashOf(d.val.hashwit, key);
+            var bucket: usize = undefined;
+            if (d.val.table) |t| {
+                const found = t.search(d.val.hashwit, hash, key, true);
+                if (found.entry) |e| return e.value;
+                bucket = found.bucket;
+            }
+            const t = if (d.hasRoom()) d.val.table.? else t: {
+                const t = d.resize();
+                bucket = t.freeBucket(hash);
+                break :t t;
+            };
+            t.append(bucket, newEntry(key, default, hash));
+            d.val.numelements += 1;
+            return default;
+        }
+
+        inline fn pop(d: *Self, key: Key, default: Word) Word {
+            if (d.val.numelements == 0) return default;
+            const t = d.val.table.?;
+            const found = t.search(d.val.hashwit, t.hashFor(d.val.hashwit, key), key, false);
+            const e = found.entry orelse return default;
+            if (t.size > init_size) t.clearBucket(found.bucket);
+            const value = e.value;
+            e.key = if (E == IntEntry) 0 else null;
+            e.value = E.none.value;
+            d.val.numelements -= 1;
+            if (10 * d.val.numelements < t.size) _ = d.resize();
+            return value;
+        }
+
+        fn popitem(d: *Self) ?*Tuple {
+            if (d.val.numelements == 0) return null;
+            const t = d.val.table.?;
+            var ix: usize = @intCast(t.nentries - 1);
+            while (t.entries()[ix].isDeleted()) ix -= 1;
+            const e = &t.entries()[ix];
+            if (t.size > init_size) t.clearBucket(t.bucketOf(hashOf(d.val.hashwit, e.key), ix));
+            d.val.numelements -= 1;
+            t.nentries = @intCast(ix);
+            const item = Tuple.pair(if (E == IntEntry) int.boxed(e.key) else e.key, e.value);
+            e.key = if (E == IntEntry) 0 else null;
+            e.value = null;
+            return item;
+        }
+    };
+}
 
 // struct B_dict
 pub const Dict = extern struct {
@@ -59,7 +184,7 @@ pub const Dict = extern struct {
         const wit = iterable_wit orelse return;
         const x = iterable orelse return;
         var source: Idict = undefined;
-        if (idict.itemsSource(d.val.hashwit, x, &source)) {
+        if (!intWitness(d.val.hashwit) and idict.itemsSource(d.val.hashwit, x, &source)) {
             d.val.numelements = source.val.numelements;
             const n = d.val.len();
             if (n > 0) wbar.store(&d.val.table, idict.tableOf(&source, n / 2));
@@ -85,7 +210,11 @@ pub const Dict = extern struct {
     }
 
     pub fn __serialize__(d: *Dict, state: *State) callconv(.c) void {
-        if (!serializedBefore(d, class_id, state)) serializeMap(&d.val, class_id, state);
+        if (serializedBefore(d, class_id, state)) return;
+        if (intWitness(d.val.hashwit))
+            serializeMap(d.integers(), class_id, state)
+        else
+            serializeMap(&d.val, class_id, state);
     }
 
     pub fn __deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
@@ -94,26 +223,47 @@ pub const Dict = extern struct {
         const d = restored orelse common.cleared(Dict, common.kindOf(Dict), &c.B_dictG_methods);
         d.class = &c.B_dictG_methods;
         register(d, state);
-        deserializeMap(&d.val, row, state);
+        deserializeMap(&d.val, row, state, true);
         return d;
     }
 
+    inline fn integers(d: *const Dict) *const IntMap {
+        return @ptrCast(&d.val);
+    }
+
+    inline fn raw(d: *Dict) *Raw {
+        return @ptrCast(d);
+    }
+
+    inline fn boxed(d: *Dict) *Boxed {
+        return @ptrCast(d);
+    }
+
     fn rebuild(d: *Dict, size: usize) void {
-        // The new table is filled while only a local holds it
-        wbar.store(&d.val.table, .rebuilt(&d.val, size));
+        if (intWitness(d.val.hashwit)) d.raw().rebuild(size) else d.boxed().rebuild(size);
     }
 
-    // Make room for more entries. When entries have been deleted, the new table
-    // can be smaller than the old one.
-    fn resize(d: *Dict) *Table {
-        d.rebuild(hash_table.bucketCount(3 * d.val.len(), init_size));
-        return d.val.table.?;
+    inline fn lookup(d: *const Dict, key: Word) ?*Word {
+        if (intWitness(d.val.hashwit)) {
+            return &(d.integers().lookup(int.value(i64, key.?)) orelse return null).value;
+        }
+        return &(d.val.lookup(key) orelse return null).value;
     }
 
-    // Whether d has room for one more entry
-    inline fn hasRoom(d: *const Dict) bool {
-        const t = d.val.table orelse return false;
-        return t.usable > 0;
+    fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
+        return if (intWitness(d.val.hashwit)) d.raw().setitem(int.value(i64, key.?), value) else d.boxed().setitem(key, value);
+    }
+
+    fn setdefault(d: *Dict, key: Word, default: Word) callconv(.c) Word {
+        return if (intWitness(d.val.hashwit)) d.raw().setdefault(int.value(i64, key.?), default) else d.boxed().setdefault(key, default);
+    }
+
+    fn pop(d: *Dict, key: Word, default: Word) callconv(.c) Word {
+        return if (intWitness(d.val.hashwit)) d.raw().pop(int.value(i64, key.?), default) else d.boxed().pop(key, default);
+    }
+
+    fn popitem(d: *Dict) callconv(.c) ?*Tuple {
+        return if (intWitness(d.val.hashwit)) d.raw().popitem() else d.boxed().popitem();
     }
 
     // What generated code calls for a dict without a witness
@@ -123,28 +273,15 @@ pub const Dict = extern struct {
     }
 
     fn contains(d: *Dict, key: Word) callconv(.c) bool {
-        return d.val.numelements != 0 and d.val.lookup(key) != null;
+        return d.val.numelements != 0 and d.lookup(key) != null;
     }
 
     pub fn get(d: *Dict, key: Word, default: Word) callconv(.c) Word {
-        return (d.val.lookup(key) orelse return default).value;
+        return (d.lookup(key) orelse return default).*;
     }
 
     fn getitem(d: *Dict, key: Word, show_key: *Show) callconv(.c) Word {
-        return (d.val.lookup(key) orelse raiseKeyError(d.val.numelements, show_key, key)).value;
-    }
-
-    fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
-        const t = if (d.hasRoom()) d.val.table.? else d.resize();
-        const hash = t.hashFor(d.val.hashwit, key);
-        const found = t.search(d.val.hashwit, hash, key, true);
-        if (found.entry) |e| {
-            if (e.value != value) wbar.store(&e.value, value);
-            return null;
-        }
-        t.append(found.bucket, .{ .hash = hash, .key = key, .value = value });
-        d.val.numelements += 1;
-        return null;
+        return (d.lookup(key) orelse raiseKeyError(d.val.numelements, show_key, key)).*;
     }
 
     inline fn setPair(d: *Dict, item: Word) void {
@@ -152,56 +289,9 @@ pub const Dict = extern struct {
         _ = d.setitem(kv[0], kv[1]);
     }
 
-    fn setdefault(d: *Dict, key: Word, default: Word) callconv(.c) Word {
-        const hash = hashOf(d.val.hashwit, key);
-        var bucket: usize = undefined;
-        if (d.val.table) |t| {
-            const found = t.search(d.val.hashwit, hash, key, true);
-            if (found.entry) |e| return e.value;
-            bucket = found.bucket;
-        }
-        const t = if (d.hasRoom()) d.val.table.? else t: {
-            const t = d.resize();
-            bucket = t.freeBucket(hash);
-            break :t t;
-        };
-        t.append(bucket, .{ .hash = hash, .key = key, .value = default });
-        d.val.numelements += 1;
-        return default;
-    }
-
-    fn pop(d: *Dict, key: Word, default: Word) callconv(.c) Word {
-        if (d.val.numelements == 0) return default;
-        const t = d.val.table.?;
-        const found = t.search(d.val.hashwit, t.hashFor(d.val.hashwit, key), key, false);
-        const e = found.entry orelse return default;
-        if (t.size > init_size) t.clearBucket(found.bucket);
-        const value = e.value;
-        e.key = null;
-        e.value = Entry.none.value;
-        d.val.numelements -= 1;
-        if (10 * d.val.numelements < t.size) _ = d.resize();
-        return value;
-    }
-
     fn delitem(d: *Dict, key: Word) callconv(.c) ?*NoneType {
         _ = d.pop(key, null);
         return null;
-    }
-
-    fn popitem(d: *Dict) callconv(.c) ?*Tuple {
-        if (d.val.numelements == 0) return null;
-        const t = d.val.table.?;
-        var ix: usize = @intCast(t.nentries - 1);
-        while (t.entries()[ix].isDeleted()) ix -= 1;
-        const e = &t.entries()[ix];
-        if (t.size > init_size) t.clearBucket(t.bucketOf(hashOf(d.val.hashwit, e.key), ix));
-        d.val.numelements -= 1;
-        t.nentries = @intCast(ix);
-        const item = Tuple.pair(e.key, e.value);
-        e.key = null;
-        e.value = null;
-        return item;
     }
 
     fn update(d: *Dict, wit: *Iterable, other: Word) callconv(.c) ?*NoneType {
@@ -211,21 +301,47 @@ pub const Dict = extern struct {
     }
 
     fn text(d: *Dict, keys: *Show, values: *Show) callconv(.c) *Str {
+        if (intWitness(d.val.hashwit)) return textOf(d.integers(), keys, values);
         return textOf(&d.val, keys, values);
     }
 
     // Whether b has the entries of a
     fn isPart(a: *const Dict, b: *const Dict, wit: *Eq) bool {
         if (a.val.numelements == 0) return true;
-        const t = a.val.table.?;
-        for (t.entries()[0..@intCast(t.nentries)]) |*e| {
+        if (intWitness(a.val.hashwit)) return entriesMatch(a.integers(), b, wit);
+        return entriesMatch(&a.val, b, wit);
+    }
+
+    fn entriesMatch(a: anytype, b: *const Dict, wit: *Eq) bool {
+        for (a.entries()) |*e| {
             if (e.isDeleted()) continue;
-            const other = b.val.lookup(e.key) orelse return false;
-            if (wit.ne(e.value, other.value)) return false;
+            const found = if (@TypeOf(e.*) == IntEntry) lookupInt(b, e.key) else b.lookup(e.key);
+            const other = found orelse return false;
+            if (wit.ne(e.value, other.*)) return false;
         }
         return true;
     }
 };
+
+// Select the layout before doing pointer arithmetic. Reload the table
+// after every loop body, since a mutation may have replaced it.
+inline fn nextLive(comptime E: type, d: *Dict, next: *c_int) ?*const E {
+    const t: *const hash_table.Table(E) = @ptrCast(d.val.table orelse return null);
+    const n: c_int = @truncate(t.nentries);
+    var i = next.*;
+    while (i < n) : (i += 1) {
+        const e = &t.entries()[@intCast(i)];
+        if (!e.isDeleted()) {
+            next.* = i + 1;
+            return e;
+        }
+    }
+    return null;
+}
+
+inline fn rawKeys(d: *Dict) bool {
+    return d.class == &c.B_dictG_methods and intWitness(d.val.hashwit);
+}
 
 pub const IteratorD_dict = DictIterator("B_IteratorD_dict", readKey);
 pub const IteratorD_dict_values = DictIterator("B_IteratorD_dict_values", readValue);
@@ -246,35 +362,52 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         const Self = @This();
         const Methods = common.IteratorClass(Self, Dict);
 
+        // A dict keeps its key representation across growth and compaction.
+        // Select only the stride here. nextLive still reloads the table.
+        fn methodsFor(src: ?*Dict) *const Methods {
+            if (comptime read != readItem) {
+                if (src) |d| {
+                    if (rawKeys(d)) return &intMethods;
+                }
+            }
+            return &methods;
+        }
+
+        fn initial(d: *Dict) Self {
+            return .{ .class = methodsFor(d), .src = d, .data = d };
+        }
+
         fn new(d: *Dict) callconv(.c) *Iterator {
-            return @ptrCast(common.new(Self{ .src = d, .data = d }));
+            return @ptrCast(common.new(initial(d)));
         }
 
         // src is a dict
         fn start(it: *Self, src: Word) callconv(.c) *Iterator {
-            it.* = .{ .src = src, .data = @ptrCast(@alignCast(src)) };
+            it.* = initial(@ptrCast(@alignCast(src.?)));
             return @ptrCast(it);
         }
 
         fn __init__(it: *Self, d: *Dict) callconv(.c) void {
-            it.src = d;
-            it.data = d;
-            it.nxt = 0;
+            it.* = initial(d);
+        }
+
+        fn nextCompact(it: *Self, out: *Word) callconv(.c) bool {
+            const e = nextLive(IntEntry, it.data.?, &it.nxt) orelse return false;
+            out.* = if (comptime read == readValue) e.value else int.boxed(e.key);
+            return true;
         }
 
         fn __next__(it: *Self, out: *Word) callconv(.c) bool {
-            const t = it.data.?.val.table orelse return false;
-            const n: c_int = @truncate(t.nentries);
-            var i = it.nxt;
-            while (i < n) : (i += 1) {
-                const e = &t.entries()[@intCast(i)];
-                if (!e.isDeleted()) {
-                    it.nxt = i + 1;
-                    out.* = read(e);
+            const d = it.data.?;
+            if (comptime read == readItem) {
+                if (rawKeys(d)) {
+                    const e = nextLive(IntEntry, d, &it.nxt) orelse return false;
+                    out.* = Tuple.pair(int.boxed(e.key), e.value);
                     return true;
                 }
             }
-            return false;
+            out.* = read(nextLive(Entry, d, &it.nxt) orelse return false);
+            return true;
         }
 
         fn __serialize__(it: *Self, state: *State) callconv(.c) void {
@@ -290,16 +423,27 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
             };
             wbar.store(&it.src, common.stepDeserialize(state));
             wbar.store(&it.data, sourceOf(it.src));
+            it.class = methodsFor(it.data);
             it.nxt = @truncate(unboxed(state).val);
             return it;
         }
 
-        pub var methods: Methods = .{
+        const template: Methods = .{
             .class = .{ .name = name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
             .__init__ = __init__,
             .__serialize__ = __serialize__,
             .__deserialize__ = __deserialize__,
             .__next__ = __next__,
+        };
+        pub var methods: Methods = template;
+
+        // Same logical class, GC descriptor and wire ID. Only next differs.
+        // Deserialisation selects again from the restored source.
+        const intMethods: Methods = blk: {
+            var m = template;
+            m.class.class_id = registration.id(if (read == readKey) "DICTITERATOR_ID" else "VALUESITERATOR_ID");
+            m.__next__ = nextCompact;
+            break :blk m;
         };
     };
 }
@@ -513,12 +657,13 @@ const empty_message = common.staticStr("getitem: empty dictionary");
 const key_message = common.staticStr("getitem: key not in dictionary");
 
 // The text of a flat map: "{key:value, ...}"
-pub fn textOf(d: *const Map, keys: *Show, values: *Show) *Str {
+pub fn textOf(d: anytype, keys: *Show, values: *Show) *Str {
     const parts = List.sized(d.numelements);
     if (d.table) |t| {
         for (t.entries()[0..@intCast(t.nentries)]) |*e| {
             if (e.isDeleted()) continue;
-            parts.append(pairText(e.key, e.value, keys, values));
+            const key = if (@TypeOf(e.*) == IntEntry) int.boxed(e.key) else e.key;
+            parts.append(pairText(key, e.value, keys, values));
         }
     }
     return c.B_strD_join_par('{', parts, '}');
@@ -537,7 +682,9 @@ pub fn pairText(k: Word, v: Word, keys: *Show, values: *Show) *Str {
     return pair;
 }
 
-pub fn serializeMap(d: *const Map, id: c_int, state: *State) void {
+// Both layouts use the existing wire format. Keep the entry indices and
+// deleted slots so a partially consumed iterator resumes at its position.
+pub fn serializeMap(d: anytype, id: c_int, state: *State) void {
     const table = d.table;
     const size: i64 = if (table) |t| t.size else 0;
     const row = c.@"$add_header"(id, 4 + @divTrunc((size + 1) * @sizeOf(c_int), @sizeOf(Word)), state);
@@ -558,13 +705,18 @@ pub fn serializeMap(d: *const Map, id: c_int, state: *State) void {
             common.stepSerialize(null, state);
             continue;
         }
-        common.stepSerialize(int.boxed(e.hash), state);
-        common.stepSerialize(e.key, state);
+        if (@TypeOf(e.*) == IntEntry) {
+            common.stepSerialize(int.boxed(hash_table.intHash(e.key)), state);
+            common.stepSerialize(int.boxed(e.key), state);
+        } else {
+            common.stepSerialize(int.boxed(e.hash), state);
+            common.stepSerialize(e.key, state);
+        }
         common.stepSerialize(e.value, state);
     }
 }
 
-pub fn deserializeMap(d: *Map, row: *Row, state: *State) void {
+pub fn deserializeMap(d: *Map, row: *Row, state: *State, comptime mutable: bool) void {
     wbar.store(&d.hashwit, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
     const blob: [*]const i64 = @ptrCast(row.blob());
     d.numelements = blob[0];
@@ -582,10 +734,18 @@ pub fn deserializeMap(d: *Map, row: *Row, state: *State) void {
         common.raise(&c.B_ValueErrorG_methods, "invalid serialized dict");
     // The table is filled while only a local holds it, then stored into d,
     // which the --db restore may have allocated in an earlier pass
-    const t: *Table = .init(@intCast(size));
+    const indices: [*]const c_int = @ptrCast(blob + 4);
+    const t = if (mutable and intWitness(d.hashwit))
+        restoreTable(IntEntry, state, size, usable, nentries, indices)
+    else
+        restoreTable(Entry, state, size, usable, nentries, indices);
+    wbar.store(&d.table, t);
+}
+
+fn restoreTable(comptime E: type, state: *State, size: i64, usable: i64, nentries: i64, indices: [*]const c_int) *Table {
+    const t = hash_table.Table(E).init(@intCast(size));
     t.usable = usable;
     t.nentries = nentries;
-    const indices: [*]const c_int = @ptrCast(blob + 4);
     @memcpy(t.indices()[0..@intCast(size)], indices);
     for (t.entries()[0..@intCast(nentries)]) |*e| {
         if (state.row.?.class_id == none_id) {
@@ -593,11 +753,17 @@ pub fn deserializeMap(d: *Map, row: *Row, state: *State) void {
             e.* = .none;
             continue;
         }
-        e.hash = @bitCast(unboxed(state).val);
-        e.key = common.stepDeserialize(state);
+        const hash = unboxed(state);
+        const key = common.stepDeserialize(state);
+        if (E == IntEntry) {
+            e.key = int.value(i64, key.?);
+        } else {
+            e.hash = @bitCast(hash.val);
+            e.key = key;
+        }
         e.value = common.stepDeserialize(state);
     }
-    wbar.store(&d.table, t);
+    return @ptrCast(t);
 }
 
 // Rows ///////////////////////////////////////////////////////////////////////
@@ -655,6 +821,7 @@ var table_classes: [64]hash_table.TableClass = Table.classes("dict table");
 // Called by $register_builtin
 fn registerTables() callconv(.c) void {
     hash_table.registerScan(Table, &table_classes);
+    hash_table.registerScan(IntTable, &hash_table.int_classes);
 }
 
 // What this file uses of C
@@ -673,7 +840,69 @@ pub const c = struct {
 };
 
 // What this file exports
+
+// Raw-key workers share the table operations with the boxed ABI. Keep the
+// stored policy for unusual Hashable[int] dictionaries.
+inline fn lookupInt(d: *const Dict, key: i64) ?*Word {
+    if (!intWitness(d.val.hashwit)) return d.lookup(int.boxed(key));
+    return &(d.integers().lookup(key) orelse return null).value;
+}
+
+pub fn i64_get(d: *Dict, key: i64, default: Word) callconv(.c) Word {
+    return (lookupInt(d, key) orelse return default).*;
+}
+
+pub fn i64_getitem(d: *Dict, key: i64, show_key: *Show) callconv(.c) Word {
+    return (lookupInt(d, key) orelse raiseKeyError(d.val.numelements, show_key, int.boxed(key))).*;
+}
+
+pub fn i64_contains(d: *Dict, key: i64) callconv(.c) bool {
+    return d.val.numelements != 0 and lookupInt(d, key) != null;
+}
+
+pub fn i64_setitem(d: *Dict, key: i64, value: Word) callconv(.c) ?*NoneType {
+    if (intWitness(d.val.hashwit)) return d.raw().setitem(key, value);
+    return d.boxed().setitem(int.boxed(key), value);
+}
+
+pub fn i64_setdefault(d: *Dict, key: i64, value: Word) callconv(.c) Word {
+    if (intWitness(d.val.hashwit)) return d.raw().setdefault(key, value);
+    return d.boxed().setdefault(int.boxed(key), value);
+}
+
+pub fn i64_pop(d: *Dict, key: i64, default: Word) callconv(.c) Word {
+    if (intWitness(d.val.hashwit)) return d.raw().pop(key, default);
+    return d.boxed().pop(int.boxed(key), default);
+}
+
+pub fn i64_delitem(d: *Dict, key: i64) callconv(.c) ?*NoneType {
+    _ = i64_pop(d, key, null);
+    return null;
+}
+
+// Do not cache the table across the loop body: deletion, resizing or
+// insertion may have replaced it since the last call.
+pub fn i64_next(it: *IteratorD_dict, out: *i64) callconv(.c) bool {
+    const d = it.data.?;
+    if (it.class == &IteratorD_dict.intMethods) {
+        const e = nextLive(IntEntry, d, &it.nxt) orelse return false;
+        out.* = e.key;
+    } else {
+        const e = nextLive(Entry, d, &it.nxt) orelse return false;
+        out.* = int.value(i64, e.key.?);
+    }
+    return true;
+}
+
 pub const c_exports = .{
+    .{ "B_dict_i64_get", &i64_get },
+    .{ "B_dict_i64_getitem", &i64_getitem },
+    .{ "B_dict_i64_contains", &i64_contains },
+    .{ "B_dict_i64_setitem", &i64_setitem },
+    .{ "B_dict_i64_setdefault", &i64_setdefault },
+    .{ "B_dict_i64_pop", &i64_pop },
+    .{ "B_dict_i64_delitem", &i64_delitem },
+    .{ "B_dict_i64_next", &i64_next },
     .{ "B_dict_tableG_classes", &table_classes },
     .{ "B_dict_register_tables", &registerTables },
     .{ "B_dictG_new", &Dict.new },

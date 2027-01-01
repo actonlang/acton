@@ -744,6 +744,23 @@ pub inline fn idict_items_init(it: *IteratorD_idict, src: anytype) *common.Itera
     return @ptrCast(it);
 }
 
+// Bind the runtime's workers by their exported symbols. The dictionary
+// and the witness identity check must use the same runtime instance.
+pub const B_dict_i64_get = worker("B_dict_i64_get", *const fn (Word, i64, Word) callconv(.c) Word);
+pub const B_dict_i64_getitem = worker("B_dict_i64_getitem", *const fn (Word, i64, Word) callconv(.c) Word);
+pub const B_dict_i64_contains = worker("B_dict_i64_contains", *const fn (Word, i64) callconv(.c) bool);
+pub const B_dict_i64_setitem = worker("B_dict_i64_setitem", *const fn (Word, i64, Word) callconv(.c) ?*NoneType);
+pub const B_dict_i64_setdefault = worker("B_dict_i64_setdefault", *const fn (Word, i64, Word) callconv(.c) Word);
+pub const B_dict_i64_pop = worker("B_dict_i64_pop", *const fn (Word, i64, Word) callconv(.c) Word);
+pub const B_dict_i64_delitem = worker("B_dict_i64_delitem", *const fn (Word, i64) callconv(.c) ?*NoneType);
+
+const intNext = worker("B_dict_i64_next", *const fn (Word, *i64) callconv(.c) bool);
+pub inline fn dictIntNext(it: Word) ?i64 {
+    var k: i64 = undefined;
+    if (!intNext(it, &k)) return null;
+    return k;
+}
+
 // The next element of it, an iterator over an array of T
 pub inline fn nextRaw(comptime T: type, it: anytype) ?T {
     const i: *IteratorD_array = @ptrCast(@alignCast(it.?));

@@ -148,6 +148,15 @@ inline fn intOf(comptime T: type, value: *anyopaque) T {
     return int.value(T, value);
 }
 
+// A compact dictionary must use the same witness test and hash as B_hash.
+pub inline fn isIntWitness(w: *const anyopaque) bool {
+    return is(w, &witnesses.B_HashableD_intG_instance);
+}
+
+pub inline fn intHash(key: i64) u64 {
+    return hashBytesOf(&key);
+}
+
 // The hash of value by its witness wit. The builtin types each hash one
 // buffer, which takes no hasher, so the keys of dict and set allocate none
 // for them. Any other witness hashes into a hasher on the stack: the hasher
@@ -155,7 +164,7 @@ inline fn intOf(comptime T: type, value: *anyopaque) T {
 fn hash(wit: *Hashable, value: Word) callconv(.c) u64 {
     const w: *const anyopaque = wit;
     const v = value.?;
-    if (is(w, &witnesses.B_HashableD_intG_instance)) return hashBytesOf(&intOf(i64, v));
+    if (isIntWitness(w)) return intHash(intOf(i64, v));
     if (is(w, &witnesses.B_HashableD_u64G_instance)) return hashBytesOf(&intOf(u64, v));
     if (is(w, &witnesses.B_HashableD_strG_instance)) {
         const s: *Str = @ptrCast(@alignCast(v));

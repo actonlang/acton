@@ -79,7 +79,7 @@ pub const Idict = extern struct {
 
     pub fn __deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
         const d = dict.restoredValue(Idict, &c.B_idictG_methods, restored, state);
-        dict.deserializeMap(&d.val, state.takeRow(), state);
+        dict.deserializeMap(&d.val, state.takeRow(), state, false);
         return d;
     }
 
@@ -209,8 +209,8 @@ pub fn itemsSource(wit: *Hashable, iterable: *anyopaque, source: *Idict) bool {
     if (start.* == @as(*const anyopaque, &dict.IteratorD_dict_items.methods)) {
         const it: *dict.IteratorD_dict_items = @ptrCast(start);
         if (it.nxt != 0 or !hash_table.sameHashing(wit, it.data.?.val.hashwit)) return false;
-        source.val = it.data.?.val;
-        if (source.val.table) |t| it.nxt = @intCast(t.nentries);
+        source.val = dict.boxedMap(it.data.?);
+        if (it.data.?.val.table) |t| it.nxt = @intCast(t.nentries);
     } else if (start.* == @as(*const anyopaque, &IteratorD_idict_items)) {
         const it: *Idict.Iter = @ptrCast(start);
         if (it.nxt != 0 or !hash_table.sameHashing(wit, it.src.val.hashwit)) return false;
@@ -237,7 +237,9 @@ const FreezeD_dict = opaque {
 
     // A flat idict with the entries of d in a table of its own
     pub fn freeze(_: ?*FreezeD_dict, d: *Dict) callconv(.c) *Idict {
-        return Idict.ops.newValue(Idict.ops.copy(@ptrCast(d), 0));
+        const view: Idict = .{ .class = &c.B_idictG_methods, .val = dict.boxedMap(d) };
+        if (view.val.table != d.val.table) return Idict.ops.newValue(view.val);
+        return Idict.ops.newValue(Idict.ops.copy(&view, 0));
     }
 };
 
