@@ -397,11 +397,6 @@ pub fn build(b: *std.Build) void {
     file_prefix_map.appendSlice(b.allocator, file_prefix_path_path) catch unreachable;
     file_prefix_map.appendSlice(b.allocator, "/=") catch unreachable;
     flags.append(b.allocator, file_prefix_map.items) catch unreachable;
-    flags.append(b.allocator, "-Wno-error=parentheses-equality") catch unreachable;
-    flags.append(b.allocator, "-Wno-parentheses-equality") catch unreachable;
-    // Acton subtyping shares object layouts across distinct C struct pointers.
-    // Keep Clang 22's new error as a warning.
-    flags.append(b.allocator, "-Wno-error=incompatible-pointer-types") catch unreachable;
 
     if (optimize == .debug) {
         flags.appendSlice(b.allocator, &.{

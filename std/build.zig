@@ -226,13 +226,10 @@ pub fn build(b: *std.Build) void {
         };
     }
 
-    // Acton subtyping shares object layouts across distinct C struct pointers.
-    // Keep Clang 22's new error as a warning.
     flags.appendSlice(b.allocator, &.{
         "-fwrapv",
         // Ordinary float operations round separately, including in fast builds.
         "-ffp-contract=off",
-        "-Wno-error=incompatible-pointer-types",
     }) catch unreachable;
 
     const libActonProject = b.addLibrary(.{
