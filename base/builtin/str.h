@@ -69,11 +69,12 @@ const char *actStrToCString(B_str s, B_ValueError nul_error);
 B_str $FORMAT(const char *format, ...);
 
 // A value to format. kind says which member value has: 0 for as_int, 1 for
-// as_float and 2 for as_str.
+// as_uint, 2 for as_float and 3 for as_str.
 struct format_arg {
     int64_t kind;
     union {
         int64_t as_int;
+        uint64_t as_uint;
         double as_float;
         B_str as_str;
     } value;

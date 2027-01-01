@@ -35,7 +35,7 @@ import qualified Data.Set as Set
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Int (Int64)
 import Data.Word (Word8)
-import Data.Char (isDigit)
+import Data.Char (chr, isDigit)
 import Numeric (showHex)
 import qualified Acton.Env
 import Utils
@@ -664,8 +664,7 @@ genLoose env (Call _ f (PosArg e (PosArg ix PosNil)) KwdNil)
 genLoose env c@(Call _ f p KwdNil)
   | Var _ q <- CG.stripTApp f,
     Nothing <- CG.concatWorker q,
-    Just w <- builtinCallPrimitive q
-                                    = genBuiltinCall False env c w p
+    Just w <- builtinWorker f p     = genBuiltinCall False env c w p
 genLoose env e                      = gen env e
 
 -- The reference e where the context gives its type, that of t
@@ -2106,8 +2105,9 @@ genCall env ts (Var _ n) (PosArg e PosNil)
   | n == primISNONE0                = zIsNone env True (PosArg e PosNil)
   | n == primISNOTNONE0             = zIsNone env False (PosArg e PosNil)
 genCall env [row] (Var _ n) (PosArg s@Strings{} (PosArg tup PosNil))
-  | n == primFORMAT                 = rt "format" .$ [zigBytes (CG.literalTokenBytes (sval s)), Z.Items (formatArgs env (concat (sval s)) (flatten tup))]
-  where flatten (Tuple _ p KwdNil)  = p
+  | n == primFORMAT                 = rt "format" .$ [zigBytes text, Z.Items (formatArgs env (map (chr . fromIntegral) text) (flatten tup))]
+  where text                        = CG.literalTokenBytes (sval s)
+        flatten (Tuple _ p KwdNil)  = p
         flatten e                   = foldr PosArg PosNil $ map (DotI l0 e) [0..]
 genCall env [t] (Var _ n) PosNil
   | n == primNEWACTOR               = zNewActor env t
@@ -2140,6 +2140,20 @@ genCall env ts e@(Var _ n) p
 genCall env ts (Async _ e) p        = genCall env ts e p
 genCall env ts e0@(Dot _ e n) p     = genDotCall env ts (snd $ schemaOf env e0) e n p
 genCall env ts e p                  = gen env e .$ genArgs env p
+
+-- The builtin worker that a call of f with the arguments p is of, if any. That
+-- of str checks for None, which the object of a number never is.
+builtinWorker                       :: Expr -> PosArg -> Maybe BuiltinWorker
+builtinWorker f p
+  | Var _ q <- CG.stripTApp f       = unchecked <$> builtinCallPrimitive q
+  | otherwise                       = Nothing
+  where unchecked w@BuiltinWorker{bwABI = OptionalShow t}
+          | PosArg e PosNil <- p, isNumber e
+                                    = w{ bwABI = BoxedValue t }
+        unchecked w                 = w
+        isNumber (Paren _ e)        = isNumber e
+        isNumber (Box t _)          = B.isUnboxable t
+        isNumber _                  = False
 
 -- A call of a builtin worker (Acton.BuiltinCalls), with the type that Acton
 -- gives the call if typed
@@ -3166,9 +3180,7 @@ instance Gen Expr where
         parts <- CG.plusChain q c,
         length parts >= 3           = rtn fn .$ [num (length parts), Z.Addr (Z.Items (map (zArgW env) parts))]
     gen env c@(Call _ f p KwdNil)
-      | Var _ q <- CG.stripTApp f,
-        Just w <- builtinCallPrimitive q
-                                    = genBuiltinCall True env c w p
+      | Just w <- builtinWorker f p = genBuiltinCall True env c w p
     gen env c@(Call _ f p KwdNil)
       | CG.callIsClass env f,
         Just d <- genRawNumericConstructor env (boxedRepType $ typeOf env c) p
@@ -3423,7 +3435,8 @@ instance Gen Pattern where
     gen env p                       = error ("Internal error: CodeGenZig.gen for Pattern: " ++ prstr p)
 
 -- The arguments of a format of the % operator, each as the conversion that
--- takes it reads it: an integer, a float or a str
+-- takes it reads it: an integer, a float or a str. %s takes a number too, for
+-- the str of it that {n} in an interpolated string asks for.
 formatArgs                          :: GenEnv -> String -> PosArg -> [Z.Expr]
 formatArgs env s p                  = text s p
   where text ('%':s) p              = width (dropWhile (`elem` "#0- +") s) p
@@ -3440,10 +3453,25 @@ formatArgs env s p                  = text s p
           | c == '%'                = text s p
         letter (c:s) (PosArg e p)
           | c `elem` "eEfFgG"       = genRawExprAs env tFloat e : text s p
-          | c `elem` "rsa"          = zWordArg env e : text s p
+          | c == 's'                = shown e : text s p
+          | c `elem` "ra"           = zWordArg env e : text s p
           | otherwise               = int e : text s p
         letter s p                  = error ("CodeGenZig.formatArgs: " ++ show s)
         int                         = genRawExprAs env tInt
+        shown e
+          | Just (t,x) <- strOf e, t == tStr
+                                    = zWordArg env x
+          | Just (t,x) <- strOf e, t `elem` tFloat : fixedIntegralTypes
+                                    = genRawExprAs env t x
+          | otherwise               = zWordArg env e
+        -- The type and the value that e is the str of
+        strOf (Paren _ e)           = strOf e
+        strOf (Call _ f p@(PosArg x PosNil) KwdNil)
+          | Just w <- builtinWorker f p, bwMethod w == strKW, not (optional (bwABI w))
+                                    = Just (tCon (TC (bwType w) []), x)
+        strOf _                     = Nothing
+        optional OptionalShow{}     = True
+        optional _                  = False
 
 -- String literals -------------------------------------------------------------------------------------
 

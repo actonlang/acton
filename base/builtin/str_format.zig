@@ -136,14 +136,17 @@ pub const Arg = extern struct {
     kind: Kind,
     value: Value,
 
-    pub const Kind = enum(i64) { int, float, str };
-    pub const Value = extern union { int: i64, float: f64, str: *Str };
+    pub const Kind = enum(i64) { int, uint, float, str };
+    pub const Value = extern union { int: i64, uint: u64, float: f64, str: *Str };
 
     pub const c_name = "struct format_arg";
 
     pub fn of(x: anytype) Arg {
         return switch (@typeInfo(@TypeOf(x))) {
-            .int, .comptime_int => .{ .kind = .int, .value = .{ .int = x } },
+            .int, .comptime_int => if (@TypeOf(x) == u64)
+                .{ .kind = .uint, .value = .{ .uint = x } }
+            else
+                .{ .kind = .int, .value = .{ .int = x } },
             .float, .comptime_float => .{ .kind = .float, .value = .{ .float = x } },
             else => .{ .kind = .str, .value = .{ .str = @ptrCast(@alignCast(x)) } },
         };
@@ -155,11 +158,18 @@ const Args = struct {
     rest: []const Arg,
 
     fn next(args: *Args, comptime kind: Arg.Kind) @FieldType(Arg.Value, @tagName(kind)) {
-        if (args.rest.len == 0 or args.rest[0].kind != kind)
+        const arg = args.any();
+        if (arg.kind != kind)
             raiseInvalid();
-        const value = args.rest[0].value;
+        return @field(arg.value, @tagName(kind));
+    }
+
+    fn any(args: *Args) Arg {
+        if (args.rest.len == 0)
+            raiseInvalid();
+        const arg = args.rest[0];
         args.rest = args.rest[1..];
-        return @field(value, @tagName(kind));
+        return arg;
     }
 };
 
@@ -288,6 +298,22 @@ const Buffer = struct {
         @memcpy(b.add(text.len), text);
     }
 
+    // Adds the str of arg, cut to the precision of conv
+    fn addAny(b: *Buffer, arg: Arg, conv: *const Conversion) void {
+        var buffer: [32]u8 = undefined;
+        const text = switch (arg.kind) {
+            .str => return b.addStr(arg.value.str, conv),
+            .int => buffer[0..std.fmt.printInt(&buffer, arg.value.int, 10, .lower, .{})],
+            .uint => buffer[0..std.fmt.printInt(&buffer, arg.value.uint, 10, .lower, .{})],
+            .float => buffer[0..@intCast(snprintf(@ptrCast(&buffer), buffer.len, "%g", arg.value.float))],
+        };
+        const nchars = @min(text.len, conv.precision orelse text.len);
+        const padding = conv.width -| nchars;
+        if (!conv.left) @memset(b.add(padding), ' ');
+        b.addText(text[0..nchars]);
+        if (conv.left) @memset(b.add(padding), ' ');
+    }
+
     // Adds s, cut to the precision of conv, in chars
     fn addStr(b: *Buffer, s: *Str, conv: *const Conversion) void {
         const all: usize = @intCast(s.nchars);
@@ -374,14 +400,14 @@ const Buffer = struct {
 extern fn snprintf(out: [*]c_char, size: usize, format: [*:0]const u8, ...) c_int;
 
 // The str that text, a format of the % operator, makes of args. Width and
-// precision of %s, %r and %a count chars; %r and %a insert the repr and the
-// ascii of the str, and %c the char of a code point.
+// precision of %s, %r and %a count chars. %s takes a number for its str, %r and
+// %a insert the repr and the ascii of a str, and %c the char of a code point.
 pub fn format(text: []const u8, args: []const Arg) *Str {
     // The size when each value is as wide as its type gets, or a str takes
     // the place of its %s
     var size = text.len;
     for (args) |arg| size += switch (arg.kind) {
-        .int => 20,
+        .int, .uint => 20,
         .float => 24,
         .str => str.sizeOf(arg.value.str) -| 2,
     };
@@ -393,7 +419,7 @@ pub fn format(text: []const u8, args: []const Arg) *Str {
         const conv = p.conversion() orelse break;
         switch (conv.letter) {
             '%' => b.addText("%"),
-            's' => b.addStr(p.args.next(.str), &conv),
+            's' => b.addAny(p.args.any(), &conv),
             'r' => b.addStr(repr(p.args.next(.str)), &conv),
             'a' => b.addStr(quoted("", str.data(str.flat(p.args.next(.str))), ""), &conv),
             'c' => b.addStr(char(p.args.next(.int)), &conv),
