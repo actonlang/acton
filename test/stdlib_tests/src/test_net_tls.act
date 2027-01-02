@@ -168,12 +168,15 @@ actor TLSClientServerProbe(t: testing.EnvT, protocols: list[str]=[]):
             if server_conn_refs and server_conn_refs[0] is c:
                 server_conn_refs.pop(0)
 
-        def _on_accept(c: net.TLSListenConnection):
-            if server_conn_refs:
-                server_conn_refs[0] = c
-            else:
-                server_conn_refs.append(c)
-            c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+        def _on_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                if server_conn_refs:
+                    server_conn_refs[0] = c
+                else:
+                    server_conn_refs.append(c)
+                c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+            elif error is not None:
+                t.failure(error)
 
         def _on_listen(listener, err):
             if err is not None:
@@ -372,13 +375,16 @@ actor _TLSQueuedWriteRoundtrip(t: testing.EnvT):
         if server_conn_refs and server_conn_refs[0] is c:
             server_conn_refs.pop(0)
 
-    def _on_accept(c: net.TLSListenConnection):
-        if server_conn_refs:
-            server_conn_refs[0] = c
-        else:
-            server_conn_refs.append(c)
-        c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
-        _start_request()
+    def _on_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            if server_conn_refs:
+                server_conn_refs[0] = c
+            else:
+                server_conn_refs.append(c)
+            c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+            _start_request()
+        elif error is not None:
+            t.failure(error)
 
     def _on_listen(listener, err):
         if err is not None:
@@ -544,11 +550,14 @@ actor _TLSListenerDropKeepsAcceptedConnection(t: testing.EnvT):
     def _on_server_close(c: net.TLSListenConnection):
         server_conn = None
 
-    def _on_accept(c: net.TLSListenConnection):
-        phase = "server-accepted"
-        server_conn = c
-        c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
-        _start_ping1()
+    def _on_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            phase = "server-accepted"
+            server_conn = c
+            c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+            _start_ping1()
+        elif error is not None:
+            t.failure(error)
 
     def _on_listen(listener_ref, err):
         if err is not None:
@@ -647,9 +656,12 @@ actor TLSWritesProbe(t: testing.EnvT, writes: list[bytes]):
         listener = l
         client = net.TLSConnection(conn_cap, "127.0.0.1", l.endpoint().port, _on_client_connect, _on_client_receive, _on_client_error, _on_client_remote_close, False)
 
-    def _on_accept(c: net.TLSListenConnection):
-        server_conn = c
-        _start_writes()
+    def _on_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            server_conn = c
+            _start_writes()
+        elif error is not None:
+            t.failure(error)
 
     def _on_client_connect(c: net.TLSConnection):
         client = c
@@ -810,8 +822,11 @@ actor _TLSListenerPortZero(t: testing.EnvT):
             return
         net.TLSConnection(conn_cap, "127.0.0.1", port, _on_connect, _on_receive, _on_error, None, False)
 
-    def _on_accept(c: net.TLSListenConnection):
-        c.close()
+    def _on_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            c.close()
+        elif error is not None:
+            t.failure(error)
 
     def _on_connect(c: net.TLSConnection):
         c.close(lambda c: None)

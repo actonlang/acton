@@ -84,10 +84,14 @@ actor main(env):
         print("Server connection error:", err)
         env.exit(1)
 
-    def on_accept(c: net.TCPListenConnection):
-        server_conn = c
-        c.cb_install(on_server_receive, on_server_error)
-        c.write(payload())
+    def on_accept(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            server_conn = c
+            c.cb_install(on_server_receive, on_server_error)
+            c.write(payload())
+        elif error is not None:
+            print("Accept error:", error.reason)
+            env.exit(1)
 
     def on_client_connect(c: net.TCPConnection):
         c.write(payload())

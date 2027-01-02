@@ -62,8 +62,11 @@ actor main(env):
         logh.set_output_level(logging.TRACE)
         listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(env.cap)))
 
-        def accepted(server):
-            server.cb_install(request_received, failed)
+        def accepted(server, error):
+            if server is not None:
+                server.cb_install(request_received, failed)
+            elif error is not None:
+                print("Accept failed:", error.reason)
 
         def request_received(server, request, respond):
             respond(200, {"Content-Type": "text/plain"}, b"Hello from the Acton HTTPS server")

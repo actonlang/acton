@@ -33,9 +33,12 @@ actor Listener(env, address, port):
         else:
             print("Successfully established listening socket on %s:%d" % (address, port))
 
-    def on_server_accept(c):
-        s = Server(c)
-        c.cb_install(s.on_receive, s.on_error)
+    def on_server_accept(c, error):
+        if c is not None:
+            s = Server(c)
+            c.cb_install(s.on_receive, s.on_error)
+        elif error is not None:
+            print("Accept error:", error.reason)
 
     listen_cap = net.TCPListenCap(net.TCPCap(net.NetCap(env.cap)))
     server = net.TCPListener(listen_cap, address, port, on_listen, on_server_accept)

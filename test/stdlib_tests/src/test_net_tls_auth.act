@@ -102,6 +102,7 @@ actor tls_handshake(t: testing.EnvT, what: str,
     var server_conn: ?net.TLSListenConnection = None
     var client_errors: list[str] = []
     var server_errors: list[str] = []
+    var accept_error: ?net.AcceptError = None
     var port = 0
 
     def finish():
@@ -128,11 +129,7 @@ actor tls_handshake(t: testing.EnvT, what: str,
 
     def on_listen(l: net.TLSListener, error: ?str):
         if error is not None:
-            if listener is None:
-                failure("listen error: " + error)
-            else:
-                # A failed handshake
-                server_errors.append(error)
+            failure("listen error: " + error)
             return
         listener = l
         port = l.endpoint().port
@@ -140,9 +137,28 @@ actor tls_handshake(t: testing.EnvT, what: str,
                           verify_tls=verify_tls, protocols=protocols, ca_pem=ca_pem, cert_pem=cert_pem, key_pem=key_pem,
                           server_name=server_name, verify_peer=verify_peer, connect_timeout=5.0)
 
-    def on_accept(s: net.TLSListenConnection):
-        server_conn = s
-        s.cb_install(on_server_receive, on_server_error, None)
+    def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if server_conn is not None or accept_error is not None or (s is None) == (error is None):
+            failure("expected exactly one accept outcome")
+        elif s is not None:
+            server_conn = s
+            s.cb_install(on_server_receive, on_server_error, None)
+        elif error is not None:
+            accept_error = error
+            if error.remote_address != "127.0.0.1" or error.remote_port is None:
+                failure("missing peer address: " + error.reason)
+            server_errors.append(error.reason)
+
+    def cert_failed(flag: int) -> bool:
+        e = accept_error
+        return isinstance(e, net.TLSCertificateError) and (e.verify_result & flag) != 0
+
+    def peer_alert(alert: int) -> bool:
+        e = accept_error
+        return isinstance(e, net.TLSPeerAlert) and e.alert == alert
+
+    def rejected() -> bool:
+        return isinstance(accept_error, net.TLSPeerRejected)
 
     def on_server_receive(s: net.TLSListenConnection, data: bytes):
         pass
@@ -227,7 +243,7 @@ actor _test_TLSMissingClientCert(t: testing.EnvT):
                 h.failure("server accepted a client without a certificate")
             elif len(client_errors) != 1:
                 h.failure("client errors: " + str(client_errors))
-            elif not find_error(server_errors, "client did not present a certificate"):
+            elif not h.cert_failed(net.CERT_MISSING) or not find_error(server_errors, "client did not present a certificate"):
                 h.failure("server errors: " + str(server_errors))
             else:
                 h.success()
@@ -244,7 +260,7 @@ actor _test_TLSClientCertUnknownCA(t: testing.EnvT):
                 h.failure("server accepted an untrusted client certificate")
             elif len(client_errors) != 1:
                 h.failure("client errors: " + str(client_errors))
-            elif not find_error(server_errors, "client certificate is not trusted (unknown CA)"):
+            elif not h.cert_failed(net.CERT_NOT_TRUSTED) or not find_error(server_errors, "client certificate is not trusted (unknown CA)"):
                 h.failure("server errors: " + str(server_errors))
             else:
                 h.success()
@@ -262,7 +278,7 @@ actor _test_TLSServerCertUnknownCA(t: testing.EnvT):
                 h.failure("client connected to an untrusted server")
             elif len(client_errors) != 1 or not find_error(client_errors, "server certificate is not trusted (unknown CA)"):
                 h.failure("client errors: " + str(client_errors))
-            elif not find_error(server_errors, "client does not trust our certificate"):
+            elif not h.peer_alert(48) or not find_error(server_errors, "client does not trust our certificate"):
                 h.failure("server errors: " + str(server_errors))
             else:
                 h.success()
@@ -407,10 +423,13 @@ actor tls_writing_server(t: testing.EnvT, on_listening: action(tls_writing_serve
             listener = l
             on_listening(self, l.endpoint().port)
 
-    def on_accept(s: net.TLSListenConnection):
-        s.cb_install(on_receive, on_error)
-        s.write(b"hello")
-        _written = True
+    def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if s is not None:
+            s.cb_install(on_receive, on_error)
+            s.write(b"hello")
+            _written = True
+        elif error is not None:
+            t.failure(error)
 
     def written() -> bool:
         return _written
@@ -550,7 +569,7 @@ actor _test_TLSListenerVerifyPeerCannotOverride(t: testing.EnvT):
                 h.failure("server accepted an untrusted client certificate")
             elif called:
                 h.failure("verify_peer was asked about a certificate that failed verification")
-            elif not find_error(server_errors, "client certificate is not trusted (unknown CA)"):
+            elif not h.cert_failed(net.CERT_NOT_TRUSTED) or not find_error(server_errors, "client certificate is not trusted (unknown CA)"):
                 h.failure("server errors: " + str(server_errors))
             else:
                 h.success()
@@ -611,7 +630,7 @@ actor _test_TLSListenerVerifyPeerRejects(t: testing.EnvT):
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if s is not None:
                 h.failure("listener accepted a client that verify_peer rejected")
-            elif len(server_errors) != 1 or not find_error(server_errors, "client certificate rejected by verify_peer"):
+            elif len(server_errors) != 1 or not h.rejected() or not find_error(server_errors, "client certificate rejected by verify_peer"):
                 h.failure("server errors: " + str(server_errors))
             else:
                 h.success()
@@ -630,7 +649,7 @@ actor _test_TLSListenerVerifyPeerRaises(t: testing.EnvT):
         def check(h: tls_handshake, c: ?net.TLSConnection, s: ?net.TLSListenConnection, client_errors: list[str], server_errors: list[str]):
             if s is not None:
                 h.failure("listener accepted a client although verify_peer raised")
-            elif len(server_errors) != 1 or not find_error(server_errors, "client certificate rejected by verify_peer"):
+            elif len(server_errors) != 1 or not h.rejected() or not find_error(server_errors, "client certificate rejected by verify_peer"):
                 h.failure("server errors: " + str(server_errors))
             else:
                 h.success()
@@ -655,7 +674,7 @@ actor tls_listener_config_error(t: testing.EnvT, client_auth: bool, verify_tls: 
                 l.close()
                 t.failure(AssertionError("listening, expected: " + expect))
 
-        def on_accept(s: net.TLSListenConnection):
+        def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
             pass
 
         net.TLSListener(net.TCPListenCap(tcp_cap), "127.0.0.1", 0, SERVER_CERT_PEM, SERVER_KEY_PEM, on_listen, on_accept,
@@ -744,9 +763,12 @@ actor _test_TLSClientHandshakeTimeout(t: testing.EnvT):
             listener = l
             connect()
 
-        def on_accept(s: net.TCPListenConnection):
-            # Read the client hello, never answer
-            s.cb_install(lambda s, d: None, lambda s, e: None, None)
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                # Read the client hello, never answer
+                s.cb_install(lambda s, d: None, lambda s, e: None, None)
+            elif error is not None:
+                t.failure(error)
 
         def on_receive(c: net.TLSConnection, data: bytes):
             pass
@@ -776,21 +798,22 @@ actor _test_TLSServerHandshakeTimeout(t: testing.EnvT):
                 t.success()
 
         def on_listen(l: net.TLSListener, error: ?str):
-            if listener is None:
-                if error is not None:
-                    finish("listen error: " + error)
-                    return
-                listener = l
-                client = net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error)
-            elif error is not None and client is not None:
-                expected = "TLS handshake with client 127.0.0.1:%d timed out" % client.endpoints().local_port
-                if error != expected:
-                    finish("expected '" + expected + "', got: " + error)
+            if error is not None:
+                finish("listen error: " + error)
+                return
+            listener = l
+            client = net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error)
+
+        def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
+            if s is not None or not isinstance(error, net.TLSHandshakeTimeout):
+                finish("expected a handshake timeout")
+            elif client is not None and error is not None:
+                port = client.endpoints().local_port
+                expected = "TLS handshake with client 127.0.0.1:%d timed out" % port
+                if error.reason != expected or error.remote_address != "127.0.0.1" or error.remote_port != port:
+                    finish("unexpected timeout details: " + error.reason)
                 else:
                     finish(None)
-
-        def on_accept(s: net.TLSListenConnection):
-            finish("accepted a connection without a handshake")
 
         def on_connect(c: net.TCPConnection):
             pass
@@ -830,8 +853,11 @@ actor _test_TLSCloseWhileConnecting(t: testing.EnvT):
             else:
                 t.success()
 
-        def on_accept(s: net.TLSListenConnection):
-            s.close()
+        def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def on_close(c: net.TLSConnection):
             closes += 1
@@ -891,9 +917,12 @@ actor tls_reconnect(t: testing.EnvT, calls: action(net.TLSConnection) -> None, c
                 return
             t.success()
 
-        def on_accept(s: net.TLSListenConnection):
-            accepted += 1
-            s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+        def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                accepted += 1
+                s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+            elif error is not None:
+                t.failure(error)
 
         def on_server_receive(s: net.TLSListenConnection, data: bytes):
             received.append(data)
@@ -970,7 +999,7 @@ actor _test_TLSListenerCloseAbortsHandshake(t: testing.EnvT):
             elif error is not None:
                 finish("unexpected listener error: " + error)
 
-        def on_accept(s: net.TLSListenConnection):
+        def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
             finish("accepted a connection without a handshake")
 
         def on_connect(c: net.TCPConnection):

@@ -737,7 +737,7 @@ def _decode_response(r: Response) -> Response:
     return Response(r.version, r.status, headers, body)
 
 
-actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, log_handler: ?logging.Handler=None, compress: bool=False):
+actor Server(conn: net.TCPListenConnection, on_accept: action(?Server, ?net.AcceptError) -> None, log_handler: ?logging.Handler=None, compress: bool=False):
     """Server serves a single client connection
 
     User callbacks are invoked asynchronously and the server does not wait
@@ -870,7 +870,7 @@ actor Server(conn: net.TCPListenConnection, on_accept: action(Server) -> None, l
         _remote_port = endpoints.remote_port
 
 
-actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> None, log_handler: ?logging.Handler=None, compress: bool=False):
+actor TLSServer(conn: net.TLSListenConnection, on_accept: action(?TLSServer, ?net.AcceptError) -> None, log_handler: ?logging.Handler=None, compress: bool=False):
     """Server serves a single TLS client connection
 
     User callbacks are invoked asynchronously and the server does not wait
@@ -1005,13 +1005,13 @@ actor TLSServer(conn: net.TLSListenConnection, on_accept: action(TLSServer) -> N
 
 # TODO: change port to u16, when u16 has a sub-type relationship to int
 # TODO: add restart method to restart the listener
-actor Listener(cap: net.TCPListenCap, address: str, port: int, on_accept: action(Server) -> None, log_handler: ?logging.Handler = None, compress: bool = False, on_listen: ?action(Listener, ?str) -> None = None):
+actor Listener(cap: net.TCPListenCap, address: str, port: int, on_accept: action(?Server, ?net.AcceptError) -> None, log_handler: ?logging.Handler = None, compress: bool = False, on_listen: ?action(Listener, ?str) -> None = None):
     """HTTP Server Listener
 
     Listens on address and port, where port 0 picks a free port, see
     endpoint(). on_listen is called with None once listening, or with an
-    error. Each accepted connection gets a Server, which is passed to
-    on_accept.
+    error. on_accept receives (server, None) on success and (None, error)
+    for a failed TCP accept.
 
     close() stops listening, connections already accepted stay open.
     """
@@ -1023,10 +1023,13 @@ actor Listener(cap: net.TCPListenCap, address: str, port: int, on_accept: action
         if on_listen is not None:
             on_listen(self, error)
 
-    def accepted(conn):
-        s = Server(conn, on_accept, log_handler, compress)
-        on_accept(s)
-        conn.cb_install(s.conn_received, s.conn_failed, None)
+    def accepted(conn, error):
+        if conn is not None:
+            s = Server(conn, on_accept, log_handler, compress)
+            on_accept(s, None)
+            conn.cb_install(s.conn_received, s.conn_failed, None)
+        else:
+            on_accept(None, error)
 
     var _listener = net.TCPListener(cap, address, port, listened, accepted)
 
@@ -1041,14 +1044,13 @@ actor Listener(cap: net.TCPListenCap, address: str, port: int, on_accept: action
 
 # TODO: change port to u16, when u16 has a sub-type relationship to int
 # TODO: add restart method to restart the listener
-actor TLSListener(cap: net.TCPListenCap, address: str, port: int, cert_pem: bytes, key_pem: bytes, on_accept: action(TLSServer) -> None, log_handler: ?logging.Handler = None, compress: bool = False, on_listen: ?action(TLSListener, ?str) -> None = None):
+actor TLSListener(cap: net.TCPListenCap, address: str, port: int, cert_pem: bytes, key_pem: bytes, on_accept: action(?TLSServer, ?net.AcceptError) -> None, log_handler: ?logging.Handler = None, compress: bool = False, on_listen: ?action(TLSListener, ?str) -> None = None):
     """HTTPS Server Listener
 
     Listens on address and port, where port 0 picks a free port, see
     endpoint(). on_listen is called with None once listening, or with an
-    error. It is also called with an error for each failed TLS handshake.
-    Each connection that completes the handshake gets a TLSServer, which is
-    passed to on_accept.
+    error. on_accept receives (server, None) on success and (None, error)
+    for a failed TCP accept or TLS handshake. See net.TLSListener.
 
     close() stops listening, connections already accepted stay open.
     """
@@ -1060,10 +1062,13 @@ actor TLSListener(cap: net.TCPListenCap, address: str, port: int, cert_pem: byte
         if on_listen is not None:
             on_listen(self, error)
 
-    def accepted(conn):
-        s = TLSServer(conn, on_accept, log_handler, compress)
-        on_accept(s)
-        conn.cb_install(s.conn_received, s.conn_failed, None)
+    def accepted(conn, error):
+        if conn is not None:
+            s = TLSServer(conn, on_accept, log_handler, compress)
+            on_accept(s, None)
+            conn.cb_install(s.conn_received, s.conn_failed, None)
+        else:
+            on_accept(None, error)
 
     var _listener = net.TLSListener(cap, address, port, cert_pem, key_pem, listened, accepted)
 

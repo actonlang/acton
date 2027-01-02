@@ -685,10 +685,14 @@ actor TCPCheck(env: Env, sends: list[bytes], want_server: bytes, replies: list[b
         errors.append("server error: " + error)
         finish()
 
-    def on_accept(s: net.TCPListenConnection):
-        server = s
-        s.cb_install(on_server_receive, on_server_error)
-        start()
+    def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+        if s is not None:
+            server = s
+            s.cb_install(on_server_receive, on_server_error)
+            start()
+        elif error is not None:
+            errors.append(error.reason)
+            finish()
 
     def on_connect(c: net.TCPConnection):
         connected = True
@@ -830,10 +834,14 @@ actor TLSCheck(env: Env, cert: bytes, key: bytes, sends: list[bytes], want_serve
         errors.append("server error: " + error)
         finish()
 
-    def on_accept(s: net.TLSListenConnection):
-        server = s
-        s.cb_install(on_server_receive, on_server_error)
-        start()
+    def on_accept(s: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if s is not None:
+            server = s
+            s.cb_install(on_server_receive, on_server_error)
+            start()
+        elif error is not None:
+            errors.append(error.reason)
+            finish()
 
     def on_connect(c: net.TLSConnection):
         connected = True

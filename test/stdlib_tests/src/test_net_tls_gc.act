@@ -120,10 +120,13 @@ actor _TLSDroppedActorChurn(t: testing.EnvT):
         if not done and not phase.startswith("cleanup"):
             _finish_failure("TLS server connection closed before cleanup on round " + str(round + 1) + " during " + phase)
 
-    def _on_accept(c: net.TLSListenConnection):
-        phase = "accepted"
-        server_conn = c
-        c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+    def _on_accept(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+        if c is not None:
+            phase = "accepted"
+            server_conn = c
+            c.cb_install(_on_server_receive, _on_server_error, _on_server_close)
+        elif error is not None:
+            t.failure(error)
 
     def _on_listen(listener_ref, err):
         phase = "listening"

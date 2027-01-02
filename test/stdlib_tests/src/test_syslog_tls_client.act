@@ -101,20 +101,23 @@ actor _test_SyslogTLSClientWire(t: testing.EnvT):
             else:
                 finish(None)
 
-        def accepted(c: net.TLSListenConnection):
-            if done:
-                c.close()
-                return
-            if connection is not None:
-                c.close()
-                finish("TLS client unexpectedly retried")
-                return
-            connection = c
-            ep = c.endpoints()
-            if ep.remote_address != "127.0.0.1" or ep.remote_port <= 0:
-                finish("TLS collector did not report the client endpoint")
-                return
-            c.cb_install(received, connection_failed, connection_closed)
+        def accepted(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                if done:
+                    c.close()
+                    return
+                if connection is not None:
+                    c.close()
+                    finish("TLS client unexpectedly retried")
+                    return
+                connection = c
+                ep = c.endpoints()
+                if ep.remote_address != "127.0.0.1" or ep.remote_port <= 0:
+                    finish("TLS collector did not report the client endpoint")
+                    return
+                c.cb_install(received, connection_failed, connection_closed)
+            elif error is not None:
+                t.failure(error)
 
         def bound(l: net.TLSListener, error: ?str):
             if done:
@@ -206,27 +209,29 @@ actor rejected_server(t: testing.EnvT, reason: str):
             peer_closed = True
             progress()
 
-        def accepted(c: net.TLSListenConnection):
-            if done:
-                c.close()
-                return
-            if connection is not None:
-                c.close()
-                finish("Rejected TLS client retried")
-                return
-            connection = c
-            c.cb_install(received, connection_failed, connection_closed)
+        def accepted(c: ?net.TLSListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                if done:
+                    c.close()
+                    return
+                if connection is not None:
+                    c.close()
+                    finish("Rejected TLS client retried")
+                    return
+                connection = c
+                c.cb_install(received, connection_failed, connection_closed)
+            elif isinstance(error, net.TLSHandshakeError):
+                peer_closed = True
+                progress()
+            elif error is not None:
+                finish(error.reason)
 
         def bound(l: net.TLSListener, error: ?str):
             if done:
                 l.close()
                 return
             if error is not None:
-                if not listening or "handshake" not in error.lower():
-                    finish("TLS rejection listener failed: {error}")
-                    return
-                peer_closed = True
-                progress()
+                finish("TLS rejection listener failed: {error}")
                 return
             if listening:
                 finish("TLS rejection listener repeated its bind callback")
@@ -333,16 +338,19 @@ actor stalled_client(t: testing.EnvT, close_early: bool):
             peer_closed = True
             progress()
 
-        def accepted(c: net.TCPListenConnection):
-            if done:
-                c.close()
-                return
-            if connection is not None:
-                c.close()
-                finish("TLS client retried a stalled handshake")
-                return
-            connection = c
-            c.cb_install(received, connection_failed, connection_closed)
+        def accepted(c: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if c is not None:
+                if done:
+                    c.close()
+                    return
+                if connection is not None:
+                    c.close()
+                    finish("TLS client retried a stalled handshake")
+                    return
+                connection = c
+                c.cb_install(received, connection_failed, connection_closed)
+            elif error is not None:
+                t.failure(error)
 
         def bound(l: net.TCPListener, error: ?str):
             if done:

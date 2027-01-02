@@ -449,8 +449,11 @@ actor _test_HttpClientServer(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             if request.remote_address != "127.0.0.1" or request.remote_port <= 0 or request.remote_port == port:
@@ -552,8 +555,11 @@ actor _test_HttpServerCompression(t: testing.EnvT):
                 return varied
             return big
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             if request.path == "/small":
@@ -635,8 +641,11 @@ actor _test_HttpServerNoCompressionByDefault(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             respond(200, {"Content-Type": "application/json"}, big)
@@ -710,8 +719,11 @@ actor _test_HttpClientDecompression(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             h = {"Content-Type": "application/json", "X-Seen-Accept-Encoding": request.headers.get_def("accept-encoding", "")}
@@ -791,8 +803,11 @@ actor _test_HttpClientWithoutCompression(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             h = {"Content-Type": "application/json", "Content-Encoding": "gzip", "X-Seen-Accept-Encoding": request.headers.get_def("accept-encoding", "")}
@@ -850,8 +865,11 @@ actor _test_HttpClientUndecodableBody(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             respond(200, {"Content-Type": "application/json", "Content-Encoding": "gzip"}, b"not gzip")
@@ -912,8 +930,11 @@ actor _test_HttpCompressionEndToEnd(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_http_accept(server):
-            server.cb_install(_on_http_server_request, _on_http_server_error)
+        def _on_http_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_http_server_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_server_request(server, request, respond):
             h = {"Content-Type": "application/json", "X-Seen-Accept-Encoding": request.headers.get_def("accept-encoding", "")}
@@ -994,10 +1015,13 @@ actor _test_HttpClientPipelinedResponses(t: testing.EnvT):
             port = listener.endpoint().port
             _start_client()
 
-        def _on_raw_accept(conn):
-            received = b""
-            responded = False
-            conn.cb_install(_on_raw_receive, _on_raw_error, None)
+        def _on_raw_accept(conn, error):
+            if conn is not None:
+                received = b""
+                responded = False
+                conn.cb_install(_on_raw_receive, _on_raw_error, None)
+            elif error is not None:
+                t.failure(error)
 
         def _on_raw_receive(conn, data):
             received += data
@@ -1079,8 +1103,11 @@ actor _test_HttpServerPipelinedRequests(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             if request.path == "/1":
@@ -1163,8 +1190,11 @@ actor _test_HttpServerConnectionClose(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             handled.append(request.path)
@@ -1251,8 +1281,11 @@ actor _test_HttpsServerPipelinedRequests(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             if request.path == "/1":
@@ -1329,8 +1362,11 @@ actor _test_HttpServerMalformedRequest(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             handled.append(request.path)
@@ -1409,8 +1445,11 @@ actor _test_HttpServerHttp10(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             handled.append(request.path)
@@ -1488,8 +1527,11 @@ actor _test_HttpServerDuplicateRespond(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             handled.append(request.path)
@@ -1570,8 +1612,11 @@ actor _test_HttpServerLateCbInstall(t: testing.EnvT):
         def _install(s):
             s.cb_install(_on_http_request, _on_http_server_error)
 
-        def _on_http_accept(s):
-            after 0.3: _install(s)
+        def _on_http_accept(s, error):
+            if s is not None:
+                after 0.3: _install(s)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             respond(200, {}, b"late install")
@@ -1638,8 +1683,11 @@ actor _test_HttpServerHandlerCallsBack(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             # Calling the action in value position makes this a synchronous call
@@ -1711,8 +1759,11 @@ actor _test_HttpClientCallbackCallsBack(t: testing.EnvT):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             respond(200, {}, request.path.encode())
@@ -1791,8 +1842,11 @@ actor _EarlyRequests(t: testing.EnvT, scheme: str):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             handled.append(request.path)
@@ -1834,8 +1888,11 @@ actor _EarlyRequests(t: testing.EnvT, scheme: str):
             for i in range(len(expected)):
                 c.get("/" + str(i), _on_response)
 
-        def _on_https_accept(s):
-            s.cb_install(_on_https_request, _on_https_server_error)
+        def _on_https_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_https_request, _on_https_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_https_request(s, request, respond):
             handled.append(request.path)
@@ -1917,9 +1974,12 @@ actor _test_HttpClientLargeChunkedResponse(t: testing.EnvT):
             port = listener.endpoint().port
             _start_client()
 
-        def _on_raw_accept(conn):
-            responded = False
-            conn.cb_install(_on_raw_receive, _on_raw_error, None)
+        def _on_raw_accept(conn, error):
+            if conn is not None:
+                responded = False
+                conn.cb_install(_on_raw_receive, _on_raw_error, None)
+            elif error is not None:
+                t.failure(error)
 
         def _on_raw_receive(conn, data):
             if responded:
@@ -2008,8 +2068,11 @@ actor _test_HttpClientMalformedResponse(t: testing.EnvT):
             port = listener.endpoint().port
             _start_client()
 
-        def _on_raw_accept(conn):
-            conn.cb_install(_on_raw_receive, _on_raw_error, _on_raw_remote_close)
+        def _on_raw_accept(conn, error):
+            if conn is not None:
+                conn.cb_install(_on_raw_receive, _on_raw_error, _on_raw_remote_close)
+            elif error is not None:
+                t.failure(error)
 
         def _on_raw_remote_close(conn):
             closed_by_client = True
@@ -2094,8 +2157,11 @@ actor _ServerClosesOnMalformed(t: testing.EnvT, request: bytes):
             done = True
             t.failure(AssertionError(msg))
 
-        def _on_http_accept(s):
-            s.cb_install(_on_http_request, _on_http_server_error)
+        def _on_http_accept(s, error):
+            if s is not None:
+                s.cb_install(_on_http_request, _on_http_server_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_http_request(s, request, respond):
             handled.append(request.path)
@@ -2201,10 +2267,13 @@ actor _test_HttpClientReconnect(t: testing.EnvT):
             port = listener.endpoint().port
             _start_client()
 
-        def _on_raw_accept(conn):
-            accepted += 1
-            parser = std.http.MessageParser()
-            conn.cb_install(_on_raw_receive, _on_raw_error, None)
+        def _on_raw_accept(conn, error):
+            if conn is not None:
+                accepted += 1
+                parser = std.http.MessageParser()
+                conn.cb_install(_on_raw_receive, _on_raw_error, None)
+            elif error is not None:
+                t.failure(error)
 
         def _on_raw_receive(conn, data):
             msgs = parser.feed(data)
@@ -2304,10 +2373,13 @@ actor _test_HttpClientHeadRequest(t: testing.EnvT):
             port = listener.endpoint().port
             _start_client()
 
-        def _on_raw_accept(conn):
-            received = b""
-            responded = False
-            conn.cb_install(_on_raw_receive, _on_raw_error, None)
+        def _on_raw_accept(conn, error):
+            if conn is not None:
+                received = b""
+                responded = False
+                conn.cb_install(_on_raw_receive, _on_raw_error, None)
+            elif error is not None:
+                t.failure(error)
 
         def _on_raw_receive(conn, data):
             received += data
@@ -2389,8 +2461,11 @@ actor _test_HttpsClientServer(t: testing.EnvT):
             done = True
             t.error(Exception(msg))
 
-        def _on_https_accept(server):
-            server.cb_install(_on_https_request, _on_https_error)
+        def _on_https_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_https_request, _on_https_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_https_request(server, request, respond):
             if request.remote_address != "127.0.0.1" or request.remote_port <= 0 or request.remote_port == port:
@@ -2453,8 +2528,11 @@ actor _test_HttpsServerCompression(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_https_accept(server):
-            server.cb_install(_on_https_request, _on_https_error)
+        def _on_https_accept(server, error):
+            if server is not None:
+                server.cb_install(_on_https_request, _on_https_error)
+            elif error is not None:
+                t.failure(error)
 
         def _on_https_request(server, request, respond):
             respond(200, {"Content-Type": "application/json"}, big)
@@ -2515,7 +2593,7 @@ actor _test_HttpListenerReportsEndpoint(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_accept(server):
+        def _on_accept(server, error):
             pass
 
         def _on_first_listen(listener, error):
@@ -2576,7 +2654,7 @@ actor _test_HttpsListenerReportsEndpoint(t: testing.EnvT):
             else:
                 t.success()
 
-        def _on_accept(server):
+        def _on_accept(server, error):
             pass
 
         def _on_first_listen(listener, error):
@@ -2612,3 +2690,55 @@ actor _test_HttpsListenerReportsEndpoint(t: testing.EnvT):
 
         std.http.TLSListener(serv_cap, "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), _on_accept, on_listen=_on_first_listen)
         after 10: _finish(AssertionError("timeout"))
+
+
+actor _test_HttpsHandshakeFailure(t: testing.EnvT):
+    """Plain HTTP on a TLS port fails one accept. The next client can use TLS."""
+    var listener: ?std.http.TLSListener = None
+    var plain: ?net.TCPConnection = None
+    var tls: ?net.TLSConnection = None
+    var done = False
+
+    action def __startup__():
+        tcp = net.TCPCap(net.NetCap(t.env.cap))
+        connect = net.TCPConnectCap(tcp)
+
+        def finish(error: ?Exception):
+            if done:
+                return
+            done = True
+            if plain is not None:
+                plain.close(lambda c: None)
+            if tls is not None:
+                tls.close(lambda c: None)
+            if listener is not None:
+                listener.close()
+            if error is not None:
+                t.failure(error)
+            else:
+                t.success()
+
+        def listened(l, error):
+            if error is not None:
+                finish(AssertionError("unexpected listener error: " + error))
+            else:
+                listener = l
+                plain = net.TCPConnection(connect, "127.0.0.1", l.endpoint().port,
+                    lambda c: c.write(b"GET / HTTP/1.0\r\n\r\n"), lambda c, data: None, lambda c, msg: None)
+
+        def accepted(server, error):
+            if server is not None:
+                server.close()
+                if error is not None or tls is None:
+                    finish(AssertionError("unexpected HTTPS accept"))
+                else:
+                    finish(None)
+            elif isinstance(error, net.TLSHandshakeError) and tls is None:
+                if listener is not None:
+                    tls = net.TLSConnection(connect, "127.0.0.1", listener.endpoint().port,
+                        lambda c: None, lambda c, data: None, lambda c, msg: finish(AssertionError(msg)), verify_tls=False)
+            else:
+                finish(AssertionError("expected one TLS handshake error"))
+
+        std.http.TLSListener(net.TCPListenCap(tcp), "127.0.0.1", 0, CERT_PEM.encode(), KEY_PEM.encode(), accepted, on_listen=listened)
+        after 5: finish(AssertionError("timeout"))

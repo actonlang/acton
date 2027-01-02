@@ -47,8 +47,11 @@ actor _test_TCPClientSideClose(t: testing.EnvT):
             else:
                 _connect_client()
 
-        def on_listen_accept(s):
-            s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+        def on_listen_accept(s, error):
+            if s is not None:
+                s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+            elif error is not None:
+                t.failure(error)
 
         def _connect_client():
             client = net.TCPConnection(net.TCPConnectCap(tcp_cap), address, port, on_connect, on_receive, on_error)
@@ -102,10 +105,13 @@ actor test_tcp_server_side_close(t: testing.EnvT, test_payload: bytes):
             else:
                 _connect_client()
 
-        def on_listen_accept(s):
-            s.cb_install(on_server_receive, on_server_error, None)
-            s.write(test_payload)
-            s.close()
+        def on_listen_accept(s, error):
+            if s is not None:
+                s.cb_install(on_server_receive, on_server_error, None)
+                s.write(test_payload)
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def _connect_client():
             client = net.TCPConnection(net.TCPConnectCap(tcp_cap), address, port, on_connect, on_receive, on_error, on_remote_close)
@@ -208,8 +214,11 @@ actor _test_TCPListenerPortZero(t: testing.EnvT):
                 return
             client = net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", port, on_connect, on_receive, on_error)
 
-        def on_accept(s: net.TCPListenConnection):
-            s.cb_install(on_server_receive, on_server_error, None)
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.cb_install(on_server_receive, on_server_error, None)
+            elif error is not None:
+                t.failure(error)
 
         def on_server_receive(s: net.TCPListenConnection, data: bytes):
             # The client sends its local port
@@ -271,11 +280,14 @@ actor _test_TCPListenerAnyAddress(t: testing.EnvT):
                 return
             net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", ep.port, on_connect, on_receive, on_error)
 
-        def on_accept(s: net.TCPListenConnection):
-            s.close()
-            if listener is not None:
-                listener.close()
-            base.success()
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+                if listener is not None:
+                    listener.close()
+                base.success()
+            elif error is not None:
+                t.failure(error)
 
         def on_connect(c: net.TCPConnection):
             pass
@@ -372,14 +384,20 @@ actor tcp_port_0_beside_ipv4(t: testing.EnvT, address: str, optional: bool=False
                 for port in list(listeners.keys())[:connect_count]:
                     clients.append(net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", port, on_connect, on_receive, on_error))
 
-        def on_accept(s: net.TCPListenConnection):
-            s.close()
-            accepted += 1
-            if accepted == connect_count:
-                finish(None)
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+                accepted += 1
+                if accepted == connect_count:
+                    finish(None)
+            elif error is not None:
+                t.failure(error)
 
-        def on_other_accept(s: net.TCPListenConnection):
-            s.close()
+        def on_other_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def on_connect(c: net.TCPConnection):
             pass
@@ -442,8 +460,11 @@ actor tcp_refused_once(t: testing.EnvT, address: str):
             else:
                 base.success()
 
-        def on_accept(s: net.TCPListenConnection):
-            base.failure("closed listener accepted a connection")
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                base.failure("closed listener accepted a connection")
+            elif error is not None:
+                t.failure(error)
 
         def on_connect(c: net.TCPConnection):
             connected = True
@@ -495,8 +516,11 @@ actor _test_TCPConnectLocalhost(t: testing.EnvT):
             else:
                 base.success()
 
-        def on_accept(s: net.TCPListenConnection):
-            s.close()
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def on_connect(c: net.TCPConnection):
             connects += 1
@@ -575,8 +599,11 @@ actor _test_TCPCloseWhileConnecting(t: testing.EnvT):
             else:
                 base.success()
 
-        def on_accept(s: net.TCPListenConnection):
-            s.close()
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def on_close(c: net.TCPConnection):
             closes += 1
@@ -638,11 +665,14 @@ actor tcp_reconnect(t: testing.EnvT, what: str, calls: action(net.TCPConnection)
                 return
             base.success()
 
-        def on_accept(s: net.TCPListenConnection):
-            accepted += 1
-            # Reads from the first connection late, so that a close of it
-            # with much data to send takes longer than a new connection
-            after 0.2 if accepted == 1 else 0.0: s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                accepted += 1
+                # Reads from the first connection late, so that a close of it
+                # with much data to send takes longer than a new connection
+                after 0.2 if accepted == 1 else 0.0: s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+            elif error is not None:
+                t.failure(error)
 
         def on_server_receive(s: net.TCPListenConnection, data: bytes):
             received.append(data)
@@ -718,8 +748,11 @@ actor _test_TCPServerResetReported(t: testing.EnvT):
             listener = l
             net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error, on_remote_close)
 
-        def on_accept(s: net.TCPListenConnection):
-            s.cb_install(on_server_receive, on_server_error, None)
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.cb_install(on_server_receive, on_server_error, None)
+            elif error is not None:
+                t.failure(error)
 
         def on_server_receive(s: net.TCPListenConnection, data: bytes):
             s.abort()
@@ -762,9 +795,12 @@ actor _test_TCPClientResetReported(t: testing.EnvT):
             listener = l
             net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error)
 
-        def on_accept(s: net.TCPListenConnection):
-            s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
-            s.write(b"hello")
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.cb_install(on_server_receive, on_server_error, on_server_remote_close)
+                s.write(b"hello")
+            elif error is not None:
+                t.failure(error)
 
         def on_server_receive(s: net.TCPListenConnection, data: bytes):
             pass
@@ -821,8 +857,11 @@ actor _test_TCPAcceptLeavesNoHandles(t: testing.EnvT):
             for i in range(CONNECTIONS):
                 net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error, on_remote_close)
 
-        def on_accept(s: net.TCPListenConnection):
-            s.close()
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def on_connect(c: net.TCPConnection):
             pass
@@ -877,8 +916,11 @@ actor _test_TCPListenOnZone(t: testing.EnvT):
             else:
                 base.failure("listen on ::1%1 failed: " + zone_error)
 
-        def on_accept(s: net.TCPListenConnection):
-            s.close()
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                s.close()
+            elif error is not None:
+                t.failure(error)
 
         def on_connect(c: net.TCPConnection):
             c.close(lambda c: None)
@@ -919,11 +961,14 @@ actor _test_TCPDroppedConnectionsClosed(t: testing.EnvT):
             for i in range(CONNECTIONS):
                 net.TCPConnection(net.TCPConnectCap(tcp_cap), "127.0.0.1", l.endpoint().port, on_connect, on_receive, on_error, on_remote_close)
 
-        def on_accept(s: net.TCPListenConnection):
-            # Drop the connection without cb_install() or close()
-            accepted += 1
-            if accepted == CONNECTIONS:
-                collect()
+        def on_accept(s: ?net.TCPListenConnection, error: ?net.AcceptError):
+            if s is not None:
+                # Drop the connection without cb_install() or close()
+                accepted += 1
+                if accepted == CONNECTIONS:
+                    collect()
+            elif error is not None:
+                t.failure(error)
 
         def collect():
             if not base.is_done():
