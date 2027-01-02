@@ -188,6 +188,11 @@ const Conversion = struct {
     width: usize = 0,
     precision: ?usize = null,
     letter: u8 = undefined,
+
+    // The conversion letter with only the width of conv
+    fn as(conv: *const Conversion, letter: u8) Conversion {
+        return .{ .left = conv.left, .width = conv.width, .letter = letter };
+    }
 };
 
 // Reads a format, and with it the arguments for each * width or precision
@@ -255,7 +260,7 @@ const Parser = struct {
         return n;
     }
 
-    // n as a width or a precision, which snprintf takes as an int
+    // n as a width or a precision, which are at most the largest c_int
     fn checked(n: u64) usize {
         if (n > std.math.maxInt(c_int))
             raiseInvalid();
@@ -300,18 +305,14 @@ const Buffer = struct {
 
     // Adds the str of arg, cut to the precision of conv
     fn addAny(b: *Buffer, arg: Arg, conv: *const Conversion) void {
-        var buffer: [32]u8 = undefined;
-        const text = switch (arg.kind) {
-            .str => return b.addStr(arg.value.str, conv),
-            .int => buffer[0..std.fmt.printInt(&buffer, arg.value.int, 10, .lower, .{})],
-            .uint => buffer[0..std.fmt.printInt(&buffer, arg.value.uint, 10, .lower, .{})],
-            .float => buffer[0..@intCast(snprintf(@ptrCast(&buffer), buffer.len, "%g", arg.value.float))],
-        };
-        const nchars = @min(text.len, conv.precision orelse text.len);
-        const padding = conv.width -| nchars;
-        if (!conv.left) @memset(b.add(padding), ' ');
-        b.addText(text[0..nchars]);
-        if (conv.left) @memset(b.add(padding), ' ');
+        if (arg.kind != .str and conv.precision != null)
+            return b.addStr(format("%s", &.{arg}), conv);
+        switch (arg.kind) {
+            .int => b.addInt(arg.value.int, &conv.as('d')),
+            .uint => b.addInt(@bitCast(arg.value.uint), &conv.as('u')),
+            .float => b.addFloat(arg.value.float, &conv.as('g')),
+            .str => b.addStr(arg.value.str, conv),
+        }
     }
 
     // Adds s, cut to the precision of conv, in chars
@@ -365,39 +366,90 @@ const Buffer = struct {
         if (conv.left) @memset(b.add(padding), ' ');
     }
 
-    // Adds x as snprintf prints it. std.fmt rounds the shortest digits that
-    // stand for x, and not x itself: 2.675 with two decimals to 2.68, though
-    // x is below that, and it has no %g.
+    // Adds x, rounded from the shortest digits that stand for it
     fn addFloat(b: *Buffer, x: f64, conv: *const Conversion) void {
-        var spec: ["%-+ #0*.*g\x00".len]u8 = undefined;
-        const format_spec = std.fmt.bufPrintSentinel(&spec, "%{s}{s}{s}{s}{s}*.*{c}", .{
-            if (conv.left) "-" else "",
-            if (conv.plus) "+" else "",
-            if (conv.space) " " else "",
-            if (conv.alternate) "#" else "",
-            if (conv.zero) "0" else "",
-            conv.letter,
-        }, 0) catch unreachable;
-        const width: c_int = @intCast(conv.width);
-        // A negative precision is none
-        const precision: c_int = if (conv.precision) |n| @intCast(n) else -1;
-        // snprintf writes a NUL after the text, which the next text or
-        // nothing takes the place of
-        const room = str.bytesOf(b.s)[b.len..b.cap];
-        const n: usize = @intCast(snprintf(@ptrCast(room.ptr), room.len, format_spec, width, precision, x));
-        if (n < room.len) {
-            b.len += n;
-        } else {
-            const text = b.add(n + 1);
-            _ = snprintf(@ptrCast(text.ptr), text.len, format_spec, width, precision, x);
-            b.len -= 1;
-        }
+        const upper = std.ascii.isUpper(conv.letter);
+        const finite = std.math.isFinite(x);
+        const sign = if (std.math.isNan(x)) "" else if (std.math.signbit(x)) "-" else if (conv.plus) "+" else if (conv.space) " " else "";
+        const precision = conv.precision orelse 6;
+        var buffer: FloatText.Digits = undefined;
+        const text: FloatText = if (std.math.isNan(x))
+            .{ .digits = if (upper) "NAN" else "nan" }
+        else if (!finite)
+            .{ .digits = if (upper) "INF" else "inf" }
+        else switch (conv.letter) {
+            'f', 'F' => .decimal(&buffer, @abs(x), precision),
+            'e', 'E' => .scientific(&buffer, @abs(x), precision),
+            else => .general(&buffer, @abs(x), @max(precision, 1), conv.alternate),
+        };
+        // The alternate form always has a point
+        const point = if (conv.alternate and finite and !text.hasPoint()) "." else "";
+        var exponent_buffer: ["e+308".len]u8 = undefined;
+        const exponent = if (text.exponent) |e|
+            std.fmt.bufPrint(&exponent_buffer, "{c}{c}{d:0>2}", .{
+                @as(u8, if (upper) 'E' else 'e'), @as(u8, if (e < 0) '-' else '+'), @abs(e),
+            }) catch unreachable
+        else
+            "";
+
+        const padding = conv.width -| (sign.len + text.digits.len + point.len + text.zeros + exponent.len);
+        const zeros = if (conv.zero and !conv.left and finite) padding else 0;
+        if (!conv.left) @memset(b.add(padding - zeros), ' ');
+        b.addText(sign);
+        @memset(b.add(zeros), '0');
+        b.addText(text.digits);
+        b.addText(point);
+        @memset(b.add(text.zeros), '0');
+        b.addText(exponent);
+        if (conv.left) @memset(b.add(padding), ' ');
     }
 };
 
-// Not in c, since stdio.h makes it a macro on some systems, which the checks
-// of c can't declare again
-extern fn snprintf(out: [*]c_char, size: usize, format: [*:0]const u8, ...) c_int;
+// The text of a float that is finite and not negative: digits, which can have
+// a point among them, then zeros, then an exponent of ten
+const FloatText = struct {
+    digits: []const u8,
+    zeros: usize = 0,
+    exponent: ?i32 = null,
+
+    // All digits that std.fmt gives for a float lie within so many, and
+    // within so many decimals. What is asked for beyond them is zeros.
+    const max_digits = 17;
+    const max_decimals = 342;
+    const Digits = [std.fmt.float.bufferSize(.decimal, f64) + max_decimals]u8;
+
+    fn decimal(buffer: *Digits, x: f64, decimals: usize) FloatText {
+        const shown = @min(decimals, max_decimals);
+        const digits = std.fmt.float.render(buffer, x, .{ .mode = .decimal, .precision = shown }) catch unreachable;
+        return .{ .digits = digits, .zeros = decimals - shown };
+    }
+
+    fn scientific(buffer: *Digits, x: f64, decimals: usize) FloatText {
+        const shown = @min(decimals, max_digits - 1);
+        const text = std.fmt.float.render(buffer, x, .{ .mode = .scientific, .precision = shown }) catch unreachable;
+        const digits, const exponent = std.mem.cutScalarLast(u8, text, 'e').?;
+        return .{ .digits = digits, .zeros = decimals - shown, .exponent = std.fmt.parseInt(i32, exponent, 10) catch unreachable };
+    }
+
+    // n digits, with an exponent if it is under -4 or there are fewer digits
+    // than it takes, and without the zeros at the end of the decimals unless
+    // zeros is set
+    fn general(buffer: *Digits, x: f64, n: usize, zeros: bool) FloatText {
+        var text = scientific(buffer, x, n - 1);
+        const exponent = text.exponent.?;
+        if (exponent >= -4 and exponent < n)
+            text = decimal(buffer, x, if (exponent < 0) n - 1 + @abs(exponent) else n - 1 - @abs(exponent));
+        if (!zeros and text.hasPoint()) {
+            text.digits = std.mem.trimEnd(u8, std.mem.trimEnd(u8, text.digits, "0"), ".");
+            text.zeros = 0;
+        }
+        return text;
+    }
+
+    fn hasPoint(text: FloatText) bool {
+        return str.findByte(text.digits, '.') != null;
+    }
+};
 
 // The str that text, a format of the % operator, makes of args. Width and
 // precision of %s, %r and %a count chars. %s takes a number for its str, %r and

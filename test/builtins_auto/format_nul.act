@@ -56,11 +56,16 @@ def check_ints():
     assert "%d" % -9223372036854775808 == "-9223372036854775808"
 
 def check_floats():
-    # Rounds the number itself: 2.675 is a little less than that
-    assert "%.2f %.1f %.0f" % (2.675, 0.25, 2.5) == "2.67 0.2 2"
+    # Rounds the shortest digits that stand for the number, and a 5 up
+    assert "%.2f %.1f %.0f" % (2.675, 0.25, 2.5) == "2.68 0.3 3"
+    assert "%.20f %.17g" % (0.1, 0.1) == "0.10000000000000000000 0.1"
     assert "%g %g %g" % (100000.0, 1000000.0, 0.0001) == "100000 1e+06 0.0001"
     assert "[%+.1f][%-8.2f][%08.2f][%#.0f]" % (1.5, 1.5, -1.5, 3.0) == "[+1.5][1.50    ][-0001.50][3.]"
-    assert len("%.300f" % 1.5) == 302
+    assert "%g %g %#g %.3g %G" % (1e-5, 123456789.0, 1.5, 0.00012345, 1e-10) == "1e-05 1.23457e+08 1.50000 0.000123 1E-10"
+    assert "%e %.0e %#.0e %E" % (1234.5, 1e-7, 1e100, 0.0) == "1.234500e+03 1e-07 1.e+100 0.000000E+00"
+    inf = 1e300 * 1e300
+    assert "[%6.1f][%06.1f][%-6g][%F]" % (inf, -inf, inf, inf) == "[   inf][  -inf][inf   ][INF]"
+    assert len("%.300f" % 1.5) == 302 and len("%.600f" % 1.5) == 602
     assert "%f" % 1e300 == "%.6f" % 1e300 and len("%f" % 1e300) == 308
 
 def check_chars():
