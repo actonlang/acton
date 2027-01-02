@@ -315,7 +315,8 @@ underscore at the end in a class with an attribute of that name.
 Other modules see the class through the declaration file of its module, which
 has the same struct with links to the C symbols in place of the functions:
 `argparse.Parser.new(cmd)` calls `stdQ_argparseQ_ParserG_new`. So modules are
-still compiled apart from each other.
+still compiled apart from each other. [Names in generated
+code](../compiler/names.md) describes these symbols.
 
 The types of `__builtin__` that are not written in Acton, such as `str`, `list`
 and `slice`, have a struct there too. It holds links to the functions of base,

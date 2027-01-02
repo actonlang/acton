@@ -13,6 +13,7 @@
   - [Project dependencies](compiler/project_dependencies.md)
   - [Actor startup migration](compiler/actor_startup_migration.md)
   - [Witness sharing](compiler/witnesses.md)
+  - [Names in generated code](compiler/names.md)
   - [REPL implementation](compiler/repl.md)
   - [Test result cache](compiler/test_cache.md)
   - [Passes](compiler/passes/index.md)

@@ -3,6 +3,9 @@
 Capture the preferred debugging workflow for compiler and runtime changes.
 Include tips for logging, tracing, and inspecting intermediate compiler artifacts.
 
+For the function names that lldb and `nm` show, see [Names in generated
+code](../compiler/names.md).
+
 ## Stepping through the runtime
 
 A Debug build, the default for `acton build` and `acton test`, compiles the

@@ -29,5 +29,8 @@ onto generated Acton modules and dynamic-library builds.
 See [Witness sharing](witnesses.md) for how the compiler shares protocol
 witness constructions within a call and across a module.
 
+See [Names in generated code](names.md) for how a name of the source becomes a
+Zig name and a symbol.
+
 See [Passes](passes/index.md) for the stage-by-stage pipeline and how front and
 back passes split the work.
