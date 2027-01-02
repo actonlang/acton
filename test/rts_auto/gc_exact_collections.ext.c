@@ -136,9 +136,19 @@ B_list gc_exact_collectionsQ_list_setslice(void) {
     return survivors(8);
 }
 
-// n entries, of key 2 i and value 2 i + 1
-static B_dict dict_of_targets(int64_t n) {
-    B_dict d = B_dictG_new(ints(), NULL, NULL);
+// A distinct witness with the same methods keeps the boxed layout, including
+// the stored hashes. Only the builtin witness selects compact entries.
+static B_Hashable dict_witness(bool compact) {
+    if (compact)
+        return ints();
+    static struct B_HashableD_int boxed;
+    boxed = *B_HashableD_intG_witness;
+    return (B_Hashable)&boxed;
+}
+
+// Key 2 i and value 2 i + 1. Only a boxed entry retains the key object.
+static B_dict dict_of_targets(int64_t n, bool compact) {
+    B_dict d = B_dictG_new(dict_witness(compact), NULL, NULL);
     for (int64_t i = 0; i < n; i++)
         B_dictD_setitem(d, target(2 * i), target(2 * i + 1));
     return d;
@@ -146,31 +156,31 @@ static B_dict dict_of_targets(int64_t n) {
 
 // Pops entries 2 and 5, by keys equal to theirs
 __attribute__((noinline, zero_call_used_regs("all-gpr")))
-static void make_dict_pop(void) {
-    B_dict d = dict_of_targets(8);
+static void make_dict_pop(bool compact) {
+    B_dict d = dict_of_targets(8, compact);
     held = d;
     B_dict_base_pop((B_dict_base)d, same(4), B_None);
     B_dict_base_pop((B_dict_base)d, same(10), B_None);
 }
 
-B_list gc_exact_collectionsQ_dict_pop(void) {
+B_list gc_exact_collectionsQ_dict_pop(bool compact) {
     start();
-    make_dict_pop();
+    make_dict_pop(compact);
     return survivors(16);
 }
 
-// Pops the last two entries, which stay in the table past its count
+// Pop the last two entries. Their slots lie beyond the new entry count.
 __attribute__((noinline, zero_call_used_regs("all-gpr")))
-static void make_dict_popitem(void) {
-    B_dict d = dict_of_targets(4);
+static void make_dict_popitem(bool compact) {
+    B_dict d = dict_of_targets(4, compact);
     held = d;
     B_MappingD_dictD_popitem(NULL, d);
     B_MappingD_dictD_popitem(NULL, d);
 }
 
-B_list gc_exact_collectionsQ_dict_popitem(void) {
+B_list gc_exact_collectionsQ_dict_popitem(bool compact) {
     start();
-    make_dict_popitem();
+    make_dict_popitem(compact);
     return survivors(8);
 }
 
@@ -178,17 +188,35 @@ B_list gc_exact_collectionsQ_dict_popitem(void) {
 // of targets n to 2n - 1
 __attribute__((noinline, zero_call_used_regs("all-gpr")))
 static void make_dict_hash(int64_t n) {
-    B_dict d = B_dictG_new(ints(), NULL, NULL);
+    B_dict d = B_dictG_new(dict_witness(false), NULL, NULL);
     for (int64_t i = 0; i < n; i++)
         B_dictD_setitem(d, toB_int(i), target(i));
     for (int64_t i = 0; i < n; i++)
-        hash_to_target(d->table, B_hash(ints(), toB_int(i)), n + i);
+        hash_to_target(d->table, B_hash(d->hashwit, toB_int(i)), n + i);
     held = d;
 }
 
 B_list gc_exact_collectionsQ_dict_hash(int64_t n) {
     start();
     make_dict_hash(n);
+    return survivors(2 * n);
+}
+
+// A compact entry holds the address of target n + i as an integer key
+// and target i as the value. Only the latter should keep a target alive.
+__attribute__((noinline, zero_call_used_regs("all-gpr")))
+static void make_dict_raw_keys(int64_t n) {
+    B_dict d = B_dictG_new(ints(), NULL, NULL);
+    for (int64_t i = 0; i < n; i++) {
+        int64_t key = (int64_t)(uintptr_t)target(n + i);
+        B_dict_i64_setitem(d, key, target(i));
+    }
+    held = d;
+}
+
+B_list gc_exact_collectionsQ_dict_raw_keys(int64_t n) {
+    start();
+    make_dict_raw_keys(n);
     return survivors(2 * n);
 }
 
@@ -232,16 +260,16 @@ B_list gc_exact_collectionsQ_flatdict_hash(int64_t n) {
 // deleted, by a key equal to its own
 
 __attribute__((noinline, zero_call_used_regs("all-gpr")))
-static void make_dict_large(void) {
-    B_dict d = dict_of_targets(1000);
+static void make_dict_large(bool compact) {
+    B_dict d = dict_of_targets(1000, compact);
     held = d;
     for (int64_t i = 0; i < 1000; i += 3)
         B_dict_base_pop((B_dict_base)d, same(2 * i), B_None);
 }
 
-B_list gc_exact_collectionsQ_dict_large(void) {
+B_list gc_exact_collectionsQ_dict_large(bool compact) {
     start();
-    make_dict_large();
+    make_dict_large(compact);
     return survivors(2000);
 }
 

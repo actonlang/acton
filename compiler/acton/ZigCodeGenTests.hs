@@ -181,6 +181,19 @@ zigCodeGenTests = testGroup "Zig code generation"
         assertBool (name ++ " counts integers") (any (`isInfixOf` body name) ["G_counter: u64", "_range = rt.bounds("])
         assertBool (name ++ " has no range object") (not (runtimeRange `isInfixOf` body name))
       assertBool "dynamic steps retain the runtime iterator" (runtimeRange `isInfixOf` body "dynamic_step")
+  , testCase "integer dict keys stay raw for known keys and private loops" $ do
+      zig <- zigOf "builtins_auto" "dict_int_keys"
+      let bodyAt indent name = unlines $ takeWhile (/= indent ++ "}") $
+            dropWhile (not . isPrefixOf (indent ++ "fn " ++ name ++ "(")) (lines zig)
+          body = bodyAt ""
+      forM_ ["get", "getitem", "setitem", "contains", "pop", "setdefault", "delitem"] $ \op ->
+        assertBool ("integer key for " ++ op) (("rt.B_dict_i64_" ++ op ++ "(") `isInfixOf` body "exercise")
+      assertBool "a polymorphic store retains boxed keys" ("B.dict.setitem(d, k, v)" `isInfixOf` body "store")
+      assertBool "the synchronous loop uses automatic storage" ("rt.dictD_U_keys_init(" `isInfixOf` body "keys")
+      forM_ ["keys", "exercise"] $ \name ->
+        assertBool (name ++ " reads raw integer keys") ("rt.dictIntNext(" `isInfixOf` body name)
+      assertBool "the actor loop reads raw integer keys"
+        ("rt.dictIntNext(" `isInfixOf` bodyAt "    " "__startup__G_local")
   , testCase "only a loop's own iterator over a list skips dispatch" $ do
       zig <- zigOf "zig_codegen/cases" "iterators"
       let body name = unlines $ takeWhile (/= "}") $ dropWhile (not . isPrefixOf ("fn " ++ name ++ "(")) (lines zig)

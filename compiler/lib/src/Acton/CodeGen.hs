@@ -239,7 +239,7 @@ genEnv env0                         = setX env0 GenX{ globalX = HashSet.empty,
                                                       sharedClosuresX = Map.empty,
                                                       closureAdaptersX = Map.empty,
                                                       closureAdapterDefsX = [],
-                                                      stackIteratorsX = [], iteratorWitnessesX = [], listEncodingX = [],
+                                                      stackIteratorsX = [], dictKeysX = [], iteratorWitnessesX = [], listEncodingX = [],
                                                       moduleWitnessesX = Map.empty,
                                                       unboxedCallWitnessesX = Map.empty,
                                                       unboxedModuleWitnessesX = Map.empty,
@@ -287,6 +287,7 @@ data GenX                           = GenX { globalX :: HashSet.HashSet Name
                                            , sharedClosuresX :: Map.Map QName (SharedClosure, [(Name, Type)])
                                            , closureAdaptersX :: Map.Map (Name, Name) Name
                                            , closureAdapterDefsX :: [(Name, QBinds, Decl)]
+                                           , dictKeysX :: [Name]
                                            , stackIteratorsX :: [(Name, StackIteratorSpec)]
                                            , listEncodingX :: [(Name, Bool)]
                                            , iteratorWitnessesX :: [(Name, Expr)]
@@ -1408,13 +1409,15 @@ declFunctionWithABI env storage symbol abi (Def dloc n q p KwdNIL (Just t) b d f
                                       storage <+> t3 <+> symbol <+> parens (genPosPar (setVolVars vs env) n d t1 p) <+> char '{' $+$
                                       nest 4 (workerDispatch env1 n $+$ stackIteratorDecls env1 $+$ ss') $+$
                                       char '}'
-        env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else stackIteratorLocals env3 b,
+        env1                        = modX env3 $ \x -> x{ stackIteratorsX = if t2 == tR then [] else loops,
+                                                         dictKeysX = keyLoops loops,
                                                          optionalLocalsX = optionalParamsX x `Map.union` Map.fromList
                                                            [ (v,s) | (v,NVar vt) <- envOf b, Just s <- [optionalScalar vt], v `notElem` bound p ] }
         env3                        = modX env2 $ \x -> x{ iteratorWitnessesX = witnessBindings
                                                          , unboxedCallWitnessesX = Map.fromList [(v,e) | (v,e) <- witnessBindings,
                                                                Map.lookup v witnessWrites == Just 1, v `notElem` bound p]
                                                          , functionParamsX = HashSet.fromList (bound p) }
+        loops                       = stackIteratorLocals env3 b
         witnessBindings             = [(v,e) | Assign _ [PVar _ v _] e <- b, isWitness v]
         witnessWrites               = Map.fromListWith (+) [(v,1 :: Int) | v <- assigned b, isWitness v]
         env2                        = setFreshSelf freshSelfName $ setMaybeOut mbMaybeOut $ setRet t2 $ ldefine (envOf p) $ defineTVars q env
@@ -2731,6 +2734,9 @@ genRawRangeNew env args             = text "$rangeD_U_new" <> parens (genRawRang
 listIteratorSpec :: StackIteratorSpec
 listIteratorSpec                    = ("B_IteratorD_list", "B_list_base_iter_init")
 
+dictKeyIteratorSpec :: StackIteratorSpec
+dictKeyIteratorSpec                 = ("B_IteratorD_dict", "$dictD_U_keys_init")
+
 -- These native constructors only initialize a small iterator over their source.
 -- Matching the resolved builtin name also excludes user-defined __iter__ calls.
 -- Reversed iterators and combinators have additional construction semantics.
@@ -2755,7 +2761,7 @@ builtinIteratorCalls               =
     , ("ContainerD_bytesD___iter__", ("B_IteratorD_bytes", "B_bytes_iter_init"))
     , ("CollectionD_SequenceD_bytearrayD___iter__", ("B_IteratorD_bytearray", "B_bytearray_iter_init"))
     ]
-  where keys                        = ("B_IteratorD_dict", "$dictD_U_keys_init")
+  where keys                        = dictKeyIteratorSpec
         values                      = ("B_IteratorD_dict_values", "$dictD_U_values_init")
         items                       = ("B_IteratorD_dict_items", "$dictD_U_items_init")
         idict init                  = ("B_IteratorD_idict", init)
@@ -2766,7 +2772,7 @@ builtinCallIteratorCalls =
       Just spec <- [lookup (bwCName w)
         [("B_list_base_iter", listIteratorSpec),
          ("B_ilist_iter", ("B_IteratorD_ilist", "B_ilist_iter_init")),
-         ("B_dict_base_key_iterator", ("B_IteratorD_dict", "$dictD_U_keys_init")),
+         ("B_dict_base_key_iterator", dictKeyIteratorSpec),
          ("B_dict_base_values_iterator", ("B_IteratorD_dict_values", "$dictD_U_values_init")),
          ("B_dict_base_items_iterator", ("B_IteratorD_dict_items", "$dictD_U_items_init")),
          ("B_idict_keys", ("B_IteratorD_idict", "B_idict_keys_init")),
@@ -3037,9 +3043,16 @@ genMaybeInstance env e c
     unalias env c == qnNothing      = Just (char '!' <> parens (genMaybeTag env n))
 genMaybeInstance _ _ _              = Nothing
 
--- Decide whether a fresh assignment can use a tagged stack local.  Ranges and
--- concrete arrays can place their value directly in the local's raw payload;
--- all other iterators retain the public boxed-word ABI.
+-- Keep the source proof for private loop iterators even in CPS code.
+-- There the iterator itself must remain on the heap.
+keyLoops :: [(Name, StackIteratorSpec)] -> [Name]
+keyLoops loops                      = [n | (n, spec) <- loops, spec == dictKeyIteratorSpec]
+
+dictKeyLoop env (Var _ (NoQ n))     = n `elem` dictKeysX (envX env)
+dictKeyLoop _ _                     = False
+
+-- Ranges, numeric lists and arrays, and private integer dict key iterators
+-- can fill a tagged local directly. Other iterators use the boxed-word ABI.
 nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
   | not (n `HashSet.member` localDefined env),
     Just valT <- maybeValueType t,
@@ -3048,6 +3061,8 @@ nextMaybeLocal env (Assign _ [PVar _ n (Just t)] e)
                                         Nothing
                                           | valT `elem` [tInt,tFloat], isListIterator env it
                                               -> Just (n, it, MaybeLocal valT (PayloadRaw valT))
+                                          | valT == tInt, dictKeyLoop env it
+                                              -> Just (n, it, MaybeLocal valT (PayloadRaw tInt))
                                           | Just _ <- arrayNextSource env valT it
                                               -> Just (n, it, MaybeLocal valT (PayloadRaw valT))
                                           | otherwise
@@ -3110,6 +3125,9 @@ genNextMaybeLocal env n it ml@(MaybeLocal _ payloadRep)
                                         (PayloadRaw t, Nothing) | isListIterator env it ->
                                             text ("B_list_next_" ++ numericListName t) <>
                                             parens (text "(B_IteratorD_list)" <> iterNameDoc <> comma <+> char '&' <> genMaybePayload env n <> comma <+> listMode env it)
+                                        (PayloadRaw _, Nothing) | dictKeyLoop env it ->
+                                            text "B_dict_i64_next" <> parens (parens (text "B_IteratorD_dict") <> iterNameDoc <>
+                                                                              comma <+> char '&' <> genMaybePayload env n)
                                         (PayloadRaw t, Nothing) -> genArrayNextBoolCallOn env t iterNameDoc (genMaybePayload env n)
 
 -- Optional scalar storage ---------------------------------------------------
@@ -4560,6 +4578,16 @@ plusChain q (Paren _ e)
   | parts@(_:_:_) <- plusChain q e  = parts
 plusChain _ e                       = [e]
 
+-- The type application is the actual dictionary instantiation from Boxing.
+-- The runtime still checks the dictionary's own Hashable witness.
+intDictWorker :: Expr -> BuiltinWorker -> Maybe String
+intDictWorker (Call _ (TApp _ _ (k:_)) _ _) w
+  | bwType w == qnDict, boxedRepType k == tInt,
+    Just op <- Data.List.stripPrefix "B_dict_base_" (bwCName w),
+    op `elem` ["get","getitem","setitem","delitem","contains","pop","setdefault"]
+                                    = Just ("B_dict_i64_" ++ op)
+intDictWorker _ _                   = Nothing
+
 -- Native builtin calls use typed implementations or shared storage views. Each actual
 -- expression appears once, including when comparisons reverse their operands.
 -- Base routines perform the real work. The receiver-returning inplace
@@ -4576,13 +4604,15 @@ genBuiltinCall env (Call _ (TApp _ _ [t]) _ _) w (PosArg a (PosArg val PosNil))
   | bwName w == primUListAppend, t `elem` [tInt,tFloat]
                                     = text ("B_list_append_" ++ numericListName t) <>
                                       parens (text "(B_list_base)" <> gen env a <> comma <+> genRawExprAs env t val)
-genBuiltinCall env call w p = scope $ result $ negateResult $ text (bwCName w) <> parens (commaSep id args)
-  where actuals = zip [0..] (posargs p)
+genBuiltinCall env call w p = scope $ result $ negateResult $ text (maybe (bwCName w) id rawKey) <> parens (commaSep id args)
+  where rawKey = intDictWorker call w
+        actuals = zip [0..] (posargs p)
         slices = [ (i,ds,d) | (i,e) <- actuals, Just i == builtinSliceArgument w,
                              Just (ds,d) <- [genTemporarySlice env e] ]
         converted = [ case lookup i [(i,d) | (i,_,d) <- slices] of
                         Just d -> d
-                        _ | i < bwContainerArgs w -> container e
+                        _ | i == 1, Just _ <- rawKey -> genRawExprAs env tInt e
+                          | i < bwContainerArgs w -> container e
                           | otherwise -> gen env e
                     | (i,e) <- actuals ]
         scope d = case concat [ds | (_,ds,_) <- slices] of

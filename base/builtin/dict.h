@@ -118,6 +118,15 @@ extern struct $TableG_class B_dict_tableG_classes[64];
 // Sets their descriptors
 void B_dict_register_tables(void);
 
+bool B_dict_i64_contains(B_dict_base, int64_t);
+$WORD B_dict_i64_getitem(B_dict_base, int64_t, B_Show);
+$WORD B_dict_i64_get(B_dict_base, int64_t, $WORD);
+$WORD B_dict_i64_pop(B_dict_base, int64_t, $WORD);
+B_NoneType B_dict_i64_setitem(B_dict_base, int64_t, $WORD);
+B_NoneType B_dict_i64_delitem(B_dict_base, int64_t);
+$WORD B_dict_i64_setdefault(B_dict_base, int64_t, $WORD);
+bool B_dict_i64_next(B_IteratorD_dict, int64_t *);
+
 // Shared operations used directly by generated code and by protocol wrappers.
 bool B_dict_base_contains(B_dict_base, $WORD);
 $WORD B_dict_base_getitem(B_dict_base, $WORD, B_Show);

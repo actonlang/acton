@@ -34,6 +34,14 @@ def bytearray_set(xs: bytearray, i: int, v: int) -> None:
 def bytearray_del(xs: bytearray, i: int) -> None:
     del xs[i]
 
-# Other IIndexed implementations must retain the ordinary boxed protocol ABI.
+# Integer dict keys stay raw even when the value type is unknown.
 def dict_get(xs: dict[int, int], i: int) -> int:
     return xs[i]
+
+mut def dict_ops[V](xs: dict[int,V], i: int, v: V) -> V:
+    xs[i] = v
+    if i in xs:
+        del xs[i]
+    xs.setdefault(i, v)
+    old = xs.get_def(i, v)
+    return xs.pop_def(i, old)
