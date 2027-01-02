@@ -1,0 +1,7 @@
+[error]: Non @property attribute f cannot be mutated
+     +--> assign_inherited_method.act@10:14-10:15
+     |
+  10 |         self.f = lambda: 1
+     :              ^ 
+     :              `- Non @property attribute f cannot be mutated
+-----+

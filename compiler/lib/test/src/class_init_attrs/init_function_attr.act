@@ -1,0 +1,65 @@
+# A signature of function type declares an instance attribute, without any need
+# for @property, when __init__ assigns the name.
+
+mut def one() -> str:
+    return "one"
+
+class Basic(object):
+    a: int
+    b: mut() -> str
+
+    def __init__(self, a: int, b: mut() -> str):
+        self.a = a
+        self.b = b
+
+    def replace(self, b: mut() -> str) -> None:
+        self.b = b
+
+class Branches(object):
+    f: (int) -> int
+
+    def __init__(self, double: bool):
+        if double:
+            self.f = lambda x: x * 2
+        else:
+            self.f = lambda x: x
+
+# Only the names that __init__ assigns become attributes, even in a shared signature
+class Shared(object):
+    f, g: () -> int
+
+    def __init__(self, f: () -> int):
+        self.f = f
+
+class Concrete(Shared):
+    def __init__(self, f: () -> int):
+        Shared.__init__(self, f)
+
+    def g(self) -> int:
+        return self.f()
+
+class Generic[A,B](object):
+    f: (A) -> B
+
+    def __init__(self, f: (A) -> B):
+        self.f = f
+
+    def apply(self, x: A) -> B:
+        return self.f(x)
+
+# Explicit decorators still work
+class Explicit(object):
+    @property
+    f: () -> int
+
+    def __init__(self, f: () -> int):
+        self.f = f
+
+actor main(env):
+    action def __startup__():
+        b = Basic(1, one)
+        b.b = one
+        b.replace(one)
+        print(b.b(), Branches(True).f(2), Concrete(lambda: 1).g())
+        print(Generic(lambda x: x + 1).apply(1), Explicit(lambda: 1).f())
+        env.exit(0)

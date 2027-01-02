@@ -1,0 +1,11 @@
+class TestClass(object):
+    f: () -> int
+
+    def __init__(self, x: bool):
+        if x:
+            self.f = lambda: 1
+
+actor main(env):
+    action def __startup__():
+        t = TestClass(True)
+        env.exit(0)
