@@ -1579,6 +1579,13 @@ p24_codegen_equal_hash = testCase "24-codegen mismatch names each stale file" $ 
   out3 <- buildOutInArgs proj ["--no-dbp"]
   assertBool ("expected a delta for each stale file\n" ++ T.unpack out3)
     (any (\l -> all (`T.isInfixOf` l) ["{codegen c deadbeef ->", ", support deadbeef ->"]) (staleLine out3))
+  -- The line map has no tag, but a missing one is written again
+  let bLines = dropExtension bC ++ ".zig.lines"
+  removeFile bLines
+  out4 <- buildOutInArgs proj ["--no-dbp"]
+  assertBool ("expected only the line map to be named\n" ++ T.unpack out4)
+    (any ("{codegen line map missing -> any}" `T.isInfixOf`) (staleLine out4))
+  assertArtifactsExist [bLines]
 
 p25_whitespace_change :: TestTree
 p25_whitespace_change = testCase "25-whitespace-only change does not propagate" $ do

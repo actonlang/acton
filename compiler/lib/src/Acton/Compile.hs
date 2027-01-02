@@ -4351,14 +4351,19 @@ outputStatus gopts opts outputs = do
 -- .c records no header, as a missing .c or one that another build of the
 -- compiler wrote does not, the .c decides, and the header only has to
 -- carry a tag.  A module that embeds files has one more file, its data C
--- file, which should carry dataTag.
+-- file, which should carry dataTag.  The line map only has to be there: it
+-- has no tag, as Zig reads it from its first line, and it is written before
+-- the files that have one.
 codegenStatus :: C.GlobalOptions -> C.CompileOptions -> Paths -> A.ModName -> B.ByteString -> [InterfaceFiles.EmbeddedFile] -> IO OutputStatus
 codegenStatus gopts opts paths mn code embeds = do
     recorded <- recordedHeaderTag (generatedPath paths mn cFile)
     dataFiles <- if null embeds then return []
                  else do prefix <- embedPrefix paths mn
                          return [dataFileOutput paths mn (dataTag mn prefix embeds)]
-    outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ zigOutputs ++ dataFiles)
+    status    <- outputStatus gopts opts ([ outputOf file recorded | file <- generatedFiles ] ++ zigOutputs ++ dataFiles)
+    hasLines  <- doesFileExist (generatedPath paths mn lineMapFile)
+    return status{ osOutputs = osOutputs status ++ [ (zigOutput lineMapFile Nothing False, if hasLines then Just "" else Nothing)
+                                                   | C.zigCodegen opts, not (C.dbg_no_lines opts) ] }
   where
     outputOf file recorded
       | generatedLabel file == generatedLabel headerFile = output file recorded False
