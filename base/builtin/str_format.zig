@@ -370,7 +370,8 @@ const Buffer = struct {
         if (conv.left) @memset(b.add(padding), ' ');
     }
 
-    // Adds x, rounded from the shortest digits that stand for it
+    // Adds x, rounded from the shortest digits that stand for it. Without an
+    // exponent, an x of 2^53 or more has all of its digits.
     fn addFloat(b: *Buffer, x: f64, conv: *const Conversion) void {
         const upper = std.ascii.isUpper(conv.letter);
         const finite = std.math.isFinite(x);
@@ -423,6 +424,16 @@ const FloatText = struct {
     const Digits = [std.fmt.float.bufferSize(.decimal, f64) + max_decimals]u8;
 
     fn decimal(buffer: *Digits, x: f64, decimals: usize) FloatText {
+        // From here on every float is a whole number, which can have more
+        // digits than the shortest that stand for it
+        if (x >= 1 << 53) {
+            var n = std.fmt.printInt(buffer, @as(u1024, @intFromFloat(x)), 10, .lower, .{});
+            if (decimals > 0) {
+                buffer[n] = '.';
+                n += 1;
+            }
+            return .{ .digits = buffer[0..n], .zeros = decimals };
+        }
         const shown = @min(decimals, max_decimals);
         const digits = std.fmt.float.render(buffer, x, .{ .mode = .decimal, .precision = shown }) catch unreachable;
         return .{ .digits = digits, .zeros = decimals - shown };
