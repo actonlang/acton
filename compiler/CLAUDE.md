@@ -1,6 +1,6 @@
 # Acton Compiler - Development Guide
 
-The Acton compiler (`acton`) is written in Haskell and compiled Acton source code into C code that can be compiled and linked with the runtime system.
+The Acton compiler (`acton`) is written in Haskell and compiles Acton source code into Zig code that is compiled and linked with the runtime system.
 
 ## Quick Reference
 
@@ -52,7 +52,7 @@ Lifted Form
     ↓ Boxing
 Boxed Form
     ↓ Code Generator
-C Code (.c, .h)
+Zig Code (.zig, .h.zig) and a C header (.h)
 ```
 
 ## Key Modules
@@ -89,16 +89,27 @@ C Code (.c, .h)
 #### LambdaLifter.hs
 - Lifts nested functions to top level
 - Closure conversion
-- Prepares for C code generation
+- Prepares for code generation
 
 #### Boxing.hs
 - Converts between boxed/unboxed representations
 - Handles primitive type optimizations
 
+#### CodeGenZig.hs, ZigGen.hs & ZigSyntax.hs
+- `CodeGenZig.hs` generates the Zig of a module from the final AST: `.zig` with
+  the definitions, `.h.zig` with the declarations for other modules
+- `ZigGen.hs` generates the fast versions of loops from the plans of `LoopOpt.hs`
+- Both build a syntax tree of `ZigSyntax.hs`, which prints the file. Nothing
+  rewrites the text after that
+- `acton --zgen file.act` prints the Zig, `--hgen` the C header
+- Generated Zig calls the runtime through `base/rt.zig`
+
 #### CodeGen.hs
-- Generates C code from final AST
-- Produces `.c` and `.h` files
-- Integrates with runtime system
+- What `CodeGenZig.hs` is built on: the environment, class layouts, calling
+  conventions, and the analyses of loops, optional fields and closures
+- Generates the C header for C extensions and the data of embedded files
+
+See [docs/acton-dev-guide/src/compiler/passes/codegen.md](../docs/acton-dev-guide/src/compiler/passes/codegen.md).
 
 ### Supporting Modules
 
@@ -132,8 +143,8 @@ C Code (.c, .h)
    - Add normalization rules
    - Ensure simplified form
 
-4. **Update Code Generation** (`CodeGen.hs`)
-   - Generate appropriate C code
+4. **Update Code Generation** (`CodeGenZig.hs`)
+   - Generate appropriate Zig code
    - Link with runtime if needed
 
 5. **Add Tests**
@@ -213,14 +224,14 @@ throwError $ TypeError loc $
 
 ### Integration Tests
 - Full compilation tests in `test/`
-- Ensure generated C code works
+- Ensure generated code works
 
 ## Common Tasks
 
 ### Adding a Builtin Function
-1. Add signature in `Builtin.hs`
-2. Add type in builtin environment
-3. Generate C call in `CodeGen.hs`
+1. Declare it in `base/src/__builtin__.act`, in Acton or with a
+   `NotImplemented` body
+2. Write a `NotImplemented` body in Zig in `base/builtin/`
 
 ### Improving Error Messages
 1. Identify error location in type checker
@@ -529,7 +540,7 @@ addComp :: (Name,PosPar,Expr) -> NormM ()
 
 3. **Code Generation**
    - Stream output when possible
-   - Batch C file writes
+   - Batch file writes
 
 ## Integration with Build System
 
