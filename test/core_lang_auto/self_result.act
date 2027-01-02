@@ -1,0 +1,96 @@
+"""Methods that return self and declare no result, in classes that override
+each other. Their place in the class table has the type of the method."""
+
+class Node(object):
+    name: str
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def compile(self, depth: int) -> Node:
+        return self
+
+    def same(self):
+        return self
+
+    def named(self, name: str):
+        if self.name == name:
+            return self
+        return None
+
+    def both(self):
+        return [self, self]
+
+    def renamed(self, name: str):
+        self.name = name
+        return self
+
+class Ext(Node):
+    def compile(self, depth: int):
+        return Resolved(self.name + str(depth))
+
+class Resolved(Ext):
+    def compile(self, depth: int):
+        return self
+
+    def same(self):
+        return self
+
+    def named(self, name: str):
+        return self
+
+    def renamed(self, name: str):
+        self.name = name + "!"
+        return self
+
+class Box[A](object):
+    val: A
+
+    def __init__(self, val: A):
+        self.val = val
+
+    def get(self) -> A:
+        return self.val
+
+    def set(self, val: A):
+        self.val = val
+        return self
+
+class IntBox(Box[int]):
+    def get(self):
+        return self.val + 1
+
+    def set(self, val: int):
+        self.val = val * 2
+        return self
+
+def compiled(n: Node) -> str:
+    return n.compile(1).name
+
+def get[A](b: Box[A]) -> A:
+    return b.get()
+
+def check_nodes():
+    assert [compiled(n) for n in [Node("n"), Ext("e"), Resolved("r")]] == ["n", "e1", "r"]
+    r = Resolved("r")
+    assert r.same().name == "r"
+    assert r.compile(1).name == "r"
+    assert r.both()[1].name == "r"
+    assert r.renamed("s").same().name == "s!"
+    nodes: list[Node] = [Node("a"), Resolved("b")]
+    assert [n.renamed("c").name for n in nodes] == ["c", "c!"]
+    assert [n.named("x") is None for n in nodes] == [True, False]
+
+def check_boxes():
+    assert Box("v").set("w").get() == "w"
+    assert IntBox(1).get() == 2
+    assert IntBox(1).set(4).get() == 9
+    boxes: list[Box[int]] = [Box(1), IntBox(1)]
+    assert [get(b) for b in boxes] == [1, 2]
+    assert [b.set(3).val for b in boxes] == [3, 6]
+
+actor main(env):
+    action def __startup__():
+        check_nodes()
+        check_boxes()
+        env.exit(0)

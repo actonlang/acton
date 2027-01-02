@@ -980,9 +980,9 @@ zMethodType                         :: GenEnv -> TCon -> Name -> Deco -> Maybe (
 zMethodType env c n dec             = case B.rtypeOf env c n of
                                         ft@(TFun _ fx p _ t)
                                           | CG.isMaybeOutFunction n ft -> Just (params p ++ [Z.Prefix "*" word], Z.Lit "bool")
-                                          | otherwise                 -> Just (params p, repType env (exposeMsg fx t))
+                                          | otherwise                 -> Just (params p, repType env (selfSubstCon c (exposeMsg fx t)))
                                         _                           -> Nothing
-  where params p                    = repParams env (vsubst [(tvSelf,tCon c)] (if dec == Static then p else posRow (tCon c) p))
+  where params p                    = repParams env (selfSubstCon c (if dec == Static then p else posRow (tCon c) p))
 
 -- The fields of the instance struct of class n after its method table link,
 -- as the C header lays them out (CG.optionalFieldDecls). An optional scalar
