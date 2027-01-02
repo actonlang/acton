@@ -33,7 +33,8 @@ A module has three files for Zig in `out/types`:
 - `<module>.native.c` includes the module's `.ext.c`, if it has one.
 
 [Zig in base](../../runtime/zig.md) describes the runtime that the generated
-code calls, and how an `.ext.zig` fits in.
+code calls, and how an `.ext.zig` fits in. [Names in generated
+code](../names.md) has the Zig names and the symbols.
 
 ## C
 

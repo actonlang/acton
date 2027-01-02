@@ -1,5 +1,9 @@
 # FFI hooks
 
+C refers to Acton definitions by their symbols, such as `demoQ_zlibQ_compress`
+for `compress` in `src/zlib.act` of the project `demo`. See [Names in
+generated code](../compiler/names.md).
+
 ## Module initialization hook
 
 Every `.ext.c` file defines an `__ext_init__` hook, which runs first in its
