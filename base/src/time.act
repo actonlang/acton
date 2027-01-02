@@ -208,18 +208,13 @@ class Clock:
     are synchronized, preferrably using NTP or similar.
     """
     # TODO: turn into constants? but getting acton compiler error
-    @property
     standard: str
     # Which time standard this clock provides
     # "monotonic": monotonic clock
     # "UTC": real time (UTC) clock
-    @property
     incarnation: int
-    @property
     sync: int
-    @property
     offset: int
-    @property
     error: int
 
     def comparable(self, other: Clock) -> bool:
@@ -270,9 +265,7 @@ class Calendar(object):
     pass
 
 class Timezone:
-    @property
     name: str
-    @property
     offset: int
 
     def __init__(self, name: str, offset: int):
@@ -299,31 +292,18 @@ class Timezone:
 class DateTime(object):
     """A date and time according to a calendar and time zone.
     """
-    @property
     calendar: ?Calendar
-    @property
     timezone: ?Timezone
-    @property
     clock: ?Clock
-    @property
     era: ?int
-    @property
     year: int
-    @property
     month: int
-    @property
     day: int
-    @property
     hour: int
-    @property
     minute: int
-    @property
     second: int
-    @property
     attosecond: int
-    @property
     weekday: int
-    @property
     yearday: int
 
     def __init__(self, calendar: ?Calendar, timezone: ?Timezone, clock: ?Clock,
@@ -431,11 +411,8 @@ class Instant(object):
     Which gives a range of ±292 billion years with a precision down to
     atto-second (2^10-18).
     """
-    @property
     second: int
-    @property
     attosecond: int
-    @property
     clock: Clock
 
     # TODO: compiler bug? why isn't c allowed to be maybe Clock? the effect of
@@ -538,11 +515,8 @@ class Duration(object):
 
     Stored using seconds and attoseconds.
     """
-    @property
     second: int
-    @property
     attosecond: int
-    @property
     clock: ?Clock
 
     def __init__(self, sec: int, asec: int, c: Clock):

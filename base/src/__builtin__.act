@@ -959,7 +959,6 @@ class BaseException (value):
     error_message: str
     # Compiler/runtime metadata: retain the first raise's Show evidence through
     # erased catches, reraises, serialization, and asynchronous propagation.
-    @property
     _exception_show: ?value
     def __init__(self, msg: ?str=None) -> None:
         """Set error_message to msg or to the empty string if msg is None."""
@@ -1012,9 +1011,7 @@ class IndexError (LookupError):
 
 class KeyError(LookupError):
     """A lookup failed. The key attribute holds the value that was sought."""
-    @property
     key: value
-    @property
     _key_render: (bool) -> str
     def __init__[A(Show)](self, key: A, msg: ?str=None):
         """Keep the missing key and an optional error message."""
@@ -2652,7 +2649,6 @@ class flatmap[A,B](Iterator[B]):
     Use iter() inside f to turn a collection into an iterator. The result
     is a single-pass Iterator[B].
     """
-    @property
     _f: (A) -> Iterator[B]
     _outer: Iterator[A]
     _inner: ?Iterator[B]
