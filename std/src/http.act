@@ -153,19 +153,12 @@ class Message(object):
 
 
 class Request(object):
-    @property
     method: str
-    @property
     path: str
-    @property
     version: bytes
-    @property
     headers: dict[str, str]
-    @property
     body: bytes
-    @property
     remote_address: str
-    @property
     remote_port: int
 
     def __init__(self, method: str, path: str, version: bytes, headers: dict[str, str], body: bytes, remote_address: str, remote_port: int):
@@ -191,13 +184,9 @@ extension Request(Eq):
 
 
 class Response(object):
-    @property
     version: bytes
-    @property
     status: int
-    @property
     headers: dict[str, str]
-    @property
     body: bytes
 
     def __init__(self, version: bytes, status: int, headers: dict[str, str], body: bytes) -> None:

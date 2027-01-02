@@ -156,7 +156,6 @@ class Sink(logging.Sink):
     APP-NAME defaults to the outermost named handler in the record's path.
     Logger names are excluded; unrepresentable handler names use NILVALUE.
     """
-    @property
     _send: action(Message) -> None
     facility: int
     hostname: ?str
