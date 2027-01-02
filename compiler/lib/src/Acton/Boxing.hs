@@ -1279,7 +1279,8 @@ instance Boxing Expr where
           t /= tBigint              = return (HashSet.empty, Box (last ts) (unbox t i))
         where t                     = head ts
       boxingFromAtom w [x@Float{}] ts _ _ _
-                                    = return (HashSet.empty, Box (last ts) (unbox (head ts) x))
+        | t == tFloat               = return (HashSet.empty, Box (last ts) (unbox t x))
+        where t                     = head ts
       boxingFromAtom w es ts rt pr rest
                                     = boxingDirectOrDynamic w fromatomKW (posarg es) rt pr rest
       -- The protocol default of an augmented operator method applies the binary
