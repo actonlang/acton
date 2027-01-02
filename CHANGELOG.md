@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Acton now specializes generic loops such as summing a list or counting
+values below a threshold. With the builtin `int` and `float` operations,
+these loops can work directly with the numbers and avoid allocating
+temporary objects on each iteration. [#3663] [#3673]
+
+Lists and dictionaries can also store numbers directly. Numeric lists can
+store their elements unboxed, and dictionaries can store integer keys inline.
+This reduces memory use and the work of the garbage collector. Both changes
+work with the Zig and C backends. [#3676] [#3679]
+
 ### Language
 - Treat `ilist`, `idict`, and `iset` as subclasses of `value`, like `str`
   and `bytes`. Parameters typed as `object` no longer accept them; use
@@ -9,21 +19,22 @@
   collections. [#3617]
 
 ### Compiler & Build
+- Specialize eligible generic functions for `int` and `float` with either
+  backend. A list sum can specialize with just a `Plus` constraint, and a
+  loop that counts values below a threshold can specialize with `Ord`.
+  The compiler also handles scalar loops and supported accesses to arrays,
+  matrices, and `FixedArray` values. Each call checks the supplied protocol
+  implementations once and uses the original generic loop if they differ
+  from those the compiler specialized for. Integer true division keeps its
+  floating-point result type in comparisons and enclosing calls. [#3663] [#3673]
 - Generate and compile Zig by default, including project modules,
   dependencies, base, and std. Use `--c-codegen` to select C instead;
   build-time module generators use the selected backend too.
-  Optimized loops over `array[float]` and `matrix[float]` check bounds before
-  entering the fast path and preserve accumulation order, falling back to
-  checked accesses when guards fail.
-  Dense fused matrix products can use SME on supported Apple silicon.
-  [#3646] [#3653] [#3664]
-- Speed up eligible generic numerical functions by compiling private
-  implementations for `int` and `float`. Loops can use unboxed arithmetic,
-  comparisons, and array, matrix, or `FixedArray` accesses with either
-  backend. Each call checks its protocol implementations once and uses
-  the original generic function when they differ from the builtins.
-  Integer true division also keeps its floating-point result type in
-  comparisons and enclosing calls. [#3663]
+  [#3646] [#3664]
+- Optimize loops over `array[float]` and `matrix[float]` while preserving
+  accumulation order. Check bounds before entering the fast path and fall
+  back to checked accesses when a guard fails. Dense fused matrix products
+  can use SME on supported Apple silicon. [#3646] [#3653] [#3664]
 - Generate Zig faster and make it easier to inspect: each class groups
   its fields, methods, and constructor in one struct, and a syntax-aware
   printer omits unused variables, unnecessary parameter copies, and excess
@@ -34,7 +45,9 @@
 - Compile cross-module calls to overridden methods and functions with
   explicit signatures using their declared interface types. Avoid generated
   name collisions with attributes named `class` and captured variables or
-  functions named `fields`, `obj`, `state`, or `self`. [#3664]
+  functions named `fields`, `obj`, `state`, or `self`. Locals first assigned
+  inside a branch can also shadow a module-level function without causing
+  an undeclared-variable error in generated Zig. [#3664] [#3669]
 - Implement native function and method bodies in `<module>.ext.zig` beside
   the Acton source, as an alternative to `.ext.c`. Incremental builds and
   watch mode track imported and embedded project files too. `std.fixedarray`
@@ -63,7 +76,8 @@
   pointers from scalars, catching mismatches that could give the collector
   an incorrect object layout. Extend the checks to standard-library Zig
   extensions, declarations from their native dependencies, and builtin
-  collection layouts. [#3624] [#3630] [#3645] [#3655] [#3660] [#3668]
+  collection, string, and byte layouts.
+  [#3624] [#3630] [#3645] [#3655] [#3660] [#3668] [#3670]
 - Fix x86_64 Linux builds of base and std failing with
   `c_checks_copy: two different sets of checks` after a source change.
   [#3660]
@@ -81,6 +95,33 @@
   dependencies. [#3626]
 
 ### Standard Library
+- Store elements of fresh `list[int]` and `list[float]` literals in buffers
+  that the garbage collector can skip on 64-bit targets. Both backends can
+  read, iterate, and append numeric values directly, and also accept boxed
+  lists of the same type. Checked indexing, mutations during iteration, and
+  the serialized format are preserved. Restored lists use boxed storage.
+  [#3676]
+- Store keys of `dict[int, V]` directly in the table when using the builtin
+  integer hashing and equality. This reduces memory use and speeds up
+  lookups and inserts. Both backends can use raw keys even when the value
+  type is generic. Dictionaries with custom hashing and equality keep boxed
+  keys. Insertion order and the serialized format are preserved. [#3679]
+- Add `list.reserve(n)` to make room for at least `n` items in total without
+  changing the contents or length. Reservations never shrink the list;
+  appending beyond them grows it normally. Negative requests raise
+  `ValueError`. [#3676]
+- Add `std.linalg` with `SizedMatrix[R, C, A]` and `SizedVectorView[N, A]`
+  for matrices and vectors whose dimensions are checked by the compiler.
+  Transposes, rows, and columns share storage and preserve known dimensions.
+  `sized_product` checks compatible dimensions at compile time; `product`
+  accepts ordinary matrices and checks them at runtime. Both allocate a
+  fresh result. Floating-point products and `dot_view` use fused
+  multiply-add with one rounding per step; dense products use the optimized
+  matrix kernel with the default Zig backend. Custom `MulAdd`
+  implementations retain their own behavior. [#3665]
+- Allow generic array length, iteration, and construction from an iterable
+  with only an `ArrayElement` constraint. Membership tests still require
+  `Eq`. [#3673]
 - Speed up checked list reads and builtin list iteration with both
   backends. Direct loops over a list inline each iterator step while
   preserving negative indices, bounds errors, and changes made to the list
@@ -97,6 +138,14 @@
   the latest requested connection, preventing leaked TCP connections and
   lost TLS writes. A later `close()`, or `abort()` for TCP, cancels a pending
   reconnect. [#3656]
+- Initialize libxml2 before workers begin parsing with `std.xml` under the
+  default Zig backend, preventing concurrent first parses from racing
+  during initialization. [#3671]
+- Speed up string formatting, `repr`, `ascii`, joins, and bytearray appends
+  and iteration while completing the Zig implementations of `str`, `bytes`,
+  and `bytearray`. `chr` now rejects large negative integers with
+  `ValueError` instead of truncating them to a valid code point; for
+  example, `chr(-4294967231)` no longer returns `"A"`. [#3670]
 - Return complete IPv6 addresses from DNS lookups, including addresses
   with all 39 characters. Report a failed TLS write once and detach the
   closed connection from its actor. Programs using `net` now link for
@@ -172,6 +221,10 @@
   [#3620]
 
 ### Documentation
+- Document sized matrices, shared views, and multiplication in `std.linalg`,
+  including automatic SME selection on supported Macs, the portable
+  fallback, and `--c-codegen`. Explain list reservations and their memory
+  and garbage-collection costs. [#3665] [#3672] [#3676]
 - Show source type parameters and annotations consistently in HTML,
   Markdown, and terminal API documentation, filling gaps with inferred
   types. HTML highlights uses of a generic parameter and shows its
@@ -191,7 +244,9 @@
 - Describe the struct and method organization of builtin and generated Zig
   types, native class layout checks, the default Zig backend and C fallback,
   and how generic numerical functions select specialized implementations.
-  [#3658] [#3659] [#3660] [#3663] [#3664]
+  Cover generic list and scalar loops, array protocol constraints, and
+  unboxed list elements and dictionary keys.
+  [#3658] [#3659] [#3660] [#3663] [#3664] [#3673] [#3676] [#3679]
 - Describe parallel free-list walks and their use of `gc_bytes_per_marker`
   and `GC_BYTES_PER_MARKER` in the build-options guide. [#3632]
 
@@ -200,12 +255,17 @@
   with `--c-codegen` on macOS arm64 and Linux x86_64. Add C/Zig output
   comparisons, backend-switching and native layout checks, and coverage of
   optimized numerical loops, generic specialization and fallback, list
-  mutation during iteration, and generated Zig syntax.
-  [#3646] [#3653] [#3657] [#3659] [#3661] [#3662] [#3663] [#3664] [#3668]
+  mutation during iteration, numeric list storage and reservations, integer
+  dictionary keys, sized matrix operations and mismatches, and generated
+  Zig syntax.
+  [#3646] [#3653] [#3657] [#3659] [#3661] [#3662] [#3663] [#3664] [#3665]
+  [#3668] [#3669] [#3673] [#3676] [#3679]
 - Cover Zig extension dependencies, documentation signatures and project
   imports, file operations, JSON formatting, random range boundaries, long
   IPv6 addresses, and cancellation of pending reconnects.
   [#3645] [#3647] [#3648] [#3650] [#3655] [#3656]
+- Cover formatting long string nodes with zero or limited precision and
+  rejecting negative Unicode code points outside the 32-bit range. [#3670]
 - Reuse the user's Zig caches in tests that isolate their home directory,
   avoiding repeated compilation of base and the bundled C libraries.
   [#3618]
@@ -238,10 +298,18 @@
   and debug builds for musl, Windows, or another OS or architecture, still
   embed base. [#3626]
 - C extensions: builtin containers, runtime messages, and generated instance
-  structs have reordered fields. Regenerate C sources and rebuild native
-  extensions against the matching headers. Update positional struct
-  initializers and code that assumes field offsets. Constructor arguments
-  and serialized attributes retain their source order. [#3614] [#3616]
+  structs have reordered fields, as does the `act_chunks` string cursor.
+  Regenerate C sources and rebuild native extensions against the matching
+  headers. Update positional struct initializers and code that assumes
+  field offsets. Constructor arguments and serialized attributes retain
+  their source order. [#3614] [#3616] [#3670]
+- Native extensions: numeric lists can contain raw values instead of boxed
+  pointers. Use `B_list_at` and `B_list_capacity` in C, or `List.at` and
+  `List.room` in Zig, instead of reading slots or capacity directly. Direct
+  pointer-slot access requires a known boxed list. [#3676]
+- Native extensions: internal string helpers including `toB_bytearray`,
+  `fromB_bytearray`, and `str_raise_index_error` are no longer provided.
+  Update native code against the current string headers. [#3670]
 - Native extensions: the internal file-serialization helpers
   `$write_serialized`, `$read_serialized`, `$serialize_file`, and
   `$deserialize_file`, the `$ROWLISTHEADER` type, and the `B_HashableD_WORD`
@@ -7952,6 +8020,14 @@ then, this second incarnation has been in focus and 0.2.0 was its first version.
 [#3662]: https://github.com/actonlang/acton/pull/3662
 [#3663]: https://github.com/actonlang/acton/pull/3663
 [#3664]: https://github.com/actonlang/acton/pull/3664
+[#3665]: https://github.com/actonlang/acton/pull/3665
 [#3666]: https://github.com/actonlang/acton/pull/3666
 [#3667]: https://github.com/actonlang/acton/pull/3667
 [#3668]: https://github.com/actonlang/acton/pull/3668
+[#3669]: https://github.com/actonlang/acton/pull/3669
+[#3670]: https://github.com/actonlang/acton/pull/3670
+[#3671]: https://github.com/actonlang/acton/pull/3671
+[#3672]: https://github.com/actonlang/acton/pull/3672
+[#3673]: https://github.com/actonlang/acton/pull/3673
+[#3676]: https://github.com/actonlang/acton/pull/3676
+[#3679]: https://github.com/actonlang/acton/pull/3679
