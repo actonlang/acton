@@ -40,7 +40,7 @@ comptime {
 // A frozen dictionary has its own boxed storage. A large reservation or
 // holes in the mutable source need no space in the immutable copy.
 pub fn boxedMap(d: *const Dict) Map {
-    if (!intWitness(d.val.hashwit)) return d.val;
+    if (!rawKeys(d)) return d.val;
     if (d.val.numelements == 0) return .{ .hashwit = d.val.hashwit };
     var copy = Map.sized(d.val.hashwit, d.val.len());
     for (d.integers().entries()) |*e| {
@@ -244,7 +244,7 @@ pub const Dict = extern struct {
     }
 
     inline fn lookup(d: *const Dict, key: Word) ?*Word {
-        if (intWitness(d.val.hashwit)) {
+        if (rawKeys(d)) {
             return &(d.integers().lookup(int.value(i64, key.?)) orelse return null).value;
         }
         return &(d.val.lookup(key) orelse return null).value;
@@ -301,14 +301,14 @@ pub const Dict = extern struct {
     }
 
     fn text(d: *Dict, keys: *Show, values: *Show) callconv(.c) *Str {
-        if (intWitness(d.val.hashwit)) return textOf(d.integers(), keys, values);
+        if (rawKeys(d)) return textOf(d.integers(), keys, values);
         return textOf(&d.val, keys, values);
     }
 
     // Whether b has the entries of a
     fn isPart(a: *const Dict, b: *const Dict, wit: *Eq) bool {
         if (a.val.numelements == 0) return true;
-        if (intWitness(a.val.hashwit)) return entriesMatch(a.integers(), b, wit);
+        if (rawKeys(a)) return entriesMatch(a.integers(), b, wit);
         return entriesMatch(&a.val, b, wit);
     }
 
@@ -339,7 +339,9 @@ inline fn nextLive(comptime E: type, d: *Dict, next: *c_int) ?*const E {
     return null;
 }
 
-inline fn rawKeys(d: *Dict) bool {
+// Shared native readers also accept a flat idict. It can have the same
+// integer witness as a dict, but its entries always hold boxed keys.
+inline fn rawKeys(d: *const Dict) bool {
     return d.class == &c.B_dictG_methods and intWitness(d.val.hashwit);
 }
 
@@ -844,7 +846,7 @@ pub const c = struct {
 // Raw-key workers share the table operations with the boxed ABI. Keep the
 // stored policy for unusual Hashable[int] dictionaries.
 inline fn lookupInt(d: *const Dict, key: i64) ?*Word {
-    if (!intWitness(d.val.hashwit)) return d.lookup(int.boxed(key));
+    if (!rawKeys(d)) return d.lookup(int.boxed(key));
     return &(d.integers().lookup(key) orelse return null).value;
 }
 
