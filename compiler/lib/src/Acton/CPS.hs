@@ -152,60 +152,9 @@ class CPS a where
     cps                                 :: CPSEnv -> a -> CpsM a
 
 instance CPS [Stmt] where
-    cps env []
-      | inCont env                      = return [sReturn $ eCallCont0 env $ seqcont $ ctxt env]
-    cps env (Continue _ : _)
-      | inCont env                      = return [sReturn $ eCallCont0 env $ cntcont $ ctxt env]
-    cps env (Break _ : _)
-      | inCont env                      = return [sReturn $ eCallCont0 env $ brkcont $ ctxt env]
-    cps env (Return _ Nothing : _)
-      | inCont env                      = return [sReturn $ eCallCont eNone $ retcont $ ctxt env]
-    cps env (Return _ (Just e) : _)
-      | contCall env e                  = return [sReturn $ addContArg env (conv env e) $ fst $ retcont $ ctxt env]
-      | inCont env                      = return [sReturn $ eCallCont (conv env e) $ retcont $ ctxt env]
-
-    cps env (Assign _ [PVar _ n (Just _)] e :
-             Return _ (Just e') : _)
-      | contCall env e, e' == eVar n    = return [sReturn $ addContArg env (conv env e) $ fst $ retcont $ ctxt env]
-
-    cps env [Expr _ e]
-      | contCall env e                  = return [sReturn $ addContArg env (conv env e) $ skipRes env t $ kRef env c ns g_skip tNone]
-      where t                           = typeOf env e
-            (c,ns)                      = seqcont $ ctxt env
-
-    cps env (Expr _ e : ss)
-      | contCall env e                  = do k <- newName "cont"
-                                             x <- newName "res"
-                                             ss' <- cps env ss
-                                             --traceM ("## kDef Expr " ++ prstr k ++ ", updates: " ++ prstrs nts)
-                                             return $ kDef env k nts x tNone ss' :
-                                                      sReturn (addContArg env (conv env e) (skipRes env t $ kRef env k (dom nts) x tNone)) : []
-      where t                           = typeOf env e
-            nts                         = extraBinds env ss
-
-    cps env ss0@(Assign l [p] e : ss)
-      | contCall env e                  = do k <- newName "cont"
-                                             x <- newName "res"
-                                             ss' <- cps (localValues [x] $ define [(x,NVar t)] env) (Assign l [p] (eVar x) : ss)
-                                             --traceM ("## kDef Assign " ++ prstr k ++ ", updates: " ++ prstrs nts)
-                                             return $ kDef env k nts x t ss' :
-                                                      sReturn (addContArg env (conv env e) (kRef env k (dom nts) x t)) : []
-      where t                           = typeOf env e
-            nts                         = extraBinds env ss0
-
-    cps env (MutAssign l tg e : ss)
-      | contCall env e                  = do k <- newName "cont"
-                                             x <- newName "res"
-                                             ss' <- cps env (MutAssign l tg (eVar x) : ss)
-                                             --traceM ("## kDef MutAssign " ++ prstr k ++ ", updates: " ++ prstrs nts)
-                                             return $ kDef env k nts x t ss' :
-                                                      sReturn (addContArg env (conv env e) (kRef env k (dom nts) x t)) : []
-      where t                           = typeOf env e
-            nts                         = extraBinds env ss
-
     cps env (Decl l ds : ss)            = do ds' <- mapM (cps env1) ds
                                              ss' <- cps env1 ss
-                                             return $ sDecl ds' : ss'
+                                             return $ atLoc l (sDecl ds') : ss'
       where env1                        = define (envOf ds) env
 
     -- Raising never reaches the current sequence continuation. That
@@ -219,7 +168,63 @@ instance CPS [Stmt] where
                                              return $ conv env s : ss'
       where env1                        = define (envOf s) env
 
-    cps env s@[If _ [Branch e ss1] ss2]
+    -- What becomes of a statement is where it was
+    cps env ss                          = map (atLoc (loc (take 1 ss))) <$> cpsCont env ss
+
+-- | A suite that ends here, or whose first statement needs a continuation
+cpsCont                                 :: CPSEnv -> Suite -> CpsM Suite
+cpsCont env []
+      | inCont env                      = return [sReturn $ eCallCont0 env $ seqcont $ ctxt env]
+cpsCont env (Continue _ : _)
+      | inCont env                      = return [sReturn $ eCallCont0 env $ cntcont $ ctxt env]
+cpsCont env (Break _ : _)
+      | inCont env                      = return [sReturn $ eCallCont0 env $ brkcont $ ctxt env]
+cpsCont env (Return _ Nothing : _)
+      | inCont env                      = return [sReturn $ eCallCont eNone $ retcont $ ctxt env]
+cpsCont env (Return _ (Just e) : _)
+      | contCall env e                  = return [sReturn $ addContArg env (conv env e) $ fst $ retcont $ ctxt env]
+      | inCont env                      = return [sReturn $ eCallCont (conv env e) $ retcont $ ctxt env]
+
+cpsCont env (Assign _ [PVar _ n (Just _)] e :
+             Return _ (Just e') : _)
+      | contCall env e, e' == eVar n    = return [sReturn $ addContArg env (conv env e) $ fst $ retcont $ ctxt env]
+
+cpsCont env [Expr _ e]
+      | contCall env e                  = return [sReturn $ addContArg env (conv env e) $ skipRes env t $ kRef env c ns g_skip tNone]
+      where t                           = typeOf env e
+            (c,ns)                      = seqcont $ ctxt env
+
+cpsCont env (Expr _ e : ss)
+      | contCall env e                  = do k <- newName "cont"
+                                             x <- newName "res"
+                                             ss' <- cps env ss
+                                             --traceM ("## kDef Expr " ++ prstr k ++ ", updates: " ++ prstrs nts)
+                                             return $ kDef env k nts x tNone ss' :
+                                                      sReturn (addContArg env (conv env e) (skipRes env t $ kRef env k (dom nts) x tNone)) : []
+      where t                           = typeOf env e
+            nts                         = extraBinds env ss
+
+cpsCont env ss0@(Assign l [p] e : ss)
+      | contCall env e                  = do k <- newName "cont"
+                                             x <- newName "res"
+                                             ss' <- cps (localValues [x] $ define [(x,NVar t)] env) (Assign l [p] (eVar x) : ss)
+                                             --traceM ("## kDef Assign " ++ prstr k ++ ", updates: " ++ prstrs nts)
+                                             return $ kDef env k nts x t ss' :
+                                                      sReturn (addContArg env (conv env e) (kRef env k (dom nts) x t)) : []
+      where t                           = typeOf env e
+            nts                         = extraBinds env ss0
+
+cpsCont env (MutAssign l tg e : ss)
+      | contCall env e                  = do k <- newName "cont"
+                                             x <- newName "res"
+                                             ss' <- cps env (MutAssign l tg (eVar x) : ss)
+                                             --traceM ("## kDef MutAssign " ++ prstr k ++ ", updates: " ++ prstrs nts)
+                                             return $ kDef env k nts x t ss' :
+                                                      sReturn (addContArg env (conv env e) (kRef env k (dom nts) x t)) : []
+      where t                           = typeOf env e
+            nts                         = extraBinds env ss
+
+cpsCont env s@[If _ [Branch e ss1] ss2]
       | isPUSH e                        = do k <- newName "try"
                                              x <- newName "res"
                                              ss1 <- cps env (convPOPDROP 0 ss1)
@@ -230,14 +235,14 @@ instance CPS [Stmt] where
                                                       sReturn (convPUSH e $ kRef env k (dom nts) x tBool) : []
       where nts                         = extraBinds env s
 
-    cps env [If _ bs els]               = do bs' <- mapM (cps env) bs
+cpsCont env [If _ bs els]               = do bs' <- mapM (cps env) bs
                                              els' <- cps env els
                                              return $ sIf bs' els' : []
 
-    cps env (If l bs els : s@(Expr _ e) : _)
+cpsCont env (If l bs els : s@(Expr _ e) : _)
       | isRAISE e                       = cps env [If l [ Branch e (ss++[s]) | Branch e ss <- bs ] (els++[s])]
 
-    cps env s@[While _ e b els]         = do k    <- newName "loop"
+cpsCont env s@[While _ e b els]         = do k    <- newName "loop"
                                              x    <- newName "res"
                                              b'   <- cps (Loop k (dom nts) +: env) b
                                              els' <- cps env els
@@ -247,7 +252,7 @@ instance CPS [Stmt] where
                                                       kJump k nts
       where nts                         = extraBinds env s
 
-    cps env (s : ss)                    = do k <- newName "cont"
+cpsCont env (s : ss)                    = do k <- newName "cont"
                                              x <- newName "res"
                                              ss' <- cps env1 ss
                                              s' <- cps (Seq k (dom nts) +: forwardingCont env k (dom nts) x ss') [s]
@@ -258,7 +263,7 @@ instance CPS [Stmt] where
             nts0                        = nvarsOf (envOf s) `restrict` free ss
             nts                         = nts0 ++ extraBinds env1 ss
 
-    cps env []                          = return []
+cpsCont env []                          = return []
 
 extraBinds env ss                       = [ (x, t) | x <- nub $ updatesOf ss, x `notElem` volatiles env, Just t <- [lookupVar x env] ]
 
@@ -433,7 +438,7 @@ instance PreCPS Module where
 preSuite env []                         = return []
 preSuite env (s : ss)                   = do (prefixes,s') <- withPrefixes $ pre env s
                                              ss' <- preSuite (define (envOf s) env) ss
-                                             return (prefixes ++ s' : ss')
+                                             return (map (atLoc (sloc s)) prefixes ++ s' : ss')
 
 
 instance (PreCPS a, EnvOf a) => PreCPS [a] where

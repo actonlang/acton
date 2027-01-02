@@ -3,8 +3,10 @@ module ZigCodeGenTests (zigCodeGenTests) where
 import Control.Monad (forM_, when)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BC
-import Data.List (isInfixOf, isPrefixOf)
+import Data.Char (isAlphaNum, isDigit)
+import Data.List (isInfixOf, isPrefixOf, nub, sort)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import System.Directory
 import System.Environment (getEnvironment)
@@ -63,6 +65,42 @@ zigCodeGenTests = testGroup "Zig code generation"
           (second /= third && contains "third-body-written-while-using-C" third)
         assertEqual "both backend artifacts carry the current implementation hash"
           (hashHeader c) (hashHeader third)
+  , testCase "the line map has the place in the source of each statement" $
+      withProject $ \acton project -> do
+        let output = project </> "out/types/zig_codegen/main.zig"
+            source = project </> "src/main.act"
+            generate args = do
+              (code, out, err) <- runBuild acton project args
+              assertEqual (out ++ err) ExitSuccess code
+            -- The lines of the Zig file that have a number between 1000 and
+            -- 1999, which no two lines of the source share, with that number
+            -- and the line of the source that the map has for them
+            marked = do
+              zig <- lines . T.unpack . T.decodeUtf8 <$> BS.readFile output
+              path : places <- lines <$> readFile (output ++ ".lines")
+              text <- lines . T.unpack . T.decodeUtf8 <$> BS.readFile (takeDirectory output </> path)
+              assertEqual "the map has a place for each line" (length zig) (length places)
+              return [ (marker, text !! (read (takeWhile (/= ':') place) - 1))
+                     | (l, place) <- zip zig places, marker <- markers l ]
+            markers l = [ w | w@['1',_,_,_] <- words (map (\c -> if isAlphaNum c || c == '_' then c else ' ') l), all isDigit w ]
+            check = do
+              found <- marked
+              assertEqual "every marker of the source is in the Zig file"
+                (map show [1000 .. 1000 + length (nub (map fst found)) - 1]) (sort (nub (map fst found)))
+              assertBool "the source has at least twelve markers" (length (nub (map fst found)) >= 12)
+              forM_ found $ \(marker, l) ->
+                assertBool (marker ++ " comes from: " ++ l) (marker `elem` markers l)
+        BS.writeFile source (T.encodeUtf8 (T.pack placesProgram))
+        generate []
+        check
+        -- A comment moves what follows, and nothing else tells
+        BS.writeFile source (T.encodeUtf8 (T.pack ("# \229\228\246\n\n" ++ placesProgram)))
+        generate []
+        check
+        generate ["--dbg-no-lines"]
+        assertBool "no map without the lines of the source" . not =<< doesFileExist (output ++ ".lines")
+        generate []
+        check
   , testCase "native bridge inputs stay stable across Acton body edits" $
       withProject $ \acton project -> do
         let output = project </> "out/types/zig_codegen/main"
@@ -320,6 +358,38 @@ program message = unlines
   , "    action def __startup__():"
   , "        print(answer())"
   , "        env.exit(0)"
+  ]
+
+-- | A program with a marker on most of its lines, among them those that the
+-- compiler rewrites: changes of an actor's state, awaited calls, loops, tries
+-- and results that need a variable.
+placesProgram :: String
+placesProgram = unlines
+  [ "# r\228ksm\246rg\229s"
+  , "START = [1000]"
+  , "def longer(xs: list[int]) -> int:"
+  , "    total = 1001"
+  , "    for x in xs + [1002]:"
+  , "        if x > 1003:"
+  , "            total += 1004"
+  , "    try:"
+  , "        total //= len(xs) + 1005"
+  , "    except ZeroDivisionError:"
+  , "        return 1006"
+  , "    return total + len([1007])"
+  , "actor Counter():"
+  , "    var count = 1008"
+  , "    def add(n: int) -> int:"
+  , "        count += n * 1009"
+  , "        return count + 1010"
+  , "actor main(env):"
+  , "    counter = Counter()"
+  , "    action def __startup__():"
+  , "        print(longer(START), 1011)"
+  , "        got = counter.add(1012)"
+  , "        while got > 1013:"
+  , "            got = counter.add(got - 1014)"
+  , "        after 1015: env.exit(0)"
   ]
 
 nativeProgram :: String -> String

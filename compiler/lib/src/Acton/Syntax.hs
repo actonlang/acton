@@ -350,6 +350,14 @@ sPass           = Pass NoLoc
 sBreak          = Break NoLoc
 sContinue       = Continue NoLoc
 
+-- | A statement that is made out of something at l, for those that have no
+-- place of their own. A declaration gives its place to what it declares.
+atLoc                   :: SrcLoc -> Stmt -> Stmt
+atLoc l (Decl NoLoc ds) = Decl l [ if dloc d == NoLoc then d{ dloc = l } else d | d <- ds ]
+atLoc l s
+  | sloc s == NoLoc     = s{ sloc = l }
+  | otherwise           = s
+
 handler qn b    = Handler (Except NoLoc qn) b
 
 tApp e []       = e

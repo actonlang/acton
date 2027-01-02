@@ -18,7 +18,7 @@ Commands
     - `--no-demangle`
     - `--all` include statics, out‑of‑scope and artificial
     - `--args-only` only show function arguments
-    - `--no-hide-meta` include meta/runtime variables (by default hides `$`/`__` vars, method tables, `$class`, and `C_cont`)
+    - `--no-hide-meta` include the variables that the compiler made (by default hides `$`/`__` vars, method tables, and names such as `W_Item_147` and `C_cont`)
 - `acton demangle [name]` — Demangle a single name; if omitted, uses the selected frame function
 - `acton break <file.act>:<line>` — Set a breakpoint by Acton source location. Alias: `acton-bp`
 - `acton refs [-s|--summary] [-d|--depth N] ADDRESS...` — What keeps GC objects alive (see below)
@@ -38,7 +38,7 @@ Loading
    - `command script import /absolute/path/to/acton/utils/lldb/acton.py`
 
 Source breakpoints (Acton file:line)
-- Requires debug info that references `.act` files (build with `acton --debug`).
+- Requires debug info that references `.act` files, which every debug build has unless it is built with `--dbg-no-lines`.
 - Examples:
   - `(lldb) breakpoint set -f stackdemo.act -l 7`
   - `(lldb) acton break stackdemo.act:7`
@@ -82,20 +82,24 @@ What keeps a GC object alive
 Demangling and name rewrites
 - Heuristics to improve readability:
   - `Q_` → `.` (module separators)
-  - `D___` → `.` and `D_` → `.` (method separators)
+  - `D_` → `.` (method separators)
   - `G_` → `.` (generic/section)
   - `$` → `.` (C identifiers like `to$int` → `to.int`)
   - Drop `B_` prefix for builtins (e.g. `B_str` → `str`)
   - Drop `U_` prefix for unboxed C locals and trim leading numeric index: `U_5v3` → `v3`
   - Strip trailing `.local` synthesized from `G_local`
 
+What works in programs built through Zig
+- The debug info of these programs, which are the default, has Acton as the language of Acton modules. LLDB does not know that language, so it shows no arguments or variables of Acton functions: `acton locals` and `frame variable` are empty, and `acton bt` has no argument values. They need a language plugin for LLDB, which does not exist yet.
+- Breakpoints by line, stepping and `acton bt` work. Breakpoints on a function take the symbol name, such as `breakpoint set -n progQ_show`.
+- GDB shows the arguments and variables of Acton functions, objects as addresses.
+
 Value summaries / pretty printing
-- Backtrace arguments and locals:
-  - Boxed values are stringified via `B_value.__str__` and printed. This covers objects/actors/classes (e.g. `<stackdemo.main object at 0x…>`), builtin numbers, etc.
-  - Strings (`B_str`) are read directly and printed quoted (UTF‑8, with escaping).
-  - Unboxed C types (e.g. `uint64_t`, `int64_t`) use LLDB’s native formatting.
-  - The CPS continuation arg `C_cont` is hidden by default in `acton locals` and excluded from bt arg lists.
-  - If stringification fails, we fall back to numeric conversions for simple builtins, then raw pointer.
+- `frame variable`, `acton bt` and `acton locals` show Acton values in the same way, in programs built with `--c-codegen`:
+  - `str`, `bytes`, `bigint` and boxed numbers show their value, by the class of the object that the variable holds: an `x: value` that holds an int shows `4`. A `str` is quoted and ends after 2048 bytes.
+  - Any other object shows its class and address, e.g. `<stackdemo.main object at 0x…>`. To see its attributes: `frame variable *self`.
+  - The values are read from memory. Nothing runs in the stopped program.
+- `acton locals` also shows the types and numbers as Acton names them: `n: int = 4`, `small: u8 = 7`, `flag: bool = True`. A variable that the program has not set yet shows whatever its memory holds.
 
 Colors
 - By default, `acton bt` prints file:line with colors (file in cyan, line in yellow). Use `--no-color` or set `ACTON_LLDB_NO_COLOR=1` to disable.
@@ -114,7 +118,7 @@ Batch usage examples
   - `lldb -o 'command script import utils/lldb/acton.py' -o 'br s -r "stackdemoQ_.*"' -o run -- examples/stackdemo`
 
 Troubleshooting
-- Ensure your binary has debug info pointing at `.act` files (compile with `acton --debug`).
+- Ensure your binary has debug info pointing at `.act` files (compile without `--fast` and `--dbg-no-lines`).
 - If bt/locals do not show Acton files, check source‑map settings.
 - If value printing is slow or too verbose in bt, pass `--no-arg-values`.
 

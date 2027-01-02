@@ -73,7 +73,6 @@ CFG = Config()
 # ------------------------------
 
 _re_q_sep = re.compile(r"Q_")
-_re_d_magic = re.compile(r"D___")  # e.g. B_ActorD___init__
 _re_d_sep = re.compile(r"D_")      # general Derived separator, e.g. mainD_foo -> main.foo
 _re_g_sep = re.compile(r"G_")
 
@@ -82,7 +81,7 @@ def demangle_acton(name: str) -> str:
     """Demangling of Acton/RTS symbol
 
     - Replace module separators: 'Q_' -> '.' (e.g. actonQ_rtsQ_X -> acton.rts.X)
-    - Convert runtime method separators: 'D___' -> '.' (.__init__/__call__ etc.)
+    - Convert method separators: 'D_' -> '.' (B_ActorD___init__ -> Actor.__init__)
     - Convert generic/section separators: 'G_' -> '.'
     - Replace '$' with '.' to improve readability (e.g., to$int -> to.int)
     - Trim leading '$' or common C prefixes ("_" on Darwin) while preserving name content.
@@ -96,12 +95,11 @@ def demangle_acton(name: str) -> str:
 
     # Quick return for plain C names, but still allow builtin/unboxed prefix stripping.
     # Include 'U_' so we don't early-return for unboxed locals like U_5v3.
-    if ("$" not in name) and ("Q_" not in name) and ("D___" not in name) and ("G_" not in name) and ("B_" not in name) and ("U_" not in name):
+    if ("$" not in name) and ("Q_" not in name) and ("D_" not in name) and ("G_" not in name) and ("B_" not in name) and ("U_" not in name):
         return name
 
     s = name
     s = _re_q_sep.sub(".", s)
-    s = _re_d_magic.sub(".", s)
     s = _re_d_sep.sub(".", s)
     s = _re_g_sep.sub(".", s)
     # Drop builtin prefix 'B_' (B_str -> str, B_dict -> dict, etc.)
@@ -131,6 +129,40 @@ def maybe_demangle(name: str) -> str:
         return d
     except Exception:
         return name
+
+
+# The Acton names of the number types in the debug info: by their names in C,
+# and by the names that lldb gives the number types of Zig
+NUMBER_TYPES = {
+    "int64_t": "int", "int32_t": "i32", "int16_t": "i16", "int8_t": "i8",
+    "uint64_t": "u64", "uint32_t": "u32", "uint16_t": "u16", "uint8_t": "u8",
+    "long": "int", "int": "i32", "short": "i16", "signed char": "i8",
+    "unsigned long": "u64", "unsigned int": "u32", "unsigned short": "u16", "unsigned char": "u8",
+    "double": "float",
+}
+
+
+# The pointers to Acton values: the types of the objects in C, and the
+# optional pointers of Zig
+VALUE_TYPES = re.compile(r"^(B_.*|[A-Za-z_][A-Za-z0-9_]*Q_.*|\$?WORD|\?\*.*)$")
+
+
+def acton_type(name: str) -> str:
+    """The Acton name of the type called name in the debug info, which for an
+    Acton class is a pointer: progQ_Item in C and ?*prog.Item in Zig"""
+    if name in NUMBER_TYPES:
+        return NUMBER_TYPES[name]
+    if name in ("$WORD", "WORD", "?*anyopaque"):
+        return "value"
+    if not name.startswith("?*"):
+        return maybe_demangle(name)
+    name = name[2:]
+    # A class of base: __builtin__.h.dict in generated code, and
+    # builtin.dict.Dict in base
+    base = re.fullmatch(r"builtin\.\w+\.(\w+)", name)
+    if base:
+        return base.group(1).lower()
+    return name.replace("__builtin__.h.", "").replace(".h.", ".")
 
 
 # ------------------------------
@@ -295,7 +327,7 @@ def cmd_locals(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutio
 
     Defaults mimic `frame variable` more closely:
     - show only in-scope arguments + locals
-    - exclude statics and artificial (compiler-generated) variables
+    - exclude statics and the variables that the compiler made
     """
     try:
         parser = argparse.ArgumentParser(prog="acton.locals", add_help=False)
@@ -335,58 +367,22 @@ def cmd_locals(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutio
         # Types that are class/method tables
         if "G_class" in type_name or type_name.endswith(".class"):
             return True
-        # Heuristic: internal $-prefixed or double-underscore names
-        if raw.startswith("$") or raw.startswith("__"):
-            return True
-        return False
+        # Names that start with $ or __, and names that the compiler made,
+        # such as W_Item_147 for a witness: a letter for the pass, then _
+        return re.match(r"\$|__|[GEVWNCL]_", raw) is not None
 
     printed = 0
-    def _label_from_class_name(v: lldb.SBValue) -> Optional[str]:
-        try:
-            base = v.Dereference() if v.TypeIsPointerType() else v
-            if not base or not base.IsValid():
-                return None
-            cls = base.GetChildMemberWithName("$class")
-            if not cls or not cls.IsValid():
-                return None
-            cls_d = cls.Dereference() if cls.TypeIsPointerType() else cls
-            name_val = cls_d.GetChildMemberWithName("$name")
-            if not name_val or not name_val.IsValid():
-                return None
-            addr = name_val.GetValueAsUnsigned()
-            if not addr:
-                return None
-            proc = v.GetTarget().GetProcess()
-            err = lldb.SBError()
-            s = proc.ReadCStringFromMemory(addr, 256, err)
-            if (err.Success() or not err.Fail()) and s:
-                return maybe_demangle(s)
-            return None
-        except Exception:
-            return None
     for v in vals:
         if not v or not v.IsValid():
             continue
         name = v.GetName() or "?"
-        # Hide CPS continuation argument in locals by default
-        if name == "C_cont" and not opts.no_hide_meta:
-            continue
         dname = demangle_acton(name) if demangle_on else name
-        type_name = maybe_demangle(v.GetTypeName() or "")
-        if not type_name or type_name in ("$WORD", "WORD"):
-            lbl = _label_from_class_name(v)
-            if lbl:
-                type_name = lbl
+        type_name = acton_type(v.GetTypeName() or "") if demangle_on else v.GetTypeName() or ""
 
         if not opts.no_hide_meta and is_meta_var(v, dname, type_name):
             continue
 
-        try:
-            # Prefer LLDB's summary providers (works in DAP), fallback to our eval-based summary
-            summary = v.GetSummary() or _acton_value_summary(v, exe_ctx) or v.GetValue() or ""
-        except Exception:
-            summary = v.GetValue() or ""
-        summary = (summary or "").strip()
+        summary = _value_text(v)
 
         if type_name:
             line = f"{dname}: {type_name} = {summary}"
@@ -493,7 +489,7 @@ def _apply_env_overrides() -> None:
 
 
 # ------------------------------
-# Data formatters (type summaries)
+# Values
 # ------------------------------
 
 def _expr_opts() -> lldb.SBExpressionOptions:
@@ -504,33 +500,94 @@ def _expr_opts() -> lldb.SBExpressionOptions:
     return opts
 
 
-def _read_B_str(str_val: lldb.SBValue, max_len: int = 2048) -> Optional[str]:
-    """Decodes str_val, a B_str, by its nbytes and str fields: str data has no
-    NUL after it. Reads at most max_len bytes."""
-    try:
-        if not str_val or not str_val.IsValid() or str_val.GetError().Fail():
-            return None
-        base = str_val.Dereference() if str_val.TypeIsPointerType() else str_val
-        if not base or not base.IsValid():
-            return None
-        nb = base.GetChildMemberWithName("nbytes")
-        sp = base.GetChildMemberWithName("str")
-        if not (nb and nb.IsValid() and sp and sp.IsValid()):
-            return None
-        nbytes = nb.GetValueAsUnsigned()
-        if nbytes == 0:
-            return ""
-        addr = sp.GetValueAsUnsigned()
-        if not addr:
-            return None
-        err = lldb.SBError()
-        data = str_val.GetProcess().ReadMemory(addr, min(int(nbytes), max_len), err)
-        if err.Fail() or data is None:
-            return None
-        s = data.decode('utf-8', errors='replace')
-        return s if nbytes <= max_len else s + "..."
-    except Exception:
+# A value is read from the memory of the program, without calling any of its
+# functions: those may allocate, and the program may have stopped anywhere.
+
+# At most this many bytes of a str are shown
+MAX_STR = 2048
+
+
+def _read_word(process: lldb.SBProcess, addr: int) -> Optional[int]:
+    err = lldb.SBError()
+    word = process.ReadPointerFromMemory(addr, err) if addr else 0
+    return word if addr and err.Success() else None
+
+
+def _class_name(target: lldb.SBTarget, obj: int) -> Optional[str]:
+    """The name in the class of the Acton object at obj, such as B_str or
+    progQ_Item, or None when there is no object at obj. A variable that the
+    program has not set yet can hold any address."""
+    process = target.GetProcess()
+    cls = _read_word(process, obj)
+    sym = target.ResolveLoadAddress(cls or 0).GetSymbol()
+    if not sym.IsValid() or not sym.GetName().endswith("G_methods") or sym.GetStartAddress().GetLoadAddress(target) != cls:
         return None
+    name = _read_word(process, cls)
+    err = lldb.SBError()
+    text = process.ReadCStringFromMemory(name, 256, err) if name else ""
+    return text or None
+
+
+def _object(target: lldb.SBTarget, struct_name: str, addr: int) -> lldb.SBValue:
+    """The struct at addr, by its type in the debug info of base"""
+    return target.CreateValueFromAddress("object", lldb.SBAddress(addr, target), target.FindFirstType(f"struct {struct_name}"))
+
+
+def _str_bytes(target: lldb.SBTarget, struct_name: str, addr: int, limit: int) -> Optional[bytes]:
+    """At most limit bytes of the str or bytes at addr. A node, which a
+    concatenation makes, has no bytes of its own but two children."""
+    s = _object(target, struct_name, addr)
+    size = s.GetChildMemberWithName("nbytes").GetValueAsUnsigned()
+    data = s.GetChildMemberWithName("bytes").GetValueAsUnsigned()
+    if size == 0:
+        return b""
+    err = lldb.SBError()
+    if data:
+        text = target.GetProcess().ReadMemory(data, min(size, limit), err)
+        return text if err.Success() else None
+    # The children, left and right, start where a flat str has base
+    left = s.GetChildMemberWithName("base").GetLoadAddress()
+    text = b""
+    for child in (left, left + WORD):
+        part = _str_bytes(target, struct_name, _read_word(target.GetProcess(), child) or 0, limit - len(text)) if len(text) < limit else b""
+        if part is None:
+            return None
+        text += part
+    return text
+
+
+def _bigint_text(target: lldb.SBTarget, addr: int) -> Optional[str]:
+    """The digits of the bigint at addr: the sign of size is the sign of the
+    number, and n points to its words, the lowest first"""
+    val = _object(target, "B_bigint", addr).GetChildMemberWithName("val")
+    size = val.GetChildMemberWithName("size").GetValueAsSigned()
+    err = lldb.SBError()
+    data = target.GetProcess().ReadMemory(val.GetChildMemberWithName("n").GetValueAsUnsigned(), abs(size) * WORD, err) if size else b""
+    if size and err.Fail():
+        return None
+    number = int.from_bytes(data, "little")
+    return str(-number if size < 0 else number)
+
+
+def _object_text(target: lldb.SBTarget, addr: int) -> Optional[str]:
+    """The Acton object at addr: the value of a str, bytes or number, and for
+    any other object its class and address. None when there is no object."""
+    cls = _class_name(target, addr)
+    if cls in ("B_str", "B_bytes"):
+        data = _str_bytes(target, cls, addr, MAX_STR)
+        if data is not None:
+            more = "..." if len(data) == MAX_STR else ""
+            return (_quote_str(data.decode("utf-8", errors="replace")) if cls == "B_str" else str(data)) + more
+    elif cls == "B_bigint":
+        return _bigint_text(target, addr)
+    elif cls == "B_bool":
+        return str(bool(_object(target, cls, addr).GetChildMemberWithName("val").GetValueAsUnsigned()))
+    elif cls == "B_float":
+        return _object(target, cls, addr).GetChildMemberWithName("val").GetValue()
+    elif cls and re.fullmatch(r"B_(int|[iu]\d+)", cls):
+        val = _object(target, cls, addr).GetChildMemberWithName("val")
+        return str(val.GetValueAsUnsigned() if cls.startswith("B_u") else val.GetValueAsSigned())
+    return f"<{maybe_demangle(cls)} object at 0x{addr:x}>" if cls else None
 
 
 def _quote_str(s: str) -> str:
@@ -540,156 +597,31 @@ def _quote_str(s: str) -> str:
     return f'"{s}"'
 
 
-def sum_B_str(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
-    """Summary for B_str values: print quoted UTF-8 string."""
-    s = _read_B_str(valobj)
-    if s is None:
-        return None
-    return _quote_str(s)
+def _value_text(v: lldb.SBValue) -> str:
+    """The value of a variable in Acton's terms, else as lldb prints it"""
+    name = v.GetTypeName() or ""
+    addr = v.GetValueAsUnsigned()
+    if v.GetError().Fail():
+        return ""
+    if addr == 0 and VALUE_TYPES.match(name):
+        return "None"
+    if v.TypeIsPointerType():
+        return _object_text(v.GetTarget(), addr) or v.GetValue() or ""
+    number = NUMBER_TYPES.get(name, "float")
+    if number != "float":
+        return str(addr if number.startswith("u") else v.GetValueAsSigned())
+    if name == "bool":
+        return str(bool(addr))
+    return (v.GetSummary() or v.GetValue() or "").strip()
 
 
-def _summary_via___str__(valobj: lldb.SBValue) -> Optional[str]:
+def sum_object(v: lldb.SBValue, _internal_dict) -> str:
+    """Type summary of pointers: the Acton object that v points to, and
+    nothing for any other pointer, which lldb then prints as an address"""
     try:
-        ptr = valobj.GetValue() or ""
-        if not ptr.startswith("0x"):
-            return None
-        # Dynamically dispatch via vtable: ((B_value)ptr)->$class->__str__((B_value)ptr)
-        expr = f"(B_str)((B_value){ptr})->$class->__str__(((B_value){ptr}))"
-        sev = valobj.EvaluateExpression(expr, _expr_opts())
-        return _read_B_str(sev)
+        return _object_text(v.GetTarget(), v.GetValueAsUnsigned()) or "" if v.TypeIsPointerType() else ""
     except Exception:
-        return None
-
-
-def _summary_via_class_name(valobj: lldb.SBValue) -> Optional[str]:
-    try:
-        base = valobj.Dereference() if valobj.TypeIsPointerType() else valobj
-        if not base or not base.IsValid():
-            return None
-        cls = base.GetChildMemberWithName("$class")
-        if cls and cls.IsValid():
-            cls_d = cls.Dereference() if cls.TypeIsPointerType() else cls
-            name_val = cls_d.GetChildMemberWithName("$name")
-            if name_val and name_val.IsValid():
-                name_addr = name_val.GetValueAsUnsigned()
-                if name_addr:
-                    process = valobj.GetTarget().GetProcess()
-                    err = lldb.SBError()
-                    name_str = process.ReadCStringFromMemory(name_addr, 256, err)
-                    if (err.Success() or not err.Fail()) and name_str:
-                        label = maybe_demangle(name_str)
-                        ptr = valobj.GetValue() or "?"
-                        return f"<{label} object at {ptr}>"
-        return None
-    except Exception:
-        return None
-
-
-def sum_B_value(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
-    """Generic summary for Acton boxed values: use __str__."""
-    # Strings handled by sum_B_str; here we handle everything else
-    try:
-        ty = (valobj.GetTypeName() or "").strip()
-        if "B_str" in ty:
-            return None
-        # Fast paths for common builtins via their specific __str__
-        ptr = valobj.GetValue() or ""
-        if ptr.startswith("0x"):
-            if "B_int" in ty:
-                # Try to read small integers directly from limbs for speed/robustness
-                try:
-                    base = valobj.Dereference() if valobj.TypeIsPointerType() else valobj
-                    vfield = base.GetChildMemberWithName("val")
-                    if vfield and vfield.IsValid():
-                        sz = vfield.GetChildMemberWithName("size")
-                        nfield = vfield.GetChildMemberWithName("n")
-                        if sz and sz.IsValid() and nfield and nfield.IsValid():
-                            size = sz.GetValueAsSigned()
-                            naddr = nfield.GetValueAsUnsigned()
-                            if size == 0:
-                                return "0"
-                            if abs(size) == 1 and naddr:
-                                process = valobj.GetTarget().GetProcess()
-                                limb_err = lldb.SBError()
-                                limb_bytes = process.ReadMemory(naddr, 8, limb_err)
-                                if (limb_err.Success() or not limb_err.Fail()) and limb_bytes is not None and len(limb_bytes) == 8:
-                                    limb = int.from_bytes(limb_bytes, byteorder='little', signed=False)
-                                    return f"{-limb if size < 0 else limb}"
-                except Exception:
-                    pass
-                # Fallback via __str__ helper
-                expr = f"(B_str)B_intD___str__((B_int){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_i64" in ty:
-                expr = f"(B_str)B_i64D___str__((B_i64){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_i32" in ty:
-                expr = f"(B_str)B_i32D___str__((B_i32){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_i16" in ty:
-                expr = f"(B_str)B_i16D___str__((B_i16){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_u64" in ty:
-                expr = f"(B_str)B_u64D___str__((B_u64){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_u32" in ty:
-                expr = f"(B_str)B_u32D___str__((B_u32){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_u16" in ty:
-                expr = f"(B_str)B_u16D___str__((B_u16){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_float" in ty:
-                expr = f"(B_str)B_floatD___str__((B_float){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-            elif "B_bool" in ty:
-                # fromB_bool -> C int, but we keep unified path via __str__ to get "True"/"False"
-                expr = f"(B_str)B_boolD___str__((B_bool){ptr})"
-                sev = valobj.EvaluateExpression(expr, _expr_opts())
-                s = _read_B_str(sev)
-                if s is not None:
-                    return s
-        # Generic: try dynamic __str__ (may fail with unusual toolchains)
-        s = _summary_via___str__(valobj)
-        if s is not None:
-            return s
-        return _summary_via_class_name(valobj)
-    except Exception:
-        return None
-
-
-def sum_user_value(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
-    """Summary for user objects (e.g., stackdemoQ_main): use __str__ fallback."""
-    try:
-        s = _summary_via___str__(valobj)
-        if s is not None:
-            return s
-        return _summary_via_class_name(valobj)
-    except Exception:
-        return None
+        return ""
 
 
 def _register_formatters() -> None:
@@ -697,33 +629,12 @@ def _register_formatters() -> None:
     if os.getenv("ACTON_LLDB_NO_FORMATTERS"):
         return
     dbg = lldb.debugger
-    # Define category (no enable yet to avoid 'empty category enabled' warning)
     dbg.HandleCommand("type category define Acton")
-    # Add summaries into the Acton category
-    dbg.HandleCommand(f"type summary add -w Acton -F {__name__}.sum_B_str B_str")
-    dbg.HandleCommand(f"type summary add -w Acton -x -F {__name__}.sum_B_value '^B_.*$'")
-    dbg.HandleCommand(f"type summary add -w Acton -x -F {__name__}.sum_user_value '^[A-Za-z_][A-Za-z0-9_]*Q_.*$'")
-    # Many Acton locals show as $WORD/WORD (generic value). Provide a generic summary for those.
-    dbg.HandleCommand(f"type summary add -w Acton -F {__name__}.sum_WORD '$WORD'")
-    dbg.HandleCommand(f"type summary add -w Acton -F {__name__}.sum_WORD 'WORD'")
+    # The default category has the summary too, so that DAP shows values when
+    # the Acton category is disabled
+    for category in ("-w Acton ", ""):
+        dbg.HandleCommand(f"type summary add {category}-x -F {__name__}.sum_object '{VALUE_TYPES.pattern}'")
     dbg.HandleCommand("type category enable Acton")
-    # Also install essential summaries in the default category so DAP shows them even if Acton is disabled
-    dbg.HandleCommand(f"type summary add -F {__name__}.sum_B_str B_str")
-    dbg.HandleCommand(f"type summary add -x -F {__name__}.sum_B_value '^B_.*$'")
-    dbg.HandleCommand(f"type summary add -F {__name__}.sum_WORD '$WORD'")
-    dbg.HandleCommand(f"type summary add -F {__name__}.sum_WORD 'WORD'")
-
-
-def sum_WORD(valobj: lldb.SBValue, _internal_dict) -> Optional[str]:
-    """Summary for generic Acton value type ($WORD/WORD) — treat as B_value pointer."""
-    # TODO: we should be able to do better by following $class pointer and figuring out actual type
-    try:
-        s = _summary_via___str__(valobj)
-        if s:
-            return s
-        return _summary_via_class_name(valobj) or ""
-    except Exception:
-        return ""
 
 
 # ------------------------------
@@ -802,204 +713,18 @@ def _format_args(frame: lldb.SBFrame) -> str:
                 continue
             dname = demangle_acton(name)
             if CFG.show_arg_values:
-                pretty = _acton_value_summary(v, lldb.SBExecutionContext(frame))
-                if pretty is not None:
-                    val = pretty
-                else:
-                    val = v.GetSummary() or v.GetValue()
-                if val is None:
-                    items.append(dname)
-                else:
-                    sval = str(val).strip()
-                    # keep brief; avoid long blobs/newlines
-                    if "\n" in sval:
-                        sval = sval.split("\n", 1)[0] + " …"
-                    if len(sval) > 120:
-                        sval = sval[:117] + "…"
-                    items.append(f"{dname}={sval}")
+                # keep brief; avoid long blobs/newlines
+                sval, *more = _value_text(v).split("\n", 1)
+                if more:
+                    sval += " …"
+                if len(sval) > 120:
+                    sval = sval[:117] + "…"
+                items.append(f"{dname}={sval}" if sval else dname)
             else:
                 items.append(dname)
         except Exception:
             continue
     return "(" + ", ".join(items) + ")"
-
-def _acton_value_summary(val: lldb.SBValue, exe_ctx: lldb.SBExecutionContext) -> Optional[str]:
-    try:
-        raw_name = val.GetName() or ""
-        # Unboxed values start with 'U' — skip boxed pretty-print
-        if raw_name.startswith("U"):
-            return None
-        # Need a pointer value to the boxed object
-        ptr = val.GetValue() or ""
-        if not ptr.startswith("0x"):
-            return None
-        frame = exe_ctx.GetFrame() if hasattr(exe_ctx, "GetFrame") else None
-        if not frame or not frame.IsValid():
-            return None
-        tyname = val.GetTypeName() or ""
-        process = frame.GetThread().GetProcess()
-
-        # Generic __str__ path early for non-strings: this covers actors/classes/self and
-        # most builtins (ints, floats, bools) uniformly. We keep a dedicated fast path
-        # for B_str below so strings still get quoted.
-        if "B_str" not in tyname:
-            try:
-                opts0 = lldb.SBExpressionOptions()
-                opts0.SetIgnoreBreakpoints(True)
-                opts0.SetUnwindOnError(True)
-                opts0.SetLanguage(lldb.eLanguageTypeC)
-                sev0 = frame.EvaluateExpression(f"(B_str)B_valueD___str__((B_value){ptr})", opts0)
-                if sev0 and sev0.IsValid() and (not sev0.GetError() or not sev0.GetError().Fail()):
-                    s_base0 = sev0.Dereference() if sev0.TypeIsPointerType() else sev0
-                    nb0 = s_base0.GetChildMemberWithName("nbytes")
-                    sp0 = s_base0.GetChildMemberWithName("str")
-                    if nb0 and nb0.IsValid() and sp0 and sp0.IsValid():
-                        nbytes0 = nb0.GetValueAsUnsigned()
-                        addr0 = sp0.GetValueAsUnsigned()
-                        if nbytes0 and addr0:
-                            err0 = lldb.SBError()
-                            data0 = process.ReadMemory(addr0, int(nbytes0), err0)
-                            if (err0.Success() or not err0.Fail()) and data0 is not None:
-                                try:
-                                    return data0.decode('utf-8', errors='replace')
-                                except Exception:
-                                    pass
-            except Exception:
-                pass
-        # Integers (boxed) — extract underlying value via from$*/fromB_*
-        int_expr = None
-        if "B_int" in tyname:
-            # Get B_str via B_int.__str__ and read bytes
-            opts = lldb.SBExpressionOptions()
-            opts.SetIgnoreBreakpoints(True)
-            opts.SetUnwindOnError(True)
-            opts.SetLanguage(lldb.eLanguageTypeC)
-            sev = frame.EvaluateExpression(f"(B_str)B_intD___str__((B_int){ptr})", opts)
-            if sev and sev.IsValid() and (not sev.GetError() or not sev.GetError().Fail()):
-                s_base = sev.Dereference() if sev.TypeIsPointerType() else sev
-                nb = s_base.GetChildMemberWithName("nbytes")
-                sp = s_base.GetChildMemberWithName("str")
-                if nb and nb.IsValid() and sp and sp.IsValid():
-                    nbytes = nb.GetValueAsUnsigned()
-                    addr = sp.GetValueAsUnsigned()
-                    if nbytes and addr:
-                        errn = lldb.SBError()
-                        data = process.ReadMemory(addr, int(nbytes), errn)
-                        if (errn.Success() or not errn.Fail()) and data is not None:
-                            try:
-                                return data.decode('utf-8', errors='replace')
-                            except Exception:
-                                pass
-            # Field-based quick path for small ints
-            base = val.Dereference() if val.TypeIsPointerType() else val
-            if base and base.IsValid():
-                vfield = base.GetChildMemberWithName("val")
-                if vfield and vfield.IsValid():
-                    sz = vfield.GetChildMemberWithName("size")
-                    nfield = vfield.GetChildMemberWithName("n")
-                    if sz and sz.IsValid() and nfield and nfield.IsValid():
-                        size = sz.GetValueAsSigned()
-                        naddr = nfield.GetValueAsUnsigned()
-                        if size == 0:
-                            return "0"
-                        if abs(size) == 1 and naddr:
-                            limb_err = lldb.SBError()
-                            limb_bytes = process.ReadMemory(naddr, 8, limb_err)
-                            if (limb_err.Success() or not limb_err.Fail()) and limb_bytes is not None and len(limb_bytes) == 8:
-                                limb = int.from_bytes(limb_bytes, byteorder='little', signed=False)
-                                if size < 0:
-                                    return f"-{limb}"
-                                else:
-                                    return str(limb)
-            # Fallback: try to get numeric value if available (may fail due to '$' in name)
-            int_expr = f"from$int((B_int){ptr})"
-        elif "B_i64" in tyname:
-            int_expr = f"fromB_i64((B_i64){ptr})"
-        elif "B_i32" in tyname:
-            int_expr = f"fromB_i32((B_i32){ptr})"
-        elif "B_i16" in tyname:
-            int_expr = f"fromB_i16((B_i16){ptr})"
-        elif "B_u64" in tyname:
-            int_expr = f"fromB_u64((B_u64){ptr})"
-        elif "B_u32" in tyname:
-            int_expr = f"fromB_u32((B_u32){ptr})"
-        elif "B_u16" in tyname:
-            int_expr = f"fromB_u16((B_u16){ptr})"
-        if int_expr is not None:
-            opts = lldb.SBExpressionOptions()
-            opts.SetIgnoreBreakpoints(True)
-            opts.SetUnwindOnError(True)
-            opts.SetLanguage(lldb.eLanguageTypeC)
-            iev = frame.EvaluateExpression(int_expr, opts)
-            if iev and iev.IsValid() and (not iev.GetError() or not iev.GetError().Fail()):
-                ival = iev.GetValue()
-                if ival is not None:
-                    return str(ival)
-            # if failed, fall through
-
-        # Booleans
-        if "B_bool" in tyname:
-            opts = lldb.SBExpressionOptions()
-            opts.SetIgnoreBreakpoints(True)
-            opts.SetUnwindOnError(True)
-            opts.SetLanguage(lldb.eLanguageTypeC)
-            bev = frame.EvaluateExpression(f"fromB_bool((B_bool){ptr})", opts)
-            if bev and bev.IsValid() and (not bev.GetError() or not bev.GetError().Fail()):
-                bval = bev.GetValueAsUnsigned()
-                return "True" if bval else "False"
-
-        # Floats
-        if "B_float" in tyname:
-            opts = lldb.SBExpressionOptions()
-            opts.SetIgnoreBreakpoints(True)
-            opts.SetUnwindOnError(True)
-            opts.SetLanguage(lldb.eLanguageTypeC)
-            fev = frame.EvaluateExpression(f"fromB_float((B_float){ptr})", opts)
-            if fev and fev.IsValid() and (not fev.GetError() or not fev.GetError().Fail()):
-                fval = fev.GetValue()
-                if fval is not None:
-                    return str(fval)
-
-        # str values by their length: str data has no NUL after it
-        if "B_str" in tyname:
-            sv = _read_B_str(val)
-            if sv is not None:
-                return _quote_str(sv)
-            # Fall through to generic path if direct read fails
-        # Generic path: the str of __str__
-        cexpr = f"(B_str)B_valueD___str__((B_value){ptr})"
-        opts = lldb.SBExpressionOptions()
-        opts.SetIgnoreBreakpoints(True)
-        opts.SetUnwindOnError(True)
-        # C works, and the target is compiled as C; allow summary providers
-        opts.SetLanguage(lldb.eLanguageTypeC)
-        cev = frame.EvaluateExpression(cexpr, opts)
-        if cev and cev.IsValid():
-            cstr = _read_B_str(cev, 512)
-            if cstr is not None:
-                return cstr
-
-        # Last-resort fallback for objects (actors/classes): use $class->$name
-        try:
-            base = val.Dereference() if val.TypeIsPointerType() else val
-            if base and base.IsValid():
-                cls = base.GetChildMemberWithName("$class")
-                if cls and cls.IsValid():
-                    cls_d = cls.Dereference() if cls.TypeIsPointerType() else cls
-                    name_val = cls_d.GetChildMemberWithName("$name")
-                    if name_val and name_val.IsValid():
-                        name_addr = name_val.GetValueAsUnsigned()
-                        if name_addr:
-                            name_err = lldb.SBError()
-                            name_str = process.ReadCStringFromMemory(name_addr, 256, name_err)
-                            if (name_err.Success() or not name_err.Fail()) and name_str:
-                                label = maybe_demangle(name_str)
-                                return f"<{label} object at {ptr}>"
-        except Exception:
-            pass
-        return None
-    except Exception:
-        return None
 
 
 def cmd_break(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecutionContext, result: lldb.SBCommandReturnObject, _internal_dict=None) -> None:

@@ -105,7 +105,8 @@ data LiftX                      = LiftX {
                                     freemapX  :: [(Name,[Name])],
                                     quantmapX :: [(Name,[TVar])],
                                     namemapX  :: [(Name,Name)],
-                                    constcontX :: [(Name,(Expr,Expr))]
+                                    constcontX :: [(Name,(Expr,Expr))],
+                                    placeX    :: SrcLoc                     -- of the statement around
                                   }
                                   deriving (Eq,Show)
 
@@ -115,7 +116,7 @@ instance Pretty (Name, [Name]) where
     pretty (n,ns)               = pretty n <+> braces (commaSep pretty ns)
 
 
-liftEnv env0                    = setX env0 LiftX{ ctxtX = OnTop, localsX = [], freemapX = [], quantmapX = [], namemapX = [], constcontX = [] }
+liftEnv env0                    = setX env0 LiftX{ ctxtX = OnTop, localsX = [], freemapX = [], quantmapX = [], namemapX = [], constcontX = [], placeX = NoLoc }
 
 ctxt env                        = ctxtX $ envX env
 
@@ -196,6 +197,7 @@ instance (Lift a, EnvOf a, Vars a) => Lift [a] where
       | otherwise                       = (:) <$> ll env a <*> ll env1 as
       where env1                        = define (envOf a) env
 
+-- A closure is where its lambda is, or else where the statement with it is
 llSuite env []                          = return []
 llSuite env (Decl l ds : ss)
   | ctxt env == InDef                   = do ns <- zip fs <$> mapM (newName . nstr) (bound ds)
@@ -218,14 +220,15 @@ llSuite env (Decl l ds : ss)
         funfree0                        = [ (dname d, nub $ free d) | d@Def{} <- ds ]
         fs                              = dom funfree0
         env1                            = define (envOf ds) env
-llSuite env (s : ss)
+llSuite env0 (s : ss)
   | ctxt env == InDef                   = (:) <$> ll env s <*> llSuite (extLocals s env1) ss
   | ctxt env == InClass                 = (:) <$> ll env s <*> llSuite env1 ss
   | ctxt env == OnTop                   = do s' <- ll env s
                                              ds <- liftedToTop
                                              ss' <- llSuite env1 ss
                                              return $ if null ds then s':ss' else Decl l0 ds : s' : ss'
-  where env1                            = define (envOf s) env
+  where env                             = modX env0 $ \x -> x{ placeX = if sloc s == NoLoc then placeX x else sloc s }
+        env1                            = define (envOf s) env
 
 
 instance Lift Stmt where
@@ -279,13 +282,14 @@ closureConvert env lambda t0 vts0 es    = do (_,_,closures) <- get
                                              n <- case M.lookup (prstr key) closures >>= lookup key of
                                                Just n -> return n
                                                Nothing -> do n <- newName (nstr $ noq basename)
-                                                             liftToTop [Class l0 n q bases body NoDec Nothing]
+                                                             liftToTop [Class place n q bases body NoDec Nothing]
                                                              modify (\(ds,supply,cs) -> (ds,supply,M.insertWith (++) (prstr key) [(key,n)] cs))
                                                              return n
                                              return $ eCall (tApp (eVar n) (map tVar $ qbound q)) es
   where q                               = quantScope env
         s                               = selfScopeSubst env
-        Lambda _ p _ e fx               = vsubst s lambda
+        Lambda l p _ e fx               = vsubst s lambda
+        place                           = if l == NoLoc then placeX (envX env) else l
         t1                              = vsubst s t0
         cBase                           = conv $ closureCon fx (prowOf p) t1
         basename                        = tcname cBase
@@ -341,7 +345,7 @@ instance Lift Expr where
                                              cont' <- llSub env cont
                                              return $ eCall (tApp (eQVar primCONSTCONT) [conv $ typeOf env val]) [val',cont']
     ll env e
-      | Just (e',vts) <- freefun env e  = closureConvert env (Lambda l0 par KwdNIL (call e' vts) fx) t vts (map (eVar . fst) vts )
+      | Just (e',vts) <- freefun env e  = closureConvert env (Lambda (loc e) par KwdNIL (call e' vts) fx) t vts (map (eVar . fst) vts )
       where par                         = pPar paramNames p
             call e' vts                 = Call l0 e' (addArgs vts $ pArg par) KwdNil
             TFun _ fx p _ t             = typeOf env e
@@ -374,7 +378,7 @@ instance Lift Expr where
     ll env (Async l e)                  = do e' <- ll env e
                                              captured <- newName "action"
                                              let call = Call l0 (eDot (eVar captured) attr_asyn_) (pArg par) KwdNil
-                                             closureConvert env (Lambda l0 par KwdNIL call fxCom)
+                                             closureConvert env (Lambda l par KwdNIL call fxCom)
                                                                (tMsg t) [(captured,typeOf env e)] [e']
       where par                         = pPar paramNames p
             TFun _ fx p _ t             = typeOf env e
@@ -420,10 +424,10 @@ instance Lift Expr where
 llDot env l e n ts
   | closedType env e0                   = Dot l <$> llSub env e <*> pure n
   | Var _ x <- e,
-    NClass{} <- findQName x env         = closureConvert env (Lambda l0 par KwdNIL (calldot x n) fx) t [] []
+    NClass{} <- findQName x env         = closureConvert env (Lambda l par KwdNIL (calldot x n) fx) t [] []
   | otherwise                           = do e' <- llSub env e
                                              x <- newName "obj"
-                                             closureConvert env (Lambda l0 par KwdNIL (calldot (NoQ x) n) fx) t [(x,t')] [e']
+                                             closureConvert env (Lambda l par KwdNIL (calldot (NoQ x) n) fx) t [(x,t')] [e']
   where par                             = pPar paramNames p
         TFun _ fx p _ t                 = typeOf env e0
         calldot x n                     = Call l0 (tApp (eDot (eQVar x) n) (conv ts)) (pArg par) KwdNil

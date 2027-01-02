@@ -23,6 +23,7 @@ B_NoneType generic_field_storageQ_HolderD___init__ (generic_field_storageQ_Holde
 }
 #line 14 "test/src/generic_field_storage.act"
 B_NoneType generic_field_storageQ_HolderD_set (generic_field_storageQ_Holder self, $WORD x) {
+    #line 15 "test/src/generic_field_storage.act"
     ACTON_STORE_ATTR(((generic_field_storageQ_Holder)(self)), item, x);
     return B_None;
 }
@@ -73,6 +74,7 @@ int64_t generic_field_storageQ_IntHolderD_read (generic_field_storageQ_IntHolder
 }
 #line 24 "test/src/generic_field_storage.act"
 B_NoneType generic_field_storageQ_IntHolderD_bump (generic_field_storageQ_IntHolder self) {
+    #line 25 "test/src/generic_field_storage.act"
     ACTON_STORE_ATTR(((generic_field_storageQ_IntHolder)(self)), item, toB_int((((int64_t)(((B_int)((generic_field_storageQ_IntHolder)(self))->item)->val + 1LL)))));
     return B_None;
 }
@@ -224,8 +226,11 @@ B_NoneType generic_field_storageQ_FlagsD___init__ (generic_field_storageQ_Flags 
 }
 #line 47 "test/src/generic_field_storage.act"
 bool generic_field_storageQ_FlagsD_both (generic_field_storageQ_Flags self) {
+    #line 48 "test/src/generic_field_storage.act"
     bool V_Holder_121 = ((B_bool)((generic_field_storageQ_Flags)(self))->a)->val;
+    #line 48 "test/src/generic_field_storage.act"
     bool V_Holder_122 = ((V_Holder_121) ? ((B_bool)((generic_field_storageQ_Flags)(self))->b)->val : V_Holder_121);
+    #line 48 "test/src/generic_field_storage.act"
     bool N_tmp = V_Holder_122;
     #line 48 "test/src/generic_field_storage.act"
     return N_tmp;

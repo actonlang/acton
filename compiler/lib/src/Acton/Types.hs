@@ -902,7 +902,7 @@ instance InfEnv Stmt where
 
     infEnv env (Delete l targ)          = do (cs0,t0,e0,tg) <- infTarg env targ
                                              (cs1,stmt) <- del t0 e0 tg
-                                             return (cs0++cs1, [], stmt)
+                                             return (cs0++cs1, [], atLoc l stmt)
       where del t0 e0 (TgVar n)         = do return ( Cast (locinfo l 35) env tNone t0 : [], sAssign (pVar' n) eNone)
             del t0 e0 (TgIndex ix)      = do ti <- newUnivar env
                                              (cs,ix) <- inferSub env ti ix
@@ -920,7 +920,7 @@ instance InfEnv Stmt where
                                              t <- newUnivar env
                                              (cs1,e) <- inferSub env t e
                                              (cs2,stmt) <- asgn t0 t e0 e tg
-                                             return (cs0++cs1++cs2, [], stmt)
+                                             return (cs0++cs1++cs2, [], atLoc l stmt)
       where asgn t0 t e0 e (TgVar n)    = do tryUnify env (locinfo l 40) t0 t
                                              return ( [], sAssign (pVar' n) e )
             asgn t0 t e0 e (TgIndex ix) = do ti <- newUnivar env
@@ -944,7 +944,7 @@ instance InfEnv Stmt where
                                              w <- newWitness
                                              (ss,x) <- mkvar t0 e0
                                              (cs2,stmt) <- aug t0 t x (dotCall w kw) e tg
-                                             return ( Proto (locinfo l 45) env w t proto : cs0++cs1++cs2, [], withLocal ss stmt )
+                                             return ( Proto (locinfo l 45) env w t proto : cs0++cs1++cs2, [], atLoc l (withLocal ss stmt) )
       where oper t MultA                = (pTimes t,  imulKW)
             oper t DivA                 = (pDiv t,    itruedivKW)
             oper _ PlusA                = (pPlus,     iaddKW)

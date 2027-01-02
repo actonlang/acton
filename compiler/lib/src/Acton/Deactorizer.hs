@@ -89,7 +89,7 @@ instance Deact a => Deact [a] where
 deactSuite env []                   = return []
 deactSuite env (s : ss)             = do s' <- deact (setSampled ns env) s
                                          ss' <- deactSuite env1 ss
-                                         return (samples ++ s' : ss')
+                                         return (map (atLoc (sloc s)) (samples ++ [s']) ++ ss')
   where env1                        = define (envOf s) env
         ns                          = nub $ stvars env `intersect` lamfree s
         samples                     = [ sAssign (pVar n $ typeOf env (eVar n)) (eDot (eVar selfKW) n) | n <- ns ]
@@ -124,7 +124,7 @@ instance Deact Stmt where
             t                       = tFun fxProc posNil kwdNil t2
             prim                    = if now then primAFTER_NOWf else primAFTERf
     deact env (Decl l ds)           = do ds1 <- deact env1 ds
-                                         return $ Decl l $ ds1 ++ [ newact env1 n q p Nothing | Actor _ n q (ActorParams _ p _) _ _ _ _ _ <- ds,
+                                         return $ Decl l $ ds1 ++ [ newact env1 l n q p Nothing | Actor l n q (ActorParams _ p _) _ _ _ _ _ <- ds,
                                                                                               not (abstractActor env1 $ NoQ n) ]
       where env1                    = define (envOf ds) env
     deact env (Signature l ns t d)  = return $ Signature l ns t d
@@ -138,7 +138,7 @@ instance Deact Decl where
                                          super <- traverse (deactActorInitializer initializerEnv (head us)) ini
                                          inits1 <- initialize initializerEnv initializers
                                          decls1 <- deactSuite (define (envOf inits) env1) decls
-                                         let _init_ = Def l0 initKW [] (addSelfPar params) KwdNIL (Just tNone) (copies++prelude1++map sExpr (maybe [] (:[]) super)++inits1++[sReturn eNone]) NoDec fxCom Nothing
+                                         let _init_ = Def l initKW [] (addSelfPar params) KwdNIL (Just tNone) (copies++prelude1++map sExpr (maybe [] (:[]) super)++inits1++[sReturn eNone]) NoDec fxCom Nothing
                                              decls2 = [ Decl l $ map deactMeth ds | Decl l ds <- decls1 ]
                                          return $ Class l n q bases (propsigs ++ requirements ++ [Decl l0 [_init_]] ++ decls2 ++ wraps) fin ddoc
       where env1                    = setActor wrapped stvars locals captures $ define (envOf params ++ abstractScope) $ define (unSig inherited) $ define [(selfKW, NVar t0)] $ defineTVars q env
@@ -217,11 +217,11 @@ instance Deact Decl where
                                     = Def l n' q (addSelfPar p) KwdNIL t b d fx ddoc
               where n'              = if n `elem` wrapped then localName n else n
 
-            wraps                   = fromTEnv externalRequirements ++ [ wrap n q p t | Def _ n q p KwdNIL (Just t) _ _ _ _ <- wrapdefs ]
+            wraps                   = fromTEnv externalRequirements ++ [ wrap l n q p t | Def l n q p KwdNIL (Just t) _ _ _ _ <- wrapdefs ]
 
-            wrap n q p t            = Decl l0 [Def l0 n q (addSelfPar p) KwdNIL (Just t) [ret] NoDec fxAction Nothing]
+            wrap l n q p t          = Decl l [Def l n q (addSelfPar p) KwdNIL (Just t) [ret] NoDec fxAction Nothing]
               where ret             = sReturn $ eCall (tApp (eQVar primASYNCf) [t]) [self,lam]
-                    lam             = Lambda l0 PosNIL KwdNIL (eCallP (tApp (eDot self $ localName n) (map tVar $ qbound q)) (pArg p)) fxProc
+                    lam             = Lambda l PosNIL KwdNIL (eCallP (tApp (eDot self $ localName n) (map tVar $ qbound q)) (pArg p)) fxProc
                     self            = eVar selfKW
 
     deact env (Def l n q p KwdNIL (Just t) b d fx ddoc)
@@ -264,7 +264,7 @@ deactActorInitializer env parent = lower . trans Acton.Transform.env0
 
 -- Every constructor is a direct call. The outermost call owns the shared
 -- construction context; a nested failure invalidates that entire context.
-newact env n q p ddoc               = Def l0 (newactName n) q p KwdNIL (Just t) body NoDec fxCom ddoc
+newact env l n q p ddoc             = Def l (newactName n) q p KwdNIL (Just t) body NoDec fxCom ddoc
   where t                           = tCon $ TC (NoQ n) (map tVar $ qbound q)
         x                           = eVar g_act
         parent                      = Internal NormPass (packText "construction_parent") 0
@@ -391,8 +391,8 @@ deactCall env l (TApp _ (Var _ n) ts) (PosArg self (PosArg e PosNil))
     Just e' <- sealedMeth env e     = return e'
   | n == primWRAP                   = do e <- deact env e
                                          self <- deact env self
-                                         let lam = Lambda l0 PosNIL KwdNIL (eCallP e (pArg ps)) fxProc
-                                         return $ Lambda l0 ps KwdNIL (eCall (tApp (eQVar primASYNCf) [t]) [self,lam]) fxAction
+                                         let lam = Lambda l PosNIL KwdNIL (eCallP e (pArg ps)) fxProc
+                                         return $ Lambda l ps KwdNIL (eCall (tApp (eQVar primASYNCf) [t]) [self,lam]) fxAction
   where TFun _ fx p _ t             = typeOf env e
         ps                          = pPar paramNames p
 deactCall env l e as = do

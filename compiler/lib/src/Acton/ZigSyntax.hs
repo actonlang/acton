@@ -12,6 +12,9 @@
 --
 -- For that it looks at the statements after a variable before it writes the
 -- variable, and at the names of the whole file before it writes the file.
+--
+-- With the text of a file come the places in the Acton source that its lines
+-- come from.
 module Acton.ZigSyntax where
 
 import Control.Monad (mfilter)
@@ -19,6 +22,7 @@ import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.List (dropWhileEnd, foldl', intercalate, isPrefixOf, partition, tails)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
+import Utils (SrcLoc(..))
 
 -- | A name. One that holds a $ is made up by the compiler, so that no name of
 -- Acton equals it, and gets a plain name that nothing else in its file has.
@@ -63,6 +67,8 @@ data Stmt                           = Local Ident (Maybe Expr) Expr         -- a
                                                                             -- the name of its value, and of what each round adds 1 to
                                     | For [(Expr,Bool,Ident)] Stmt          -- the name of each item, or (True) of its address
                                     | Switch Expr [(Expr,Maybe Ident,Expr)]
+                                    | Line SrcLoc                           -- where those after it come from, and as the first in a
+                                                                            -- function also the function itself
                                     deriving (Eq)
 
 data Decl                           = Const Bool Ident Expr                 -- whether it is pub
@@ -196,6 +202,7 @@ inStmt s                            = case s of
                                         While e x i b -> map Declares (maybe [] pure x) ++ map Changes (maybe [] pure i) ++ inExpr e ++ inSuite b
                                         For xs b -> concat [ Declares x : inExpr e | (e,_,x) <- xs ] ++ inStmt b
                                         Switch e ps -> inExpr e ++ concat [ map Declares (maybe [] pure x) ++ inExpr b | (_,x,b) <- ps ]
+                                        Line _ -> []
   where stored (Id x)               = Just x
         stored (Dot a _)            = stored a
         stored _                    = Nothing
@@ -240,6 +247,7 @@ settle ss                           = (concat mentions, rows)
         step (Local x _ e) (ms, r, after)
           | not (used after x), effectless e
                                     = (ms, r, after)
+        step (Line _) (ms, [], after) = (ms, [], after)
         step s (ms, r, after)       = let m = inStmt s in (m : ms, (s,after) : r, foldl' note after m)
         open xs
           | (b, Do (Block Nothing inner)) : _ <- [ (init xs, last xs) | not (null xs) ]
@@ -361,18 +369,18 @@ primitive s                         = s `elem` ["bool", "usize", "isize", "void"
 
 -- Text ------------------------------------------------------------------------
 
--- | The text of the Zig file of a module. It imports other modules by their
--- names, as base/codegen.zig sets it up.
-moduleFile                          :: [Decl] -> String
+-- | The Zig file of a module. It imports other modules by their names, as
+-- base/codegen.zig sets it up.
+moduleFile                          :: [Decl] -> File
 moduleFile                          = file False
 
--- | The text of the declaration file of a module, which finds the other modules
--- in acton_decls
-declarationFile                     :: [Decl] -> String
+-- | The declaration file of a module, which finds the other modules in
+-- acton_decls
+declarationFile                     :: [Decl] -> File
 declarationFile                     = file True
 
-file                                :: Bool -> [Decl] -> String
-file shared ds                      = decls ns 0 (concatMap header ds) (if null (exports ds) then "" else '\n' : foldr (.) id (map (decl ns 0) (exports ds)) "")
+file                                :: Bool -> [Decl] -> File
+file shared ds                      = written (decls ns 0 (concatMap header ds) . (if null (exports ds) then id else newline . foldr (.) id (map (decl ns 0) (exports ds))))
   where ns                          = namesFor shared ds
         header This                 = [ Const False ownName (at "This" []) | ownName `Map.member` plain ns ]
         header Imports              = [ Const False a (imported m) | (m,a) <- uncurry (++) (partition ((== builtinModule) . fst) (Map.toAscList (modules ns))) ]
@@ -389,17 +397,55 @@ exports ds                          = concatMap found ds
         found (Const _ _ (Struct _ ms)) = exports ms
         found _                     = []
 
-type Text                           = ShowS
+-- | The text of a file, and for each of its lines the place in the source that
+-- it comes from
+data File                           = File { text :: String, places :: [SrcLoc] }
+
+-- | What a file is written of
+data Piece                          = Str String                            -- without a line break
+                                    | Newline
+                                    | Place SrcLoc                          -- of the lines from here on
+                                    | Enter                                 -- what sets a place up to the matching Leave
+                                    | Leave                                 -- does so only for the lines between them
+
+type Text                           = [Piece] -> [Piece]
+
+written                             :: Text -> File
+written t                           = File { text = concatMap chars pieces, places = go NoLoc [] pieces }
+  where pieces                      = t []
+        chars (Str s)               = s
+        chars Newline               = "\n"
+        chars _                     = ""
+        go l ls (p : ps)            = case p of
+                                        Str _ -> go l ls ps
+                                        Newline -> l : go l ls ps
+                                        Place l' -> go l' ls ps
+                                        Enter -> go l (l:ls) ps
+                                        Leave -> go (head ls) (tail ls) ps
+        go _ _ []                   = []
 
 str                                 :: String -> Text
-str                                 = showString
+str s                               = (Str s :)
+
+newline                             :: Text
+newline                             = (Newline :)
+
+place                               :: SrcLoc -> Text
+place l                             = (Place l :)
+
+within                              :: Text -> Text
+within t                            = (Enter :) . t . (Leave :)
 
 sepBy                               :: String -> [Text] -> Text
 sepBy _ []                          = id
 sepBy s ts                          = foldr1 (\a b -> a . str s . b) ts
 
 line                                :: Int -> Text -> Text
-line ind t                          = str (replicate ind ' ') . t . str "\n"
+line ind t                          = str (replicate ind ' ') . t . newline
+
+-- Lines in braces, where ind is the indentation of the line with the braces
+braced                              :: Int -> Text -> Text
+braced ind t                        = str "{" . within (newline . t) . str (replicate ind ' ') . str "}"
 
 -- | The declarations but for the exports, with an empty line around each that
 -- has several lines
@@ -407,7 +453,7 @@ decls                               :: Names -> Int -> [Decl] -> Text
 decls ns ind ds                     = go False [ (tall d, decl ns ind d) | d <- ds, not (isExport d) ]
   where go _ []                     = id
         go _ [(_,t)]                = t
-        go _ ((a,t) : r@((b,_) : _)) = t . (if a || b then str "\n" else id) . go b r
+        go _ ((a,t) : r@((b,_) : _)) = t . (if a || b then newline else id) . go b r
         tall Fn{}                   = True
         tall (Const _ _ Struct{})   = True
         tall (Const _ _ Rows{})     = True
@@ -432,12 +478,13 @@ decl ns ind d                       = case d of
         list                        = sepBy ", " . map whole
 
 function                            :: Names -> Int -> String -> Ident -> [(Ident,Expr)] -> Bool -> Expr -> [Stmt] -> Text
-function ns ind before x ps c t b   = line ind (str before . str "fn " . name x . str "(" . sepBy ", " (map parameter ps) . str ")" .
-                                                str (if c then " callconv(.c) " else " ") . expr ns ind 0 t . str " {") .
-                                      budget .
-                                      foldr (.) id [ line (ind+4) (str "var " . name p . str " = " . name (original p) . str ";") | (p,_) <- ps, changed after p ] .
-                                      suite ns (ind+4) b .
-                                      line ind (str "}")
+function ns ind before x ps c t b   = within (foldr (.) id [ place l | Line l <- take 1 b ] .
+                                              line ind (str before . str "fn " . name x . str "(" . sepBy ", " (map parameter ps) . str ")" .
+                                                        str (if c then " callconv(.c) " else " ") . expr ns ind 0 t . str " {") .
+                                              budget .
+                                              foldr (.) id [ line (ind+4) (str "var " . name p . str " = " . name (original p) . str ";") | (p,_) <- ps, changed after p ] .
+                                              suite ns (ind+4) b .
+                                              line ind (str "}"))
   where name                        = str . ident ns
         mentions                    = inSuite b
         after                       = foldl' note Map.empty mentions
@@ -446,7 +493,7 @@ function ns ind before x ps c t b   = line ind (str before . str "fn " . name x 
         -- compiles one function, and counts each call of an inline function,
         -- also those that such a function calls, as one
         budget
-          | calls > 30              = line (ind+4) (str "@setEvalBranchQuota(" . shows (1000 + 30 * calls) . str ");")
+          | calls > 30              = line (ind+4) (str "@setEvalBranchQuota(" . str (show (1000 + 30 * calls)) . str ");")
           | otherwise               = id
         calls                       = length [ () | Called <- mentions ]
 
@@ -456,16 +503,17 @@ suite ns ind ss                     = foldr (.) id [ stmt ns ind after s | (s,af
 block                               :: Names -> Int -> [Stmt] -> Text
 block ns ind ss
   | null (snd (settle ss))          = str "{}"
-  | otherwise                       = str "{\n" . suite ns (ind+4) ss . str (replicate ind ' ') . str "}"
+  | otherwise                       = braced ind (suite ns (ind+4) ss)
 
 -- | Statement s, with the use that those after it make of variables
 stmt                                :: Names -> Int -> Use -> Stmt -> Text
 stmt ns ind after s                 = case s of
                                         Local x t e -> local x t e
+                                        Line l -> place l
                                         Do e@Block{} -> put (whole e)
-                                        Switch e ps -> put (str "switch (" . whole e . str ") {\n" . foldr (.) id (map prong ps) . str (replicate ind ' ') . str "}")
+                                        Switch e ps -> put (str "switch (" . whole e . str ") " . braced ind (foldr (.) id (map prong ps)))
                                         When bs els -> put (sepBy " else " [ condition "if" e . capture x . block ns ind b | (e,x,b) <- bs ] .
-                                                            (if null els then id else str " else " . block ns ind els))
+                                                            (if null (snd (settle els)) then id else str " else " . block ns ind els))
                                         While e x i b -> put (condition "while" e . capture x . maybe id (\n -> str ": (" . name n . str " += 1) ") i . block ns ind b)
                                         _ -> put (simple s . str ";")
   where put                         = line ind
@@ -498,14 +546,14 @@ stmt ns ind after s                 = case s of
 -- need or more: 0 for a whole one, which ends where the place does
 expr                                :: Names -> Int -> Int -> Expr -> Text
 expr ns ind need e
-  | level e < need                  = str "(" . text . str ")"
-  | otherwise                       = text
+  | level e < need                  = str "(" . bare . str ")"
+  | otherwise                       = bare
   where whole                       = expr ns ind 0
         operand                     = expr ns ind chain
         list                        = sepBy ", " . map whole
         braces []                   = str "{}"
         braces ts                   = str "{ " . sepBy ", " ts . str " }"
-        text                        = case e of
+        bare                        = case e of
                                         Id x -> str (ident ns x)
                                         Lit s -> str s
                                         Module m -> str (Map.findWithDefault (error ("Internal error: ZigSyntax: module " ++ m)) m (modules ns))
@@ -523,11 +571,11 @@ expr ns ind need e
                                         Enum x -> str "." . str (member ns x)
                                         Fields t fs -> maybe (str ".") whole t . braces [ str "." . str (member ns x) . str " = " . whole a | (x,a) <- fs ]
                                         Items es -> str "." . braces (map whole es)
-                                        Rows t es -> whole t . str "{\n" . foldr (.) id [ line (ind+4) (expr ns (ind+4) 0 a . str ",") | a <- es ] . str (replicate ind ' ') . str "}"
+                                        Rows t es -> whole t . braced ind (foldr (.) id [ line (ind+4) (expr ns (ind+4) 0 a . str ",") | a <- es ])
                                         FnType ts t -> str "fn (" . list ts . str ") callconv(.c) " . whole t
-                                        Struct w ds -> str w . str " {\n" . decls ns (ind+4) ds . str (replicate ind ' ') . str "}"
+                                        Struct w ds -> str w . str " " . braced ind (decls ns (ind+4) ds)
                                         Bits xs -> str "bitpack struct(u64) " . braces ([ str (member ns x) . str ": bool = false" | x <- xs ] ++
-                                                                                      [ str "_: u" . shows (64 - length xs) . str " = 0" | length xs < 64 ])
+                                                                                      [ str "_: u" . str (show (64 - length xs)) . str " = 0" | length xs < 64 ])
                                         Block l ss -> maybe id (\x -> str x . str ": ") l . block ns ind ss
                                         Break l a -> str "break" . maybe id (\x -> str " :" . str x) l . maybe id (\x -> str " " . whole x) a
                                         Continue -> str "continue"

@@ -137,10 +137,20 @@ module implementation hash and what else the back passes read:
   each `#line` directive (it differs from the module name only in a scratch
   build);
 - unless `--dbg-no-lines` is given, the source hash, since an edit that only
-  moves lines moves the `#line` directives.
+  moves lines moves the `#line` directives of C and the line map of Zig.
 
 All of these are in the `.tydb` header, so a cached module's expected tag is
 computed without reading its statements (`codegenTag`).
+
+Zig has no `#line`. The debug info of a module compiled through Zig gets the
+lines of the Acton source from its line map, `<module>.zig.lines`, which the
+back passes write next to the `.zig`, and before it. Its first line is the path
+of the source, as seen from the directory of the map. Each of the others has a
+line and a column of the source, as `12:5`, for the line of the `.zig` in the
+same position; `1:1` is for those that come from no place in particular. The
+bundled Zig looks for the map of every file it compiles and takes it into the
+hash of its cache. `--dbg-no-lines` removes the map, and the debug info then
+has the lines of the `.zig`.
 
 The `.h` declares only the names of the module's source, which the modules
 that import it use. The names that the compiler makes up, such as the

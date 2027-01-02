@@ -513,7 +513,7 @@ compileOptionsWith optimization = CompileOptions
         <*> flag True False (long "c-codegen" <> help "Generate and compile C instead of Zig")
         <*> switch (long "ccmd"         <> help "Show CC / LD commands")
         <*> switch (long "tydb"         <> help "Write .tydb directory to src file directory")
-        <*> switch (long "dbg-no-lines" <> help "Disable emission of C #line directives (for debugging codegen)")
+        <*> switch (long "dbg-no-lines" <> help "Give the debug info the lines of the generated code, not of the Acton source (for debugging codegen)")
         <*> switch (long "no-dbp"      <> help "Disable deferred back passes")
         <*> optimization
         <*> switch (long "only-build"   <> help "Only perform final build of .c files, do not compile .act files")

@@ -104,6 +104,7 @@ B_NoneType witness_forwardQ_PBD_ThingD___init__ (witness_forwardQ_PBD_Thing W_se
 }
 #line 23 "test/src/witness_forward.act"
 bool witness_forwardQ_PBD_ThingD_same (witness_forwardQ_PBD_Thing W_self, witness_forwardQ_Thing a, witness_forwardQ_Thing b) {
+    #line 25 "test/src/witness_forward.act"
     bool N_tmp = (((int64_t)((witness_forwardQ_Thing)(a))->n) == ((int64_t)((witness_forwardQ_Thing)(b))->n));
     #line 25 "test/src/witness_forward.act"
     return N_tmp;
@@ -115,6 +116,7 @@ int64_t witness_forwardQ_PBD_ThingD_total (witness_forwardQ_PBD_Thing W_self, wi
 }
 #line 28 "test/src/witness_forward.act"
 int64_t witness_forwardQ_PBD_ThingD_beta (witness_forwardQ_PBD_Thing W_self, witness_forwardQ_Thing self) {
+    #line 29 "test/src/witness_forward.act"
     int64_t N_1tmp = 1LL;
     #line 29 "test/src/witness_forward.act"
     return N_1tmp;
@@ -145,6 +147,7 @@ B_NoneType witness_forwardQ_PCD_ThingD___init__ (witness_forwardQ_PCD_Thing W_se
 }
 #line 32 "test/src/witness_forward.act"
 int64_t witness_forwardQ_PCD_ThingD_gamma (witness_forwardQ_PCD_Thing W_self, witness_forwardQ_Thing self) {
+    #line 33 "test/src/witness_forward.act"
     int64_t N_2tmp = 2LL;
     #line 33 "test/src/witness_forward.act"
     return N_2tmp;
