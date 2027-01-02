@@ -56,17 +56,33 @@ pub const c_values = .{
 // What this file uses of C
 pub const c = struct {
     pub extern var B_tupleG_methods: Class;
+    pub extern var B_IteratorG_methods: Class;
+    pub extern var B_ExceptionG_methods: Class;
+    pub extern var B_arrayG_methods: Class;
+    pub extern var B_bigintG_methods: Class;
+    pub extern var B_boolG_methods: Class;
+    pub extern var B_floatG_methods: Class;
+    pub extern var B_idictG_methods: Class;
+    pub extern var B_ilistG_methods: Class;
+    pub extern var B_isetG_methods: Class;
+    pub extern var B_setG_methods: Class;
     pub extern var B_strG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
+    pub extern var B_valueG_methods: Class;
+    pub extern var B_AssertionErrorG_methods: ErrorClass("B_AssertionError");
+    pub extern var B_MemoryErrorG_methods: ErrorClass("B_MemoryError");
+    pub extern var B_NotImplementedErrorG_methods: ErrorClass("B_NotImplementedError");
+    pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
+    pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
+    pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
+    pub extern var B_ZeroDivisionErrorG_methods: ErrorClass("B_ZeroDivisionError");
     pub extern var B_ShowD_BaseExceptionG_instance: Show;
     pub extern fn @"$RAISE"(e: *Exception) noreturn;
     pub extern fn @"$sync_try"(body: *const fn (Word) callconv(.c) c_int, ctx: Word, tag: *c_int) ?*Exception;
     pub extern fn @"$DROP"() void;
-    pub extern var B_ValueErrorG_methods: ErrorClass("B_ValueError");
-    pub extern var B_RuntimeErrorG_methods: ErrorClass("B_RuntimeError");
-    pub extern var B_OSErrorG_methods: ErrorClass("B_OSError");
-    pub extern fn @"$FORMAT"(format: [*:0]const u8, ...) *Str;
+    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
+    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
     pub extern var acton__allocator: Allocator;
+    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
     pub extern fn acton_malloc_class(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count1(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count2(size: usize) ?*anyopaque;
@@ -79,6 +95,8 @@ pub const c = struct {
     pub extern fn @"$step_deserialize"(state: *State) Word;
     pub extern fn actBytesUnfilled(len: i64) *Bytes;
     pub extern fn actStrFlatten(s: *Str) *Str;
+    pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
+    pub extern fn str_printed(s: *Str, n: c_int) *Str;
     pub extern fn actBytesFlatten(b: *Bytes) *Bytes;
     pub extern fn actBytesChunks(it: *Chunks, b: *Bytes) void;
     pub extern fn actChunkNext(it: *Chunks, p: *[*]const u8, n: *i64) bool;
@@ -108,6 +126,15 @@ pub const Chunks = @import("str.zig").Chunks;
 pub fn strData(s: *Str) []const u8 {
     const flat = if (s.bytes != null) s else c.actStrFlatten(s);
     return flat.bytes.?[0..@intCast(flat.nbytes)];
+}
+
+// The str that std.fmt prints args to by format: {s} for a C string or bytes,
+// {f} for a str
+pub fn strPrint(comptime format: []const u8, args: anytype) *Str {
+    const n = std.fmt.count(format, args);
+    const res = c.actStrUnfilled(0, @intCast(n));
+    _ = std.fmt.bufPrint(@constCast(res.bytes.?)[0..n], format, args) catch unreachable;
+    return c.str_printed(res, @intCast(n));
 }
 
 // The bytes of b, read from a flat copy, as actBytesFlat in str.h makes it,
@@ -190,12 +217,18 @@ pub const Ord = extern struct {
 pub const Hashable = extern struct {
     class: *const Methods("struct B_HashableG_class", extern struct {
         __eq__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
+        __ne__: *const fn (*Hashable, Word, Word) callconv(.c) bool,
+        hash: *const fn (*Hashable, Word, *Hasher) callconv(.c) ?*Opaque("struct B_NoneType"),
     }),
 
     pub const c_name = "struct B_Hashable";
 
     pub inline fn eq(w: *Hashable, a: Word, b: Word) bool {
         return w.class.method.__eq__(w, a, b);
+    }
+
+    pub inline fn hash(w: *Hashable, x: Word, h: *Hasher) void {
+        _ = w.class.method.hash(w, x, h);
     }
 };
 
@@ -403,6 +436,34 @@ pub const Actor = extern struct {
     pub const c_type = "struct B_Actor";
 };
 
+// struct B_Msg in rts/rts.h
+pub const Msg = extern struct {
+    class: *Class,
+    next: ?*Msg,
+    to: ?*anyopaque,
+    cont: ?*anyopaque,
+    waiting: ?*anyopaque,
+    value: ?*anyopaque,
+    // time_t
+    baseline: i64,
+    // $Lock
+    wait_lock: u8,
+    ready_us: u32,
+    globkey: i64,
+
+    pub const c_name = "struct B_Msg";
+    pub const c_fields = .{
+        .next = "$next",
+        .to = "$to",
+        .cont = "$cont",
+        .waiting = "$waiting",
+        .baseline = "$baseline",
+        .wait_lock = "$wait_lock",
+        .ready_us = "$ready_us",
+        .globkey = "$globkey",
+    };
+};
+
 // The start of an exception object, all of one without fields of its own. A
 // static one is a var: a raise statement calls $exceptionShow in
 // exceptions.zig, whose compare-exchange on exception_show faults on
@@ -423,20 +484,57 @@ pub fn staticStr(comptime s: []const u8) Str {
     return .{ .class = &c.B_strG_methods, .nbytes = s.len, .nchars = s.len, .bytes = s.ptr };
 }
 
-// Raises the exception of class with message, one object for every raise, as
-// STATIC_EXCEPTION in exceptions.h makes it. A class with fields of its own,
-// such as IndexError, needs a larger object.
-pub fn raise(comptime class: *Class, comptime message: []const u8) noreturn {
-    @branchHint(.cold);
-    const static = struct {
-        const str = staticStr(message);
-        var exception: Exception = .{
-            .class = class,
-            .error_message = &str,
-            .exception_show = &c.B_ShowD_BaseExceptionG_instance,
-        };
+// The builtin exceptions that Zig code raises, as in
+// ValueError.raise("n must not be negative, got {d}", .{n})
+pub const AssertionError = Raised(&c.B_AssertionErrorG_methods);
+pub const MemoryError = Raised(&c.B_MemoryErrorG_methods);
+pub const NotImplementedError = Raised(&c.B_NotImplementedErrorG_methods);
+pub const OSError = Raised(&c.B_OSErrorG_methods);
+pub const RuntimeError = Raised(&c.B_RuntimeErrorG_methods);
+pub const ValueError = Raised(&c.B_ValueErrorG_methods);
+pub const ZeroDivisionError = Raised(&c.B_ZeroDivisionErrorG_methods);
+
+// The raises of class, an ErrorClass
+fn Raised(comptime class: anytype) type {
+    return struct {
+        // Raises the exception with the message that std.fmt prints args to by
+        // format. Without args it is one object for every raise.
+        pub fn raise(comptime format: []const u8, args: anytype) noreturn {
+            @branchHint(.cold);
+            if (args.len > 0) {
+                raiseStr(strPrint(format, args));
+            } else {
+                const static = struct {
+                    var exception = object(std.fmt.comptimePrint(format, .{}));
+                };
+                c.@"$RAISE"(&static.exception);
+            }
+        }
+
+        // Raises a new exception with message, made as RAISE in common.h makes
+        // it
+        pub fn raiseStr(message: *Str) noreturn {
+            @branchHint(.cold);
+            const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), class, @sizeOf(Exception))));
+            _ = class.__init__(e, message);
+            // No write barrier: e is new and the witness is static (rts/wbar.h)
+            @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
+            c.@"$RAISE"(e);
+        }
+
+        // An exception for a static variable, with an ASCII message, as
+        // STATIC_EXCEPTION in exceptions.h makes it
+        pub fn object(comptime message: []const u8) Exception {
+            const static = struct {
+                const str = staticStr(message);
+            };
+            return .{
+                .class = &class.class,
+                .error_message = &static.str,
+                .exception_show = &c.B_ShowD_BaseExceptionG_instance,
+            };
+        }
     };
-    c.@"$RAISE"(&static.exception);
 }
 
 // Calls f(context), context a pointer, and gives the exception that it raises,
@@ -456,7 +554,7 @@ pub fn catching(context: anytype, comptime f: fn (@TypeOf(context)) void) ?*Exce
 }
 
 pub fn raiseNoMemory() noreturn {
-    raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
+    MemoryError.raise("memory allocation failed", .{});
 }
 
 // The start of the class struct of the exception name in the generated
@@ -469,39 +567,6 @@ fn ErrorClass(comptime name: []const u8) type {
         pub const c_start = "struct " ++ name ++ "G_class";
         pub const c_fields = .{ .class = "" };
     };
-}
-
-// Raises a new exception of class, an ErrorClass, with message, made as RAISE
-// in common.h makes it
-pub fn raiseNew(class: anytype, message: *Str) noreturn {
-    @branchHint(.cold);
-    const e: *Exception = @ptrCast(@alignCast(make(comptime kindOf(Exception), class, @sizeOf(Exception))));
-    _ = class.__init__(e, message);
-    // No write barrier: e is new and the witness is static (rts/wbar.h)
-    @atomicStore(?*const anyopaque, &e.exception_show, &c.B_ShowD_BaseExceptionG_instance, .seq_cst);
-    c.@"$RAISE"(e);
-}
-
-// Raises a new ValueError with message
-pub fn raiseValueError(message: *Str) noreturn {
-    raiseNew(&c.B_ValueErrorG_methods, message);
-}
-
-// Raises a new RuntimeError with message
-pub fn raiseRuntimeError(message: *Str) noreturn {
-    raiseNew(&c.B_RuntimeErrorG_methods, message);
-}
-
-// Raises a new OSError with message
-pub fn raiseOSError(message: *Str) noreturn {
-    raiseNew(&c.B_OSErrorG_methods, message);
-}
-
-// Raises a new ValueError with the ASCII message
-pub fn raiseValueErrorText(comptime message: []const u8) noreturn {
-    @branchHint(.cold);
-    const text = comptime staticStr(message);
-    raiseValueError(@constCast(&text));
 }
 
 // Allocation //////////////////////////////////////////////////////////////////
@@ -773,8 +838,9 @@ fn Holder(comptime p: anytype) type {
 // The exports of a list. An entry is .{ name, &value }, .{ prefix, T } for
 // every pub declaration of the type T by prefix ++ its name, a type with a list
 // c_exports of its own, or a list. A prefix leaves out the tags of T for
-// ../c_checker.zig, such as c_name, and what C cannot use: types, numbers
-// without a type and the functions without the calling convention of C.
+// ../c_checker.zig, such as c_name, what the list exports by a name of its own,
+// and what C cannot use: types, numbers without a type and the functions
+// without the calling convention of C.
 pub fn exports(comptime list: anytype) []const Export {
     comptime var out: []const Export = &.{};
     inline for (list) |e| {
@@ -784,7 +850,7 @@ pub fn exports(comptime list: anytype) []const Export {
         } else if (@typeInfo(E) == .@"struct" and e.len == 2 and isName(@TypeOf(e[0]))) {
             if (@TypeOf(e[1]) == type) {
                 for (std.meta.declarations(e[1])) |n| {
-                    if (!std.mem.startsWith(u8, n, "c_") and isForC(@TypeOf(@field(e[1], n))))
+                    if (!std.mem.startsWith(u8, n, "c_") and isForC(@TypeOf(@field(e[1], n))) and !isListed(list, &@field(e[1], n)))
                         out = out ++ [_]Export{.{ .name = e[0] ++ n, .holder = Holder(&@field(e[1], n)) }};
                 }
             } else {
@@ -795,6 +861,14 @@ pub fn exports(comptime list: anytype) []const Export {
         }
     }
     return out;
+}
+
+// Whether a list has an entry .{ name, p }
+fn isListed(comptime list: anytype, comptime p: anytype) bool {
+    inline for (list) |e| {
+        if (@typeInfo(@TypeOf(e)) == .@"struct" and e.len == 2 and @TypeOf(e[1]) == @TypeOf(p) and e[1] == p) return true;
+    }
+    return false;
 }
 
 fn isForC(comptime T: type) bool {
@@ -820,12 +894,6 @@ fn isName(comptime T: type) bool {
 // library. ../c_checks.zig reads the lists itself.
 pub fn exportAll(comptime file: type) void {
     if (!@hasDecl(@import("root"), "acton_base")) return;
-    exportList(file.c_exports);
-}
-
-// Exports what a list names. The Zig root of a library outside base calls it
-// with the list c_exports of each <module>.ext.zig that the root imports.
-pub fn exportList(comptime list: anytype) void {
     @setEvalBranchQuota(100_000);
-    for (exports(list)) |e| @export(e.holder.ptr, .{ .name = e.name });
+    for (exports(file.c_exports)) |e| @export(e.holder.ptr, .{ .name = e.name });
 }

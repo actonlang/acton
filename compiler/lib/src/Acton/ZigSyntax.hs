@@ -45,7 +45,7 @@ data Expr                           = Id Ident                              -- a
                                     | If Expr Expr Expr
                                     | Enum Ident                            -- .name
                                     | Fields (Maybe Expr) [(Ident,Expr)]    -- T{ .name = e } or .{ .name = e }
-                                    | Items [Expr]                          -- .{ e, e }
+                                    | Items [Expr]                          -- .{ e, e } or .{e}
                                     | Rows Expr [Expr]                      -- T{ e, e }, each on a line of its own
                                     | FnType [Expr] Expr                    -- a function with the calling convention of C
                                     | Struct String [Decl]                  -- a type, with the words in front of its members
@@ -73,6 +73,7 @@ data Stmt                           = Local Ident (Maybe Expr) Expr         -- a
 
 data Decl                           = Const Bool Ident Expr                 -- whether it is pub
                                     | Var Ident Expr Expr
+                                    | Object Ident Expr [(Ident,Expr)]      -- a constant of a struct type, by its fields
                                     | Field Ident Expr
                                     | Fn String Ident [(Ident,Expr)] Bool Expr [Stmt]
                                                                             -- the words in front, the parameters, whether C calls it, its result
@@ -194,7 +195,8 @@ addressed _                         = Nothing
 inStmt                              :: Stmt -> [Mention]
 inStmt s                            = case s of
                                         Local x t e -> Declares x : maybe [] inExpr t ++ inExpr e
-                                        Set xs e -> [ Changes x | Just x <- map stored xs ] ++ concatMap inExpr xs ++ inExpr e
+                                        -- A variable whose field is set holds a pointer, so it stays the same
+                                        Set xs e -> [ Changes x | Id x <- xs ] ++ concatMap inExpr xs ++ inExpr e
                                         Discard e -> inExpr e
                                         Do e -> inExpr e
                                         When bs els -> concat [ map Declares (maybe [] pure x) ++ inExpr e ++ inSuite b | (e,x,b) <- bs ] ++ inSuite els
@@ -203,14 +205,12 @@ inStmt s                            = case s of
                                         For xs b -> concat [ Declares x : inExpr e | (e,_,x) <- xs ] ++ inStmt b
                                         Switch e ps -> inExpr e ++ concat [ map Declares (maybe [] pure x) ++ inExpr b | (_,x,b) <- ps ]
                                         Line _ -> []
-  where stored (Id x)               = Just x
-        stored (Dot a _)            = stored a
-        stored _                    = Nothing
 
 inDecl                              :: Decl -> [Mention]
 inDecl d                            = case d of
                                         Const _ x e -> Declares x : inExpr e
                                         Var x t e -> Declares x : inExpr t ++ inExpr e
+                                        Object x t fs -> Declares x : inExpr t ++ concat [ Member f : inExpr e | (f,e) <- fs ]
                                         Field x t -> Member x : inExpr t
                                         Fn _ x ps _ t b -> let (ms, _) = settle b
                                                                after = foldl' note Map.empty ms
@@ -457,6 +457,7 @@ decls ns ind ds                     = go False [ (tall d, decl ns ind d) | d <- 
         tall Fn{}                   = True
         tall (Const _ _ Struct{})   = True
         tall (Const _ _ Rows{})     = True
+        tall Object{}               = True
         tall Comptime{}             = True
         tall _                      = False
         isExport Export{}           = True
@@ -466,6 +467,9 @@ decl                                :: Names -> Int -> Decl -> Text
 decl ns ind d                       = case d of
                                         Const pub x e -> line ind (str (if pub then "pub const " else "const ") . name x . str " = " . whole e . str ";")
                                         Var x t e -> line ind (str "var " . name x . str ": " . whole t . str " = " . whole e . str ";")
+                                        Object x t fs -> line ind (str "const " . name x . str ": " . whole t . str " = .{") .
+                                                         foldr (.) id [ line (ind+4) (str "." . str (member ns f) . str " = " . whole e . str ",") | (f,e) <- fs ] .
+                                                         line ind (str "};")
                                         Field x t -> line ind (str (member ns x) . str ": " . whole t . str ",")
                                         Fn before x ps c t b -> function ns ind before x ps c t b
                                         Extern x ts t -> line ind (str "extern fn " . name x . str "(" . list ts . str ") callconv(.c) " . whole t . str ";")
@@ -570,6 +574,7 @@ expr ns ind need e
                                         If a b c -> str "if (" . whole a . str ") " . expr ns ind 1 b . str " else " . whole c
                                         Enum x -> str "." . str (member ns x)
                                         Fields t fs -> maybe (str ".") whole t . braces [ str "." . str (member ns x) . str " = " . whole a | (x,a) <- fs ]
+                                        Items [e] -> str ".{" . whole e . str "}"
                                         Items es -> str "." . braces (map whole es)
                                         Rows t es -> whole t . braced ind (foldr (.) id [ line (ind+4) (expr ns (ind+4) 0 a . str ",") | a <- es ])
                                         FnType ts t -> str "fn (" . list ts . str ") callconv(.c) " . whole t

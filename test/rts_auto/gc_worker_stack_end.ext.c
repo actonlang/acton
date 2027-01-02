@@ -4,7 +4,7 @@
 void gc_worker_stack_endQ___ext_init__(void) {}
 
 #ifdef __GLIBC__
-// pthread.h declares it only with _GNU_SOURCE, which the generated C file
+// pthread.h declares it only with _GNU_SOURCE, which the generated .native.c
 // that includes this one does not define
 int pthread_getattr_np(pthread_t thread, pthread_attr_t *attr);
 

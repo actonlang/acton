@@ -118,13 +118,10 @@ pub const c = struct {
     pub extern fn @"$char_no"(s: *Str, i: i64) i64;
     pub extern fn B_dictG_new(hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
-    pub extern var B_HashableD_strG_witness: *HashableStr;
+    pub extern var B_HashableD_strG_instance: Hashable;
     pub extern fn stdQ_reQ_MatchG_new(pattern: *Str, string: *Str, start_pos: i64, end_pos: i64, group: *List, named_group: *Dict) *Match;
 };
 
-const HashableStr = common.Opaque("struct B_HashableD_str");
-
-fn extInit() callconv(.c) void {}
 
 // Compiled code //////////////////////////////////////////////////////////////
 
@@ -140,7 +137,7 @@ const Code = opaque {
         return code orelse {
             var message: [256]u8 = undefined;
             _ = c.pcre2_get_error_message_8(err, &message, message.len);
-            common.raiseValueError(common.c.@"$FORMAT"("regex compilation failed at offset %zu: %s", offset, &message));
+            common.ValueError.raise("regex compilation failed at offset {d}: {s}", .{ offset, std.mem.sliceTo(&message, 0) });
         };
     }
 
@@ -224,21 +221,21 @@ const MatchData = opaque {
             rc = c.pcre2_match_8(code, subject.ptr, subject.len, start, no_utf_check | no_jit, data, null);
         if (rc == error_nomatch) return null;
         if (rc == error_nomemory) common.raiseNoMemory();
-        if (rc < 0) common.raiseRuntimeError(common.c.@"$FORMAT"("PCRE2 matching error: %d", rc));
-        if (rc == 0) common.raise(&common.c.B_RuntimeErrorG_methods.class, "ovector was not big enough for all captured substrings");
+        if (rc < 0) common.RuntimeError.raise("PCRE2 matching error: {d}", .{rc});
+        if (rc == 0) common.RuntimeError.raise("ovector was not big enough for all captured substrings", .{});
 
         const spans = @as([*]const Span, @ptrCast(c.pcre2_get_ovector_pointer_8(data)))[0..@intCast(rc)];
         // A subroutine using \K inside an assertion can produce a reversed or
         // backward whole-match span on older PCRE2 versions. It cannot be used
         // for forward scanning or replacement. Captures may precede group 0.
         if (spans[0].start < start or spans[0].end < spans[0].start)
-            common.raise(&common.c.B_ValueErrorG_methods.class, "matched substring starts before the search position or ends before it starts");
+            common.ValueError.raise("matched substring starts before the search position or ends before it starts", .{});
         // This also checks named groups and captures that count and replace
         // do not otherwise use
         for (spans) |span| {
             if (span.start == unset or span.end == unset) continue;
             if (!isBoundary(subject, span.start) or !isBoundary(subject, span.end))
-                common.raise(&common.c.B_ValueErrorG_methods.class, "matched substring starts or ends inside a character");
+                common.ValueError.raise("matched substring starts or ends inside a character", .{});
         }
         return spans;
     }
@@ -246,8 +243,8 @@ const MatchData = opaque {
 
 // The byte offset of start_pos, the index of a char, in text
 fn startOffset(text: *Str, start_pos: i64) usize {
-    if (start_pos < 0) common.raise(&common.c.B_ValueErrorG_methods.class, "PCRE2 matching failed: negative start_pos");
-    if (start_pos > text.nchars) common.raise(&common.c.B_ValueErrorG_methods.class, "start position is greater than string length");
+    if (start_pos < 0) common.ValueError.raise("PCRE2 matching failed: negative start_pos", .{});
+    if (start_pos > text.nchars) common.ValueError.raise("start position is greater than string length", .{});
     return @intCast(c.@"$byte_no"(text, start_pos));
 }
 
@@ -277,7 +274,7 @@ const Search = struct {
         const groups = List.sized(@intCast(spans.len));
         for (spans) |span| groups.append(span.str(subject));
 
-        const named = c.B_dictG_new(@ptrCast(@alignCast(c.B_HashableD_strG_witness)), null, null);
+        const named = c.B_dictG_new(&c.B_HashableD_strG_instance, null, null);
         const names = s.code.info(u32, info_namecount).?;
         if (names > 0) {
             const size = s.code.info(u32, info_nameentrysize).?;
@@ -386,7 +383,7 @@ pub const Pattern = extern struct {
     }
 
     // Frees _code with self
-    pub fn _register_finalizer(self: *Pattern) callconv(.c) ?*NoneType {
+    pub fn _register_finalizer(self: *Pattern) ?*NoneType {
         c.GC_register_finalizer_no_order(self, finalize, self._code, null, null);
         return null;
     }
@@ -405,7 +402,7 @@ pub const Pattern = extern struct {
         return fresh;
     }
 
-    pub fn _match(self: *Pattern, string: *Str, start_pos: i64) callconv(.c) ?*Match {
+    pub fn _match(self: *Pattern, string: *Str, start_pos: i64) ?*Match {
         const text = flat(string);
         const start = startOffset(text, start_pos);
         var s: Search = .{ .code = self.compiled(), .pattern = self.pattern, .text = text, .start = start };
@@ -415,14 +412,14 @@ pub const Pattern = extern struct {
         return s.result;
     }
 
-    pub fn count(self: *Pattern, string: *Str) callconv(.c) i64 {
+    pub fn count(self: *Pattern, string: *Str) i64 {
         var s: Scan = .{ .code = self.compiled(), .text = flat(string) };
         s.run();
         common.reachable(self);
         return s.count;
     }
 
-    pub fn replace(self: *Pattern, string: *Str, replacement: *Str) callconv(.c) *Str {
+    pub fn replace(self: *Pattern, string: *Str, replacement: *Str) *Str {
         var s: Scan = .{ .code = self.compiled(), .text = flat(string), .replacement = replacement };
         s.run();
         common.reachable(self);
@@ -430,13 +427,13 @@ pub const Pattern = extern struct {
     }
 };
 
-pub fn _compile(pattern: *Str) callconv(.c) *anyopaque {
+pub fn _compile(pattern: *Str) *anyopaque {
     const code = Code.compile(pattern);
     code.compileJit();
     return code;
 }
 
-pub fn _match(pattern: *Str, string: *Str, start_pos: i64) callconv(.c) ?*Match {
+pub fn _match(pattern: *Str, string: *Str, start_pos: i64) ?*Match {
     const text = flat(string);
     const start = startOffset(text, start_pos);
     const code = Code.compile(pattern);
@@ -447,17 +444,6 @@ pub fn _match(pattern: *Str, string: *Str, start_pos: i64) callconv(.c) ?*Match 
     return s.result;
 }
 
-pub fn _flat(s: *Str) callconv(.c) *Str {
+pub fn _flat(s: *Str) *Str {
     return flat(s);
 }
-
-pub const c_exports = .{
-    .{ "stdQ_reQ___ext_init__", &extInit },
-    .{ "stdQ_reQ__compile", &_compile },
-    .{ "stdQ_reQ__match", &_match },
-    .{ "stdQ_reQ__flat", &_flat },
-    .{ "stdQ_reQ_PatternD__register_finalizer", &Pattern._register_finalizer },
-    .{ "stdQ_reQ_PatternD__match", &Pattern._match },
-    .{ "stdQ_reQ_PatternD_count", &Pattern.count },
-    .{ "stdQ_reQ_PatternD_replace", &Pattern.replace },
-};

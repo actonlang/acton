@@ -4,9 +4,8 @@
 // The builtin array, an unboxed array of ints or floats of fixed length.
 // array.zig has its constructor, __init__, serialization, str, iterator
 // class and witness methods. What C needs inline is here: the structs, the
-// checked element access, the length and the iteration of a for loop in
-// generated C. The witness methods in array.zig do the same: keep the two in
-// step.
+// checked element access, the length and a loop over the elements. The
+// witness methods in array.zig do the same: keep the two in step.
 
 enum B_array_kind {
     B_ARRAY_INT,
@@ -147,31 +146,11 @@ void $arrayD_U_store8_float(B_array self, int64_t start, acton_vec8 lanes) {
 $WORD B_arrayD___getitem__(B_array self, int64_t index);
 B_NoneType B_arrayD___setitem__(B_array self, int64_t index, $WORD value);
 
-// The methods of the class, which the generated closures.inc names
+// The serialization of an array
 void B_arrayD___serialize__(B_array self, $Serial$state state);
 B_array B_arrayD___deserialize__(B_array self, $Serial$state state);
 
-// FixedArray of std.fixedarray, whose struct only the module's header has,
-// in std/src/fixedarray.ext.zig
-struct stdQ_fixedarrayQ_FixedArray;
-double $fixedarrayD_U__getitem_float(struct stdQ_fixedarrayQ_FixedArray *self, int64_t index);
-B_array $fixedarrayD_U_try_storage(struct stdQ_fixedarrayQ_FixedArray *self);
-struct stdQ_fixedarrayQ_FixedArray *$fixedarray8_box(const double *values);
-void $fixedarray8_unbox(struct stdQ_fixedarrayQ_FixedArray *value, double *values);
-
-// A new FixedArray of the eight floats of value, and the eight floats of a
-// FixedArray. The Zig takes them by pointer, as Zig need not pass a vector
-// as clang passes acton_vec8.
-static inline struct stdQ_fixedarrayQ_FixedArray *toB_FixedArray8Float(acton_vec8 value) {
-    return $fixedarray8_box((const double *)&value);
-}
-
-static inline acton_vec8 fromB_FixedArray8Float(struct stdQ_fixedarrayQ_FixedArray *value) {
-    acton_vec8 values;
-    $fixedarray8_unbox(value, (double *)&values);
-    return values;
-}
-
+// A FixedArray[8, float] outside an object
 static inline double $fixedarray8_index(acton_vec8 value, int64_t index) {
     if (index < 0 || index >= 8)
         B_array_index_error(index);

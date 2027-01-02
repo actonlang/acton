@@ -15,6 +15,8 @@
 
 const std = @import("std");
 const common = @import("common.zig");
+const str_format = @import("str_format.zig");
+const serialize = @import("serialize.zig");
 const Float = @import("float.zig").Float;
 
 const Word = common.Word;
@@ -86,7 +88,7 @@ pub const Complex = extern struct {
 
     // One row of two words, which hold the bits of the parts
     pub fn __serialize__(self: *Complex, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(serial_id, 2, state);
+        const row = serialize.addHeader(serial_id, 2, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.val.re)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.val.im)));
     }
@@ -117,7 +119,7 @@ pub const Complex = extern struct {
     }
 
     fn fromatom(_: ?*Atom) callconv(.c) *Complex {
-        common.raise(&c.B_NotImplementedErrorG_methods, "__fromatom__ not implemented for complex");
+        common.NotImplementedError.raise("__fromatom__ not implemented for complex", .{});
     }
 
     fn pow(a: *Complex, b: *Complex) callconv(.c) *Complex {
@@ -150,7 +152,7 @@ pub const Complex = extern struct {
 
     fn truediv(a: *Complex, b: *Complex) callconv(.c) *Complex {
         if (b.val.re == 0.0 and b.val.im == 0.0)
-            common.raise(&c.B_ZeroDivisionErrorG_methods, "complex truediv: divisor is zero");
+            common.ZeroDivisionError.raise("complex truediv: divisor is zero", .{});
         return of(c.__divdc3(a.val.re, a.val.im, b.val.re, b.val.im));
     }
 
@@ -173,7 +175,7 @@ pub const Complex = extern struct {
 
     // str and repr, which are the same
     fn text(z: *Complex) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("%f + %f*I", z.val.re, z.val.im);
+        return str_format.format("%f + %f*I", &.{ .of(z.val.re), .of(z.val.im) });
     }
 
     fn @"bool"(z: *Complex) callconv(.c) bool {
@@ -289,15 +291,12 @@ const HashableD_complex = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_complexG_methods: Class;
-    pub extern var B_NotImplementedErrorG_methods: Class;
-    pub extern var B_ZeroDivisionErrorG_methods: Class;
 
     pub extern fn cpow(a: Value, b: Value) Value;
     pub extern fn cabs(z: Value) f64;
     // From compiler_rt: what C calls for * and / of two complex doubles
     pub extern fn __muldc3(a: f64, b: f64, c: f64, d: f64) Value;
     pub extern fn __divdc3(a: f64, b: f64, c: f64, d: f64) Value;
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

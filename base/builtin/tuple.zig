@@ -1,5 +1,4 @@
-// The builtin tuple: its class, serialization, str and truth. Its __init__
-// is variadic, which Zig cannot define on every target, so it is in utils.c.
+// The builtin tuple: its class, constructor, serialization, str and truth.
 //
 // tuple.h is what C sees of it: the structs, $NEWTUPLE and the declarations
 // of what this file exports. ../c_checks.zig checks them against the Zig
@@ -33,7 +32,7 @@ pub const Tuple = extern struct {
     // struct B_tupleG_class in tuple.h
     const Methods = extern struct {
         class: Class,
-        __init__: *const fn (*Tuple, c_int, ...) callconv(.c) ?*NoneType,
+        __init__: ?*const fn (*Tuple) callconv(.c) ?*NoneType = null,
         __serialize__: *const fn (*Tuple, *State) callconv(.c) void,
         __deserialize__: *const fn (?*Tuple, *State) callconv(.c) ?*Tuple,
 
@@ -42,14 +41,12 @@ pub const Tuple = extern struct {
     };
 
     var methods: Methods = .{
-        .class = .{ .name = "tuple", .descriptor = common.descriptor(Tuple), .superclass = &c.B_valueG_methods },
-        .__init__ = &c.B_tupleD___init__,
+        .class = .{ .name = "tuple", .descriptor = common.descriptor(Tuple), .superclass = &common.c.B_valueG_methods },
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
     };
 
-    // A new tuple of values, made as $NEWTUPLE in tuple.h makes it with
-    // acton_new and GC_I_NORMAL. Keep the two in step
+    // A new tuple of values
     pub fn of(values: []const Word) *Tuple {
         const bytes = @sizeOf(Tuple) + values.len * @sizeOf(Word);
         const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
@@ -58,7 +55,11 @@ pub const Tuple = extern struct {
         return t;
     }
 
-    // A new tuple of a and b, made in the same way
+    fn ofComponents(n: i64, values: [*]const Word) callconv(.c) *Tuple {
+        return of(values[0..@intCast(n)]);
+    }
+
+    // of for two components, inline
     pub inline fn pair(a: Word, b: Word) *Tuple {
         const bytes = @sizeOf(Tuple) + 2 * @sizeOf(Word);
         const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
@@ -75,20 +76,16 @@ pub const Tuple = extern struct {
     // A row of the size, then the components, or a row of the first row of an
     // earlier serialization of self
     fn __serialize__(self: *Tuple, state: *State) callconv(.c) void {
-        if (serialize.previous(self, state)) |first| {
-            var row = first;
-            return c.@"$val_serialize"(-serial_id, &row, state);
-        }
+        if (serialize.serializedBefore(self, serial_id, state)) return;
         var len: i64 = self.size;
-        c.@"$val_serialize"(serial_id, &len, state);
+        serialize.valSerialize(serial_id, &len, state);
         for (self.components()[0..@intCast(self.size)]) |x| common.stepSerialize(x, state);
     }
 
     fn __deserialize__(_: ?*Tuple, state: *State) callconv(.c) ?*Tuple {
         const row = state.takeRow();
-        const word: i64 = @bitCast(@intFromPtr(row.blob()[0]));
-        if (row.class_id < 0) return @ptrCast(@alignCast(serialize.byRow(word, state)));
-        const len: c_int = @truncate(word);
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        const len: c_int = @truncate(@as(i64, @bitCast(@intFromPtr(row.blob()[0]))));
         const n: usize = @intCast(len);
         const res: *Tuple = @ptrCast(@alignCast(common.make(.normal, &methods, @sizeOf(Tuple) + n * @sizeOf(Word))));
         serialize.register(res, state);
@@ -112,21 +109,13 @@ pub const Tuple = extern struct {
             const show: *common.Show = @ptrCast(@alignCast(w.?));
             reprs.append(show.repr(elem));
         }
-        return c.B_strD_join_par('(', reprs, ')');
+        return Str.bracketed('(', reprs, ')');
     }
-};
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_valueG_methods: Class;
-
-    pub extern fn B_tupleD___init__(self: *Tuple, size: c_int, ...) ?*NoneType;
-    pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
 };
 
 pub const c_exports = .{
     .{ "B_tupleG_methods", &Tuple.methods },
+    .{ "B_tuple_of", &Tuple.ofComponents },
     .{ "B_tuple_bool", &Tuple.bool },
     .{ "B_tuple_str", &Tuple.text },
 };

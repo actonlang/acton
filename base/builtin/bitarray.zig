@@ -3,8 +3,8 @@
 // __init__, serialization, str, truth, its iterator and the methods of its
 // witnesses.
 //
-// bitarray.h is what C sees of it: the structs and what generated C inlines,
-// the checked element access, the length and the start of a for loop, and
+// bitarray.h is what C sees of it: the structs and what C extensions inline,
+// the checked element access, the length and the start of a loop, and
 // the declarations of what this file exports. ../c_checks.zig checks them
 // against the Zig code. The witness methods here do what the inline
 // functions of bitarray.h do: keep the two in step.
@@ -64,10 +64,10 @@ pub const Bitarray = extern struct {
     // barrier.
     fn initStorage(self: *Bitarray, length: i64, initial: bool) void {
         if (length < 0)
-            common.raise(&c.B_ValueErrorG_methods, "bitarray length must be non-negative");
+            common.ValueError.raise("bitarray length must be non-negative", .{});
         const n = wordCount(length);
         if (n > std.math.maxInt(usize) / @sizeOf(u64))
-            common.raise(&c.B_MemoryErrorG_methods, "bitarray is too large");
+            common.MemoryError.raise("bitarray is too large", .{});
 
         self.length = length;
         self.count = if (initial) length else 0;
@@ -189,8 +189,8 @@ pub const Bitarray = extern struct {
     pub fn __serialize__(self: *Bitarray, state: *State) callconv(.c) void {
         const ws = self.words();
         if (ws.len > std.math.maxInt(c_int) - 1)
-            common.raise(&c.B_ValueErrorG_methods, "bitarray is too large to serialize");
-        const row = c.@"$add_header"(serial_id, @intCast(ws.len + 1), state);
+            common.ValueError.raise("bitarray is too large to serialize", .{});
+        const row = serialize.addHeader(serial_id, @intCast(ws.len + 1), state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@as(usize, @bitCast(self.length)));
         if (ws.len > 0) @memcpy(@as([*]u64, @ptrCast(blob + 1))[0..ws.len], ws);
@@ -230,7 +230,7 @@ pub const Bitarray = extern struct {
     }
 
     fn invalid() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized bitarray");
+        common.ValueError.raise("invalid serialized bitarray", .{});
     }
 };
 
@@ -287,7 +287,7 @@ pub const IteratorD_bitarray = extern struct {
     }
 
     var methods: IteratorClass = .{
-        .class = .{ .name = "B_IteratorD_bitarray", .descriptor = common.descriptor(IteratorD_bitarray), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_bitarray", .descriptor = common.descriptor(IteratorD_bitarray), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -430,11 +430,6 @@ fn tailMask(length: i64) u64 {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_bitarrayG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

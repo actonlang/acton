@@ -1,0 +1,32 @@
+// Acton impl hash: <hash>
+const std = @import("std");
+const rt = @import("acton_zig").rt;
+const B = @import("__builtin__");
+var W_2module: ?*B.ShowD_str = null;
+var W_3module: ?*rt.ShowTuple = null;
+
+fn main() callconv(.c) ?*rt.NoneType {
+    const W_main_3: ?*B.Show = @ptrCast(@alignCast(W_3module));
+    _ = B.print(W_main_3, rt.newTuple(&.{rt.str("Hello parse!")}), rt.str(" "), rt.str("\x0a"), false, false);
+    return null;
+}
+
+fn __init___g0() void {
+    W_2module = @ptrCast(B.ShowD_str.witness);
+    W_3module = @ptrCast(@alignCast(rt.ShowTupleG_new(rt.newTuple(&.{W_2module}))));
+}
+
+var done: c_int = 0;
+
+fn __init__() callconv(.c) void {
+    if (done != 0) return;
+    done = 1;
+    __init___g0();
+}
+
+comptime { @export(&W_2module, .{ .name = "simpleQ_W_2module" }); }
+comptime { @export(&W_3module, .{ .name = "simpleQ_W_3module" }); }
+comptime { @export(&main, .{ .name = "simpleQ_main" }); }
+comptime { @export(&done, .{ .name = "simpleQ_done$" }); }
+comptime { @export(&__init__, .{ .name = "simpleQ___init__" }); }
+

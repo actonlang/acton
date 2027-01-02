@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const common = @import("common.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const Float = @import("float.zig").Float;
 // Only a fresh, statically typed literal can acquire a numeric tag.
@@ -62,7 +62,7 @@ pub const List = extern struct {
     // A flat ilist shares data and length with List, but has a pointer
     // where the capacity would be. Its elements are always boxed.
     inline fn readTag(l: *const List) i64 {
-        return if (l.class == &c.B_ilistG_methods) 0 else l.tag();
+        return if (l.class == &common.c.B_ilistG_methods) 0 else l.tag();
     }
 
     pub inline fn room(l: *const List) i64 {
@@ -139,7 +139,7 @@ pub const List = extern struct {
     }
 
     fn raiseTooLong() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "result too long");
+        common.ValueError.raise("result too long", .{});
     }
 
     fn checkLen(n: i64) void {
@@ -187,19 +187,19 @@ pub const List = extern struct {
     }
 
     pub fn __serialize__(l: *List, state: *State) callconv(.c) void {
-        if (dict.serializedBefore(l, class_id, state)) return;
-        c.@"$val_serialize"(class_id, &l.length, state);
+        if (serialize.serializedBefore(l, class_id, state)) return;
+        serialize.valSerialize(class_id, &l.length, state);
         for (0..l.len()) |i| common.stepSerialize(l.at(i), state);
     }
 
     pub fn __deserialize__(restored: ?*List, state: *State) callconv(.c) *List {
         const row = state.takeRow();
-        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
         const n: i64 = @bitCast(@intFromPtr(row.blob()[0]));
         checkLen(n);
         const l = restored orelse List.sized(n);
         l.class = &c.B_listG_methods;
-        dict.register(l, state);
+        serialize.register(l, state);
         l.length = n;
         l.capacity = n;
         // The --db restore fills a list that an earlier pass allocated
@@ -232,7 +232,7 @@ pub const List = extern struct {
 
     // Explicit requests give the total capacity, including existing items.
     pub fn reserve(l: *List, n: i64) callconv(.c) ?*NoneType {
-        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "list.reserve requires a nonnegative element count");
+        if (n < 0) common.ValueError.raise("list.reserve requires a nonnegative element count", .{});
         if (n > l.room()) {
             checkLen(n);
             l.resizeCapacity(n);
@@ -377,7 +377,7 @@ pub const List = extern struct {
         var i = @max(from, 0);
         while (i < @min(to, l.length)) : (i += 1)
             if (eq_wit.eq(val, l.at(@intCast(i)))) return i;
-        c.B_KeyError_raise(show, val, @constCast(&index_message));
+        common.c.B_KeyError_raise(show, val, @constCast(&index_message));
     }
 
     pub fn count(l: *List, wit: *Eq, val: Word) callconv(.c) i64 {
@@ -397,7 +397,7 @@ pub const List = extern struct {
     // negative. No element there raises an IndexError with message.
     inline fn position(l: *const List, n: i64, message: *const Str) usize {
         const i = if (n < 0) l.length + n else n;
-        if (i < 0 or i >= l.length) c.B_IndexError_raise(i, @constCast(message));
+        if (i < 0 or i >= l.length) common.c.B_IndexError_raise(i, @constCast(message));
         return @intCast(i);
     }
 
@@ -438,7 +438,7 @@ pub const List = extern struct {
         const part = slc.of(l.length);
         const old_len: usize = @intCast(part.len);
         if (part.step != 1) {
-            if (new_elems.len != old_len) common.raise(&c.B_ValueErrorG_methods, "setslice: illegal slice");
+            if (new_elems.len != old_len) common.ValueError.raise("setslice: illegal slice", .{});
             for (new_elems, 0..) |x, i| l.put(part.at(i), x);
             return null;
         }
@@ -561,7 +561,7 @@ pub const List = extern struct {
         const parts = List.sized(l.length);
         var i: usize = 0;
         while (i < l.len()) : (i += 1) parts.append(show.repr(l.at(i)));
-        return c.B_strD_join_par('[', parts, ']');
+        return Str.bracketed('[', parts, ']');
     }
 
     fn contains(l: *List, wit: *Eq, x: Word) bool {
@@ -684,12 +684,12 @@ pub const IteratorD_list = extern struct {
     fn __deserialize__(restored: ?*IteratorD_list, state: *State) callconv(.c) *IteratorD_list {
         const it = restored orelse it: {
             const it = common.cleared(IteratorD_list, common.kindOf(IteratorD_list), &methods);
-            dict.register(it, state);
+            serialize.register(it, state);
             break :it it;
         };
         wbar.store(&it.src, common.stepDeserialize(state));
         wbar.store(&it.data, sourceOf(it.src));
-        it.nxt = dict.unboxed(state).val;
+        it.nxt = serialize.unboxed(state).val;
         return it;
     }
 
@@ -698,13 +698,13 @@ pub const IteratorD_list = extern struct {
     // read.
     fn sourceOf(src: Word) ?*List {
         const l: *List = @ptrCast(@alignCast(src orelse return null));
-        if (l.class != &c.B_listG_methods and l.class != &c.B_ilistG_methods)
-            common.raise(&c.B_ValueErrorG_methods, "list iterator source is not a list");
+        if (l.class != &c.B_listG_methods and l.class != &common.c.B_ilistG_methods)
+            common.ValueError.raise("list iterator source is not a list", .{});
         return l;
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_list", .descriptor = common.descriptor(IteratorD_list), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_list", .descriptor = common.descriptor(IteratorD_list), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -891,15 +891,7 @@ const ShowD_list = extern struct {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_listG_methods: Class;
-    pub extern var B_ilistG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
     pub extern const list_getitem_msg: Str;
-
-    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
 };
 
 // What this file exports
@@ -913,6 +905,7 @@ pub const c_exports = .{
     .{ "B_listD_", List },
     .{ "B_list_bool", &List.bool },
     .{ "B_list_base_append", &Entry.append },
+    .{ "B_listD_extend", &List.extend },
     .{ "B_list_base_extend", &List.extend },
     .{ "B_list_base_setitem", &List.setitem },
     .{ "B_list_base_delitem", &List.delitem },

@@ -9,7 +9,7 @@
 // inline where __int__ and __index__ wrap.
 //
 // int.h is what C sees of these types: the box structs, the box functions
-// and x_DIV, x_FLOORDIV and x_MOD, which generated C inlines, and the
+// and x_DIV, x_FLOORDIV and x_MOD, which C extensions inline, and the
 // declarations of what this file exports. ../c_checks.zig checks them, and
 // the C structs that this file mirrors, against the Zig code.
 //
@@ -23,6 +23,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const str = @import("str.zig");
+const serialize = @import("serialize.zig");
 const Float = @import("float.zig").Float;
 const Complex = @import("complex.zig").Complex;
 const Bigint = @import("bigint.zig").Bigint;
@@ -87,16 +88,7 @@ pub const Int = Fixed(types[0]);
 // What this file uses of C
 pub const c = struct {
     pub extern var B_intG_methods: Class;
-    pub extern var B_ZeroDivisionErrorG_methods: Class;
-
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) ?*anyopaque;
 };
-
-// Raises ValueError with a message of the ASCII parts
-fn raiseValueError(parts: []const []const u8) noreturn {
-    common.raiseValueError(str.asciiStr(parts));
-}
 
 // The shared boxes of the ints from small_min to small_max, which toB_int
 // and box return and nothing writes
@@ -116,10 +108,7 @@ const pow10: [20]u64 = blk: {
 
 // Wraps like the other operators; raises ValueError for a negative exponent
 fn pow(comptime T: type, comptime name: [:0]const u8, a: T, e: T) T {
-    if (isSigned(T) and e < 0) {
-        var buf: [20]u8 = undefined;
-        raiseValueError(&.{ name ++ ".__pow__: negative exponent ", std.fmt.bufPrint(&buf, "{d}", .{e}) catch unreachable });
-    }
+    if (isSigned(T) and e < 0) common.ValueError.raise(name ++ ".__pow__: negative exponent {d}", .{e});
     var r: T = 1;
     var b = a;
     var k: u64 = @intCast(e);
@@ -150,24 +139,9 @@ fn Fixed(comptime t: IntType) type {
         // B_<name>_truediv_zero_error and the others, as STATIC_EXCEPTION in
         // exceptions.h makes them
         const Errors = struct {
-            const truediv_message = common.staticStr(name ++ " truediv: division by zero");
-            const floordiv_message = common.staticStr(name ++ " floordiv: division by zero");
-            const mod_message = common.staticStr(name ++ " mod: division by zero");
-            var truediv: Exception = .{
-                .class = &c.B_ZeroDivisionErrorG_methods,
-                .error_message = &truediv_message,
-                .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-            };
-            var floordiv: Exception = .{
-                .class = &c.B_ZeroDivisionErrorG_methods,
-                .error_message = &floordiv_message,
-                .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-            };
-            var mod: Exception = .{
-                .class = &c.B_ZeroDivisionErrorG_methods,
-                .error_message = &mod_message,
-                .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-            };
+            var truediv = common.ZeroDivisionError.object(name ++ " truediv: division by zero");
+            var floordiv = common.ZeroDivisionError.object(name ++ " floordiv: division by zero");
+            var mod = common.ZeroDivisionError.object(name ++ " mod: division by zero");
         };
 
         inline fn v(x: *B) T {
@@ -214,7 +188,7 @@ fn Fixed(comptime t: IntType) type {
             } else if (signed and b.val.size == -1) {
                 if (n <= @abs(@as(i128, std.math.minInt(T)))) return @intCast(-@as(i128, n));
             }
-            raiseValueError(&.{ name ++ "(): value ", std.mem.span(b.val.getStr()), " out of range for type " ++ name });
+            common.ValueError.raise(name ++ "(): value {s} out of range for type " ++ name, .{b.val.getStr()});
         }
 
         // Returns None, which is NULL. TODO: Move construction out of
@@ -226,12 +200,12 @@ fn Fixed(comptime t: IntType) type {
         }
 
         pub fn __serialize__(self: *B, state: *State) callconv(.c) void {
-            c.@"$val_serialize"(t.serial_id, &self.val, state);
+            serialize.valSerialize(t.serial_id, &self.val, state);
         }
 
         // The value comes back in the low bits of a word
         pub fn __deserialize__(_: ?*B, state: *State) callconv(.c) *B {
-            const w: @Int(.unsigned, @bitSizeOf(S)) = @truncate(@intFromPtr(c.@"$val_deserialize"(state)));
+            const w: @Int(.unsigned, @bitSizeOf(S)) = @truncate(@intFromPtr(serialize.valDeserialize(state)));
             return box(@truncate(@as(S, @bitCast(w))));
         }
 
@@ -239,7 +213,7 @@ fn Fixed(comptime t: IntType) type {
         fn text(x: *B) callconv(.c) *Str {
             // int's minimum and u64's maximum have 20 chars
             var buf: [20]u8 = undefined;
-            return str.asciiStr(&.{std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable});
+            return str.asciiStr(std.fmt.bufPrint(&buf, "{d}", .{v(x)}) catch unreachable);
         }
 
         // Exported as <name>_pow, which generated code calls for **
@@ -495,9 +469,7 @@ pub inline fn value(comptime T: type, a: anytype) T {
 // ValueError
 
 fn rangeError(x: anytype, name: [*:0]const u8) noreturn {
-    var buf: [24]u8 = undefined;
-    const n = std.mem.span(name);
-    raiseValueError(&.{ n, "(): value ", std.fmt.bufPrint(&buf, "{d}", .{x}) catch unreachable, " out of range for type ", n });
+    common.ValueError.raise("{s}(): value {d} out of range for type {s}", .{ name, x, name });
 }
 
 fn checkedIntFromI64(x: i64, min: i64, max: i64, name: [*:0]const u8) callconv(.c) i64 {

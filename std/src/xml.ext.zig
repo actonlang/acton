@@ -111,7 +111,7 @@ const XmlAttr = extern struct {
     //    ns:op="x" (no xmlns:ns) -> ns = null, name = "ns:op"
     fn fullName(attr: *const XmlAttr) *Str {
         if (attr.ns) |ns| if (ns.prefix) |prefix|
-            return common.c.@"$FORMAT"("%s:%s", prefix, attr.name);
+            return common.strPrint("{s}:{s}", .{ span(prefix), span(attr.name) });
         return newStr(span(attr.name));
     }
 };
@@ -310,7 +310,7 @@ const Text = struct {
                 for (content) |b| nchars += @intFromBool(b & 0xC0 != 0x80);
             },
             .comment => {},
-            else => XmlParseError.raise(common.c.@"$FORMAT"("Unsupported XML node type %d", @as(c_int, @intCast(@intFromEnum(node.type)))), .{}, .{}),
+            else => XmlParseError.raise(common.strPrint("Unsupported XML node type {d}", .{@intFromEnum(node.type)}), .{}, .{}),
         };
         const end = next;
         if (nbytes == 0) return .{ .str = null, .end = end };
@@ -328,7 +328,7 @@ const Text = struct {
     }
 };
 
-pub fn decode(data: *Str) callconv(.c) *Node {
+pub fn decode(data: *Str) *Node {
     var d: Decoder = .{ .data = data };
     d.run();
     return d.result.?;
@@ -439,7 +439,7 @@ pub const Node = extern struct {
 
     pub const c_name = "struct stdQ_xmlQ_Node";
 
-    pub fn encode(self: *Node, pretty: bool) callconv(.c) *Str {
+    pub fn encode(self: *Node, pretty: bool) *Str {
         var size: Size = .{};
         self.write(&size, pretty, 0);
         const res = c.actStrUnfilled(@intCast(size.nchars), @intCast(size.nbytes));
@@ -515,12 +515,6 @@ pub const Node = extern struct {
 // libxml2 is built without thread support, so its one-time initialisation is
 // not locked. The initialisation of the module runs before any worker thread
 // parses.
-pub fn __ext_init__() callconv(.c) void {
+pub fn __ext_init__() void {
     c.xmlInitParser();
 }
-
-pub const c_exports = .{
-    .{ "stdQ_xmlQ___ext_init__", &__ext_init__ },
-    .{ "stdQ_xmlQ_decode", &decode },
-    .{ "stdQ_xmlQ_NodeD_encode", &Node.encode },
-};

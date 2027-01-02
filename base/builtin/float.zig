@@ -4,7 +4,7 @@
 // for **.
 //
 // float.h is what C sees of float: the box struct, the box functions and
-// float_pow, which generated C inlines, and the declarations of what this
+// float_pow, which C extensions inline, and the declarations of what this
 // file exports. ../c_checks.zig checks them against the Zig code.
 //
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
@@ -13,8 +13,11 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
+const str_format = @import("str_format.zig");
 const Bool = @import("bool.zig").Bool;
 const bigint = @import("bigint.zig");
+const serialize = @import("serialize.zig");
+const str = @import("str.zig");
 const Complex = @import("complex.zig").Complex;
 
 const Word = common.Word;
@@ -40,7 +43,7 @@ pub const Float = extern struct {
     // GC_I_PTRFREE. Keep the two in step. toB_float is static inline, which
     // Zig cannot call.
     pub inline fn box(x: f64) *Float {
-        return common.new(Float{ .class = &c.B_floatG_methods, .val = x });
+        return common.new(Float{ .class = &common.c.B_floatG_methods, .val = x });
     }
 
     // The atom a as a float
@@ -49,11 +52,11 @@ pub const Float = extern struct {
             const class = @extern(*Class, .{ .name = "B_" ++ t.name ++ "G_methods" });
             if (common.isInstance(a, class)) return @floatFromInt(int.value(t.T, a));
         }
-        if (common.isInstance(a, &c.B_bigintG_methods)) return fromBigint(&@as(*bigint.Bigint, @ptrCast(@alignCast(a))).val);
-        if (common.isInstance(a, &c.B_floatG_methods)) return @as(*Float, @ptrCast(@alignCast(a))).val;
-        if (common.isInstance(a, &c.B_boolG_methods)) return if (@as(*Bool, @ptrCast(@alignCast(a))).val) 1.0 else 0.0;
-        if (common.isInstance(a, &c.B_strG_methods)) return fromStr(@ptrCast(@alignCast(a)));
-        common.raise(&c.B_ValueErrorG_methods, "float(): unsupported atom type");
+        if (common.isInstance(a, &common.c.B_bigintG_methods)) return fromBigint(&@as(*bigint.Bigint, @ptrCast(@alignCast(a))).val);
+        if (common.isInstance(a, &common.c.B_floatG_methods)) return @as(*Float, @ptrCast(@alignCast(a))).val;
+        if (common.isInstance(a, &common.c.B_boolG_methods)) return if (@as(*Bool, @ptrCast(@alignCast(a))).val) 1.0 else 0.0;
+        if (common.isInstance(a, &common.c.B_strG_methods)) return fromStr(@ptrCast(@alignCast(a)));
+        common.ValueError.raise("float(): unsupported atom type", .{});
     }
 
     // Returns None, which is NULL
@@ -65,7 +68,7 @@ pub const Float = extern struct {
     // The bigint z as a float, summed from its lowest limb up
     pub fn fromBigint(z: *const bigint.Zz) f64 {
         if (z.size == 0) return 0.0;
-        if (@abs(z.size) > 16) common.raise(&c.B_ValueErrorG_methods, "float(): int value too big for type float");
+        if (@abs(z.size) > 16) common.ValueError.raise("float(): int value too big for type float", .{});
         var p: f64 = 1.0;
         var r: f64 = 0.0;
         for (z.limbs()) |limb| {
@@ -83,29 +86,29 @@ pub const Float = extern struct {
     fn fromStr(s: *Str) f64 {
         var small: [64]u8 = undefined;
         const n: usize = @intCast(s.nbytes);
-        const cs: [*]u8 = if (n < small.len) &small else @ptrCast(c.malloc(n + 1) orelse common.raiseNoMemory());
-        c.actStrCopyTo(cs, s);
+        const cs: [*]u8 = if (n < small.len) &small else @ptrCast(std.c.malloc(n + 1) orelse common.raiseNoMemory());
+        str.copyAll(s, cs);
         cs[n] = 0;
         var end: [*:0]u8 = undefined;
         const x = c.strtod(@ptrCast(cs), &end);
         const parsed = @intFromPtr(end) - @intFromPtr(cs);
-        if (cs != @as([*]u8, &small)) c.free(cs);
+        if (cs != @as([*]u8, &small)) std.c.free(cs);
         if (parsed > 0 and parsed == n) return x;
-        common.raise(&c.B_ValueErrorG_methods, "float_fromatom(): invalid str literal for type float");
+        common.ValueError.raise("float_fromatom(): invalid str literal for type float", .{});
     }
 
     pub fn __serialize__(self: *Float, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(serial_id, &self.val, state);
+        serialize.valSerialize(serial_id, &self.val, state);
     }
 
     // The value comes back in the bits of a word
     pub fn __deserialize__(_: ?*Float, state: *State) callconv(.c) *Float {
-        return box(@bitCast(@intFromPtr(c.@"$val_deserialize"(state))));
+        return box(@bitCast(@intFromPtr(serialize.valDeserialize(state))));
     }
 
     // str and repr, which are the same
     fn text(self: *Float) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("%g", self.val);
+        return str_format.format("%s", &.{.of(self.val)});
     }
 };
 
@@ -155,7 +158,7 @@ const RealFloatD_float = opaque {
 
     pub fn __pow__(_: ?*RealFloatD_float, a: *Float, b: *Float) callconv(.c) *Float {
         if (b.val < 0)
-            common.raiseValueError(common.c.@"$FORMAT"("int.__pow__: negative exponent %f ", b.val));
+            common.ValueError.raiseStr(str_format.format("int.__pow__: negative exponent %f ", &.{.of(b.val)}));
         return Float.box(c.exp(b.val * c.log(a.val)));
     }
 
@@ -254,21 +257,10 @@ const HashableD_float = opaque {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_floatG_methods: Class;
-    pub extern var B_bigintG_methods: Class;
-    pub extern var B_boolG_methods: Class;
-    pub extern var B_strG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn strtod(s: [*:0]const u8, end: *[*:0]u8) f64;
-    pub extern fn malloc(size: usize) ?*anyopaque;
-    pub extern fn free(p: ?*anyopaque) void;
     pub extern fn pow(x: f64, y: f64) f64;
     pub extern fn exp(x: f64) f64;
     pub extern fn log(x: f64) f64;
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

@@ -5,9 +5,9 @@
 // so a search ends at an empty bucket. A deletion moves entries back into the
 // bucket it empties instead of marking it.
 //
-// flatdict.h is what C sees of it: the struct, the length that generated C
-// inlines and the declarations of what this file exports. ../c_checks.zig
-// checks them against the Zig code.
+// flatdict.h is what C sees of it: the struct, the length that C
+// extensions inline and the declarations of what this file exports.
+// ../c_checks.zig checks them against the Zig code.
 //
 // A raise longjmps out of the Zig frames that called it. Zig knows nothing of
 // that, so no defer or errdefer may wait in a function that can raise.
@@ -62,7 +62,7 @@ const min_size = 4;
 const max_size = (std.math.maxInt(usize) - @sizeOf(Table)) / @sizeOf(Entry);
 
 // struct B_flatdict_table in flatdict.h, whose size buckets follow it
-const Table = extern struct {
+pub const Table = extern struct {
     class: *const TableClass,
     // The number of buckets that reserve asked for, which deletions keep, or 0
     reserved: usize,
@@ -87,7 +87,7 @@ const Table = extern struct {
     }
 
     // B_flatdict_register_tables, which $register_builtin calls
-    fn registerAll() callconv(.c) void {
+    pub fn registerAll() callconv(.c) void {
         hash_table.registerScan(Table, &classes);
     }
 
@@ -118,7 +118,7 @@ const Table = extern struct {
     fn sizeFor(n: u64) usize {
         var size: usize = min_size;
         while (n > capacity(size)) {
-            if (size > max_size / 2) common.raise(&c.B_MemoryErrorG_methods, "flatdict allocation failed");
+            if (size > max_size / 2) common.MemoryError.raise("flatdict allocation failed", .{});
             size *= 2;
         }
         return size;
@@ -157,7 +157,7 @@ pub const Flatdict = extern struct {
     }
 
     pub fn reserve(d: *Flatdict, n: i64) callconv(.c) ?*NoneType {
-        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "flatdict.reserve requires a nonnegative entry count");
+        if (n < 0) common.ValueError.raise("flatdict.reserve requires a nonnegative entry count", .{});
         if (n == 0) return null;
         const size = Table.sizeFor(@intCast(n));
         if (d.table) |t| {
@@ -279,7 +279,7 @@ pub const Flatdict = extern struct {
     // What the witnesses call
 
     fn getitem(d: *Flatdict, key: Word, show_key: *Show) Word {
-        return (d.find(key) orelse c.B_KeyError_raise(show_key, key, @constCast(&key_message))).value;
+        return (d.find(key) orelse common.c.B_KeyError_raise(show_key, key, @constCast(&key_message))).value;
     }
 
     // A constant message, so that a raise allocates none
@@ -329,7 +329,7 @@ pub const Flatdict = extern struct {
                 if (!e.isEmpty()) parts.append(dict.pairText(e.key, e.value, keys, values));
             }
         }
-        return c.@"$FORMAT_len"("flatdict(%s)", 12, c.B_strD_join_par('{', parts, '}'));
+        return common.strPrint("flatdict({f})", .{Str.bracketed('{', parts, '}')});
     }
 
     // FLATDICT_ID is above ITEM_ID, so the generic serializer has written the
@@ -337,7 +337,7 @@ pub const Flatdict = extern struct {
     // in the order of their buckets, a None for each empty one, so that a
     // restored iterator goes on in the same place.
     pub fn __serialize__(d: *Flatdict, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(serial_id, 3, state);
+        const row = serialize.addHeader(serial_id, 3, state);
         const blob: [*]usize = @ptrCast(row.blob());
         blob[0] = d.numelements;
         blob[1] = if (d.table) |t| t.size else 0;
@@ -396,7 +396,7 @@ fn rowOf(id: c_int, blob_size: c_int, state: *State) *Row {
 }
 
 fn invalid() noreturn {
-    common.raise(&c.B_ValueErrorG_methods, "invalid serialized flatdict");
+    common.ValueError.raise("invalid serialized flatdict", .{});
 }
 
 // An iterator of a flatdict, for its keys, values and items alike
@@ -433,7 +433,7 @@ const FlatdictIterator = extern struct {
     }
 
     fn __serialize__(it: *FlatdictIterator, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(iterator_serial_id, 2, state);
+        const row = serialize.addHeader(iterator_serial_id, 2, state);
         const blob: [*]usize = @ptrCast(row.blob());
         blob[0] = it.cursor;
         blob[1] = @backingInt(it.view);
@@ -457,7 +457,7 @@ const FlatdictIterator = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_flatdict_iterator", .descriptor = common.descriptor(FlatdictIterator), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_flatdict_iterator", .descriptor = common.descriptor(FlatdictIterator), .superclass = &common.c.B_IteratorG_methods },
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
         .__next__ = &__next__,
@@ -474,7 +474,7 @@ const MappingD_flatdict = extern struct {
     pub const c_name = "struct B_MappingD_flatdict";
     pub const c_fields = .{
         .parents = [_][]const u8{
-            "W_EqD_AD_Container", "W_EqD_AD_IMapping", "W_ShowD_AD_IMapping", "W_IIndexed",
+            "W_EqD_AD_Container", "W_EqD_AD_IMapping",  "W_ShowD_AD_IMapping", "W_IIndexed",
             "W_EqD_AD_Mapping",   "W_ShowD_AD_Mapping", "W_Indexed",
         },
         .key = "W_HashableD_AD_MappingD_flatdict",
@@ -613,14 +613,6 @@ const BoolD_flatdict = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_flatdictG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
-
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
-    pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

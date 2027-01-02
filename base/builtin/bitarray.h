@@ -4,9 +4,8 @@
 // word, that keeps the number of its true bits. bitarray.zig has its
 // constructor, __init__, logical operations, serialization, str, iterator
 // class and witness methods. What C needs inline is here: the structs, the
-// checked element access, the length and the start of a for loop in
-// generated C. The witness methods in bitarray.zig do the same: keep the two
-// in step.
+// checked element access, the length and the start of a loop over the bits.
+// The witness methods in bitarray.zig do the same: keep the two in step.
 
 struct B_bitarray {
     struct B_bitarrayG_class *$class;
@@ -91,7 +90,7 @@ static inline int64_t $bitarrayD_U__len(B_bitarray self) {
     return self->length;
 }
 
-// The methods of the class, which the generated closures.inc names
+// The serialization of a bitarray
 void B_bitarrayD___serialize__(B_bitarray self, $Serial$state state);
 B_bitarray B_bitarrayD___deserialize__(B_bitarray self, $Serial$state state);
 

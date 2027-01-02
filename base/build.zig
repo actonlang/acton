@@ -1,29 +1,8 @@
 // Acton Base System Builder
-// Performs the final build of the Acton base system from generated C and Zig sources.
+// Performs the final build of the Acton base system from generated Zig and its C sources.
 
 const std = @import("std");
-const ArrayList = std.ArrayList;
 pub const codegen = @import("codegen.zig");
-
-pub const FilePath = struct {
-    filename: []const u8,
-    full_path: []const u8,
-    dir: []const u8,
-    file_path: []const u8,
-};
-
-// We have an absolute path we want to get to, but we have to provide it as a
-// relative path from the current position. The easiest way to do this is to go
-// up the directory tree until we're at the root, and then the absolute path is
-// relative to the root and can be used. It would be more elegant to figure out
-// if there are actual commonalities between the paths and only traverse
-// upwards as far as necessary.
-
-fn joinPath(allocator: std.mem.Allocator, base: []const u8, relative: []const u8) []const u8 {
-    const path = allocator.alloc(u8, base.len + relative.len + 1) catch @panic("OOM");
-    _ = std.fmt.bufPrint(path, "{s}/{s}", .{base, relative}) catch @panic("Error joining paths");
-    return path;
-}
 
 // The C compiler flags of the collector sources in lib.
 fn cSourceFlags(lib: *std.Build.Step.Compile) []const []const u8 {
@@ -61,6 +40,7 @@ fn addCChecks(b: *std.Build, lib: *std.Build.Step.Compile, gc_options: *std.Buil
             // The text comes out the same, and Debug compiles the fastest
             .optimize = .Debug,
             .strip = true,
+            .link_libc = true,
         }),
     });
     checks.root_module.addOptions("acton_gc_config", gc_options);
@@ -110,7 +90,6 @@ pub fn build(b: *std.Build) void {
         target.result.os.tag == host.os.tag and
         target.result.cpu.arch == host.cpu.arch and
         (target.result.os.tag == .macos or (target.result.os.tag == .linux and !target.result.abi.isMusl()));
-    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module, not its C") orelse true;
     const use_db = b.option(bool, "db", "") orelse false;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
@@ -216,8 +195,6 @@ pub fn build(b: *std.Build) void {
     const gc_log_block: u32 = std.math.log2_int(u32, if (gc_block_size != 0) gc_block_size else 4096);
     const gc_log_pht: u32 = if (gc_page_hash_table_log2 != 0) gc_page_hash_table_log2
         else if (target.result.ptrBitWidth() == 32) 20 else 21;
-
-    const projpath_outtypes = joinPath(b.allocator, buildroot_path, "out/types");
 
     const dep_libbsdnt = b.dependency("libbsdnt", .{
         .target = target,
@@ -405,93 +382,7 @@ pub fn build(b: *std.Build) void {
         }) |lib| lib.lto = .none;
     }
 
-    b.dependOnDirectoryContents(b.path("out/types"));
-    var iter_dir = b.root.openDir(
-        io,
-        "out/types/",
-        .{
-            .iterate = true
-        },
-    ) catch |err| {
-        std.log.err("Error opening iterable dir: {}", .{err});
-        std.process.exit(1);
-    };
-
-    var c_files = ArrayList([]const u8).empty;
-    var root_c_files = ArrayList(*FilePath).empty;
-    var decl_files = ArrayList([]const u8).empty;
-    defer c_files.deinit(b.allocator);
-    defer root_c_files.deinit(b.allocator);
-    defer decl_files.deinit(b.allocator);
-    var walker = iter_dir.walk(b.allocator) catch |err| {
-        std.log.err("Error walking dir: {}", .{err});
-        std.process.exit(1);
-    };
-    defer walker.deinit(io);
-
-    // Find all .c files
-    while (true) {
-        const next_result = walker.next(io) catch |err| {
-            std.log.err("Error getting next: {}", .{err});
-            std.process.exit(1);
-        };
-        if (next_result) |entry| {
-            if (entry.kind == .directory) {
-                const dir_path = std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch unreachable;
-                b.dependOnDirectoryContents(b.path(dir_path));
-            }
-            if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".h.zig")) {
-                decl_files.append(b.allocator, std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch @panic("OOM")) catch @panic("OOM");
-            }
-            if (entry.kind == .file) {
-                if (std.mem.endsWith(u8, entry.basename, ".c") and !std.mem.endsWith(u8, entry.basename, ".native.c")) {
-                    const fPath = b.allocator.create(FilePath) catch |err| {
-                        std.log.err("Error allocating FilePath entry: {}", .{err});
-                        std.process.exit(1);
-                    };
-                    const full_path = joinPath(b.allocator, projpath_outtypes, entry.path);
-                    const entry_dir_rel = std.fs.path.dirname(entry.path) orelse ".";
-                    const dir = joinPath(b.allocator, projpath_outtypes, entry_dir_rel);
-                    fPath.full_path = full_path;
-                    fPath.dir = dir;
-                    fPath.filename = b.allocator.dupe(u8, entry.basename) catch |err| {
-                        std.log.err("Error allocating filename entry: {}", .{err});
-                        std.process.exit(1);
-                    };
-                    const file_path = b.allocator.alloc(u8, entry.path.len + 1) catch |err| {
-                        std.log.err("Error allocating file_path entry: {}", .{err});
-                        std.process.exit(1);
-                    };
-                    file_path[0] = '/';
-                    @memcpy(file_path[1..], entry.path);
-                    fPath.file_path = file_path;
-
-                    if (std.mem.endsWith(u8, entry.basename, ".root.c")) {
-                        root_c_files.append(b.allocator, fPath) catch |err| {
-                            std.log.err("Error appending to root .c files: {}", .{err});
-                            std.process.exit(1);
-                        };
-                    } else {
-                        // Store relative path from build root, not absolute path
-                        const rel_path = b.allocator.alloc(u8, 9 + fPath.file_path.len) catch |err| {
-                            std.log.err("Error allocating relative path: {}", .{err});
-                            std.process.exit(1);
-                        };
-                        @memcpy(rel_path[0..9], "out/types");
-                        @memcpy(rel_path[9..], fPath.file_path);
-                        c_files.append(b.allocator, rel_path) catch |err| {
-                            std.log.err("Error appending to .c files: {}", .{err});
-                            std.process.exit(1);
-                        };
-                    }
-                }
-            }
-        } else {
-            break;
-        }
-    }
-
-    const zig_files = codegen.selectSources(b, &c_files, zig_codegen);
+    const sources = codegen.findSources(b);
 
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -506,11 +397,6 @@ pub fn build(b: *std.Build) void {
     file_prefix_map.appendSlice(b.allocator, file_prefix_path_path) catch unreachable;
     file_prefix_map.appendSlice(b.allocator, "/=") catch unreachable;
     flags.append(b.allocator, file_prefix_map.items) catch unreachable;
-    flags.append(b.allocator, "-Wno-error=parentheses-equality") catch unreachable;
-    flags.append(b.allocator, "-Wno-parentheses-equality") catch unreachable;
-    // Acton subtyping shares object layouts across distinct C struct pointers.
-    // Keep Clang 22's new error as a warning.
-    flags.append(b.allocator, "-Wno-error=incompatible-pointer-types") catch unreachable;
 
     if (optimize == .debug) {
         flags.appendSlice(b.allocator, &.{
@@ -567,14 +453,14 @@ pub fn build(b: *std.Build) void {
     const acton_zig = b.addModule("acton_zig", .{ .root_source_file = b.path("generated.zig") });
     acton_zig.addOptions("acton_gc_config", gc_options);
     addOwnDeclarations(b, acton_zig);
-    for (c_files.items) |entry| {
+    // The runtime, and the one variadic function of base
+    for ([_][]const u8{ "rts/rts.c", "builtin/format.c" }) |file| {
+        libActon.root_module.addCSourceFile(.{ .file = b.path(file), .flags = flags.items });
+    }
+    for (sources.c) |entry| {
         libActon.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
     }
     addCChecks(b, libActon, gc_options, flags.items);
-    for (zig_files) |entry| {
-        const native = b.fmt("{s}.native.c", .{entry[0 .. entry.len - ".zig".len]});
-        libActon.root_module.addCSourceFile(.{ .file = b.path(native), .flags = flags.items });
-    }
     libActon.installHeadersDirectory(b.path("builtin"), "builtin", .{});
 
     // TODO: We should install out/types/*.h with installHeadersDirectory, but
@@ -664,10 +550,8 @@ pub fn build(b: *std.Build) void {
     libActon.installLibraryHeaders(dep_libuv.artifact("uv"));
 
     libActon.root_module.link_libc = true;
-    if (zig_codegen) {
-        const decls = codegen.addDeclarations(b, libActon, b.path("."), decl_files.items, .empty, acton_zig, target, optimize, optimize);
-        codegen.addSources(b, libActon, zig_files, b.path("."), decls, target, optimize);
-    }
+    const decls = codegen.addDeclarations(b, libActon, b.path("."), sources.zig, .empty, acton_zig, target, optimize, optimize);
+    codegen.addSources(b, libActon, sources.zig, b.path("."), decls, target, optimize);
     if (shared) {
         // The program defines $ROOTINIT and $ROOT.
         libActon.linker_allow_shlib_undefined = true;

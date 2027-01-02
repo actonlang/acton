@@ -8,9 +8,10 @@ The base directory contains the Acton standard library and runtime system (RTS),
 ```
 base/
 ├── src/                  # Standard library modules (Acton)
-├── builtin/             # Builtin types implementation (C)
+├── builtin/             # Builtin types implementation (Zig, with C headers)
 ├── rts/                 # Runtime system (C/Zig)
-├── stdlib/              # Additional stdlib components
+├── rt.zig               # What generated Zig calls
+├── c_checks.zig         # Checks Zig's structs and functions against the C headers
 ├── build.zig            # Build configuration
 └── Build.act          # Package definition
 ```
@@ -34,37 +35,37 @@ cd base && zig build
 #### `__builtin__.act`
 - Fundamental types and functions
 - Imported implicitly in all modules
-- Interfaces to C builtins
+- Interfaces to the builtins in `builtin/`
 - Env and its service actors: env.vars (EnvVar), env.stdio (Stdio) and
   env.process (EnvProcess, which starts Process and RunProcess), with their
-  code in `__builtin__.ext.c` and `builtin/env.zig`
+  code in `builtin/env.zig` and `builtin/process.zig`
 - env.random (EnvRandom), a class whose methods run in the calling actor,
   with secure random bytes from a per-thread ChaCha8 generator in
   `base/__root.zig`, and the Random protocol it implements
-- An extension written in `__builtin__.act`, such as EnvRandom(Random), needs
-  its witness object (`B_RandomD_EnvRandomG_witness`) defined by hand in
-  `builtin/staticWitnesses.zig` and declared in `builtin/staticWitnesses.h`;
-  the compiler generates only its class
+- The compiler writes the witness objects of the extensions in
+  `__builtin__.act`, such as that of EnvRandom(Random), into the generated Zig.
+  `NotImplemented` methods of an extension are in a struct in `builtin/`, such
+  as `ShowD_slice` in `slice.zig`
 - A method in `__builtin__.act` cannot share its name with a builtin type
   (`int`, `bytes`, `u64`, ...): inside the class or protocol body the method
   hides the type
 
-#### `file.act` / `file.ext.c`
+#### `file.act` / `file.ext.zig`
 - File I/O operations
 - Path manipulation
 - Directory operations
 
-#### `net.act` / `net.ext.c`
+#### `net.act` / `net.ext.zig`
 - TCP/UDP networking
 - DNS resolution
 - Socket operations
 
-#### `time.act` / `time.ext.c`
+#### `time.act` / `time.ext.zig`
 - Time operations
 - Sleep/delay functions
 - Time formatting
 
-#### `testing.act` / `testing.ext.c`
+#### `testing.act` / `testing.ext.zig`
 - Test types the compiler discovers tests by (`SyncT`, `AsyncT`, `EnvT`,
   `UnitTest`, ...), `PerfLoop` and the asserts
 - `TestRandom`, the `t.random` of `SyncT`, `AsyncT` and `EnvT`, which draws
@@ -72,7 +73,7 @@ cd base && zig build
 - The runner that the generated `test_main` calls is `std.testing.runner`
   in `std/src/testing/runner.act`
 
-#### `logging.act`, `fs.act`, `matrix.act`
+#### `logging.act` / `logging.ext.zig`, `fs.act`, `matrix.act`
 
 ### Modules in std
 
@@ -85,19 +86,37 @@ for every std module, so std has no module named `testing`.
 ## Builtin Types (`builtin/`)
 
 ### Type Implementation Pattern
-Each builtin type typically has:
-```c
-// type_name.h - Header with struct definition
-typedef struct {
-    // ... internal representation
-} ActonType;
+A type is one Zig struct with its fields and methods, in `<type>.zig`. The
+methods have their names in Acton. An extension of it by a protocol is a struct
+next to it. `<type>.h` declares the same for the RTS and C extensions, and the
+build checks the two against each other.
 
-// type_name.c - Implementation
-// - Constructor functions
-// - Method implementations
-// - Protocol implementations
-// - Memory management
+```zig
+// struct B_slice in slice.h
+pub const Slice = extern struct {
+    class: *Class,
+    start: ?*i64,
+    stop: ?*i64,
+    step: ?*i64,
+
+    pub const c_name = "struct B_slice";
+
+    fn text(self: *Slice) callconv(.c) *Str {
+        ...
+    }
+};
+
+const ShowD_slice = opaque {
+    pub const c_name = "struct B_ShowD_slice";
+
+    pub fn __str__(_: ?*ShowD_slice, s: *Slice) callconv(.c) *Str {
+        return s.text();
+    }
+};
 ```
+
+[docs/acton-dev-guide/src/runtime/zig.md](../docs/acton-dev-guide/src/runtime/zig.md)
+has the rules for Zig in base, the checks and the tags such as `c_name`.
 
 ### Core Types
 
@@ -106,26 +125,29 @@ typedef struct {
   `u64`, `u32`, `u16`, `u8` and `u1`, written once for every type with Zig
   comptime. `int.h` has what C inlines: their box structs, the box
   functions and the `/`, `//` and `%` functions, written out for each type,
-  and checks of the C layouts that `int.zig` mirrors. There is no `int.c`
+  and checks of the C layouts that `int.zig` mirrors
 - `bigint.zig`, `bigint.h` - Arbitrary precision integers
 - `float.zig`, `float.h` - 64-bit floating point
-- `complex.zig` - Complex numbers
+- `complex.zig`, `complx.h` - Complex numbers
 
 #### Collections
-- `list.c/h` - Dynamic arrays
+- `list.zig`, `list.h` - Dynamic arrays
 - `dict.zig`, `dict.h` - Hash maps
 - `set.zig`, `set.h` - Hash sets
 - `tuple.zig`, `tuple.h` - Immutable sequences
+- `ilist.zig`, `idict.zig`, `iset.zig` and their headers - Immutable collections
 
 #### Text and Binary
-- `str.c`, `str.zig`, `str.h` - Unicode strings (str) and binary data
-  (bytes and bytearray)
+- `str.zig`, `str.h` - Unicode strings (str) and binary data (bytes and
+  bytearray), with `str_nodes.zig` and `str_simd.zig`
+- `str_format.zig` - The `%` operator, interpolated strings and the str of numbers
 
 ### Memory Management
-All builtin types follow Acton's memory model:
-- Reference counting with cycle detection
-- Automatic memory management
-- C integration points
+Objects are garbage collected, by a fork of the Boehm GC. Zig allocates them
+with the functions of `common.zig`, such as `new`, `make` and `alloc`, which
+take the collector kind from the type. A store of a pointer into an object that
+is not new needs the write barrier of `rts/wbar.zig`. See
+[docs/acton-dev-guide/src/runtime/memory.md](../docs/acton-dev-guide/src/runtime/memory.md).
 
 ## Runtime System (`rts/`)
 
@@ -146,10 +168,9 @@ All builtin types follow Acton's memory model:
 - File descriptors
 - Network operations
 
-#### `gc.zig`
-- Garbage collector
-- Reference counting
-- Cycle detection
+#### `gc.zig`, `wbar.zig`, `wbar.h`
+- Allocators of collector memory for APIs in Zig
+- The write barrier
 
 ### Actor Runtime
 - Lightweight actors
@@ -170,22 +191,22 @@ class MyClass:
         return "hello"
 ```
 
-### 2. Module with C Extension
+### 2. Module with an Extension in Zig
 ```acton
 # src/mymodule.act
-# C functions are declared as external
 def native_function(x: int) -> int:
     NotImplemented
 ```
 
-```c
-// src/mymodule.ext.c
-#include <acton.h>
-
-B_int native_function(B_int x) {
-    return intFromInt(asInt(x) * 2);
+```zig
+// src/mymodule.ext.zig
+pub fn native_function(x: i64) i64 {
+    return x * 2;
 }
 ```
+
+A project can have a `.ext.c` instead, for code in C. The one or the other has
+all `NotImplemented` bodies of a module.
 
 ### 3. Update Configuration
 ```toml
@@ -198,44 +219,24 @@ mymodule = { path = "src/mymodule.act" }
 
 ### Adding Methods to Builtin Types
 
-1. **Declare in Acton** (`__builtin__.act`):
+1. **Declare it in the class** (`__builtin__.act`):
 ```acton
-extension list[T]:
-    def my_new_method(self) -> T:
+class list[A] (object):
+    def my_new_method(self, n: int) -> A:
         NotImplemented
 ```
 
-2. **Implement in C** (`list.c`):
-```c
-B_value list_my_new_method(B_list self) {
-    // Implementation
-    return result;
-}
-```
-
-3. **Register Method** (`list.c`):
-```c
-static struct method_entry list_methods[] = {
-    {"my_new_method", (void*)list_my_new_method},
-    // ...
+2. **Implement it in the struct of the type** (`builtin/list.zig`):
+```zig
+pub const List = extern struct {
+    ...
+    pub fn my_new_method(l: *List, n: i64) callconv(.c) Word {
+        ...
+    }
 };
 ```
 
-### Memory Management in C Extensions
-
-```c
-// Allocate Acton object
-B_str result = (B_str)GC_MALLOC(sizeof(struct B_str));
-result->_class = &str_class;
-
-// Reference counting
-INCREF(obj);  // Increase reference
-DECREF(obj);  // Decrease reference
-
-// Conversion helpers
-int64_t val = asInt(acton_int);
-B_int result = intFromInt(val);
-```
+`c_exports` at the end of the file exports the `pub` methods of `List`.
 
 ## Testing
 
@@ -244,7 +245,7 @@ B_int result = intFromInt(val);
 - Naming: `test_module.act`
 - Auto-discovered by test runner
 
-### C Extension Tests
+### Extension Tests
 - Test through Acton interface
 - Use `testing` module assertions
 - Verify memory management
@@ -256,38 +257,36 @@ B_int result = intFromInt(val);
 
 ## Common Patterns
 
-### Async Operations
-```c
-// In .ext.c file
-void async_operation(B_actor self, B_callback cb) {
-    // Start async work
-    uv_work_t *req = malloc(sizeof(uv_work_t));
-    req->data = cb;
-    
-    uv_queue_work(uv_default_loop(), req, 
-                  do_work, after_work);
-}
+### Error Handling
+```zig
+if (s.len == 0)
+    common.ValueError.raise("empty name of {s}", .{what});
 ```
 
-### Error Handling
-```c
-// Throw Acton exception from C
-if (error_condition) {
-    B_raise(B_ValueError, "Error message");
-    return NULL;
-}
-```
+A raise jumps out of the Zig functions that called it, so a function that can
+raise has no `defer` or `errdefer`.
 
 ### Protocol Implementation
-```c
-// Implement protocol for type
-static B_bool str_eq(B_str self, B_value other) {
-    if (other->_class != &str_class) 
-        return B_False;
-    return strcmp(self->data, ((B_str)other)->data) == 0 
-           ? B_True : B_False;
-}
+```zig
+// The witness of Eq for list holds the one for its elements
+const EqD_list = extern struct {
+    class: *Class,
+    elem: *Eq,
+
+    pub const c_name = "struct B_EqD_list";
+    pub const c_fields = .{ .elem = "W_EqD_AD_EqD_list" };
+
+    pub fn __eq__(wit: *EqD_list, a: *List, b: *List) callconv(.c) bool {
+        return a.eq(b, wit.elem);
+    }
+};
 ```
+
+### Async Operations
+I/O goes through libuv, in the event loop of the worker thread. `net.ext.zig`
+is the example to follow, and
+[docs/acton-dev-guide/src/runtime/io_memory.md](../docs/acton-dev-guide/src/runtime/io_memory.md)
+says what memory its requests live in.
 
 ## Performance Guidelines
 
@@ -309,12 +308,9 @@ static B_bool str_eq(B_str self, B_value other) {
 ## Debugging
 
 ### Print Debugging
-```c
-// In C extensions
-fprintf(stderr, "Debug: value=%ld\n", asInt(val));
-
-// Force flush
-fflush(stderr);
+```zig
+// In Zig, to stderr
+std.debug.print("value={d}\n", .{val});
 ```
 
 ### GDB
@@ -327,12 +323,11 @@ gdb ./program
 
 ### Memory Debugging
 - Use Valgrind for leaks
-- Enable GC debugging
-- Check reference counts
+- `make test-gc-check` runs the tests with the checks of the collector
 
 ## Integration Notes
 
 - Standard library available to all Acton programs
 - Modules lazy-loaded on import
-- C extensions loaded dynamically
+- The `.ext.zig` or `.ext.c` of a module is compiled and linked with it
 - Type information preserved at runtime

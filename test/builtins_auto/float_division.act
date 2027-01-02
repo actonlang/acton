@@ -1,6 +1,5 @@
-# / of floats. When the left operand is a call, generated C divides with
-# float_DIV from float.h, else with the C operator. Both give the IEEE
-# quotient, also for a zero divisor.
+# / of floats gives the IEEE quotient, also for a zero divisor and when the
+# left operand is a call.
 
 def half(x: float) -> float:
     return x / 2.0

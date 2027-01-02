@@ -2,7 +2,7 @@
 
 Base moves from C to Zig one piece at a time. For a piece that has moved,
 the Zig file is the source. Its C header stays and is written by hand: the
-rest of base and the generated C include it, and C code inlines what the
+rest of base and C extensions include it, and C code inlines what the
 header defines, such as the box functions in `builtin/int.h`.
 
 A Zig file shares three things with C:
@@ -92,7 +92,7 @@ The checks do not see:
 - the type of a field beyond its size and whether it is a pointer: an
   `int64_t` that Zig reads as an `f64` passes
 - declarations outside the headers that `c_checks.c` includes, such as
-  those in the `.ext.c` files of std and in `__builtin__.ext.c`
+  those in the `.ext.c` files of std
 - a Zig file that is not in `files`
 - the `.ext.zig` of a project: only base's files and std's `.ext.zig` are
   checked
@@ -220,6 +220,11 @@ pub const Value = extern struct {
 };
 ```
 
+`c_opaque` names the C struct that an extern struct is when the headers only
+declare the C struct, without members. It is for the instance struct of a class
+in an `.ext.zig` of std, of which the generated header has no more than that.
+Nothing of the layout is checked.
+
 The checks find mirrors among the public types of a file and in the types
 of what it imports and exports. A struct or opaque in a prototype needs a
 C name: without one the check stops with "has no c_name".
@@ -228,30 +233,18 @@ C name: without one the check stops with "has no c_name".
 
 A module of std or of a project can have its `NotImplemented` bodies in
 Zig, in `<module>.ext.zig` next to `<module>.act`, in place of an
-`.ext.c`. A module with both is refused. The generated `.c` declares the
-`__ext_init__` hook and does not include an extension. The structs and
-prototypes that the C of the module needs from the Zig, such as the
-instance struct of a class whose `__init__` is `NotImplemented`, go in the
-`.ext.h`, which the generated header copies. `std/src/fixedarray.ext.zig`
-is one, with `fixedarray.ext.h`.
+`.ext.c`. A module with both is refused. `std/src/math.ext.zig` is a small one.
 
-An `.ext.zig` lists what it defines in `c_exports` and exports nothing
-itself. The Zig of a library has one root, which exports the lists of all
-its `.ext.zig` files with `common.exportList`: `builder/build.zig` makes
-the root of a project from the `.ext.zig` files that the compiler names in
-`-Dacton_modules`, and `std/build.zig` makes std's from the files under
-`std/src`.
-
-The generated Zig of the module imports the file itself, as `ext`, and does
-not use `c_exports`. It finds what it needs by the names of the Acton
-source: a function `f` is `pub fn f`, a method `m` of class `K` is a
+The generated Zig of the module imports the file as `ext`, and the file
+exports nothing. The generated Zig finds what it needs by the names of the
+Acton source: a function `f` is `pub fn f`, a method `m` of class `K` is a
 function `m` of the struct `K`, and an extension of `K` by protocol `P` is
 the struct `PD_K`. The struct of a class whose `__init__` is
 `NotImplemented` is its instance struct, with the functions `__serialize__`
-and `__deserialize__` too. `__ext_init__` is optional. The generated
-function calls the one in the file through `rt.call`, which casts
-references and stops the build when a scalar or the number of parameters
-does not match the Acton declaration.
+and `__deserialize__` too. A `pub fn __ext_init__() void` is optional and
+runs first when the module starts. The generated function calls the one in
+the file through `rt.call`, which casts references and stops the build when
+a scalar or the number of parameters does not match the Acton declaration.
 
 An instance struct in an `.ext.zig` starts with `class` and the attributes that
 the class declares in Acton, if any, in the same order and with the same names
@@ -265,8 +258,8 @@ one in the `.ext.zig`. The build stops:
   lays out the objects,
 - if a class subclasses a class with its struct in an `.ext.zig`, as the
   attributes of the subclass would have the place of the other fields,
-- if `__init__` is `NotImplemented` in a module with an `.ext.c`: only with
-  `--c-codegen` can a class have its struct in C.
+- if `__init__` is `NotImplemented` in a module with an `.ext.c`: a class cannot
+  have its struct in C.
 
 A module of base has its `.ext.zig` in `base/src`, as a part of base's own
 Zig: it imports the files of base by their paths and exports its own
@@ -277,7 +270,9 @@ The file imports base's Zig as the module `acton_zig`
 (`base/generated.zig`): `common`, `wbar`, `array` and `gc`, for their types
 and for the functions of `common`, `wbar` and `gc`, which define no
 variables. From `rt` it takes the boxes of the scalar types, as in
-`rt.native.int.box(x)` and `rt.unbox(rt.native.int, v)`. It
+`rt.native.int.box(x)` and `rt.unbox(rt.native.int, v)`. The other files of
+base in `acton_zig`, such as `idict`, are there for the tests of base, which
+check the contents of their structs. It
 calls everything else of base through externs in `c`, by the C names. A
 call of a function of base by its Zig name would compile a private copy of
 the function into the library, with copies of the variables it reads, such
@@ -343,7 +338,7 @@ declaration:
 | `[*:0]u8` | `char *` |
 | `*const fn (...) callconv(.c) R` | `R (*)(...)` |
 | a mirror | its first C name |
-| a struct with `c_type` | that type |
+| a struct with `c_type` or `c_opaque` | that type |
 
 `$WORD`, any Acton value or `NULL` for `None`, is `void *`, so Zig has it as
 `?*anyopaque` (`common.Word`). A pointer to a struct that Zig does not read
@@ -352,7 +347,7 @@ that the prototype matches.
 
 A function that does not return has `noreturn` in Zig and keeps the return
 type of its C declaration: `$RAISE` returns `B_value` in C. Only its
-parameters are checked. A variadic function, such as `$FORMAT`, ends its
+parameters are checked. A variadic function, such as `log_log`, ends its
 parameters with `...` in both.
 
 ## Rules for Zig in base
@@ -365,6 +360,11 @@ In an object with a class, the pointer fields come right after the class.
 The collector names them by their number. `common.new` and
 `common.cleared` check this at compile time.
 
+`common.strPrint` makes the str of a message, from a format of `std.fmt`:
+`{s}` prints a C string or a slice of bytes, `{f}` a str. `$FORMAT` does the
+same for C extensions with a format of `printf`, and is the one variadic
+function that base defines.
+
 Objects come from the allocation functions of `builtin/common.zig`:
 `alloc`, `elems`, `pointerFree`, `make`, `new` and `cleared`. They take the
 memory from the runtime's allocator, in the collector kind that the type
@@ -376,8 +376,9 @@ Every struct that C also reads is a tagged mirror, and every function that
 C defines is declared in `c`.
 
 A class struct that Zig defines holds the descriptor of its objects from
-the start, `.descriptor = common.descriptor(T)` in its `Class`, so that
-`$register_builtin` need not describe it.
+the start, `.descriptor = common.descriptor(T)` in its `Class`. The class
+structs of the other types of base are in `described` in `registration.zig`,
+which gives them theirs.
 
 ## Porting a piece
 
@@ -388,7 +389,7 @@ the start, `.descriptor = common.descriptor(T)` in its `Class`, so that
    of C, and list in `c_exports` what C calls.
 4. Keep the header, written by hand: the structs, the prototypes and the
    inline functions. Remove the C file from the C sources in
-   `base/build.zig`, or its `#include` from `builtin/builtin.c`.
+   `base/build.zig`.
 5. Add the Zig file to `files` in `base/c_checks.zig`.
 6. Build base for the native target and cross-compile it for
    `x86_64-linux-gnu` and `x86_64-windows-gnu`, and fix what the checks

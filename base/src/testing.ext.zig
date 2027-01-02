@@ -4,6 +4,7 @@
 const common = @import("../builtin/common.zig");
 const function = @import("../builtin/function.zig");
 const wbar = @import("../rts/wbar.zig");
+const uv = @import("../builtin/uv.zig");
 
 const Word = common.Word;
 const Int = common.Int;
@@ -98,7 +99,7 @@ pub const PerfLoop = extern struct {
             const done = state | closed | (if (state & busy != 0) invalid else 0);
             state = @cmpxchgStrong(u64, &self._state, state, done, .acq_rel, .acquire) orelse break;
         }
-        while (@atomicLoad(u64, &self._state, .acquire) & busy != 0) c.uv_sleep(0);
+        while (@atomicLoad(u64, &self._state, .acquire) & busy != 0) uv.c.uv_sleep(0);
         return null;
     }
 
@@ -135,7 +136,6 @@ const Sample = extern struct {
 
 pub const c = struct {
     pub extern fn uv_hrtime() u64;
-    pub extern fn uv_sleep(msec: c_uint) void;
     pub extern fn rts_perf_read(sample: *Sample) void;
     pub extern fn GC_get_full_gc_total_time() c_ulong;
     pub extern fn GC_get_total_bytes() usize;
@@ -160,7 +160,7 @@ fn fail(self: *PerfLoop, comptime message: []const u8) noreturn {
     var state = @atomicLoad(u64, &self._state, .acquire);
     while (state & closed == 0)
         state = @cmpxchgStrong(u64, &self._state, state, state | invalid, .acq_rel, .acquire) orelse break;
-    common.raise(&common.c.B_ValueErrorG_methods.class, message);
+    common.ValueError.raise(message, .{});
 }
 
 // Phase 0 times nothing and phase 3 also counts what the runtime does

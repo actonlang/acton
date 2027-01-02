@@ -13,7 +13,7 @@ struct B_strG_class;
 // the bytes through the accessors below, which handle both. A block and a
 // borrowed header are of the pointer-free kind, which the collector does
 // not scan, and a view and a node of the class kind, which it marks by base
-// and by the children (str_describe).
+// and by the children (Children in str.zig).
 struct B_str {
     struct B_strG_class *$class;
     int64_t nbytes;          // length of str in bytes
@@ -65,25 +65,25 @@ B_str actStrUnfilled(int64_t nchars, int64_t nbytes);
 // reports the error in another way.
 const char *actStrToCString(B_str s, B_ValueError nul_error);
 
+// The str that printf would print
 B_str $FORMAT(const char *format, ...);
 
-// Format for the % operator and interpolated strings: the format is nbytes long
-// and %s, %r and %a take a B_str, so NUL bytes survive (see str_format.zig).
-B_str $FORMAT_len(const char *format, int64_t nbytes, ...);
-
-// The arguments of $FORMAT_len, which str_format.zig reads in order through
-// the functions here, as Zig has no va_list on every target
-struct format_args {
-    va_list list;
+// A value to format. kind says which member value has: 0 for as_int, 1 for
+// as_uint, 2 for as_float and 3 for as_str.
+struct format_arg {
+    int64_t kind;
+    union {
+        int64_t as_int;
+        uint64_t as_uint;
+        double as_float;
+        B_str as_str;
+    } value;
 };
-int format_args_int(struct format_args *args);
-int64_t format_args_int64(struct format_args *args);
-double format_args_double(struct format_args *args);
-B_str format_args_str(struct format_args *args);
 
-// The str of the format and arguments of $FORMAT_len. sizing holds the same
-// arguments as args.
-B_str str_format(const char *format, int64_t nbytes, struct format_args *sizing, struct format_args *args);
+// The str that a format of the % operator, nbytes long, makes of its nargs
+// arguments. Generated code calls it for that operator and for interpolated
+// strings.
+B_str str_format(const uint8_t *format, int64_t nbytes, const struct format_arg *args, int64_t nargs);
 
 // The str of the text that a function like printf wrote into s, a new str
 // with room for it: n is what that function returned. A negative n raises
@@ -328,15 +328,11 @@ B_Iterator B_bytes_iter_init(B_IteratorD_bytes iter, B_bytes src);
 extern struct B_str ascii_char_strs[128];
 extern struct B_str null_struct;
 extern struct B_bytes null_bytes_struct;
-// Stores the descriptors by which the collector marks str and bytes. The
-// extension initialization of __builtin__ calls it, before the first object
-// is allocated.
-void str_describe(void);
 // A new node over two values that are not empty
 B_str str_node(B_str left, B_str right);
 B_bytes bytes_node(B_bytes left, B_bytes right);
 
-// The methods of the classes, which the generated closures.inc names
+// The serialization of str, bytes and bytearray
 void B_strD___serialize__(B_str self, $Serial$state state);
 B_str B_strD___deserialize__(B_str self, $Serial$state state);
 void B_bytesD___serialize__(B_bytes self, $Serial$state state);

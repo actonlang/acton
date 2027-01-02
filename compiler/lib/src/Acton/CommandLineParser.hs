@@ -143,8 +143,7 @@ data CompileOptions   = CompileOptions {
                          llift       :: Bool,
                          box         :: Bool,
                          hgen        :: Bool,
-                         cgen        :: Bool,
-                         zigCodegen  :: Bool,
+                         zgen        :: Bool,
                          ccmd        :: Bool,
                          tydb        :: Bool,
                          dbg_no_lines:: Bool,
@@ -187,8 +186,7 @@ defaultCompileOptions = CompileOptions
     , llift                   = False
     , box                     = False
     , hgen                    = False
-    , cgen                    = False
-    , zigCodegen              = True
+    , zgen                    = False
     , ccmd                    = False
     , tydb                    = False
     , dbg_no_lines            = False
@@ -210,10 +208,10 @@ defaultCompileOptions = CompileOptions
     , standalone              = False
     }
 
--- | Whether a dump flag is set, from --parse through --cgen.  A dump takes
+-- | Whether a dump flag is set, from --parse through --zgen.  A dump takes
 -- the place of the normal build output.  --ccmd and --tydb are not dumps.
 altOutput :: CompileOptions -> Bool
-altOutput opts = any ($ opts) [parse, parse_ast, kinds, types, escape_analysis, initialization_analysis, sigs, norm, deact, cps, llift, box, hgen, cgen]
+altOutput opts = any ($ opts) [parse, parse_ast, kinds, types, escape_analysis, initialization_analysis, sigs, norm, deact, cps, llift, box, hgen, zgen]
 
 data BuildOptions = BuildOptions
     { buildCompile :: CompileOptions
@@ -508,16 +506,15 @@ compileOptionsWith optimization = CompileOptions
         <*> switch (long "cps"          <> help "Show the result after CPS conversion")
         <*> switch (long "llift"        <> help "Show the result of lambda-lifting")
         <*> switch (long "box"          <> help "Show the result of (un)boxing")
-        <*> switch (long "hgen"         <> help "Show the generated .h header")
-        <*> switch (long "cgen"         <> help "Show the generated .c code")
-        <*> flag True False (long "c-codegen" <> help "Generate and compile C instead of Zig")
+        <*> switch (long "hgen"         <> help "Show the generated C header")
+        <*> switch (long "zgen"         <> help "Show the generated Zig")
         <*> switch (long "ccmd"         <> help "Show CC / LD commands")
         <*> switch (long "tydb"         <> help "Write .tydb directory to src file directory")
         <*> switch (long "dbg-no-lines" <> help "Give the debug info the lines of the generated code, not of the Acton source (for debugging codegen)")
         <*> switch (long "no-dbp"      <> help "Disable deferred back passes")
         <*> optimization
-        <*> switch (long "only-build"   <> help "Only perform final build of .c files, do not compile .act files")
-        <*> switch (long "skip-build"   <> help "Skip final build of .c files and run no function of a derived module")
+        <*> switch (long "only-build"   <> help "Only perform the final build of the generated files, do not compile .act files")
+        <*> switch (long "skip-build"   <> help "Skip the final build of the generated files and run no function of a derived module")
         <*> switch (long "watch"        <> help "Rebuild on file changes")
         <*> switch (long "no-threads"   <> help "Don't use threads")
         <*> switch (long "parse-serial" <> help "Use the serial whole-file parser")

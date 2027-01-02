@@ -8,6 +8,7 @@
 // that, so no defer or errdefer may wait in a function that can raise.
 
 const common = @import("common.zig");
+const serialize = @import("serialize.zig");
 
 const Class = common.Class;
 const Str = common.Str;
@@ -53,7 +54,7 @@ pub const Slice = extern struct {
     // One row of the three parts. A part that is None is read through its
     // null pointer, as in C.
     pub fn __serialize__(self: *Slice, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(serial_id, 3, state);
+        const row = serialize.addHeader(serial_id, 3, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.start.?.*)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.stop.?.*)));
         row.blob()[2] = @ptrFromInt(@as(usize, @bitCast(self.step.?.*)));
@@ -76,10 +77,7 @@ pub const Slice = extern struct {
     // str and repr, which are the same. A part that is None is read through
     // its null pointer, as in C.
     fn text(self: *Slice) callconv(.c) *Str {
-        const start: c_longlong = self.start.?.*;
-        const stop: c_longlong = self.stop.?.*;
-        const step: c_longlong = self.step.?.*;
-        return common.c.@"$FORMAT"("Slice [%lld:%lld:%lld]", start, stop, step);
+        return common.strPrint("Slice [{d}:{d}:{d}]", .{ self.start.?.*, self.stop.?.*, self.step.?.* });
     }
 
     // The part of a sequence that a slice takes
@@ -103,7 +101,7 @@ pub const Slice = extern struct {
     // raises ValueError.
     pub inline fn of(self: *Slice, len: i64) Part {
         const step = if (self.step) |s| s.* else 1;
-        if (step == 0) common.raise(&c.B_ValueErrorG_methods, "step size 0 in slice");
+        if (step == 0) common.ValueError.raise("step size 0 in slice", .{});
         const start = if (self.start) |s| position(s.*, len, step) else if (step > 0) 0 else len - 1;
         const stop = if (self.stop) |s| position(s.*, len, step) else if (step > 0) len else -1;
         const d = stop - start;
@@ -156,9 +154,6 @@ const BoolD_slice = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_sliceG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

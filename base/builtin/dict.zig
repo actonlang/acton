@@ -7,7 +7,9 @@ const hash_table = @import("hash_table.zig");
 const idict = @import("idict.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
+const serialize = @import("serialize.zig");
 const wbar = @import("../rts/wbar.zig");
+const str = @import("str.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -165,7 +167,7 @@ pub const Dict = extern struct {
     pub const c_name = "struct B_dict";
     pub const c_fields = .{ .val = "" };
 
-    fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
+    pub fn new(hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) *Dict {
         const d = common.new(Dict{ .class = &c.B_dictG_methods, .val = .{ .hashwit = hashwit } });
         d.addItems(wit, iterable);
         return d;
@@ -195,7 +197,7 @@ pub const Dict = extern struct {
     }
 
     pub fn reserve(d: *Dict, n: i64) callconv(.c) ?*NoneType {
-        if (n < 0) common.raise(&c.B_ValueErrorG_methods, "dict.reserve requires a nonnegative entry count");
+        if (n < 0) common.ValueError.raise("dict.reserve requires a nonnegative entry count", .{});
         const more = n - d.val.numelements;
         if (more <= 0) return null;
         if (d.val.table) |t| {
@@ -210,7 +212,7 @@ pub const Dict = extern struct {
     }
 
     pub fn __serialize__(d: *Dict, state: *State) callconv(.c) void {
-        if (serializedBefore(d, class_id, state)) return;
+        if (serialize.serializedBefore(d, class_id, state)) return;
         if (intWitness(d.val.hashwit))
             serializeMap(d.integers(), class_id, state)
         else
@@ -219,10 +221,10 @@ pub const Dict = extern struct {
 
     pub fn __deserialize__(restored: ?*Dict, state: *State) callconv(.c) *Dict {
         const row = state.takeRow();
-        if (restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
         const d = restored orelse common.cleared(Dict, common.kindOf(Dict), &c.B_dictG_methods);
         d.class = &c.B_dictG_methods;
-        register(d, state);
+        serialize.register(d, state);
         deserializeMap(&d.val, row, state, true);
         return d;
     }
@@ -250,7 +252,7 @@ pub const Dict = extern struct {
         return &(d.val.lookup(key) orelse return null).value;
     }
 
-    fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
+    pub fn setitem(d: *Dict, key: Word, value: Word) callconv(.c) ?*NoneType {
         return if (intWitness(d.val.hashwit)) d.raw().setitem(int.value(i64, key.?), value) else d.boxed().setitem(key, value);
     }
 
@@ -350,10 +352,11 @@ pub const IteratorD_dict_values = DictIterator("B_IteratorD_dict_values", readVa
 pub const IteratorD_dict_items = DictIterator("B_IteratorD_dict_items", readItem);
 
 // struct B_IteratorD_dict, B_IteratorD_dict_values and B_IteratorD_dict_items,
-// which give read of each entry
+// which give read of each entry. The class has no default: a module that loops
+// over a dict has the struct, and a default would compile the methods into it.
 fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
     return extern struct {
-        class: *const Methods = &methods,
+        class: *const Methods,
         src: Word,
         // src as a dict
         data: ?*Dict,
@@ -420,18 +423,18 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
         fn __deserialize__(restored: ?*Self, state: *State) callconv(.c) *Self {
             const it = restored orelse it: {
                 const it = common.cleared(Self, common.kindOf(Self), &methods);
-                register(it, state);
+                serialize.register(it, state);
                 break :it it;
             };
             wbar.store(&it.src, common.stepDeserialize(state));
             wbar.store(&it.data, sourceOf(it.src));
             it.class = methodsFor(it.data);
-            it.nxt = @truncate(unboxed(state).val);
+            it.nxt = @truncate(serialize.unboxed(state).val);
             return it;
         }
 
         const template: Methods = .{
-            .class = .{ .name = name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
+            .class = .{ .name = name, .descriptor = common.descriptor(Self), .superclass = &common.c.B_IteratorG_methods },
             .__init__ = __init__,
             .__serialize__ = __serialize__,
             .__deserialize__ = __deserialize__,
@@ -453,8 +456,8 @@ fn DictIterator(comptime name: [:0]const u8, comptime read: anytype) type {
 // src, a dict, an idict or null, as a dict
 fn sourceOf(src: Word) ?*Dict {
     const d: *Dict = @ptrCast(@alignCast(src orelse return null));
-    if (d.class != &c.B_dictG_methods and d.class != &c.B_idictG_methods)
-        common.raise(&c.B_ValueErrorG_methods, "dict iterator source is not a dict");
+    if (d.class != &c.B_dictG_methods and d.class != &common.c.B_idictG_methods)
+        common.ValueError.raise("dict iterator source is not a dict", .{});
     return d;
 }
 
@@ -651,7 +654,7 @@ const ShowD_dict = extern struct {
 
 pub fn raiseKeyError(numelements: i64, show_key: *Show, key: Word) noreturn {
     @branchHint(.cold);
-    c.B_KeyError_raise(show_key, key, @constCast(if (numelements == 0) &empty_message else &key_message));
+    common.c.B_KeyError_raise(show_key, key, @constCast(if (numelements == 0) &empty_message else &key_message));
 }
 
 // Constant messages, so that a raise allocates none
@@ -668,19 +671,19 @@ pub fn textOf(d: anytype, keys: *Show, values: *Show) *Str {
             parts.append(pairText(key, e.value, keys, values));
         }
     }
-    return c.B_strD_join_par('{', parts, '}');
+    return Str.bracketed('{', parts, '}');
 }
 
 // "key:value"
 pub fn pairText(k: Word, v: Word, keys: *Show, values: *Show) *Str {
     const key = keys.repr(k);
     const value = values.repr(v);
-    const pair = c.actStrUnfilled(key.nchars + value.nchars + 1, key.nbytes + value.nbytes + 1);
+    const pair = str.unfilledStr(key.nchars + value.nchars + 1, key.nbytes + value.nbytes + 1);
     const to = @constCast(pair.bytes.?);
     const n: usize = @intCast(key.nbytes);
-    c.actStrCopyTo(to, key);
+    str.copyAll(key, to);
     to[n] = ':';
-    c.actStrCopyTo(to + n + 1, value);
+    str.copyAll(value, to + n + 1);
     return pair;
 }
 
@@ -689,7 +692,7 @@ pub fn pairText(k: Word, v: Word, keys: *Show, values: *Show) *Str {
 pub fn serializeMap(d: anytype, id: c_int, state: *State) void {
     const table = d.table;
     const size: i64 = if (table) |t| t.size else 0;
-    const row = c.@"$add_header"(id, 4 + @divTrunc((size + 1) * @sizeOf(c_int), @sizeOf(Word)), state);
+    const row = serialize.addHeader(id, 4 + @divTrunc((size + 1) * @sizeOf(c_int), @sizeOf(Word)), state);
     const blob: [*]i64 = @ptrCast(row.blob());
     blob[0] = d.numelements;
     blob[1] = size;
@@ -733,7 +736,7 @@ pub fn deserializeMap(d: *Map, row: *Row, state: *State, comptime mutable: bool)
     const nentries = blob[3];
     if (size < init_size or size & (size - 1) != 0 or nentries < 0 or usable < 0 or
         nentries > @divTrunc(2 *% size, 3) - usable)
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized dict");
+        common.ValueError.raise("invalid serialized dict", .{});
     // The table is filled while only a local holds it, then stored into d,
     // which the --db restore may have allocated in an earlier pass
     const indices: [*]const c_int = @ptrCast(blob + 4);
@@ -755,7 +758,7 @@ fn restoreTable(comptime E: type, state: *State, size: i64, usable: i64, nentrie
             e.* = .none;
             continue;
         }
-        const hash = unboxed(state);
+        const hash = serialize.unboxed(state);
         const key = common.stepDeserialize(state);
         if (E == IntEntry) {
             e.key = int.value(i64, key.?);
@@ -768,60 +771,12 @@ fn restoreTable(comptime E: type, state: *State, size: i64, usable: i64, nentrie
     return @ptrCast(t);
 }
 
-// Rows ///////////////////////////////////////////////////////////////////////
-
-// The objects that are serialized or restored, with the numbers of their rows
-fn doneOf(state: *State) *Dict {
-    return @ptrCast(@alignCast(state.done));
-}
-
-pub fn unboxed(state: *State) *common.Int {
-    return @ptrCast(@alignCast(common.stepDeserialize(state).?));
-}
-
-// Serialize the number of the row of x, a dict or a set of class id, if it has
-// been serialized. Else register x under the number of the next row.
-pub fn serializedBefore(x: Word, id: c_int, state: *State) bool {
-    if (doneOf(state).get(x, null)) |row_no| {
-        const row: *common.Int = @ptrCast(@alignCast(row_no));
-        c.@"$val_serialize"(-id, &row.val, state);
-        return true;
-    }
-    _ = doneOf(state).setitem(x, int.boxed(state.row_no));
-    return false;
-}
-
-// The object that row, from serializedBefore, stands for
-pub fn restoredBefore(row: *Row, state: *State) ?*anyopaque {
-    if (row.class_id >= 0) return null;
-    const row_no: i64 = @bitCast(@intFromPtr(row.blob()[0]));
-    return doneOf(state).get(int.boxed(row_no), null).?;
-}
-
-// The idict or iset to restore, registered under the number of its row
-pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *State) *D {
-    const d = restored orelse d: {
-        const d = common.cleared(D, common.kindOf(D), class);
-        register(d, state);
-        break :d d;
-    };
-    d.class = class;
-    return d;
-}
-
-// $DREGISTER in common.h: register x, which a deserializer allocated, under
-// the number of its row before its attributes are restored, as they may lead
-// back to it
-pub fn register(x: Word, state: *State) void {
-    _ = doneOf(state).setitem(int.boxed(state.row_no - 1), x);
-}
-
 // The classes of the tables //////////////////////////////////////////////////
 
-var table_classes: [64]hash_table.TableClass = Table.classes("dict table");
+pub var table_classes: [64]hash_table.TableClass = Table.classes("dict table");
 
 // Called by $register_builtin
-fn registerTables() callconv(.c) void {
+pub fn registerTables() callconv(.c) void {
     hash_table.registerScan(Table, &table_classes);
     hash_table.registerScan(IntTable, &hash_table.int_classes);
 }
@@ -829,16 +784,6 @@ fn registerTables() callconv(.c) void {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_dictG_methods: Class;
-    pub extern var B_idictG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
-    pub extern fn actStrCopyTo(to: [*]u8, s: *Str) void;
-    pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
 };
 
 // What this file exports
@@ -911,6 +856,7 @@ pub const c_exports = .{
     .{ "B_dictD_", Dict },
     .{ "B_dict_bool", &Dict.bool },
     .{ "B_dict_base_contains", &Dict.contains },
+    .{ "B_dictD_get", &Dict.get },
     .{ "B_dict_base_get", &Dict.get },
     .{ "B_dict_base_getitem", &Dict.getitem },
     .{ "B_dict_base_setitem", &Dict.setitem },

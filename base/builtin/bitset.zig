@@ -3,8 +3,8 @@
 // Its constructor and __init__, serialization, str, truth, its iterator and
 // the methods of its witnesses.
 //
-// bitset.h is what C sees of it: the structs and what generated C inlines,
-// membership, add, discard, the length and the start of a for loop, and the
+// bitset.h is what C sees of it: the structs and what C extensions inline,
+// membership, add, discard, the length and the start of a loop, and the
 // declarations of what this file exports. ../c_checks.zig checks them
 // against the Zig code. The witness methods here do what the inline
 // functions of bitset.h do: keep the two in step.
@@ -70,7 +70,7 @@ pub const Bitset = extern struct {
     // barrier.
     fn initStorage(self: *Bitset, capacity: i64) void {
         if (capacity < 0)
-            common.raise(&c.B_ValueErrorG_methods, "bitset capacity must be non-negative");
+            common.ValueError.raise("bitset capacity must be non-negative", .{});
         const n = wordCount(capacity);
         if (n > std.math.maxInt(usize) / @sizeOf(u64)) tooLarge();
 
@@ -178,9 +178,7 @@ pub const Bitset = extern struct {
             elements.append(c.B_int_repr(@ptrCast(@alignCast(int.boxed(elem)))));
             from = @as(u64, @intCast(elem)) + 1;
         }
-        const joined = c.B_strD_join_par('[', elements, ']');
-        const values = if (joined.bytes != null) joined else c.actStrFlatten(joined);
-        return common.c.@"$FORMAT"("bitset(%lld, %.*s)", @as(c_longlong, self.capacity), @as(c_int, @intCast(values.nbytes)), values.bytes.?);
+        return common.strPrint("bitset({d}, {f})", .{ self.capacity, Str.bracketed('[', elements, ']') });
     }
 
     // Whether every element of left is in right
@@ -247,7 +245,7 @@ pub const Bitset = extern struct {
     pub fn __serialize__(self: *Bitset, state: *State) callconv(.c) void {
         const ws = self.words();
         if (ws.len > std.math.maxInt(c_int) - 1) tooLarge();
-        const row = c.@"$add_header"(serial_id, @intCast(ws.len + 1), state);
+        const row = serialize.addHeader(serial_id, @intCast(ws.len + 1), state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@as(usize, @bitCast(self.capacity)));
         if (ws.len > 0) @memcpy(@as([*]u64, @ptrCast(blob + 1))[0..ws.len], ws);
@@ -286,18 +284,12 @@ pub const Bitset = extern struct {
     }
 
     fn invalid() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized bitset");
+        common.ValueError.raise("invalid serialized bitset", .{});
     }
-
-    var element_error: common.Exception = .{
-        .class = &c.B_ValueErrorG_methods,
-        .error_message = &element_message,
-        .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-    };
 
     // B_bitset_element_error, which $bitsetD_U_add in bitset.h raises, as
     // STATIC_EXCEPTION in exceptions.h makes it
-    const element_message = common.staticStr("bitset element outside universe");
+    var element_error = common.ValueError.object("bitset element outside universe");
 };
 
 // struct B_IteratorD_bitset in bitset.h
@@ -352,7 +344,7 @@ pub const IteratorD_bitset = extern struct {
     }
 
     var methods: IteratorClass = .{
-        .class = .{ .name = "B_IteratorD_bitset", .descriptor = common.descriptor(IteratorD_bitset), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_bitset", .descriptor = common.descriptor(IteratorD_bitset), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -447,7 +439,7 @@ const SetD_bitset = opaque {
     }
 
     fn emptyPop() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "pop from an empty bitset");
+        common.ValueError.raise("pop from an empty bitset", .{});
     }
 };
 
@@ -557,18 +549,13 @@ fn tailMask(capacity: i64) u64 {
 }
 
 fn tooLarge() noreturn {
-    common.raise(&c.B_ValueErrorG_methods, "bitset is too large");
+    common.ValueError.raise("bitset is too large", .{});
 }
 
 // What this file uses of C
 pub const c = struct {
     pub extern var B_bitsetG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
-    pub extern fn actStrFlatten(s: *Str) *Str;
     pub extern fn B_int_repr(x: *common.Int) *Str;
 };
 

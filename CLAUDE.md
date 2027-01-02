@@ -85,6 +85,10 @@ data AstNode = Literal Int | Variable String
 -- "Whiteboard layout" for other functions where very deep indent is used to lay out expressions almost like one would when writing beautiful math expressions on a whiteboard
 ```
 
+### Zig Code (Base)
+
+See [docs/acton-dev-guide/src/runtime/zig.md](docs/acton-dev-guide/src/runtime/zig.md).
+
 ### C Code (RTS/Backend)
 ```c
 // Functions: snake_case with module prefix
@@ -109,14 +113,14 @@ typedef struct actor_state_t {
 ## Common Development Tasks
 
 ### Adding a New Builtin Type
-1. Implement C code in `base/builtin/`
+1. Implement it in Zig in `base/builtin/`, with a C header for the RTS and C extensions
 2. Add Acton interface in `base/src/__builtin__.act`
 3. Update compiler type system if needed
 4. Add tests in `test/builtins_auto/`
 
 ### Adding a Standard Library Module
 1. Create `.act` file in `std/src/` (imported as `std.<name>`)
-2. Add C extension in `.ext.c` if needed
+2. Write `NotImplemented` bodies in Zig in a `.ext.zig` next to it, if needed
 3. Add any C library to `std/Build.act`
 4. Add module tests
 
@@ -133,7 +137,7 @@ library module lives in `std/src/`. See [base/CLAUDE.md](base/CLAUDE.md).
 ## Build System
 
 - Uses Zig build system (`build.zig` files)
-- Integrates Haskell (Stack), C, and Acton compilation
+- Integrates Haskell (Stack), Zig, C, and Acton compilation
 - Supports cross-compilation
 - Package management via `Build.act` files
 

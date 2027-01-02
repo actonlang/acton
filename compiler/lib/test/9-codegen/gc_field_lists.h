@@ -1,4 +1,3 @@
-/* Acton impl hash: test-hash */
 #pragma once
 #include "builtin/builtin.h"
 #include "rts/rts.h"
@@ -615,7 +614,6 @@ struct gc_field_listsQ_NativeG_class {
     B_value (*__get_attr__) (gc_field_listsQ_Native, B_str);
     B_NoneType (*G_init) (gc_field_listsQ_Native);
 };
-#define gc_field_listsQ_NativeG_GCKIND ACTON_GC_KIND(struct gc_field_listsQ_Native, gc_field_listsQ_NativeG_GCFIELDS)
 extern struct gc_field_listsQ_ScalarsG_class gc_field_listsQ_ScalarsG_methods;
 gc_field_listsQ_Scalars gc_field_listsQ_ScalarsG_new(int64_t, B_str);
 B_value gc_field_listsQ_ScalarsD___get_attr__(gc_field_listsQ_Scalars self, B_str name);

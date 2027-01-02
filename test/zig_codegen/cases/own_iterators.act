@@ -1,0 +1,80 @@
+class counting(Iterator[int]):
+    n: int
+    def __init__(self, n: int):
+        self.n = n
+    def __next__(self) -> maybe[int]:
+        if self.n > 0:
+            self.n -= 1
+            return just(self.n)
+        return nothing()
+
+class nones(Iterator[?int]):
+    n: int
+    def __init__(self, n: int):
+        self.n = n
+    def __next__(self) -> maybe[?int]:
+        if self.n > 0:
+            self.n -= 1
+            return just(None if self.n == 1 else self.n)
+        return nothing()
+
+class wrapped(Iterator[int]):
+    inner: Iterator[int]
+    def __init__(self, inner: Iterator[int]):
+        self.inner = inner
+    def __next__(self) -> maybe[int]:
+        return next(self.inner)
+
+class tagged(Iterator[int]):
+    inner: Iterator[int]
+    def __init__(self, inner: Iterator[int]):
+        self.inner = inner
+    def __next__(self) -> maybe[int]:
+        item = next(self.inner)
+        if isinstance(item, just):
+            return item
+        return nothing()
+
+def pick(m: maybe[int]) -> maybe[int]:
+    return m
+
+class tried(Iterator[int]):
+    inner: Iterator[int]
+    def __init__(self, inner: Iterator[int]):
+        self.inner = inner
+    def __next__(self) -> maybe[int]:
+        next_value = 1
+        try:
+            if next_value == 1:
+                return next(self.inner)
+            return pick(just(5))
+        except ValueError:
+            return just(3)
+        return pick(nothing())
+
+class called(Iterator[int]):
+    n: int
+    def __init__(self, n: int):
+        self.n = n
+    def __next__(self) -> maybe[int]:
+        self.n -= 1
+        return pick(just(self.n) if self.n > 0 else nothing())
+
+def run():
+    for x in counting(3):
+        print(x)
+    for y in nones(3):
+        print(y)
+    for x in wrapped(counting(2)):
+        print("w", x)
+    for x in tagged(counting(2)):
+        print("t", x)
+    for x in tried(counting(2)):
+        print("e", x)
+    for x in called(3):
+        print("c", x)
+
+actor main(env):
+    action def __startup__():
+        run()
+        env.exit(0)

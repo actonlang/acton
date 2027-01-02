@@ -48,12 +48,10 @@ These rules also apply to polymorphic calls and strided views. Call
 `dot_view` on a row and a column to reproduce the corresponding entry
 of the matrix product.
 
-Acton [generates Zig by default](../compilation.md#zig-code-generation).
 For dense `float` matrices, `product` and `sized_product` share the same
 optimised implementation. On supported Macs, it automatically uses Arm's
 Scalable Matrix Extension (SME) for eligible products. A portable kernel
-handles these products when SME is unavailable. Use `--c-codegen` to
-select the C backend instead.
+handles these products when SME is unavailable.
 
 ## Constructing a sized matrix
 

@@ -34,17 +34,15 @@ module Acton.Project
   , GeneratedFile
   , generatedLabel
   , generatedSuffix
-  , cFile
   , headerFile
-  , closureSupportFile
   , zigHeaderFile
+  , companionFiles
   , generatedFiles
   , dataFile
   , zigFile
   , lineMapFile
   , srcFromOutput
   , nativeFile
-  , zigFiles
   , generatedPath
   , rootStubPath
   , rootBinaryName
@@ -440,38 +438,37 @@ tyDbPath paths mn       = outBase paths mn ++ InterfaceFiles.interfaceExt
 data GeneratedFile = GeneratedFile
   { generatedLabel  :: String
   , generatedSuffix :: String
-  }
+  } deriving (Eq)
 
--- | A module's generated .c, its .h, and its closure support file, which
--- the .c next to it includes.
-cFile, headerFile, closureSupportFile :: GeneratedFile
-cFile                   = GeneratedFile "c"       ".c"
-headerFile              = GeneratedFile "h"       ".h"
-closureSupportFile      = GeneratedFile "support" ".closures.inc"
+-- | The Zig of a module, which the build compiles.
+zigFile                 :: GeneratedFile
+zigFile                 = GeneratedFile "zig"        ".zig"
 
--- | The files the back passes generate for every module.
+-- | The line map of a module's Zig, which gives the debug info of that the
+-- lines of the Acton source. There is none with --dbg-no-lines.
+lineMapFile             :: GeneratedFile
+lineMapFile             = GeneratedFile "line map"   ".zig.lines"
+
+-- | The declaration file of a module, which declares its names to the Zig of
+-- other modules, its C header, which declares them to C, and the C file with
+-- its C extension, which only a module with an .ext.c has.
+zigHeaderFile, headerFile, nativeFile :: GeneratedFile
+zigHeaderFile           = GeneratedFile "zig header" ".h.zig"
+headerFile              = GeneratedFile "h"          ".h"
+nativeFile              = GeneratedFile "native"     ".native.c"
+
+-- | The files that go with the Zig of a module.
+companionFiles          :: [GeneratedFile]
+companionFiles          = [zigHeaderFile, headerFile, nativeFile]
+
+-- | The files the back passes generate for a module.
 generatedFiles          :: [GeneratedFile]
-generatedFiles          = [cFile, headerFile, closureSupportFile]
+generatedFiles          = zigFile : lineMapFile : companionFiles
 
 -- | The data C file of a module that embeds files: it holds their content.
 -- A module that embeds no file has none.
 dataFile                :: GeneratedFile
 dataFile                = GeneratedFile "data"    ".embed.c"
-
--- | The files that the compiler generates for a module besides those of the
--- C backend, unless --c-codegen is given: the module's Zig implementation,
--- which the build compiles in place of the .c, its line map, which gives the
--- debug info of that the lines of the Acton source, the Zig counterpart of its
--- .h, which declares its names to Zig files, and the C file for the parts of
--- the module that its C extension implements.
-zigFile, lineMapFile, zigHeaderFile, nativeFile :: GeneratedFile
-zigFile                 = GeneratedFile "zig module" ".zig"
-lineMapFile             = GeneratedFile "line map"   ".zig.lines"
-zigHeaderFile           = GeneratedFile "zig header" ".h.zig"
-nativeFile              = GeneratedFile "native"   ".native.c"
-
-zigFiles                :: [GeneratedFile]
-zigFiles                = [zigFile, lineMapFile, zigHeaderFile, nativeFile]
 
 -- | The path of a module's generated file.
 generatedPath           :: Paths -> A.ModName -> GeneratedFile -> FilePath
@@ -489,7 +486,7 @@ rootBinaryName paths test mn = (if test then ".test_" else "") ++ moduleLabel pa
 
 -- | All files generated for a module.
 moduleOutputs           :: Paths -> A.ModName -> [FilePath]
-moduleOutputs paths mn  = tyDbPath paths mn : map (generatedPath paths mn) (dataFile : generatedFiles ++ zigFiles) ++
+moduleOutputs paths mn  = tyDbPath paths mn : map (generatedPath paths mn) (dataFile : generatedFiles) ++
                           [ rootStubPath paths test mn | test <- [False, True] ]
 
 -- | Whether 'file' names an Acton source file.
@@ -618,7 +615,7 @@ enumerateProjectModules ctx = do
 
         let mods = hand ++ [ (derivedFile mn, projectModName proj (A.modPath mn)) | mn <- derivedMods ]
             -- The generated files of a module, as paths under the types directory.
-            generated mn = [ joinPath (A.modPath mn) ++ generatedSuffix file | file <- dataFile : generatedFiles ++ zigFiles ]
+            generated mn = [ joinPath (A.modPath mn) ++ generatedSuffix file | file <- dataFile : generatedFiles ]
             shared = M.filter ((> 1) . length) (M.fromListWith (++) [ (path, [f]) | (f, mn) <- mods, path <- generated mn ])
 
         unless (M.null shared) $
@@ -644,7 +641,7 @@ pruneMissingModuleOutputs ctx paths = do
       tyDbs <- InterfaceFiles.listInterfaceDirsRecursive typesRoot
       let outputs = filter ((`elem` extensions) . takeExtension) files ++ tyDbs
       mapM_ removePathForcibly (filter (`Data.Set.notMember` keep) outputs)
-  where extensions = map (takeExtension . generatedSuffix) (generatedFiles ++ zigFiles)
+  where extensions = map (takeExtension . generatedSuffix) generatedFiles
 
 -- | Remove the outputs of every changed .act path that no longer exists,
 -- from each project whose source directory or derived source directory

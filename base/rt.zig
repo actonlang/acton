@@ -23,10 +23,13 @@ const idict = @import("builtin/idict.zig");
 const ilist = @import("builtin/ilist.zig");
 const iset = @import("builtin/iset.zig");
 const reduce = @import("builtin/reduce.zig");
-const registration = @import("builtin/registration.zig");
 const serialize = @import("builtin/serialize.zig");
 const set = @import("builtin/set.zig");
+const str_types = @import("builtin/str.zig");
 const wbar = @import("rts/wbar.zig");
+const FormatArg = @import("builtin/str_format.zig").Arg;
+
+const rt = @This();
 
 pub const Word = common.Word;
 pub const Class = common.Class;
@@ -192,7 +195,7 @@ const Value = common.Opaque("struct B_value");
 // - box: a value as an object
 pub const native = struct {
     pub const Actor = ActorHeader;
-    pub const Msg = common.Opaque("struct B_Msg");
+    pub const Msg = common.Msg;
 
     pub const int = Scalar("int", i64, I64_ID);
     pub const @"i32" = Scalar("i32", i32, I32_ID);
@@ -427,9 +430,9 @@ pub inline fn newTuple(values: []const Word) *tuple {
 pub fn newList(values: []const Word) *B.list {
     const l = c.B_listD_new(@intCast(values.len));
     l.length = @intCast(values.len);
-    if (values.len > 0) {
-        wbar.range(@ptrCast(l.data.?), values.len * @sizeOf(Word));
-        @memcpy(l.data.?[0..values.len], values);
+    if (l.data) |data| {
+        wbar.range(@ptrCast(data), values.len * @sizeOf(Word));
+        @memcpy(data[0..values.len], values);
     }
     return @ptrCast(l);
 }
@@ -571,7 +574,7 @@ pub fn Optional(comptime Box: type) type {
 // field holds a box, null for None. Only the instance struct shows which: a
 // class with a method written in C declares no mask words.
 pub inline fn getOptional(comptime Box: type, comptime name: []const u8, comptime mask: []const u8, comptime bit: u6, obj: anytype) Optional(Box) {
-    if (comptime packs(@TypeOf(obj), mask)) {
+    if (comptime packs(@TypeOf(obj.?.*), mask)) {
         const o = obj.?;
         if (@as(u64, @bitCast(@field(o, mask))) & (@as(u64, 1) << bit) == 0) return .none;
         return .some(@field(o, name));
@@ -580,7 +583,7 @@ pub inline fn getOptional(comptime Box: type, comptime name: []const u8, comptim
 }
 
 pub inline fn setOptional(comptime Box: type, comptime name: []const u8, comptime mask: []const u8, comptime bit: u6, value: Optional(Box), obj: anytype) void {
-    if (comptime packs(@TypeOf(obj), mask)) {
+    if (comptime packs(@TypeOf(obj.?.*), mask)) {
         const o = obj.?;
         const flag = @as(u64, 1) << bit;
         @field(o, name) = if (value.present != 0) value.get() else std.mem.zeroes(Box.Raw);
@@ -592,11 +595,10 @@ pub inline fn setOptional(comptime Box: type, comptime name: []const u8, comptim
 
 // Clears a mask word of a new object
 pub inline fn clearOptionals(comptime mask: []const u8, obj: anytype) void {
-    if (comptime packs(@TypeOf(obj), mask)) @field(obj.?, mask) = .{};
+    if (comptime packs(@TypeOf(obj.*), mask)) @field(obj, mask) = .{};
 }
 
-fn packs(comptime Ref: type, comptime mask: []const u8) bool {
-    const Instance = @typeInfo(@typeInfo(Ref).optional.child).pointer.child;
+fn packs(comptime Instance: type, comptime mask: []const u8) bool {
     return @typeInfo(Instance) == .@"struct" and @hasField(Instance, mask);
 }
 
@@ -633,6 +635,132 @@ pub const ListIterator = struct {
     }
 };
 
+// The place of a loop in an array of T, or in an array whose elements have a
+// type that the loop does not know: T is Word then and next gives their boxes
+pub fn ArrayIterator(comptime T: type) type {
+    if (T == Word) return FrameIterator(array.IteratorD_array, array.Array, struct {
+        inline fn start(it: *array.IteratorD_array, src: ?*array.Array) void {
+            it.* = .{ .class = @ptrCast(&c.B_IteratorD_arrayG_methods), .src = src, .next = 0 };
+        }
+    }.start);
+    return struct {
+        array: *const array.Array,
+        index: usize = 0,
+
+        pub inline fn init(source: anytype) @This() {
+            return .{ .array = toRef(array.Array, source).? };
+        }
+
+        pub inline fn next(self: *@This()) ?T {
+            if (self.index >= self.array.length) return null;
+            defer self.index += 1;
+            return elements(T, self.array)[self.index];
+        }
+    };
+}
+
+// The next element of it, an iterator object over an array of T
+pub inline fn nextRaw(comptime T: type, it: anytype) ?T {
+    const i: *array.IteratorD_array = @ptrCast(@alignCast(it.?));
+    const src = i.src.?;
+    if (i.next >= src.length) return null;
+    const x = elements(T, src)[@intCast(i.next)];
+    i.next += 1;
+    return x;
+}
+
+// The next key of it, an iterator object over a dict that has int keys
+pub inline fn dictIntNext(it: Word) ?i64 {
+    var key: i64 = undefined;
+    return if (intNext(it, &key)) key else null;
+}
+
+const intNext = worker("B_dict_i64_next", *const fn (Word, *i64) callconv(.c) bool);
+
+inline fn elements(comptime T: type, a: *const array.Array) [*]T {
+    return @ptrCast(@alignCast(a.data.?));
+}
+
+// The iterator object T of base in the frame of a loop over a Source,
+// where start sets it up
+fn FrameIterator(comptime T: type, comptime Source: type, comptime start: anytype) type {
+    return struct {
+        object: T,
+
+        pub inline fn init(source: anytype) @This() {
+            var self: @This() = undefined;
+            _ = start(&self.object, toRef(Source, source));
+            return self;
+        }
+
+        pub inline fn next(self: *@This()) ?Word {
+            return rt.next(@as(?*T, &self.object));
+        }
+    };
+}
+
+pub const IlistIterator = FrameIterator(ilist.IteratorD_ilist, native.ilist, c.B_ilist_iter_init);
+pub const StrIterator = FrameIterator(str_types.IteratorD_str, common.Str, c.B_str_iter_init);
+pub const BytesIterator = FrameIterator(str_types.IteratorD_bytes, Bytes, c.B_bytes_iter_init);
+pub const BytearrayIterator = FrameIterator(str_types.IteratorD_bytearray, native.bytearray, c.B_bytearray_iter_init);
+pub const DictKeys = FrameIterator(dict.IteratorD_dict, anyopaque, c.@"$dictD_U_keys_init");
+pub const DictValues = FrameIterator(dict.IteratorD_dict_values, anyopaque, c.@"$dictD_U_values_init");
+pub const DictItems = FrameIterator(dict.IteratorD_dict_items, anyopaque, c.@"$dictD_U_items_init");
+
+// The place of a loop over the keys of a dict that has int keys
+pub const DictIntKeys = struct {
+    keys: DictKeys,
+
+    pub inline fn init(source: anytype) DictIntKeys {
+        return .{ .keys = .init(source) };
+    }
+
+    pub inline fn next(self: *DictIntKeys) ?i64 {
+        return dictIntNext(&self.keys.object);
+    }
+};
+
+// Where base has no function that sets all of the iterator up, the class goes
+// in here, so that the compiler knows what __next__ is
+
+pub const BitarrayIterator = FrameIterator(bitarray.IteratorD_bitarray, bitarray.Bitarray, struct {
+    inline fn start(it: *bitarray.IteratorD_bitarray, src: ?*bitarray.Bitarray) void {
+        it.* = .{ .class = @ptrCast(&c.B_IteratorD_bitarrayG_methods), .src = src, .next = 0 };
+    }
+}.start);
+
+pub const BitsetIterator = FrameIterator(bitset.IteratorD_bitset, bitset.Bitset, struct {
+    inline fn start(it: *bitset.IteratorD_bitset, src: ?*bitset.Bitset) void {
+        it.* = .{ .class = @ptrCast(&c.B_IteratorD_bitsetG_methods), .src = src, .next = 0 };
+    }
+}.start);
+
+pub const SetIterator = FrameIterator(set.IteratorD_set, set.Set, struct {
+    inline fn start(it: *set.IteratorD_set, src: ?*set.Set) void {
+        it.* = .{ .class = @ptrCast(&c.B_IteratorD_setG_methods), .src = src };
+    }
+}.start);
+
+pub const IsetIterator = FrameIterator(iset.Iset.Iter, native.iset, struct {
+    inline fn start(it: *iset.Iset.Iter, src: ?*native.iset) void {
+        c.B_iset_iter_start(it, src);
+        it.class = @ptrCast(&c.B_IteratorD_isetG_methods);
+    }
+}.start);
+
+pub const IdictKeys = IdictIterator(&c.B_IteratorD_idict_keysG_methods);
+pub const IdictValues = IdictIterator(&c.B_IteratorD_idict_valuesG_methods);
+pub const IdictItems = IdictIterator(&c.B_IteratorD_idict_itemsG_methods);
+
+fn IdictIterator(comptime class: *Class) type {
+    return FrameIterator(idict.Idict.Iter, native.idict, struct {
+        inline fn start(it: *idict.Idict.Iter, src: ?*native.idict) void {
+            c.B_idict_iter_start(it, src);
+            it.class = @ptrCast(class);
+        }
+    }.start);
+}
+
 // A step of an iterator that is no loop: whether there is a value, and the
 // value
 pub fn Maybe(comptime T: type) type {
@@ -646,103 +774,7 @@ pub fn Maybe(comptime T: type) type {
     };
 }
 
-pub const IteratorD_ilist = ilist.IteratorD_ilist;
-pub const IteratorD_dict = dict.IteratorD_dict;
-pub const IteratorD_dict_values = dict.IteratorD_dict_values;
-pub const IteratorD_dict_items = dict.IteratorD_dict_items;
-pub const IteratorD_idict = idict.Idict.Iter;
-pub const IteratorD_iset = iset.Iset.Iter;
-pub const IteratorD_set = set.IteratorD_set;
-pub const IteratorD_str = registration.StrIterator;
-pub const IteratorD_bytes = registration.StrIterator;
-pub const IteratorD_bytearray = registration.BytearrayIterator;
-pub const IteratorD_array = array.IteratorD_array;
-pub const IteratorD_bitarray = bitarray.IteratorD_bitarray;
-pub const IteratorD_bitset = bitset.IteratorD_bitset;
-
-// These set up an iterator over src and return it
-
-pub inline fn ilist_iter_init(it: *IteratorD_ilist, src: anytype) *common.Iterator {
-    return c.B_ilist_iter_init(it, toRef(native.ilist, src));
-}
-
-pub inline fn str_iter_init(it: *IteratorD_str, src: anytype) *common.Iterator {
-    return c.B_str_iter_init(it, toRef(common.Str, src));
-}
-
-pub inline fn bytearray_iter_init(it: *IteratorD_bytearray, src: anytype) *common.Iterator {
-    return c.B_bytearray_iter_init(it, toRef(native.bytearray, src));
-}
-
-pub inline fn bytes_iter_init(it: *IteratorD_bytes, src: anytype) *common.Iterator {
-    return c.B_bytes_iter_init(@ptrCast(it), toRef(Bytes, src));
-}
-
-pub inline fn dictD_U_keys_init(it: *IteratorD_dict, src: anytype) *common.Iterator {
-    return c.@"$dictD_U_keys_init"(it, toRef(anyopaque, src));
-}
-
-pub inline fn dictD_U_values_init(it: *IteratorD_dict_values, src: anytype) *common.Iterator {
-    return c.@"$dictD_U_values_init"(it, toRef(anyopaque, src));
-}
-
-pub inline fn dictD_U_items_init(it: *IteratorD_dict_items, src: anytype) *common.Iterator {
-    return c.@"$dictD_U_items_init"(it, toRef(anyopaque, src));
-}
-
-// The class goes in last, so that the compiler knows what __next__ is
-
-pub inline fn arrayD_U_iter_init(it: *IteratorD_array, src: anytype) *common.Iterator {
-    it.src = toRef(array.Array, src);
-    it.next = 0;
-    it.class = @ptrCast(&c.B_IteratorD_arrayG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn bitarrayD_U_iter_init(it: *IteratorD_bitarray, src: anytype) *common.Iterator {
-    it.src = toRef(bitarray.Bitarray, src);
-    it.next = 0;
-    it.class = @ptrCast(&c.B_IteratorD_bitarrayG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn bitsetD_U_iter_init(it: *IteratorD_bitset, src: anytype) *common.Iterator {
-    it.src = toRef(bitset.Bitset, src);
-    it.next = 0;
-    it.class = @ptrCast(&c.B_IteratorD_bitsetG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn set_iter_init(it: *IteratorD_set, src: anytype) *common.Iterator {
-    it.src = toRef(set.Set, src);
-    it.nxt = 1;
-    it.class = @ptrCast(&c.B_IteratorD_setG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn iset_iter_init(it: *IteratorD_iset, src: anytype) *common.Iterator {
-    c.B_iset_iter_start(it, toRef(native.iset, src));
-    it.class = @ptrCast(&c.B_IteratorD_isetG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn idict_keys_init(it: *IteratorD_idict, src: anytype) *common.Iterator {
-    c.B_idict_iter_start(it, toRef(native.idict, src));
-    it.class = @ptrCast(&c.B_IteratorD_idict_keysG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn idict_values_init(it: *IteratorD_idict, src: anytype) *common.Iterator {
-    c.B_idict_iter_start(it, toRef(native.idict, src));
-    it.class = @ptrCast(&c.B_IteratorD_idict_valuesG_methods);
-    return @ptrCast(it);
-}
-
-pub inline fn idict_items_init(it: *IteratorD_idict, src: anytype) *common.Iterator {
-    c.B_idict_iter_start(it, toRef(native.idict, src));
-    it.class = @ptrCast(&c.B_IteratorD_idict_itemsG_methods);
-    return @ptrCast(it);
-}
+// The operations that the compiler picks for a receiver of a known type ///////
 
 // Bind the runtime's workers by their exported symbols. The dictionary
 // and the witness identity check must use the same runtime instance.
@@ -753,29 +785,6 @@ pub const B_dict_i64_setitem = worker("B_dict_i64_setitem", *const fn (Word, i64
 pub const B_dict_i64_setdefault = worker("B_dict_i64_setdefault", *const fn (Word, i64, Word) callconv(.c) Word);
 pub const B_dict_i64_pop = worker("B_dict_i64_pop", *const fn (Word, i64, Word) callconv(.c) Word);
 pub const B_dict_i64_delitem = worker("B_dict_i64_delitem", *const fn (Word, i64) callconv(.c) ?*NoneType);
-
-const intNext = worker("B_dict_i64_next", *const fn (Word, *i64) callconv(.c) bool);
-pub inline fn dictIntNext(it: Word) ?i64 {
-    var k: i64 = undefined;
-    if (!intNext(it, &k)) return null;
-    return k;
-}
-
-// The next element of it, an iterator over an array of T
-pub inline fn nextRaw(comptime T: type, it: anytype) ?T {
-    const i: *IteratorD_array = @ptrCast(@alignCast(it.?));
-    const src = i.src.?;
-    if (i.next >= src.length) return null;
-    const x = elements(T, src)[@intCast(i.next)];
-    i.next += 1;
-    return x;
-}
-
-inline fn elements(comptime T: type, a: *array.Array) [*]T {
-    return @ptrCast(@alignCast(a.data.?));
-}
-
-// The operations that the compiler picks for a receiver of a known type ///////
 
 inline fn arrayItem(comptime T: type, a: anytype, index: i64) *T {
     const x = toRef(array.Array, a).?;
@@ -1102,6 +1111,32 @@ pub const actionG_methods = &c.@"$actionG_methods";
 pub const mutG_methods = &c.@"$mutG_methods";
 pub const pureG_methods = &c.@"$pureG_methods";
 
+// Calls of a function value f with args, a tuple of references. An action
+// returns the message that it sends, and a proc or a continuation what the
+// runtime does next.
+
+pub inline fn callAction(f: anytype, args: anytype) ?*B.Msg {
+    return callMethod(?*B.Msg, f, "__asyn__", args);
+}
+
+pub inline fn callProc(f: anytype, args: anytype) R {
+    return callMethod(R, f, "__call__", args);
+}
+
+pub inline fn callFunction(comptime Result: type, f: anytype, args: anytype) Result {
+    return callMethod(Result, f, "__eval__", args);
+}
+
+inline fn callMethod(comptime Result: type, f: anytype, comptime name: []const u8, args: anytype) Result {
+    const params: [1 + args.len]type = @splat(Word);
+    const Method = @Fn(&params, &@splat(.{}), Result, .{ .@"callconv" = .c });
+    const method: *const Method = @ptrCast(@field(f.?.class, name));
+    var words: @Tuple(&params) = undefined;
+    words[0] = f;
+    inline for (args, 1..) |arg, i| words[i] = arg;
+    return @call(.auto, method, words);
+}
+
 // The classes that most closures share: Cont R1 to R8, Proc0 R1 to R4 and
 // Action0 to Action3 R1, which hold 1 to 8 references
 pub const ContClass = function.ContShared;
@@ -1156,7 +1191,11 @@ pub inline fn closure(comptime Refs: type, methods: anytype, refs: @FieldType(Re
 pub const ClosureField = serialize.ClosureField;
 pub const ClosureLayout = serialize.ClosureLayout;
 pub const closure_serialize = c.@"$closure_serialize";
-pub const closure_deserialize = c.@"$closure_deserialize";
+
+// self, or a new closure if it is null, with the captures that state has next
+pub inline fn closure_deserialize(self: anytype, layout: *const ClosureLayout, state: ?*State) @TypeOf(self) {
+    return @ptrCast(@alignCast(c.@"$closure_deserialize"(self, layout, state)));
+}
 
 pub fn closureLayout(comptime T: type, methods: anytype, fields: []const ClosureField) ClosureLayout {
     return .{
@@ -1363,6 +1402,11 @@ pub const register = c.@"$register";
 pub const step_serialize = c.@"$step_serialize";
 pub const step_deserialize = c.@"$step_deserialize";
 
+// Stores the next value of state in slot, a field that holds a reference
+pub inline fn deserialize(slot: anytype, state: ?*State) void {
+    store(slot, @ptrCast(@alignCast(step_deserialize(state))));
+}
+
 pub inline fn serializeRaw(comptime Box: type, value: anytype, state: ?*State) void {
     c.@"$val_serialize"(Box.id, @ptrCast(@constCast(value)), state);
 }
@@ -1381,7 +1425,14 @@ pub const dregister = c.@"$dregister";
 
 // Formatting //////////////////////////////////////////////////////////////////
 
-pub const FORMAT_len = declared(c, "$FORMAT_len", *const fn ([*:0]const u8, i64, ...) callconv(.c) *B.str);
+// The str that text, a format of Acton's % operator, makes of a tuple of
+// values, each an integer, a float or a str
+pub inline fn format(text: []const u8, values: anytype) *B.str {
+    var args: [values.len]FormatArg = undefined;
+    inline for (&args, values) |*arg, value| arg.* = .of(value);
+    return @ptrCast(c.str_format(text.ptr, @intCast(text.len), &args, args.len));
+}
+
 pub const None_str = declared(c, "B_None_str", **B.str);
 pub const str_from_str = declared(c, "B_str_from_str", *const fn (?*B.str) callconv(.c) *B.str);
 pub const str_concat = declared(c, "B_str_concat", *const fn (i64, [*]const *B.str) callconv(.c) *B.str);
@@ -1472,7 +1523,7 @@ pub const c = struct {
     pub extern fn B_str_from_str(s: ?*common.Str) *common.Str;
     pub extern fn B_str_concat(n: i64, parts: [*]const *common.Str) *common.Str;
     pub extern fn B_bytes_concat(n: i64, parts: [*]const *Bytes) *Bytes;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *common.Str;
+    pub extern fn str_format(format: [*]const u8, nbytes: i64, args: [*]const FormatArg, nargs: i64) *common.Str;
 
     pub extern fn B_list_pack_int(l: *common.List) *common.List;
     pub extern fn B_list_pack_float(l: *common.List) *common.List;
@@ -1495,15 +1546,15 @@ pub const c = struct {
     pub extern var B_IteratorD_idict_keysG_methods: Class;
     pub extern var B_IteratorD_idict_valuesG_methods: Class;
     pub extern var B_IteratorD_idict_itemsG_methods: Class;
-    pub extern fn B_ilist_iter_init(it: *IteratorD_ilist, src: ?*native.ilist) *common.Iterator;
-    pub extern fn B_str_iter_init(it: *IteratorD_str, src: ?*common.Str) *common.Iterator;
-    pub extern fn B_bytes_iter_init(it: *common.Opaque("struct B_IteratorD_bytes"), src: ?*Bytes) *common.Iterator;
-    pub extern fn B_bytearray_iter_init(it: *IteratorD_bytearray, src: ?*native.bytearray) *common.Iterator;
-    pub extern fn @"$dictD_U_keys_init"(it: *IteratorD_dict, src: Word) *common.Iterator;
-    pub extern fn @"$dictD_U_values_init"(it: *IteratorD_dict_values, src: Word) *common.Iterator;
-    pub extern fn @"$dictD_U_items_init"(it: *IteratorD_dict_items, src: Word) *common.Iterator;
-    pub extern fn B_iset_iter_start(it: *IteratorD_iset, src: ?*native.iset) void;
-    pub extern fn B_idict_iter_start(it: *IteratorD_idict, src: ?*native.idict) void;
+    pub extern fn B_ilist_iter_init(it: *ilist.IteratorD_ilist, src: ?*native.ilist) *common.Iterator;
+    pub extern fn B_str_iter_init(it: *str_types.IteratorD_str, src: ?*common.Str) *common.Iterator;
+    pub extern fn B_bytes_iter_init(it: *str_types.IteratorD_bytes, src: ?*Bytes) *common.Iterator;
+    pub extern fn B_bytearray_iter_init(it: *str_types.IteratorD_bytearray, src: ?*native.bytearray) *common.Iterator;
+    pub extern fn @"$dictD_U_keys_init"(it: *dict.IteratorD_dict, src: Word) *common.Iterator;
+    pub extern fn @"$dictD_U_values_init"(it: *dict.IteratorD_dict_values, src: Word) *common.Iterator;
+    pub extern fn @"$dictD_U_items_init"(it: *dict.IteratorD_dict_items, src: Word) *common.Iterator;
+    pub extern fn B_iset_iter_start(it: *iset.Iset.Iter, src: ?*native.iset) void;
+    pub extern fn B_idict_iter_start(it: *idict.Idict.Iter, src: ?*native.idict) void;
     pub extern fn B_array_index_error(index: i64) noreturn;
     pub extern fn B_bitarray_index_error(index: i64) noreturn;
 

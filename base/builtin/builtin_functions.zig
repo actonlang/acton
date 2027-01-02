@@ -16,11 +16,11 @@ const none = @import("none.zig");
 const serialize = @import("serialize.zig");
 const timsort = @import("timsort.zig");
 const wbar = @import("../rts/wbar.zig");
-const witnesses = @import("staticWitnesses.zig");
 const hasher = @import("hasher.zig");
 const int = @import("int.zig");
 const format = @import("str_format.zig");
 const str = @import("str.zig");
+const rts = @import("rts.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -31,7 +31,7 @@ const State = common.State;
 const Hasher = common.Hasher;
 const Eq = common.Eq;
 const Ord = common.Ord;
-const Hashable = hasher.Hashable;
+const Hashable = common.Hashable;
 const Show = common.Show;
 const Integral = common.Integral;
 const Bool = common.Bool;
@@ -42,13 +42,9 @@ const File = common.Opaque("FILE");
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_AssertionErrorG_methods: AssertionErrorClass;
-    pub extern var B_ValueErrorG_methods: Class;
     pub extern var B_IntegralD_u64G_methods: Class;
-    pub extern fn actStrCopyTo(dst: [*]u8, s: *Str) void;
     pub extern fn fwrite(ptr: *const anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fflush(stream: *File) c_int;
-    pub extern fn get_self() ?*common.Actor;
 };
 
 // The values of C constants
@@ -89,7 +85,7 @@ const newline = common.staticStr("\n");
 
 // Copies the bytes of s to dst, and gives their number
 fn copyStr(dst: []u8, s: *const Str) usize {
-    c.actStrCopyTo(dst.ptr, @constCast(s));
+    str.copyAll(@as(*Str, @constCast(s)), dst.ptr);
     return @intCast(s.nbytes);
 }
 
@@ -144,7 +140,7 @@ pub fn @"type"(a: ?*class_hierarchy.Value) callconv(.c) *Str {
 
 // The id of the actor that runs
 pub fn actorid() callconv(.c) *Str {
-    return common.c.@"$FORMAT"("%lld", @as(c_longlong, c.get_self().?.fields.globkey));
+    return common.strPrint("{d}", .{rts.c.get_self().?.fields.globkey});
 }
 
 // Text of values //////////////////////////////////////////////////////////////
@@ -185,18 +181,14 @@ inline fn digits(letter: u8, comptime bits: u6, wit: *Integral, x: Word) *Str {
     return res;
 }
 
-// Surrogates are not chars and have no UTF-8 encoding
 fn chr(wit: *Integral, x: Word) callconv(.c) *Str {
-    const message = "chr: argument is not a valid Unicode code point";
-    var char: [4]u8 = undefined;
-    const code_point = std.math.cast(u21, wit.int(x)) orelse common.raise(&c.B_ValueErrorG_methods, message);
-    _ = std.unicode.utf8Encode(code_point, &char) catch common.raise(&c.B_ValueErrorG_methods, message);
-    return str.charFrom(&char);
+    return str.fromCodePoint(wit.int(x)) orelse
+        common.ValueError.raise("chr: argument is not a valid Unicode code point", .{});
 }
 
 fn ord(s: *Str) callconv(.c) i64 {
     if (s.nchars != 1)
-        common.raise(&c.B_ValueErrorG_methods, "ord: argument is not a single Unicode char");
+        common.ValueError.raise("ord: argument is not a single Unicode char", .{});
     return str.decode(str.bytesOf(s), str.sizeOf(s));
 }
 
@@ -532,8 +524,7 @@ pub const ShowTuple = extern struct {
         if (b.size == 0) return start;
         const na: usize = @intCast(a.size);
         const nb: usize = @intCast(b.size);
-        // A new tuple, as $NEWTUPLE in tuple.h makes one, which needs no write
-        // barrier while no other object holds it
+        // A new tuple needs no write barrier while no other object holds it
         const bytes = @sizeOf(Tuple) + (na + nb) * @sizeOf(Word);
         const ws: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
         ws.size = @intCast(na + nb);
@@ -735,33 +726,11 @@ pub const IdentityActor = extern struct {
 
 // $ASSERT /////////////////////////////////////////////////////////////////////
 
-// The start of the class struct of AssertionError in the generated
-// __builtin__.h
-const AssertionErrorClass = extern struct {
-    class: Class,
-    __init__: *const fn (*Exception, *Str) callconv(.c) ?*NoneType,
-
-    pub const c_start = "struct B_AssertionErrorG_class";
-    pub const c_fields = .{ .class = "" };
-};
-
-// Raises a new AssertionError with message, made as RAISE in common.h makes
-// it. The witness is static and the exception new, so the store needs no
-// write barrier (rts/wbar.h).
-fn raiseAssertionError(message: *Str) noreturn {
-    @branchHint(.cold);
-    const class = &c.B_AssertionErrorG_methods;
-    const e: *Exception = @ptrCast(@alignCast(common.make(comptime common.kindOf(Exception), class, @sizeOf(Exception))));
-    _ = class.__init__(e, message);
-    @atomicStore(?*const anyopaque, &e.exception_show, &common.c.B_ShowD_BaseExceptionG_instance, .seq_cst);
-    common.c.@"$RAISE"(e);
-}
-
 // Without a message, the one AssertionError with an empty message
 fn assert(ok: bool, message: ?*Str) callconv(.c) Word {
     if (!ok) {
-        if (message) |m| raiseAssertionError(m);
-        common.raise(&c.B_AssertionErrorG_methods.class, "");
+        if (message) |m| common.AssertionError.raiseStr(m);
+        common.AssertionError.raise("", .{});
     }
     return null;
 }

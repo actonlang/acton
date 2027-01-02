@@ -1,0 +1,62 @@
+# A number in an interpolated string prints as its str, at any width.
+
+def check_ints():
+    a: int = -9223372036854775807 - 1
+    b: int = 9223372036854775807
+    assert "{a}|{b}" == str(a) + "|" + str(b)
+    c: i32 = -2147483648
+    d: i16 = -32768
+    e: i8 = -128
+    assert "{c}|{d}|{e}" == str(c) + "|" + str(d) + "|" + str(e)
+    f: u64 = 18446744073709551615
+    g: u32 = 4294967295
+    h: u16 = 65535
+    i: u8 = 255
+    j: u1 = 1
+    assert "{f}|{g}|{h}|{i}|{j}" == "18446744073709551615|4294967295|65535|255|1"
+    k: bigint = 123456789012345678901234567890
+    assert "{k}" == "123456789012345678901234567890"
+
+def check_floats():
+    for x in [0.0, -0.0, 0.1, 2.675, 1234567.0, 1e-7, 1e22, -1.5]:
+        assert "{x}" == str(x)
+        assert "[{x:>12}]" == "[" + " " * (12 - len(str(x))) + str(x) + "]"
+    # The fewest digits that stand for the number
+    tenth = 0.1
+    assert "{tenth}|{tenth + 0.2}|{1.0 / 3.0}" == "0.1|0.30000000000000004|0.3333333333333333"
+    assert "{1.0}|{-0.0}|{1234567.0}|{123456789.125}" == "1|-0|1234567|123456789.125"
+    assert "{0.0001}|{0.00001}|{1e16}|{1e17}" == "0.0001|1e-05|10000000000000000|1e+17"
+    for x in [tenth + 0.2, 1.0 / 3.0, 9007199254740993.0, 1.7976931348623157e308, 5e-324, -2.2250738585072014e-308]:
+        assert float(str(x)) == x
+
+def check_width():
+    n = 42
+    m: u64 = 18446744073709551615
+    assert "[{n:5}]" == "[   42]"
+    assert "[{n:>5}]" == "[   42]"
+    assert "[{n:<5}]" == "[42   ]"
+    assert "[{n:^6}]" == "[  42  ]"
+    assert "[{m:22}]" == "[  18446744073709551615]"
+    assert "[%s][%5s][%-5s]" % (str(n), str(n), str(n)) == "[42][   42][42   ]"
+    # A precision cuts the text of a number
+    assert "[%.1s]" % str(n) == "[4]"
+    assert "[%*s]" % (4, str(n)) == "[  42]"
+
+def check_mixed():
+    n: ?int = None
+    m: ?int = 3
+    t = True
+    s = "x"
+    assert "{n}|{m}|{t}|{s}|{str(s)}" == "None|3|True|x|x"
+
+actor main(env):
+    action def __startup__():
+        try:
+            check_ints()
+            check_floats()
+            check_width()
+            check_mixed()
+            env.exit(0)
+        except AssertionError as e:
+            print(e)
+            env.exit(1)

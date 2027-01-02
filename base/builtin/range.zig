@@ -1,8 +1,8 @@
 // The type range: its constructor, __init__, __next__, serialization, str and
 // repr, and the ValueError for a step of zero.
 //
-// range.h is what C sees of range: the struct and what generated C inlines
-// for a for loop over a range, $rangeD_U_init, $rangeD_U_new and
+// range.h is what C sees of range: the struct and what C extensions inline
+// for a loop over a range, $rangeD_U_init, $rangeD_U_new and
 // $rangeD_U__next_i64, and the declarations of what this file exports.
 // ../c_checks.zig checks them against the Zig code.
 //
@@ -12,7 +12,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const int = @import("int.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -44,29 +44,30 @@ pub const Range = extern struct {
 
     // range(stop) when stop is None. Returns None, which is NULL.
     pub fn __init__(self: *Range, start: i64, stop: ?*common.Int, step: i64) callconv(.c) ?*NoneType {
-        if (stop) |s| self.init(start, s.val, step) else self.init(0, start, step);
+        self.* = if (stop) |s| .init(start, s.val, step) else .init(0, start, step);
         return null;
     }
 
-    // $rangeD_U_init in range.h, which generated C inlines, as generated Zig
-    // inlines this for a loop: keep the two in step. A range holds no heap
-    // pointers, so it is allocated pointer-free and not zeroed: this writes
-    // every field. start and stop may lie at the edges of int: the span is
-    // computed in u64, which holds the distance between any two i64 and the
-    // size of minInt(i64). range(minInt(i64), maxInt(i64)) has 2^64 - 1 values.
-    pub inline fn init(self: *Range, start: i64, stop: i64, step: i64) void {
-        if (step == 0) common.c.@"$RAISE"(&c.B_range_zero_step_error);
+    // A loop over a range makes it with this, in its frame. As $rangeD_U_init
+    // in range.h: keep the two in step. start and stop may lie at the edges of
+    // int: the span is computed in u64, which holds the distance between any
+    // two i64 and the size of minInt(i64). range(minInt(i64), maxInt(i64)) has
+    // 2^64 - 1 values.
+    pub inline fn init(start: i64, stop: i64, step: i64) Range {
+        if (step == 0) common.c.@"$RAISE"(&zero_step_error);
         const first: u64 = @bitCast(start);
         const last: u64 = @bitCast(stop);
         const by: u64 = @bitCast(step);
-        self.class = &c.B_rangeG_methods;
-        self.step = step;
-        // next adds step
-        self.nxt = start -% step;
-        self.remaining = if (step > 0)
-            (if (start < stop) (last -% first -% 1) / by + 1 else 0)
-        else
-            (if (start > stop) (first -% last -% 1) / (0 -% by) + 1 else 0);
+        return .{
+            .class = &c.B_rangeG_methods,
+            .step = step,
+            // next adds step
+            .nxt = start -% step,
+            .remaining = if (step > 0)
+                (if (start < stop) (last -% first -% 1) / by + 1 else 0)
+            else
+                (if (start > stop) (first -% last -% 1) / (0 -% by) + 1 else 0),
+        };
     }
 
     // As $rangeD_U__next_i64 in range.h
@@ -88,8 +89,8 @@ pub const Range = extern struct {
     // was serialized before: a range is an iterator, so two references to
     // one range must give one range back.
     pub fn __serialize__(self: *Range, state: *State) callconv(.c) void {
-        if (dict.serializedBefore(self, serial_id, state)) return;
-        const row = c.@"$add_header"(serial_id, 3, state);
+        if (serialize.serializedBefore(self, serial_id, state)) return;
+        const row = serialize.addHeader(serial_id, 3, state);
         row.blob()[0] = @ptrFromInt(@as(usize, @bitCast(self.nxt)));
         row.blob()[1] = @ptrFromInt(@as(usize, @bitCast(self.step)));
         row.blob()[2] = @ptrFromInt(@as(usize, @bitCast(self.remaining)));
@@ -97,15 +98,15 @@ pub const Range = extern struct {
 
     pub fn __deserialize__(_: ?*Range, state: *State) callconv(.c) *Range {
         const row = state.takeRow();
-        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
-        if (row.blob_size != 3) common.raise(&c.B_ValueErrorG_methods, "invalid serialized range");
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        if (row.blob_size != 3) common.ValueError.raise("invalid serialized range", .{});
         const res = common.new(Range{
             .class = &c.B_rangeG_methods,
             .nxt = @bitCast(@intFromPtr(row.blob()[0])),
             .step = @bitCast(@intFromPtr(row.blob()[1])),
             .remaining = @bitCast(@intFromPtr(row.blob()[2])),
         });
-        dict.register(res, state);
+        serialize.register(res, state);
         return res;
     }
 
@@ -115,17 +116,12 @@ pub const Range = extern struct {
 
     // str and repr, which are the same
     fn text(self: *Range) callconv(.c) *Str {
-        return common.c.@"$FORMAT"("<range object at %p>", self);
+        return common.strPrint("<range object at 0x{x}>", .{@intFromPtr(self)});
     }
 
     // B_range_zero_step_error, which $rangeD_U_init in range.h raises, as
     // STATIC_EXCEPTION in exceptions.h makes it
-    var zero_step_error: common.Exception = .{
-        .class = &c.B_ValueErrorG_methods,
-        .error_message = &zero_step_message,
-        .exception_show = &common.c.B_ShowD_BaseExceptionG_instance,
-    };
-    const zero_step_message = common.staticStr("range() step size must not be zero");
+    var zero_step_error = common.ValueError.object("range() step size must not be zero");
 };
 
 const ShowD_range = opaque {
@@ -150,11 +146,7 @@ const BoolD_range = opaque {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_range_zero_step_error: common.Exception;
     pub extern var B_rangeG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
 };
 
 // What this file exports

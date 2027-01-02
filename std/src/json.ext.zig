@@ -21,7 +21,6 @@ const Str = common.Str;
 const List = common.List;
 const NoneType = common.Opaque("struct B_NoneType");
 const Dict = common.Opaque("struct B_dict");
-const HashableStr = common.Opaque("struct B_HashableD_str");
 
 pub const c_include =
     \\#include <yyjson.h>
@@ -68,7 +67,7 @@ pub const c = struct {
     pub extern fn actStrFromCStringLengthCopy(s: [*]const c_char, nbytes: i64) *Str;
     pub extern fn actStrUnfilled(nchars: i64, nbytes: i64) *Str;
     pub extern fn actStrChunks(it: *common.Chunks, s: *Str) void;
-    pub extern var B_HashableD_strG_witness: *HashableStr;
+    pub extern var B_HashableD_strG_instance: common.Hashable;
     pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
     pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
     pub extern fn B_dict_base_key_iterator(dict: *Dict) *common.Iterator;
@@ -178,7 +177,7 @@ const Val = extern struct {
     }
 
     fn decodeDict(v: *const Val) *Dict {
-        const dict = c.B_dictG_new(@ptrCast(@alignCast(c.B_HashableD_strG_witness)), null, null);
+        const dict = c.B_dictG_new(&c.B_HashableD_strG_instance, null, null);
         var key = v.first();
         for (0..v.tag().len) |_| {
             const name = newStr(key.text());
@@ -194,7 +193,7 @@ const Val = extern struct {
     fn decodeRaw(v: *const Val) *Bigint {
         const number = v.text();
         if (std.mem.findAny(u8, number, ".eE") != null)
-            common.raise(&common.c.B_ValueErrorG_methods.class, "JSON floating-point number is out of range");
+            common.ValueError.raise("JSON floating-point number is out of range", .{});
         // The document is private and parsed, so the byte after the number,
         // which is in no string, can become the NUL that ends its digits
         v.payload.text[number.len] = 0;
@@ -274,22 +273,21 @@ const Decoder = struct {
         c.free(d.copy);
         d.copy = null;
         const doc = d.doc orelse
-            common.raiseValueError(common.c.@"$FORMAT"("JSON parsing error: %s (%u) at position %llu", err.msg, err.code, @as(c_ulonglong, err.pos)));
+            common.ValueError.raise("JSON parsing error: {s} ({d}) at position {d}", .{ err.msg, err.code, err.pos });
         if (doc.root.tag().type != d.root) {
-            const class = &common.c.B_ValueErrorG_methods.class;
-            if (d.root == .obj) common.raise(class, "JSON root is not an object");
-            common.raise(class, "JSON root is not an array");
+            if (d.root == .obj) common.ValueError.raise("JSON root is not an object", .{});
+            common.ValueError.raise("JSON root is not an array", .{});
         }
         d.result = doc.root.decode();
     }
 };
 
-pub fn _decode(data: *Str) callconv(.c) *Dict {
+pub fn _decode(data: *Str) *Dict {
     var d: Decoder = .{ .data = data, .root = .obj };
     return @ptrCast(d.run().?);
 }
 
-pub fn _decode_list(data: *Str) callconv(.c) *List {
+pub fn _decode_list(data: *Str) *List {
     var d: Decoder = .{ .data = data, .root = .arr };
     return @ptrCast(@alignCast(d.run().?));
 }
@@ -377,7 +375,7 @@ const Encoder = struct {
         e.value(e.data, null, 0);
         // A value of a type that JSON does not have raises first, wherever it is
         if (e.not_finite)
-            common.raise(&common.c.B_ValueErrorG_methods.class, "JSON encoding error: nan or inf number is not allowed");
+            common.ValueError.raise("JSON encoding error: nan or inf number is not allowed", .{});
         e.result = e.str();
     }
 
@@ -588,44 +586,19 @@ const Encoder = struct {
 
     fn raiseUnknown(class: [*:0]const u8, key: ?*Str) noreturn {
         @branchHint(.cold);
-        const format = common.c.@"$FORMAT";
-        const name = key orelse common.raiseValueError(format("stdQ_jsonQ_encode_list: unknown type: %s", class));
-        // Not all by the format, as a NUL in the key would end it there
-        const parts = [_]*Str{ format("stdQ_jsonQ_encode_dict: for key "), name, format(" unknown type: %s", class) };
-        var nchars: i64 = 0;
-        var nbytes: i64 = 0;
-        for (parts) |part| {
-            nchars += part.nchars;
-            nbytes += part.nbytes;
-        }
-        const message = c.actStrUnfilled(nchars, nbytes);
-        var to = @constCast(message.bytes.?);
-        for (parts) |part| {
-            const bytes = common.strData(part);
-            @memcpy(to, bytes);
-            to += bytes.len;
-        }
-        common.raiseValueError(message);
+        common.ValueError.raiseStr(if (key) |k|
+            common.strPrint("stdQ_jsonQ_encode_dict: for key {f} unknown type: {s}", .{ k, class })
+        else
+            common.strPrint("stdQ_jsonQ_encode_list: unknown type: {s}", .{class}));
     }
 };
 
-pub fn _encode(data: *Dict, pretty: bool, bigint_as_string: bool) callconv(.c) *Str {
+pub fn _encode(data: *Dict, pretty: bool, bigint_as_string: bool) *Str {
     var e: Encoder = .{ .data = data, .pretty = pretty, .bigint_as_string = bigint_as_string };
     return e.run();
 }
 
-pub fn _encode_list(data: *List, pretty: bool, bigint_as_string: bool) callconv(.c) *Str {
+pub fn _encode_list(data: *List, pretty: bool, bigint_as_string: bool) *Str {
     var e: Encoder = .{ .data = data, .pretty = pretty, .bigint_as_string = bigint_as_string };
     return e.run();
 }
-
-// The generated C of the module calls it, and there is nothing to do
-fn extInit() callconv(.c) void {}
-
-pub const c_exports = .{
-    .{ "stdQ_jsonQ___ext_init__", &extInit },
-    .{ "stdQ_jsonQ__decode", &_decode },
-    .{ "stdQ_jsonQ__decode_list", &_decode_list },
-    .{ "stdQ_jsonQ__encode", &_encode },
-    .{ "stdQ_jsonQ__encode_list", &_encode_list },
-};

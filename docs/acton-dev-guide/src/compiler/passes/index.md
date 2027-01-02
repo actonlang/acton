@@ -21,7 +21,7 @@ read and understand what each transformation does.
 | [Numeric specialisation](specialise.md) | `compiler/lib/src/Acton/Specialise.hs` | Generate guarded workers for numeric loops. |
 | [Boxing](boxing.md) | `compiler/lib/src/Acton/Boxing.hs` | |
 | [Loop optimisation](loop_opt.md) | `compiler/lib/src/Acton/LoopOpt.hs` | Plan guarded pointwise loops. |
-| [Codegen](codegen.md) | `compiler/lib/src/Acton/CodeGen.hs` and `CodeGenZig.hs` | Emit C or Zig using the same specialisation and loop plans. |
+| [Codegen](codegen.md) | `compiler/lib/src/Acton/CodeGen.hs` and `CodeGenZig.hs` | Emit Zig, using the specialisation and loop plans. |
 
 The Zig build system compiles and links the generated sources.
 
@@ -65,10 +65,9 @@ theirs, while its parse can run alongside them.
 - Loop optimisation
 - Codegen
 
-The back end consumes the typed module from the front end and emits C, header
-and closure support files (`.c`, `.h`, `.closures.inc`). Without
-`--c-codegen` it also emits Zig implementations and declarations (`.zig`,
-`.h.zig`), which the build compiles instead of the `.c`. The
+The back end consumes the typed module from the front end and emits its Zig
+(`.zig`), its declarations for other modules (`.h.zig`) and for C extensions
+(`.h`), and the C that includes its C extension (`.native.c`). The
 back end can run after the front end finishes and even in the
 background. The CLI waits for all back jobs to finish before invoking Zig. The
 LSP server reports its checked modules first, then waits for its back jobs so
@@ -77,7 +76,7 @@ that it can report a back-pass failure, and does not run Zig.
 DBP still runs the same back-pass sequence once it is ready. The difference is
 that it may prune the typed module to the selected top-level declarations before
 normalization, and it can skip the back job entirely when the selected DBP
-codegen hash already matches the generated `.c`, `.h` and `.closures.inc` files.
+codegen hash already matches the generated files.
 
 The shared orchestration lives in `compiler/lib/src/Acton/Compile.hs` and is
 used by both `acton` and the LSP server.

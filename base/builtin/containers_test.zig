@@ -98,21 +98,38 @@ export var B_idictG_methods: Class = .{ .name = "idict" };
 export var B_isetG_methods: Class = .{ .name = "iset" };
 export var B_MemoryErrorG_methods: Class = .{ .name = "MemoryError" };
 export var B_ValueErrorG_methods: Class = .{ .name = "ValueError" };
+export var B_hasherG_methods: Class = .{ .name = "hasher" };
 export var B_ShowD_BaseExceptionG_instance: Class = .{ .name = "Show" };
 export var B_dict_tableG_classes = hash_table.Table(KeyValue).classes("dict table");
 export var B_set_tableG_classes = slot_table.Table.classes("set table");
 
-// The Hashable witnesses of str and int
+// The Hashable witnesses of the builtin types, which hash compares with. Only
+// those of str and int have methods here.
+comptime {
+    @export(&Hashing(Str).witness, .{ .name = "B_HashableD_strG_instance" });
+    @export(&Hashing(Int).witness, .{ .name = "B_HashableD_intG_instance" });
+    for (.{ "bytes", "float", "complex", "bool", "i32", "i16", "i8", "u64", "u32", "u16", "u8", "u1" }) |name|
+        @export(&Unused(name).witness, .{ .name = "B_HashableD_" ++ name ++ "G_instance" });
+}
+
+fn Unused(comptime name: []const u8) type {
+    return struct {
+        const witness: *const Class = &class;
+        const class: Class = .{ .name = "Hashable of " ++ name };
+    };
+}
+
+// The Hashable of T, a str or an int
 fn Hashing(comptime T: type) type {
     return struct {
+        const witness: Hashable = .{ .class = &methods };
         const methods: @typeInfo(@FieldType(Hashable, "class")).pointer.child = .{
             .class = .{ .name = "Hashable" },
             .__init__ = null,
             .__serialize__ = null,
             .__deserialize__ = null,
-            .method = .{ .__eq__ = equal },
+            .method = .{ .__eq__ = equal, .__ne__ = undefined, .hash = undefined },
         };
-        var witness: Hashable = .{ .class = &methods };
 
         fn equal(_: *Hashable, a: Word, b: Word) callconv(.c) bool {
             return std.mem.eql(u8, bytesOf(a), bytesOf(b));
@@ -125,15 +142,11 @@ fn Hashing(comptime T: type) type {
     };
 }
 
-export fn B_hash(wit: *Hashable, x: Word) callconv(.c) u64 {
-    return std.hash.Wyhash.hash(0, if (wit == str_hashing) Hashing(Str).bytesOf(x) else Hashing(Int).bytesOf(x));
-}
-
 const Str = common.Str;
 const Int = common.Int;
 const KeyValue = hash_table.KeyValue;
-const str_hashing = &Hashing(Str).witness;
-const int_hashing = &Hashing(Int).witness;
+const str_hashing: *Hashable = @constCast(&Hashing(Str).witness);
+const int_hashing: *Hashable = @constCast(&Hashing(Int).witness);
 const Element = slot_table.Element;
 
 // Values //////////////////////////////////////////////////////////////////////

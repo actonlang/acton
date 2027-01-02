@@ -18,11 +18,11 @@ const alloc = common.alloc;
 const elems = common.elems;
 const keep = common.keep;
 
-const bits = 5;
+pub const bits = 5;
 // The children of a node, and the elements of a leaf
 pub const width = 1 << bits;
 // A slice of at most this many elements is a copy
-const copy_limit = width;
+pub const copy_limit = width;
 // A sum of at most this many elements is a copy
 const add_copy_limit = 2 * width;
 // The extra children that a join leaves in a node
@@ -34,11 +34,6 @@ pub const c_values = .{
     .{ "ILIST_COPY_LIMIT", copy_limit },
     .{ "ILIST_ADD_COPY_LIMIT", add_copy_limit },
     .{ "ILIST_SLACK", slack },
-};
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_ValueErrorG_methods: Class;
 };
 
 // struct B_ilist_tree
@@ -68,7 +63,7 @@ const Sizes = extern struct {
 };
 
 // struct B_ilist_node
-const Node = extern struct {
+pub const Node = extern struct {
     sizes: ?*const Sizes,
     child: [width]?*const anyopaque,
 
@@ -106,7 +101,7 @@ pub fn checkLen(n: i64) void {
 }
 
 fn raiseTooLong() noreturn {
-    common.raise(&c.B_ValueErrorG_methods, "result too long");
+    common.ValueError.raise("result too long", .{});
 }
 
 // A copy of a and then b

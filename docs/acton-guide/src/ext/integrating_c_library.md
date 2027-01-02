@@ -6,10 +6,10 @@ We will only focus on the `inflate` and `deflate` functions in zlib. They are pu
 
 ## Create new project
 
-Let's start by making a new Acton project, let's call it `acton-zlib`. New projects are created with an example "Hello world" app. Let's remove it and start from scratch.
+Let's start by making a new Acton project, let's call it `acton_zlib`. New projects are created with an example "Hello world" app. Let's remove it and start from scratch.
 ```console
-acton new acton-zlib
-cd acton-zlib
+acton new acton_zlib
+cd acton_zlib
 rm src/*
 ```
 
@@ -22,7 +22,7 @@ To add a C library dependency, it first needs to be buildable using the Zig buil
 
 In the case of zlib, there is already [a repo available with a build.zig for zlib](https://github.com/allyourcodebase/zlib/). Navigate to the Tags page, find `1.3.1` and the link to the source files, i.e. `https://github.com/allyourcodebase/zlib/archive/refs/tags/1.3.1.tar.gz`.
 
-Add it to our `acton-zlib` project:
+Add it to our `acton_zlib` project:
 ```console
 acton zig-pkg add https://github.com/allyourcodebase/zlib/archive/refs/tags/1.3.1.tar.gz zlib --artifact z
 ```
@@ -97,59 +97,36 @@ There is nothing to set up for zlib, so let's just create an empty function,
 like so:
 
 ```c
-void zlibQ___ext_init__() {}
+void acton_zlibQ_zlibQ___ext_init__() {}
 ```
 
-Next, we need to fill in the C functions that map to the Acton functions `compress` and `decompress`. By invoking `acton build` we can get the compiler to generate a skeleton for these. We will also get a large error message, since there is no actual implementation:
-
-```console
-user@host$ acton build
-... some large error message
-```
-Ignore the error and instead check the content of `out/types/zlib.c` and we will find the C functions we need, commented out:
-```
-#include "rts/common.h"
-#include "out/types/zlib.h"
-#include "src/zlib.ext.c"
-B_bytes zlibQ_compress (B_bytes data);
-/*
-B_bytes zlibQ_compress (B_bytes data) {
-    // NotImplemented
-}
-*/
-B_bytes zlibQ_decompress (B_bytes data);
-/*
-B_bytes zlibQ_decompress (B_bytes data) {
-    // NotImplemented
-}
-*/
-int zlibQ_done$ = 0;
-void zlibQ___init__ () {
-    if (zlibQ_done$) return;
-    zlibQ_done$ = 1;
-    zlibQ___ext_init__ ();
-}
-```
-
-Copy the commented-out skeleton into our own `src/zlib.ext.c`. Just in order to get something that compiles, let's just quickly let the functions return the input data. Since both input and output are `bytes`, this should now compile (and work at run time).
+Next, we need to fill in the C functions that map to the Acton functions `compress` and `decompress`. By invoking `acton build` we can get the compiler to generate their declarations, in `out/types/acton_zlib/zlib.h`:
 ```c
-B_bytes zlibQ_compress (B_bytes data) {
+B_bytes acton_zlibQ_zlibQ_compress (B_bytes);
+B_bytes acton_zlibQ_zlibQ_decompress (B_bytes);
+```
+
+The name of a C function is made of the names of the project, the module and the Acton function.
+
+Define them in our own `src/zlib.ext.c`. Just in order to get something that compiles, let's just quickly let the functions return the input data. Since both input and output are `bytes`, this should now compile (and work at run time).
+```c
+B_bytes acton_zlibQ_zlibQ_compress (B_bytes data) {
     return data;
 }
-B_bytes zlibQ_decompress (B_bytes data) {
+B_bytes acton_zlibQ_zlibQ_decompress (B_bytes data) {
     return data;
 }
 ```
 
 ```console
-user@host:~/acton-zlib$ acton build
-Building project in /Users/user/acton-zlib
+user@host:~/acton_zlib$ acton build
+Building project in /Users/user/acton_zlib
   Compiling zlib.act for release
    Finished compilation in   0.005 s
   Compiling test_zlib.act for release
    Finished compilation in   0.019 s
   Final compilation step
-user@host:~/acton-zlib$
+user@host:~/acton_zlib$
 ```
 
 ## Add a test module
@@ -182,7 +159,7 @@ def _test_decompress():
 Note how we run a few test iterations to get slightly better timing measurements for performance testing. Run the test with `acton test`:
 
 ```console
-user@host:~/acton-zlib$ acton test
+user@host:~/acton_zlib$ acton test
 
 Tests - module test_zlib:
   decompress:            FAIL:  195 runs in 50.728ms
@@ -193,14 +170,14 @@ Tests - module test_zlib:
 
 2 out of 3 tests failed (26.354s)
 
-user@host:~/acton-zlib$ 
+user@host:~/acton_zlib$ 
 ```
 
 As expected, the roundtrip test goes through, since we just return the input data while the compress and decompress tests fail.
 
 ## Implement the compress function
 
-Now let's fill in the rest of the owl. Below is the body of the `zlibQ_compress` function. The bulk of this code is not particularly interesting to this guide as it has more to do with standard C usage of zlib, but a few things are worth noting.
+Now let's fill in the rest of the owl. Below is the body of the `acton_zlibQ_zlibQ_compress` function. The bulk of this code is not particularly interesting to this guide as it has more to do with standard C usage of zlib, but a few things are worth noting.
 
 ```c
 #include <zlib.h>
@@ -213,7 +190,7 @@ static struct B_ValueError zlibQ_output_too_long_error =
 static struct B_MemoryError zlibQ_allocation_failed_error =
     STATIC_EXCEPTION(B_MemoryError, "Unable to allocate zlib output");
 
-B_bytes zlibQ_compress(B_bytes data) {
+B_bytes acton_zlibQ_zlibQ_compress(B_bytes data) {
     if (data->nbytes == 0) {
         return data;
     }
@@ -292,7 +269,7 @@ B_bytes zlibQ_compress(B_bytes data) {
 }
 ```
 
-Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap. The output buffer is only a temporary: it comes from plain `malloc()`, which the GC never scans, and it is freed on every way out of the function, after `actBytesFromCStringLengthCopy` has copied the output into a new bytes value on the GC heap. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Memory on the GC heap that is not going to contain any pointers can come from `acton_malloc_atomic`, a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
+Memory management is always top of mind when writing C, as it the case here. We can allocate memory via the Acton GC-heap malloc or just plain `malloc()` (the non-GC heap, to be explicit). Since `acton_zlibQ_zlibQ_compress` is pure, we have no state leaking out of the function other than via its return value. All return values must be allocated on the Acton GC heap. The output buffer is only a temporary: it comes from plain `malloc()`, which the GC never scans, and it is freed on every way out of the function, after `actBytesFromCStringLengthCopy` has copied the output into a new bytes value on the GC heap. For class or actor methods, any allocation for class or actor attributes must be performed using the Acton GC malloc, since there is no destructor or similar where a free can be inserted, so using classic malloc would be bound to leak. Memory on the GC heap that is not going to contain any pointers can come from `acton_malloc_atomic`, a chunk of memory that will not be internally scanned by the GC, which saves a bit of time and thus improves GC performance. If we allocate structs that do carry pointers, they must use the normal `acton_malloc()`. Storing pointers into such memory later needs a write barrier, see [Storing pointers into GC memory](#storing-pointers-into-gc-memory).
 
 Acton's own boxed scalars (`int`, `float`, `complex` and the fixed-width integer types) are allocated pointer-free in the same way, as are ranges and the digits of `bigint` values, and the garbage collector does not scan the integer attributes of objects either. So an integer that holds the address of an object does not keep the object alive. Keep a pointer in a `cptr` instead, see [Keeping a C pointer in an Acton value](#keeping-a-c-pointer-in-an-acton-value).
 
@@ -303,7 +280,7 @@ Also note how we convert Zlib errors to Acton exceptions where necessary.
 Running the test, the `compress` test now passes while roundtrip has stopped working (since decompress is not implemented yet):
 
 ```console
-user@host:~/acton-zlib$ acton test
+user@host:~/acton_zlib$ acton test
 Tests - module test_zlib:
   decompress:            FAIL:  158 runs in 50.175ms
     testing.NotEqualError: Expected equal values but they are non-equal. A: b'x\x9c\xcbH\xcd\xc9\xc9\x07\x00\x06,\x02\x15' B: b'hello'
@@ -313,7 +290,7 @@ Tests - module test_zlib:
 
 2 out of 3 tests failed (0.941s)
 
-user@host:~/acton-zlib$ 
+user@host:~/acton_zlib$ 
 ```
 
 ## Implement the decompress function
@@ -321,7 +298,7 @@ user@host:~/acton-zlib$
 Much like the compress function, the decompress function mostly relates to how zlib itself and its interface works. We use the same wrappers and transform errors to exceptions.
 
 ```c
-B_bytes zlibQ_decompress(B_bytes data) {
+B_bytes acton_zlibQ_zlibQ_decompress(B_bytes data) {
     if (data->nbytes == 0) {
         return data;
     }
@@ -402,7 +379,7 @@ B_bytes zlibQ_decompress(B_bytes data) {
 ## Final test
 
 ```console
-user@host:~/acton-zlib$ acton test
+user@host:~/acton_zlib$ acton test
 
 Tests - module test_zlib:
   decompress:            OK:   42 runs in 51.065ms
@@ -411,7 +388,7 @@ Tests - module test_zlib:
 
 All 3 tests passed (0.738s)
 
-user@host:~/acton-zlib$ 
+user@host:~/acton_zlib$ 
 ```
 
 And with that, we're done! A simple wrapper around zlib, which is also available [on GitHub](https://github.com/actonlang/acton-zlib) if you want to study it further.
@@ -497,109 +474,6 @@ that another file of the project or a library has, by declaring them as
 
 A class with its struct in an `.ext.zig` cannot be subclassed, as the
 attributes of the subclass would have the place of the other fields.
-
-## Classes written in C
-
-With `--c-codegen`, the struct of the objects of a class can be in C instead,
-in an `.ext.c`. The compiler then leaves the instance struct of a class whose
-`__init__` is `NotImplemented`, as that of `Handle` above, to the C extension,
-along with `__init__` and the other `NotImplemented` methods. Without the
-option the build stops with a message that names the class.
-
-The compiler does the same for a class whose body is `NotImplemented` when
-no ancestor of the class defines `__init__`, which `value` and `object` only
-declare. Such a class has no constructor, and the C extension makes its
-objects with `acton_new`.
-
-The declarations of the methods give the C functions their form. The generated
-header of the module in `out/types` gives the name of the
-struct, here `struct exampleQ_handleQ_Handle` for the module `handle` of the
-project `example`, and the generated `.c` file holds the skeletons of the
-methods. The struct starts with `$class`, a pointer to the class struct. Next
-to the struct, the C extension defines its field list, a macro with the name
-of the struct followed by `G_GCFIELDS`, which applies `F` to every member
-after `$class`:
-
-```c
-struct exampleQ_handleQ_Handle {
-    struct exampleQ_handleQ_HandleG_class *$class;
-    int64_t n;
-    B_str name;
-};
-#define exampleQ_handleQ_HandleG_GCFIELDS(F, X) \
-    F(struct exampleQ_handleQ_Handle, n, X) \
-    F(struct exampleQ_handleQ_Handle, name, X)
-
-B_NoneType exampleQ_handleQ_HandleD___init__(exampleQ_handleQ_Handle self, int64_t n, B_str name) {
-    self->n = n;
-    ACTON_STORE(self, self->name, name);
-    return B_None;
-}
-
-int64_t exampleQ_handleQ_HandleD_get(exampleQ_handleQ_Handle self) {
-    return self->n;
-}
-```
-
-`__init__` stores `name` through the write barrier, see
-[Storing pointers into GC memory](#storing-pointers-into-gc-memory).
-
-When the program starts, the module makes a descriptor of the members of
-pointer type from the list and stores it in the class struct, where the
-garbage collector reads it: it scans the members of pointer type of an
-object of the class and no other member. The struct and its list follow
-these rules:
-
-- Every member in the list is a pointer, also an atomic one, or a scalar: an
-  integer, a floating point number, a `bool`, an enumeration, a complex
-  number or a vector of numbers.
-- A pointer to GC memory is kept in a member of pointer type.
-- A member of a nested struct is named by its path, as `pos.x` names the
-  member `x` of a struct member `pos`. An array has no place in the struct:
-  allocate it on its own and keep a pointer to it.
-- An attribute that the class declares in Acton, which the methods written in
-  Acton read and write, is a member of the same name and C type.
-
-The generated constructor and deserializer allocate the objects of the class
-from the memory that the list asks for. C code that makes objects of the
-class asks for the same, as where the class has no constructor or where the C
-extension writes its deserializer itself: it passes the macro with the name
-of the struct followed by `G_GCKIND`, which the generated header defines from
-the list, as the kind to `acton_new`. Without a member of pointer type the
-garbage collector does not scan that memory, and it is not cleared:
-`__init__`, or the C code that makes an object, writes every member, and
-after `deserialize` only the attributes that the class declares in Acton hold
-values. With a member of pointer type the memory starts cleared.
-
-Only the C extension declares the struct, so the objects of the class can be
-used only in its module. Another module can create them and pass them on,
-but it sees the struct as an incomplete type, so the C compiler stops the
-build where that module calls a method of the class or reads an attribute.
-
-A class written in C cannot be subclassed, neither in its module nor in
-another one. It can itself subclass only classes whose objects hold no
-attributes: `value`, which a class subclasses when it names no other,
-`object`, and classes that declare no attributes and subclass only such
-classes, but not `Exception`, whose objects hold attributes. So the
-struct written in C never has to follow the layout of the struct of another
-class: after `$class`, it holds the members that the C code needs, the
-attributes that the class declares in Acton among them.
-
-The generated `.c` file checks the list after it includes the C extension. The
-build stops:
-
-- if the C extension defines no list, with a message that names the macro to
-  define,
-- if a member in the list is neither a pointer nor a scalar,
-- if a word of the struct after `$class` lies in no member in the list, such
-  as the word of a member that the list leaves out or a word of alignment
-  padding,
-- if a class subclasses the class, with a message that states the rule,
-- if the class subclasses a class whose objects hold attributes, with a
-  message that states the rule.
-
-The check covers 64 words, or more if the class declares more attributes in
-Acton. A larger instance struct written in C stops the build.
 
 ## Storing pointers into GC memory
 

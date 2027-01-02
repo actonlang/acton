@@ -19,6 +19,7 @@ const class_hierarchy = @import("class_hierarchy.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
+const str = @import("str.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -29,8 +30,7 @@ const Kind = common.Kind;
 const Serializable = class_hierarchy.Serializable;
 const NoneType = common.Opaque("struct B_NoneType");
 const Value = common.Opaque("struct B_value");
-const Dict = common.Opaque("struct B_dict");
-const HashableInt = common.Opaque("struct B_HashableD_int");
+const Dict = @import("dict.zig").Dict;
 
 const Bytes = common.Bytes;
 
@@ -56,21 +56,9 @@ pub const c = struct {
     pub extern fn acton_malloc(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_atomic(size: usize) ?*anyopaque;
     pub extern fn acton_malloc_count(size: usize, kind: c_int) ?*anyopaque;
-    pub extern fn free(p: ?*anyopaque) void;
     pub extern var B_HashableG_methods: Class;
-    pub extern var B_HashableD_intG_witness: *HashableInt;
-    pub extern fn B_dictG_new(hashwit: *common.Hashable, wit: ?*common.Iterable, iterable: Word) *Dict;
-    pub extern fn B_dictD_get(dict: *Dict, key: Word, deflt: Word) Word;
-    pub extern fn B_dict_base_setitem(dict: *Dict, key: Word, value: Word) ?*NoneType;
-    pub extern fn actBytesRead(b: *Bytes, copy: *volatile ?[*]u8) [*]const u8;
-    pub extern fn actBytesUnfilled(len: i64) *Bytes;
+    pub extern var B_HashableD_intG_instance: common.Hashable;
 };
-
-// The ValueError of message, raised in place of a serialization that cannot
-// be made or read
-fn raise(comptime message: []const u8) noreturn {
-    common.raise(&common.c.B_ValueErrorG_methods.class, message);
-}
 
 // The witness of the dict of the objects that a serialization has done:
 // words equal by identity ////////////////////////////////////////////////////
@@ -132,32 +120,55 @@ var word_witness: WordWitness = .{ .class = &word_class };
 
 // The dict of done ////////////////////////////////////////////////////////////
 
+// The objects that are serialized or restored, with the numbers of their rows
 fn doneOf(state: *State) *Dict {
     return @ptrCast(@alignCast(state.done));
 }
 
-fn setItem(state: *State, key: Word, value: Word) void {
-    _ = c.B_dict_base_setitem(doneOf(state), key, value);
+// Whether x, of class id, has been serialized: then a row refers to the first
+// time. Else x is registered under the number of the next row.
+pub fn serializedBefore(x: Word, id: c_int, state: *State) bool {
+    if (doneOf(state).get(x, null)) |first| {
+        const row_no: *common.Int = @ptrCast(@alignCast(first));
+        valSerialize(-id, &row_no.val, state);
+        return true;
+    }
+    _ = doneOf(state).setitem(x, int.boxed(state.row_no));
+    return false;
 }
 
-// The number of the first row of an earlier serialization of x, or null
-// after it records that the rows of x start at the next row
-pub fn previous(x: Word, state: *State) ?i64 {
-    if (c.B_dictD_get(doneOf(state), x, null)) |prev| return @as(*common.Int, @ptrCast(@alignCast(prev))).val;
-    setItem(state, x, int.boxed(state.row_no));
-    return null;
+// The object that row, from serializedBefore, stands for
+pub fn restoredBefore(row: *Row, state: *State) Word {
+    if (row.class_id >= 0) return null;
+    return byRow(@bitCast(@intFromPtr(row.blob()[0])), state);
 }
 
-// The object that a deserialization made of the rows from row on
-pub fn byRow(row: i64, state: *State) Word {
-    return c.B_dictD_get(doneOf(state), int.boxed(row), null);
+// The object that a deserialization made of the rows from row_no on
+pub fn byRow(row_no: i64, state: *State) Word {
+    return doneOf(state).get(int.boxed(row_no), null);
+}
+
+// The next object, an int
+pub fn unboxed(state: *State) *common.Int {
+    return @ptrCast(@alignCast(stepDeserialize(state).?));
 }
 
 // $DREGISTER in common.h: registers x, which a deserializer allocated, under
 // the number of its row, before its attributes are restored: they may lead
 // back to it
 pub fn register(x: Word, state: *State) void {
-    setItem(state, int.boxed(state.row_no - 1), x);
+    _ = doneOf(state).setitem(int.boxed(state.row_no - 1), x);
+}
+
+// The idict or iset to restore, registered under the number of its row
+pub fn restoredValue(comptime D: type, class: *Class, restored: ?*D, state: *State) *D {
+    const d = restored orelse d: {
+        const d = common.cleared(D, common.kindOf(D), class);
+        register(d, state);
+        break :d d;
+    };
+    d.class = class;
+    return d;
 }
 
 // $dregister, register for Zig outside base, which cannot use the macro
@@ -170,7 +181,7 @@ fn newState(hashwit: *anyopaque, globmap: ?*const Globmap, row_no: i64, row: ?*R
     const state: *State = @ptrCast(@alignCast(c.acton_malloc(@sizeOf(State)) orelse common.raiseNoMemory()));
     state.* = .{
         .name = null,
-        .done = c.B_dictG_new(@ptrCast(@alignCast(hashwit)), null, null),
+        .done = Dict.new(@ptrCast(@alignCast(hashwit)), null, null),
         .globmap = globmap,
         .row_no = row_no,
         .row = row,
@@ -212,9 +223,9 @@ const RowList = struct {
 };
 
 // Appends a row of class_id with room for blob_size words
-fn addHeader(class_id: c_int, blob_size: i64, state: *State) callconv(.c) *Row {
+pub fn addHeader(class_id: c_int, blob_size: i64, state: *State) callconv(.c) *Row {
     // A row keeps the size of its blob as an int
-    if (blob_size > std.math.maxInt(c_int)) raise("serialize: object too large");
+    if (blob_size > std.math.maxInt(c_int)) common.ValueError.raise("serialize: object too large", .{});
     const row = newRow(@intCast(blob_size)) orelse common.raiseNoMemory();
     row.class_id = class_id;
     state.row_no += 1;
@@ -240,19 +251,16 @@ fn stepSerialize(self: Word, state: *State) callconv(.c) void {
     const class_id = x.class.class.class_id;
     // An unregistered class would serialize without a header row, which
     // misaligns the blob and corrupts deserialization
-    if (class_id == Class.unassigned) raise("serialize: class not registered");
+    if (class_id == Class.unassigned) common.ValueError.raise("serialize: class not registered", .{});
     // The builtin types of Acton serialize by hand
     if (class_id <= item_id) return x.class.__serialize__.?(x, state);
     // This also catches Msg and Cont, which reach their actor
-    if (state.globmap == null and registration.issubtype(class_id, actor_id)) raise("serialize: cannot serialize actors");
+    if (state.globmap == null and registration.issubtype(class_id, actor_id)) common.ValueError.raise("serialize: cannot serialize actors", .{});
     if (state.globmap) |globmap| {
         var key: i64 = @bitCast(@intFromPtr(globmap(self)));
         if (key < 0) return valSerialize(-class_id, &key, state);
     }
-    if (previous(self, state)) |first| {
-        var row = first;
-        return valSerialize(-class_id, &row, state);
-    }
+    if (serializedBefore(self, class_id, state)) return;
     _ = addHeader(class_id, 0, state);
     x.class.__serialize__.?(x, state);
 }
@@ -271,7 +279,7 @@ fn stepDeserialize(state: *State) callconv(.c) Word {
     // Classes with recursive fields register before they restore them. The
     // decoders of scalars return a value without doing so, but the serializer
     // can still emit back references to their boxes.
-    setItem(state, int.boxed(key), res);
+    _ = doneOf(state).setitem(int.boxed(key), res);
     return res;
 }
 
@@ -293,13 +301,13 @@ fn valSize(class_id: c_int) usize {
 // than a word at the end of an object, so only the value's own bytes are
 // read. The new row is cleared, so its word holds the value followed by
 // zeros.
-fn valSerialize(class_id: c_int, val: *anyopaque, state: *State) callconv(.c) void {
+pub fn valSerialize(class_id: c_int, val: *anyopaque, state: *State) callconv(.c) void {
     const row = addHeader(class_id, 1, state);
     const n = valSize(class_id);
     @memcpy(blobBytes(row)[0..n], @as([*]const u8, @ptrCast(val))[0..n]);
 }
 
-fn valDeserialize(state: *State) callconv(.c) Word {
+pub fn valDeserialize(state: *State) callconv(.c) Word {
     return state.takeRow().blob()[0];
 }
 
@@ -399,13 +407,13 @@ fn globSerialize(self: *Serializable, globmap: ?*const Globmap) callconv(.c) ?*R
 }
 
 fn deserialize(row: ?*Row, globmap: ?*const Globmap) callconv(.c) ?*Serializable {
-    const state = newState(c.B_HashableD_intG_witness, globmap, 0, row);
+    const state = newState(&c.B_HashableD_intG_instance, globmap, 0, row);
     return @ptrCast(@alignCast(stepDeserialize(state)));
 }
 
 // Restores self, an actor, from row, its header, and the rows after it
 fn globDeserialize(self: *Serializable, row: *Row, globmap: ?*const Globmap) callconv(.c) ?*Serializable {
-    const state = newState(c.B_HashableD_intG_witness, globmap, 1, row.next);
+    const state = newState(&c.B_HashableD_intG_instance, globmap, 1, row.next);
     return self.class.__deserialize__.?(self, state);
 }
 
@@ -419,8 +427,8 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
     var r = rows;
     while (r) |row| : (r = row.next)
         size += 2 * @sizeOf(c_int) + @as(i64, row.blob_size) * @sizeOf(Word);
-    if (size > max_str_len) raise("serialize: object graph too large");
-    const res = c.actBytesUnfilled(size);
+    if (size > max_str_len) common.ValueError.raise("serialize: object graph too large", .{});
+    const res = str.unfilledBytes(size);
     var p = common.bytesBuffer(res).ptr;
     r = rows;
     while (r) |row| : (r = row.next) {
@@ -437,8 +445,8 @@ fn rowsToBytes(rows: ?*Row) *Bytes {
 // Frees copy, a malloc'd copy of the bytes of a node, and raises the
 // ValueError of message
 inline fn fail(copy: ?[*]u8, comptime message: []const u8) noreturn {
-    c.free(copy);
-    raise(message);
+    std.c.free(copy);
+    common.ValueError.raise(message, .{});
 }
 
 // The rows of the len bytes at bytes, which are copy if it is not null. Each
@@ -457,7 +465,7 @@ fn bytesToRows(bytes: [*]const u8, len: i64, copy: ?[*]u8) *Row {
         const blob_bytes = @as(i64, blob_size) * @sizeOf(Word);
         if (remaining < blob_bytes) fail(copy, "deserialize: truncated row data");
         const row = newRow(blob_size) orelse {
-            c.free(copy);
+            std.c.free(copy);
             common.raiseNoMemory();
         };
         row.next = null;
@@ -480,8 +488,8 @@ fn builtinSerialize(obj: ?*Value) callconv(.c) *Bytes {
 fn builtinDeserialize(data: *Bytes) callconv(.c) ?*Value {
     // The bytes of a node come from a malloc'd copy
     var copy: ?[*]u8 = null;
-    const rows = bytesToRows(c.actBytesRead(data, &copy), data.nbytes, copy);
-    c.free(copy);
+    const rows = bytesToRows(str.readBytes(data, &copy), data.nbytes, copy);
+    std.c.free(copy);
     return @ptrCast(deserialize(rows, null));
 }
 

@@ -287,7 +287,7 @@ generatorTests = testGroup "generators"
                            ++ "webui is the name of a step and src/gen.act is a file.") `isInfixOf` mixed)
         -- The options that shape a build of the project are refused.
         forM_ [ (["--target", "x86_64-linux-gnu.2.28"], "--target"), (["--watch"], "--watch"), (["--root", "gen.main"], "--root")
-              , (["--test", "--db"], "--test, --db"), (["--cgen"], "a flag that shows a pass, --parse to --cgen") ] $ \(args, named) -> do
+              , (["--test", "--db"], "--test, --db"), (["--zgen"], "a flag that shows a pass, --parse to --zgen") ] $ \(args, named) -> do
           refused <- fails "an option that shapes the build of the project" acton proj (["build", "webui"] ++ args)
           assertBool refused (("acton build webui runs steps of Build.act and builds no project, so it takes no " ++ named ++ ".") `isInfixOf` refused)
 

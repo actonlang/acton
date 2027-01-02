@@ -12,6 +12,8 @@ const int = @import("int.zig");
 const Float = @import("float.zig").Float;
 const Bool = @import("bool.zig").Bool;
 const function = @import("function.zig");
+const uv = @import("uv.zig");
+const rts = @import("rts.zig");
 
 const Word = common.Word;
 const Str = common.Str;
@@ -23,8 +25,8 @@ const R = function.R;
 const NoneType = common.Opaque("struct B_NoneType");
 const EnvRTS = common.Opaque("struct B_EnvRTS");
 const Dict = @import("dict.zig").Dict;
-const Loop = common.Opaque("uv_loop_t");
-const Handle = common.Opaque("uv_handle_t");
+const Loop = uv.Loop;
+const Handle = uv.Handle;
 
 // ACTON_GC_THREADS in acton_gc_config.h: whether the collector has threads
 const gc_threads = !builtin.cpu.arch.isWasm();
@@ -41,7 +43,6 @@ pub const c_values = .{
     .{ "GC_VDB_PROC", backends[4].flag },
     .{ "GC_VDB_SOFT", backends[5].flag },
     .{ "GC_VDB_UFFDWP", backends[6].flag },
-    .{ "UV_TCP", uv_tcp },
 } ++ dir.c_values;
 
 // What this file uses of C
@@ -82,15 +83,9 @@ pub const c = struct {
     pub extern fn uv_os_uname(system: *Utsname) c_int;
     pub extern fn uv_cpu_info(cpus: *?[*]CpuInfo, count: *c_int) c_int;
     pub extern fn uv_free_cpu_info(cpus: ?[*]CpuInfo, count: c_int) void;
-    pub extern fn uv_sleep(msec: c_uint) void;
     pub extern fn uv_walk(loop: *Loop, cb: *const fn (*Handle, ?*anyopaque) callconv(.c) void, arg: ?*anyopaque) void;
-    pub extern fn uv_handle_get_type(handle: *const Handle) c_uint;
-    pub extern fn uv_handle_type_name(t: c_uint) [*:0]const u8;
-    pub extern fn uv_handle_get_data(handle: *const Handle) ?*anyopaque;
-    pub extern fn uv_is_closing(handle: *const Handle) c_int;
+    pub extern fn uv_handle_type_name(t: uv.HandleType) [*:0]const u8;
 
-    pub extern fn get_uv_loop() *Loop;
-    pub extern fn set_actor_affinity(wthread_id: c_int) void;
     pub extern fn rts_perf_read(sample: *PerfSample) void;
     pub extern fn rts_perf_peak_rss(bytes: *u64) bool;
     pub extern fn rts_perf_backend() [*:0]const u8;
@@ -102,34 +97,26 @@ pub const c = struct {
     pub extern var WT_State_name: [4][*:0]const u8;
     pub extern var record_waits: bool;
 
-    pub extern var B_HashableD_strG_witness: *Hashable;
-    pub extern var B_HashableD_u64G_witness: *Hashable;
-    pub extern var B_HashableD_intG_witness: *Hashable;
-    pub extern var B_dictG_methods: common.Class;
-    pub extern fn B_dictD___init__(d: *Dict, hashwit: *Hashable, wit: ?*common.Iterable, iterable: Word) ?*NoneType;
-    pub extern fn B_dict_base_setitem(d: *Dict, key: Word, value: Word) ?*NoneType;
-    pub extern fn actStrFromCString(s: [*:0]const u8) *Str;
-    pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
+    pub extern var B_HashableD_strG_instance: Hashable;
+    pub extern var B_HashableD_u64G_instance: Hashable;
+    pub extern var B_HashableD_intG_instance: Hashable;
 };
 
 fn str(s: [*:0]const u8) Word {
-    return c.actStrFromCString(s);
+    return Str.borrow(std.mem.span(s));
 }
 
 fn u64Box(x: anytype) Word {
     return int.boxed(@as(u64, x));
 }
 
-// A new empty dict, made as $NEW(B_dict, hashwit, NULL, NULL) makes it, in
-// memory of the kind of a dict
+// A new empty dict
 fn newDict(hashwit: *Hashable) *Dict {
-    const d = common.cleared(Dict, common.kindOf(Dict), &c.B_dictG_methods);
-    _ = c.B_dictD___init__(d, hashwit, null, null);
-    return d;
+    return Dict.new(hashwit, null, null);
 }
 
 fn setItem(d: *Dict, key: Word, value: Word) void {
-    _ = c.B_dict_base_setitem(d, key, value);
+    _ = d.setitem(key, value);
 }
 
 // The collector /////////////////////////////////////////////////////////////
@@ -500,22 +487,22 @@ pub const CpuInfo = extern struct {
 };
 
 fn perfInfo(_: *EnvRTS) callconv(.c) *Dict {
-    const info = newDict(c.B_HashableD_strG_witness);
+    const info = newDict(&c.B_HashableD_strG_instance);
     setItem(info, str("version"), str("1"));
     setItem(info, str("backend"), str(c.rts_perf_backend()));
     setItem(info, str("scope"), str(c.rts_perf_scope()));
     setItem(info, str("status"), str(c.rts_perf_status()));
     var system: Utsname = undefined;
     if (c.uv_os_uname(&system) == 0) {
-        setItem(info, str("os"), c.actStrFromCStringCopy(@ptrCast(&system.sysname)));
-        setItem(info, str("release"), c.actStrFromCStringCopy(@ptrCast(&system.release)));
-        setItem(info, str("arch"), c.actStrFromCStringCopy(@ptrCast(&system.machine)));
+        setItem(info, str("os"), Str.copyC(@ptrCast(&system.sysname)));
+        setItem(info, str("release"), Str.copyC(@ptrCast(&system.release)));
+        setItem(info, str("arch"), Str.copyC(@ptrCast(&system.machine)));
     }
     var cpus: ?[*]CpuInfo = null;
     var count: c_int = 0;
     if (c.uv_cpu_info(&cpus, &count) == 0) {
         if (count > 0)
-            setItem(info, str("cpu"), c.actStrFromCStringCopy(cpus.?[0].model));
+            setItem(info, str("cpu"), Str.copyC(cpus.?[0].model));
         c.uv_free_cpu_info(cpus, count);
     }
     return info;
@@ -551,7 +538,7 @@ fn sleep(_: *EnvRTS, sleep_time: f64) callconv(.c) ?*NoneType {
         while (nanosleep(&ts, &ts) != 0) {}
     } else {
         const ms = @as(u64, @bitCast(ts.tv_sec)) *% 1000 +% @as(u64, @bitCast(@as(i64, ts.tv_nsec))) / 1000000;
-        c.uv_sleep(@truncate(ms));
+        uv.c.uv_sleep(@truncate(ms));
     }
     return null;
 }
@@ -560,21 +547,20 @@ fn sleep(_: *EnvRTS, sleep_time: f64) callconv(.c) ?*NoneType {
 // name of their type and for a TCP handle the actor that owns it
 fn walkHandle(handle: *Handle, arg: ?*anyopaque) callconv(.c) void {
     const d: *Dict = @ptrCast(@alignCast(arg.?));
-    const t = c.uv_handle_get_type(handle);
+    const t = uv.c.uv_handle_get_type(handle);
     // A closing handle has no actor, and its data may hold the cell of
     // io_close
-    const actor: usize = if (t == uv_tcp and c.uv_is_closing(handle) == 0)
-        @intFromPtr(c.uv_handle_get_data(handle))
+    const actor: usize = if (t == .tcp and uv.c.uv_is_closing(handle) == 0)
+        @intFromPtr(uv.c.uv_handle_get_data(handle))
     else
         0;
     setItem(d, u64Box(@intFromPtr(handle)), Tuple.of(&.{ str(c.uv_handle_type_name(t)), u64Box(actor) }));
 }
 
-const uv_tcp = 12;
 
 fn rtsIoHandles() callconv(.c) *Dict {
-    const d = newDict(c.B_HashableD_u64G_witness);
-    c.uv_walk(c.get_uv_loop(), walkHandle, d);
+    const d = newDict(&c.B_HashableD_u64G_instance);
+    c.uv_walk(rts.c.get_uv_loop(), walkHandle, d);
     return d;
 }
 
@@ -647,10 +633,10 @@ fn statGet(s: *WtStat, comptime field: []const u8) @FieldType(WtStat, field) {
 }
 
 fn workerInfo(_: *EnvRTS) callconv(.c) *Dict {
-    const res = newDict(c.B_HashableD_intG_witness);
+    const res = newDict(&c.B_HashableD_intG_instance);
     var i: i64 = 0;
     while (i <= c.num_wthreads) : (i += 1) {
-        const name: Word = if (i == 0) str("main") else common.c.@"$FORMAT"("Worker %lld", @as(c_longlong, i));
+        const name: Word = if (i == 0) str("main") else common.strPrint("Worker {d}", .{i});
         const size = statGet(workerStat(@intCast(i)), "stack_size");
         setItem(res, int.boxed(i), Tuple.of(&.{ name, if (size != 0) u64Box(size) else null }));
     }
@@ -661,7 +647,7 @@ fn workerInfo(_: *EnvRTS) callconv(.c) *Dict {
 const counters = std.meta.fieldNames(WtStat)[4..];
 
 fn workerStats(_: *EnvRTS) callconv(.c) *Dict {
-    const res = newDict(c.B_HashableD_intG_witness);
+    const res = newDict(&c.B_HashableD_intG_instance);
     var i: i64 = 0;
     while (i <= c.num_wthreads) : (i += 1) {
         const s = workerStat(@intCast(i));
@@ -685,7 +671,7 @@ pub const WorkerMonitor = extern struct {
 
 // Pin the worker monitor to its worker
 fn workerMonitorInit(self: *WorkerMonitor, cont: ?*Cont) callconv(.c) R {
-    c.set_actor_affinity(@truncate(self.wthread_id));
+    rts.c.set_actor_affinity(@truncate(self.wthread_id));
     return R.proceed(cont, null);
 }
 

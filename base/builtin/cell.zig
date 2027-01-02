@@ -31,7 +31,7 @@ pub const Cell = extern struct {
     };
 
     var methods: Methods = .{
-        .class = .{ .name = "$Cell", .descriptor = common.descriptor(Cell), .superclass = &c.B_ExceptionG_methods },
+        .class = .{ .name = "$Cell", .descriptor = common.descriptor(Cell), .superclass = &common.c.B_ExceptionG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -75,11 +75,6 @@ pub const Cell = extern struct {
 pub const c_values = .{
     // The kind of $DNEW, which fresh() uses for every new cell
     .{ "ACTON_GC_KIND(struct $Cell, $CellG_GCFIELDS)", @intFromEnum(common.Kind.normal) },
-};
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_ExceptionG_methods: Class;
 };
 
 pub const c_exports = .{

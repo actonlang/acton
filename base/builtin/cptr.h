@@ -22,7 +22,7 @@ ACTON_GC_CHECK_FIELDS(struct B_cptr, B_cptrG_GCFIELDS, 1);
 B_cptr toB_cptr(void *p);
 void *fromB_cptr(B_cptr p);
 
-// The methods of the class, which the generated closures.inc names
+// The serialization of a cptr
 void B_cptrD___serialize__(B_cptr self, $Serial$state state);
 B_cptr B_cptrD___deserialize__(B_cptr self, $Serial$state state);
 

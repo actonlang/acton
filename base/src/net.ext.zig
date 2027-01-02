@@ -17,6 +17,9 @@ const env = @import("../builtin/env.zig");
 const function = @import("../builtin/function.zig");
 const int = @import("../builtin/int.zig");
 const wbar = @import("../rts/wbar.zig");
+const str = @import("../builtin/str.zig");
+const uv = @import("../builtin/uv.zig");
+const rts = @import("../builtin/rts.zig");
 
 const Word = common.Word;
 const Str = common.Str;
@@ -25,20 +28,20 @@ const List = common.List;
 const Action = function.Action;
 const Cont = function.Cont;
 const R = function.R;
-const Loop = env.Loop;
-const Handle = env.Handle;
-const Stream = env.Stream;
-const Tcp = env.Tcp;
-const UvBuf = env.UvBuf;
-const OsSock = env.OsSock;
+const Loop = uv.Loop;
+const Handle = uv.Handle;
+const Stream = uv.Stream;
+const Tcp = uv.Tcp;
+const UvBuf = uv.Buf;
+const OsSock = uv.OsSock;
 const Msg = common.Opaque("struct B_Msg");
 const NoneType = common.Opaque("struct B_NoneType");
 const Udp = common.Opaque("uv_udp_t");
-const Timer = common.Opaque("uv_timer_t");
+const Timer = uv.Timer;
 const GetAddrInfo = common.Opaque("uv_getaddrinfo_t");
 const Shutdown = common.Opaque("uv_shutdown_t");
 const UdpSend = common.Opaque("uv_udp_send_t");
-const Write = common.Opaque("uv_write_t");
+const Write = uv.Write;
 const Req = common.Opaque("uv_req_t");
 const ListenConnectCap = common.Opaque("struct netQ__TCPListenConnectCap");
 
@@ -61,22 +64,6 @@ const ai_v4mapped = if (windows or macos) 0x800 else 0x8;
 // AI_DEFAULT of macOS without AI_V4MAPPED_CFG
 const ai_addrconfig = 0x400;
 
-// The error of libuv for a system error, which is its number, negated, but on
-// Windows one of libuv's own
-fn uvError(comptime name: []const u8, comptime number_on_windows: c_int) c_int {
-    return if (windows) number_on_windows else -@as(c_int, @intFromEnum(@field(std.c.E, name)));
-}
-const uv_e2big = uvError("2BIG", -4093);
-const uv_eaddrinuse = uvError("ADDRINUSE", -4091);
-const uv_eafnosupport = uvError("AFNOSUPPORT", -4089);
-const uv_ecanceled = uvError("CANCELED", -4081);
-const uv_econnaborted = uvError("CONNABORTED", -4079);
-const uv_einval = uvError("INVAL", -4071);
-const uv_emsgsize = uvError("MSGSIZE", -4065);
-const uv_enomem = uvError("NOMEM", -4057);
-const uv_eai_noname = -3008;
-const uv_eof = env.uv_eof;
-
 // uv_req_type in uv.h, of the kinds that are used here
 const ReqType = enum(c_uint) {
     connect = 2,
@@ -85,9 +72,6 @@ const ReqType = enum(c_uint) {
     udp_send = 5,
     getaddrinfo = 8,
 };
-
-// The levels of rts/log.h
-const Level = enum(c_int) { debug = 1, warn = 3 };
 
 pub const c_include =
     \\#include <tlsuv/tlsuv.h>
@@ -107,23 +91,12 @@ pub const c_values = .{
     .{ "IPPROTO_IPV6", ipproto_ipv6 },
     .{ "IPV6_V6ONLY", ipv6_v6only },
     .{ "AI_V4MAPPED", ai_v4mapped },
-    .{ "UV_E2BIG", uv_e2big },
-    .{ "UV_EADDRINUSE", uv_eaddrinuse },
-    .{ "UV_EAFNOSUPPORT", uv_eafnosupport },
-    .{ "UV_ECANCELED", uv_ecanceled },
-    .{ "UV_ECONNABORTED", uv_econnaborted },
-    .{ "UV_EINVAL", uv_einval },
-    .{ "UV_EMSGSIZE", uv_emsgsize },
-    .{ "UV_ENOMEM", uv_enomem },
-    .{ "UV_EAI_NONAME", uv_eai_noname },
     .{ "UV_CONNECT", @intFromEnum(ReqType.connect) },
     .{ "UV_WRITE", @intFromEnum(ReqType.write) },
     .{ "UV_SHUTDOWN", @intFromEnum(ReqType.shutdown) },
     .{ "UV_UDP_SEND", @intFromEnum(ReqType.udp_send) },
     .{ "UV_GETADDRINFO", @intFromEnum(ReqType.getaddrinfo) },
     .{ "UV_IF_NAMESIZE", zone_size },
-    .{ "LOG_DEBUG", @intFromEnum(Level.debug) },
-    .{ "LOG_WARN", @intFromEnum(Level.warn) },
     .{ "IO_MAX_BUF_LEN", max_piece },
     .{ "sizeof(struct sockaddr_storage)", @sizeOf(Address) },
     .{ "TLSUV_CERT_MISSING", cert_missing },
@@ -140,33 +113,18 @@ pub const c_values = .{
 
 // What this file uses of C
 pub const c = struct {
-    const AllocCb = fn (*Handle, usize, *UvBuf) callconv(.c) void;
-    const ReadCb = fn (*Stream, isize, *const UvBuf) callconv(.c) void;
-    const WriteCb = fn (*Write, c_int) callconv(.c) void;
+    const AllocCb = uv.AllocCb;
+    const ReadCb = uv.ReadCb;
+    const WriteCb = uv.WriteCb;
     const ConnectCb = fn (*Connect, c_int) callconv(.c) void;
     const CloseCb = fn (*Handle) callconv(.c) void;
 
-    pub extern fn get_uv_loop() *Loop;
     pub extern fn get_wtid() c_int;
-    pub extern fn pin_actor_affinity() void;
-    pub extern fn set_actor_affinity(worker: c_int) void;
-    pub extern fn log_log(level: c_int, file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) void;
-    pub extern fn malloc(size: usize) ?*anyopaque;
-    pub extern fn free(ptr: ?*anyopaque) void;
     pub extern fn GC_malloc_uncollectable(size: usize) ?*anyopaque;
     pub extern fn GC_free(ptr: ?*anyopaque) void;
 
-    pub extern fn alloc_buffer(handle: *Handle, size: usize, buf: *UvBuf) void;
-    pub extern fn io_close(handle: *Handle) void;
     pub extern fn io_close_reset(handle: *Tcp) void;
     pub extern fn io_request_alloc(size: usize, owner: Word, handle: ?*anyopaque, value: Word) ?*anyopaque;
-    pub extern fn io_request_free(request: ?*anyopaque) void;
-    pub extern fn io_stream_write(stream: *Stream, data: [*]c_char, len: usize, owner: *anyopaque, cb: *const WriteCb) c_int;
-
-    pub extern fn actStrToCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) ?[*:0]const u8;
-    pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
-    pub extern fn actBytesFromCStringLengthCopy(s: [*]const c_char, len: i64) *Bytes;
-    pub extern fn actBytesCopyTo(dst: [*]u8, b: *Bytes) void;
 
     pub extern fn netQ_UDPConnectionD__udp_connected(self: *UDPConnection) ?*Msg;
     pub extern fn netQ_UDPConnectionD__udp_failed(self: *UDPConnection, err: i64, errmsg: *Str) ?*Msg;
@@ -178,13 +136,7 @@ pub const c = struct {
     pub extern fn netQ_TLSConnectionD__tls_connected(self: *TLSConnection, attempt: i64) ?*Msg;
     pub extern fn netQ_TLSConnectionD__tls_failed(self: *TLSConnection, attempt: i64, sockfamily: i64, err: i64, errmsg: *Str) ?*Msg;
 
-    pub extern fn uv_strerror(err: c_int) [*:0]const u8;
     pub extern fn uv_translate_sys_error(err: c_int) c_int;
-    pub extern fn uv_handle_size(t: env.HandleType) usize;
-    pub extern fn uv_handle_get_type(handle: *const Handle) env.HandleType;
-    pub extern fn uv_handle_get_data(handle: *const Handle) ?*anyopaque;
-    pub extern fn uv_handle_set_data(handle: *Handle, data: ?*anyopaque) void;
-    pub extern fn uv_is_closing(handle: *const Handle) c_int;
     pub extern fn uv_close(handle: *Handle, cb: *const CloseCb) void;
     pub extern fn uv_fileno(handle: *const Handle, fd: *OsFd) c_int;
     pub extern fn uv_recv_buffer_size(handle: *Handle, value: *c_int) c_int;
@@ -208,19 +160,14 @@ pub const c = struct {
     pub extern fn uv_udp_recv_start(udp: *Udp, alloc_cb: *const AllocCb, recv_cb: *const fn (*Udp, isize, *const UvBuf, ?*const Sockaddr, c_uint) callconv(.c) void) c_int;
     pub extern fn uv_udp_recv_stop(udp: *Udp) c_int;
 
-    pub extern fn uv_tcp_init(loop: *Loop, tcp: *Tcp) c_int;
     pub extern fn uv_tcp_bind(tcp: *Tcp, addr: *const Sockaddr, flags: c_uint) c_int;
     pub extern fn uv_tcp_connect(req: *Connect, tcp: *Tcp, addr: *const Sockaddr, cb: *const ConnectCb) c_int;
     pub extern fn uv_tcp_getsockname(tcp: *const Tcp, name: *Sockaddr, len: *c_int) c_int;
     pub extern fn uv_tcp_getpeername(tcp: *const Tcp, name: *Sockaddr, len: *c_int) c_int;
     pub extern fn uv_listen(stream: *Stream, backlog: c_int, cb: *const fn (*Stream, c_int) callconv(.c) void) c_int;
     pub extern fn uv_accept(server: *Stream, client: *Stream) c_int;
-    pub extern fn uv_read_start(stream: *Stream, alloc_cb: *const AllocCb, read_cb: *const ReadCb) c_int;
     pub extern fn uv_read_stop(stream: *Stream) c_int;
     pub extern fn uv_shutdown(req: *Shutdown, stream: *Stream, cb: *const fn (*Shutdown, c_int) callconv(.c) void) c_int;
-
-    pub extern fn uv_timer_init(loop: *Loop, timer: *Timer) c_int;
-    pub extern fn uv_timer_start(timer: *Timer, cb: *const fn (*Timer) callconv(.c) void, timeout: u64, repeat: u64) c_int;
 
     pub extern fn default_tls_context(ca: ?[*]const c_char, ca_len: usize) ?*TlsContext;
     pub extern fn tlsuv_stream_init(loop: *Loop, stream: *TlsStream, tls: ?*TlsContext) c_int;
@@ -282,10 +229,11 @@ fn sysError() c_int {
 // What the actors report //////////////////////////////////////////////////////
 
 const Src = std.builtin.SourceLocation;
-const format = common.c.@"$FORMAT";
+const Level = rts.Level;
+const strPrint = common.strPrint;
 
 fn log(src: Src, level: Level, text: *Str) void {
-    c.log_log(@intFromEnum(level), src.file, @intCast(src.line), "%.*s", @as(c_int, @intCast(text.nbytes)), text.bytes);
+    rts.log(src, level, "{f}", .{text});
 }
 
 // Logs text, and calls callback, if there is one, with actor and text
@@ -297,19 +245,20 @@ fn report(src: Src, level: Level, callback: ?*Action, actor: *anyopaque, text: *
 // Calls callback, if there is one, with actor and "resume": a restore from the
 // database brought the actor back, without its socket
 fn reportResume(callback: ?*Action, actor: *anyopaque) void {
-    if (callback) |f| _ = f.call2(actor, c.actStrFromCStringCopy("resume"));
+    if (callback) |f| _ = f.call2(actor, Str.copy("resume"));
 }
 
 // text as a C string for a message, null if there is a NUL in it
 fn cString(text: *Str) ?[*:0]const u8 {
-    return c.actStrToCString(text, null);
+    return text.toCString(null);
 }
 
 // address and port as a C string for a message: 192.0.2.1:161 or
 // [2001:db8::1]:161
 fn addressPort(address: [*:0]const u8, port: i64) [*:0]const u8 {
     const colon = std.mem.indexOfScalar(u8, std.mem.span(address), ':') != null;
-    return cString(format(if (colon) "[%s]:%lld" else "%s:%lld", address, @as(c_longlong, port))).?;
+    const parts = .{ address, port };
+    return cString(if (colon) strPrint("[{s}]:{d}", parts) else strPrint("{s}:{d}", parts)).?;
 }
 
 // Addresses ///////////////////////////////////////////////////////////////////
@@ -379,16 +328,17 @@ const Sockaddr = opaque {
     fn text(self: *const Sockaddr) ?*Str {
         var ip: [max_ip]c_char = undefined;
         if (c.uv_ip_name(self, &ip, ip.len) != 0) return null;
+        const address: [*:0]const u8 = @ptrCast(&ip);
         if (self.family() == af_inet6 and self.ip6().scope_id != 0) {
             var zone: [zone_size]c_char = undefined;
             var len: usize = zone.len;
             const index = self.ip6().scope_id;
             return if (c.uv_if_indextoname(index, &zone, &len) == 0)
-                format("%s%%%s", &ip, &zone)
+                strPrint("{s}%{s}", .{ address, @as([*:0]const u8, @ptrCast(&zone)) })
             else
-                format("%s%%%u", &ip, index);
+                strPrint("{s}%{d}", .{ address, index });
         }
-        return c.actStrFromCStringCopy(@ptrCast(&ip));
+        return Str.copyC(address);
     }
 
     fn endpoint(self: *const Sockaddr) ?Endpoint {
@@ -405,7 +355,7 @@ const Endpoint = struct {
     // The end at address, or "" and 0 if there is none
     fn of(address: ?Address) Endpoint {
         if (address) |a| if (a.any().endpoint()) |e| return e;
-        return .{ .address = c.actStrFromCStringCopy(""), .port = 0 };
+        return .{ .address = Str.copy(""), .port = 0 };
     }
 };
 
@@ -493,9 +443,9 @@ const Address = extern union {
 // Why a listener cannot have address, which is not an IPv4 or IPv6 address
 fn invalidAddress(address: *Str) *Str {
     return if (cString(address)) |a|
-        format("Address is not an IPv4 or IPv6 address: %s", a)
+        strPrint("Address is not an IPv4 or IPv6 address: {s}", .{a})
     else
-        c.actStrFromCStringCopy("Address contains a NUL byte");
+        Str.copy("Address contains a NUL byte");
 }
 
 fn is_ipv4(address: *Str) callconv(.c) bool {
@@ -511,17 +461,17 @@ fn is_ipv6(address: *Str) callconv(.c) bool {
 // Handles and requests ////////////////////////////////////////////////////////
 
 fn handleData(comptime T: type, handle: anytype) ?*T {
-    return @ptrCast(@alignCast(c.uv_handle_get_data(@ptrCast(handle))));
+    return @ptrCast(@alignCast(uv.c.uv_handle_get_data(@ptrCast(handle))));
 }
 
 fn setHandleData(handle: anytype, data: ?*anyopaque) void {
-    c.uv_handle_set_data(@ptrCast(handle), data);
+    uv.c.uv_handle_set_data(@ptrCast(handle), data);
 }
 
 // Closes a handle from env.newHandle, unless it is closing already
 fn close(handle: anytype) void {
     const h: *Handle = @ptrCast(handle);
-    if (c.uv_is_closing(h) == 0) c.io_close(h);
+    if (uv.c.uv_is_closing(h) == 0) rts.c.io_close(h);
 }
 
 // struct io_request_data in rts/io.h, the data of a request from newRequest
@@ -539,7 +489,7 @@ const RequestData = extern struct {
     // The data of req, which is freed
     fn take(req: anytype) RequestData {
         const data = of(req).*;
-        c.io_request_free(req);
+        rts.c.io_request_free(req);
         return data;
     }
 };
@@ -552,17 +502,17 @@ fn newRequest(comptime T: type, kind: ReqType, extra: usize, owner: Word, handle
 
 // A T of malloc, or null if there is no memory
 fn create(comptime T: type) ?*T {
-    return @ptrCast(@alignCast(c.malloc(@sizeOf(T))));
+    return @ptrCast(@alignCast(std.c.malloc(@sizeOf(T))));
 }
 
 // A handle of kind, a T, of malloc, or null if there is no memory. freeHandle
 // frees it once it is closed.
-fn createHandle(comptime T: type, kind: env.HandleType) ?*T {
-    return @ptrCast(c.malloc(c.uv_handle_size(kind)));
+fn createHandle(comptime T: type, kind: uv.HandleType) ?*T {
+    return @ptrCast(std.c.malloc(uv.c.uv_handle_size(kind)));
 }
 
 fn freeHandle(handle: *Handle) callconv(.c) void {
-    c.free(handle);
+    std.c.free(handle);
 }
 
 // No uv_buf_t holds more bytes than this, IO_MAX_BUF_LEN in rts/io.h
@@ -573,7 +523,7 @@ fn uvBuf(data: []const u8) UvBuf {
 }
 
 fn received(buf: *const UvBuf, nread: isize) *Bytes {
-    return c.actBytesFromCStringLengthCopy(@ptrCast(buf.base.?), nread);
+    return Bytes.copy(buf.base.?[0..@intCast(nread)]);
 }
 
 // Host names //////////////////////////////////////////////////////////////////
@@ -626,17 +576,17 @@ fn Lookup(comptime Data: type) type {
     return struct {
         // Starts the lookup of host. libuv copies host and hints.
         fn start(host: [*:0]const u8, hints: *const AddrInfo, data: Data) c_int {
-            const held: *Data = @ptrCast(@alignCast(c.GC_malloc_uncollectable(@sizeOf(Data)) orelse return uv_enomem));
+            const held: *Data = @ptrCast(@alignCast(c.GC_malloc_uncollectable(@sizeOf(Data)) orelse return uv.enomem));
             held.* = data;
-            const req: *GetAddrInfo = @ptrCast(c.malloc(c.uv_req_size(.getaddrinfo)) orelse {
+            const req: *GetAddrInfo = @ptrCast(std.c.malloc(c.uv_req_size(.getaddrinfo)) orelse {
                 c.GC_free(held);
-                return uv_enomem;
+                return uv.enomem;
             });
             c.uv_req_set_data(@ptrCast(req), held);
-            const r = c.uv_getaddrinfo(c.get_uv_loop(), req, done, host, null, hints);
+            const r = c.uv_getaddrinfo(rts.c.get_uv_loop(), req, done, host, null, hints);
             if (r != 0) {
                 c.GC_free(held);
-                c.free(req);
+                std.c.free(req);
             }
             return r;
         }
@@ -646,7 +596,7 @@ fn Lookup(comptime Data: type) type {
             held.resolved(status, addresses);
             c.uv_freeaddrinfo(addresses);
             c.GC_free(held);
-            c.free(req);
+            std.c.free(req);
         }
     };
 }
@@ -661,7 +611,7 @@ const NameLookup = struct {
         // getaddrinfo takes the name as a C string, which ends at a NUL, so
         // that a name with a NUL in it would look up the part before the NUL
         const host = cString(self.name) orelse {
-            _ = self.on_error.call2(self.name, c.actStrFromCStringCopy("Unable to run DNS query: name contains a NUL byte"));
+            _ = self.on_error.call2(self.name, Str.copy("Unable to run DNS query: name contains a NUL byte"));
             return;
         };
         const hints: AddrInfo = .{
@@ -675,12 +625,12 @@ const NameLookup = struct {
             .protocol = protocol,
         };
         const r = Lookup(NameLookup).start(host, &hints, self);
-        if (r != 0) report(@src(), .warn, self.on_error, self.name, format("Unable to run DNS query: %s", c.uv_strerror(r)));
+        if (r != 0) report(@src(), .warn, self.on_error, self.name, strPrint("Unable to run DNS query: {s}", .{uv.c.uv_strerror(r)}));
     }
 
     fn resolved(self: *NameLookup, status: c_int, addresses: ?*AddrInfo) void {
         if (status != 0) {
-            _ = self.on_error.call2(self.name, format("DNS lookup error: %s", c.uv_strerror(status)));
+            _ = self.on_error.call2(self.name, strPrint("DNS lookup error: {s}", .{uv.c.uv_strerror(status)}));
             return;
         }
         const list = List.sized(0);
@@ -689,7 +639,7 @@ const NameLookup = struct {
             // Without the zone, unlike Sockaddr.text
             var ip: [max_ip]c_char = undefined;
             if (c.uv_ip_name(a.addr.?, &ip, ip.len) == 0)
-                list.append(c.actStrFromCStringCopy(@ptrCast(&ip)));
+                list.append(Str.copyC(@ptrCast(&ip)));
         }
         _ = self.on_resolve.call1(list);
     }
@@ -737,9 +687,9 @@ fn bindDualStack(kind: c_int, address: *const Address, handle: anytype, comptime
         if (sockets.bind(sock, ip4.any(), len) != 0 or sockets.getsockname(sock, @ptrCast(&ip4), &len) != 0) return sysError();
         a.ip6.port = ip4.ip4.port;
         const r = f(handle, &a);
-        if (r != uv_eaddrinuse) return r;
+        if (r != uv.eaddrinuse) return r;
     }
-    return uv_eaddrinuse;
+    return uv.eaddrinuse;
 }
 
 // Whether address is :: with port 0
@@ -754,11 +704,11 @@ fn UdpSocket(comptime Actor: type) type {
     return struct {
         fn onReceive(udp: *Udp, nread: isize, buf: *const UvBuf, from: ?*const Sockaddr, _: c_uint) callconv(.c) void {
             const self = handleData(Actor, udp) orelse return;
-            if (nread < 0) return self.failed(@src(), format("UDP receive error: %s", c.uv_strerror(@intCast(nread))));
+            if (nread < 0) return self.failed(@src(), strPrint("UDP receive error: {s}", .{uv.c.uv_strerror(@intCast(nread))}));
             // Nothing more to read, rather than an empty datagram
             const address = from orelse return;
             const sender = address.endpoint() orelse
-                return self.failed(@src(), format("Failed to format UDP source address: %s", c.uv_strerror(uv_einval)));
+                return self.failed(@src(), strPrint("Failed to format UDP source address: {s}", .{uv.c.uv_strerror(uv.einval)}));
             _ = self.on_receive.call4(self, received(buf, nread), sender.address, int.boxed(sender.port));
             self._bytes_in += @intCast(nread);
             self._datagrams_in += 1;
@@ -781,16 +731,16 @@ fn UdpSocket(comptime Actor: type) type {
         // that udp is connected to. An error names it by address and port.
         fn send(self: *Actor, udp: *Udp, data: *Bytes, to: ?*const Address, address: *Str, port: i64) void {
             const len: usize = @intCast(data.nbytes);
-            if (len > max_piece) return sendFailed(self, address, port, uv_emsgsize);
+            if (len > max_piece) return sendFailed(self, address, port, uv.emsgsize);
             const req = newRequest(UdpSend, .udp_send, @sizeOf(Datagram) + len, self, udp, address) orelse
-                return sendFailed(self, address, port, uv_enomem);
+                return sendFailed(self, address, port, uv.enomem);
             const datagram = Datagram.of(req);
             const copy = @as([*]u8, @ptrCast(datagram)) + @sizeOf(Datagram);
-            c.actBytesCopyTo(copy, data);
+            str.copyAll(data, copy);
             datagram.* = .{ .port = port, .buf = uvBuf(copy[0..len]) };
             const r = c.uv_udp_send(req, udp, @ptrCast(&datagram.buf), 1, if (to) |a| a.any() else null, onSent);
             if (r != 0) {
-                c.io_request_free(req);
+                rts.c.io_request_free(req);
                 return sendFailed(self, address, port, r);
             }
             self._bytes_out += len;
@@ -801,17 +751,17 @@ fn UdpSocket(comptime Actor: type) type {
             const port = Datagram.of(req).port;
             const data: RequestData = .take(req);
             // UV_ECANCELED: the socket was closed with the datagram queued
-            if (status < 0 and status != uv_ecanceled)
+            if (status < 0 and status != uv.ecanceled)
                 sendFailed(@ptrCast(@alignCast(data.owner.?)), @ptrCast(@alignCast(data.value.?)), port, status);
         }
 
         fn sendFailed(self: *Actor, address: *Str, port: i64, err: c_int) void {
             // The address has no NUL in it, or it would be none
-            sendFailedTo(self, addressPort(cString(address).?, port), c.uv_strerror(err));
+            sendFailedTo(self, addressPort(cString(address).?, port), uv.c.uv_strerror(err));
         }
 
         fn sendFailedTo(self: *Actor, destination: [*:0]const u8, reason: [*:0]const u8) void {
-            self.failed(@src(), format("Failed to send UDP datagram to %s: %s", destination, reason));
+            self.failed(@src(), strPrint("Failed to send UDP datagram to {s}: {s}", .{ destination, reason }));
         }
 
         fn stop(self: *Actor) void {
@@ -863,7 +813,7 @@ const UDPConnection = extern struct {
     }
 
     fn _pin_affinityG_local(_: *UDPConnection, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
         return .proceed(cont, null);
     }
 
@@ -879,11 +829,11 @@ const UDPConnection = extern struct {
 
     fn connect(self: *UDPConnection, ip_address: *Str, comptime family: c_int) void {
         const version = if (family == af_inet) "4" else "6";
-        log(@src(), .debug, format("UDP connecting over IPv" ++ version ++ " to %s", cString(ip_address) orelse ""));
+        log(@src(), .debug, strPrint("UDP connecting over IPv" ++ version ++ " to {s}", .{cString(ip_address) orelse ""}));
         const udp = env.newHandle(Udp, .udp);
         const r = self.start(udp, ip_address, family);
         if (r != 0) {
-            const text = format("Error in UDP setup over IPv" ++ version ++ ": %s", c.uv_strerror(r));
+            const text = strPrint("Error in UDP setup over IPv" ++ version ++ ": {s}", .{uv.c.uv_strerror(r)});
             log(@src(), .warn, text);
             _ = c.netQ_UDPConnectionD__udp_failed(self, r, text);
             return;
@@ -896,15 +846,15 @@ const UDPConnection = extern struct {
     }
 
     fn start(self: *UDPConnection, udp: *Udp, ip_address: *Str, family: c_int) c_int {
-        var r = c.uv_udp_init(c.get_uv_loop(), udp);
+        var r = c.uv_udp_init(rts.c.get_uv_loop(), udp);
         if (r != 0) return r;
         const local: Address = .unspecified(family, 0);
         r = c.uv_udp_bind(udp, local.any(), 0);
         if (r == 0)
-            r = if (Address.parse(ip_address, self.port)) |remote| c.uv_udp_connect(udp, remote.any()) else uv_einval;
+            r = if (Address.parse(ip_address, self.port)) |remote| c.uv_udp_connect(udp, remote.any()) else uv.einval;
         if (r == 0) {
             setHandleData(udp, self);
-            r = c.uv_udp_recv_start(udp, c.alloc_buffer, Socket.onReceive);
+            r = c.uv_udp_recv_start(udp, rts.c.alloc_buffer, Socket.onReceive);
         }
         if (r != 0) close(udp);
         return r;
@@ -956,7 +906,7 @@ const UDPListener = extern struct {
     }
 
     fn _initG_local(self: *UDPListener, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
         if (self.start()) |failure|
             report(@src(), .warn, self.on_listen, self, failure)
         else
@@ -975,30 +925,30 @@ const UDPListener = extern struct {
             Address.parse(self.address, self.port) orelse return invalidAddress(self.address);
 
         const udp = env.newHandle(Udp, .udp);
-        var r = c.uv_udp_init_ex(c.get_uv_loop(), udp, @intCast(address.any().family()));
-        if (any and r == uv_eafnosupport) {
+        var r = c.uv_udp_init_ex(rts.c.get_uv_loop(), udp, @intCast(address.any().family()));
+        if (any and r == uv.eafnosupport) {
             address = .unspecified(af_inet, self.port);
-            r = c.uv_udp_init_ex(c.get_uv_loop(), udp, af_inet);
+            r = c.uv_udp_init_ex(rts.c.get_uv_loop(), udp, af_inet);
         }
-        if (r != 0) return format("Failed to initialize UDP listener: %s", c.uv_strerror(r));
+        if (r != 0) return strPrint("Failed to initialize UDP listener: {s}", .{uv.c.uv_strerror(r)});
 
-        const failure = failure: {
+        const failure: []const u8 = failure: {
             r = bind(udp, &address, any);
-            if (r != 0) break :failure "Error in UDP bind: %s";
+            if (r != 0) break :failure "Error in UDP bind";
             if (self.recv_buffer_size != 0) {
                 r = setReceiveBuffer(udp, self.recv_buffer_size);
-                if (r != 0) break :failure "Failed to set UDP receive buffer size: %s";
+                if (r != 0) break :failure "Failed to set UDP receive buffer size";
             }
             setHandleData(udp, self);
-            r = c.uv_udp_recv_start(udp, c.alloc_buffer, Socket.onReceive);
-            if (r != 0) break :failure "Failed to start reading from UDP listener: %s";
+            r = c.uv_udp_recv_start(udp, rts.c.alloc_buffer, Socket.onReceive);
+            if (r != 0) break :failure "Failed to start reading from UDP listener";
 
             wbar.store(&self._sock, udp);
             setLocal(self, .from(c.uv_udp_getsockname, udp));
             return null;
         };
         close(udp);
-        return format(failure, c.uv_strerror(r));
+        return strPrint("{s}: {s}", .{ failure, uv.c.uv_strerror(r) });
     }
 
     // Binds udp, whose socket is open. With any, an IPv6 socket takes IPv4 too,
@@ -1025,7 +975,7 @@ const UDPListener = extern struct {
     }
 
     fn setReceiveBuffer(udp: *Udp, size: i64) c_int {
-        if (size <= 0 or size > std.math.maxInt(c_int)) return uv_einval;
+        if (size <= 0 or size > std.math.maxInt(c_int)) return uv.einval;
         var value: c_int = @intCast(size);
         return c.uv_recv_buffer_size(@ptrCast(udp), &value);
     }
@@ -1087,7 +1037,7 @@ const UDPListener = extern struct {
         fn resolved(self: *Waiting, status: c_int, addresses: ?*AddrInfo) void {
             // The listener can be closed by now
             const udp = self.listener._sock orelse return;
-            if (status != 0 or addresses == null) return self.unresolved(if (status != 0) status else uv_eai_noname);
+            if (status != 0 or addresses == null) return self.unresolved(if (status != 0) status else uv.eai_noname);
             const found = addresses.?.addr.?;
             var to: Address = .{ .storage = @splat(0) };
             if (found.family() == af_inet) to.ip4 = found.ip4().* else to.ip6 = found.ip6().*;
@@ -1096,7 +1046,7 @@ const UDPListener = extern struct {
         }
 
         fn unresolved(self: *const Waiting, err: c_int) void {
-            const reason = format("unable to resolve host name: %s", c.uv_strerror(err));
+            const reason = strPrint("unable to resolve host name: {s}", .{uv.c.uv_strerror(err)});
             Socket.sendFailedTo(self.listener, addressPort(cString(self.address).?, self.port), cString(reason).?);
         }
     };
@@ -1104,7 +1054,7 @@ const UDPListener = extern struct {
     fn set_recv_buffer_sizeG_local(self: *UDPListener, cont: ?*Cont, size: i64) callconv(.c) R {
         if (self._sock) |udp| {
             const r = setReceiveBuffer(udp, size);
-            if (r != 0) self.failed(@src(), format("Failed to set UDP receive buffer size: %s", c.uv_strerror(r)));
+            if (r != 0) self.failed(@src(), strPrint("Failed to set UDP receive buffer size: {s}", .{uv.c.uv_strerror(r)}));
         }
         return .proceed(cont, null);
     }
@@ -1140,10 +1090,10 @@ fn listen(server: *Tcp, address: *Str, port: i64, on_connection: *const fn (*Str
     else
         Address.parse(address, port) orelse return invalidAddress(address);
     var r = if (macos and isAnyWithPort0(&wanted)) bindDualStack(sock_stream, &wanted, server, bindTcpNow) else bindTcp(server, &wanted);
-    if (any and r == uv_eafnosupport) r = bindTcp(server, &.unspecified(af_inet, port));
-    if (r != 0) return format("Error in " ++ protocol ++ " bind: %s", c.uv_strerror(r));
+    if (any and r == uv.eafnosupport) r = bindTcp(server, &.unspecified(af_inet, port));
+    if (r != 0) return strPrint("Error in " ++ protocol ++ " bind: {s}", .{uv.c.uv_strerror(r)});
     r = c.uv_listen(@ptrCast(server), 1024, on_connection);
-    if (r != 0) return format("Error in " ++ protocol ++ " listen: %s", c.uv_strerror(r));
+    if (r != 0) return strPrint("Error in " ++ protocol ++ " listen: {s}", .{uv.c.uv_strerror(r)});
     return null;
 }
 
@@ -1169,7 +1119,7 @@ fn TcpSocket(comptime Actor: type) type {
         // Starts to read from the connection, which on_receive gets
         fn startReading(self: *Actor, stream: *Stream) c_int {
             setHandleData(stream, self);
-            return c.uv_read_start(stream, c.alloc_buffer, onRead);
+            return uv.c.uv_read_start(stream, rts.c.alloc_buffer, onRead);
         }
 
         fn onRead(stream: *Stream, nread: isize, buf: *const UvBuf) callconv(.c) void {
@@ -1185,10 +1135,10 @@ fn TcpSocket(comptime Actor: type) type {
                     setHandleData(stream, null);
                     close(stream);
                 }
-                if (nread == uv_eof) {
+                if (nread == uv.eof) {
                     if (self.on_remote_close) |f| _ = f.call1(self);
                 } else {
-                    report(@src(), .debug, self.on_error, self, format("TCP read error: %s", c.uv_strerror(@intCast(nread))));
+                    report(@src(), .debug, self.on_error, self, strPrint("TCP read error: {s}", .{uv.c.uv_strerror(@intCast(nread))}));
                 }
             }
         }
@@ -1208,7 +1158,7 @@ fn TcpSocket(comptime Actor: type) type {
         fn write(self: *Actor, data: *Bytes) void {
             const stream = self.connection().* orelse return;
             const bytes = common.bytesData(data);
-            const r = c.io_stream_write(stream, @ptrCast(@constCast(bytes.ptr)), bytes.len, self, onWritten);
+            const r = rts.c.io_stream_write(stream, @ptrCast(@constCast(bytes.ptr)), bytes.len, self, onWritten);
             if (r < 0) return writeFailed(self, stream, r);
             if (@hasField(Actor, "_bytes_out")) self._bytes_out += bytes.len;
         }
@@ -1216,14 +1166,14 @@ fn TcpSocket(comptime Actor: type) type {
         fn onWritten(req: *Write, status: c_int) callconv(.c) void {
             const data: RequestData = .take(req);
             // UV_ECANCELED: the connection was closed with the write queued
-            if (status < 0 and status != uv_ecanceled)
+            if (status < 0 and status != uv.ecanceled)
                 writeFailed(@ptrCast(@alignCast(data.owner.?)), @ptrCast(data.handle.?), status);
         }
 
         // Closes the connection and reports the error, unless the connection
         // was closed already
         fn writeFailed(self: *Actor, stream: *Stream, err: c_int) void {
-            const text = format("Failed to write to TCP socket: %s", c.uv_strerror(err));
+            const text = strPrint("Failed to write to TCP socket: {s}", .{uv.c.uv_strerror(err)});
             report(@src(), .debug, if (lose(self, stream)) self.on_error else null, self, text);
         }
 
@@ -1239,23 +1189,23 @@ fn TcpSocket(comptime Actor: type) type {
             _ = c.uv_read_stop(stream);
             setHandleData(stream, null);
             const r = r: {
-                const req = newRequest(Shutdown, .shutdown, 0, if (on_close != null) self else null, stream, on_close) orelse break :r uv_enomem;
+                const req = newRequest(Shutdown, .shutdown, 0, if (on_close != null) self else null, stream, on_close) orelse break :r uv.enomem;
                 const r = c.uv_shutdown(req, stream, onShutdown);
-                if (r != 0) c.io_request_free(req);
+                if (r != 0) rts.c.io_request_free(req);
                 break :r r;
             };
             if (r != 0) {
                 // Nothing to write on a broken connection, for example one
                 // that was reset
-                log(@src(), .debug, format("TCP shutdown failed, closing handle: %s", c.uv_strerror(r)));
+                log(@src(), .debug, strPrint("TCP shutdown failed, closing handle: {s}", .{uv.c.uv_strerror(r)}));
                 close(stream);
                 if (on_close) |f| _ = f.call1(self);
             }
         }
 
         fn onShutdown(req: *Shutdown, status: c_int) callconv(.c) void {
-            if (status < 0 and status != uv_ecanceled)
-                log(@src(), .warn, format("Error in TCP shutdown: %s", c.uv_strerror(status)));
+            if (status < 0 and status != uv.ecanceled)
+                log(@src(), .warn, strPrint("Error in TCP shutdown: {s}", .{uv.c.uv_strerror(status)}));
             const data: RequestData = .take(req);
             close(@as(*Stream, @ptrCast(data.handle.?)));
             const on_close: ?*Action = @ptrCast(@alignCast(data.value));
@@ -1268,7 +1218,7 @@ fn TcpSocket(comptime Actor: type) type {
             const stream = self.connection().* orelse return;
             self.connection().* = null;
             setHandleData(stream, null);
-            if (c.uv_is_closing(@ptrCast(stream)) == 0) c.io_close_reset(@ptrCast(stream));
+            if (uv.c.uv_is_closing(@ptrCast(stream)) == 0) c.io_close_reset(@ptrCast(stream));
         }
     };
 }
@@ -1321,7 +1271,7 @@ const TCPConnection = extern struct {
     }
 
     fn _pin_affinityG_local(_: *TCPConnection, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
         return .proceed(cont, null);
     }
 
@@ -1341,13 +1291,13 @@ const TCPConnection = extern struct {
         const ip = if (version == 4) "IPv4" else "IPv6";
         return struct {
             fn start(self: *TCPConnection, ip_address: *Str) void {
-                log(@src(), .debug, format("TCP connecting over " ++ ip ++ " to %s", cString(ip_address) orelse ""));
+                log(@src(), .debug, strPrint("TCP connecting over " ++ ip ++ " to {s}", .{cString(ip_address) orelse ""}));
                 const socket = if (version == 4) &self._sock4 else &self._sock6;
                 socket.* = null;
                 const r = r: {
-                    const address = Address.parse(ip_address, self.port) orelse break :r uv_einval;
+                    const address = Address.parse(ip_address, self.port) orelse break :r uv.einval;
                     const tcp = env.newHandle(Tcp, .tcp);
-                    const r = c.uv_tcp_init(c.get_uv_loop(), tcp);
+                    const r = uv.c.uv_tcp_init(rts.c.get_uv_loop(), tcp);
                     if (r != 0) break :r r;
                     wbar.store(socket, tcp);
                     break :r connect(self, tcp, &address);
@@ -1356,9 +1306,9 @@ const TCPConnection = extern struct {
             }
 
             fn connect(self: *TCPConnection, tcp: *Tcp, address: *const Address) c_int {
-                const req = newRequest(Connect, .connect, 0, self, tcp, null) orelse return uv_enomem;
+                const req = newRequest(Connect, .connect, 0, self, tcp, null) orelse return uv.enomem;
                 const r = c.uv_tcp_connect(req, tcp, address.any(), onConnect);
-                if (r != 0) c.io_request_free(req);
+                if (r != 0) rts.c.io_request_free(req);
                 return r;
             }
 
@@ -1368,7 +1318,7 @@ const TCPConnection = extern struct {
                 const tcp: *Tcp = @ptrCast(data.handle.?);
                 // The attempt was abandoned and its socket closed, by close()
                 // or since the other attempt won
-                if (status == uv_ecanceled) return;
+                if (status == uv.ecanceled) return;
                 if (status != 0) return failed(self, tcp, status);
                 _ = if (version == 4)
                     c.netQ_TCPConnectionD__connected4(self, tcp)
@@ -1378,7 +1328,7 @@ const TCPConnection = extern struct {
 
             // Closes tcp, unless there is none, and tells self
             fn failed(self: *TCPConnection, tcp: ?*Tcp, err: c_int) void {
-                const text = format("Error in TCP connect over " ++ ip ++ ": %s", c.uv_strerror(err));
+                const text = strPrint("Error in TCP connect over " ++ ip ++ ": {s}", .{uv.c.uv_strerror(err)});
                 log(@src(), .warn, text);
                 if (tcp) |t| close(t);
                 _ = c.netQ_TCPConnectionD__tcp_failed(self, version, tcp, err, text);
@@ -1408,7 +1358,7 @@ const TCPConnection = extern struct {
         self._ip_version = if (remote) |a| (if (a.any().family() == af_inet6) 6 else 4) else 0;
         const r = Socket.startReading(self, stream);
         if (r < 0)
-            report(@src(), .warn, self.on_error, self, format("Failed to start reading from TCP client socket: %s", c.uv_strerror(r)));
+            report(@src(), .warn, self.on_error, self, strPrint("Failed to start reading from TCP client socket: {s}", .{uv.c.uv_strerror(r)}));
         return .proceed(cont, null);
     }
 
@@ -1463,9 +1413,9 @@ const TCPListener = extern struct {
     pub const c_fields = .{ .actor = "" };
 
     fn _initG_local(self: *TCPListener, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
         const server = env.newHandle(Tcp, .tcp);
-        _ = c.uv_tcp_init(c.get_uv_loop(), server);
+        _ = uv.c.uv_tcp_init(rts.c.get_uv_loop(), server);
         if (listen(server, self.address, self.port, onConnection, "TCP")) |failure| {
             close(server);
             report(@src(), .warn, self.on_listen, self, failure);
@@ -1481,13 +1431,13 @@ const TCPListener = extern struct {
     fn onConnection(server: *Stream, status: c_int) callconv(.c) void {
         const self = handleData(TCPListener, server) orelse return;
         if (status != 0)
-            return report(@src(), .warn, self.on_listen, self, format("Error on new TCP client connection: %s", c.uv_strerror(status)));
+            return report(@src(), .warn, self.on_listen, self, strPrint("Error on new TCP client connection: {s}", .{uv.c.uv_strerror(status)}));
         const client = env.newHandle(Tcp, .tcp);
-        _ = c.uv_tcp_init(c.get_uv_loop(), client);
+        _ = uv.c.uv_tcp_init(rts.c.get_uv_loop(), client);
         const r = c.uv_accept(server, @ptrCast(client));
         if (r != 0) {
             close(client);
-            return report(@src(), .warn, self.on_listen, self, format("Error in accepting TCP client connection: %s", c.uv_strerror(r)));
+            return report(@src(), .warn, self.on_listen, self, strPrint("Error in accepting TCP client connection: {s}", .{uv.c.uv_strerror(r)}));
         }
         // The handle is in the loop of this worker thread, so the actor of the
         // connection runs on it too
@@ -1551,7 +1501,7 @@ const TCPListenConnection = extern struct {
             // The handle is in the loop of the listener's worker thread. This
             // can run on another, so it must not use the loop. The later
             // messages of the actor run on the listener's.
-            c.set_actor_affinity(@intCast(self.worker_id));
+            rts.c.set_actor_affinity(@intCast(self.worker_id));
             wbar.store(&self.client, @as(*Stream, @ptrCast(tcp)));
             setLocal(self, .from(c.uv_tcp_getsockname, tcp));
             setRemote(self, .from(c.uv_tcp_getpeername, tcp));
@@ -1563,7 +1513,7 @@ const TCPListenConnection = extern struct {
         if (self.client) |stream| {
             const r = Socket.startReading(self, stream);
             if (r < 0)
-                report(@src(), .warn, self.on_error, self, format("Failed to start reading from TCP socket: %s", c.uv_strerror(r)));
+                report(@src(), .warn, self.on_error, self, strPrint("Failed to start reading from TCP socket: {s}", .{uv.c.uv_strerror(r)}));
         }
         return .proceed(cont, null);
     }
@@ -1735,7 +1685,7 @@ const TlsStream = extern struct {
     // Closes the stream, unless it is closing already. A pending connect and
     // pending writes complete with UV_ECANCELED before on_close.
     fn close(self: *TlsStream, on_close: *const c.CloseCb) void {
-        if (c.uv_is_closing(@ptrCast(&self.watcher)) != 0) return;
+        if (uv.c.uv_is_closing(@ptrCast(&self.watcher)) != 0) return;
         _ = c.tlsuv_stream_read_stop(self);
         _ = c.tlsuv_stream_close(self, on_close);
     }
@@ -1750,11 +1700,11 @@ const TlsStream = extern struct {
         while (taken < all.len) {
             const piece = all[taken..@min(all.len, taken + max_piece)];
             const req = newRequest(Write, .write, 0, null, self, @constCast(all.ptr)) orelse
-                return .{ .taken = taken, .err = uv_enomem };
+                return .{ .taken = taken, .err = uv.enomem };
             var buf = uvBuf(piece);
             const r = c.tlsuv_stream_write(req, self, &buf, on_written);
             if (r < 0) {
-                c.io_request_free(req);
+                rts.c.io_request_free(req);
                 return .{ .taken = taken, .err = r };
             }
             taken += piece.len;
@@ -1777,7 +1727,7 @@ const TlsStream = extern struct {
         var len: usize = undefined;
         var i: c_int = 0;
         while (engine.get_peer_cert(engine, i, &der, &len) == 0) : (i += 1)
-            list.append(c.actBytesFromCStringLengthCopy(@ptrCast(der), @intCast(len)));
+            list.append(Bytes.copy(der[0..len]));
         return list;
     }
 
@@ -1789,51 +1739,50 @@ const TlsStream = extern struct {
         setRemote(actor, self.address(sockets.getpeername));
         wbar.store(&actor._peer_certificates, self.peerCertificates());
         actor._verify_result = engine.verify_result(engine);
-        wbar.store(&actor._alpn, if (c.tlsuv_stream_get_protocol(self)) |alpn| c.actStrFromCStringCopy(alpn) else null);
-        wbar.store(&actor._tls_version, c.actStrFromCStringCopy(engine.get_tls_version(engine) orelse ""));
+        wbar.store(&actor._alpn, if (c.tlsuv_stream_get_protocol(self)) |alpn| Str.copyC(alpn) else null);
+        wbar.store(&actor._tls_version, Str.copyC(engine.get_tls_version(engine) orelse ""));
     }
 
     // Why the handshake failed: an alert from the peer, or what is wrong with
     // its certificate, or else the error of the engine. has_cert is whether we
     // presented a certificate.
     fn failure(self: *TlsStream, has_cert: bool) *Str {
-        const engine = self.tls_engine orelse return c.actStrFromCStringCopy("unable to set up TLS");
+        const engine = self.tls_engine orelse return Str.copy("unable to set up TLS");
         const is_server = self.is_server != 0;
         const peer: [*:0]const u8 = if (is_server) "client" else "server";
 
         const alert = engine.peer_alert(engine);
         if (alert >= 0) {
-            const name = alertName(alert) orelse cString(format("%d", alert)).?;
-            return format(switch (alert) {
-                116 => "%s requires a client certificate (alert %s)",
-                48 => "%s does not trust our certificate (alert %s)",
-                42...46 => "%s rejected our certificate (alert %s)",
-                40 => if (is_server or has_cert)
-                    "%s rejected the handshake (alert %s)"
-                else
-                    "%s rejected the handshake (alert %s), it may require a client certificate",
-                else => "%s sent alert %s",
-            }, peer, name);
+            const name = alertName(alert) orelse cString(strPrint("{d}", .{alert})).?;
+            const complaint: []const u8 = switch (alert) {
+                116 => "requires a client certificate",
+                48 => "does not trust our certificate",
+                42...46 => "rejected our certificate",
+                40 => "rejected the handshake",
+                else => return strPrint("{s} sent alert {s}", .{ peer, name }),
+            };
+            const hint = if (alert == 40 and !is_server and !has_cert) ", it may require a client certificate" else "";
+            return strPrint("{s} {s} (alert {s}){s}", .{ peer, complaint, name, hint });
         }
 
         const flags = engine.verify_result(engine);
         if (flags > 0 and flags & ~@as(c_long, cert_skip_verify) != 0) {
-            if (flags & cert_missing != 0) return format("%s did not present a certificate", peer);
-            var text = format("%s certificate", peer);
+            if (flags & cert_missing != 0) return strPrint("{s} did not present a certificate", .{peer});
+            var text = strPrint("{s} certificate", .{peer});
             var separator: [*:0]const u8 = " ";
             for (cert_reasons) |reason| {
                 if (flags & reason[0] == 0) continue;
-                text = format("%s%s%s", cString(text).?, separator, reason[1]);
+                text = strPrint("{f}{s}{s}", .{ text, separator, reason[1] });
                 if (reason[0] == cert_name_mismatch) if (self.host) |host| {
-                    text = format("%s %s", cString(text).?, host);
+                    text = strPrint("{f} {s}", .{ text, host });
                 };
                 separator = ", ";
             }
             return text;
         }
 
-        if (c.tlsuv_stream_get_error(self)) |text| if (text[0] != 0) return c.actStrFromCStringCopy(text);
-        return c.actStrFromCStringCopy(c.uv_strerror(uv_econnaborted));
+        if (c.tlsuv_stream_get_error(self)) |text| if (text[0] != 0) return Str.copyC(text);
+        return Str.copyC(uv.c.uv_strerror(uv.econnaborted));
     }
 };
 
@@ -1891,12 +1840,12 @@ const Protocols = struct {
         const wanted = list.elements();
         if (wanted.len == 0) return 0;
         // tlsuv takes their number as an int
-        if (wanted.len > std.math.maxInt(c_int)) return uv_e2big;
-        const names: [*]?[*:0]const u8 = @ptrCast(@alignCast(c.GC_malloc_uncollectable(wanted.len * @sizeOf(usize)) orelse return uv_enomem));
+        if (wanted.len > std.math.maxInt(c_int)) return uv.e2big;
+        const names: [*]?[*:0]const u8 = @ptrCast(@alignCast(c.GC_malloc_uncollectable(wanted.len * @sizeOf(usize)) orelse return uv.enomem));
         for (names, wanted) |*name, protocol| {
             name.* = cString(@ptrCast(@alignCast(protocol.?))) orelse {
                 c.GC_free(@ptrCast(names));
-                return uv_einval;
+                return uv.einval;
             };
         }
         self.names = names[0..wanted.len];
@@ -1904,9 +1853,9 @@ const Protocols = struct {
     }
 
     fn failure(err: c_int) *Str {
-        return c.actStrFromCStringCopy(switch (err) {
-            uv_einval => "ALPN protocol contains a NUL byte",
-            uv_e2big => "Too many ALPN protocols",
+        return Str.copyC(switch (err) {
+            uv.einval => "ALPN protocol contains a NUL byte",
+            uv.e2big => "Too many ALPN protocols",
             else => "Failed to allocate TLS ALPN protocol list",
         });
     }
@@ -1946,10 +1895,10 @@ const Owner = struct {
         const key = if (key_pem) |b| common.bytesData(b) else null;
 
         const context = c.default_tls_context(if (ca) |b| @ptrCast(b.ptr) else null, if (ca) |b| b.len else 0) orelse
-            return .{ .failure = c.actStrFromCStringCopy("Failed to initialize TLS context") };
+            return .{ .failure = Str.copy("Failed to initialize TLS context") };
         const self = create(Owner) orelse {
             context.free_ctx(context);
-            return .{ .failure = c.actStrFromCStringCopy("Failed to allocate TLS context owner") };
+            return .{ .failure = Str.copy("Failed to allocate TLS context owner") };
         };
         self.* = .{ .context = context };
         if (self.load(ca, cert, key)) |failure| {
@@ -1967,17 +1916,17 @@ const Owner = struct {
             var parsed: ?*Certificate = null;
             const r = context.load_cert(&parsed, pem.ptr, pem.len);
             if (parsed) |p| p.free(p);
-            if (r < 0) return format("Failed to load TLS CA certificates: %s", context.strerror(r));
+            if (r < 0) return strPrint("Failed to load TLS CA certificates: {s}", .{context.strerror(r)});
         }
         if (cert == null and key == null) return null;
         if (cert == null or key == null)
-            return c.actStrFromCStringCopy("A TLS certificate needs both cert_pem and key_pem");
+            return Str.copy("A TLS certificate needs both cert_pem and key_pem");
         var r = context.load_key(&self.key, key.?.ptr, key.?.len);
-        if (r != 0) return format("Failed to load TLS key: %s", context.strerror(r));
+        if (r != 0) return strPrint("Failed to load TLS key: {s}", .{context.strerror(r)});
         r = context.load_cert(&self.cert, cert.?.ptr, cert.?.len);
-        if (r != 0) return format("Failed to load TLS cert: %s", context.strerror(r));
+        if (r != 0) return strPrint("Failed to load TLS cert: {s}", .{context.strerror(r)});
         if (context.set_own_cert(context, self.key, self.cert) != 0)
-            return c.actStrFromCStringCopy("Failed to set TLS certificate, does it match the key?");
+            return Str.copy("Failed to set TLS certificate, does it match the key?");
         return null;
     }
 
@@ -1992,7 +1941,7 @@ const Owner = struct {
         if (self.key) |key| key.free(key);
         self.context.free_ctx(self.context);
         self.protocols.free();
-        c.free(self);
+        std.c.free(self);
     }
 };
 
@@ -2028,13 +1977,13 @@ const TLSListener = extern struct {
         handshakes: std.DoublyLinkedList = .{},
 
         fn onClose(handle: *Handle) callconv(.c) void {
-            c.free(handleData(Server, handle));
-            c.free(handle);
+            std.c.free(handleData(Server, handle));
+            std.c.free(handle);
         }
     };
 
     fn _initG_local(self: *TLSListener, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
         if (self.start()) |failure|
             report(@src(), .warn, self.on_listen, self, failure)
         else if (self.on_listen) |f|
@@ -2058,16 +2007,16 @@ const TLSListener = extern struct {
             if (r != 0) break :failure Protocols.failure(r);
 
             const tcp = createHandle(Tcp, .tcp) orelse
-                break :failure c.actStrFromCStringCopy("Failed to allocate TLS listener server handle");
+                break :failure Str.copy("Failed to allocate TLS listener server handle");
             const server = create(Server) orelse {
-                c.free(tcp);
-                break :failure c.actStrFromCStringCopy("Failed to allocate TLS listener server state");
+                std.c.free(tcp);
+                break :failure Str.copy("Failed to allocate TLS listener server state");
             };
-            r = c.uv_tcp_init(c.get_uv_loop(), tcp);
+            r = uv.c.uv_tcp_init(rts.c.get_uv_loop(), tcp);
             if (r != 0) {
-                c.free(server);
-                c.free(tcp);
-                break :failure format("Failed to initialize TLS listener server handle: %s", c.uv_strerror(r));
+                std.c.free(server);
+                std.c.free(tcp);
+                break :failure strPrint("Failed to initialize TLS listener server handle: {s}", .{uv.c.uv_strerror(r)});
             }
             server.* = .{ .actor = self };
             setHandleData(tcp, server);
@@ -2086,7 +2035,7 @@ const TLSListener = extern struct {
 
     fn onConnection(listening: *Stream, status: c_int) callconv(.c) void {
         const server = handleData(Server, listening).?;
-        const failure = if (status == 0) accept(listening, server) else format("Error on new TLS client connection: %s", c.uv_strerror(status));
+        const failure = if (status == 0) accept(listening, server) else strPrint("Error on new TLS client connection: {s}", .{uv.c.uv_strerror(status)});
         if (failure) |text| server.actor.failed(@src(), text);
     }
 
@@ -2094,16 +2043,16 @@ const TLSListener = extern struct {
     // tlsuv takes a socket and no handle of libuv, whose socket is therefore
     // duplicated.
     fn accept(listening: *Stream, server: *Server) ?*Str {
-        const tcp = createHandle(Tcp, .tcp) orelse return c.actStrFromCStringCopy("Failed to allocate TLS client handle");
-        var r = c.uv_tcp_init(c.get_uv_loop(), tcp);
+        const tcp = createHandle(Tcp, .tcp) orelse return Str.copy("Failed to allocate TLS client handle");
+        var r = uv.c.uv_tcp_init(rts.c.get_uv_loop(), tcp);
         if (r != 0) {
-            c.free(tcp);
-            return format("Failed to initialize TLS client handle: %s", c.uv_strerror(r));
+            std.c.free(tcp);
+            return strPrint("Failed to initialize TLS client handle: {s}", .{uv.c.uv_strerror(r)});
         }
         var sock: OsSock = undefined;
         var peer: ?Address = null;
         r = c.uv_accept(listening, @ptrCast(tcp));
-        const failure = if (r != 0) format("Error in accepting TLS client connection: %s", c.uv_strerror(r)) else failure: {
+        const failure = if (r != 0) strPrint("Error in accepting TLS client connection: {s}", .{uv.c.uv_strerror(r)}) else failure: {
             peer = .from(c.uv_tcp_getpeername, tcp);
             break :failure duplicate(tcp, &sock);
         };
@@ -2114,14 +2063,14 @@ const TLSListener = extern struct {
         if (r == 0) return null;
         // tlsuv takes the socket only when it could start
         _ = if (windows) sockets.closesocket(sock) else sockets.close(sock);
-        return format("Failed to start TLS handshake: %s", c.uv_strerror(r));
+        return strPrint("Failed to start TLS handshake: {s}", .{uv.c.uv_strerror(r)});
     }
 
     // Duplicates the socket of tcp, or gives why it could not
     fn duplicate(tcp: *Tcp, sock: *OsSock) ?*Str {
         var fd: OsFd = undefined;
         const r = c.uv_fileno(@ptrCast(tcp), &fd);
-        if (r != 0) return format("Error getting TLS client socket fd: %s", c.uv_strerror(r));
+        if (r != 0) return strPrint("Error getting TLS client socket fd: {s}", .{uv.c.uv_strerror(r)});
         if (windows) {
             var info: sockets.ProtocolInfo = undefined;
             const from = sockets.from_protocol_info;
@@ -2129,10 +2078,10 @@ const TLSListener = extern struct {
             if (sockets.WSADuplicateSocketA(@intFromPtr(fd), sockets.GetCurrentProcessId(), &info) == 0)
                 sock.* = sockets.WSASocketA(from, from, from, &info, 0, sockets.wsa_flag_overlapped);
             if (sock.* == sockets.invalid_socket)
-                return format("Error duplicating TLS client socket: WSA error %d", sockets.WSAGetLastError());
+                return strPrint("Error duplicating TLS client socket: WSA error {d}", .{sockets.WSAGetLastError()});
         } else {
             sock.* = sockets.dup(fd);
-            if (sock.* < 0) return format("Error duplicating TLS client socket: %s", c.uv_strerror(sysError()));
+            if (sock.* < 0) return strPrint("Error duplicating TLS client socket: {s}", .{uv.c.uv_strerror(sysError())});
         }
         return null;
     }
@@ -2192,11 +2141,11 @@ const ServerStream = struct {
     // Starts the handshake on sock
     fn open(server: *TLSListener.Server, sock: OsSock, peer: ?Address) c_int {
         const owner = server.actor._tls_owner.?;
-        const self = create(ServerStream) orelse return uv_enomem;
+        const self = create(ServerStream) orelse return uv.enomem;
         self.* = .{ .tls = undefined, .connect = std.mem.zeroes(Connect), .owner = owner, .peer = peer, .server = server };
-        var r = c.tlsuv_stream_init(c.get_uv_loop(), &self.tls, owner.context);
+        var r = c.tlsuv_stream_init(rts.c.get_uv_loop(), &self.tls, owner.context);
         if (r != 0) {
-            c.free(self);
+            std.c.free(self);
             return r;
         }
         owner.retain();
@@ -2216,10 +2165,10 @@ const ServerStream = struct {
 
     fn startTimer(self: *ServerStream, timeout_ms: u64) void {
         const timer = createHandle(Timer, .timer) orelse
-            return log(@src(), .warn, c.actStrFromCStringCopy("Failed to allocate TLS handshake timer"));
-        _ = c.uv_timer_init(c.get_uv_loop(), timer);
+            return log(@src(), .warn, Str.copy("Failed to allocate TLS handshake timer"));
+        _ = uv.c.uv_timer_init(rts.c.get_uv_loop(), timer);
         setHandleData(timer, self);
-        _ = c.uv_timer_start(timer, onTimeout, timeout_ms, 0);
+        _ = uv.c.uv_timer_start(timer, onTimeout, timeout_ms, 0);
         self.timer = timer;
     }
 
@@ -2248,12 +2197,12 @@ const ServerStream = struct {
             const end: Endpoint = .of(self.peer);
             const peer = if (self.peer != null) addressPort(cString(end.address).?, end.port) else "?";
             listener.failed(@src(), if (self.timed_out)
-                format("TLS handshake with client %s timed out", peer)
+                strPrint("TLS handshake with client {s} timed out", .{peer})
             else
-                format("TLS handshake with client %s failed: %s", peer, if (status == uv_econnaborted)
+                strPrint("TLS handshake with client {s} failed: {s}", .{ peer, if (status == uv.econnaborted)
                     cString(self.tls.failure(true)).?
                 else
-                    c.uv_strerror(status)));
+                    uv.c.uv_strerror(status) }));
             return self.close();
         }
         // For the actor of the connection, which releases it
@@ -2262,7 +2211,7 @@ const ServerStream = struct {
     }
 
     fn startReading(self: *ServerStream) c_int {
-        return c.tlsuv_stream_read_start(&self.tls, c.alloc_buffer, onRead);
+        return c.tlsuv_stream_read_start(&self.tls, rts.c.alloc_buffer, onRead);
     }
 
     fn onRead(stream: *Stream, nread: isize, buf: *const UvBuf) callconv(.c) void {
@@ -2270,19 +2219,19 @@ const ServerStream = struct {
         const actor = self.actor orelse return;
         if (nread > 0) {
             if (actor.on_receive) |f| _ = f.call2(actor, received(buf, nread));
-        } else if (nread == uv_eof) {
+        } else if (nread == uv.eof) {
             self.close();
             if (actor.on_remote_close) |f| _ = f.call1(actor);
         } else if (nread < 0) {
             self.close();
-            report(@src(), .debug, actor.on_error, actor, format("TLS listen read error: %s", c.uv_strerror(@intCast(nread))));
+            report(@src(), .debug, actor.on_error, actor, strPrint("TLS listen read error: {s}", .{uv.c.uv_strerror(@intCast(nread))}));
         }
     }
 
     fn onWritten(req: *Write, status: c_int) callconv(.c) void {
         const data: RequestData = .take(req);
         // UV_ECANCELED: the stream was closed with the write queued
-        if (status >= 0 or status == uv_ecanceled) return;
+        if (status >= 0 or status == uv.ecanceled) return;
         const self: *ServerStream = @alignCast(@fieldParentPtr("tls", @as(*TlsStream, @ptrCast(@alignCast(data.handle.?)))));
         const actor = self.actor orelse return;
         self.close();
@@ -2290,7 +2239,7 @@ const ServerStream = struct {
     }
 
     fn writeError(err: c_int) *Str {
-        return format("Failed to write to TLS listen socket: %s", c.uv_strerror(err));
+        return strPrint("Failed to write to TLS listen socket: {s}", .{uv.c.uv_strerror(err)});
     }
 
     // Closes the stream, and separates it from its actor
@@ -2306,7 +2255,7 @@ const ServerStream = struct {
     fn onClose(handle: *Handle) callconv(.c) void {
         const self: *ServerStream = @alignCast(@fieldParentPtr("tls", TlsStream.of(@ptrCast(handle))));
         self.owner.release();
-        c.free(self);
+        std.c.free(self);
     }
 };
 
@@ -2340,7 +2289,7 @@ const TLSListenConnection = extern struct {
         // None when a restore from the database came first, see
         // TCPListenConnection
         if (self.server_stream) |stream| {
-            c.set_actor_affinity(@intCast(self.worker_id));
+            rts.c.set_actor_affinity(@intCast(self.worker_id));
             stream.actor = self;
             self._stream = stream;
             stream.tls.describe(self);
@@ -2352,7 +2301,7 @@ const TLSListenConnection = extern struct {
         if (self._stream) |stream| {
             const r = stream.startReading();
             if (r < 0)
-                report(@src(), .warn, self.on_error, self, format("Failed to start reading from TLS listen socket: %s", c.uv_strerror(r)));
+                report(@src(), .warn, self.on_error, self, strPrint("Failed to start reading from TLS listen socket: {s}", .{uv.c.uv_strerror(r)}));
         }
         return .proceed(cont, null);
     }
@@ -2408,10 +2357,10 @@ const ClientStream = struct {
         const self: *ClientStream = @fieldParentPtr("connect", req);
         const actor = self.actor orelse return self.close();
         // UV_ECONNABORTED: the handshake failed, on a TCP connection
-        if (status == uv_econnaborted)
-            return self.fail(@src(), status, format("TLS handshake failed: %s", cString(self.tls.failure(self.has_cert)).?));
+        if (status == uv.econnaborted)
+            return self.fail(@src(), status, strPrint("TLS handshake failed: {s}", .{cString(self.tls.failure(self.has_cert)).?}));
         if (status != 0)
-            return self.fail(@src(), status, format("Error in TLS TCP connect: %s", c.uv_strerror(status)));
+            return self.fail(@src(), status, strPrint("Error in TLS TCP connect: {s}", .{uv.c.uv_strerror(status)}));
         // With verify_peer, reading starts once that accepts the server, so
         // that nothing is received from one that it rejects
         const r = if (actor.verify_peer == null) self.startReading() else 0;
@@ -2425,11 +2374,11 @@ const ClientStream = struct {
     }
 
     fn startReading(self: *ClientStream) c_int {
-        return c.tlsuv_stream_read_start(&self.tls, c.alloc_buffer, onRead);
+        return c.tlsuv_stream_read_start(&self.tls, rts.c.alloc_buffer, onRead);
     }
 
     fn readError(err: c_int) *Str {
-        return format("Failed to start reading from TLS TCP socket: %s", c.uv_strerror(err));
+        return strPrint("Failed to start reading from TLS TCP socket: {s}", .{uv.c.uv_strerror(err)});
     }
 
     fn onRead(stream: *Stream, nread: isize, buf: *const UvBuf) callconv(.c) void {
@@ -2440,27 +2389,27 @@ const ClientStream = struct {
                 _ = f.call2(actor, received(buf, nread));
                 actor._bytes_in += @intCast(nread);
             }
-        } else if (nread == uv_eof) {
+        } else if (nread == uv.eof) {
             self.close();
             if (actor.on_remote_close) |f| _ = f.call1(actor);
         } else if (nread < 0) {
             const err: c_int = @intCast(nread);
             // UV_ECONNABORTED: an error of TLS rather than of the socket
-            const reason = if (err == uv_econnaborted) cString(self.tls.failure(self.has_cert)).? else c.uv_strerror(err);
-            self.fail(@src(), err, format("TLS read error: %s", reason));
+            const reason = if (err == uv.econnaborted) cString(self.tls.failure(self.has_cert)).? else uv.c.uv_strerror(err);
+            self.fail(@src(), err, strPrint("TLS read error: {s}", .{reason}));
         }
     }
 
     fn onWritten(req: *Write, status: c_int) callconv(.c) void {
         const data: RequestData = .take(req);
         // UV_ECANCELED: the stream was closed with the write queued
-        if (status >= 0 or status == uv_ecanceled) return;
+        if (status >= 0 or status == uv.ecanceled) return;
         const self: *ClientStream = @alignCast(@fieldParentPtr("tls", @as(*TlsStream, @ptrCast(@alignCast(data.handle.?)))));
         self.fail(@src(), status, writeError(status));
     }
 
     fn writeError(err: c_int) *Str {
-        return format("Failed to write to TLS TCP socket: %s", c.uv_strerror(err));
+        return strPrint("Failed to write to TLS TCP socket: {s}", .{uv.c.uv_strerror(err)});
     }
 
     // Closes the stream, and tells the actor why, unless they are separated
@@ -2489,7 +2438,7 @@ const ClientStream = struct {
     fn free(self: *ClientStream) void {
         self.protocols.free();
         if (self.owner) |owner| owner.release();
-        c.free(self);
+        std.c.free(self);
     }
 };
 
@@ -2535,7 +2484,7 @@ const TLSConnection = extern struct {
     pub const c_fields = .{ .actor = "" };
 
     fn _pin_affinityG_local(_: *TLSConnection, cont: ?*Cont) callconv(.c) R {
-        c.pin_actor_affinity();
+        rts.c.pin_actor_affinity();
         return .proceed(cont, null);
     }
 
@@ -2552,7 +2501,7 @@ const TLSConnection = extern struct {
         text: *Str,
 
         fn init(err: c_int, text: [*:0]const u8) Failure {
-            return .{ .err = err, .text = c.actStrFromCStringCopy(text) };
+            return .{ .err = err, .text = Str.copyC(text) };
         }
     };
 
@@ -2560,21 +2509,21 @@ const TLSConnection = extern struct {
     fn start(self: *TLSConnection) ?Failure {
         // tlsuv takes the address and the server name as C strings, which end
         // at a NUL
-        const address = cString(self.address) orelse return .init(uv_einval, "Address contains a NUL byte");
+        const address = cString(self.address) orelse return .init(uv.einval, "Address contains a NUL byte");
         const server_name = if (self.server_name) |name|
-            cString(name) orelse return .init(uv_einval, "Server name contains a NUL byte")
+            cString(name) orelse return .init(uv.einval, "Server name contains a NUL byte")
         else
             null;
         // A context of our own for a private CA or a client certificate, else
         // the default one of tlsuv
         const owner = if (self.ca_pem == null and self.cert_pem == null and self.key_pem == null) null else switch (Owner.fromPem(self.ca_pem, self.cert_pem, self.key_pem)) {
             .owner => |owner| owner,
-            .failure => |text| return .{ .err = uv_einval, .text = text },
+            .failure => |text| return .{ .err = uv.einval, .text = text },
         };
 
         const stream = create(ClientStream) orelse {
             if (owner) |o| o.release();
-            return .init(uv_enomem, "Failed to allocate TLS stream");
+            return .init(uv.enomem, "Failed to allocate TLS stream");
         };
         stream.* = .{
             .tls = undefined,
@@ -2589,10 +2538,10 @@ const TLSConnection = extern struct {
             stream.free();
             return .{ .err = r, .text = Protocols.failure(r) };
         }
-        r = c.tlsuv_stream_init(c.get_uv_loop(), &stream.tls, if (owner) |o| o.context else null);
+        r = c.tlsuv_stream_init(rts.c.get_uv_loop(), &stream.tls, if (owner) |o| o.context else null);
         if (r != 0) {
             stream.free();
-            return .{ .err = r, .text = format("Failed to initialize TLS stream: %s", c.uv_strerror(r)) };
+            return .{ .err = r, .text = strPrint("Failed to initialize TLS stream: {s}", .{uv.c.uv_strerror(r)}) };
         }
         // Without verify_tls, verify_peer decides alone, but still gets the
         // result of the verification
@@ -2605,7 +2554,7 @@ const TLSConnection = extern struct {
         r = c.tlsuv_stream_connect(&stream.connect, &stream.tls, address, @truncate(self.port), ClientStream.onConnect);
         if (r != 0) {
             stream.close();
-            return .{ .err = r, .text = format("Failed to start TLS TCP connect: %s", c.uv_strerror(r)) };
+            return .{ .err = r, .text = strPrint("Failed to start TLS TCP connect: {s}", .{uv.c.uv_strerror(r)}) };
         }
         // tlsuv_stream_connect makes the address the name for SNI and for the
         // verification of the certificate. The engine takes the name only once
@@ -2621,7 +2570,7 @@ const TLSConnection = extern struct {
 
     // Gives None, or why it could not
     fn _start_readingG_local(self: *TLSConnection, cont: ?*Cont) callconv(.c) R {
-        const stream = self._stream orelse return .proceed(cont, c.actStrFromCStringCopy("TLS connection closed"));
+        const stream = self._stream orelse return .proceed(cont, Str.copy("TLS connection closed"));
         const r = stream.startReading();
         if (r >= 0) return .proceed(cont, null);
         const text = ClientStream.readError(r);
@@ -2649,7 +2598,7 @@ const TLSConnection = extern struct {
                 self._bytes_out += written.taken;
                 if (written.err != 0) report(@src(), .debug, self.on_error, self, ClientStream.writeError(written.err));
             } else if (self.on_error) |f| {
-                _ = f.call2(self, c.actStrFromCStringCopy("TLS connection not established"));
+                _ = f.call2(self, Str.copy("TLS connection not established"));
             }
         }
         return .proceed(cont, null);

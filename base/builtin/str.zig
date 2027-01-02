@@ -4,7 +4,7 @@
 // trees of long values, for + and *, and str_format.zig what makes the text
 // of values, for repr and the % operator.
 //
-// str.h is what C sees: the structs, what generated C inlines and the
+// str.h is what C sees: the structs, what C extensions inline and the
 // declarations of what this file exports. ../c_checks.zig checks them against
 // this file.
 //
@@ -14,9 +14,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const simd = @import("str_simd.zig");
+const str_format = @import("str_format.zig");
 const common = @import("common.zig");
-const dict = @import("dict.zig");
-const format = @import("str_format.zig");
+const serialize = @import("serialize.zig");
 const hasher = @import("hasher.zig");
 const ilist_tree = @import("ilist_tree.zig");
 const int = @import("int.zig");
@@ -151,9 +151,9 @@ pub const Str = extern struct {
     }
 
     // The row holds the two lengths and then the bytes, with a 0 byte after
-    // them: $add_header zeroes the row
+    // them: addHeader zeroes the row
     pub fn __serialize__(s: *Str, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(str_id, 3 + @divTrunc(s.nbytes, @sizeOf(Word)), state);
+        const row = serialize.addHeader(str_id, 3 + @divTrunc(s.nbytes, @sizeOf(Word)), state);
         row.blob()[0] = @ptrFromInt(sizeOf(s));
         row.blob()[1] = @ptrFromInt(@as(usize, @intCast(s.nchars)));
         copyAll(s, @ptrCast(row.blob() + 2));
@@ -179,7 +179,7 @@ pub const Str = extern struct {
 
     // The number of chars in text, or a ValueError if it is not valid UTF-8
     fn charsIn(text: []const u8) i64 {
-        const n = simd.utf8Chars(text.ptr, text.len) orelse raiseValueError("Unicode decode error");
+        const n = simd.utf8Chars(text.ptr, text.len) orelse common.ValueError.raise("Unicode decode error", .{});
         return @intCast(n);
     }
 
@@ -204,6 +204,11 @@ pub const Str = extern struct {
         return res;
     }
 
+    // A str of a copy of the C string text
+    pub fn copyC(text: [*:0]const u8) *Str {
+        return copy(std.mem.span(text));
+    }
+
     // s, new and with room for n bytes or more, as the str of the UTF-8 that
     // lies in its first n bytes, or the shared str of that text
     pub fn filled(s: *Str, n: usize) *Str {
@@ -219,13 +224,13 @@ pub const Str = extern struct {
     // for the negative number that it returns for an invalid format
     fn printed(s: *Str, n: c_int) callconv(.c) *Str {
         if (n < 0)
-            format.raiseInvalid();
+            str_format.raiseInvalid();
         return s.filled(@intCast(n));
     }
 
     // A copy of s that ends with a NUL. A NUL in s raises nul_error, or gives
     // null when that is null.
-    fn toCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) callconv(.c) ?[*:0]const u8 {
+    pub fn toCString(s: *Str, nul_error: ?*common.Opaque("struct B_ValueError")) callconv(.c) ?[*:0]const u8 {
         const res = common.pointerFree(u8, sizeOf(s) + 1);
         if (!copyNoNul(s, res.ptr))
             common.c.@"$RAISE"(@ptrCast(@alignCast(nul_error orelse return null)));
@@ -250,7 +255,7 @@ pub const Str = extern struct {
 
     // left, the strs of elems with ", " between them, and right: the text of
     // a collection
-    fn bracketed(left: c_char, elems: *List, right: c_char) callconv(.c) *Str {
+    pub fn bracketed(left: c_char, elems: *List, right: c_char) callconv(.c) *Str {
         const parts: []const *Str = @ptrCast(elems.elements());
         // The total is checked as it grows, so it can't overflow before it is
         // checked
@@ -299,7 +304,12 @@ pub const Str = extern struct {
     const mul = shared.mul;
     const add = Nodes(Str).add;
     const concat = Nodes(Str).concat;
-    const repr = format.repr;
+    pub const repr = str_format.repr;
+
+    // What std.fmt prints for {f}
+    pub fn format(s: *Str, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        return w.writeAll(common.strData(s));
+    }
 
     fn str(s: *Str) callconv(.c) *Str {
         return s;
@@ -341,7 +351,7 @@ pub const Str = extern struct {
         // A negative index counts from the end
         const ix = if (i < 0) i + s.nchars else i;
         if (ix < 0 or ix >= s.nchars)
-            c.B_IndexError_raise(i, @constCast(&index_message));
+            common.c.B_IndexError_raise(i, @constCast(&index_message));
         if (isNode(s)) {
             const leaf, _, const first = leafOfChar(s, ix);
             return charAt(leaf, charOffset(leaf, ix - first));
@@ -458,7 +468,7 @@ pub const Bytes = extern struct {
     }
 
     pub fn __serialize__(b: *Bytes, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(bytes_id, 1 + wordsFor(b.nbytes), state);
+        const row = serialize.addHeader(bytes_id, 1 + wordsFor(b.nbytes), state);
         row.blob()[0] = @ptrFromInt(sizeOf(b));
         copyAll(b, @ptrCast(row.blob() + 1));
     }
@@ -503,7 +513,7 @@ pub const Bytes = extern struct {
     }
 
     fn str(b: *Bytes) callconv(.c) *Str {
-        return format.quoted("b", data(flat(b)), "");
+        return str_format.quoted("b", data(flat(b)), "");
     }
 
     const index_message = common.staticStr("getitem: index outside bytes");
@@ -551,33 +561,24 @@ const BytesN = extern struct {
     pub const c_name = "struct B_bytesN";
 };
 
-// Stores the descriptors of str and bytes, by which the collector marks the
-// views and nodes, of the class kind: the word of a view's base and a node's
-// left, and the word of a node's right, which a view, allocated one word
-// longer than its struct, holds as zero. Not bytes, which in a view points
-// into the block that base holds and in a node is null. Blocks and borrowed
-// headers are of the pointer-free kind, which the collector does not scan.
-// The extension initialization of __builtin__ calls it before the module
-// initialization describes the classes, which leaves a descriptor that a
-// class has as it is.
-fn describe() callconv(.c) void {
-    c.B_strG_methods.descriptor = comptime childrenOf(Str);
-    c.B_bytesG_methods.descriptor = comptime childrenOf(Bytes);
-}
-
-// The bitmap descriptor of the children of a node of T
-fn childrenOf(comptime T: type) usize {
+// What the collector sees of str and bytes, by the descriptors that
+// registration.zig gives their classes. It marks the views and nodes, of the
+// class kind: the word of a view's base and a node's left, and the word of a
+// node's right, which a view, allocated one word longer than its struct, holds
+// as zero. Not bytes, which in a view points into the block that base holds and
+// in a node is null. Blocks and borrowed headers are of the pointer-free kind,
+// which the collector does not scan.
+pub fn Children(comptime T: type) type {
     const N = Node(T);
     std.debug.assert(@offsetOf(N, "bytes") == @offsetOf(T, "bytes"));
     std.debug.assert(@offsetOf(N, "left") == @offsetOf(T, "base"));
     std.debug.assert(@offsetOf(N, "right") == @sizeOf(T));
-    const children = extern struct {
+    return extern struct {
         class: *Class,
         rest: [@offsetOf(N, "left") / @sizeOf(usize) - 1]usize,
         left: *T,
         right: *T,
     };
-    return common.descriptor(children);
 }
 
 pub const Bytearray = extern struct {
@@ -649,7 +650,7 @@ pub const Bytearray = extern struct {
     }
 
     pub fn __serialize__(b: *Bytearray, state: *State) callconv(.c) void {
-        const row = c.@"$add_header"(bytearray_id, 1 + wordsFor(b.nbytes), state);
+        const row = serialize.addHeader(bytearray_id, 1 + wordsFor(b.nbytes), state);
         row.blob()[0] = @ptrFromInt(sizeOf(b));
         copyAll(b, @ptrCast(row.blob() + 1));
     }
@@ -677,7 +678,7 @@ pub const Bytearray = extern struct {
     const repr = toStr;
 
     fn toStr(b: *Bytearray) callconv(.c) *Str {
-        return format.quoted("bytearray(b", data(b), ")");
+        return str_format.quoted("bytearray(b", data(b), ")");
     }
 
     fn zero() callconv(.c) *Bytearray {
@@ -786,7 +787,7 @@ pub const Bytearray = extern struct {
         const old_len: usize = @intCast(part.len);
         if (part.step != 1) {
             if (text.len != old_len)
-                raiseValueError("setslice for bytearray: illegal slice");
+                common.ValueError.raise("setslice for bytearray: illegal slice", .{});
             for (text, 0..) |x, i| b.str[part.at(i)] = x;
             return null;
         }
@@ -869,26 +870,16 @@ pub const max_str_len: i64 = std.math.maxInt(i64) / 8;
 // What this file uses of C
 pub const c = struct {
     // The classes of the objects that the methods make
-    pub extern var B_strG_methods: Class;
     pub extern var B_bytesG_methods: Class;
     pub extern var B_bytearrayG_methods: Class;
-    pub extern var B_arrayG_methods: Class;
     pub extern var B_CollectionG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
 
-    pub extern var B_ShowD_strG_witness: *Show;
-    pub extern var B_ShowD_bytesG_witness: *Show;
-    pub extern var B_ShowD_bytearrayG_witness: *Show;
-    pub extern var B_CollectionD_SequenceD_listG_witness: *Iterable;
-    pub extern var B_CollectionD_ISequenceD_ilistG_witness: *Iterable;
+    pub extern var B_ShowD_strG_instance: Show;
+    pub extern var B_ShowD_bytesG_instance: Show;
+    pub extern var B_ShowD_bytearrayG_instance: Show;
+    pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
+    pub extern var B_CollectionD_ISequenceD_ilistG_instance: Iterable;
 
-    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn B_KeyError_raise(show_key: *Show, key: Word, message: ?*Str) noreturn;
-    pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *common.Row;
-    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
-
-    pub extern fn malloc(size: usize) ?*anyopaque;
     pub extern fn memcmp(a: *const anyopaque, b: *const anyopaque, n: usize) c_int;
 
     pub extern fn utf8proc_get_property(cp: i32) *const Utf8procProperty;
@@ -897,13 +888,8 @@ pub const c = struct {
     pub extern fn utf8proc_totitle(cp: i32) i32;
 };
 
-// Raises a ValueError with message
-pub fn raiseValueError(comptime message: []const u8) noreturn {
-    common.raise(&c.B_ValueErrorG_methods, message);
-}
-
 pub fn raiseTooLong() noreturn {
-    raiseValueError("result too long");
+    common.ValueError.raise("result too long", .{});
 }
 
 // The length of a result is computed in 64 bits and checked with this before
@@ -921,14 +907,14 @@ pub inline fn checkLen(nbytes: i64) void {
 inline fn position(n: i64, i: i64, message: *const Str) usize {
     const ix = if (i < 0) n + i else i;
     if (ix < 0 or ix >= n)
-        c.B_IndexError_raise(ix, @constCast(message));
+        common.c.B_IndexError_raise(ix, @constCast(message));
     return @intCast(ix);
 }
 
 // n as a byte, or a ValueError with message
 inline fn byteOf(n: i64, comptime message: []const u8) u8 {
     if (n < 0 or n > 255)
-        raiseValueError(message);
+        common.ValueError.raise(message, .{});
     return @intCast(n);
 }
 
@@ -945,7 +931,7 @@ inline fn eqlBytes(a: []const u8, b: []const u8) bool {
 // The class of T, a str, bytes or bytearray
 pub inline fn classOf(comptime T: type) *Class {
     return switch (T) {
-        Str => &c.B_strG_methods,
+        Str => &common.c.B_strG_methods,
         Bytes => &c.B_bytesG_methods,
         Bytearray => &c.B_bytearrayG_methods,
         else => comptime unreachable,
@@ -1056,7 +1042,7 @@ pub inline fn unfilled(comptime T: type, nchars: i64, nbytes: usize) *T {
 
 // The memory at p, pointer-free data or null for none, resized to n bytes
 fn resized(p: ?[*]u8, n: usize) [*]u8 {
-    return @ptrCast(c.acton_realloc_atomic(p, n) orelse common.raiseNoMemory());
+    return @ptrCast(common.c.acton_realloc_atomic(p, n) orelse common.raiseNoMemory());
 }
 
 // Fills out with copies of its first n bytes, twice as many each time
@@ -1093,20 +1079,14 @@ inline fn asciiChar(ch: u8) *Str {
     return @constCast(&ascii_chars[ch]);
 }
 
-// A new str of the ASCII chars of parts, one after the other
-pub fn asciiStr(parts: []const []const u8) *Str {
-    var n: usize = 0;
-    for (parts) |p| n += p.len;
-    const res = unfilled(Str, @intCast(n), n);
-    var i: usize = 0;
-    for (parts) |p| {
-        @memcpy(bytesOf(res)[i..][0..p.len], p);
-        i += p.len;
-    }
+// A new str of the ASCII chars of text
+pub fn asciiStr(text: []const u8) *Str {
+    const res = unfilled(Str, @intCast(text.len), text.len);
+    @memcpy(bytesOf(res)[0..text.len], text);
     return res;
 }
 
-// A new tuple of x, y and z, as $NEWTUPLE in tuple.h makes it
+// A new tuple of x, y and z
 inline fn tuple3(x: *anyopaque, y: *anyopaque, z: *anyopaque) *Tuple {
     const bytes = @sizeOf(Tuple) + 3 * @sizeOf(Word);
     const t: *Tuple = @ptrCast(@alignCast(common.make(.normal, &common.c.B_tupleG_methods, bytes)));
@@ -1214,6 +1194,14 @@ pub inline fn charFrom(p: [*]const u8) *Str {
     if (p[0] < 0x80)
         return asciiChar(p[0]);
     return longChar(p, byteLength(p[0]));
+}
+
+// The str of the char with code point n, or null if there is none. Surrogates
+// are not chars and have no UTF-8 encoding.
+pub fn fromCodePoint(n: i64) ?*Str {
+    var char: [4]u8 = undefined;
+    _ = std.unicode.utf8Encode(std.math.cast(u21, n) orelse return null, &char) catch return null;
+    return charFrom(&char);
 }
 
 // A new str of the char at p, of n bytes, 2 to 4
@@ -1525,7 +1513,7 @@ pub inline fn sizeOf(s: anytype) usize {
 }
 
 // A new flat value of the bytes of s, a str or bytes
-noinline fn flatten(s: anytype) @TypeOf(s) {
+pub noinline fn flatten(s: anytype) @TypeOf(s) {
     const res = unfilled(@TypeOf(s.*), length(s), sizeOf(s));
     copyAll(s, bytesOf(res));
     return res;
@@ -1963,7 +1951,7 @@ noinline fn copyRange(s: anytype, b: usize, e: usize, out: [*]u8) void {
 }
 
 // Copies the bytes of s, a str, bytes or bytearray, a node too, to out
-inline fn copyAll(s: anytype, out: [*]u8) void {
+pub inline fn copyAll(s: anytype, out: [*]u8) void {
     if (isNode(s)) {
         copyRange(s, 0, sizeOf(s), out);
     } else {
@@ -2509,12 +2497,12 @@ fn Shared(comptime T: type) type {
                 const static = common.staticStr(message);
             };
             const show = switch (T) {
-                Str => &c.B_ShowD_strG_witness,
-                Bytes => &c.B_ShowD_bytesG_witness,
-                Bytearray => &c.B_ShowD_bytearrayG_witness,
+                Str => &c.B_ShowD_strG_instance,
+                Bytes => &c.B_ShowD_bytesG_instance,
+                Bytearray => &c.B_ShowD_bytearrayG_instance,
                 else => unreachable,
             };
-            c.B_KeyError_raise(show.*, sub, @constCast(&text.static));
+            common.c.B_KeyError_raise(show, sub, @constCast(&text.static));
         }
 
         // The index of the char at offset m in s, from b to e, the offsets
@@ -3065,7 +3053,7 @@ fn Shared(comptime T: type) type {
             else
                 splitWhitespace(false, s, maxs);
             if (sp.nbytes == 0)
-                raiseValueError(errors.separator);
+                common.ValueError.raise(errors.separator, .{});
             if (nodes and (isNode(s) or isNode(sp))) {
                 if (isNode(s) and streams(sp))
                     return nodeSplit(s, sp, maxs);
@@ -3325,7 +3313,7 @@ fn Shared(comptime T: type) type {
         inline fn fillChar(fill: ?*T, comptime message: []const u8) []const u8 {
             const f = fill orelse return " ";
             if (length(f) != 1)
-                raiseValueError(message);
+                common.ValueError.raise(message, .{});
             return data(f);
         }
 
@@ -3412,7 +3400,7 @@ fn Shared(comptime T: type) type {
                         break;
                 }
                 if (k - i > max_str_len - @as(i64, @intCast(len)))
-                    raiseValueError("expandtabs: result too long");
+                    common.ValueError.raise("expandtabs: result too long", .{});
                 if (write)
                     @memcpy(out[len..][0 .. k - i], text[i..k]);
                 const run = charsBetween(s, i, k);
@@ -3424,7 +3412,7 @@ fn Shared(comptime T: type) type {
                 // A tab or a line break
                 const n = if (text[k] == '\t') tab - @rem(col, tab) else 1;
                 if (n > max_str_len - @as(i64, @intCast(len)))
-                    raiseValueError("expandtabs: result too long");
+                    common.ValueError.raise("expandtabs: result too long", .{});
                 if (write)
                     setBytes(out[len..][0..@intCast(n)], if (text[k] == '\t') ' ' else text[k]);
                 len += @intCast(n);
@@ -3784,13 +3772,13 @@ fn ByteMethods(comptime T: type) type {
         pub fn from_hex(s: *Str) callconv(.c) *T {
             const text = data(flat(s));
             if (text.len % 2 != 0)
-                raiseValueError("from_hex: hex string must have even length");
+                common.ValueError.raise("from_hex: hex string must have even length", .{});
             if (text.len == 0)
                 return empty(T);
             const n = text.len / 2;
             const res = unfilled(T, @intCast(n), n);
             if (!simd.hexDecode(bytesOf(res), text.ptr, n))
-                raiseValueError("from_hex: invalid hex character");
+                common.ValueError.raise("from_hex: invalid hex character", .{});
             return res;
         }
     };
@@ -3844,7 +3832,7 @@ const Values = struct {
     }
 
     fn fill(values: *Values, wit: *Iterable, iterable: *anyopaque) void {
-        if (common.isInstance(iterable, &c.B_arrayG_methods)) {
+        if (common.isInstance(iterable, &common.c.B_arrayG_methods)) {
             const array: *Array = @ptrCast(@alignCast(iterable));
             if (array.kind == .int)
                 return values.fillFromArray(array);
@@ -3853,7 +3841,7 @@ const Values = struct {
             const class: *const CollectionClass = @ptrCast(wit.class);
             const n = class.__len__(wit, iterable);
             if (n < 0)
-                raiseValueError("collection length must be non-negative");
+                common.ValueError.raise("collection length must be non-negative", .{});
             checkLen(n);
             values.resize(@intCast(n));
         }
@@ -3894,9 +3882,9 @@ const Values = struct {
 // are read where they are.
 fn partsOf(wit: ?*Iterable, iterable: Word) []const Word {
     if (iterable) |x| {
-        if (wit == c.B_CollectionD_SequenceD_listG_witness)
+        if (wit == &c.B_CollectionD_SequenceD_listG_instance)
             return @as(*List, @ptrCast(@alignCast(x))).elements();
-        if (wit == c.B_CollectionD_ISequenceD_ilistG_witness)
+        if (wit == &c.B_CollectionD_ISequenceD_ilistG_instance)
             return @as(*List, @ptrCast(ilist_tree.contiguous(@ptrCast(@alignCast(x))))).elements();
     }
     return List.new(wit, iterable).elements();
@@ -3904,20 +3892,21 @@ fn partsOf(wit: ?*Iterable, iterable: Word) []const Word {
 
 // Iterators ///////////////////////////////////////////////////////////////////
 
-const IteratorD_str = LeafIterator(Str);
-const IteratorD_bytes = LeafIterator(Bytes);
+pub const IteratorD_str = LeafIterator(Str);
+pub const IteratorD_bytes = LeafIterator(Bytes);
 
 // An iterator over src, a str or bytes. nxt is the offset of its next char.
 // The leaf of src that ends at offset leaf_end, a flat src being its own leaf,
 // holds the byte at offset i at address base + i: base is the address of the
 // leaf's bytes less the offset of the leaf in src. It is an integer, which
 // the collector does not follow, as src holds the leaf. leaf_end is 0 until
-// the first char is read.
+// the first char is read. The class has no default, as in DictIterator in
+// dict.zig.
 fn LeafIterator(comptime T: type) type {
     return extern struct {
         const Self = @This();
 
-        class: *const Methods = &methods,
+        class: *const Methods,
         src: *T,
         nxt: i64 = 0,
         leaf_end: i64 = 0,
@@ -3929,7 +3918,7 @@ fn LeafIterator(comptime T: type) type {
         const Methods = common.IteratorClass(Self, T);
 
         fn new(src: *T) callconv(.c) *Self {
-            return common.newIn(.class, Self{ .src = src });
+            return common.newIn(.class, Self{ .class = &methods, .src = src });
         }
 
         fn __init__(it: *Self, src: *T) callconv(.c) void {
@@ -3941,8 +3930,7 @@ fn LeafIterator(comptime T: type) type {
 
         // The iterator that generated code has memory for
         fn initAt(it: *Self, src: *T) callconv(.c) *Iterator {
-            it.class = &methods;
-            it.__init__(src);
+            it.* = .{ .class = &methods, .src = src };
             return @ptrCast(it);
         }
 
@@ -3987,18 +3975,18 @@ fn LeafIterator(comptime T: type) type {
         fn __deserialize__(restored: ?*Self, state: *State) callconv(.c) *Self {
             const it = restored orelse it: {
                 const it = common.cleared(Self, .class, &methods);
-                dict.register(it, state);
+                serialize.register(it, state);
                 break :it it;
             };
             wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
-            it.nxt = dict.unboxed(state).val;
+            it.nxt = serialize.unboxed(state).val;
             it.leaf_end = 0;
             it.base = 0;
             return it;
         }
 
         var methods: Methods = .{
-            .class = .{ .name = acton_name, .descriptor = common.descriptor(Self), .superclass = &c.B_IteratorG_methods },
+            .class = .{ .name = acton_name, .descriptor = common.descriptor(Self), .superclass = &common.c.B_IteratorG_methods },
             .__init__ = &__init__,
             .__serialize__ = &__serialize__,
             .__deserialize__ = &__deserialize__,
@@ -4007,8 +3995,8 @@ fn LeafIterator(comptime T: type) type {
     };
 }
 
-const IteratorD_bytearray = extern struct {
-    class: *const Methods = &methods,
+pub const IteratorD_bytearray = extern struct {
+    class: *const Methods,
     src: *Bytearray,
     nxt: i64 = 0,
 
@@ -4017,7 +4005,7 @@ const IteratorD_bytearray = extern struct {
     const Methods = common.IteratorClass(IteratorD_bytearray, Bytearray);
 
     fn new(src: *Bytearray) callconv(.c) *IteratorD_bytearray {
-        return common.new(IteratorD_bytearray{ .src = src });
+        return common.new(IteratorD_bytearray{ .class = &methods, .src = src });
     }
 
     fn __init__(it: *IteratorD_bytearray, src: *Bytearray) callconv(.c) void {
@@ -4026,8 +4014,7 @@ const IteratorD_bytearray = extern struct {
     }
 
     fn initAt(it: *IteratorD_bytearray, src: *Bytearray) callconv(.c) *Iterator {
-        it.class = &methods;
-        it.__init__(src);
+        it.* = .{ .class = &methods, .src = src };
         return @ptrCast(it);
     }
 
@@ -4049,16 +4036,16 @@ const IteratorD_bytearray = extern struct {
     fn __deserialize__(restored: ?*IteratorD_bytearray, state: *State) callconv(.c) *IteratorD_bytearray {
         const it = restored orelse it: {
             const it = common.cleared(IteratorD_bytearray, common.kindOf(IteratorD_bytearray), &methods);
-            dict.register(it, state);
+            serialize.register(it, state);
             break :it it;
         };
         wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
-        it.nxt = dict.unboxed(state).val;
+        it.nxt = serialize.unboxed(state).val;
         return it;
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_bytearray", .descriptor = common.descriptor(IteratorD_bytearray), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_bytearray", .descriptor = common.descriptor(IteratorD_bytearray), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -4374,25 +4361,29 @@ fn Conversions(comptime T: type) type {
             return flatten(s);
         }
 
-        // The bytes of s where they are, or for a node, a copy in malloc'd
-        // memory, which copy_out gets for the caller to free
         fn read(s: *T, copy_out: *volatile ?[*]u8) callconv(.c) [*]const u8 {
-            if (!isNode(s))
-                return bytesOf(s);
-            const res: [*]u8 = @ptrCast(c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
-            copy_out.* = res;
-            copyAll(s, res);
-            return res;
+            return readBytes(s, copy_out);
         }
     };
 }
 
-fn unfilledStr(nchars: i64, nbytes: i64) callconv(.c) *Str {
+// The bytes of s, a str or bytes, where they are, or for a node, a copy in
+// malloc'd memory, which copy_out gets for the caller to free
+pub fn readBytes(s: anytype, copy_out: *volatile ?[*]u8) [*]const u8 {
+    if (!isNode(s))
+        return bytesOf(s);
+    const res: [*]u8 = @ptrCast(std.c.malloc(sizeOf(s)) orelse common.raiseNoMemory());
+    copy_out.* = res;
+    copyAll(s, res);
+    return res;
+}
+
+pub fn unfilledStr(nchars: i64, nbytes: i64) callconv(.c) *Str {
     checkLen(nbytes);
     return unfilled(Str, nchars, @intCast(nbytes));
 }
 
-fn unfilledBytes(nbytes: i64) callconv(.c) *Bytes {
+pub fn unfilledBytes(nbytes: i64) callconv(.c) *Bytes {
     checkLen(nbytes);
     return unfilled(Bytes, 0, @intCast(nbytes));
 }
@@ -4437,7 +4428,6 @@ pub const c_exports = .{
     .{ "ascii_char_strs", &ascii_chars },
     .{ "null_struct", &empty_str },
     .{ "null_bytes_struct", &empty_bytes },
-    .{ "str_describe", &describe },
 
     .{ "B_strG_new", &Str.new },
     .{ "B_strD_", Str },

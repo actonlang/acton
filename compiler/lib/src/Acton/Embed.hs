@@ -69,8 +69,8 @@ components path = case break (== '/') path of
     (c, _ : rest) -> c : components rest
 
 -- | The first 32 hexadecimal digits of the SHA-256 of a path, which name the
--- content of its file in the generated C.  A path may hold characters that a
--- C name cannot.
+-- content of its file in the generated code.  A path may hold characters that
+-- a C name cannot.
 pathDigits :: String -> String
 pathDigits = take 32 . B.unpack . Base16.encode . SHA256.hash . TE.encodeUtf8 . T.pack
 

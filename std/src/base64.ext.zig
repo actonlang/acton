@@ -6,9 +6,7 @@ const common = acton.common;
 
 const Bytes = common.Bytes;
 
-fn extInit() callconv(.c) void {}
-
-pub fn encode(data: *Bytes) callconv(.c) *Bytes {
+pub fn encode(data: *Bytes) *Bytes {
     const encoder = std.base64.standard.Encoder;
     const in = common.bytesData(data);
     const res = common.newBytes(encoder.calcSize(in.len));
@@ -18,7 +16,7 @@ pub fn encode(data: *Bytes) callconv(.c) *Bytes {
 
 // calcSizeForSlice checks only the length and the padding at the end, so
 // decode still fails on a char outside the alphabet or padding in the middle
-pub fn decode(data: *Bytes) callconv(.c) *Bytes {
+pub fn decode(data: *Bytes) *Bytes {
     const decoder = std.base64.standard.Decoder;
     const in = common.bytesData(data);
     const n = decoder.calcSizeForSlice(in) catch invalid();
@@ -28,11 +26,5 @@ pub fn decode(data: *Bytes) callconv(.c) *Bytes {
 }
 
 fn invalid() noreturn {
-    common.raiseValueErrorText("Invalid base64 input data");
+    common.ValueError.raise("Invalid base64 input data", .{});
 }
-
-pub const c_exports = .{
-    .{ "stdQ_base64Q___ext_init__", &extInit },
-    .{ "stdQ_base64Q_encode", &encode },
-    .{ "stdQ_base64Q_decode", &decode },
-};

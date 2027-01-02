@@ -2,11 +2,12 @@
 // serialization, str and repr and the protocol witness methods.
 //
 // bool.h is what C sees of bool: the box struct, the box functions, which
-// generated C inlines, and the declarations of what this file exports.
+// C extensions inline, and the declarations of what this file exports.
 // ../c_checks.zig checks them against the Zig code.
 
 const std = @import("std");
 const common = @import("common.zig");
+const serialize = @import("serialize.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -30,8 +31,8 @@ pub const Bool = extern struct {
     // The only boxes of bool, which toB_bool in bool.h returns. Nothing writes
     // them. The casts are for C, where a B_bool points to a struct that is not
     // const.
-    const true_box: Bool = .{ .class = &c.B_boolG_methods, .val = true };
-    const false_box: Bool = .{ .class = &c.B_boolG_methods, .val = false };
+    const true_box: Bool = .{ .class = &common.c.B_boolG_methods, .val = true };
+    const false_box: Bool = .{ .class = &common.c.B_boolG_methods, .val = false };
     const B_True: *Bool = @constCast(&true_box);
     const B_False: *Bool = @constCast(&false_box);
 
@@ -51,12 +52,12 @@ pub const Bool = extern struct {
     }
 
     pub fn __serialize__(self: *Bool, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(serial_id, &self.val, state);
+        serialize.valSerialize(serial_id, &self.val, state);
     }
 
     // The value comes back as a word, which is true if it is not 0
     pub fn __deserialize__(_: ?*Bool, state: *State) callconv(.c) *Bool {
-        return box(@intFromPtr(c.@"$val_deserialize"(state)) != 0);
+        return box(@intFromPtr(serialize.valDeserialize(state)) != 0);
     }
 
     const true_str = common.staticStr("True");
@@ -108,14 +109,6 @@ const HashableD_bool = opaque {
 fn defaultBool(_: ?*Value) callconv(.c) bool {
     return true;
 }
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_boolG_methods: Class;
-
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
-};
 
 // What this file exports
 pub const c_exports = .{

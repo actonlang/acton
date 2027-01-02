@@ -35,16 +35,11 @@ const few = 8;
 // A new table is made at base / new_table changes
 const new_table = 4;
 
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_ValueErrorG_methods: Class;
-};
-
 const Shift = u6;
 
 // A node of the tree of changes by position: nodes, or at shift 0 changed
 // entries. null stands for no change.
-const At = extern struct {
+pub const At = extern struct {
     child: [width]?*const anyopaque,
 
     inline fn node(n: *const At, k: usize) ?*const At {
@@ -63,13 +58,13 @@ inline fn childOf(pos: usize, shift: Shift) usize {
 // 62, and a position. The high 32 bits of children and slots are set, so that
 // no word but a child looks like a pointer to the collector. At shift
 // hash_bits or more all hashes are equal, and slots holds the number of slots.
-const Index = extern struct {
+pub const Index = extern struct {
     children: u64,
     slots: u64,
 
     const high = @as(u64, std.math.maxInt(u32)) << 32;
 
-    inline fn words(n: *const Index) [*]u64 {
+    pub inline fn words(n: *const Index) [*]u64 {
         return @ptrCast(@constCast(@as([*]const Index, @ptrCast(n)) + 1));
     }
 
@@ -132,7 +127,7 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
         const Base = V.Base;
 
         // An entry outside a table
-        const Changed = extern struct {
+        pub const Changed = extern struct {
             class: *const TableClass = &changed_class,
             entry: Entry,
         };
@@ -304,7 +299,7 @@ pub fn Values(comptime Value: type, comptime name: []const u8, comptime class: *
             fn append(t: *Tree, e: Entry) void {
                 // A slot has 32 bits for the position
                 if (t.next > std.math.maxInt(u32))
-                    common.raise(&c.B_ValueErrorG_methods, name ++ ": too many entries");
+                    common.ValueError.raise(name ++ ": too many entries", .{});
                 const pos = t.next;
                 t.next += 1;
                 t.set(pos, common.new(Changed{ .entry = e }));

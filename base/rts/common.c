@@ -1,11 +1,13 @@
 #include <stdlib.h>
 #include <stdbool.h>
+#include <string.h>
 #include <errno.h>
 
 #ifdef __linux__
 #include <dlfcn.h>
 #endif
 
+#include <bsdnt/helper.h>
 #include <tlsuv/tlsuv.h>
 
 #include "rts/common.h"

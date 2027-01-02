@@ -528,7 +528,7 @@ class _Encoder(object):
         if isinstance(val, float):
             if val != val or val == float("inf") or val == float("-inf"):
                 raise _nonfinite_float_error
-            text = "%.17g" % val
+            text = str(val)
             if "." not in text and "e" not in text and "E" not in text:
                 text += ".0"
             return text

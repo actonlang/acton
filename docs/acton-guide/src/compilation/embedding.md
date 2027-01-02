@@ -260,8 +260,3 @@ quotes, as in `page."embed"`.
 A module file `src/embed.act` and the modules below a directory `src/embed/`
 are compiled, but no module of the same project can import them, since the
 first part of a module name cannot be written in quotes.
-
-A project cannot have both `src/tool.act` and `src/tool.embed.act`. The
-generated file for the content that a module `tool` embeds is `tool.embed.c`,
-and the generated C file of the module of `src/tool.embed.act` has the same
-path. A build of such a project stops with a message that names both files.

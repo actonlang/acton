@@ -4,7 +4,7 @@
 const std = @import("std");
 const common = @import("common.zig");
 const ilist_tree = @import("ilist_tree.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
@@ -26,7 +26,7 @@ const class_id = registration.id("ILIST_ID");
 
 // struct B_ilist, whose forms ilist.h describes
 pub const Ilist = extern struct {
-    class: *Class = &c.B_ilistG_methods,
+    class: *Class = &common.c.B_ilistG_methods,
     data: ?[*]const Word = null,
     part: ?*const anyopaque = null,
     length: i64 = 0,
@@ -68,15 +68,15 @@ pub const Ilist = extern struct {
     // and $step_deserialize has read it. The next row holds the length, and the
     // rows of the elements follow.
     pub fn __serialize__(il: *Ilist, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(class_id, &il.length, state);
+        serialize.valSerialize(class_id, &il.length, state);
         var r: ilist_tree.Reader = .{ .il = il };
         for (0..il.len()) |i| common.stepSerialize(r.read(i), state);
     }
 
     // Every form is restored flat
     pub fn __deserialize__(restored: ?*Ilist, state: *State) callconv(.c) *Ilist {
-        const self = restored orelse unfilled(Ilist, &c.B_ilistG_methods, state);
-        const n: i64 = @bitCast(@intFromPtr(c.@"$val_deserialize"(state)));
+        const self = restored orelse unfilled(Ilist, &common.c.B_ilistG_methods, state);
+        const n: i64 = @bitCast(@intFromPtr(serialize.valDeserialize(state)));
         ilist_tree.checkLen(n);
         self.length = n;
         self.part = null;
@@ -135,7 +135,7 @@ pub const Ilist = extern struct {
 
     fn getitem(il: *Ilist, n: i64) callconv(.c) Word {
         const i = if (n < 0) il.length + n else n;
-        if (i < 0 or i >= il.length) c.B_IndexError_raise(i, @constCast(&c.list_getitem_msg));
+        if (i < 0 or i >= il.length) common.c.B_IndexError_raise(i, @constCast(&c.list_getitem_msg));
         return ilist_tree.get(il, @intCast(i));
     }
 
@@ -163,7 +163,7 @@ pub const Ilist = extern struct {
 
     fn text(il: *Ilist, elements: *Show) callconv(.c) *Str {
         const list: *List = @ptrCast(il.contiguous());
-        return c.@"$FORMAT_len"("ilist(%s)", 9, list.text(elements));
+        return common.strPrint("ilist({f})", .{list.text(elements)});
     }
 
     fn eq(a: *Ilist, b: *Ilist, wit: *Eq) bool {
@@ -192,9 +192,9 @@ pub const Ilist = extern struct {
     }
 };
 
-// struct B_IteratorD_ilist
+// struct B_IteratorD_ilist. The class has no default, as in DictIterator.
 pub const IteratorD_ilist = extern struct {
-    class: *const Methods = &methods,
+    class: *const Methods,
     src: *Ilist,
     nxt: i64 = 0,
     run_end: i64 = 0,
@@ -205,11 +205,11 @@ pub const IteratorD_ilist = extern struct {
     const Methods = common.IteratorClass(IteratorD_ilist, Ilist);
 
     fn new(src: *Ilist) *IteratorD_ilist {
-        return common.new(IteratorD_ilist{ .src = src });
+        return common.new(IteratorD_ilist{ .class = &methods, .src = src });
     }
 
     fn start(it: *IteratorD_ilist, src: *Ilist) callconv(.c) *Iterator {
-        it.* = .{ .src = src };
+        it.* = .{ .class = &methods, .src = src };
         return @ptrCast(it);
     }
 
@@ -254,7 +254,7 @@ pub const IteratorD_ilist = extern struct {
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_ilist", .descriptor = common.descriptor(IteratorD_ilist), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_ilist", .descriptor = common.descriptor(IteratorD_ilist), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = __init__,
         .__serialize__ = __serialize__,
         .__deserialize__ = __deserialize__,
@@ -266,7 +266,7 @@ pub const IteratorD_ilist = extern struct {
 // row before its attributes are restored, as they may lead back to it
 fn unfilled(comptime T: type, class: *const anyopaque, state: *State) *T {
     const x = common.cleared(T, common.kindOf(T), class);
-    dict.register(x, state);
+    serialize.register(x, state);
     return x;
 }
 
@@ -397,16 +397,9 @@ const ShowD_ilist = extern struct {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_ilistG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern var B_CollectionD_ISequenceD_ilistG_instance: Iterable;
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
     pub extern const list_getitem_msg: Str;
-
-    pub extern fn B_IndexError_raise(index: i64, message: ?*Str) noreturn;
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
-    pub extern fn @"$val_serialize"(id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

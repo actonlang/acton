@@ -14,8 +14,8 @@
 // The operators // and % truncate like C; for a signed type MIN // -1 is MIN
 // and MIN % -1 is 0, where the division would overflow. x_pow raises
 // ValueError for a negative exponent. A shift by the width or more, or by a
-// negative count, is undefined in generated C; the witness methods in int.zig
-// give 0 or the sign fill.
+// negative count, is undefined in C; the witness methods in int.zig give 0 or
+// the sign fill.
 
 // int
 

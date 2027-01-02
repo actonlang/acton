@@ -127,11 +127,6 @@ const BoolD_object = opaque {
     }
 };
 
-// What this file uses of C
-pub const c = struct {
-    pub extern fn actStrFromCStringCopy(s: [*:0]const u8) *Str;
-};
-
 // unmangle_name: the name of a class as Acton writes it, without the prefix
 // B_ and with a dot for each Q_ of a nested module, in a new string
 fn unmangleName(input: ?[*:0]u8) callconv(.c) ?[*:0]u8 {
@@ -155,12 +150,12 @@ fn unmangleName(input: ?[*:0]u8) callconv(.c) ?[*:0]u8 {
 
 // The name of class as Acton writes it
 pub fn nameOf(class: *const Class) *Str {
-    return c.actStrFromCStringCopy(unmangleName(@constCast(class.name)).?);
+    return Str.copyC(unmangleName(@constCast(class.name)).?);
 }
 
 // <name object at address>, the name without the prefix B_
 pub fn text(class: *const Class, self: *const anyopaque) *Str {
-    return common.c.@"$FORMAT"("<%s object at %p>", unmangleName(@constCast(class.name)), self);
+    return common.strPrint("<{s} object at 0x{x}>", .{ unmangleName(@constCast(class.name)).?, @intFromPtr(self) });
 }
 
 // What this file exports

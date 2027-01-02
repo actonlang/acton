@@ -2,14 +2,11 @@
 {-|
 The hand-written code of a module's NotImplemented bodies lives next to its
 source, in C in an .ext.c or in Zig in an .ext.zig, never in both.  The
-generated .c includes the .ext.c.  The build compiles the .ext.zig and links
-it with the module's .c.  The generated header copies the contents of the
-optional .ext.h so callers can inline wrappers, and the C of the module can
-name what the Zig defines.
-The compiler follows project includes and imports and folds the
+generated .native.c includes the .ext.c.  The generated .zig calls the
+.ext.zig, which the build compiles.  The compiler follows project includes and imports and folds the
 content of all of them into the module's recorded source hash and into the
 impl hashes of its NotImplemented names (Acton.Compile, Acton.Hashing), so
-that an edit of any of them counts as an edit of the module: its generated .c
+that an edit of any of them counts as an edit of the module: its generated .zig
 gets a new tag, which Zig always notices, and the tests that use those names
 run again.  Zig's own cache cannot stand in for this.  The cache of a whole
 library learns the files a C file includes only when it compiles that file,
@@ -32,11 +29,9 @@ module Acton.ExtSource
   ( extSourceFile
   , extZigFile
   , extSourceOwner
-  , extHeaderFile
   , ExtLang(..)
   , ExtSource(..)
   , readExtSource
-  , readExtHeader
   , readExtLang
   , CRef(..)
   , cFileRefs
@@ -49,12 +44,10 @@ module Acton.ExtSource
   , zigClosureHash
   ) where
 
-import Acton.Builtin (mBuiltin)
 import Acton.Project (Paths(..), collapseDots, isActFile, isInterfaceCopy, isScratchFile, isUnder, throwProjectError)
-import qualified Acton.Syntax as A
 
 import Control.Exception (IOException, throwIO, try)
-import Control.Monad (forM)
+import Control.Monad (forM, when)
 import qualified Crypto.Hash.SHA256 as SHA256
 import Data.Binary (encode)
 import qualified Data.ByteString.Builder as BB
@@ -80,28 +73,23 @@ extSourceFile file = dropExtension file <.> "ext.c"
 extZigFile :: FilePath -> FilePath
 extZigFile file = dropExtension file <.> "ext.zig"
 
--- | Optional inline definitions alongside the .ext.c or .ext.zig.
-extHeaderFile :: FilePath -> FilePath
-extHeaderFile file = dropExtension file <.> "ext.h"
-
 -- | Every extension file belongs to the same Acton module.
 extSourceOwner :: FilePath -> Maybe FilePath
 extSourceOwner path
-  | any matches [".ext.c", ".ext.h", ".ext.zig"] = Just (dropExtension (dropExtension path) <.> "act")
-  | otherwise                                   = Nothing
+  | any matches [".ext.c", ".ext.zig"] = Just (dropExtension (dropExtension path) <.> "act")
+  | otherwise                         = Nothing
   where name = takeFileName path
         matches suffix = suffix `isSuffixOf` name && length name > length suffix
 
 -- | The language of a module's NotImplemented bodies: C in its .ext.c, which
--- the generated .c includes, or Zig in its .ext.zig, which the build
+-- the generated .native.c includes, or Zig in its .ext.zig, which the build
 -- compiles on its own.
 data ExtLang = ExtC | ExtZig deriving (Eq, Show)
 
--- | Carry the exact header we hashed through to code generation.
+-- | The extension of a module: the hash of its files, and their language.
 data ExtSource = ExtSource
-  { extHash   :: B.ByteString
-  , extHeader :: Maybe String
-  , extLang   :: ExtLang
+  { extHash :: B.ByteString
+  , extLang :: ExtLang
   }
 
 readOptional :: FilePath -> IO (Maybe B.ByteString)
@@ -113,9 +101,6 @@ readOptional path = do
         | isDoesNotExistError err -> return Nothing
         | otherwise               -> throwIO err
 
-readExtHeader :: FilePath -> IO (Maybe String)
-readExtHeader file = fmap (T.unpack . TE.decodeUtf8) <$> readOptional (extHeaderFile file)
-
 -- | The language of the extension of a module that has NotImplemented
 -- bodies, from the files next to its source: Zig when it has an .ext.zig
 -- and no .ext.c.  readExtSource refuses a module with both.
@@ -126,34 +111,28 @@ readExtLang file = do
     return (if hasZig && not hasC then ExtZig else ExtC)
 
 -- | A module with NotImplemented still needs the .ext.c or .ext.zig for
--- __ext_init__.  Preserve the existing hash of an .ext.c when there is no
--- header.  The generated .c of __builtin__ also includes builtin/builtin.c
--- (Acton.CodeGen).  A module with both an .ext.c and an .ext.zig is refused:
--- its bodies are in one or the other.
-readExtSource :: Paths -> A.ModName -> FilePath -> IO (Maybe ExtSource)
-readExtSource paths mn file = do
+-- __ext_init__.  A module with both is refused: its bodies are in one or the
+-- other.  So is one with an .ext.h, whose functions nothing would call.
+readExtSource :: Paths -> FilePath -> IO (Maybe ExtSource)
+readExtSource paths file = do
     cBytes   <- readOptional c
     zigBytes <- readOptional z
+    hasHeader <- doesFileExist h
+    when hasHeader $
+      throwProjectError ("The module " ++ file ++ " has " ++ takeFileName h ++ ", which is not used: NotImplemented bodies are in "
+                         ++ takeFileName c ++ " or in " ++ takeFileName z ++ ".")
     case (cBytes, zigBytes) of
       (Just _, Just _)  -> throwProjectError ("The module " ++ file ++ " has both " ++ takeFileName c ++ " and " ++ takeFileName z
                                               ++ ": its NotImplemented bodies are in one of them, in C or in Zig.")
-      (Just bytes, _)   -> Just <$> (load ExtC =<< hashC bytes)
-      (_, Just bytes)   -> Just <$> (load ExtZig =<< hashZig bytes)
+      (Just bytes, _)   -> source ExtC <$> hashC bytes
+      (_, Just bytes)   -> source ExtZig <$> hashZig bytes
       (Nothing, Nothing) -> return Nothing
   where c = extSourceFile file
         z = extZigFile file
-        h = extHeaderFile file
-        extra = [ CRef False "builtin/builtin.c" True | mn == mBuiltin ]
-        hashC bytes = extClosureHash (SHA256.hash bytes) <$> extIncludedFiles paths c bytes extra
+        h = dropExtension file <.> "ext.h"
+        source lang hash = Just (ExtSource hash lang)
+        hashC bytes = extClosureHash (SHA256.hash bytes) <$> extIncludedFiles paths c bytes
         hashZig bytes = zigClosureHash (SHA256.hash bytes) <$> zigImportedFiles paths z bytes
-        load lang srcHash = do
-          header <- readOptional h
-          case header of
-            Nothing -> return (ExtSource srcHash Nothing lang)
-            Just body -> do
-              hHash <- extClosureHash (SHA256.hash body) <$> extIncludedFiles paths h body []
-              let combined = SHA256.hash (BL.toStrict (encode ("ext.h" :: String, srcHash, hHash)))
-              return (ExtSource combined (Just (T.unpack (TE.decodeUtf8 body))) lang)
 
 -- | A reference from C code to another file.  A quoted name is looked up
 -- next to the referring file first.  The references of a file that only
@@ -346,20 +325,20 @@ resolveCRef root includer ref = firstFile candidates
 -- When a reference names its file through a macro, every other file under
 -- the source directory counts, since any of them may be the one, except in
 -- a scratch build.
-extIncludedFiles :: Paths -> FilePath -> B.ByteString -> [CRef] -> IO [(FilePath, B.ByteString)]
+extIncludedFiles :: Paths -> FilePath -> B.ByteString -> IO [(FilePath, B.ByteString)]
 extIncludedFiles paths = reachedFiles cFileRefs (resolveCRef (projPath paths)) paths
 
 -- | The project files that an .ext.zig reaches through its imports and
 -- embeds and theirs, as extIncludedFiles finds those of an .ext.c.
 zigImportedFiles :: Paths -> FilePath -> B.ByteString -> IO [(FilePath, B.ByteString)]
-zigImportedFiles paths file bytes = reachedFiles zigFileRefs resolveZigRef paths file bytes []
+zigImportedFiles = reachedFiles zigFileRefs resolveZigRef
 
 -- | The project files that the file 'ext' reaches, given how a file of its
 -- language refers to others ('refsOf') and which file a reference reads
 -- ('resolve').
 reachedFiles :: (B.ByteString -> ([CRef], Bool)) -> (FilePath -> CRef -> IO (Maybe FilePath))
-             -> Paths -> FilePath -> B.ByteString -> [CRef] -> IO [(FilePath, B.ByteString)]
-reachedFiles refsOf resolve paths ext bytes extra = do
+             -> Paths -> FilePath -> B.ByteString -> IO [(FilePath, B.ByteString)]
+reachedFiles refsOf resolve paths ext bytes = do
     let region = clean (if isTmp paths then srcDir paths else projPath paths)
         out    = clean (projOut paths)
     regionC <- canonical region
@@ -391,7 +370,7 @@ reachedFiles refsOf resolve paths ext bytes extra = do
               go (S.insert canon seen) (M.insert (key path canon) (SHA256.hash content) found)
                  (anyComputed || (follow && computed'))
                  (if follow then rest ++ [(path, refs'')] else rest)
-    (found, anyComputed) <- go (S.singleton selfC) M.empty computed [(ext, refs ++ extra)]
+    (found, anyComputed) <- go (S.singleton selfC) M.empty computed [(ext, refs)]
     others <- if anyComputed && not (isTmp paths)
                 then do
                   files   <- sourceFiles S.empty (clean (srcDir paths))

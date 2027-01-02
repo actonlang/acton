@@ -12,6 +12,8 @@
 const std = @import("std");
 const common = @import("common.zig");
 const wbar = @import("../rts/wbar.zig");
+const dict = @import("dict.zig");
+const hasher = @import("hasher.zig");
 
 const Word = common.Word;
 const Eq = common.Eq;
@@ -45,7 +47,7 @@ pub const KeyValue = extern struct {
     hash: u64,
 
     pub const none: KeyValue = .{ .key = null, .value = deleted, .hash = 0 };
-    const classes = &c.B_dict_tableG_classes;
+    const classes = &dict.table_classes;
 
     pub inline fn isDeleted(e: *const KeyValue) bool {
         return e.value == deleted;
@@ -95,9 +97,6 @@ const MarkProc = fn (addr: *usize, top: *MarkEntry, limit: *MarkEntry, env: usiz
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_dict_tableG_classes: [64]TableClass;
-
-    pub extern fn B_hash(wit: *Hashable, key: Word) u64;
     pub extern fn acton_gc_scan_descriptor(scan: *const MarkProc) usize;
     pub extern fn acton_gc_scan_entries(addr: *anyopaque, descriptor: usize, entries: *anyopaque, env: usize, n: usize, e: *const GcEntries, top: *MarkEntry, limit: *MarkEntry) *MarkEntry;
 };
@@ -181,11 +180,11 @@ fn setIndices(Entry: type, indices: [*]c_int, size: usize, entries: []const Entr
 }
 
 // Incoming and stored integers must give the same probe sequence.
-pub const intHash = @import("hasher.zig").intHash;
+pub const intHash = hasher.intHash;
 
 pub inline fn hashOf(wit: *Hashable, key: anytype) u64 {
     if (@TypeOf(key) == i64) return intHash(key);
-    return c.B_hash(wit, key);
+    return hasher.hash(wit, key);
 }
 
 // Whether a and b hash and compare keys alike. Two witnesses of one class do if

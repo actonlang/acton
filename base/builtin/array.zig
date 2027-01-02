@@ -2,8 +2,8 @@
 // constructor and __init__, serialization, str, truth, its iterator and the
 // methods of its witnesses.
 //
-// array.h is what C sees of it: the structs and what generated C inlines,
-// the checked element access, the length and the iteration of a for loop,
+// array.h is what C sees of it: the structs and what C extensions inline,
+// the checked element access, the length and a loop over the elements,
 // and the declarations of what this file exports. ../c_checks.zig checks
 // them against the Zig code. The witness methods here do what the inline
 // functions of array.h do: keep the two in step.
@@ -17,6 +17,7 @@ const registration = @import("registration.zig");
 const serialize = @import("serialize.zig");
 const IndexError = @import("exceptions.zig").IndexError;
 const int = @import("int.zig");
+const str_format = @import("str_format.zig");
 const Float = @import("float.zig").Float;
 const wbar = @import("../rts/wbar.zig");
 
@@ -60,7 +61,7 @@ pub const Array = extern struct {
     }
 
     fn new(wit: *Element, length: i64, initial: Word) callconv(.c) *Array {
-        const self = common.cleared(Array, comptime common.kindOf(Array), &c.B_arrayG_methods);
+        const self = common.cleared(Array, comptime common.kindOf(Array), &common.c.B_arrayG_methods);
         self.initStorage(kindFor(wit), length, initial);
         return self;
     }
@@ -75,9 +76,9 @@ pub const Array = extern struct {
     // the store of data has the barrier.
     fn initStorage(self: *Array, kind: ElementKind, length: i64, initial: Word) void {
         if (length < 0)
-            common.raise(&c.B_ValueErrorG_methods, "array length must be non-negative");
+            common.ValueError.raise("array length must be non-negative", .{});
         if (@as(u64, @intCast(length)) > max_words)
-            common.raise(&c.B_MemoryErrorG_methods, "array is too large");
+            common.MemoryError.raise("array is too large", .{});
 
         self.kind = kind;
         self.length = length;
@@ -138,7 +139,7 @@ pub const Array = extern struct {
         return self.length != 0;
     }
 
-    // The elements in [| and |], each by show, or as %lld or %g if show is null
+    // The elements in [| and |], each by show, or by format if show is null
     // or the Show of int or float
     fn text(self: *Array, show: ?*Show) callconv(.c) *Str {
         const parts = common.List.sized(self.length);
@@ -151,19 +152,18 @@ pub const Array = extern struct {
         while (i < self.length) : (i += 1) {
             const part = switch (self.kind) {
                 .int => if (by_format)
-                    common.c.@"$FORMAT"("%lld", @as(c_longlong, self.ints()[i]))
+                    common.strPrint("{d}", .{self.ints()[i]})
                 else
                     show.?.repr(int.boxed(self.ints()[i])),
                 .float => if (by_format)
-                    common.c.@"$FORMAT"("%g", self.floats()[i])
+                    str_format.format("%s", &.{.of(self.floats()[i])})
                 else
                     show.?.repr(Float.box(self.floats()[i])),
             };
             parts.append(part);
         }
-        const joined = c.B_strD_join_par('[', parts, ']');
-        const bracketed = if (joined.bytes != null) joined else c.actStrFlatten(joined);
-        return common.c.@"$FORMAT"("[|%.*s|]", @as(c_int, @intCast(bracketed.nbytes - 2)), bracketed.bytes.? + 1);
+        const bracketed = common.strData(c.B_strD_join_par('[', parts, ']'));
+        return common.strPrint("[|{s}|]", .{bracketed[1 .. bracketed.len - 1]});
     }
 
     // ARRAY_ID is above ITEM_ID, so the generic serializer has written the
@@ -171,7 +171,7 @@ pub const Array = extern struct {
     // row holds the kind, the length and the elements.
     pub fn __serialize__(self: *Array, state: *State) callconv(.c) void {
         if (self.length > std.math.maxInt(c_int) - 2)
-            common.raise(&c.B_ValueErrorG_methods, "array is too large to serialize");
+            common.ValueError.raise("array is too large to serialize", .{});
         const row = c.@"$add_header"(serial_id, self.length + 2, state);
         const blob = row.blob();
         blob[0] = @ptrFromInt(@backingInt(self.kind));
@@ -184,10 +184,10 @@ pub const Array = extern struct {
     // registered under its row before the row of its elements is read.
     pub fn __deserialize__(restored: ?*Array, state: *State) callconv(.c) *Array {
         const self = if (restored) |r| r: {
-            r.class = &c.B_arrayG_methods;
+            r.class = &common.c.B_arrayG_methods;
             break :r r;
         } else self: {
-            const a = common.cleared(Array, comptime common.kindOf(Array), &c.B_arrayG_methods);
+            const a = common.cleared(Array, comptime common.kindOf(Array), &common.c.B_arrayG_methods);
             serialize.register(a, state);
             break :self a;
         };
@@ -210,7 +210,7 @@ pub const Array = extern struct {
     }
 
     fn invalid() noreturn {
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized array");
+        common.ValueError.raise("invalid serialized array", .{});
     }
 };
 
@@ -272,7 +272,7 @@ pub const IteratorD_array = extern struct {
     }
 
     var methods: IteratorClass = .{
-        .class = .{ .name = "B_IteratorD_array", .descriptor = common.descriptor(IteratorD_array), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_array", .descriptor = common.descriptor(IteratorD_array), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -329,7 +329,7 @@ const CollectionD_array = extern struct {
         const it = w.iter(iterable);
         while (it.next()) |value| {
             if (@as(u64, @intCast(result.length)) >= max_words or result.length == std.math.maxInt(i64))
-                common.raise(&c.B_MemoryErrorG_methods, "array is too large");
+                common.MemoryError.raise("array is too large", .{});
             const needed: usize = @intCast(result.length + 1);
             if (needed > capacity) {
                 var new_capacity: usize = if (capacity == 0) 16 else capacity;
@@ -341,8 +341,8 @@ const CollectionD_array = extern struct {
                     new_capacity *= 2;
                 }
                 // No barrier: this code allocated result and holds it
-                const data = c.acton_realloc_atomic(result.data, new_capacity * @sizeOf(u64)) orelse
-                    common.raise(&c.B_MemoryErrorG_methods, "memory allocation failed");
+                const data = common.c.acton_realloc_atomic(result.data, new_capacity * @sizeOf(u64)) orelse
+                    common.MemoryError.raise("memory allocation failed", .{});
                 result.data = @ptrCast(@alignCast(data));
                 capacity = new_capacity;
             }
@@ -431,7 +431,7 @@ const max_words = std.math.maxInt(usize) / @sizeOf(u64);
 fn kindFor(wit: *Element) ElementKind {
     if (wit.class == @as(*const anyopaque, &c.B_ArrayElementD_intG_methods)) return .int;
     if (wit.class == @as(*const anyopaque, &c.B_ArrayElementD_floatG_methods)) return .float;
-    common.raise(&c.B_ValueErrorG_methods, "array element type must be int or float");
+    common.ValueError.raise("array element type must be int or float", .{});
 }
 
 // The values of x, a box of int or float: fromB_int and fromB_float
@@ -445,19 +445,13 @@ fn floatOf(x: Word) f64 {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_arrayG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern var B_ArrayElementD_intG_methods: Class;
     pub extern var B_ArrayElementD_floatG_methods: Class;
     pub extern var B_ShowD_intG_methods: Class;
     pub extern var B_ShowD_floatG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-    pub extern var B_MemoryErrorG_methods: Class;
 
     pub extern fn @"$add_header"(class_id: c_int, blob_size: i64, state: *State) *Row;
-    pub extern fn acton_realloc_atomic(ptr: ?*anyopaque, size: usize) ?*anyopaque;
     pub extern fn B_strD_join_par(lpar: c_char, elems: *common.List, rpar: c_char) *Str;
-    pub extern fn actStrFlatten(s: *Str) *Str;
 };
 
 // What this file exports

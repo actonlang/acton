@@ -1,32 +1,15 @@
 // Acton Standard Library Builder
-// Builds the generated C and Zig code for the std project.
+// Builds the generated Zig of the std project and its C sources.
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
 const codegen = @import("base").codegen;
 
-pub const FilePath = struct {
-    filename: []const u8,
-    full_path: []const u8,
-    dir: []const u8,
-    file_path: []const u8,
-};
-
-fn joinPath(allocator: std.mem.Allocator, base: []const u8, relative: []const u8) []const u8 {
-    const path = allocator.alloc(u8, base.len + relative.len + 1) catch @panic("OOM");
-    _ = std.fmt.bufPrint(path, "{s}/{s}", .{base, relative}) catch @panic("Error joining paths");
-    return path;
-}
-
 // The Zig of the modules, src/**/<module>.ext.zig, which the result gives to
-// their generated Zig. With the generated C (zig_codegen is false) one Zig
-// root exports what each lists in c_exports, as attachZigSources in
-// builder/build.zig does for the modules of a project. The root is an object
-// of lib, built in mode optimize, that of base, so that a Debug program runs
-// it optimized, as it runs base's Zig. And the checks of what the files share
-// with C (base/c_checker.zig), as base/build.zig runs those of base's Zig,
-// against base's headers and the generated header of each module.
-fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, optimize: std.builtin.OptimizeMode, acton_zig: *std.Build.Module, copy_source: std.Build.LazyPath, flags: []const []const u8, zig_codegen: bool) codegen.Exts {
+// their generated Zig. And the checks of what the files share with C
+// (base/c_checker.zig), as base/build.zig runs those of base's Zig, against
+// base's headers and the generated header of each module.
+fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, acton_zig: *std.Build.Module, copy_source: std.Build.LazyPath, flags: []const []const u8) codegen.Exts {
     var exts: codegen.Exts = .empty;
     const io = b.graph.io;
     b.dependOnDirectoryContents(b.path("src"));
@@ -56,18 +39,6 @@ fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, optimize: std.bu
     // In the same order on every build, so that the root stays the same
     std.mem.sort([]const u8, paths.items, {}, lessThan);
     const mod = lib.root_module;
-    const zig = b.addObject(.{
-        .name = "acton_std_zig",
-        .root_module = b.createModule(.{
-            .target = mod.resolved_target,
-            .optimize = optimize,
-            .pic = mod.pic,
-            // The program links libc, through which Zig's std then reads the
-            // auxiliary vector and makes thread-local storage
-            .link_libc = true,
-        }),
-    });
-    zig.lto = lib.lto;
     const checks = b.addObject(.{
         .name = "c_checks",
         // LLVM puts the text into the object once. Zig's own backend can leave
@@ -78,18 +49,16 @@ fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, optimize: std.bu
             // The text comes out the same, and Debug compiles the fastest
             .optimize = .Debug,
             .strip = true,
+            .link_libc = true,
         }),
     });
-    var imports = ArrayList(u8).empty;
     var files = ArrayList(u8).empty;
     var headers = ArrayList(u8).empty;
     for (paths.items, 0..) |path, i| {
         const key = b.fmt("ext_{d}", .{i});
         const file = b.createModule(.{ .root_source_file = b.path(path) });
         file.addImport("acton_zig", acton_zig);
-        zig.root_module.addImport(key, file);
         checks.root_module.addImport(key, file);
-        imports.appendSlice(b.allocator, b.fmt("comptime {{ @import(\"acton_zig\").common.exportList(@import(\"{s}\").c_exports); }}\n", .{key})) catch @panic("OOM");
         files.appendSlice(b.allocator, b.fmt("    .{{ \"{s}\", @import(\"{s}\") }},\n", .{ path, key })) catch @panic("OOM");
         // src/a/b.ext.zig is the extension of the module a.b
         const module = path["src/".len .. path.len - ".ext.zig".len];
@@ -97,10 +66,6 @@ fn attachModuleZig(b: *std.Build, lib: *std.Build.Step.Compile, optimize: std.bu
         headers.appendSlice(b.allocator, b.fmt("    \\\\#include \"out/types/std/{s}.h\"\n", .{module})) catch @panic("OOM");
     }
     const wf = b.addWriteFiles();
-    zig.root_module.addImport("acton_zig", acton_zig);
-    zig.root_module.root_source_file = wf.add("ext.zig", imports.items);
-    if (!zig_codegen) mod.addObject(zig);
-
     checks.root_module.addImport("acton_zig", acton_zig);
     checks.root_module.root_source_file = wf.add("c_checks.zig", b.fmt(
         \\const checker = @import("acton_zig").c_checker;
@@ -148,7 +113,6 @@ pub fn build(b: *std.Build) void {
     const enable_lto = optimize != .debug and target.result.os.tag != .macos;
     const db = b.option(bool, "db", "") orelse false;
     const static = b.option(bool, "static", "Put base into each Debug program, not into a shared library") orelse false;
-    const zig_codegen = b.option(bool, "zig_codegen", "Compile the generated Zig of every module, not its C") orelse true;
     const no_threads = b.option(bool, "no_threads", "") orelse false;
     const gc_use_mark_bits = b.option(bool, "gc_use_mark_bits", "Use packed GC mark bits (default: true)") orelse true;
     const gc_mark_bit_per_object = b.option(bool, "gc_mark_bit_per_object", "Track GC marks per object") orelse false;
@@ -175,7 +139,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .debug_all = debug_all,
         .no_threads = no_threads,
-        .zig_codegen = zig_codegen,
         .db = db,
         .static = static,
         .gc_use_mark_bits = gc_use_mark_bits,
@@ -228,91 +191,7 @@ pub fn build(b: *std.Build) void {
         }) |lib| lib.lto = .none;
     }
 
-    b.dependOnDirectoryContents(b.path("out/types"));
-    var iter_dir = b.root.openDir(
-        io,
-        "out/types/",
-        .{
-            .iterate = true
-        },
-    ) catch |err| {
-        std.log.err("Error opening iterable dir: {}", .{err});
-        std.process.exit(1);
-    };
-
-    var c_files = ArrayList([]const u8).empty;
-    var decl_files = ArrayList([]const u8).empty;
-    defer c_files.deinit(b.allocator);
-    defer decl_files.deinit(b.allocator);
-    var walker = iter_dir.walk(b.allocator) catch |err| {
-        std.log.err("Error walking dir: {}", .{err});
-        std.process.exit(1);
-    };
-    defer walker.deinit(io);
-
-    while (true) {
-        const next_result = walker.next(io) catch |err| {
-            std.log.err("Error getting next: {}", .{err});
-            std.process.exit(1);
-        };
-        if (next_result) |entry| {
-            if (entry.kind == .directory) {
-                const dir_path = std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch unreachable;
-                b.dependOnDirectoryContents(b.path(dir_path));
-            }
-            if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".h.zig")) {
-                decl_files.append(b.allocator, std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch @panic("OOM")) catch @panic("OOM");
-            }
-            if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".c")) {
-                if (std.mem.endsWith(u8, entry.basename, ".native.c")) continue;
-                if (std.mem.endsWith(u8, entry.basename, ".root.c")) continue;
-                if (std.mem.endsWith(u8, entry.basename, ".test_root.c")) continue;
-
-                const file_path = std.fs.path.join(b.allocator, &.{ "out/types", entry.path }) catch |err| {
-                    std.log.err("Error allocating C source path: {}", .{err});
-                    std.process.exit(1);
-                };
-                c_files.append(b.allocator, file_path) catch |err| {
-                    std.log.err("Error appending C source path: {}", .{err});
-                    std.process.exit(1);
-                };
-            }
-        } else {
-            break;
-        }
-    }
-
-    const zig_files = codegen.selectSources(b, &c_files, zig_codegen);
-
-    if (c_files.items.len == 0 and zig_files.len == 0) {
-        b.graph.poisonCache();
-        const dummy_rel = "out/types/acton_empty.c";
-        b.root.createDirPath(io, "out/types") catch |err| {
-            std.log.err("Error creating out/types directory: {}", .{err});
-            std.process.exit(1);
-        };
-        const dummy_file = iter_dir.createFile(io, "acton_empty.c", .{}) catch |err| {
-            std.log.err("Error creating dummy C file: {}", .{err});
-            std.process.exit(1);
-        };
-        var write_buffer: [64]u8 = undefined;
-        var dummy_writer = dummy_file.writer(io, &write_buffer);
-        dummy_writer.interface.writeAll("int acton_empty(void) { return 0; }\n") catch |err| switch (err) {
-            error.WriteFailed => {
-                std.log.err("Error writing dummy C file: {}", .{dummy_writer.err.?});
-                std.process.exit(1);
-            },
-        };
-        dummy_writer.flush() catch |err| {
-            std.log.err("Error flushing dummy C file: {}", .{err});
-            std.process.exit(1);
-        };
-        dummy_file.close(io);
-        c_files.append(b.allocator, dummy_rel) catch |err| {
-            std.log.err("Error appending dummy C file path: {}", .{err});
-            std.process.exit(1);
-        };
-    }
+    const sources = codegen.findSources(b);
 
     var flags = std.ArrayList([]const u8).empty;
     defer flags.deinit(b.allocator);
@@ -347,13 +226,10 @@ pub fn build(b: *std.Build) void {
         };
     }
 
-    // Acton subtyping shares object layouts across distinct C struct pointers.
-    // Keep Clang 22's new error as a warning.
     flags.appendSlice(b.allocator, &.{
         "-fwrapv",
         // Ordinary float operations round separately, including in fast builds.
         "-ffp-contract=off",
-        "-Wno-error=incompatible-pointer-types",
     }) catch unreachable;
 
     const libActonProject = b.addLibrary(.{
@@ -366,14 +242,10 @@ pub fn build(b: *std.Build) void {
         }),
     });
     if (enable_lto) libActonProject.lto = .thin;
-    const exts = attachModuleZig(b, libActonProject, base_optimize, actonbase_dep.module("acton_zig"), actonbase_dep.path("c_checks_copy.zig"), flags.items, zig_codegen);
+    const exts = attachModuleZig(b, libActonProject, actonbase_dep.module("acton_zig"), actonbase_dep.path("c_checks_copy.zig"), flags.items);
 
-    for (c_files.items) |entry| {
+    for (sources.c) |entry| {
         libActonProject.root_module.addCSourceFile(.{ .file = b.path(entry), .flags = flags.items });
-    }
-    for (zig_files) |entry| {
-        const native = b.fmt("{s}.native.c", .{entry[0 .. entry.len - ".zig".len]});
-        libActonProject.root_module.addCSourceFile(.{ .file = b.path(native), .flags = flags.items });
     }
 
     libActonProject.root_module.addIncludePath(b.path("."));
@@ -408,9 +280,7 @@ pub fn build(b: *std.Build) void {
 
     libActonProject.root_module.link_libc = true;
     const acton_zig = actonbase_dep.module("acton_zig");
-    if (zig_codegen) {
-        const decls = codegen.addDeclarations(b, libActonProject, b.path("."), decl_files.items, exts, acton_zig, target, optimize, base_optimize);
-        codegen.addSources(b, libActonProject, zig_files, b.path("."), decls, target, optimize);
-    }
+    const decls = codegen.addDeclarations(b, libActonProject, b.path("."), sources.zig, exts, acton_zig, target, optimize, base_optimize);
+    codegen.addSources(b, libActonProject, sources.zig, b.path("."), decls, target, optimize);
     b.installArtifact(libActonProject);
 }

@@ -38,7 +38,7 @@ fn raiseDecryptionError(comptime message: []const u8) noreturn {
 
 fn checkKey(key: *Bytes) void {
     if (key.nbytes != 16 and key.nbytes != 32)
-        common.raiseValueError(common.c.@"$FORMAT"("AES-GCM key must be 16 or 32 bytes, got %lld", @as(c_longlong, key.nbytes)));
+        common.ValueError.raise("AES-GCM key must be 16 or 32 bytes, got {d}", .{key.nbytes});
 }
 
 // The bytes of a value, read from a copy on malloc when it is a node, which
@@ -74,23 +74,21 @@ fn readAll(values: [3]*Bytes) [3]Input {
     return inputs;
 }
 
-fn extInit() callconv(.c) void {}
-
 // generate_key and encrypt take the EnvRandom only as the capability to draw
 // random numbers. They fill keys and nonces from its generator directly
 // rather than call its methods, which a subclass could override.
-pub fn generate_key(rand: *EnvRandom) callconv(.c) *Bytes {
+pub fn generate_key(rand: *EnvRandom) *Bytes {
     _ = rand;
     const key = common.newBytes(key_size);
     c.B_EnvRandom_fill(common.bytesBuffer(key).ptr, key_size);
     return key;
 }
 
-pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data: *Bytes) callconv(.c) *Bytes {
+pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data: *Bytes) *Bytes {
     _ = rand;
     checkKey(key);
     if (plaintext.nbytes > max_text_size)
-        common.raiseValueErrorText("AES-GCM plaintext must be at most 64 GiB");
+        common.ValueError.raise("AES-GCM plaintext must be at most 64 GiB", .{});
 
     const text_len: usize = @intCast(plaintext.nbytes);
     const res = common.newBytes(nonce_size + text_len + tag_size);
@@ -112,7 +110,7 @@ pub fn encrypt(rand: *EnvRandom, key: *Bytes, plaintext: *Bytes, associated_data
 
 // The tag is checked before decrypting, so no plaintext of a ciphertext that
 // fails is ever written
-pub fn decrypt(key: *Bytes, ciphertext: *Bytes, associated_data: *Bytes) callconv(.c) *Bytes {
+pub fn decrypt(key: *Bytes, ciphertext: *Bytes, associated_data: *Bytes) *Bytes {
     checkKey(key);
     // A ciphertext too short to hold a nonce and a tag, or too long for GCM,
     // cannot have come from encrypt
@@ -135,10 +133,3 @@ pub fn decrypt(key: *Bytes, ciphertext: *Bytes, associated_data: *Bytes) callcon
     ok catch raiseDecryptionError("AES-GCM authentication failed");
     return res;
 }
-
-pub const c_exports = .{
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ___ext_init__", &extInit },
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ_generate_key", &generate_key },
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ_encrypt", &encrypt },
-    .{ "stdQ_cryptoQ_aeadQ_aes_gcmQ_decrypt", &decrypt },
-};

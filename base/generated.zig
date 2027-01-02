@@ -14,6 +14,15 @@ pub const wbar = @import("rts/wbar.zig");
 pub const array = @import("builtin/array.zig");
 pub const gc = @import("rts/gc.zig");
 
+// For their structs, which the tests of base look into
+pub const hasher = @import("builtin/hasher.zig");
+pub const hash_tree = @import("builtin/hash_tree.zig");
+pub const idict = @import("builtin/idict.zig");
+pub const iset = @import("builtin/iset.zig");
+pub const ilist = @import("builtin/ilist.zig");
+pub const ilist_tree = @import("builtin/ilist_tree.zig");
+pub const str = @import("builtin/str.zig");
+
 // What the Zig that the compiler generates uses of the runtime
 pub const rt = @import("rt.zig");
 

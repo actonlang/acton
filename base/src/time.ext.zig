@@ -6,14 +6,16 @@ const std = @import("std");
 const builtin = @import("builtin");
 const common = @import("../builtin/common.zig");
 const int = @import("../builtin/int.zig");
+const uv = @import("../builtin/uv.zig");
+const rts = @import("../builtin/rts.zig");
 
 const Str = common.Str;
 const Tuple = common.Tuple;
 
 const windows = builtin.os.tag == .windows;
 
-const Loop = common.Opaque("uv_loop_t");
-const Timer = common.Opaque("uv_timer_t");
+const Loop = uv.Loop;
+const Timer = uv.Timer;
 const File = common.Opaque("FILE");
 
 // uv_timespec64_t in uv.h
@@ -27,13 +29,6 @@ const Timespec = extern struct {
 
 // uv_clock_id in uv.h
 const ClockId = enum(c_uint) { monotonic = 0, realtime = 1 };
-
-// UV_TIMER of uv_handle_type in uv.h
-const HandleType = enum(c_uint) { timer = 13 };
-
-// The levels of rts/log.h
-const log_debug = 1;
-const log_warn = 3;
 
 // The date and time fields of struct tm in time.h, all of it on Windows
 const TmDate = extern struct {
@@ -139,7 +134,7 @@ const sys = switch (builtin.os.tag) {
         fn localtime(t: i64) *Tuple {
             var tm: Tm = undefined;
             _ = localtime_r(&@as(c_long, t), &tm);
-            return withZone(tm.date, c.actStrFromCStringCopy(tm.zone), tm.gmtoff);
+            return withZone(tm.date, Str.copyC(tm.zone.?), tm.gmtoff);
         }
 
         fn gmtime(t: i64) *Tuple {
@@ -153,26 +148,16 @@ const sys = switch (builtin.os.tag) {
 pub const c_values = .{
     .{ "UV_CLOCK_MONOTONIC", @intFromEnum(ClockId.monotonic) },
     .{ "UV_CLOCK_REALTIME", @intFromEnum(ClockId.realtime) },
-    .{ "UV_TIMER", @intFromEnum(HandleType.timer) },
-    .{ "LOG_DEBUG", log_debug },
-    .{ "LOG_WARN", log_warn },
     .{ "sizeof(struct tm)", @sizeOf(Tm) },
 } ++ sys.c_values;
 
 pub const c = struct {
     pub extern var aux_uv_loop: *Loop;
     pub extern fn uv_clock_gettime(clock_id: ClockId, ts: *Timespec) c_int;
-    pub extern fn uv_strerror_r(err: c_int, buf: [*:0]u8, buflen: usize) [*:0]u8;
-    pub extern fn uv_handle_size(t: HandleType) usize;
-    pub extern fn uv_timer_init(loop: *Loop, handle: *Timer) c_int;
-    pub extern fn uv_timer_start(handle: *Timer, cb: *const fn (?*Timer) callconv(.c) void, timeout: u64, repeat: u64) c_int;
-    pub extern fn acton_malloc_rescanned(size: usize) ?*anyopaque;
-    pub extern fn log_log(level: c_int, file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) void;
     pub extern fn rand() c_int;
     pub extern fn fopen(path: [*:0]const u8, mode: [*:0]const u8) ?*File;
     pub extern fn fread(ptr: *anyopaque, size: usize, n: usize, stream: *File) usize;
     pub extern fn fclose(stream: *File) c_int;
-    pub extern fn actStrFromCStringCopy(str: ?[*:0]const u8) *Str;
 };
 
 const empty = common.staticStr("");
@@ -237,7 +222,7 @@ fn uuidToU64(uuid: *const [64]u8) u64 {
     return result;
 }
 
-fn readClockData(_: ?*Timer) callconv(.c) void {
+fn readClockData(_: *Timer) callconv(.c) void {
     sys.readClock();
 }
 
@@ -246,30 +231,27 @@ fn extInit() callconv(.c) void {
         var buf: [64]u8 = @splat(0);
         if (c.fread(&buf, 1, buf.len, boot_id) > 0) {
             incarnation = uuidToU64(&buf);
-            c.log_log(log_debug, @src().file, @src().line, "Using Linux boot-id for clock incarnation id: %llu", @as(c_ulonglong, incarnation));
+            rts.log(@src(), .debug, "Using Linux boot-id for clock incarnation id: {d}", .{incarnation});
         }
         _ = c.fclose(boot_id);
     }
     if (incarnation == 0) {
         incarnation = @intCast(c.rand());
-        c.log_log(log_debug, @src().file, @src().line, "Using random value for clock incarnation id: %llu", @as(c_ulonglong, incarnation));
+        rts.log(@src(), .debug, "Using random value for clock incarnation id: {d}", .{incarnation});
     }
-    const timer: *Timer = @ptrCast(c.acton_malloc_rescanned(c.uv_handle_size(.timer)).?);
-    _ = c.uv_timer_init(c.aux_uv_loop, timer);
-    _ = c.uv_timer_start(timer, readClockData, 10000, 10000);
-    readClockData(null);
+    const timer: *Timer = @ptrCast(rts.c.acton_malloc_rescanned(uv.c.uv_handle_size(.timer)).?);
+    _ = uv.c.uv_timer_init(c.aux_uv_loop, timer);
+    _ = uv.c.uv_timer_start(timer, readClockData, 10000, 10000);
+    readClockData(timer);
 }
 
 // Raises RuntimeError "Error getting time: " and the text of err, an error
 // code of libuv, and logs the message as a warning
 fn timeError(err: c_int) noreturn {
     @branchHint(.cold);
-    const prefix = "Error getting time: ";
-    var buf: [1024:0]u8 = undefined;
-    @memcpy(buf[0..prefix.len], prefix);
-    _ = c.uv_strerror_r(err, buf[prefix.len..].ptr, buf.len - prefix.len);
-    c.log_log(log_warn, @src().file, @src().line, "%s", &buf);
-    common.raiseRuntimeError(c.actStrFromCStringCopy(&buf));
+    const reason = uv.c.uv_strerror(err);
+    rts.log(@src(), .warn, "Error getting time: {s}", .{reason});
+    common.RuntimeError.raise("Error getting time: {s}", .{reason});
 }
 
 fn clock(id: ClockId) Timespec {

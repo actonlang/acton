@@ -826,7 +826,7 @@ compileFunctions d ctx functions = unless (null sources) $ do
     frontOptions = (ccOpts cctx)
       { C.parse = False, C.parse_ast = False, C.kinds = False, C.types = False, C.escape_analysis = False
       , C.witness_stats = False, C.sigs = False, C.norm = False, C.deact = False, C.cps = False, C.llift = False
-      , C.box = False, C.hgen = False, C.cgen = False, C.ccmd = False, C.tydb = False
+      , C.box = False, C.hgen = False, C.zgen = False, C.ccmd = False, C.tydb = False
       , C.skip_build = True, C.watch = False, C.root = "" }
     frontContext = cctx { ccOpts = frontOptions }
 

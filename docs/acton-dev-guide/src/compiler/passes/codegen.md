@@ -1,13 +1,10 @@
 # Codegen
 
-The compiler has two code generators. `Acton.CodeGenZig` generates the Zig
-that a build compiles. `Acton.CodeGen` generates C, which a build compiles
-instead with `--c-codegen`, and the `.h` of the module, which C extensions
-include in both cases. The C generator will go away. `Acton.CodeGenZig` uses
-its environment and its analyses, such as those of loops, optional fields and
-closures.
-
-## Zig
+`Acton.CodeGenZig` generates the Zig of a module, which the build compiles.
+`Acton.CodeGen` has what it is built on: the environment, the layouts of
+classes, the calling conventions and the analyses of loops, optional fields and
+closures. It also generates the C that a build still needs, which is the header
+for C extensions and the data of embedded files.
 
 `Acton.CodeGenZig` turns the declarations of a module into declarations of a
 Zig file, in the syntax of `Acton.ZigSyntax`, which prints the file. The
@@ -24,76 +21,65 @@ around a name, for which it looks at all statements that can see the name:
 `Acton.ZigGen` generates the fast versions of loops from the plans of
 `Acton.LoopOpt`, in the same syntax.
 
-A module has three files for Zig in `out/types`:
+## The files of a module
+
+A module has these files in `out/types`:
 
 - `<module>.zig` has the definitions. Each class is one struct, which holds its
   fields, its methods, its methods table and its constructor.
 - `<module>.h.zig` declares the names of the module's source for the Zig files
-  of other modules, as the `.h` does for C.
-- `<module>.native.c` includes the module's `.ext.c`, if it has one.
+  of other modules.
+- `<module>.h` declares the same names for C extensions.
+- `<module>.native.c`, only in a module with an `.ext.c`, includes it.
+- `<module>.embed.c`, only in a module that embeds files, has their data.
+
+`--zgen` prints the `.zig` and `--hgen` the `.h`.
 
 [Zig in base](../../runtime/zig.md) describes the runtime that the generated
 code calls, and how an `.ext.zig` fits in. [Names in generated
 code](../names.md) has the Zig names and the symbols.
 
-## C
+The first line of each file has a tag:
 
-`Acton.CodeGen.generateCode` returns the text of the `.h`, the `.c` and the
-`.closures.inc`, and `Acton.CodeGen.tagged` puts a tag line in front of each:
-
-```c
-/* Acton impl hash: ... */
+```zig
+// Acton impl hash: ...
 ```
 
-`Acton.Compile` tags the `.c` and the `.closures.inc` with the module's codegen
-tag (`codegenTag`): the module implementation hash combined with its imports,
-for a DBP module its selected top-level names, its source path and, while
-`#line` directives are emitted, its source hash. The label is therefore
-historical: the tag covers everything the back passes read, not just the raw
-module implementation hash. The `.h` is tagged with the hash of its own text
-(`headerTag`), and the `.c` records that tag after its own, following the word
-`header`. A build follows each tag with the stamp of the build of the compiler
-that generates the code, so that the code of another build counts as out of
-date (see [Incremental compilation](../incremental_compilation.md)).
+`Acton.Compile` tags the `.zig` with the module's codegen tag (`codegenTag`):
+the module implementation hash combined with its imports, for a DBP module its
+selected top-level names, and, for a module with `NotImplemented` bodies, its
+source path. The label is therefore historical: the tag covers everything the
+back passes read, not just the raw module implementation hash. The `.h.zig`,
+the `.h` and the `.native.c` are tagged with the hash of their own text
+(`textTag`), and the `.zig` records those tags after its own, following the
+word `with`. A build follows each tag with the stamp of the build of the
+compiler that generates the code, so that the code of another build counts as
+out of date (see [Incremental compilation](../incremental_compilation.md)).
 
-The `.h` declares the top-level names of the module's source, which the modules
-that import it use. The names that the compiler makes up are `Internal` names,
-such as the closures, functions and continuations that lambda lifting moves to
-the top level and the witness variables of top-level expressions. Their
-declarations, made by the same code as the header's (`hDecls`), come right
-after the `.c` includes its own `.h`, before the `.ext.c` (or the
-declaration of the `__ext_init__` of an `.ext.zig`) and every
-definition, and the `.closures.inc` shares them, since it is part of the same
-translation unit. No other module and no hand-written C names them, so an edit
-that adds, removes or changes a closure or a top-level witness changes the `.c`
-but not the `.h`, and Zig reuses the objects of the modules that include the
-`.h` and whose own code is the same. `--hgen` prints the `.h` and `--cgen` the
-`.c` with these declarations.
+The `.h.zig` and the `.h` declare the top-level names of the module's source,
+which the modules that import it use. The names that the compiler makes up are
+`Internal` names, such as the closures, functions and continuations that lambda
+lifting moves to the top level and the witness variables of top-level
+expressions. Only the module's own `.zig` has them. So an edit that adds,
+removes or changes a closure or a top-level witness changes the `.zig` alone,
+and Zig reuses the objects of the modules that import the module and whose own
+code is the same.
 
-File builds put generated closure implementations, global initialization chunks,
-and method-table initialization in `<module>.closures.inc`, next to the module's
-`.c` in `out/types`. The `.c` includes that fragment in the same translation
-unit, after its ordinary definitions. This keeps declarations, external C
-extensions, source line directives, and initialization dependencies intact.
-`--cgen` shows a complete listing without an external fragment.
-Incremental freshness checks include the fragment hash; deleted modules also
-have their owned fragments pruned.
-
-An expression `embed("path")` is generated as
-`actBytesFromCStringLength((const char *)<array>, <size>)`, where the array is
-declared `extern` at the top of the `.c` and defined in the module's data C
+An expression `embed("path")` is generated as `rt.embedded(<array>)`, where the
+array is declared `@extern` in the `.zig` and defined in the module's data C
 file, `<module>.embed.c`. `Acton.CodeGen.genEmbedData` returns the text of that
 file, and `Acton.Compile` puts a tag line in front of it as for the other
 files, with the tag `dataTag`. The name of the array is the module's C prefix,
 `embed$` and the first 32 hexadecimal digits of the SHA-256 of the path. A file
-without content has no array, and its expression is
-`actBytesFromCStringLength("", 0)`. See
+without content has no array, and its expression is `rt.embedded("")`. See
 [Incremental Compilation](../incremental_compilation.md) for when the data C
 file is written.
 
+## Closures
+
 Generated closures have typed capture structs and a separate class identity
-for each distinct body. A static `$ClosureLayout` describes their size,
-method table, and capture fields using C `offsetof` and `sizeof`. Field
+for each distinct body. A static `rt.ClosureLayout` describes their size,
+method table, and capture fields using `@offsetOf` and `@sizeOf`. Field
 entries distinguish object references from raw scalar class IDs. Tiny typed
 serializer and deserializer wrappers call shared runtime walkers that preserve
 ordinary graph back-references and external actor references. Deserialization
@@ -103,31 +89,30 @@ fields are copied at their actual width; padding is never serialized.
 
 Within a module, closures with the same ordered capture representations share
 one field array. Object reference types and capture names may differ; raw scalar
-class IDs stay distinct even when their widths match. Generated C static
-assertions verify each reused field's actual offset and size against the first
-closure using that array. Each closure keeps its own layout, object size, method
+class IDs stay distinct even when their widths match. Checks at compile time
+compare each reused field's actual offset and size with the first closure
+using that array. Each closure keeps its own layout, object size, method
 table, and class identity. Empty closures need no field array.
 
 Closure constructors allocate and assign captures directly. Their unused
 `__init__` slot is null. For Proc closures, `__exec__` reuses `__call__` when the
-actual C slot signatures match. Pure and Mut `__call__` and `__exec__` share
+actual slot signatures match. Pure and Mut `__call__` and `__exec__` share
 one adapter; boxed evaluation results are forwarded without unboxing and
 allocating another box. Action has separate adapters: `__call__` waits for the
 action result, whereas `__exec__` returns its message to the continuation.
 
-Within a module, capture-independent adapters are pooled by their generated C
-signature and body after canonicalizing parameter names and boxed pointers to
-the RTS's existing `$WORD` representation. Arity, effect family, exact raw
-scalar representations, and any remaining conversions stay part of the key.
-Each helper dispatches through the primitive closure header; generated static
-assertions verify the target method-table slot's offset and size. Adapter
-helpers are private to the translation unit and have no per-class prototypes
-in the header. Closure objects hold no pointer to their layout.
+Within a module, closures whose capture-independent adapters are the same
+function share one (`shareClosureAdapters`). The adapters are compared after
+giving their parameters the same names and their boxed pointers the RTS's
+`rt.Word` representation. Arity, effect family, exact raw scalar
+representations, and any remaining conversions make adapters differ. A shared
+adapter dispatches through the primitive closure header. Closure objects hold
+no pointer to their layout.
 
-Scalar boxing also reuses an expression's existing box when its generated C
-representation is boxed and its Acton type exactly matches the requested scalar
-type. Identity lambda bodies therefore return their argument directly. Raw
-computed values and numeric conversions retain the required boxing.
+Scalar boxing also reuses an expression's existing box when its representation
+is boxed and its Acton type exactly matches the requested scalar type. Identity
+lambda bodies therefore return their argument directly. Raw computed values and
+numeric conversions retain the required boxing.
 
 The shared walkers loop over a closure's field descriptors and read each
 descriptor at run time. The same two walkers serve every closure.
@@ -141,11 +126,9 @@ Acton type. Both representations use a 32-byte header. Bits 61 and 62 of
 the capacity carry the storage kind, above the maximum legal size. A
 numeric buffer contains raw 64-bit values and is allocated pointer-free.
 
-The representation stays fixed while a list is observable. Both generators
-use checked numeric reads, appends and iterator steps that accept either
-representation. For short loops over one stable numeric list parameter,
-the C generator can select the representation once on entry. Only the
-representation is invariant. Length and the backing pointer can change.
+The representation stays fixed while a list is observable. Length and the
+backing pointer can change. Generated code uses checked numeric reads, appends
+and iterator steps that accept either representation.
 
 Generic operations box values on read and unpack them on write as needed.
 Native code should use `B_list_at` and `B_list_capacity` in C, or `at` and
@@ -155,7 +138,7 @@ Restoring a list uses boxed storage.
 
 ## Integer keys in ordered dictionaries
 
-The C and Zig generators use the key type of a resolved builtin call.
+The code generator uses the key type of a resolved builtin call.
 For example, the compiler can pass `i` as a signed 64-bit integer here
 even though the value type is unknown.
 
@@ -192,7 +175,7 @@ the dictionary.
 ## Automatic storage for builtin loop iterators
 
 For a direct `for` loop over a known builtin collection, CodeGen can place the
-loop's iterator in the C function's automatic storage. For example:
+loop's iterator in a local variable of the function. For example:
 
 ```acton
 def total(xs: list[int]) -> int:
@@ -202,11 +185,23 @@ def total(xs: list[int]) -> int:
     return result
 ```
 
-The generated C function declares a `struct B_IteratorD_list` and initializes
-it with `B_list_base_iter_init`. Generated Zig uses `rt.ListIterator`. Both
-read the current length and data on every step, so an alias can grow or
-clear the list during the loop. A concrete numeric loop can receive the
-next value directly as an integer or float.
+The generated function declares an iterator of a type in `rt.zig` and calls its
+`next`, with no iterator object on the heap:
+
+```zig
+var N_iter: rt.ListIterator = .init(xs);
+while (N_iter.next()) |N_1maybe| {
+```
+
+There is such a type for each of the collections, as `rt.DictItems`,
+`rt.SetIterator` and `rt.ArrayIterator(i64)`, and `rt.Range` is the one of a
+range that is not a counted loop. A `rt.ListIterator` and a `rt.ArrayIterator` of
+a known element type read the collection directly, its length and data on every
+step, so an alias can grow or clear a list during the loop. A loop over numbers
+in a list gets them unboxed, with `nextNumber(i64)`, and a `rt.DictIntKeys` does
+the same for the keys of a dict that has int keys. The others hold the iterator
+object of base and call its `__next__`. The collection and the values that the
+iterator gives keep their usual representations.
 
 The optimization has three requirements:
 
@@ -216,35 +211,30 @@ The optimization has three requirements:
 - CodeGen recognizes the builtin iterator factory, either as a direct call or
   through a compiler-created local witness whose builtin origin is known.
   Generic witness parameters and user-defined iteration use the ordinary path.
-- The generated C function is synchronous. Functions returning the RTS
-  continuation result (`$R`) keep heap iterators, since a continuation may use
-  the iterator after the current C activation returns.
+- The generated function is synchronous. Functions returning the RTS
+  continuation result (`rt.R`) keep heap iterators, since a continuation may use
+  the iterator after the current activation returns.
 
 The supported families are list/ilist, array, bitarray, bitset, dict/idict
 (keys, values and items), set/iset, str, bytes and bytearray. An inline
 `iter(...)` wrapper around a recognized factory is also eligible. Reverse
 iteration and iterator combinators keep their existing construction behavior.
-Range iteration has a separate, existing optimization.
 
-Backing structs are declared at function scope. This is necessary because
-normalization may initialize a loop iterator inside a conditional while
-hoisting the iterator pointer outside that conditional. The storage therefore
-outlives all uses of the pointer. A recursive call gets its own storage, and
-repeated entry into a loop reinitializes its struct. This reserves one small
-struct per eligible loop in the C frame; it does not grow with the number of
-iterations. A source reference in that storage may conservatively remain live
-until the function returns.
+An iterator is declared where its loop is. A recursive call gets its own, and
+repeated entry into a loop initializes it again. This reserves one small struct
+per eligible loop in the frame; it does not grow with the number of iterations.
+The reference to the collection in it may conservatively remain live until the
+function returns.
 
-The native helpers share initialization logic with heap iterators and keep the
-ordinary class pointer and source reference. The conservative GC scans C
-stacks and registers, so temporary source collections remain reachable during
-iteration. The inline steps follow the same mutation rules as `__next__`.
-Iterator layouts and serialization methods are unchanged. This does not remove allocations made while producing elements,
-such as tuples from dictionary items or boxed byte values.
+The conservative GC scans stacks and registers, so temporary source collections
+remain reachable during iteration. A loop sees changes of the collection as a
+named iterator does, as both use the `__next__` of base. This does not remove
+allocations made while producing elements, such as tuples from dictionary items
+or boxed byte values.
 
 This local proof does not depend on general escape analysis. Extending it to
 named iterators or helper calls would require proving both that the iterator
-cannot escape and that every use stays within the lifetime of the same C
+cannot escape and that every use stays within the lifetime of the same
 activation; a no-capture parameter summary alone is insufficient.
 
 ### Verification and motivating measurement

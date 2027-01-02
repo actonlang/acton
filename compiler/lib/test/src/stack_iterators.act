@@ -36,6 +36,12 @@ def count_dict(xs: dict[int,int]) -> int:
         result += 1
     return result
 
+def count_dict_str(xs: dict[str,int]) -> int:
+    result = 0
+    for value in xs:
+        result += 1
+    return result
+
 def count_dict_keys(xs: dict[int,int]) -> int:
     result = 0
     for value in xs.keys():

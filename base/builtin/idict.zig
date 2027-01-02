@@ -7,6 +7,7 @@ const common = @import("common.zig");
 const hash_table = @import("hash_table.zig");
 const hash_tree = @import("hash_tree.zig");
 const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const registration = @import("registration.zig");
 const wbar = @import("../rts/wbar.zig");
@@ -37,7 +38,7 @@ pub const Idict = extern struct {
     pub const c_fields = .{ .val = "" };
 
     // The operations, for both forms
-    pub const ops = hash_tree.Values(Idict, "idict", &c.B_idictG_methods);
+    pub const ops = hash_tree.Values(Idict, "idict", &common.c.B_idictG_methods);
     pub const Iter = ops.Iter;
     const Draft = Map.Draft;
 
@@ -78,7 +79,7 @@ pub const Idict = extern struct {
     }
 
     pub fn __deserialize__(restored: ?*Idict, state: *State) callconv(.c) *Idict {
-        const d = dict.restoredValue(Idict, &c.B_idictG_methods, restored, state);
+        const d = serialize.restoredValue(Idict, &common.c.B_idictG_methods, restored, state);
         dict.deserializeMap(&d.val, state.takeRow(), state, false);
         return d;
     }
@@ -131,7 +132,7 @@ pub const Idict = extern struct {
 
     fn text(d: *Idict, show_key: *Show, show_value: *Show) callconv(.c) *Str {
         const f = ops.flat(d, 0);
-        return c.@"$FORMAT_len"("idict(%s)", 9, dict.textOf(&f, show_key, show_value));
+        return common.strPrint("idict({f})", .{dict.textOf(&f, show_key, show_value)});
     }
 };
 
@@ -167,7 +168,7 @@ pub fn iteratorClass(
     comptime Value: type,
     comptime class: *const common.IteratorClass(Value.Iter, Value),
     comptime name: [:0]const u8,
-    comptime serialize: *const fn (*Value.Iter, *State) callconv(.c) void,
+    comptime write: *const fn (*Value.Iter, *State) callconv(.c) void,
     comptime read: anytype,
 ) common.IteratorClass(Value.Iter, Value) {
     const own = struct {
@@ -178,7 +179,7 @@ pub fn iteratorClass(
         fn deserialize(restored: ?*Value.Iter, state: *State) callconv(.c) *Value.Iter {
             const it = restored orelse it: {
                 const it = common.cleared(Value.Iter, common.kindOf(Value.Iter), class);
-                dict.register(it, state);
+                serialize.register(it, state);
                 break :it it;
             };
             wbar.store(&it.src, @ptrCast(@alignCast(common.stepDeserialize(state).?)));
@@ -193,9 +194,9 @@ pub fn iteratorClass(
         }
     };
     return .{
-        .class = .{ .name = name, .descriptor = common.descriptor(Value.Iter), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = name, .descriptor = common.descriptor(Value.Iter), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &own.init,
-        .__serialize__ = serialize,
+        .__serialize__ = write,
         .__deserialize__ = &own.deserialize,
         .__next__ = &Value.Iter.Next(read).next,
     };
@@ -219,7 +220,7 @@ pub fn itemsSource(wit: *Hashable, iterable: *anyopaque, source: *Idict) bool {
     } else {
         return false;
     }
-    source.class = &c.B_idictG_methods;
+    source.class = &common.c.B_idictG_methods;
     source.val.hashwit = wit;
     return true;
 }
@@ -237,7 +238,7 @@ const FreezeD_dict = opaque {
 
     // A flat idict with the entries of d in a table of its own
     pub fn freeze(_: ?*FreezeD_dict, d: *Dict) callconv(.c) *Idict {
-        const view: Idict = .{ .class = &c.B_idictG_methods, .val = dict.boxedMap(d) };
+        const view: Idict = .{ .class = &common.c.B_idictG_methods, .val = dict.boxedMap(d) };
         if (view.val.table != d.val.table) return Idict.ops.newValue(view.val);
         return Idict.ops.newValue(Idict.ops.copy(&view, 0));
     }
@@ -401,11 +402,7 @@ const ShowD_idict = extern struct {
 
 // What this file uses of C
 pub const c = struct {
-    pub extern var B_idictG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
     pub extern var B_CollectionD_SequenceD_listG_instance: Iterable;
-
-    pub extern fn @"$FORMAT_len"(format: [*:0]const u8, nbytes: i64, ...) *Str;
 };
 
 // What this file exports

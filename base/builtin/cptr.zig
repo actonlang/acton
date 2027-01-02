@@ -6,6 +6,7 @@
 
 const common = @import("common.zig");
 const registration = @import("registration.zig");
+const serialize = @import("serialize.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -38,12 +39,12 @@ pub const Cptr = extern struct {
 
     // The row holds a zero word, see valSize in serialize.zig
     pub fn __serialize__(self: *Cptr, state: *State) callconv(.c) void {
-        c.@"$val_serialize"(serial_id, @ptrCast(&self.val), state);
+        serialize.valSerialize(serial_id, @ptrCast(&self.val), state);
     }
 
     // A pointer comes back NULL, and the box of NULL is None
     pub fn __deserialize__(_: ?*Cptr, state: *State) callconv(.c) ?*Cptr {
-        _ = c.@"$val_deserialize"(state);
+        _ = serialize.valDeserialize(state);
         return null;
     }
 
@@ -79,9 +80,6 @@ const ShowD_cptr = opaque {
 // What this file uses of C
 pub const c = struct {
     pub extern var B_cptrG_methods: Class;
-
-    pub extern fn @"$val_serialize"(class_id: c_int, val: *anyopaque, state: *State) void;
-    pub extern fn @"$val_deserialize"(state: *State) Word;
 };
 
 // What this file exports

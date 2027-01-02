@@ -13,6 +13,11 @@
 
 const std = @import("std");
 const common = @import("common.zig");
+const int = @import("int.zig");
+const str = @import("str.zig");
+const dict = @import("dict.zig");
+const set = @import("set.zig");
+const flatdict = @import("flatdict.zig");
 
 const Word = common.Word;
 const Class = common.Class;
@@ -48,6 +53,7 @@ const fixed = .{
     .{ "TUPLE_ID", 11, "B_tupleG_methods" },
     .{ "BYTEARRAY_ID", 12, "B_bytearrayG_methods" },
     .{ "BYTES_ID", 13, "B_bytesG_methods" },
+    .{ "SLICE_ID", 18, "B_sliceG_methods" },
     .{ "STRITERATOR_ID", 22, "B_IteratorD_strG_methods" },
     .{ "BYTESITERATOR_ID", 93, "B_IteratorD_bytesG_methods" },
     .{ "BYTEARRAYITERATOR_ID", 94, "B_IteratorD_bytearrayG_methods" },
@@ -117,54 +123,46 @@ pub fn id(comptime name: []const u8) c_int {
     @compileError("no fixed class id " ++ name);
 }
 
-// What this file uses of C
-pub const c = struct {
-    pub extern fn B_dict_register_tables() void;
-    pub extern fn B_set_register_tables() void;
-    pub extern fn B_flatdict_register_tables() void;
-};
-
 // Descriptors ////////////////////////////////////////////////////////////////
 
-// Mirrors of the objects of the classes that C defines in base/builtin, from
-// whose fields registerBuiltin gives each class its descriptor. The class
-// structs that Zig defines carry theirs from the start, and the module
-// initialization of __builtin__ describes the generated ones.
+// The class structs whose objects the Zig of base has the struct of, but whose
+// table is generated or in C, get their descriptors here. Those that the Zig of
+// base defines carry theirs from the start, and the module initialization of
+// __builtin__ describes the classes that are written in Acton.
 
-// The iterators of str and bytes
-pub const StrIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: i64,
-    leaf_end: i64,
-    base: usize,
-
-    pub const c_name = .{ "struct B_IteratorD_str", "struct B_IteratorD_bytes" };
-};
-
-pub const BytearrayIterator = extern struct {
-    class: *const anyopaque,
-    src: ?*anyopaque,
-    nxt: i64,
-
-    pub const c_name = "struct B_IteratorD_bytearray";
-};
-
-// The class structs that registerBuiltin describes, by name, with the
-// mirrors of their objects
+// The class structs that registerBuiltin describes, by name, with the structs
+// of their objects
 const described = .{
-    .{ "B_IteratorD_strG_methods", StrIterator },
-    .{ "B_IteratorD_bytearrayG_methods", BytearrayIterator },
-    .{ "B_IteratorD_bytesG_methods", StrIterator },
+    .{ "B_ActorG_methods", common.Actor },
+    .{ "B_MsgG_methods", common.Msg },
+    .{ "B_bigintG_methods", @import("bigint.zig").Bigint },
+    .{ "B_complexG_methods", @import("complex.zig").Complex },
+    .{ "B_floatG_methods", @import("float.zig").Float },
+    .{ "B_boolG_methods", @import("bool.zig").Bool },
+    .{ "B_cptrG_methods", @import("cptr.zig").Cptr },
+    .{ "B_sliceG_methods", @import("slice.zig").Slice },
+    .{ "B_rangeG_methods", @import("range.zig").Range },
+    .{ "B_strG_methods", str.Children(str.Str) },
+    .{ "B_bytesG_methods", str.Children(str.Bytes) },
+    .{ "B_bytearrayG_methods", str.Bytearray },
+    .{ "B_hasherG_methods", @import("hasher.zig").Hasher },
+    .{ "B_listG_methods", common.List },
+    .{ "B_ilistG_methods", @import("ilist.zig").Ilist },
+    .{ "B_dictG_methods", @import("dict.zig").Dict },
+    .{ "B_idictG_methods", @import("idict.zig").Idict },
+    .{ "B_flatdictG_methods", @import("flatdict.zig").Flatdict },
+    .{ "B_setG_methods", @import("set.zig").Set },
+    .{ "B_isetG_methods", @import("iset.zig").Iset },
+    .{ "B_arrayG_methods", @import("array.zig").Array },
+    .{ "B_bitarrayG_methods", @import("bitarray.zig").Bitarray },
+    .{ "B_bitsetG_methods", @import("bitset.zig").Bitset },
 };
 
-// Gives each class of described that has no descriptor yet the one of its
-// mirror
+// Gives each class of described its descriptor, and the fixed-width ints the one
+// of an object without a pointer
 fn describeClasses() void {
-    inline for (described) |d| {
-        const class = @extern(*Class, .{ .name = d[0] });
-        if (class.descriptor == 0) class.descriptor = comptime common.descriptor(d[1]);
-    }
+    inline for (described) |d| @extern(*Class, .{ .name = d[0] }).descriptor = comptime common.descriptor(d[1]);
+    inline for (int.types) |t| @extern(*Class, .{ .name = "B_" ++ t.name ++ "G_methods" }).descriptor = common.no_pointers;
 }
 
 // Class ids ///////////////////////////////////////////////////////////////////
@@ -197,12 +195,12 @@ pub fn register(methods: Word) callconv(.c) void {
 // any other registration. Unlike the classes of the RTS, which register_rts
 // in rts/rts.c registers, they let base serialize without the RTS.
 fn registerBuiltin() callconv(.c) void {
+    describeClasses();
     // Room for as many registered classes as fixed ones before the table grows
     G_methods = List.sized(2 * preassigned);
-    c.B_dict_register_tables();
-    c.B_set_register_tables();
-    c.B_flatdict_register_tables();
-    describeClasses();
+    dict.registerTables();
+    set.registerTables();
+    flatdict.Table.registerAll();
     @memset(table().data.?[0..preassigned], null);
     table().length = preassigned;
     inline for (fixed) |f| registerForce(f[1], @extern(*anyopaque, .{ .name = f[2] }));

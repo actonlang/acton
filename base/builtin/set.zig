@@ -8,7 +8,7 @@ const std = @import("std");
 const common = @import("common.zig");
 const hash_table = @import("hash_table.zig");
 const slot_table = @import("slot_table.zig");
-const dict = @import("dict.zig");
+const serialize = @import("serialize.zig");
 const int = @import("int.zig");
 const iset = @import("iset.zig");
 const registration = @import("registration.zig");
@@ -47,7 +47,7 @@ pub const Set = extern struct {
 
     // A new set that holds s
     fn of(s: Slots) *Set {
-        return common.new(Set{ .class = &c.B_setG_methods, .val = s });
+        return common.new(Set{ .class = &common.c.B_setG_methods, .val = s });
     }
 
     pub fn __init__(s: *Set, hashwit: *Hashable, wit: ?*Iterable, iterable: Word) callconv(.c) ?*NoneType {
@@ -61,15 +61,15 @@ pub const Set = extern struct {
     }
 
     pub fn __serialize__(s: *Set, state: *State) callconv(.c) void {
-        if (!dict.serializedBefore(s, class_id, state)) serializeSlots(&s.val, class_id, state);
+        if (!serialize.serializedBefore(s, class_id, state)) serializeSlots(&s.val, class_id, state);
     }
 
     pub fn __deserialize__(restored: ?*Set, state: *State) callconv(.c) *Set {
         const row = state.takeRow();
-        if (dict.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
-        const s = restored orelse common.cleared(Set, common.kindOf(Set), &c.B_setG_methods);
-        s.class = &c.B_setG_methods;
-        dict.register(s, state);
+        if (serialize.restoredBefore(row, state)) |x| return @ptrCast(@alignCast(x));
+        const s = restored orelse common.cleared(Set, common.kindOf(Set), &common.c.B_setG_methods);
+        s.class = &common.c.B_setG_methods;
+        serialize.register(s, state);
         deserializeSlots(&s.val, row, state);
         return s;
     }
@@ -104,7 +104,7 @@ pub const Set = extern struct {
     }
 
     fn pop(s: *Set) callconv(.c) Word {
-        if (s.val.numelements == 0) common.raise(&c.B_ValueErrorG_methods, "pop from an empty set");
+        if (s.val.numelements == 0) common.ValueError.raise("pop from an empty set", .{});
         return s.val.pop();
     }
 
@@ -174,9 +174,9 @@ pub const Set = extern struct {
     }
 };
 
-// struct B_IteratorD_set
+// struct B_IteratorD_set. The class has no default, as in DictIterator.
 pub const IteratorD_set = extern struct {
-    class: *const Methods = &methods,
+    class: *const Methods,
     src: ?*Set,
     // The slot to go on at. Slot 0 has no element
     nxt: u64 = 1,
@@ -186,7 +186,7 @@ pub const IteratorD_set = extern struct {
     const Methods = common.IteratorClass(IteratorD_set, Set);
 
     fn new(s: *Set) *IteratorD_set {
-        return common.new(IteratorD_set{ .src = s });
+        return common.new(IteratorD_set{ .class = &methods, .src = s });
     }
 
     fn __init__(it: *IteratorD_set, s: *Set) callconv(.c) void {
@@ -216,19 +216,19 @@ pub const IteratorD_set = extern struct {
     fn __deserialize__(restored: ?*IteratorD_set, state: *State) callconv(.c) *IteratorD_set {
         const it = restored orelse it: {
             const it = common.cleared(IteratorD_set, common.kindOf(IteratorD_set), &methods);
-            dict.register(it, state);
+            serialize.register(it, state);
             break :it it;
         };
         const s: *Set = @ptrCast(@alignCast(common.stepDeserialize(state).?));
-        if (s.class != &c.B_setG_methods and s.class != &c.B_isetG_methods)
-            common.raise(&c.B_ValueErrorG_methods, "set iterator source is not a set");
+        if (s.class != &common.c.B_setG_methods and s.class != &common.c.B_isetG_methods)
+            common.ValueError.raise("set iterator source is not a set", .{});
         wbar.store(&it.src, s);
-        it.nxt = @max(1, @as(u64, @bitCast(dict.unboxed(state).val)));
+        it.nxt = @max(1, @as(u64, @bitCast(serialize.unboxed(state).val)));
         return it;
     }
 
     var methods: Methods = .{
-        .class = .{ .name = "B_IteratorD_set", .descriptor = common.descriptor(IteratorD_set), .superclass = &c.B_IteratorG_methods },
+        .class = .{ .name = "B_IteratorD_set", .descriptor = common.descriptor(IteratorD_set), .superclass = &common.c.B_IteratorG_methods },
         .__init__ = &__init__,
         .__serialize__ = &__serialize__,
         .__deserialize__ = &__deserialize__,
@@ -402,7 +402,7 @@ pub fn textOf(s: *const Slots, elements: *Show) *Str {
     for (s.entries()) |*e| {
         if (!e.isDeleted()) parts.append(elements.repr(e.key));
     }
-    return c.B_strD_join_par('{', parts, '}');
+    return Str.bracketed('{', parts, '}');
 }
 
 // The row of a set holds its counts, the mask and the slot where pop() goes on.
@@ -411,7 +411,7 @@ pub fn textOf(s: *const Slots, elements: *Show) *Str {
 const deleted_hash = std.math.maxInt(u64);
 
 pub fn serializeSlots(s: *const Slots, id: c_int, state: *State) void {
-    const row = c.@"$add_header"(id, 4, state);
+    const row = serialize.addHeader(id, 4, state);
     const blob: [*]u64 = @ptrCast(row.blob());
     blob[0] = @bitCast(s.numelements);
     blob[1] = @bitCast(s.fill);
@@ -440,11 +440,11 @@ pub fn deserializeSlots(s: *Slots, row: *Row, state: *State) void {
     // The table is filled while only a local holds it, then stored into s,
     // which the --db restore may have allocated in an earlier pass
     const t = Table.restored(s.mask) orelse
-        common.raise(&c.B_ValueErrorG_methods, "invalid serialized set");
+        common.ValueError.raise("invalid serialized set", .{});
     t.pop_from = blob[3];
     var first: ?Element = null;
     for (t.entries()[0 .. s.mask + 1], 0..) |*e, i| {
-        const hash: u64 = @bitCast(dict.unboxed(state).val);
+        const hash: u64 = @bitCast(serialize.unboxed(state).val);
         const key = common.stepDeserialize(state);
         const entry: Element = if (key == null and hash == deleted_hash) .none else .{ .key = key, .hash = hash };
         // An element in slot 0, of a set that was serialized when that slot
@@ -457,23 +457,12 @@ pub fn deserializeSlots(s: *Slots, row: *Row, state: *State) void {
 
 // The classes of the tables //////////////////////////////////////////////////
 
-var table_classes: [64]hash_table.TableClass = Table.classes("set table");
+pub var table_classes: [64]hash_table.TableClass = Table.classes("set table");
 
 // Called by $register_builtin
-fn registerTables() callconv(.c) void {
+pub fn registerTables() callconv(.c) void {
     hash_table.registerScan(Table, &table_classes);
 }
-
-// What this file uses of C
-pub const c = struct {
-    pub extern var B_setG_methods: Class;
-    pub extern var B_isetG_methods: Class;
-    pub extern var B_IteratorG_methods: Class;
-    pub extern var B_ValueErrorG_methods: Class;
-
-    pub extern fn B_strD_join_par(left: c_char, elems: *List, right: c_char) *Str;
-    pub extern fn @"$add_header"(id: c_int, blob_size: i64, state: *State) *Row;
-};
 
 // What this file exports
 pub const c_exports = .{

@@ -172,7 +172,6 @@ extern struct $ContG_class $FailG_methods;
 extern struct $ConstContG_class $ConstContG_methods;
 
 #define MSG_HEADER              "Msg"
-#define ACTOR_HEADER            "Actor"
 #define CATCHER_HEADER          "Catcher"
 #define CLOS_HEADER             "Clos"
 

@@ -35,7 +35,7 @@ hardware and hashing is typically running at roughly the same speed on modern
 CPUs.
 
 A module with `NotImplemented` bodies has their C code in a hand-written
-`.ext.c` next to its source, which its generated `.c` includes, or their Zig
+`.ext.c` next to its source, which its generated `.native.c` includes, or their Zig
 code in an `.ext.zig`, which the build compiles with the module. What
 follows of the `.ext.c` holds for the `.ext.zig` as well. When a module
 has an `.ext.c`, the recorded hash combines the source-bytes hash with the
@@ -64,9 +64,8 @@ the sources, as a module's own header is. When a directive
 names its file through a macro, every other file under `src/` counts. Two kinds
 of project file stay out of reach: one that only a header outside the project
 includes, through the project root on the include path, and, in a scratch build,
-one that a directive names through a macro. An `.ext.c` that includes no project file keeps the plain
-SHA-256 of its content. For `__builtin__`, whose generated `.c` also includes
-`builtin/builtin.c`, that file counts as if its `.ext.c` included it.
+one that a directive names through a macro. An `.ext.c` that includes no project
+file keeps the plain SHA-256 of its content.
 
 The hash of an `.ext.zig` covers the project files that it imports and
 embeds, directly or not, found by text as well: the operand of every
@@ -125,58 +124,60 @@ The public hash (**modulePubHash**) is derived from the module's public-name
 The implementation hash (**moduleImplHash**) is derived from per-name
 `implHash` values; it is stored in the `.tydb` header.
 
-Generated `.c` and `.closures.inc` files are tagged with a codegen tag, on a
-first line that reads "Acton impl hash" for historical reasons. It covers the
-module implementation hash and what else the back passes read:
+The Zig file of a module (`.zig`), which the build compiles, is tagged with a
+codegen tag, on a first line that reads "Acton impl hash" for historical
+reasons. It covers the module implementation hash and what else the back passes
+read:
 
 - the module's imports, in `.tydb` header order: the generated code calls the
-  init function of each and includes its header;
+  init function of each;
 - the selected top-level names of a DBP module;
-- where the code names it, the source path relative to the project: the
-  `.ext.c` that a module with `NotImplemented` bodies includes and the file of
-  each `#line` directive (it differs from the module name only in a scratch
-  build);
-- unless `--dbg-no-lines` is given, the source hash, since an edit that only
-  moves lines moves the `#line` directives of C and the line map of Zig.
+- the source path relative to the project of a module with `NotImplemented`
+  bodies, whose code names its extension by it (it differs from the module name
+  only in a scratch build);
+- unless `--dbg-no-lines` is given, the source hash and the source path, since
+  an edit that only moves lines changes the line map, which starts with the
+  path.
 
 All of these are in the `.tydb` header, so a cached module's expected tag is
 computed without reading its statements (`codegenTag`).
 
-Zig has no `#line`. The debug info of a module compiled through Zig gets the
-lines of the Acton source from its line map, `<module>.zig.lines`, which the
-back passes write next to the `.zig`, and before it. Its first line is the path
-of the source, as seen from the directory of the map. Each of the others has a
-line and a column of the source, as `12:5`, for the line of the `.zig` in the
-same position; `1:1` is for those that come from no place in particular. The
-bundled Zig looks for the map of every file it compiles and takes it into the
-hash of its cache. `--dbg-no-lines` removes the map, and the debug info then
-has the lines of the `.zig`.
+The debug info of a module gets the lines of the Acton source from its line
+map, `<module>.zig.lines`, which the back passes write next to the `.zig`, and
+before it. Its first line is the path of the source, as seen from the directory
+of the map. Each of the others has a line and a column of the source, as `12:5`,
+for the line of the `.zig` in the same position; `1:1` is for those that come
+from no place in particular. The bundled Zig looks for the map of every file it
+compiles and takes it into the hash of its cache. `--dbg-no-lines` removes the
+map, and the debug info then has the lines of the `.zig`.
 
-The `.h` declares only the names of the module's source, which the modules
-that import it use. The names that the compiler makes up, such as the
-closures, functions and continuations that lambda lifting moves to the top
-level and the witnesses of top-level expressions, are declared at the top of
-the module's own `.c` instead, since no other module uses them. The `.h` is
-tagged with the hash of its own text (`headerTag`), which the `.c` records
-after its own tag and stamp, and it is written only when its text changes. So
-an edit of a body or of comments, or of the module's `.ext.c` or a file that
-it includes, leaves the `.h` as it is, and Zig reuses the object of every
-module that includes it and whose own code is unchanged. A module that uses a
-name whose implementation changed gets a new impl hash, and with it a new
-tag and a new object, although its code is the same. The `.h` of a DBP module
-declares its selected names, so a body that starts to use a name of its module
-that nothing selected before adds that name to it.
+Up to three files go with the `.zig` (`companionFiles`): the `.h.zig` and the
+`.h`, which declare the names of the module's source to the Zig of other
+modules and to C, and, in a module with an `.ext.c`, the `.native.c`, which
+includes it. The names that the compiler makes up, such as the closures,
+functions and continuations that lambda lifting moves to the top level and the
+witnesses of top-level expressions, are in the `.zig` only, since no other
+module uses them. Each of these files is tagged with the hash of its own text
+(`textTag`), which the `.zig` records after its own tag and stamp, and it is
+written only when its text changes. So an edit of a body or of comments, or of
+the module's `.ext.c` or a file that it includes, leaves the declarations as
+they are, and Zig reuses the object of every module that imports the module and
+whose own code is unchanged. A module that uses a name whose implementation
+changed gets a new impl hash, and with it a new tag and a new object, although
+its code is the same. The declarations of a DBP module are those of its
+selected names, so a body that starts to use a name of its module that nothing
+selected before adds that name to them.
 
-If the tag of the `.c` or the `.closures.inc` is missing or mismatched, the
-`.h` carries another tag than the `.c` records, another build of the compiler
-wrote a file, or the `.c` or the `.closures.inc` is older than the compiler
-binary, we rerun back passes even if no other hashes changed. The back passes
-write the `.h` before the `.c`, so a `.c` with the expected tag names the `.h`
-generated with it, and an `.h` that a later, interrupted job wrote carries
-another tag. The `.h` needs no age check, since its tag is the hash of its
-text. A `.c` that records no `.h`, as a missing `.c` or one that another build
-of the compiler wrote does not, decides alone, and its `.h` only has to carry a
-tag. The front passes write the `.tydb` before the back passes write the code, so this
+If the tag of the `.zig` is missing or mismatched, one of the files that go
+with it carries another tag than the `.zig` records, another build of the
+compiler wrote a file, or the `.zig` is older than the compiler binary, we rerun
+back passes even if no other hashes changed. The back passes write the `.zig`
+last, so a `.zig` with the expected tag names the files generated with it, and
+a file that a later, interrupted job wrote carries another tag. These files
+need no age check, since their tag is the hash of their text. When the `.zig`
+records no tags, as a missing one or one that another build of the compiler
+wrote may not, it decides alone, and the other files only have to carry a tag.
+The front passes write the `.tydb` before the back passes write the code, so this
 check also catches the code that such a build leaves behind: `acton build
 --sigs` and `acton sig` write the `.tydb` but not the code, and so does a build
 that is interrupted or cancelled in between. `__builtin__`, which only the base
@@ -187,7 +188,7 @@ Every `.tydb`, generated file and documentation page records the build of the
 compiler that wrote it: the `.tydb` in its `compiler` key, a file as a stamp
 after its tag on its first line, the first 16 hex digits of a hash of the
 build's identity. A build trusts only the outputs of its own build, and only
-those that are not older than its binary, a generated `.h` excepted
+those that are not older than its binary, the files that go with a `.zig` excepted
 (`trustsCompiler`, `compilerNewerThan`); `--ignore-compiler-version` turns both
 checks off.
 Another build may write other outputs from the same inputs, which no hash shows,
@@ -203,9 +204,9 @@ by `stack` alone keeps its version, so the age check stays: such a binary is
 newer than the outputs of the build before it. Programs that use the library
 directly, such as the test suites, leave the identity empty.
 
-A module that embeds files has a fourth generated file, the data C file
+A module that embeds files has one more generated file, the data C file
 `<module>.embed.c`. It holds an array for each embedded file with content,
-which the C compiler fills from the file itself (`#embed`). The generated `.c`
+which the C compiler fills from the file itself (`#embed`). The generated `.zig`
 declares the arrays, and each `embed` expression is a `bytes` value that
 borrows its array. The path of each `#embed` is written from the real directory
 of the data C file, where the C compiler looks first: with `../` once per level
@@ -215,18 +216,18 @@ file that is compiled without a project and for a project whose `out` is a
 symbolic link. The data C file has a tag of its own (`dataTag`): a hash of the
 module name, of that prefix and of the path, size and SHA-256 of each recorded
 file. It does not cover the implementation hash. Its first line holds the tag
-and the stamp of the compiler, as the first line of a `.closures.inc` does. A
+and the stamp of the compiler, as the first line of every generated file does. A
 back job writes the file only when it is missing, carries another tag, was
 written by another build of the compiler or is older than the compiler binary,
 and removes it when the module embeds no file. So an edit of other code of the
 module leaves the file as it is, and the C compiler does not read the embedded
-files again. New content of an embedded file changes the tag of the `.c` and of
-the data C file and leaves the `.h` of the module as it is. New text of the
+files again. New content of an embedded file changes the tag of the `.zig` and of
+the data C file and leaves the declarations of the module as they are. New text of the
 `.h` of a module of a dependency makes Zig compile every C file of each project
 that depends on it again, the data C files among them, since the directory of
 the headers of a dependency is an include directory of each of those C files. A
-data C file that a back job would write reruns the back passes, as a `.c` or a
-`.closures.inc` that is out of date does. `builder/build.zig` compiles a source
+data C file that a back job would write reruns the back passes, as a `.zig`
+that is out of date does. `builder/build.zig` compiles a source
 whose name ends with `.embed.c` with `-fno-lto`, so that a build with link-time
 optimization gets the content as an object file and not as bitcode.
 
@@ -259,14 +260,13 @@ this look is printed in place of the report of a failed zig. The language
 server runs no zig and does not look.
 
 An absolute prefix is written into each `#embed` line as it is, so `embedPass`
-refuses one that has a double quote or a control character. The data C file of
-a module `tool` has the path of the generated `.c` of the module of a source
-file `tool.embed.act`. Discovery stops with a project error when two source
-files of a project have modules with a generated file in common
-(`Project.enumerateProjectModules`). A source file `tool.embed.act` with no
-`tool.act` beside it is compiled as any other module. The name of its generated
-`.c` ends with `.embed.c`, so `builder/build.zig` compiles the code of that
-module with `-fno-lto` too.
+refuses one that has a double quote or a control character.
+
+The `.h.zig` of a module `tool` has the path of the generated `.zig` of the
+module of a source file `tool.h.act`. Discovery stops with a project error when
+two source files of a project have modules with a generated file in common
+(`Project.enumerateProjectModules`). A source file `tool.h.act` with no
+`tool.act` beside it is compiled as any other module.
 
 Builds of several projects can share a dependency: its outputs live in its own
 directory, and those of a fetched dependency in the shared `~/.cache/acton/deps`,
@@ -379,13 +379,13 @@ are deferred, except those of:
   provides
 - a module at a library boundary (below)
 - every module under `--only-build`, under alternate-output modes such as
-  `--cgen`/`--hgen`, or under `--no-dbp`
+  `--zgen`/`--hgen`, or under `--no-dbp`
 
 A module whose back passes are not deferred is generated whole.
 
 A module at a library boundary is a member of a library declared in `Build.act`
 that is imported by any module outside that same library. The library boundary
-needs the full generated C/H surface, so that module is compiled normally.
+needs all of the generated code, so that module is compiled normally.
 Internal library modules remain DBP-eligible.
 
 When a fresh front pass produces a DBP candidate, the scheduler stores a
@@ -428,15 +428,14 @@ dropped. Other source-level top-level statements are not a fallback case because
 the parser rejects them before type checking.
 
 Before reading any statement, DBP computes the codegen tag from the module's
-`.tydb` header and the sorted selected top-level names. If the existing `.c`
-and `.closures.inc` already carry that tag in their generated "Acton impl hash"
-line, the `.h` carries the tag that the `.c` records, this build of the
-compiler wrote them, and neither the `.c` nor the `.closures.inc` is older than
-the compiler binary, the deferred job is skipped. Otherwise DBP reads only the
-statements of the selected names (`readSelectedModule`), prunes them to the
-selected top-level declarations, runs the normal back-pass chain, and writes the
-`.c` and the `.closures.inc` tagged with that codegen tag, and the `.h` when its
-text changed. A `.tydb` written by the same
+`.tydb` header and the sorted selected top-level names. If the existing `.zig`
+already carries that tag in its "Acton impl hash" line, the files that go with
+it carry the tags that it records, this build of the compiler wrote them, and
+the `.zig` is not older than the compiler binary, the deferred job is skipped.
+Otherwise DBP reads only the statements of the selected names
+(`readSelectedModule`), prunes them to the selected top-level declarations, runs
+the normal back-pass chain, and writes the `.zig` tagged with that codegen tag,
+and each of the other files when its text changed. A `.tydb` written by the same
 compiler version always has those statement rows, so when they cannot be read
 the file is corrupt, and the build stops with an internal error instead of
 reading the whole module. A later consumer change that selects a different
@@ -446,8 +445,8 @@ source did not change.
 A source change always re-runs front passes for that module. Downstream modules
 compare recorded `pubDeps` against current provider hashes; any delta triggers
 re-typechecking. Separately, `implDeps` changes cause back passes and tests to
-rerun even when public hashes are stable. Missing or stale `.c`, `.h` or
-`.closures.inc` outputs also force back passes so codegen can recover. To see
+rerun even when public hashes are stable. Missing or stale generated files
+also force back passes so codegen can recover. To see
 the decisions, run `acton build --verbose`. It prints why a module is stale or
 fresh, how the public name hashes of a module that ran its front passes changed
 (`Hash deltas`), and the selection of each deferred back job (`DBP`), with every
@@ -502,8 +501,9 @@ $ acton build --verbose
 `b` computes its impl hashes again from its stored rows. Both deferred back
 jobs find their generated code out of date, because their codegen tags cover
 their modules' impl hashes. The job of `a` selects `foo`, the one name `b`
-uses, and writes `a.c` again but leaves `a.h` as it is, since its text is the
-same. `b` has neither dependents nor root actors, so its job selects no names.
+uses, and writes `a.zig` again but leaves `a.h.zig` and `a.h` as they are,
+since their text is the same. `b` has neither dependents nor root actors, so
+its job selects no names.
 
 **Public signature change.** Before:
 
@@ -549,7 +549,7 @@ rerun back passes even when hashes are unchanged. For example, deleting the
 generated files of `b` makes its deferred back job generate them again:
 
 ```text
-$ rm out/types/proj/b.c out/types/proj/b.h out/types/proj/b.closures.inc
+$ rm out/types/proj/b.zig out/types/proj/b.h
 $ acton build --verbose
   Fresh a: using cached .tydb
   Fresh b: using cached .tydb
@@ -558,19 +558,19 @@ $ acton build --verbose
 ```
 
 A module whose code is generated whole, for example every module under
-`--no-dbp`, compares the tags of its `.c` and `.closures.inc` with its codegen
-tag, and the tag of its `.h` with the one its `.c` records, in its front stage
-and reports a mismatch as a stale reason. After a `--no-dbp` build, the same
+`--no-dbp`, compares the tag of its `.zig` with its codegen tag, and the tags of
+the files that go with it with those its `.zig` records, in its front stage and
+reports a mismatch as a stale reason. After a `--no-dbp` build, the same
 deletion shows:
 
 ```text
-$ rm out/types/proj/b.c out/types/proj/b.h out/types/proj/b.closures.inc
+$ rm out/types/proj/b.zig out/types/proj/b.h
 $ acton build --verbose --no-dbp
   Fresh a: using cached .tydb
-  Stale b: generated code out of date {codegen c missing -> 176042b0, h missing -> any, support missing -> 176042b0}
+  Stale b: generated code out of date {codegen zig missing -> 176042b0, h missing -> any}
 ```
 
-With the `.c` gone, no tag is known for the `.h`, so any tag would do, but a
+With the `.zig` gone, no tag is known for the `.h`, so any tag would do, but a
 missing `.h` carries none.
 
 **Non-propagating change.** Adding an unused import changes the module source

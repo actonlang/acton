@@ -18,12 +18,12 @@ pub const Hasher = extern struct {
     pub const c_name = "struct stdQ_cryptoQ_hashQ_md5Q_Hasher";
     pub const c_fields = .{ .state = "_state" };
 
-    pub fn update(self: *Hasher, data: *Bytes) callconv(.c) ?*NoneType {
+    pub fn update(self: *Hasher, data: *Bytes) ?*NoneType {
         common.eachChunk(data, md5Of(self), updateChunk);
         return null;
     }
 
-    pub fn finalize(self: *Hasher) callconv(.c) *Bytes {
+    pub fn finalize(self: *Hasher) *Bytes {
         const digest = common.newBytes(Md5.digest_length);
         md5Of(self).final(common.bytesBuffer(digest)[0..Md5.digest_length]);
         return digest;
@@ -36,9 +36,7 @@ fn md5Of(self: *Hasher) *Md5 {
     return @ptrCast(@alignCast(self.state.str));
 }
 
-fn extInit() callconv(.c) void {}
-
-pub fn _new_state() callconv(.c) *Bytes {
+pub fn _new_state() *Bytes {
     const state = common.newBytes(@sizeOf(Md5));
     const md5: *Md5 = @ptrCast(@alignCast(common.bytesBuffer(state).ptr));
     md5.* = Md5.init(.{});
@@ -48,10 +46,3 @@ pub fn _new_state() callconv(.c) *Bytes {
 fn updateChunk(md5: *Md5, chunk: []const u8) void {
     md5.update(chunk);
 }
-
-pub const c_exports = .{
-    .{ "stdQ_cryptoQ_hashQ_md5Q___ext_init__", &extInit },
-    .{ "stdQ_cryptoQ_hashQ_md5Q__new_state", &_new_state },
-    .{ "stdQ_cryptoQ_hashQ_md5Q_HasherD_update", &Hasher.update },
-    .{ "stdQ_cryptoQ_hashQ_md5Q_HasherD_finalize", &Hasher.finalize },
-};

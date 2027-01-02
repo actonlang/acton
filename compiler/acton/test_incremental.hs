@@ -846,7 +846,7 @@ p11_change_b_doc = testCase "11-change-b-doc" $ do
 p12_codegen_stale :: TestTree
 p12_codegen_stale = testCase "12-codegen-stale" $ do
     let bBase = projDir </> "out" </> "types" </> "rebuild" </> "b"
-    removeIfExists (bBase ++ ".c")
+    removeIfExists (bBase ++ ".zig")
     removeIfExists (bBase ++ ".h")
     out <- buildOut
     assertBool "expected b.act to re-run codegen" (compiled out "rebuild/b")
@@ -1246,7 +1246,7 @@ p17c_refresh_keeps_escape = testCase "17c-impl refresh keeps escape summaries" $
 
 p17d_codegen_refresh_keeps_escape :: TestTree
 p17d_codegen_refresh_keeps_escape = testCase "17d-codegen refresh keeps escape summaries" $ do
-  let uC = casesProjDir </> "out" </> "types" </> "incremental_cases" </> "u.c"
+  let uZig = casesProjDir </> "out" </> "types" </> "incremental_cases" </> "u.zig"
       mainContent = T.unlines
         [ "import u"
         , ""
@@ -1278,10 +1278,10 @@ p17d_codegen_refresh_keeps_escape = testCase "17d-codegen refresh keeps escape s
   writeFileUtf8 (casesSrcDir </> "main.act") mainContent
   res1 <- runActonIn casesProjDir ["build", "--color", "never", "--no-dbp"]
   assertExitSuccess "initial build" res1
-  -- A stale hash line in u.c gives u an eager codegen refresh (no deferred
+  -- A stale hash line in u.zig gives u an eager codegen refresh (no deferred
   -- back job with --no-dbp). Editing main makes main run its front pass in
   -- the same build, against the ModuleInfo that the refresh produced for u.
-  rewriteFirstLine uC "/* Acton impl hash: deadbeef */"
+  rewriteFirstLine uZig staleZigTag
   writeFileUtf8 (casesSrcDir </> "main.act") (mainContent <> "# edited\n")
   res2@(_, out2) <- runActonIn casesProjDir ["build", "--color", "never", "--no-dbp", "--verbose"]
   assertExitSuccess "rebuild after the codegen hash change" res2
@@ -1491,8 +1491,8 @@ p23_codegen_mismatch = testCase "23-codegen hash mismatch triggers rebuild" $ do
   let proj = casesProjDir
       src = casesSrcDir
       modB = modLabel proj "b"
-      bC = proj </> "out" </> "types" </> "incremental_cases" </> "b.c"
-      bSupport = dropExtension bC ++ ".closures.inc"
+      bZig = proj </> "out" </> "types" </> "incremental_cases" </> "b.zig"
+      bDecls = proj </> "out" </> "types" </> "incremental_cases" </> "b.h.zig"
   ensureCasesProject
   writeFileUtf8 (src </> "a.act") $ T.unlines
     [ "def foo() -> int:"
@@ -1513,26 +1513,26 @@ p23_codegen_mismatch = testCase "23-codegen hash mismatch triggers rebuild" $ do
     , "        env.exit(0)"
     ]
   _ <- buildOutIn proj
-  rewriteFirstLine bC "/* Acton impl hash: deadbeef */"
+  rewriteFirstLine bZig staleZigTag
   out <- buildOutIn proj
   assertBool "expected codegen stale message" (T.isInfixOf "generated code out of date" out)
   assertBool "expected b.act to compile codegen" (compiled out modB)
   assertBool "did not expect b.act to type check" (not (typechecked out modB))
-  -- A stale support fragment alone must refresh generated code without
-  -- repeating the front passes, just as a stale main C file does.
-  rewriteFirstLine bSupport "/* Acton impl hash: deadbeef */"
-  supportOut <- buildOutIn proj
-  assertBool "expected stale support message" (T.isInfixOf "generated code out of date" supportOut)
-  assertBool "expected stale support to compile codegen" (compiled supportOut modB)
-  assertBool "did not expect stale support to type check" (not (typechecked supportOut modB))
+  -- A stale declaration file alone must refresh generated code without
+  -- repeating the front passes, just as a stale .zig does.
+  rewriteFirstLine bDecls staleZigTag
+  declsOut <- buildOutIn proj
+  assertBool "expected stale declarations message" (T.isInfixOf "generated code out of date" declsOut)
+  assertBool "expected stale declarations to compile codegen" (compiled declsOut modB)
+  assertBool "did not expect stale declarations to type check" (not (typechecked declsOut modB))
 
 p24_codegen_equal_hash :: TestTree
 p24_codegen_equal_hash = testCase "24-codegen mismatch names each stale file" $ do
   let proj = casesProjDir
       src = casesSrcDir
       modB = modLabel proj "b"
-      bC = proj </> "out" </> "types" </> "incremental_cases" </> "b.c"
-      bSupport = dropExtension bC ++ ".closures.inc"
+      bZig = proj </> "out" </> "types" </> "incremental_cases" </> "b.zig"
+      bDecls = proj </> "out" </> "types" </> "incremental_cases" </> "b.h.zig"
       bH = proj </> "out" </> "types" </> "incremental_cases" </> "b.h"
   ensureCasesProject
   writeFileUtf8 (src </> "a.act") $ T.unlines
@@ -1557,34 +1557,42 @@ p24_codegen_equal_hash = testCase "24-codegen mismatch names each stale file" $ 
   -- default-on DBP the module would be deferred, so pin this path explicitly.
   _ <- buildOutInArgs proj ["--no-dbp"]
   -- Only the stale files are named, each with its own delta.
-  rewriteFirstLine bC "/* Acton impl hash: deadbeef */"
+  rewriteFirstLine bZig staleZigTag
   out <- buildOutInArgs proj ["--no-dbp"]
   let staleLine text = filter (T.isInfixOf "generated code out of date") (T.lines text)
-  assertBool ("expected only the .c to be named\n" ++ T.unpack out)
-    (any (\l -> "{codegen c deadbeef ->" `T.isInfixOf` l && not (", h " `T.isInfixOf` l)) (staleLine out))
+  assertBool ("expected only the .zig to be named\n" ++ T.unpack out)
+    (any (\l -> "{codegen zig deadbeef ->" `T.isInfixOf` l && not (", h " `T.isInfixOf` l)) (staleLine out))
   assertBool "expected b.act to compile codegen" (compiled out modB)
   assertBool "did not expect b.act to type check" (not (typechecked out modB))
-  -- The header carries the hash of its own text, and the .c records the
+  -- The header carries the hash of its own text, and the .zig records the
   -- tag of the header generated with it.
-  rewriteFirstLine bH "/* Acton impl hash: deadbeef */"
+  rewriteFirstLine bH staleTag
   out2 <- buildOutInArgs proj ["--no-dbp"]
   assertBool ("expected only the header to be named\n" ++ T.unpack out2)
-    (any (\l -> "{codegen h deadbeef ->" `T.isInfixOf` l && not ("c deadbeef" `T.isInfixOf` l) && not ("support" `T.isInfixOf` l)) (staleLine out2))
+    (any (\l -> "{codegen h deadbeef ->" `T.isInfixOf` l && not ("zig" `T.isInfixOf` l)) (staleLine out2))
   assertBool "expected b.act to compile codegen for its header" (compiled out2 modB)
   assertBool "did not expect b.act to type check for its header" (not (typechecked out2 modB))
   header <- T.readFile bH
   assertBool "expected the header to be written again" (not ("deadbeef" `T.isInfixOf` header))
-  rewriteFirstLine bC "/* Acton impl hash: deadbeef */"
-  rewriteFirstLine bSupport "/* Acton impl hash: deadbeef */"
+  -- A .zig that records no tags decides alone, and a missing file is written
+  -- again with it. The tags of a good .zig tell which files go with it.
+  rewriteFirstLine bZig staleZigTag
+  removeFile bDecls
   out3 <- buildOutInArgs proj ["--no-dbp"]
-  assertBool ("expected a delta for each stale file\n" ++ T.unpack out3)
-    (any (\l -> all (`T.isInfixOf` l) ["{codegen c deadbeef ->", ", support deadbeef ->"]) (staleLine out3))
-  -- The line map has no tag, but a missing one is written again
-  let bLines = dropExtension bC ++ ".zig.lines"
-  removeFile bLines
+  assertBool ("expected only the .zig to be named\n" ++ T.unpack out3)
+    (any (\l -> "{codegen zig deadbeef ->" `T.isInfixOf` l && not ("zig header" `T.isInfixOf` l)) (staleLine out3))
+  assertArtifactsExist [bDecls]
+  removeFile bDecls
   out4 <- buildOutInArgs proj ["--no-dbp"]
-  assertBool ("expected only the line map to be named\n" ++ T.unpack out4)
-    (any ("{codegen line map missing -> any}" `T.isInfixOf`) (staleLine out4))
+  assertBool ("expected the missing file to be named\n" ++ T.unpack out4)
+    (any ("{codegen zig header missing ->" `T.isInfixOf`) (staleLine out4))
+  assertArtifactsExist [bDecls]
+  -- The line map has no tag, but a missing one is written again
+  let bLines = bZig ++ ".lines"
+  removeFile bLines
+  linesOut <- buildOutInArgs proj ["--no-dbp"]
+  assertBool ("expected only the line map to be named\n" ++ T.unpack linesOut)
+    (any ("{codegen line map missing -> any}" `T.isInfixOf`) (staleLine linesOut))
   assertArtifactsExist [bLines]
 
 p25_whitespace_change :: TestTree
@@ -2189,15 +2197,14 @@ p34_removed_import_module = testCase "34-removed imported module fails before Zi
     , "        env.exit(0)"
     ]
   _ <- buildOutIn proj
-  supportExists <- artifactExists (outA ++ ".closures.inc")
-  assertBool "expected closure support for a before deleting it" supportExists
+  assertArtifactsExist [outA ++ ".zig"]
   removeFile (src </> "a.act")
   res@(ec, out) <- runActonIn proj ["build", "--color", "never", "--verbose"]
   assertExitFailure "build after deleting imported module" 1 res
   mapM_ (\ext -> do
     exists <- artifactExists (outA ++ ext)
     assertBool ("did not expect stale generated " ++ outA ++ ext) (not exists))
-    [".tydb", ".c", ".h", ".closures.inc"]
+    [".tydb", ".zig", ".h.zig", ".h", ".native.c"]
   assertBool "expected missing import diagnostic"
     (T.isInfixOf "Type interface file not found for a" out)
   assertBool "expected the diagnostic at the import" (T.isInfixOf "import a" out)
@@ -2599,7 +2606,7 @@ p41_stale_header_missing_import_reparses_source =
     mapM_ (\ext -> do
       exists <- artifactExists (outA ++ ext)
       assertBool ("did not expect stale generated " ++ outA ++ ext) (not exists))
-      [".tydb", ".c", ".h", ".closures.inc"]
+      [".tydb", ".zig", ".h.zig", ".h", ".native.c"]
     assertBool "expected b.act to type check after stale header reparse"
       (typechecked out modB)
     assertBool ("did not expect stale import diagnostic\n" ++ T.unpack out)
@@ -2685,7 +2692,7 @@ p43_equal_act_ty_mtime_hashes_source =
     mapM_ (\ext -> do
       exists <- artifactExists (outA ++ ext)
       assertBool ("did not expect stale generated " ++ outA ++ ext) (not exists))
-      [".tydb", ".c", ".h", ".closures.inc"]
+      [".tydb", ".zig", ".h.zig", ".h", ".native.c"]
     assertBool "expected b.act to type check after equal-mtime hash check"
       (typechecked out modB)
     assertBool ("did not expect stale import diagnostic\n" ++ T.unpack out)
@@ -3268,10 +3275,10 @@ p56_changed_path_prunes_removed_module =
         actMain = src </> "main.act"
         typesDir = proj </> "out" </> "types"
         -- Root stubs sit at the module path without the project prefix.
-        outsA = [ typesDir </> casesProjName </> ("a" ++ ext) | ext <- [".tydb", ".c", ".h"] ] ++
-                [ typesDir </> "a.root.c", typesDir </> casesProjName </> "a.closures.inc" ]
+        outsA = [ typesDir </> casesProjName </> ("a" ++ ext) | ext <- [".tydb", ".zig", ".h.zig", ".h"] ] ++
+                [ typesDir </> "a.root.c" ]
         rootMain = typesDir </> "main.root.c"
-        supportMain = typesDir </> casesProjName </> "main.closures.inc"
+        zigMain = typesDir </> casesProjName </> "main.zig"
         rootActor = T.unlines
           [ "actor main(env: Env):"
           , "    action def __startup__():"
@@ -3282,7 +3289,7 @@ p56_changed_path_prunes_removed_module =
     writeFileUtf8 actA rootActor
     writeFileUtf8 actMain rootActor
     _ <- buildOutIn proj
-    assertArtifactsExist (rootMain : supportMain : outsA)
+    assertArtifactsExist (rootMain : zigMain : outsA)
     actAAbs <- canonicalizePath actA
     actMainAbs <- canonicalizePath actMain
     sched <- Compile.newCompileScheduler quietGlobalOptions
@@ -3293,7 +3300,7 @@ p56_changed_path_prunes_removed_module =
     plan <- planBuild Source.diskSourceProvider quietGlobalOptions sched opts (Compile.PlanRequest [actMainAbs] Compile.SelectedFiles (Just [actAAbs]))
     assertBool "expected a changed-path plan" (isJust (Compile.requestChanged (Compile.cpRequest plan)))
     assertArtifactsGone outsA
-    assertArtifactsExist [rootMain, supportMain]
+    assertArtifactsExist [rootMain, zigMain]
 
 p57_dotted_module_name_keeps_outputs :: TestTree
 p57_dotted_module_name_keeps_outputs =
@@ -3302,21 +3309,20 @@ p57_dotted_module_name_keeps_outputs =
         src = casesSrcDir
         -- y.root.c also looks like the root stub of a module y.
         dotted = ["z.dot", "y.root"]
-        outs m = [ proj </> "out" </> "types" </> casesProjName </> (m ++ ext) | ext <- [".tydb", ".c", ".h"] ] ++
-                 [ proj </> "out" </> "types" </> casesProjName </> (m ++ ".closures.inc") ]
-        cFiles = filter ((/= ".tydb") . takeExtension) (concatMap outs dotted)
+        outs m = [ proj </> "out" </> "types" </> casesProjName </> (m ++ ext) | ext <- [".tydb", ".zig", ".h.zig", ".h"] ]
+        generated = filter ((/= ".tydb") . takeExtension) (concatMap outs dotted)
         stamp p = (\st -> (fileID st, modificationTimeHiRes st)) <$> getFileStatus p
     ensureCasesProject
     writeFileUtf8 (src </> "a.act") "aaa = 1\n"
     forM_ dotted $ \m -> writeFileUtf8 (src </> m <.> "act") "x = 1\n"
     _ <- buildOutInArgs proj ["--skip-build"]
     assertArtifactsExist (concatMap outs dotted)
-    stamps <- mapM stamp cFiles
+    stamps <- mapM stamp generated
     out <- buildOutInArgs proj ["--skip-build"]
     forM_ dotted $ \m ->
       assertBool ("expected " ++ m ++ " fresh\n" ++ T.unpack out) (fresh out (modLabel proj m))
-    stamps' <- mapM stamp cFiles
-    assertEqual "expected the second build to keep the generated .c, .h and support files" stamps stamps'
+    stamps' <- mapM stamp generated
+    assertEqual "expected the second build to keep the generated files" stamps stamps'
     forM_ dotted $ \m -> removeFile (src </> m <.> "act")
     _ <- buildOutInArgs proj ["--skip-build"]
     assertArtifactsGone (concatMap outs dotted)
@@ -3327,7 +3333,7 @@ p58_full_build_drops_undeclared_root_stub =
     let proj = casesProjDir
         src = casesSrcDir
         typesDir = proj </> "out" </> "types"
-        outsA = [ typesDir </> casesProjName </> ("a" ++ ext) | ext <- [".tydb", ".c", ".h"] ]
+        outsA = [ typesDir </> casesProjName </> ("a" ++ ext) | ext <- [".tydb", ".zig", ".h"] ]
         rootA = typesDir </> "a.root.c"
         rootMain = typesDir </> "main.root.c"
         rootActor = T.unlines
@@ -3490,7 +3496,7 @@ p64_ext_c_edit_rebuilds_module =
 
 p65_ext_c_deletion_rereads_module :: TestTree
 p65_ext_c_deletion_rereads_module =
-  testCase "65-deleting an .ext.c checks its module again" $ do
+  testCase "65-deleting an .ext.c checks its module again and drops its generated C" $ do
     let proj = casesProjDir
         src = casesSrcDir
         modNative = modLabel proj "native"
@@ -3546,6 +3552,14 @@ p65_ext_c_deletion_rereads_module =
     assertBool ("expected native.act to type check after its .ext.c was deleted\n" ++ T.unpack out3) (typechecked out3 modNative)
     assertBool ("expected the build to fail without native.ext.c\n" ++ T.unpack out3) (ec /= ExitSuccess)
     assertBool ("expected the failure to name native.ext.c\n" ++ T.unpack out3) ("native.ext.c" `T.isInfixOf` out3)
+    -- The generated C that includes an .ext.c goes with it.
+    let nativeC = proj </> "out" </> "types" </> casesProjName </> "native.native.c"
+    assertArtifactsExist [nativeC]
+    writeFileUtf8 actNative "def answer() -> int:\n    return 2\n"
+    _ <- buildOutIn proj
+    out4 <- runBinaryIn proj "main"
+    out4 @?= "b 2\n"
+    assertArtifactsGone [nativeC]
 
 -- | The verbose line of a deferred module's back job.
 dbpLineFor :: T.Text -> T.Text -> Maybe T.Text
@@ -3589,11 +3603,16 @@ writeUtilNativeProject nativeImports utilComments = do
     , "        env.exit(0)"
     ]
 
--- | The generated .c, .h, closure support file and Zig header of a cases
--- module.
+-- | The first line of a generated Zig file and of a generated C file with a
+-- tag that no build gives them.
+staleZigTag, staleTag :: String
+staleZigTag = "// Acton impl hash: deadbeef"
+staleTag    = "/* Acton impl hash: deadbeef */"
+
+-- | The generated .zig, .h and .h.zig of a cases module.
 generatedFilesOf :: String -> [FilePath]
 generatedFilesOf name =
-  [ casesProjDir </> "out" </> "types" </> casesProjName </> name <.> ext | ext <- ["c", "h", "closures.inc", "h.zig"] ]
+  [ casesProjDir </> "out" </> "types" </> casesProjName </> name <.> ext | ext <- ["zig", "h", "h.zig"] ]
 
 p66_eager_import_edit_regenerates_code :: TestTree
 p66_eager_import_edit_regenerates_code =
@@ -3601,8 +3620,8 @@ p66_eager_import_edit_regenerates_code =
     let proj = casesProjDir
         src = casesSrcDir
         modNative = modLabel proj "native"
-        [nativeC, nativeH, _, _] = generatedFilesOf "native"
-        helperInit = T.pack casesProjName <> "Q_helperQ___init__"
+        [nativeZig, nativeH, _] = generatedFilesOf "native"
+        helperInit = "helper.__init__()"
     ensureCasesProject
     writeFileUtf8 (src </> "helper.act") $ T.unlines
       [ "def seven() -> int:"
@@ -3611,8 +3630,8 @@ p66_eager_import_edit_regenerates_code =
     -- native has an .ext.c, so its code is generated whole (eagerly).
     writeUtilNativeProject ["import helper"] 0
     _ <- buildOutIn proj
-    c1 <- T.readFile nativeC
-    assertBool "expected native's C to initialize helper" (helperInit `T.isInfixOf` c1)
+    zig1 <- T.readFile nativeZig
+    assertBool "expected native's Zig to initialize helper" (helperInit `T.isInfixOf` zig1)
     -- --sigs runs native's front passes, which write its .tydb, and renders
     -- its code without writing it.  The impl hash ignores imports, so only a
     -- tag that covers them shows that the code is out of date.
@@ -3622,61 +3641,15 @@ p66_eager_import_edit_regenerates_code =
     out <- buildOutIn proj
     assertBool ("expected native's generated code to be out of date\n" ++ T.unpack out)
       (stale out modNative && "generated code out of date" `T.isInfixOf` out)
-    c2 <- T.readFile nativeC
+    zig2 <- T.readFile nativeZig
     h2 <- T.readFile nativeH
-    assertBool "did not expect native's C to initialize helper" (not (helperInit `T.isInfixOf` c2))
+    assertBool "did not expect native's Zig to initialize helper" (not (helperInit `T.isInfixOf` zig2))
     assertBool "did not expect native's header to include helper's" (not ("helper.h" `T.isInfixOf` h2))
     run <- runBinaryIn proj "main"
     run @?= "hi 1\n"
     -- The front passes and a later plan compute the same tag.
     out2 <- buildOutIn proj
     assertBool ("expected native to be fresh\n" ++ T.unpack out2) (fresh out2 modNative)
-
-p67_dbp_line_edit_moves_line_directives :: TestTree
-p67_dbp_line_edit_moves_line_directives =
-  testCase "67-a line-only edit of a deferred module moves its #line directives" $ do
-    let proj = casesProjDir
-        [utilC, utilH, _, _] = generatedFilesOf "util"
-        greetAt :: Int -> T.Text
-        greetAt n = "#line " <> T.pack (show n) <> " \"src/util.act\""
-    ensureCasesProject
-    writeUtilNativeProject [] 0
-    out1 <- buildOutIn proj
-    assertBool ("expected util to be a deferred module\n" ++ T.unpack out1) (isJust (dbpLineFor out1 "util"))
-    c1 <- T.readFile utilC
-    h1 <- T.readFile utilH
-    assertBool ("expected greet on line 1\n" ++ T.unpack c1) (greetAt 1 `T.isInfixOf` c1)
-    -- Comments above greet change neither its statements nor the impl hash.
-    writeUtilNativeProject [] 3
-    out2 <- buildOutIn proj
-    assertBool ("expected util's generated code to be out of date\n" ++ T.unpack out2)
-      (maybe False ("generated code out of date" `T.isInfixOf`) (dbpLineFor out2 "util"))
-    c2 <- T.readFile utilC
-    assertBool ("expected greet on line 4\n" ++ T.unpack c2) (greetAt 4 `T.isInfixOf` c2)
-    assertBool ("did not expect greet on line 1\n" ++ T.unpack c2) (not (greetAt 1 `T.isInfixOf` c2))
-    -- The header holds no #line directive, and every module that includes
-    -- it would compile again if its tag changed.
-    h2 <- T.readFile utilH
-    h2 @?= h1
-
-p68_dbg_no_lines_regenerates_code :: TestTree
-p68_dbg_no_lines_regenerates_code =
-  testCase "68-toggling --dbg-no-lines generates cached code again" $ do
-    let proj = casesProjDir
-        [utilC, _, _, _] = generatedFilesOf "util"
-        [nativeC, _, _, _] = generatedFilesOf "native"
-        hasLines file = T.isInfixOf "#line " <$> T.readFile file
-    ensureCasesProject
-    writeUtilNativeProject [] 0
-    _ <- buildOutIn proj
-    withLines <- mapM hasLines [utilC, nativeC]
-    withLines @?= [True, True]
-    _ <- buildOutInArgs proj ["--dbg-no-lines"]
-    withoutLines <- mapM hasLines [utilC, nativeC]
-    withoutLines @?= [False, False]
-    _ <- buildOutIn proj
-    again <- mapM hasLines [utilC, nativeC]
-    again @?= [True, True]
 
 p69_code_older_than_compiler_regenerates :: TestTree
 p69_code_older_than_compiler_regenerates =
@@ -4015,18 +3988,17 @@ p75_cached_builtin_regenerates_stale_code =
   testCase "75-a cached __builtin__ generates its out of date code again" $
     withSystemTempDirectory "builtin-codegen" $ \tmp -> do
       proj <- copyDistBase tmp
-      let builtinC = proj </> "out" </> "types" </> "__builtin__.c"
-          staleTag = "/* Acton impl hash: deadbeef */"
+      let builtinZig = proj </> "out" </> "types" </> "__builtin__.zig"
           firstLine file = T.takeWhile (/= '\n') <$> T.readFile file
       _ <- buildBaseCopy proj
-      generated <- firstLine builtinC
+      generated <- firstLine builtinZig
       -- What an interrupted build leaves behind: the .tydb of the current
       -- source next to code that an earlier build generated.
-      rewriteFirstLine builtinC staleTag
+      rewriteFirstLine builtinZig staleZigTag
       out <- buildBaseCopy proj
-      regenerated <- firstLine builtinC
+      regenerated <- firstLine builtinZig
       assertBool ("expected __builtin__'s code to be generated again\n" ++ T.unpack out)
-        (regenerated /= T.pack staleTag)
+        (regenerated /= T.pack staleZigTag)
       regenerated @?= generated
       out2 <- buildBaseCopy proj
       assertBool ("did not expect __builtin__ to be checked again\n" ++ T.unpack out2)
@@ -4049,7 +4021,7 @@ p76_unchanged_base_build_checks_nothing =
         (not (any ("Type check done" `T.isInfixOf`) (T.lines out)))
 
 -- | The directories of Zig's local cache, which the Zig builds of every
--- project share, that hold an object compiled from a C file with the given
+-- project share, that hold an object compiled from a file with the given
 -- base name.  A compilation of other contents makes a directory of its own,
 -- named by the hash of its inputs, headers included.
 zigObjectDirsOf :: String -> IO [FilePath]
@@ -4071,9 +4043,9 @@ p77_body_and_ext_c_edits_keep_header =
         modShapes = modLabel proj "shapes"
         modNative = modLabel proj "native"
         modUser = modLabel proj "header_user"
-        [shapesC, shapesH, _, _] = generatedFilesOf "shapes"
-        [_, nativeH, _, _] = generatedFilesOf "native"
-        lifted = T.pack casesProjName <> "Q_shapesQ_L_"
+        [shapesZig, shapesH, _] = generatedFilesOf "shapes"
+        [_, nativeH, _] = generatedFilesOf "native"
+        lifted = "const L_"
         prefix = T.pack casesProjName <> "Q_nativeQ_"
         shapesAct :: [T.Text] -> T.Text
         shapesAct body = T.unlines $
@@ -4141,13 +4113,13 @@ p77_body_and_ext_c_edits_keep_header =
     objects1 <- userObjects
     assertBool "expected an object of header_user in Zig's cache" (not (null objects1))
     -- The lambda becomes a closure at the top level of shapes, which only
-    -- shapes' own C declares.
+    -- shapes' own .zig declares.
     writeFileUtf8 (src </> "shapes.act") (shapesAct ["    f = lambda y: y * 3", "    return f(x)"])
     out2 <- buildOutIn proj
     assertBool ("expected shapes to be checked again\n" ++ T.unpack out2) (typechecked out2 modShapes)
     assertBool ("expected header_user to be fresh\n" ++ T.unpack out2) (fresh out2 modUser)
-    shapesC2 <- T.readFile shapesC
-    assertBool ("expected shapes' C to declare the lifted closure\n" ++ T.unpack shapesC2) (lifted `T.isInfixOf` shapesC2)
+    shapesZig2 <- T.readFile shapesZig
+    assertBool ("expected shapes' Zig to declare the lifted closure\n" ++ T.unpack shapesZig2) (lifted `T.isInfixOf` shapesZig2)
     shapesH2 <- T.readFile shapesH
     shapesH2 @?= shapesH1
     run2 <- runBinaryIn proj "main"
@@ -4176,54 +4148,6 @@ p77_body_and_ext_c_edits_keep_header =
     objects4 <- userObjects
     assertBool ("expected Zig to compile header_user again after a change of native's header\n" ++ show objects4)
       (any (`notElem` objects1) objects4)
-
--- | Only the extension header changes. The importing module keeps its
--- Acton interface but must compile against the new inline definition.
-p95_ext_header_updates_caller :: TestTree
-p95_ext_header_updates_caller =
-  testCase "95-adding, editing and removing an .ext.h updates a compiled caller" $ do
-    let proj = casesProjDir
-        src = casesSrcDir
-        prefix = T.pack casesProjName <> "Q_nativeQ_"
-        extH = src </> "native.ext.h"
-        [_, generatedH, _, _] = generatedFilesOf "native"
-        header n = T.unlines
-          [ "#define HAS_INLINE_ANSWER"
-          , "static inline int64_t " <> prefix <> "answer(void) { return " <> n <> "; }"
-          ]
-        check expected = do
-          out <- buildOutIn proj
-          assertBool "the caller's Acton code should stay type checked"
-            (not (typechecked out (modLabel proj "main")))
-          result <- runBinaryIn proj "main"
-          result @?= expected
-    ensureCasesProject
-    writeFileUtf8 (src </> "native.act") "def answer() -> int:\n    NotImplemented\n"
-    writeFileUtf8 (src </> "native.ext.c") $ T.unlines
-      [ "void " <> prefix <> "__ext_init__() {}"
-      , "#ifndef HAS_INLINE_ANSWER"
-      , "int64_t " <> prefix <> "answer(void) { return 1; }"
-      , "#endif"
-      ]
-    writeFileUtf8 (src </> "main.act") $ T.unlines
-      [ "from native import answer as value"
-      , "actor main(env: Env):"
-      , "    action def __startup__():"
-      , "        print(value())"
-      , "        env.exit(0)"
-      ]
-    _ <- buildOutIn proj
-    initial <- runBinaryIn proj "main"
-    initial @?= "1\n"
-    writeFileUtf8 extH (header "2")
-    check "2\n"
-    writeFileUtf8 extH (header "3")
-    check "3\n"
-    -- Regenerate a missing header from the cached typed module.
-    removeIfExists generatedH
-    check "3\n"
-    removeIfExists extH
-    check "1\n"
 
 -- | A module read from its source says on its --verbose line why its .tydb
 -- was not used: there is none, another build of the compiler wrote it, the
@@ -4516,7 +4440,7 @@ p81_embedded_file_reaches_executable =
     _ <- buildOutIn proj
     out1 <- runBinaryIn proj "main"
     out1 @?= "a 1 1\n"
-    -- As in case 64, this build compiles only the C of main and reuses the
+    -- As in case 64, this build compiles only the code of main and reuses the
     -- objects of asset81.
     writeFileUtf8 (src </> "main.act") (mainAct "b")
     _ <- buildOutIn proj
@@ -4562,7 +4486,7 @@ p81_embedded_file_reaches_executable =
     -- A cached module whose code is generated whole checks its data C file
     -- too, and the verbose line names only that file.
     _ <- buildOutInArgs proj ["--no-dbp", "--skip-build"]
-    rewriteFirstLine (generated "embed.c") "/* Acton impl hash: deadbeef */"
+    rewriteFirstLine (generated "embed.c") staleTag
     outWhole <- buildOutInArgs proj ["--no-dbp", "--skip-build"]
     assertBool ("expected only the data C file to be named\n" ++ T.unpack outWhole)
       (any ("{codegen data deadbeef ->" `T.isInfixOf`) (filter (T.isInfixOf "generated code out of date") (T.lines outWhole)))
@@ -4571,14 +4495,14 @@ p81_embedded_file_reaches_executable =
     whole <- T.takeWhile (/= '\n') <$> T.readFile (generated "embed.c")
     assertEqual "expected the data C file of a module whose code is generated whole to be written again" tagLine whole
     dataStamp <- stamp (generated "embed.c")
-    codeStamp <- stamp (generated "c")
+    codeStamp <- stamp (generated "zig")
     writeFileUtf8 (src </> "asset81.act") (assetAct "embed(\"data/value.txt\")" "3")
     out5 <- buildOutIn proj
     assertBool ("expected asset81 to compile after an edit of other code\n" ++ T.unpack out5) (compiled out5 modAsset)
     out5run <- runBinaryIn proj "main"
     out5run @?= "b 2 3\n"
-    codeStamp' <- stamp (generated "c")
-    assertBool "expected the C file of asset81 to be written again" (codeStamp' /= codeStamp)
+    codeStamp' <- stamp (generated "zig")
+    assertBool "expected the Zig file of asset81 to be written again" (codeStamp' /= codeStamp)
     dataStamp' <- stamp (generated "embed.c")
     assertEqual "expected the data C file of asset81 to stay as it was" dataStamp dataStamp'
     -- A file that is gone is a change too: the build checks asset81 again
@@ -4629,10 +4553,9 @@ p82_embedded_file_runs_cached_test_again =
     assertBool ("did not expect the cached result after new content of the embedded file\n" ++ T.unpack out3)
       (not (cachedResult `T.isInfixOf` out3))
 
--- | The data C file of the module of src/tool.act has the path of the
--- generated .c of the module of src/tool.embed.act. A project with both
--- source files does not build, whether or not a module embeds a file. Each
--- of the two files alone builds.
+-- | The .h.zig of the module of src/tool.act has the path of the generated
+-- .zig of the module of src/tool.h.act. A project with both source files does
+-- not build. Each of the two files alone builds.
 p83_source_files_share_generated_file :: TestTree
 p83_source_files_share_generated_file =
   testCase "83-two source files whose modules share a generated file are refused" $ withSystemTempDirectory "embed-pair" $ \tmp -> do
@@ -4642,12 +4565,12 @@ p83_source_files_share_generated_file =
     writeBuildAct proj "shop" []
     writeFileUtf8 (src </> "tool.act") "a = 1\n"
     _ <- buildOutInArgs proj ["--skip-build"]
-    writeFileUtf8 (src </> "tool.embed.act") "b = 2\n"
+    writeFileUtf8 (src </> "tool.h.act") "b = 2\n"
     res@(_, out) <- runActonIn proj ["build", "--color", "never", "--skip-build"]
-    assertExitFailure "build of a project with tool.act and tool.embed.act" 1 res
+    assertExitFailure "build of a project with tool.act and tool.h.act" 1 res
     assertBool ("expected the message for the two source files:\n" ++ T.unpack out)
       (T.pack ("Source files in project " ++ proj ++ " whose modules have a generated file in common:\n"
-               ++ "    src/tool.act and src/tool.embed.act: shop/tool.embed.c\n") `T.isInfixOf` out)
+               ++ "    src/tool.act and src/tool.h.act: shop/tool.h.zig\n") `T.isInfixOf` out)
     removeFile (src </> "tool.act")
     _ <- buildOutInArgs proj ["--skip-build"]
     return ()
@@ -5548,10 +5471,10 @@ touchSource name proj = touch (sourcePath proj name)
 sourcePath :: FilePath -> String -> FilePath
 sourcePath proj name = proj </> "src" </> name <.> "act"
 
--- | Overwrite the impl hash tag of a module's generated .c file.
+-- | Overwrite the impl hash tag of a module's generated .zig file.
 tamperCodegenTag :: String -> FilePath -> IO ()
 tamperCodegenTag name proj =
-  rewriteFirstLine (proj </> "out" </> "types" </> eventsProjName </> name <.> "c") "/* Acton impl hash: decade */"
+  rewriteFirstLine (proj </> "out" </> "types" </> eventsProjName </> name <.> "zig") "// Acton impl hash: decade"
 
 -- Main -----------------------------------------------------------------------
 
@@ -5629,8 +5552,6 @@ main = defaultMain $ localOption (NumThreads 1) $ testGroup "incremental"
       , p64_ext_c_edit_rebuilds_module
       , p65_ext_c_deletion_rereads_module
       , p66_eager_import_edit_regenerates_code
-      , p67_dbp_line_edit_moves_line_directives
-      , p68_dbg_no_lines_regenerates_code
       , p69_code_older_than_compiler_regenerates
       , p70_ext_c_include_edit_rebuilds_module
       , p71_ext_c_including_own_header_settles
@@ -5655,7 +5576,6 @@ main = defaultMain $ localOption (NumThreads 1) $ testGroup "incremental"
       , p90_look_after_zig_in_each_project
       , p91_embedded_file_with_byte_order_mark
       , p94_stale_reason_says_why
-      , p95_ext_header_updates_caller
       ]
   , sequentialTestGroup "incremental-cache-cases" AllSucceed
       [ p41_stale_header_missing_import_reparses_source
