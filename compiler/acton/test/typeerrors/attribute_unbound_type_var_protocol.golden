@@ -1,0 +1,9 @@
+Building file test/typeerrors/attribute_unbound_type_var_protocol.act using temporary scratch directory
+   attribute_unbound_type_var_protocol  Parse done                                                               0.000 s
+[error Compilation error]: Type variables of an attribute must be bound by its class: A
+     +--> attribute_unbound_type_var_protocol.act@2:11-2:12
+     |
+   2 |     item: A
+     :           ^
+     :           `- Type variables of an attribute must be bound by its class: A
+-----+

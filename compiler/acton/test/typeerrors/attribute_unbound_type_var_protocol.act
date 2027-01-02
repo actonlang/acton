@@ -1,0 +1,6 @@
+protocol Boxed:
+    item: A
+
+actor main(env):
+    action def __startup__():
+        env.exit(0)

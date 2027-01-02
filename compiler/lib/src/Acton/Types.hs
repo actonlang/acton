@@ -878,6 +878,7 @@ instance InfEnv Stmt where
 
     infEnv env (Signature l ns sc@(TSchema _ q t) dec)
       | noshadow env ns && not (null bad) = illegalSigOverride (head bad)
+      | dec' == Property && not (null q) = err2 (qbound q) "Type variables of an attribute must be bound by its class:"
       | otherwise                       = return ([], [(n, NSig sc dec' Nothing) | n <- ns], Signature l ns sc dec)
       where
         redefs                          = [ (n,i) | n <- ns, let i = findName n env, i /= NReserved ]

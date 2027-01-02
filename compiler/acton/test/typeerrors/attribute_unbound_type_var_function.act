@@ -1,0 +1,13 @@
+def ident(x: A) -> A:
+    return x
+
+class Box(object):
+    @property
+    convert: (A) -> A
+
+    def __init__(self):
+        self.convert = ident
+
+actor main(env):
+    action def __startup__():
+        env.exit(0)

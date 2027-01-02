@@ -1,0 +1,9 @@
+class Box(object):
+    items: list[A]
+
+    def __init__(self):
+        self.items = []
+
+actor main(env):
+    action def __startup__():
+        env.exit(0)

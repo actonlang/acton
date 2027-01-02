@@ -69,6 +69,9 @@
   [#3660]
 - Compile assignments to `FixedArray[8, float]` attributes correctly on
   x86_64 with the C backend. [#3646]
+- Report an error for an attribute whose type has a type variable that its
+  class does not bind, like `items: list[A]` in `class Box(object)`, instead
+  of crashing the compiler. Bind it with `class Box[A](object)`.
 
 ### CLI & Project Workflow
 - Resolve project modules and imports in `acton doc` as in `acton build`,
