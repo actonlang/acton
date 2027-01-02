@@ -3053,7 +3053,7 @@ instance Gen Expr where
                                     = d
             | op == Div && boxedRepType t `notElem` [tFloat, tFixed8]
                                     = zCheckedArith env "div" (boxedRepType t) (genRawExpr env e1) (genRawExpr env e2)
-            | op == Div             = binary "/" (genRawExpr env e1) (genRawExpr env e2)
+            | op == Div             = uncurry (binary "/") (rawOperands env (boxedRepType t) e1 e2)
             | op == Pow             = zPow env t e1 e2
             | op == Mod             = zMod env t e1 e2
             | op == EuDiv           = zFloorDiv env t e1 e2
@@ -3176,34 +3176,42 @@ zCheckedArith                       :: GenEnv -> String -> Type -> Z.Expr -> Z.E
 zCheckedArith env f t a b           = rt f .$ [boxType env t, a, b]
 
 zMod env t e1 e2
-  | t' == tFloat                    = at "mod" [genRawExpr env e1, genRawExpr env e2]
-  | otherwise                       = zCheckedArith env "mod" t' (genRawExpr env e1) (genRawExpr env e2)
+  | t' == tFloat                    = at "mod" [a, b]
+  | otherwise                       = zCheckedArith env "mod" t' (genRawExpr env e1) b
   where t'                          = boxedRepType t
+        (a,b)                       = rawOperands env t' e1 e2
 
 zFloorDiv env t e1 e2
-  | t' == tFloat                    = at "divFloor" [genRawExpr env e1, genRawExpr env e2]
-  | otherwise                       = zCheckedArith env "floordiv" t' (genRawExpr env e1) (genRawExpr env e2)
+  | t' == tFloat                    = at "divFloor" [a, b]
+  | otherwise                       = zCheckedArith env "floordiv" t' (genRawExpr env e1) b
   where t'                          = boxedRepType t
+        (a,b)                       = rawOperands env t' e1 e2
 
 genRawBin                           :: GenEnv -> Type -> Binary -> Expr -> Expr -> Z.Expr
 genRawBin env t op e1 e2
-  | t `elem` [tFloat, tFixed8]      = binary (binPretty op) (genRawExpr env e1) b
+  | t `elem` [tFloat, tFixed8]      = binary (binPretty op) a b
   | op == ShiftL                    = zShift "shl" t (genRawExpr env e1) b
   | op == ShiftR                    = zShift "shr" t (genRawExpr env e1) b
-  | op == Plus                      = binary "+%" (anchored e1) b
-  | op == Minus                     = binary "-%" (anchored e1) b
-  | op == Mult                      = binary "*%" (anchored e1) b
+  | op == Plus                      = binary "+%" a b
+  | op == Minus                     = binary "-%" a b
+  | op == Mult                      = binary "*%" a b
   | otherwise                       = binary (binPretty op) (genRawExpr env e1) b
-  where b                           = genRawExpr env e2
-        -- Two literals would calculate without the width of the type
-        anchored e
-          | literal e1, literal e2  = asType (scalar t) (genRawExpr env e)
-          | otherwise               = genRawExpr env e
-        literal (Paren _ e)         = literal e
+  where (a,b)                       = rawOperands env t e1 e2
+
+-- The operands of an operator on two numbers of type t. Zig would calculate
+-- with two literals at compile time, without the width of t: with ints of any
+-- size and floats of 128 bits. So the first of two literals gets the type.
+rawOperands                         :: GenEnv -> Type -> Expr -> Expr -> (Z.Expr, Z.Expr)
+rawOperands env t e1 e2
+  | literal e1, literal e2          = (asType (scalar t) (genRawExpr env e1), genRawExpr env e2)
+  | otherwise                       = (genRawExpr env e1, genRawExpr env e2)
+  where literal (Paren _ e)         = literal e
         literal (UnBox _ e)         = literal e
         literal (Box _ e)           = literal e
         literal Int{}               = True
-        literal (BinOp _ a _ b)     = literal a && literal b
+        literal Float{}             = True
+        -- An operator on float literals has the type already
+        literal (BinOp _ a _ b)     = t /= tFloat && literal a && literal b
         literal (UnOp _ _ a)        = literal a
         literal _                   = False
 
