@@ -1,0 +1,85 @@
+"""Number literals in functions that declare no result. Such a literal has the
+type that the call gives it, alone and inside a tuple."""
+
+def half(n: int):
+    return 0.5
+
+def scaled(x):
+    return x * 0.5
+
+def float_pair(n: int):
+    return (n, 2.5)
+
+def int_pair(n: int):
+    return (n, 2)
+
+def float_named(n: int):
+    return (count=n, share=2.5)
+
+def int_named(n: int):
+    return (count=n, share=2)
+
+def nested(n: int):
+    return (float_pair(n), [1.5, 2.5])
+
+def float_first(n: int) -> int:
+    return float_pair(n).0
+
+def float_second(n: int) -> float:
+    return float_pair(n).1
+
+def int_first(n: int) -> int:
+    return int_pair(n).0
+
+def int_second(n: int) -> int:
+    return int_pair(n).1
+
+def int_second_as_float(n: int) -> float:
+    return int_pair(n).1
+
+def int_second_as_bigint(n: int) -> bigint:
+    return int_pair(n).1
+
+def check_plain():
+    assert half(1) + 1.0 == 1.5
+    assert scaled(3.0) == 1.5
+
+def check_components():
+    assert float_first(3) == 3
+    assert float_second(3) == 2.5
+    assert int_first(3) == 3
+    assert int_second(3) == 2
+    assert int_second_as_float(3) / 4.0 == 0.5
+    assert int_second_as_bigint(3) == bigint(2)
+    t = float_pair(4)
+    assert t.0 == 4
+    assert t.1 * 2.0 == 5.0
+
+def check_unpacking():
+    n, x = float_pair(3)
+    assert n + 1 == 4
+    assert x + 1.0 == 3.5
+    m, i = int_pair(3)
+    assert m + i == 5
+    (a, b), xs = nested(6)
+    assert a == 6
+    assert b == 2.5
+    assert xs == [1.5, 2.5]
+
+def check_named():
+    f = float_named(3)
+    assert f.count == 3
+    assert f.share == 2.5
+    assert float_named(5).share + 0.5 == 3.0
+    i = int_named(3)
+    assert i.count == 3
+    assert i.share == 2
+
+actor main(env):
+    action def __startup__():
+        check_plain()
+        check_components()
+        check_unpacking()
+        check_named()
+        print(float_first(3), float_pair(3), int_pair(3))
+        env.exit(0)
