@@ -89,8 +89,13 @@ Demangling and name rewrites
   - Drop `U_` prefix for unboxed C locals and trim leading numeric index: `U_5v3` → `v3`
   - Strip trailing `.local` synthesized from `G_local`
 
+What works in programs built through Zig
+- The debug info of these programs, which are the default, has Acton as the language of Acton modules. LLDB does not know that language, so it shows no arguments or variables of Acton functions: `acton locals` and `frame variable` are empty, and `acton bt` has no argument values. They need a language plugin for LLDB, which does not exist yet.
+- Breakpoints by line, stepping and `acton bt` work. Breakpoints on a function take the symbol name, such as `breakpoint set -n progQ_show`.
+- GDB shows the arguments and variables of Acton functions, objects as addresses.
+
 Value summaries / pretty printing
-- `frame variable`, `acton bt` and `acton locals` show Acton values in the same way, in programs built through C and through Zig:
+- `frame variable`, `acton bt` and `acton locals` show Acton values in the same way, in programs built with `--c-codegen`:
   - `str`, `bytes`, `bigint` and boxed numbers show their value, by the class of the object that the variable holds: an `x: value` that holds an int shows `4`. A `str` is quoted and ends after 2048 bytes.
   - Any other object shows its class and address, e.g. `<stackdemo.main object at 0x…>`. To see its attributes: `frame variable *self`.
   - The values are read from memory. Nothing runs in the stopped program.
