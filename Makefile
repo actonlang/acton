@@ -102,6 +102,10 @@ help:
 	@echo "Available make targets:"
 	@echo "  all     - build everything"
 	@echo "  test    - run the test suite"
+	@echo "  acton-lldb - build or restore the standalone Acton debugger"
+	@echo "  test-acton-lldb - exercise the packaged debugger on a mapped .act file"
+	@echo "  lldb-plugin - build the native Acton plugin for the host LLDB"
+	@echo "  test-lldb - run the plugin in LLDB with both code generators"
 	@echo "  test-performance - run only the live perf and scale integration tests"
 	@echo "  make PROFILE=1 dist/bin/acton - build profiled acton binary"
 	@echo "  rpms    - build RPM package from existing dist/"
@@ -801,6 +805,50 @@ install:
 dist/lldb/acton.py: utils/lldb/acton.py
 	@mkdir -p dist/lldb
 	cp -a $< $@
+
+# The plugin runs inside the host debugger. Use the host C++ compiler and
+# resolve the SB API against that debugger, never a second copy of liblldb.
+HOST_CXX ?= c++
+LLDB ?= lldb
+LLDB_SRC = utils/lldb/plugin.cpp utils/lldb/values.cpp utils/lldb/actors.cpp
+ifeq ($(OS),macos)
+LLDB_PLUGIN = dist/lldb/acton.dylib
+LLDB_LDFLAGS = -dynamiclib -undefined dynamic_lookup
+# Apple's command line tools omit the public headers. Only the opt-in
+# plugin target needs them. LLDB_INCLUDE can point at an existing checkout.
+LLDB_SWIFT_TAG ?= swift-6.0.3-RELEASE
+LLDB_SOURCE = deps-download/lldb-$(LLDB_SWIFT_TAG)
+ifndef LLDB_INCLUDE
+LLDB_INCLUDE = $(LLDB_SOURCE)/lldb/include
+LLDB_HEADERS = $(LLDB_INCLUDE)/lldb/API/SBCommandInterpreter.h
+$(LLDB_HEADERS):
+	git clone --depth 1 --filter=blob:none --sparse --branch $(LLDB_SWIFT_TAG) https://github.com/swiftlang/llvm-project.git $(LLDB_SOURCE)
+	git -C $(LLDB_SOURCE) sparse-checkout set lldb/include/lldb/API
+endif
+else
+LLDB_PLUGIN = dist/lldb/acton.so
+LLDB_LDFLAGS = -shared -fPIC
+LLVM_CONFIG ?= llvm-config
+LLDB_INCLUDE ?= $(shell $(LLVM_CONFIG) --includedir)
+endif
+
+.PHONY: acton-lldb test-acton-lldb
+acton-lldb:
+	bash utils/lldb/build.sh
+
+test-acton-lldb:
+	bash utils/lldb/build.sh --test
+
+.PHONY: lldb-plugin test-lldb
+lldb-plugin: $(LLDB_PLUGIN) dist/lldb/acton.py
+
+$(LLDB_PLUGIN): $(LLDB_SRC) utils/lldb/acton.h $(LLDB_HEADERS)
+	@mkdir -p dist/lldb
+	@test -f "$(LLDB_INCLUDE)/lldb/API/SBCommandInterpreter.h" || { echo "Set LLDB_INCLUDE to the directory containing lldb/API"; exit 1; }
+	$(HOST_CXX) -std=c++17 -O2 -Wall -Wextra -I"$(LLDB_INCLUDE)" $(LLDB_LDFLAGS) $(LLDB_SRC) -o $@
+
+test-lldb: lldb-plugin dist/base dist/std
+	python3 utils/lldb/test.py "$(LLDB)" "$(ACTON)" "$(LLDB_PLUGIN)"
 
 # The files of the package get no later time than the date in the changelog, and
 # Zig takes a file of the same size and time for unchanged.

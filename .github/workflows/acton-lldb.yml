@@ -1,0 +1,86 @@
+name: Build acton-lldb
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/acton-lldb.yml
+      - utils/lldb/*.cpp
+      - utils/lldb/*.h
+      - utils/lldb/*.sh
+      - utils/lldb/CMakeLists.txt
+      - utils/lldb/llvm.patch
+      - utils/lldb/SHA256SUMS
+  pull_request:
+    paths:
+      - .github/workflows/acton-lldb.yml
+      - utils/lldb/*.cpp
+      - utils/lldb/*.h
+      - utils/lldb/*.sh
+      - utils/lldb/CMakeLists.txt
+      - utils/lldb/llvm.patch
+      - utils/lldb/SHA256SUMS
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acton-lldb-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    # Branch pushes already cover same-repository pull requests.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: x86_64-linux, runner: ubuntu-24.04}
+          - {target: aarch64-linux, runner: ubuntu-24.04-arm}
+          - {target: x86_64-macos, runner: macos-15-intel}
+          - {target: aarch64-macos, runner: macos-15}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: utils/lldb
+          persist-credentials: false
+      - name: Identify the debugger build
+        id: recipe
+        run: echo "key=$(bash utils/lldb/build.sh --key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: package
+        with:
+          key: ${{ steps.recipe.outputs.key }}-${{ matrix.runner }}
+          path: .build/acton-lldb/packages/${{ steps.recipe.outputs.key }}
+      - name: Install Linux build and runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build zstd xz-utils libedit-dev libncurses-dev \
+            liblzma-dev libxml2-dev libzstd-dev zlib1g-dev
+      - name: Check macOS build tools
+        if: runner.os == 'macOS' && steps.package.outputs.cache-hit != 'true'
+        run: |
+          for tool in cmake ninja zstd xz; do
+            command -v "$tool" || brew install "$tool"
+          done
+      - name: Build or restore and test the unpacked debugger
+        run: bash utils/lldb/build.sh --test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acton-lldb-${{ matrix.target }}
+          path: |
+            .build/acton-lldb/packages/${{ steps.recipe.outputs.key }}/acton-lldb-${{ matrix.target }}.tar.xz
+            .build/acton-lldb/packages/${{ steps.recipe.outputs.key }}/SHA256SUMS
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error

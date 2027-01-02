@@ -1,6 +1,199 @@
-Acton LLDB Plugin (Prototype)
+# Debugging Acton programs with LLDB
 
-Python plugin to improve debugging of Acton programs in LLDB on macOS. Provides filtered/demangled backtraces, readable locals, and Acton‑aware pretty printing.
+The native plugin makes `bt`, `up` and `down` follow Acton frames and adds
+value summaries to `frame variable` and `p`. The `acton` commands provide
+actor inspection, exception breakpoints and more detailed views.
+It uses the public C++ SB API. It runs in the debugger and reads memory and
+debug information without executing code in the stopped program.
+
+## Build acton-lldb
+
+From the Acton repository root, run
+
+```sh
+make acton-lldb
+.build/acton-lldb/bin/acton-lldb path/to/program
+```
+
+The debugger and the adjacent `lldb-dap` adapter have the native plugin
+built in. Both recognize `.act` files and the Acton DWARF language code
+(`0xac70`). LLDB uses its Clang type reader for the generated types.
+The debugger has no Acton expression evaluator or Python interpreter.
+Use a host LLDB with Python support for the collector commands below.
+
+`make test-acton-lldb` tests the unpacked debugger. It compiles a small
+Zig function with an Acton line map, sets a breakpoint in `probe.act` and
+checks the language, argument and local variable. This needs permission
+to launch a process under the debugger.
+
+### Build inputs and cache
+
+The build supports arm64 and x86-64 on macOS 15+ and Ubuntu 24.04.
+Use Xcode or the Command Line Tools on macOS, with CMake, Ninja, zstd and
+xz. On Ubuntu, install the packages listed in
+[the workflow](../../.github/workflows/acton-lldb.yml). Both hosts need
+Git, curl and `shasum`. Set `JOBS` to change the default of four build jobs.
+
+Acton builds LLDB from a pinned LLVM checkout with `llvm.patch` and the
+sources in this directory. The macOS builds reuse the LLVM and Clang
+archives from the existing `actonlang/zig` bootstrap cache. Zig's Linux
+archives target musl, so Ubuntu uses the matching prebuilt LLVM and Clang
+SDK for glibc. A pinned Acton Zig provides libc++ on macOS and generates
+the test fixture on all hosts. Building the debugger needs neither a
+local Acton compiler nor a new Zig release.
+
+The build stores packages, downloads and incremental builds under
+`.build/acton-lldb`. Set `ACTON_LLDB_DIR` to use another directory.
+`bash utils/lldb/build.sh --key` prints the host package key. A cached
+archive skips compilation. A plugin edit reuses the local LLDB build tree.
+
+The **Build acton-lldb** workflow runs on debugger changes or manual
+dispatch. It caches the tested archive and checksum per runner and build
+key, and uploads them as an artifact for each host. To use one, unpack
+the artifact and run `shasum -a 256 -c SHA256SUMS` before extracting the
+tarball. Keep `bin` and `lib` together. These builds are independent of
+the normal Acton and Zig releases.
+
+## Load the plugin in a host LLDB
+
+Run `make lldb-plugin` at the repository root. This is an optional host
+build. The ordinary Acton build still ships the [Python helper](#python-helper).
+
+- On macOS, the target fetches the public LLDB headers from the Swift 6.0.3
+  release into `deps-download`. These match Apple LLDB 1600 with Swift 6.0.3.
+  Use `LLDB_SWIFT_TAG` to select another Swift release.
+- On Linux, install the development headers for your LLDB and set
+  `LLVM_CONFIG` if you use a versioned `llvm-config`. Load `acton.so` in
+  place of `acton.dylib` in the examples below.
+- On either platform, set `LLDB_INCLUDE=/path/to/lldb/include` to use your
+  own headers. The directory must contain `lldb/API`. Use headers matching
+  the debugger that will load the plugin. `HOST_CXX` selects the host C++17
+  compiler.
+
+Start LLDB on a debug build of an Acton program. For a permanent setup, put
+the first command with an absolute path in `~/.lldbinit`. If you already
+import the Python helper there, put that import **after** the native plugin.
+Use `lldb -x` to try this in a fresh session without your startup file.
+
+```text
+(lldb) plugin load /path/to/acton/dist/lldb/acton.dylib
+(lldb) help acton
+(lldb) acton break mymodule.MyActor.run
+(lldb) run
+(lldb) bt
+(lldb) acton locals
+(lldb) acton actor
+```
+
+With `lldb-dap`, put the same `plugin load` command in the launch
+configuration's `initCommands`. The Variables pane and LLDB's `frame variable`
+use the native summaries. The editor asks LLDB for frames directly, so
+the Call Stack pane still includes the native frames.
+
+## Breakpoints and frames
+
+Use `bt` to see the Acton stack and `up` or `down` to move through it. The
+plugin keeps the stop site and any explicitly selected frame visible. For
+example, when stopped at `$RAISE`, `up` skips the inlined Zig runtime helper
+and lands in the Acton function that raised the exception. `down` returns to
+the throw site. LLDB displays the source for the selected frame.
+
+The plugin installs these commands only over LLDB's default aliases and
+delegates to LLDB on threads without Acton frames. Custom aliases are left
+alone. Use `type category disable ActonNative` to switch back to native stack
+navigation and values. Use `type category enable ActonNative` to restore both.
+
+| Command | Effect |
+| --- | --- |
+| `bt [count]` | Show visible frames and argument values with the selected frame marked by `*`. |
+| `up [count]`, `down [count]` | Move to an older or younger visible frame. |
+| `thread backtrace`, `bt all` | Show the native stack of the selected thread or all threads. |
+| `frame select N`, `frame select -r 1` | Go to an absolute frame number or move by one native frame. |
+| `b file.act:42` | Set a source breakpoint using the binary's line table. |
+| `acton break module.function` | Stop in a function, even without Acton source lines. |
+| `acton break module.Actor.method` | Stop in the actor executing the method. To stop in the sender, use LLDB's `breakpoint set -n moduleQ_ActorD_method`. |
+| `acton break file.act:42` | Use LLDB's source breakpoint resolver. `acton bp` is a synonym. |
+| `acton break --raise` | Stop at the RTS `$RAISE` entry before the native stack unwinds. This includes caught exceptions. |
+| `acton bt` | Show Acton frames and arguments. Add `-f` for all threads, `-a` for native frames, `--show-original` for generated names or `--no-arg-values` for just argument names. |
+| `acton demangle [NAME]` | Decode a symbol or the selected function. |
+
+The plugin uses the locations in the binary. When the line table points at
+generated Zig, `bt` shows those locations. With Acton line information,
+ordinary LLDB stepping, source breakpoints and source maps work on `.act`
+files. If sources moved, use `settings set target.source-map /old/root /new/root`.
+Optimizations and stops before a variable is initialized can leave values
+unavailable or stale. Use `--debug-all` when debugging the RTS itself.
+
+## Values and actors
+
+`acton locals` hides compiler temporaries and shows Acton types and values.
+Use `--args-only`, `--no-hide-meta`, `--no-demangle` or `--all` (include
+statics and out-of-scope variables). `acton print` accepts a variable, field
+path or integer list/tuple index, including negative indices. It also shows
+the fields of a user object. These paths do not call methods or evaluate
+arbitrary Acton expressions.
+
+The plugin recognizes boxed and unboxed numbers, bigints, strings, bytes,
+bytearrays, lists, tuples, dictionaries and sets. It uses dynamic method
+tables for boxed elements, including those held as `value`. A preview shows
+up to 12 items per collection, three levels deep. Inspections are bounded
+even on corrupt or cyclic data. A raw address can mean that the necessary
+symbols or type information are missing. When the debug info exposes only a
+packed presence word for optional scalar fields, the object view shows the
+mask and raw payloads. A zero payload alone cannot distinguish zero from
+`None`.
+
+`acton workers` lists the running actor of each worker. `acton actor` follows
+the selected worker even in a helper function without `self`. It shows the
+actor's class, signed runtime ID, address, fields, mailbox and outgoing
+messages. `acton actor self`, `acton actor --root` and `acton actor 0x…`
+inspect a particular actor. Match the message address in a mailbox with the
+one a caller is waiting for. The plugin follows current waits and flags
+cycles. It cannot recover calls that returned before an `await`.
+
+## Try the test program
+
+Run `make test-lldb` for a host LLDB session with each code generator. Set
+`LLDB` to choose another LLDB executable. The integration test also loads
+the Python collector tools and needs permission to launch child processes
+under a debugger.
+
+To step through the same program by hand after building Acton and the plugin,
+run the following from the repository root.
+
+```sh
+tmp=$(mktemp -d)
+cp utils/lldb/debugger.act "$tmp/"
+dist/bin/acton "$tmp/debugger.act" --tempdir "$tmp/build"
+lldb -x -o 'plugin load dist/lldb/acton.dylib' "$tmp/debugger"
+```
+
+At the breakpoint, the root actor is waiting for the worker. The worker
+has sent itself a message which will be delivered after its continuation.
+
+```text
+(lldb) acton break debugger.observe
+(lldb) run
+(lldb) frame variable nums
+(lldb) acton print pair[1]
+pair[1] = "ok"
+(lldb) acton actor
+(lldb) acton actor --root
+(lldb) up
+(lldb) acton print self.items[0]
+self.items[0] = 1
+(lldb) acton break --raise
+(lldb) continue
+(lldb) bt
+```
+
+## Python helper
+
+Load `command script import /path/to/acton/dist/lldb/acton.py` after the
+native plugin to add `acton refs`, `acton jump0` and `acton outgoing`.
+The GC commands can call collector functions in the stopped process.
+Importing the script on its own still provides the original Python
+commands and formatters described below.
 
 Commands
 - `acton bt` — Filtered backtrace with Acton demangling and argument values
@@ -117,6 +310,3 @@ Troubleshooting
 - Ensure your binary has debug info pointing at `.act` files (compile with `acton --debug`).
 - If bt/locals do not show Acton files, check source‑map settings.
 - If value printing is slow or too verbose in bt, pass `--no-arg-values`.
-
-Notes
-- This is a prototype; the demangler is heuristic. We can refine as needed and later move these capabilities to a native C++ plugin for deeper integration.

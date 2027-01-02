@@ -425,6 +425,16 @@ def cmd_demangle(debugger: lldb.SBDebugger, command: str, exe_ctx: lldb.SBExecut
 # ------------------------------
 
 def __lldb_init_module(debugger: lldb.SBDebugger, _internal_dict) -> None:
+    # When loaded after the native plugin, extend its command group with
+    # the collector tools. Leave its commands and value summaries in place.
+    resolved = lldb.SBCommandReturnObject()
+    debugger.GetCommandInterpreter().ResolveCommand("acton workers", resolved)
+    if debugger.GetCategory("ActonNative").IsValid() and resolved.GetOutput() == "workers":
+        for name, fn in (("refs", cmd_refs), ("jump0", cmd_jump0), ("outgoing", cmd_outgoing)):
+            _add_cmd(debugger, "acton " + name, fn, "")
+            _add_cmd(debugger, "acton-" + name, fn, "")
+        return
+
     # Group commands under 'acton'
     # Register commands (multiple spellings for compatibility with LLDB parser)
     # Dotted form (may be ambiguous on some LLDB builds)

@@ -1,0 +1,50 @@
+diff --git a/lldb/include/lldb/lldb-enumerations.h b/lldb/include/lldb/lldb-enumerations.h
+index 93c252b5..7ac385b6 100644
+--- a/lldb/include/lldb/lldb-enumerations.h
++++ b/lldb/include/lldb/lldb-enumerations.h
+@@ -650,2 +650,3 @@ enum LanguageType {
+   eLanguageTypeMipsAssembler,
++  eLanguageTypeActon,
+   eNumLanguageTypes
+diff --git a/lldb/source/Plugins/Language/CMakeLists.txt b/lldb/source/Plugins/Language/CMakeLists.txt
+index 6367ab91..62390b65 100644
+--- a/lldb/source/Plugins/Language/CMakeLists.txt
++++ b/lldb/source/Plugins/Language/CMakeLists.txt
+@@ -9 +9,2 @@ add_subdirectory(ObjC)
+ add_subdirectory(ObjCPlusPlus)
++add_subdirectory("${ACTON_LLDB_SOURCE_DIR}" Acton)
+diff --git a/lldb/source/Plugins/SymbolFile/DWARF/SymbolFileDWARF.cpp b/lldb/source/Plugins/SymbolFile/DWARF/SymbolFileDWARF.cpp
+index 8075c8f6..0167b693 100644
+--- a/lldb/source/Plugins/SymbolFile/DWARF/SymbolFileDWARF.cpp
++++ b/lldb/source/Plugins/SymbolFile/DWARF/SymbolFileDWARF.cpp
+@@ -4617,2 +4617,4 @@ LanguageType SymbolFileDWARF::LanguageTypeFromDWARF(uint64_t val) {
+     return eLanguageTypeMipsAssembler;
++  case 0xac70: // DW_LANG_Acton in actonlang/zig
++    return eLanguageTypeActon;
+   default:
+diff --git a/lldb/source/Plugins/TypeSystem/Clang/TypeSystemClang.cpp b/lldb/source/Plugins/TypeSystem/Clang/TypeSystemClang.cpp
+index 2bfa187c..e16ff780 100644
+--- a/lldb/source/Plugins/TypeSystem/Clang/TypeSystemClang.cpp
++++ b/lldb/source/Plugins/TypeSystem/Clang/TypeSystemClang.cpp
+@@ -117,2 +117,4 @@ TypeSystemClangSupportsLanguage(lldb::LanguageType language) {
+          lldb_private::Language::LanguageIsPascal(language) ||
++         // Acton's generated DWARF uses Clang-compatible types.
++         language == eLanguageTypeActon ||
+          // Use Clang for Rust until there is a proper language plugin for it
+@@ -551,2 +553,3 @@ LanguageSet TypeSystemClang::GetSupportedLanguagesForTypes() {
+   LanguageSet languages;
++  languages.Insert(lldb::eLanguageTypeActon);
+   languages.Insert(lldb::eLanguageTypeC89);
+diff --git a/lldb/source/Target/Language.cpp b/lldb/source/Target/Language.cpp
+index 077c403f..ea689d61 100644
+--- a/lldb/source/Target/Language.cpp
++++ b/lldb/source/Target/Language.cpp
+@@ -287,2 +287,3 @@ struct language_name_pair language_names[] = {
+     {"assembler", eLanguageTypeMipsAssembler},
++    {"acton", eLanguageTypeActon},
+     // Now synonyms, in arbitrary order
+@@ -312,2 +313,4 @@ const char *Language::GetNameForLanguageType(LanguageType language) {
+ llvm::StringRef Language::GetDisplayNameForLanguageType(LanguageType language) {
++  if (language == eLanguageTypeActon)
++    return "Acton";
+   return SourceLanguage(language).GetDescription();

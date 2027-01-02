@@ -1,7 +1,29 @@
 # Debugging
 
-Capture the preferred debugging workflow for compiler and runtime changes.
-Include tips for logging, tracing, and inspecting intermediate compiler artifacts.
+## Debugging an Acton program
+
+Run `make acton-lldb` at the repository root. Start the debugger with
+`.build/acton-lldb/bin/acton-lldb path/to/program` on a debug build of
+your program. For an editor, use `.build/acton-lldb/bin/lldb-dap`.
+Both tools load the Acton plugin automatically.
+
+To keep using a host LLDB with Python support, run `make lldb-plugin`
+and load the plugin with `plugin load /path/to/acton/dist/lldb/acton.dylib`
+on macOS or `plugin load /path/to/acton/dist/lldb/acton.so` on Linux.
+
+Use `b file.act:42` for a source breakpoint when the binary has Acton
+line information. Use `acton break module.Actor.method` to stop inside the
+actor handling a message or `acton break --raise` to stop before the RTS
+unwinds an exception. After `run`, inspect the stack with `bt` and move
+between Acton frames with `up` and `down`. Both `frame variable` and `p`
+show Acton values. Use `thread backtrace` and `frame select N` to inspect
+the underlying native frames.
+
+If a caller has suspended at an `await`, its native call has already
+returned. Use `acton actor` to see the running actor, its mailbox and the
+actors waiting for its messages. Use `acton actor --root` to follow the
+root actor's waits. See `utils/lldb/README.md` for the build options, an
+example session and the collector commands.
 
 ## Stepping through the runtime
 

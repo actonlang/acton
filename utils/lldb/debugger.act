@@ -1,0 +1,37 @@
+# A regular call inside an actor with an outgoing message and a waiting caller.
+def observe(nums: list[int], ratios: list[float], words: list[str], pair: (int, str),
+            counts: dict[str, int], unique: set[int], name: str, data: bytes,
+            flag: bool, missing: ?int, big: bigint, nested: list[list[int]]):
+    print(name, nums, ratios, words, pair, counts, unique, data, flag, missing, big, nested)
+
+actor Worker():
+    var total = 42
+    var items = [1, 2, 3]
+
+    def send(n: int):
+        total += n
+
+    def work(n: int) -> int:
+        nums = [n, -2, 37]
+        ratios = [1.5, 0.25, 1.0000000000000002]
+        words = ["hello", "world"]
+        counts = {"gone": 1, "kept": 3}
+        del counts["gone"]
+        unique = {1, 4}
+        std = "hi\x00\nλ"
+        async self.send(n)
+        observe(nums, ratios, words, (total, "ok"), counts, unique, std, b"a\x00b",
+                True, None, bigint("-18446744073709551617"), [nums, items])
+        return total
+
+def fail():
+    raise ValueError("fixture exception")
+
+actor main(env):
+    action def __startup__():
+        w = Worker()
+        result = await async w.work(7)
+        try:
+            fail()
+        except ValueError:
+            env.exit(0 if result == 42 else 1)
