@@ -117,6 +117,9 @@ autoQuantD env (Def l n [] p k t b d x doc)
 autoQuantD env (Extension l [] c ps b doc)
                                     = Extension l auto_q c ps b doc
   where auto_q                      = map qbind $ nub (vfree c ++ vfree ps) \\ [tvSelf]
+autoQuantD env (Class l n [] us b fin doc)
+                                    = Class l n auto_q us b fin doc
+  where auto_q                      = map qbind $ nub (vfree us ++ vfree [ t | Signature _ _ sc@(TSchema _ [] t) dec <- b, isProp dec sc ]) \\ (tvSelf : tvars env)
 autoQuantD env d                    = d
 
 
