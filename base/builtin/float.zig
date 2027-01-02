@@ -108,7 +108,7 @@ pub const Float = extern struct {
 
     // str and repr, which are the same
     fn text(self: *Float) callconv(.c) *Str {
-        return str_format.format("%g", &.{.of(self.val)});
+        return str_format.format("%s", &.{.of(self.val)});
     }
 };
 

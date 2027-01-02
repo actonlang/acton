@@ -310,7 +310,11 @@ const Buffer = struct {
         switch (arg.kind) {
             .int => b.addInt(arg.value.int, &conv.as('d')),
             .uint => b.addInt(@bitCast(arg.value.uint), &conv.as('u')),
-            .float => b.addFloat(arg.value.float, &conv.as('g')),
+            .float => {
+                var all_digits = conv.as('g');
+                all_digits.precision = FloatText.max_digits;
+                b.addFloat(arg.value.float, &all_digits);
+            },
             .str => b.addStr(arg.value.str, conv),
         }
     }

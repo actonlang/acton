@@ -30,8 +30,12 @@ Floating-point arithmetic is approximate, not exact.
 ```python
 a = 0.1
 b = 0.2
-print(a + b)
+print(a + b)    # 0.30000000000000004
 ```
+
+`print` and `str` write a float with the fewest digits that stand for
+exactly that number, at most 17, so `float(str(x))` is `x` again. To show
+fewer digits, format the number, as in `"%.2f" % x`.
 
 <div class="advanced-content">
 <p>Floats trade exactness for range and speed. They are usually the

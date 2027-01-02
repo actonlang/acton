@@ -156,7 +156,7 @@ pub const Array = extern struct {
                 else
                     show.?.repr(int.boxed(self.ints()[i])),
                 .float => if (by_format)
-                    str_format.format("%g", &.{.of(self.floats()[i])})
+                    str_format.format("%s", &.{.of(self.floats()[i])})
                 else
                     show.?.repr(Float.box(self.floats()[i])),
             };
